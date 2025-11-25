@@ -24,14 +24,13 @@ This is a Trading Journal App (R Portfolio) that helps users track their investm
     - Current stop loss (optional, can be updated)
     - Tags
     - Remarks
-- Positions are calculated from transactions but also stored as records
+- Positions are NOT calculated from transactions, they should live on their own (because transactions on the same instrument can belong to different positions)
 - Supports open/closed position tracking
 
 **Transactions**
 - Types: BUY, SELL, DIVIDEND, OTHERS
-- Each transaction belongs to a position (identified by ticker)
+- Each transaction belongs to a position (by position ID)
 - Contains: quantity, price, fees, date/time, tags, remarks
-- Transactions build up positions through buys/sells
 - Supports pagination and bulk operations
 
 **Cashflows**
@@ -41,7 +40,6 @@ This is a Trading Journal App (R Portfolio) that helps users track their investm
     - Frequency: DAILY, WEEKLY, MONTHLY, YEARLY
     - Interval (e.g., every 2 months)
     - End conditions: NEVER, AFTER_COUNT, ON_DATE
-    - Auto-generates future cashflows up to 12 months
 
 **FX Conversions**
 - Records currency conversions with transaction costs
@@ -62,8 +60,8 @@ This is a Trading Journal App (R Portfolio) that helps users track their investm
 - Position-level metrics: % of NAV, risk in R units, position size in R units
 
 ### Analytics & visualization
-- Performance comparison against benchmarks (SPY, QQQ, DIA)
-- Exposure breakdown by tags (pie chart)
+- Performance comparison against benchmarks (SPY, QQQ)
+- Exposure breakdown by tags
 - Date filtering (1M, 6M, YTD, 1Y, ALL)
 - Tag-based filtering
 
@@ -73,7 +71,7 @@ This is a Trading Journal App (R Portfolio) that helps users track their investm
 - Option to include FX in performance calculations
 
 ### Additional features
-- Data import dialog (CSV upload and AI-assisted import - planned/placeholder)
+- Data import (CSV upload or AI-assisted import - planned/placeholder)
 - Pagination for large datasets
 - Bulk delete operations
 - Real-time price fetching for positions
@@ -83,6 +81,4 @@ NestJS 11 + TypeScript + Fastify + MongoDB (Prisma)
 Architecture: Modular, DI-heavy, class-validator DTOs, ValidationPipe, Passport-JWT, Swagger, Jest, Docker Compose
 
 # Additional notes
-- Positions are derived from transactions but stored separately as first-class entities for metadata
-- Recurring items auto-generate instances up to 12 months in advance
 - Market data (current prices) is fetched from external API for position valuation
