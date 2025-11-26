@@ -3,7 +3,7 @@
 ## Overview
 This document outlines the step-by-step migration from Supabase Edge Functions to a NestJS backend. Each checkpoint is designed to be verifiable before proceeding to the next step.
 
-**Goal**: Migrate to NestJS 11 + TypeScript + Fastify + MongoDB (Prisma) with modular architecture, dependency injection, and JWT authentication.
+**Goal**: Migrate to NestJS 11 + TypeScript + Fastify + MongoDB (via Prisma) with modular architecture, dependency injection, and JWT authentication.
 
 **Scope for Initial Migration**: Focus on authentication (login) and core CRUD operations for Positions and Transactions (GET/POST only).
 
@@ -39,7 +39,7 @@ This document outlines the step-by-step migration from Supabase Edge Functions t
 
 ---
 
-### Checkpoint 1.2: Configure Environment & MongoDB Connection
+### Checkpoint 1.2: Configure Environment & MongoDB Connection (for Prisma)
 **What to do:**
 - Create `.env` file in `backend/` directory with:
   ```
@@ -52,8 +52,9 @@ This document outlines the step-by-step migration from Supabase Edge Functions t
   ```bash
   docker run -d -p 27017:27017 --name mongodb mongo:7
   ```
-- Update `backend/src/app.module.ts` to import ConfigModule and MongooseModule
+- Update `backend/src/app.module.ts` to import `ConfigModule`
 - Configure global validation pipe in `main.ts`
+- Database connection will be handled by **Prisma** (see Checkpoint 1.3); no `MongooseModule` is needed.
 
 **Verification:**
 1. Start MongoDB: `docker start mongodb` (if using Docker)
@@ -64,7 +65,6 @@ This document outlines the step-by-step migration from Supabase Edge Functions t
 
 **Success Criteria:**
 - ✅ MongoDB is running and accessible
-- ✅ NestJS connects to MongoDB successfully
 - ✅ Environment variables are loaded
 - ✅ Global validation pipe is configured
 
