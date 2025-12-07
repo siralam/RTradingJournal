@@ -1,0 +1,71 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mongodb"
+  url      = env("MONGODB_URI")
+}
+
+model User {
+  id        String        @id @default(auto()) @map("_id") @db.ObjectId
+  email     String        @unique
+  password  String
+  name      String
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  settings  UserSettings?
+  positions Position[]
+  transactions Transaction[]
+}
+
+model UserSettings {
+  id                      String  @id @default(auto()) @map("_id") @db.ObjectId
+  userId                  String  @unique @db.ObjectId
+  currency                String
+  rPercentage             Float
+  includeFXInPerformance  Boolean @default(true)
+
+  user                    User    @relation(fields: [userId], references: [id])
+}
+
+model Position {
+  id              String        @id @default(auto()) @map("_id") @db.ObjectId
+  userId          String        @db.ObjectId
+  ticker          String
+  assetType       String
+  exchange        String
+  entryDate       DateTime
+  exitDate        DateTime?
+  initialStopLoss Float?
+  currentStopLoss Float?
+  tags            String[]
+  remarks         String?
+  createdAt       DateTime      @default(now())
+
+  user            User          @relation(fields: [userId], references: [id])
+  transactions    Transaction[]
+}
+
+model Transaction {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId      String   @db.ObjectId
+  positionId  String   @db.ObjectId
+  type        String
+  ticker      String
+  assetType   String
+  date        DateTime
+  units       Float?
+  price       Float?
+  fees        Float
+  amount      Float
+  remarks     String?
+  tags        String[]
+  createdAt   DateTime @default(now())
+
+  user        User     @relation(fields: [userId], references: [id])
+  position    Position @relation(fields: [positionId], references: [id])
+}
+
+
