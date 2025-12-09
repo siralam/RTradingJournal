@@ -6,6 +6,7 @@ import { PrismaModule } from './prisma/prisma.module';
 import { UsersModule } from './users/users.module';
 import { AuthModule } from './auth/auth.module';
 import { PositionsModule } from './positions/positions.module';
+import { TransactionsModule } from './transactions/transactions.module';
 
 @Module({
   imports: [
@@ -16,6 +17,7 @@ import { PositionsModule } from './positions/positions.module';
     UsersModule,
     AuthModule,
     PositionsModule,
+    TransactionsModule,
   ],
   controllers: [AppController],
   providers: [AppService],
