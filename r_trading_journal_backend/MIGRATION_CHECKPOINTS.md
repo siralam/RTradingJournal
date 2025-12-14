@@ -506,9 +506,63 @@ This document outlines the step-by-step migration from Supabase Edge Functions t
 
 ---
 
-## Phase 5: Integration & Frontend Connection
+## Phase 5: Documentation & Cleanup
 
-### Checkpoint 5.1: Update Frontend API Configuration
+### Checkpoint 5.1: Add API Documentation with Swagger
+**What to do:**
+- Install Swagger: `npm install @nestjs/swagger`
+- Configure Swagger in `main.ts`
+- Add Swagger decorators to all DTOs and controllers
+- Generate API documentation
+
+**Verification:**
+1. Start backend server
+2. Visit `http://localhost:3001/api` (or configured Swagger path)
+3. Should see interactive API documentation
+4. Verify all endpoints are documented:
+   - POST /auth/login
+   - POST /users/signup
+   - GET /positions
+   - POST /positions
+   - GET /transactions
+   - POST /transactions
+5. Test endpoints directly from Swagger UI
+6. Verify authentication works in Swagger (add Bearer token)
+
+**Success Criteria:**
+- ✅ Swagger UI is accessible
+- ✅ All endpoints are documented
+- ✅ Request/response schemas are visible
+- ✅ Authentication can be configured in Swagger
+- ✅ Endpoints can be tested from Swagger UI
+
+---
+
+### Checkpoint 5.2: Create Migration Summary Document
+**What to do:**
+- Document what has been migrated
+- Document what remains to be migrated
+- Create README for backend project
+- Document environment setup
+- Document testing procedures
+
+**Verification:**
+1. Review all created documentation
+2. Ensure setup instructions are clear
+3. Test setup instructions on a fresh clone (if possible)
+
+**Success Criteria:**
+- ✅ README.md exists in backend directory
+- ✅ Environment variables documented
+- ✅ Setup instructions are clear
+- ✅ Migration status is documented
+- ✅ Testing procedures documented
+
+---
+
+## Phase 6: Integration & Frontend Connection
+
+### Checkpoint 6.1: Update Frontend API Configuration
 **What to do:**
 - Update `frontend/utils/api.ts`:
   - Change `API_BASE` to point to new NestJS backend: `http://localhost:3001`
@@ -542,7 +596,7 @@ This document outlines the step-by-step migration from Supabase Edge Functions t
 
 ---
 
-### Checkpoint 5.2: End-to-End User Flow Test
+### Checkpoint 6.2: End-to-End User Flow Test
 **What to do:**
 - Perform complete user journey from signup to data entry
 
@@ -582,60 +636,6 @@ This document outlines the step-by-step migration from Supabase Edge Functions t
 - ✅ Search and pagination work in UI
 - ✅ Authentication flow is smooth
 - ✅ No data loss or corruption
-
----
-
-## Phase 6: Documentation & Cleanup
-
-### Checkpoint 6.1: Add API Documentation with Swagger
-**What to do:**
-- Install Swagger: `npm install @nestjs/swagger`
-- Configure Swagger in `main.ts`
-- Add Swagger decorators to all DTOs and controllers
-- Generate API documentation
-
-**Verification:**
-1. Start backend server
-2. Visit `http://localhost:3001/api` (or configured Swagger path)
-3. Should see interactive API documentation
-4. Verify all endpoints are documented:
-   - POST /auth/login
-   - POST /users/signup
-   - GET /positions
-   - POST /positions
-   - GET /transactions
-   - POST /transactions
-5. Test endpoints directly from Swagger UI
-6. Verify authentication works in Swagger (add Bearer token)
-
-**Success Criteria:**
-- ✅ Swagger UI is accessible
-- ✅ All endpoints are documented
-- ✅ Request/response schemas are visible
-- ✅ Authentication can be configured in Swagger
-- ✅ Endpoints can be tested from Swagger UI
-
----
-
-### Checkpoint 6.2: Create Migration Summary Document
-**What to do:**
-- Document what has been migrated
-- Document what remains to be migrated
-- Create README for backend project
-- Document environment setup
-- Document testing procedures
-
-**Verification:**
-1. Review all created documentation
-2. Ensure setup instructions are clear
-3. Test setup instructions on a fresh clone (if possible)
-
-**Success Criteria:**
-- ✅ README.md exists in backend directory
-- ✅ Environment variables documented
-- ✅ Setup instructions are clear
-- ✅ Migration status is documented
-- ✅ Testing procedures documented
 
 ---
 
