@@ -9,6 +9,13 @@ import {
   ParseIntPipe,
   DefaultValuePipe,
 } from '@nestjs/common';
+import {
+  ApiTags,
+  ApiOperation,
+  ApiResponse,
+  ApiBearerAuth,
+  ApiQuery,
+} from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { TransactionsService } from './transactions.service';
 import {
@@ -17,12 +24,48 @@ import {
   TransactionResponseDto,
 } from './dto';
 
+@ApiTags('transactions')
 @Controller('transactions')
 @UseGuards(JwtAuthGuard)
+@ApiBearerAuth('JWT-auth')
 export class TransactionsController {
   constructor(private readonly transactionsService: TransactionsService) {}
 
   @Get()
+  @ApiOperation({
+    summary: 'Get all transactions',
+    description: 'Retrieve paginated list of transactions for authenticated user',
+  })
+  @ApiQuery({
+    name: 'page',
+    required: false,
+    type: Number,
+    description: 'Page number (default: 1)',
+    example: 1,
+  })
+  @ApiQuery({
+    name: 'pageSize',
+    required: false,
+    type: Number,
+    description: 'Number of items per page (default: 50)',
+    example: 50,
+  })
+  @ApiQuery({
+    name: 'search',
+    required: false,
+    type: String,
+    description: 'Search by ticker, type, or remarks',
+    example: 'BUY',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Transactions retrieved successfully',
+    type: PaginatedTransactionsDto,
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized - Invalid or missing token',
+  })
   async findAll(
     @Request() req: any,
     @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number,
@@ -34,6 +77,23 @@ export class TransactionsController {
   }
 
   @Post()
+  @ApiOperation({
+    summary: 'Create transaction',
+    description: 'Create a new transaction for authenticated user',
+  })
+  @ApiResponse({
+    status: 201,
+    description: 'Transaction created successfully',
+    type: TransactionResponseDto,
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Bad request - Invalid input or position not found',
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized - Invalid or missing token',
+  })
   async create(
     @Request() req: any,
     @Body() createTransactionDto: CreateTransactionDto,

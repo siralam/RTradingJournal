@@ -4,6 +4,7 @@ import {
   NestFastifyApplication,
 } from '@nestjs/platform-fastify';
 import { ValidationPipe } from '@nestjs/common';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 
 async function bootstrap() {
@@ -23,9 +24,44 @@ async function bootstrap() {
     }),
   );
 
+  // Swagger Configuration
+  const config = new DocumentBuilder()
+    .setTitle('R Trading Journal API')
+    .setDescription(
+      'API documentation for R Trading Journal - A portfolio tracking and analytics application',
+    )
+    .setVersion('1.0')
+    .addBearerAuth(
+      {
+        type: 'http',
+        scheme: 'bearer',
+        bearerFormat: 'JWT',
+        name: 'JWT',
+        description: 'Enter JWT token',
+        in: 'header',
+      },
+      'JWT-auth',
+    )
+    .addTag('auth', 'Authentication endpoints')
+    .addTag('users', 'User management endpoints')
+    .addTag('positions', 'Position management endpoints')
+    .addTag('transactions', 'Transaction management endpoints')
+    .build();
+
+  const document = SwaggerModule.createDocument(app, config);
+  SwaggerModule.setup('api', app, document, {
+    swaggerOptions: {
+      persistAuthorization: true,
+    },
+  });
+
+  const port = Number(process.env.PORT) || 3000;
   await app.listen({
-    port: Number(process.env.PORT) || 3000,
+    port,
     host: '0.0.0.0',
   });
+
+  console.log(`🚀 Application is running on: http://localhost:${port}`);
+  console.log(`📚 Swagger documentation: http://localhost:${port}/api`);
 }
 bootstrap();

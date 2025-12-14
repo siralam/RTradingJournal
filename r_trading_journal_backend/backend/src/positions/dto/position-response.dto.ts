@@ -1,15 +1,81 @@
+import { ApiProperty } from '@nestjs/swagger';
+
 export class PositionResponseDto {
+  @ApiProperty({
+    description: 'Position unique identifier',
+    example: '507f1f77bcf86cd799439011',
+  })
   id: string;
+
+  @ApiProperty({
+    description: 'User ID who owns this position',
+    example: '507f1f77bcf86cd799439012',
+  })
   userId: string;
+
+  @ApiProperty({
+    description: 'Stock ticker or crypto symbol',
+    example: 'AAPL',
+  })
   ticker: string;
+
+  @ApiProperty({
+    description: 'Type of asset',
+    example: 'STOCK',
+  })
   assetType: string;
+
+  @ApiProperty({
+    description: 'Exchange where the asset is traded',
+    example: 'NASDAQ',
+  })
   exchange: string;
+
+  @ApiProperty({
+    description: 'Position entry date and time',
+    example: '2024-01-15T10:30:00.000Z',
+  })
   entryDate: string;
+
+  @ApiProperty({
+    description: 'Position exit date and time (null if position is still open)',
+    example: '2024-02-15T14:30:00.000Z',
+    nullable: true,
+  })
   exitDate: string | null;
+
+  @ApiProperty({
+    description: 'Initial stop loss price',
+    example: 150.0,
+    nullable: true,
+  })
   initialStopLoss: number | null;
+
+  @ApiProperty({
+    description: 'Current stop loss price',
+    example: 155.0,
+    nullable: true,
+  })
   currentStopLoss: number | null;
+
+  @ApiProperty({
+    description: 'Array of tag names',
+    type: [String],
+    example: ['tech', 'growth'],
+  })
   tags: string[];
+
+  @ApiProperty({
+    description: 'Additional notes or remarks',
+    example: 'Long-term tech position',
+    nullable: true,
+  })
   remarks: string | null;
+
+  @ApiProperty({
+    description: 'Position creation timestamp',
+    example: '2024-01-15T10:30:00.000Z',
+  })
   createdAt: string;
 }
 
