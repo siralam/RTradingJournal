@@ -562,7 +562,7 @@ This document outlines the step-by-step migration from Supabase Edge Functions t
 
 ## Phase 6: Integration & Frontend Connection
 
-### Checkpoint 6.1: Update Frontend API Configuration
+### Checkpoint 6.1: Update Frontend API Configuration ✅ COMPLETED
 **What to do:**
 - Update `frontend/utils/api.ts`:
   - Change `API_BASE` to point to new NestJS backend: `http://localhost:3001`
@@ -593,6 +593,18 @@ This document outlines the step-by-step migration from Supabase Edge Functions t
 - ✅ Transactions CRUD works from UI
 - ✅ Authentication errors are handled properly
 - ✅ No console errors in browser
+
+**Completed Changes:**
+- ✅ Updated `frontend/utils/api.ts` with dual API base URLs (NestJS + Supabase)
+- ✅ Migrated auth endpoints (signup, login) to NestJS
+- ✅ Migrated positions GET/POST to NestJS
+- ✅ Migrated transactions GET/POST to NestJS
+- ✅ Updated `frontend/components/LoginPage.tsx` to use new API
+- ✅ Updated `frontend/App.tsx` for localStorage-based session management
+- ✅ Added CORS configuration to `backend/src/main.ts`
+- ✅ Created `CHECKPOINT_6.1_SUMMARY.md` with detailed documentation
+
+**Date Completed:** 2025-12-15
 
 ---
 

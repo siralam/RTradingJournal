@@ -1,7 +1,11 @@
 import { projectId, publicAnonKey } from './supabase/info'
 import { Transaction, Tag, UserSettings, Cashflow, FXConversion, RecurringFXConversion } from '../types'
 
-const API_BASE = `https://${projectId}.supabase.co/functions/v1/make-server-81051942`
+// NestJS Backend API (migrated endpoints)
+const NESTJS_API_BASE = 'http://localhost:3001'
+
+// Supabase API (legacy endpoints - to be migrated)
+const SUPABASE_API_BASE = `https://${projectId}.supabase.co/functions/v1/make-server-81051942`
 
 let accessToken: string | null = null
 
@@ -20,9 +24,20 @@ function getHeaders() {
   }
 }
 
+function getNestJSHeaders() {
+  return {
+    'Content-Type': 'application/json',
+    'Authorization': `Bearer ${accessToken}`
+  }
+}
+
+// ============================================================================
+// AUTHENTICATION API - Migrated to NestJS
+// ============================================================================
+
 export async function signup(email: string, password: string, name: string) {
   try {
-    const response = await fetch(`${API_BASE}/signup`, {
+    const response = await fetch(`${NESTJS_API_BASE}/users/signup`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password, name })
@@ -32,7 +47,7 @@ export async function signup(email: string, password: string, name: string) {
     
     if (!response.ok) {
       console.error('Signup API error:', data)
-      throw new Error(data.error || 'Signup failed')
+      throw new Error(data.message || data.error || 'Signup failed')
     }
     
     return data
@@ -42,8 +57,34 @@ export async function signup(email: string, password: string, name: string) {
   }
 }
 
+export async function login(email: string, password: string) {
+  try {
+    const response = await fetch(`${NESTJS_API_BASE}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password })
+    })
+    
+    const data = await response.json()
+    
+    if (!response.ok) {
+      console.error('Login API error:', data)
+      throw new Error(data.message || data.error || 'Login failed')
+    }
+    
+    return data
+  } catch (error) {
+    console.error('Login request error:', error)
+    throw error
+  }
+}
+
+// ============================================================================
+// USER SETTINGS API - Still on Supabase (to be migrated)
+// ============================================================================
+
 export async function getUserSettings(): Promise<UserSettings> {
-  const response = await fetch(`${API_BASE}/user/settings`, {
+  const response = await fetch(`${SUPABASE_API_BASE}/user/settings`, {
     headers: getHeaders()
   })
   
@@ -55,7 +96,7 @@ export async function getUserSettings(): Promise<UserSettings> {
 }
 
 export async function updateUserSettings(settings: UserSettings) {
-  const response = await fetch(`${API_BASE}/user/settings`, {
+  const response = await fetch(`${SUPABASE_API_BASE}/user/settings`, {
     method: 'PUT',
     headers: getHeaders(),
     body: JSON.stringify(settings)
@@ -68,9 +109,13 @@ export async function updateUserSettings(settings: UserSettings) {
   return response.json()
 }
 
+// ============================================================================
+// TRANSACTIONS API - Migrated to NestJS (GET/POST only, PUT/DELETE still on Supabase)
+// ============================================================================
+
 export async function getTransactions() {
-  const response = await fetch(`${API_BASE}/transactions?page=1&pageSize=10000`, {
-    headers: getHeaders()
+  const response = await fetch(`${NESTJS_API_BASE}/transactions?page=1&pageSize=10000`, {
+    headers: getNestJSHeaders()
   })
   
   if (!response.ok) {
@@ -84,8 +129,8 @@ export async function getTransactions() {
 
 export async function getTransactionsPaginated(page: number = 1, pageSize: number = 50, search?: string) {
   const searchParam = search ? `&search=${encodeURIComponent(search)}` : ''
-  const response = await fetch(`${API_BASE}/transactions?page=${page}&pageSize=${pageSize}${searchParam}`, {
-    headers: getHeaders()
+  const response = await fetch(`${NESTJS_API_BASE}/transactions?page=${page}&pageSize=${pageSize}${searchParam}`, {
+    headers: getNestJSHeaders()
   })
   
   if (!response.ok) {
@@ -96,9 +141,9 @@ export async function getTransactionsPaginated(page: number = 1, pageSize: numbe
 }
 
 export async function addTransaction(transaction: Omit<Transaction, 'id' | 'createdAt'>): Promise<Transaction> {
-  const response = await fetch(`${API_BASE}/transactions`, {
+  const response = await fetch(`${NESTJS_API_BASE}/transactions`, {
     method: 'POST',
-    headers: getHeaders(),
+    headers: getNestJSHeaders(),
     body: JSON.stringify(transaction)
   })
   
@@ -109,8 +154,9 @@ export async function addTransaction(transaction: Omit<Transaction, 'id' | 'crea
   return response.json()
 }
 
+// Still on Supabase (to be migrated)
 export async function updateTransaction(id: string, transaction: Partial<Transaction>): Promise<Transaction> {
-  const response = await fetch(`${API_BASE}/transactions/${id}`, {
+  const response = await fetch(`${SUPABASE_API_BASE}/transactions/${id}`, {
     method: 'PUT',
     headers: getHeaders(),
     body: JSON.stringify(transaction)
@@ -123,8 +169,9 @@ export async function updateTransaction(id: string, transaction: Partial<Transac
   return response.json()
 }
 
+// Still on Supabase (to be migrated)
 export async function deleteTransaction(id: string) {
-  const response = await fetch(`${API_BASE}/transactions/${id}`, {
+  const response = await fetch(`${SUPABASE_API_BASE}/transactions/${id}`, {
     method: 'DELETE',
     headers: getHeaders()
   })
@@ -136,8 +183,9 @@ export async function deleteTransaction(id: string) {
   return response.json()
 }
 
+// Still on Supabase (to be migrated)
 export async function bulkDeleteTransactions(ids: string[]) {
-  const response = await fetch(`${API_BASE}/transactions/bulk-delete`, {
+  const response = await fetch(`${SUPABASE_API_BASE}/transactions/bulk-delete`, {
     method: 'POST',
     headers: getHeaders(),
     body: JSON.stringify({ ids })
@@ -150,8 +198,12 @@ export async function bulkDeleteTransactions(ids: string[]) {
   return response.json()
 }
 
+// ============================================================================
+// TAGS API - Still on Supabase (to be migrated)
+// ============================================================================
+
 export async function getTags(): Promise<Tag[]> {
-  const response = await fetch(`${API_BASE}/tags`, {
+  const response = await fetch(`${SUPABASE_API_BASE}/tags`, {
     headers: getHeaders()
   })
   
@@ -163,7 +215,7 @@ export async function getTags(): Promise<Tag[]> {
 }
 
 export async function createTag(name: string, color?: string): Promise<Tag> {
-  const response = await fetch(`${API_BASE}/tags`, {
+  const response = await fetch(`${SUPABASE_API_BASE}/tags`, {
     method: 'POST',
     headers: getHeaders(),
     body: JSON.stringify({ name, color })
@@ -177,7 +229,7 @@ export async function createTag(name: string, color?: string): Promise<Tag> {
 }
 
 export async function updateTag(id: string, data: Partial<Tag>): Promise<Tag> {
-  const response = await fetch(`${API_BASE}/tags/${id}`, {
+  const response = await fetch(`${SUPABASE_API_BASE}/tags/${id}`, {
     method: 'PUT',
     headers: getHeaders(),
     body: JSON.stringify(data)
@@ -191,7 +243,7 @@ export async function updateTag(id: string, data: Partial<Tag>): Promise<Tag> {
 }
 
 export async function deleteTag(id: string) {
-  const response = await fetch(`${API_BASE}/tags/${id}`, {
+  const response = await fetch(`${SUPABASE_API_BASE}/tags/${id}`, {
     method: 'DELETE',
     headers: getHeaders()
   })
@@ -203,8 +255,12 @@ export async function deleteTag(id: string) {
   return response.json()
 }
 
+// ============================================================================
+// POSITION TAGS & METADATA (Legacy) - Still on Supabase (to be migrated)
+// ============================================================================
+
 export async function getPositionTags(): Promise<Record<string, string[]>> {
-  const response = await fetch(`${API_BASE}/position-tags`, {
+  const response = await fetch(`${SUPABASE_API_BASE}/position-tags`, {
     headers: getHeaders()
   })
   
@@ -216,7 +272,7 @@ export async function getPositionTags(): Promise<Record<string, string[]>> {
 }
 
 export async function updatePositionTags(ticker: string, tagIds: string[]) {
-  const response = await fetch(`${API_BASE}/position-tags/${ticker}`, {
+  const response = await fetch(`${SUPABASE_API_BASE}/position-tags/${ticker}`, {
     method: 'PUT',
     headers: getHeaders(),
     body: JSON.stringify({ tagIds })
@@ -230,7 +286,7 @@ export async function updatePositionTags(ticker: string, tagIds: string[]) {
 }
 
 export async function getPositionsMetadata(): Promise<Record<string, any>> {
-  const response = await fetch(`${API_BASE}/positions-metadata`, {
+  const response = await fetch(`${SUPABASE_API_BASE}/positions-metadata`, {
     headers: getHeaders()
   })
   
@@ -242,7 +298,7 @@ export async function getPositionsMetadata(): Promise<Record<string, any>> {
 }
 
 export async function updatePositionMetadata(ticker: string, data: any) {
-  const response = await fetch(`${API_BASE}/positions-metadata/${ticker}`, {
+  const response = await fetch(`${SUPABASE_API_BASE}/positions-metadata/${ticker}`, {
     method: 'PUT',
     headers: getHeaders(),
     body: JSON.stringify(data)
@@ -256,12 +312,12 @@ export async function updatePositionMetadata(ticker: string, data: any) {
 }
 
 // ============================================================================
-// POSITIONS API - Positions as first-class entities
+// POSITIONS API - Migrated to NestJS (GET/POST only, PUT/DELETE still on Supabase)
 // ============================================================================
 
 export async function getPositions() {
-  const response = await fetch(`${API_BASE}/positions?page=1&pageSize=10000`, {
-    headers: getHeaders()
+  const response = await fetch(`${NESTJS_API_BASE}/positions?page=1&pageSize=10000`, {
+    headers: getNestJSHeaders()
   })
   
   if (!response.ok) {
@@ -275,8 +331,8 @@ export async function getPositions() {
 
 export async function getPositionsPaginated(page: number = 1, pageSize: number = 50, search?: string) {
   const searchParam = search ? `&search=${encodeURIComponent(search)}` : ''
-  const response = await fetch(`${API_BASE}/positions?page=${page}&pageSize=${pageSize}${searchParam}`, {
-    headers: getHeaders()
+  const response = await fetch(`${NESTJS_API_BASE}/positions?page=${page}&pageSize=${pageSize}${searchParam}`, {
+    headers: getNestJSHeaders()
   })
   
   if (!response.ok) {
@@ -287,9 +343,9 @@ export async function getPositionsPaginated(page: number = 1, pageSize: number =
 }
 
 export async function createPosition(position: any) {
-  const response = await fetch(`${API_BASE}/positions`, {
+  const response = await fetch(`${NESTJS_API_BASE}/positions`, {
     method: 'POST',
-    headers: getHeaders(),
+    headers: getNestJSHeaders(),
     body: JSON.stringify(position)
   })
   
@@ -300,8 +356,9 @@ export async function createPosition(position: any) {
   return response.json()
 }
 
+// Still on Supabase (to be migrated)
 export async function updatePosition(id: string, data: any) {
-  const response = await fetch(`${API_BASE}/positions/${id}`, {
+  const response = await fetch(`${SUPABASE_API_BASE}/positions/${id}`, {
     method: 'PUT',
     headers: getHeaders(),
     body: JSON.stringify(data)
@@ -314,8 +371,9 @@ export async function updatePosition(id: string, data: any) {
   return response.json()
 }
 
+// Still on Supabase (to be migrated)
 export async function deletePosition(id: string) {
-  const response = await fetch(`${API_BASE}/positions/${id}`, {
+  const response = await fetch(`${SUPABASE_API_BASE}/positions/${id}`, {
     method: 'DELETE',
     headers: getHeaders()
   })
@@ -327,8 +385,9 @@ export async function deletePosition(id: string) {
   return response.json()
 }
 
+// Still on Supabase (to be migrated)
 export async function bulkDeletePositions(ids: string[]) {
-  const response = await fetch(`${API_BASE}/positions/bulk-delete`, {
+  const response = await fetch(`${SUPABASE_API_BASE}/positions/bulk-delete`, {
     method: 'POST',
     headers: getHeaders(),
     body: JSON.stringify({ ids })
@@ -341,8 +400,12 @@ export async function bulkDeletePositions(ids: string[]) {
   return response.json()
 }
 
+// ============================================================================
+// CASHFLOWS API - Still on Supabase (to be migrated)
+// ============================================================================
+
 export async function getCashflows(): Promise<Cashflow[]> {
-  const response = await fetch(`${API_BASE}/cashflows?page=1&pageSize=10000`, {
+  const response = await fetch(`${SUPABASE_API_BASE}/cashflows?page=1&pageSize=10000`, {
     headers: getHeaders()
   })
   
@@ -356,7 +419,7 @@ export async function getCashflows(): Promise<Cashflow[]> {
 }
 
 export async function getCashflowsPaginated(page: number = 1, pageSize: number = 50) {
-  const response = await fetch(`${API_BASE}/cashflows?page=${page}&pageSize=${pageSize}`, {
+  const response = await fetch(`${SUPABASE_API_BASE}/cashflows?page=${page}&pageSize=${pageSize}`, {
     headers: getHeaders()
   })
   
@@ -368,7 +431,7 @@ export async function getCashflowsPaginated(page: number = 1, pageSize: number =
 }
 
 export async function addCashflow(cashflow: Omit<Cashflow, 'id' | 'createdAt'>): Promise<Cashflow> {
-  const response = await fetch(`${API_BASE}/cashflows`, {
+  const response = await fetch(`${SUPABASE_API_BASE}/cashflows`, {
     method: 'POST',
     headers: getHeaders(),
     body: JSON.stringify(cashflow)
@@ -382,7 +445,7 @@ export async function addCashflow(cashflow: Omit<Cashflow, 'id' | 'createdAt'>):
 }
 
 export async function updateCashflow(id: string, cashflow: Partial<Cashflow>): Promise<Cashflow> {
-  const response = await fetch(`${API_BASE}/cashflows/${id}`, {
+  const response = await fetch(`${SUPABASE_API_BASE}/cashflows/${id}`, {
     method: 'PUT',
     headers: getHeaders(),
     body: JSON.stringify(cashflow)
@@ -396,7 +459,7 @@ export async function updateCashflow(id: string, cashflow: Partial<Cashflow>): P
 }
 
 export async function deleteCashflow(id: string) {
-  const response = await fetch(`${API_BASE}/cashflows/${id}`, {
+  const response = await fetch(`${SUPABASE_API_BASE}/cashflows/${id}`, {
     method: 'DELETE',
     headers: getHeaders()
   })
@@ -409,7 +472,7 @@ export async function deleteCashflow(id: string) {
 }
 
 export async function bulkDeleteCashflows(ids: string[]) {
-  const response = await fetch(`${API_BASE}/cashflows/bulk-delete`, {
+  const response = await fetch(`${SUPABASE_API_BASE}/cashflows/bulk-delete`, {
     method: 'POST',
     headers: getHeaders(),
     body: JSON.stringify({ ids })
@@ -422,9 +485,12 @@ export async function bulkDeleteCashflows(ids: string[]) {
   return response.json()
 }
 
-// Recurring cashflow API functions
+// ============================================================================
+// RECURRING CASHFLOWS API - Still on Supabase (to be migrated)
+// ============================================================================
+
 export async function getRecurringCashflows(): Promise<any[]> {
-  const response = await fetch(`${API_BASE}/recurring-cashflows`, {
+  const response = await fetch(`${SUPABASE_API_BASE}/recurring-cashflows`, {
     headers: getHeaders()
   })
   
@@ -436,7 +502,7 @@ export async function getRecurringCashflows(): Promise<any[]> {
 }
 
 export async function addRecurringCashflow(recurring: any): Promise<any> {
-  const response = await fetch(`${API_BASE}/recurring-cashflows`, {
+  const response = await fetch(`${SUPABASE_API_BASE}/recurring-cashflows`, {
     method: 'POST',
     headers: getHeaders(),
     body: JSON.stringify(recurring)
@@ -450,7 +516,7 @@ export async function addRecurringCashflow(recurring: any): Promise<any> {
 }
 
 export async function updateRecurringCashflow(id: string, recurring: any): Promise<any> {
-  const response = await fetch(`${API_BASE}/recurring-cashflows/${id}`, {
+  const response = await fetch(`${SUPABASE_API_BASE}/recurring-cashflows/${id}`, {
     method: 'PUT',
     headers: getHeaders(),
     body: JSON.stringify(recurring)
@@ -464,7 +530,7 @@ export async function updateRecurringCashflow(id: string, recurring: any): Promi
 }
 
 export async function deleteRecurringCashflow(id: string) {
-  const response = await fetch(`${API_BASE}/recurring-cashflows/${id}`, {
+  const response = await fetch(`${SUPABASE_API_BASE}/recurring-cashflows/${id}`, {
     method: 'DELETE',
     headers: getHeaders()
   })
@@ -477,7 +543,7 @@ export async function deleteRecurringCashflow(id: string) {
 }
 
 export async function regenerateRecurringCashflows(): Promise<any> {
-  const response = await fetch(`${API_BASE}/recurring-cashflows/regenerate`, {
+  const response = await fetch(`${SUPABASE_API_BASE}/recurring-cashflows/regenerate`, {
     method: 'POST',
     headers: getHeaders()
   })
@@ -489,9 +555,12 @@ export async function regenerateRecurringCashflows(): Promise<any> {
   return response.json()
 }
 
-// FX Conversion API functions
+// ============================================================================
+// FX CONVERSIONS API - Still on Supabase (to be migrated)
+// ============================================================================
+
 export async function getFXConversions(): Promise<FXConversion[]> {
-  const response = await fetch(`${API_BASE}/fx-conversions?page=1&pageSize=10000`, {
+  const response = await fetch(`${SUPABASE_API_BASE}/fx-conversions?page=1&pageSize=10000`, {
     headers: getHeaders()
   })
   
@@ -505,7 +574,7 @@ export async function getFXConversions(): Promise<FXConversion[]> {
 }
 
 export async function getFXConversionsPaginated(page: number = 1, pageSize: number = 50) {
-  const response = await fetch(`${API_BASE}/fx-conversions?page=${page}&pageSize=${pageSize}`, {
+  const response = await fetch(`${SUPABASE_API_BASE}/fx-conversions?page=${page}&pageSize=${pageSize}`, {
     headers: getHeaders()
   })
   
@@ -517,7 +586,7 @@ export async function getFXConversionsPaginated(page: number = 1, pageSize: numb
 }
 
 export async function addFXConversion(fxConversion: Omit<FXConversion, 'id' | 'createdAt'>): Promise<FXConversion> {
-  const response = await fetch(`${API_BASE}/fx-conversions`, {
+  const response = await fetch(`${SUPABASE_API_BASE}/fx-conversions`, {
     method: 'POST',
     headers: getHeaders(),
     body: JSON.stringify(fxConversion)
@@ -531,7 +600,7 @@ export async function addFXConversion(fxConversion: Omit<FXConversion, 'id' | 'c
 }
 
 export async function updateFXConversion(id: string, fxConversion: Partial<FXConversion>): Promise<FXConversion> {
-  const response = await fetch(`${API_BASE}/fx-conversions/${id}`, {
+  const response = await fetch(`${SUPABASE_API_BASE}/fx-conversions/${id}`, {
     method: 'PUT',
     headers: getHeaders(),
     body: JSON.stringify(fxConversion)
@@ -545,7 +614,7 @@ export async function updateFXConversion(id: string, fxConversion: Partial<FXCon
 }
 
 export async function deleteFXConversion(id: string) {
-  const response = await fetch(`${API_BASE}/fx-conversions/${id}`, {
+  const response = await fetch(`${SUPABASE_API_BASE}/fx-conversions/${id}`, {
     method: 'DELETE',
     headers: getHeaders()
   })
@@ -558,7 +627,7 @@ export async function deleteFXConversion(id: string) {
 }
 
 export async function bulkDeleteFXConversions(ids: string[]) {
-  const response = await fetch(`${API_BASE}/fx-conversions/bulk-delete`, {
+  const response = await fetch(`${SUPABASE_API_BASE}/fx-conversions/bulk-delete`, {
     method: 'POST',
     headers: getHeaders(),
     body: JSON.stringify({ ids })
@@ -571,9 +640,12 @@ export async function bulkDeleteFXConversions(ids: string[]) {
   return response.json()
 }
 
-// Recurring FX Conversion API functions
+// ============================================================================
+// RECURRING FX CONVERSIONS API - Still on Supabase (to be migrated)
+// ============================================================================
+
 export async function getRecurringFXConversions(): Promise<RecurringFXConversion[]> {
-  const response = await fetch(`${API_BASE}/recurring-fx-conversions`, {
+  const response = await fetch(`${SUPABASE_API_BASE}/recurring-fx-conversions`, {
     headers: getHeaders()
   })
   
@@ -585,7 +657,7 @@ export async function getRecurringFXConversions(): Promise<RecurringFXConversion
 }
 
 export async function addRecurringFXConversion(recurring: any): Promise<any> {
-  const response = await fetch(`${API_BASE}/recurring-fx-conversions`, {
+  const response = await fetch(`${SUPABASE_API_BASE}/recurring-fx-conversions`, {
     method: 'POST',
     headers: getHeaders(),
     body: JSON.stringify(recurring)
@@ -599,7 +671,7 @@ export async function addRecurringFXConversion(recurring: any): Promise<any> {
 }
 
 export async function updateRecurringFXConversion(id: string, recurring: any): Promise<any> {
-  const response = await fetch(`${API_BASE}/recurring-fx-conversions/${id}`, {
+  const response = await fetch(`${SUPABASE_API_BASE}/recurring-fx-conversions/${id}`, {
     method: 'PUT',
     headers: getHeaders(),
     body: JSON.stringify(recurring)
@@ -613,7 +685,7 @@ export async function updateRecurringFXConversion(id: string, recurring: any): P
 }
 
 export async function deleteRecurringFXConversion(id: string) {
-  const response = await fetch(`${API_BASE}/recurring-fx-conversions/${id}`, {
+  const response = await fetch(`${SUPABASE_API_BASE}/recurring-fx-conversions/${id}`, {
     method: 'DELETE',
     headers: getHeaders()
   })
@@ -626,7 +698,7 @@ export async function deleteRecurringFXConversion(id: string) {
 }
 
 export async function regenerateRecurringFXConversions(): Promise<any> {
-  const response = await fetch(`${API_BASE}/recurring-fx-conversions/regenerate`, {
+  const response = await fetch(`${SUPABASE_API_BASE}/recurring-fx-conversions/regenerate`, {
     method: 'POST',
     headers: getHeaders()
   })

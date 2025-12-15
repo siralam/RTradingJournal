@@ -19,9 +19,6 @@ import { Transaction, Tag, Position, PortfolioMetrics, DateFilter, UserSettings,
 import * as api from './utils/api'
 import { calculatePositions, calculatePortfolioMetrics, filterTransactionsByDate } from './utils/calculations'
 import { getBatchPrices } from './utils/marketData'
-import { getSupabaseClient } from './utils/supabase/client'
-
-const supabase = getSupabaseClient()
 
 function AppContent() {
   const [accessToken, setAccessToken] = useState<string | null>(null)
@@ -81,10 +78,11 @@ function AppContent() {
 
   const checkSession = async () => {
     try {
-      const { data: { session } } = await supabase.auth.getSession()
-      if (session?.access_token) {
-        api.setAccessToken(session.access_token)
-        setAccessToken(session.access_token)
+      // Check localStorage for existing token
+      const storedToken = localStorage.getItem('accessToken')
+      if (storedToken) {
+        api.setAccessToken(storedToken)
+        setAccessToken(storedToken)
       }
     } catch (error) {
       console.error('Error checking session:', error)
@@ -94,11 +92,14 @@ function AppContent() {
   }
 
   const handleLogin = (token: string) => {
+    // Store token in localStorage for persistence
+    localStorage.setItem('accessToken', token)
     setAccessToken(token)
   }
 
   const handleLogout = async () => {
-    await supabase.auth.signOut()
+    // Clear token from localStorage
+    localStorage.removeItem('accessToken')
     api.setAccessToken(null)
     setAccessToken(null)
     setTransactions([])

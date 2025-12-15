@@ -1,14 +1,11 @@
 import { useState } from 'react'
-import { setAccessToken } from '../utils/api'
-import { getSupabaseClient } from '../utils/supabase/client'
+import { setAccessToken, signup as apiSignup, login as apiLogin } from '../utils/api'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
 import { Label } from './ui/label'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './ui/tabs'
 import { TrendingUp } from 'lucide-react'
-
-const supabase = getSupabaseClient()
 
 interface LoginPageProps {
   onLogin: (accessToken: string) => void
@@ -35,18 +32,13 @@ export function LoginPage({ onLogin }: LoginPageProps) {
     setSuccessMessage('')
     
     try {
-      const { data, error: signInError } = await supabase.auth.signInWithPassword({
-        email: signInEmail,
-        password: signInPassword
-      })
+      const data = await apiLogin(signInEmail, signInPassword)
       
-      if (signInError) {
-        throw signInError
-      }
-      
-      if (data.session?.access_token) {
-        setAccessToken(data.session.access_token)
-        onLogin(data.session.access_token)
+      if (data.accessToken) {
+        setAccessToken(data.accessToken)
+        onLogin(data.accessToken)
+      } else {
+        throw new Error('No access token received')
       }
     } catch (err: any) {
       console.error('Sign in error:', err)
@@ -68,41 +60,27 @@ export function LoginPage({ onLogin }: LoginPageProps) {
         throw new Error('Password must be at least 6 characters long')
       }
       
-      // Sign up directly with Supabase client
+      // Sign up with NestJS backend
       console.log('Creating user account for:', signUpEmail)
-      const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
-        email: signUpEmail,
-        password: signUpPassword,
-        options: {
-          data: {
-            name: signUpName
-          }
-          // Note: emailRedirectTo removed - Supabase will use the Site URL configured in the dashboard
-          // To set the correct domain, go to: Supabase Dashboard → Authentication → URL Configuration → Site URL
-        }
-      })
+      const userData = await apiSignup(signUpEmail, signUpPassword, signUpName)
       
-      if (signUpError) {
-        console.error('Signup error:', signUpError)
-        throw new Error(signUpError.message || 'Failed to create account')
-      }
-      
-      if (!signUpData.user) {
+      if (!userData || !userData.id) {
         throw new Error('Account creation failed. Please try again.')
       }
       
-      console.log('User created successfully:', signUpData.user.id)
+      console.log('User created successfully:', userData.id)
       
-      // Check if we have an active session (email confirmation is disabled)
-      if (signUpData.session?.access_token) {
-        console.log('User automatically signed in with session')
-        setAccessToken(signUpData.session.access_token)
-        onLogin(signUpData.session.access_token)
+      // After successful signup, automatically log in
+      const loginData = await apiLogin(signUpEmail, signUpPassword)
+      
+      if (loginData.accessToken) {
+        console.log('User automatically signed in after signup')
+        setAccessToken(loginData.accessToken)
+        onLogin(loginData.accessToken)
       } else {
-        // No session - email confirmation is required
-        console.log('No session after signup - email confirmation is required')
+        // Signup successful but login failed - show success message
         setSuccessMessage(
-          '🎉 Account created successfully! Please check your email inbox and click the confirmation link to activate your account. After confirming, you can sign in.'
+          '🎉 Account created successfully! Please sign in with your credentials.'
         )
         // Clear the form
         setSignUpEmail('')
@@ -123,17 +101,11 @@ export function LoginPage({ onLogin }: LoginPageProps) {
     setSuccessMessage('')
     
     try {
-      // Do not forget to complete setup at https://supabase.com/docs/guides/auth/social-login/auth-google
-      const { data, error: oauthError } = await supabase.auth.signInWithOAuth({
-        provider: 'google'
-      })
-      
-      if (oauthError) {
-        throw oauthError
-      }
+      // Google OAuth not yet implemented in NestJS backend
+      throw new Error('Google sign-in is not yet available. Please use email/password authentication.')
     } catch (err: any) {
       console.error('Google sign in error:', err)
-      setError(err.message || 'Failed to sign in with Google. Please ensure Google OAuth is configured in Supabase.')
+      setError(err.message || 'Failed to sign in with Google.')
     } finally {
       setIsLoading(false)
     }
@@ -290,17 +262,9 @@ export function LoginPage({ onLogin }: LoginPageProps) {
             <strong>Setup Notes:</strong>
           </p>
           <p className="text-center text-xs text-gray-500">
-            • Set your Site URL: Supabase Dashboard → Authentication → URL Configuration → Site URL (use your app's domain, not localhost)<br/>
-            • To disable email confirmation: Supabase Dashboard → Authentication → Email Auth → Enable email confirmations (toggle off)<br/>
-            • To enable Google sign-in, configure OAuth at{' '}
-            <a
-              href="https://supabase.com/docs/guides/auth/social-login/auth-google"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-primary hover:underline"
-            >
-              Supabase Docs
-            </a>
+            • Backend API: NestJS server running on localhost:3001<br/>
+            • Make sure the backend server is running before signing in<br/>
+            • Google sign-in will be available in a future update
           </p>
         </div>
       </div>
