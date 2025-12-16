@@ -1,0 +1,127 @@
+import { IsString, IsNumber, IsOptional, IsArray, IsDateString, IsIn, IsBoolean, IsInt, Min } from 'class-validator';
+import { ApiProperty } from '@nestjs/swagger';
+
+export class CreateRecurringFXConversionDto {
+  @ApiProperty({
+    description: 'Source currency code',
+    example: 'USD',
+  })
+  @IsString()
+  fromCurrency: string;
+
+  @ApiProperty({
+    description: 'Amount in source currency',
+    example: 1000.00,
+  })
+  @IsNumber()
+  fromAmount: number;
+
+  @ApiProperty({
+    description: 'Target currency code',
+    example: 'EUR',
+  })
+  @IsString()
+  toCurrency: string;
+
+  @ApiProperty({
+    description: 'Amount in target currency',
+    example: 920.50,
+  })
+  @IsNumber()
+  toAmount: number;
+
+  @ApiProperty({
+    description: 'Currency code for transaction cost',
+    example: 'USD',
+  })
+  @IsString()
+  transactionCostCurrency: string;
+
+  @ApiProperty({
+    description: 'Transaction cost amount',
+    example: 5.00,
+  })
+  @IsNumber()
+  transactionCost: number;
+
+  @ApiProperty({
+    description: 'Optional remarks',
+    example: 'Monthly currency exchange',
+    required: false,
+  })
+  @IsOptional()
+  @IsString()
+  remarks?: string;
+
+  @ApiProperty({
+    description: 'Array of tag IDs',
+    example: ['tag1', 'tag2'],
+    required: false,
+  })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  tags?: string[];
+
+  @ApiProperty({
+    description: 'Frequency of recurrence',
+    example: 'MONTHLY',
+    enum: ['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'],
+  })
+  @IsString()
+  @IsIn(['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'])
+  frequency: string;
+
+  @ApiProperty({
+    description: 'Interval for recurrence (e.g., 1 for every month, 2 for every 2 months)',
+    example: 1,
+  })
+  @IsInt()
+  @Min(1)
+  interval: number;
+
+  @ApiProperty({
+    description: 'Start date for the recurring FX conversion',
+    example: '2024-01-01T00:00:00.000Z',
+  })
+  @IsDateString()
+  startDate: string;
+
+  @ApiProperty({
+    description: 'End type for the recurring FX conversion',
+    example: 'NEVER',
+    enum: ['NEVER', 'AFTER_COUNT', 'ON_DATE'],
+  })
+  @IsString()
+  @IsIn(['NEVER', 'AFTER_COUNT', 'ON_DATE'])
+  endType: string;
+
+  @ApiProperty({
+    description: 'Number of occurrences (required if endType is AFTER_COUNT)',
+    example: 12,
+    required: false,
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  endCount?: number;
+
+  @ApiProperty({
+    description: 'End date (required if endType is ON_DATE)',
+    example: '2024-12-31T23:59:59.999Z',
+    required: false,
+  })
+  @IsOptional()
+  @IsDateString()
+  endDate?: string;
+
+  @ApiProperty({
+    description: 'Whether the recurring FX conversion is active',
+    example: true,
+    required: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
+}
+

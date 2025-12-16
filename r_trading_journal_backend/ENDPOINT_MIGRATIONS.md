@@ -243,13 +243,13 @@ npx prisma db push
 - [ ] DELETE /recurring-cashflows/:id
 - [ ] POST /recurring-cashflows/regenerate
 
-### Priority 5: FX Conversions Module
-- [ ] Full CRUD (GET, POST, PUT, DELETE, bulk-delete)
-- [ ] GET /recurring-fx-conversions
-- [ ] POST /recurring-fx-conversions
-- [ ] PUT /recurring-fx-conversions/:id
-- [ ] DELETE /recurring-fx-conversions/:id
-- [ ] POST /recurring-fx-conversions/regenerate
+### Priority 5: FX Conversions Module ✅ COMPLETED
+- [x] Full CRUD (GET, POST, PUT, DELETE, bulk-delete)
+- [x] GET /recurring-fx-conversions
+- [x] POST /recurring-fx-conversions
+- [x] PUT /recurring-fx-conversions/:id
+- [x] DELETE /recurring-fx-conversions/:id
+- [x] POST /recurring-fx-conversions/regenerate
 
 ### Priority 6: Legacy Endpoints (Consider Deprecating)
 - [ ] GET /position-tags

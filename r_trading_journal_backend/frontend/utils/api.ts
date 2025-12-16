@@ -558,12 +558,12 @@ export async function regenerateRecurringCashflows(): Promise<any> {
 }
 
 // ============================================================================
-// FX CONVERSIONS API - Still on Supabase (to be migrated)
+// FX CONVERSIONS API - Migrated to NestJS
 // ============================================================================
 
 export async function getFXConversions(): Promise<FXConversion[]> {
-  const response = await fetch(`${SUPABASE_API_BASE}/fx-conversions?page=1&pageSize=10000`, {
-    headers: getHeaders()
+  const response = await fetch(`${NESTJS_API_BASE}/fx-conversions?page=1&pageSize=10000`, {
+    headers: getNestJSHeaders()
   })
   
   if (!response.ok) {
@@ -576,8 +576,8 @@ export async function getFXConversions(): Promise<FXConversion[]> {
 }
 
 export async function getFXConversionsPaginated(page: number = 1, pageSize: number = 50) {
-  const response = await fetch(`${SUPABASE_API_BASE}/fx-conversions?page=${page}&pageSize=${pageSize}`, {
-    headers: getHeaders()
+  const response = await fetch(`${NESTJS_API_BASE}/fx-conversions?page=${page}&pageSize=${pageSize}`, {
+    headers: getNestJSHeaders()
   })
   
   if (!response.ok) {
@@ -588,9 +588,9 @@ export async function getFXConversionsPaginated(page: number = 1, pageSize: numb
 }
 
 export async function addFXConversion(fxConversion: Omit<FXConversion, 'id' | 'createdAt'>): Promise<FXConversion> {
-  const response = await fetch(`${SUPABASE_API_BASE}/fx-conversions`, {
+  const response = await fetch(`${NESTJS_API_BASE}/fx-conversions`, {
     method: 'POST',
-    headers: getHeaders(),
+    headers: getNestJSHeaders(),
     body: JSON.stringify(fxConversion)
   })
   
@@ -602,9 +602,9 @@ export async function addFXConversion(fxConversion: Omit<FXConversion, 'id' | 'c
 }
 
 export async function updateFXConversion(id: string, fxConversion: Partial<FXConversion>): Promise<FXConversion> {
-  const response = await fetch(`${SUPABASE_API_BASE}/fx-conversions/${id}`, {
+  const response = await fetch(`${NESTJS_API_BASE}/fx-conversions/${id}`, {
     method: 'PUT',
-    headers: getHeaders(),
+    headers: getNestJSHeaders(),
     body: JSON.stringify(fxConversion)
   })
   
@@ -616,9 +616,9 @@ export async function updateFXConversion(id: string, fxConversion: Partial<FXCon
 }
 
 export async function deleteFXConversion(id: string) {
-  const response = await fetch(`${SUPABASE_API_BASE}/fx-conversions/${id}`, {
+  const response = await fetch(`${NESTJS_API_BASE}/fx-conversions/${id}`, {
     method: 'DELETE',
-    headers: getHeaders()
+    headers: getNestJSHeaders()
   })
   
   if (!response.ok) {
@@ -629,9 +629,9 @@ export async function deleteFXConversion(id: string) {
 }
 
 export async function bulkDeleteFXConversions(ids: string[]) {
-  const response = await fetch(`${SUPABASE_API_BASE}/fx-conversions/bulk-delete`, {
+  const response = await fetch(`${NESTJS_API_BASE}/fx-conversions/bulk-delete`, {
     method: 'POST',
-    headers: getHeaders(),
+    headers: getNestJSHeaders(),
     body: JSON.stringify({ ids })
   })
   
@@ -643,12 +643,12 @@ export async function bulkDeleteFXConversions(ids: string[]) {
 }
 
 // ============================================================================
-// RECURRING FX CONVERSIONS API - Still on Supabase (to be migrated)
+// RECURRING FX CONVERSIONS API - Migrated to NestJS
 // ============================================================================
 
 export async function getRecurringFXConversions(): Promise<RecurringFXConversion[]> {
-  const response = await fetch(`${SUPABASE_API_BASE}/recurring-fx-conversions`, {
-    headers: getHeaders()
+  const response = await fetch(`${NESTJS_API_BASE}/recurring-fx-conversions`, {
+    headers: getNestJSHeaders()
   })
   
   if (!response.ok) {
@@ -659,9 +659,9 @@ export async function getRecurringFXConversions(): Promise<RecurringFXConversion
 }
 
 export async function addRecurringFXConversion(recurring: any): Promise<any> {
-  const response = await fetch(`${SUPABASE_API_BASE}/recurring-fx-conversions`, {
+  const response = await fetch(`${NESTJS_API_BASE}/recurring-fx-conversions`, {
     method: 'POST',
-    headers: getHeaders(),
+    headers: getNestJSHeaders(),
     body: JSON.stringify(recurring)
   })
   
@@ -673,9 +673,9 @@ export async function addRecurringFXConversion(recurring: any): Promise<any> {
 }
 
 export async function updateRecurringFXConversion(id: string, recurring: any): Promise<any> {
-  const response = await fetch(`${SUPABASE_API_BASE}/recurring-fx-conversions/${id}`, {
+  const response = await fetch(`${NESTJS_API_BASE}/recurring-fx-conversions/${id}`, {
     method: 'PUT',
-    headers: getHeaders(),
+    headers: getNestJSHeaders(),
     body: JSON.stringify(recurring)
   })
   
@@ -687,9 +687,9 @@ export async function updateRecurringFXConversion(id: string, recurring: any): P
 }
 
 export async function deleteRecurringFXConversion(id: string) {
-  const response = await fetch(`${SUPABASE_API_BASE}/recurring-fx-conversions/${id}`, {
+  const response = await fetch(`${NESTJS_API_BASE}/recurring-fx-conversions/${id}`, {
     method: 'DELETE',
-    headers: getHeaders()
+    headers: getNestJSHeaders()
   })
   
   if (!response.ok) {
@@ -700,9 +700,9 @@ export async function deleteRecurringFXConversion(id: string) {
 }
 
 export async function regenerateRecurringFXConversions(): Promise<any> {
-  const response = await fetch(`${SUPABASE_API_BASE}/recurring-fx-conversions/regenerate`, {
+  const response = await fetch(`${NESTJS_API_BASE}/recurring-fx-conversions/regenerate`, {
     method: 'POST',
-    headers: getHeaders()
+    headers: getNestJSHeaders()
   })
   
   if (!response.ok) {

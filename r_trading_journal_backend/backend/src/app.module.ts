@@ -11,6 +11,8 @@ import { TagsModule } from './tags/tags.module';
 import { UserSettingsModule } from './user-settings/user-settings.module';
 import { CashflowsModule } from './cashflows/cashflows.module';
 import { RecurringCashflowsModule } from './recurring-cashflows/recurring-cashflows.module';
+import { FxConversionsModule } from './fx-conversions/fx-conversions.module';
+import { RecurringFxConversionsModule } from './recurring-fx-conversions/recurring-fx-conversions.module';
 
 @Module({
   imports: [
@@ -26,6 +28,8 @@ import { RecurringCashflowsModule } from './recurring-cashflows/recurring-cashfl
     UserSettingsModule,
     CashflowsModule,
     RecurringCashflowsModule,
+    FxConversionsModule,
+    RecurringFxConversionsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

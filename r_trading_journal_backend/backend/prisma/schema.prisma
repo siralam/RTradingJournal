@@ -21,6 +21,8 @@ model User {
   tags      Tag[]
   cashflows Cashflow[]
   recurringCashflows RecurringCashflow[]
+  fxConversions FXConversion[]
+  recurringFXConversions RecurringFXConversion[]
 }
 
 model UserSettings {
@@ -127,4 +129,54 @@ model RecurringCashflow {
 
   @@index([userId])
   @@map("recurring_cashflows")
+}
+
+model FXConversion {
+  id                        String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId                    String   @db.ObjectId
+  date                      DateTime
+  fromCurrency              String
+  fromAmount                Float
+  toCurrency                String
+  toAmount                  Float
+  transactionCostCurrency   String
+  transactionCost           Float
+  remarks                   String?
+  tags                      String[]
+  recurringFXConversionId   String?  @db.ObjectId
+  createdAt                 DateTime @default(now())
+
+  user                      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([recurringFXConversionId])
+  @@map("fx_conversions")
+}
+
+model RecurringFXConversion {
+  id                        String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId                    String   @db.ObjectId
+  fromCurrency              String
+  fromAmount                Float
+  toCurrency                String
+  toAmount                  Float
+  transactionCostCurrency   String
+  transactionCost           Float
+  remarks                   String?
+  tags                      String[]
+  frequency                 String
+  interval                  Int
+  startDate                 DateTime
+  endType                   String
+  endCount                  Int?
+  endDate                   DateTime?
+  isActive                  Boolean  @default(true)
+  lastGeneratedDate         DateTime?
+  createdAt                 DateTime @default(now())
+  updatedAt                 DateTime @updatedAt
+
+  user                      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("recurring_fx_conversions")
 }
