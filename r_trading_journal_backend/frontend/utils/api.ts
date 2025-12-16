@@ -80,12 +80,12 @@ export async function login(email: string, password: string) {
 }
 
 // ============================================================================
-// USER SETTINGS API - Still on Supabase (to be migrated)
+// USER SETTINGS API - Migrated to NestJS
 // ============================================================================
 
 export async function getUserSettings(): Promise<UserSettings> {
-  const response = await fetch(`${SUPABASE_API_BASE}/user/settings`, {
-    headers: getHeaders()
+  const response = await fetch(`${NESTJS_API_BASE}/user/settings`, {
+    headers: getNestJSHeaders()
   })
   
   if (!response.ok) {
@@ -96,9 +96,9 @@ export async function getUserSettings(): Promise<UserSettings> {
 }
 
 export async function updateUserSettings(settings: UserSettings) {
-  const response = await fetch(`${SUPABASE_API_BASE}/user/settings`, {
+  const response = await fetch(`${NESTJS_API_BASE}/user/settings`, {
     method: 'PUT',
-    headers: getHeaders(),
+    headers: getNestJSHeaders(),
     body: JSON.stringify(settings)
   })
   

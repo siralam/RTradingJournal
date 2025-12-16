@@ -8,6 +8,7 @@ import { AuthModule } from './auth/auth.module';
 import { PositionsModule } from './positions/positions.module';
 import { TransactionsModule } from './transactions/transactions.module';
 import { TagsModule } from './tags/tags.module';
+import { UserSettingsModule } from './user-settings/user-settings.module';
 
 @Module({
   imports: [
@@ -20,6 +21,7 @@ import { TagsModule } from './tags/tags.module';
     PositionsModule,
     TransactionsModule,
     TagsModule,
+    UserSettingsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

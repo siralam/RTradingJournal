@@ -231,9 +231,9 @@ npx prisma db push
 - [x] PUT /tags/:id
 - [x] DELETE /tags/:id
 
-### Priority 3: User Settings Module
-- [ ] GET /user/settings
-- [ ] PUT /user/settings
+### Priority 3: User Settings Module ✅ COMPLETED
+- [x] GET /user/settings
+- [x] PUT /user/settings
 
 ### Priority 4: Cashflows Module
 - [ ] Full CRUD (GET, POST, PUT, DELETE, bulk-delete)
