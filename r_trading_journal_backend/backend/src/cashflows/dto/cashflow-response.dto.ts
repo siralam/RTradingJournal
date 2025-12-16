@@ -1,0 +1,67 @@
+import { ApiProperty } from '@nestjs/swagger';
+
+export class CashflowResponseDto {
+  @ApiProperty({
+    description: 'Cashflow ID',
+    example: '507f1f77bcf86cd799439011',
+  })
+  id: string;
+
+  @ApiProperty({
+    description: 'User ID',
+    example: '507f1f77bcf86cd799439012',
+  })
+  userId: string;
+
+  @ApiProperty({
+    description: 'Type of cashflow',
+    example: 'DEPOSIT',
+    enum: ['DEPOSIT', 'WITHDRAWAL', 'COST', 'PROFIT'],
+  })
+  type: string;
+
+  @ApiProperty({
+    description: 'Date of the cashflow',
+    example: '2024-01-15T10:30:00.000Z',
+  })
+  date: string;
+
+  @ApiProperty({
+    description: 'Currency code',
+    example: 'USD',
+  })
+  currency: string;
+
+  @ApiProperty({
+    description: 'Amount of the cashflow',
+    example: 1000.50,
+  })
+  amount: number;
+
+  @ApiProperty({
+    description: 'Optional remarks',
+    example: 'Monthly salary deposit',
+    nullable: true,
+  })
+  remarks: string | null;
+
+  @ApiProperty({
+    description: 'Array of tag IDs',
+    example: ['tag1', 'tag2'],
+  })
+  tags: string[];
+
+  @ApiProperty({
+    description: 'ID of the recurring cashflow that generated this (if applicable)',
+    example: '507f1f77bcf86cd799439011',
+    nullable: true,
+  })
+  recurringCashflowId: string | null;
+
+  @ApiProperty({
+    description: 'Creation timestamp',
+    example: '2024-01-15T10:30:00.000Z',
+  })
+  createdAt: string;
+}
+

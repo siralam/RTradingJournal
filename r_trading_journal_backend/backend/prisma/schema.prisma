@@ -19,6 +19,8 @@ model User {
   positions Position[]
   transactions Transaction[]
   tags      Tag[]
+  cashflows Cashflow[]
+  recurringCashflows RecurringCashflow[]
 }
 
 model UserSettings {
@@ -81,4 +83,48 @@ model Tag {
 
   @@index([userId])
   @@map("tags")
+}
+
+model Cashflow {
+  id                    String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId                String   @db.ObjectId
+  type                  String
+  date                  DateTime
+  currency              String
+  amount                Float
+  remarks               String?
+  tags                  String[]
+  recurringCashflowId   String?  @db.ObjectId
+  createdAt             DateTime @default(now())
+
+  user                  User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([recurringCashflowId])
+  @@map("cashflows")
+}
+
+model RecurringCashflow {
+  id                  String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId              String   @db.ObjectId
+  type                String
+  currency            String
+  amount              Float
+  remarks             String?
+  tags                String[]
+  frequency           String
+  interval            Int
+  startDate           DateTime
+  endType             String
+  endCount            Int?
+  endDate             DateTime?
+  isActive            Boolean  @default(true)
+  lastGeneratedDate   DateTime?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("recurring_cashflows")
 }

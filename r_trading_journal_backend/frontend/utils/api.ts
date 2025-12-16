@@ -416,9 +416,13 @@ export async function getCashflows(): Promise<Cashflow[]> {
   return result.data || result
 }
 
+// ============================================================================
+// CASHFLOWS API - Migrated to NestJS
+// ============================================================================
+
 export async function getCashflowsPaginated(page: number = 1, pageSize: number = 50) {
-  const response = await fetch(`${SUPABASE_API_BASE}/cashflows?page=${page}&pageSize=${pageSize}`, {
-    headers: getHeaders()
+  const response = await fetch(`${NESTJS_API_BASE}/cashflows?page=${page}&pageSize=${pageSize}`, {
+    headers: getNestJSHeaders()
   })
   
   if (!response.ok) {
@@ -429,9 +433,9 @@ export async function getCashflowsPaginated(page: number = 1, pageSize: number =
 }
 
 export async function addCashflow(cashflow: Omit<Cashflow, 'id' | 'createdAt'>): Promise<Cashflow> {
-  const response = await fetch(`${SUPABASE_API_BASE}/cashflows`, {
+  const response = await fetch(`${NESTJS_API_BASE}/cashflows`, {
     method: 'POST',
-    headers: getHeaders(),
+    headers: getNestJSHeaders(),
     body: JSON.stringify(cashflow)
   })
   
@@ -443,9 +447,9 @@ export async function addCashflow(cashflow: Omit<Cashflow, 'id' | 'createdAt'>):
 }
 
 export async function updateCashflow(id: string, cashflow: Partial<Cashflow>): Promise<Cashflow> {
-  const response = await fetch(`${SUPABASE_API_BASE}/cashflows/${id}`, {
+  const response = await fetch(`${NESTJS_API_BASE}/cashflows/${id}`, {
     method: 'PUT',
-    headers: getHeaders(),
+    headers: getNestJSHeaders(),
     body: JSON.stringify(cashflow)
   })
   
@@ -457,9 +461,9 @@ export async function updateCashflow(id: string, cashflow: Partial<Cashflow>): P
 }
 
 export async function deleteCashflow(id: string) {
-  const response = await fetch(`${SUPABASE_API_BASE}/cashflows/${id}`, {
+  const response = await fetch(`${NESTJS_API_BASE}/cashflows/${id}`, {
     method: 'DELETE',
-    headers: getHeaders()
+    headers: getNestJSHeaders()
   })
   
   if (!response.ok) {
@@ -470,9 +474,9 @@ export async function deleteCashflow(id: string) {
 }
 
 export async function bulkDeleteCashflows(ids: string[]) {
-  const response = await fetch(`${SUPABASE_API_BASE}/cashflows/bulk-delete`, {
+  const response = await fetch(`${NESTJS_API_BASE}/cashflows/bulk-delete`, {
     method: 'POST',
-    headers: getHeaders(),
+    headers: getNestJSHeaders(),
     body: JSON.stringify({ ids })
   })
   
@@ -484,12 +488,12 @@ export async function bulkDeleteCashflows(ids: string[]) {
 }
 
 // ============================================================================
-// RECURRING CASHFLOWS API - Still on Supabase (to be migrated)
+// RECURRING CASHFLOWS API - Migrated to NestJS
 // ============================================================================
 
 export async function getRecurringCashflows(): Promise<any[]> {
-  const response = await fetch(`${SUPABASE_API_BASE}/recurring-cashflows`, {
-    headers: getHeaders()
+  const response = await fetch(`${NESTJS_API_BASE}/recurring-cashflows`, {
+    headers: getNestJSHeaders()
   })
   
   if (!response.ok) {
@@ -500,9 +504,9 @@ export async function getRecurringCashflows(): Promise<any[]> {
 }
 
 export async function addRecurringCashflow(recurring: any): Promise<any> {
-  const response = await fetch(`${SUPABASE_API_BASE}/recurring-cashflows`, {
+  const response = await fetch(`${NESTJS_API_BASE}/recurring-cashflows`, {
     method: 'POST',
-    headers: getHeaders(),
+    headers: getNestJSHeaders(),
     body: JSON.stringify(recurring)
   })
   
@@ -514,9 +518,9 @@ export async function addRecurringCashflow(recurring: any): Promise<any> {
 }
 
 export async function updateRecurringCashflow(id: string, recurring: any): Promise<any> {
-  const response = await fetch(`${SUPABASE_API_BASE}/recurring-cashflows/${id}`, {
+  const response = await fetch(`${NESTJS_API_BASE}/recurring-cashflows/${id}`, {
     method: 'PUT',
-    headers: getHeaders(),
+    headers: getNestJSHeaders(),
     body: JSON.stringify(recurring)
   })
   
@@ -528,9 +532,9 @@ export async function updateRecurringCashflow(id: string, recurring: any): Promi
 }
 
 export async function deleteRecurringCashflow(id: string) {
-  const response = await fetch(`${SUPABASE_API_BASE}/recurring-cashflows/${id}`, {
+  const response = await fetch(`${NESTJS_API_BASE}/recurring-cashflows/${id}`, {
     method: 'DELETE',
-    headers: getHeaders()
+    headers: getNestJSHeaders()
   })
   
   if (!response.ok) {
@@ -541,9 +545,9 @@ export async function deleteRecurringCashflow(id: string) {
 }
 
 export async function regenerateRecurringCashflows(): Promise<any> {
-  const response = await fetch(`${SUPABASE_API_BASE}/recurring-cashflows/regenerate`, {
+  const response = await fetch(`${NESTJS_API_BASE}/recurring-cashflows/regenerate`, {
     method: 'POST',
-    headers: getHeaders()
+    headers: getNestJSHeaders()
   })
   
   if (!response.ok) {

@@ -1,0 +1,63 @@
+import { IsString, IsNumber, IsOptional, IsArray, IsDateString, IsIn } from 'class-validator';
+import { ApiProperty } from '@nestjs/swagger';
+
+export class CreateCashflowDto {
+  @ApiProperty({
+    description: 'Type of cashflow',
+    example: 'DEPOSIT',
+    enum: ['DEPOSIT', 'WITHDRAWAL', 'COST', 'PROFIT'],
+  })
+  @IsString()
+  @IsIn(['DEPOSIT', 'WITHDRAWAL', 'COST', 'PROFIT'])
+  type: string;
+
+  @ApiProperty({
+    description: 'Date of the cashflow',
+    example: '2024-01-15T10:30:00.000Z',
+  })
+  @IsDateString()
+  date: string;
+
+  @ApiProperty({
+    description: 'Currency code',
+    example: 'USD',
+  })
+  @IsString()
+  currency: string;
+
+  @ApiProperty({
+    description: 'Amount of the cashflow',
+    example: 1000.50,
+  })
+  @IsNumber()
+  amount: number;
+
+  @ApiProperty({
+    description: 'Optional remarks',
+    example: 'Monthly salary deposit',
+    required: false,
+  })
+  @IsOptional()
+  @IsString()
+  remarks?: string;
+
+  @ApiProperty({
+    description: 'Array of tag IDs',
+    example: ['tag1', 'tag2'],
+    required: false,
+  })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  tags?: string[];
+
+  @ApiProperty({
+    description: 'ID of the recurring cashflow that generated this (if applicable)',
+    example: '507f1f77bcf86cd799439011',
+    required: false,
+  })
+  @IsOptional()
+  @IsString()
+  recurringCashflowId?: string;
+}
+

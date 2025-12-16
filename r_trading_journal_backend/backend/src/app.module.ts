@@ -9,6 +9,8 @@ import { PositionsModule } from './positions/positions.module';
 import { TransactionsModule } from './transactions/transactions.module';
 import { TagsModule } from './tags/tags.module';
 import { UserSettingsModule } from './user-settings/user-settings.module';
+import { CashflowsModule } from './cashflows/cashflows.module';
+import { RecurringCashflowsModule } from './recurring-cashflows/recurring-cashflows.module';
 
 @Module({
   imports: [
@@ -22,6 +24,8 @@ import { UserSettingsModule } from './user-settings/user-settings.module';
     TransactionsModule,
     TagsModule,
     UserSettingsModule,
+    CashflowsModule,
+    RecurringCashflowsModule,
   ],
   controllers: [AppController],
   providers: [AppService],
