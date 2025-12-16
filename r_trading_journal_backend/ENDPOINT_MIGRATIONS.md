@@ -221,9 +221,9 @@ npx prisma db push
 
 ## Remaining Endpoints to Migrate
 
-### Priority 1: Complete CRUD for Existing Entities
-- [ ] **Positions** - PUT, DELETE, bulk-delete
-- [ ] **Transactions** - PUT, DELETE, bulk-delete
+### Priority 1: Complete CRUD for Existing Entities ✅ COMPLETED
+- [x] **Positions** - PUT, DELETE, bulk-delete
+- [x] **Transactions** - PUT, DELETE, bulk-delete
 
 ### Priority 2: Tags Module
 - [ ] GET /tags

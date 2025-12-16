@@ -2,6 +2,7 @@ import { Injectable, NotFoundException, BadRequestException } from '@nestjs/comm
 import { PrismaService } from '../prisma/prisma.service';
 import {
   CreateTransactionDto,
+  UpdateTransactionDto,
   PaginatedTransactionsDto,
   TransactionResponseDto,
 } from './dto';
@@ -139,5 +140,147 @@ export class TransactionsService {
       tags: transaction.tags,
       createdAt: transaction.createdAt.toISOString(),
     };
+  }
+
+  async update(
+    id: string,
+    userId: string,
+    updateTransactionDto: UpdateTransactionDto,
+  ): Promise<TransactionResponseDto> {
+    // Verify ownership
+    const transaction = await this.prisma.transaction.findUnique({
+      where: { id },
+    });
+
+    if (!transaction) {
+      throw new NotFoundException(`Transaction with ID ${id} not found`);
+    }
+
+    if (transaction.userId !== userId) {
+      throw new NotFoundException(`Transaction with ID ${id} not found`);
+    }
+
+    // If positionId is being updated, verify the new position exists and belongs to user
+    if (updateTransactionDto.positionId) {
+      const position = await this.prisma.position.findUnique({
+        where: { id: updateTransactionDto.positionId },
+      });
+
+      if (!position) {
+        throw new NotFoundException(
+          `Position with ID ${updateTransactionDto.positionId} not found`,
+        );
+      }
+
+      if (position.userId !== userId) {
+        throw new BadRequestException(
+          'Position does not belong to the authenticated user',
+        );
+      }
+    }
+
+    // Build update data
+    const updateData: any = {};
+    
+    if (updateTransactionDto.type !== undefined) {
+      updateData.type = updateTransactionDto.type;
+    }
+    if (updateTransactionDto.ticker !== undefined) {
+      updateData.ticker = updateTransactionDto.ticker;
+    }
+    if (updateTransactionDto.assetType !== undefined) {
+      updateData.assetType = updateTransactionDto.assetType;
+    }
+    if (updateTransactionDto.date !== undefined) {
+      updateData.date = new Date(updateTransactionDto.date);
+    }
+    if (updateTransactionDto.units !== undefined) {
+      updateData.units = updateTransactionDto.units;
+    }
+    if (updateTransactionDto.price !== undefined) {
+      updateData.price = updateTransactionDto.price;
+    }
+    if (updateTransactionDto.fees !== undefined) {
+      updateData.fees = updateTransactionDto.fees;
+    }
+    if (updateTransactionDto.amount !== undefined) {
+      updateData.amount = updateTransactionDto.amount;
+    }
+    if (updateTransactionDto.remarks !== undefined) {
+      updateData.remarks = updateTransactionDto.remarks;
+    }
+    if (updateTransactionDto.tags !== undefined) {
+      updateData.tags = updateTransactionDto.tags;
+    }
+    if (updateTransactionDto.positionId !== undefined) {
+      updateData.positionId = updateTransactionDto.positionId;
+    }
+
+    // Update transaction
+    const updatedTransaction = await this.prisma.transaction.update({
+      where: { id },
+      data: updateData,
+    });
+
+    // Map to response DTO
+    return {
+      id: updatedTransaction.id,
+      userId: updatedTransaction.userId,
+      positionId: updatedTransaction.positionId,
+      type: updatedTransaction.type,
+      ticker: updatedTransaction.ticker,
+      assetType: updatedTransaction.assetType,
+      date: updatedTransaction.date.toISOString(),
+      units: updatedTransaction.units,
+      price: updatedTransaction.price,
+      fees: updatedTransaction.fees,
+      amount: updatedTransaction.amount,
+      remarks: updatedTransaction.remarks,
+      tags: updatedTransaction.tags,
+      createdAt: updatedTransaction.createdAt.toISOString(),
+    };
+  }
+
+  async delete(id: string, userId: string): Promise<void> {
+    // Verify ownership
+    const transaction = await this.prisma.transaction.findUnique({
+      where: { id },
+    });
+
+    if (!transaction) {
+      throw new NotFoundException(`Transaction with ID ${id} not found`);
+    }
+
+    if (transaction.userId !== userId) {
+      throw new NotFoundException(`Transaction with ID ${id} not found`);
+    }
+
+    // Delete transaction
+    await this.prisma.transaction.delete({
+      where: { id },
+    });
+  }
+
+  async bulkDelete(ids: string[], userId: string): Promise<{ deleted: number }> {
+    // Verify all transactions belong to the user
+    const transactions = await this.prisma.transaction.findMany({
+      where: {
+        id: { in: ids },
+        userId,
+      },
+      select: { id: true },
+    });
+
+    const validIds = transactions.map(t => t.id);
+
+    // Delete only the transactions that belong to the user
+    const result = await this.prisma.transaction.deleteMany({
+      where: {
+        id: { in: validIds },
+        userId,
+      },
+    });
+
+    return { deleted: result.count };
   }
 }

@@ -1,7 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   CreatePositionDto,
+  UpdatePositionDto,
   PaginatedPositionsDto,
   PositionResponseDto,
 } from './dto';
@@ -115,5 +116,120 @@ export class PositionsService {
       remarks: position.remarks,
       createdAt: position.createdAt.toISOString(),
     };
+  }
+
+  async update(
+    id: string,
+    userId: string,
+    updatePositionDto: UpdatePositionDto,
+  ): Promise<PositionResponseDto> {
+    // Verify ownership
+    const position = await this.prisma.position.findUnique({
+      where: { id },
+    });
+
+    if (!position) {
+      throw new NotFoundException(`Position with ID ${id} not found`);
+    }
+
+    if (position.userId !== userId) {
+      throw new NotFoundException(`Position with ID ${id} not found`);
+    }
+
+    // Build update data
+    const updateData: any = {};
+    
+    if (updatePositionDto.ticker !== undefined) {
+      updateData.ticker = updatePositionDto.ticker;
+    }
+    if (updatePositionDto.assetType !== undefined) {
+      updateData.assetType = updatePositionDto.assetType;
+    }
+    if (updatePositionDto.exchange !== undefined) {
+      updateData.exchange = updatePositionDto.exchange;
+    }
+    if (updatePositionDto.entryDate !== undefined) {
+      updateData.entryDate = new Date(updatePositionDto.entryDate);
+    }
+    if (updatePositionDto.exitDate !== undefined) {
+      updateData.exitDate = updatePositionDto.exitDate ? new Date(updatePositionDto.exitDate) : null;
+    }
+    if (updatePositionDto.initialStopLoss !== undefined) {
+      updateData.initialStopLoss = updatePositionDto.initialStopLoss;
+    }
+    if (updatePositionDto.currentStopLoss !== undefined) {
+      updateData.currentStopLoss = updatePositionDto.currentStopLoss;
+    }
+    if (updatePositionDto.tags !== undefined) {
+      updateData.tags = updatePositionDto.tags;
+    }
+    if (updatePositionDto.remarks !== undefined) {
+      updateData.remarks = updatePositionDto.remarks;
+    }
+
+    // Update position
+    const updatedPosition = await this.prisma.position.update({
+      where: { id },
+      data: updateData,
+    });
+
+    // Map to response DTO
+    return {
+      id: updatedPosition.id,
+      userId: updatedPosition.userId,
+      ticker: updatedPosition.ticker,
+      assetType: updatedPosition.assetType,
+      exchange: updatedPosition.exchange,
+      entryDate: updatedPosition.entryDate.toISOString(),
+      exitDate: updatedPosition.exitDate ? updatedPosition.exitDate.toISOString() : null,
+      initialStopLoss: updatedPosition.initialStopLoss,
+      currentStopLoss: updatedPosition.currentStopLoss,
+      tags: updatedPosition.tags,
+      remarks: updatedPosition.remarks,
+      createdAt: updatedPosition.createdAt.toISOString(),
+    };
+  }
+
+  async delete(id: string, userId: string): Promise<void> {
+    // Verify ownership
+    const position = await this.prisma.position.findUnique({
+      where: { id },
+    });
+
+    if (!position) {
+      throw new NotFoundException(`Position with ID ${id} not found`);
+    }
+
+    if (position.userId !== userId) {
+      throw new NotFoundException(`Position with ID ${id} not found`);
+    }
+
+    // Delete position (cascade will delete related transactions)
+    await this.prisma.position.delete({
+      where: { id },
+    });
+  }
+
+  async bulkDelete(ids: string[], userId: string): Promise<{ deleted: number }> {
+    // Verify all positions belong to the user
+    const positions = await this.prisma.position.findMany({
+      where: {
+        id: { in: ids },
+        userId,
+      },
+      select: { id: true },
+    });
+
+    const validIds = positions.map(p => p.id);
+
+    // Delete only the positions that belong to the user
+    const result = await this.prisma.position.deleteMany({
+      where: {
+        id: { in: validIds },
+        userId,
+      },
+    });
+
+    return { deleted: result.count };
   }
 }

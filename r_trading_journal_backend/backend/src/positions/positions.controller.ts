@@ -2,12 +2,17 @@ import {
   Controller,
   Get,
   Post,
+  Put,
+  Delete,
   Body,
+  Param,
   Query,
   UseGuards,
   Request,
   ParseIntPipe,
   DefaultValuePipe,
+  HttpCode,
+  HttpStatus,
 } from '@nestjs/common';
 import {
   ApiTags,
@@ -20,6 +25,8 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PositionsService } from './positions.service';
 import {
   CreatePositionDto,
+  UpdatePositionDto,
+  BulkDeletePositionsDto,
   PaginatedPositionsDto,
   PositionResponseDto,
 } from './dto';
@@ -100,5 +107,96 @@ export class PositionsController {
   ): Promise<PositionResponseDto> {
     const userId = req.user.id;
     return this.positionsService.create(userId, createPositionDto);
+  }
+
+  @Put(':id')
+  @ApiOperation({
+    summary: 'Update position',
+    description: 'Update an existing position for authenticated user',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Position updated successfully',
+    type: PositionResponseDto,
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Bad request - Invalid input',
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized - Invalid or missing token',
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Position not found',
+  })
+  async update(
+    @Request() req: any,
+    @Param('id') id: string,
+    @Body() updatePositionDto: UpdatePositionDto,
+  ): Promise<PositionResponseDto> {
+    const userId = req.user.id;
+    return this.positionsService.update(id, userId, updatePositionDto);
+  }
+
+  @Delete(':id')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary: 'Delete position',
+    description: 'Delete a position for authenticated user',
+  })
+  @ApiResponse({
+    status: 204,
+    description: 'Position deleted successfully',
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized - Invalid or missing token',
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Position not found',
+  })
+  async delete(
+    @Request() req: any,
+    @Param('id') id: string,
+  ): Promise<void> {
+    const userId = req.user.id;
+    return this.positionsService.delete(id, userId);
+  }
+
+  @Post('bulk-delete')
+  @ApiOperation({
+    summary: 'Bulk delete positions',
+    description: 'Delete multiple positions for authenticated user',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Positions deleted successfully',
+    schema: {
+      type: 'object',
+      properties: {
+        deleted: {
+          type: 'number',
+          example: 5,
+        },
+      },
+    },
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Bad request - Invalid input',
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized - Invalid or missing token',
+  })
+  async bulkDelete(
+    @Request() req: any,
+    @Body() bulkDeleteDto: BulkDeletePositionsDto,
+  ): Promise<{ deleted: number }> {
+    const userId = req.user.id;
+    return this.positionsService.bulkDelete(bulkDeleteDto.ids, userId);
   }
 }

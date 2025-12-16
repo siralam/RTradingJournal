@@ -170,24 +170,163 @@ else
 fi
 echo ""
 
-# Test 9: Verify data persistence
-echo "9️⃣  Testing data persistence..."
-POSITIONS_AFTER=$(curl -s -X GET "$API_BASE/positions?page=1&pageSize=50" \
-  -H "Authorization: Bearer $ACCESS_TOKEN")
-POSITION_COUNT_AFTER=$(echo "$POSITIONS_AFTER" | grep -o '"totalItems":[0-9]*' | cut -d':' -f2)
+# Test 9: Update Position
+echo "9️⃣  Testing PUT /positions/:id..."
+UPDATE_POSITION_DATA='{
+  "currentStopLoss": 160.00,
+  "remarks": "Updated test position"
+}'
 
-TRANSACTIONS_AFTER=$(curl -s -X GET "$API_BASE/transactions?page=1&pageSize=50" \
-  -H "Authorization: Bearer $ACCESS_TOKEN")
-TRANSACTION_COUNT_AFTER=$(echo "$TRANSACTIONS_AFTER" | grep -o '"totalItems":[0-9]*' | cut -d':' -f2)
+UPDATE_POSITION_RESPONSE=$(curl -s -X PUT "$API_BASE/positions/$POSITION_ID" \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d "$UPDATE_POSITION_DATA")
 
-if [ "$POSITION_COUNT_AFTER" -ge 1 ] && [ "$TRANSACTION_COUNT_AFTER" -ge 1 ]; then
-    echo -e "${GREEN}✓${NC} Data persisted correctly"
-    echo "  Positions: $POSITION_COUNT_AFTER"
-    echo "  Transactions: $TRANSACTION_COUNT_AFTER"
+if echo "$UPDATE_POSITION_RESPONSE" | grep -q "Updated test position"; then
+    echo -e "${GREEN}✓${NC} Position updated successfully"
+    echo "  Updated remarks and stop loss"
 else
-    echo -e "${RED}✗${NC} Data persistence issue"
-    echo "  Positions: $POSITION_COUNT_AFTER (expected >= 1)"
-    echo "  Transactions: $TRANSACTION_COUNT_AFTER (expected >= 1)"
+    echo -e "${RED}✗${NC} Position update failed"
+    echo "  Response: $UPDATE_POSITION_RESPONSE"
+    exit 1
+fi
+echo ""
+
+# Test 10: Update Transaction
+echo "🔟 Testing PUT /transactions/:id..."
+UPDATE_TRANSACTION_DATA='{
+  "remarks": "Updated test transaction",
+  "fees": 2.50
+}'
+
+UPDATE_TRANSACTION_RESPONSE=$(curl -s -X PUT "$API_BASE/transactions/$TRANSACTION_ID" \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d "$UPDATE_TRANSACTION_DATA")
+
+if echo "$UPDATE_TRANSACTION_RESPONSE" | grep -q "Updated test transaction"; then
+    echo -e "${GREEN}✓${NC} Transaction updated successfully"
+    echo "  Updated remarks and fees"
+else
+    echo -e "${RED}✗${NC} Transaction update failed"
+    echo "  Response: $UPDATE_TRANSACTION_RESPONSE"
+    exit 1
+fi
+echo ""
+
+# Test 11: Create additional positions for bulk delete test
+echo "1️⃣1️⃣  Creating additional positions for bulk delete test..."
+POSITION_DATA_2='{
+  "ticker": "GOOGL",
+  "assetType": "STOCK",
+  "exchange": "NASDAQ",
+  "entryDate": "2024-01-16T10:30:00Z",
+  "tags": [],
+  "remarks": "Test position 2"
+}'
+
+CREATE_POSITION_2=$(curl -s -X POST "$API_BASE/positions" \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d "$POSITION_DATA_2")
+
+POSITION_ID_2=$(echo "$CREATE_POSITION_2" | grep -o '"id":"[^"]*"' | cut -d'"' -f4)
+
+POSITION_DATA_3='{
+  "ticker": "MSFT",
+  "assetType": "STOCK",
+  "exchange": "NASDAQ",
+  "entryDate": "2024-01-17T10:30:00Z",
+  "tags": [],
+  "remarks": "Test position 3"
+}'
+
+CREATE_POSITION_3=$(curl -s -X POST "$API_BASE/positions" \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d "$POSITION_DATA_3")
+
+POSITION_ID_3=$(echo "$CREATE_POSITION_3" | grep -o '"id":"[^"]*"' | cut -d'"' -f4)
+
+if [ -n "$POSITION_ID_2" ] && [ -n "$POSITION_ID_3" ]; then
+    echo -e "${GREEN}✓${NC} Additional positions created"
+    echo "  Position 2 ID: $POSITION_ID_2"
+    echo "  Position 3 ID: $POSITION_ID_3"
+else
+    echo -e "${RED}✗${NC} Failed to create additional positions"
+    exit 1
+fi
+echo ""
+
+# Test 12: Bulk Delete Positions
+echo "1️⃣2️⃣  Testing POST /positions/bulk-delete..."
+BULK_DELETE_DATA="{
+  \"ids\": [\"$POSITION_ID_2\", \"$POSITION_ID_3\"]
+}"
+
+BULK_DELETE_RESPONSE=$(curl -s -X POST "$API_BASE/positions/bulk-delete" \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d "$BULK_DELETE_DATA")
+
+if echo "$BULK_DELETE_RESPONSE" | grep -q '"deleted":2'; then
+    echo -e "${GREEN}✓${NC} Bulk delete successful"
+    echo "  Deleted 2 positions"
+else
+    echo -e "${RED}✗${NC} Bulk delete failed"
+    echo "  Response: $BULK_DELETE_RESPONSE"
+    exit 1
+fi
+echo ""
+
+# Test 13: Delete Transaction
+echo "1️⃣3️⃣  Testing DELETE /transactions/:id..."
+DELETE_TRANSACTION_RESPONSE=$(curl -s -o /dev/null -w "%{http_code}" -X DELETE "$API_BASE/transactions/$TRANSACTION_ID" \
+  -H "Authorization: Bearer $ACCESS_TOKEN")
+
+if [ "$DELETE_TRANSACTION_RESPONSE" = "204" ]; then
+    echo -e "${GREEN}✓${NC} Transaction deleted successfully"
+    echo "  HTTP Status: 204 No Content"
+else
+    echo -e "${RED}✗${NC} Transaction deletion failed"
+    echo "  HTTP Status: $DELETE_TRANSACTION_RESPONSE"
+    exit 1
+fi
+echo ""
+
+# Test 14: Delete Position
+echo "1️⃣4️⃣  Testing DELETE /positions/:id..."
+DELETE_POSITION_RESPONSE=$(curl -s -o /dev/null -w "%{http_code}" -X DELETE "$API_BASE/positions/$POSITION_ID" \
+  -H "Authorization: Bearer $ACCESS_TOKEN")
+
+if [ "$DELETE_POSITION_RESPONSE" = "204" ]; then
+    echo -e "${GREEN}✓${NC} Position deleted successfully"
+    echo "  HTTP Status: 204 No Content"
+else
+    echo -e "${RED}✗${NC} Position deletion failed"
+    echo "  HTTP Status: $DELETE_POSITION_RESPONSE"
+    exit 1
+fi
+echo ""
+
+# Test 15: Verify deletions
+echo "1️⃣5️⃣  Verifying deletions..."
+POSITIONS_FINAL=$(curl -s -X GET "$API_BASE/positions?page=1&pageSize=50" \
+  -H "Authorization: Bearer $ACCESS_TOKEN")
+POSITION_COUNT_FINAL=$(echo "$POSITIONS_FINAL" | grep -o '"totalItems":[0-9]*' | cut -d':' -f2)
+
+TRANSACTIONS_FINAL=$(curl -s -X GET "$API_BASE/transactions?page=1&pageSize=50" \
+  -H "Authorization: Bearer $ACCESS_TOKEN")
+TRANSACTION_COUNT_FINAL=$(echo "$TRANSACTIONS_FINAL" | grep -o '"totalItems":[0-9]*' | cut -d':' -f2)
+
+if [ "$POSITION_COUNT_FINAL" = "0" ] && [ "$TRANSACTION_COUNT_FINAL" = "0" ]; then
+    echo -e "${GREEN}✓${NC} All data deleted correctly"
+    echo "  Positions: $POSITION_COUNT_FINAL"
+    echo "  Transactions: $TRANSACTION_COUNT_FINAL"
+else
+    echo -e "${RED}✗${NC} Deletion verification failed"
+    echo "  Positions: $POSITION_COUNT_FINAL (expected 0)"
+    echo "  Transactions: $TRANSACTION_COUNT_FINAL (expected 0)"
     exit 1
 fi
 echo ""
@@ -205,7 +344,12 @@ echo "  • Get positions: ✓"
 echo "  • Create position: ✓"
 echo "  • Get transactions: ✓"
 echo "  • Create transaction: ✓"
-echo "  • Data persistence: ✓"
+echo "  • Update position: ✓"
+echo "  • Update transaction: ✓"
+echo "  • Bulk delete positions: ✓"
+echo "  • Delete transaction: ✓"
+echo "  • Delete position: ✓"
+echo "  • Verify deletions: ✓"
 echo ""
 echo "Test user created:"
 echo "  Email: $TEST_EMAIL"
@@ -213,5 +357,7 @@ echo "  Password: $TEST_PASSWORD"
 echo ""
 echo -e "${YELLOW}Note:${NC} You can use these credentials to test the frontend UI"
 echo ""
-echo "Next step: Proceed to Checkpoint 6.2 for end-to-end UI testing"
+echo "Priority 1 Migration Complete:"
+echo "  ✅ Positions: GET, POST, PUT, DELETE, bulk-delete"
+echo "  ✅ Transactions: GET, POST, PUT, DELETE, bulk-delete"
 
