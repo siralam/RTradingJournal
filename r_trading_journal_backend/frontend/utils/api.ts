@@ -199,12 +199,12 @@ export async function bulkDeleteTransactions(ids: string[]) {
 }
 
 // ============================================================================
-// TAGS API - Still on Supabase (to be migrated)
+// TAGS API - Migrated to NestJS
 // ============================================================================
 
 export async function getTags(): Promise<Tag[]> {
-  const response = await fetch(`${SUPABASE_API_BASE}/tags`, {
-    headers: getHeaders()
+  const response = await fetch(`${NESTJS_API_BASE}/tags`, {
+    headers: getNestJSHeaders()
   })
   
   if (!response.ok) {
@@ -215,9 +215,9 @@ export async function getTags(): Promise<Tag[]> {
 }
 
 export async function createTag(name: string, color?: string): Promise<Tag> {
-  const response = await fetch(`${SUPABASE_API_BASE}/tags`, {
+  const response = await fetch(`${NESTJS_API_BASE}/tags`, {
     method: 'POST',
-    headers: getHeaders(),
+    headers: getNestJSHeaders(),
     body: JSON.stringify({ name, color })
   })
   
@@ -229,9 +229,9 @@ export async function createTag(name: string, color?: string): Promise<Tag> {
 }
 
 export async function updateTag(id: string, data: Partial<Tag>): Promise<Tag> {
-  const response = await fetch(`${SUPABASE_API_BASE}/tags/${id}`, {
+  const response = await fetch(`${NESTJS_API_BASE}/tags/${id}`, {
     method: 'PUT',
-    headers: getHeaders(),
+    headers: getNestJSHeaders(),
     body: JSON.stringify(data)
   })
   
@@ -243,16 +243,14 @@ export async function updateTag(id: string, data: Partial<Tag>): Promise<Tag> {
 }
 
 export async function deleteTag(id: string) {
-  const response = await fetch(`${SUPABASE_API_BASE}/tags/${id}`, {
+  const response = await fetch(`${NESTJS_API_BASE}/tags/${id}`, {
     method: 'DELETE',
-    headers: getHeaders()
+    headers: getNestJSHeaders()
   })
   
   if (!response.ok) {
     throw new Error('Failed to delete tag')
   }
-  
-  return response.json()
 }
 
 // ============================================================================
