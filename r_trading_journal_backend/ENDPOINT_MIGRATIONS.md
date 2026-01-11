@@ -235,13 +235,13 @@ npx prisma db push
 - [x] GET /user/settings
 - [x] PUT /user/settings
 
-### Priority 4: Cashflows Module
-- [ ] Full CRUD (GET, POST, PUT, DELETE, bulk-delete)
-- [ ] GET /recurring-cashflows
-- [ ] POST /recurring-cashflows
-- [ ] PUT /recurring-cashflows/:id
-- [ ] DELETE /recurring-cashflows/:id
-- [ ] POST /recurring-cashflows/regenerate
+### Priority 4: Cashflows Module ✅ COMPLETED
+- [x] Full CRUD (GET, POST, PUT, DELETE, bulk-delete)
+- [x] GET /recurring-cashflows
+- [x] POST /recurring-cashflows
+- [x] PUT /recurring-cashflows/:id
+- [x] DELETE /recurring-cashflows/:id
+- [x] POST /recurring-cashflows/regenerate
 
 ### Priority 5: FX Conversions Module ✅ COMPLETED
 - [x] Full CRUD (GET, POST, PUT, DELETE, bulk-delete)
