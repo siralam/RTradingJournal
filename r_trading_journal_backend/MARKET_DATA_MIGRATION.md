@@ -12,12 +12,20 @@ This document outlines the migration of Market Data endpoints from Supabase Edge
 
 **External API:** Alpha Vantage (https://www.alphavantage.co/)
 
-**Endpoints:**
+**Endpoints (Original Supabase):**
 | Endpoint | Method | Description |
 |----------|--------|-------------|
 | `/market/price/:ticker/:assetType` | GET | Get current price for a single asset |
 | `/market/batch` | POST | Get prices for multiple assets |
 | `/market/benchmark/:symbol` | GET | Get historical benchmark data |
+
+**Endpoints (New NestJS - Redesigned):**
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/market/ticker/stock/:ticker` | GET | Get comprehensive stock data (OHLCV, change, etc.) |
+| `/market/ticker/crypto/:ticker` | GET | Get comprehensive crypto data (price, bid, ask, etc.) |
+| `/market/batch` | POST | Get prices for multiple assets |
+| `/market/benchmark/:symbol` | GET | Get historical OHLCV benchmark data |
 
 **Current Caching:**
 - Uses Supabase `kv_store` table for caching

@@ -5,43 +5,41 @@ import {
   ApiParam,
   ApiQuery,
   ApiResponse,
+  ApiExtraModels,
+  getSchemaPath,
 } from '@nestjs/swagger';
 import { MarketDataService } from './market-data.service';
 import { BatchPricesDto } from './dto/batch-prices.dto';
+import { StockTickerData, CryptoTickerData } from './dto/ticker-data.dto';
 
 @ApiTags('market-data')
 @Controller('market')
+@ApiExtraModels(StockTickerData, CryptoTickerData)
 export class MarketDataController {
   constructor(private readonly marketDataService: MarketDataService) {}
 
-  @Get('price/:ticker/:assetType')
-  @ApiOperation({ summary: 'Get current price for a ticker' })
-  @ApiParam({ name: 'ticker', example: 'AAPL', description: 'Ticker symbol' })
-  @ApiParam({
-    name: 'assetType',
-    enum: ['STOCK', 'CRYPTO'],
-    description: 'Asset type',
-  })
+  @Get('ticker/stock/:ticker')
+  @ApiOperation({ summary: 'Get comprehensive data for a stock ticker' })
+  @ApiParam({ name: 'ticker', example: 'AAPL', description: 'Stock ticker symbol' })
   @ApiResponse({
     status: 200,
-    description: 'Returns the current price',
-    schema: {
-      type: 'object',
-      properties: {
-        ticker: { type: 'string', example: 'AAPL' },
-        price: { type: 'number', example: 185.5 },
-      },
-    },
+    description: 'Returns comprehensive stock data including open, high, low, price, volume, change',
+    type: StockTickerData,
   })
-  async getCurrentPrice(
-    @Param('ticker') ticker: string,
-    @Param('assetType') assetType: 'STOCK' | 'CRYPTO',
-  ) {
-    const price = await this.marketDataService.getCurrentPrice(
-      ticker,
-      assetType,
-    );
-    return { ticker, price };
+  async getStockTicker(@Param('ticker') ticker: string): Promise<StockTickerData> {
+    return this.marketDataService.getStockTickerData(ticker.toUpperCase());
+  }
+
+  @Get('ticker/crypto/:ticker')
+  @ApiOperation({ summary: 'Get comprehensive data for a cryptocurrency' })
+  @ApiParam({ name: 'ticker', example: 'BTC', description: 'Cryptocurrency symbol' })
+  @ApiResponse({
+    status: 200,
+    description: 'Returns crypto data including price, bid, ask, and name',
+    type: CryptoTickerData,
+  })
+  async getCryptoTicker(@Param('ticker') ticker: string): Promise<CryptoTickerData> {
+    return this.marketDataService.getCryptoTickerData(ticker.toUpperCase());
   }
 
   @Post('batch')
@@ -61,7 +59,7 @@ export class MarketDataController {
 
   @Get('benchmark/:symbol')
   @ApiOperation({ summary: 'Get historical benchmark data' })
-  @ApiParam({ name: 'symbol', example: 'SPY', description: 'Benchmark symbol' })
+  @ApiParam({ name: 'symbol', example: 'SPY', description: 'Benchmark symbol (e.g., SPY, QQQ)' })
   @ApiQuery({
     name: 'startDate',
     required: true,
@@ -76,14 +74,18 @@ export class MarketDataController {
   })
   @ApiResponse({
     status: 200,
-    description: 'Returns historical price data',
+    description: 'Returns historical OHLCV data',
     schema: {
       type: 'array',
       items: {
         type: 'object',
         properties: {
           date: { type: 'string', example: '2025-01-02' },
-          value: { type: 'number', example: 475.25 },
+          open: { type: 'number', example: 472.5 },
+          high: { type: 'number', example: 478.3 },
+          low: { type: 'number', example: 471.1 },
+          close: { type: 'number', example: 475.25 },
+          volume: { type: 'number', example: 52340000 },
         },
       },
     },
@@ -94,7 +96,7 @@ export class MarketDataController {
     @Query('endDate') endDate: string,
   ) {
     return this.marketDataService.getBenchmarkData(
-      symbol,
+      symbol.toUpperCase(),
       new Date(startDate),
       new Date(endDate),
     );

@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { StockTickerData, CryptoTickerData, TickerData } from './dto/ticker-data.dto';
 
 interface CacheEntry<T> {
   data: T;
@@ -8,14 +9,28 @@ interface CacheEntry<T> {
 
 interface AlphaVantageQuote {
   'Global Quote': {
+    '01. symbol': string;
+    '02. open': string;
+    '03. high': string;
+    '04. low': string;
     '05. price': string;
+    '06. volume': string;
+    '07. latest trading day': string;
     '08. previous close': string;
+    '09. change': string;
+    '10. change percent': string;
   };
 }
 
 interface AlphaVantageCrypto {
   'Realtime Currency Exchange Rate': {
+    '1. From_Currency Code': string;
+    '2. From_Currency Name': string;
+    '3. To_Currency Code': string;
+    '4. To_Currency Name': string;
     '5. Exchange Rate': string;
+    '6. Last Refreshed': string;
+    '7. Time Zone': string;
     '8. Bid Price': string;
     '9. Ask Price': string;
   };
@@ -24,7 +39,11 @@ interface AlphaVantageCrypto {
 interface AlphaVantageTimeSeries {
   'Time Series (Daily)': {
     [date: string]: {
+      '1. open': string;
+      '2. high': string;
+      '3. low': string;
       '4. close': string;
+      '5. volume': string;
     };
   };
 }
@@ -33,7 +52,7 @@ interface AlphaVantageTimeSeries {
 export class MarketDataService {
   private readonly logger = new Logger(MarketDataService.name);
   private readonly apiKey: string | undefined;
-  private readonly PRICE_CACHE_TTL = 60000; // 1 minute
+  private readonly TICKER_CACHE_TTL = 60000; // 1 minute
   private readonly BENCHMARK_CACHE_TTL = 3600000; // 1 hour
   private readonly RATE_LIMIT_DELAY = 250; // 250ms between API calls
   private cache = new Map<string, CacheEntry<any>>();
@@ -75,93 +94,143 @@ export class MarketDataService {
   }
 
   /**
-   * Get current price for a single ticker
+   * Get comprehensive ticker data for a stock
    */
-  async getCurrentPrice(
-    ticker: string,
-    assetType: 'STOCK' | 'CRYPTO',
-  ): Promise<number> {
+  async getStockTickerData(ticker: string): Promise<StockTickerData> {
     if (!this.apiKey || this.apiKey === 'your_api_key_here') {
       throw new Error('Alpha Vantage API key not configured');
     }
 
-    const cacheKey = `market_price_${ticker}_${assetType}`;
+    const cacheKey = `ticker_stock_${ticker}`;
 
     // Check cache first
-    const cached = this.getFromCache<number>(cacheKey);
+    const cached = this.getFromCache<StockTickerData>(cacheKey);
     if (cached !== null) {
-      this.logger.debug(`Cache hit for ${ticker}`);
+      this.logger.debug(`Cache hit for stock ${ticker}`);
       return cached;
     }
 
-    // Fetch from Alpha Vantage
-    let price: number = 0;
-
     try {
-      if (assetType === 'CRYPTO') {
-        // For crypto, use CURRENCY_EXCHANGE_RATE
-        const url = `https://www.alphavantage.co/query?function=CURRENCY_EXCHANGE_RATE&from_currency=${ticker}&to_currency=USD&apikey=${this.apiKey}`;
-        const response = await fetch(url);
+      const url = `https://www.alphavantage.co/query?function=GLOBAL_QUOTE&symbol=${ticker}&apikey=${this.apiKey}`;
+      const response = await fetch(url);
 
-        if (!response.ok) {
-          throw new Error(`Alpha Vantage API error: ${response.status}`);
-        }
-
-        const data: AlphaVantageCrypto = await response.json();
-
-        if (data['Realtime Currency Exchange Rate']) {
-          price = parseFloat(
-            data['Realtime Currency Exchange Rate']['5. Exchange Rate'],
-          );
-        } else {
-          throw new Error(`Invalid response for crypto ${ticker}`);
-        }
-      } else {
-        // For stocks, use GLOBAL_QUOTE
-        const url = `https://www.alphavantage.co/query?function=GLOBAL_QUOTE&symbol=${ticker}&apikey=${this.apiKey}`;
-        const response = await fetch(url);
-
-        if (!response.ok) {
-          throw new Error(`Alpha Vantage API error: ${response.status}`);
-        }
-
-        const data: AlphaVantageQuote = await response.json();
-
-        if (data['Global Quote'] && data['Global Quote']['05. price']) {
-          price = parseFloat(data['Global Quote']['05. price']);
-        } else {
-          throw new Error(`Invalid response for stock ${ticker}`);
-        }
+      if (!response.ok) {
+        throw new Error(`Alpha Vantage API error: ${response.status}`);
       }
 
-      if (price > 0) {
-        // Cache the result
-        this.setCache(cacheKey, price, this.PRICE_CACHE_TTL);
-        this.logger.debug(`Fetched and cached price for ${ticker}: ${price}`);
-        return price;
+      const data: AlphaVantageQuote = await response.json();
+
+      if (!data['Global Quote'] || !data['Global Quote']['05. price']) {
+        throw new Error(`Invalid response for stock ${ticker}`);
       }
 
-      throw new Error(`Invalid price for ${ticker}`);
+      const quote = data['Global Quote'];
+      const tickerData: StockTickerData = {
+        ticker: quote['01. symbol'] || ticker,
+        assetType: 'STOCK',
+        open: parseFloat(quote['02. open']) || 0,
+        high: parseFloat(quote['03. high']) || 0,
+        low: parseFloat(quote['04. low']) || 0,
+        price: parseFloat(quote['05. price']) || 0,
+        volume: parseInt(quote['06. volume']) || 0,
+        latestTradingDay: quote['07. latest trading day'] || '',
+        previousClose: parseFloat(quote['08. previous close']) || 0,
+        change: parseFloat(quote['09. change']) || 0,
+        changePercent: quote['10. change percent'] || '0%',
+      };
+
+      // Cache the result
+      this.setCache(cacheKey, tickerData, this.TICKER_CACHE_TTL);
+      this.logger.debug(`Fetched and cached ticker data for stock ${ticker}`);
+
+      return tickerData;
     } catch (error) {
-      this.logger.error(`Error fetching price for ${ticker}:`, error);
+      this.logger.error(`Error fetching ticker data for stock ${ticker}:`, error);
       throw error;
     }
   }
 
   /**
+   * Get comprehensive ticker data for a cryptocurrency
+   */
+  async getCryptoTickerData(ticker: string): Promise<CryptoTickerData> {
+    if (!this.apiKey || this.apiKey === 'your_api_key_here') {
+      throw new Error('Alpha Vantage API key not configured');
+    }
+
+    const cacheKey = `ticker_crypto_${ticker}`;
+
+    // Check cache first
+    const cached = this.getFromCache<CryptoTickerData>(cacheKey);
+    if (cached !== null) {
+      this.logger.debug(`Cache hit for crypto ${ticker}`);
+      return cached;
+    }
+
+    try {
+      const url = `https://www.alphavantage.co/query?function=CURRENCY_EXCHANGE_RATE&from_currency=${ticker}&to_currency=USD&apikey=${this.apiKey}`;
+      const response = await fetch(url);
+
+      if (!response.ok) {
+        throw new Error(`Alpha Vantage API error: ${response.status}`);
+      }
+
+      const data: AlphaVantageCrypto = await response.json();
+
+      if (!data['Realtime Currency Exchange Rate']) {
+        throw new Error(`Invalid response for crypto ${ticker}`);
+      }
+
+      const rate = data['Realtime Currency Exchange Rate'];
+      const tickerData: CryptoTickerData = {
+        ticker: rate['1. From_Currency Code'] || ticker,
+        assetType: 'CRYPTO',
+        name: rate['2. From_Currency Name'] || '',
+        price: parseFloat(rate['5. Exchange Rate']) || 0,
+        bidPrice: parseFloat(rate['8. Bid Price']) || 0,
+        askPrice: parseFloat(rate['9. Ask Price']) || 0,
+        lastRefreshed: rate['6. Last Refreshed'] || '',
+      };
+
+      // Cache the result
+      this.setCache(cacheKey, tickerData, this.TICKER_CACHE_TTL);
+      this.logger.debug(`Fetched and cached ticker data for crypto ${ticker}`);
+
+      return tickerData;
+    } catch (error) {
+      this.logger.error(`Error fetching ticker data for crypto ${ticker}:`, error);
+      throw error;
+    }
+  }
+
+  /**
+   * Get ticker data based on asset type
+   */
+  async getTickerData(
+    assetType: 'STOCK' | 'CRYPTO',
+    ticker: string,
+  ): Promise<TickerData> {
+    if (assetType === 'CRYPTO') {
+      return this.getCryptoTickerData(ticker);
+    }
+    return this.getStockTickerData(ticker);
+  }
+
+  /**
    * Get prices for multiple tickers with rate limiting
+   * Returns just the price for each ticker (for batch operations)
    */
   async getBatchPrices(
-    tickers: Array<{ ticker: string; assetType: 'STOCK' | 'CRYPTO' }>,
+    tickers: Array<{ assetType: 'STOCK' | 'CRYPTO'; ticker: string }>,
   ): Promise<Record<string, number>> {
     const prices: Record<string, number> = {};
 
     // Alpha Vantage has rate limits (5 API calls per minute for free tier)
     // So we fetch sequentially with a small delay
-    for (const { ticker, assetType } of tickers) {
+    for (const { assetType, ticker } of tickers) {
       try {
-        const price = await this.getCurrentPrice(ticker, assetType);
-        prices[ticker] = price;
+        const data = await this.getTickerData(assetType, ticker);
+        prices[ticker] = data.price;
         // Add delay to avoid rate limiting
         await this.sleep(this.RATE_LIMIT_DELAY);
       } catch (error) {
@@ -180,7 +249,7 @@ export class MarketDataService {
     symbol: string,
     startDate: Date,
     endDate: Date,
-  ): Promise<Array<{ date: string; value: number }>> {
+  ): Promise<Array<{ date: string; open: number; high: number; low: number; close: number; volume: number }>> {
     if (!this.apiKey || this.apiKey === 'your_api_key_here') {
       throw new Error('Alpha Vantage API key not configured');
     }
@@ -190,7 +259,7 @@ export class MarketDataService {
     const cacheKey = `market_benchmark_${symbol}_${startDateStr}_${endDateStr}`;
 
     // Check cache (benchmark data can be cached longer)
-    const cached = this.getFromCache<Array<{ date: string; value: number }>>(
+    const cached = this.getFromCache<Array<{ date: string; open: number; high: number; low: number; close: number; volume: number }>>(
       cacheKey,
     );
     if (cached !== null) {
@@ -217,14 +286,18 @@ export class MarketDataService {
       const startTime = startDate.getTime();
       const endTime = endDate.getTime();
 
-      const result: Array<{ date: string; value: number }> = [];
+      const result: Array<{ date: string; open: number; high: number; low: number; close: number; volume: number }> = [];
 
       for (const [date, values] of Object.entries(timeSeries)) {
         const dateTime = new Date(date).getTime();
         if (dateTime >= startTime && dateTime <= endTime) {
           result.push({
             date,
-            value: parseFloat(values['4. close']),
+            open: parseFloat(values['1. open']),
+            high: parseFloat(values['2. high']),
+            low: parseFloat(values['3. low']),
+            close: parseFloat(values['4. close']),
+            volume: parseInt(values['5. volume']),
           });
         }
       }

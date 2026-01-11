@@ -3,10 +3,6 @@ import { Type } from 'class-transformer';
 import { ApiProperty } from '@nestjs/swagger';
 
 export class TickerRequest {
-  @ApiProperty({ example: 'AAPL', description: 'Ticker symbol' })
-  @IsString()
-  ticker: string;
-
   @ApiProperty({
     enum: ['STOCK', 'CRYPTO'],
     description: 'Asset type',
@@ -14,6 +10,10 @@ export class TickerRequest {
   })
   @IsIn(['STOCK', 'CRYPTO'])
   assetType: 'STOCK' | 'CRYPTO';
+
+  @ApiProperty({ example: 'AAPL', description: 'Ticker symbol' })
+  @IsString()
+  ticker: string;
 }
 
 export class BatchPricesDto {
@@ -21,8 +21,8 @@ export class BatchPricesDto {
     type: [TickerRequest],
     description: 'Array of ticker requests',
     example: [
-      { ticker: 'AAPL', assetType: 'STOCK' },
-      { ticker: 'BTC', assetType: 'CRYPTO' },
+      { assetType: 'STOCK', ticker: 'AAPL' },
+      { assetType: 'CRYPTO', ticker: 'BTC' },
     ],
   })
   @IsArray()
@@ -30,4 +30,3 @@ export class BatchPricesDto {
   @Type(() => TickerRequest)
   tickers: TickerRequest[];
 }
-
