@@ -32,7 +32,7 @@ interface AlphaVantageTimeSeries {
 @Injectable()
 export class MarketDataService {
   private readonly logger = new Logger(MarketDataService.name);
-  private readonly apiKey: string;
+  private readonly apiKey: string | undefined;
   private readonly PRICE_CACHE_TTL = 60000; // 1 minute
   private readonly BENCHMARK_CACHE_TTL = 3600000; // 1 hour
   private readonly RATE_LIMIT_DELAY = 250; // 250ms between API calls
