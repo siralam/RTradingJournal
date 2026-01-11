@@ -1,11 +1,7 @@
-import { projectId, publicAnonKey } from './supabase/info'
 import { Transaction, Tag, UserSettings, Cashflow, FXConversion, RecurringFXConversion } from '../types'
 
-// NestJS Backend API (migrated endpoints)
-const NESTJS_API_BASE = 'http://localhost:3001'
-
-// Supabase API (legacy endpoints - to be migrated)
-const SUPABASE_API_BASE = `https://${projectId}.supabase.co/functions/v1/make-server-81051942`
+// NestJS Backend API
+const API_BASE = 'http://localhost:3001'
 
 let accessToken: string | null = null
 
@@ -20,24 +16,17 @@ export function getAccessToken() {
 function getHeaders() {
   return {
     'Content-Type': 'application/json',
-    'Authorization': `Bearer ${accessToken || publicAnonKey}`
-  }
-}
-
-function getNestJSHeaders() {
-  return {
-    'Content-Type': 'application/json',
     'Authorization': `Bearer ${accessToken}`
   }
 }
 
 // ============================================================================
-// AUTHENTICATION API - Migrated to NestJS
+// AUTHENTICATION API
 // ============================================================================
 
 export async function signup(email: string, password: string, name: string) {
   try {
-    const response = await fetch(`${NESTJS_API_BASE}/users/signup`, {
+    const response = await fetch(`${API_BASE}/users/signup`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password, name })
@@ -59,7 +48,7 @@ export async function signup(email: string, password: string, name: string) {
 
 export async function login(email: string, password: string) {
   try {
-    const response = await fetch(`${NESTJS_API_BASE}/auth/login`, {
+    const response = await fetch(`${API_BASE}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password })
@@ -80,12 +69,12 @@ export async function login(email: string, password: string) {
 }
 
 // ============================================================================
-// USER SETTINGS API - Migrated to NestJS
+// USER SETTINGS API
 // ============================================================================
 
 export async function getUserSettings(): Promise<UserSettings> {
-  const response = await fetch(`${NESTJS_API_BASE}/user/settings`, {
-    headers: getNestJSHeaders()
+  const response = await fetch(`${API_BASE}/user/settings`, {
+    headers: getHeaders()
   })
   
   if (!response.ok) {
@@ -96,9 +85,9 @@ export async function getUserSettings(): Promise<UserSettings> {
 }
 
 export async function updateUserSettings(settings: UserSettings) {
-  const response = await fetch(`${NESTJS_API_BASE}/user/settings`, {
+  const response = await fetch(`${API_BASE}/user/settings`, {
     method: 'PUT',
-    headers: getNestJSHeaders(),
+    headers: getHeaders(),
     body: JSON.stringify(settings)
   })
   
@@ -110,12 +99,12 @@ export async function updateUserSettings(settings: UserSettings) {
 }
 
 // ============================================================================
-// TRANSACTIONS API - Migrated to NestJS (GET/POST only, PUT/DELETE still on Supabase)
+// TRANSACTIONS API
 // ============================================================================
 
 export async function getTransactions() {
-  const response = await fetch(`${NESTJS_API_BASE}/transactions?page=1&pageSize=10000`, {
-    headers: getNestJSHeaders()
+  const response = await fetch(`${API_BASE}/transactions?page=1&pageSize=10000`, {
+    headers: getHeaders()
   })
   
   if (!response.ok) {
@@ -129,8 +118,8 @@ export async function getTransactions() {
 
 export async function getTransactionsPaginated(page: number = 1, pageSize: number = 50, search?: string) {
   const searchParam = search ? `&search=${encodeURIComponent(search)}` : ''
-  const response = await fetch(`${NESTJS_API_BASE}/transactions?page=${page}&pageSize=${pageSize}${searchParam}`, {
-    headers: getNestJSHeaders()
+  const response = await fetch(`${API_BASE}/transactions?page=${page}&pageSize=${pageSize}${searchParam}`, {
+    headers: getHeaders()
   })
   
   if (!response.ok) {
@@ -141,9 +130,9 @@ export async function getTransactionsPaginated(page: number = 1, pageSize: numbe
 }
 
 export async function addTransaction(transaction: Omit<Transaction, 'id' | 'createdAt'>): Promise<Transaction> {
-  const response = await fetch(`${NESTJS_API_BASE}/transactions`, {
+  const response = await fetch(`${API_BASE}/transactions`, {
     method: 'POST',
-    headers: getNestJSHeaders(),
+    headers: getHeaders(),
     body: JSON.stringify(transaction)
   })
   
@@ -155,9 +144,9 @@ export async function addTransaction(transaction: Omit<Transaction, 'id' | 'crea
 }
 
 export async function updateTransaction(id: string, transaction: Partial<Transaction>): Promise<Transaction> {
-  const response = await fetch(`${NESTJS_API_BASE}/transactions/${id}`, {
+  const response = await fetch(`${API_BASE}/transactions/${id}`, {
     method: 'PUT',
-    headers: getNestJSHeaders(),
+    headers: getHeaders(),
     body: JSON.stringify(transaction)
   })
   
@@ -169,9 +158,9 @@ export async function updateTransaction(id: string, transaction: Partial<Transac
 }
 
 export async function deleteTransaction(id: string) {
-  const response = await fetch(`${NESTJS_API_BASE}/transactions/${id}`, {
+  const response = await fetch(`${API_BASE}/transactions/${id}`, {
     method: 'DELETE',
-    headers: getNestJSHeaders()
+    headers: getHeaders()
   })
   
   if (!response.ok) {
@@ -180,9 +169,9 @@ export async function deleteTransaction(id: string) {
 }
 
 export async function bulkDeleteTransactions(ids: string[]) {
-  const response = await fetch(`${NESTJS_API_BASE}/transactions/bulk-delete`, {
+  const response = await fetch(`${API_BASE}/transactions/bulk-delete`, {
     method: 'POST',
-    headers: getNestJSHeaders(),
+    headers: getHeaders(),
     body: JSON.stringify({ ids })
   })
   
@@ -194,12 +183,12 @@ export async function bulkDeleteTransactions(ids: string[]) {
 }
 
 // ============================================================================
-// TAGS API - Migrated to NestJS
+// TAGS API
 // ============================================================================
 
 export async function getTags(): Promise<Tag[]> {
-  const response = await fetch(`${NESTJS_API_BASE}/tags`, {
-    headers: getNestJSHeaders()
+  const response = await fetch(`${API_BASE}/tags`, {
+    headers: getHeaders()
   })
   
   if (!response.ok) {
@@ -210,9 +199,9 @@ export async function getTags(): Promise<Tag[]> {
 }
 
 export async function createTag(name: string, color?: string): Promise<Tag> {
-  const response = await fetch(`${NESTJS_API_BASE}/tags`, {
+  const response = await fetch(`${API_BASE}/tags`, {
     method: 'POST',
-    headers: getNestJSHeaders(),
+    headers: getHeaders(),
     body: JSON.stringify({ name, color })
   })
   
@@ -224,9 +213,9 @@ export async function createTag(name: string, color?: string): Promise<Tag> {
 }
 
 export async function updateTag(id: string, data: Partial<Tag>): Promise<Tag> {
-  const response = await fetch(`${NESTJS_API_BASE}/tags/${id}`, {
+  const response = await fetch(`${API_BASE}/tags/${id}`, {
     method: 'PUT',
-    headers: getNestJSHeaders(),
+    headers: getHeaders(),
     body: JSON.stringify(data)
   })
   
@@ -238,9 +227,9 @@ export async function updateTag(id: string, data: Partial<Tag>): Promise<Tag> {
 }
 
 export async function deleteTag(id: string) {
-  const response = await fetch(`${NESTJS_API_BASE}/tags/${id}`, {
+  const response = await fetch(`${API_BASE}/tags/${id}`, {
     method: 'DELETE',
-    headers: getNestJSHeaders()
+    headers: getHeaders()
   })
   
   if (!response.ok) {
@@ -250,12 +239,12 @@ export async function deleteTag(id: string) {
 
 
 // ============================================================================
-// POSITIONS API - Migrated to NestJS (GET/POST only, PUT/DELETE still on Supabase)
+// POSITIONS API
 // ============================================================================
 
 export async function getPositions() {
-  const response = await fetch(`${NESTJS_API_BASE}/positions?page=1&pageSize=10000`, {
-    headers: getNestJSHeaders()
+  const response = await fetch(`${API_BASE}/positions?page=1&pageSize=10000`, {
+    headers: getHeaders()
   })
   
   if (!response.ok) {
@@ -269,8 +258,8 @@ export async function getPositions() {
 
 export async function getPositionsPaginated(page: number = 1, pageSize: number = 50, search?: string) {
   const searchParam = search ? `&search=${encodeURIComponent(search)}` : ''
-  const response = await fetch(`${NESTJS_API_BASE}/positions?page=${page}&pageSize=${pageSize}${searchParam}`, {
-    headers: getNestJSHeaders()
+  const response = await fetch(`${API_BASE}/positions?page=${page}&pageSize=${pageSize}${searchParam}`, {
+    headers: getHeaders()
   })
   
   if (!response.ok) {
@@ -281,9 +270,9 @@ export async function getPositionsPaginated(page: number = 1, pageSize: number =
 }
 
 export async function createPosition(position: any) {
-  const response = await fetch(`${NESTJS_API_BASE}/positions`, {
+  const response = await fetch(`${API_BASE}/positions`, {
     method: 'POST',
-    headers: getNestJSHeaders(),
+    headers: getHeaders(),
     body: JSON.stringify(position)
   })
   
@@ -295,9 +284,9 @@ export async function createPosition(position: any) {
 }
 
 export async function updatePosition(id: string, data: any) {
-  const response = await fetch(`${NESTJS_API_BASE}/positions/${id}`, {
+  const response = await fetch(`${API_BASE}/positions/${id}`, {
     method: 'PUT',
-    headers: getNestJSHeaders(),
+    headers: getHeaders(),
     body: JSON.stringify(data)
   })
   
@@ -309,9 +298,9 @@ export async function updatePosition(id: string, data: any) {
 }
 
 export async function deletePosition(id: string) {
-  const response = await fetch(`${NESTJS_API_BASE}/positions/${id}`, {
+  const response = await fetch(`${API_BASE}/positions/${id}`, {
     method: 'DELETE',
-    headers: getNestJSHeaders()
+    headers: getHeaders()
   })
   
   if (!response.ok) {
@@ -320,9 +309,9 @@ export async function deletePosition(id: string) {
 }
 
 export async function bulkDeletePositions(ids: string[]) {
-  const response = await fetch(`${NESTJS_API_BASE}/positions/bulk-delete`, {
+  const response = await fetch(`${API_BASE}/positions/bulk-delete`, {
     method: 'POST',
-    headers: getNestJSHeaders(),
+    headers: getHeaders(),
     body: JSON.stringify({ ids })
   })
   
@@ -334,12 +323,12 @@ export async function bulkDeletePositions(ids: string[]) {
 }
 
 // ============================================================================
-// CASHFLOWS API - Migrated to NestJS
+// CASHFLOWS API
 // ============================================================================
 
 export async function getCashflows(): Promise<Cashflow[]> {
-  const response = await fetch(`${NESTJS_API_BASE}/cashflows?page=1&pageSize=10000`, {
-    headers: getNestJSHeaders()
+  const response = await fetch(`${API_BASE}/cashflows?page=1&pageSize=10000`, {
+    headers: getHeaders()
   })
   
   if (!response.ok) {
@@ -351,13 +340,9 @@ export async function getCashflows(): Promise<Cashflow[]> {
   return result.data || result
 }
 
-// ============================================================================
-// CASHFLOWS API - Migrated to NestJS
-// ============================================================================
-
 export async function getCashflowsPaginated(page: number = 1, pageSize: number = 50) {
-  const response = await fetch(`${NESTJS_API_BASE}/cashflows?page=${page}&pageSize=${pageSize}`, {
-    headers: getNestJSHeaders()
+  const response = await fetch(`${API_BASE}/cashflows?page=${page}&pageSize=${pageSize}`, {
+    headers: getHeaders()
   })
   
   if (!response.ok) {
@@ -368,9 +353,9 @@ export async function getCashflowsPaginated(page: number = 1, pageSize: number =
 }
 
 export async function addCashflow(cashflow: Omit<Cashflow, 'id' | 'createdAt'>): Promise<Cashflow> {
-  const response = await fetch(`${NESTJS_API_BASE}/cashflows`, {
+  const response = await fetch(`${API_BASE}/cashflows`, {
     method: 'POST',
-    headers: getNestJSHeaders(),
+    headers: getHeaders(),
     body: JSON.stringify(cashflow)
   })
   
@@ -382,9 +367,9 @@ export async function addCashflow(cashflow: Omit<Cashflow, 'id' | 'createdAt'>):
 }
 
 export async function updateCashflow(id: string, cashflow: Partial<Cashflow>): Promise<Cashflow> {
-  const response = await fetch(`${NESTJS_API_BASE}/cashflows/${id}`, {
+  const response = await fetch(`${API_BASE}/cashflows/${id}`, {
     method: 'PUT',
-    headers: getNestJSHeaders(),
+    headers: getHeaders(),
     body: JSON.stringify(cashflow)
   })
   
@@ -396,9 +381,9 @@ export async function updateCashflow(id: string, cashflow: Partial<Cashflow>): P
 }
 
 export async function deleteCashflow(id: string) {
-  const response = await fetch(`${NESTJS_API_BASE}/cashflows/${id}`, {
+  const response = await fetch(`${API_BASE}/cashflows/${id}`, {
     method: 'DELETE',
-    headers: getNestJSHeaders()
+    headers: getHeaders()
   })
   
   if (!response.ok) {
@@ -409,9 +394,9 @@ export async function deleteCashflow(id: string) {
 }
 
 export async function bulkDeleteCashflows(ids: string[]) {
-  const response = await fetch(`${NESTJS_API_BASE}/cashflows/bulk-delete`, {
+  const response = await fetch(`${API_BASE}/cashflows/bulk-delete`, {
     method: 'POST',
-    headers: getNestJSHeaders(),
+    headers: getHeaders(),
     body: JSON.stringify({ ids })
   })
   
@@ -423,12 +408,12 @@ export async function bulkDeleteCashflows(ids: string[]) {
 }
 
 // ============================================================================
-// RECURRING CASHFLOWS API - Migrated to NestJS
+// RECURRING CASHFLOWS API
 // ============================================================================
 
 export async function getRecurringCashflows(): Promise<any[]> {
-  const response = await fetch(`${NESTJS_API_BASE}/recurring-cashflows`, {
-    headers: getNestJSHeaders()
+  const response = await fetch(`${API_BASE}/recurring-cashflows`, {
+    headers: getHeaders()
   })
   
   if (!response.ok) {
@@ -439,9 +424,9 @@ export async function getRecurringCashflows(): Promise<any[]> {
 }
 
 export async function addRecurringCashflow(recurring: any): Promise<any> {
-  const response = await fetch(`${NESTJS_API_BASE}/recurring-cashflows`, {
+  const response = await fetch(`${API_BASE}/recurring-cashflows`, {
     method: 'POST',
-    headers: getNestJSHeaders(),
+    headers: getHeaders(),
     body: JSON.stringify(recurring)
   })
   
@@ -453,9 +438,9 @@ export async function addRecurringCashflow(recurring: any): Promise<any> {
 }
 
 export async function updateRecurringCashflow(id: string, recurring: any): Promise<any> {
-  const response = await fetch(`${NESTJS_API_BASE}/recurring-cashflows/${id}`, {
+  const response = await fetch(`${API_BASE}/recurring-cashflows/${id}`, {
     method: 'PUT',
-    headers: getNestJSHeaders(),
+    headers: getHeaders(),
     body: JSON.stringify(recurring)
   })
   
@@ -467,9 +452,9 @@ export async function updateRecurringCashflow(id: string, recurring: any): Promi
 }
 
 export async function deleteRecurringCashflow(id: string) {
-  const response = await fetch(`${NESTJS_API_BASE}/recurring-cashflows/${id}`, {
+  const response = await fetch(`${API_BASE}/recurring-cashflows/${id}`, {
     method: 'DELETE',
-    headers: getNestJSHeaders()
+    headers: getHeaders()
   })
   
   if (!response.ok) {
@@ -480,9 +465,9 @@ export async function deleteRecurringCashflow(id: string) {
 }
 
 export async function regenerateRecurringCashflows(): Promise<any> {
-  const response = await fetch(`${NESTJS_API_BASE}/recurring-cashflows/regenerate`, {
+  const response = await fetch(`${API_BASE}/recurring-cashflows/regenerate`, {
     method: 'POST',
-    headers: getNestJSHeaders()
+    headers: getHeaders()
   })
   
   if (!response.ok) {
@@ -493,12 +478,12 @@ export async function regenerateRecurringCashflows(): Promise<any> {
 }
 
 // ============================================================================
-// FX CONVERSIONS API - Migrated to NestJS
+// FX CONVERSIONS API
 // ============================================================================
 
 export async function getFXConversions(): Promise<FXConversion[]> {
-  const response = await fetch(`${NESTJS_API_BASE}/fx-conversions?page=1&pageSize=10000`, {
-    headers: getNestJSHeaders()
+  const response = await fetch(`${API_BASE}/fx-conversions?page=1&pageSize=10000`, {
+    headers: getHeaders()
   })
   
   if (!response.ok) {
@@ -511,8 +496,8 @@ export async function getFXConversions(): Promise<FXConversion[]> {
 }
 
 export async function getFXConversionsPaginated(page: number = 1, pageSize: number = 50) {
-  const response = await fetch(`${NESTJS_API_BASE}/fx-conversions?page=${page}&pageSize=${pageSize}`, {
-    headers: getNestJSHeaders()
+  const response = await fetch(`${API_BASE}/fx-conversions?page=${page}&pageSize=${pageSize}`, {
+    headers: getHeaders()
   })
   
   if (!response.ok) {
@@ -523,9 +508,9 @@ export async function getFXConversionsPaginated(page: number = 1, pageSize: numb
 }
 
 export async function addFXConversion(fxConversion: Omit<FXConversion, 'id' | 'createdAt'>): Promise<FXConversion> {
-  const response = await fetch(`${NESTJS_API_BASE}/fx-conversions`, {
+  const response = await fetch(`${API_BASE}/fx-conversions`, {
     method: 'POST',
-    headers: getNestJSHeaders(),
+    headers: getHeaders(),
     body: JSON.stringify(fxConversion)
   })
   
@@ -537,9 +522,9 @@ export async function addFXConversion(fxConversion: Omit<FXConversion, 'id' | 'c
 }
 
 export async function updateFXConversion(id: string, fxConversion: Partial<FXConversion>): Promise<FXConversion> {
-  const response = await fetch(`${NESTJS_API_BASE}/fx-conversions/${id}`, {
+  const response = await fetch(`${API_BASE}/fx-conversions/${id}`, {
     method: 'PUT',
-    headers: getNestJSHeaders(),
+    headers: getHeaders(),
     body: JSON.stringify(fxConversion)
   })
   
@@ -551,9 +536,9 @@ export async function updateFXConversion(id: string, fxConversion: Partial<FXCon
 }
 
 export async function deleteFXConversion(id: string) {
-  const response = await fetch(`${NESTJS_API_BASE}/fx-conversions/${id}`, {
+  const response = await fetch(`${API_BASE}/fx-conversions/${id}`, {
     method: 'DELETE',
-    headers: getNestJSHeaders()
+    headers: getHeaders()
   })
   
   if (!response.ok) {
@@ -564,9 +549,9 @@ export async function deleteFXConversion(id: string) {
 }
 
 export async function bulkDeleteFXConversions(ids: string[]) {
-  const response = await fetch(`${NESTJS_API_BASE}/fx-conversions/bulk-delete`, {
+  const response = await fetch(`${API_BASE}/fx-conversions/bulk-delete`, {
     method: 'POST',
-    headers: getNestJSHeaders(),
+    headers: getHeaders(),
     body: JSON.stringify({ ids })
   })
   
@@ -578,12 +563,12 @@ export async function bulkDeleteFXConversions(ids: string[]) {
 }
 
 // ============================================================================
-// RECURRING FX CONVERSIONS API - Migrated to NestJS
+// RECURRING FX CONVERSIONS API
 // ============================================================================
 
 export async function getRecurringFXConversions(): Promise<RecurringFXConversion[]> {
-  const response = await fetch(`${NESTJS_API_BASE}/recurring-fx-conversions`, {
-    headers: getNestJSHeaders()
+  const response = await fetch(`${API_BASE}/recurring-fx-conversions`, {
+    headers: getHeaders()
   })
   
   if (!response.ok) {
@@ -594,9 +579,9 @@ export async function getRecurringFXConversions(): Promise<RecurringFXConversion
 }
 
 export async function addRecurringFXConversion(recurring: any): Promise<any> {
-  const response = await fetch(`${NESTJS_API_BASE}/recurring-fx-conversions`, {
+  const response = await fetch(`${API_BASE}/recurring-fx-conversions`, {
     method: 'POST',
-    headers: getNestJSHeaders(),
+    headers: getHeaders(),
     body: JSON.stringify(recurring)
   })
   
@@ -608,9 +593,9 @@ export async function addRecurringFXConversion(recurring: any): Promise<any> {
 }
 
 export async function updateRecurringFXConversion(id: string, recurring: any): Promise<any> {
-  const response = await fetch(`${NESTJS_API_BASE}/recurring-fx-conversions/${id}`, {
+  const response = await fetch(`${API_BASE}/recurring-fx-conversions/${id}`, {
     method: 'PUT',
-    headers: getNestJSHeaders(),
+    headers: getHeaders(),
     body: JSON.stringify(recurring)
   })
   
@@ -622,9 +607,9 @@ export async function updateRecurringFXConversion(id: string, recurring: any): P
 }
 
 export async function deleteRecurringFXConversion(id: string) {
-  const response = await fetch(`${NESTJS_API_BASE}/recurring-fx-conversions/${id}`, {
+  const response = await fetch(`${API_BASE}/recurring-fx-conversions/${id}`, {
     method: 'DELETE',
-    headers: getNestJSHeaders()
+    headers: getHeaders()
   })
   
   if (!response.ok) {
@@ -635,9 +620,9 @@ export async function deleteRecurringFXConversion(id: string) {
 }
 
 export async function regenerateRecurringFXConversions(): Promise<any> {
-  const response = await fetch(`${NESTJS_API_BASE}/recurring-fx-conversions/regenerate`, {
+  const response = await fetch(`${API_BASE}/recurring-fx-conversions/regenerate`, {
     method: 'POST',
-    headers: getNestJSHeaders()
+    headers: getHeaders()
   })
   
   if (!response.ok) {

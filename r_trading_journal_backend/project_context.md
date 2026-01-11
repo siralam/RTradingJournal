@@ -1,9 +1,9 @@
 # Context
-This is a project downloaded from Figma Make after prototyping. The prototype contains both frontend code (React) and backend code (Supabase edge functions).
-The project should now be split into 2 repositories: Frontend and backend.
-This is the backend repository.
-Our goal is to migrate our backend from Supabase to using NodeJS tech stack.
-The code for frontend is still located under `frontend/` to make reference to, until we migrated all backend codes from Supabase to NodeJs successfully.
+This is a Trading Journal backend built with NestJS.
+
+**Migration Status: ✅ COMPLETE** - All endpoints have been migrated from Supabase to NestJS.
+
+The frontend code is located under `frontend/` and will be moved to a separate repository.
 
 # About the app
 This is a Trading Journal App (R Portfolio) that helps users track their investment positions, transactions, cashflows, and FX conversions with portfolio analytics.
@@ -51,6 +51,11 @@ This is a Trading Journal App (R Portfolio) that helps users track their investm
 - Can be applied to positions, transactions, cashflows, and FX conversions
 - Supports filtering and organization
 
+**Market Data**
+- Real-time stock and crypto prices via Alpha Vantage API
+- Historical benchmark data (SPY, QQQ) for performance comparison
+- In-memory caching with TTL
+
 ### Portfolio metrics
 - NAV (Net Asset Value)
 - Total P&L (realized + unrealized)
@@ -76,9 +81,56 @@ This is a Trading Journal App (R Portfolio) that helps users track their investm
 - Bulk delete operations
 - Real-time price fetching for positions
 
-# Tech Stack Goal
-NestJS 11 + TypeScript + Fastify + MongoDB (Prisma)  
-Architecture: Modular, DI-heavy, class-validator DTOs, ValidationPipe, Passport-JWT, Swagger, Jest, Docker Compose
+# Tech Stack
+- **Backend:** NestJS 11 + TypeScript + Fastify + MongoDB (Prisma)
+- **Architecture:** Modular, DI-heavy, class-validator DTOs, ValidationPipe, Passport-JWT, Swagger
+- **External APIs:** Alpha Vantage (market data)
 
-# Additional notes
-- Market data (current prices) is fetched from external API for position valuation
+# API Endpoints
+
+## Authentication
+- POST `/auth/login` - User login
+- POST `/users/signup` - User registration
+
+## User Settings
+- GET/PUT `/user/settings` - User preferences
+
+## Positions
+- GET/POST `/positions` - List/create positions
+- PUT/DELETE `/positions/:id` - Update/delete position
+- POST `/positions/bulk-delete` - Bulk delete
+
+## Transactions
+- GET/POST `/transactions` - List/create transactions
+- PUT/DELETE `/transactions/:id` - Update/delete transaction
+- POST `/transactions/bulk-delete` - Bulk delete
+
+## Cashflows
+- GET/POST `/cashflows` - List/create cashflows
+- PUT/DELETE `/cashflows/:id` - Update/delete cashflow
+- POST `/cashflows/bulk-delete` - Bulk delete
+
+## Recurring Cashflows
+- GET/POST `/recurring-cashflows` - List/create
+- PUT/DELETE `/recurring-cashflows/:id` - Update/delete
+- POST `/recurring-cashflows/regenerate` - Regenerate instances
+
+## FX Conversions
+- GET/POST `/fx-conversions` - List/create
+- PUT/DELETE `/fx-conversions/:id` - Update/delete
+- POST `/fx-conversions/bulk-delete` - Bulk delete
+
+## Recurring FX Conversions
+- GET/POST `/recurring-fx-conversions` - List/create
+- PUT/DELETE `/recurring-fx-conversions/:id` - Update/delete
+- POST `/recurring-fx-conversions/regenerate` - Regenerate instances
+
+## Tags
+- GET/POST `/tags` - List/create tags
+- PUT/DELETE `/tags/:id` - Update/delete tag
+
+## Market Data
+- GET `/market/ticker/stock/:ticker` - Stock data (OHLCV, change)
+- GET `/market/ticker/crypto/:ticker` - Crypto data (price, bid, ask)
+- POST `/market/batch` - Batch prices
+- GET `/market/benchmark/:symbol` - Historical benchmark data
