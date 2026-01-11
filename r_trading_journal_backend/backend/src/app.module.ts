@@ -13,6 +13,7 @@ import { CashflowsModule } from './cashflows/cashflows.module';
 import { RecurringCashflowsModule } from './recurring-cashflows/recurring-cashflows.module';
 import { FxConversionsModule } from './fx-conversions/fx-conversions.module';
 import { RecurringFxConversionsModule } from './recurring-fx-conversions/recurring-fx-conversions.module';
+import { MarketDataModule } from './market-data/market-data.module';
 
 @Module({
   imports: [
@@ -30,6 +31,7 @@ import { RecurringFxConversionsModule } from './recurring-fx-conversions/recurri
     RecurringCashflowsModule,
     FxConversionsModule,
     RecurringFxConversionsModule,
+    MarketDataModule,
   ],
   controllers: [AppController],
   providers: [AppService],
