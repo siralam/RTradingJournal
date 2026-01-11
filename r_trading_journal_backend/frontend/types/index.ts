@@ -1,5 +1,6 @@
 export interface Transaction {
   id: string
+  positionId: string
   type: 'BUY' | 'SELL' | 'DIVIDEND' | 'OTHERS'
   ticker: string
   assetType: 'STOCK' | 'CRYPTO'

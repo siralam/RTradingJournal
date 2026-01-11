@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
-import { Position, Tag, Transaction } from '../types'
-import { addTransaction, updatePositionTags, updatePositionMetadata, deletePosition, bulkDeletePositions } from '../utils/api'
+import { Position, Tag, Transaction, PositionRecord } from '../types'
+import { addTransaction, updatePosition, deletePosition, bulkDeletePositions, createPosition } from '../utils/api'
 import { useDialog } from './DialogProvider'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
@@ -30,6 +30,7 @@ interface PositionListProps {
   currency: string
   rPercentage: number
   nav: number
+  positionRecords: any[]
   positionMetadata: Record<string, any>
   transactions: Transaction[]
   onUpdate: () => void
@@ -44,6 +45,7 @@ export function PositionList({
   currency, 
   rPercentage, 
   nav,
+  positionRecords,
   positionMetadata,
   transactions,
   onUpdate,
@@ -51,6 +53,10 @@ export function PositionList({
   onAddDialogClose,
   isLoading = false
 }: PositionListProps) {
+  // Helper to get position record by ticker
+  const getPositionRecord = (ticker: string) => {
+    return positionRecords.find((p: any) => p.ticker === ticker)
+  }
   const dialog = useDialog()
   const [editingPosition, setEditingPosition] = useState<Position | null>(null)
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false)
@@ -177,19 +183,26 @@ export function PositionList({
   const handleSavePosition = async () => {
     if (!editingPosition) return
 
+    // Get the position record to get the ID
+    const posRecord = getPositionRecord(editingPosition.ticker)
+    if (!posRecord) {
+      dialog.error('Position not found. Please try again.')
+      return
+    }
+
     setIsSubmitting(true)
     try {
-      await updatePositionTags(editingPosition.ticker, selectedTags)
+      // Update position with all fields using the position ID
+      const updateData: any = {
+        tags: selectedTags
+      }
+      if (initialStopLoss) updateData.initialStopLoss = parseFloat(initialStopLoss)
+      if (currentStopLoss) updateData.currentStopLoss = parseFloat(currentStopLoss)
+      if (editExchange) updateData.exchange = editExchange
+      if (editEntryDateTime) updateData.entryDate = editEntryDateTime.toISOString()
+      if (editRemarks !== undefined) updateData.remarks = editRemarks
       
-      // Update metadata with all fields
-      const metadata: any = {}
-      if (initialStopLoss) metadata.initialStopLoss = parseFloat(initialStopLoss)
-      if (currentStopLoss) metadata.currentStopLoss = parseFloat(currentStopLoss)
-      if (editExchange) metadata.exchange = editExchange
-      if (editEntryDateTime) metadata.entryDateTime = editEntryDateTime.toISOString()
-      if (editRemarks) metadata.remarks = editRemarks
-      
-      await updatePositionMetadata(editingPosition.ticker, metadata)
+      await updatePosition(posRecord.id, updateData)
 
       onUpdate()
       setIsEditDialogOpen(false)
@@ -203,6 +216,13 @@ export function PositionList({
 
   const handleDeletePosition = async () => {
     if (!editingPosition) return
+    
+    // Get the position record to get the ID
+    const posRecord = getPositionRecord(editingPosition.ticker)
+    if (!posRecord) {
+      dialog.error('Position not found. Please try again.')
+      return
+    }
     
     const transactionCount = transactions.filter(t => t.ticker === editingPosition.ticker).length
     
@@ -218,7 +238,7 @@ export function PositionList({
 
     setIsSubmitting(true)
     try {
-      await deletePosition(editingPosition.ticker)
+      await deletePosition(posRecord.id)
       onUpdate()
       setIsEditDialogOpen(false)
     } catch (error) {
@@ -231,6 +251,17 @@ export function PositionList({
 
   const handleBulkDelete = async () => {
     const tickers = Array.from(selectedIds)
+    
+    // Get position IDs from tickers
+    const positionIds = tickers
+      .map(ticker => getPositionRecord(ticker)?.id)
+      .filter((id): id is string => id !== undefined)
+    
+    if (positionIds.length === 0) {
+      dialog.error('No positions found to delete.')
+      return
+    }
+    
     const totalTransactions = tickers.reduce((sum, ticker) => {
       return sum + transactions.filter(t => t.ticker === ticker).length
     }, 0)
@@ -247,7 +278,7 @@ export function PositionList({
 
     setIsDeletingBulk(true)
     try {
-      await bulkDeletePositions(tickers)
+      await bulkDeletePositions(positionIds)
       onUpdate()
       setSelectedIds(new Set())
     } catch (error) {
@@ -337,7 +368,23 @@ export function PositionList({
       const fees = parseFloat(transactionCost || '0')
       const totalAmount = (units * pricePerUnit) + fees
       
-      // Create the BUY transaction
+      // First create the Position record
+      const positionData: any = {
+        ticker: ticker.toUpperCase(),
+        assetType: assetType,
+        exchange: assetType === 'STOCK' ? exchange : '',
+        entryDate: entryDateTime.toISOString(),
+        tags: newPositionTags,
+        remarks: positionRemarks || ''
+      }
+      
+      if (stopLossPrice && parseFloat(stopLossPrice) > 0) {
+        positionData.initialStopLoss = parseFloat(stopLossPrice)
+      }
+      
+      const newPosition = await createPosition(positionData)
+      
+      // Create the BUY transaction linked to the new position
       await addTransaction({
         type: 'BUY',
         ticker: ticker.toUpperCase(),
@@ -347,32 +394,9 @@ export function PositionList({
         price: pricePerUnit,
         fees: fees,
         amount: totalAmount,
-        remarks: undefined
+        remarks: undefined,
+        positionId: newPosition.id
       })
-      
-      // Update position tags if any are selected
-      if (newPositionTags.length > 0) {
-        await updatePositionTags(ticker.toUpperCase(), newPositionTags)
-      }
-      
-      // Update position metadata
-      const metadata: any = {}
-      if (stopLossPrice && parseFloat(stopLossPrice) > 0) {
-        metadata.initialStopLoss = parseFloat(stopLossPrice)
-      }
-      if (assetType === 'STOCK' && exchange) {
-        metadata.exchange = exchange
-      }
-      if (entryDateTime) {
-        metadata.entryDateTime = entryDateTime.toISOString()
-      }
-      if (positionRemarks) {
-        metadata.remarks = positionRemarks
-      }
-      
-      if (Object.keys(metadata).length > 0) {
-        await updatePositionMetadata(ticker.toUpperCase(), metadata)
-      }
       
       // Refresh data and close dialog
       onUpdate()

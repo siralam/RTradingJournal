@@ -29,6 +29,7 @@ function AppContent() {
   const [cashflows, setCashflows] = useState<Cashflow[]>([])
   const [fxConversions, setFXConversions] = useState<FXConversion[]>([])
   const [tags, setTags] = useState<Tag[]>([])
+  const [positionRecords, setPositionRecords] = useState<any[]>([])
   const [positionTags, setPositionTags] = useState<Record<string, string[]>>({})
   const [positionMetadata, setPositionMetadata] = useState<Record<string, any>>({})
   const [settings, setSettings] = useState<UserSettings>({ currency: 'USD', rPercentage: 1.0 })
@@ -112,25 +113,41 @@ function AppContent() {
   const loadAllData = async () => {
     setIsLoading(true)
     try {
-      const [positionsData, txns, cfs, fxcs, userTags, positionTagsData, positionMetadataData, userSettings] = await Promise.all([
+      const [positionsData, txns, cfs, fxcs, userTags, userSettings] = await Promise.all([
         api.getPositions(),
         api.getTransactions(),
         api.getCashflows(),
         api.getFXConversions(),
         api.getTags(),
-        api.getPositionTags(),
-        api.getPositionsMetadata(),
         api.getUserSettings()
       ])
 
-      // Don't set positions here - we'll calculate them in recalculate()
-      // Instead, store the position records for later use
+      // Extract position tags and metadata from position records
+      // This replaces the legacy getPositionTags() and getPositionsMetadata() calls
+      const extractedPositionTags: Record<string, string[]> = {}
+      const extractedPositionMetadata: Record<string, any> = {}
+      
+      if (positionsData && Array.isArray(positionsData)) {
+        positionsData.forEach((pos: any) => {
+          extractedPositionTags[pos.ticker] = pos.tags || []
+          extractedPositionMetadata[pos.ticker] = {
+            initialStopLoss: pos.initialStopLoss,
+            currentStopLoss: pos.currentStopLoss,
+            exchange: pos.exchange,
+            entryDateTime: pos.entryDate,
+            remarks: pos.remarks
+          }
+        })
+      }
+
+      // Store position records for later use (for updates/deletes)
+      setPositionRecords(positionsData || [])
       setTransactions(txns || [])
       setCashflows(cfs || [])
       setFXConversions(fxcs || [])
       setTags(userTags || [])
-      setPositionTags(positionTagsData || {})
-      setPositionMetadata(positionMetadataData || {})
+      setPositionTags(extractedPositionTags)
+      setPositionMetadata(extractedPositionMetadata)
       setSettings(userSettings || { currency: 'USD', rPercentage: 1.0 })
     } catch (error) {
       console.error('Error loading data:', error)
@@ -715,6 +732,7 @@ function AppContent() {
               currency={settings.currency}
               rPercentage={settings.rPercentage}
               nav={metrics.nav}
+              positionRecords={positionRecords}
               positionMetadata={positionMetadata}
               transactions={transactions}
               onUpdate={loadAllData}

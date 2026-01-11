@@ -154,11 +154,10 @@ export async function addTransaction(transaction: Omit<Transaction, 'id' | 'crea
   return response.json()
 }
 
-// Still on Supabase (to be migrated)
 export async function updateTransaction(id: string, transaction: Partial<Transaction>): Promise<Transaction> {
-  const response = await fetch(`${SUPABASE_API_BASE}/transactions/${id}`, {
+  const response = await fetch(`${NESTJS_API_BASE}/transactions/${id}`, {
     method: 'PUT',
-    headers: getHeaders(),
+    headers: getNestJSHeaders(),
     body: JSON.stringify(transaction)
   })
   
@@ -169,25 +168,21 @@ export async function updateTransaction(id: string, transaction: Partial<Transac
   return response.json()
 }
 
-// Still on Supabase (to be migrated)
 export async function deleteTransaction(id: string) {
-  const response = await fetch(`${SUPABASE_API_BASE}/transactions/${id}`, {
+  const response = await fetch(`${NESTJS_API_BASE}/transactions/${id}`, {
     method: 'DELETE',
-    headers: getHeaders()
+    headers: getNestJSHeaders()
   })
   
   if (!response.ok) {
     throw new Error('Failed to delete transaction')
   }
-  
-  return response.json()
 }
 
-// Still on Supabase (to be migrated)
 export async function bulkDeleteTransactions(ids: string[]) {
-  const response = await fetch(`${SUPABASE_API_BASE}/transactions/bulk-delete`, {
+  const response = await fetch(`${NESTJS_API_BASE}/transactions/bulk-delete`, {
     method: 'POST',
-    headers: getHeaders(),
+    headers: getNestJSHeaders(),
     body: JSON.stringify({ ids })
   })
   
@@ -253,61 +248,6 @@ export async function deleteTag(id: string) {
   }
 }
 
-// ============================================================================
-// POSITION TAGS & METADATA (Legacy) - Still on Supabase (to be migrated)
-// ============================================================================
-
-export async function getPositionTags(): Promise<Record<string, string[]>> {
-  const response = await fetch(`${SUPABASE_API_BASE}/position-tags`, {
-    headers: getHeaders()
-  })
-  
-  if (!response.ok) {
-    throw new Error('Failed to fetch position tags')
-  }
-  
-  return response.json()
-}
-
-export async function updatePositionTags(ticker: string, tagIds: string[]) {
-  const response = await fetch(`${SUPABASE_API_BASE}/position-tags/${ticker}`, {
-    method: 'PUT',
-    headers: getHeaders(),
-    body: JSON.stringify({ tagIds })
-  })
-  
-  if (!response.ok) {
-    throw new Error('Failed to update position tags')
-  }
-  
-  return response.json()
-}
-
-export async function getPositionsMetadata(): Promise<Record<string, any>> {
-  const response = await fetch(`${SUPABASE_API_BASE}/positions-metadata`, {
-    headers: getHeaders()
-  })
-  
-  if (!response.ok) {
-    throw new Error('Failed to fetch positions metadata')
-  }
-  
-  return response.json()
-}
-
-export async function updatePositionMetadata(ticker: string, data: any) {
-  const response = await fetch(`${SUPABASE_API_BASE}/positions-metadata/${ticker}`, {
-    method: 'PUT',
-    headers: getHeaders(),
-    body: JSON.stringify(data)
-  })
-  
-  if (!response.ok) {
-    throw new Error('Failed to update position metadata')
-  }
-  
-  return response.json()
-}
 
 // ============================================================================
 // POSITIONS API - Migrated to NestJS (GET/POST only, PUT/DELETE still on Supabase)
@@ -354,11 +294,10 @@ export async function createPosition(position: any) {
   return response.json()
 }
 
-// Still on Supabase (to be migrated)
 export async function updatePosition(id: string, data: any) {
-  const response = await fetch(`${SUPABASE_API_BASE}/positions/${id}`, {
+  const response = await fetch(`${NESTJS_API_BASE}/positions/${id}`, {
     method: 'PUT',
-    headers: getHeaders(),
+    headers: getNestJSHeaders(),
     body: JSON.stringify(data)
   })
   
@@ -369,25 +308,21 @@ export async function updatePosition(id: string, data: any) {
   return response.json()
 }
 
-// Still on Supabase (to be migrated)
 export async function deletePosition(id: string) {
-  const response = await fetch(`${SUPABASE_API_BASE}/positions/${id}`, {
+  const response = await fetch(`${NESTJS_API_BASE}/positions/${id}`, {
     method: 'DELETE',
-    headers: getHeaders()
+    headers: getNestJSHeaders()
   })
   
   if (!response.ok) {
     throw new Error('Failed to delete position')
   }
-  
-  return response.json()
 }
 
-// Still on Supabase (to be migrated)
 export async function bulkDeletePositions(ids: string[]) {
-  const response = await fetch(`${SUPABASE_API_BASE}/positions/bulk-delete`, {
+  const response = await fetch(`${NESTJS_API_BASE}/positions/bulk-delete`, {
     method: 'POST',
-    headers: getHeaders(),
+    headers: getNestJSHeaders(),
     body: JSON.stringify({ ids })
   })
   
@@ -399,12 +334,12 @@ export async function bulkDeletePositions(ids: string[]) {
 }
 
 // ============================================================================
-// CASHFLOWS API - Still on Supabase (to be migrated)
+// CASHFLOWS API - Migrated to NestJS
 // ============================================================================
 
 export async function getCashflows(): Promise<Cashflow[]> {
-  const response = await fetch(`${SUPABASE_API_BASE}/cashflows?page=1&pageSize=10000`, {
-    headers: getHeaders()
+  const response = await fetch(`${NESTJS_API_BASE}/cashflows?page=1&pageSize=10000`, {
+    headers: getNestJSHeaders()
   })
   
   if (!response.ok) {

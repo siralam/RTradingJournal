@@ -251,11 +251,11 @@ npx prisma db push
 - [x] DELETE /recurring-fx-conversions/:id
 - [x] POST /recurring-fx-conversions/regenerate
 
-### Priority 6: Legacy Endpoints (Consider Deprecating)
-- [ ] GET /position-tags
-- [ ] PUT /position-tags/:ticker
-- [ ] GET /positions-metadata
-- [ ] PUT /positions-metadata/:ticker
+### Priority 6: Legacy Endpoints ✅ REMOVED
+- [x] GET /position-tags - **REMOVED** (now embedded in Position records)
+- [x] PUT /position-tags/:ticker - **REMOVED** (use PUT /positions/:id instead)
+- [x] GET /positions-metadata - **REMOVED** (now embedded in Position records)
+- [x] PUT /positions-metadata/:ticker - **REMOVED** (use PUT /positions/:id instead)
 
 ## Key Principles
 
