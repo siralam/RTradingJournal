@@ -1,26 +1,14 @@
-# R Trading Journal
+# R Trading Journal - Backend
 
-A comprehensive Trading Journal application for tracking investment positions, transactions, cashflows, and FX conversions with portfolio analytics.
-
-## Project Structure
-
-This repository contains:
-- **`backend/`** - NestJS backend API
-- **`frontend/`** - React frontend (to be extracted to separate repository)
+NestJS backend API for the R Trading Journal application - a comprehensive trading journal for tracking investment positions, transactions, cashflows, and FX conversions with portfolio analytics.
 
 ## Tech Stack
 
-### Backend
-- NestJS 11 + TypeScript + Fastify
-- MongoDB with Prisma ORM
-- JWT authentication with Passport
-- Swagger API documentation
-
-### Frontend
-- React 18 + TypeScript
-- Vite build tool
-- Tailwind CSS + shadcn/ui components
-- Recharts for data visualization
+- **Framework:** NestJS 11 + TypeScript + Fastify
+- **Database:** MongoDB with Prisma ORM
+- **Authentication:** JWT with Passport
+- **Documentation:** Swagger/OpenAPI
+- **External APIs:** Alpha Vantage (market data)
 
 ## Features
 
@@ -47,31 +35,20 @@ This repository contains:
 ### Prerequisites
 - Node.js 18+
 - MongoDB (local or Docker)
-- Alpha Vantage API key (for market data)
+- Alpha Vantage API key (optional, for market data)
 
-### Backend Setup
+### Setup
 
 ```bash
 cd backend
 npm install
 
-# Create .env file with:
-# MONGODB_URI=mongodb://localhost:27017/r_trading_journal
-# JWT_SECRET=your-secret-key
-# ALPHA_VANTAGE_API_KEY=your-api-key
-# PORT=3001
+# Create .env file from example
+cp .env.example .env
+# Edit .env with your configuration
 
+# Start development server
 npm run start:dev
-```
-
-### Frontend Setup
-
-```bash
-# From project root
-npm install
-
-# Create frontend/.env file (see frontend/.env.example)
-npm run dev
 ```
 
 ### Using Docker for MongoDB
@@ -82,26 +59,114 @@ docker run -d -p 27017:27017 --name mongodb mongo:7
 
 ## API Documentation
 
-Once the backend is running, visit `http://localhost:3001/api` for Swagger documentation.
+Once the server is running, visit `http://localhost:3001/api` for Swagger documentation.
 
 ## Environment Variables
 
-### Backend (`backend/.env`)
-| Variable | Description |
-|----------|-------------|
-| `MONGODB_URI` | MongoDB connection string |
-| `JWT_SECRET` | Secret key for JWT tokens |
-| `JWT_EXPIRATION` | Token expiration (e.g., `7d`) |
-| `ALPHA_VANTAGE_API_KEY` | API key for market data |
-| `PORT` | Server port (default: 3001) |
+| Variable | Description | Required |
+|----------|-------------|----------|
+| `MONGODB_URI` | MongoDB connection string | Yes |
+| `JWT_SECRET` | Secret key for JWT tokens | Yes |
+| `JWT_EXPIRATION` | Token expiration (e.g., `7d`) | Yes |
+| `PORT` | Server port (default: 3001) | No |
+| `ALPHA_VANTAGE_API_KEY` | API key for market data | No |
 
-### Frontend (`frontend/.env`)
-| Variable | Description |
-|----------|-------------|
-| `VITE_API_BASE` | Backend API URL (default: `http://localhost:3001`) |
+## API Endpoints
 
-## Migration Status
+### Authentication
+- `POST /auth/login` - User login
+- `POST /users/signup` - User registration
 
-✅ **COMPLETE** - All endpoints have been migrated from Supabase to NestJS.
+### User Settings
+- `GET /user/settings` - Get user preferences
+- `PUT /user/settings` - Update user preferences
 
-See `project_context.md` for detailed API endpoint documentation.
+### Positions
+- `GET /positions` - List positions (paginated)
+- `POST /positions` - Create position
+- `PUT /positions/:id` - Update position
+- `DELETE /positions/:id` - Delete position
+- `POST /positions/bulk-delete` - Bulk delete
+
+### Transactions
+- `GET /transactions` - List transactions (paginated)
+- `POST /transactions` - Create transaction
+- `PUT /transactions/:id` - Update transaction
+- `DELETE /transactions/:id` - Delete transaction
+- `POST /transactions/bulk-delete` - Bulk delete
+
+### Cashflows
+- `GET /cashflows` - List cashflows (paginated)
+- `POST /cashflows` - Create cashflow
+- `PUT /cashflows/:id` - Update cashflow
+- `DELETE /cashflows/:id` - Delete cashflow
+- `POST /cashflows/bulk-delete` - Bulk delete
+
+### Recurring Cashflows
+- `GET /recurring-cashflows` - List recurring cashflows
+- `POST /recurring-cashflows` - Create recurring cashflow
+- `PUT /recurring-cashflows/:id` - Update recurring cashflow
+- `DELETE /recurring-cashflows/:id` - Delete recurring cashflow
+- `POST /recurring-cashflows/regenerate` - Regenerate instances
+
+### FX Conversions
+- `GET /fx-conversions` - List FX conversions (paginated)
+- `POST /fx-conversions` - Create FX conversion
+- `PUT /fx-conversions/:id` - Update FX conversion
+- `DELETE /fx-conversions/:id` - Delete FX conversion
+- `POST /fx-conversions/bulk-delete` - Bulk delete
+
+### Recurring FX Conversions
+- `GET /recurring-fx-conversions` - List recurring FX conversions
+- `POST /recurring-fx-conversions` - Create recurring FX conversion
+- `PUT /recurring-fx-conversions/:id` - Update recurring FX conversion
+- `DELETE /recurring-fx-conversions/:id` - Delete recurring FX conversion
+- `POST /recurring-fx-conversions/regenerate` - Regenerate instances
+
+### Tags
+- `GET /tags` - List all tags
+- `POST /tags` - Create tag
+- `PUT /tags/:id` - Update tag
+- `DELETE /tags/:id` - Delete tag
+
+### Market Data
+- `GET /market/ticker/stock/:ticker` - Get stock data
+- `GET /market/ticker/crypto/:ticker` - Get crypto data
+- `POST /market/batch` - Get batch prices
+- `GET /market/benchmark/:symbol` - Get benchmark historical data
+
+## Scripts
+
+```bash
+npm run start:dev    # Development with hot reload
+npm run build        # Build for production
+npm run start:prod   # Run production build
+npm run test         # Run unit tests
+npm run test:e2e     # Run e2e tests
+```
+
+## Project Structure
+
+```
+backend/
+├── src/
+│   ├── auth/           # Authentication module
+│   ├── users/          # User management
+│   ├── positions/      # Positions CRUD
+│   ├── transactions/   # Transactions CRUD
+│   ├── cashflows/      # Cashflows CRUD
+│   ├── recurring-cashflows/
+│   ├── fx-conversions/
+│   ├── recurring-fx-conversions/
+│   ├── tags/           # Tags CRUD
+│   ├── user-settings/  # User preferences
+│   ├── market-data/    # External market data
+│   └── prisma/         # Database service
+├── prisma/
+│   └── schema.prisma   # Database schema
+└── test/               # E2E tests
+```
+
+## License
+
+MIT
