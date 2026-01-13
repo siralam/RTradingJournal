@@ -1,7 +1,7 @@
 import { Transaction, Tag, UserSettings, Cashflow, FXConversion, RecurringFXConversion } from '../types'
 
 // NestJS Backend API
-const API_BASE = 'http://localhost:3001'
+const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:3001'
 
 let accessToken: string | null = null
 

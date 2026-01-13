@@ -2,7 +2,7 @@
 // MARKET DATA API - NestJS Backend
 // ============================================================================
 
-const NESTJS_API_BASE = 'http://localhost:3001'
+const NESTJS_API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:3001'
 
 // Response types
 export interface StockTickerData {
