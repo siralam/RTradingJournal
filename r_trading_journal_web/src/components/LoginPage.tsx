@@ -118,8 +118,8 @@ export function LoginPage({ onLogin }: LoginPageProps) {
           <div className="flex items-center justify-center gap-2 mb-4">
             <TrendingUp className="w-10 h-10 text-primary" />
           </div>
-          <h1 className="text-primary">Portfolio Insight</h1>
-          <p className="text-gray-600 mt-2">Advanced Portfolio Management for Sophisticated Investors</p>
+          <h1 className="text-primary">R Trading Journal</h1>
+          <p className="text-gray-600 mt-2">Track, Analyze, and Improve Your Trading</p>
         </div>
         
         <Card>
@@ -256,17 +256,6 @@ export function LoginPage({ onLogin }: LoginPageProps) {
             </Tabs>
           </CardContent>
         </Card>
-        
-        <div className="mt-4 space-y-2">
-          <p className="text-center text-sm text-gray-600">
-            <strong>Setup Notes:</strong>
-          </p>
-          <p className="text-center text-xs text-gray-500">
-            • Backend API: NestJS server running on localhost:3001<br/>
-            • Make sure the backend server is running before signing in<br/>
-            • Google sign-in will be available in a future update
-          </p>
-        </div>
       </div>
     </div>
   )
