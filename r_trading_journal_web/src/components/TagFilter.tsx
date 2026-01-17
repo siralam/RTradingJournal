@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Tag } from '../types'
 import { Badge } from './ui/badge'
 import { Button } from './ui/button'
@@ -15,6 +16,7 @@ interface TagFilterProps {
 }
 
 export function TagFilter({ tags, selectedTags, onToggleTagFilter, onClearFilters }: TagFilterProps) {
+  const { t } = useTranslation()
   const [searchQuery, setSearchQuery] = useState('')
   const [mobileOpen, setMobileOpen] = useState(false)
   const [desktopOpen, setDesktopOpen] = useState(false)
@@ -69,7 +71,7 @@ export function TagFilter({ tags, selectedTags, onToggleTagFilter, onClearFilter
           className={`h-9 gap-2 ${activeCount > 0 ? 'border-primary' : ''}`}
         >
           <Filter className="w-4 h-4" />
-          <span>Tags</span>
+          <span>{t('tags.title')}</span>
           {activeCount > 0 && (
             <Badge 
               variant="secondary" 
@@ -92,9 +94,9 @@ export function TagFilter({ tags, selectedTags, onToggleTagFilter, onClearFilter
             }}
           >
             <div className="space-y-2 mb-3">
-              <h4 className="text-sm font-medium">Filter by Tags</h4>
+              <h4 className="text-sm font-medium">{t('tags.filterByTags')}</h4>
               <p className="text-xs text-muted-foreground">
-                Select one or more tags to filter positions
+                {t('tags.filterByTagsDescription')}
               </p>
             </div>
             
@@ -102,7 +104,7 @@ export function TagFilter({ tags, selectedTags, onToggleTagFilter, onClearFilter
               {/* Search */}
               <div className="relative">
                 <Input
-                  placeholder="Search tags..."
+                  placeholder={t('tags.searchTags')}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   className="h-9"
@@ -118,7 +120,7 @@ export function TagFilter({ tags, selectedTags, onToggleTagFilter, onClearFilter
                   className="w-full h-8 text-xs"
                 >
                   <X className="w-3 h-3 mr-1.5" />
-                  Clear All ({activeCount})
+                  {t('tags.clearAll')} ({activeCount})
                 </Button>
               )}
 
@@ -151,7 +153,7 @@ export function TagFilter({ tags, selectedTags, onToggleTagFilter, onClearFilter
                     })
                   ) : (
                     <div className="text-center py-8 text-muted-foreground text-sm">
-                      No tags found
+                      {t('tags.noTagsFound')}
                     </div>
                   )}
                 </div>
@@ -161,9 +163,9 @@ export function TagFilter({ tags, selectedTags, onToggleTagFilter, onClearFilter
               {tags.length > 0 && (
                 <div className="pt-2 border-t text-xs text-muted-foreground">
                   {activeCount === 0 ? (
-                    'Showing all positions'
+                    t('tags.showingAll')
                   ) : (
-                    `Filtering by ${activeCount} tag${activeCount > 1 ? 's' : ''}`
+                    t('tags.filteringByCount', { count: activeCount })
                   )}
                 </div>
               )}
@@ -195,14 +197,14 @@ export function TagFilter({ tags, selectedTags, onToggleTagFilter, onClearFilter
           <SheetContent side="bottom" className="rounded-t-2xl p-0">
             <div className="px-4 pt-6 pb-8">
               <SheetHeader className="mb-4">
-                <SheetTitle>Filter by Tags</SheetTitle>
+                <SheetTitle>{t('tags.filterByTags')}</SheetTitle>
               </SheetHeader>
               
               <div className="space-y-3">
                 {/* Search */}
                 <div className="relative">
                   <Input
-                    placeholder="Search tags..."
+                    placeholder={t('tags.searchTags')}
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     className="h-9"
@@ -218,7 +220,7 @@ export function TagFilter({ tags, selectedTags, onToggleTagFilter, onClearFilter
                     className="w-full h-8 text-xs"
                   >
                     <X className="w-3 h-3 mr-1.5" />
-                    Clear All ({activeCount})
+                    {t('tags.clearAll')} ({activeCount})
                   </Button>
                 )}
 
@@ -251,7 +253,7 @@ export function TagFilter({ tags, selectedTags, onToggleTagFilter, onClearFilter
                       })
                     ) : (
                       <div className="text-center py-8 text-muted-foreground text-sm">
-                        No tags found
+                        {t('tags.noTagsFound')}
                       </div>
                     )}
                   </div>
@@ -261,9 +263,9 @@ export function TagFilter({ tags, selectedTags, onToggleTagFilter, onClearFilter
                 {tags.length > 0 && (
                   <div className="pt-2 border-t text-xs text-muted-foreground">
                     {activeCount === 0 ? (
-                      'Showing all positions'
+                      t('tags.showingAll')
                     ) : (
-                      `Filtering by ${activeCount} tag${activeCount > 1 ? 's' : ''}`
+                      t('tags.filteringByCount', { count: activeCount })
                     )}
                   </div>
                 )}

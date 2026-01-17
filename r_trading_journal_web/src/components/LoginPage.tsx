@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { setAccessToken, signup as apiSignup, login as apiLogin } from '../utils/api'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
@@ -12,6 +13,7 @@ interface LoginPageProps {
 }
 
 export function LoginPage({ onLogin }: LoginPageProps) {
+  const { t } = useTranslation()
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
   const [successMessage, setSuccessMessage] = useState('')
@@ -38,11 +40,11 @@ export function LoginPage({ onLogin }: LoginPageProps) {
         setAccessToken(data.accessToken)
         onLogin(data.accessToken)
       } else {
-        throw new Error('No access token received')
+        throw new Error(t('auth.noAccessToken'))
       }
     } catch (err: any) {
       console.error('Sign in error:', err)
-      setError(err.message || 'Failed to sign in')
+      setError(err.message || t('auth.failedToSignIn'))
     } finally {
       setIsLoading(false)
     }
@@ -57,7 +59,7 @@ export function LoginPage({ onLogin }: LoginPageProps) {
     try {
       // Validate password length
       if (signUpPassword.length < 6) {
-        throw new Error('Password must be at least 6 characters long')
+        throw new Error(t('auth.passwordMinLength'))
       }
       
       // Sign up with NestJS backend
@@ -65,7 +67,7 @@ export function LoginPage({ onLogin }: LoginPageProps) {
       const userData = await apiSignup(signUpEmail, signUpPassword, signUpName)
       
       if (!userData || !userData.id) {
-        throw new Error('Account creation failed. Please try again.')
+        throw new Error(t('auth.accountCreationFailed'))
       }
       
       console.log('User created successfully:', userData.id)
@@ -79,9 +81,7 @@ export function LoginPage({ onLogin }: LoginPageProps) {
         onLogin(loginData.accessToken)
       } else {
         // Signup successful but login failed - show success message
-        setSuccessMessage(
-          '🎉 Account created successfully! Please sign in with your credentials.'
-        )
+        setSuccessMessage(t('auth.accountCreatedSuccess'))
         // Clear the form
         setSignUpEmail('')
         setSignUpPassword('')
@@ -89,7 +89,7 @@ export function LoginPage({ onLogin }: LoginPageProps) {
       }
     } catch (err: any) {
       console.error('Sign up error:', err)
-      setError(err.message || 'Failed to sign up. Please try again.')
+      setError(err.message || t('auth.failedToSignUp'))
     } finally {
       setIsLoading(false)
     }
@@ -102,10 +102,10 @@ export function LoginPage({ onLogin }: LoginPageProps) {
     
     try {
       // Google OAuth not yet implemented in NestJS backend
-      throw new Error('Google sign-in is not yet available. Please use email/password authentication.')
+      throw new Error(t('auth.googleSignInNotAvailable'))
     } catch (err: any) {
       console.error('Google sign in error:', err)
-      setError(err.message || 'Failed to sign in with Google.')
+      setError(err.message || t('auth.failedToSignIn'))
     } finally {
       setIsLoading(false)
     }
@@ -118,37 +118,37 @@ export function LoginPage({ onLogin }: LoginPageProps) {
           <div className="flex items-center justify-center gap-2 mb-4">
             <TrendingUp className="w-10 h-10 text-primary" />
           </div>
-          <h1 className="text-primary">R Trading Journal</h1>
-          <p className="text-gray-600 mt-2">Track, Analyze, and Improve Your Trading</p>
+          <h1 className="text-primary">{t('app.name')}</h1>
+          <p className="text-gray-600 mt-2">{t('app.tagline')}</p>
         </div>
         
         <Card>
           <CardHeader>
-            <CardTitle>Welcome</CardTitle>
-            <CardDescription>Sign in to your account or create a new one</CardDescription>
+            <CardTitle>{t('auth.welcome')}</CardTitle>
+            <CardDescription>{t('auth.signInDescription')}</CardDescription>
           </CardHeader>
           <CardContent>
             <Tabs defaultValue="signin">
               <TabsList className="grid w-full grid-cols-2">
-                <TabsTrigger value="signin">Sign In</TabsTrigger>
-                <TabsTrigger value="signup">Sign Up</TabsTrigger>
+                <TabsTrigger value="signin">{t('auth.signIn')}</TabsTrigger>
+                <TabsTrigger value="signup">{t('auth.signUp')}</TabsTrigger>
               </TabsList>
               
               <TabsContent value="signin">
                 <form onSubmit={handleSignIn} className="space-y-4">
                   <div className="space-y-2">
-                    <Label htmlFor="signin-email">Email</Label>
+                    <Label htmlFor="signin-email">{t('auth.email')}</Label>
                     <Input
                       id="signin-email"
                       type="email"
-                      placeholder="you@example.com"
+                      placeholder={t('auth.emailPlaceholder')}
                       value={signInEmail}
                       onChange={(e) => setSignInEmail(e.target.value)}
                       required
                     />
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="signin-password">Password</Label>
+                    <Label htmlFor="signin-password">{t('auth.password')}</Label>
                     <Input
                       id="signin-password"
                       type="password"
@@ -164,7 +164,7 @@ export function LoginPage({ onLogin }: LoginPageProps) {
                     <div className="text-green-700 text-sm bg-green-50 p-3 rounded border border-green-200">{successMessage}</div>
                   )}
                   <Button type="submit" className="w-full bg-primary hover:bg-primary/90" disabled={isLoading}>
-                    {isLoading ? 'Signing in...' : 'Sign In'}
+                    {isLoading ? t('auth.signingIn') : t('auth.signIn')}
                   </Button>
                 </form>
                 
@@ -174,7 +174,7 @@ export function LoginPage({ onLogin }: LoginPageProps) {
                       <span className="w-full border-t" />
                     </div>
                     <div className="relative flex justify-center text-xs uppercase">
-                      <span className="bg-white px-2 text-gray-500">Or continue with</span>
+                      <span className="bg-white px-2 text-gray-500">{t('auth.orContinueWith')}</span>
                     </div>
                   </div>
                   <Button
@@ -202,7 +202,7 @@ export function LoginPage({ onLogin }: LoginPageProps) {
                         d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
                       />
                     </svg>
-                    Sign in with Google
+                    {t('auth.signInWithGoogle')}
                   </Button>
                 </div>
               </TabsContent>
@@ -210,29 +210,29 @@ export function LoginPage({ onLogin }: LoginPageProps) {
               <TabsContent value="signup">
                 <form onSubmit={handleSignUp} className="space-y-4">
                   <div className="space-y-2">
-                    <Label htmlFor="signup-name">Name</Label>
+                    <Label htmlFor="signup-name">{t('auth.name')}</Label>
                     <Input
                       id="signup-name"
                       type="text"
-                      placeholder="John Doe"
+                      placeholder={t('auth.namePlaceholder')}
                       value={signUpName}
                       onChange={(e) => setSignUpName(e.target.value)}
                       required
                     />
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="signup-email">Email</Label>
+                    <Label htmlFor="signup-email">{t('auth.email')}</Label>
                     <Input
                       id="signup-email"
                       type="email"
-                      placeholder="you@example.com"
+                      placeholder={t('auth.emailPlaceholder')}
                       value={signUpEmail}
                       onChange={(e) => setSignUpEmail(e.target.value)}
                       required
                     />
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="signup-password">Password</Label>
+                    <Label htmlFor="signup-password">{t('auth.password')}</Label>
                     <Input
                       id="signup-password"
                       type="password"
@@ -249,7 +249,7 @@ export function LoginPage({ onLogin }: LoginPageProps) {
                     <div className="text-green-700 text-sm bg-green-50 p-3 rounded border border-green-200">{successMessage}</div>
                   )}
                   <Button type="submit" className="w-full" disabled={isLoading}>
-                    {isLoading ? 'Creating account...' : 'Create Account'}
+                    {isLoading ? t('auth.creatingAccount') : t('auth.createAccount')}
                   </Button>
                 </form>
               </TabsContent>

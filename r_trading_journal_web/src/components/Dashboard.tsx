@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Position, PortfolioMetrics, DateFilter, Tag } from '../types'
 import { formatCurrency, formatPercent } from '../utils/calculations'
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card'
@@ -26,9 +27,9 @@ interface DashboardProps {
 }
 
 const BENCHMARK_OPTIONS = [
-  { value: 'SPY', label: 'S&P 500 (SPY)' },
-  { value: 'QQQ', label: 'NASDAQ (QQQ)' },
-  { value: 'DIA', label: 'Dow Jones (DIA)' }
+  { value: 'SPY', labelKey: 'benchmark.sp500' },
+  { value: 'QQQ', labelKey: 'benchmark.nasdaq' },
+  { value: 'DIA', labelKey: 'benchmark.dowJones' }
 ]
 
 const COLORS = ['#3b82f6', '#8b5cf6', '#ec4899', '#f59e0b', '#10b981', '#06b6d4', '#6366f1']
@@ -46,6 +47,7 @@ export function Dashboard({
   isLoading,
   onAddPosition
 }: DashboardProps) {
+  const { t } = useTranslation()
   const [selectedBenchmark, setSelectedBenchmark] = useState('SPY')
   
   // Show shimmer while loading
@@ -84,7 +86,7 @@ export function Dashboard({
   
   if (untaggedValue > 0) {
     exposureByTag.push({
-      name: 'Untagged',
+      name: t('tags.untagged'),
       value: untaggedValue,
       color: '#94a3b8'
     })
@@ -95,8 +97,8 @@ export function Dashboard({
       {/* Header - Desktop Only */}
       <div className="hidden md:flex flex-row justify-between items-center gap-3">
         <div>
-          <h2 className="text-gray-900 text-2xl">Portfolio Dashboard</h2>
-          <p className="text-gray-600 mt-1 text-sm">Comprehensive view of your investment performance</p>
+          <h2 className="text-gray-900 text-2xl">{t('dashboard.title')}</h2>
+          <p className="text-gray-600 mt-1 text-sm">{t('dashboard.description')}</p>
         </div>
         <div className="flex items-center gap-3">
           {/* Tag Filter */}
@@ -115,11 +117,11 @@ export function Dashboard({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="1M">1 Month</SelectItem>
-              <SelectItem value="6M">6 Months</SelectItem>
-              <SelectItem value="YTD">YTD</SelectItem>
-              <SelectItem value="1Y">1 Year</SelectItem>
-              <SelectItem value="ALL">All Time</SelectItem>
+              <SelectItem value="1M">{t('dateFilter.1M')}</SelectItem>
+              <SelectItem value="6M">{t('dateFilter.6M')}</SelectItem>
+              <SelectItem value="YTD">{t('dateFilter.YTD')}</SelectItem>
+              <SelectItem value="1Y">{t('dateFilter.1Y')}</SelectItem>
+              <SelectItem value="ALL">{t('dateFilter.ALL')}</SelectItem>
             </SelectContent>
           </Select>
         </div>
@@ -143,9 +145,9 @@ export function Dashboard({
           <SelectContent>
             <SelectItem value="1M">1M</SelectItem>
             <SelectItem value="6M">6M</SelectItem>
-            <SelectItem value="YTD">YTD</SelectItem>
+            <SelectItem value="YTD">{t('dateFilter.YTD')}</SelectItem>
             <SelectItem value="1Y">1Y</SelectItem>
-            <SelectItem value="ALL">All</SelectItem>
+            <SelectItem value="ALL">{t('common.all')}</SelectItem>
           </SelectContent>
         </Select>
       </div>
@@ -154,18 +156,18 @@ export function Dashboard({
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
-            <CardTitle className="text-xs md:text-sm text-gray-600">NAV</CardTitle>
+            <CardTitle className="text-xs md:text-sm text-gray-600">{t('dashboard.nav')}</CardTitle>
             <DollarSign className="w-3 h-3 md:w-4 md:h-4 text-gray-500" />
           </CardHeader>
           <CardContent>
             <div className="text-base md:text-2xl text-gray-900">{formatCurrency(metrics.nav, currency)}</div>
-            <p className="text-xs text-gray-500 mt-0.5 md:mt-1 hidden sm:block">Total value</p>
+            <p className="text-xs text-gray-500 mt-0.5 md:mt-1 hidden sm:block">{t('dashboard.totalValue')}</p>
           </CardContent>
         </Card>
         
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
-            <CardTitle className="text-xs md:text-sm text-gray-600">P&L</CardTitle>
+            <CardTitle className="text-xs md:text-sm text-gray-600">{t('dashboard.pnl')}</CardTitle>
             {metrics.totalPnl >= 0 ? (
               <TrendingUp className="w-3 h-3 md:w-4 md:h-4 text-green-600" />
             ) : (
@@ -176,13 +178,13 @@ export function Dashboard({
             <div className={`text-base md:text-2xl ${metrics.totalPnl >= 0 ? 'text-green-600' : 'text-red-600'}`}>
               {formatCurrency(metrics.totalPnl, currency)}
             </div>
-            <p className="text-xs text-gray-500 mt-0.5 md:mt-1 hidden sm:block">Total gain/loss</p>
+            <p className="text-xs text-gray-500 mt-0.5 md:mt-1 hidden sm:block">{t('dashboard.totalGainLoss')}</p>
           </CardContent>
         </Card>
         
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
-            <CardTitle className="text-xs md:text-sm text-gray-600">TWRR</CardTitle>
+            <CardTitle className="text-xs md:text-sm text-gray-600">{t('dashboard.twrr')}</CardTitle>
             {metrics.twrr >= 0 ? (
               <TrendingUp className="w-3 h-3 md:w-4 md:h-4 text-green-600" />
             ) : (
@@ -193,19 +195,19 @@ export function Dashboard({
             <div className={`text-base md:text-2xl ${metrics.twrr >= 0 ? 'text-green-600' : 'text-red-600'}`}>
               {formatPercent(metrics.twrr)}
             </div>
-            <p className="text-xs text-gray-500 mt-0.5 md:mt-1 hidden sm:block">Return rate</p>
+            <p className="text-xs text-gray-500 mt-0.5 md:mt-1 hidden sm:block">{t('dashboard.returnRate')}</p>
           </CardContent>
         </Card>
         
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
-            <CardTitle className="text-xs md:text-sm text-gray-600">Exposure</CardTitle>
+            <CardTitle className="text-xs md:text-sm text-gray-600">{t('dashboard.exposure')}</CardTitle>
             <Wallet className="w-3 h-3 md:w-4 md:h-4 text-gray-500" />
           </CardHeader>
           <CardContent>
             <div className="text-base md:text-2xl text-gray-900">{formatCurrency(metrics.marketExposure, currency)}</div>
             <p className="text-xs text-gray-500 mt-0.5 md:mt-1">
-              Cash: {formatCurrency(metrics.cashBalance, currency)}
+              {t('dashboard.cash')}: {formatCurrency(metrics.cashBalance, currency)}
             </p>
           </CardContent>
         </Card>
@@ -215,7 +217,7 @@ export function Dashboard({
       <Card>
         <CardHeader>
           <div className="flex justify-between items-center">
-            <CardTitle>Performance vs Benchmark</CardTitle>
+            <CardTitle>{t('dashboard.performanceVsBenchmark')}</CardTitle>
             <Select value={selectedBenchmark} onValueChange={setSelectedBenchmark}>
               <SelectTrigger className="w-40">
                 <SelectValue />
@@ -223,7 +225,7 @@ export function Dashboard({
               <SelectContent>
                 {BENCHMARK_OPTIONS.map(opt => (
                   <SelectItem key={opt.value} value={opt.value}>
-                    {opt.label}
+                    {t(opt.labelKey)}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -247,7 +249,7 @@ export function Dashboard({
                 dataKey="portfolio" 
                 stroke="#3b82f6" 
                 strokeWidth={2}
-                name="Portfolio"
+                name={t('dashboard.portfolio')}
                 dot={{ r: 4 }}
               />
               <Line 
@@ -266,7 +268,7 @@ export function Dashboard({
       {/* Exposure by Tag */}
       <Card>
         <CardHeader>
-          <CardTitle>Exposure by Tag</CardTitle>
+          <CardTitle>{t('dashboard.exposureByTag')}</CardTitle>
         </CardHeader>
         <CardContent>
           {exposureByTag.length > 0 ? (
@@ -306,7 +308,7 @@ export function Dashboard({
                       <div className="text-right">
                         <div className="text-gray-900">{formatCurrency(item.value, currency)}</div>
                         <div className="text-xs text-gray-500">
-                          {((item.value / metrics.nav) * 100).toFixed(1)}% of NAV
+                          {((item.value / metrics.nav) * 100).toFixed(1)}% {t('dashboard.ofNav')}
                         </div>
                       </div>
                     </div>
@@ -317,8 +319,8 @@ export function Dashboard({
           ) : (
             <EmptyState
               icon={PieChart}
-              title="No positions to display"
-              description="Add transactions to see exposure breakdown by tags and categories"
+              title={t('dashboard.noPositions')}
+              description={t('dashboard.addTransactionsToSeeExposure')}
             />
           )}
         </CardContent>

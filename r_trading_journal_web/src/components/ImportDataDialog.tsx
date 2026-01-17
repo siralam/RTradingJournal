@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './ui/dialog'
 import { FileSpreadsheet, Sparkles } from 'lucide-react'
 
@@ -7,13 +8,15 @@ interface ImportDataDialogProps {
 }
 
 export function ImportDataDialog({ open, onOpenChange }: ImportDataDialogProps) {
+  const { t } = useTranslation()
+  
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Import Portfolio Data</DialogTitle>
+          <DialogTitle>{t('import.title')}</DialogTitle>
           <DialogDescription>
-            Choose how you'd like to import your data
+            {t('import.description')}
           </DialogDescription>
         </DialogHeader>
         
@@ -30,9 +33,9 @@ export function ImportDataDialog({ open, onOpenChange }: ImportDataDialogProps) 
               <FileSpreadsheet className="w-6 h-6 text-primary" />
             </div>
             <div className="flex-1">
-              <h3 className="text-foreground mb-1">Upload CSV File</h3>
+              <h3 className="text-foreground mb-1">{t('import.uploadCSV')}</h3>
               <p className="text-sm text-muted-foreground">
-                Import transactions from a CSV or Excel file with a predefined format
+                {t('import.uploadCSVDescription')}
               </p>
             </div>
           </button>
@@ -49,9 +52,9 @@ export function ImportDataDialog({ open, onOpenChange }: ImportDataDialogProps) 
               <Sparkles className="w-6 h-6 text-primary" />
             </div>
             <div className="flex-1">
-              <h3 className="text-foreground mb-1">Use AI Assistant</h3>
+              <h3 className="text-foreground mb-1">{t('import.useAI')}</h3>
               <p className="text-sm text-muted-foreground">
-                Let AI help you structure and import data from any format
+                {t('import.useAIDescription')}
               </p>
             </div>
           </button>

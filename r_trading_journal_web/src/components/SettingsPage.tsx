@@ -1,5 +1,6 @@
 import { batchAddMockTransactions, batchAddMockCashflows, batchAddMockFXConversions, batchAddMockPositions } from '../utils/mockData'
 import { useState, useEffect } from 'react'
+import { useTranslation } from 'react-i18next'
 import { UserSettings, Tag } from '../types'
 import { getUserSettings, updateUserSettings, addTransaction, addCashflow, addFXConversion, createPosition } from '../utils/api'
 import { useDialog } from './DialogProvider'
@@ -34,6 +35,7 @@ const CURRENCIES = [
 ]
 
 export function SettingsPage({ tags, onTagsChange, onSettingsChange, nav, isLoading: initialLoading }: SettingsPageProps) {
+  const { t } = useTranslation()
   const dialog = useDialog()
   const [currency, setCurrency] = useState('USD')
   const [rPercentage, setRPercentage] = useState('1.0')
@@ -183,8 +185,8 @@ export function SettingsPage({ tags, onTagsChange, onSettingsChange, nav, isLoad
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-gray-900">Settings</h2>
-        <p className="text-gray-600 mt-1">Configure your portfolio preferences</p>
+        <h2 className="text-gray-900">{t('settings.title')}</h2>
+        <p className="text-gray-600 mt-1">{t('settings.configurePreferences')}</p>
       </div>
 
       <div className="grid gap-6 md:grid-cols-2">
@@ -192,13 +194,13 @@ export function SettingsPage({ tags, onTagsChange, onSettingsChange, nav, isLoad
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <DollarSign className="w-5 h-5" />
-              Currency Settings
+              {t('settings.currencySettings')}
             </CardTitle>
-            <CardDescription>Select your primary display currency</CardDescription>
+            <CardDescription>{t('settings.currencySettingsDescription')}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="currency">Primary Currency</Label>
+              <Label htmlFor="currency">{t('settings.primaryCurrency')}</Label>
               <Select value={currency} onValueChange={setCurrency}>
                 <SelectTrigger id="currency">
                   <SelectValue />
@@ -212,7 +214,7 @@ export function SettingsPage({ tags, onTagsChange, onSettingsChange, nav, isLoad
                 </SelectContent>
               </Select>
               <p className="text-xs text-gray-500">
-                All values will be displayed in this currency. Backend values are stored in USD and converted on the fly.
+                {t('settings.currencyNote')}
               </p>
             </div>
           </CardContent>
@@ -222,13 +224,13 @@ export function SettingsPage({ tags, onTagsChange, onSettingsChange, nav, isLoad
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <AlertTriangle className="w-5 h-5" />
-              Risk Management
+              {t('settings.riskManagement')}
             </CardTitle>
-            <CardDescription>Configure your risk unit ("R")</CardDescription>
+            <CardDescription>{t('settings.riskManagementDescription')}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="rPercentage">R Unit (% of NAV)</Label>
+              <Label htmlFor="rPercentage">{t('settings.rUnit')}</Label>
               <Input
                 id="rPercentage"
                 type="number"
@@ -239,17 +241,17 @@ export function SettingsPage({ tags, onTagsChange, onSettingsChange, nav, isLoad
                 onChange={(e) => setRPercentage(e.target.value)}
               />
               <p className="text-xs text-gray-500">
-                Your "R" unit defines the maximum risk per trade as a percentage of your total NAV.
+                {t('settings.rUnitDescription')}
               </p>
             </div>
 
             {nav > 0 && (
               <div className="p-3 bg-primary/5 rounded-lg border border-primary/20">
                 <div className="text-sm text-foreground">
-                  Current R Value: <span>{formatCurrency(rValue, currency)}</span>
+                  {t('settings.currentRValue')}: <span>{formatCurrency(rValue, currency)}</span>
                 </div>
                 <div className="text-xs text-muted-foreground mt-1">
-                  Based on NAV of {formatCurrency(nav, currency)} and {rPercentage}%
+                  {t('settings.basedOnNav', { nav: formatCurrency(nav, currency), percentage: rPercentage })}
                 </div>
               </div>
             )}
@@ -260,20 +262,20 @@ export function SettingsPage({ tags, onTagsChange, onSettingsChange, nav, isLoad
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Repeat className="w-5 h-5" />
-              Performance Settings
+              {t('settings.performanceSettings')}
             </CardTitle>
-            <CardDescription>Configure performance calculation options</CardDescription>
+            <CardDescription>{t('settings.performanceSettingsDescription')}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="includeFXInPerformance">Include FX in Performance</Label>
+              <Label htmlFor="includeFXInPerformance">{t('settings.includeFXInPerformance')}</Label>
               <Switch
                 id="includeFXInPerformance"
                 checked={includeFXInPerformance}
                 onCheckedChange={setIncludeFXInPerformance}
               />
               <p className="text-xs text-gray-500">
-                Include foreign exchange rate changes in performance calculations.
+                {t('settings.includeFXInPerformanceDescription')}
               </p>
             </div>
           </CardContent>
@@ -282,7 +284,7 @@ export function SettingsPage({ tags, onTagsChange, onSettingsChange, nav, isLoad
 
       <div className="flex justify-end">
         <Button onClick={handleSave} disabled={isSaving || isLoading} className="bg-primary hover:bg-primary/90">
-          {isSaving ? 'Saving...' : 'Save Settings'}
+          {isSaving ? t('settings.saving') : t('settings.saveSettings')}
         </Button>
       </div>
 
@@ -296,10 +298,10 @@ export function SettingsPage({ tags, onTagsChange, onSettingsChange, nav, isLoad
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-yellow-900">
             <Code className="w-5 h-5" />
-            Developer Tools
+            {t('settings.developerTools')}
           </CardTitle>
           <CardDescription className="text-yellow-800">
-            Generate mock data for testing pagination (100 items per type)
+            {t('settings.developerToolsDescription')}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -311,7 +313,7 @@ export function SettingsPage({ tags, onTagsChange, onSettingsChange, nav, isLoad
               className="w-full border-yellow-400 hover:bg-yellow-100"
             >
               <Database className="w-4 h-4 mr-2" />
-              {isGeneratingMockData ? 'Generating...' : '100 Transactions'}
+              {isGeneratingMockData ? t('settings.generating') : t('settings.mockTransactions')}
             </Button>
             <Button
               onClick={handleGenerateMockCashflows}
@@ -320,7 +322,7 @@ export function SettingsPage({ tags, onTagsChange, onSettingsChange, nav, isLoad
               className="w-full border-yellow-400 hover:bg-yellow-100"
             >
               <Database className="w-4 h-4 mr-2" />
-              {isGeneratingMockData ? 'Generating...' : '100 Cashflows'}
+              {isGeneratingMockData ? t('settings.generating') : t('settings.mockCashflows')}
             </Button>
             <Button
               onClick={handleGenerateMockFXConversions}
@@ -329,7 +331,7 @@ export function SettingsPage({ tags, onTagsChange, onSettingsChange, nav, isLoad
               className="w-full border-yellow-400 hover:bg-yellow-100"
             >
               <Database className="w-4 h-4 mr-2" />
-              {isGeneratingMockData ? 'Generating...' : '100 FX Conversions'}
+              {isGeneratingMockData ? t('settings.generating') : t('settings.mockFXConversions')}
             </Button>
             <Button
               onClick={handleGenerateMockPositions}
@@ -338,11 +340,11 @@ export function SettingsPage({ tags, onTagsChange, onSettingsChange, nav, isLoad
               className="w-full border-yellow-400 hover:bg-yellow-100"
             >
               <Database className="w-4 h-4 mr-2" />
-              {isGeneratingMockData ? 'Generating...' : '20 Positions'}
+              {isGeneratingMockData ? t('settings.generating') : t('settings.mockPositions')}
             </Button>
           </div>
           <p className="text-xs text-yellow-800 mt-2">
-            ⚠️ Warning: These buttons will add real data to your database. Use only for testing pagination functionality.
+            {t('settings.developerToolsWarning')}
           </p>
         </CardContent>
       </Card>

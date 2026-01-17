@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { useTranslation } from 'react-i18next'
 import { motion } from 'framer-motion'
 import { LoginPage } from './components/LoginPage'
 import { Dashboard } from './components/Dashboard'
@@ -21,6 +22,7 @@ import { calculatePositions, calculatePortfolioMetrics, filterTransactionsByDate
 import { getBatchPrices } from './utils/marketData'
 
 function AppContent() {
+  const { t } = useTranslation()
   const [accessToken, setAccessToken] = useState<string | null>(null)
   const [isCheckingSession, setIsCheckingSession] = useState(true)
   
@@ -245,7 +247,7 @@ function AppContent() {
       <div className="min-h-screen flex items-center justify-center bg-gray-50">
         <div className="text-center">
           <TrendingUp className="w-12 h-12 text-primary mx-auto mb-4 animate-pulse" />
-          <p className="text-gray-600">Loading...</p>
+          <p className="text-gray-600">{t('common.loading')}</p>
         </div>
       </div>
     )
@@ -275,9 +277,9 @@ function AppContent() {
                   <div className="p-6 border-b">
                     <div className="flex items-center gap-2">
                       <TrendingUp className="w-6 h-6 text-primary" />
-                      <h2 className="text-lg text-foreground">R Portfolio</h2>
+                      <h2 className="text-lg text-foreground">{t('app.portfolioName')}</h2>
                     </div>
-                    <p className="text-sm text-muted-foreground mt-1">Currency: {settings.currency}</p>
+                    <p className="text-sm text-muted-foreground mt-1">{t('common.currency')}: {settings.currency}</p>
                   </div>
                   
                   {/* Navigation */}
@@ -295,7 +297,7 @@ function AppContent() {
                         }`}
                       >
                         <LayoutDashboard className="w-5 h-5" />
-                        <span>Dashboard</span>
+                        <span>{t('nav.dashboard')}</span>
                       </button>
                       
                       <button
@@ -310,7 +312,7 @@ function AppContent() {
                         }`}
                       >
                         <Briefcase className="w-5 h-5" />
-                        <span>Positions</span>
+                        <span>{t('nav.positions')}</span>
                       </button>
                       
                       <button
@@ -325,7 +327,7 @@ function AppContent() {
                         }`}
                       >
                         <ArrowLeftRight className="w-5 h-5" />
-                        <span>Transactions</span>
+                        <span>{t('nav.transactions')}</span>
                       </button>
 
                       <button
@@ -340,7 +342,7 @@ function AppContent() {
                         }`}
                       >
                         <DollarSign className="w-5 h-5" />
-                        <span>Cashflows</span>
+                        <span>{t('nav.cashflows')}</span>
                       </button>
 
                       <button
@@ -355,7 +357,7 @@ function AppContent() {
                         }`}
                       >
                         <Repeat className="w-5 h-5" />
-                        <span>FX Conversions</span>
+                        <span>{t('nav.fxConversions')}</span>
                       </button>
 
                       <button
@@ -370,7 +372,7 @@ function AppContent() {
                         }`}
                       >
                         <Settings className="w-5 h-5" />
-                        <span>Settings</span>
+                        <span>{t('nav.settings')}</span>
                       </button>
 
                       {/* Import Data Button */}
@@ -383,7 +385,7 @@ function AppContent() {
                           className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-foreground hover:bg-accent transition-colors"
                         >
                           <Upload className="w-5 h-5" />
-                          <span>Import Data</span>
+                          <span>{t('nav.importData')}</span>
                         </button>
                       </div>
                     </nav>
@@ -399,19 +401,19 @@ function AppContent() {
                       className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-foreground hover:bg-accent transition-colors"
                     >
                       <LogOut className="w-5 h-5" />
-                      <span>Logout</span>
+                      <span>{t('auth.signOut')}</span>
                     </button>
                     
                     <div className="pt-2 border-t space-y-2">
                       <div className="flex items-center justify-center gap-4 text-xs text-muted-foreground">
-                        <a href="#" className="hover:text-primary transition-colors">Help</a>
+                        <a href="#" className="hover:text-primary transition-colors">{t('nav.help')}</a>
                         <span>•</span>
-                        <a href="#" className="hover:text-primary transition-colors">Privacy</a>
+                        <a href="#" className="hover:text-primary transition-colors">{t('nav.privacy')}</a>
                         <span>•</span>
-                        <a href="#" className="hover:text-primary transition-colors">Terms</a>
+                        <a href="#" className="hover:text-primary transition-colors">{t('nav.terms')}</a>
                       </div>
                       <div className="text-center text-xs text-muted-foreground">
-                        v1.0.0 • © 2025 R Portfolio
+                        {t('app.version')} • {t('app.copyright')}
                       </div>
                     </div>
                   </div>
@@ -425,7 +427,7 @@ function AppContent() {
             >
               <TrendingUp className="w-6 h-6 md:w-8 md:h-8 text-primary" />
               <div>
-                <h1 className="text-primary text-lg md:text-2xl">R Portfolio</h1>
+                <h1 className="text-primary text-lg md:text-2xl">{t('app.portfolioName')}</h1>
               </div>
               <Badge variant="outline" className="text-xs hidden sm:inline-flex">
                 {settings.currency}
@@ -463,7 +465,7 @@ function AppContent() {
                     transition={{ duration: 0.2 }}
                     className="pr-3 whitespace-nowrap text-sm text-foreground"
                   >
-                    Add Position
+                    {t('actions.addPosition')}
                   </motion.span>
                 </motion.div>
               </motion.button>
@@ -496,7 +498,7 @@ function AppContent() {
                     transition={{ duration: 0.2 }}
                     className="pr-3 whitespace-nowrap text-sm text-foreground"
                   >
-                    Add Transaction
+                    {t('actions.addTransaction')}
                   </motion.span>
                 </motion.div>
               </motion.button>
@@ -529,7 +531,7 @@ function AppContent() {
                     transition={{ duration: 0.2 }}
                     className="pr-3 whitespace-nowrap text-sm text-foreground"
                   >
-                    Add Cashflow
+                    {t('actions.addCashflow')}
                   </motion.span>
                 </motion.div>
               </motion.button>
@@ -562,7 +564,7 @@ function AppContent() {
                     transition={{ duration: 0.2 }}
                     className="pr-3 whitespace-nowrap text-sm text-foreground"
                   >
-                    Add FX Conversion
+                    {t('actions.addFXConversion')}
                   </motion.span>
                 </motion.div>
               </motion.button>
@@ -595,7 +597,7 @@ function AppContent() {
                     transition={{ duration: 0.2 }}
                     className="pr-3 whitespace-nowrap text-sm text-foreground"
                   >
-                    Import Data
+                    {t('nav.importData')}
                   </motion.span>
                 </motion.div>
               </motion.button>
@@ -604,7 +606,7 @@ function AppContent() {
               
               <Button variant="ghost" onClick={handleLogout} size="sm" className="text-muted-foreground hover:text-foreground">
                 <LogOut className="w-4 h-4 mr-2" />
-                Logout
+                {t('auth.signOut')}
               </Button>
             </div>
           </div>
@@ -618,42 +620,42 @@ function AppContent() {
                   className="data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:border-b-2 data-[state=active]:border-primary data-[state=inactive]:border-b-2 data-[state=inactive]:border-transparent rounded-none px-4 border-0"
                 >
                   <LayoutDashboard className="w-4 h-4 mr-2" />
-                  Dashboard
+                  {t('nav.dashboard')}
                 </TabsTrigger>
                 <TabsTrigger 
                   value="positions"
                   className="data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:border-b-2 data-[state=active]:border-primary data-[state=inactive]:border-b-2 data-[state=inactive]:border-transparent rounded-none px-4 border-0"
                 >
                   <Briefcase className="w-4 h-4 mr-2" />
-                  Positions
+                  {t('nav.positions')}
                 </TabsTrigger>
                 <TabsTrigger 
                   value="transactions"
                   className="data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:border-b-2 data-[state=active]:border-primary data-[state=inactive]:border-b-2 data-[state=inactive]:border-transparent rounded-none px-4 border-0"
                 >
                   <ArrowLeftRight className="w-4 h-4 mr-2" />
-                  Transactions
+                  {t('nav.transactions')}
                 </TabsTrigger>
                 <TabsTrigger 
                   value="cashflows"
                   className="data-[state=active]:bg-transparent data-[state=active]:border-b-2 data-[state=active]:border-primary data-[state=active]:shadow-none data-[state=inactive]:border-b-2 data-[state=inactive]:border-transparent rounded-none px-4 border-0"
                 >
                   <DollarSign className="w-4 h-4 mr-2" />
-                  Cashflows
+                  {t('nav.cashflows')}
                 </TabsTrigger>
                 <TabsTrigger 
                   value="fxconversions"
                   className="data-[state=active]:bg-transparent data-[state=active]:border-b-2 data-[state=active]:border-primary data-[state=active]:shadow-none data-[state=inactive]:border-b-2 data-[state=inactive]:border-transparent rounded-none px-4 border-0"
                 >
                   <Repeat className="w-4 h-4 mr-2" />
-                  FX Conversions
+                  {t('nav.fxConversions')}
                 </TabsTrigger>
                 <TabsTrigger 
                   value="settings"
                   className="data-[state=active]:bg-transparent data-[state=active]:border-b-2 data-[state=active]:border-primary data-[state=active]:shadow-none data-[state=inactive]:border-b-2 data-[state=inactive]:border-transparent rounded-none px-4 border-0"
                 >
                   <Settings className="w-4 h-4 mr-2" />
-                  Settings
+                  {t('nav.settings')}
                 </TabsTrigger>
               </TabsList>
             </Tabs>
@@ -669,37 +671,37 @@ function AppContent() {
             {activeTab === 'dashboard' && (
               <>
                 <LayoutDashboard className="w-5 h-5" />
-                Dashboard
+                {t('nav.dashboard')}
               </>
             )}
             {activeTab === 'positions' && (
               <>
                 <Briefcase className="w-5 h-5" />
-                Positions
+                {t('nav.positions')}
               </>
             )}
             {activeTab === 'transactions' && (
               <>
                 <ArrowLeftRight className="w-5 h-5" />
-                Transactions
+                {t('nav.transactions')}
               </>
             )}
             {activeTab === 'cashflows' && (
               <>
                 <DollarSign className="w-5 h-5" />
-                Cashflows
+                {t('nav.cashflows')}
               </>
             )}
             {activeTab === 'fxconversions' && (
               <>
                 <Repeat className="w-5 h-5" />
-                FX Conversions
+                {t('nav.fxConversions')}
               </>
             )}
             {activeTab === 'settings' && (
               <>
                 <Settings className="w-5 h-5" />
-                Settings
+                {t('nav.settings')}
               </>
             )}
           </h2>
@@ -795,13 +797,13 @@ function AppContent() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
           <div className="flex items-center justify-between text-sm text-gray-500">
             <div className="flex items-center gap-6">
-              <span className="text-xs text-gray-400">v1.0.0</span>
-              <span>© 2025 R Portfolio</span>
+              <span className="text-xs text-gray-400">{t('app.version')}</span>
+              <span>{t('app.copyright')}</span>
             </div>
             <div className="flex items-center gap-6">
-              <a href="#" className="hover:text-primary transition-colors">Help</a>
-              <a href="#" className="hover:text-primary transition-colors">Privacy</a>
-              <a href="#" className="hover:text-primary transition-colors">Terms</a>
+              <a href="#" className="hover:text-primary transition-colors">{t('nav.help')}</a>
+              <a href="#" className="hover:text-primary transition-colors">{t('nav.privacy')}</a>
+              <a href="#" className="hover:text-primary transition-colors">{t('nav.terms')}</a>
             </div>
           </div>
         </div>
