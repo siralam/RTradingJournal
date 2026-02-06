@@ -1,0 +1,5 @@
+---
+alwaysApply: true
+---
+
+- Whenever you make architectural, or tech-stack level changes, you should check if you need to update project-overview.mdc as well.
