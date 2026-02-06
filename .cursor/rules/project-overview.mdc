@@ -78,13 +78,13 @@ r_trading_journal/          ← you are here (parent workspace)
 
 ### Tech Stack
 
-- **Framework**: React 18 + TypeScript 5 (strict)
+- **Framework**: React 18 + TypeScript 5 (strict) <!-- TODO: upgrade to React 19 -->
 - **Build tool**: Vite 6 with SWC
 - **UI components**: shadcn/ui (Radix UI primitives + Tailwind CSS)
 - **Styling**: Tailwind CSS 3 with CSS-variable theming (OKLCH), light/dark mode via `next-themes`
 - **Icons**: Lucide React
 - **Animations**: Framer Motion
-- **Forms**: React Hook Form + MUI X Date Pickers
+- **Forms**: React Hook Form + MUI X Date Pickers <!-- TODO: replace MUI X Date Pickers with a shadcn-native date picker to remove the MUI dependency -->
 - **Charts**: Recharts
 - **i18n**: i18next + react-i18next (English `en`, Traditional Chinese `zh-TW`)
 - **Notifications**: Sonner toasts
@@ -92,15 +92,16 @@ r_trading_journal/          ← you are here (parent workspace)
 
 ### Architecture & Patterns
 
-- **No router**: navigation is tab-based (`activeTab` state + Radix Tabs). Mobile uses a Sheet drawer for navigation
-- **Component organisation**: feature components live in `src/components/` (e.g. `TransactionManager.tsx`, `CashflowManager.tsx`); reusable primitives in `src/components/ui/`
-- **State management**: local React hooks only (no Redux/Zustand). Shared state is lifted to `App.tsx`
-- **API layer**: centralised fetch wrappers in `src/utils/api.ts`, organised by resource. JWT token stored in `localStorage` and a module-level variable
+- **No router**: navigation is tab-based (`activeTab` state + Radix Tabs). Mobile uses a Sheet drawer for navigation <!-- TODO: add React Router or TanStack Router for URL state, deep linking, and browser back/forward -->
+- **Component organisation**: feature components live in `src/components/` (e.g. `TransactionManager.tsx`, `CashflowManager.tsx`); reusable primitives in `src/components/ui/` <!-- TODO: split large components — PositionList.tsx (1069 lines) and TransactionManager.tsx (760 lines) need decomposing into sub-components -->
+- **Data fetching**: raw `fetch` in `utils/api.ts` called via `useEffect` + `setState` in components <!-- TODO: adopt TanStack Query (React Query) for data fetching — replace manual useEffect/setState with useQuery/useMutation hooks for caching, loading/error states, and automatic refetching -->
+- **State management**: local React hooks only (no Redux/Zustand). Shared state is lifted to `App.tsx` <!-- TODO: App.tsx is 824 lines with 20+ state vars — adopting React Query will offload server-state; extract remaining UI state into custom hooks or Zustand -->
+- **API layer**: centralised fetch wrappers in `src/utils/api.ts`, organised by resource. JWT token stored in `localStorage` and a module-level variable <!-- TODO: add a fetch wrapper with auth interceptor, centralised error handling, and 401 redirect -->
 - **Types**: single `src/types/index.ts` file with all shared interfaces
 - **Dialog system**: custom `DialogProvider` context with `useDialog()` hook providing `alert()`, `confirm()`, `success()`, `error()` — promise-based
 - **Loading states**: skeleton shimmer components in `LoadingShimmers.tsx`
 - **Responsive**: mobile-first Tailwind breakpoints; mobile navigation via Sheet component
-- **Path alias**: `@/*` maps to `./src/*`
+- **Path alias**: `@/*` maps to `./src/*` (configured but currently unused)
 
 ### Key Environment Variables
 
