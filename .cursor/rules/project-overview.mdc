@@ -96,7 +96,7 @@ r_trading_journal/          ← you are here (parent workspace)
 - **Component organisation**: feature components live in `src/components/` (e.g. `TransactionManager.tsx`, `CashflowManager.tsx`); reusable primitives in `src/components/ui/` <!-- TODO: split large components — PositionList.tsx (1069 lines) and TransactionManager.tsx (760 lines) need decomposing into sub-components -->
 - **Data fetching**: raw `fetch` in `utils/api.ts` called via `useEffect` + `setState` in components <!-- TODO: adopt TanStack Query (React Query) for data fetching — replace manual useEffect/setState with useQuery/useMutation hooks for caching, loading/error states, and automatic refetching -->
 - **State management**: local React hooks only (no Redux/Zustand). Shared state is lifted to `App.tsx` <!-- TODO: App.tsx is 824 lines with 20+ state vars — adopting React Query will offload server-state; extract remaining UI state into custom hooks or Zustand -->
-- **API layer**: centralised fetch wrappers in `src/utils/api.ts`, organised by resource. JWT token stored in `localStorage` and a module-level variable <!-- TODO: add a fetch wrapper with auth interceptor, centralised error handling, and 401 redirect -->
+- **API layer**: `src/utils/api/` directory — `client.ts` has the centralised `apiClient` wrapper, `ApiError` class, auth interceptor, and `onUnauthorized` hook. Domain files (`transactions.ts`, `positions.ts`, `cashflows.ts`, etc.) each contain per-resource functions. `index.ts` barrel re-exports everything so consumers import from `utils/api`. JWT token stored in `localStorage` and a module-level variable
 - **Types**: single `src/types/index.ts` file with all shared interfaces
 - **Dialog system**: custom `DialogProvider` context with `useDialog()` hook providing `alert()`, `confirm()`, `success()`, `error()` — promise-based
 - **Loading states**: skeleton shimmer components in `LoadingShimmers.tsx`
@@ -139,7 +139,7 @@ The inline TODOs in the frontend sections above are tracked here as an ordered r
 
 | # | Task | Status | Notes |
 |---|------|--------|-------|
-| 1 | **API wrapper with auth interceptor** — refactor `utils/api.ts` with centralised error handling, 401 redirect | NOT STARTED | Foundation; no dependencies |
+| 1 | **API wrapper with auth interceptor** — refactor `utils/api.ts` with centralised error handling, 401 redirect | DONE | `apiClient` wrapper, `ApiError` class, `onUnauthorized` hook |
 | 2 | **Replace MUI X Date Pickers** — swap to shadcn-native date picker, remove MUI dependency | NOT STARTED | Independent; fewer files to touch before component splits |
 | 3 | **Adopt TanStack Query** — replace manual `useEffect`/`setState` with `useQuery`/`useMutation` | NOT STARTED | Depends on #1 |
 | 4 | **Slim down App.tsx** — extract remaining UI state into custom hooks or Zustand after server-state is offloaded | NOT STARTED | Depends on #3 |
