@@ -65,6 +65,21 @@ function AppContent() {
     checkSession()
   }, [])
 
+  // Auto-logout when any authenticated request receives a 401
+  useEffect(() => {
+    api.onUnauthorized(() => {
+      localStorage.removeItem('accessToken')
+      api.setAccessToken(null)
+      setAccessToken(null)
+      setTransactions([])
+      setCashflows([])
+      setFXConversions([])
+      setTags([])
+      setPositions([])
+    })
+    return () => { api.onUnauthorized(null) }
+  }, [])
+
   // Load data when logged in
   useEffect(() => {
     if (accessToken) {
