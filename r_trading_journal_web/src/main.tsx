@@ -1,6 +1,6 @@
 import { createRoot } from "react-dom/client";
 import App from "./App.tsx";
-import "./index.css";
+import "./styles/globals.css";
 
 // Initialize i18n - must be imported before App
 import "./i18n";

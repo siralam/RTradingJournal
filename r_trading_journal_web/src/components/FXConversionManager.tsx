@@ -11,9 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/
 import { Plus, Pencil, Trash2, ArrowRightLeft, Repeat } from 'lucide-react'
 import { formatNumberClean } from '../utils/calculations'
 import { format } from 'date-fns'
-import { DateTimePicker } from '@mui/x-date-pickers/DateTimePicker'
-import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider'
-import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFnsV3'
+import { DateTimePicker } from './ui/date-time-picker'
 import { Textarea } from './ui/textarea'
 import { Badge } from './ui/badge'
 import { TagSelector } from './TagSelector'
@@ -275,36 +273,10 @@ export function FXConversionManager({
               <form onSubmit={handleSubmit} className="space-y-6">
                 <div className="space-y-2">
                   <Label>Date & Time</Label>
-                  <LocalizationProvider dateAdapter={AdapterDateFns}>
-                    <DateTimePicker
+                  <DateTimePicker
                       value={fxDateTime}
                       onChange={(newValue) => setFXDateTime(newValue)}
-                      slotProps={{
-                        textField: {
-                          fullWidth: true,
-                          size: 'small',
-                          sx: {
-                            '& .MuiOutlinedInput-root': {
-                              borderRadius: '0.375rem',
-                              '&:hover fieldset': {
-                                borderColor: '#2563eb',
-                              },
-                              '&.Mui-focused fieldset': {
-                                borderColor: '#2563eb',
-                                borderWidth: '2px',
-                              },
-                            },
-                          },
-                        },
-                        popper: {
-                          disablePortal: true,
-                          sx: {
-                            zIndex: 9999,
-                          },
-                        },
-                      }}
                     />
-                  </LocalizationProvider>
                 </div>
 
                 <div className="space-y-4 p-4 border rounded-lg">

@@ -1,9 +1,10 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react-swc';
+import tailwindcss from '@tailwindcss/vite';
 import path from 'path';
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [tailwindcss(), react()],
   resolve: {
     extensions: ['.js', '.jsx', '.ts', '.tsx', '.json'],
     alias: {
@@ -12,20 +13,8 @@ export default defineConfig({
   },
   optimizeDeps: {
     include: [
-      '@mui/material',
-      '@mui/x-date-pickers',
-      '@mui/x-date-pickers/AdapterDateFnsV3',
-      '@mui/x-date-pickers/DateTimePicker',
-      '@mui/x-date-pickers/LocalizationProvider',
-      '@emotion/react',
-      '@emotion/styled',
       'date-fns',
-      'react-is',
     ],
-    esbuildOptions: {
-      // Some MUI packages need this
-      target: 'esnext',
-    },
   },
   build: {
     target: 'esnext',
@@ -34,9 +23,5 @@ export default defineConfig({
   server: {
     port: 3000,
     open: true,
-  },
-  ssr: {
-    // Force these packages to be bundled for SSR as well
-    noExternal: ['@mui/*', '@emotion/*'],
   },
 });

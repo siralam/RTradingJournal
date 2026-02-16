@@ -12,9 +12,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/
 import { Plus, Pencil, Trash2, ArrowDownCircle, ArrowUpCircle, Repeat } from 'lucide-react'
 import { formatNumberClean } from '../utils/calculations'
 import { format } from 'date-fns'
-import { DateTimePicker } from '@mui/x-date-pickers/DateTimePicker'
-import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider'
-import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFnsV3'
+import { DateTimePicker } from './ui/date-time-picker'
 import { Textarea } from './ui/textarea'
 import { Badge } from './ui/badge'
 import { TagSelector } from './TagSelector'
@@ -300,36 +298,10 @@ export function CashflowManager({
                   <Label>
                     Date & Time <span className="text-red-500">*</span>
                   </Label>
-                  <LocalizationProvider dateAdapter={AdapterDateFns}>
-                    <DateTimePicker
+                  <DateTimePicker
                       value={cashflowDateTime}
                       onChange={(newValue) => setCashflowDateTime(newValue)}
-                      slotProps={{
-                        textField: {
-                          fullWidth: true,
-                          size: 'small',
-                          sx: {
-                            '& .MuiOutlinedInput-root': {
-                              borderRadius: '0.375rem',
-                              '&:hover fieldset': {
-                                borderColor: '#2563eb',
-                              },
-                              '&.Mui-focused fieldset': {
-                                borderColor: '#2563eb',
-                                borderWidth: '2px',
-                              },
-                            },
-                          },
-                        },
-                        popper: {
-                          disablePortal: true,
-                          sx: {
-                            zIndex: 9999,
-                          },
-                        },
-                      }}
                     />
-                  </LocalizationProvider>
                 </div>
 
                 <div className="grid grid-cols-2 gap-4">

@@ -12,9 +12,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './ui/tabs'
 import { Plus, Pencil, Trash2, Building2, TrendingUp, TrendingDown, Search, X } from 'lucide-react'
 import { formatNumberClean, formatCurrency } from '../utils/calculations'
-import { DateTimePicker } from '@mui/x-date-pickers/DateTimePicker'
-import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider'
-import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFnsV3'
+import { DateTimePicker } from './ui/date-time-picker'
 import { Textarea } from './ui/textarea'
 import { TagSelector } from './TagSelector'
 import { PositionCard } from './PositionCard'
@@ -723,36 +721,10 @@ export function PositionList({
             {/* Entry Date & Time */}
             <div className="space-y-2">
               <Label>Entry Date & Time</Label>
-              <LocalizationProvider dateAdapter={AdapterDateFns}>
-                <DateTimePicker
+              <DateTimePicker
                   value={editEntryDateTime}
                   onChange={(newValue) => setEditEntryDateTime(newValue)}
-                  slotProps={{
-                    textField: {
-                      fullWidth: true,
-                      size: 'small',
-                      sx: {
-                        '& .MuiOutlinedInput-root': {
-                          borderRadius: '0.375rem',
-                          '&:hover fieldset': {
-                            borderColor: '#2563eb',
-                          },
-                          '&.Mui-focused fieldset': {
-                            borderColor: '#2563eb',
-                            borderWidth: '2px',
-                          },
-                        },
-                      },
-                    },
-                    popper: {
-                      disablePortal: true,
-                      sx: {
-                        zIndex: 9999,
-                      },
-                    },
-                  }}
                 />
-              </LocalizationProvider>
             </div>
 
             {/* Tags */}
@@ -888,36 +860,10 @@ export function PositionList({
                 <Label>
                   Entry Date & Time <span className="text-red-600">*</span>
                 </Label>
-                <LocalizationProvider dateAdapter={AdapterDateFns}>
-                  <DateTimePicker
+                <DateTimePicker
                     value={entryDateTime}
                     onChange={(newValue) => setEntryDateTime(newValue)}
-                    slotProps={{
-                      textField: {
-                        fullWidth: true,
-                        size: 'small',
-                        sx: {
-                          '& .MuiOutlinedInput-root': {
-                            borderRadius: '0.375rem',
-                            '&:hover fieldset': {
-                              borderColor: '#2563eb',
-                            },
-                            '&.Mui-focused fieldset': {
-                              borderColor: '#2563eb',
-                              borderWidth: '2px',
-                            },
-                          },
-                        },
-                      },
-                      popper: {
-                        disablePortal: true,
-                        sx: {
-                          zIndex: 9999,
-                        },
-                      },
-                    }}
                   />
-                </LocalizationProvider>
               </div>
               
               <div className="space-y-2">

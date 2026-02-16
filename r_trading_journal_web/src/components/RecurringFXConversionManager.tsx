@@ -11,9 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/
 import { Plus, Pencil, Trash2, Repeat, ArrowRightLeft } from 'lucide-react'
 import { formatNumberClean } from '../utils/calculations'
 import { format } from 'date-fns'
-import { DateTimePicker } from '@mui/x-date-pickers/DateTimePicker'
-import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider'
-import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFnsV3'
+import { DateTimePicker } from './ui/date-time-picker'
 import { Textarea } from './ui/textarea'
 import { Badge } from './ui/badge'
 import { TagSelector } from './TagSelector'
@@ -337,34 +335,10 @@ export function RecurringFXConversionManager({
 
               <div className="space-y-2">
                 <Label>Start Date</Label>
-                <LocalizationProvider dateAdapter={AdapterDateFns}>
-                  <DateTimePicker
+                <DateTimePicker
                     value={startDate}
                     onChange={(newValue) => setStartDate(newValue)}
-                    slotProps={{
-                      textField: {
-                        fullWidth: true,
-                        size: 'small',
-                        sx: {
-                          '& .MuiOutlinedInput-root': {
-                            borderRadius: '0.375rem',
-                            '&:hover fieldset': {
-                              borderColor: '#2563eb',
-                            },
-                            '&.Mui-focused fieldset': {
-                              borderColor: '#2563eb',
-                              borderWidth: '2px',
-                            },
-                          },
-                        },
-                      },
-                      popper: {
-                        disablePortal: true,
-                        sx: { zIndex: 9999 },
-                      },
-                    }}
                   />
-                </LocalizationProvider>
               </div>
 
               <div className="grid grid-cols-2 gap-4">
@@ -427,34 +401,10 @@ export function RecurringFXConversionManager({
               {endType === 'ON_DATE' && (
                 <div className="space-y-2">
                   <Label>End Date</Label>
-                  <LocalizationProvider dateAdapter={AdapterDateFns}>
-                    <DateTimePicker
+                  <DateTimePicker
                       value={endDate}
                       onChange={(newValue) => setEndDate(newValue)}
-                      slotProps={{
-                        textField: {
-                          fullWidth: true,
-                          size: 'small',
-                          sx: {
-                            '& .MuiOutlinedInput-root': {
-                              borderRadius: '0.375rem',
-                              '&:hover fieldset': {
-                                borderColor: '#2563eb',
-                              },
-                              '&.Mui-focused fieldset': {
-                                borderColor: '#2563eb',
-                                borderWidth: '2px',
-                              },
-                            },
-                          },
-                        },
-                        popper: {
-                          disablePortal: true,
-                          sx: { zIndex: 9999 },
-                        },
-                      }}
                     />
-                  </LocalizationProvider>
                 </div>
               )}
 
