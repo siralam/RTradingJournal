@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { FXConversion, Tag } from '../types'
-import { addFXConversion, updateFXConversion, deleteFXConversion, getFXConversionsPaginated, bulkDeleteFXConversions } from '../utils/api'
+import { useFXConversionsPaginated, useAddFXConversion, useUpdateFXConversion, useDeleteFXConversion, useBulkDeleteFXConversions } from '../hooks'
 import { useDialog } from './DialogProvider'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
@@ -25,36 +25,44 @@ import { motion, AnimatePresence } from 'motion/react'
 interface FXConversionManagerProps {
   fxConversions: FXConversion[]
   tags: Tag[]
-  onFXConversionsChange: () => void
   currency: string
   openAddDialog?: boolean
   onAddDialogClose?: () => void
+  isLoading?: boolean
 }
 
 export function FXConversionManager({ 
   fxConversions, 
   tags,
-  onFXConversionsChange, 
   currency,
   openAddDialog = false,
-  onAddDialogClose 
+  onAddDialogClose,
+  isLoading = false
 }: FXConversionManagerProps) {
   const dialog = useDialog()
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [editingFXConversion, setEditingFXConversion] = useState<FXConversion | null>(null)
-  const [isSubmitting, setIsSubmitting] = useState(false)
+  
+  // Mutation hooks
+  const addMutation = useAddFXConversion()
+  const updateMutation = useUpdateFXConversion()
+  const deleteMutation = useDeleteFXConversion()
+  const bulkDeleteMutation = useBulkDeleteFXConversions()
+  const isSubmitting = addMutation.isPending || updateMutation.isPending
   
   // Pagination state
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize] = useState(50)
-  const [paginatedFXConversions, setPaginatedFXConversions] = useState<FXConversion[]>([])
-  const [totalItems, setTotalItems] = useState(0)
-  const [totalPages, setTotalPages] = useState(0)
-  const [isPaginationLoading, setIsPaginationLoading] = useState(false)
+
+  // Paginated query
+  const paginatedQuery = useFXConversionsPaginated(currentPage, pageSize, !isLoading)
+  const paginatedFXConversions = paginatedQuery.data?.data ?? []
+  const totalItems = paginatedQuery.data?.pagination.totalItems ?? 0
+  const totalPages = paginatedQuery.data?.pagination.totalPages ?? 0
+  const isPaginationLoading = paginatedQuery.isLoading || paginatedQuery.isFetching
   
   // Bulk delete state
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
-  const [isDeletingBulk, setIsDeletingBulk] = useState(false)
   
   // Handle external trigger to open add dialog
   useEffect(() => {
@@ -145,7 +153,6 @@ export function FXConversionManager({
       return
     }
 
-    setIsSubmitting(true)
     try {
       const fxConversionData = {
         date: fxDateTime.toISOString(),
@@ -160,19 +167,17 @@ export function FXConversionManager({
       }
 
       if (editingFXConversion) {
-        await updateFXConversion(editingFXConversion.id, fxConversionData)
+        await updateMutation.mutateAsync({ id: editingFXConversion.id, data: fxConversionData })
       } else {
-        await addFXConversion(fxConversionData)
+        await addMutation.mutateAsync(fxConversionData)
+        setCurrentPage(1)
       }
 
-      onFXConversionsChange()
       setIsDialogOpen(false)
       resetForm()
     } catch (error) {
       console.error('Error saving FX conversion:', error)
       dialog.error('Failed to save FX conversion. Please try again.')
-    } finally {
-      setIsSubmitting(false)
     }
   }
 
@@ -188,8 +193,7 @@ export function FXConversionManager({
     if (!confirmed) return
 
     try {
-      await deleteFXConversion(id)
-      onFXConversionsChange()
+      await deleteMutation.mutateAsync(id)
     } catch (error) {
       console.error('Error deleting FX conversion:', error)
       dialog.error('Failed to delete FX conversion. Please try again.')
@@ -207,46 +211,14 @@ export function FXConversionManager({
     
     if (!confirmed) return
 
-    setIsDeletingBulk(true)
     try {
-      await bulkDeleteFXConversions(Array.from(selectedIds))
-      onFXConversionsChange()
+      await bulkDeleteMutation.mutateAsync(Array.from(selectedIds))
       setSelectedIds(new Set())
     } catch (error) {
       console.error('Error deleting FX conversions:', error)
       dialog.error('Failed to delete FX conversions. Please try again.')
-    } finally {
-      setIsDeletingBulk(false)
     }
   }
-
-  // Pagination functions
-  const fetchFXConversions = async (page: number) => {
-    setIsPaginationLoading(true)
-    try {
-      const response = await getFXConversionsPaginated(page, pageSize)
-      setPaginatedFXConversions(response.data)
-      setTotalItems(response.pagination.totalItems)
-      setTotalPages(response.pagination.totalPages)
-      setCurrentPage(response.pagination.page)
-    } catch (error) {
-      console.error('Error fetching FX conversions:', error)
-      dialog.error('Failed to fetch FX conversions. Please try again.')
-    } finally {
-      setIsPaginationLoading(false)
-    }
-  }
-
-  useEffect(() => {
-    fetchFXConversions(currentPage)
-  }, [currentPage, pageSize])
-  
-  // Reset to page 1 when FX conversions change (after add/edit/delete)
-  useEffect(() => {
-    if (fxConversions.length > 0) {
-      fetchFXConversions(1)
-    }
-  }, [fxConversions.length])
 
   return (
     <div className="space-y-4 md:space-y-6">
@@ -629,7 +601,6 @@ export function FXConversionManager({
       {/* Recurring FX Conversions Section */}
       <RecurringFXConversionManager 
         tags={tags}
-        onRecurringChange={onFXConversionsChange}
         currency={currency}
       />
       
@@ -671,11 +642,11 @@ export function FXConversionManager({
                   variant="destructive"
                   size="sm"
                   onClick={handleBulkDelete}
-                  disabled={isDeletingBulk}
+                  disabled={bulkDeleteMutation.isPending}
                   className="bg-red-600 hover:bg-red-700"
                 >
                   <Trash2 className="w-4 h-4 mr-2" />
-                  {isDeletingBulk ? 'Deleting...' : 'Delete'}
+                  {bulkDeleteMutation.isPending ? 'Deleting...' : 'Delete'}
                 </Button>
               </div>
             </div>

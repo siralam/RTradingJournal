@@ -1,0 +1,22 @@
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { getUserSettings, updateUserSettings } from '../utils/api'
+import type { UserSettings } from '../types'
+import { queryKeys } from './queryKeys'
+
+export function useUserSettings(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.userSettings.all,
+    queryFn: getUserSettings,
+    enabled,
+  })
+}
+
+export function useUpdateUserSettings() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (settings: UserSettings) => updateUserSettings(settings),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.userSettings.all })
+    },
+  })
+}

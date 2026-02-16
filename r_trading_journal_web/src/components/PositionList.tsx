@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { Position, Tag, Transaction, PositionRecord } from '../types'
-import { addTransaction, updatePosition, deletePosition, bulkDeletePositions, createPosition } from '../utils/api'
+import { useCreatePosition, useUpdatePosition, useDeletePosition, useBulkDeletePositions, useAddTransaction } from '../hooks'
 import { useDialog } from './DialogProvider'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
@@ -31,7 +31,6 @@ interface PositionListProps {
   positionRecords: any[]
   positionMetadata: Record<string, any>
   transactions: Transaction[]
-  onUpdate: () => void
   openAddDialog?: boolean
   onAddDialogClose?: () => void
   isLoading?: boolean
@@ -46,7 +45,6 @@ export function PositionList({
   positionRecords,
   positionMetadata,
   transactions,
-  onUpdate,
   openAddDialog = false,
   onAddDialogClose,
   isLoading = false
@@ -56,6 +54,14 @@ export function PositionList({
     return positionRecords.find((p: any) => p.ticker === ticker)
   }
   const dialog = useDialog()
+
+  // Mutation hooks
+  const createPositionMutation = useCreatePosition()
+  const updatePositionMutation = useUpdatePosition()
+  const deletePositionMutation = useDeletePosition()
+  const bulkDeletePositionsMutation = useBulkDeletePositions()
+  const addTransactionMutation = useAddTransaction()
+
   const [editingPosition, setEditingPosition] = useState<Position | null>(null)
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false)
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false)
@@ -65,7 +71,7 @@ export function PositionList({
   const [editExchange, setEditExchange] = useState('')
   const [editEntryDateTime, setEditEntryDateTime] = useState<Date | null>(null)
   const [editRemarks, setEditRemarks] = useState('')
-  const [isSubmitting, setIsSubmitting] = useState(false)
+  const isSubmitting = createPositionMutation.isPending || updatePositionMutation.isPending || deletePositionMutation.isPending || addTransactionMutation.isPending
   
   // Add Position form state
   const [ticker, setTicker] = useState('')
@@ -86,7 +92,7 @@ export function PositionList({
   
   // Bulk delete state
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
-  const [isDeletingBulk, setIsDeletingBulk] = useState(false)
+  const isDeletingBulk = bulkDeletePositionsMutation.isPending
   
   // Handle external trigger to open add dialog
   useEffect(() => {
@@ -181,16 +187,13 @@ export function PositionList({
   const handleSavePosition = async () => {
     if (!editingPosition) return
 
-    // Get the position record to get the ID
     const posRecord = getPositionRecord(editingPosition.ticker)
     if (!posRecord) {
       dialog.error('Position not found. Please try again.')
       return
     }
 
-    setIsSubmitting(true)
     try {
-      // Update position with all fields using the position ID
       const updateData: any = {
         tags: selectedTags
       }
@@ -200,15 +203,11 @@ export function PositionList({
       if (editEntryDateTime) updateData.entryDate = editEntryDateTime.toISOString()
       if (editRemarks !== undefined) updateData.remarks = editRemarks
       
-      await updatePosition(posRecord.id, updateData)
-
-      onUpdate()
+      await updatePositionMutation.mutateAsync({ id: posRecord.id, data: updateData })
       setIsEditDialogOpen(false)
     } catch (error) {
       console.error('Error updating position:', error)
       dialog.error('Failed to update position. Please try again.')
-    } finally {
-      setIsSubmitting(false)
     }
   }
 
@@ -234,16 +233,12 @@ export function PositionList({
     
     if (!confirmed) return
 
-    setIsSubmitting(true)
     try {
-      await deletePosition(posRecord.id)
-      onUpdate()
+      await deletePositionMutation.mutateAsync(posRecord.id)
       setIsEditDialogOpen(false)
     } catch (error) {
       console.error('Error deleting position:', error)
       dialog.error('Failed to delete position. Please try again.')
-    } finally {
-      setIsSubmitting(false)
     }
   }
 
@@ -274,16 +269,12 @@ export function PositionList({
     
     if (!confirmed) return
 
-    setIsDeletingBulk(true)
     try {
-      await bulkDeletePositions(positionIds)
-      onUpdate()
+      await bulkDeletePositionsMutation.mutateAsync(positionIds)
       setSelectedIds(new Set())
     } catch (error) {
       console.error('Error deleting positions:', error)
       dialog.error('Failed to delete positions. Please try again.')
-    } finally {
-      setIsDeletingBulk(false)
     }
   }
   
@@ -358,15 +349,12 @@ export function PositionList({
       return
     }
     
-    setIsSubmitting(true)
     try {
-      // Calculate the total amount for the transaction
       const units = parseFloat(quantity)
       const pricePerUnit = parseFloat(price)
       const fees = parseFloat(transactionCost || '0')
       const totalAmount = (units * pricePerUnit) + fees
       
-      // First create the Position record
       const positionData: any = {
         ticker: ticker.toUpperCase(),
         assetType: assetType,
@@ -380,10 +368,9 @@ export function PositionList({
         positionData.initialStopLoss = parseFloat(stopLossPrice)
       }
       
-      const newPosition = await createPosition(positionData)
+      const newPosition = await createPositionMutation.mutateAsync(positionData)
       
-      // Create the BUY transaction linked to the new position
-      await addTransaction({
+      await addTransactionMutation.mutateAsync({
         type: 'BUY',
         ticker: ticker.toUpperCase(),
         assetType: assetType,
@@ -394,17 +381,13 @@ export function PositionList({
         amount: totalAmount,
         remarks: undefined,
         positionId: newPosition.id
-      })
+      } as any)
       
-      // Refresh data and close dialog
-      onUpdate()
       setIsAddDialogOpen(false)
       resetAddPositionForm()
     } catch (error) {
       console.error('Error adding position:', error)
       dialog.error('Failed to add position. Please try again.')
-    } finally {
-      setIsSubmitting(false)
     }
   }
 

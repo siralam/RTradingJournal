@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { Transaction, Tag, Position } from '../types'
-import { addTransaction, updateTransaction, deleteTransaction, getTransactionsPaginated, bulkDeleteTransactions } from '../utils/api'
+import { useTransactionsPaginated, useAddTransaction, useUpdateTransaction, useDeleteTransaction, useBulkDeleteTransactions } from '../hooks'
 import { useDialog } from './DialogProvider'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
@@ -27,34 +27,41 @@ interface TransactionManagerProps {
   transactions: Transaction[]
   positions: Position[]
   tags: Tag[]
-  onTransactionsChange: () => void
   currency: string
   openAddDialog?: boolean
   onAddDialogClose?: () => void
   isLoading?: boolean
 }
 
-export function TransactionManager({ transactions, positions, tags, onTransactionsChange, currency, openAddDialog = false, onAddDialogClose, isLoading = false }: TransactionManagerProps) {
+export function TransactionManager({ transactions, positions, tags, currency, openAddDialog = false, onAddDialogClose, isLoading = false }: TransactionManagerProps) {
   const dialog = useDialog()
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null)
-  const [isSubmitting, setIsSubmitting] = useState(false)
+  
+  // Mutation hooks
+  const addMutation = useAddTransaction()
+  const updateMutation = useUpdateTransaction()
+  const deleteMutation = useDeleteTransaction()
+  const bulkDeleteMutation = useBulkDeleteTransactions()
+  const isSubmitting = addMutation.isPending || updateMutation.isPending
   
   // Bulk operations state
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
-  const [isDeletingBulk, setIsDeletingBulk] = useState(false)
   
   // Pagination state
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize] = useState(50)
-  const [paginatedTransactions, setPaginatedTransactions] = useState<Transaction[]>([])
-  const [totalItems, setTotalItems] = useState(0)
-  const [totalPages, setTotalPages] = useState(0)
-  const [isPaginationLoading, setIsPaginationLoading] = useState(false)
   
   // Search state
   const [searchInput, setSearchInput] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
+
+  // Paginated query
+  const paginatedQuery = useTransactionsPaginated(currentPage, pageSize, searchQuery || undefined, !isLoading)
+  const paginatedTransactions = paginatedQuery.data?.data ?? []
+  const totalItems = paginatedQuery.data?.pagination.totalItems ?? 0
+  const totalPages = paginatedQuery.data?.pagination.totalPages ?? 0
+  const isPaginationLoading = paginatedQuery.isLoading || paginatedQuery.isFetching
   
   // Handle external trigger to open add dialog
   useEffect(() => {
@@ -141,11 +148,8 @@ export function TransactionManager({ transactions, positions, tags, onTransactio
       dialog.error('Please select transaction date and time', 'Validation Error')
       return
     }
-    
-    setIsSubmitting(true)
 
     try {
-      // Find the selected position to get ticker and assetType
       const position = positions.find(p => p.ticker === selectedPosition)
       if (!position) {
         throw new Error('Selected position not found')
@@ -168,23 +172,21 @@ export function TransactionManager({ transactions, positions, tags, onTransactio
       } else if (type === 'DIVIDEND' || type === 'OTHERS') {
         transactionData.units = 0
         transactionData.price = 0
-        transactionData.amount = parseFloat(price) // Using price field for dividend/others amount
+        transactionData.amount = parseFloat(price)
       }
 
       if (editingTransaction) {
-        await updateTransaction(editingTransaction.id, transactionData)
+        await updateMutation.mutateAsync({ id: editingTransaction.id, data: transactionData })
       } else {
-        await addTransaction(transactionData)
+        await addMutation.mutateAsync(transactionData)
+        setCurrentPage(1)
       }
 
-      onTransactionsChange()
       setIsDialogOpen(false)
       resetForm()
     } catch (error) {
       console.error('Error saving transaction:', error)
       dialog.error('Failed to save transaction. Please try again.')
-    } finally {
-      setIsSubmitting(false)
     }
   }
 
@@ -200,10 +202,7 @@ export function TransactionManager({ transactions, positions, tags, onTransactio
     if (!confirmed) return
 
     try {
-      await deleteTransaction(id)
-      onTransactionsChange()
-      // Refresh current page after deletion
-      fetchTransactions(currentPage)
+      await deleteMutation.mutateAsync(id)
     } catch (error) {
       console.error('Error deleting transaction:', error)
       dialog.error('Failed to delete transaction. Please try again.')
@@ -221,43 +220,18 @@ export function TransactionManager({ transactions, positions, tags, onTransactio
     
     if (!confirmed) return
 
-    setIsDeletingBulk(true)
-
     try {
-      const idsArray = Array.from(selectedIds)
-      await bulkDeleteTransactions(idsArray)
-      onTransactionsChange()
-      // Refresh current page after deletion
-      fetchTransactions(currentPage)
+      await bulkDeleteMutation.mutateAsync(Array.from(selectedIds))
       setSelectedIds(new Set())
     } catch (error) {
       console.error('Error deleting transactions:', error)
       dialog.error('Failed to delete transactions. Please try again.')
-    } finally {
-      setIsDeletingBulk(false)
-    }
-  }
-
-  // Pagination functions
-  const fetchTransactions = async (page: number) => {
-    setIsPaginationLoading(true)
-    try {
-      const response = await getTransactionsPaginated(page, pageSize, searchQuery)
-      setPaginatedTransactions(response.data)
-      setTotalItems(response.pagination.totalItems)
-      setTotalPages(response.pagination.totalPages)
-      setCurrentPage(response.pagination.page)
-    } catch (error) {
-      console.error('Error fetching transactions:', error)
-      dialog.error('Failed to fetch transactions. Please try again.')
-    } finally {
-      setIsPaginationLoading(false)
     }
   }
   
   const handleSearch = () => {
     setSearchQuery(searchInput.trim())
-    setCurrentPage(1) // Reset to first page on new search
+    setCurrentPage(1)
   }
   
   const handleClearSearch = () => {
@@ -265,20 +239,6 @@ export function TransactionManager({ transactions, positions, tags, onTransactio
     setSearchQuery('')
     setCurrentPage(1)
   }
-
-  // Fetch paginated data when page changes or search query changes
-  useEffect(() => {
-    if (!isLoading) {
-      fetchTransactions(currentPage)
-    }
-  }, [currentPage, pageSize, searchQuery])
-  
-  // Reset to page 1 when transactions change (after add/edit/delete)
-  useEffect(() => {
-    if (!isLoading && transactions.length > 0) {
-      fetchTransactions(1)
-    }
-  }, [transactions.length])
 
   return (
     <div className="space-y-4 md:space-y-6">
@@ -716,11 +676,11 @@ export function TransactionManager({ transactions, positions, tags, onTransactio
                   variant="destructive"
                   size="sm"
                   onClick={handleBulkDelete}
-                  disabled={isDeletingBulk}
+                  disabled={bulkDeleteMutation.isPending}
                   className="bg-red-600 hover:bg-red-700"
                 >
                   <Trash2 className="w-4 h-4 mr-2" />
-                  {isDeletingBulk ? 'Deleting...' : 'Delete'}
+                  {bulkDeleteMutation.isPending ? 'Deleting...' : 'Delete'}
                 </Button>
               </div>
             </div>

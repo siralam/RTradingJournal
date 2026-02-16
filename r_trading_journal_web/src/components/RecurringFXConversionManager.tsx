@@ -1,6 +1,6 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { Tag } from '../types'
-import { addRecurringFXConversion, updateRecurringFXConversion, deleteRecurringFXConversion, getRecurringFXConversions } from '../utils/api'
+import { useRecurringFXConversions, useAddRecurringFXConversion, useUpdateRecurringFXConversion, useDeleteRecurringFXConversion } from '../hooks'
 import { useDialog } from './DialogProvider'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
@@ -20,21 +20,23 @@ import { Skeleton } from './ui/skeleton'
 
 interface RecurringFXConversionManagerProps {
   tags: Tag[]
-  onRecurringChange: () => void
   currency: string
 }
 
 export function RecurringFXConversionManager({ 
   tags,
-  onRecurringChange,
   currency
 }: RecurringFXConversionManagerProps) {
   const dialog = useDialog()
-  const [recurringFXConversions, setRecurringFXConversions] = useState<any[]>([])
+  const recurringQuery = useRecurringFXConversions()
+  const addMutation = useAddRecurringFXConversion()
+  const updateMutation = useUpdateRecurringFXConversion()
+  const deleteMutation = useDeleteRecurringFXConversion()
+  const recurringFXConversions = recurringQuery.data ?? []
+  const isLoading = recurringQuery.isLoading
+  const isSubmitting = addMutation.isPending || updateMutation.isPending
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [editingRecurring, setEditingRecurring] = useState<any | null>(null)
-  const [isSubmitting, setIsSubmitting] = useState(false)
-  const [isLoading, setIsLoading] = useState(true)
   
   // Form state
   const [fromCurrency, setFromCurrency] = useState(currency)
@@ -51,22 +53,6 @@ export function RecurringFXConversionManager({
   const [endType, setEndType] = useState<'NEVER' | 'AFTER_COUNT' | 'ON_DATE'>('NEVER')
   const [endCount, setEndCount] = useState('12')
   const [endDate, setEndDate] = useState<Date | null>(null)
-
-  useEffect(() => {
-    loadRecurringFXConversions()
-  }, [])
-
-  const loadRecurringFXConversions = async () => {
-    try {
-      setIsLoading(true)
-      const data = await getRecurringFXConversions()
-      setRecurringFXConversions(data)
-    } catch (error) {
-      console.error('Error loading recurring FX conversions:', error)
-    } finally {
-      setIsLoading(false)
-    }
-  }
 
   const resetForm = () => {
     setFromCurrency(currency)
@@ -136,7 +122,6 @@ export function RecurringFXConversionManager({
       return
     }
 
-    setIsSubmitting(true)
     try {
       const recurringData = {
         fromCurrency: fromCurrency.toUpperCase(),
@@ -156,20 +141,16 @@ export function RecurringFXConversionManager({
       }
 
       if (editingRecurring) {
-        await updateRecurringFXConversion(editingRecurring.id, recurringData)
+        await updateMutation.mutateAsync({ id: editingRecurring.id, data: recurringData })
       } else {
-        await addRecurringFXConversion(recurringData)
+        await addMutation.mutateAsync(recurringData)
       }
 
-      await loadRecurringFXConversions()
-      onRecurringChange()
       setIsDialogOpen(false)
       resetForm()
     } catch (error) {
       console.error('Error saving recurring FX conversion:', error)
       dialog.error('Failed to save recurring FX conversion. Please try again.')
-    } finally {
-      setIsSubmitting(false)
     }
   }
 
@@ -185,9 +166,7 @@ export function RecurringFXConversionManager({
     if (!confirmed) return
 
     try {
-      await deleteRecurringFXConversion(id)
-      await loadRecurringFXConversions()
-      onRecurringChange()
+      await deleteMutation.mutateAsync(id)
     } catch (error) {
       console.error('Error deleting recurring FX conversion:', error)
       dialog.error('Failed to delete recurring FX conversion. Please try again.')
@@ -196,12 +175,10 @@ export function RecurringFXConversionManager({
 
   const handleToggleActive = async (recurring: any) => {
     try {
-      await updateRecurringFXConversion(recurring.id, {
-        ...recurring,
-        isActive: !recurring.isActive
+      await updateMutation.mutateAsync({
+        id: recurring.id,
+        data: { ...recurring, isActive: !recurring.isActive }
       })
-      await loadRecurringFXConversions()
-      onRecurringChange()
     } catch (error) {
       console.error('Error toggling recurring FX conversion:', error)
       dialog.error('Failed to update recurring FX conversion. Please try again.')

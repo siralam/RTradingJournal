@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { Cashflow, Tag } from '../types'
-import { addCashflow, updateCashflow, deleteCashflow, getCashflowsPaginated, bulkDeleteCashflows } from '../utils/api'
+import { useCashflowsPaginated, useAddCashflow, useUpdateCashflow, useDeleteCashflow, useBulkDeleteCashflows } from '../hooks'
 import { useDialog } from './DialogProvider'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
@@ -29,7 +29,6 @@ import { motion, AnimatePresence } from 'motion/react'
 interface CashflowManagerProps {
   cashflows: Cashflow[]
   tags: Tag[]
-  onCashflowsChange: () => void
   currency: string
   openAddDialog?: boolean
   onAddDialogClose?: () => void
@@ -39,7 +38,6 @@ interface CashflowManagerProps {
 export function CashflowManager({ 
   cashflows, 
   tags,
-  onCashflowsChange, 
   currency,
   openAddDialog = false,
   onAddDialogClose,
@@ -48,19 +46,27 @@ export function CashflowManager({
   const dialog = useDialog()
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [editingCashflow, setEditingCashflow] = useState<Cashflow | null>(null)
-  const [isSubmitting, setIsSubmitting] = useState(false)
+  
+  // Mutation hooks
+  const addMutation = useAddCashflow()
+  const updateMutation = useUpdateCashflow()
+  const deleteMutation = useDeleteCashflow()
+  const bulkDeleteMutation = useBulkDeleteCashflows()
+  const isSubmitting = addMutation.isPending || updateMutation.isPending
   
   // Pagination state
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize] = useState(50)
-  const [paginatedCashflows, setPaginatedCashflows] = useState<Cashflow[]>([])
-  const [totalItems, setTotalItems] = useState(0)
-  const [totalPages, setTotalPages] = useState(0)
-  const [isPaginationLoading, setIsPaginationLoading] = useState(false)
+
+  // Paginated query
+  const paginatedQuery = useCashflowsPaginated(currentPage, pageSize, !isLoading)
+  const paginatedCashflows = paginatedQuery.data?.data ?? []
+  const totalItems = paginatedQuery.data?.pagination.totalItems ?? 0
+  const totalPages = paginatedQuery.data?.pagination.totalPages ?? 0
+  const isPaginationLoading = paginatedQuery.isLoading || paginatedQuery.isFetching
 
   // Bulk delete state
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
-  const [isDeletingBulk, setIsDeletingBulk] = useState(false)
   
   // Handle external trigger to open add dialog
   useEffect(() => {
@@ -137,7 +143,6 @@ export function CashflowManager({
       return
     }
 
-    setIsSubmitting(true)
     try {
       const cashflowData = {
         type,
@@ -149,19 +154,17 @@ export function CashflowManager({
       }
 
       if (editingCashflow) {
-        await updateCashflow(editingCashflow.id, cashflowData)
+        await updateMutation.mutateAsync({ id: editingCashflow.id, data: cashflowData })
       } else {
-        await addCashflow(cashflowData)
+        await addMutation.mutateAsync(cashflowData)
+        setCurrentPage(1)
       }
 
-      onCashflowsChange()
       setIsDialogOpen(false)
       resetForm()
     } catch (error) {
       console.error('Error saving cashflow:', error)
       dialog.error('Failed to save cashflow. Please try again.')
-    } finally {
-      setIsSubmitting(false)
     }
   }
 
@@ -177,8 +180,7 @@ export function CashflowManager({
     if (!confirmed) return
 
     try {
-      await deleteCashflow(id)
-      onCashflowsChange()
+      await deleteMutation.mutateAsync(id)
     } catch (error) {
       console.error('Error deleting cashflow:', error)
       dialog.error('Failed to delete cashflow. Please try again.')
@@ -196,63 +198,14 @@ export function CashflowManager({
     
     if (!confirmed) return
 
-    setIsDeletingBulk(true)
     try {
-      await bulkDeleteCashflows(Array.from(selectedIds))
-      onCashflowsChange()
+      await bulkDeleteMutation.mutateAsync(Array.from(selectedIds))
       setSelectedIds(new Set())
     } catch (error) {
       console.error('Error deleting cashflows:', error)
       dialog.error('Failed to delete cashflows. Please try again.')
-    } finally {
-      setIsDeletingBulk(false)
     }
   }
-
-  // Fetch paginated cashflows
-  useEffect(() => {
-    const fetchCashflows = async () => {
-      if (!isLoading) {
-        setIsPaginationLoading(true)
-        try {
-          const response = await getCashflowsPaginated(currentPage, pageSize)
-          setPaginatedCashflows(response.data)
-          setTotalItems(response.pagination.totalItems)
-          setTotalPages(response.pagination.totalPages)
-          setCurrentPage(response.pagination.page)
-        } catch (error) {
-          console.error('Error fetching cashflows:', error)
-          dialog.error('Failed to fetch cashflows. Please try again.')
-        } finally {
-          setIsPaginationLoading(false)
-        }
-      }
-    }
-
-    fetchCashflows()
-  }, [currentPage, pageSize, isLoading])
-  
-  // Reset to page 1 when cashflows change (after add/edit/delete)
-  useEffect(() => {
-    const fetchCashflows = async () => {
-      if (!isLoading && cashflows.length > 0) {
-        setIsPaginationLoading(true)
-        try {
-          const response = await getCashflowsPaginated(1, pageSize)
-          setPaginatedCashflows(response.data)
-          setTotalItems(response.pagination.totalItems)
-          setTotalPages(response.pagination.totalPages)
-          setCurrentPage(1)
-        } catch (error) {
-          console.error('Error fetching cashflows:', error)
-        } finally {
-          setIsPaginationLoading(false)
-        }
-      }
-    }
-
-    fetchCashflows()
-  }, [cashflows.length, isLoading])
 
   return (
     <div className="space-y-4 md:space-y-6">
@@ -521,7 +474,6 @@ export function CashflowManager({
       {/* Recurring Cashflows Section */}
       <RecurringCashflowManager 
         tags={tags}
-        onRecurringChange={onCashflowsChange}
         currency={currency}
       />
 
@@ -563,11 +515,11 @@ export function CashflowManager({
                   variant="destructive"
                   size="sm"
                   onClick={handleBulkDelete}
-                  disabled={isDeletingBulk}
+                  disabled={bulkDeleteMutation.isPending}
                   className="bg-red-600 hover:bg-red-700"
                 >
                   <Trash2 className="w-4 h-4 mr-2" />
-                  {isDeletingBulk ? 'Deleting...' : 'Delete'}
+                  {bulkDeleteMutation.isPending ? 'Deleting...' : 'Delete'}
                 </Button>
               </div>
             </div>

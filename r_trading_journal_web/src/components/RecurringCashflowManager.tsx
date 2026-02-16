@@ -1,6 +1,6 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { Tag } from '../types'
-import { addRecurringCashflow, updateRecurringCashflow, deleteRecurringCashflow, getRecurringCashflows } from '../utils/api'
+import { useRecurringCashflows, useAddRecurringCashflow, useUpdateRecurringCashflow, useDeleteRecurringCashflow } from '../hooks'
 import { useDialog } from './DialogProvider'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
@@ -20,21 +20,23 @@ import { RecurringListShimmer } from './LoadingShimmers'
 
 interface RecurringCashflowManagerProps {
   tags: Tag[]
-  onRecurringChange: () => void
   currency: string
 }
 
 export function RecurringCashflowManager({ 
   tags,
-  onRecurringChange,
   currency
 }: RecurringCashflowManagerProps) {
   const dialog = useDialog()
-  const [recurringCashflows, setRecurringCashflows] = useState<any[]>([])
+  const recurringQuery = useRecurringCashflows()
+  const addMutation = useAddRecurringCashflow()
+  const updateMutation = useUpdateRecurringCashflow()
+  const deleteMutation = useDeleteRecurringCashflow()
+  const recurringCashflows = recurringQuery.data ?? []
+  const isLoading = recurringQuery.isLoading
+  const isSubmitting = addMutation.isPending || updateMutation.isPending
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [editingRecurring, setEditingRecurring] = useState<any | null>(null)
-  const [isSubmitting, setIsSubmitting] = useState(false)
-  const [isLoading, setIsLoading] = useState(true)
   
   // Form state
   const [type, setType] = useState<'DEPOSIT' | 'WITHDRAWAL' | 'COST' | 'PROFIT'>('DEPOSIT')
@@ -48,22 +50,6 @@ export function RecurringCashflowManager({
   const [endType, setEndType] = useState<'NEVER' | 'AFTER_COUNT' | 'ON_DATE'>('NEVER')
   const [endCount, setEndCount] = useState('12')
   const [endDate, setEndDate] = useState<Date | null>(null)
-
-  useEffect(() => {
-    loadRecurringCashflows()
-  }, [])
-
-  const loadRecurringCashflows = async () => {
-    try {
-      setIsLoading(true)
-      const data = await getRecurringCashflows()
-      setRecurringCashflows(data)
-    } catch (error) {
-      console.error('Error loading recurring cashflows:', error)
-    } finally {
-      setIsLoading(false)
-    }
-  }
 
   const resetForm = () => {
     setType('DEPOSIT')
@@ -125,7 +111,6 @@ export function RecurringCashflowManager({
       return
     }
 
-    setIsSubmitting(true)
     try {
       const recurringData = {
         type,
@@ -142,20 +127,16 @@ export function RecurringCashflowManager({
       }
 
       if (editingRecurring) {
-        await updateRecurringCashflow(editingRecurring.id, recurringData)
+        await updateMutation.mutateAsync({ id: editingRecurring.id, data: recurringData })
       } else {
-        await addRecurringCashflow(recurringData)
+        await addMutation.mutateAsync(recurringData)
       }
 
-      onRecurringChange()
-      await loadRecurringCashflows()
       setIsDialogOpen(false)
       resetForm()
     } catch (error) {
       console.error('Error saving recurring cashflow:', error)
       dialog.error('Failed to save recurring cashflow. Please try again.')
-    } finally{
-      setIsSubmitting(false)
     }
   }
 
@@ -171,9 +152,7 @@ export function RecurringCashflowManager({
     if (!confirmed) return
 
     try {
-      await deleteRecurringCashflow(id)
-      onRecurringChange()
-      await loadRecurringCashflows()
+      await deleteMutation.mutateAsync(id)
     } catch (error) {
       console.error('Error deleting recurring cashflow:', error)
       dialog.error('Failed to delete recurring cashflow. Please try again.')

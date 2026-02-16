@@ -1,0 +1,39 @@
+export const queryKeys = {
+  transactions: {
+    all: ['transactions'] as const,
+    paginated: (page: number, pageSize: number, search?: string) =>
+      ['transactions', 'paginated', { page, pageSize, search }] as const,
+  },
+  positions: {
+    all: ['positions'] as const,
+    paginated: (page: number, pageSize: number, search?: string) =>
+      ['positions', 'paginated', { page, pageSize, search }] as const,
+  },
+  cashflows: {
+    all: ['cashflows'] as const,
+    paginated: (page: number, pageSize: number) =>
+      ['cashflows', 'paginated', { page, pageSize }] as const,
+  },
+  fxConversions: {
+    all: ['fxConversions'] as const,
+    paginated: (page: number, pageSize: number) =>
+      ['fxConversions', 'paginated', { page, pageSize }] as const,
+  },
+  tags: {
+    all: ['tags'] as const,
+  },
+  userSettings: {
+    all: ['userSettings'] as const,
+  },
+  recurringCashflows: {
+    all: ['recurringCashflows'] as const,
+  },
+  recurringFxConversions: {
+    all: ['recurringFxConversions'] as const,
+  },
+  batchPrices: {
+    all: ['batchPrices'] as const,
+    byTickers: (tickers: Array<{ assetType: string; ticker: string }>) =>
+      ['batchPrices', tickers] as const,
+  },
+}

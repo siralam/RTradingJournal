@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Tag } from '../types'
-import { createTag, updateTag, deleteTag } from '../utils/api'
+import { useCreateTag, useUpdateTag, useDeleteTag } from '../hooks'
 import { useDialog } from './DialogProvider'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card'
 import { Button } from './ui/button'
@@ -12,7 +12,6 @@ import { Plus, Pencil, Trash2, Tag as TagIcon } from 'lucide-react'
 
 interface TagManagerProps {
   tags: Tag[]
-  onTagsChange: () => void
 }
 
 const PRESET_COLORS = [
@@ -28,13 +27,16 @@ const PRESET_COLORS = [
   '#f97316', // orange
 ]
 
-export function TagManager({ tags, onTagsChange }: TagManagerProps) {
+export function TagManager({ tags }: TagManagerProps) {
   const dialog = useDialog()
+  const createTagMutation = useCreateTag()
+  const updateTagMutation = useUpdateTag()
+  const deleteTagMutation = useDeleteTag()
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [editingTag, setEditingTag] = useState<Tag | null>(null)
   const [name, setName] = useState('')
   const [color, setColor] = useState(PRESET_COLORS[0])
-  const [isSubmitting, setIsSubmitting] = useState(false)
+  const isSubmitting = createTagMutation.isPending || updateTagMutation.isPending
 
   const resetForm = () => {
     setName('')
@@ -55,23 +57,19 @@ export function TagManager({ tags, onTagsChange }: TagManagerProps) {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    setIsSubmitting(true)
 
     try {
       if (editingTag) {
-        await updateTag(editingTag.id, { name, color })
+        await updateTagMutation.mutateAsync({ id: editingTag.id, data: { name, color } })
       } else {
-        await createTag(name, color)
+        await createTagMutation.mutateAsync({ name, color })
       }
 
-      onTagsChange()
       setIsDialogOpen(false)
       resetForm()
     } catch (error) {
       console.error('Error saving tag:', error)
       dialog.error('Failed to save tag. Please try again.')
-    } finally {
-      setIsSubmitting(false)
     }
   }
 
@@ -87,8 +85,7 @@ export function TagManager({ tags, onTagsChange }: TagManagerProps) {
     if (!confirmed) return
 
     try {
-      await deleteTag(id)
-      onTagsChange()
+      await deleteTagMutation.mutateAsync(id)
     } catch (error) {
       console.error('Error deleting tag:', error)
       dialog.error('Failed to delete tag. Please try again.')

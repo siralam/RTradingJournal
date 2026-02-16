@@ -1,8 +1,10 @@
 import { batchAddMockTransactions, batchAddMockCashflows, batchAddMockFXConversions, batchAddMockPositions } from '../utils/mockData'
 import { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useQueryClient } from '@tanstack/react-query'
 import { UserSettings, Tag } from '../types'
-import { getUserSettings, updateUserSettings, addTransaction, addCashflow, addFXConversion, createPosition } from '../utils/api'
+import { addTransaction, addCashflow, addFXConversion, createPosition } from '../utils/api'
+import { useUserSettings, useUpdateUserSettings } from '../hooks'
 import { useDialog } from './DialogProvider'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card'
 import { Button } from './ui/button'
@@ -18,8 +20,6 @@ import { SettingsShimmer } from './LoadingShimmers'
 
 interface SettingsPageProps {
   tags: Tag[]
-  onTagsChange: () => void
-  onSettingsChange: () => void
   nav: number
   isLoading?: boolean
 }
@@ -34,49 +34,39 @@ const CURRENCIES = [
   { code: 'CHF', name: 'Swiss Franc' }
 ]
 
-export function SettingsPage({ tags, onTagsChange, onSettingsChange, nav, isLoading: initialLoading }: SettingsPageProps) {
+export function SettingsPage({ tags, nav, isLoading: initialLoading }: SettingsPageProps) {
   const { t } = useTranslation()
   const dialog = useDialog()
+  const queryClient = useQueryClient()
+  const settingsQuery = useUserSettings()
+  const updateSettingsMutation = useUpdateUserSettings()
   const [currency, setCurrency] = useState('USD')
   const [rPercentage, setRPercentage] = useState('1.0')
   const [includeFXInPerformance, setIncludeFXInPerformance] = useState(false)
-  const [isLoading, setIsLoading] = useState(initialLoading || true)
-  const [isSaving, setIsSaving] = useState(false)
+  const isLoading = settingsQuery.isLoading || initialLoading
+  const isSaving = updateSettingsMutation.isPending
   const [isGeneratingMockData, setIsGeneratingMockData] = useState(false)
 
+  // Sync local form state with query data
   useEffect(() => {
-    loadSettings()
-  }, [])
-
-  const loadSettings = async () => {
-    setIsLoading(true)
-    try {
-      const settings = await getUserSettings()
-      setCurrency(settings.currency)
-      setRPercentage(settings.rPercentage.toString())
-      setIncludeFXInPerformance(settings.includeFXInPerformance || false)
-    } catch (error) {
-      console.error('Error loading settings:', error)
-    } finally {
-      setIsLoading(false)
+    if (settingsQuery.data) {
+      setCurrency(settingsQuery.data.currency)
+      setRPercentage(settingsQuery.data.rPercentage.toString())
+      setIncludeFXInPerformance(settingsQuery.data.includeFXInPerformance || false)
     }
-  }
+  }, [settingsQuery.data])
 
   const handleSave = async () => {
-    setIsSaving(true)
     try {
-      await updateUserSettings({
+      await updateSettingsMutation.mutateAsync({
         currency,
         rPercentage: parseFloat(rPercentage),
         includeFXInPerformance
       })
-      onSettingsChange()
       await dialog.success('Settings saved successfully!')
     } catch (error) {
       console.error('Error saving settings:', error)
       dialog.error('Failed to save settings. Please try again.')
-    } finally {
-      setIsSaving(false)
     }
   }
 
@@ -94,7 +84,7 @@ export function SettingsPage({ tags, onTagsChange, onSettingsChange, nav, isLoad
     setIsGeneratingMockData(true)
     try {
       await batchAddMockTransactions(100, addTransaction)
-      onSettingsChange()
+      queryClient.invalidateQueries()
       await dialog.success('Successfully generated 100 mock transactions!')
     } catch (error) {
       console.error('Error generating mock transactions:', error)
@@ -118,7 +108,7 @@ export function SettingsPage({ tags, onTagsChange, onSettingsChange, nav, isLoad
     setIsGeneratingMockData(true)
     try {
       await batchAddMockCashflows(100, addCashflow)
-      onSettingsChange()
+      queryClient.invalidateQueries()
       await dialog.success('Successfully generated 100 mock cashflows!')
     } catch (error) {
       console.error('Error generating mock cashflows:', error)
@@ -142,7 +132,7 @@ export function SettingsPage({ tags, onTagsChange, onSettingsChange, nav, isLoad
     setIsGeneratingMockData(true)
     try {
       await batchAddMockFXConversions(100, addFXConversion)
-      onSettingsChange()
+      queryClient.invalidateQueries()
       await dialog.success('Successfully generated 100 mock FX conversions!')
     } catch (error) {
       console.error('Error generating mock FX conversions:', error)
@@ -166,7 +156,7 @@ export function SettingsPage({ tags, onTagsChange, onSettingsChange, nav, isLoad
     setIsGeneratingMockData(true)
     try {
       await batchAddMockPositions(20, createPosition, addTransaction)
-      onSettingsChange()
+      queryClient.invalidateQueries()
       await dialog.success('Successfully generated 20 mock positions!')
     } catch (error) {
       console.error('Error generating mock positions:', error)
@@ -290,7 +280,7 @@ export function SettingsPage({ tags, onTagsChange, onSettingsChange, nav, isLoad
 
       <Separator />
 
-      <TagManager tags={tags} onTagsChange={onTagsChange} />
+      <TagManager tags={tags} />
 
       <Separator />
 

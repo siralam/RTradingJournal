@@ -1,5 +1,6 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useQueryClient } from '@tanstack/react-query'
 import { motion } from 'framer-motion'
 import { LoginPage } from './components/LoginPage'
 import { Dashboard } from './components/Dashboard'
@@ -13,52 +14,152 @@ import { ImportDataDialog } from './components/ImportDataDialog'
 import { Button } from './components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './components/ui/tabs'
 import { Badge } from './components/ui/badge'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './components/ui/select'
-import { TrendingUp, LayoutDashboard, ArrowLeftRight, Briefcase, Settings, LogOut, Plus, DollarSign, Menu, X, Repeat, Upload } from 'lucide-react'
-import { Sheet, SheetContent, SheetTrigger, SheetHeader, SheetTitle } from './components/ui/sheet'
-import { Transaction, Tag, Position, PortfolioMetrics, DateFilter, UserSettings, Cashflow, FXConversion } from './types'
+import { TrendingUp, LayoutDashboard, ArrowLeftRight, Briefcase, Settings, LogOut, DollarSign, Menu, Repeat, Upload } from 'lucide-react'
+import { Sheet, SheetContent, SheetTrigger } from './components/ui/sheet'
+import { DateFilter } from './types'
 import * as api from './utils/api'
 import { calculatePositions, calculatePortfolioMetrics, filterTransactionsByDate } from './utils/calculations'
-import { getBatchPrices } from './utils/marketData'
+import {
+  useTransactions,
+  usePositionRecords,
+  useCashflows,
+  useFXConversions,
+  useTags,
+  useUserSettings,
+  useBatchPrices,
+} from './hooks'
 
 function AppContent() {
   const { t } = useTranslation()
+  const queryClient = useQueryClient()
   const [accessToken, setAccessToken] = useState<string | null>(null)
   const [isCheckingSession, setIsCheckingSession] = useState(true)
-  
-  // Data state
-  const [transactions, setTransactions] = useState<Transaction[]>([])
-  const [cashflows, setCashflows] = useState<Cashflow[]>([])
-  const [fxConversions, setFXConversions] = useState<FXConversion[]>([])
-  const [tags, setTags] = useState<Tag[]>([])
-  const [positionRecords, setPositionRecords] = useState<any[]>([])
-  const [positionTags, setPositionTags] = useState<Record<string, string[]>>({})
-  const [positionMetadata, setPositionMetadata] = useState<Record<string, any>>({})
-  const [settings, setSettings] = useState<UserSettings>({ currency: 'USD', rPercentage: 1.0 })
-  const [currentPrices, setCurrentPrices] = useState<Record<string, number>>({})
-  
-  // Computed state
-  const [positions, setPositions] = useState<Position[]>([])
-  const [metrics, setMetrics] = useState<PortfolioMetrics>({
-    nav: 0,
-    totalPnl: 0,
-    twrr: 0,
-    marketExposure: 0,
-    cashBalance: 0
-  })
-  
+
   // UI state
   const [activeTab, setActiveTab] = useState('dashboard')
   const [dateFilter, setDateFilter] = useState<DateFilter>('ALL')
   const [selectedTagFilter, setSelectedTagFilter] = useState<string[]>([])
-  const [isLoading, setIsLoading] = useState(false)
   const [triggerAddPosition, setTriggerAddPosition] = useState(false)
   const [triggerAddTransaction, setTriggerAddTransaction] = useState(false)
   const [triggerAddCashflow, setTriggerAddCashflow] = useState(false)
   const [triggerAddFXConversion, setTriggerAddFXConversion] = useState(false)
   const [showImportDialog, setShowImportDialog] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
-  const [mobileActionsOpen, setMobileActionsOpen] = useState(false)
+
+  const isAuthenticated = !!accessToken
+
+  // --- TanStack Query hooks (only run when authenticated) ---
+  const transactionsQuery = useTransactions(isAuthenticated)
+  const positionRecordsQuery = usePositionRecords(isAuthenticated)
+  const cashflowsQuery = useCashflows(isAuthenticated)
+  const fxConversionsQuery = useFXConversions(isAuthenticated)
+  const tagsQuery = useTags(isAuthenticated)
+  const settingsQuery = useUserSettings(isAuthenticated)
+
+  const transactions = transactionsQuery.data ?? []
+  const positionRecords = positionRecordsQuery.data ?? []
+  const cashflows = cashflowsQuery.data ?? []
+  const fxConversions = fxConversionsQuery.data ?? []
+  const tags = tagsQuery.data ?? []
+  const settings = settingsQuery.data ?? { currency: 'USD', rPercentage: 1.0 }
+
+  // Derive position tags and metadata from position records
+  const { positionTags, positionMetadata } = useMemo(() => {
+    const extractedPositionTags: Record<string, string[]> = {}
+    const extractedPositionMetadata: Record<string, any> = {}
+
+    if (positionRecords && Array.isArray(positionRecords)) {
+      positionRecords.forEach((pos: any) => {
+        extractedPositionTags[pos.ticker] = pos.tags || []
+        extractedPositionMetadata[pos.ticker] = {
+          initialStopLoss: pos.initialStopLoss,
+          currentStopLoss: pos.currentStopLoss,
+          exchange: pos.exchange,
+          entryDateTime: pos.entryDate,
+          remarks: pos.remarks
+        }
+      })
+    }
+
+    return { positionTags: extractedPositionTags, positionMetadata: extractedPositionMetadata }
+  }, [positionRecords])
+
+  // Derive unique tickers for batch price fetching
+  const tickerAssetTypes = useMemo(() => {
+    const tickerSet = new Set<string>()
+    const result: Array<{ ticker: string; assetType: 'STOCK' | 'CRYPTO' }> = []
+
+    transactions.forEach(txn => {
+      if (txn.ticker && txn.assetType && !tickerSet.has(txn.ticker)) {
+        tickerSet.add(txn.ticker)
+        result.push({ ticker: txn.ticker, assetType: txn.assetType })
+      }
+    })
+
+    return result
+  }, [transactions])
+
+  // Fetch batch prices via TanStack Query
+  const batchPricesQuery = useBatchPrices(tickerAssetTypes, isAuthenticated)
+  const currentPrices = batchPricesQuery.data ?? {}
+
+  // Compute positions and metrics
+  const { positions, metrics } = useMemo(() => {
+    if (!isAuthenticated || transactions.length === 0) {
+      return {
+        positions: [],
+        metrics: { nav: 0, totalPnl: 0, twrr: 0, marketExposure: 0, cashBalance: 0 }
+      }
+    }
+
+    try {
+      const filteredTransactions = filterTransactionsByDate(transactions, dateFilter)
+
+      const calculatedPositions = calculatePositions(
+        transactions,
+        currentPrices,
+        positionTags,
+        positionMetadata,
+        settings.rPercentage,
+        0
+      )
+
+      const calculatedMetrics = calculatePortfolioMetrics(filteredTransactions, cashflows, calculatedPositions)
+
+      const finalPositions = calculatePositions(
+        transactions,
+        currentPrices,
+        positionTags,
+        positionMetadata,
+        settings.rPercentage,
+        calculatedMetrics.nav
+      )
+
+      let filteredPositions = finalPositions
+      if (selectedTagFilter.length > 0) {
+        filteredPositions = finalPositions.filter(pos =>
+          selectedTagFilter.some(tagId => pos.tags.includes(tagId))
+        )
+      }
+
+      return { positions: filteredPositions, metrics: calculatedMetrics }
+    } catch (error) {
+      console.error('Error calculating portfolio:', error)
+      return {
+        positions: [],
+        metrics: { nav: 0, totalPnl: 0, twrr: 0, marketExposure: 0, cashBalance: 0 }
+      }
+    }
+  }, [transactions, cashflows, currentPrices, positionTags, positionMetadata, settings, dateFilter, selectedTagFilter, isAuthenticated])
+
+  const isLoading =
+    transactionsQuery.isLoading ||
+    positionRecordsQuery.isLoading ||
+    cashflowsQuery.isLoading ||
+    fxConversionsQuery.isLoading ||
+    tagsQuery.isLoading ||
+    settingsQuery.isLoading ||
+    batchPricesQuery.isLoading
 
   // Check for existing session on mount
   useEffect(() => {
@@ -71,32 +172,13 @@ function AppContent() {
       localStorage.removeItem('accessToken')
       api.setAccessToken(null)
       setAccessToken(null)
-      setTransactions([])
-      setCashflows([])
-      setFXConversions([])
-      setTags([])
-      setPositions([])
+      queryClient.clear()
     })
     return () => { api.onUnauthorized(null) }
-  }, [])
-
-  // Load data when logged in
-  useEffect(() => {
-    if (accessToken) {
-      loadAllData()
-    }
-  }, [accessToken])
-
-  // Recalculate when data changes
-  useEffect(() => {
-    if (accessToken && transactions.length >= 0) {
-      recalculate()
-    }
-  }, [transactions, positionTags, positionMetadata, settings, dateFilter, selectedTagFilter])
+  }, [queryClient])
 
   const checkSession = async () => {
     try {
-      // Check localStorage for existing token
       const storedToken = localStorage.getItem('accessToken')
       if (storedToken) {
         api.setAccessToken(storedToken)
@@ -110,139 +192,15 @@ function AppContent() {
   }
 
   const handleLogin = (token: string) => {
-    // Store token in localStorage for persistence
     localStorage.setItem('accessToken', token)
     setAccessToken(token)
   }
 
   const handleLogout = async () => {
-    // Clear token from localStorage
     localStorage.removeItem('accessToken')
     api.setAccessToken(null)
     setAccessToken(null)
-    setTransactions([])
-    setCashflows([])
-    setFXConversions([])
-    setTags([])
-    setPositions([])
-  }
-
-  const loadAllData = async () => {
-    setIsLoading(true)
-    try {
-      const [positionsData, txns, cfs, fxcs, userTags, userSettings] = await Promise.all([
-        api.getPositions(),
-        api.getTransactions(),
-        api.getCashflows(),
-        api.getFXConversions(),
-        api.getTags(),
-        api.getUserSettings()
-      ])
-
-      // Extract position tags and metadata from position records
-      // This replaces the legacy getPositionTags() and getPositionsMetadata() calls
-      const extractedPositionTags: Record<string, string[]> = {}
-      const extractedPositionMetadata: Record<string, any> = {}
-      
-      if (positionsData && Array.isArray(positionsData)) {
-        positionsData.forEach((pos: any) => {
-          extractedPositionTags[pos.ticker] = pos.tags || []
-          extractedPositionMetadata[pos.ticker] = {
-            initialStopLoss: pos.initialStopLoss,
-            currentStopLoss: pos.currentStopLoss,
-            exchange: pos.exchange,
-            entryDateTime: pos.entryDate,
-            remarks: pos.remarks
-          }
-        })
-      }
-
-      // Store position records for later use (for updates/deletes)
-      setPositionRecords(positionsData || [])
-      setTransactions(txns || [])
-      setCashflows(cfs || [])
-      setFXConversions(fxcs || [])
-      setTags(userTags || [])
-      setPositionTags(extractedPositionTags)
-      setPositionMetadata(extractedPositionMetadata)
-      setSettings(userSettings || { currency: 'USD', rPercentage: 1.0 })
-    } catch (error) {
-      console.error('Error loading data:', error)
-    } finally {
-      setIsLoading(false)
-    }
-  }
-
-  const recalculate = async () => {
-    try {
-      // Filter transactions by date
-      const filteredTransactions = filterTransactionsByDate(transactions, dateFilter)
-
-      // Get unique tickers
-      const tickerSet = new Set<string>()
-      const tickerAssetTypes: Array<{ ticker: string; assetType: 'STOCK' | 'CRYPTO' }> = []
-      
-      filteredTransactions.forEach(txn => {
-        if (txn.ticker && txn.assetType && !tickerSet.has(txn.ticker)) {
-          tickerSet.add(txn.ticker)
-          tickerAssetTypes.push({ ticker: txn.ticker, assetType: txn.assetType })
-        }
-      })
-
-      // Fetch current prices from server
-      let prices: Record<string, number> = {}
-      if (tickerAssetTypes.length > 0) {
-        prices = await getBatchPrices(tickerAssetTypes)
-      }
-      setCurrentPrices(prices)
-
-      // Calculate positions with full transaction history (not filtered)
-      const calculatedPositions = calculatePositions(
-        transactions, // Use all transactions for accurate position calculation
-        prices,
-        positionTags,
-        positionMetadata,
-        settings.rPercentage,
-        0 // We'll calculate NAV first
-      )
-
-      // Calculate metrics (using all cashflows, not filtered by date)
-      const calculatedMetrics = calculatePortfolioMetrics(filteredTransactions, cashflows, calculatedPositions)
-
-      // Recalculate positions with correct NAV for R calculation
-      const finalPositions = calculatePositions(
-        transactions,
-        prices,
-        positionTags,
-        positionMetadata,
-        settings.rPercentage,
-        calculatedMetrics.nav
-      )
-      
-      // Debug logging
-      console.log('Position Calculation Debug:', {
-        totalTransactions: transactions.length,
-        transactionsWithAssetType: transactions.filter(t => t.assetType).length,
-        buyTransactions: transactions.filter(t => t.type === 'BUY').length,
-        uniqueTickers: [...new Set(transactions.filter(t => t.ticker).map(t => t.ticker))],
-        calculatedPositions: finalPositions.length,
-        openPositions: finalPositions.filter(p => p.isOpen).length,
-        prices: Object.keys(prices).length
-      })
-
-      // Apply tag filter
-      let filteredPositions = finalPositions
-      if (selectedTagFilter.length > 0) {
-        filteredPositions = finalPositions.filter(pos =>
-          selectedTagFilter.some(tagId => pos.tags.includes(tagId))
-        )
-      }
-
-      setPositions(filteredPositions)
-      setMetrics(calculatedMetrics)
-    } catch (error) {
-      console.error('Error recalculating portfolio:', error)
-    }
+    queryClient.clear()
   }
 
   const toggleTagFilter = (tagId: string) => {
@@ -752,7 +710,6 @@ function AppContent() {
               positionRecords={positionRecords}
               positionMetadata={positionMetadata}
               transactions={transactions}
-              onUpdate={loadAllData}
               openAddDialog={triggerAddPosition}
               onAddDialogClose={() => setTriggerAddPosition(false)}
               isLoading={isLoading}
@@ -764,7 +721,6 @@ function AppContent() {
               transactions={transactions}
               positions={positions}
               tags={tags}
-              onTransactionsChange={loadAllData}
               currency={settings.currency}
               openAddDialog={triggerAddTransaction}
               onAddDialogClose={() => setTriggerAddTransaction(false)}
@@ -776,7 +732,6 @@ function AppContent() {
             <CashflowManager
               cashflows={cashflows}
               tags={tags}
-              onCashflowsChange={loadAllData}
               currency={settings.currency}
               openAddDialog={triggerAddCashflow}
               onAddDialogClose={() => setTriggerAddCashflow(false)}
@@ -788,18 +743,16 @@ function AppContent() {
             <FXConversionManager
               fxConversions={fxConversions}
               tags={tags}
-              onFXConversionsChange={loadAllData}
               currency={settings.currency}
               openAddDialog={triggerAddFXConversion}
               onAddDialogClose={() => setTriggerAddFXConversion(false)}
+              isLoading={isLoading}
             />
           </TabsContent>
 
           <TabsContent value="settings">
             <SettingsPage
               tags={tags}
-              onTagsChange={loadAllData}
-              onSettingsChange={loadAllData}
               nav={metrics.nav}
               isLoading={isLoading}
             />
