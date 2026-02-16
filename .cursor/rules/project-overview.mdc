@@ -84,7 +84,7 @@ r_trading_journal/          ← you are here (parent workspace)
 - **Styling**: Tailwind CSS 3 with CSS-variable theming (OKLCH), light/dark mode via `next-themes`
 - **Icons**: Lucide React
 - **Animations**: Framer Motion
-- **Forms**: React Hook Form + MUI X Date Pickers <!-- TODO: replace MUI X Date Pickers with a shadcn-native date picker to remove the MUI dependency -->
+- **Forms**: React Hook Form + custom DateTimePicker (shadcn Calendar + Popover + time inputs)
 - **Charts**: Recharts
 - **i18n**: i18next + react-i18next (English `en`, Traditional Chinese `zh-TW`)
 - **Notifications**: Sonner toasts
@@ -140,7 +140,7 @@ The inline TODOs in the frontend sections above are tracked here as an ordered r
 | # | Task | Status | Notes |
 |---|------|--------|-------|
 | 1 | **API wrapper with auth interceptor** — refactor `utils/api.ts` with centralised error handling, 401 redirect | DONE | `apiClient` wrapper, `ApiError` class, `onUnauthorized` hook |
-| 2 | **Replace MUI X Date Pickers** — swap to shadcn-native date picker, remove MUI dependency | NOT STARTED | Independent; fewer files to touch before component splits |
+| 2 | **Replace MUI X Date Pickers** — swap to shadcn-native date picker, remove MUI dependency | DONE | Custom `DateTimePicker` in `ui/date-time-picker.tsx`; removed `@mui/*` and `@emotion/*` packages |
 | 3 | **Adopt TanStack Query** — replace manual `useEffect`/`setState` with `useQuery`/`useMutation` | NOT STARTED | Depends on #1 |
 | 4 | **Slim down App.tsx** — extract remaining UI state into custom hooks or Zustand after server-state is offloaded | NOT STARTED | Depends on #3 |
 | 5 | **Split large components** — decompose `PositionList.tsx` and `TransactionManager.tsx` into sub-components | NOT STARTED | Depends on #3, #4 |
