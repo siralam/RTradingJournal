@@ -1,4 +1,6 @@
 export { queryKeys } from './queryKeys'
+export { useAuth } from './useAuth'
+export { usePortfolioData } from './usePortfolioData'
 
 export { useTransactions, useTransactionsPaginated, useAddTransaction, useUpdateTransaction, useDeleteTransaction, useBulkDeleteTransactions } from './useTransactions'
 export { usePositionRecords, usePositionsPaginated, useCreatePosition, useUpdatePosition, useDeletePosition, useBulkDeletePositions } from './usePositions'
