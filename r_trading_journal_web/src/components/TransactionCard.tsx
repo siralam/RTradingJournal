@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import { Transaction, Position, Tag } from '../types'
 import { Card, CardContent } from './ui/card'
 import { Badge } from './ui/badge'
@@ -15,7 +16,7 @@ interface TransactionCardProps {
   onDelete: () => void
 }
 
-export function TransactionCard({ transaction, position, tags, currency, onEdit, onDelete }: TransactionCardProps) {
+export const TransactionCard = memo(function TransactionCard({ transaction, position, tags, currency, onEdit, onDelete }: TransactionCardProps) {
   const isProfit = transaction.type === 'DIVIDEND' || (transaction.type === 'OTHERS' && transaction.amount > 0)
   const isCost = transaction.type === 'OTHERS' && transaction.amount < 0
   
@@ -128,4 +129,4 @@ export function TransactionCard({ transaction, position, tags, currency, onEdit,
       </CardContent>
     </Card>
   )
-}
+})

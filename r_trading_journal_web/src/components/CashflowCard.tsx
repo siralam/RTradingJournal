@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import { Cashflow, Tag } from '../types'
 import { Card, CardContent } from './ui/card'
 import { Badge } from './ui/badge'
@@ -15,7 +16,7 @@ interface CashflowCardProps {
   onDelete: () => void
 }
 
-export function CashflowCard({ cashflow, tags, currency, onEdit, onDelete }: CashflowCardProps) {
+export const CashflowCard = memo(function CashflowCard({ cashflow, tags, currency, onEdit, onDelete }: CashflowCardProps) {
   const isInflow = cashflow.type === 'DEPOSIT' || cashflow.type === 'PROFIT'
   const IconComponent = isInflow ? ArrowDownCircle : ArrowUpCircle
   const colorClass = isInflow ? 'text-green-600' : 'text-red-600'
@@ -87,4 +88,4 @@ export function CashflowCard({ cashflow, tags, currency, onEdit, onDelete }: Cas
       </CardContent>
     </Card>
   )
-}
+})

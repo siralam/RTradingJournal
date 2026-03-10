@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import { Button } from './ui/button'
 import { LucideIcon } from 'lucide-react'
 
@@ -11,7 +12,7 @@ interface EmptyStateProps {
   onSecondaryAction?: () => void
 }
 
-export function EmptyState({
+export const EmptyState = memo(function EmptyState({
   icon: Icon,
   title,
   description,
@@ -44,4 +45,4 @@ export function EmptyState({
       )}
     </div>
   )
-}
+})

@@ -1,7 +1,7 @@
+import { memo, useState } from 'react'
 import { Tag } from '../types'
 import { Badge } from './ui/badge'
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover'
-import { useState } from 'react'
 
 interface TagDisplayProps {
   tags: Tag[]
@@ -10,7 +10,7 @@ interface TagDisplayProps {
   size?: 'sm' | 'md'
 }
 
-export function TagDisplay({ 
+export const TagDisplay = memo(function TagDisplay({ 
   tags, 
   selectedTagIds, 
   maxVisible = 3,
@@ -79,4 +79,4 @@ export function TagDisplay({
       )}
     </div>
   )
-}
+})

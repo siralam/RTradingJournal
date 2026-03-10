@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import { Position, Tag } from '../types'
 import { Card, CardContent } from './ui/card'
 import { Badge } from './ui/badge'
@@ -14,7 +15,7 @@ interface PositionCardProps {
   onEdit: () => void
 }
 
-export function PositionCard({ position, tags, currency, entryDate, onEdit }: PositionCardProps) {
+export const PositionCard = memo(function PositionCard({ position, tags, currency, entryDate, onEdit }: PositionCardProps) {
   return (
     <Card className="hover:shadow-md transition-shadow">
       <CardContent className="p-4">
@@ -103,4 +104,4 @@ export function PositionCard({ position, tags, currency, entryDate, onEdit }: Po
       </CardContent>
     </Card>
   )
-}
+})
