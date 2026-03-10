@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
+import { NavLink, useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { Button } from './ui/button'
-import { Tabs, TabsList, TabsTrigger } from './ui/tabs'
 import { Badge } from './ui/badge'
 import { Sheet, SheetContent, SheetTrigger } from './ui/sheet'
 import {
@@ -23,15 +23,9 @@ const transitionConfig = { duration: 0.2, ease: 'easeInOut' as const }
 const labelTransition = { duration: 0.2 }
 
 interface AppHeaderProps {
-  activeTab: string
-  onTabChange: (tab: string) => void
   currency: string
   mobileMenuOpen: boolean
   onMobileMenuOpenChange: (open: boolean) => void
-  onAddPosition: () => void
-  onAddTransaction: () => void
-  onAddCashflow: () => void
-  onAddFXConversion: () => void
   onShowImport: () => void
   onLogout: () => void
 }
@@ -70,44 +64,47 @@ function ExpandableActionButton({ icon, label, onClick }: ExpandableActionButton
   )
 }
 
-interface MobileNavButtonProps {
-  tab: string
-  activeTab: string
+interface MobileNavLinkProps {
+  to: string
+  end?: boolean
   icon: React.ReactNode
   label: string
-  onNavigate: (tab: string) => void
+  onNavigate: () => void
 }
 
-function MobileNavButton({ tab, activeTab, icon, label, onNavigate }: MobileNavButtonProps) {
+function MobileNavLink({ to, end, icon, label, onNavigate }: MobileNavLinkProps) {
   return (
-    <button
-      onClick={() => onNavigate(tab)}
-      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors ${
-        activeTab === tab
-          ? 'bg-primary/10 text-primary'
-          : 'text-foreground hover:bg-accent'
-      }`}
+    <NavLink
+      to={to}
+      end={end}
+      onClick={onNavigate}
+      className={({ isActive }) =>
+        `w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors ${
+          isActive ? 'bg-primary/10 text-primary' : 'text-foreground hover:bg-accent'
+        }`
+      }
     >
       {icon}
       <span>{label}</span>
-    </button>
+    </NavLink>
   )
 }
 
-const TAB_TRIGGER_CLASS = 'data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:border-b-2 data-[state=active]:border-primary data-[state=inactive]:border-b-2 data-[state=inactive]:border-transparent rounded-none px-4 border-0'
+const NAV_LINK_CLASS = 'inline-flex items-center justify-center whitespace-nowrap rounded-none px-4 py-1.5 text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 border-b-2'
+
+function navLinkClassName({ isActive }: { isActive: boolean }) {
+  return `${NAV_LINK_CLASS} ${isActive ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`
+}
 
 export function AppHeader({
-  activeTab, onTabChange, currency,
+  currency,
   mobileMenuOpen, onMobileMenuOpenChange,
-  onAddPosition, onAddTransaction, onAddCashflow, onAddFXConversion,
   onShowImport, onLogout,
 }: AppHeaderProps) {
   const { t } = useTranslation()
+  const navigate = useNavigate()
 
-  const handleMobileNav = (tab: string) => {
-    onTabChange(tab)
-    onMobileMenuOpenChange(false)
-  }
+  const closeMobileMenu = () => onMobileMenuOpenChange(false)
 
   return (
     <header className="bg-white border-b border-gray-200 sticky top-0 z-50">
@@ -133,16 +130,16 @@ export function AppHeader({
 
                 <div className="flex-1 py-4 px-3">
                   <nav className="space-y-1">
-                    <MobileNavButton tab="dashboard" activeTab={activeTab} icon={<LayoutDashboard className="w-5 h-5" />} label={t('nav.dashboard')} onNavigate={handleMobileNav} />
-                    <MobileNavButton tab="positions" activeTab={activeTab} icon={<Briefcase className="w-5 h-5" />} label={t('nav.positions')} onNavigate={handleMobileNav} />
-                    <MobileNavButton tab="transactions" activeTab={activeTab} icon={<ArrowLeftRight className="w-5 h-5" />} label={t('nav.transactions')} onNavigate={handleMobileNav} />
-                    <MobileNavButton tab="cashflows" activeTab={activeTab} icon={<DollarSign className="w-5 h-5" />} label={t('nav.cashflows')} onNavigate={handleMobileNav} />
-                    <MobileNavButton tab="fxconversions" activeTab={activeTab} icon={<Repeat className="w-5 h-5" />} label={t('nav.fxConversions')} onNavigate={handleMobileNav} />
-                    <MobileNavButton tab="settings" activeTab={activeTab} icon={<Settings className="w-5 h-5" />} label={t('nav.settings')} onNavigate={handleMobileNav} />
+                    <MobileNavLink to="/" end icon={<LayoutDashboard className="w-5 h-5" />} label={t('nav.dashboard')} onNavigate={closeMobileMenu} />
+                    <MobileNavLink to="/positions" icon={<Briefcase className="w-5 h-5" />} label={t('nav.positions')} onNavigate={closeMobileMenu} />
+                    <MobileNavLink to="/transactions" icon={<ArrowLeftRight className="w-5 h-5" />} label={t('nav.transactions')} onNavigate={closeMobileMenu} />
+                    <MobileNavLink to="/cashflows" icon={<DollarSign className="w-5 h-5" />} label={t('nav.cashflows')} onNavigate={closeMobileMenu} />
+                    <MobileNavLink to="/fx-conversions" icon={<Repeat className="w-5 h-5" />} label={t('nav.fxConversions')} onNavigate={closeMobileMenu} />
+                    <MobileNavLink to="/settings" icon={<Settings className="w-5 h-5" />} label={t('nav.settings')} onNavigate={closeMobileMenu} />
 
                     <div className="pt-3 mt-1 border-t">
                       <button
-                        onClick={() => { onShowImport(); onMobileMenuOpenChange(false) }}
+                        onClick={() => { onShowImport(); closeMobileMenu() }}
                         className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-foreground hover:bg-accent transition-colors"
                       >
                         <Upload className="w-5 h-5" />
@@ -154,7 +151,7 @@ export function AppHeader({
 
                 <div className="p-4 border-t space-y-3">
                   <button
-                    onClick={() => { onLogout(); onMobileMenuOpenChange(false) }}
+                    onClick={() => { onLogout(); closeMobileMenu() }}
                     className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-foreground hover:bg-accent transition-colors"
                   >
                     <LogOut className="w-5 h-5" />
@@ -179,7 +176,7 @@ export function AppHeader({
           </Sheet>
 
           <button
-            onClick={() => onTabChange('dashboard')}
+            onClick={() => navigate('/')}
             className="flex items-center gap-2 md:gap-3 hover:opacity-80 transition-opacity"
           >
             <TrendingUp className="w-6 h-6 md:w-8 md:h-8 text-primary" />
@@ -193,10 +190,10 @@ export function AppHeader({
 
           {/* Desktop Actions */}
           <div className="hidden md:flex items-center gap-2">
-            <ExpandableActionButton icon={<Briefcase className="w-4 h-4 text-primary" />} label={t('actions.addPosition')} onClick={onAddPosition} />
-            <ExpandableActionButton icon={<ArrowLeftRight className="w-4 h-4 text-primary" />} label={t('actions.addTransaction')} onClick={onAddTransaction} />
-            <ExpandableActionButton icon={<DollarSign className="w-4 h-4 text-primary" />} label={t('actions.addCashflow')} onClick={onAddCashflow} />
-            <ExpandableActionButton icon={<Repeat className="w-4 h-4 text-primary" />} label={t('actions.addFXConversion')} onClick={onAddFXConversion} />
+            <ExpandableActionButton icon={<Briefcase className="w-4 h-4 text-primary" />} label={t('actions.addPosition')} onClick={() => navigate('/positions?action=add')} />
+            <ExpandableActionButton icon={<ArrowLeftRight className="w-4 h-4 text-primary" />} label={t('actions.addTransaction')} onClick={() => navigate('/transactions?action=add')} />
+            <ExpandableActionButton icon={<DollarSign className="w-4 h-4 text-primary" />} label={t('actions.addCashflow')} onClick={() => navigate('/cashflows?action=add')} />
+            <ExpandableActionButton icon={<Repeat className="w-4 h-4 text-primary" />} label={t('actions.addFXConversion')} onClick={() => navigate('/fx-conversions?action=add')} />
 
             <div className="w-px h-6 bg-gray-300" />
 
@@ -211,37 +208,33 @@ export function AppHeader({
           </div>
         </div>
 
-        {/* Desktop Navigation Tabs */}
-        <div className="hidden md:block">
-          <Tabs value={activeTab} onValueChange={onTabChange}>
-            <TabsList className="bg-transparent border-0 h-12 p-0 gap-0">
-              <TabsTrigger value="dashboard" className={TAB_TRIGGER_CLASS}>
-                <LayoutDashboard className="w-4 h-4 mr-2" />
-                {t('nav.dashboard')}
-              </TabsTrigger>
-              <TabsTrigger value="positions" className={TAB_TRIGGER_CLASS}>
-                <Briefcase className="w-4 h-4 mr-2" />
-                {t('nav.positions')}
-              </TabsTrigger>
-              <TabsTrigger value="transactions" className={TAB_TRIGGER_CLASS}>
-                <ArrowLeftRight className="w-4 h-4 mr-2" />
-                {t('nav.transactions')}
-              </TabsTrigger>
-              <TabsTrigger value="cashflows" className={TAB_TRIGGER_CLASS}>
-                <DollarSign className="w-4 h-4 mr-2" />
-                {t('nav.cashflows')}
-              </TabsTrigger>
-              <TabsTrigger value="fxconversions" className={TAB_TRIGGER_CLASS}>
-                <Repeat className="w-4 h-4 mr-2" />
-                {t('nav.fxConversions')}
-              </TabsTrigger>
-              <TabsTrigger value="settings" className={TAB_TRIGGER_CLASS}>
-                <Settings className="w-4 h-4 mr-2" />
-                {t('nav.settings')}
-              </TabsTrigger>
-            </TabsList>
-          </Tabs>
-        </div>
+        {/* Desktop Navigation */}
+        <nav className="hidden md:flex h-12 items-center gap-0">
+          <NavLink to="/" end className={navLinkClassName}>
+            <LayoutDashboard className="w-4 h-4 mr-2" />
+            {t('nav.dashboard')}
+          </NavLink>
+          <NavLink to="/positions" className={navLinkClassName}>
+            <Briefcase className="w-4 h-4 mr-2" />
+            {t('nav.positions')}
+          </NavLink>
+          <NavLink to="/transactions" className={navLinkClassName}>
+            <ArrowLeftRight className="w-4 h-4 mr-2" />
+            {t('nav.transactions')}
+          </NavLink>
+          <NavLink to="/cashflows" className={navLinkClassName}>
+            <DollarSign className="w-4 h-4 mr-2" />
+            {t('nav.cashflows')}
+          </NavLink>
+          <NavLink to="/fx-conversions" className={navLinkClassName}>
+            <Repeat className="w-4 h-4 mr-2" />
+            {t('nav.fxConversions')}
+          </NavLink>
+          <NavLink to="/settings" className={navLinkClassName}>
+            <Settings className="w-4 h-4 mr-2" />
+            {t('nav.settings')}
+          </NavLink>
+        </nav>
       </div>
     </header>
   )

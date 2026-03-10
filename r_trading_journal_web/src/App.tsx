@@ -1,4 +1,8 @@
-import { useState } from 'react'
+import { createContext, useContext, useEffect, useState } from 'react'
+import {
+  createBrowserRouter, RouterProvider, Navigate, Outlet,
+  useLocation, useNavigate, useSearchParams, useOutletContext,
+} from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { LoginPage } from './components/LoginPage'
 import { Dashboard } from './components/Dashboard'
@@ -11,51 +15,266 @@ import { DialogProvider } from './components/DialogProvider'
 import { ImportDataDialog } from './components/ImportDataDialog'
 import { AppHeader } from './components/AppHeader'
 import { AppFooter } from './components/AppFooter'
-import { Tabs, TabsContent } from './components/ui/tabs'
 import { TrendingUp, LayoutDashboard, ArrowLeftRight, Briefcase, DollarSign, Repeat, Settings } from 'lucide-react'
 import { useAuth, usePortfolioData } from './hooks'
 
-const TAB_ICONS: Record<string, React.ReactNode> = {
-  dashboard: <LayoutDashboard className="w-5 h-5" />,
-  positions: <Briefcase className="w-5 h-5" />,
-  transactions: <ArrowLeftRight className="w-5 h-5" />,
-  cashflows: <DollarSign className="w-5 h-5" />,
-  fxconversions: <Repeat className="w-5 h-5" />,
-  settings: <Settings className="w-5 h-5" />,
+// ---------------------------------------------------------------------------
+// Auth context — shared between layout and login route
+// ---------------------------------------------------------------------------
+
+interface AuthContextType {
+  isAuthenticated: boolean
+  handleLogin: (token: string) => void
+  handleLogout: () => void
 }
 
-const TAB_LABEL_KEYS: Record<string, string> = {
-  dashboard: 'nav.dashboard',
-  positions: 'nav.positions',
-  transactions: 'nav.transactions',
-  cashflows: 'nav.cashflows',
-  fxconversions: 'nav.fxConversions',
-  settings: 'nav.settings',
+const AuthContext = createContext<AuthContextType | null>(null)
+
+function useAuthContext() {
+  const ctx = useContext(AuthContext)
+  if (!ctx) throw new Error('useAuthContext must be used within AuthContext.Provider')
+  return ctx
 }
 
-function AppContent() {
+// ---------------------------------------------------------------------------
+// Portfolio context — passed via Outlet
+// ---------------------------------------------------------------------------
+
+type PortfolioContext = ReturnType<typeof usePortfolioData>
+
+function usePortfolioContext() {
+  return useOutletContext<PortfolioContext>()
+}
+
+// ---------------------------------------------------------------------------
+// Route metadata for mobile page title
+// ---------------------------------------------------------------------------
+
+const ROUTE_META: Record<string, { icon: React.ReactNode; labelKey: string }> = {
+  '/': { icon: <LayoutDashboard className="w-5 h-5" />, labelKey: 'nav.dashboard' },
+  '/positions': { icon: <Briefcase className="w-5 h-5" />, labelKey: 'nav.positions' },
+  '/transactions': { icon: <ArrowLeftRight className="w-5 h-5" />, labelKey: 'nav.transactions' },
+  '/cashflows': { icon: <DollarSign className="w-5 h-5" />, labelKey: 'nav.cashflows' },
+  '/fx-conversions': { icon: <Repeat className="w-5 h-5" />, labelKey: 'nav.fxConversions' },
+  '/settings': { icon: <Settings className="w-5 h-5" />, labelKey: 'nav.settings' },
+}
+
+// ---------------------------------------------------------------------------
+// Layout — auth guard + app shell
+// ---------------------------------------------------------------------------
+
+function AuthenticatedLayout() {
+  const { isAuthenticated, handleLogout } = useAuthContext()
   const { t } = useTranslation()
-  const { isAuthenticated, isCheckingSession, handleLogin, handleLogout } = useAuth()
-
-  const {
-    transactions, positionRecords, cashflows, fxConversions, tags, settings,
-    positions, metrics, positionMetadata, isLoading,
-    dateFilter, setDateFilter,
-    selectedTagFilter, toggleTagFilter, clearTagFilters,
-  } = usePortfolioData(isAuthenticated)
-
-  // Navigation
-  const [activeTab, setActiveTab] = useState('dashboard')
+  const location = useLocation()
+  const portfolioData = usePortfolioData(isAuthenticated)
+  const [showImportDialog, setShowImportDialog] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
 
-  // Quick-add triggers
-  const [triggerAddPosition, setTriggerAddPosition] = useState(false)
-  const [triggerAddTransaction, setTriggerAddTransaction] = useState(false)
-  const [triggerAddCashflow, setTriggerAddCashflow] = useState(false)
-  const [triggerAddFXConversion, setTriggerAddFXConversion] = useState(false)
-  const [showImportDialog, setShowImportDialog] = useState(false)
+  if (!isAuthenticated) {
+    return <Navigate to="/login" replace />
+  }
 
-  if (isCheckingSession) {
+  const meta = ROUTE_META[location.pathname] ?? ROUTE_META['/']
+
+  return (
+    <div className="min-h-screen bg-gray-50">
+      <AppHeader
+        currency={portfolioData.settings.currency}
+        mobileMenuOpen={mobileMenuOpen}
+        onMobileMenuOpenChange={setMobileMenuOpen}
+        onShowImport={() => setShowImportDialog(true)}
+        onLogout={handleLogout}
+      />
+
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 md:py-8">
+        <div className="md:hidden mb-4">
+          <h2 className="text-xl font-semibold text-gray-900 flex items-center gap-2">
+            {meta.icon}
+            {t(meta.labelKey)}
+          </h2>
+        </div>
+
+        <Outlet context={portfolioData} />
+      </main>
+
+      <AppFooter />
+      <ImportDataDialog open={showImportDialog} onOpenChange={setShowImportDialog} />
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Login route
+// ---------------------------------------------------------------------------
+
+function LoginRoute() {
+  const { isAuthenticated, handleLogin } = useAuthContext()
+
+  if (isAuthenticated) {
+    return <Navigate to="/" replace />
+  }
+
+  return <LoginPage onLogin={handleLogin} />
+}
+
+// ---------------------------------------------------------------------------
+// Page wrappers — bridge router context to existing component props
+// ---------------------------------------------------------------------------
+
+/**
+ * Converts a `?action=add` search param into a local boolean state trigger.
+ * This avoids a timing race: child components call `onAddDialogClose` on mount
+ * (when their internal dialog state is still `false`), which must be a plain
+ * React setState — not a router `setSearchParams` call — so it batches
+ * correctly with the child's own `setIsDialogOpen(true)`.
+ */
+function useAddDialogTrigger() {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [trigger, setTrigger] = useState(false)
+
+  useEffect(() => {
+    if (searchParams.get('action') === 'add') {
+      setTrigger(true)
+      setSearchParams({}, { replace: true })
+    }
+  }, [searchParams, setSearchParams])
+
+  return { openAddDialog: trigger, onAddDialogClose: () => setTrigger(false) }
+}
+
+function DashboardPage() {
+  const ctx = usePortfolioContext()
+  const navigate = useNavigate()
+
+  return (
+    <Dashboard
+      metrics={ctx.metrics}
+      positions={ctx.positions}
+      dateFilter={ctx.dateFilter}
+      onDateFilterChange={ctx.setDateFilter}
+      tags={ctx.tags}
+      selectedTags={ctx.selectedTagFilter}
+      currency={ctx.settings.currency}
+      onToggleTagFilter={ctx.toggleTagFilter}
+      onClearTagFilters={ctx.clearTagFilters}
+      isLoading={ctx.isLoading}
+      onAddPosition={() => navigate('/positions?action=add')}
+    />
+  )
+}
+
+function PositionsPage() {
+  const ctx = usePortfolioContext()
+  const { openAddDialog, onAddDialogClose } = useAddDialogTrigger()
+
+  return (
+    <PositionList
+      positions={ctx.positions}
+      tags={ctx.tags}
+      currency={ctx.settings.currency}
+      rPercentage={ctx.settings.rPercentage}
+      nav={ctx.metrics.nav}
+      positionRecords={ctx.positionRecords}
+      positionMetadata={ctx.positionMetadata}
+      transactions={ctx.transactions}
+      openAddDialog={openAddDialog}
+      onAddDialogClose={onAddDialogClose}
+      isLoading={ctx.isLoading}
+    />
+  )
+}
+
+function TransactionsPage() {
+  const ctx = usePortfolioContext()
+  const { openAddDialog, onAddDialogClose } = useAddDialogTrigger()
+
+  return (
+    <TransactionManager
+      transactions={ctx.transactions}
+      positions={ctx.positions}
+      tags={ctx.tags}
+      currency={ctx.settings.currency}
+      openAddDialog={openAddDialog}
+      onAddDialogClose={onAddDialogClose}
+      isLoading={ctx.isLoading}
+    />
+  )
+}
+
+function CashflowsPage() {
+  const ctx = usePortfolioContext()
+  const { openAddDialog, onAddDialogClose } = useAddDialogTrigger()
+
+  return (
+    <CashflowManager
+      cashflows={ctx.cashflows}
+      tags={ctx.tags}
+      currency={ctx.settings.currency}
+      openAddDialog={openAddDialog}
+      onAddDialogClose={onAddDialogClose}
+      isLoading={ctx.isLoading}
+    />
+  )
+}
+
+function FXConversionsPage() {
+  const ctx = usePortfolioContext()
+  const { openAddDialog, onAddDialogClose } = useAddDialogTrigger()
+
+  return (
+    <FXConversionManager
+      fxConversions={ctx.fxConversions}
+      tags={ctx.tags}
+      currency={ctx.settings.currency}
+      openAddDialog={openAddDialog}
+      onAddDialogClose={onAddDialogClose}
+      isLoading={ctx.isLoading}
+    />
+  )
+}
+
+function SettingsRoute() {
+  const ctx = usePortfolioContext()
+
+  return (
+    <SettingsPage
+      tags={ctx.tags}
+      nav={ctx.metrics.nav}
+      isLoading={ctx.isLoading}
+    />
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Router (data router API — recommended in react-router v7)
+// ---------------------------------------------------------------------------
+
+const router = createBrowserRouter([
+  { path: '/login', element: <LoginRoute /> },
+  {
+    element: <AuthenticatedLayout />,
+    children: [
+      { index: true, element: <DashboardPage /> },
+      { path: 'positions', element: <PositionsPage /> },
+      { path: 'transactions', element: <TransactionsPage /> },
+      { path: 'cashflows', element: <CashflowsPage /> },
+      { path: 'fx-conversions', element: <FXConversionsPage /> },
+      { path: 'settings', element: <SettingsRoute /> },
+    ],
+  },
+  { path: '*', element: <Navigate to="/" replace /> },
+])
+
+// ---------------------------------------------------------------------------
+// Root
+// ---------------------------------------------------------------------------
+
+export default function App() {
+  const { t } = useTranslation()
+  const auth = useAuth()
+
+  if (auth.isCheckingSession) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50">
         <div className="text-center">
@@ -66,123 +285,11 @@ function AppContent() {
     )
   }
 
-  if (!isAuthenticated) {
-    return <LoginPage onLogin={handleLogin} />
-  }
-
   return (
-    <div className="min-h-screen bg-gray-50">
-      <AppHeader
-        activeTab={activeTab}
-        onTabChange={setActiveTab}
-        currency={settings.currency}
-        mobileMenuOpen={mobileMenuOpen}
-        onMobileMenuOpenChange={setMobileMenuOpen}
-        onAddPosition={() => { setActiveTab('positions'); setTriggerAddPosition(true) }}
-        onAddTransaction={() => { setActiveTab('transactions'); setTriggerAddTransaction(true) }}
-        onAddCashflow={() => { setActiveTab('cashflows'); setTriggerAddCashflow(true) }}
-        onAddFXConversion={() => { setActiveTab('fxconversions'); setTriggerAddFXConversion(true) }}
-        onShowImport={() => setShowImportDialog(true)}
-        onLogout={handleLogout}
-      />
-
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 md:py-8">
-        {/* Mobile Page Title */}
-        <div className="md:hidden mb-4">
-          <h2 className="text-xl font-semibold text-gray-900 flex items-center gap-2">
-            {TAB_ICONS[activeTab]}
-            {t(TAB_LABEL_KEYS[activeTab])}
-          </h2>
-        </div>
-
-        <Tabs value={activeTab} onValueChange={setActiveTab}>
-          <TabsContent value="dashboard">
-            <Dashboard
-              metrics={metrics}
-              positions={positions}
-              dateFilter={dateFilter}
-              onDateFilterChange={setDateFilter}
-              tags={tags}
-              selectedTags={selectedTagFilter}
-              currency={settings.currency}
-              onToggleTagFilter={toggleTagFilter}
-              onClearTagFilters={clearTagFilters}
-              isLoading={isLoading}
-              onAddPosition={() => { setActiveTab('positions'); setTriggerAddPosition(true) }}
-            />
-          </TabsContent>
-
-          <TabsContent value="positions">
-            <PositionList
-              positions={positions}
-              tags={tags}
-              currency={settings.currency}
-              rPercentage={settings.rPercentage}
-              nav={metrics.nav}
-              positionRecords={positionRecords}
-              positionMetadata={positionMetadata}
-              transactions={transactions}
-              openAddDialog={triggerAddPosition}
-              onAddDialogClose={() => setTriggerAddPosition(false)}
-              isLoading={isLoading}
-            />
-          </TabsContent>
-
-          <TabsContent value="transactions">
-            <TransactionManager
-              transactions={transactions}
-              positions={positions}
-              tags={tags}
-              currency={settings.currency}
-              openAddDialog={triggerAddTransaction}
-              onAddDialogClose={() => setTriggerAddTransaction(false)}
-              isLoading={isLoading}
-            />
-          </TabsContent>
-
-          <TabsContent value="cashflows">
-            <CashflowManager
-              cashflows={cashflows}
-              tags={tags}
-              currency={settings.currency}
-              openAddDialog={triggerAddCashflow}
-              onAddDialogClose={() => setTriggerAddCashflow(false)}
-              isLoading={isLoading}
-            />
-          </TabsContent>
-
-          <TabsContent value="fxconversions">
-            <FXConversionManager
-              fxConversions={fxConversions}
-              tags={tags}
-              currency={settings.currency}
-              openAddDialog={triggerAddFXConversion}
-              onAddDialogClose={() => setTriggerAddFXConversion(false)}
-              isLoading={isLoading}
-            />
-          </TabsContent>
-
-          <TabsContent value="settings">
-            <SettingsPage
-              tags={tags}
-              nav={metrics.nav}
-              isLoading={isLoading}
-            />
-          </TabsContent>
-        </Tabs>
-      </main>
-
-      <AppFooter />
-
-      <ImportDataDialog open={showImportDialog} onOpenChange={setShowImportDialog} />
-    </div>
-  )
-}
-
-export default function App() {
-  return (
-    <DialogProvider>
-      <AppContent />
-    </DialogProvider>
+    <AuthContext.Provider value={auth}>
+      <DialogProvider>
+        <RouterProvider router={router} />
+      </DialogProvider>
+    </AuthContext.Provider>
   )
 }
