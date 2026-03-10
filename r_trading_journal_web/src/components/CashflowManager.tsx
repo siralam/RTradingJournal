@@ -337,8 +337,7 @@ export function CashflowManager({
                   <TableRow>
                     <TableHead className="w-4 pl-6">
                       <Checkbox
-                        checked={selectedIds.size > 0}
-                        indeterminate={selectedIds.size > 0 && selectedIds.size < paginatedCashflows.length}
+                        checked={selectedIds.size > 0 && selectedIds.size < paginatedCashflows.length ? "indeterminate" : selectedIds.size > 0}
                         onCheckedChange={(checked) => {
                           if (checked) {
                             setSelectedIds(new Set(paginatedCashflows.map(cf => cf.id)))

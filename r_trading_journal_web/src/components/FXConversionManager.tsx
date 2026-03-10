@@ -390,8 +390,7 @@ export function FXConversionManager({
                   <TableRow>
                     <TableHead className="w-4 pl-6">
                       <Checkbox
-                        checked={selectedIds.size > 0}
-                        indeterminate={selectedIds.size > 0 && selectedIds.size < paginatedFXConversions.length}
+                        checked={selectedIds.size > 0 && selectedIds.size < paginatedFXConversions.length ? "indeterminate" : selectedIds.size > 0}
                         onCheckedChange={(checked) => {
                           if (checked) {
                             setSelectedIds(new Set(paginatedFXConversions.map(fx => fx.id)))
