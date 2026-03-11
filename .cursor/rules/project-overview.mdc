@@ -78,10 +78,10 @@ r_trading_journal/          ← you are here (parent workspace)
 
 ### Tech Stack
 
-- **Framework**: React 18 + TypeScript 5 (strict) <!-- TODO: upgrade to React 19 -->
+- **Framework**: React 19 + TypeScript 5 (strict)
 - **Build tool**: Vite 6 with SWC
 - **UI components**: shadcn/ui (Radix UI primitives + Tailwind CSS)
-- **Styling**: Tailwind CSS 3 with CSS-variable theming (OKLCH), light/dark mode via `next-themes`
+- **Styling**: Tailwind CSS 4 with CSS-variable theming (OKLCH), light/dark mode via `next-themes`
 - **Icons**: Lucide React
 - **Animations**: Framer Motion
 - **Forms**: React Hook Form + custom DateTimePicker (shadcn Calendar + Popover + time inputs)
@@ -119,30 +119,3 @@ r_trading_journal/          ← you are here (parent workspace)
 6. **i18n**: every user-facing string in the frontend must use `t('key')` from `useTranslation()`. Keys are organised by feature namespace (e.g. `dashboard.*`, `positions.*`)
 7. **CORS**: backend allows `localhost:5173` and `localhost:3000`
 8. **Port defaults**: backend 3001, frontend 3000
-
----
-
-## Frontend Refactoring Roadmap
-
-The inline TODOs in the frontend sections above are tracked here as an ordered roadmap. Steps must be completed in sequence — later steps depend on earlier ones.
-
-### Dependency Graph
-
-```
-[1] API Wrapper ──────┐
-                      ├──▶ [3] TanStack Query ──▶ [4] Slim App.tsx ──┬──▶ [6] Router ──▶ [7] React 19
-[2] Replace MUI DP    │                                               │
-   (independent) ─────┘                                               └──▶ [5] Split Components ──┘
-```
-
-### Progress
-
-| # | Task | Status | Notes |
-|---|------|--------|-------|
-| 1 | **API wrapper with auth interceptor** — refactor `utils/api.ts` with centralised error handling, 401 redirect | DONE | `apiClient` wrapper, `ApiError` class, `onUnauthorized` hook |
-| 2 | **Replace MUI X Date Pickers** — swap to shadcn-native date picker, remove MUI dependency | DONE | Custom `DateTimePicker` in `ui/date-time-picker.tsx`; removed `@mui/*` and `@emotion/*` packages |
-| 3 | **Adopt TanStack Query** — replace manual `useEffect`/`setState` with `useQuery`/`useMutation` | DONE | `@tanstack/react-query` + devtools; custom hooks in `src/hooks/`; query key factory; all components migrated; `loadAllData()` removed; `recalculate()` replaced with `useBatchPrices` + `useMemo`; mutation hooks with automatic cache invalidation; `queryClient.clear()` on logout/401 |
-| 4 | **Slim down App.tsx** — extract remaining UI state into custom hooks or Zustand after server-state is offloaded | DONE | `useAuth` hook (session, login/logout, 401 handling); `usePortfolioData` hook (all query hooks, derived computations, filter state); `AppHeader` component (desktop tabs, mobile Sheet, quick-action buttons); `AppFooter` component; App.tsx reduced from ~793 to ~170 lines |
-| 5 | **Split large components** — decompose `PositionList.tsx` and `TransactionManager.tsx` into sub-components | DONE | `PositionList` (998→230 lines): extracted `AddPositionDialog`, `EditPositionDialog`, `PositionTable`, `PositionBulkActions` into `components/positions/`. `TransactionManager` (692→170 lines): extracted `TransactionFormDialog`, `TransactionTable`, `TransactionBulkActions` into `components/transactions/`. Orchestrators wire sub-components; each sub-component owns its form state and mutations |
-| 6 | **Add Router** — React Router for URL state, deep linking, browser back/forward | DONE | `react-router-dom` in library mode; `BrowserRouter` in `main.tsx`; `AuthenticatedLayout` + thin page wrappers in `App.tsx`; `AppHeader` uses `NavLink`/`useNavigate`; quick-add triggers via `?action=add` search params; page components unchanged (wrapper pattern) |
-| 7 | **Upgrade to React 19** — framework upgrade on clean, well-structured codebase | NOT STARTED | Last; depends on all above |
