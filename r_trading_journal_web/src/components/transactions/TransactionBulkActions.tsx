@@ -1,6 +1,6 @@
 import { Button } from '../ui/button'
 import { Trash2 } from 'lucide-react'
-import { motion, AnimatePresence } from 'motion/react'
+import { motion, AnimatePresence } from 'framer-motion'
 
 interface TransactionBulkActionsProps {
   selectedCount: number
