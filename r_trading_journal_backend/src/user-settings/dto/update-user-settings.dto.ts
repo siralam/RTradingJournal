@@ -5,7 +5,7 @@ export class UpdateUserSettingsDto {
   @ApiProperty({ 
     description: 'Base currency for the portfolio', 
     example: 'USD',
-    enum: ['USD', 'EUR', 'GBP', 'JPY', 'CAD', 'AUD', 'CHF'],
+    enum: ['USD', 'EUR', 'GBP', 'JPY', 'CAD', 'AUD', 'CHF', 'HKD'],
     required: false
   })
   @IsOptional()
