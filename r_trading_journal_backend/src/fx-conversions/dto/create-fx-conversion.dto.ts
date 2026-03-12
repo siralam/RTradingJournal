@@ -68,7 +68,7 @@ export class CreateFXConversionDto {
   @IsOptional()
   @IsArray()
   @IsString({ each: true })
-  tags?: string[];
+  tags: string[] = [];
 
   @ApiProperty({
     description: 'ID of the recurring FX conversion that generated this (if applicable)',

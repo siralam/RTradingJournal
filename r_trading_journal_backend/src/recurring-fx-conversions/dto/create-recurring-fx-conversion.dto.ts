@@ -61,7 +61,7 @@ export class CreateRecurringFXConversionDto {
   @IsOptional()
   @IsArray()
   @IsString({ each: true })
-  tags?: string[];
+  tags: string[] = [];
 
   @ApiProperty({
     description: 'Frequency of recurrence',

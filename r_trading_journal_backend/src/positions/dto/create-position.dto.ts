@@ -74,10 +74,12 @@ export class CreatePositionDto {
     description: 'Array of tag names associated with this position',
     type: [String],
     example: ['tech', 'growth'],
+    required: false,
   })
+  @IsOptional()
   @IsArray()
   @IsString({ each: true })
-  tags: string[];
+  tags: string[] = [];
 
   @ApiProperty({
     description: 'Additional notes or remarks about the position',

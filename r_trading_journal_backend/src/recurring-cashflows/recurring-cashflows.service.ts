@@ -29,7 +29,7 @@ export class RecurringCashflowsService {
         currency: createDto.currency,
         amount: createDto.amount,
         remarks: createDto.remarks ?? null,
-        tags: createDto.tags ?? [],
+        tags: createDto.tags,
         frequency: createDto.frequency,
         interval: createDto.interval,
         startDate: new Date(createDto.startDate),

@@ -96,10 +96,12 @@ export class CreateTransactionDto {
     description: 'Array of tag names associated with this transaction',
     type: [String],
     example: ['tech', 'growth'],
+    required: false,
   })
+  @IsOptional()
   @IsArray()
   @IsString({ each: true })
-  tags: string[];
+  tags: string[] = [];
 
   @ApiProperty({
     description: 'ID of the position this transaction belongs to',

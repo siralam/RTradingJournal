@@ -116,7 +116,7 @@ export class FxConversionsService {
         transactionCostCurrency: createDto.transactionCostCurrency,
         transactionCost: createDto.transactionCost,
         remarks: createDto.remarks ?? null,
-        tags: createDto.tags ?? [],
+        tags: createDto.tags,
         recurringFXConversionId: createDto.recurringFXConversionId ?? null,
         user: {
           connect: { id: userId },

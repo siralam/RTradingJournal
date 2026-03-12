@@ -88,7 +88,7 @@ export class CashflowsService {
         currency: createCashflowDto.currency,
         amount: createCashflowDto.amount,
         remarks: createCashflowDto.remarks ?? null,
-        tags: createCashflowDto.tags ?? [],
+        tags: createCashflowDto.tags,
         recurringCashflowId: createCashflowDto.recurringCashflowId ?? null,
         user: {
           connect: { id: userId },
