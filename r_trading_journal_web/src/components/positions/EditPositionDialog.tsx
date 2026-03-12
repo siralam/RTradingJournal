@@ -142,7 +142,7 @@ export function EditPositionDialog({
               id="initialStopLoss"
               type="number"
               step="0.01"
-              placeholder="0.00"
+              placeholder=""
               value={initialStopLoss}
               onChange={(e) => setInitialStopLoss(e.target.value)}
             />
@@ -157,7 +157,7 @@ export function EditPositionDialog({
               id="currentStopLoss"
               type="number"
               step="0.01"
-              placeholder="0.00"
+              placeholder=""
               value={currentStopLoss}
               onChange={(e) => setCurrentStopLoss(e.target.value)}
             />

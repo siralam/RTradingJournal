@@ -209,7 +209,7 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
                 id="stopLossPrice"
                 type="number"
                 step="0.01"
-                placeholder="0.00"
+                placeholder=""
                 value={stopLossPrice}
                 onChange={(e) => setStopLossPrice(e.target.value)}
               />
@@ -236,7 +236,7 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
                 id="quantity"
                 type="number"
                 step="0.00000001"
-                placeholder="0.00"
+                placeholder=""
                 value={quantity}
                 onChange={(e) => setQuantity(e.target.value)}
               />
@@ -250,7 +250,7 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
                 id="price"
                 type="number"
                 step="0.01"
-                placeholder="0.00"
+                placeholder=""
                 value={price}
                 onChange={(e) => setPrice(e.target.value)}
               />
@@ -262,7 +262,7 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
                 id="transactionCost"
                 type="number"
                 step="0.01"
-                placeholder="0.00"
+                placeholder=""
                 value={transactionCost}
                 onChange={(e) => setTransactionCost(e.target.value)}
               />

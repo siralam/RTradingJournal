@@ -156,7 +156,7 @@ export function FXConversionFormDialog({
                   step="0.01"
                   value={fromAmount}
                   onChange={(e) => setFromAmount(e.target.value)}
-                  placeholder="0.00"
+                  placeholder=""
                 />
               </div>
               <div className="space-y-2">
@@ -187,7 +187,7 @@ export function FXConversionFormDialog({
                   step="0.01"
                   value={toAmount}
                   onChange={(e) => setToAmount(e.target.value)}
-                  placeholder="0.00"
+                  placeholder=""
                 />
               </div>
               <div className="space-y-2">
@@ -214,7 +214,7 @@ export function FXConversionFormDialog({
                   step="0.01"
                   value={transactionCost}
                   onChange={(e) => setTransactionCost(e.target.value)}
-                  placeholder="0.00"
+                  placeholder=""
                 />
               </div>
               <div className="space-y-2">

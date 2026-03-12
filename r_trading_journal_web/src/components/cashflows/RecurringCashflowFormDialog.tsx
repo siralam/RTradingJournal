@@ -159,7 +159,7 @@ export function RecurringCashflowFormDialog({
                 step="0.01"
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
-                placeholder="0.00"
+                placeholder=""
               />
             </div>
           </div>

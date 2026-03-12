@@ -192,7 +192,7 @@ export function TransactionFormDialog({
                   id="quantity"
                   type="number"
                   step="0.00000001"
-                  placeholder="0.00"
+                  placeholder=""
                   value={quantity}
                   onChange={(e) => setQuantity(e.target.value)}
                 />
@@ -205,7 +205,7 @@ export function TransactionFormDialog({
                   id="price"
                   type="number"
                   step="0.01"
-                  placeholder="0.00"
+                  placeholder=""
                   value={price}
                   onChange={(e) => setPrice(e.target.value)}
                 />
@@ -222,7 +222,7 @@ export function TransactionFormDialog({
                 id="dividendAmount"
                 type="number"
                 step="0.01"
-                placeholder="0.00"
+                placeholder=""
                 value={price}
                 onChange={(e) => setPrice(e.target.value)}
               />
@@ -238,7 +238,7 @@ export function TransactionFormDialog({
                 id="othersAmount"
                 type="number"
                 step="0.01"
-                placeholder="0.00 (can be negative)"
+                placeholder=""
                 value={price}
                 onChange={(e) => setPrice(e.target.value)}
               />
@@ -265,7 +265,7 @@ export function TransactionFormDialog({
                 id="fees"
                 type="number"
                 step="0.01"
-                placeholder="0.00"
+                placeholder=""
                 value={fees}
                 onChange={(e) => setFees(e.target.value)}
               />
