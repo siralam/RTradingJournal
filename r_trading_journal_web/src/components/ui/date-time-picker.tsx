@@ -1,15 +1,14 @@
 "use client";
 
 import * as React from "react";
-import { CalendarIcon, Clock } from "lucide-react";
-import { format } from "date-fns";
+import { CalendarIcon } from "lucide-react";
+import { format, parse, isValid } from "date-fns";
+import { useTranslation } from "react-i18next";
 
 import { cn } from "./utils";
-import { Button } from "./button";
 import { Calendar } from "./calendar";
-import { Popover, PopoverContent, PopoverTrigger } from "./popover";
+import { Popover, PopoverContent, PopoverAnchor } from "./popover";
 import { Input } from "./input";
-import { Label } from "./label";
 
 interface DateTimePickerProps {
   value: Date | null;
@@ -22,104 +21,132 @@ interface DateTimePickerProps {
 function DateTimePicker({
   value,
   onChange,
-  placeholder = "Pick date & time",
+  placeholder = "YYYY-MM-DD",
   disabled = false,
   className,
 }: DateTimePickerProps) {
+  const { t } = useTranslation();
   const [open, setOpen] = React.useState(false);
+  const [inputValue, setInputValue] = React.useState(
+    value ? format(value, "yyyy-MM-dd") : "",
+  );
+  const [error, setError] = React.useState<string | null>(null);
 
-  const hours = value ? value.getHours().toString().padStart(2, "0") : "00";
-  const minutes = value
-    ? value.getMinutes().toString().padStart(2, "0")
-    : "00";
+  const inputRef = React.useRef<HTMLInputElement>(null);
+  const inputValueRef = React.useRef(inputValue);
+  const openRef = React.useRef(open);
+  const blurTimeoutRef = React.useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  openRef.current = open;
+  inputValueRef.current = inputValue;
+
+  React.useEffect(() => {
+    setInputValue(value ? format(value, "yyyy-MM-dd") : "");
+    setError(null);
+  }, [value]);
+
+  React.useEffect(() => {
+    return () => {
+      if (blurTimeoutRef.current) clearTimeout(blurTimeoutRef.current);
+    };
+  }, []);
+
+  const validateAndApply = (val: string) => {
+    if (!val.trim()) {
+      onChange(null);
+      setError(null);
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(val)) {
+      setError(t("validation.invalidDateFormat"));
+      return;
+    }
+    const parsed = parse(val, "yyyy-MM-dd", new Date());
+    if (isValid(parsed)) {
+      onChange(parsed);
+      setError(null);
+    } else {
+      setError(t("validation.invalidDateFormat"));
+    }
+  };
+
+  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setInputValue(e.target.value);
+    if (error) setError(null);
+  };
+
+  const handleBlur = () => {
+    blurTimeoutRef.current = setTimeout(() => {
+      if (!openRef.current) {
+        validateAndApply(inputValueRef.current);
+      }
+    }, 150);
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      validateAndApply(inputValue);
+      setOpen(false);
+    }
+  };
 
   const handleDateSelect = (day: Date | undefined) => {
     if (!day) return;
-
-    const newDate = new Date(day);
-    if (value) {
-      newDate.setHours(value.getHours());
-      newDate.setMinutes(value.getMinutes());
-      newDate.setSeconds(value.getSeconds());
-    }
-    onChange(newDate);
-  };
-
-  const handleTimeChange = (type: "hours" | "minutes", val: string) => {
-    const num = parseInt(val, 10);
-    if (isNaN(num)) return;
-
-    const date = value ? new Date(value) : new Date();
-
-    if (type === "hours") {
-      const clamped = Math.max(0, Math.min(23, num));
-      date.setHours(clamped);
-    } else {
-      const clamped = Math.max(0, Math.min(59, num));
-      date.setMinutes(clamped);
-    }
-
-    onChange(date);
+    if (blurTimeoutRef.current) clearTimeout(blurTimeoutRef.current);
+    const formatted = format(day, "yyyy-MM-dd");
+    setInputValue(formatted);
+    onChange(day);
+    setError(null);
+    setOpen(false);
+    inputRef.current?.focus();
   };
 
   return (
-    <Popover open={open} onOpenChange={setOpen} modal>
-      <PopoverTrigger asChild>
-        <Button
-          type="button"
-          variant="outline"
-          disabled={disabled}
-          className={cn(
-            "w-full justify-start text-left font-normal h-9",
-            !value && "text-muted-foreground",
-            className,
-          )}
-        >
-          <CalendarIcon className="mr-2 size-4" />
-          {value ? (
-            format(value, "MMM d, yyyy  HH:mm")
-          ) : (
-            <span>{placeholder}</span>
-          )}
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent
-        className="w-auto p-0"
-        align="start"
-        onOpenAutoFocus={(e) => e.preventDefault()}
-      >
-        <Calendar
-          mode="single"
-          selected={value ?? undefined}
-          onSelect={handleDateSelect}
-        />
-        <div className="border-t px-3 py-3">
-          <div className="flex items-center gap-2">
-            <Clock className="size-4 text-muted-foreground" />
-            <Label className="text-xs text-muted-foreground">Time</Label>
-            <div className="ml-auto flex items-center gap-1">
-              <Input
-                type="number"
-                min={0}
-                max={23}
-                value={hours}
-                onChange={(e) => handleTimeChange("hours", e.target.value)}
-                className="h-8 w-14 text-center tabular-nums [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-              />
-              <span className="text-sm font-medium">:</span>
-              <Input
-                type="number"
-                min={0}
-                max={59}
-                value={minutes}
-                onChange={(e) => handleTimeChange("minutes", e.target.value)}
-                className="h-8 w-14 text-center tabular-nums [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-              />
-            </div>
+    <div>
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverAnchor asChild>
+          <div className="relative">
+            <Input
+              ref={inputRef}
+              type="text"
+              value={inputValue}
+              onChange={handleInputChange}
+              onBlur={handleBlur}
+              onKeyDown={handleKeyDown}
+              onFocus={() => setOpen(true)}
+              placeholder={placeholder}
+              disabled={disabled}
+              className={cn(
+                "h-9 pr-9",
+                error &&
+                  "border-destructive focus-visible:border-destructive focus-visible:ring-destructive/50",
+                className,
+              )}
+            />
+            <CalendarIcon className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           </div>
-        </div>
-      </PopoverContent>
-    </Popover>
+        </PopoverAnchor>
+        <PopoverContent
+          className="w-auto p-0"
+          align="start"
+          onOpenAutoFocus={(e) => e.preventDefault()}
+          onInteractOutside={(e) => {
+            if (inputRef.current?.contains(e.target as Node)) {
+              e.preventDefault();
+            }
+          }}
+          onCloseAutoFocus={(e) => e.preventDefault()}
+        >
+          <Calendar
+            mode="single"
+            selected={value ?? undefined}
+            onSelect={handleDateSelect}
+          />
+        </PopoverContent>
+      </Popover>
+      {error && <p className="mt-1 text-sm text-destructive">{error}</p>}
+    </div>
   );
 }
 

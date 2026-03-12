@@ -256,6 +256,7 @@
     "minLength": "長度至少需要 {{min}} 個字元",
     "maxLength": "長度不可超過 {{max}} 個字元",
     "positiveNumber": "必須為正數",
-    "invalidDate": "請輸入有效的日期"
+    "invalidDate": "請輸入有效的日期",
+    "invalidDateFormat": "請輸入有效的日期（YYYY-MM-DD）"
   }
 }
