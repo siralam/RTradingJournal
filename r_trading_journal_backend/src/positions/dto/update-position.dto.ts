@@ -39,6 +39,15 @@ export class UpdatePositionDto {
   exchange?: string;
 
   @ApiProperty({
+    description: 'Currency the asset is denominated in',
+    example: 'USD',
+    required: false,
+  })
+  @IsOptional()
+  @IsString()
+  currency?: string;
+
+  @ApiProperty({
     description: 'Position entry date and time (ISO 8601)',
     example: '2024-01-15T10:30:00Z',
     required: false,

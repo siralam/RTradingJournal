@@ -57,6 +57,7 @@ export class PositionsService {
       ticker: position.ticker,
       assetType: position.assetType,
       exchange: position.exchange,
+      currency: position.currency,
       entryDate: position.entryDate.toISOString(),
       exitDate: position.exitDate ? position.exitDate.toISOString() : null,
       initialStopLoss: position.initialStopLoss,
@@ -87,6 +88,7 @@ export class PositionsService {
         ticker: createPositionDto.ticker,
         assetType: createPositionDto.assetType,
         exchange: createPositionDto.exchange,
+        currency: createPositionDto.currency ?? 'USD',
         entryDate: new Date(createPositionDto.entryDate),
         exitDate: createPositionDto.exitDate
           ? new Date(createPositionDto.exitDate)
@@ -108,6 +110,7 @@ export class PositionsService {
       ticker: position.ticker,
       assetType: position.assetType,
       exchange: position.exchange,
+      currency: position.currency,
       entryDate: position.entryDate.toISOString(),
       exitDate: position.exitDate ? position.exitDate.toISOString() : null,
       initialStopLoss: position.initialStopLoss,
@@ -148,6 +151,9 @@ export class PositionsService {
     if (updatePositionDto.exchange !== undefined) {
       updateData.exchange = updatePositionDto.exchange;
     }
+    if (updatePositionDto.currency !== undefined) {
+      updateData.currency = updatePositionDto.currency;
+    }
     if (updatePositionDto.entryDate !== undefined) {
       updateData.entryDate = new Date(updatePositionDto.entryDate);
     }
@@ -180,6 +186,7 @@ export class PositionsService {
       ticker: updatedPosition.ticker,
       assetType: updatedPosition.assetType,
       exchange: updatedPosition.exchange,
+      currency: updatedPosition.currency,
       entryDate: updatedPosition.entryDate.toISOString(),
       exitDate: updatedPosition.exitDate ? updatedPosition.exitDate.toISOString() : null,
       initialStopLoss: updatedPosition.initialStopLoss,

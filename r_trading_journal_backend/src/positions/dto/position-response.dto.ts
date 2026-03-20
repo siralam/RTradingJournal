@@ -32,6 +32,12 @@ export class PositionResponseDto {
   exchange: string;
 
   @ApiProperty({
+    description: 'Currency the asset is denominated in',
+    example: 'USD',
+  })
+  currency: string;
+
+  @ApiProperty({
     description: 'Position entry date and time',
     example: '2024-01-15T10:30:00.000Z',
   })

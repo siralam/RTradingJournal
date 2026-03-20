@@ -41,6 +41,7 @@ model Position {
   ticker          String
   assetType       String
   exchange        String
+  currency        String        @default("USD")
   entryDate       DateTime
   exitDate        DateTime?
   initialStopLoss Float?
