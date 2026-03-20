@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { Position, Tag, Transaction } from '../../types'
-import { useBulkDeletePositions } from '../../hooks'
+import { useBulkDeletePositions, useDeletePosition } from '../../hooks'
 import { useDialog } from '../DialogProvider'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
@@ -11,6 +11,7 @@ import { PositionCard } from '../PositionCard'
 import { PositionListShimmer } from '../LoadingShimmers'
 import { EmptyState } from '../EmptyState'
 import { PositionTable } from './PositionTable'
+import { PositionDetailDialog } from './PositionDetailDialog'
 import { AddPositionDialog } from './AddPositionDialog'
 import { EditPositionDialog } from './EditPositionDialog'
 import { PositionBulkActions } from './PositionBulkActions'
@@ -36,10 +37,14 @@ export function PositionList({
 }: PositionListProps) {
   const dialog = useDialog()
   const bulkDeletePositionsMutation = useBulkDeletePositions()
+  const deletePositionMutation = useDeletePosition()
 
   const [editingPosition, setEditingPosition] = useState<Position | null>(null)
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false)
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false)
+
+  const [viewingPosition, setViewingPosition] = useState<Position | null>(null)
+  const [isDetailDialogOpen, setIsDetailDialogOpen] = useState(false)
 
   const [searchInput, setSearchInput] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
@@ -99,9 +104,47 @@ export function PositionList({
   const openPositions = sortedPositions.filter(p => p.isOpen)
   const closedPositions = sortedPositions.filter(p => !p.isOpen)
 
-  const handleEditPosition = (position: Position) => {
-    setEditingPosition(position)
+  const handleViewPosition = (position: Position) => {
+    setViewingPosition(position)
+    setIsDetailDialogOpen(true)
+  }
+
+  const handleEditFromDetail = () => {
+    if (!viewingPosition) return
+    setIsDetailDialogOpen(false)
+    setEditingPosition(viewingPosition)
     setIsEditDialogOpen(true)
+  }
+
+  const handleDeleteFromDetail = async () => {
+    if (!viewingPosition) return
+
+    const record = getPositionRecord(viewingPosition.ticker)
+    if (!record) {
+      dialog.error('Position not found. Please try again.')
+      return
+    }
+
+    const txnCount = transactions.filter(t => t.ticker === viewingPosition.ticker).length
+
+    const confirmed = await dialog.showDialog({
+      title: 'Delete Position',
+      message: `Are you sure you want to delete ${viewingPosition.ticker}? This will permanently delete the position and all ${txnCount} associated transaction(s). This action cannot be undone.`,
+      icon: 'delete',
+      primaryButton: { label: 'Delete', variant: 'destructive' },
+      showCancel: true
+    })
+
+    if (!confirmed) return
+
+    try {
+      await deletePositionMutation.mutateAsync(record.id)
+      setIsDetailDialogOpen(false)
+      setViewingPosition(null)
+    } catch (error) {
+      console.error('Error deleting position:', error)
+      dialog.error('Failed to delete position. Please try again.')
+    }
   }
 
   const handleToggleSelect = (ticker: string, checked: boolean) => {
@@ -150,6 +193,11 @@ export function PositionList({
   const editRecordId = editingPosition ? getPositionRecord(editingPosition.ticker)?.id : undefined
   const editTransactionCount = editingPosition ? transactions.filter(t => t.ticker === editingPosition.ticker).length : 0
   const editEntryDateTime = editingPosition ? getEntryDateTime(editingPosition.ticker) : null
+
+  const viewMetadata = viewingPosition ? positionMetadata[viewingPosition.ticker] : null
+  const viewRecord = viewingPosition ? getPositionRecord(viewingPosition.ticker) : null
+  const viewTransactionCount = viewingPosition ? transactions.filter(t => t.ticker === viewingPosition.ticker).length : 0
+  const viewEntryDateTime = viewingPosition ? getEntryDateTime(viewingPosition.ticker) : null
 
   return (
     <div className="space-y-4 md:space-y-6">
@@ -223,8 +271,9 @@ export function PositionList({
                         setSelectedIds(new Set())
                       }
                     }}
-                    onEdit={handleEditPosition}
+                    onView={handleViewPosition}
                     getEntryDateTime={getEntryDateTime}
+                    positionMetadata={positionMetadata}
                   />
 
                   <div className="md:hidden space-y-3">
@@ -234,8 +283,9 @@ export function PositionList({
                         position={position}
                         tags={tags}
                         currency={currency}
+                        positionCurrency={positionMetadata[position.ticker]?.currency}
                         entryDate={getEntryDateTime(position.ticker)}
-                        onEdit={() => handleEditPosition(position)}
+                        onView={() => handleViewPosition(position)}
                       />
                     ))}
                   </div>
@@ -276,8 +326,9 @@ export function PositionList({
                         setSelectedIds(new Set([...selectedIds].filter(id => !closedPositions.find(p => p.ticker === id))))
                       }
                     }}
-                    onEdit={handleEditPosition}
+                    onView={handleViewPosition}
                     getEntryDateTime={getEntryDateTime}
+                    positionMetadata={positionMetadata}
                   />
 
                   <div className="md:hidden space-y-3">
@@ -287,8 +338,9 @@ export function PositionList({
                         position={position}
                         tags={tags}
                         currency={currency}
+                        positionCurrency={positionMetadata[position.ticker]?.currency}
                         entryDate={getEntryDateTime(position.ticker)}
-                        onEdit={() => handleEditPosition(position)}
+                        onView={() => handleViewPosition(position)}
                       />
                     ))}
                   </div>
@@ -304,6 +356,21 @@ export function PositionList({
           </Card>
         </TabsContent>
       </Tabs>
+
+      <PositionDetailDialog
+        isOpen={isDetailDialogOpen}
+        onOpenChange={setIsDetailDialogOpen}
+        position={viewingPosition}
+        positionRecord={viewRecord}
+        metadata={viewMetadata}
+        tags={tags}
+        currency={currency}
+        entryDateTime={viewEntryDateTime}
+        transactionCount={viewTransactionCount}
+        onEdit={handleEditFromDetail}
+        onDelete={handleDeleteFromDetail}
+        isDeleting={deletePositionMutation.isPending}
+      />
 
       <EditPositionDialog
         position={editingPosition}

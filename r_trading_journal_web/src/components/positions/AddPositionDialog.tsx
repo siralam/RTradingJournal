@@ -35,6 +35,7 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
   const [price, setPrice] = useState('')
   const [transactionCost, setTransactionCost] = useState('0')
   const [stopLossPrice, setStopLossPrice] = useState('')
+  const [positionCurrency, setPositionCurrency] = useState(currency)
   const [newPositionTags, setNewPositionTags] = useState<string[]>([])
   const [positionRemarks, setPositionRemarks] = useState('')
 
@@ -47,6 +48,7 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
     setPrice('')
     setTransactionCost('0')
     setStopLossPrice('')
+    setPositionCurrency(currency)
     setNewPositionTags([])
     setPositionRemarks('')
   }
@@ -103,6 +105,7 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
         ticker: ticker.toUpperCase(),
         assetType,
         exchange: assetType === 'STOCK' ? exchange : '',
+        currency: positionCurrency.toUpperCase() || currency,
         entryDate: entryDateTime.toISOString(),
         tags: newPositionTags,
         remarks: positionRemarks || ''
@@ -192,6 +195,22 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
                 )}
               </div>
             )}
+
+            <div className="space-y-2">
+              <Label htmlFor="positionCurrency">
+                Currency <span className="text-red-600">*</span>
+              </Label>
+              <Input
+                id="positionCurrency"
+                value={positionCurrency}
+                onChange={(e) => setPositionCurrency(e.target.value.toUpperCase())}
+                placeholder="USD"
+                maxLength={3}
+              />
+              <p className="text-xs text-gray-500">
+                Currency the asset is priced in
+              </p>
+            </div>
 
             <div className="space-y-2">
               <Label>

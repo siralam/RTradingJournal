@@ -104,7 +104,7 @@ export function generateMockCashflows(count: number): Omit<Cashflow, 'id' | 'cre
 
 // Generate mock FX conversions
 export function generateMockFXConversions(count: number): Omit<FXConversion, 'id' | 'createdAt'>[] {
-  const currencies = ['USD', 'EUR', 'GBP', 'JPY', 'CAD', 'AUD', 'CHF', 'CNY']
+  const currencies = ['USD', 'EUR', 'GBP', 'JPY', 'CAD', 'AUD', 'CHF', 'CNY', 'HKD']
   const fxConversions: Omit<FXConversion, 'id' | 'createdAt'>[] = []
   
   const endDate = new Date()

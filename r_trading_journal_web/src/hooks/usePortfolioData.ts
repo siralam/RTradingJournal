@@ -41,6 +41,7 @@ export function usePortfolioData(isAuthenticated: boolean) {
           initialStopLoss: pos.initialStopLoss,
           currentStopLoss: pos.currentStopLoss,
           exchange: pos.exchange,
+          currency: pos.currency,
           entryDateTime: pos.entryDate,
           remarks: pos.remarks
         }

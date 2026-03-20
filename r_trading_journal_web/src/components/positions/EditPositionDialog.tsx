@@ -35,6 +35,7 @@ export function EditPositionDialog({
   const [initialStopLoss, setInitialStopLoss] = useState('')
   const [currentStopLoss, setCurrentStopLoss] = useState('')
   const [editExchange, setEditExchange] = useState('')
+  const [editCurrency, setEditCurrency] = useState('')
   const [editEntryDateTime, setEditEntryDateTime] = useState<Date | null>(null)
   const [editRemarks, setEditRemarks] = useState('')
 
@@ -44,6 +45,7 @@ export function EditPositionDialog({
       setInitialStopLoss(metadata?.initialStopLoss?.toString() || '')
       setCurrentStopLoss(metadata?.currentStopLoss?.toString() || '')
       setEditExchange(metadata?.exchange || '')
+      setEditCurrency(metadata?.currency || '')
       setEditEntryDateTime(entryDateTime)
       setEditRemarks(metadata?.remarks || '')
     }
@@ -66,6 +68,7 @@ export function EditPositionDialog({
       if (initialStopLoss) updateData.initialStopLoss = parseFloat(initialStopLoss)
       if (currentStopLoss) updateData.currentStopLoss = parseFloat(currentStopLoss)
       if (editExchange) updateData.exchange = editExchange
+      if (editCurrency) updateData.currency = editCurrency.toUpperCase()
       if (editEntryDateTime) updateData.entryDate = editEntryDateTime.toISOString()
       if (editRemarks !== undefined) updateData.remarks = editRemarks
 
@@ -121,6 +124,20 @@ export function EditPositionDialog({
               />
             </div>
           )}
+
+          <div className="space-y-2">
+            <Label htmlFor="editCurrency">Currency</Label>
+            <Input
+              id="editCurrency"
+              value={editCurrency}
+              onChange={(e) => setEditCurrency(e.target.value.toUpperCase())}
+              placeholder="USD"
+              maxLength={3}
+            />
+            <p className="text-xs text-gray-500">
+              Currency the asset is priced in
+            </p>
+          </div>
 
           <div className="space-y-2">
             <Label>Entry Date & Time</Label>

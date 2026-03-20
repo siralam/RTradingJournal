@@ -25,13 +25,14 @@ interface SettingsPageProps {
 }
 
 const CURRENCIES = [
-  { code: 'USD', name: 'US Dollar' },
+  { code: 'AUD', name: 'Australian Dollar' },
+  { code: 'CAD', name: 'Canadian Dollar' },
+  { code: 'CHF', name: 'Swiss Franc' },
   { code: 'EUR', name: 'Euro' },
   { code: 'GBP', name: 'British Pound' },
+  { code: 'HKD', name: 'Hong Kong Dollar' },
   { code: 'JPY', name: 'Japanese Yen' },
-  { code: 'CAD', name: 'Canadian Dollar' },
-  { code: 'AUD', name: 'Australian Dollar' },
-  { code: 'CHF', name: 'Swiss Franc' }
+  { code: 'USD', name: 'US Dollar' }
 ]
 
 export function SettingsPage({ tags, nav, isLoading: initialLoading }: SettingsPageProps) {

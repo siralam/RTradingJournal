@@ -99,6 +99,7 @@ export interface PositionRecord {
   ticker: string
   assetType: 'STOCK' | 'CRYPTO'
   exchange: string
+  currency: string
   entryDate: string // ISO datetime string
   exitDate: string | null // Set when position is closed
   initialStopLoss: number | null
@@ -129,6 +130,7 @@ export interface PositionMetadata {
   initialStopLoss?: number
   currentStopLoss?: number
   exchange?: string
+  currency?: string
   entryDateTime?: string
   remarks?: string
 }
