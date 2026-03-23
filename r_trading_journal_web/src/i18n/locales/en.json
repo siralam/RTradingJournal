@@ -250,6 +250,16 @@
     "noFXConversions": "No FX conversions yet",
     "startByAdding": "Get started by adding your first {{item}}"
   },
+  "currencies": {
+    "AUD": "Australian Dollar",
+    "CAD": "Canadian Dollar",
+    "CHF": "Swiss Franc",
+    "EUR": "Euro",
+    "GBP": "British Pound",
+    "HKD": "Hong Kong Dollar",
+    "JPY": "Japanese Yen",
+    "USD": "US Dollar"
+  },
   "validation": {
     "required": "This field is required",
     "invalidEmail": "Please enter a valid email address",

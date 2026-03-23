@@ -6,6 +6,7 @@ import { Button } from '../ui/button'
 import { Input } from '../ui/input'
 import { Label } from '../ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
+import { CurrencySelect } from '../ui/currency-select'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog'
 import { DateTimePicker } from '../ui/date-time-picker'
 import { Textarea } from '../ui/textarea'
@@ -165,12 +166,10 @@ export function CashflowFormDialog({
               <Label htmlFor="currency">
                 Currency <span className="text-red-500">*</span>
               </Label>
-              <Input
+              <CurrencySelect
                 id="currency"
                 value={cashflowCurrency}
-                onChange={(e) => setCashflowCurrency(e.target.value.toUpperCase())}
-                placeholder="USD"
-                maxLength={3}
+                onValueChange={setCashflowCurrency}
               />
             </div>
           </div>

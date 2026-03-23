@@ -250,6 +250,16 @@
     "noFXConversions": "尚無外匯兌換紀錄",
     "startByAdding": "新增您的第一筆{{item}}來開始使用"
   },
+  "currencies": {
+    "AUD": "澳幣",
+    "CAD": "加幣",
+    "CHF": "瑞士法郎",
+    "EUR": "歐元",
+    "GBP": "英鎊",
+    "HKD": "港幣",
+    "JPY": "日圓",
+    "USD": "美元"
+  },
   "validation": {
     "required": "此欄位為必填",
     "invalidEmail": "請輸入有效的電子郵件地址",

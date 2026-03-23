@@ -10,7 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/
 import { Button } from './ui/button'
 import { Input } from './ui/input'
 import { Label } from './ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select'
+import { CurrencySelect } from './ui/currency-select'
 import { Switch } from './ui/switch'
 import { Separator } from './ui/separator'
 import { TagManager } from './TagManager'
@@ -23,17 +23,6 @@ interface SettingsPageProps {
   nav: number
   isLoading?: boolean
 }
-
-const CURRENCIES = [
-  { code: 'AUD', name: 'Australian Dollar' },
-  { code: 'CAD', name: 'Canadian Dollar' },
-  { code: 'CHF', name: 'Swiss Franc' },
-  { code: 'EUR', name: 'Euro' },
-  { code: 'GBP', name: 'British Pound' },
-  { code: 'HKD', name: 'Hong Kong Dollar' },
-  { code: 'JPY', name: 'Japanese Yen' },
-  { code: 'USD', name: 'US Dollar' }
-]
 
 export function SettingsPage({ tags, nav, isLoading: initialLoading }: SettingsPageProps) {
   const { t } = useTranslation()
@@ -192,18 +181,7 @@ export function SettingsPage({ tags, nav, isLoading: initialLoading }: SettingsP
           <CardContent className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor="currency">{t('settings.primaryCurrency')}</Label>
-              <Select value={currency} onValueChange={setCurrency}>
-                <SelectTrigger id="currency">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {CURRENCIES.map(curr => (
-                    <SelectItem key={curr.code} value={curr.code}>
-                      {curr.code} - {curr.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <CurrencySelect value={currency} onValueChange={setCurrency} id="currency" />
               <p className="text-xs text-gray-500">
                 {t('settings.currencyNote')}
               </p>

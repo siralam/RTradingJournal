@@ -6,6 +6,7 @@ import { Button } from '../ui/button'
 import { Input } from '../ui/input'
 import { Label } from '../ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
+import { CurrencySelect } from '../ui/currency-select'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog'
 import { DateTimePicker } from '../ui/date-time-picker'
 import { Textarea } from '../ui/textarea'
@@ -246,12 +247,10 @@ export function RecurringCashflowFormDialog({
 
           <div className="space-y-2">
             <Label htmlFor="currency">Currency</Label>
-            <Input
+            <CurrencySelect
               id="currency"
               value={selectedCurrency}
-              onChange={(e) => setSelectedCurrency(e.target.value.toUpperCase())}
-              placeholder="USD"
-              maxLength={3}
+              onValueChange={setSelectedCurrency}
             />
           </div>
 

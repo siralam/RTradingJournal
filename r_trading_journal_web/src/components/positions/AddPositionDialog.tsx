@@ -6,6 +6,7 @@ import { Button } from '../ui/button'
 import { Input } from '../ui/input'
 import { Label } from '../ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
+import { CurrencySelect } from '../ui/currency-select'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog'
 import { DateTimePicker } from '../ui/date-time-picker'
 import { Textarea } from '../ui/textarea'
@@ -200,12 +201,10 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
               <Label htmlFor="positionCurrency">
                 Currency <span className="text-red-600">*</span>
               </Label>
-              <Input
+              <CurrencySelect
                 id="positionCurrency"
                 value={positionCurrency}
-                onChange={(e) => setPositionCurrency(e.target.value.toUpperCase())}
-                placeholder="USD"
-                maxLength={3}
+                onValueChange={setPositionCurrency}
               />
               <p className="text-xs text-gray-500">
                 Currency the asset is priced in

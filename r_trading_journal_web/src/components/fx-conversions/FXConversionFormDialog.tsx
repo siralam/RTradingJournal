@@ -5,6 +5,7 @@ import { useDialog } from '../DialogProvider'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
 import { Label } from '../ui/label'
+import { CurrencySelect } from '../ui/currency-select'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog'
 import { DateTimePicker } from '../ui/date-time-picker'
 import { Textarea } from '../ui/textarea'
@@ -161,12 +162,10 @@ export function FXConversionFormDialog({
               </div>
               <div className="space-y-2">
                 <Label htmlFor="fromCurrency">Currency</Label>
-                <Input
+                <CurrencySelect
                   id="fromCurrency"
                   value={fromCurrency}
-                  onChange={(e) => setFromCurrency(e.target.value.toUpperCase())}
-                  placeholder="USD"
-                  maxLength={3}
+                  onValueChange={setFromCurrency}
                 />
               </div>
             </div>
@@ -192,12 +191,10 @@ export function FXConversionFormDialog({
               </div>
               <div className="space-y-2">
                 <Label htmlFor="toCurrency">Currency</Label>
-                <Input
+                <CurrencySelect
                   id="toCurrency"
                   value={toCurrency}
-                  onChange={(e) => setToCurrency(e.target.value.toUpperCase())}
-                  placeholder="EUR"
-                  maxLength={3}
+                  onValueChange={setToCurrency}
                 />
               </div>
             </div>
@@ -219,12 +216,10 @@ export function FXConversionFormDialog({
               </div>
               <div className="space-y-2">
                 <Label htmlFor="transactionCostCurrency">Currency</Label>
-                <Input
+                <CurrencySelect
                   id="transactionCostCurrency"
                   value={transactionCostCurrency}
-                  onChange={(e) => setTransactionCostCurrency(e.target.value.toUpperCase())}
-                  placeholder="USD"
-                  maxLength={3}
+                  onValueChange={setTransactionCostCurrency}
                 />
               </div>
             </div>

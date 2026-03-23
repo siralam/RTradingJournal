@@ -5,6 +5,7 @@ import { useDialog } from '../DialogProvider'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
 import { Label } from '../ui/label'
+import { CurrencySelect } from '../ui/currency-select'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog'
 import { DateTimePicker } from '../ui/date-time-picker'
 import { Textarea } from '../ui/textarea'
@@ -127,12 +128,10 @@ export function EditPositionDialog({
 
           <div className="space-y-2">
             <Label htmlFor="editCurrency">Currency</Label>
-            <Input
+            <CurrencySelect
               id="editCurrency"
               value={editCurrency}
-              onChange={(e) => setEditCurrency(e.target.value.toUpperCase())}
-              placeholder="USD"
-              maxLength={3}
+              onValueChange={setEditCurrency}
             />
             <p className="text-xs text-gray-500">
               Currency the asset is priced in
