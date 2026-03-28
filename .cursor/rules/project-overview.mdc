@@ -52,6 +52,7 @@ r_trading_journal/          ← you are here (parent workspace)
 - **Framework**: NestJS 11
 - **HTTP server**: Fastify (`@nestjs/platform-fastify`)
 - **Database**: MongoDB via Prisma 5.22
+- **Cache**: Redis via ioredis (symbol info cache with 30-day TTL)
 - **Auth**: JWT (passport-jwt) + bcrypt password hashing
 - **Validation**: class-validator + class-transformer with a global `ValidationPipe` (`whitelist`, `forbidNonWhitelisted`, `transform`)
 - **Docs**: Swagger/OpenAPI at `/api`
@@ -70,7 +71,7 @@ r_trading_journal/          ← you are here (parent workspace)
 
 ### Key Environment Variables
 
-`MONGODB_URI`, `JWT_SECRET`, `JWT_EXPIRATION`, `PORT` (default 3001), `ALPHA_VANTAGE_API_KEY`
+`MONGODB_URI`, `JWT_SECRET`, `JWT_EXPIRATION`, `PORT` (default 3001), `ALPHA_VANTAGE_API_KEY`, `REDIS_URL`
 
 ---
 
