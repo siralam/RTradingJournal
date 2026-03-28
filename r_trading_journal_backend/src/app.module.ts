@@ -14,12 +14,14 @@ import { RecurringCashflowsModule } from './recurring-cashflows/recurring-cashfl
 import { FxConversionsModule } from './fx-conversions/fx-conversions.module';
 import { RecurringFxConversionsModule } from './recurring-fx-conversions/recurring-fx-conversions.module';
 import { MarketDataModule } from './market-data/market-data.module';
+import { RedisModule } from './redis/redis.module';
 
 @Module({
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
     }),
+    RedisModule,
     PrismaModule,
     UsersModule,
     AuthModule,

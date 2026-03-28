@@ -11,6 +11,7 @@ import {
 import { MarketDataService } from './market-data.service';
 import { BatchPricesDto } from './dto/batch-prices.dto';
 import { StockTickerData, CryptoTickerData } from './dto/ticker-data.dto';
+import { SymbolInfoDto } from './dto/symbol-info.dto';
 
 @ApiTags('market-data')
 @Controller('market')
@@ -55,6 +56,27 @@ export class MarketDataController {
   })
   async getBatchPrices(@Body() dto: BatchPricesDto) {
     return this.marketDataService.getBatchPrices(dto.tickers);
+  }
+
+  @Get('exchange/:ticker')
+  @ApiOperation({
+    summary: 'Get exchange and currency info for a stock ticker',
+  })
+  @ApiParam({
+    name: 'ticker',
+    example: 'AAPL',
+    description: 'Stock ticker symbol',
+  })
+  @ApiResponse({
+    status: 200,
+    description:
+      'Returns exchange and currency for the ticker (cached in Redis)',
+    type: SymbolInfoDto,
+  })
+  async getExchangeInfo(
+    @Param('ticker') ticker: string,
+  ): Promise<SymbolInfoDto> {
+    return this.marketDataService.getSymbolInfo(ticker);
   }
 
   @Get('benchmark/:symbol')

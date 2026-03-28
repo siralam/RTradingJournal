@@ -1,6 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { StockTickerData, CryptoTickerData, TickerData } from './dto/ticker-data.dto';
+import { SymbolInfoDto } from './dto/symbol-info.dto';
+import { RedisService } from '../redis/redis.service';
 
 interface CacheEntry<T> {
   data: T;
@@ -36,6 +38,13 @@ interface AlphaVantageCrypto {
   };
 }
 
+interface AlphaVantageOverview {
+  Symbol?: string;
+  Exchange?: string;
+  Currency?: string;
+  Name?: string;
+}
+
 interface AlphaVantageTimeSeries {
   'Time Series (Daily)': {
     [date: string]: {
@@ -57,9 +66,15 @@ export class MarketDataService {
   private readonly RATE_LIMIT_DELAY = 250; // 250ms between API calls
   private cache = new Map<string, CacheEntry<any>>();
 
-  constructor(private configService: ConfigService) {
+  private static readonly SYMBOL_INFO_REDIS_PREFIX = 'symbol_info:';
+  private static readonly SYMBOL_INFO_TTL = 30 * 24 * 60 * 60; // 30 days
+
+  constructor(
+    private configService: ConfigService,
+    private redisService: RedisService,
+  ) {
     this.apiKey = this.configService.get<string>('ALPHA_VANTAGE_API_KEY');
-    if (!this.apiKey || this.apiKey === 'your_api_key_here') {
+    if (!this.apiKey) {
       this.logger.warn(
         'ALPHA_VANTAGE_API_KEY not configured - market data will not be available',
       );
@@ -97,7 +112,7 @@ export class MarketDataService {
    * Get comprehensive ticker data for a stock
    */
   async getStockTickerData(ticker: string): Promise<StockTickerData> {
-    if (!this.apiKey || this.apiKey === 'your_api_key_here') {
+    if (!this.apiKey) {
       throw new Error('Alpha Vantage API key not configured');
     }
 
@@ -154,7 +169,7 @@ export class MarketDataService {
    * Get comprehensive ticker data for a cryptocurrency
    */
   async getCryptoTickerData(ticker: string): Promise<CryptoTickerData> {
-    if (!this.apiKey || this.apiKey === 'your_api_key_here') {
+    if (!this.apiKey) {
       throw new Error('Alpha Vantage API key not configured');
     }
 
@@ -250,7 +265,7 @@ export class MarketDataService {
     startDate: Date,
     endDate: Date,
   ): Promise<Array<{ date: string; open: number; high: number; low: number; close: number; volume: number }>> {
-    if (!this.apiKey || this.apiKey === 'your_api_key_here') {
+    if (!this.apiKey) {
       throw new Error('Alpha Vantage API key not configured');
     }
 
@@ -315,6 +330,62 @@ export class MarketDataService {
     } catch (error) {
       this.logger.error(`Error fetching benchmark data for ${symbol}:`, error);
       return [];
+    }
+  }
+
+  /**
+   * Get exchange and currency for a stock ticker.
+   * Checks Redis cache first, then falls back to Alpha Vantage OVERVIEW endpoint.
+   */
+  async getSymbolInfo(ticker: string): Promise<SymbolInfoDto> {
+    const upperTicker = ticker.toUpperCase();
+    const redisKey = `${MarketDataService.SYMBOL_INFO_REDIS_PREFIX}${upperTicker}`;
+
+    const cached = await this.redisService.get(redisKey);
+    if (cached) {
+      this.logger.debug(`Redis cache hit for symbol info: ${upperTicker}`);
+      return { ticker: upperTicker, ...JSON.parse(cached) };
+    }
+
+    if (!this.apiKey) {
+      this.logger.warn(
+        'Alpha Vantage API key not configured - cannot detect exchange',
+      );
+      return { ticker: upperTicker, exchange: null, currency: null };
+    }
+
+    try {
+      const url = `https://www.alphavantage.co/query?function=OVERVIEW&symbol=${upperTicker}&apikey=${this.apiKey}`;
+      const response = await fetch(url);
+
+      if (!response.ok) {
+        throw new Error(`Alpha Vantage API error: ${response.status}`);
+      }
+
+      const data: AlphaVantageOverview = await response.json();
+
+      const exchange = data.Exchange || null;
+      const currency = data.Currency || null;
+
+      if (exchange || currency) {
+        const cacheValue = JSON.stringify({ exchange, currency });
+        await this.redisService.set(
+          redisKey,
+          cacheValue,
+          MarketDataService.SYMBOL_INFO_TTL,
+        );
+        this.logger.debug(
+          `Fetched and cached symbol info for ${upperTicker}: exchange=${exchange}, currency=${currency}`,
+        );
+      }
+
+      return { ticker: upperTicker, exchange, currency };
+    } catch (error) {
+      this.logger.error(
+        `Error fetching symbol info for ${upperTicker}:`,
+        error,
+      );
+      return { ticker: upperTicker, exchange: null, currency: null };
     }
   }
 }
