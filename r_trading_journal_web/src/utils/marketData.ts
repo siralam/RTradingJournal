@@ -38,6 +38,21 @@ export interface BenchmarkDataPoint {
   volume: number
 }
 
+export interface SymbolInfo {
+  ticker: string
+  exchange: string | null
+  currency: string | null
+}
+
+/**
+ * Get exchange and currency info for a stock ticker (cached via Redis on backend)
+ */
+export async function getSymbolInfo(ticker: string): Promise<SymbolInfo> {
+  const response = await fetch(`${NESTJS_API_BASE}/market/exchange/${ticker.toUpperCase()}`)
+  if (!response.ok) throw new Error(`Failed to fetch symbol info for ${ticker}`)
+  return response.json()
+}
+
 /**
  * Get stock ticker data
  */

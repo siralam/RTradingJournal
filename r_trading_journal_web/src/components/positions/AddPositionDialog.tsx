@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useRef } from 'react'
 import { Tag } from '../../types'
 import { useCreatePosition, useAddTransaction } from '../../hooks'
 import { useDialog } from '../DialogProvider'
@@ -12,6 +12,7 @@ import { DateTimePicker } from '../ui/date-time-picker'
 import { Textarea } from '../ui/textarea'
 import { TagSelector } from '../TagSelector'
 import { formatCurrency } from '../../utils/calculations'
+import { getSymbolInfo } from '../../utils/marketData'
 
 interface AddPositionDialogProps {
   isOpen: boolean
@@ -39,6 +40,7 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
   const [positionCurrency, setPositionCurrency] = useState(currency)
   const [newPositionTags, setNewPositionTags] = useState<string[]>([])
   const [positionRemarks, setPositionRemarks] = useState('')
+  const lastDetectedTicker = useRef('')
 
   const resetForm = () => {
     setTicker('')
@@ -52,6 +54,7 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
     setPositionCurrency(currency)
     setNewPositionTags([])
     setPositionRemarks('')
+    lastDetectedTicker.current = ''
   }
 
   const toggleTag = (tagId: string) => {
@@ -60,18 +63,35 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
     )
   }
 
-  const handleTickerBlur = async () => {
-    if (assetType === 'STOCK' && ticker.trim() && !exchange) {
-      setIsDetectingExchange(true)
-      await new Promise(resolve => setTimeout(resolve, 1000))
-      setExchange('NASDAQ')
+  const detectExchange = async (symbol: string) => {
+    setIsDetectingExchange(true)
+    try {
+      const info = await getSymbolInfo(symbol)
+      if (info.exchange) setExchange(info.exchange)
+      if (info.currency) setPositionCurrency(info.currency)
+      lastDetectedTicker.current = symbol.toUpperCase()
+    } catch {
+      // Detection failed silently — user can fill exchange manually
+    } finally {
       setIsDetectingExchange(false)
     }
   }
 
+  const handleTickerBlur = () => {
+    const trimmed = ticker.trim()
+    if (assetType !== 'STOCK' || !trimmed) return
+    if (trimmed.toUpperCase() === lastDetectedTicker.current) return
+    detectExchange(trimmed)
+  }
+
   const handleAssetTypeChange = (newAssetType: 'STOCK' | 'CRYPTO') => {
     setAssetType(newAssetType)
-    if (newAssetType === 'CRYPTO') setExchange('')
+    if (newAssetType === 'CRYPTO') {
+      setExchange('')
+      lastDetectedTicker.current = ''
+    } else if (ticker.trim() && !exchange) {
+      detectExchange(ticker.trim())
+    }
   }
 
   const handleAddPosition = async () => {
