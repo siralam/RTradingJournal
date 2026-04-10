@@ -1,0 +1,125 @@
+# R Trading Journal — Project Overview
+
+## Business Context
+
+R Trading Journal is a personal portfolio and trading journal application. It helps users track investment positions, transactions, cashflows, and FX conversions with portfolio analytics. Key domain concepts:
+
+- **R units** — risk management metric based on a configurable percentage of NAV
+- **NAV** — Net Asset Value of the portfolio
+- **TWRR** — Time-Weighted Rate of Return
+- **Multi-currency** — users set a base currency; FX conversions bridge different currencies
+- **Recurring entries** — cashflows and FX conversions can be scheduled (daily/weekly/monthly/yearly)
+- **Tags** — user-defined color-coded labels for categorising positions, transactions, cashflows, and FX conversions
+- **Market data** — live stock/crypto prices and benchmark comparisons (e.g.SPY, QQQ)
+
+## Repository Layout
+
+```
+r_trading_journal/          ← you are here (parent workspace)
+├── r_trading_journal_backend/   ← NestJS REST API (package.json lives here)
+│   ├── src/                     ← source code (modules, controllers, services, DTOs)
+│   └── prisma/                  ← Prisma schema & migrations
+└── r_trading_journal_web/       ← React SPA (Vite)
+    └── src/                     ← source code (components, utils, types, i18n)
+```
+
+## Domain Entities
+
+| Entity | Description |
+|---|---|
+| User | Auth identity (email + hashed password) |
+| UserSettings | Base currency, R percentage, FX-in-performance flag |
+| Position | An investment position (ticker, asset type, dates, stop losses, tags) |
+| Transaction | BUY / SELL / DIVIDEND / OTHERS linked to a position |
+| Cashflow | DEPOSIT / WITHDRAWAL / COST / PROFIT with currency |
+| RecurringCashflow | Template that auto-generates cashflows on schedule |
+| FXConversion | Currency conversion record with transaction cost |
+| RecurringFXConversion | Template that auto-generates FX conversions on schedule |
+| Tag | User-scoped label with a colour |
+
+---
+
+## Backend — `r_trading_journal_backend/`
+
+### Tech Stack
+
+- **Runtime**: Node.js + TypeScript (ES2023, strict mode)
+- **Framework**: NestJS 11
+- **HTTP server**: Fastify (`@nestjs/platform-fastify`)
+- **Database**: PostgreSQL via Prisma 5.22
+- **Cache**: Redis via ioredis (symbol info cache 30-day TTL, FX rates 15-min TTL)
+- **FX rates**: ExchangeRate-API (`open.er-api.com`) — free, no API key, 161+ currencies. Proxied through `GET /market/fx-rates?base={currency}`
+- **Auth**: JWT (passport-jwt) + bcrypt password hashing
+- **Validation**: class-validator + class-transformer with a global `ValidationPipe` (`whitelist`, `forbidNonWhitelisted`, `transform`)
+- **Docs**: Swagger/OpenAPI at `/api`
+- **Config**: `@nestjs/config` (global ConfigModule)
+
+### Architecture & Patterns
+
+- **Modular**: one NestJS module per domain feature (`positions/`, `transactions/`, `cashflows/`, etc.)
+- **Controller → Service → Prisma**: controllers delegate to services; services call PrismaService directly (no repository layer)
+- **Multi-tenancy**: every service method takes `userId` as its first argument; data is isolated per user
+- **DTOs**: separate Create, Update, and Response DTOs per entity. Decorated with `class-validator` and `@ApiProperty()` for Swagger
+- **Auth guard**: `JwtAuthGuard` applied at controller level; user extracted from `req.user`
+- **Error handling**: NestJS built-in exceptions (`NotFoundException`, `UnauthorizedException`, `ConflictException`). Unauthorised access returns 404 (security through obscurity)
+- **Pagination**: query params `page` (default 1) and `pageSize` (default 50). Response shape: `{ data: T[], pagination: { page, pageSize, totalItems, totalPages } }`
+- **Bulk deletes**: `POST /{resource}/bulk-delete` with body `{ ids: string[] }`
+
+### Key Environment Variables
+
+`DATABASE_URL`, `JWT_SECRET`, `JWT_EXPIRATION`, `PORT` (default 3001), `ALPHA_VANTAGE_API_KEY`, `REDIS_URL`
+
+---
+
+## Frontend — `r_trading_journal_web/`
+
+### Tech Stack
+
+- **Framework**: React 19 + TypeScript 5 (strict)
+- **Build tool**: Vite 6 with SWC
+- **UI components**: shadcn/ui (Radix UI primitives + Tailwind CSS)
+- **Styling**: Tailwind CSS 4 with CSS-variable theming (OKLCH), light/dark mode via `next-themes`
+- **Icons**: Lucide React
+- **Animations**: Framer Motion
+- **Forms**: React Hook Form + custom DateTimePicker (shadcn Calendar + Popover + time inputs)
+- **Charts**: Recharts
+- **i18n**: i18next + react-i18next (English `en`, Traditional Chinese `zh-TW`)
+- **Notifications**: Sonner toasts
+- **Date utils**: date-fns
+
+### Architecture & Patterns
+
+- **Router**: React Router (`react-router-dom`) in library mode. Routes: `/` (Dashboard), `/positions`, `/transactions`, `/cashflows`, `/fx-conversions`, `/settings`, `/login`. `AuthenticatedLayout` guards protected routes, provides portfolio data via Outlet context. Thin page-wrapper components in `App.tsx` bridge router context to existing component props. Quick-add triggers use `?action=add` search params. Mobile uses a Sheet drawer with `NavLink` items
+- **Component organisation**: feature components organised by domain in `src/components/` — complex features use subdirectories (e.g. `positions/PositionList.tsx` orchestrator + `AddPositionDialog.tsx`, `EditPositionDialog.tsx`, `PositionTable.tsx`, `PositionBulkActions.tsx`; `transactions/TransactionManager.tsx` orchestrator + `TransactionFormDialog.tsx`, `TransactionTable.tsx`, `TransactionBulkActions.tsx`); simpler features remain flat (e.g. `CashflowManager.tsx`); reusable primitives in `src/components/ui/`
+- **Data fetching**: TanStack Query (`@tanstack/react-query`) with custom hooks in `src/hooks/`. Query key factory in `queryKeys.ts`. Mutations auto-invalidate related caches. DevTools enabled in development
+- **State management**: server state via TanStack Query hooks; auth state in `useAuth` hook; portfolio data + filters in `usePortfolioData` hook; navigation via React Router URL state; remaining UI state (mobile menu, import dialog) in `AuthenticatedLayout`
+- **API layer**: `src/utils/api/` directory — `client.ts` has the centralised `apiClient` wrapper, `ApiError` class, auth interceptor, and `onUnauthorized` hook. Domain files (`transactions.ts`, `positions.ts`, `cashflows.ts`, etc.) each contain per-resource functions. `index.ts` barrel re-exports everything so consumers import from `utils/api`. JWT token stored in `localStorage` and a module-level variable
+- **Types**: single `src/types/index.ts` file with all shared interfaces
+- **Dialog system**: custom `DialogProvider` context with `useDialog()` hook providing `alert()`, `confirm()`, `success()`, `error()` — promise-based
+- **Loading states**: skeleton shimmer components in `LoadingShimmers.tsx`
+- **Responsive**: mobile-first Tailwind breakpoints; mobile navigation via Sheet component
+- **Path alias**: `@/*` maps to `./src/*` (configured but currently unused)
+
+### Key Environment Variables
+
+`VITE_API_BASE` (default `http://localhost:3001`)
+
+---
+
+## Cross-Cutting Conventions
+
+1. **Language**: all code is TypeScript with strict mode enabled in both projects
+2. **Formatting**: ESLint + Prettier in backend; Tailwind class ordering in frontend
+3. **Naming**: camelCase for variables/functions; PascalCase for types, classes, and React components; kebab-case for NestJS module folders
+4. **API contract**: REST with JSON bodies. Dates are ISO 8601 strings over the wire, `Date` objects in the backend DB layer
+5. **Auth flow**: frontend calls `POST /auth/login` → stores JWT in localStorage → sends `Authorization: Bearer <token>` on every subsequent request
+6. **i18n**: every user-facing string in the frontend must use `t('key')` from `useTranslation()`. Keys are organised by feature namespace (e.g. `dashboard.*`, `positions.*`)
+7. **CORS**: backend allows `localhost:5173` and `localhost:3000`
+8. **Port defaults**: backend 3001, frontend 3000
+9. **Currency display rule**: entity-level amounts (position price, cost, P&L, transaction amounts, cashflow amounts) are always in **their own currency** — no conversion. Portfolio-level aggregations (NAV, total P&L, market exposure, % NAV, R units, exposure by tag, TWRR) convert all amounts to the **user's base currency** via FX rates before aggregation. `usePortfolioData` exposes `needsFXRates` and `fxRatesError` flags; when FX rates are needed but unavailable, the app shows an error banner and `--` for affected metrics
+
+---
+
+## Reminders
+
+- Whenever you make architectural or tech-stack level changes, check if you need to update `.agent/rules/project-overview.mdc` (for Cursor) and `.agent/CLAUDE.md` (for Claude Code) as well.
