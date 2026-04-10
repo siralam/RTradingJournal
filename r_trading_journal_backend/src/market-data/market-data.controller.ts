@@ -12,6 +12,7 @@ import { MarketDataService } from './market-data.service';
 import { BatchPricesDto } from './dto/batch-prices.dto';
 import { StockTickerData, CryptoTickerData } from './dto/ticker-data.dto';
 import { SymbolInfoDto } from './dto/symbol-info.dto';
+import { FXRateResponseDto } from './dto/fx-rate-response.dto';
 
 @ApiTags('market-data')
 @Controller('market')
@@ -77,6 +78,28 @@ export class MarketDataController {
     @Param('ticker') ticker: string,
   ): Promise<SymbolInfoDto> {
     return this.marketDataService.getSymbolInfo(ticker);
+  }
+
+  @Get('fx-rates')
+  @ApiOperation({
+    summary: 'Get FX rates for all currencies relative to a base currency',
+  })
+  @ApiQuery({
+    name: 'base',
+    required: true,
+    description: 'Base currency code (ISO 4217)',
+    example: 'TWD',
+  })
+  @ApiResponse({
+    status: 200,
+    description:
+      'Returns rates in "multiply to convert" convention: rates[X] = how many base per 1 X',
+    type: FXRateResponseDto,
+  })
+  async getFXRates(
+    @Query('base') baseCurrency: string,
+  ): Promise<FXRateResponseDto> {
+    return this.marketDataService.getFXRates(baseCurrency);
   }
 
   @Get('benchmark/:symbol')

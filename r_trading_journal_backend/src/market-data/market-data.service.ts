@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { StockTickerData, CryptoTickerData, TickerData } from './dto/ticker-data.dto';
 import { SymbolInfoDto } from './dto/symbol-info.dto';
+import { FXRateResponseDto } from './dto/fx-rate-response.dto';
 import { RedisService } from '../redis/redis.service';
 
 interface CacheEntry<T> {
@@ -68,6 +69,8 @@ export class MarketDataService {
 
   private static readonly SYMBOL_INFO_REDIS_PREFIX = 'symbol_info:';
   private static readonly SYMBOL_INFO_TTL = 30 * 24 * 60 * 60; // 30 days
+  private static readonly FX_RATES_REDIS_PREFIX = 'fx_rates:';
+  private static readonly FX_RATES_TTL = 15 * 60; // 15 minutes
 
   constructor(
     private configService: ConfigService,
@@ -387,5 +390,65 @@ export class MarketDataService {
       );
       return { ticker: upperTicker, exchange: null, currency: null };
     }
+  }
+
+  /**
+   * Get FX rates for all currencies relative to a base currency.
+   * Returns rates in "multiply to convert" convention:
+   * rates[X] = how many units of baseCurrency per 1 unit of X.
+   *
+   * Uses ExchangeRate-API (open access, no key required, 161+ currencies).
+   */
+  async getFXRates(baseCurrency: string): Promise<FXRateResponseDto> {
+    const upperBase = baseCurrency.toUpperCase();
+    const redisKey = `${MarketDataService.FX_RATES_REDIS_PREFIX}${upperBase}`;
+
+    const cached = await this.redisService.get(redisKey);
+    if (cached) {
+      this.logger.debug(`Redis cache hit for FX rates: ${upperBase}`);
+      return JSON.parse(cached);
+    }
+
+    const url = `https://open.er-api.com/v6/latest/${upperBase}`;
+    const response = await fetch(url);
+
+    if (!response.ok) {
+      throw new Error(
+        `ExchangeRate-API error: ${response.status} ${response.statusText}`,
+      );
+    }
+
+    const data = await response.json();
+
+    if (data.result !== 'success' || !data.rates) {
+      throw new Error(
+        `ExchangeRate-API returned unexpected response for ${upperBase}`,
+      );
+    }
+
+    // Invert rates: API returns "how many X per 1 base" but we want
+    // "how many base per 1 X" so the frontend can multiply to convert.
+    const invertedRates: Record<string, number> = {};
+    for (const [currency, rate] of Object.entries(data.rates)) {
+      const numRate = rate as number;
+      invertedRates[currency] = numRate === 0 ? 0 : 1 / numRate;
+    }
+    invertedRates[upperBase] = 1;
+
+    const result: FXRateResponseDto = {
+      base: upperBase,
+      rates: invertedRates,
+    };
+
+    await this.redisService.set(
+      redisKey,
+      JSON.stringify(result),
+      MarketDataService.FX_RATES_TTL,
+    );
+    this.logger.debug(
+      `Fetched and cached FX rates for ${upperBase} (${Object.keys(invertedRates).length} currencies)`,
+    );
+
+    return result;
   }
 }
