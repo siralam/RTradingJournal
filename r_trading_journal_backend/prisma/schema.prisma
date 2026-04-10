@@ -3,12 +3,12 @@ generator client {
 }
 
 datasource db {
-  provider = "mongodb"
-  url      = env("MONGODB_URI")
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
 }
 
 model User {
-  id        String        @id @default(auto()) @map("_id") @db.ObjectId
+  id        String        @id @default(uuid())
   email     String        @unique
   password  String
   name      String
@@ -26,8 +26,8 @@ model User {
 }
 
 model UserSettings {
-  id                      String  @id @default(auto()) @map("_id") @db.ObjectId
-  userId                  String  @unique @db.ObjectId
+  id                      String  @id @default(uuid())
+  userId                  String  @unique
   currency                String
   rPercentage             Float
   includeFXInPerformance  Boolean @default(true)
@@ -36,8 +36,8 @@ model UserSettings {
 }
 
 model Position {
-  id              String        @id @default(auto()) @map("_id") @db.ObjectId
-  userId          String        @db.ObjectId
+  id              String        @id @default(uuid())
+  userId          String
   ticker          String
   assetType       String
   exchange        String
@@ -55,9 +55,9 @@ model Position {
 }
 
 model Transaction {
-  id          String   @id @default(auto()) @map("_id") @db.ObjectId
-  userId      String   @db.ObjectId
-  positionId  String   @db.ObjectId
+  id          String   @id @default(uuid())
+  userId      String
+  positionId  String
   type        String
   ticker      String
   assetType   String
@@ -75,8 +75,8 @@ model Transaction {
 }
 
 model Tag {
-  id        String   @id @default(auto()) @map("_id") @db.ObjectId
-  userId    String   @db.ObjectId
+  id        String   @id @default(uuid())
+  userId    String
   name      String
   color     String
   createdAt DateTime @default(now())
@@ -89,15 +89,15 @@ model Tag {
 }
 
 model Cashflow {
-  id                    String   @id @default(auto()) @map("_id") @db.ObjectId
-  userId                String   @db.ObjectId
+  id                    String   @id @default(uuid())
+  userId                String
   type                  String
   date                  DateTime
   currency              String
   amount                Float
   remarks               String?
   tags                  String[]
-  recurringCashflowId   String?  @db.ObjectId
+  recurringCashflowId   String?
   createdAt             DateTime @default(now())
 
   user                  User     @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -108,8 +108,8 @@ model Cashflow {
 }
 
 model RecurringCashflow {
-  id                  String   @id @default(auto()) @map("_id") @db.ObjectId
-  userId              String   @db.ObjectId
+  id                  String   @id @default(uuid())
+  userId              String
   type                String
   currency            String
   amount              Float
@@ -133,8 +133,8 @@ model RecurringCashflow {
 }
 
 model FXConversion {
-  id                        String   @id @default(auto()) @map("_id") @db.ObjectId
-  userId                    String   @db.ObjectId
+  id                        String   @id @default(uuid())
+  userId                    String
   date                      DateTime
   fromCurrency              String
   fromAmount                Float
@@ -144,7 +144,7 @@ model FXConversion {
   transactionCost           Float
   remarks                   String?
   tags                      String[]
-  recurringFXConversionId   String?  @db.ObjectId
+  recurringFXConversionId   String?
   createdAt                 DateTime @default(now())
 
   user                      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -155,8 +155,8 @@ model FXConversion {
 }
 
 model RecurringFXConversion {
-  id                        String   @id @default(auto()) @map("_id") @db.ObjectId
-  userId                    String   @db.ObjectId
+  id                        String   @id @default(uuid())
+  userId                    String
   fromCurrency              String
   fromAmount                Float
   toCurrency                String

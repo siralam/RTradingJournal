@@ -5,7 +5,7 @@ NestJS backend API for the R Trading Journal application - a comprehensive tradi
 ## Tech Stack
 
 - **Framework:** NestJS 11 + TypeScript + Fastify
-- **Database:** MongoDB with Prisma ORM
+- **Database:** PostgreSQL with Prisma ORM
 - **Authentication:** JWT with Passport
 - **Documentation:** Swagger/OpenAPI
 - **External APIs:** Alpha Vantage (market data)
@@ -34,7 +34,7 @@ NestJS backend API for the R Trading Journal application - a comprehensive tradi
 
 ### Prerequisites
 - Node.js 18+
-- MongoDB (local or Docker)
+- PostgreSQL (local or Docker)
 - Alpha Vantage API key (optional, for market data)
 
 ### Setup
@@ -51,10 +51,13 @@ cp .env.example .env
 npm run start:dev
 ```
 
-### Using Docker for MongoDB
+### Using Docker for PostgreSQL
 
 ```bash
-docker run -d -p 27017:27017 --name mongodb mongo:7
+docker run -d -p 5432:5432 --name postgres \
+  -e POSTGRES_PASSWORD=postgres \
+  -e POSTGRES_DB=r_trading_journal \
+  postgres:17
 ```
 
 ## API Documentation
@@ -65,7 +68,7 @@ Once the server is running, visit `http://localhost:3001/api` for Swagger docume
 
 | Variable | Description | Required |
 |----------|-------------|----------|
-| `MONGODB_URI` | MongoDB connection string | Yes |
+| `DATABASE_URL` | PostgreSQL connection string | Yes |
 | `JWT_SECRET` | Secret key for JWT tokens | Yes |
 | `JWT_EXPIRATION` | Token expiration (e.g., `7d`) | Yes |
 | `PORT` | Server port (default: 3001) | No |

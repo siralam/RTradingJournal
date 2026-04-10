@@ -82,7 +82,7 @@ This is a Trading Journal App (R Portfolio) that helps users track their investm
 - Real-time price fetching for positions
 
 # Tech Stack
-- **Backend:** NestJS 11 + TypeScript + Fastify + MongoDB (Prisma)
+- **Backend:** NestJS 11 + TypeScript + Fastify + PostgreSQL (Prisma)
 - **Architecture:** Modular, DI-heavy, class-validator DTOs, ValidationPipe, Passport-JWT, Swagger
 - **External APIs:** Alpha Vantage (market data)
 
