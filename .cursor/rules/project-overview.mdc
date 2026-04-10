@@ -51,7 +51,7 @@ r_trading_journal/          ← you are here (parent workspace)
 - **Runtime**: Node.js + TypeScript (ES2023, strict mode)
 - **Framework**: NestJS 11
 - **HTTP server**: Fastify (`@nestjs/platform-fastify`)
-- **Database**: MongoDB via Prisma 5.22
+- **Database**: PostgreSQL via Prisma 5.22
 - **Cache**: Redis via ioredis (symbol info cache 30-day TTL, FX rates 15-min TTL)
 - **FX rates**: ExchangeRate-API (`open.er-api.com`) — free, no API key, 161+ currencies. Proxied through `GET /market/fx-rates?base={currency}`
 - **Auth**: JWT (passport-jwt) + bcrypt password hashing
@@ -72,7 +72,7 @@ r_trading_journal/          ← you are here (parent workspace)
 
 ### Key Environment Variables
 
-`MONGODB_URI`, `JWT_SECRET`, `JWT_EXPIRATION`, `PORT` (default 3001), `ALPHA_VANTAGE_API_KEY`, `REDIS_URL`
+`DATABASE_URL`, `JWT_SECRET`, `JWT_EXPIRATION`, `PORT` (default 3001), `ALPHA_VANTAGE_API_KEY`, `REDIS_URL`
 
 ---
 
