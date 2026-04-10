@@ -36,4 +36,9 @@ export const queryKeys = {
     byTickers: (tickers: Array<{ assetType: string; ticker: string }>) =>
       ['batchPrices', tickers] as const,
   },
+  fxRates: {
+    all: ['fxRates'] as const,
+    byBase: (baseCurrency: string) =>
+      ['fxRates', baseCurrency] as const,
+  },
 }

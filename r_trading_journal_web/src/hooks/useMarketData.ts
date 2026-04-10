@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { getBatchPrices } from '../utils/marketData'
+import { getBatchPrices, getFXRates } from '../utils/marketData'
 import { queryKeys } from './queryKeys'
 
 export function useBatchPrices(
@@ -11,5 +11,15 @@ export function useBatchPrices(
     queryFn: () => getBatchPrices(tickers),
     enabled: enabled && tickers.length > 0,
     staleTime: 2 * 60 * 1000,
+  })
+}
+
+export function useFXRates(baseCurrency: string, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.fxRates.byBase(baseCurrency),
+    queryFn: () => getFXRates(baseCurrency),
+    enabled,
+    staleTime: 10 * 60 * 1000,
+    retry: 2,
   })
 }

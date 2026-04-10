@@ -44,6 +44,11 @@ export interface SymbolInfo {
   currency: string | null
 }
 
+export interface FXRateResponse {
+  base: string
+  rates: Record<string, number>
+}
+
 /**
  * Get exchange and currency info for a stock ticker (cached via Redis on backend)
  */
@@ -83,6 +88,18 @@ export async function getBatchPrices(
     body: JSON.stringify({ tickers })
   })
   if (!response.ok) throw new Error('Failed to fetch batch prices')
+  return response.json()
+}
+
+/**
+ * Get FX rates for all currencies relative to a base currency.
+ * Rates use "multiply to convert" convention: amount * rates[currency] = amount in base currency.
+ */
+export async function getFXRates(baseCurrency: string): Promise<FXRateResponse> {
+  const response = await fetch(
+    `${NESTJS_API_BASE}/market/fx-rates?base=${baseCurrency.toUpperCase()}`
+  )
+  if (!response.ok) throw new Error(`Failed to fetch FX rates for ${baseCurrency}`)
   return response.json()
 }
 

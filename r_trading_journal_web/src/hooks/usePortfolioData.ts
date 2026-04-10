@@ -7,7 +7,7 @@ import { useCashflows } from './useCashflows'
 import { useFXConversions } from './useFXConversions'
 import { useTags } from './useTags'
 import { useUserSettings } from './useUserSettings'
-import { useBatchPrices } from './useMarketData'
+import { useBatchPrices, useFXRates } from './useMarketData'
 
 const DEFAULT_SETTINGS = { currency: 'USD', rPercentage: 1.0 }
 const EMPTY_METRICS = { nav: 0, totalPnl: 0, twrr: 0, marketExposure: 0, cashBalance: 0 }
@@ -65,8 +65,34 @@ export function usePortfolioData(isAuthenticated: boolean) {
     return result
   }, [transactions])
 
+  // Ticker → currency map for portfolio metrics calculation
+  const tickerCurrencies = useMemo(() => {
+    const map: Record<string, string> = {}
+    for (const [ticker, meta] of Object.entries(positionMetadata)) {
+      map[ticker] = (meta as any).currency || 'USD'
+    }
+    return map
+  }, [positionMetadata])
+
   const batchPricesQuery = useBatchPrices(tickerAssetTypes, isAuthenticated)
   const currentPrices = batchPricesQuery.data ?? {}
+
+  const fxRatesQuery = useFXRates(settings.currency, isAuthenticated)
+  const fxRates = fxRatesQuery.data?.rates ?? {}
+
+  // Whether the portfolio has cross-currency data that requires FX conversion
+  const needsFXRates = useMemo(() => {
+    const baseCurrency = settings.currency
+    const hasCrossCurrencyPosition = Object.values(positionMetadata).some(
+      (meta: any) => meta.currency && meta.currency !== baseCurrency
+    )
+    const hasCrossCurrencyCashflow = cashflows.some(
+      cf => cf.currency !== baseCurrency
+    )
+    return hasCrossCurrencyPosition || hasCrossCurrencyCashflow
+  }, [positionMetadata, cashflows, settings.currency])
+
+  const fxRatesError = fxRatesQuery.isError
 
   const { positions, metrics } = useMemo(() => {
     if (!isAuthenticated || transactions.length === 0) {
@@ -76,16 +102,22 @@ export function usePortfolioData(isAuthenticated: boolean) {
     try {
       const filteredTransactions = filterTransactionsByDate(transactions, dateFilter)
 
+      // First pass: calculate positions without NAV (to determine market exposure)
       const calculatedPositions = calculatePositions(
         transactions, currentPrices, positionTags, positionMetadata,
-        settings.rPercentage, 0
+        settings.rPercentage, 0, fxRates
       )
 
-      const calculatedMetrics = calculatePortfolioMetrics(filteredTransactions, cashflows, calculatedPositions)
+      // Calculate metrics with FX conversion
+      const calculatedMetrics = calculatePortfolioMetrics(
+        filteredTransactions, cashflows, calculatedPositions,
+        fxRates, tickerCurrencies
+      )
 
+      // Second pass: recalculate positions with correct NAV for %NAV and R metrics
       const finalPositions = calculatePositions(
         transactions, currentPrices, positionTags, positionMetadata,
-        settings.rPercentage, calculatedMetrics.nav
+        settings.rPercentage, calculatedMetrics.nav, fxRates
       )
 
       let filteredPositions = finalPositions
@@ -100,7 +132,7 @@ export function usePortfolioData(isAuthenticated: boolean) {
       console.error('Error calculating portfolio:', error)
       return { positions: [], metrics: EMPTY_METRICS }
     }
-  }, [transactions, cashflows, currentPrices, positionTags, positionMetadata, settings, dateFilter, selectedTagFilter, isAuthenticated])
+  }, [transactions, cashflows, currentPrices, positionTags, positionMetadata, settings, dateFilter, selectedTagFilter, isAuthenticated, fxRates, tickerCurrencies])
 
   const isLoading =
     transactionsQuery.isLoading ||
@@ -109,7 +141,8 @@ export function usePortfolioData(isAuthenticated: boolean) {
     fxConversionsQuery.isLoading ||
     tagsQuery.isLoading ||
     settingsQuery.isLoading ||
-    batchPricesQuery.isLoading
+    batchPricesQuery.isLoading ||
+    fxRatesQuery.isLoading
 
   const toggleTagFilter = (tagId: string) => {
     setSelectedTagFilter(prev =>
@@ -136,5 +169,7 @@ export function usePortfolioData(isAuthenticated: boolean) {
     selectedTagFilter,
     toggleTagFilter,
     clearTagFilters,
+    needsFXRates,
+    fxRatesError,
   }
 }

@@ -268,5 +268,8 @@
     "positiveNumber": "必須為正數",
     "invalidDate": "請輸入有效的日期",
     "invalidDateFormat": "請輸入有效的日期（YYYY-MM-DD）"
+  },
+  "errors": {
+    "fxRatesUnavailable": "目前無法取得匯率資料，跨幣別的投資組合指標可能不準確。"
   }
 }

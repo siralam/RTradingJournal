@@ -268,6 +268,9 @@
     "positiveNumber": "Must be a positive number",
     "invalidDate": "Please enter a valid date",
     "invalidDateFormat": "Please enter a valid date (YYYY-MM-DD)"
+  },
+  "errors": {
+    "fxRatesUnavailable": "FX rates are currently unavailable. Cross-currency portfolio metrics may be inaccurate."
   }
 }
 

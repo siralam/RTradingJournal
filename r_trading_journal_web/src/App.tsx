@@ -15,7 +15,7 @@ import { DialogProvider } from './components/DialogProvider'
 import { ImportDataDialog } from './components/ImportDataDialog'
 import { AppHeader } from './components/AppHeader'
 import { AppFooter } from './components/AppFooter'
-import { TrendingUp, LayoutDashboard, ArrowLeftRight, Briefcase, DollarSign, Repeat, Settings } from 'lucide-react'
+import { TrendingUp, LayoutDashboard, ArrowLeftRight, Briefcase, DollarSign, Repeat, Settings, AlertTriangle } from 'lucide-react'
 import { useAuth, usePortfolioData } from './hooks'
 
 // ---------------------------------------------------------------------------
@@ -88,6 +88,13 @@ function AuthenticatedLayout() {
       />
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 md:py-8">
+        {portfolioData.needsFXRates && portfolioData.fxRatesError && (
+          <div className="mb-4 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span>{t('errors.fxRatesUnavailable')}</span>
+          </div>
+        )}
+
         <div className="md:hidden mb-4">
           <h2 className="text-xl font-semibold text-gray-900 flex items-center gap-2">
             {meta.icon}
@@ -160,6 +167,7 @@ function DashboardPage() {
       onClearTagFilters={ctx.clearTagFilters}
       isLoading={ctx.isLoading}
       onAddPosition={() => navigate('/positions?action=add')}
+      fxRatesMissing={ctx.needsFXRates && ctx.fxRatesError}
     />
   )
 }

@@ -116,6 +116,7 @@ export interface Position extends PositionRecord {
   avgEntry: number
   currentPrice: number
   marketValue: number
+  marketValueInBase: number
   totalPnl: number
   unrealisedPnl: number
   realisedPnl: number

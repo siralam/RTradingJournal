@@ -11,7 +11,6 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { DateTimePicker } from '../ui/date-time-picker'
 import { Textarea } from '../ui/textarea'
 import { TagSelector } from '../TagSelector'
-import { formatCurrency } from '../../utils/calculations'
 import { getSymbolInfo } from '../../utils/marketData'
 
 interface AddPositionDialogProps {
@@ -309,16 +308,6 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
               </p>
             </div>
 
-            {quantity && price && (
-              <div className="bg-gray-50 p-3 rounded-md">
-                <p className="text-sm text-gray-600">
-                  Total Cost: {formatCurrency(
-                    (parseFloat(quantity) * parseFloat(price)) + parseFloat(transactionCost || '0'),
-                    currency
-                  )}
-                </p>
-              </div>
-            )}
 
             <div className="space-y-2">
               <Label htmlFor="positionRemarks">Remarks</Label>

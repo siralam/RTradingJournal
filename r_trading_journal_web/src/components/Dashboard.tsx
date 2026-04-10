@@ -24,6 +24,7 @@ interface DashboardProps {
   onClearTagFilters: () => void
   isLoading?: boolean
   onAddPosition?: () => void
+  fxRatesMissing?: boolean
 }
 
 const BENCHMARK_OPTIONS = [
@@ -45,7 +46,8 @@ export function Dashboard({
   onToggleTagFilter,
   onClearTagFilters,
   isLoading,
-  onAddPosition
+  onAddPosition,
+  fxRatesMissing = false
 }: DashboardProps) {
   const { t } = useTranslation()
   const [selectedBenchmark, setSelectedBenchmark] = useState('SPY')
@@ -64,12 +66,12 @@ export function Dashboard({
     { date: '2025-02', portfolio: metrics.twrr || 0, benchmark: 6.8 }
   ]
   
-  // Calculate exposure by tag
+  // Calculate exposure by tag (using base-currency values for correct cross-currency aggregation)
   const exposureByTag = tags.map(tag => {
     const tagPositions = positions.filter(p => 
       p.isOpen && p.tags.includes(tag.id)
     )
-    const value = tagPositions.reduce((sum, p) => sum + p.marketValue, 0)
+    const value = tagPositions.reduce((sum, p) => sum + p.marketValueInBase, 0)
     
     return {
       name: tag.name,
@@ -82,7 +84,7 @@ export function Dashboard({
   const untaggedPositions = positions.filter(p => 
     p.isOpen && (!p.tags || p.tags.length === 0)
   )
-  const untaggedValue = untaggedPositions.reduce((sum, p) => sum + p.marketValue, 0)
+  const untaggedValue = untaggedPositions.reduce((sum, p) => sum + p.marketValueInBase, 0)
   
   if (untaggedValue > 0) {
     exposureByTag.push({
@@ -160,7 +162,9 @@ export function Dashboard({
             <DollarSign className="w-3 h-3 md:w-4 md:h-4 text-gray-500" />
           </CardHeader>
           <CardContent>
-            <div className="text-base md:text-2xl text-gray-900">{formatCurrency(metrics.nav, currency)}</div>
+            <div className="text-base md:text-2xl text-gray-900">
+              {fxRatesMissing ? '--' : formatCurrency(metrics.nav, currency)}
+            </div>
             <p className="text-xs text-gray-500 mt-0.5 md:mt-1 hidden sm:block">{t('dashboard.totalValue')}</p>
           </CardContent>
         </Card>
@@ -176,7 +180,7 @@ export function Dashboard({
           </CardHeader>
           <CardContent>
             <div className={`text-base md:text-2xl ${metrics.totalPnl >= 0 ? 'text-green-600' : 'text-red-600'}`}>
-              {formatCurrency(metrics.totalPnl, currency)}
+              {fxRatesMissing ? '--' : formatCurrency(metrics.totalPnl, currency)}
             </div>
             <p className="text-xs text-gray-500 mt-0.5 md:mt-1 hidden sm:block">{t('dashboard.totalGainLoss')}</p>
           </CardContent>
@@ -193,7 +197,7 @@ export function Dashboard({
           </CardHeader>
           <CardContent>
             <div className={`text-base md:text-2xl ${metrics.twrr >= 0 ? 'text-green-600' : 'text-red-600'}`}>
-              {formatPercent(metrics.twrr)}
+              {fxRatesMissing ? '--' : formatPercent(metrics.twrr)}
             </div>
             <p className="text-xs text-gray-500 mt-0.5 md:mt-1 hidden sm:block">{t('dashboard.returnRate')}</p>
           </CardContent>
@@ -205,9 +209,11 @@ export function Dashboard({
             <Wallet className="w-3 h-3 md:w-4 md:h-4 text-gray-500" />
           </CardHeader>
           <CardContent>
-            <div className="text-base md:text-2xl text-gray-900">{formatCurrency(metrics.marketExposure, currency)}</div>
+            <div className="text-base md:text-2xl text-gray-900">
+              {fxRatesMissing ? '--' : formatCurrency(metrics.marketExposure, currency)}
+            </div>
             <p className="text-xs text-gray-500 mt-0.5 md:mt-1">
-              {t('dashboard.cash')}: {formatCurrency(metrics.cashBalance, currency)}
+              {t('dashboard.cash')}: {fxRatesMissing ? '--' : formatCurrency(metrics.cashBalance, currency)}
             </p>
           </CardContent>
         </Card>

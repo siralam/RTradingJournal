@@ -6,7 +6,8 @@ export function calculatePositions(
   positionTags: Record<string, string[]>,
   positionMetadata: Record<string, any>,
   rPercentage: number,
-  nav: number
+  nav: number,
+  fxRates: Record<string, number> = {}
 ): Position[] {
   const positionMap = new Map<string, {
     ticker: string
@@ -68,38 +69,42 @@ export function calculatePositions(
     const totalPnl = unrealisedPnl + data.realisedPnl
     const isOpen = data.units > 0
     
-    // Calculate risk in R units using current stop loss
+    const metadata = positionMetadata[ticker]
+    const currency: string = metadata?.currency || 'USD'
+    const fxRate = fxRates[currency] || 1
+    const marketValueInBase = marketValue * fxRate
+
+    // R value is derived from NAV (already in base currency)
+    const rValue = (nav * rPercentage) / 100
+
     let riskInR: number | null = null
     let positionSizeInR: number | null = null
-    const metadata = positionMetadata[ticker]
-    const rValue = (nav * rPercentage) / 100
     
-    // Calculate current risk using current stop loss (or initial if not set)
+    // Convert risk to base currency before dividing by R value
     const stopLoss = metadata?.currentStopLoss ?? metadata?.initialStopLoss
     if (stopLoss && currentPrice && currentPrice > 0 && data.units > 0) {
-      const riskPerUnit = Math.abs(currentPrice - stopLoss)
-      const totalRisk = riskPerUnit * data.units
+      const totalRisk = Math.abs(currentPrice - stopLoss) * data.units * fxRate
       riskInR = rValue > 0 ? totalRisk / rValue : null
     }
     
-    // Calculate position size in R using initial stop loss
     if (metadata?.initialStopLoss && avgEntry && avgEntry > 0 && data.units > 0) {
-      const riskPerUnit = Math.abs(avgEntry - metadata.initialStopLoss)
-      const totalRisk = riskPerUnit * data.units
+      const totalRisk = Math.abs(avgEntry - metadata.initialStopLoss) * data.units * fxRate
       positionSizeInR = rValue > 0 ? totalRisk / rValue : null
     }
     
     positions.push({
       ticker,
       assetType: data.assetType,
+      currency,
       units: data.units,
       avgEntry,
       currentPrice,
       marketValue,
+      marketValueInBase,
       totalPnl,
       unrealisedPnl,
       realisedPnl: data.realisedPnl,
-      percentOfNav: nav > 0 ? (marketValue / nav) * 100 : 0,
+      percentOfNav: nav > 0 ? (marketValueInBase / nav) * 100 : 0,
       tags: data.tags,
       riskInR,
       positionSizeInR,
@@ -113,50 +118,61 @@ export function calculatePositions(
 export function calculatePortfolioMetrics(
   transactions: Transaction[],
   cashflows: Cashflow[],
-  positions: Position[]
+  positions: Position[],
+  fxRates: Record<string, number> = {},
+  tickerCurrencies: Record<string, string> = {}
 ): PortfolioMetrics {
   let cashBalance = 0
   let pnlAdjustment = 0
   
-  // Calculate cash balance from cashflows
+  // Calculate cash balance from cashflows (converted to base currency)
   for (const cf of cashflows) {
+    const fxRate = fxRates[cf.currency] || 1
+    const amountInBase = cf.amount * fxRate
+
     if (cf.type === 'DEPOSIT') {
-      cashBalance += cf.amount
+      cashBalance += amountInBase
     } else if (cf.type === 'WITHDRAWAL') {
-      cashBalance -= cf.amount
+      cashBalance -= amountInBase
     } else if (cf.type === 'PROFIT') {
-      cashBalance += cf.amount
-      pnlAdjustment += cf.amount
+      cashBalance += amountInBase
+      pnlAdjustment += amountInBase
     } else if (cf.type === 'COST') {
-      cashBalance -= cf.amount
-      pnlAdjustment -= cf.amount
+      cashBalance -= amountInBase
+      pnlAdjustment -= amountInBase
     }
   }
   
-  // Calculate cash balance from transactions
+  // Calculate cash balance from transactions (converted to base currency)
   for (const txn of transactions) {
+    const txnCurrency = tickerCurrencies[txn.ticker] || 'USD'
+    const fxRate = fxRates[txnCurrency] || 1
+
     if (txn.type === 'DIVIDEND') {
-      cashBalance += txn.amount
+      cashBalance += txn.amount * fxRate
     } else if (txn.type === 'OTHERS') {
-      cashBalance += txn.amount
-      pnlAdjustment += txn.amount
+      cashBalance += txn.amount * fxRate
+      pnlAdjustment += txn.amount * fxRate
     } else if (txn.type === 'BUY' && txn.units && txn.price !== undefined) {
-      cashBalance -= (txn.units * txn.price) + txn.fees
+      cashBalance -= ((txn.units * txn.price) + txn.fees) * fxRate
     } else if (txn.type === 'SELL' && txn.units && txn.price !== undefined) {
-      cashBalance += (txn.units * txn.price) - txn.fees
+      cashBalance += ((txn.units * txn.price) - txn.fees) * fxRate
     }
   }
   
   const marketExposure = positions
     .filter(p => p.isOpen)
-    .reduce((sum, p) => sum + p.marketValue, 0)
+    .reduce((sum, p) => sum + p.marketValueInBase, 0)
   
   const nav = cashBalance + marketExposure
   
-  const totalPnl = positions.reduce((sum, p) => sum + p.totalPnl, 0) + pnlAdjustment
+  // P&L: convert each position's P&L to base currency before summing
+  const totalPnl = positions.reduce((sum, p) => {
+    const fxRate = fxRates[p.currency] || 1
+    return sum + p.totalPnl * fxRate
+  }, 0) + pnlAdjustment
   
-  // Calculate TWRR (simplified version for MVP)
-  const twrr = calculateTWRR(cashflows, positions, nav)
+  const twrr = calculateTWRR(cashflows, nav, fxRates)
   
   return {
     nav,
@@ -169,27 +185,22 @@ export function calculatePortfolioMetrics(
 
 function calculateTWRR(
   cashflows: Cashflow[],
-  positions: Position[],
-  currentNav: number
+  currentNav: number,
+  fxRates: Record<string, number>
 ): number {
-  // Simplified TWRR calculation
-  // For MVP, we'll use a simple money-weighted return approximation
-  
   const deposits = cashflows
     .filter(cf => cf.type === 'DEPOSIT')
-    .reduce((sum, cf) => sum + cf.amount, 0)
+    .reduce((sum, cf) => sum + cf.amount * (fxRates[cf.currency] || 1), 0)
   
   const withdrawals = cashflows
     .filter(cf => cf.type === 'WITHDRAWAL')
-    .reduce((sum, cf) => sum + cf.amount, 0)
+    .reduce((sum, cf) => sum + cf.amount * (fxRates[cf.currency] || 1), 0)
   
   const totalInvested = deposits - withdrawals
   
   if (totalInvested === 0) return 0
   
-  const totalReturn = ((currentNav - totalInvested) / totalInvested) * 100
-  
-  return totalReturn
+  return ((currentNav - totalInvested) / totalInvested) * 100
 }
 
 export function filterTransactionsByDate(
