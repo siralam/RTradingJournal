@@ -52,7 +52,8 @@ r_trading_journal/          ← you are here (parent workspace)
 - **Framework**: NestJS 11
 - **HTTP server**: Fastify (`@nestjs/platform-fastify`)
 - **Database**: MongoDB via Prisma 5.22
-- **Cache**: Redis via ioredis (symbol info cache with 30-day TTL)
+- **Cache**: Redis via ioredis (symbol info cache 30-day TTL, FX rates 15-min TTL)
+- **FX rates**: ExchangeRate-API (`open.er-api.com`) — free, no API key, 161+ currencies. Proxied through `GET /market/fx-rates?base={currency}`
 - **Auth**: JWT (passport-jwt) + bcrypt password hashing
 - **Validation**: class-validator + class-transformer with a global `ValidationPipe` (`whitelist`, `forbidNonWhitelisted`, `transform`)
 - **Docs**: Swagger/OpenAPI at `/api`
@@ -120,3 +121,4 @@ r_trading_journal/          ← you are here (parent workspace)
 6. **i18n**: every user-facing string in the frontend must use `t('key')` from `useTranslation()`. Keys are organised by feature namespace (e.g. `dashboard.*`, `positions.*`)
 7. **CORS**: backend allows `localhost:5173` and `localhost:3000`
 8. **Port defaults**: backend 3001, frontend 3000
+9. **Currency display rule**: entity-level amounts (position price, cost, P&L, transaction amounts, cashflow amounts) are always in **their own currency** — no conversion. Portfolio-level aggregations (NAV, total P&L, market exposure, % NAV, R units, exposure by tag, TWRR) convert all amounts to the **user's base currency** via FX rates before aggregation. `usePortfolioData` exposes `needsFXRates` and `fxRatesError` flags; when FX rates are needed but unavailable, the app shows an error banner and `--` for affected metrics
