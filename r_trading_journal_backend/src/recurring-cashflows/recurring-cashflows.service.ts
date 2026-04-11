@@ -16,7 +16,28 @@ export class RecurringCashflowsService {
       orderBy: { createdAt: 'desc' },
     });
 
-    return recurringCashflows.map((rc) => this.mapToResponseDto(rc));
+    // Batch-fetch generated counts for all AFTER_COUNT templates in one query
+    const afterCountIds = recurringCashflows
+      .filter((rc) => rc.endType === 'AFTER_COUNT')
+      .map((rc) => rc.id);
+
+    const countMap = new Map<string, number>();
+    if (afterCountIds.length > 0) {
+      const rows = await this.prisma.cashflow.groupBy({
+        by: ['recurringCashflowId'],
+        where: { recurringCashflowId: { in: afterCountIds } },
+        _count: { id: true },
+      });
+      for (const row of rows) {
+        if (row.recurringCashflowId) {
+          countMap.set(row.recurringCashflowId, row._count.id);
+        }
+      }
+    }
+
+    return recurringCashflows.map((rc) =>
+      this.mapToResponseDto(rc, countMap.get(rc.id) ?? 0),
+    );
   }
 
   async create(
@@ -44,7 +65,18 @@ export class RecurringCashflowsService {
       },
     });
 
-    return this.mapToResponseDto(recurringCashflow);
+    if (createDto.backfillFromStartDate) {
+      await this.backfillCashflows(recurringCashflow);
+    }
+
+    const generatedCount =
+      recurringCashflow.endType === 'AFTER_COUNT'
+        ? await this.prisma.cashflow.count({
+            where: { recurringCashflowId: recurringCashflow.id },
+          })
+        : 0;
+
+    return this.mapToResponseDto(recurringCashflow, generatedCount);
   }
 
   async update(
@@ -153,6 +185,41 @@ export class RecurringCashflowsService {
     return { generated: totalGenerated };
   }
 
+  private async backfillCashflows(recurringCashflow: any): Promise<void> {
+    const now = new Date();
+    const cashflowsToCreate: any[] = [];
+    let currentDate = new Date(recurringCashflow.startDate);
+    let count = 0;
+
+    while (currentDate <= now) {
+      if (this.shouldStopGenerating(recurringCashflow, currentDate, count)) {
+        break;
+      }
+
+      cashflowsToCreate.push({
+        userId: recurringCashflow.userId,
+        type: recurringCashflow.type,
+        date: new Date(currentDate),
+        currency: recurringCashflow.currency,
+        amount: recurringCashflow.amount,
+        remarks: recurringCashflow.remarks,
+        tags: recurringCashflow.tags,
+        recurringCashflowId: recurringCashflow.id,
+      });
+
+      count++;
+      currentDate = this.getNextOccurrence(currentDate, recurringCashflow);
+    }
+
+    if (cashflowsToCreate.length === 0) return;
+
+    await this.prisma.cashflow.createMany({ data: cashflowsToCreate });
+    await this.prisma.recurringCashflow.update({
+      where: { id: recurringCashflow.id },
+      data: { lastGeneratedDate: cashflowsToCreate[cashflowsToCreate.length - 1].date },
+    });
+  }
+
   private async generateCashflowsForRecurring(
     recurringCashflow: any,
     upToDate: Date,
@@ -163,7 +230,15 @@ export class RecurringCashflowsService {
 
     const cashflowsToCreate: any[] = [];
     let currentDate = this.getNextOccurrence(startDate, recurringCashflow);
+
+    // For AFTER_COUNT, seed count with cashflows already generated so the
+    // cumulative total never exceeds endCount across backfill + regenerate runs.
     let count = 0;
+    if (recurringCashflow.endType === 'AFTER_COUNT') {
+      count = await this.prisma.cashflow.count({
+        where: { recurringCashflowId: recurringCashflow.id },
+      });
+    }
 
     // Generate cashflows up to the current date
     while (currentDate <= upToDate) {
@@ -246,7 +321,12 @@ export class RecurringCashflowsService {
     }
   }
 
-  private mapToResponseDto(rc: any): RecurringCashflowResponseDto {
+  private mapToResponseDto(rc: any, generatedCount = 0): RecurringCashflowResponseDto {
+    const remainingCount =
+      rc.endType === 'AFTER_COUNT' && rc.endCount != null
+        ? Math.max(0, rc.endCount - generatedCount)
+        : null;
+
     return {
       id: rc.id,
       userId: rc.userId,
@@ -267,6 +347,7 @@ export class RecurringCashflowsService {
         : null,
       createdAt: rc.createdAt.toISOString(),
       updatedAt: rc.updatedAt.toISOString(),
+      remainingCount,
     };
   }
 }

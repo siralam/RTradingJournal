@@ -109,5 +109,12 @@ export class RecurringCashflowResponseDto {
     example: '2024-01-15T10:30:00.000Z',
   })
   updatedAt: string;
+
+  @ApiProperty({
+    description: 'Remaining execution count (only set when endType is AFTER_COUNT, null otherwise)',
+    example: 8,
+    nullable: true,
+  })
+  remainingCount: number | null;
 }
 

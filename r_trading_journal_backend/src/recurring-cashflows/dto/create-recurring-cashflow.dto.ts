@@ -104,5 +104,14 @@ export class CreateRecurringCashflowDto {
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
+
+  @ApiProperty({
+    description: 'If true, immediately generate cashflows from startDate up to today on creation',
+    example: false,
+    required: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  backfillFromStartDate?: boolean;
 }
 
