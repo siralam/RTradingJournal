@@ -1,4 +1,5 @@
 import React from 'react'
+import { useTranslation } from 'react-i18next'
 import { Cashflow, Tag } from '../../types'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table'
 import { Button } from '../ui/button'
@@ -32,6 +33,8 @@ export function CashflowTable({
   onEdit,
   onDelete,
 }: CashflowTableProps) {
+  const { t } = useTranslation()
+
   return (
     <div className="overflow-x-auto hidden md:block -mx-6">
       <Table>
@@ -43,11 +46,11 @@ export function CashflowTable({
                 onCheckedChange={(checked) => onSelectAllChange(!!checked)}
               />
             </TableHead>
-            <TableHead>Date & Time</TableHead>
-            <TableHead>Type</TableHead>
-            <TableHead className="text-right">Amount</TableHead>
-            <TableHead>Remarks</TableHead>
-            <TableHead className="text-right pr-6">Actions</TableHead>
+            <TableHead>{t('common.dateTime')}</TableHead>
+            <TableHead>{t('common.type')}</TableHead>
+            <TableHead className="text-right">{t('common.amount')}</TableHead>
+            <TableHead>{t('common.remarks')}</TableHead>
+            <TableHead className="text-right pr-6">{t('common.actions')}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -57,10 +60,10 @@ export function CashflowTable({
             const colorClass = isInflow ? 'text-green-600' : 'text-red-600'
             const hasTags = cashflow.tags && cashflow.tags.length > 0
             const isSelected = selectedIds.has(cashflow.id)
-            
+
             return (
               <React.Fragment key={cashflow.id}>
-                <TableRow 
+                <TableRow
                   className={`${hasTags ? 'border-b-0' : ''} ${isSelected ? 'bg-blue-50' : ''} transition-colors`}
                 >
                   <TableCell className="w-4 pl-6">
@@ -78,7 +81,7 @@ export function CashflowTable({
                       {cashflow.recurringCashflowId && (
                         <Badge variant="outline" className="text-xs mt-1">
                           <Repeat className="w-3 h-3 mr-1" />
-                          Recurring
+                          {t('common.recurring')}
                         </Badge>
                       )}
                     </div>
@@ -119,8 +122,8 @@ export function CashflowTable({
                 {hasTags && (
                   <TableRow className="border-b">
                     <TableCell colSpan={6} className="py-2 bg-gray-50/50 pl-6 pr-6">
-                      <TagDisplay 
-                        tags={tags} 
+                      <TagDisplay
+                        tags={tags}
                         selectedTagIds={cashflow.tags!}
                         maxVisible={10}
                         size="sm"

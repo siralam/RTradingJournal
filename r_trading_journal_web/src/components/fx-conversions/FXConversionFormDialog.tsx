@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { useTranslation } from 'react-i18next'
 import { FXConversion, Tag } from '../../types'
 import { useAddFXConversion, useUpdateFXConversion } from '../../hooks'
 import { useDialog } from '../DialogProvider'
@@ -29,6 +30,7 @@ export function FXConversionFormDialog({
   currency,
   onAddSuccess
 }: FXConversionFormDialogProps) {
+  const { t } = useTranslation()
   const dialog = useDialog()
   const addMutation = useAddFXConversion()
   const updateMutation = useUpdateFXConversion()
@@ -79,12 +81,12 @@ export function FXConversionFormDialog({
 
   const isFormValid = () => {
     return (
-      fxDateTime && 
-      fromCurrency && 
-      fromAmount && 
+      fxDateTime &&
+      fromCurrency &&
+      fromAmount &&
       parseFloat(fromAmount) > 0 &&
-      toCurrency && 
-      toAmount && 
+      toCurrency &&
+      toAmount &&
       parseFloat(toAmount) > 0 &&
       transactionCostCurrency &&
       transactionCost !== '' &&
@@ -95,9 +97,9 @@ export function FXConversionFormDialog({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!isFormValid()) return
-    
+
     if (!fxDateTime) {
-      dialog.error('Please select a date and time', 'Validation Error')
+      dialog.error(t('fxConversions.selectStartDateError'), t('common.error'))
       return
     }
 
@@ -124,7 +126,7 @@ export function FXConversionFormDialog({
       onOpenChange(false)
     } catch (error) {
       console.error('Error saving FX conversion:', error)
-      dialog.error('Failed to save FX conversion. Please try again.')
+      dialog.error(t('fxConversions.saveFailed'))
     }
   }
 
@@ -132,14 +134,14 @@ export function FXConversionFormDialog({
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{editingFXConversion ? 'Edit FX Conversion' : 'Add FX Conversion'}</DialogTitle>
+          <DialogTitle>{editingFXConversion ? t('fxConversions.editTitle') : t('fxConversions.addTitle')}</DialogTitle>
           <DialogDescription>
-            {editingFXConversion ? 'Update FX conversion details' : 'Record a foreign exchange transaction'}
+            {editingFXConversion ? t('fxConversions.editDescription') : t('fxConversions.addDescription')}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-6">
           <div className="space-y-2">
-            <Label>Date & Time</Label>
+            <Label>{t('common.dateTime')}</Label>
             <DateTimePicker
               value={fxDateTime}
               onChange={(newValue) => setFXDateTime(newValue)}
@@ -147,10 +149,10 @@ export function FXConversionFormDialog({
           </div>
 
           <div className="space-y-4 p-4 border rounded-lg">
-            <Label className="text-base">From</Label>
+            <Label className="text-base">{t('common.from')}</Label>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label htmlFor="fromAmount">Amount</Label>
+                <Label htmlFor="fromAmount">{t('common.amount')}</Label>
                 <Input
                   id="fromAmount"
                   type="number"
@@ -161,7 +163,7 @@ export function FXConversionFormDialog({
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="fromCurrency">Currency</Label>
+                <Label htmlFor="fromCurrency">{t('common.currency')}</Label>
                 <CurrencySelect
                   id="fromCurrency"
                   value={fromCurrency}
@@ -176,10 +178,10 @@ export function FXConversionFormDialog({
           </div>
 
           <div className="space-y-4 p-4 border rounded-lg">
-            <Label className="text-base">To</Label>
+            <Label className="text-base">{t('common.to')}</Label>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label htmlFor="toAmount">Amount</Label>
+                <Label htmlFor="toAmount">{t('common.amount')}</Label>
                 <Input
                   id="toAmount"
                   type="number"
@@ -190,7 +192,7 @@ export function FXConversionFormDialog({
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="toCurrency">Currency</Label>
+                <Label htmlFor="toCurrency">{t('common.currency')}</Label>
                 <CurrencySelect
                   id="toCurrency"
                   value={toCurrency}
@@ -201,10 +203,10 @@ export function FXConversionFormDialog({
           </div>
 
           <div className="space-y-4 p-4 border rounded-lg bg-gray-50">
-            <Label className="text-base">Transaction Cost</Label>
+            <Label className="text-base">{t('fxConversions.transactionCost')}</Label>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label htmlFor="transactionCost">Amount</Label>
+                <Label htmlFor="transactionCost">{t('common.amount')}</Label>
                 <Input
                   id="transactionCost"
                   type="number"
@@ -215,7 +217,7 @@ export function FXConversionFormDialog({
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="transactionCostCurrency">Currency</Label>
+                <Label htmlFor="transactionCostCurrency">{t('common.currency')}</Label>
                 <CurrencySelect
                   id="transactionCostCurrency"
                   value={transactionCostCurrency}
@@ -226,12 +228,12 @@ export function FXConversionFormDialog({
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="remarks">Remarks (Optional)</Label>
+            <Label htmlFor="remarks">{t('common.remarksOptional')}</Label>
             <Textarea
               id="remarks"
               value={remarks}
               onChange={(e) => setRemarks(e.target.value)}
-              placeholder="Add any notes about this FX conversion..."
+              placeholder={t('fxConversions.remarksPlaceholder')}
               rows={3}
             />
           </div>
@@ -243,19 +245,19 @@ export function FXConversionFormDialog({
           />
 
           <div className="flex gap-2">
-            <Button 
-              type="submit" 
+            <Button
+              type="submit"
               className="flex-1 bg-primary hover:bg-primary/90"
               disabled={!isFormValid() || isSubmitting}
             >
-              {isSubmitting ? 'Saving...' : (editingFXConversion ? 'Update' : 'Add')}
+              {isSubmitting ? t('common.saving') : (editingFXConversion ? t('common.update') : t('common.add'))}
             </Button>
-            <Button 
-              type="button" 
-              variant="outline" 
+            <Button
+              type="button"
+              variant="outline"
               onClick={() => onOpenChange(false)}
             >
-              Cancel
+              {t('common.cancel')}
             </Button>
           </div>
         </form>

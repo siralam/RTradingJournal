@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Position, Tag } from '../../types'
 import { useUpdatePosition, useDeletePosition } from '../../hooks'
 import { useDialog } from '../DialogProvider'
@@ -26,6 +27,7 @@ export function EditPositionDialog({
   position, isOpen, onOpenChange, tags, rPercentage,
   positionRecordId, metadata, transactionCount, entryDateTime,
 }: EditPositionDialogProps) {
+  const { t } = useTranslation()
   const dialog = useDialog()
   const updatePositionMutation = useUpdatePosition()
   const deletePositionMutation = useDeletePosition()
@@ -57,7 +59,7 @@ export function EditPositionDialog({
 
   const handleSave = async () => {
     if (!position || !positionRecordId) {
-      dialog.error('Position not found. Please try again.')
+      dialog.error(t('positions.positionNotFound'))
       return
     }
 
@@ -73,21 +75,21 @@ export function EditPositionDialog({
       onOpenChange(false)
     } catch (error) {
       console.error('Error updating position:', error)
-      dialog.error('Failed to update position. Please try again.')
+      dialog.error(t('positions.updateFailed'))
     }
   }
 
   const handleDelete = async () => {
     if (!position || !positionRecordId) {
-      dialog.error('Position not found. Please try again.')
+      dialog.error(t('positions.positionNotFound'))
       return
     }
 
     const confirmed = await dialog.showDialog({
-      title: 'Delete Position',
-      message: `Are you sure you want to delete ${position.ticker}? This will permanently delete the position and all ${transactionCount} associated transaction(s). This action cannot be undone.`,
+      title: t('positions.deleteTitle'),
+      message: t('positions.deleteMessage', { ticker: position.ticker, count: transactionCount }),
       icon: 'delete',
-      primaryButton: { label: 'Delete', variant: 'destructive' },
+      primaryButton: { label: t('common.delete'), variant: 'destructive' },
       showCancel: true
     })
 
@@ -98,7 +100,7 @@ export function EditPositionDialog({
       onOpenChange(false)
     } catch (error) {
       console.error('Error deleting position:', error)
-      dialog.error('Failed to delete position. Please try again.')
+      dialog.error(t('positions.deleteFailed'))
     }
   }
 
@@ -106,16 +108,16 @@ export function EditPositionDialog({
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Edit Position: {position?.ticker}</DialogTitle>
-          <DialogDescription>Update position details, tags, and risk parameters</DialogDescription>
+          <DialogTitle>{t('actions.editPosition')}: {position?.ticker}</DialogTitle>
+          <DialogDescription>{t('positions.editDescription')}</DialogDescription>
         </DialogHeader>
         <div className="space-y-6">
           {position?.assetType === 'STOCK' && (
             <div className="space-y-2">
-              <Label htmlFor="editExchange">Exchange</Label>
+              <Label htmlFor="editExchange">{t('positions.exchange')}</Label>
               <Input
                 id="editExchange"
-                placeholder="e.g. NASDAQ, NYSE"
+                placeholder={t('positions.exchangePlaceholder')}
                 value={editExchange}
                 onChange={(e) => setEditExchange(e.target.value)}
               />
@@ -123,7 +125,7 @@ export function EditPositionDialog({
           )}
 
           <div className="space-y-2">
-            <Label>Entry Date & Time</Label>
+            <Label>{t('positions.entryDateTime')}</Label>
             <DateTimePicker
               value={editEntryDateTime}
               onChange={(newValue) => setEditEntryDateTime(newValue)}
@@ -137,7 +139,7 @@ export function EditPositionDialog({
           />
 
           <div className="space-y-2">
-            <Label htmlFor="initialStopLoss">Initial Stop Loss Price</Label>
+            <Label htmlFor="initialStopLoss">{t('positions.initialStopLoss')}</Label>
             <Input
               id="initialStopLoss"
               type="number"
@@ -147,12 +149,12 @@ export function EditPositionDialog({
               onChange={(e) => setInitialStopLoss(e.target.value)}
             />
             <p className="text-xs text-gray-500">
-              Used to calculate position size in R units at entry
+              {t('positions.initialStopLossHint')}
             </p>
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="currentStopLoss">Current Stop Loss Price</Label>
+            <Label htmlFor="currentStopLoss">{t('positions.currentStopLoss')}</Label>
             <Input
               id="currentStopLoss"
               type="number"
@@ -162,34 +164,34 @@ export function EditPositionDialog({
               onChange={(e) => setCurrentStopLoss(e.target.value)}
             />
             <p className="text-xs text-gray-500">
-              Used to calculate current risk in R units. R = {rPercentage}% of NAV
+              {t('positions.currentStopLossHint', { percentage: rPercentage })}
             </p>
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="editRemarks">Remarks</Label>
+            <Label htmlFor="editRemarks">{t('positions.remarks')}</Label>
             <Textarea
               id="editRemarks"
               value={editRemarks}
               onChange={(e) => setEditRemarks(e.target.value)}
-              placeholder="Optional notes about this position..."
+              placeholder={t('positions.remarksPlaceholder')}
               rows={3}
             />
           </div>
 
           <div className="flex gap-2">
             <Button onClick={handleSave} className="flex-1 bg-primary hover:bg-primary/90" disabled={isSubmitting}>
-              {isSubmitting ? 'Saving...' : 'Save Changes'}
+              {isSubmitting ? t('common.saving') : t('common.saveChanges')}
             </Button>
             <Button variant="outline" onClick={() => onOpenChange(false)}>
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button
               variant="destructive"
               onClick={handleDelete}
               disabled={isSubmitting}
             >
-              {isSubmitting ? 'Deleting...' : 'Delete'}
+              {isSubmitting ? t('common.deleting') : t('common.delete')}
             </Button>
           </div>
         </div>

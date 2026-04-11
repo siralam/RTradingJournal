@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Tag } from '../../types'
 import { useRecurringFXConversions, useUpdateRecurringFXConversion, useDeleteRecurringFXConversion } from '../../hooks'
 import { useDialog } from '../DialogProvider'
@@ -17,10 +18,11 @@ interface RecurringFXConversionManagerProps {
   currency: string
 }
 
-export function RecurringFXConversionManager({ 
+export function RecurringFXConversionManager({
   tags,
   currency
 }: RecurringFXConversionManagerProps) {
+  const { t } = useTranslation()
   const dialog = useDialog()
   const recurringQuery = useRecurringFXConversions()
   const updateMutation = useUpdateRecurringFXConversion()
@@ -37,20 +39,20 @@ export function RecurringFXConversionManager({
 
   const handleDelete = async (id: string) => {
     const confirmed = await dialog.showDialog({
-      title: 'Delete Recurring FX Conversion',
-      message: 'Are you sure you want to delete this recurring FX conversion? Future generated FX conversions will be removed.',
+      title: t('fxConversions.deleteRecurringTitle'),
+      message: t('fxConversions.deleteRecurringMessage'),
       icon: 'delete',
-      primaryButton: { label: 'Delete', variant: 'destructive' },
+      primaryButton: { label: t('common.delete'), variant: 'destructive' },
       showCancel: true
     })
-    
+
     if (!confirmed) return
 
     try {
       await deleteMutation.mutateAsync(id)
     } catch (error) {
       console.error('Error deleting recurring FX conversion:', error)
-      dialog.error('Failed to delete recurring FX conversion. Please try again.')
+      dialog.error(t('fxConversions.deleteRecurringFailed'))
     }
   }
 
@@ -62,25 +64,25 @@ export function RecurringFXConversionManager({
       })
     } catch (error) {
       console.error('Error toggling recurring FX conversion:', error)
-      dialog.error('Failed to update recurring FX conversion. Please try again.')
+      dialog.error(t('fxConversions.toggleFailed'))
     }
   }
 
   const getFrequencyText = (recurring: any) => {
     const intervalText = recurring.interval > 1 ? `${recurring.interval} ` : ''
     const frequencyMap: Record<string, string> = {
-      DAILY: 'day(s)',
-      WEEKLY: 'week(s)',
-      MONTHLY: 'month(s)',
-      YEARLY: 'year(s)'
+      DAILY: t('recurring.daily').toLowerCase(),
+      WEEKLY: t('recurring.weekly').toLowerCase(),
+      MONTHLY: t('recurring.monthly').toLowerCase(),
+      YEARLY: t('recurring.yearly').toLowerCase()
     }
-    return `Every ${intervalText}${frequencyMap[recurring.frequency]}`
+    return `${t('recurring.repeatEvery')} ${intervalText}${frequencyMap[recurring.frequency]}`
   }
 
   const getEndText = (recurring: any) => {
-    if (recurring.endType === 'NEVER') return 'Never ends'
-    if (recurring.endType === 'AFTER_COUNT') return `After ${recurring.endCount} occurrences`
-    if (recurring.endType === 'ON_DATE') return `Until ${format(new Date(recurring.endDate), 'MMM dd, yyyy')}`
+    if (recurring.endType === 'NEVER') return t('recurring.neverEnds')
+    if (recurring.endType === 'AFTER_COUNT') return t('recurring.afterCount', { count: recurring.endCount })
+    if (recurring.endType === 'ON_DATE') return t('recurring.untilDate', { date: format(new Date(recurring.endDate), 'MMM dd, yyyy') })
     return ''
   }
 
@@ -89,12 +91,12 @@ export function RecurringFXConversionManager({
       <Card>
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-4">
           <div>
-            <CardTitle className="text-lg md:text-xl">Recurring FX Conversions</CardTitle>
-            <CardDescription className="hidden md:block">Set up recurring foreign exchange transactions</CardDescription>
+            <CardTitle className="text-lg md:text-xl">{t('fxConversions.recurringTitle')}</CardTitle>
+            <CardDescription className="hidden md:block">{t('fxConversions.recurringDescription')}</CardDescription>
           </div>
           <Button onClick={() => handleOpenDialog()} size="sm" className="bg-primary hover:bg-primary/90 hidden md:flex">
             <Plus className="w-4 h-4 mr-2" />
-            Add Recurring
+            {t('fxConversions.addRecurring')}
           </Button>
         </CardHeader>
         <CardContent>
@@ -140,11 +142,11 @@ export function RecurringFXConversionManager({
                         </div>
                         {recurring.transactionCost > 0 && (
                           <div className="text-sm text-gray-600">
-                            Cost: {formatNumberClean(recurring.transactionCost)} {recurring.transactionCostCurrency}
+                            {t('fxConversions.costLabel', { amount: formatNumberClean(recurring.transactionCost), currency: recurring.transactionCostCurrency })}
                           </div>
                         )}
                         <div className="text-sm text-gray-600">
-                          {getFrequencyText(recurring)} &bull; Starts {format(new Date(recurring.startDate), 'MMM dd, yyyy')}
+                          {getFrequencyText(recurring)} &bull; {t('recurring.startsOn', { date: format(new Date(recurring.startDate), 'MMM dd, yyyy') })}
                         </div>
                         <div className="text-sm text-gray-600">{getEndText(recurring)}</div>
                         {recurring.remarks && (
@@ -194,8 +196,8 @@ export function RecurringFXConversionManager({
             </div>
           ) : (
             <div className="text-center py-8 text-gray-500">
-              <p>No recurring FX conversions set up yet.</p>
-              <p className="text-sm mt-2">Create one to automatically generate future FX conversions.</p>
+              <p>{t('fxConversions.noRecurring')}</p>
+              <p className="text-sm mt-2">{t('fxConversions.noRecurringDescription')}</p>
             </div>
           )}
         </CardContent>

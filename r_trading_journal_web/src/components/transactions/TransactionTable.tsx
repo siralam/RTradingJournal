@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { Transaction, Tag, Position } from '../../types'
 import { Button } from '../ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table'
@@ -24,6 +25,8 @@ export function TransactionTable({
   onToggleSelect, selectAllChecked, selectAllIndeterminate,
   onSelectAllChange, onEdit, onDelete,
 }: TransactionTableProps) {
+  const { t } = useTranslation()
+
   return (
     <div className="overflow-x-auto hidden md:block -mx-6">
       <Table>
@@ -35,14 +38,14 @@ export function TransactionTable({
                 onCheckedChange={(checked) => onSelectAllChange(!!checked)}
               />
             </TableHead>
-            <TableHead>Date</TableHead>
-            <TableHead>Type</TableHead>
-            <TableHead>Position</TableHead>
-            <TableHead className="text-right">Quantity</TableHead>
-            <TableHead className="text-right">Price</TableHead>
-            <TableHead className="text-right">Value</TableHead>
-            <TableHead className="text-right">Fees</TableHead>
-            <TableHead className="text-right pr-6">Actions</TableHead>
+            <TableHead>{t('common.date')}</TableHead>
+            <TableHead>{t('common.type')}</TableHead>
+            <TableHead>{t('transactions.position')}</TableHead>
+            <TableHead className="text-right">{t('common.quantity')}</TableHead>
+            <TableHead className="text-right">{t('transactions.price')}</TableHead>
+            <TableHead className="text-right">{t('transactions.value')}</TableHead>
+            <TableHead className="text-right">{t('common.fees')}</TableHead>
+            <TableHead className="text-right pr-6">{t('common.actions')}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -88,7 +91,7 @@ export function TransactionTable({
                         <div>{txn.ticker}</div>
                         {position && (
                           <div className="text-xs text-gray-500">
-                            {position.assetType}{!position.isOpen && ' • Closed'}
+                            {position.assetType}{!position.isOpen && ` • ${t('positions.closed')}`}
                           </div>
                         )}
                       </div>

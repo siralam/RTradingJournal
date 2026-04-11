@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import { ConfirmDialog } from './ConfirmDialog'
 import { AlertCircle, CheckCircle2, Info, AlertTriangle, Trash2 } from 'lucide-react'
 
@@ -29,6 +30,7 @@ interface DialogContextType {
 const DialogContext = createContext<DialogContextType | undefined>(undefined)
 
 export function DialogProvider({ children }: { children: ReactNode }) {
+  const { t } = useTranslation()
   const [isOpen, setIsOpen] = useState(false)
   const [config, setConfig] = useState<DialogConfig>({ message: '' })
   const [resolver, setResolver] = useState<((value: boolean) => void) | null>(null)
@@ -65,34 +67,34 @@ export function DialogProvider({ children }: { children: ReactNode }) {
     return showDialog({
       title,
       message,
-      primaryButton: { label: 'OK' }
+      primaryButton: { label: t('common.ok') }
     }).then(() => {})
   }
 
   const confirm = (message: string, title?: string): Promise<boolean> => {
     return showDialog({
-      title: title || 'Confirm',
+      title: title || t('common.confirm'),
       message,
-      primaryButton: { label: 'Confirm' },
+      primaryButton: { label: t('common.confirm') },
       showCancel: true
     })
   }
 
   const success = (message: string, title?: string): Promise<void> => {
     return showDialog({
-      title: title || 'Success',
+      title: title || t('common.success'),
       message,
       icon: 'success',
-      primaryButton: { label: 'OK' }
+      primaryButton: { label: t('common.ok') }
     }).then(() => {})
   }
 
   const error = (message: string, title?: string): Promise<void> => {
     return showDialog({
-      title: title || 'Error',
+      title: title || t('common.error'),
       message,
       icon: 'error',
-      primaryButton: { label: 'OK' }
+      primaryButton: { label: t('common.ok') }
     }).then(() => {})
   }
 

@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { Tag } from '../types'
 import { Badge } from './ui/badge'
 import { Label } from './ui/label'
@@ -9,16 +10,19 @@ interface TagSelectorProps {
   label?: string
 }
 
-export function TagSelector({ tags, selectedTags, onToggle, label = "Tags" }: TagSelectorProps) {
+export function TagSelector({ tags, selectedTags, onToggle, label }: TagSelectorProps) {
+  const { t } = useTranslation()
+  const displayLabel = label ?? t('tags.tagsLabel')
+
   return (
     <div className="space-y-2">
-      <Label>{label}</Label>
+      <Label>{displayLabel}</Label>
       {tags.length > 0 ? (
         <div className="flex flex-wrap gap-2">
           {tags.map((tag) => (
             <Badge
               key={tag.id}
-              style={{ 
+              style={{
                 backgroundColor: tag.color,
                 opacity: selectedTags.includes(tag.id) ? 1 : 0.3
               }}
@@ -30,7 +34,7 @@ export function TagSelector({ tags, selectedTags, onToggle, label = "Tags" }: Ta
           ))}
         </div>
       ) : (
-        <p className="text-sm text-gray-500">No tags available. Create tags in Settings.</p>
+        <p className="text-sm text-gray-500">{t('tags.noTagsAvailable')}</p>
       )}
     </div>
   )

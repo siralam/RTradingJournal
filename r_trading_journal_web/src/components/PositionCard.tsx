@@ -1,4 +1,5 @@
 import { memo } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Position, Tag } from '../types'
 import { Card, CardContent } from './ui/card'
 import { Badge } from './ui/badge'
@@ -16,6 +17,8 @@ interface PositionCardProps {
 }
 
 export const PositionCard = memo(function PositionCard({ position, tags, currency, positionCurrency, entryDate, onView }: PositionCardProps) {
+  const { t } = useTranslation()
+
   return (
     <Card
       className="hover:shadow-md transition-shadow cursor-pointer active:scale-[0.99]"
@@ -39,22 +42,22 @@ export const PositionCard = memo(function PositionCard({ position, tags, currenc
               {formatNumberClean(position.totalPnl)}
             </div>
             <div className="text-xs text-muted-foreground">
-              {formatNumberClean(position.percentOfNav, 2)}% of NAV
+              {formatNumberClean(position.percentOfNav, 2)}{t('common.percentOfNav')}
             </div>
           </div>
         </div>
 
         <div className="grid grid-cols-3 gap-3 text-sm">
           <div>
-            <div className="text-muted-foreground text-xs">Qty</div>
+            <div className="text-muted-foreground text-xs">{t('positions.qty')}</div>
             <div className="font-medium">{formatNumberClean(position.units)}</div>
           </div>
           <div>
-            <div className="text-muted-foreground text-xs">Avg Entry</div>
+            <div className="text-muted-foreground text-xs">{t('positions.avgEntry')}</div>
             <div className="font-medium">{formatNumberClean(position.avgEntry)}</div>
           </div>
           <div>
-            <div className="text-muted-foreground text-xs">Current</div>
+            <div className="text-muted-foreground text-xs">{t('positions.current')}</div>
             <div className="font-medium">{formatNumberClean(position.currentPrice)}</div>
           </div>
         </div>

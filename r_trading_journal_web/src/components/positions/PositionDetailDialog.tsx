@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { Position, Tag } from '../../types'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../ui/dialog'
 import { Badge } from '../ui/badge'
@@ -48,6 +49,8 @@ export function PositionDetailDialog({
   isOpen, onOpenChange, position, positionRecord, metadata, tags, currency,
   entryDateTime, transactionCount, onEdit, onDelete, isDeleting,
 }: PositionDetailDialogProps) {
+  const { t } = useTranslation()
+
   if (!position) return null
 
   const exchange = metadata?.exchange || positionRecord?.exchange || ''
@@ -65,7 +68,7 @@ export function PositionDetailDialog({
             <DialogTitle className="text-2xl font-bold">{position.ticker}</DialogTitle>
             <Badge variant="outline">{position.assetType}</Badge>
             <Badge variant={position.isOpen ? 'default' : 'secondary'}>
-              {position.isOpen ? 'Open' : 'Closed'}
+              {position.isOpen ? t('positions.open') : t('positions.closed')}
             </Badge>
           </div>
           <div className="flex items-center gap-4 text-sm text-muted-foreground mt-1">
@@ -97,35 +100,35 @@ export function PositionDetailDialog({
         <Separator />
 
         <div>
-          <h4 className="text-sm font-medium text-muted-foreground mb-3">Position Summary</h4>
+          <h4 className="text-sm font-medium text-muted-foreground mb-3">{t('positions.positionSummary')}</h4>
           <div className="grid grid-cols-3 gap-4">
-            <MetricItem label="Quantity" value={formatNumberClean(position.units)} />
-            <MetricItem label="Avg Entry" value={formatNumberClean(position.avgEntry)} />
-            <MetricItem label="Current Price" value={formatNumberClean(position.currentPrice)} />
-            <MetricItem label="Market Value" value={formatNumberClean(position.marketValue)} />
-            <MetricItem label="% of NAV" value={`${formatNumberClean(position.percentOfNav, 2)}%`} />
-            <MetricItem label="Transactions" value={transactionCount.toString()} />
+            <MetricItem label={t('positions.quantity')} value={formatNumberClean(position.units)} />
+            <MetricItem label={t('positions.avgEntry')} value={formatNumberClean(position.avgEntry)} />
+            <MetricItem label={t('positions.currentPrice')} value={formatNumberClean(position.currentPrice)} />
+            <MetricItem label={t('positions.marketValue')} value={formatNumberClean(position.marketValue)} />
+            <MetricItem label={t('positions.percentNAV')} value={`${formatNumberClean(position.percentOfNav, 2)}%`} />
+            <MetricItem label={t('positions.transactionsLabel')} value={transactionCount.toString()} />
           </div>
         </div>
 
         <Separator />
 
         <div>
-          <h4 className="text-sm font-medium text-muted-foreground mb-3">Performance</h4>
+          <h4 className="text-sm font-medium text-muted-foreground mb-3">{t('positions.performance')}</h4>
           <div className="grid grid-cols-3 gap-4">
             <MetricItem
-              label="Total P&L"
+              label={t('positions.totalPnl')}
               value={formatNumberClean(position.totalPnl)}
               className={position.totalPnl >= 0 ? 'text-green-600' : 'text-red-600'}
               icon={position.totalPnl >= 0 ? <TrendingUp className="w-3.5 h-3.5" /> : <TrendingDown className="w-3.5 h-3.5" />}
             />
             <MetricItem
-              label="Unrealised"
+              label={t('positions.unrealised')}
               value={formatNumberClean(position.unrealisedPnl)}
               className={position.unrealisedPnl >= 0 ? 'text-green-600' : 'text-red-600'}
             />
             <MetricItem
-              label="Realised"
+              label={t('positions.realised')}
               value={formatNumberClean(position.realisedPnl)}
               className={position.realisedPnl >= 0 ? 'text-green-600' : 'text-red-600'}
             />
@@ -135,22 +138,22 @@ export function PositionDetailDialog({
         <Separator />
 
         <div>
-          <h4 className="text-sm font-medium text-muted-foreground mb-3">Risk</h4>
+          <h4 className="text-sm font-medium text-muted-foreground mb-3">{t('positions.risk')}</h4>
           <div className="grid grid-cols-2 gap-4">
             <MetricItem
-              label="Position Size (R)"
+              label={t('positions.positionSizeR')}
               value={position.positionSizeInR !== null ? `${formatNumberClean(position.positionSizeInR, 2)}R` : '-'}
             />
             <MetricItem
-              label="Current Risk (R)"
+              label={t('positions.currentRiskR')}
               value={position.riskInR !== null ? `${formatNumberClean(position.riskInR, 2)}R` : '-'}
             />
             <MetricItem
-              label="Initial Stop Loss"
+              label={t('positions.initialStopLoss')}
               value={initialStopLoss ? formatNumberClean(initialStopLoss) : '-'}
             />
             <MetricItem
-              label="Current Stop Loss"
+              label={t('positions.currentStopLoss')}
               value={currentStopLoss ? formatNumberClean(currentStopLoss) : '-'}
             />
           </div>
@@ -160,12 +163,12 @@ export function PositionDetailDialog({
           <>
             <Separator />
             <div>
-              <h4 className="text-sm font-medium text-muted-foreground mb-3">Dates</h4>
+              <h4 className="text-sm font-medium text-muted-foreground mb-3">{t('positions.dates')}</h4>
               <div className="grid grid-cols-2 gap-4">
                 {entryDateTime && (
-                  <MetricItem label="Entry Date" value={entryDateTime.toLocaleDateString()} />
+                  <MetricItem label={t('positions.entryDate')} value={entryDateTime.toLocaleDateString()} />
                 )}
-                <MetricItem label="Exit Date" value={new Date(exitDate).toLocaleDateString()} />
+                <MetricItem label={t('positions.exitDate')} value={new Date(exitDate).toLocaleDateString()} />
               </div>
             </div>
           </>
@@ -175,7 +178,7 @@ export function PositionDetailDialog({
           <>
             <Separator />
             <div>
-              <h4 className="text-sm font-medium text-muted-foreground mb-2">Remarks</h4>
+              <h4 className="text-sm font-medium text-muted-foreground mb-2">{t('positions.remarks')}</h4>
               <p className="text-sm text-foreground whitespace-pre-wrap">{remarks}</p>
             </div>
           </>
@@ -186,7 +189,7 @@ export function PositionDetailDialog({
         <div className="flex gap-2">
           <Button onClick={onEdit} className="flex-1" variant="outline">
             <Pencil className="w-4 h-4 mr-2" />
-            Edit
+            {t('common.edit')}
           </Button>
           <Button
             onClick={onDelete}
@@ -194,7 +197,7 @@ export function PositionDetailDialog({
             disabled={isDeleting}
           >
             <Trash2 className="w-4 h-4 mr-2" />
-            {isDeleting ? 'Deleting...' : 'Delete'}
+            {isDeleting ? t('common.deleting') : t('common.delete')}
           </Button>
         </div>
       </DialogContent>

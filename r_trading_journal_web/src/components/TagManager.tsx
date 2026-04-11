@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Tag } from '../types'
 import { useCreateTag, useUpdateTag, useDeleteTag } from '../hooks'
 import { useDialog } from './DialogProvider'
@@ -28,6 +29,7 @@ const PRESET_COLORS = [
 ]
 
 export function TagManager({ tags }: TagManagerProps) {
+  const { t } = useTranslation()
   const dialog = useDialog()
   const createTagMutation = useCreateTag()
   const updateTagMutation = useUpdateTag()
@@ -69,26 +71,26 @@ export function TagManager({ tags }: TagManagerProps) {
       resetForm()
     } catch (error) {
       console.error('Error saving tag:', error)
-      dialog.error('Failed to save tag. Please try again.')
+      dialog.error(t('settings.tagSaveFailed'))
     }
   }
 
   const handleDelete = async (id: string) => {
     const confirmed = await dialog.showDialog({
-      title: 'Delete Tag',
-      message: 'Are you sure you want to delete this tag? It will be removed from all positions and transactions.',
+      title: t('settings.deleteTagTitle'),
+      message: t('settings.deleteTagMessage'),
       icon: 'warning',
-      primaryButton: { label: 'Delete', variant: 'destructive' },
+      primaryButton: { label: t('common.delete'), variant: 'destructive' },
       showCancel: true
     })
-    
+
     if (!confirmed) return
 
     try {
       await deleteTagMutation.mutateAsync(id)
     } catch (error) {
       console.error('Error deleting tag:', error)
-      dialog.error('Failed to delete tag. Please try again.')
+      dialog.error(t('settings.tagDeleteFailed'))
     }
   }
 
@@ -97,29 +99,29 @@ export function TagManager({ tags }: TagManagerProps) {
       <CardHeader>
         <div className="flex justify-between items-center">
           <div>
-            <CardTitle>Tag Management</CardTitle>
-            <CardDescription>Create and manage custom tags for portfolio segmentation</CardDescription>
+            <CardTitle>{t('settings.tagManagement')}</CardTitle>
+            <CardDescription>{t('settings.tagManagementDescription')}</CardDescription>
           </div>
           <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
             <DialogTrigger asChild>
               <Button onClick={() => handleOpenDialog()} className="bg-primary hover:bg-primary/90">
                 <Plus className="w-4 h-4 mr-2" />
-                Create Tag
+                {t('settings.createTag')}
               </Button>
             </DialogTrigger>
             <DialogContent>
               <DialogHeader>
-                <DialogTitle>{editingTag ? 'Edit Tag' : 'Create Tag'}</DialogTitle>
+                <DialogTitle>{editingTag ? t('settings.editTag') : t('settings.createTag')}</DialogTitle>
                 <DialogDescription>
-                  {editingTag ? 'Update tag details' : 'Define a new tag for organizing your positions'}
+                  {editingTag ? t('settings.tagUpdateDescription') : t('settings.tagCreateDescription')}
                 </DialogDescription>
               </DialogHeader>
               <form onSubmit={handleSubmit} className="space-y-4">
                 <div className="space-y-2">
-                  <Label htmlFor="name">Tag Name</Label>
+                  <Label htmlFor="name">{t('settings.tagName')}</Label>
                   <Input
                     id="name"
-                    placeholder="e.g., Growth, Value, Tech"
+                    placeholder={t('settings.tagNamePlaceholder')}
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     required
@@ -127,7 +129,7 @@ export function TagManager({ tags }: TagManagerProps) {
                 </div>
 
                 <div className="space-y-2">
-                  <Label>Color</Label>
+                  <Label>{t('settings.tagColor')}</Label>
                   <div className="grid grid-cols-5 gap-2">
                     {PRESET_COLORS.map(presetColor => (
                       <button
@@ -142,7 +144,7 @@ export function TagManager({ tags }: TagManagerProps) {
                     ))}
                   </div>
                   <div className="flex items-center gap-2 mt-2">
-                    <Label htmlFor="customColor" className="text-sm">Custom:</Label>
+                    <Label htmlFor="customColor" className="text-sm">{t('settings.tagColorCustom')}</Label>
                     <input
                       id="customColor"
                       type="color"
@@ -154,27 +156,27 @@ export function TagManager({ tags }: TagManagerProps) {
                 </div>
 
                 <div className="space-y-2">
-                  <Label>Preview</Label>
+                  <Label>{t('settings.tagPreview')}</Label>
                   <div className="flex items-center gap-2">
                     <Badge
                       style={{ backgroundColor: color }}
                       className="text-white"
                     >
-                      {name || 'Tag Name'}
+                      {name || t('settings.tagNameDefault')}
                     </Badge>
                   </div>
                 </div>
 
                 <div className="flex gap-2 pt-4">
                   <Button type="submit" className="flex-1 bg-primary hover:bg-primary/90" disabled={isSubmitting}>
-                    {isSubmitting ? 'Saving...' : editingTag ? 'Update' : 'Create'}
+                    {isSubmitting ? t('common.saving') : editingTag ? t('common.update') : t('common.create')}
                   </Button>
                   <Button
                     type="button"
                     variant="outline"
                     onClick={() => setIsDialogOpen(false)}
                   >
-                    Cancel
+                    {t('common.cancel')}
                   </Button>
                 </div>
               </form>
@@ -198,7 +200,7 @@ export function TagManager({ tags }: TagManagerProps) {
                   <div>
                     <div>{tag.name}</div>
                     <div className="text-xs text-gray-500">
-                      Created {new Date(tag.createdAt).toLocaleDateString()}
+                      {t('settings.tagCreatedDate', { date: new Date(tag.createdAt).toLocaleDateString() })}
                     </div>
                   </div>
                 </div>
@@ -224,8 +226,8 @@ export function TagManager({ tags }: TagManagerProps) {
         ) : (
           <div className="text-center py-12 text-gray-500">
             <TagIcon className="w-12 h-12 mx-auto mb-3 opacity-30" />
-            <p>No tags created yet</p>
-            <p className="text-sm mt-1">Create tags to organize and analyze your portfolio by strategy</p>
+            <p>{t('settings.noTagsCreated')}</p>
+            <p className="text-sm mt-1">{t('settings.noTagsCreatedDescription')}</p>
           </div>
         )}
       </CardContent>

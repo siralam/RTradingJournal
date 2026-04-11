@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Cashflow, Tag } from '../../types'
 import { useAddCashflow, useUpdateCashflow } from '../../hooks'
 import { useDialog } from '../DialogProvider'
@@ -29,6 +30,7 @@ export function CashflowFormDialog({
   currency,
   onAddSuccess
 }: CashflowFormDialogProps) {
+  const { t } = useTranslation()
   const dialog = useDialog()
   const addMutation = useAddCashflow()
   const updateMutation = useUpdateCashflow()
@@ -70,9 +72,9 @@ export function CashflowFormDialog({
 
   const isFormValid = () => {
     return (
-      cashflowDateTime && 
-      type && 
-      amount && 
+      cashflowDateTime &&
+      type &&
+      amount &&
       parseFloat(amount) > 0 &&
       cashflowCurrency
     )
@@ -81,9 +83,9 @@ export function CashflowFormDialog({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!isFormValid()) return
-    
+
     if (!cashflowDateTime) {
-      dialog.error('Please select a date and time', 'Validation Error')
+      dialog.error(t('cashflows.selectStartDateError'), t('common.error'))
       return
     }
 
@@ -107,7 +109,7 @@ export function CashflowFormDialog({
       onOpenChange(false)
     } catch (error) {
       console.error('Error saving cashflow:', error)
-      dialog.error('Failed to save cashflow. Please try again.')
+      dialog.error(t('cashflows.saveFailed'))
     }
   }
 
@@ -115,32 +117,32 @@ export function CashflowFormDialog({
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{editingCashflow ? 'Edit Cashflow' : 'Add Cashflow'}</DialogTitle>
+          <DialogTitle>{editingCashflow ? t('cashflows.editTitle') : t('cashflows.addTitle')}</DialogTitle>
           <DialogDescription>
-            {editingCashflow ? 'Update cashflow details' : 'Record a deposit, withdrawal, or other cashflow'}
+            {editingCashflow ? t('cashflows.editDescription') : t('cashflows.addDescription')}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-6">
           <div className="space-y-2">
             <Label htmlFor="type">
-              Type <span className="text-red-500">*</span>
+              {t('common.type')} <span className="text-red-500">*</span>
             </Label>
             <Select value={type} onValueChange={(v) => setType(v as 'DEPOSIT' | 'WITHDRAWAL' | 'COST' | 'PROFIT')}>
               <SelectTrigger id="type">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="DEPOSIT">Deposit</SelectItem>
-                <SelectItem value="WITHDRAWAL">Withdrawal</SelectItem>
-                <SelectItem value="PROFIT">Profit (Inflow)</SelectItem>
-                <SelectItem value="COST">Cost (Outflow)</SelectItem>
+                <SelectItem value="DEPOSIT">{t('cashflows.deposit')}</SelectItem>
+                <SelectItem value="WITHDRAWAL">{t('cashflows.withdrawal')}</SelectItem>
+                <SelectItem value="PROFIT">{t('cashflows.profit')}</SelectItem>
+                <SelectItem value="COST">{t('cashflows.cost')}</SelectItem>
               </SelectContent>
             </Select>
           </div>
 
           <div className="space-y-2">
             <Label>
-              Date & Time <span className="text-red-500">*</span>
+              {t('common.dateTime')} <span className="text-red-500">*</span>
             </Label>
             <DateTimePicker
               value={cashflowDateTime}
@@ -151,7 +153,7 @@ export function CashflowFormDialog({
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label htmlFor="amount">
-                Amount <span className="text-red-500">*</span>
+                {t('common.amount')} <span className="text-red-500">*</span>
               </Label>
               <Input
                 id="amount"
@@ -164,7 +166,7 @@ export function CashflowFormDialog({
             </div>
             <div className="space-y-2">
               <Label htmlFor="currency">
-                Currency <span className="text-red-500">*</span>
+                {t('common.currency')} <span className="text-red-500">*</span>
               </Label>
               <CurrencySelect
                 id="currency"
@@ -175,12 +177,12 @@ export function CashflowFormDialog({
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="remarks">Remarks (Optional)</Label>
+            <Label htmlFor="remarks">{t('common.remarksOptional')}</Label>
             <Textarea
               id="remarks"
               value={remarks}
               onChange={(e) => setRemarks(e.target.value)}
-              placeholder="Add any notes about this cashflow..."
+              placeholder={t('cashflows.remarksPlaceholder')}
               rows={3}
             />
           </div>
@@ -192,19 +194,19 @@ export function CashflowFormDialog({
           />
 
           <div className="flex gap-2">
-            <Button 
-              type="submit" 
+            <Button
+              type="submit"
               className="flex-1 bg-primary hover:bg-primary/90"
               disabled={!isFormValid() || isSubmitting}
             >
-              {isSubmitting ? 'Saving...' : (editingCashflow ? 'Update' : 'Add')}
+              {isSubmitting ? t('common.saving') : (editingCashflow ? t('common.update') : t('common.add'))}
             </Button>
-            <Button 
-              type="button" 
-              variant="outline" 
+            <Button
+              type="button"
+              variant="outline"
               onClick={() => onOpenChange(false)}
             >
-              Cancel
+              {t('common.cancel')}
             </Button>
           </div>
         </form>

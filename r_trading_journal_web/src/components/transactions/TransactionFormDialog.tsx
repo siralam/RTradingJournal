@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Transaction, Tag, Position } from '../../types'
 import { useAddTransaction, useUpdateTransaction } from '../../hooks'
 import { useDialog } from '../DialogProvider'
@@ -24,6 +25,7 @@ export function TransactionFormDialog({
   isOpen, onOpenChange, positions, tags,
   editingTransaction, onAddSuccess,
 }: TransactionFormDialogProps) {
+  const { t } = useTranslation()
   const dialog = useDialog()
   const addMutation = useAddTransaction()
   const updateMutation = useUpdateTransaction()
@@ -88,7 +90,7 @@ export function TransactionFormDialog({
     if (!isFormValid()) return
 
     if (!transactionDateTime) {
-      dialog.error('Please select transaction date and time', 'Validation Error')
+      dialog.error(t('transactions.selectDateTimeError'), t('common.error'))
       return
     }
 
@@ -127,7 +129,7 @@ export function TransactionFormDialog({
       resetForm()
     } catch (error) {
       console.error('Error saving transaction:', error)
-      dialog.error('Failed to save transaction. Please try again.')
+      dialog.error(t('transactions.saveFailed'))
     }
   }
 
@@ -135,46 +137,46 @@ export function TransactionFormDialog({
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{editingTransaction ? 'Edit Transaction' : 'Add Transaction'}</DialogTitle>
+          <DialogTitle>{editingTransaction ? t('transactions.editTitle') : t('transactions.addTitle')}</DialogTitle>
           <DialogDescription>
-            {editingTransaction ? 'Update transaction details' : 'Log a trade or dividend for an existing position'}
+            {editingTransaction ? t('transactions.editDescription') : t('transactions.addDescription')}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="type">
-              Type <span className="text-red-500">*</span>
+              {t('common.type')} <span className="text-red-500">*</span>
             </Label>
             <Select value={type} onValueChange={(v) => setType(v as 'BUY' | 'SELL' | 'DIVIDEND' | 'OTHERS')}>
               <SelectTrigger id="type">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="BUY">Buy</SelectItem>
-                <SelectItem value="SELL">Sell</SelectItem>
-                <SelectItem value="DIVIDEND">Dividend</SelectItem>
-                <SelectItem value="OTHERS">Others</SelectItem>
+                <SelectItem value="BUY">{t('transactions.buy')}</SelectItem>
+                <SelectItem value="SELL">{t('transactions.sell')}</SelectItem>
+                <SelectItem value="DIVIDEND">{t('transactions.dividend')}</SelectItem>
+                <SelectItem value="OTHERS">{t('transactions.others')}</SelectItem>
               </SelectContent>
             </Select>
           </div>
 
           <div className="space-y-2">
             <Label htmlFor="position">
-              Existing Position <span className="text-red-500">*</span>
+              {t('transactions.existingPosition')} <span className="text-red-500">*</span>
             </Label>
             <Select value={selectedPosition} onValueChange={setSelectedPosition}>
               <SelectTrigger id="position">
-                <SelectValue placeholder="Select a position" />
+                <SelectValue placeholder={t('transactions.selectPosition')} />
               </SelectTrigger>
               <SelectContent>
                 {positions.length === 0 ? (
                   <div className="px-2 py-6 text-center text-sm text-gray-500">
-                    No positions available
+                    {t('transactions.noPositionsAvailable')}
                   </div>
                 ) : (
                   positions.map((pos) => (
                     <SelectItem key={pos.ticker} value={pos.ticker}>
-                      {pos.ticker} ({pos.assetType}){!pos.isOpen && ' - Closed'}
+                      {pos.ticker} ({pos.assetType}){!pos.isOpen && t('transactions.closed')}
                     </SelectItem>
                   ))
                 )}
@@ -186,7 +188,7 @@ export function TransactionFormDialog({
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="quantity">
-                  Quantity <span className="text-red-500">*</span>
+                  {t('transactions.quantity')} <span className="text-red-500">*</span>
                 </Label>
                 <Input
                   id="quantity"
@@ -199,7 +201,7 @@ export function TransactionFormDialog({
               </div>
               <div className="space-y-2">
                 <Label htmlFor="price">
-                  Price <span className="text-red-500">*</span>
+                  {t('transactions.price')} <span className="text-red-500">*</span>
                 </Label>
                 <Input
                   id="price"
@@ -216,7 +218,7 @@ export function TransactionFormDialog({
           {type === 'DIVIDEND' && (
             <div className="space-y-2">
               <Label htmlFor="dividendAmount">
-                Amount <span className="text-red-500">*</span>
+                {t('common.amount')} <span className="text-red-500">*</span>
               </Label>
               <Input
                 id="dividendAmount"
@@ -232,7 +234,7 @@ export function TransactionFormDialog({
           {type === 'OTHERS' && (
             <div className="space-y-2">
               <Label htmlFor="othersAmount">
-                Amount <span className="text-red-500">*</span>
+                {t('common.amount')} <span className="text-red-500">*</span>
               </Label>
               <Input
                 id="othersAmount"
@@ -243,14 +245,14 @@ export function TransactionFormDialog({
                 onChange={(e) => setPrice(e.target.value)}
               />
               <p className="text-xs text-gray-500">
-                Enter positive for gains, negative for costs
+                {t('transactions.othersHint')}
               </p>
             </div>
           )}
 
           <div className="space-y-2">
             <Label>
-              Date & Time <span className="text-red-500">*</span>
+              {t('common.dateTime')} <span className="text-red-500">*</span>
             </Label>
             <DateTimePicker
               value={transactionDateTime}
@@ -260,7 +262,7 @@ export function TransactionFormDialog({
 
           {(type === 'BUY' || type === 'SELL') && (
             <div className="space-y-2">
-              <Label htmlFor="fees">Transaction Fees</Label>
+              <Label htmlFor="fees">{t('transactions.fees')}</Label>
               <Input
                 id="fees"
                 type="number"
@@ -273,12 +275,12 @@ export function TransactionFormDialog({
           )}
 
           <div className="space-y-2">
-            <Label htmlFor="remarks">Remarks</Label>
+            <Label htmlFor="remarks">{t('positions.remarks')}</Label>
             <Textarea
               id="remarks"
               value={remarks}
               onChange={(e) => setRemarks(e.target.value)}
-              placeholder="Optional notes about this transaction..."
+              placeholder={t('transactions.remarksPlaceholder')}
               rows={2}
             />
           </div>
@@ -291,14 +293,14 @@ export function TransactionFormDialog({
 
           <div className="flex gap-2 pt-4">
             <Button type="submit" className="flex-1 bg-primary hover:bg-primary/90" disabled={isSubmitting || !isFormValid()}>
-              {isSubmitting ? 'Saving...' : editingTransaction ? 'Update' : 'Add Transaction'}
+              {isSubmitting ? t('common.saving') : editingTransaction ? t('common.update') : t('transactions.addTitle')}
             </Button>
             <Button
               type="button"
               variant="outline"
               onClick={() => onOpenChange(false)}
             >
-              Cancel
+              {t('common.cancel')}
             </Button>
           </div>
         </form>

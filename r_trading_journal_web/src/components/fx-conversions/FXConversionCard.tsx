@@ -1,4 +1,5 @@
 import { memo } from 'react'
+import { useTranslation } from 'react-i18next'
 import { FXConversion, Tag } from '../../types'
 import { Card, CardContent } from '../ui/card'
 import { Badge } from '../ui/badge'
@@ -16,6 +17,8 @@ interface FXConversionCardProps {
 }
 
 export const FXConversionCard = memo(function FXConversionCard({ fxConversion, tags, onEdit, onDelete }: FXConversionCardProps) {
+  const { t } = useTranslation()
+
   return (
     <Card className="border">
       <CardContent className="pt-4 space-y-3">
@@ -45,18 +48,18 @@ export const FXConversionCard = memo(function FXConversionCard({ fxConversion, t
             </Button>
           </div>
         </div>
-        
+
         {fxConversion.tags && fxConversion.tags.length > 0 && (
           <div className="mb-3">
-            <TagDisplay 
-              tags={tags} 
+            <TagDisplay
+              tags={tags}
               selectedTagIds={fxConversion.tags}
               maxVisible={6}
               size="sm"
             />
           </div>
         )}
-        
+
         <div className="space-y-2">
           <div className="flex items-center justify-between">
             <div className="text-red-600">
@@ -67,21 +70,21 @@ export const FXConversionCard = memo(function FXConversionCard({ fxConversion, t
               +{formatNumberClean(fxConversion.toAmount)} {fxConversion.toCurrency}
             </div>
           </div>
-          
+
           {fxConversion.transactionCost > 0 && (
             <div className="text-sm text-gray-600">
-              Cost: {formatNumberClean(fxConversion.transactionCost)} {fxConversion.transactionCostCurrency}
+              {t('fxConversions.costLabel', { amount: formatNumberClean(fxConversion.transactionCost), currency: fxConversion.transactionCostCurrency })}
             </div>
           )}
         </div>
-        
+
         {fxConversion.recurringFXConversionId && (
           <Badge variant="outline" className="text-xs">
             <Repeat className="w-3 h-3 mr-1" />
-            Recurring
+            {t('common.recurring')}
           </Badge>
         )}
-        
+
         {fxConversion.remarks && (
           <div className="text-sm text-gray-600 pt-2 border-t"> {fxConversion.remarks}</div>
         )}

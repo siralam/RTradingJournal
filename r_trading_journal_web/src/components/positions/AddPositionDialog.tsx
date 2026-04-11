@@ -1,4 +1,5 @@
 import { useState, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Tag } from '../../types'
 import { useCreatePosition, useAddTransaction } from '../../hooks'
 import { useDialog } from '../DialogProvider'
@@ -22,6 +23,7 @@ interface AddPositionDialogProps {
 }
 
 export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPercentage }: AddPositionDialogProps) {
+  const { t } = useTranslation()
   const dialog = useDialog()
   const createPositionMutation = useCreatePosition()
   const addTransactionMutation = useAddTransaction()
@@ -95,23 +97,23 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
 
   const handleAddPosition = async () => {
     if (!ticker.trim()) {
-      dialog.error('Please enter a ticker symbol', 'Validation Error')
+      dialog.error(t('positions.enterTicker'), t('positions.validationError'))
       return
     }
     if (assetType === 'STOCK' && !exchange.trim()) {
-      dialog.error('Please enter an exchange', 'Validation Error')
+      dialog.error(t('positions.enterExchange'), t('positions.validationError'))
       return
     }
     if (!quantity || parseFloat(quantity) <= 0) {
-      dialog.error('Please enter a valid quantity', 'Validation Error')
+      dialog.error(t('positions.enterQuantity'), t('positions.validationError'))
       return
     }
     if (!price || parseFloat(price) <= 0) {
-      dialog.error('Please enter a valid price', 'Validation Error')
+      dialog.error(t('positions.enterPrice'), t('positions.validationError'))
       return
     }
     if (!entryDateTime) {
-      dialog.error('Please select entry date and time', 'Validation Error')
+      dialog.error(t('positions.selectEntryDateTime'), t('positions.validationError'))
       return
     }
 
@@ -154,7 +156,7 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
       resetForm()
     } catch (error) {
       console.error('Error adding position:', error)
-      dialog.error('Failed to add position. Please try again.')
+      dialog.error(t('positions.addFailed'))
     }
   }
 
@@ -162,20 +164,20 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Add New Position</DialogTitle>
-          <DialogDescription>Enter position details and first transaction</DialogDescription>
+          <DialogTitle>{t('positions.addNewTitle')}</DialogTitle>
+          <DialogDescription>{t('positions.addNewDescription')}</DialogDescription>
         </DialogHeader>
         <div className="space-y-6">
           <div className="space-y-4">
-            <h3 className="font-medium text-gray-900">Position Details</h3>
+            <h3 className="font-medium text-gray-900">{t('positions.positionDetails')}</h3>
 
             <div className="space-y-2">
               <Label htmlFor="ticker">
-                Symbol <span className="text-red-600">*</span>
+                {t('positions.symbol')} <span className="text-red-600">*</span>
               </Label>
               <Input
                 id="ticker"
-                placeholder="e.g. QQQ, AAPL, BTC"
+                placeholder={t('positions.symbolPlaceholder')}
                 value={ticker}
                 onChange={(e) => setTicker(e.target.value)}
                 onBlur={handleTickerBlur}
@@ -185,15 +187,15 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
 
             <div className="space-y-2">
               <Label htmlFor="assetType">
-                Asset Type <span className="text-red-600">*</span>
+                {t('positions.assetType')} <span className="text-red-600">*</span>
               </Label>
               <Select value={assetType} onValueChange={handleAssetTypeChange}>
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="STOCK">Stock</SelectItem>
-                  <SelectItem value="CRYPTO">Cryptocurrency</SelectItem>
+                  <SelectItem value="STOCK">{t('positions.stock')}</SelectItem>
+                  <SelectItem value="CRYPTO">{t('positions.crypto')}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -201,24 +203,24 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
             {assetType === 'STOCK' && (
               <div className="space-y-2">
                 <Label htmlFor="exchange">
-                  Exchange <span className="text-red-600">*</span>
+                  {t('positions.exchange')} <span className="text-red-600">*</span>
                 </Label>
                 <Input
                   id="exchange"
-                  placeholder="e.g. NASDAQ, NYSE"
+                  placeholder={t('positions.exchangePlaceholder')}
                   value={exchange}
                   onChange={(e) => setExchange(e.target.value)}
                   disabled={isDetectingExchange}
                 />
                 {isDetectingExchange && (
-                  <p className="text-xs text-gray-500">Detecting exchange...</p>
+                  <p className="text-xs text-gray-500">{t('positions.detectingExchange')}</p>
                 )}
               </div>
             )}
 
             <div className="space-y-2">
               <Label htmlFor="positionCurrency">
-                Currency <span className="text-red-600">*</span>
+                {t('common.currency')} <span className="text-red-600">*</span>
               </Label>
               <CurrencySelect
                 id="positionCurrency"
@@ -226,13 +228,13 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
                 onValueChange={setPositionCurrency}
               />
               <p className="text-xs text-gray-500">
-                Currency the asset is priced in
+                {t('positions.currencyNote')}
               </p>
             </div>
 
             <div className="space-y-2">
               <Label>
-                Entry Date & Time <span className="text-red-600">*</span>
+                {t('positions.entryDateTime')} <span className="text-red-600">*</span>
               </Label>
               <DateTimePicker
                 value={entryDateTime}
@@ -241,7 +243,7 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="stopLossPrice">Stop Loss Price</Label>
+              <Label htmlFor="stopLossPrice">{t('positions.stopLossPrice')}</Label>
               <Input
                 id="stopLossPrice"
                 type="number"
@@ -251,7 +253,7 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
                 onChange={(e) => setStopLossPrice(e.target.value)}
               />
               <p className="text-xs text-gray-500">
-                Used to calculate risk in R units. R = {rPercentage}% of NAV
+                {t('positions.stopLossHint', { percentage: rPercentage })}
               </p>
             </div>
 
@@ -263,11 +265,11 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
           </div>
 
           <div className="space-y-4 pt-4 border-t">
-            <h3 className="font-medium text-gray-900">First Transaction</h3>
+            <h3 className="font-medium text-gray-900">{t('positions.firstTransaction')}</h3>
 
             <div className="space-y-2">
               <Label htmlFor="quantity">
-                Quantity <span className="text-red-600">*</span>
+                {t('common.quantity')} <span className="text-red-600">*</span>
               </Label>
               <Input
                 id="quantity"
@@ -281,7 +283,7 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
 
             <div className="space-y-2">
               <Label htmlFor="price">
-                Price <span className="text-red-600">*</span>
+                {t('transactions.price')} <span className="text-red-600">*</span>
               </Label>
               <Input
                 id="price"
@@ -294,7 +296,7 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="transactionCost">Transaction Cost</Label>
+              <Label htmlFor="transactionCost">{t('common.transactionCost')}</Label>
               <Input
                 id="transactionCost"
                 type="number"
@@ -304,18 +306,17 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
                 onChange={(e) => setTransactionCost(e.target.value)}
               />
               <p className="text-xs text-gray-500">
-                Fees and commissions
+                {t('positions.transactionCostHint')}
               </p>
             </div>
 
-
             <div className="space-y-2">
-              <Label htmlFor="positionRemarks">Remarks</Label>
+              <Label htmlFor="positionRemarks">{t('positions.remarks')}</Label>
               <Textarea
                 id="positionRemarks"
                 value={positionRemarks}
                 onChange={(e) => setPositionRemarks(e.target.value)}
-                placeholder="Optional notes about this position..."
+                placeholder={t('positions.remarksPlaceholder')}
                 rows={3}
               />
             </div>
@@ -323,13 +324,13 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
 
           <div className="flex gap-2 pt-4">
             <Button onClick={handleAddPosition} className="flex-1 bg-primary hover:bg-primary/90" disabled={isSubmitting}>
-              {isSubmitting ? 'Adding...' : 'Add Position'}
+              {isSubmitting ? t('positions.adding') : t('actions.addPosition')}
             </Button>
             <Button variant="outline" onClick={() => {
               onOpenChange(false)
               resetForm()
             }}>
-              Cancel
+              {t('common.cancel')}
             </Button>
           </div>
         </div>

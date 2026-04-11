@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Transaction, Tag, Position } from '../../types'
 import { useTransactionsPaginated, useDeleteTransaction, useBulkDeleteTransactions } from '../../hooks'
 import { useDialog } from '../DialogProvider'
@@ -25,6 +26,7 @@ interface TransactionManagerProps {
 }
 
 export function TransactionManager({ transactions, positions, tags, currency, openAddDialog = false, onAddDialogClose, isLoading = false }: TransactionManagerProps) {
+  const { t } = useTranslation()
   const dialog = useDialog()
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null)
@@ -59,10 +61,10 @@ export function TransactionManager({ transactions, positions, tags, currency, op
 
   const handleDelete = async (id: string) => {
     const confirmed = await dialog.showDialog({
-      title: 'Delete Transaction',
-      message: 'Are you sure you want to delete this transaction? This action cannot be undone.',
+      title: t('transactions.deleteTitle'),
+      message: t('transactions.deleteMessage'),
       icon: 'delete',
-      primaryButton: { label: 'Delete', variant: 'destructive' },
+      primaryButton: { label: t('common.delete'), variant: 'destructive' },
       showCancel: true
     })
 
@@ -72,16 +74,16 @@ export function TransactionManager({ transactions, positions, tags, currency, op
       await deleteMutation.mutateAsync(id)
     } catch (error) {
       console.error('Error deleting transaction:', error)
-      dialog.error('Failed to delete transaction. Please try again.')
+      dialog.error(t('transactions.deleteFailed'))
     }
   }
 
   const handleBulkDelete = async () => {
     const confirmed = await dialog.showDialog({
-      title: 'Delete Transactions',
-      message: 'Are you sure you want to delete the selected transactions? This action cannot be undone.',
+      title: t('transactions.bulkDeleteTitle'),
+      message: t('transactions.bulkDeleteMessage'),
       icon: 'delete',
-      primaryButton: { label: 'Delete', variant: 'destructive' },
+      primaryButton: { label: t('common.delete'), variant: 'destructive' },
       showCancel: true
     })
 
@@ -92,7 +94,7 @@ export function TransactionManager({ transactions, positions, tags, currency, op
       setSelectedIds(new Set())
     } catch (error) {
       console.error('Error deleting transactions:', error)
-      dialog.error('Failed to delete transactions. Please try again.')
+      dialog.error(t('transactions.bulkDeleteFailed'))
     }
   }
 
@@ -111,12 +113,12 @@ export function TransactionManager({ transactions, positions, tags, currency, op
     <div className="space-y-4 md:space-y-6">
       <div className="hidden md:flex justify-between items-center">
         <div>
-          <h2 className="text-gray-900 text-2xl">Transactions</h2>
-          <p className="text-gray-600 mt-1 text-sm">Log all trades and dividends for your positions</p>
+          <h2 className="text-gray-900 text-2xl">{t('transactions.title')}</h2>
+          <p className="text-gray-600 mt-1 text-sm">{t('transactions.description')}</p>
         </div>
         <Button onClick={() => handleOpenDialog()} className="bg-primary hover:bg-primary/90 hidden md:flex">
           <Plus className="w-4 h-4 mr-2" />
-          Add Transaction
+          {t('actions.addTransaction')}
         </Button>
       </div>
 
@@ -131,7 +133,7 @@ export function TransactionManager({ transactions, positions, tags, currency, op
 
       <Card>
         <CardHeader>
-          <CardTitle>Transaction History ({totalItems})</CardTitle>
+          <CardTitle>{t('transactions.historyTitle', { count: totalItems })}</CardTitle>
         </CardHeader>
         <CardContent>
           <div className="flex gap-2 mb-4">
@@ -139,7 +141,7 @@ export function TransactionManager({ transactions, positions, tags, currency, op
               <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
               <Input
                 type="text"
-                placeholder="Search by ticker, remarks, or type..."
+                placeholder={t('transactions.searchPlaceholder')}
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
                 onKeyPress={(e) => e.key === 'Enter' && handleSearch()}
@@ -155,13 +157,13 @@ export function TransactionManager({ transactions, positions, tags, currency, op
               )}
             </div>
             <Button onClick={handleSearch} disabled={isPaginationLoading}>
-              Search
+              {t('common.search')}
             </Button>
           </div>
 
           {searchQuery && (
             <div className="mb-4 text-sm text-gray-600">
-              Showing results for: <span className="font-medium">"{searchQuery}"</span>
+              {t('common.showingResultsFor')} <span className="font-medium">"{searchQuery}"</span>
             </div>
           )}
 
@@ -208,8 +210,8 @@ export function TransactionManager({ transactions, positions, tags, currency, op
           ) : (
             <EmptyState
               icon={ArrowLeftRight}
-              title="No transactions yet"
-              description="Transactions track buy/sell trades, dividends, and other position activities. Add a position first, then log transactions for it."
+              title={t('transactions.noTransactions')}
+              description={t('transactions.noTransactionsDescription')}
             />
           )}
         </CardContent>

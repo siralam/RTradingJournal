@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { BulkActionBar } from '../BulkActionBar'
 
 interface PositionBulkActionsProps {
@@ -8,10 +9,11 @@ interface PositionBulkActionsProps {
 }
 
 export function PositionBulkActions({ selectedCount, onClear, onDelete, isDeleting }: PositionBulkActionsProps) {
+  const { t } = useTranslation()
   return (
     <BulkActionBar
       selectedCount={selectedCount}
-      itemLabel="position"
+      selectionText={t('positions.selectedCount', { count: selectedCount })}
       onClear={onClear}
       onDelete={onDelete}
       isDeleting={isDeleting}

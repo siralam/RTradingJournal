@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Tag } from '../../types'
 import { useAddRecurringFXConversion, useUpdateRecurringFXConversion } from '../../hooks'
 import { useDialog } from '../DialogProvider'
@@ -28,6 +29,7 @@ export function RecurringFXConversionFormDialog({
   tags,
   currency,
 }: RecurringFXConversionFormDialogProps) {
+  const { t } = useTranslation()
   const dialog = useDialog()
   const addMutation = useAddRecurringFXConversion()
   const updateMutation = useUpdateRecurringFXConversion()
@@ -104,9 +106,9 @@ export function RecurringFXConversionFormDialog({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!isFormValid()) return
-    
+
     if (!startDate) {
-      dialog.error('Please select a start date', 'Validation Error')
+      dialog.error(t('fxConversions.selectStartDateError'), t('common.error'))
       return
     }
 
@@ -137,7 +139,7 @@ export function RecurringFXConversionFormDialog({
       onOpenChange(false)
     } catch (error) {
       console.error('Error saving recurring FX conversion:', error)
-      dialog.error('Failed to save recurring FX conversion. Please try again.')
+      dialog.error(t('fxConversions.savingRecurringFailed'))
     }
   }
 
@@ -145,17 +147,17 @@ export function RecurringFXConversionFormDialog({
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto max-w-2xl">
         <DialogHeader>
-          <DialogTitle>{editingRecurring ? 'Edit Recurring FX Conversion' : 'Add Recurring FX Conversion'}</DialogTitle>
+          <DialogTitle>{editingRecurring ? t('fxConversions.editRecurringTitle') : t('fxConversions.addRecurringTitle')}</DialogTitle>
           <DialogDescription>
-            Set up an FX conversion that repeats automatically
+            {t('fxConversions.recurringSetupDescription')}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-6">
           <div className="space-y-4 p-4 border rounded-lg">
-            <Label className="text-base">From</Label>
+            <Label className="text-base">{t('common.from')}</Label>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label htmlFor="rec-fromAmount">Amount</Label>
+                <Label htmlFor="rec-fromAmount">{t('common.amount')}</Label>
                 <Input
                   id="rec-fromAmount"
                   type="number"
@@ -166,7 +168,7 @@ export function RecurringFXConversionFormDialog({
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="rec-fromCurrency">Currency</Label>
+                <Label htmlFor="rec-fromCurrency">{t('common.currency')}</Label>
                 <CurrencySelect
                   id="rec-fromCurrency"
                   value={fromCurrency}
@@ -181,10 +183,10 @@ export function RecurringFXConversionFormDialog({
           </div>
 
           <div className="space-y-4 p-4 border rounded-lg">
-            <Label className="text-base">To</Label>
+            <Label className="text-base">{t('common.to')}</Label>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label htmlFor="rec-toAmount">Amount</Label>
+                <Label htmlFor="rec-toAmount">{t('common.amount')}</Label>
                 <Input
                   id="rec-toAmount"
                   type="number"
@@ -195,7 +197,7 @@ export function RecurringFXConversionFormDialog({
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="rec-toCurrency">Currency</Label>
+                <Label htmlFor="rec-toCurrency">{t('common.currency')}</Label>
                 <CurrencySelect
                   id="rec-toCurrency"
                   value={toCurrency}
@@ -206,10 +208,10 @@ export function RecurringFXConversionFormDialog({
           </div>
 
           <div className="space-y-4 p-4 border rounded-lg bg-gray-50">
-            <Label className="text-base">Transaction Cost</Label>
+            <Label className="text-base">{t('fxConversions.transactionCost')}</Label>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label htmlFor="rec-transactionCost">Amount</Label>
+                <Label htmlFor="rec-transactionCost">{t('common.amount')}</Label>
                 <Input
                   id="rec-transactionCost"
                   type="number"
@@ -220,7 +222,7 @@ export function RecurringFXConversionFormDialog({
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="rec-transactionCostCurrency">Currency</Label>
+                <Label htmlFor="rec-transactionCostCurrency">{t('common.currency')}</Label>
                 <CurrencySelect
                   id="rec-transactionCostCurrency"
                   value={transactionCostCurrency}
@@ -231,7 +233,7 @@ export function RecurringFXConversionFormDialog({
           </div>
 
           <div className="space-y-2">
-            <Label>Start Date</Label>
+            <Label>{t('recurring.startDate')}</Label>
             <DateTimePicker
               value={startDate}
               onChange={(newValue) => setStartDate(newValue)}
@@ -240,22 +242,22 @@ export function RecurringFXConversionFormDialog({
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label htmlFor="rec-frequency">Frequency</Label>
+              <Label htmlFor="rec-frequency">{t('recurring.frequency')}</Label>
               <Select value={frequency} onValueChange={(value: any) => setFrequency(value)}>
                 <SelectTrigger id="rec-frequency">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="DAILY">Daily</SelectItem>
-                  <SelectItem value="WEEKLY">Weekly</SelectItem>
-                  <SelectItem value="MONTHLY">Monthly</SelectItem>
-                  <SelectItem value="YEARLY">Yearly</SelectItem>
+                  <SelectItem value="DAILY">{t('recurring.daily')}</SelectItem>
+                  <SelectItem value="WEEKLY">{t('recurring.weekly')}</SelectItem>
+                  <SelectItem value="MONTHLY">{t('recurring.monthly')}</SelectItem>
+                  <SelectItem value="YEARLY">{t('recurring.yearly')}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="rec-interval">Every (interval)</Label>
+              <Label htmlFor="rec-interval">{t('recurring.repeatEvery')}</Label>
               <Input
                 id="rec-interval"
                 type="number"
@@ -268,22 +270,22 @@ export function RecurringFXConversionFormDialog({
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="rec-endType">Ends</Label>
+            <Label htmlFor="rec-endType">{t('recurring.endCondition')}</Label>
             <Select value={endType} onValueChange={(value: any) => setEndType(value)}>
               <SelectTrigger id="rec-endType">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="NEVER">Never</SelectItem>
-                <SelectItem value="AFTER_COUNT">After number of occurrences</SelectItem>
-                <SelectItem value="ON_DATE">On specific date</SelectItem>
+                <SelectItem value="NEVER">{t('recurring.never')}</SelectItem>
+                <SelectItem value="AFTER_COUNT">{t('recurring.endAfterCount')}</SelectItem>
+                <SelectItem value="ON_DATE">{t('recurring.endOnDate')}</SelectItem>
               </SelectContent>
             </Select>
           </div>
 
           {endType === 'AFTER_COUNT' && (
             <div className="space-y-2">
-              <Label htmlFor="rec-endCount">Number of Occurrences</Label>
+              <Label htmlFor="rec-endCount">{t('recurring.numberOfOccurrences')}</Label>
               <Input
                 id="rec-endCount"
                 type="number"
@@ -297,7 +299,7 @@ export function RecurringFXConversionFormDialog({
 
           {endType === 'ON_DATE' && (
             <div className="space-y-2">
-              <Label>End Date</Label>
+              <Label>{t('recurring.endDate')}</Label>
               <DateTimePicker
                 value={endDate}
                 onChange={(newValue) => setEndDate(newValue)}
@@ -306,12 +308,12 @@ export function RecurringFXConversionFormDialog({
           )}
 
           <div className="space-y-2">
-            <Label htmlFor="rec-remarks">Remarks (Optional)</Label>
+            <Label htmlFor="rec-remarks">{t('common.remarksOptional')}</Label>
             <Textarea
               id="rec-remarks"
               value={remarks}
               onChange={(e) => setRemarks(e.target.value)}
-              placeholder="Add any notes about this recurring FX conversion..."
+              placeholder={t('fxConversions.remarksPlaceholder')}
               rows={3}
             />
           </div>
@@ -323,19 +325,19 @@ export function RecurringFXConversionFormDialog({
           />
 
           <div className="flex gap-2">
-            <Button 
-              type="submit" 
+            <Button
+              type="submit"
               className="flex-1 bg-primary hover:bg-primary/90"
               disabled={!isFormValid() || isSubmitting}
             >
-              {isSubmitting ? 'Saving...' : (editingRecurring ? 'Update' : 'Add')}
+              {isSubmitting ? t('common.saving') : (editingRecurring ? t('common.update') : t('common.add'))}
             </Button>
-            <Button 
-              type="button" 
-              variant="outline" 
+            <Button
+              type="button"
+              variant="outline"
               onClick={() => onOpenChange(false)}
             >
-              Cancel
+              {t('common.cancel')}
             </Button>
           </div>
         </form>

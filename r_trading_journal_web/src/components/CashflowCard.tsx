@@ -1,4 +1,5 @@
 import { memo } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Cashflow, Tag } from '../types'
 import { Card, CardContent } from './ui/card'
 import { Badge } from './ui/badge'
@@ -17,10 +18,11 @@ interface CashflowCardProps {
 }
 
 export const CashflowCard = memo(function CashflowCard({ cashflow, tags, currency, onEdit, onDelete }: CashflowCardProps) {
+  const { t } = useTranslation()
   const isInflow = cashflow.type === 'DEPOSIT' || cashflow.type === 'PROFIT'
   const IconComponent = isInflow ? ArrowDownCircle : ArrowUpCircle
   const colorClass = isInflow ? 'text-green-600' : 'text-red-600'
-  
+
   return (
     <Card className="border hover:shadow-md transition-shadow">
       <CardContent className="pt-4 space-y-3">
@@ -50,7 +52,7 @@ export const CashflowCard = memo(function CashflowCard({ cashflow, tags, currenc
             </Button>
           </div>
         </div>
-        
+
         <div className="flex items-center gap-2">
           <IconComponent className={`w-5 h-5 ${colorClass}`} />
           <Badge className={isInflow ? 'bg-green-600 text-white' : 'bg-red-600 text-white'}>
@@ -60,26 +62,26 @@ export const CashflowCard = memo(function CashflowCard({ cashflow, tags, currenc
 
         {cashflow.tags && cashflow.tags.length > 0 && (
           <div className="mb-3">
-            <TagDisplay 
-              tags={tags} 
+            <TagDisplay
+              tags={tags}
               selectedTagIds={cashflow.tags}
               maxVisible={6}
               size="sm"
             />
           </div>
         )}
-        
+
         <div className={`text-2xl font-semibold ${colorClass}`}>
           {!isInflow && '-'}{formatNumberClean(cashflow.amount)} {cashflow.currency}
         </div>
-        
+
         {cashflow.recurringCashflowId && (
           <Badge variant="outline" className="text-xs">
             <Repeat className="w-3 h-3 mr-1" />
-            Recurring
+            {t('common.recurring')}
           </Badge>
         )}
-        
+
         {cashflow.remarks && (
           <div className="text-sm text-gray-600 pt-2 border-t">
             {cashflow.remarks}

@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { Button } from '../ui/button'
 import { Trash2 } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -10,6 +11,7 @@ interface TransactionBulkActionsProps {
 }
 
 export function TransactionBulkActions({ selectedCount, onClear, onDelete, isDeleting }: TransactionBulkActionsProps) {
+  const { t } = useTranslation()
   return (
     <AnimatePresence>
       {selectedCount > 0 && (
@@ -23,7 +25,7 @@ export function TransactionBulkActions({ selectedCount, onClear, onDelete, isDel
           <div className="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between">
             <div className="flex items-center gap-3">
               <span className="font-medium">
-                {selectedCount} {selectedCount === 1 ? 'transaction' : 'transactions'} selected
+                {t('transactions.selectedCount', { count: selectedCount })}
               </span>
             </div>
 
@@ -34,7 +36,7 @@ export function TransactionBulkActions({ selectedCount, onClear, onDelete, isDel
                 onClick={onClear}
                 className="bg-white/10 hover:bg-white/20 text-white border-0"
               >
-                Clear Selection
+                {t('common.clearSelection')}
               </Button>
               <Button
                 variant="destructive"
@@ -44,7 +46,7 @@ export function TransactionBulkActions({ selectedCount, onClear, onDelete, isDel
                 className="bg-red-600 hover:bg-red-700"
               >
                 <Trash2 className="w-4 h-4 mr-2" />
-                {isDeleting ? 'Deleting...' : 'Delete'}
+                {isDeleting ? t('common.deleting') : t('common.delete')}
               </Button>
             </div>
           </div>

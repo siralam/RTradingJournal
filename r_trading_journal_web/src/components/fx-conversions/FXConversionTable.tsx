@@ -1,4 +1,5 @@
 import React from 'react'
+import { useTranslation } from 'react-i18next'
 import { FXConversion, Tag } from '../../types'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table'
 import { Button } from '../ui/button'
@@ -32,6 +33,8 @@ export function FXConversionTable({
   onEdit,
   onDelete,
 }: FXConversionTableProps) {
+  const { t } = useTranslation()
+
   return (
     <div className="overflow-x-auto hidden md:block -mx-6">
       <Table>
@@ -43,23 +46,23 @@ export function FXConversionTable({
                 onCheckedChange={(checked) => onSelectAllChange(!!checked)}
               />
             </TableHead>
-            <TableHead>Date & Time</TableHead>
-            <TableHead>From</TableHead>
+            <TableHead>{t('common.dateTime')}</TableHead>
+            <TableHead>{t('common.from')}</TableHead>
             <TableHead className="text-center">&rarr;</TableHead>
-            <TableHead>To</TableHead>
-            <TableHead>Transaction Cost</TableHead>
-            <TableHead>Remarks</TableHead>
-            <TableHead className="text-right pr-6">Actions</TableHead>
+            <TableHead>{t('common.to')}</TableHead>
+            <TableHead>{t('common.transactionCost')}</TableHead>
+            <TableHead>{t('common.remarks')}</TableHead>
+            <TableHead className="text-right pr-6">{t('common.actions')}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {fxConversions.map((fxConversion) => {
             const hasTags = fxConversion.tags && fxConversion.tags.length > 0
             const isSelected = selectedIds.has(fxConversion.id)
-            
+
             return (
               <React.Fragment key={fxConversion.id}>
-                <TableRow 
+                <TableRow
                   className={`${hasTags ? 'border-b-0' : ''} ${isSelected ? 'bg-blue-50' : ''} transition-colors`}
                 >
                   <TableCell className="w-4 pl-6">
@@ -77,7 +80,7 @@ export function FXConversionTable({
                       {fxConversion.recurringFXConversionId && (
                         <Badge variant="outline" className="text-xs mt-1">
                           <Repeat className="w-3 h-3 mr-1" />
-                          Recurring
+                          {t('common.recurring')}
                         </Badge>
                       )}
                     </div>
@@ -131,8 +134,8 @@ export function FXConversionTable({
                 {hasTags && (
                   <TableRow className="border-b">
                     <TableCell colSpan={8} className="py-2 bg-gray-50/50 pl-6 pr-6">
-                      <TagDisplay 
-                        tags={tags} 
+                      <TagDisplay
+                        tags={tags}
                         selectedTagIds={fxConversion.tags!}
                         maxVisible={10}
                         size="sm"

@@ -1,4 +1,5 @@
 import { memo } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Transaction, Position, Tag } from '../types'
 import { Card, CardContent } from './ui/card'
 import { Badge } from './ui/badge'
@@ -17,9 +18,10 @@ interface TransactionCardProps {
 }
 
 export const TransactionCard = memo(function TransactionCard({ transaction, position, tags, currency, onEdit, onDelete }: TransactionCardProps) {
+  const { t } = useTranslation()
   const isProfit = transaction.type === 'DIVIDEND' || (transaction.type === 'OTHERS' && transaction.amount > 0)
   const isCost = transaction.type === 'OTHERS' && transaction.amount < 0
-  
+
   return (
     <Card className="border hover:shadow-md transition-shadow">
       <CardContent className="pt-4 space-y-3">
@@ -49,9 +51,9 @@ export const TransactionCard = memo(function TransactionCard({ transaction, posi
             </Button>
           </div>
         </div>
-        
+
         <div className="flex items-center gap-2">
-          <Badge 
+          <Badge
             className={
               transaction.type === 'BUY' ? 'bg-green-600 text-white' :
               transaction.type === 'SELL' ? 'bg-red-600 text-white' :
@@ -67,7 +69,7 @@ export const TransactionCard = memo(function TransactionCard({ transaction, posi
               <span className="font-medium">{transaction.ticker}</span>
               {position && (
                 <span className="text-xs text-gray-500 ml-2">
-                  {position.assetType}{!position.isOpen && ' • Closed'}
+                  {position.assetType}{!position.isOpen && ` • ${t('positions.closed')}`}
                 </span>
               )}
             </div>
@@ -76,42 +78,42 @@ export const TransactionCard = memo(function TransactionCard({ transaction, posi
 
         {transaction.tags && transaction.tags.length > 0 && (
           <div className="mb-3">
-            <TagDisplay 
-              tags={tags} 
+            <TagDisplay
+              tags={tags}
               selectedTagIds={transaction.tags}
               maxVisible={6}
               size="sm"
             />
           </div>
         )}
-        
+
         <div className="grid grid-cols-2 gap-3 text-sm">
           {(transaction.type === 'BUY' || transaction.type === 'SELL') && (
             <>
               <div>
-                <div className="text-gray-500 text-xs">Quantity</div>
+                <div className="text-gray-500 text-xs">{t('common.quantity')}</div>
                 <div className="font-medium">{formatNumberClean(transaction.units || 0)}</div>
               </div>
               <div>
-                <div className="text-gray-500 text-xs">Price</div>
+                <div className="text-gray-500 text-xs">{t('transactions.price')}</div>
                 <div className="font-medium">{formatNumberClean(transaction.price || 0)}</div>
               </div>
               <div>
-                <div className="text-gray-500 text-xs">Value</div>
+                <div className="text-gray-500 text-xs">{t('transactions.value')}</div>
                 <div className="font-medium">
                   {formatNumberClean((transaction.units || 0) * (transaction.price || 0))}
                 </div>
               </div>
               <div>
-                <div className="text-gray-500 text-xs">Fees</div>
+                <div className="text-gray-500 text-xs">{t('common.fees')}</div>
                 <div className="font-medium">{formatNumberClean(transaction.fees)}</div>
               </div>
             </>
           )}
-          
+
           {(transaction.type === 'DIVIDEND' || transaction.type === 'OTHERS') && (
             <div className="col-span-2">
-              <div className="text-gray-500 text-xs">Amount</div>
+              <div className="text-gray-500 text-xs">{t('common.amount')}</div>
               <div className={`font-medium ${
                 isProfit ? 'text-green-600' : isCost ? 'text-red-600' : ''
               }`}>
@@ -120,7 +122,7 @@ export const TransactionCard = memo(function TransactionCard({ transaction, posi
             </div>
           )}
         </div>
-        
+
         {transaction.remarks && (
           <div className="text-sm text-gray-600 pt-2 border-t">
             {transaction.remarks}

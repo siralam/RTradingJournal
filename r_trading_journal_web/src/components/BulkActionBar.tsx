@@ -1,16 +1,18 @@
+import { useTranslation } from 'react-i18next'
 import { Button } from './ui/button'
 import { Trash2 } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 
 interface BulkActionBarProps {
   selectedCount: number
-  itemLabel: string
+  selectionText: string
   onClear: () => void
   onDelete: () => void
   isDeleting: boolean
 }
 
-export function BulkActionBar({ selectedCount, itemLabel, onClear, onDelete, isDeleting }: BulkActionBarProps) {
+export function BulkActionBar({ selectedCount, selectionText, onClear, onDelete, isDeleting }: BulkActionBarProps) {
+  const { t } = useTranslation()
   return (
     <AnimatePresence>
       {selectedCount > 0 && (
@@ -23,7 +25,7 @@ export function BulkActionBar({ selectedCount, itemLabel, onClear, onDelete, isD
         >
           <div className="bg-white border border-gray-200 rounded-lg shadow-lg px-6 py-4 flex items-center gap-4">
             <span className="text-sm text-gray-700">
-              {selectedCount} {itemLabel}{selectedCount > 1 ? 's' : ''} selected
+              {selectionText}
             </span>
             <div className="flex gap-2">
               <Button
@@ -31,7 +33,7 @@ export function BulkActionBar({ selectedCount, itemLabel, onClear, onDelete, isD
                 size="sm"
                 onClick={onClear}
               >
-                Cancel
+                {t('common.cancel')}
               </Button>
               <Button
                 variant="destructive"
@@ -41,7 +43,7 @@ export function BulkActionBar({ selectedCount, itemLabel, onClear, onDelete, isD
                 className="bg-red-600 hover:bg-red-700"
               >
                 <Trash2 className="w-4 h-4 mr-2" />
-                {isDeleting ? 'Deleting...' : 'Delete'}
+                {isDeleting ? t('common.deleting') : t('common.delete')}
               </Button>
             </div>
           </div>

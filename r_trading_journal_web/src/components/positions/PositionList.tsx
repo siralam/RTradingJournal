@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Position, Tag, Transaction } from '../../types'
 import { useBulkDeletePositions, useDeletePosition } from '../../hooks'
 import { useDialog } from '../DialogProvider'
@@ -35,6 +36,7 @@ export function PositionList({
   positionRecords, positionMetadata, transactions,
   openAddDialog = false, onAddDialogClose, isLoading = false,
 }: PositionListProps) {
+  const { t } = useTranslation()
   const dialog = useDialog()
   const bulkDeletePositionsMutation = useBulkDeletePositions()
   const deletePositionMutation = useDeletePosition()
@@ -121,17 +123,17 @@ export function PositionList({
 
     const record = getPositionRecord(viewingPosition.ticker)
     if (!record) {
-      dialog.error('Position not found. Please try again.')
+      dialog.error(t('positions.notFoundError'))
       return
     }
 
     const txnCount = transactions.filter(t => t.ticker === viewingPosition.ticker).length
 
     const confirmed = await dialog.showDialog({
-      title: 'Delete Position',
-      message: `Are you sure you want to delete ${viewingPosition.ticker}? This will permanently delete the position and all ${txnCount} associated transaction(s). This action cannot be undone.`,
+      title: t('positions.deleteTitle'),
+      message: t('positions.deleteMessage', { ticker: viewingPosition.ticker, count: txnCount }),
       icon: 'delete',
-      primaryButton: { label: 'Delete', variant: 'destructive' },
+      primaryButton: { label: t('common.delete'), variant: 'destructive' },
       showCancel: true
     })
 
@@ -143,7 +145,7 @@ export function PositionList({
       setViewingPosition(null)
     } catch (error) {
       console.error('Error deleting position:', error)
-      dialog.error('Failed to delete position. Please try again.')
+      dialog.error(t('positions.deleteFailed'))
     }
   }
 
@@ -162,7 +164,7 @@ export function PositionList({
       .filter((id): id is string => id !== undefined)
 
     if (positionIds.length === 0) {
-      dialog.error('No positions found to delete.')
+      dialog.error(t('positions.noPositionsToDelete'))
       return
     }
 
@@ -171,10 +173,10 @@ export function PositionList({
     }, 0)
 
     const confirmed = await dialog.showDialog({
-      title: 'Delete Positions',
-      message: `Are you sure you want to delete ${tickers.length} position${tickers.length > 1 ? 's' : ''}? This will permanently delete ${totalTransactions} associated transaction${totalTransactions > 1 ? 's' : ''}. This action cannot be undone.`,
+      title: t('positions.bulkDeleteTitle'),
+      message: t('positions.bulkDeleteMessage', { count: tickers.length, transactionCount: totalTransactions }),
       icon: 'delete',
-      primaryButton: { label: 'Delete', variant: 'destructive' },
+      primaryButton: { label: t('common.delete'), variant: 'destructive' },
       showCancel: true
     })
 
@@ -185,7 +187,7 @@ export function PositionList({
       setSelectedIds(new Set())
     } catch (error) {
       console.error('Error deleting positions:', error)
-      dialog.error('Failed to delete positions. Please try again.')
+      dialog.error(t('positions.bulkDeleteFailed'))
     }
   }
 
@@ -203,26 +205,26 @@ export function PositionList({
     <div className="space-y-4 md:space-y-6">
       <div className="hidden md:flex justify-between items-start">
         <div>
-          <h2 className="text-gray-900 text-2xl">Positions</h2>
-          <p className="text-gray-600 mt-1 text-sm">View and manage your open and closed positions</p>
+          <h2 className="text-gray-900 text-2xl">{t('positions.title')}</h2>
+          <p className="text-gray-600 mt-1 text-sm">{t('positions.description')}</p>
         </div>
         <Button onClick={() => setIsAddDialogOpen(true)} className="bg-primary hover:bg-primary/90">
           <Plus className="w-4 h-4 mr-2" />
-          Add Position
+          {t('actions.addPosition')}
         </Button>
       </div>
 
       <Tabs defaultValue="open">
         <TabsList>
-          <TabsTrigger value="open">Open Positions ({openPositions.length})</TabsTrigger>
-          <TabsTrigger value="closed">Closed Positions ({closedPositions.length})</TabsTrigger>
+          <TabsTrigger value="open">{t('positions.openCount', { count: openPositions.length })}</TabsTrigger>
+          <TabsTrigger value="closed">{t('positions.closedCount', { count: closedPositions.length })}</TabsTrigger>
         </TabsList>
 
         <TabsContent value="open">
           <Card>
             <CardHeader>
-              <CardTitle>Open Positions</CardTitle>
-              <CardDescription className="hidden md:block">Currently active positions in your portfolio</CardDescription>
+              <CardTitle>{t('positions.openTitle')}</CardTitle>
+              <CardDescription className="hidden md:block">{t('positions.openDescription')}</CardDescription>
             </CardHeader>
             <CardContent>
               <div className="flex gap-2 mb-4">
@@ -230,7 +232,7 @@ export function PositionList({
                   <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
                   <Input
                     type="text"
-                    placeholder="Search by ticker, asset type, or remarks..."
+                    placeholder={t('positions.searchPlaceholder')}
                     value={searchInput}
                     onChange={(e) => setSearchInput(e.target.value)}
                     onKeyPress={(e) => e.key === 'Enter' && handleSearch()}
@@ -245,12 +247,12 @@ export function PositionList({
                     </button>
                   )}
                 </div>
-                <Button onClick={handleSearch}>Search</Button>
+                <Button onClick={handleSearch}>{t('common.search')}</Button>
               </div>
 
               {searchQuery && (
                 <div className="mb-4 text-sm text-gray-600">
-                  Showing results for: <span className="font-medium">"{searchQuery}"</span>
+                  {t('common.showingResultsFor')} <span className="font-medium">"{searchQuery}"</span>
                 </div>
               )}
 
@@ -293,8 +295,8 @@ export function PositionList({
               ) : (
                 <EmptyState
                   icon={TrendingUp}
-                  title="No open positions"
-                  description="Add your first position to start tracking your portfolio performance and P&L"
+                  title={t('positions.noOpenPositions')}
+                  description={t('positions.noOpenDescription')}
                 />
               )}
             </CardContent>
@@ -304,8 +306,8 @@ export function PositionList({
         <TabsContent value="closed">
           <Card>
             <CardHeader>
-              <CardTitle>Closed Positions</CardTitle>
-              <CardDescription className="hidden md:block">Historical positions that have been fully exited</CardDescription>
+              <CardTitle>{t('positions.closedTitle')}</CardTitle>
+              <CardDescription className="hidden md:block">{t('positions.closedDescription')}</CardDescription>
             </CardHeader>
             <CardContent>
               {isLoading ? (
@@ -348,8 +350,8 @@ export function PositionList({
               ) : (
                 <EmptyState
                   icon={TrendingDown}
-                  title="No closed positions"
-                  description="Positions will appear here after you fully exit them by selling all shares"
+                  title={t('positions.noClosedPositions')}
+                  description={t('positions.noClosedDescription')}
                 />
               )}
             </CardContent>

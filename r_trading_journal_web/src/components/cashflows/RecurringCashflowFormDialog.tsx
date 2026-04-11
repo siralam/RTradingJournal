@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Tag } from '../../types'
 import { useAddRecurringCashflow, useUpdateRecurringCashflow } from '../../hooks'
 import { useDialog } from '../DialogProvider'
@@ -27,6 +28,7 @@ export function RecurringCashflowFormDialog({
   tags,
   currency,
 }: RecurringCashflowFormDialogProps) {
+  const { t } = useTranslation()
   const dialog = useDialog()
   const addMutation = useAddRecurringCashflow()
   const updateMutation = useUpdateRecurringCashflow()
@@ -92,9 +94,9 @@ export function RecurringCashflowFormDialog({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!isFormValid()) return
-    
+
     if (!startDate) {
-      dialog.error('Please select a start date', 'Validation Error')
+      dialog.error(t('cashflows.selectStartDateError'), t('common.error'))
       return
     }
 
@@ -122,7 +124,7 @@ export function RecurringCashflowFormDialog({
       onOpenChange(false)
     } catch (error) {
       console.error('Error saving recurring cashflow:', error)
-      dialog.error('Failed to save recurring cashflow. Please try again.')
+      dialog.error(t('cashflows.savingRecurringFailed'))
     }
   }
 
@@ -130,30 +132,30 @@ export function RecurringCashflowFormDialog({
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto max-w-2xl">
         <DialogHeader>
-          <DialogTitle>{editingRecurring ? 'Edit Recurring Cashflow' : 'Add Recurring Cashflow'}</DialogTitle>
+          <DialogTitle>{editingRecurring ? t('cashflows.editRecurringTitle') : t('cashflows.addRecurringTitle')}</DialogTitle>
           <DialogDescription>
-            Set up automatic cashflows that repeat on a schedule
+            {t('cashflows.recurringSetupDescription')}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-6">
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label htmlFor="type">Type</Label>
+              <Label htmlFor="type">{t('common.type')}</Label>
               <Select value={type} onValueChange={(value: any) => setType(value)}>
                 <SelectTrigger id="type">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="DEPOSIT">Deposit</SelectItem>
-                  <SelectItem value="WITHDRAWAL">Withdrawal</SelectItem>
-                  <SelectItem value="COST">Cost</SelectItem>
-                  <SelectItem value="PROFIT">Profit</SelectItem>
+                  <SelectItem value="DEPOSIT">{t('cashflows.deposit')}</SelectItem>
+                  <SelectItem value="WITHDRAWAL">{t('cashflows.withdrawal')}</SelectItem>
+                  <SelectItem value="COST">{t('cashflows.costLabel')}</SelectItem>
+                  <SelectItem value="PROFIT">{t('cashflows.profit')}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="amount">Amount</Label>
+              <Label htmlFor="amount">{t('common.amount')}</Label>
               <Input
                 id="amount"
                 type="number"
@@ -167,22 +169,22 @@ export function RecurringCashflowFormDialog({
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label htmlFor="frequency">Frequency</Label>
+              <Label htmlFor="frequency">{t('recurring.frequency')}</Label>
               <Select value={frequency} onValueChange={(value: any) => setFrequency(value)}>
                 <SelectTrigger id="frequency">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="DAILY">Daily</SelectItem>
-                  <SelectItem value="WEEKLY">Weekly</SelectItem>
-                  <SelectItem value="MONTHLY">Monthly</SelectItem>
-                  <SelectItem value="YEARLY">Yearly</SelectItem>
+                  <SelectItem value="DAILY">{t('recurring.daily')}</SelectItem>
+                  <SelectItem value="WEEKLY">{t('recurring.weekly')}</SelectItem>
+                  <SelectItem value="MONTHLY">{t('recurring.monthly')}</SelectItem>
+                  <SelectItem value="YEARLY">{t('recurring.yearly')}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="interval">Repeat Every</Label>
+              <Label htmlFor="interval">{t('recurring.repeatEvery')}</Label>
               <div className="flex items-center gap-2">
                 <Input
                   id="interval"
@@ -200,7 +202,7 @@ export function RecurringCashflowFormDialog({
           </div>
 
           <div className="space-y-2">
-            <Label>Start Date</Label>
+            <Label>{t('recurring.startDate')}</Label>
             <DateTimePicker
               value={startDate}
               onChange={(newValue) => setStartDate(newValue)}
@@ -208,21 +210,21 @@ export function RecurringCashflowFormDialog({
           </div>
 
           <div className="space-y-3">
-            <Label>End Condition</Label>
+            <Label>{t('recurring.endCondition')}</Label>
             <Select value={endType} onValueChange={(value: any) => setEndType(value)}>
               <SelectTrigger>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="NEVER">Never (continues indefinitely)</SelectItem>
-                <SelectItem value="AFTER_COUNT">After number of occurrences</SelectItem>
-                <SelectItem value="ON_DATE">On specific date</SelectItem>
+                <SelectItem value="NEVER">{t('recurring.endNever')}</SelectItem>
+                <SelectItem value="AFTER_COUNT">{t('recurring.endAfterCount')}</SelectItem>
+                <SelectItem value="ON_DATE">{t('recurring.endOnDate')}</SelectItem>
               </SelectContent>
             </Select>
 
             {endType === 'AFTER_COUNT' && (
               <div className="space-y-2">
-                <Label htmlFor="endCount">Number of Occurrences</Label>
+                <Label htmlFor="endCount">{t('recurring.numberOfOccurrences')}</Label>
                 <Input
                   id="endCount"
                   type="number"
@@ -236,7 +238,7 @@ export function RecurringCashflowFormDialog({
 
             {endType === 'ON_DATE' && (
               <div className="space-y-2">
-                <Label>End Date</Label>
+                <Label>{t('recurring.endDate')}</Label>
                 <DateTimePicker
                   value={endDate}
                   onChange={(newValue) => setEndDate(newValue)}
@@ -246,7 +248,7 @@ export function RecurringCashflowFormDialog({
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="currency">Currency</Label>
+            <Label htmlFor="currency">{t('common.currency')}</Label>
             <CurrencySelect
               id="currency"
               value={selectedCurrency}
@@ -255,12 +257,12 @@ export function RecurringCashflowFormDialog({
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="remarks">Remarks (Optional)</Label>
+            <Label htmlFor="remarks">{t('common.remarksOptional')}</Label>
             <Textarea
               id="remarks"
               value={remarks}
               onChange={(e) => setRemarks(e.target.value)}
-              placeholder="Add any notes about this recurring cashflow..."
+              placeholder={t('cashflows.remarksPlaceholder')}
               rows={2}
             />
           </div>
@@ -272,19 +274,19 @@ export function RecurringCashflowFormDialog({
           />
 
           <div className="flex gap-2">
-            <Button 
-              type="submit" 
+            <Button
+              type="submit"
               className="flex-1 bg-primary hover:bg-primary/90"
               disabled={!isFormValid() || isSubmitting}
             >
-              {isSubmitting ? 'Saving...' : (editingRecurring ? 'Update' : 'Create')}
+              {isSubmitting ? t('common.saving') : (editingRecurring ? t('common.update') : t('common.create'))}
             </Button>
-            <Button 
-              type="button" 
-              variant="outline" 
+            <Button
+              type="button"
+              variant="outline"
               onClick={() => onOpenChange(false)}
             >
-              Cancel
+              {t('common.cancel')}
             </Button>
           </div>
         </form>

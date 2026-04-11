@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Cashflow, Tag } from '../../types'
 import { useCashflowsPaginated, useDeleteCashflow, useBulkDeleteCashflows } from '../../hooks'
 import { useDialog } from '../DialogProvider'
@@ -23,21 +24,22 @@ interface CashflowManagerProps {
   isLoading?: boolean
 }
 
-export function CashflowManager({ 
-  cashflows, 
+export function CashflowManager({
+  cashflows,
   tags,
   currency,
   openAddDialog = false,
   onAddDialogClose,
   isLoading = false
 }: CashflowManagerProps) {
+  const { t } = useTranslation()
   const dialog = useDialog()
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [editingCashflow, setEditingCashflow] = useState<Cashflow | null>(null)
-  
+
   const deleteMutation = useDeleteCashflow()
   const bulkDeleteMutation = useBulkDeleteCashflows()
-  
+
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize] = useState(50)
 
@@ -48,14 +50,14 @@ export function CashflowManager({
   const isPaginationLoading = paginatedQuery.isLoading || paginatedQuery.isFetching
 
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
-  
+
   useEffect(() => {
     if (openAddDialog) {
       setEditingCashflow(null)
       setIsDialogOpen(true)
     }
   }, [openAddDialog])
-  
+
   useEffect(() => {
     if (!isDialogOpen && onAddDialogClose) {
       onAddDialogClose()
@@ -69,32 +71,32 @@ export function CashflowManager({
 
   const handleDelete = async (id: string) => {
     const confirmed = await dialog.showDialog({
-      title: 'Delete Cashflow',
-      message: 'Are you sure you want to delete this cashflow? This action cannot be undone.',
+      title: t('cashflows.deleteTitle'),
+      message: t('cashflows.deleteMessage'),
       icon: 'delete',
-      primaryButton: { label: 'Delete', variant: 'destructive' },
+      primaryButton: { label: t('common.delete'), variant: 'destructive' },
       showCancel: true
     })
-    
+
     if (!confirmed) return
 
     try {
       await deleteMutation.mutateAsync(id)
     } catch (error) {
       console.error('Error deleting cashflow:', error)
-      dialog.error('Failed to delete cashflow. Please try again.')
+      dialog.error(t('cashflows.deleteFailed'))
     }
   }
 
   const handleBulkDelete = async () => {
     const confirmed = await dialog.showDialog({
-      title: 'Delete Cashflows',
-      message: `Are you sure you want to delete ${selectedIds.size} cashflow${selectedIds.size > 1 ? 's' : ''}? This action cannot be undone.`,
+      title: t('cashflows.bulkDeleteTitle'),
+      message: t('cashflows.bulkDeleteMessage', { count: selectedIds.size }),
       icon: 'delete',
-      primaryButton: { label: 'Delete', variant: 'destructive' },
+      primaryButton: { label: t('common.delete'), variant: 'destructive' },
       showCancel: true
     })
-    
+
     if (!confirmed) return
 
     try {
@@ -102,7 +104,7 @@ export function CashflowManager({
       setSelectedIds(new Set())
     } catch (error) {
       console.error('Error deleting cashflows:', error)
-      dialog.error('Failed to delete cashflows. Please try again.')
+      dialog.error(t('cashflows.bulkDeleteFailed'))
     }
   }
 
@@ -119,12 +121,12 @@ export function CashflowManager({
       <Card>
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-4">
           <div>
-            <CardTitle className="text-xl md:text-2xl">Deposits & Withdrawals</CardTitle>
-            <CardDescription className="hidden md:block">Track capital flows in and out of your portfolio</CardDescription>
+            <CardTitle className="text-xl md:text-2xl">{t('cashflows.cardTitle')}</CardTitle>
+            <CardDescription className="hidden md:block">{t('cashflows.cardDescription')}</CardDescription>
           </div>
           <Button onClick={() => handleOpenDialog()} className="bg-primary hover:bg-primary/90 hidden md:flex">
             <Plus className="w-4 h-4 mr-2" />
-            Add Cashflow
+            {t('actions.addCashflow')}
           </Button>
         </CardHeader>
         <CardContent>
@@ -149,7 +151,7 @@ export function CashflowManager({
                 onEdit={handleOpenDialog}
                 onDelete={handleDelete}
               />
-              
+
               <div className="md:hidden space-y-3">
                 {paginatedCashflows.map((cashflow) => (
                   <CashflowCard
@@ -166,14 +168,14 @@ export function CashflowManager({
           ) : (
             <EmptyState
               icon={DollarSign}
-              title="No cashflows recorded yet"
-              description="Record deposits and withdrawals to track capital flows in and out of your portfolio for accurate TWRR calculations."
+              title={t('cashflows.noRecorded')}
+              description={t('cashflows.noRecordedDescription')}
             />
           )}
         </CardContent>
       </Card>
 
-      <RecurringCashflowManager 
+      <RecurringCashflowManager
         tags={tags}
         currency={currency}
       />
@@ -200,7 +202,7 @@ export function CashflowManager({
 
       <BulkActionBar
         selectedCount={selectedIds.size}
-        itemLabel="cashflow"
+        selectionText={t('cashflows.selectedCount', { count: selectedIds.size })}
         onClear={() => setSelectedIds(new Set())}
         onDelete={handleBulkDelete}
         isDeleting={bulkDeleteMutation.isPending}

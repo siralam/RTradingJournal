@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Tag } from '../../types'
 import { useRecurringCashflows, useDeleteRecurringCashflow } from '../../hooks'
 import { useDialog } from '../DialogProvider'
@@ -16,10 +17,11 @@ interface RecurringCashflowManagerProps {
   currency: string
 }
 
-export function RecurringCashflowManager({ 
+export function RecurringCashflowManager({
   tags,
   currency
 }: RecurringCashflowManagerProps) {
+  const { t } = useTranslation()
   const dialog = useDialog()
   const recurringQuery = useRecurringCashflows()
   const deleteMutation = useDeleteRecurringCashflow()
@@ -35,20 +37,20 @@ export function RecurringCashflowManager({
 
   const handleDelete = async (id: string) => {
     const confirmed = await dialog.showDialog({
-      title: 'Delete Recurring Cashflow',
-      message: 'Are you sure you want to delete this recurring cashflow? Future cashflows from this rule will also be removed.',
+      title: t('cashflows.deleteRecurringTitle'),
+      message: t('cashflows.deleteRecurringMessage'),
       icon: 'delete',
-      primaryButton: { label: 'Delete', variant: 'destructive' },
+      primaryButton: { label: t('common.delete'), variant: 'destructive' },
       showCancel: true
     })
-    
+
     if (!confirmed) return
 
     try {
       await deleteMutation.mutateAsync(id)
     } catch (error) {
       console.error('Error deleting recurring cashflow:', error)
-      dialog.error('Failed to delete recurring cashflow. Please try again.')
+      dialog.error(t('cashflows.deleteRecurringFailed'))
     }
   }
 
@@ -56,19 +58,23 @@ export function RecurringCashflowManager({
     const intervalNum = rec.interval
     const freq = rec.frequency.toLowerCase()
     if (intervalNum === 1) {
-      return freq === 'daily' ? 'Daily' : 
-             freq === 'weekly' ? 'Weekly' :
-             freq === 'monthly' ? 'Monthly' : 'Yearly'
+      return freq === 'daily' ? t('recurring.daily') :
+             freq === 'weekly' ? t('recurring.weekly') :
+             freq === 'monthly' ? t('recurring.monthly') : t('recurring.yearly')
     }
-    return `Every ${intervalNum} ${freq === 'daily' ? 'days' : 
-                                     freq === 'weekly' ? 'weeks' :
-                                     freq === 'monthly' ? 'months' : 'years'}`
+    const unitMap: Record<string, string> = {
+      daily: t('recurring.daily').toLowerCase(),
+      weekly: t('recurring.weekly').toLowerCase(),
+      monthly: t('recurring.monthly').toLowerCase(),
+      yearly: t('recurring.yearly').toLowerCase()
+    }
+    return `${t('recurring.repeatEvery')} ${intervalNum} ${unitMap[freq] || freq}`
   }
 
   const getEndText = (rec: any) => {
-    if (rec.endType === 'NEVER') return 'Never ends'
-    if (rec.endType === 'AFTER_COUNT') return `Ends after ${rec.endCount} occurrences`
-    if (rec.endType === 'ON_DATE') return `Ends on ${format(new Date(rec.endDate), 'MMM d, yyyy')}`
+    if (rec.endType === 'NEVER') return t('recurring.neverEnds')
+    if (rec.endType === 'AFTER_COUNT') return t('recurring.endsAfterCount', { count: rec.endCount })
+    if (rec.endType === 'ON_DATE') return t('recurring.endsOnDate', { date: format(new Date(rec.endDate), 'MMM d, yyyy') })
     return ''
   }
 
@@ -79,13 +85,13 @@ export function RecurringCashflowManager({
           <div>
             <CardTitle className="text-xl md:text-2xl flex items-center gap-2">
               <Repeat className="w-5 h-5" />
-              Recurring Cashflows
+              {t('cashflows.recurringTitle')}
             </CardTitle>
-            <CardDescription className="hidden md:block">Automate regular deposits and withdrawals</CardDescription>
+            <CardDescription className="hidden md:block">{t('cashflows.recurringDescription')}</CardDescription>
           </div>
           <Button onClick={() => handleOpenDialog()} className="bg-primary hover:bg-primary/90">
             <Plus className="w-4 h-4 mr-2" />
-            Add Recurring
+            {t('cashflows.addRecurring')}
           </Button>
         </CardHeader>
         <CardContent>
@@ -103,16 +109,16 @@ export function RecurringCashflowManager({
                         </Badge>
                         <span className="text-lg">{formatNumberClean(rec.amount)} {rec.currency}</span>
                         {!rec.isActive && (
-                          <Badge variant="outline" className="text-xs">Inactive</Badge>
+                          <Badge variant="outline" className="text-xs">{t('recurring.inactive')}</Badge>
                         )}
                       </div>
-                      
+
                       <div className="space-y-1 text-sm text-muted-foreground">
                         <div className="flex items-center gap-1.5">
                           <Clock className="w-3.5 h-3.5" />
                           <span>{getFrequencyText(rec)}</span>
                         </div>
-                        <div>Starts: {format(new Date(rec.startDate), 'MMM d, yyyy')}</div>
+                        <div>{t('recurring.startsOn', { date: format(new Date(rec.startDate), 'MMM d, yyyy') })}</div>
                         <div>{getEndText(rec)}</div>
                         {rec.remarks && (
                           <div className="text-xs mt-2 italic">{rec.remarks}</div>
@@ -123,8 +129,8 @@ export function RecurringCashflowManager({
                               const tag = tags.find(t => t.id === tagId)
                               return tag ? (
                                 <Badge key={tagId} variant="outline" className="text-xs">
-                                  <div 
-                                    className="w-2 h-2 rounded-full mr-1" 
+                                  <div
+                                    className="w-2 h-2 rounded-full mr-1"
                                     style={{ backgroundColor: tag.color }}
                                   />
                                   {tag.name}
@@ -135,7 +141,7 @@ export function RecurringCashflowManager({
                         )}
                       </div>
                     </div>
-                    
+
                     <div className="flex gap-1">
                       <Button
                         variant="ghost"
@@ -159,8 +165,8 @@ export function RecurringCashflowManager({
           ) : (
             <div className="text-center py-8 text-muted-foreground">
               <Repeat className="w-12 h-12 mx-auto mb-3 opacity-50" />
-              <p>No recurring cashflows set up yet</p>
-              <p className="text-sm mt-1">Click "Add Recurring" to create your first automated cashflow</p>
+              <p>{t('cashflows.noRecurring')}</p>
+              <p className="text-sm mt-1">{t('cashflows.noRecurringDescription')}</p>
             </div>
           )}
         </CardContent>

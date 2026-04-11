@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { Position, Tag } from '../../types'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table'
 import { Checkbox } from '../ui/checkbox'
@@ -21,6 +22,8 @@ export function PositionTable({
   selectAllChecked, selectAllIndeterminate, onSelectAllChange,
   onView, getEntryDateTime, positionMetadata,
 }: PositionTableProps) {
+  const { t } = useTranslation()
+
   return (
     <div className="overflow-x-auto hidden md:block -mx-6">
       <Table>
@@ -32,13 +35,13 @@ export function PositionTable({
                 onCheckedChange={(checked) => onSelectAllChange(!!checked)}
               />
             </TableHead>
-            <TableHead>Ticker</TableHead>
-            <TableHead className="text-right">Qty</TableHead>
-            <TableHead className="text-right">Current</TableHead>
-            <TableHead className="text-right">Total P&L</TableHead>
-            <TableHead className="text-right">% NAV</TableHead>
-            <TableHead className="text-right">Size (R)</TableHead>
-            <TableHead className="text-right pr-6">Curr. Stop</TableHead>
+            <TableHead>{t('positions.ticker')}</TableHead>
+            <TableHead className="text-right">{t('positions.qty')}</TableHead>
+            <TableHead className="text-right">{t('positions.current')}</TableHead>
+            <TableHead className="text-right">{t('positions.totalPnl')}</TableHead>
+            <TableHead className="text-right">{t('positions.percentNAV')}</TableHead>
+            <TableHead className="text-right">{t('positions.sizeR')}</TableHead>
+            <TableHead className="text-right pr-6">{t('positions.currStop')}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>

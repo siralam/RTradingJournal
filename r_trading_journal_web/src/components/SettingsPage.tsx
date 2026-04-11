@@ -53,32 +53,32 @@ export function SettingsPage({ tags, nav, isLoading: initialLoading }: SettingsP
         rPercentage: parseFloat(rPercentage),
         includeFXInPerformance
       })
-      await dialog.success('Settings saved successfully!')
+      await dialog.success(t('settings.settingsSavedSuccess'))
     } catch (error) {
       console.error('Error saving settings:', error)
-      dialog.error('Failed to save settings. Please try again.')
+      dialog.error(t('settings.settingsSaveFailed'))
     }
   }
 
   const handleGenerateMockTransactions = async () => {
     const confirmed = await dialog.showDialog({
-      title: 'Generate Mock Transactions',
-      message: 'This will add 100 mock transactions to your database. This is for testing pagination. Continue?',
+      title: t('settings.mockTransactionsConfirmTitle'),
+      message: t('settings.mockTransactionsConfirmMessage'),
       icon: 'warning',
-      primaryButton: { label: 'Generate', variant: 'default' },
+      primaryButton: { label: t('settings.generate'), variant: 'default' },
       showCancel: true
     })
-    
+
     if (!confirmed) return
 
     setIsGeneratingMockData(true)
     try {
       await batchAddMockTransactions(100, addTransaction)
       queryClient.invalidateQueries()
-      await dialog.success('Successfully generated 100 mock transactions!')
+      await dialog.success(t('settings.mockTransactionsSuccess'))
     } catch (error) {
       console.error('Error generating mock transactions:', error)
-      dialog.error('Failed to generate mock transactions. Please try again.')
+      dialog.error(t('settings.mockTransactionsFailed'))
     } finally {
       setIsGeneratingMockData(false)
     }
@@ -86,23 +86,23 @@ export function SettingsPage({ tags, nav, isLoading: initialLoading }: SettingsP
 
   const handleGenerateMockCashflows = async () => {
     const confirmed = await dialog.showDialog({
-      title: 'Generate Mock Cashflows',
-      message: 'This will add 100 mock cashflows to your database. This is for testing pagination. Continue?',
+      title: t('settings.mockCashflowsConfirmTitle'),
+      message: t('settings.mockCashflowsConfirmMessage'),
       icon: 'warning',
-      primaryButton: { label: 'Generate', variant: 'default' },
+      primaryButton: { label: t('settings.generate'), variant: 'default' },
       showCancel: true
     })
-    
+
     if (!confirmed) return
 
     setIsGeneratingMockData(true)
     try {
       await batchAddMockCashflows(100, addCashflow)
       queryClient.invalidateQueries()
-      await dialog.success('Successfully generated 100 mock cashflows!')
+      await dialog.success(t('settings.mockCashflowsSuccess'))
     } catch (error) {
       console.error('Error generating mock cashflows:', error)
-      dialog.error('Failed to generate mock cashflows. Please try again.')
+      dialog.error(t('settings.mockCashflowsFailed'))
     } finally {
       setIsGeneratingMockData(false)
     }
@@ -110,23 +110,23 @@ export function SettingsPage({ tags, nav, isLoading: initialLoading }: SettingsP
 
   const handleGenerateMockFXConversions = async () => {
     const confirmed = await dialog.showDialog({
-      title: 'Generate Mock FX Conversions',
-      message: 'This will add 100 mock FX conversions to your database. This is for testing pagination. Continue?',
+      title: t('settings.mockFXConversionsConfirmTitle'),
+      message: t('settings.mockFXConversionsConfirmMessage'),
       icon: 'warning',
-      primaryButton: { label: 'Generate', variant: 'default' },
+      primaryButton: { label: t('settings.generate'), variant: 'default' },
       showCancel: true
     })
-    
+
     if (!confirmed) return
 
     setIsGeneratingMockData(true)
     try {
       await batchAddMockFXConversions(100, addFXConversion)
       queryClient.invalidateQueries()
-      await dialog.success('Successfully generated 100 mock FX conversions!')
+      await dialog.success(t('settings.mockFXConversionsSuccess'))
     } catch (error) {
       console.error('Error generating mock FX conversions:', error)
-      dialog.error('Failed to generate mock FX conversions. Please try again.')
+      dialog.error(t('settings.mockFXConversionsFailed'))
     } finally {
       setIsGeneratingMockData(false)
     }
@@ -134,23 +134,23 @@ export function SettingsPage({ tags, nav, isLoading: initialLoading }: SettingsP
 
   const handleGenerateMockPositions = async () => {
     const confirmed = await dialog.showDialog({
-      title: 'Generate Mock Positions',
-      message: 'This will create 20 mock positions (each with 1-5 transactions) in your database. This is for testing. Continue?',
+      title: t('settings.mockPositionsConfirmTitle'),
+      message: t('settings.mockPositionsConfirmMessage'),
       icon: 'warning',
-      primaryButton: { label: 'Generate', variant: 'default' },
+      primaryButton: { label: t('settings.generate'), variant: 'default' },
       showCancel: true
     })
-    
+
     if (!confirmed) return
 
     setIsGeneratingMockData(true)
     try {
       await batchAddMockPositions(20, createPosition, addTransaction)
       queryClient.invalidateQueries()
-      await dialog.success('Successfully generated 20 mock positions!')
+      await dialog.success(t('settings.mockPositionsSuccess'))
     } catch (error) {
       console.error('Error generating mock positions:', error)
-      dialog.error('Failed to generate mock positions. Please try again.')
+      dialog.error(t('settings.mockPositionsFailed'))
     } finally {
       setIsGeneratingMockData(false)
     }

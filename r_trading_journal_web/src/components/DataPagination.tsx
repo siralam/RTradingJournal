@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { 
+import { useTranslation } from 'react-i18next'
+import {
   Pagination,
-  PaginationContent, 
+  PaginationContent,
   PaginationEllipsis,
   PaginationItem,
   PaginationLink,
@@ -29,6 +30,7 @@ export function DataPagination({
   onPageChange,
   isLoading = false
 }: DataPaginationProps) {
+  const { t } = useTranslation()
   const [jumpPage, setJumpPage] = useState('')
 
   if (totalPages <= 1) return null
@@ -49,37 +51,33 @@ export function DataPagination({
 
   const getPageNumbers = () => {
     const pages: (number | 'ellipsis')[] = []
-    const maxVisible = 5 // Reduced from 7 for more compact UI
-    
+    const maxVisible = 5
+
     if (totalPages <= maxVisible) {
-      // Show all pages if total is small
       for (let i = 1; i <= totalPages; i++) {
         pages.push(i)
       }
     } else {
-      // Always show first page
       pages.push(1)
-      
+
       if (currentPage > 3) {
         pages.push('ellipsis')
       }
-      
-      // Show pages around current page
+
       const start = Math.max(2, currentPage - 1)
       const end = Math.min(totalPages - 1, currentPage + 1)
-      
+
       for (let i = start; i <= end; i++) {
         pages.push(i)
       }
-      
+
       if (currentPage < totalPages - 2) {
         pages.push('ellipsis')
       }
-      
-      // Always show last page
+
       pages.push(totalPages)
     }
-    
+
     return pages
   }
 
@@ -89,13 +87,12 @@ export function DataPagination({
   return (
     <div className="flex items-center justify-between gap-4 mt-6 pt-4 border-t">
       <div className="text-xs text-gray-500 whitespace-nowrap">
-        Showing {startItem}-{endItem} of {totalItems}
+        {t('pagination.showingItems', { start: startItem, end: endItem, total: totalItems })}
       </div>
-      
+
       <div className="flex items-center gap-3">
-        {/* Jump to page input */}
         <div className="flex items-center gap-1.5">
-          <span className="text-xs text-gray-500 whitespace-nowrap hidden sm:inline">Go to:</span>
+          <span className="text-xs text-gray-500 whitespace-nowrap hidden sm:inline">{t('pagination.goTo')}</span>
           <Input
             type="number"
             min="1"
@@ -103,7 +100,7 @@ export function DataPagination({
             value={jumpPage}
             onChange={(e) => setJumpPage(e.target.value)}
             onKeyPress={handleKeyPress}
-            placeholder="Page"
+            placeholder={t('pagination.page')}
             className="w-16 h-7 text-xs px-2"
             disabled={isLoading}
           />
@@ -118,7 +115,6 @@ export function DataPagination({
           </Button>
         </div>
 
-        {/* Pagination controls */}
         <Pagination>
           <PaginationContent>
             <PaginationItem>
@@ -127,7 +123,7 @@ export function DataPagination({
                 className={`h-7 px-2 text-xs ${currentPage <= 1 || isLoading ? 'pointer-events-none opacity-50' : 'cursor-pointer'}`}
               />
             </PaginationItem>
-            
+
             {getPageNumbers().map((page, index) => (
               <PaginationItem key={index}>
                 {page === 'ellipsis' ? (
@@ -143,7 +139,7 @@ export function DataPagination({
                 )}
               </PaginationItem>
             ))}
-            
+
             <PaginationItem>
               <PaginationNext
                 onClick={() => currentPage < totalPages && !isLoading && onPageChange(currentPage + 1)}

@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { useTranslation } from 'react-i18next'
 import { FXConversion, Tag } from '../../types'
 import { useFXConversionsPaginated, useDeleteFXConversion, useBulkDeleteFXConversions } from '../../hooks'
 import { useDialog } from '../DialogProvider'
@@ -22,21 +23,22 @@ interface FXConversionManagerProps {
   isLoading?: boolean
 }
 
-export function FXConversionManager({ 
-  fxConversions, 
+export function FXConversionManager({
+  fxConversions,
   tags,
   currency,
   openAddDialog = false,
   onAddDialogClose,
   isLoading = false
 }: FXConversionManagerProps) {
+  const { t } = useTranslation()
   const dialog = useDialog()
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [editingFXConversion, setEditingFXConversion] = useState<FXConversion | null>(null)
-  
+
   const deleteMutation = useDeleteFXConversion()
   const bulkDeleteMutation = useBulkDeleteFXConversions()
-  
+
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize] = useState(50)
 
@@ -45,16 +47,16 @@ export function FXConversionManager({
   const totalItems = paginatedQuery.data?.pagination.totalItems ?? 0
   const totalPages = paginatedQuery.data?.pagination.totalPages ?? 0
   const isPaginationLoading = paginatedQuery.isLoading || paginatedQuery.isFetching
-  
+
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
-  
+
   useEffect(() => {
     if (openAddDialog) {
       setEditingFXConversion(null)
       setIsDialogOpen(true)
     }
   }, [openAddDialog])
-  
+
   useEffect(() => {
     if (!isDialogOpen && onAddDialogClose) {
       onAddDialogClose()
@@ -68,32 +70,32 @@ export function FXConversionManager({
 
   const handleDelete = async (id: string) => {
     const confirmed = await dialog.showDialog({
-      title: 'Delete FX Conversion',
-      message: 'Are you sure you want to delete this FX conversion? This action cannot be undone.',
+      title: t('fxConversions.deleteTitle'),
+      message: t('fxConversions.deleteMessage'),
       icon: 'delete',
-      primaryButton: { label: 'Delete', variant: 'destructive' },
+      primaryButton: { label: t('common.delete'), variant: 'destructive' },
       showCancel: true
     })
-    
+
     if (!confirmed) return
 
     try {
       await deleteMutation.mutateAsync(id)
     } catch (error) {
       console.error('Error deleting FX conversion:', error)
-      dialog.error('Failed to delete FX conversion. Please try again.')
+      dialog.error(t('fxConversions.deleteFailed'))
     }
   }
 
   const handleBulkDelete = async () => {
     const confirmed = await dialog.showDialog({
-      title: 'Delete FX Conversions',
-      message: 'Are you sure you want to delete the selected FX conversions? This action cannot be undone.',
+      title: t('fxConversions.bulkDeleteTitle'),
+      message: t('fxConversions.bulkDeleteMessage'),
       icon: 'delete',
-      primaryButton: { label: 'Delete', variant: 'destructive' },
+      primaryButton: { label: t('common.delete'), variant: 'destructive' },
       showCancel: true
     })
-    
+
     if (!confirmed) return
 
     try {
@@ -101,7 +103,7 @@ export function FXConversionManager({
       setSelectedIds(new Set())
     } catch (error) {
       console.error('Error deleting FX conversions:', error)
-      dialog.error('Failed to delete FX conversions. Please try again.')
+      dialog.error(t('fxConversions.bulkDeleteFailed'))
     }
   }
 
@@ -118,12 +120,12 @@ export function FXConversionManager({
       <Card>
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-4">
           <div>
-            <CardTitle className="text-xl md:text-2xl">FX Conversions</CardTitle>
-            <CardDescription className="hidden md:block">Track foreign exchange transactions</CardDescription>
+            <CardTitle className="text-xl md:text-2xl">{t('fxConversions.cardTitle')}</CardTitle>
+            <CardDescription className="hidden md:block">{t('fxConversions.cardDescription')}</CardDescription>
           </div>
           <Button onClick={() => handleOpenDialog()} className="bg-primary hover:bg-primary/90 hidden md:flex">
             <Plus className="w-4 h-4 mr-2" />
-            Add FX Conversion
+            {t('actions.addFXConversion')}
           </Button>
         </CardHeader>
         <CardContent>
@@ -150,7 +152,7 @@ export function FXConversionManager({
                 onEdit={handleOpenDialog}
                 onDelete={handleDelete}
               />
-              
+
               <div className="md:hidden space-y-3">
                 {paginatedFXConversions.map((fxConversion) => (
                   <FXConversionCard
@@ -166,18 +168,18 @@ export function FXConversionManager({
           ) : (
             <EmptyState
               icon={Repeat}
-              title="No FX conversions recorded yet"
-              description="Record foreign exchange transactions to track currency conversions and transaction costs"
+              title={t('fxConversions.noRecorded')}
+              description={t('fxConversions.noRecordedDescription')}
             />
           )}
         </CardContent>
       </Card>
 
-      <RecurringFXConversionManager 
+      <RecurringFXConversionManager
         tags={tags}
         currency={currency}
       />
-      
+
       {paginatedFXConversions.length > 0 && (
         <DataPagination
           currentPage={currentPage}
@@ -200,7 +202,7 @@ export function FXConversionManager({
 
       <BulkActionBar
         selectedCount={selectedIds.size}
-        itemLabel="FX conversion"
+        selectionText={t('fxConversions.selectedCount', { count: selectedIds.size })}
         onClear={() => setSelectedIds(new Set())}
         onDelete={handleBulkDelete}
         isDeleting={bulkDeleteMutation.isPending}
