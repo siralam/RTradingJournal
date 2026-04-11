@@ -310,6 +310,7 @@
     "savingRecurringFailed": "儲存定期現金流失敗，請再試一次。",
     "starts": "開始：{{date}}",
     "selectStartDateError": "請選擇開始日期",
+    "backfillFromStartDate": "補加開始日期至今的過去交易",
     "costLabel": "費用"
   },
   "fxConversions": {
@@ -459,6 +460,7 @@
     "inactive": "已停用",
     "neverEnds": "永不結束",
     "endsAfterCount": "執行 {{count}} 次後結束",
+    "endsAfterCountWithRemaining": "剩餘 {{remaining}} / {{total}} 次",
     "endsOnDate": "結束於 {{date}}",
     "afterCount": "執行 {{count}} 次後",
     "untilDate": "至 {{date}}",

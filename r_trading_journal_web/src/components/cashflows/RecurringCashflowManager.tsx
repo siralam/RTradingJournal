@@ -73,7 +73,12 @@ export function RecurringCashflowManager({
 
   const getEndText = (rec: any) => {
     if (rec.endType === 'NEVER') return t('recurring.neverEnds')
-    if (rec.endType === 'AFTER_COUNT') return t('recurring.endsAfterCount', { count: rec.endCount })
+    if (rec.endType === 'AFTER_COUNT') {
+      if (rec.remainingCount != null) {
+        return t('recurring.endsAfterCountWithRemaining', { total: rec.endCount, remaining: rec.remainingCount })
+      }
+      return t('recurring.endsAfterCount', { count: rec.endCount })
+    }
     if (rec.endType === 'ON_DATE') return t('recurring.endsOnDate', { date: format(new Date(rec.endDate), 'MMM d, yyyy') })
     return ''
   }

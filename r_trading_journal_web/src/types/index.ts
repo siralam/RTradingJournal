@@ -42,6 +42,7 @@ export interface RecurringCashflow {
   isActive: boolean
   createdAt: string
   lastGeneratedDate?: string // Last date we generated cashflows up to
+  remainingCount?: number | null // Only set when endType is AFTER_COUNT
 }
 
 export interface FXConversion {

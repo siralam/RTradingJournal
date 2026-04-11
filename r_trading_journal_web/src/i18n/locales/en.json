@@ -310,6 +310,7 @@
     "savingRecurringFailed": "Failed to save recurring cashflow. Please try again.",
     "starts": "Starts: {{date}}",
     "selectStartDateError": "Please select a start date",
+    "backfillFromStartDate": "Add past transactions since start date",
     "costLabel": "Cost"
   },
   "fxConversions": {
@@ -459,6 +460,7 @@
     "inactive": "Inactive",
     "neverEnds": "Never ends",
     "endsAfterCount": "Ends after {{count}} occurrences",
+    "endsAfterCountWithRemaining": "{{remaining}} of {{total}} occurrences remaining",
     "endsOnDate": "Ends on {{date}}",
     "afterCount": "After {{count}} occurrences",
     "untilDate": "Until {{date}}",

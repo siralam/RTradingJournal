@@ -20,8 +20,12 @@ export function useAddRecurringCashflow() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (recurring: any) => addRecurringCashflow(recurring),
-    onSuccess: () => {
+    onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.recurringCashflows.all })
+      if (variables?.backfillFromStartDate) {
+        queryClient.invalidateQueries({ queryKey: queryKeys.cashflows.all })
+        queryClient.invalidateQueries({ queryKey: ['cashflows', 'paginated'] })
+      }
     },
   })
 }

@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { DateTimePicker } from '../ui/date-time-picker'
 import { Textarea } from '../ui/textarea'
 import { TagSelector } from '../TagSelector'
+import { Checkbox } from '../ui/checkbox'
 
 interface RecurringCashflowFormDialogProps {
   isOpen: boolean
@@ -45,6 +46,7 @@ export function RecurringCashflowFormDialog({
   const [endType, setEndType] = useState<'NEVER' | 'AFTER_COUNT' | 'ON_DATE'>('NEVER')
   const [endCount, setEndCount] = useState('12')
   const [endDate, setEndDate] = useState<Date | null>(null)
+  const [backfillFromStartDate, setBackfillFromStartDate] = useState(false)
 
   useEffect(() => {
     if (!isOpen) return
@@ -72,6 +74,7 @@ export function RecurringCashflowFormDialog({
       setEndType('NEVER')
       setEndCount('12')
       setEndDate(null)
+      setBackfillFromStartDate(false)
     }
   }, [isOpen, editingRecurring, currency])
 
@@ -118,7 +121,7 @@ export function RecurringCashflowFormDialog({
       if (editingRecurring) {
         await updateMutation.mutateAsync({ id: editingRecurring.id, data: recurringData })
       } else {
-        await addMutation.mutateAsync(recurringData)
+        await addMutation.mutateAsync({ ...recurringData, backfillFromStartDate: backfillFromStartDate || undefined })
       }
 
       onOpenChange(false)
@@ -208,6 +211,19 @@ export function RecurringCashflowFormDialog({
               onChange={(newValue) => setStartDate(newValue)}
             />
           </div>
+
+          {!editingRecurring && (
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id="backfillFromStartDate"
+                checked={backfillFromStartDate}
+                onCheckedChange={(v) => setBackfillFromStartDate(!!v)}
+              />
+              <Label htmlFor="backfillFromStartDate" className="text-sm font-normal cursor-pointer">
+                {t('cashflows.backfillFromStartDate')}
+              </Label>
+            </div>
+          )}
 
           <div className="space-y-3">
             <Label>{t('recurring.endCondition')}</Label>

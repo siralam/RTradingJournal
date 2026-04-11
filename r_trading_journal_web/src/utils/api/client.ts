@@ -61,7 +61,8 @@ export interface RequestOptions {
 export async function apiClient<T>(endpoint: string, options: RequestOptions = {}): Promise<T> {
   const { method = 'GET', body, auth = true, params } = options
 
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  const headers: Record<string, string> = {}
+  if (body !== undefined) headers['Content-Type'] = 'application/json'
   if (auth && accessToken) {
     headers['Authorization'] = `Bearer ${accessToken}`
   }
