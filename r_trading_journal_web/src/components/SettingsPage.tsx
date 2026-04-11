@@ -214,13 +214,13 @@ export function SettingsPage({ tags, nav, isLoading: initialLoading }: SettingsP
               </p>
             </div>
 
-            {nav > 0 && (
+            {nav > 0 && settingsQuery.data && (
               <div className="p-3 bg-primary/5 rounded-lg border border-primary/20">
                 <div className="text-sm text-foreground">
-                  {t('settings.currentRValue')}: <span>{formatCurrency(rValue, currency)}</span>
+                  {t('settings.currentRValue')}: <span>{formatCurrency(rValue, settingsQuery.data.currency)}</span>
                 </div>
                 <div className="text-xs text-muted-foreground mt-1">
-                  {t('settings.basedOnNav', { nav: formatCurrency(nav, currency), percentage: rPercentage })}
+                  {t('settings.basedOnNav', { nav: formatCurrency(nav, settingsQuery.data.currency), percentage: rPercentage })}
                 </div>
               </div>
             )}
