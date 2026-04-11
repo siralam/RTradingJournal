@@ -253,7 +253,7 @@ export class MarketDataService {
         await this.sleep(this.RATE_LIMIT_DELAY);
       } catch (error) {
         this.logger.error(`Failed to fetch price for ${ticker}:`, error);
-        prices[ticker] = 0;
+        // Omit ticker from result so callers can distinguish "unavailable" from a real 0 price
       }
     }
 
