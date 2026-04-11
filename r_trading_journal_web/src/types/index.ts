@@ -115,7 +115,7 @@ export interface Position extends PositionRecord {
   // Calculated fields from transactions
   units: number
   avgEntry: number
-  currentPrice: number
+  currentPrice: number | null
   marketValue: number
   marketValueInBase: number
   totalPnl: number

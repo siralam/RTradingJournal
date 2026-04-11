@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { getBatchPrices, getFXRates } from '../utils/marketData'
 import { queryKeys } from './queryKeys'
 
@@ -11,6 +11,9 @@ export function useBatchPrices(
     queryFn: () => getBatchPrices(tickers),
     enabled: enabled && tickers.length > 0,
     staleTime: 2 * 60 * 1000,
+    // Keep previous prices visible while the new batch (with the added ticker) is being fetched,
+    // preventing all positions from briefly showing price 0 on each ticker-set change.
+    placeholderData: keepPreviousData,
   })
 }
 

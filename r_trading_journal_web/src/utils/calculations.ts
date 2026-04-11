@@ -2,7 +2,7 @@ import { Transaction, Position, PortfolioMetrics, Cashflow } from '../types'
 
 export function calculatePositions(
   transactions: Transaction[],
-  currentPrices: Record<string, number>,
+  currentPrices: Record<string, number | undefined>,
   positionTags: Record<string, string[]>,
   positionMetadata: Record<string, any>,
   rPercentage: number,
@@ -62,8 +62,9 @@ export function calculatePositions(
   const positions: Position[] = []
   
   for (const [ticker, data] of positionMap.entries()) {
-    const currentPrice = currentPrices[ticker] || 0
-    const marketValue = data.units * currentPrice
+    const currentPrice: number | null = currentPrices[ticker] ?? null
+    const numericPrice = currentPrice ?? 0
+    const marketValue = data.units * numericPrice
     const avgEntry = data.units > 0 ? data.totalCost / data.units : 0
     const unrealisedPnl = data.units > 0 ? marketValue - data.totalCost : 0
     const totalPnl = unrealisedPnl + data.realisedPnl
@@ -277,7 +278,8 @@ export function formatPercent(value: number): string {
  * @param maxDecimals - Maximum decimal places to show (default 8)
  * @returns Formatted number string without trailing zeros
  */
-export function formatNumberClean(value: number, maxDecimals: number = 8): string {
+export function formatNumberClean(value: number | null | undefined, maxDecimals: number = 8): string {
+  if (value === null || value === undefined) return '--'
   if (value === 0) return '0'
   
   // Format with up to maxDecimals decimal places
