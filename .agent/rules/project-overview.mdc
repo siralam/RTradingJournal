@@ -122,3 +122,23 @@ r_trading_journal/          ← you are here (parent workspace)
 7. **CORS**: backend allows `localhost:5173` and `localhost:3000`
 8. **Port defaults**: backend 3001, frontend 3000
 9. **Currency display rule**: entity-level amounts (position price, cost, P&L, transaction amounts, cashflow amounts) are always in **their own currency** — no conversion. Portfolio-level aggregations (NAV, total P&L, market exposure, % NAV, R units, exposure by tag, TWRR) convert all amounts to the **user's base currency** via FX rates before aggregation. `usePortfolioData` exposes `needsFXRates` and `fxRatesError` flags; when FX rates are needed but unavailable, the app shows an error banner and `--` for affected metrics
+
+## TODO list for future reference
+
+This section marks some TODO items here so that we won't forget in the future when trying to improve the codebase. The items should be sorted by priority: P1 (important, should be done before releasing to public), P2 (better do asap after releasing to public), P3 (nice to have).
+
+### P2 — Replace the fixed 250ms inter-call delay in `getBatchPrices` with a proper token-bucket rate limiter
+
+**File**: `r_trading_journal_backend/src/market-data/market-data.service.ts` — `getBatchPrices()`
+
+**Problem**: The current 250ms sleep between Alpha Vantage API calls translates to ~4 calls/second, far exceeding the free-tier limit of 5 calls/minute. For a cold cache (server restart, or after the 5-minute TTL expires) with more than 5 tickers, calls beyond the 5th will be rate-limited by Alpha Vantage and those tickers will show `--` until the next successful fetch. The 5-minute `TICKER_CACHE_TTL` mitigates this by making cold-cache scenarios rare (at most once per 5 minutes per ticker), but does not eliminate it.
+
+**Suggested fix**: Implement a token-bucket or sliding-window rate limiter scoped to Alpha Vantage calls. A token bucket with capacity 5 and a refill rate of 5 tokens/60s would ensure calls never exceed the limit regardless of portfolio size or cache state. Libraries like `limiter` (npm) can do this with minimal code.
+
+### P3 — Eliminate double cache lookup per ticker in `getBatchPrices`
+
+**File**: `r_trading_journal_backend/src/market-data/market-data.service.ts` — `getBatchPrices()`
+
+**Problem**: `getBatchPrices` pre-checks `getFromCache()` on each ticker to decide whether to sleep, then `getTickerData()` → `getStockTickerData()`/`getCryptoTickerData()` each call `getFromCache()` again internally. This results in 2 Map lookups per ticker instead of 1. Map lookups are O(1)/nanoseconds so there is no measurable performance impact, but it is a code smell: the method is peeking at internal state that the delegate re-checks, and the two checks could diverge if the TTL were ever shorter than the sleep duration.
+
+**Suggested fix**: Have `getTickerData` return a `{ data: TickerData; fromCache: boolean }` tuple so `getBatchPrices` can make a single delegation call and learn the cache-hit status from the result, eliminating the external pre-check entirely.
