@@ -99,6 +99,7 @@ export function TransactionFormDialog({
       if (!position) throw new Error('Selected position not found')
 
       const transactionData: any = {
+        positionId: position.id,
         type,
         ticker: position.ticker,
         assetType: position.assetType,
