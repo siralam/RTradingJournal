@@ -62,7 +62,10 @@ interface AlphaVantageTimeSeries {
 export class MarketDataService {
   private readonly logger = new Logger(MarketDataService.name);
   private readonly apiKey: string | undefined;
-  private readonly TICKER_CACHE_TTL = 60000; // 1 minute
+  // 5 minutes — intentionally longer than the frontend staleTime (2 min) so that routine
+  // 2-min refetches are served from cache and never consume Alpha Vantage quota.
+  // Prices shown to the user may be up to 5 min old, which is acceptable for a portfolio journal.
+  private readonly TICKER_CACHE_TTL = 5 * 60 * 1000;
   private readonly BENCHMARK_CACHE_TTL = 3600000; // 1 hour
   private readonly RATE_LIMIT_DELAY = 250; // 250ms between API calls
   private cache = new Map<string, CacheEntry<any>>();
@@ -105,6 +108,13 @@ export class MarketDataService {
   }
 
   /**
+   * Canonical in-memory cache key for a ticker price entry
+   */
+  private getTickerCacheKey(assetType: 'STOCK' | 'CRYPTO', ticker: string): string {
+    return `ticker_${assetType.toLowerCase()}_${ticker}`;
+  }
+
+  /**
    * Sleep utility for rate limiting
    */
   private sleep(ms: number): Promise<void> {
@@ -119,7 +129,7 @@ export class MarketDataService {
       throw new Error('Alpha Vantage API key not configured');
     }
 
-    const cacheKey = `ticker_stock_${ticker}`;
+    const cacheKey = this.getTickerCacheKey('STOCK', ticker);
 
     // Check cache first
     const cached = this.getFromCache<StockTickerData>(cacheKey);
@@ -176,7 +186,7 @@ export class MarketDataService {
       throw new Error('Alpha Vantage API key not configured');
     }
 
-    const cacheKey = `ticker_crypto_${ticker}`;
+    const cacheKey = this.getTickerCacheKey('CRYPTO', ticker);
 
     // Check cache first
     const cached = this.getFromCache<CryptoTickerData>(cacheKey);
@@ -243,14 +253,18 @@ export class MarketDataService {
   ): Promise<Record<string, number>> {
     const prices: Record<string, number> = {};
 
-    // Alpha Vantage has rate limits (5 API calls per minute for free tier)
-    // So we fetch sequentially with a small delay
+    // Alpha Vantage has rate limits (5 API calls per minute for free tier).
+    // Only sleep between actual API calls (cache misses) — cache hits return immediately.
+    let apiCallsMade = 0;
     for (const { assetType, ticker } of tickers) {
+      const isCached = this.getFromCache(this.getTickerCacheKey(assetType, ticker)) !== null;
       try {
+        if (!isCached) {
+          if (apiCallsMade > 0) await this.sleep(this.RATE_LIMIT_DELAY);
+          apiCallsMade++; // count the attempt before the call so errors still rate-limit subsequent misses
+        }
         const data = await this.getTickerData(assetType, ticker);
         prices[ticker] = data.price;
-        // Add delay to avoid rate limiting
-        await this.sleep(this.RATE_LIMIT_DELAY);
       } catch (error) {
         this.logger.error(`Failed to fetch price for ${ticker}:`, error);
         // Omit ticker from result so callers can distinguish "unavailable" from a real 0 price
