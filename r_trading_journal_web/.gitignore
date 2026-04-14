@@ -47,3 +47,6 @@ coverage/
 *.local
 .cache/
 
+# GitHub credentials (for agent-assisted git operations)
+github.properties
+
