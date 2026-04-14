@@ -10,12 +10,6 @@ export interface QuoteData {
   timestamp: number;
 }
 
-export interface CryptoQuoteData {
-  ticker: string;
-  price: number;
-  timestamp: number;
-}
-
 export interface SymbolInfoResult {
   ticker: string;
   exchange: string | null;
@@ -34,7 +28,6 @@ export interface OHLCVData {
 
 export interface MarketDataProvider {
   getQuote(ticker: string): Promise<QuoteData>;
-  getCryptoQuote(ticker: string): Promise<CryptoQuoteData>;
   getSymbolInfo(ticker: string): Promise<SymbolInfoResult>;
   getHistoricalData(
     symbol: string,

@@ -4,6 +4,7 @@ import { SymbolInfoDto } from './dto/symbol-info.dto';
 import { FXRateResponseDto } from './dto/fx-rate-response.dto';
 import { RedisService } from '../redis/redis.service';
 import { FinnhubProvider } from './providers/finnhub.provider';
+import { CoinGeckoProvider } from './providers/coingecko.provider';
 
 interface CacheEntry<T> {
   data: T;
@@ -26,6 +27,7 @@ export class MarketDataService {
   constructor(
     private readonly redisService: RedisService,
     private readonly finnhub: FinnhubProvider,
+    private readonly coingecko: CoinGeckoProvider,
   ) {}
 
   /**
@@ -79,8 +81,8 @@ export class MarketDataService {
   }
 
   /**
-   * Read crypto ticker data from Redis (populated by TickerRefreshService).
-   * Falls back to a live Finnhub call if not cached.
+   * Read crypto ticker data from Redis (populated by CryptoRefreshService).
+   * Falls back to a live CoinGecko call if not cached.
    */
   async getCryptoTickerData(ticker: string): Promise<CryptoTickerData> {
     const redisKey = `${REDIS_PRICE_PREFIX}CRYPTO:${ticker}`;
@@ -100,9 +102,9 @@ export class MarketDataService {
       };
     }
 
-    this.logger.debug(`Redis miss for crypto ${ticker} — fetching from Finnhub`);
+    this.logger.debug(`Redis miss for crypto ${ticker} — fetching from CoinGecko`);
     try {
-      const quote = await this.finnhub.getCryptoQuote(ticker);
+      const quote = await this.coingecko.getPrice(ticker);
       return {
         ticker,
         assetType: 'CRYPTO',

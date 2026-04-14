@@ -3,7 +3,6 @@ import { ConfigService } from '@nestjs/config';
 import {
   MarketDataProvider,
   QuoteData,
-  CryptoQuoteData,
   SymbolInfoResult,
   OHLCVData,
 } from './market-data-provider.interface';
@@ -44,7 +43,6 @@ interface FinnhubCandleResponse {
   t?: number[]; // timestamps (unix seconds)
 }
 
-const CRYPTO_EXCHANGE_PREFIX = 'BINANCE';
 const FETCH_TIMEOUT_MS = 10_000;
 
 @Injectable()
@@ -93,32 +91,6 @@ export class FinnhubProvider implements MarketDataProvider {
       previousClose: data.pc,
       change: data.d ?? 0,
       changePercent: data.dp ?? 0,
-      timestamp: data.t,
-    };
-  }
-
-  async getCryptoQuote(ticker: string): Promise<CryptoQuoteData> {
-    if (!this.apiKey) {
-      throw new Error('Finnhub API key not configured');
-    }
-
-    const finnhubSymbol = `${CRYPTO_EXCHANGE_PREFIX}:${ticker.toUpperCase()}USDT`;
-    const url = `${this.baseUrl}/quote?symbol=${encodeURIComponent(finnhubSymbol)}&token=${this.apiKey}`;
-    const response = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-
-    if (!response.ok) {
-      throw new Error(`Finnhub API error: ${response.status}`);
-    }
-
-    const data: FinnhubQuoteResponse = await response.json();
-
-    if (data.c === 0 && data.h === 0 && data.l === 0 && data.o === 0) {
-      throw new Error(`No crypto quote data available for ${ticker}`);
-    }
-
-    return {
-      ticker,
-      price: data.c,
       timestamp: data.t,
     };
   }
