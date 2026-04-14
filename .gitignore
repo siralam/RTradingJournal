@@ -2,3 +2,4 @@
 .agents/temp/*
 !.agents/temp/.gitkeep
 .DS_Store
+github.properties
