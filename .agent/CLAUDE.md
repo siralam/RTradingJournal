@@ -47,9 +47,9 @@ r_trading_journal/          ← you are here (parent workspace)
 - **Framework**: NestJS 11
 - **HTTP server**: Fastify (`@nestjs/platform-fastify`)
 - **Database**: PostgreSQL via Prisma 5.22
-- **Cache**: Redis via ioredis (ticker prices 5-min TTL, symbol info 30-day TTL, FX rates 15-min TTL)
-- **Market data**: Finnhub API (free tier: 60 calls/min, 15-min delayed). Background `TickerRefreshService` refreshes all unique tickers every minute via a rate-limited queue (58 tickers/min) and writes to Redis. `MarketDataService.getBatchPrices()` reads exclusively from Redis. Provider abstraction (`MarketDataProvider` interface + `FinnhubProvider`) allows swapping to Polygon.io for real-time paid tier later
-- **Scheduler**: `@nestjs/schedule` — `ScheduleModule.forRoot()` in AppModule; `TickerRefreshService` uses `@Interval(60_000)`
+- **Cache**: Redis via ioredis (stock prices 5-min TTL, crypto prices 10-min TTL, symbol info 30-day TTL, FX rates 15-min TTL, CoinGecko symbol map 7-day TTL)
+- **Market data**: Two independent refresh services write to Redis; `MarketDataService.getBatchPrices()` reads exclusively from Redis. **Stocks**: `StockRefreshService` + `FinnhubProvider` — rate-limited queue, 60 calls/min, `@Interval(60_000)`. **Crypto**: `CryptoRefreshService` + `CoinGeckoProvider` — single batch call covering all crypto tickers via `/simple/price`, `@Interval(300_000)` (5 min). CoinGecko provides consolidated cross-exchange USD prices; symbol-to-ID mapping cached in Redis from `/coins/list`
+- **Scheduler**: `@nestjs/schedule` — `ScheduleModule.forRoot()` in AppModule
 - **FX rates**: ExchangeRate-API (`open.er-api.com`) — free, no API key, 161+ currencies. Proxied through `GET /market/fx-rates?base={currency}`
 - **Auth**: JWT (passport-jwt) + bcrypt password hashing
 - **Validation**: class-validator + class-transformer with a global `ValidationPipe` (`whitelist`, `forbidNonWhitelisted`, `transform`)
@@ -69,7 +69,7 @@ r_trading_journal/          ← you are here (parent workspace)
 
 ### Key Environment Variables
 
-`DATABASE_URL`, `JWT_SECRET`, `JWT_EXPIRATION`, `PORT` (default 3001), `FINNHUB_API_KEY`, `REDIS_URL`
+`DATABASE_URL`, `JWT_SECRET`, `JWT_EXPIRATION`, `PORT` (default 3001), `FINNHUB_API_KEY`, `COINGECKO_API_KEY` (optional), `REDIS_URL`
 
 ---
 

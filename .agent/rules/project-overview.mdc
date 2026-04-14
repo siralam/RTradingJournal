@@ -52,9 +52,9 @@ r_trading_journal/          ← you are here (parent workspace)
 - **Framework**: NestJS 11
 - **HTTP server**: Fastify (`@nestjs/platform-fastify`)
 - **Database**: PostgreSQL via Prisma 5.22
-- **Cache**: Redis via ioredis (ticker prices 5-min TTL, symbol info 30-day TTL, FX rates 15-min TTL)
-- **Market data**: Finnhub API (free tier: 60 calls/min, 15-min delayed). Background `TickerRefreshService` refreshes all unique tickers every minute via a rate-limited queue (58 tickers/min) and writes to Redis. `MarketDataService.getBatchPrices()` reads exclusively from Redis. Provider abstraction (`MarketDataProvider` interface + `FinnhubProvider`) allows swapping to Polygon.io for real-time paid tier later
-- **Scheduler**: `@nestjs/schedule` — `ScheduleModule.forRoot()` in AppModule; `TickerRefreshService` uses `@Interval(60_000)`
+- **Cache**: Redis via ioredis (stock prices 5-min TTL, crypto prices 10-min TTL, symbol info 30-day TTL, FX rates 15-min TTL, CoinGecko symbol map 7-day TTL)
+- **Market data**: Two independent refresh services write to Redis; `MarketDataService.getBatchPrices()` reads exclusively from Redis. **Stocks**: `StockRefreshService` + `FinnhubProvider` — rate-limited queue, 60 calls/min, `@Interval(60_000)`. **Crypto**: `CryptoRefreshService` + `CoinGeckoProvider` — single batch call covering all crypto tickers via `/simple/price`, `@Interval(300_000)` (5 min). CoinGecko provides consolidated cross-exchange USD prices; symbol-to-ID mapping cached in Redis from `/coins/list`
+- **Scheduler**: `@nestjs/schedule` — `ScheduleModule.forRoot()` in AppModule
 - **FX rates**: ExchangeRate-API (`open.er-api.com`) — free, no API key, 161+ currencies. Proxied through `GET /market/fx-rates?base={currency}`
 - **Auth**: JWT (passport-jwt) + bcrypt password hashing
 - **Validation**: class-validator + class-transformer with a global `ValidationPipe` (`whitelist`, `forbidNonWhitelisted`, `transform`)
@@ -74,7 +74,7 @@ r_trading_journal/          ← you are here (parent workspace)
 
 ### Key Environment Variables
 
-`DATABASE_URL`, `JWT_SECRET`, `JWT_EXPIRATION`, `PORT` (default 3001), `FINNHUB_API_KEY`, `REDIS_URL`
+`DATABASE_URL`, `JWT_SECRET`, `JWT_EXPIRATION`, `PORT` (default 3001), `FINNHUB_API_KEY`, `COINGECKO_API_KEY` (optional), `REDIS_URL`
 
 ---
 
@@ -137,16 +137,8 @@ This section marks some TODO items here so that we won't forget in the future wh
 
 ### P2 — On-demand Finnhub calls bypass the rate-limit budget
 
-**Files**: `r_trading_journal_backend/src/market-data/market-data.service.ts` — `getStockTickerData()`, `getCryptoTickerData()`; `providers/finnhub.provider.ts` — `getSymbolInfo()`
+**Files**: `r_trading_journal_backend/src/market-data/market-data.service.ts` — `getStockTickerData()`; `providers/finnhub.provider.ts` — `getSymbolInfo()`
 
-**Problem**: When Redis has no cached price for a ticker (e.g. a newly added position before the next refresh cycle), `MarketDataService` falls back to a live Finnhub call. These on-demand calls are not rate-limited and aren't deducted from the `TickerRefreshService`'s 58-calls/min budget. Under pathological conditions (many simultaneous users adding new positions), total Finnhub calls could exceed 60/min and trigger 429 responses.
+**Problem**: When Redis has no cached stock price (e.g. a newly added position before the next refresh cycle), `MarketDataService` falls back to a live Finnhub call. These on-demand calls are not rate-limited and aren't deducted from the `StockRefreshService`'s 60-calls/min budget. Under pathological conditions (many simultaneous users adding new positions), total Finnhub calls could exceed 60/min and trigger 429 responses.
 
-**Suggested fix**: Introduce a shared rate-limiter (e.g. a simple semaphore or token-bucket in a `FinnhubRateLimiter` service) that both `TickerRefreshService` and `MarketDataService` acquire tokens from before calling Finnhub.
-
-### P2 — Migrate crypto pricing from Finnhub to CoinGecko
-
-**File**: `r_trading_journal_backend/src/market-data/providers/finnhub.provider.ts` — `getCryptoQuote()`
-
-**Problem**: Finnhub's crypto API does not provide consolidated prices. It requires exchange-specific symbols (e.g. `BINANCE:BTCUSDT`), meaning the current code is: (a) hardcoded to Binance — tokens not listed on Binance won't work, (b) priced in USDT, not USD — a subtle but meaningful difference, and (c) unable to provide a TradingView-style aggregated price.
-
-**Suggested fix**: Use CoinGecko's `/simple/price` endpoint for all crypto pricing. CoinGecko provides consolidated cross-exchange USD prices (like TradingView), supports 18,000+ coins, and its batch endpoint (`?ids=bitcoin,ethereum,...&vs_currencies=usd`) returns multiple coin prices in a single call. Free tier: 30 calls/min, 10,000 calls/month. Since one call can cover all crypto tickers at once, the monthly budget is more than sufficient — create a `CoinGeckoProvider` and call it once per refresh cycle in `TickerRefreshService`. Keep Finnhub for stocks only.
+**Suggested fix**: Introduce a shared rate-limiter (e.g. a simple semaphore or token-bucket in a `FinnhubRateLimiter` service) that both `StockRefreshService` and `MarketDataService` acquire tokens from before calling Finnhub.
