@@ -28,7 +28,7 @@ r_trading_journal/          ← you are here (parent workspace)
 | Entity | Description |
 |---|---|
 | User | Auth identity (email + hashed password) |
-| UserSettings | Base currency, R percentage, FX-in-performance flag |
+| UserSettings | Base currency, R percentage, FX-in-performance flag, subscription tier (FREE/PREMIUM) |
 | Position | An investment position (ticker, asset type, dates, stop losses, tags) |
 | Transaction | BUY / SELL / DIVIDEND / OTHERS linked to a position |
 | Cashflow | DEPOSIT / WITHDRAWAL / COST / PROFIT with currency |
@@ -47,7 +47,9 @@ r_trading_journal/          ← you are here (parent workspace)
 - **Framework**: NestJS 11
 - **HTTP server**: Fastify (`@nestjs/platform-fastify`)
 - **Database**: PostgreSQL via Prisma 5.22
-- **Cache**: Redis via ioredis (symbol info cache 30-day TTL, FX rates 15-min TTL)
+- **Cache**: Redis via ioredis (ticker prices 5-min TTL, symbol info 30-day TTL, FX rates 15-min TTL)
+- **Market data**: Finnhub API (free tier: 60 calls/min, 15-min delayed). Background `TickerRefreshService` refreshes all unique tickers every minute via a rate-limited queue (58 tickers/min) and writes to Redis. `MarketDataService.getBatchPrices()` reads exclusively from Redis. Provider abstraction (`MarketDataProvider` interface + `FinnhubProvider`) allows swapping to Polygon.io for real-time paid tier later
+- **Scheduler**: `@nestjs/schedule` — `ScheduleModule.forRoot()` in AppModule; `TickerRefreshService` uses `@Interval(60_000)`
 - **FX rates**: ExchangeRate-API (`open.er-api.com`) — free, no API key, 161+ currencies. Proxied through `GET /market/fx-rates?base={currency}`
 - **Auth**: JWT (passport-jwt) + bcrypt password hashing
 - **Validation**: class-validator + class-transformer with a global `ValidationPipe` (`whitelist`, `forbidNonWhitelisted`, `transform`)
@@ -67,7 +69,7 @@ r_trading_journal/          ← you are here (parent workspace)
 
 ### Key Environment Variables
 
-`DATABASE_URL`, `JWT_SECRET`, `JWT_EXPIRATION`, `PORT` (default 3001), `ALPHA_VANTAGE_API_KEY`, `REDIS_URL`
+`DATABASE_URL`, `JWT_SECRET`, `JWT_EXPIRATION`, `PORT` (default 3001), `FINNHUB_API_KEY`, `REDIS_URL`
 
 ---
 

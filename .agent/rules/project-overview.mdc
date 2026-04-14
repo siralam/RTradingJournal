@@ -33,7 +33,7 @@ r_trading_journal/          ← you are here (parent workspace)
 | Entity | Description |
 |---|---|
 | User | Auth identity (email + hashed password) |
-| UserSettings | Base currency, R percentage, FX-in-performance flag |
+| UserSettings | Base currency, R percentage, FX-in-performance flag, subscription tier (FREE/PREMIUM) |
 | Position | An investment position (ticker, asset type, dates, stop losses, tags) |
 | Transaction | BUY / SELL / DIVIDEND / OTHERS linked to a position |
 | Cashflow | DEPOSIT / WITHDRAWAL / COST / PROFIT with currency |
@@ -52,7 +52,9 @@ r_trading_journal/          ← you are here (parent workspace)
 - **Framework**: NestJS 11
 - **HTTP server**: Fastify (`@nestjs/platform-fastify`)
 - **Database**: PostgreSQL via Prisma 5.22
-- **Cache**: Redis via ioredis (symbol info cache 30-day TTL, FX rates 15-min TTL)
+- **Cache**: Redis via ioredis (ticker prices 5-min TTL, symbol info 30-day TTL, FX rates 15-min TTL)
+- **Market data**: Finnhub API (free tier: 60 calls/min, 15-min delayed). Background `TickerRefreshService` refreshes all unique tickers every minute via a rate-limited queue (58 tickers/min) and writes to Redis. `MarketDataService.getBatchPrices()` reads exclusively from Redis. Provider abstraction (`MarketDataProvider` interface + `FinnhubProvider`) allows swapping to Polygon.io for real-time paid tier later
+- **Scheduler**: `@nestjs/schedule` — `ScheduleModule.forRoot()` in AppModule; `TickerRefreshService` uses `@Interval(60_000)`
 - **FX rates**: ExchangeRate-API (`open.er-api.com`) — free, no API key, 161+ currencies. Proxied through `GET /market/fx-rates?base={currency}`
 - **Auth**: JWT (passport-jwt) + bcrypt password hashing
 - **Validation**: class-validator + class-transformer with a global `ValidationPipe` (`whitelist`, `forbidNonWhitelisted`, `transform`)
@@ -72,7 +74,7 @@ r_trading_journal/          ← you are here (parent workspace)
 
 ### Key Environment Variables
 
-`DATABASE_URL`, `JWT_SECRET`, `JWT_EXPIRATION`, `PORT` (default 3001), `ALPHA_VANTAGE_API_KEY`, `REDIS_URL`
+`DATABASE_URL`, `JWT_SECRET`, `JWT_EXPIRATION`, `PORT` (default 3001), `FINNHUB_API_KEY`, `REDIS_URL`
 
 ---
 
@@ -127,18 +129,24 @@ r_trading_journal/          ← you are here (parent workspace)
 
 This section marks some TODO items here so that we won't forget in the future when trying to improve the codebase. The items should be sorted by priority: P1 (important, should be done before releasing to public), P2 (better do asap after releasing to public), P3 (nice to have).
 
-### P2 — Replace the fixed 250ms inter-call delay in `getBatchPrices` with a proper token-bucket rate limiter
+### P2 — Implement Polygon.io WebSocket for PREMIUM tier users
 
-**File**: `r_trading_journal_backend/src/market-data/market-data.service.ts` — `getBatchPrices()`
+**Context**: The backend now has a `subscriptionTier` field on `UserSettings` (FREE/PREMIUM) and a `MarketDataProvider` interface. FREE users get 15-min delayed data from Finnhub via `TickerRefreshService`. PREMIUM users should get real-time data from Polygon.io via a WebSocket connection.
 
-**Problem**: The current 250ms sleep between Alpha Vantage API calls translates to ~4 calls/second, far exceeding the free-tier limit of 5 calls/minute. For a cold cache (server restart, or after the 5-minute TTL expires) with more than 5 tickers, calls beyond the 5th will be rate-limited by Alpha Vantage and those tickers will show `--` until the next successful fetch. The 5-minute `TICKER_CACHE_TTL` mitigates this by making cold-cache scenarios rare (at most once per 5 minutes per ticker), but does not eliminate it.
+**Suggested approach**: Create `PolygonProvider` implementing `MarketDataProvider`, add a persistent WebSocket connection in `TickerRefreshService` that subscribes to tickers for PREMIUM users and writes to a separate Redis key namespace (`price:realtime:{assetType}:{ticker}`). Add `JwtAuthGuard` to `POST /market/batch` and route reads based on the user's tier.
 
-**Suggested fix**: Implement a token-bucket or sliding-window rate limiter scoped to Alpha Vantage calls. A token bucket with capacity 5 and a refill rate of 5 tokens/60s would ensure calls never exceed the limit regardless of portfolio size or cache state. Libraries like `limiter` (npm) can do this with minimal code.
+### P2 — On-demand Finnhub calls bypass the rate-limit budget
 
-### P3 — Eliminate double cache lookup per ticker in `getBatchPrices`
+**Files**: `r_trading_journal_backend/src/market-data/market-data.service.ts` — `getStockTickerData()`, `getCryptoTickerData()`; `providers/finnhub.provider.ts` — `getSymbolInfo()`
 
-**File**: `r_trading_journal_backend/src/market-data/market-data.service.ts` — `getBatchPrices()`
+**Problem**: When Redis has no cached price for a ticker (e.g. a newly added position before the next refresh cycle), `MarketDataService` falls back to a live Finnhub call. These on-demand calls are not rate-limited and aren't deducted from the `TickerRefreshService`'s 58-calls/min budget. Under pathological conditions (many simultaneous users adding new positions), total Finnhub calls could exceed 60/min and trigger 429 responses.
 
-**Problem**: `getBatchPrices` pre-checks `getFromCache()` on each ticker to decide whether to sleep, then `getTickerData()` → `getStockTickerData()`/`getCryptoTickerData()` each call `getFromCache()` again internally. This results in 2 Map lookups per ticker instead of 1. Map lookups are O(1)/nanoseconds so there is no measurable performance impact, but it is a code smell: the method is peeking at internal state that the delegate re-checks, and the two checks could diverge if the TTL were ever shorter than the sleep duration.
+**Suggested fix**: Introduce a shared rate-limiter (e.g. a simple semaphore or token-bucket in a `FinnhubRateLimiter` service) that both `TickerRefreshService` and `MarketDataService` acquire tokens from before calling Finnhub.
 
-**Suggested fix**: Have `getTickerData` return a `{ data: TickerData; fromCache: boolean }` tuple so `getBatchPrices` can make a single delegation call and learn the cache-hit status from the result, eliminating the external pre-check entirely.
+### P2 — Migrate crypto pricing from Finnhub to CoinGecko
+
+**File**: `r_trading_journal_backend/src/market-data/providers/finnhub.provider.ts` — `getCryptoQuote()`
+
+**Problem**: Finnhub's crypto API does not provide consolidated prices. It requires exchange-specific symbols (e.g. `BINANCE:BTCUSDT`), meaning the current code is: (a) hardcoded to Binance — tokens not listed on Binance won't work, (b) priced in USDT, not USD — a subtle but meaningful difference, and (c) unable to provide a TradingView-style aggregated price.
+
+**Suggested fix**: Use CoinGecko's `/simple/price` endpoint for all crypto pricing. CoinGecko provides consolidated cross-exchange USD prices (like TradingView), supports 18,000+ coins, and its batch endpoint (`?ids=bitcoin,ethereum,...&vs_currencies=usd`) returns multiple coin prices in a single call. Free tier: 30 calls/min, 10,000 calls/month. Since one call can cover all crypto tickers at once, the monthly budget is more than sufficient — create a `CoinGeckoProvider` and call it once per refresh cycle in `TickerRefreshService`. Keep Finnhub for stocks only.
