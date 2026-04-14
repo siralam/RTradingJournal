@@ -38,6 +38,7 @@ export function usePortfolioData(isAuthenticated: boolean) {
       positionRecords.forEach((pos: any) => {
         extractedPositionTags[pos.ticker] = pos.tags || []
         extractedPositionMetadata[pos.ticker] = {
+          id: pos.id,
           initialStopLoss: pos.initialStopLoss,
           currentStopLoss: pos.currentStopLoss,
           exchange: pos.exchange,

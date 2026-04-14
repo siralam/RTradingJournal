@@ -94,6 +94,7 @@ export function calculatePositions(
     }
     
     positions.push({
+      id: metadata?.id ?? '',
       ticker,
       assetType: data.assetType,
       currency,
