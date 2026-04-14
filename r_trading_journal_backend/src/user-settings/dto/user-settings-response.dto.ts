@@ -18,5 +18,12 @@ export class UserSettingsResponseDto {
     example: true
   })
   includeFXInPerformance: boolean;
+
+  @ApiProperty({
+    description: 'User subscription tier (read-only)',
+    example: 'FREE',
+    enum: ['FREE', 'PREMIUM'],
+  })
+  subscriptionTier: string;
 }
 

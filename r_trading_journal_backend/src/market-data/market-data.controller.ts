@@ -6,7 +6,6 @@ import {
   ApiQuery,
   ApiResponse,
   ApiExtraModels,
-  getSchemaPath,
 } from '@nestjs/swagger';
 import { MarketDataService } from './market-data.service';
 import { BatchPricesDto } from './dto/batch-prices.dto';

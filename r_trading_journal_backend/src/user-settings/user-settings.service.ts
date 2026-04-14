@@ -28,6 +28,7 @@ export class UserSettingsService {
       currency: settings.currency,
       rPercentage: settings.rPercentage,
       includeFXInPerformance: settings.includeFXInPerformance,
+      subscriptionTier: settings.subscriptionTier,
     };
   }
 
@@ -76,6 +77,7 @@ export class UserSettingsService {
       currency: settings.currency,
       rPercentage: settings.rPercentage,
       includeFXInPerformance: settings.includeFXInPerformance,
+      subscriptionTier: settings.subscriptionTier,
     };
   }
 }
