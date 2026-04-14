@@ -79,3 +79,6 @@ out
 *.tmp
 *.temp
 
+# GitHub credentials (for agent-assisted git operations)
+github.properties
+
