@@ -1,2 +1,4 @@
 .ai/temp/
+.agents/temp/*
+!.agents/temp/.gitkeep
 .DS_Store
