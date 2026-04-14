@@ -518,5 +518,8 @@
   },
   "errors": {
     "fxRatesUnavailable": "目前無法取得匯率資料，跨幣別的投資組合指標可能不準確。"
+  },
+  "marketData": {
+    "delayedPrices": "價格延遲約 15 分鐘"
   }
 }

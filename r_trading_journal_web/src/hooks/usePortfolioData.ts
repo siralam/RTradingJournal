@@ -9,7 +9,7 @@ import { useTags } from './useTags'
 import { useUserSettings } from './useUserSettings'
 import { useBatchPrices, useFXRates } from './useMarketData'
 
-const DEFAULT_SETTINGS = { currency: 'USD', rPercentage: 1.0 }
+const DEFAULT_SETTINGS = { currency: 'USD', rPercentage: 1.0, subscriptionTier: 'FREE' as const }
 const EMPTY_METRICS = { nav: 0, totalPnl: 0, twrr: 0, marketExposure: 0, cashBalance: 0 }
 
 export function usePortfolioData(isAuthenticated: boolean) {

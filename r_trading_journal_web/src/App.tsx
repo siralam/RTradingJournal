@@ -189,6 +189,7 @@ function PositionsPage() {
       openAddDialog={openAddDialog}
       onAddDialogClose={onAddDialogClose}
       isLoading={ctx.isLoading}
+      subscriptionTier={ctx.settings.subscriptionTier}
     />
   )
 }

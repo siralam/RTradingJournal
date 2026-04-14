@@ -7,7 +7,8 @@ import { Button } from '../ui/button'
 import { Input } from '../ui/input'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs'
-import { Plus, TrendingUp, TrendingDown, Search, X } from 'lucide-react'
+import { Plus, TrendingUp, TrendingDown, Search, X, Clock } from 'lucide-react'
+import { Badge } from '../ui/badge'
 import { PositionCard } from '../PositionCard'
 import { PositionListShimmer } from '../LoadingShimmers'
 import { EmptyState } from '../EmptyState'
@@ -29,12 +30,14 @@ interface PositionListProps {
   openAddDialog?: boolean
   onAddDialogClose?: () => void
   isLoading?: boolean
+  subscriptionTier?: string
 }
 
 export function PositionList({
   positions, tags, currency, rPercentage, nav,
   positionRecords, positionMetadata, transactions,
   openAddDialog = false, onAddDialogClose, isLoading = false,
+  subscriptionTier = 'FREE',
 }: PositionListProps) {
   const { t } = useTranslation()
   const dialog = useDialog()
@@ -223,8 +226,18 @@ export function PositionList({
         <TabsContent value="open">
           <Card>
             <CardHeader>
-              <CardTitle>{t('positions.openTitle')}</CardTitle>
-              <CardDescription className="hidden md:block">{t('positions.openDescription')}</CardDescription>
+              <div className="flex items-center justify-between">
+                <div>
+                  <CardTitle>{t('positions.openTitle')}</CardTitle>
+                  <CardDescription className="hidden md:block">{t('positions.openDescription')}</CardDescription>
+                </div>
+                {subscriptionTier === 'FREE' && (
+                  <Badge variant="secondary" className="gap-1 text-xs font-normal">
+                    <Clock className="h-3 w-3" />
+                    {t('marketData.delayedPrices')}
+                  </Badge>
+                )}
+              </div>
             </CardHeader>
             <CardContent>
               <div className="flex gap-2 mb-4">

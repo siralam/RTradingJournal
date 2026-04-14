@@ -518,5 +518,8 @@
   },
   "errors": {
     "fxRatesUnavailable": "FX rates are currently unavailable. Cross-currency portfolio metrics may be inaccurate."
+  },
+  "marketData": {
+    "delayedPrices": "Prices delayed ~15 min"
   }
 }
