@@ -2,13 +2,6 @@ First run the `/commit` command. After that, push each changed submodule and the
 
 ## Push steps
 
-Read credentials from the root `github.properties` file:
-
-```bash
-TOKEN=$(grep "^GITHUB_TOKEN=" /path/to/r_trading_journal/github.properties | cut -d= -f2)
-USER=$(grep "^GITHUB_USER=" /path/to/r_trading_journal/github.properties | cut -d= -f2)
-```
-
 Push only the submodules that were committed in the `/commit` step, then the root:
 
 ```bash
@@ -25,9 +18,9 @@ cd ..
 git push origin main
 ```
 
-## Remote setup (one-time)
+## Remote setup (one-time, if remotes are not configured)
 
-If remotes are not yet configured, set them up from `github.properties`:
+If `git push origin main` fails with "No configured push destination", set up the remotes from `github.properties`:
 
 ```bash
 TOKEN=$(grep "^GITHUB_TOKEN=" github.properties | cut -d= -f2)
@@ -38,8 +31,9 @@ git -C r_trading_journal_web remote add origin "https://${USER}:${TOKEN}@github.
 git remote add origin "https://${USER}:${TOKEN}@github.com/${USER}/RPortfolio.git"
 ```
 
+This only needs to be done once per machine. After setup, `git push origin main` works directly.
+
 ## Notes
 
 - `github.properties` is git-ignored in all three repos — never commit it.
-- The token is embedded in each repo's local remote URL (`git remote -v` will show it) — this is intentional for non-interactive auth.
 - Only push submodules that were actually committed; the root pointer commit always comes last.
