@@ -135,10 +135,18 @@ This section marks some TODO items here so that we won't forget in the future wh
 
 **Suggested approach**: Create `PolygonProvider` implementing `MarketDataProvider`, add a persistent WebSocket connection in `TickerRefreshService` that subscribes to tickers for PREMIUM users and writes to a separate Redis key namespace (`price:realtime:{assetType}:{ticker}`). Add `JwtAuthGuard` to `POST /market/batch` and route reads based on the user's tier.
 
-### P2 — On-demand Finnhub calls bypass the rate-limit budget
+### P2 — On-demand Finnhub calls in MarketDataService bypass the shared rate-limit budget
 
 **Files**: `r_trading_journal_backend/src/market-data/market-data.service.ts` — `getStockTickerData()`; `providers/finnhub.provider.ts` — `getSymbolInfo()`
 
-**Problem**: When Redis has no cached stock price (e.g. a newly added position before the next refresh cycle), `MarketDataService` falls back to a live Finnhub call. These on-demand calls are not rate-limited and aren't deducted from the `StockRefreshService`'s 60-calls/min budget. Under pathological conditions (many simultaneous users adding new positions), total Finnhub calls could exceed 60/min and trigger 429 responses.
+**Problem**: `MarketDataService.getStockTickerData()` falls back to a live Finnhub call on a Redis miss. These calls are not deducted from `FinnhubRateLimiterService`'s 58-calls/min sliding window budget, so under load they can push total Finnhub usage past the 60/min hard limit and trigger 429 responses.
 
-**Suggested fix**: Introduce a shared rate-limiter (e.g. a simple semaphore or token-bucket in a `FinnhubRateLimiter` service) that both `StockRefreshService` and `MarketDataService` acquire tokens from before calling Finnhub.
+**Current state**: `FinnhubRateLimiterService` (`src/market-data/finnhub-rate-limiter.service.ts`) already exists and is injected into `StockRefreshService`. It just needs to also be injected into `MarketDataService` and `tryConsume()` called before the fallback Finnhub call in `getStockTickerData()`. If the token is unavailable, throw a `ServiceUnavailableException` rather than proceeding unthrottled.
+
+### P3 — Concurrent `primeCacheIfMissing` calls for the same cold ticker waste rate-limit tokens
+
+**File**: `r_trading_journal_backend/src/market-data/stock-refresh.service.ts` — `primeCacheIfMissing()`
+
+**Problem**: Two users creating a position for the same cold ticker simultaneously will both pass the Redis check (both see a miss), both consume a rate-limit token, and both fetch from Finnhub. The double-write is idempotent, but two tokens are spent instead of one.
+
+**Suggested fix**: Add a private `inFlight: Set<string>` to `StockRefreshService`. Check synchronously before the Redis `await`; if already in-flight, return `'RATE_LIMITED'` or wait. Clear the entry after the Redis write or on error. Low priority given how rare exact-same-cold-ticker concurrent creation is in practice.
