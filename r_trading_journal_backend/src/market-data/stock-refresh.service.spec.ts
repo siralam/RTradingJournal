@@ -1,0 +1,228 @@
+import { Test, TestingModule } from '@nestjs/testing';
+import { StockRefreshService, PrimeCacheOutcome } from './stock-refresh.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { RedisService } from '../redis/redis.service';
+import { FinnhubProvider } from './providers/finnhub.provider';
+import { FinnhubRateLimiterService } from './finnhub-rate-limiter.service';
+import { InvalidStockSymbolError } from './errors/invalid-stock-symbol.error';
+
+const mockPrisma = {
+  position: {
+    findMany: jest.fn(),
+  },
+};
+
+const mockRedis = {
+  get: jest.fn(),
+  set: jest.fn(),
+  isAvailable: true,
+};
+
+const mockFinnhub = {
+  isConfigured: true,
+  getQuote: jest.fn(),
+};
+
+const mockRateLimiter = {
+  tryConsume: jest.fn(),
+};
+
+function makeQuote(overrides: Record<string, any> = {}) {
+  return {
+    ticker: 'AAPL',
+    price: 185.5,
+    open: 184.0,
+    high: 186.0,
+    low: 183.5,
+    previousClose: 184.5,
+    change: 1.0,
+    changePercent: 0.54,
+    timestamp: 1234567890,
+    ...overrides,
+  };
+}
+
+describe('StockRefreshService', () => {
+  let service: StockRefreshService;
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+
+    // Safe defaults
+    mockFinnhub.isConfigured = true;
+    mockRateLimiter.tryConsume.mockReturnValue(true);
+    mockRedis.get.mockResolvedValue(null);
+    mockRedis.set.mockResolvedValue(undefined);
+
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        StockRefreshService,
+        { provide: PrismaService, useValue: mockPrisma },
+        { provide: RedisService, useValue: mockRedis },
+        { provide: FinnhubProvider, useValue: mockFinnhub },
+        { provide: FinnhubRateLimiterService, useValue: mockRateLimiter },
+      ],
+    }).compile();
+
+    service = module.get<StockRefreshService>(StockRefreshService);
+  });
+
+  // ─── primeCacheIfMissing ─────────────────────────────────────────────────────
+
+  describe('primeCacheIfMissing', () => {
+    describe('NOT_CONFIGURED', () => {
+      it('returns NOT_CONFIGURED when Finnhub is not configured', async () => {
+        mockFinnhub.isConfigured = false;
+
+        const result = await service.primeCacheIfMissing('AAPL');
+
+        expect(result).toBe<PrimeCacheOutcome>('NOT_CONFIGURED');
+      });
+
+      it('does not touch Redis or consume a rate limit token when not configured', async () => {
+        mockFinnhub.isConfigured = false;
+
+        await service.primeCacheIfMissing('AAPL');
+
+        expect(mockRedis.get).not.toHaveBeenCalled();
+        expect(mockRateLimiter.tryConsume).not.toHaveBeenCalled();
+        expect(mockFinnhub.getQuote).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('ALREADY_CACHED', () => {
+      it('returns ALREADY_CACHED when ticker is already in Redis', async () => {
+        mockRedis.get.mockResolvedValue(JSON.stringify({ price: 185.5 }));
+
+        const result = await service.primeCacheIfMissing('AAPL');
+
+        expect(result).toBe<PrimeCacheOutcome>('ALREADY_CACHED');
+      });
+
+      it('does not consume a rate limit token when ticker is already cached', async () => {
+        mockRedis.get.mockResolvedValue(JSON.stringify({ price: 185.5 }));
+
+        await service.primeCacheIfMissing('AAPL');
+
+        expect(mockRateLimiter.tryConsume).not.toHaveBeenCalled();
+        expect(mockFinnhub.getQuote).not.toHaveBeenCalled();
+      });
+
+      it('checks the correct Redis key for the ticker', async () => {
+        mockRedis.get.mockResolvedValue(JSON.stringify({ price: 185.5 }));
+
+        await service.primeCacheIfMissing('MSFT');
+
+        expect(mockRedis.get).toHaveBeenCalledWith('price:STOCK:MSFT');
+      });
+    });
+
+    describe('RATE_LIMITED', () => {
+      it('returns RATE_LIMITED when rate limiter rejects the call', async () => {
+        mockRedis.get.mockResolvedValue(null);
+        mockRateLimiter.tryConsume.mockReturnValue(false);
+
+        const result = await service.primeCacheIfMissing('AAPL');
+
+        expect(result).toBe<PrimeCacheOutcome>('RATE_LIMITED');
+      });
+
+      it('does not call Finnhub when rate limited', async () => {
+        mockRedis.get.mockResolvedValue(null);
+        mockRateLimiter.tryConsume.mockReturnValue(false);
+
+        await service.primeCacheIfMissing('AAPL');
+
+        expect(mockFinnhub.getQuote).not.toHaveBeenCalled();
+      });
+
+      it('does not write to Redis when rate limited', async () => {
+        mockRedis.get.mockResolvedValue(null);
+        mockRateLimiter.tryConsume.mockReturnValue(false);
+
+        await service.primeCacheIfMissing('AAPL');
+
+        expect(mockRedis.set).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('CACHED (happy path)', () => {
+      it('returns CACHED after successfully fetching and writing to Redis', async () => {
+        mockRedis.get.mockResolvedValue(null);
+        mockRateLimiter.tryConsume.mockReturnValue(true);
+        mockFinnhub.getQuote.mockResolvedValue(makeQuote({ ticker: 'AAPL' }));
+
+        const result = await service.primeCacheIfMissing('AAPL');
+
+        expect(result).toBe<PrimeCacheOutcome>('CACHED');
+      });
+
+      it('writes the fetched price to the correct Redis key with 5-minute TTL', async () => {
+        mockRedis.get.mockResolvedValue(null);
+        mockRateLimiter.tryConsume.mockReturnValue(true);
+        mockFinnhub.getQuote.mockResolvedValue(makeQuote({ ticker: 'AAPL', price: 185.5 }));
+
+        await service.primeCacheIfMissing('AAPL');
+
+        expect(mockRedis.set).toHaveBeenCalledWith(
+          'price:STOCK:AAPL',
+          expect.stringContaining('"price":185.5'),
+          300, // 5 * 60 seconds
+        );
+      });
+
+      it('calls Finnhub with the correct ticker', async () => {
+        mockRedis.get.mockResolvedValue(null);
+        mockRateLimiter.tryConsume.mockReturnValue(true);
+        mockFinnhub.getQuote.mockResolvedValue(makeQuote({ ticker: 'TSLA' }));
+
+        await service.primeCacheIfMissing('TSLA');
+
+        expect(mockFinnhub.getQuote).toHaveBeenCalledWith('TSLA');
+      });
+    });
+
+    describe('InvalidStockSymbolError', () => {
+      it('rethrows InvalidStockSymbolError so the caller can reject position creation', async () => {
+        mockRedis.get.mockResolvedValue(null);
+        mockRateLimiter.tryConsume.mockReturnValue(true);
+        mockFinnhub.getQuote.mockRejectedValue(new InvalidStockSymbolError('FAKEXYZ'));
+
+        await expect(service.primeCacheIfMissing('FAKEXYZ')).rejects.toThrow(
+          InvalidStockSymbolError,
+        );
+      });
+
+      it('does not write anything to Redis when symbol is invalid', async () => {
+        mockRedis.get.mockResolvedValue(null);
+        mockRateLimiter.tryConsume.mockReturnValue(true);
+        mockFinnhub.getQuote.mockRejectedValue(new InvalidStockSymbolError('FAKEXYZ'));
+
+        await expect(service.primeCacheIfMissing('FAKEXYZ')).rejects.toThrow();
+        expect(mockRedis.set).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('FETCH_ERROR', () => {
+      it('returns FETCH_ERROR on transient network errors without rethrowing', async () => {
+        mockRedis.get.mockResolvedValue(null);
+        mockRateLimiter.tryConsume.mockReturnValue(true);
+        mockFinnhub.getQuote.mockRejectedValue(new Error('Network timeout'));
+
+        const result = await service.primeCacheIfMissing('AAPL');
+
+        expect(result).toBe<PrimeCacheOutcome>('FETCH_ERROR');
+      });
+
+      it('does not write to Redis on a fetch error', async () => {
+        mockRedis.get.mockResolvedValue(null);
+        mockRateLimiter.tryConsume.mockReturnValue(true);
+        mockFinnhub.getQuote.mockRejectedValue(new Error('Network timeout'));
+
+        await service.primeCacheIfMissing('AAPL');
+
+        expect(mockRedis.set).not.toHaveBeenCalled();
+      });
+    });
+  });
+});

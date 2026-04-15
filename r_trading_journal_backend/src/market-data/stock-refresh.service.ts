@@ -3,15 +3,23 @@ import { Interval } from '@nestjs/schedule';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { FinnhubProvider } from './providers/finnhub.provider';
+import { FinnhubRateLimiterService } from './finnhub-rate-limiter.service';
+import { InvalidStockSymbolError } from './errors/invalid-stock-symbol.error';
 
 interface StockEntry {
   ticker: string;
 }
 
-const BATCH_SIZE = 60;
-const FETCH_SPACING_MS = 1_030; // ~1s between calls to stay under 60/min
+const FETCH_SPACING_MS = 1_030; // ~1s between calls to spread load throughout the minute
 const REDIS_PRICE_TTL = 5 * 60; // 5 minutes
 const REDIS_PREFIX = 'price:';
+
+export type PrimeCacheOutcome =
+  | 'ALREADY_CACHED' // ticker was already warm in Redis (previously validated)
+  | 'CACHED' // fetched from Finnhub and written to Redis
+  | 'RATE_LIMITED' // rate limit exhausted; ticker is cold and unvalidated
+  | 'FETCH_ERROR' // transient Finnhub/network error (not an invalid symbol)
+  | 'NOT_CONFIGURED'; // Finnhub API key missing — critical infra issue
 
 @Injectable()
 export class StockRefreshService implements OnModuleInit {
@@ -25,6 +33,7 @@ export class StockRefreshService implements OnModuleInit {
     private readonly prisma: PrismaService,
     private readonly redis: RedisService,
     private readonly finnhub: FinnhubProvider,
+    private readonly rateLimiter: FinnhubRateLimiterService,
   ) {}
 
   async onModuleInit() {
@@ -62,22 +71,36 @@ export class StockRefreshService implements OnModuleInit {
         return;
       }
 
-      const batch = this.queue.splice(0, BATCH_SIZE);
       let fetched = 0;
 
-      for (let i = 0; i < batch.length; i++) {
-        const entry = batch[i];
+      while (this.queue.length > 0) {
+        if (!this.rateLimiter.tryConsume()) {
+          this.logger.warn(
+            `Rate limit exhausted mid-tick — ${this.queue.length} tickers deferred to next tick`,
+          );
+          break;
+        }
+
+        // shift() is in the same synchronous block as tryConsume() — atomic in Node.js
+        const entry = this.queue.shift()!;
+
         try {
           await this.fetchAndCache(entry);
           fetched++;
           this.tickersRefreshedInCycle++;
         } catch (error) {
-          this.logger.error(
-            `Failed to refresh STOCK:${entry.ticker}: ${error instanceof Error ? error.message : error}`,
-          );
+          if (error instanceof InvalidStockSymbolError) {
+            this.logger.warn(
+              `Skipping invalid ticker in refresh queue: ${entry.ticker}`,
+            );
+          } else {
+            this.logger.error(
+              `Failed to refresh STOCK:${entry.ticker}: ${error instanceof Error ? error.message : error}`,
+            );
+          }
         }
 
-        if (i < batch.length - 1) {
+        if (this.queue.length > 0) {
           await this.sleep(FETCH_SPACING_MS);
         }
       }
@@ -97,6 +120,50 @@ export class StockRefreshService implements OnModuleInit {
     }
   }
 
+  /**
+   * Validate a stock ticker against Finnhub and write its price to Redis immediately.
+   * Called synchronously during position creation before the DB insert.
+   *
+   * Returns a PrimeCacheOutcome indicating the result.
+   * Throws InvalidStockSymbolError if the ticker is not found in Finnhub — caller must not create the position.
+   */
+  async primeCacheIfMissing(ticker: string): Promise<PrimeCacheOutcome> {
+    if (!this.finnhub.isConfigured) {
+      this.logger.error(
+        'CRITICAL: Finnhub is not configured — stock positions cannot be validated or priced',
+      );
+      return 'NOT_CONFIGURED';
+    }
+
+    const redisKey = `${REDIS_PREFIX}STOCK:${ticker}`;
+    if (await this.redis.get(redisKey)) {
+      return 'ALREADY_CACHED';
+    }
+
+    if (!this.rateLimiter.tryConsume()) {
+      this.logger.warn(
+        `Rate limit exhausted, cannot validate new ticker ${ticker}`,
+      );
+      return 'RATE_LIMITED';
+    }
+
+    try {
+      await this.fetchAndCache({ ticker });
+      return 'CACHED';
+    } catch (error) {
+      if (error instanceof InvalidStockSymbolError) {
+        this.logger.warn(
+          `Invalid stock symbol ${ticker} rejected at position creation`,
+        );
+        throw error; // propagate — caller must not create the position
+      }
+      this.logger.error(
+        `Failed immediate fetch for ${ticker}: ${error instanceof Error ? error.message : error}`,
+      );
+      return 'FETCH_ERROR';
+    }
+  }
+
   private async rebuildQueue(): Promise<void> {
     const positions = await this.prisma.position.findMany({
       where: { assetType: 'STOCK' },
@@ -104,16 +171,8 @@ export class StockRefreshService implements OnModuleInit {
       distinct: ['ticker'],
     });
 
-    const seen = new Set<string>();
-    this.queue = [];
-
-    for (const pos of positions) {
-      if (!seen.has(pos.ticker)) {
-        seen.add(pos.ticker);
-        this.queue.push({ ticker: pos.ticker });
-      }
-    }
-
+    // Prisma's distinct: ['ticker'] already guarantees uniqueness.
+    this.queue = positions.map((pos) => ({ ticker: pos.ticker }));
     this.totalTickersInCycle = this.queue.length;
     this.tickersRefreshedInCycle = 0;
 

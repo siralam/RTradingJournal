@@ -1,4 +1,11 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  InternalServerErrorException,
+  Logger,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   CreatePositionDto,
@@ -6,10 +13,17 @@ import {
   PaginatedPositionsDto,
   PositionResponseDto,
 } from './dto';
+import { StockRefreshService } from '../market-data/stock-refresh.service';
+import { InvalidStockSymbolError } from '../market-data/errors/invalid-stock-symbol.error';
 
 @Injectable()
 export class PositionsService {
-  constructor(private prisma: PrismaService) {}
+  private readonly logger = new Logger(PositionsService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly stockRefresh: StockRefreshService,
+  ) {}
 
   async findAll(
     userId: string,
@@ -82,6 +96,73 @@ export class PositionsService {
     userId: string,
     createPositionDto: CreatePositionDto,
   ): Promise<PositionResponseDto> {
+    // Validate stock ticker against Finnhub and prime Redis cache before creating the DB row.
+    // This ensures: (a) invalid symbols are rejected immediately, (b) prices are available
+    // without waiting for the next background refresh cycle.
+    if (createPositionDto.assetType === 'STOCK') {
+      try {
+        const outcome = await this.stockRefresh.primeCacheIfMissing(
+          createPositionDto.ticker,
+        );
+
+        if (outcome === 'NOT_CONFIGURED') {
+          this.logger.error(
+            `Cannot create STOCK position — Finnhub is not configured`,
+          );
+          throw new ServiceUnavailableException({
+            errorCode: 'MARKET_DATA_SERVICE_UNAVAILABLE',
+            message:
+              'Market data service is not available. Please contact support.',
+          });
+        }
+
+        if (outcome === 'RATE_LIMITED') {
+          this.logger.warn(
+            `Cannot validate new ticker ${createPositionDto.ticker} — Finnhub rate limit exhausted`,
+          );
+          throw new ServiceUnavailableException({
+            errorCode: 'FINNHUB_RATE_LIMITED',
+            message:
+              'Too many requests are being processed. Please try creating your position again in a moment.',
+          });
+        }
+
+        if (outcome === 'FETCH_ERROR') {
+          this.logger.warn(
+            `Cannot validate new ticker ${createPositionDto.ticker} — transient Finnhub error`,
+          );
+          throw new ServiceUnavailableException({
+            errorCode: 'FINNHUB_FETCH_ERROR',
+            message:
+              'Unable to reach market data service. Please try creating your position again shortly.',
+          });
+        }
+        // CACHED / ALREADY_CACHED → proceed silently
+      } catch (error) {
+        if (error instanceof InvalidStockSymbolError) {
+          this.logger.warn(
+            `Rejected position creation for invalid stock symbol: ${createPositionDto.ticker}`,
+          );
+          throw new BadRequestException({
+            errorCode: 'INVALID_STOCK_SYMBOL',
+            ticker: createPositionDto.ticker,
+            message: `Stock symbol "${createPositionDto.ticker}" could not be found. Please check the ticker and try again.`,
+          });
+        }
+        if (
+          error instanceof ServiceUnavailableException ||
+          error instanceof BadRequestException
+        ) {
+          throw error;
+        }
+        this.logger.error(
+          `Unexpected error in primeCacheIfMissing for ${createPositionDto.ticker}: ` +
+            `${error instanceof Error ? error.message : error}`,
+        );
+        throw new InternalServerErrorException({ errorCode: 'INTERNAL_ERROR' });
+      }
+    }
+
     // Create position in database
     const position = await this.prisma.position.create({
       data: {
@@ -139,26 +220,11 @@ export class PositionsService {
       throw new NotFoundException(`Position with ID ${id} not found`);
     }
 
-    // Build update data
+    // Build update data — only mutable fields; ticker/assetType/exchange/currency are immutable
     const updateData: any = {};
-    
-    if (updatePositionDto.ticker !== undefined) {
-      updateData.ticker = updatePositionDto.ticker;
-    }
-    if (updatePositionDto.assetType !== undefined) {
-      updateData.assetType = updatePositionDto.assetType;
-    }
-    if (updatePositionDto.exchange !== undefined) {
-      updateData.exchange = updatePositionDto.exchange;
-    }
-    if (updatePositionDto.currency !== undefined) {
-      updateData.currency = updatePositionDto.currency;
-    }
+
     if (updatePositionDto.entryDate !== undefined) {
       updateData.entryDate = new Date(updatePositionDto.entryDate);
-    }
-    if (updatePositionDto.exitDate !== undefined) {
-      updateData.exitDate = updatePositionDto.exitDate ? new Date(updatePositionDto.exitDate) : null;
     }
     if (updatePositionDto.initialStopLoss !== undefined) {
       updateData.initialStopLoss = updatePositionDto.initialStopLoss;

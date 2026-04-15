@@ -1,18 +1,273 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import {
+  BadRequestException,
+  InternalServerErrorException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { PositionsService } from './positions.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { StockRefreshService, PrimeCacheOutcome } from '../market-data/stock-refresh.service';
+import { InvalidStockSymbolError } from '../market-data/errors/invalid-stock-symbol.error';
+
+const mockPrisma = {
+  position: {
+    create: jest.fn(),
+    findMany: jest.fn(),
+    findUnique: jest.fn(),
+    update: jest.fn(),
+    delete: jest.fn(),
+    deleteMany: jest.fn(),
+    count: jest.fn(),
+  },
+};
+
+const mockStockRefresh = {
+  primeCacheIfMissing: jest.fn(),
+};
+
+function makeCreateDto(overrides: Record<string, any> = {}) {
+  return {
+    ticker: 'AAPL',
+    assetType: 'STOCK' as const,
+    exchange: 'NASDAQ',
+    currency: 'USD',
+    entryDate: '2026-01-01T00:00:00.000Z',
+    exitDate: null,
+    initialStopLoss: null,
+    currentStopLoss: null,
+    tags: [],
+    remarks: null,
+    ...overrides,
+  };
+}
+
+function makePositionRecord(overrides: Record<string, any> = {}) {
+  return {
+    id: 'pos-1',
+    userId: 'user-1',
+    ticker: 'AAPL',
+    assetType: 'STOCK',
+    exchange: 'NASDAQ',
+    currency: 'USD',
+    entryDate: new Date('2026-01-01T00:00:00.000Z'),
+    exitDate: null,
+    initialStopLoss: null,
+    currentStopLoss: null,
+    tags: [],
+    remarks: null,
+    createdAt: new Date('2026-01-01T00:00:00.000Z'),
+    ...overrides,
+  };
+}
 
 describe('PositionsService', () => {
   let service: PositionsService;
 
   beforeEach(async () => {
+    jest.clearAllMocks();
+
     const module: TestingModule = await Test.createTestingModule({
-      providers: [PositionsService],
+      providers: [
+        PositionsService,
+        { provide: PrismaService, useValue: mockPrisma },
+        { provide: StockRefreshService, useValue: mockStockRefresh },
+      ],
     }).compile();
 
     service = module.get<PositionsService>(PositionsService);
   });
 
-  it('should be defined', () => {
-    expect(service).toBeDefined();
+  // ─── create — STOCK positions ────────────────────────────────────────────────
+
+  describe('create — STOCK asset type', () => {
+    describe('happy path', () => {
+      it('creates and returns the position when ticker is successfully cached', async () => {
+        mockStockRefresh.primeCacheIfMissing.mockResolvedValue('CACHED' as PrimeCacheOutcome);
+        mockPrisma.position.create.mockResolvedValue(makePositionRecord());
+
+        const result = await service.create('user-1', makeCreateDto());
+
+        expect(result).toMatchObject({ ticker: 'AAPL', assetType: 'STOCK' });
+        expect(mockPrisma.position.create).toHaveBeenCalledTimes(1);
+      });
+
+      it('creates the position when ticker is already cached in Redis', async () => {
+        mockStockRefresh.primeCacheIfMissing.mockResolvedValue('ALREADY_CACHED' as PrimeCacheOutcome);
+        mockPrisma.position.create.mockResolvedValue(makePositionRecord());
+
+        const result = await service.create('user-1', makeCreateDto());
+
+        expect(result).toMatchObject({ ticker: 'AAPL' });
+        expect(mockPrisma.position.create).toHaveBeenCalledTimes(1);
+      });
+
+
+      it('maps the created prisma record to the response DTO shape', async () => {
+        mockStockRefresh.primeCacheIfMissing.mockResolvedValue('CACHED' as PrimeCacheOutcome);
+        mockPrisma.position.create.mockResolvedValue(
+          makePositionRecord({ ticker: 'MSFT', currency: 'USD' }),
+        );
+
+        const result = await service.create('user-1', makeCreateDto({ ticker: 'MSFT' }));
+
+        expect(result.ticker).toBe('MSFT');
+        expect(result.entryDate).toBe('2026-01-01T00:00:00.000Z');
+        expect(result.exitDate).toBeNull();
+        expect(result).not.toHaveProperty('__prismaModel'); // plain DTO, not Prisma model
+      });
+    });
+
+    describe('invalid stock symbol', () => {
+      it('throws BadRequestException with INVALID_STOCK_SYMBOL error code', async () => {
+        mockStockRefresh.primeCacheIfMissing.mockRejectedValue(
+          new InvalidStockSymbolError('FAKEXYZ'),
+        );
+
+        await expect(service.create('user-1', makeCreateDto({ ticker: 'FAKEXYZ' }))).rejects.toThrow(
+          BadRequestException,
+        );
+      });
+
+      it('includes the correct errorCode in the exception response', async () => {
+        mockStockRefresh.primeCacheIfMissing.mockRejectedValue(
+          new InvalidStockSymbolError('FAKEXYZ'),
+        );
+
+        try {
+          await service.create('user-1', makeCreateDto({ ticker: 'FAKEXYZ' }));
+          fail('expected BadRequestException');
+        } catch (err) {
+          expect(err).toBeInstanceOf(BadRequestException);
+          expect((err as BadRequestException).getResponse()).toMatchObject({
+            errorCode: 'INVALID_STOCK_SYMBOL',
+            ticker: 'FAKEXYZ',
+          });
+        }
+      });
+
+      it('does NOT write to the database when symbol is invalid', async () => {
+        mockStockRefresh.primeCacheIfMissing.mockRejectedValue(
+          new InvalidStockSymbolError('FAKEXYZ'),
+        );
+
+        await expect(
+          service.create('user-1', makeCreateDto({ ticker: 'FAKEXYZ' })),
+        ).rejects.toThrow(BadRequestException);
+
+        expect(mockPrisma.position.create).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('Finnhub not configured', () => {
+      it('throws ServiceUnavailableException with MARKET_DATA_SERVICE_UNAVAILABLE error code', async () => {
+        mockStockRefresh.primeCacheIfMissing.mockResolvedValue('NOT_CONFIGURED' as PrimeCacheOutcome);
+
+        try {
+          await service.create('user-1', makeCreateDto());
+          fail('expected ServiceUnavailableException');
+        } catch (err) {
+          expect(err).toBeInstanceOf(ServiceUnavailableException);
+          expect((err as ServiceUnavailableException).getResponse()).toMatchObject({
+            errorCode: 'MARKET_DATA_SERVICE_UNAVAILABLE',
+          });
+        }
+      });
+
+      it('does NOT write to the database when Finnhub is not configured', async () => {
+        mockStockRefresh.primeCacheIfMissing.mockResolvedValue('NOT_CONFIGURED' as PrimeCacheOutcome);
+
+        await expect(service.create('user-1', makeCreateDto())).rejects.toThrow(
+          ServiceUnavailableException,
+        );
+
+        expect(mockPrisma.position.create).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('rate limit exhausted on cold ticker', () => {
+      it('throws ServiceUnavailableException with FINNHUB_RATE_LIMITED error code', async () => {
+        mockStockRefresh.primeCacheIfMissing.mockResolvedValue('RATE_LIMITED' as PrimeCacheOutcome);
+
+        try {
+          await service.create('user-1', makeCreateDto());
+          fail('expected ServiceUnavailableException');
+        } catch (err) {
+          expect(err).toBeInstanceOf(ServiceUnavailableException);
+          expect((err as ServiceUnavailableException).getResponse()).toMatchObject({
+            errorCode: 'FINNHUB_RATE_LIMITED',
+          });
+        }
+      });
+
+      it('does NOT write to the database when rate limited on a cold ticker', async () => {
+        mockStockRefresh.primeCacheIfMissing.mockResolvedValue('RATE_LIMITED' as PrimeCacheOutcome);
+
+        await expect(service.create('user-1', makeCreateDto())).rejects.toThrow(
+          ServiceUnavailableException,
+        );
+
+        expect(mockPrisma.position.create).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('transient Finnhub error on cold ticker', () => {
+      it('throws ServiceUnavailableException with FINNHUB_FETCH_ERROR error code', async () => {
+        mockStockRefresh.primeCacheIfMissing.mockResolvedValue('FETCH_ERROR' as PrimeCacheOutcome);
+
+        try {
+          await service.create('user-1', makeCreateDto());
+          fail('expected ServiceUnavailableException');
+        } catch (err) {
+          expect(err).toBeInstanceOf(ServiceUnavailableException);
+          expect((err as ServiceUnavailableException).getResponse()).toMatchObject({
+            errorCode: 'FINNHUB_FETCH_ERROR',
+          });
+        }
+      });
+
+      it('does NOT write to the database on a transient Finnhub error', async () => {
+        mockStockRefresh.primeCacheIfMissing.mockResolvedValue('FETCH_ERROR' as PrimeCacheOutcome);
+
+        await expect(service.create('user-1', makeCreateDto())).rejects.toThrow(
+          ServiceUnavailableException,
+        );
+
+        expect(mockPrisma.position.create).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('unexpected errors', () => {
+      it('throws InternalServerErrorException for unknown errors from primeCacheIfMissing', async () => {
+        mockStockRefresh.primeCacheIfMissing.mockRejectedValue(new Error('Unexpected crash'));
+
+        await expect(service.create('user-1', makeCreateDto())).rejects.toThrow(
+          InternalServerErrorException,
+        );
+      });
+
+      it('does NOT write to the database on unexpected errors', async () => {
+        mockStockRefresh.primeCacheIfMissing.mockRejectedValue(new Error('Unexpected crash'));
+
+        await expect(service.create('user-1', makeCreateDto())).rejects.toThrow();
+
+        expect(mockPrisma.position.create).not.toHaveBeenCalled();
+      });
+    });
   });
+
+  // ─── create — non-STOCK positions ───────────────────────────────────────────
+
+  describe('create — non-STOCK asset type', () => {
+    it('skips Finnhub validation entirely for CRYPTO positions', async () => {
+      mockPrisma.position.create.mockResolvedValue(
+        makePositionRecord({ ticker: 'BTC', assetType: 'CRYPTO' }),
+      );
+
+      await service.create('user-1', makeCreateDto({ ticker: 'BTC', assetType: 'CRYPTO' }));
+
+      expect(mockStockRefresh.primeCacheIfMissing).not.toHaveBeenCalled();
+      expect(mockPrisma.position.create).toHaveBeenCalledTimes(1);
+    });
+  });
+
 });

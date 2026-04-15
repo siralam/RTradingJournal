@@ -55,7 +55,7 @@ export class MarketDataController {
     },
   })
   async getBatchPrices(@Body() dto: BatchPricesDto) {
-    return this.marketDataService.getBatchPrices(dto.tickers);
+    return this.marketDataService.getBatchPrices(dto.tickers, 10_000);
   }
 
   @Get('exchange/:ticker')

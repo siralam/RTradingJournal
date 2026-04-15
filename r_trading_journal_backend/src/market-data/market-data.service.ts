@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { StockTickerData, CryptoTickerData, TickerData } from './dto/ticker-data.dto';
 import { SymbolInfoDto } from './dto/symbol-info.dto';
 import { FXRateResponseDto } from './dto/fx-rate-response.dto';
@@ -135,29 +135,94 @@ export class MarketDataService {
 
   /**
    * Get prices for multiple tickers — reads exclusively from Redis.
-   * The background TickerRefreshService keeps Redis warm.
+   * StockRefreshService and CryptoRefreshService keep Redis warm in the background.
+   *
+   * When timeoutMs > 0, polls Redis for missing tickers up to that duration.
+   * If tickers are still missing after the timeout, throws ServiceUnavailableException
+   * with errorCode 'PRICE_DATA_UNAVAILABLE' so callers never silently receive 0 prices.
    */
   async getBatchPrices(
     tickers: Array<{ assetType: 'STOCK' | 'CRYPTO'; ticker: string }>,
+    timeoutMs = 0,
   ): Promise<Record<string, number>> {
     const prices: Record<string, number> = {};
+    let missingTickers = [...tickers];
 
-    for (const { assetType, ticker } of tickers) {
-      const redisKey = `${REDIS_PRICE_PREFIX}${assetType}:${ticker}`;
+    // First pass — read all from Redis
+    const remaining: typeof tickers = [];
+    for (const entry of tickers) {
+      const redisKey = `${REDIS_PRICE_PREFIX}${entry.assetType}:${entry.ticker}`;
       try {
         const cached = await this.redisService.get(redisKey);
         if (cached) {
           const data = JSON.parse(cached);
           if (data.price != null) {
-            prices[ticker] = data.price;
+            prices[entry.ticker] = data.price;
+          } else {
+            remaining.push(entry);
           }
+        } else {
+          remaining.push(entry);
         }
       } catch (error) {
-        this.logger.error(`Failed to read price for ${ticker}:`, error);
+        this.logger.error(`Failed to read price for ${entry.ticker}:`, error);
+        remaining.push(entry);
+      }
+    }
+    missingTickers = remaining;
+
+    // Fast path — all prices found
+    if (missingTickers.length === 0) {
+      return prices;
+    }
+
+    // Polling path — wait up to timeoutMs for missing tickers to appear in Redis
+    if (timeoutMs > 0) {
+      const deadline = Date.now() + timeoutMs;
+
+      while (missingTickers.length > 0 && Date.now() < deadline) {
+        await this.sleep(500);
+
+        const stillMissing: typeof tickers = [];
+        for (const entry of missingTickers) {
+          const redisKey = `${REDIS_PRICE_PREFIX}${entry.assetType}:${entry.ticker}`;
+          try {
+            const cached = await this.redisService.get(redisKey);
+            if (cached) {
+              const data = JSON.parse(cached);
+              if (data.price != null) {
+                prices[entry.ticker] = data.price;
+              } else {
+                stillMissing.push(entry);
+              }
+            } else {
+              stillMissing.push(entry);
+            }
+          } catch (error) {
+            this.logger.error(`Failed to read price for ${entry.ticker}:`, error);
+            stillMissing.push(entry);
+          }
+        }
+        missingTickers = stillMissing;
+      }
+
+      if (missingTickers.length > 0) {
+        this.logger.error(
+          `Price still missing after ${timeoutMs}ms for: ${missingTickers.map((t) => t.ticker).join(', ')}`,
+        );
+        throw new ServiceUnavailableException({
+          errorCode: 'PRICE_DATA_UNAVAILABLE',
+          tickers: missingTickers.map((t) => t.ticker),
+          message: 'Price data not yet available. Please retry shortly.',
+        });
       }
     }
 
     return prices;
+  }
+
+  private sleep(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
   /**

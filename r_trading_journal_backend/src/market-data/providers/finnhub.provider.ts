@@ -6,6 +6,7 @@ import {
   SymbolInfoResult,
   OHLCVData,
 } from './market-data-provider.interface';
+import { InvalidStockSymbolError } from '../errors/invalid-stock-symbol.error';
 
 interface FinnhubQuoteResponse {
   c: number; // current price
@@ -79,7 +80,8 @@ export class FinnhubProvider implements MarketDataProvider {
     const data: FinnhubQuoteResponse = await response.json();
 
     if (data.c === 0 && data.h === 0 && data.l === 0 && data.o === 0) {
-      throw new Error(`No quote data available for ${ticker}`);
+      this.logger.warn(`Invalid stock symbol detected: ${ticker}`);
+      throw new InvalidStockSymbolError(ticker);
     }
 
     return {
