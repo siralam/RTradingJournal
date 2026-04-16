@@ -79,6 +79,13 @@ export class PositionResponseDto {
   remarks: string | null;
 
   @ApiProperty({
+    description: 'CoinGecko coin ID (CRYPTO only, e.g. "bitcoin"). Null for STOCK.',
+    example: 'bitcoin',
+    nullable: true,
+  })
+  coinGeckoId: string | null;
+
+  @ApiProperty({
     description: 'Position creation timestamp',
     example: '2024-01-15T10:30:00.000Z',
   })

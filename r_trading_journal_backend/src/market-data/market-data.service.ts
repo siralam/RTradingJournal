@@ -4,7 +4,7 @@ import { SymbolInfoDto } from './dto/symbol-info.dto';
 import { FXRateResponseDto } from './dto/fx-rate-response.dto';
 import { RedisService } from '../redis/redis.service';
 import { FinnhubProvider } from './providers/finnhub.provider';
-import { CoinGeckoProvider } from './providers/coingecko.provider';
+import { CoinGeckoProvider, CoinListEntry } from './providers/coingecko.provider';
 
 interface CacheEntry<T> {
   data: T;
@@ -137,21 +137,32 @@ export class MarketDataService {
    * Get prices for multiple tickers — reads exclusively from Redis.
    * StockRefreshService and CryptoRefreshService keep Redis warm in the background.
    *
+   * For CRYPTO entries with a coinGeckoId, the Redis key is `price:CRYPTO:{coinGeckoId}`.
+   * For CRYPTO entries without coinGeckoId (legacy), the key is `price:CRYPTO:{ticker}`.
+   *
    * When timeoutMs > 0, polls Redis for missing tickers up to that duration.
    * If tickers are still missing after the timeout, throws ServiceUnavailableException
    * with errorCode 'PRICE_DATA_UNAVAILABLE' so callers never silently receive 0 prices.
    */
   async getBatchPrices(
-    tickers: Array<{ assetType: 'STOCK' | 'CRYPTO'; ticker: string }>,
+    tickers: Array<{ assetType: 'STOCK' | 'CRYPTO'; ticker: string; coinGeckoId?: string }>,
     timeoutMs = 0,
   ): Promise<Record<string, number>> {
     const prices: Record<string, number> = {};
     let missingTickers = [...tickers];
 
+    const redisKeyFor = (entry: { assetType: string; ticker: string; coinGeckoId?: string }) => {
+      const suffix =
+        entry.assetType === 'CRYPTO' && entry.coinGeckoId
+          ? entry.coinGeckoId
+          : entry.ticker;
+      return `${REDIS_PRICE_PREFIX}${entry.assetType}:${suffix}`;
+    };
+
     // First pass — read all from Redis
     const remaining: typeof tickers = [];
     for (const entry of tickers) {
-      const redisKey = `${REDIS_PRICE_PREFIX}${entry.assetType}:${entry.ticker}`;
+      const redisKey = redisKeyFor(entry);
       try {
         const cached = await this.redisService.get(redisKey);
         if (cached) {
@@ -185,7 +196,7 @@ export class MarketDataService {
 
         const stillMissing: typeof tickers = [];
         for (const entry of missingTickers) {
-          const redisKey = `${REDIS_PRICE_PREFIX}${entry.assetType}:${entry.ticker}`;
+          const redisKey = redisKeyFor(entry);
           try {
             const cached = await this.redisService.get(redisKey);
             if (cached) {
@@ -219,6 +230,15 @@ export class MarketDataService {
     }
 
     return prices;
+  }
+
+  /**
+   * Returns the full CoinGecko coin list for client-side search.
+   * Fetched from /coins/list on first call and cached in Redis for 7 days.
+   */
+  async getCoinList(): Promise<CoinListEntry[]> {
+    await this.coingecko.ensureIdToSymbolMap();
+    return this.coingecko.getCoinList();
   }
 
   private sleep(ms: number): Promise<void> {

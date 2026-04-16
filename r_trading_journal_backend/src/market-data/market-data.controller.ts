@@ -101,6 +101,28 @@ export class MarketDataController {
     return this.marketDataService.getFXRates(baseCurrency);
   }
 
+  @Get('coins')
+  @ApiOperation({ summary: 'Get full CoinGecko coin list for client-side search' })
+  @ApiResponse({
+    status: 200,
+    description:
+      'Returns all coins with id, symbol (uppercase), and name. Cached for 7 days. Used by the frontend for client-side filtering.',
+    schema: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', example: 'bitcoin' },
+          symbol: { type: 'string', example: 'BTC' },
+          name: { type: 'string', example: 'Bitcoin' },
+        },
+      },
+    },
+  })
+  async getCoins() {
+    return this.marketDataService.getCoinList();
+  }
+
   @Get('benchmark/:symbol')
   @ApiOperation({ summary: 'Get historical benchmark data' })
   @ApiParam({ name: 'symbol', example: 'SPY', description: 'Benchmark symbol (e.g., SPY, QQQ)' })

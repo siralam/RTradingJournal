@@ -7,7 +7,9 @@ import {
 import { PositionsService } from './positions.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { StockRefreshService, PrimeCacheOutcome } from '../market-data/stock-refresh.service';
+import { CryptoRefreshService } from '../market-data/crypto-refresh.service';
 import { InvalidStockSymbolError } from '../market-data/errors/invalid-stock-symbol.error';
+import { AssetType, CreatePositionDto } from './dto/create-position.dto';
 
 const mockPrisma = {
   position: {
@@ -25,20 +27,20 @@ const mockStockRefresh = {
   primeCacheIfMissing: jest.fn(),
 };
 
-function makeCreateDto(overrides: Record<string, any> = {}) {
+const mockCryptoRefresh = {
+  primeCacheForCoin: jest.fn().mockResolvedValue(undefined),
+};
+
+function makeCreateDto(overrides: Record<string, any> = {}): CreatePositionDto {
   return {
     ticker: 'AAPL',
-    assetType: 'STOCK' as const,
+    assetType: AssetType.STOCK,
     exchange: 'NASDAQ',
     currency: 'USD',
     entryDate: '2026-01-01T00:00:00.000Z',
-    exitDate: null,
-    initialStopLoss: null,
-    currentStopLoss: null,
     tags: [],
-    remarks: null,
     ...overrides,
-  };
+  } as CreatePositionDto;
 }
 
 function makePositionRecord(overrides: Record<string, any> = {}) {
@@ -55,6 +57,7 @@ function makePositionRecord(overrides: Record<string, any> = {}) {
     currentStopLoss: null,
     tags: [],
     remarks: null,
+    coinGeckoId: null,
     createdAt: new Date('2026-01-01T00:00:00.000Z'),
     ...overrides,
   };
@@ -71,6 +74,7 @@ describe('PositionsService', () => {
         PositionsService,
         { provide: PrismaService, useValue: mockPrisma },
         { provide: StockRefreshService, useValue: mockStockRefresh },
+        { provide: CryptoRefreshService, useValue: mockCryptoRefresh },
       ],
     }).compile();
 
@@ -260,13 +264,33 @@ describe('PositionsService', () => {
   describe('create — non-STOCK asset type', () => {
     it('skips Finnhub validation entirely for CRYPTO positions', async () => {
       mockPrisma.position.create.mockResolvedValue(
-        makePositionRecord({ ticker: 'BTC', assetType: 'CRYPTO' }),
+        makePositionRecord({ ticker: 'BTC', assetType: 'CRYPTO', coinGeckoId: 'bitcoin' }),
       );
 
-      await service.create('user-1', makeCreateDto({ ticker: 'BTC', assetType: 'CRYPTO' }));
+      await service.create('user-1', makeCreateDto({ ticker: 'BTC', assetType: AssetType.CRYPTO, coinGeckoId: 'bitcoin' }));
 
       expect(mockStockRefresh.primeCacheIfMissing).not.toHaveBeenCalled();
       expect(mockPrisma.position.create).toHaveBeenCalledTimes(1);
+    });
+
+    it('primes the Redis cache immediately for CRYPTO positions with a coinGeckoId', async () => {
+      mockPrisma.position.create.mockResolvedValue(
+        makePositionRecord({ ticker: 'BNB', assetType: 'CRYPTO', coinGeckoId: 'binancecoin' }),
+      );
+
+      await service.create('user-1', makeCreateDto({ ticker: 'BNB', assetType: AssetType.CRYPTO, coinGeckoId: 'binancecoin' }));
+
+      expect(mockCryptoRefresh.primeCacheForCoin).toHaveBeenCalledWith('BNB', 'binancecoin');
+    });
+
+    it('skips cache priming for CRYPTO positions without a coinGeckoId (legacy)', async () => {
+      mockPrisma.position.create.mockResolvedValue(
+        makePositionRecord({ ticker: 'BTC', assetType: 'CRYPTO', coinGeckoId: null }),
+      );
+
+      await service.create('user-1', makeCreateDto({ ticker: 'BTC', assetType: AssetType.CRYPTO }));
+
+      expect(mockCryptoRefresh.primeCacheForCoin).not.toHaveBeenCalled();
     });
   });
 

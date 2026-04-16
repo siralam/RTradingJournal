@@ -14,6 +14,7 @@ import {
   PositionResponseDto,
 } from './dto';
 import { StockRefreshService } from '../market-data/stock-refresh.service';
+import { CryptoRefreshService } from '../market-data/crypto-refresh.service';
 import { InvalidStockSymbolError } from '../market-data/errors/invalid-stock-symbol.error';
 
 @Injectable()
@@ -23,6 +24,7 @@ export class PositionsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly stockRefresh: StockRefreshService,
+    private readonly cryptoRefresh: CryptoRefreshService,
   ) {}
 
   async findAll(
@@ -78,6 +80,7 @@ export class PositionsService {
       currentStopLoss: position.currentStopLoss,
       tags: position.tags,
       remarks: position.remarks,
+      coinGeckoId: position.coinGeckoId,
       createdAt: position.createdAt.toISOString(),
     }));
 
@@ -178,11 +181,19 @@ export class PositionsService {
         currentStopLoss: createPositionDto.currentStopLoss ?? null,
         tags: createPositionDto.tags,
         remarks: createPositionDto.remarks ?? null,
+        coinGeckoId: createPositionDto.coinGeckoId ?? null,
         user: {
           connect: { id: userId },
         },
       },
     });
+
+    // Prime Redis cache for the new CRYPTO position so the price is available
+    // immediately — without this, the frontend would see a missing price for up to
+    // 5 minutes until the next CryptoRefreshService cycle runs.
+    if (position.assetType === 'CRYPTO' && position.coinGeckoId) {
+      await this.cryptoRefresh.primeCacheForCoin(position.ticker, position.coinGeckoId);
+    }
 
     // Map to response DTO
     return {
@@ -198,6 +209,7 @@ export class PositionsService {
       currentStopLoss: position.currentStopLoss,
       tags: position.tags,
       remarks: position.remarks,
+      coinGeckoId: position.coinGeckoId,
       createdAt: position.createdAt.toISOString(),
     };
   }
@@ -259,6 +271,7 @@ export class PositionsService {
       currentStopLoss: updatedPosition.currentStopLoss,
       tags: updatedPosition.tags,
       remarks: updatedPosition.remarks,
+      coinGeckoId: updatedPosition.coinGeckoId,
       createdAt: updatedPosition.createdAt.toISOString(),
     };
   }

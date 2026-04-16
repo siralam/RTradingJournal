@@ -49,6 +49,7 @@ model Position {
   currentStopLoss Float?
   tags            String[]
   remarks         String?
+  coinGeckoId     String?       // CoinGecko coin ID for CRYPTO (e.g. "bitcoin"). Null for STOCK.
   createdAt       DateTime      @default(now())
 
   user            User          @relation(fields: [userId], references: [id])
@@ -72,7 +73,7 @@ model Transaction {
   createdAt   DateTime @default(now())
 
   user        User     @relation(fields: [userId], references: [id])
-  position    Position @relation(fields: [positionId], references: [id])
+  position    Position @relation(fields: [positionId], references: [id], onDelete: Cascade)
 }
 
 model Tag {

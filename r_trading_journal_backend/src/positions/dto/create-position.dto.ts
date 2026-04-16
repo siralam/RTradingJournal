@@ -98,5 +98,14 @@ export class CreatePositionDto {
   @IsOptional()
   @IsString()
   remarks?: string;
+
+  @ApiProperty({
+    description: 'CoinGecko coin ID (CRYPTO only, e.g. "bitcoin"). Required for unambiguous price lookup.',
+    example: 'bitcoin',
+    required: false,
+  })
+  @IsOptional()
+  @IsString()
+  coinGeckoId?: string;
 }
 

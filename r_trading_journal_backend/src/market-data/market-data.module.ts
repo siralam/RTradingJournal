@@ -19,6 +19,6 @@ import { FinnhubRateLimiterService } from './finnhub-rate-limiter.service';
     CryptoRefreshService,
   ],
   controllers: [MarketDataController],
-  exports: [StockRefreshService],
+  exports: [StockRefreshService, CryptoRefreshService],
 })
 export class MarketDataModule {}

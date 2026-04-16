@@ -8,7 +8,7 @@ export interface CryptoPrice {
   change24h: number | null;
 }
 
-interface CoinListEntry {
+export interface CoinListEntry {
   id: string;
   symbol: string;
   name: string;
@@ -23,8 +23,9 @@ interface SimplePriceResponse {
 
 const FETCH_TIMEOUT_MS = 10_000;
 const BASE_URL = 'https://api.coingecko.com/api/v3';
-const ID_TO_SYMBOL_REDIS_KEY = 'coingecko:id_to_symbol';
-const ID_SYMBOL_MAP_TTL = 7 * 24 * 60 * 60; // 7 days
+const COIN_DATA_REDIS_KEY = 'coingecko:coin_data';
+const COIN_DATA_TTL_SEC = 60 * 60; // 1 hour
+const COIN_DATA_TTL_MS = COIN_DATA_TTL_SEC * 1000;
 
 @Injectable()
 export class CoinGeckoProvider {
@@ -32,7 +33,9 @@ export class CoinGeckoProvider {
   private readonly apiKey: string | undefined;
   // coinId → uppercase symbol, e.g. "bitcoin" → "BTC". Unique 1:1 mapping.
   private idToSymbol = new Map<string, string>();
-  private mapLoaded = false;
+  // Full coin list for serving to the frontend.
+  private coinList: CoinListEntry[] = [];
+  private mapLoadedAt = 0; // epoch ms; 0 = not loaded
 
   constructor(
     private readonly configService: ConfigService,
@@ -46,19 +49,55 @@ export class CoinGeckoProvider {
   }
 
   /**
-   * Fetch all crypto tickers' USD prices in a single batch call.
-   *
-   * Uses the `symbols` query parameter so CoinGecko automatically returns the
-   * top-ranked token by market cap for each symbol — no custom disambiguation
-   * heuristic needed. The response keys are coin IDs (e.g. "bitcoin"), which
-   * are mapped back to the caller's tickers via the idToSymbol cache.
+   * Fetch prices for coins by their CoinGecko IDs (unambiguous lookup).
+   * Uses `?ids=bitcoin,ethereum` — response is always keyed by coin ID.
+   * Returns prices keyed by display ticker (e.g. { BTC: 95000 }).
    */
-  async getBatchPrices(tickers: string[]): Promise<Record<string, number>> {
+  async getBatchPrices(
+    coins: Array<{ ticker: string; coinGeckoId: string }>,
+  ): Promise<Record<string, number>> {
+    if (coins.length === 0) return {};
+
+    const idToTicker = new Map(coins.map((c) => [c.coinGeckoId, c.ticker]));
+    const ids = coins.map((c) => c.coinGeckoId).join(',');
+    const url = `${BASE_URL}/simple/price?ids=${ids}&vs_currencies=usd&include_24hr_change=true`;
+
+    const response = await fetch(url, {
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      headers: this.buildHeaders(),
+    });
+
+    if (!response.ok) {
+      throw new Error(`CoinGecko API error: ${response.status}`);
+    }
+
+    const data: SimplePriceResponse = await response.json();
+    const prices: Record<string, number> = {};
+
+    for (const [coinId, priceData] of Object.entries(data)) {
+      const ticker = idToTicker.get(coinId);
+      if (ticker && priceData.usd != null) {
+        prices[ticker] = priceData.usd;
+      } else if (!ticker) {
+        this.logger.debug(`Unmatched CoinGecko response entry: ${coinId}`);
+      }
+    }
+
+    return prices;
+  }
+
+  /**
+   * Fetch prices for coins by symbol (legacy fallback for positions without coinGeckoId).
+   * Uses `?symbols=btc,eth` — CoinGecko picks the highest-market-cap coin per symbol.
+   * Returns prices keyed by original ticker (uppercase).
+   */
+  async getBatchPricesBySymbols(
+    tickers: string[],
+  ): Promise<Record<string, number>> {
     if (tickers.length === 0) return {};
 
     await this.ensureIdToSymbolMap();
 
-    // lowercase symbol → original ticker for reverse lookup after the response
     const lowerToTicker = new Map<string, string>();
     for (const ticker of tickers) {
       lowerToTicker.set(ticker.toLowerCase(), ticker);
@@ -79,16 +118,20 @@ export class CoinGeckoProvider {
     const data: SimplePriceResponse = await response.json();
     const prices: Record<string, number> = {};
 
-    for (const [coinId, priceData] of Object.entries(data)) {
-      // Map coin ID → symbol (e.g. "bitcoin" → "BTC")
-      const symbol = this.idToSymbol.get(coinId);
-      if (!symbol) {
-        this.logger.debug(`Unknown coin ID in CoinGecko response: ${coinId}`);
-        continue;
-      }
-      const originalTicker = lowerToTicker.get(symbol.toLowerCase());
+    for (const [responseKey, priceData] of Object.entries(data)) {
+      const symbolFromId = this.idToSymbol.get(responseKey);
+      const originalTicker =
+        lowerToTicker.get(responseKey.toLowerCase()) ??
+        (symbolFromId != null
+          ? lowerToTicker.get(symbolFromId.toLowerCase())
+          : undefined);
+
       if (originalTicker && priceData.usd != null) {
         prices[originalTicker] = priceData.usd;
+      } else if (originalTicker == null) {
+        this.logger.debug(
+          `Unmatched CoinGecko simple/price entry: ${responseKey}`,
+        );
       }
     }
 
@@ -97,7 +140,6 @@ export class CoinGeckoProvider {
 
   /**
    * Single-ticker price lookup for on-demand fallback.
-   *
    * Uses the `symbols` parameter — CoinGecko picks the top-ranked coin by
    * market cap for the given symbol, so no manual ID resolution is needed.
    */
@@ -135,28 +177,37 @@ export class CoinGeckoProvider {
   }
 
   /**
-   * Ensure the coinId → uppercase symbol map is loaded.
-   * Built from /coins/list and cached in Redis for 7 days.
-   * This is a 1:1 mapping since every CoinGecko coin has a unique ID.
+   * Returns the full in-memory coin list for serving to the frontend.
+   * Call ensureIdToSymbolMap() first to guarantee the list is populated.
    */
-  private async ensureIdToSymbolMap(): Promise<void> {
-    if (this.mapLoaded) return;
+  getCoinList(): CoinListEntry[] {
+    return this.coinList;
+  }
 
-    const cached = await this.redis.get(ID_TO_SYMBOL_REDIS_KEY);
+  /**
+   * Ensure the coinId → symbol map and full coin list are loaded.
+   * Built from /coins/list and cached in Redis for 7 days.
+   * Stored as 3-tuples [id, UPPERCASE_symbol, name] to rebuild both structures on load.
+   */
+  async ensureIdToSymbolMap(): Promise<void> {
+    if (this.mapLoadedAt > 0 && Date.now() - this.mapLoadedAt < COIN_DATA_TTL_MS) return;
+
+    const cached = await this.redis.get(COIN_DATA_REDIS_KEY);
     if (cached) {
-      const entries: [string, string][] = JSON.parse(cached);
-      this.idToSymbol = new Map(entries);
-      this.mapLoaded = true;
+      const tuples: [string, string, string][] = JSON.parse(cached);
+      this.idToSymbol = new Map(tuples.map(([id, symbol]) => [id, symbol]));
+      this.coinList = tuples.map(([id, symbol, name]) => ({ id, symbol, name }));
+      this.mapLoadedAt = Date.now();
       this.logger.debug(
-        `Loaded CoinGecko ID→symbol map from Redis (${this.idToSymbol.size} entries)`,
+        `Loaded CoinGecko coin data from Redis (${this.idToSymbol.size} entries)`,
       );
       return;
     }
 
-    await this.fetchAndCacheIdToSymbolMap();
+    await this.fetchAndCacheCoinData();
   }
 
-  private async fetchAndCacheIdToSymbolMap(): Promise<void> {
+  private async fetchAndCacheCoinData(): Promise<void> {
     this.logger.log('Fetching CoinGecko /coins/list...');
 
     const response = await fetch(`${BASE_URL}/coins/list`, {
@@ -170,23 +221,25 @@ export class CoinGeckoProvider {
 
     const coins: CoinListEntry[] = await response.json();
 
-    // Coin IDs are unique in CoinGecko — no disambiguation required.
     const map = new Map<string, string>();
     for (const coin of coins) {
       map.set(coin.id, coin.symbol.toUpperCase());
     }
 
     this.idToSymbol = map;
-    this.mapLoaded = true;
+    this.coinList = coins;
+    this.mapLoadedAt = Date.now();
 
-    await this.redis.set(
-      ID_TO_SYMBOL_REDIS_KEY,
-      JSON.stringify([...map]),
-      ID_SYMBOL_MAP_TTL,
-    );
+    // Store as 3-tuples [id, UPPERCASE_symbol, name]
+    const tuples: [string, string, string][] = coins.map((c) => [
+      c.id,
+      c.symbol.toUpperCase(),
+      c.name,
+    ]);
+    await this.redis.set(COIN_DATA_REDIS_KEY, JSON.stringify(tuples), COIN_DATA_TTL_SEC);
 
     this.logger.log(
-      `CoinGecko ID→symbol map built and cached (${map.size} entries)`,
+      `CoinGecko coin data built and cached (${coins.length} entries)`,
     );
   }
 
