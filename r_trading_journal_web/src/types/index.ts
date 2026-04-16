@@ -108,6 +108,7 @@ export interface PositionRecord {
   currentStopLoss: number | null
   tags: string[]
   remarks: string
+  coinGeckoId: string | null // CoinGecko coin ID for CRYPTO (e.g. "bitcoin"). Null for STOCK.
   createdAt: string
 }
 

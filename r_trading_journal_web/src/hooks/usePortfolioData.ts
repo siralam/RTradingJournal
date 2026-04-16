@@ -54,17 +54,28 @@ export function usePortfolioData(isAuthenticated: boolean) {
 
   const tickerAssetTypes = useMemo(() => {
     const tickerSet = new Set<string>()
-    const result: Array<{ ticker: string; assetType: 'STOCK' | 'CRYPTO' }> = []
+    const result: Array<{ ticker: string; assetType: 'STOCK' | 'CRYPTO'; coinGeckoId?: string }> = []
+
+    // Build ticker → coinGeckoId lookup from position records
+    const tickerToCoinGeckoId: Record<string, string | null> = {}
+    positionRecords.forEach((pos: any) => {
+      tickerToCoinGeckoId[pos.ticker] = pos.coinGeckoId ?? null
+    })
 
     transactions.forEach(txn => {
       if (txn.ticker && txn.assetType && !tickerSet.has(txn.ticker)) {
         tickerSet.add(txn.ticker)
-        result.push({ ticker: txn.ticker, assetType: txn.assetType })
+        const coinGeckoId = tickerToCoinGeckoId[txn.ticker]
+        result.push({
+          ticker: txn.ticker,
+          assetType: txn.assetType,
+          ...(coinGeckoId ? { coinGeckoId } : {}),
+        })
       }
     })
 
     return result
-  }, [transactions])
+  }, [transactions, positionRecords])
 
   // Ticker → currency map for portfolio metrics calculation
   const tickerCurrencies = useMemo(() => {

@@ -60,6 +60,7 @@ export function useDeletePosition() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.positions.all })
       queryClient.invalidateQueries({ queryKey: ['positions', 'paginated'] })
+      queryClient.invalidateQueries({ queryKey: queryKeys.transactions.all })
       queryClient.invalidateQueries({ queryKey: queryKeys.batchPrices.all })
     },
   })
@@ -72,6 +73,7 @@ export function useBulkDeletePositions() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.positions.all })
       queryClient.invalidateQueries({ queryKey: ['positions', 'paginated'] })
+      queryClient.invalidateQueries({ queryKey: queryKeys.transactions.all })
       queryClient.invalidateQueries({ queryKey: queryKeys.batchPrices.all })
     },
   })
