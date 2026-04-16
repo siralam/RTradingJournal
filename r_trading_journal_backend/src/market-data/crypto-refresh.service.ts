@@ -4,9 +4,9 @@ import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { CoinGeckoProvider } from './providers/coingecko.provider';
 
-const REDIS_PRICE_TTL = 5 * 60; // 5 minutes (3× the refresh interval for resilience)
+const REDIS_PRICE_TTL = 15 * 60; // 15 minutes (3× the refresh interval for resilience)
 const REDIS_PREFIX = 'price:';
-const REFRESH_INTERVAL_MS = 60_000; // 1 minute
+const REFRESH_INTERVAL_MS = 300_000; // 5 minutes
 
 @Injectable()
 export class CryptoRefreshService implements OnModuleInit {
