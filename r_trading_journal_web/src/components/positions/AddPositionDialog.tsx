@@ -99,6 +99,8 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
     setSelectedCoinDisplay('')
     setExchange('')
     lastDetectedTicker.current = ''
+    // Crypto prices come from CoinGecko in USD; stock defaults back to user's base currency
+    setPositionCurrency(newAssetType === 'CRYPTO' ? 'USD' : currency)
   }
 
   const handleCoinSelect = (coin: CoinListEntry) => {
@@ -272,9 +274,12 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
                     id="positionCurrency"
                     value={positionCurrency}
                     onValueChange={setPositionCurrency}
+                    disabled={assetType === 'CRYPTO'}
                   />
                   <p className="text-xs text-gray-500">
-                    {t('positions.currencyNote')}
+                    {assetType === 'CRYPTO'
+                      ? t('positions.cryptoCurrencyNote')
+                      : t('positions.currencyNote')}
                   </p>
                 </div>
 

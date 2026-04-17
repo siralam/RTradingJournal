@@ -192,6 +192,7 @@
     "exchangePlaceholder": "e.g. NASDAQ, NYSE",
     "detectingExchange": "Detecting exchange...",
     "currencyNote": "Currency the asset is priced in",
+    "cryptoCurrencyNote": "Crypto prices are sourced in USD from CoinGecko",
     "entryDateTime": "Entry Date & Time",
     "stopLossPrice": "Stop Loss Price",
     "stopLossHint": "Used to calculate risk in R units. R = {{percentage}}% of NAV",

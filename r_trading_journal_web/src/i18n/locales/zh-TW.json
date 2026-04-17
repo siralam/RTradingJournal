@@ -192,6 +192,7 @@
     "exchangePlaceholder": "例如：NASDAQ、NYSE",
     "detectingExchange": "偵測交易所中...",
     "currencyNote": "資產所用的計價幣別",
+    "cryptoCurrencyNote": "加密貨幣價格由 CoinGecko 以美元計價",
     "entryDateTime": "進場日期與時間",
     "stopLossPrice": "停損價格",
     "stopLossHint": "用於計算 R 單位風險。R = 淨值的 {{percentage}}%",

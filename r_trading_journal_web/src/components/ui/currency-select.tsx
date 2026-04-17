@@ -17,13 +17,14 @@ interface CurrencySelectProps {
   value: string
   onValueChange: (value: string) => void
   id?: string
+  disabled?: boolean
 }
 
-export function CurrencySelect({ value, onValueChange, id }: CurrencySelectProps) {
+export function CurrencySelect({ value, onValueChange, id, disabled }: CurrencySelectProps) {
   const { t } = useTranslation()
 
   return (
-    <Select value={value} onValueChange={onValueChange}>
+    <Select value={value} onValueChange={onValueChange} disabled={disabled}>
       <SelectTrigger id={id}>
         <SelectValue />
       </SelectTrigger>

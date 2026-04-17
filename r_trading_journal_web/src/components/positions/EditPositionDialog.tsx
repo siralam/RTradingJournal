@@ -36,7 +36,6 @@ export function EditPositionDialog({
   const [selectedTags, setSelectedTags] = useState<string[]>([])
   const [initialStopLoss, setInitialStopLoss] = useState('')
   const [currentStopLoss, setCurrentStopLoss] = useState('')
-  const [editExchange, setEditExchange] = useState('')
   const [editEntryDateTime, setEditEntryDateTime] = useState<Date | null>(null)
   const [editRemarks, setEditRemarks] = useState('')
 
@@ -45,7 +44,6 @@ export function EditPositionDialog({
       setSelectedTags(position.tags)
       setInitialStopLoss(metadata?.initialStopLoss?.toString() || '')
       setCurrentStopLoss(metadata?.currentStopLoss?.toString() || '')
-      setEditExchange(metadata?.exchange || '')
       setEditEntryDateTime(entryDateTime)
       setEditRemarks(metadata?.remarks || '')
     }
@@ -67,7 +65,6 @@ export function EditPositionDialog({
       const updateData: any = { tags: selectedTags }
       if (initialStopLoss) updateData.initialStopLoss = parseFloat(initialStopLoss)
       if (currentStopLoss) updateData.currentStopLoss = parseFloat(currentStopLoss)
-      if (editExchange) updateData.exchange = editExchange
       if (editEntryDateTime) updateData.entryDate = editEntryDateTime.toISOString()
       if (editRemarks !== undefined) updateData.remarks = editRemarks
 
@@ -112,15 +109,10 @@ export function EditPositionDialog({
           <DialogDescription>{t('positions.editDescription')}</DialogDescription>
         </DialogHeader>
         <div className="space-y-6">
-          {position?.assetType === 'STOCK' && (
+          {position?.assetType === 'STOCK' && metadata?.exchange && (
             <div className="space-y-2">
-              <Label htmlFor="editExchange">{t('positions.exchange')}</Label>
-              <Input
-                id="editExchange"
-                placeholder={t('positions.exchangePlaceholder')}
-                value={editExchange}
-                onChange={(e) => setEditExchange(e.target.value)}
-              />
+              <Label>{t('positions.exchange')}</Label>
+              <p className="text-sm text-gray-900">{metadata.exchange}</p>
             </div>
           )}
 
