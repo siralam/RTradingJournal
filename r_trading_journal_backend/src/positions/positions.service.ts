@@ -81,6 +81,8 @@ export class PositionsService {
       tags: position.tags,
       remarks: position.remarks,
       coinGeckoId: position.coinGeckoId,
+      exchangeId: position.exchangeId,
+      finnhubSymbolId: position.finnhubSymbolId,
       createdAt: position.createdAt.toISOString(),
     }));
 
@@ -102,10 +104,43 @@ export class PositionsService {
     // Validate stock ticker against Finnhub and prime Redis cache before creating the DB row.
     // This ensures: (a) invalid symbols are rejected immediately, (b) prices are available
     // without waiting for the next background refresh cycle.
+    // STOCK positions require both exchangeId and finnhubSymbolId (resolved by the symbol-search
+    // flow); CRYPTO positions must not supply them.
+    let resolvedExchangeName: string | null = null;
+    if (createPositionDto.assetType === 'STOCK') {
+      if (!createPositionDto.exchangeId || !createPositionDto.finnhubSymbolId) {
+        throw new BadRequestException({
+          errorCode: 'MISSING_EXCHANGE_RESOLUTION',
+          message:
+            'STOCK positions require both exchangeId and finnhubSymbolId.',
+        });
+      }
+      const exchange = await this.prisma.exchange.findUnique({
+        where: { id: createPositionDto.exchangeId },
+      });
+      if (!exchange) {
+        throw new BadRequestException({
+          errorCode: 'INVALID_EXCHANGE_ID',
+          message: `Unknown exchangeId: ${createPositionDto.exchangeId}`,
+        });
+      }
+      resolvedExchangeName = exchange.name;
+    } else if (
+      createPositionDto.exchangeId ||
+      createPositionDto.finnhubSymbolId
+    ) {
+      throw new BadRequestException({
+        errorCode: 'EXCHANGE_FIELDS_NOT_ALLOWED',
+        message:
+          'exchangeId and finnhubSymbolId are only valid for STOCK positions.',
+      });
+    }
+
     if (createPositionDto.assetType === 'STOCK') {
       try {
         const outcome = await this.stockRefresh.primeCacheIfMissing(
           createPositionDto.ticker,
+          createPositionDto.finnhubSymbolId,
         );
 
         if (outcome === 'NOT_CONFIGURED') {
@@ -166,12 +201,13 @@ export class PositionsService {
       }
     }
 
-    // Create position in database
+    // Create position in database. For STOCK, exchange display name is derived from
+    // the Exchange row. For CRYPTO, the field is empty (no exchange concept).
     const position = await this.prisma.position.create({
       data: {
         ticker: createPositionDto.ticker,
         assetType: createPositionDto.assetType,
-        exchange: createPositionDto.exchange,
+        exchange: resolvedExchangeName ?? '',
         currency: createPositionDto.currency ?? 'USD',
         entryDate: new Date(createPositionDto.entryDate),
         exitDate: createPositionDto.exitDate
@@ -182,9 +218,13 @@ export class PositionsService {
         tags: createPositionDto.tags,
         remarks: createPositionDto.remarks ?? null,
         coinGeckoId: createPositionDto.coinGeckoId ?? null,
+        finnhubSymbolId: createPositionDto.finnhubSymbolId ?? null,
         user: {
           connect: { id: userId },
         },
+        ...(createPositionDto.exchangeId
+          ? { exchangeRef: { connect: { id: createPositionDto.exchangeId } } }
+          : {}),
       },
     });
 
@@ -210,6 +250,8 @@ export class PositionsService {
       tags: position.tags,
       remarks: position.remarks,
       coinGeckoId: position.coinGeckoId,
+      exchangeId: position.exchangeId,
+      finnhubSymbolId: position.finnhubSymbolId,
       createdAt: position.createdAt.toISOString(),
     };
   }
@@ -272,6 +314,8 @@ export class PositionsService {
       tags: updatedPosition.tags,
       remarks: updatedPosition.remarks,
       coinGeckoId: updatedPosition.coinGeckoId,
+      exchangeId: updatedPosition.exchangeId,
+      finnhubSymbolId: updatedPosition.finnhubSymbolId,
       createdAt: updatedPosition.createdAt.toISOString(),
     };
   }

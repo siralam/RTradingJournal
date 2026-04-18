@@ -30,11 +30,24 @@ export class CreatePositionDto {
   assetType: AssetType;
 
   @ApiProperty({
-    description: 'Exchange where the asset is traded',
-    example: 'NASDAQ',
+    description:
+      'Foreign key to an Exchange row. Required for STOCK; must be omitted for CRYPTO. The server derives the exchange display name from this row.',
+    example: 'cl1abcd2e0000xyz',
+    required: false,
   })
+  @IsOptional()
   @IsString()
-  exchange: string;
+  exchangeId?: string;
+
+  @ApiProperty({
+    description:
+      'The exact Finnhub symbol used to query prices, e.g. "AAPL", "AAPL.MX", "2330.TW". Required for STOCK; must be omitted for CRYPTO.',
+    example: 'AAPL',
+    required: false,
+  })
+  @IsOptional()
+  @IsString()
+  finnhubSymbolId?: string;
 
   @ApiProperty({
     description: 'Currency the asset is denominated in',

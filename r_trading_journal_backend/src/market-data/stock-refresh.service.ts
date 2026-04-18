@@ -8,6 +8,7 @@ import { InvalidStockSymbolError } from './errors/invalid-stock-symbol.error';
 
 interface StockEntry {
   ticker: string;
+  finnhubSymbolId?: string | null;
 }
 
 const FETCH_SPACING_MS = 1_030; // ~1s between calls to spread load throughout the minute
@@ -124,10 +125,17 @@ export class StockRefreshService implements OnModuleInit {
    * Validate a stock ticker against Finnhub and write its price to Redis immediately.
    * Called synchronously during position creation before the DB insert.
    *
+   * `finnhubSymbolId` (optional) is the exact symbol used to query Finnhub
+   * (e.g. "AAPL.MX"). If omitted, the user-facing ticker is used as the query.
+   * The Redis key always uses the user-facing ticker.
+   *
    * Returns a PrimeCacheOutcome indicating the result.
    * Throws InvalidStockSymbolError if the ticker is not found in Finnhub — caller must not create the position.
    */
-  async primeCacheIfMissing(ticker: string): Promise<PrimeCacheOutcome> {
+  async primeCacheIfMissing(
+    ticker: string,
+    finnhubSymbolId?: string | null,
+  ): Promise<PrimeCacheOutcome> {
     if (!this.finnhub.isConfigured) {
       this.logger.error(
         'CRITICAL: Finnhub is not configured — stock positions cannot be validated or priced',
@@ -148,7 +156,7 @@ export class StockRefreshService implements OnModuleInit {
     }
 
     try {
-      await this.fetchAndCache({ ticker });
+      await this.fetchAndCache({ ticker, finnhubSymbolId });
       return 'CACHED';
     } catch (error) {
       if (error instanceof InvalidStockSymbolError) {
@@ -165,14 +173,25 @@ export class StockRefreshService implements OnModuleInit {
   }
 
   private async rebuildQueue(): Promise<void> {
+    // Pull all stock positions and dedupe by ticker; prefer any row that has a
+    // resolved finnhubSymbolId (legacy rows without one fall back to ticker).
     const positions = await this.prisma.position.findMany({
       where: { assetType: 'STOCK' },
-      select: { ticker: true },
-      distinct: ['ticker'],
+      select: { ticker: true, finnhubSymbolId: true },
     });
 
-    // Prisma's distinct: ['ticker'] already guarantees uniqueness.
-    this.queue = positions.map((pos) => ({ ticker: pos.ticker }));
+    const byTicker = new Map<string, StockEntry>();
+    for (const pos of positions) {
+      const existing = byTicker.get(pos.ticker);
+      if (!existing || (!existing.finnhubSymbolId && pos.finnhubSymbolId)) {
+        byTicker.set(pos.ticker, {
+          ticker: pos.ticker,
+          finnhubSymbolId: pos.finnhubSymbolId,
+        });
+      }
+    }
+
+    this.queue = Array.from(byTicker.values());
     this.totalTickersInCycle = this.queue.length;
     this.tickersRefreshedInCycle = 0;
 
@@ -183,7 +202,8 @@ export class StockRefreshService implements OnModuleInit {
 
   private async fetchAndCache(entry: StockEntry): Promise<void> {
     const redisKey = `${REDIS_PREFIX}STOCK:${entry.ticker}`;
-    const data = await this.finnhub.getQuote(entry.ticker);
+    const querySymbol = entry.finnhubSymbolId ?? entry.ticker;
+    const data = await this.finnhub.getQuote(querySymbol);
     const cached = {
       ticker: entry.ticker,
       assetType: 'STOCK',

@@ -5,6 +5,7 @@ import {
   QuoteData,
   SymbolInfoResult,
   OHLCVData,
+  FinnhubSearchMatch,
 } from './market-data-provider.interface';
 import { InvalidStockSymbolError } from '../errors/invalid-stock-symbol.error';
 
@@ -128,6 +129,48 @@ export class FinnhubProvider implements MarketDataProvider {
       );
       return { ticker, exchange: null, currency: null, name: null };
     }
+  }
+
+  /**
+   * Search Finnhub's symbol database. Returns raw matches; caller is
+   * responsible for filtering by type and mapping to our exchange table.
+   */
+  async searchSymbols(query: string): Promise<FinnhubSearchMatch[]> {
+    if (!this.apiKey) {
+      throw new Error('Finnhub API key not configured');
+    }
+
+    const url = `${this.baseUrl}/search?q=${encodeURIComponent(query)}&token=${this.apiKey}`;
+    const response = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+
+    if (!response.ok) {
+      throw new Error(`Finnhub API error: ${response.status}`);
+    }
+
+    const data = (await response.json()) as {
+      count?: number;
+      result?: Array<{
+        symbol?: string;
+        displaySymbol?: string;
+        description?: string;
+        type?: string;
+      }>;
+    };
+
+    return (data.result ?? [])
+      .filter(
+        (r) =>
+          typeof r.symbol === 'string' &&
+          typeof r.displaySymbol === 'string' &&
+          typeof r.description === 'string' &&
+          typeof r.type === 'string',
+      )
+      .map((r) => ({
+        symbol: r.symbol as string,
+        displaySymbol: r.displaySymbol as string,
+        description: r.description as string,
+        type: r.type as string,
+      }));
   }
 
   async getHistoricalData(

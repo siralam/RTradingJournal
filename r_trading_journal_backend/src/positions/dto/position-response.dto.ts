@@ -86,6 +86,22 @@ export class PositionResponseDto {
   coinGeckoId: string | null;
 
   @ApiProperty({
+    description:
+      'FK to the Exchange row (STOCK positions created via the symbol-search flow). Null for legacy or CRYPTO.',
+    example: 'cl1abcd2e0000xyz',
+    nullable: true,
+  })
+  exchangeId: string | null;
+
+  @ApiProperty({
+    description:
+      'The exact Finnhub symbol used by the price-refresh service. Falls back to ticker when null.',
+    example: 'AAPL',
+    nullable: true,
+  })
+  finnhubSymbolId: string | null;
+
+  @ApiProperty({
     description: 'Position creation timestamp',
     example: '2024-01-15T10:30:00.000Z',
   })

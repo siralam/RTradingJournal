@@ -21,6 +21,16 @@ const mockPrisma = {
     deleteMany: jest.fn(),
     count: jest.fn(),
   },
+  exchange: {
+    findUnique: jest.fn(),
+  },
+};
+
+const US_EXCHANGE_ROW = {
+  id: 'ex-us',
+  finnhubExchangeId: 'US',
+  name: 'US Exchanges',
+  currency: 'USD',
 };
 
 const mockStockRefresh = {
@@ -32,15 +42,20 @@ const mockCryptoRefresh = {
 };
 
 function makeCreateDto(overrides: Record<string, any> = {}): CreatePositionDto {
-  return {
+  const isStock =
+    (overrides.assetType ?? AssetType.STOCK) === AssetType.STOCK;
+  const base: Record<string, any> = {
     ticker: 'AAPL',
     assetType: AssetType.STOCK,
-    exchange: 'NASDAQ',
     currency: 'USD',
     entryDate: '2026-01-01T00:00:00.000Z',
     tags: [],
-    ...overrides,
-  } as CreatePositionDto;
+  };
+  if (isStock) {
+    base.exchangeId = 'ex-us';
+    base.finnhubSymbolId = 'AAPL';
+  }
+  return { ...base, ...overrides } as CreatePositionDto;
 }
 
 function makePositionRecord(overrides: Record<string, any> = {}) {
@@ -49,7 +64,7 @@ function makePositionRecord(overrides: Record<string, any> = {}) {
     userId: 'user-1',
     ticker: 'AAPL',
     assetType: 'STOCK',
-    exchange: 'NASDAQ',
+    exchange: 'US Exchanges',
     currency: 'USD',
     entryDate: new Date('2026-01-01T00:00:00.000Z'),
     exitDate: null,
@@ -58,6 +73,8 @@ function makePositionRecord(overrides: Record<string, any> = {}) {
     tags: [],
     remarks: null,
     coinGeckoId: null,
+    exchangeId: 'ex-us',
+    finnhubSymbolId: 'AAPL',
     createdAt: new Date('2026-01-01T00:00:00.000Z'),
     ...overrides,
   };
@@ -68,6 +85,7 @@ describe('PositionsService', () => {
 
   beforeEach(async () => {
     jest.clearAllMocks();
+    mockPrisma.exchange.findUnique.mockResolvedValue(US_EXCHANGE_ROW);
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -257,6 +275,57 @@ describe('PositionsService', () => {
         expect(mockPrisma.position.create).not.toHaveBeenCalled();
       });
     });
+
+    describe('exchange resolution validation', () => {
+      it('throws MISSING_EXCHANGE_RESOLUTION when exchangeId is absent', async () => {
+        const dto = makeCreateDto();
+        delete (dto as any).exchangeId;
+
+        try {
+          await service.create('user-1', dto);
+          fail('expected BadRequestException');
+        } catch (err) {
+          expect(err).toBeInstanceOf(BadRequestException);
+          expect((err as BadRequestException).getResponse()).toMatchObject({
+            errorCode: 'MISSING_EXCHANGE_RESOLUTION',
+          });
+        }
+        expect(mockPrisma.position.create).not.toHaveBeenCalled();
+        expect(mockStockRefresh.primeCacheIfMissing).not.toHaveBeenCalled();
+      });
+
+      it('throws MISSING_EXCHANGE_RESOLUTION when finnhubSymbolId is absent', async () => {
+        const dto = makeCreateDto();
+        delete (dto as any).finnhubSymbolId;
+
+        await expect(service.create('user-1', dto)).rejects.toThrow(BadRequestException);
+        expect(mockPrisma.position.create).not.toHaveBeenCalled();
+      });
+
+      it('throws INVALID_EXCHANGE_ID when exchangeId does not exist in DB', async () => {
+        mockPrisma.exchange.findUnique.mockResolvedValueOnce(null);
+
+        try {
+          await service.create('user-1', makeCreateDto({ exchangeId: 'ex-unknown' }));
+          fail('expected BadRequestException');
+        } catch (err) {
+          expect((err as BadRequestException).getResponse()).toMatchObject({
+            errorCode: 'INVALID_EXCHANGE_ID',
+          });
+        }
+        expect(mockPrisma.position.create).not.toHaveBeenCalled();
+      });
+
+      it('overrides any client-supplied exchange display name with the resolved exchange.name', async () => {
+        mockStockRefresh.primeCacheIfMissing.mockResolvedValue('CACHED' as PrimeCacheOutcome);
+        mockPrisma.position.create.mockResolvedValue(makePositionRecord());
+
+        await service.create('user-1', makeCreateDto({ exchange: 'BogusClientValue' }));
+
+        const createArg = mockPrisma.position.create.mock.calls[0][0];
+        expect(createArg.data.exchange).toBe(US_EXCHANGE_ROW.name);
+      });
+    });
   });
 
   // ─── create — non-STOCK positions ───────────────────────────────────────────
@@ -281,6 +350,27 @@ describe('PositionsService', () => {
       await service.create('user-1', makeCreateDto({ ticker: 'BNB', assetType: AssetType.CRYPTO, coinGeckoId: 'binancecoin' }));
 
       expect(mockCryptoRefresh.primeCacheForCoin).toHaveBeenCalledWith('BNB', 'binancecoin');
+    });
+
+    it('throws EXCHANGE_FIELDS_NOT_ALLOWED when CRYPTO positions supply exchangeId or finnhubSymbolId', async () => {
+      try {
+        await service.create(
+          'user-1',
+          makeCreateDto({
+            ticker: 'BTC',
+            assetType: AssetType.CRYPTO,
+            coinGeckoId: 'bitcoin',
+            exchangeId: 'ex-us',
+          }),
+        );
+        fail('expected BadRequestException');
+      } catch (err) {
+        expect(err).toBeInstanceOf(BadRequestException);
+        expect((err as BadRequestException).getResponse()).toMatchObject({
+          errorCode: 'EXCHANGE_FIELDS_NOT_ALLOWED',
+        });
+      }
+      expect(mockPrisma.position.create).not.toHaveBeenCalled();
     });
 
     it('skips cache priming for CRYPTO positions without a coinGeckoId (legacy)', async () => {

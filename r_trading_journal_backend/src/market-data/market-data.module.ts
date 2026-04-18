@@ -7,6 +7,7 @@ import { CoinGeckoProvider } from './providers/coingecko.provider';
 import { StockRefreshService } from './stock-refresh.service';
 import { CryptoRefreshService } from './crypto-refresh.service';
 import { FinnhubRateLimiterService } from './finnhub-rate-limiter.service';
+import { ExchangeSeedService } from './exchange-seed.service';
 
 @Module({
   imports: [PrismaModule],
@@ -17,8 +18,9 @@ import { FinnhubRateLimiterService } from './finnhub-rate-limiter.service';
     MarketDataService,
     StockRefreshService,
     CryptoRefreshService,
+    ExchangeSeedService,
   ],
   controllers: [MarketDataController],
-  exports: [StockRefreshService, CryptoRefreshService],
+  exports: [StockRefreshService, CryptoRefreshService, ExchangeSeedService],
 })
 export class MarketDataModule {}

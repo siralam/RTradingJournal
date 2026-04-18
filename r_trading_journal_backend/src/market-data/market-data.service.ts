@@ -2,9 +2,12 @@ import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common'
 import { StockTickerData, CryptoTickerData, TickerData } from './dto/ticker-data.dto';
 import { SymbolInfoDto } from './dto/symbol-info.dto';
 import { FXRateResponseDto } from './dto/fx-rate-response.dto';
+import { StockSymbolSearchResponseDto } from './dto/stock-symbol-search.dto';
 import { RedisService } from '../redis/redis.service';
+import { PrismaService } from '../prisma/prisma.service';
 import { FinnhubProvider } from './providers/finnhub.provider';
 import { CoinGeckoProvider, CoinListEntry } from './providers/coingecko.provider';
+import { FinnhubRateLimiterService } from './finnhub-rate-limiter.service';
 
 interface CacheEntry<T> {
   data: T;
@@ -23,11 +26,15 @@ export class MarketDataService {
   private static readonly SYMBOL_INFO_TTL = 30 * 24 * 60 * 60; // 30 days
   private static readonly FX_RATES_REDIS_PREFIX = 'fx_rates:';
   private static readonly FX_RATES_TTL = 15 * 60; // 15 minutes
+  private static readonly STOCK_SEARCH_REDIS_PREFIX = 'stock_search:';
+  private static readonly STOCK_SEARCH_TTL = 24 * 60 * 60; // 24 hours
 
   constructor(
     private readonly redisService: RedisService,
     private readonly finnhub: FinnhubProvider,
     private readonly coingecko: CoinGeckoProvider,
+    private readonly prisma: PrismaService,
+    private readonly rateLimiter: FinnhubRateLimiterService,
   ) {}
 
   /**
@@ -396,5 +403,102 @@ export class MarketDataService {
 
   private setBenchmarkCache<T>(key: string, data: T, ttlMs: number): void {
     this.benchmarkCache.set(key, { data, expiresAt: Date.now() + ttlMs });
+  }
+
+  /**
+   * Search Finnhub for stock symbols matching `query`. Filters to common-stock
+   * matches whose suffix maps to one of our Exchange rows. Cached in Redis for
+   * 24 hours and rate-limited via the shared Finnhub bucket.
+   */
+  async searchStockSymbols(query: string): Promise<StockSymbolSearchResponseDto> {
+    const normalized = query.trim().toUpperCase();
+    if (!normalized) {
+      return { query: normalized, matches: [] };
+    }
+
+    const redisKey = `${MarketDataService.STOCK_SEARCH_REDIS_PREFIX}${normalized}`;
+    const cached = await this.redisService.get(redisKey);
+    if (cached) {
+      this.logger.debug(`Redis hit for stock search: ${normalized}`);
+      return JSON.parse(cached);
+    }
+
+    if (!this.rateLimiter.tryConsume()) {
+      this.logger.warn(
+        `Rate limit exhausted; rejecting stock search for ${normalized}`,
+      );
+      throw new ServiceUnavailableException({
+        errorCode: 'FINNHUB_RATE_LIMITED',
+        message:
+          'Symbol search is temporarily unavailable due to upstream rate limits. Please retry shortly.',
+      });
+    }
+
+    const matches = await this.finnhub.searchSymbols(normalized);
+
+    // Whitelist of Finnhub "type" values we treat as stock-like: exchange-listed,
+    // priced in fiat, and compatible with our quantity/price/cost model.
+    const ALLOWED_TYPES = new Set([
+      'Common Stock',
+      'ETP',           // Exchange Traded Products (ETFs, tracker funds)
+      'ADR',           // American Depositary Receipt
+      'GDR',           // Global Depositary Receipt
+      'Canadian DR',   // Finnhub's label for Canadian depositary receipts
+      'REIT',
+      'Preferred Stock',
+      'Equity',        // Finnhub catch-all for equities
+    ]);
+    const commonStocks = matches.filter((m) => ALLOWED_TYPES.has(m.type));
+
+    // Build a map of suffix → exchange row, including the empty suffix (US default).
+    const exchanges = await this.prisma.exchange.findMany();
+    const exchangeBySuffix = new Map(
+      exchanges.map((e) => [e.finnhubExchangeId.toUpperCase(), e]),
+    );
+
+    const result: StockSymbolSearchResponseDto = {
+      query: normalized,
+      matches: [],
+    };
+
+    for (const m of commonStocks) {
+      const suffix = this.parseSuffix(m.symbol);
+      const exchange = exchangeBySuffix.get(suffix);
+      if (!exchange) {
+        // No matching exchange in our table — drop silently.
+        continue;
+      }
+      result.matches.push({
+        finnhubSymbolId: m.symbol,
+        displaySymbol: m.displaySymbol,
+        description: m.description,
+        exchange: {
+          id: exchange.id,
+          finnhubExchangeId: exchange.finnhubExchangeId,
+          name: exchange.name,
+          currency: exchange.currency,
+        },
+      });
+    }
+
+    await this.redisService.set(
+      redisKey,
+      JSON.stringify(result),
+      MarketDataService.STOCK_SEARCH_TTL,
+    );
+
+    return result;
+  }
+
+  /**
+   * Extract the exchange suffix from a Finnhub symbol.
+   * "AAPL" → "US" (no dot = default to US).
+   * "AAPL.MX" → "MX".
+   * "2330.TW" → "TW".
+   */
+  private parseSuffix(symbol: string): string {
+    const dotIndex = symbol.lastIndexOf('.');
+    if (dotIndex === -1) return 'US';
+    return symbol.slice(dotIndex + 1).toUpperCase();
   }
 }

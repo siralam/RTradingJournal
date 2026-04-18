@@ -12,6 +12,7 @@ import { BatchPricesDto } from './dto/batch-prices.dto';
 import { StockTickerData, CryptoTickerData } from './dto/ticker-data.dto';
 import { SymbolInfoDto } from './dto/symbol-info.dto';
 import { FXRateResponseDto } from './dto/fx-rate-response.dto';
+import { StockSymbolSearchResponseDto } from './dto/stock-symbol-search.dto';
 
 @ApiTags('market-data')
 @Controller('market')
@@ -77,6 +78,28 @@ export class MarketDataController {
     @Param('ticker') ticker: string,
   ): Promise<SymbolInfoDto> {
     return this.marketDataService.getSymbolInfo(ticker);
+  }
+
+  @Get('stock-search')
+  @ApiOperation({
+    summary: 'Search Finnhub for stock symbols, filtered to known exchanges',
+  })
+  @ApiQuery({
+    name: 'q',
+    required: true,
+    description: 'Symbol query (case-insensitive, e.g. AAPL, BMW, 2330)',
+    example: 'AAPL',
+  })
+  @ApiResponse({
+    status: 200,
+    description:
+      'Returns matching common-stock symbols whose exchange is in our table. Cached 24h.',
+    type: StockSymbolSearchResponseDto,
+  })
+  async searchStockSymbols(
+    @Query('q') query: string,
+  ): Promise<StockSymbolSearchResponseDto> {
+    return this.marketDataService.searchStockSymbols(query ?? '');
   }
 
   @Get('fx-rates')

@@ -17,6 +17,13 @@ export interface SymbolInfoResult {
   name: string | null;
 }
 
+export interface FinnhubSearchMatch {
+  symbol: string;          // The Finnhub query symbol, e.g. "AAPL", "AAPL.MX"
+  displaySymbol: string;   // Human-friendly form
+  description: string;     // Company name
+  type: string;            // e.g. "Common Stock", "ETP"
+}
+
 export interface OHLCVData {
   date: string;
   open: number;

@@ -50,10 +50,28 @@ model Position {
   tags            String[]
   remarks         String?
   coinGeckoId     String?       // CoinGecko coin ID for CRYPTO (e.g. "bitcoin"). Null for STOCK.
+  exchangeId      String?       // FK to Exchange for STOCK positions
+  finnhubSymbolId String?       // The exact symbol used to query Finnhub (e.g. "AAPL", "AAPL.MX", "2330.TW")
   createdAt       DateTime      @default(now())
 
   user            User          @relation(fields: [userId], references: [id])
+  exchangeRef     Exchange?     @relation(fields: [exchangeId], references: [id])
   transactions    Transaction[]
+
+  @@index([exchangeId])
+}
+
+model Exchange {
+  id                  String     @id @default(uuid())
+  finnhubExchangeId   String     @unique
+  name                String
+  currency            String
+  createdAt           DateTime   @default(now())
+  updatedAt           DateTime   @updatedAt
+
+  positions           Position[]
+
+  @@map("exchanges")
 }
 
 model Transaction {
