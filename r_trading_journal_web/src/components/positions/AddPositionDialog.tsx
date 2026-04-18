@@ -1,6 +1,6 @@
 import { useState, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Tag } from '../../types'
+import { Tag, StockSymbolSearchMatch } from '../../types'
 import { useCreatePosition, useAddTransaction } from '../../hooks'
 import { useDialog } from '../DialogProvider'
 import { Button } from '../ui/button'
@@ -13,7 +13,7 @@ import { DateTimePicker } from '../ui/date-time-picker'
 import { Textarea } from '../ui/textarea'
 import { TagSelector } from '../TagSelector'
 import { CryptoCoinSearch } from '../ui/crypto-coin-search'
-import { getSymbolInfo } from '../../utils/marketData'
+import { searchStockSymbols } from '../../utils/marketData'
 import { CoinListEntry } from '../../utils/marketData'
 
 interface AddPositionDialogProps {
@@ -23,6 +23,8 @@ interface AddPositionDialogProps {
   currency: string
   rPercentage: number
 }
+
+type SearchStatus = 'idle' | 'searching' | 'matched' | 'no-matches' | 'error'
 
 export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPercentage }: AddPositionDialogProps) {
   const { t } = useTranslation()
@@ -35,8 +37,16 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
   const [ticker, setTicker] = useState('')
   const [coinGeckoId, setCoinGeckoId] = useState('')
   const [selectedCoinDisplay, setSelectedCoinDisplay] = useState('')
-  const [exchange, setExchange] = useState('')
-  const [isDetectingExchange, setIsDetectingExchange] = useState(false)
+
+  // Stock symbol search state
+  const [searchStatus, setSearchStatus] = useState<SearchStatus>('idle')
+  const [matches, setMatches] = useState<StockSymbolSearchMatch[]>([])
+  const [selectedMatch, setSelectedMatch] = useState<StockSymbolSearchMatch | null>(null)
+  const lastSearchedSymbol = useRef('')
+  // Monotonically increasing id — responses older than the latest request are discarded
+  // so rapid blur-focus-blur sequences don't overwrite newer selections with stale results.
+  const searchGeneration = useRef(0)
+
   const [entryDateTime, setEntryDateTime] = useState<Date | null>(new Date())
   const [quantity, setQuantity] = useState('')
   const [price, setPrice] = useState('')
@@ -45,14 +55,17 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
   const [positionCurrency, setPositionCurrency] = useState(currency)
   const [newPositionTags, setNewPositionTags] = useState<string[]>([])
   const [positionRemarks, setPositionRemarks] = useState('')
-  const lastDetectedTicker = useRef('')
 
   const resetForm = () => {
     setAssetType('')
     setTicker('')
     setCoinGeckoId('')
     setSelectedCoinDisplay('')
-    setExchange('')
+    setSearchStatus('idle')
+    setMatches([])
+    setSelectedMatch(null)
+    lastSearchedSymbol.current = ''
+    searchGeneration.current++
     setEntryDateTime(new Date())
     setQuantity('')
     setPrice('')
@@ -61,7 +74,6 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
     setPositionCurrency(currency)
     setNewPositionTags([])
     setPositionRemarks('')
-    lastDetectedTicker.current = ''
   }
 
   const toggleTag = (tagId: string) => {
@@ -70,35 +82,66 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
     )
   }
 
-  const detectExchange = async (symbol: string) => {
-    setIsDetectingExchange(true)
+  const runSymbolSearch = async (symbol: string) => {
+    const generation = ++searchGeneration.current
+    setSearchStatus('searching')
+    setMatches([])
+    setSelectedMatch(null)
     try {
-      const info = await getSymbolInfo(symbol)
-      if (info.exchange) setExchange(info.exchange)
-      if (info.currency) setPositionCurrency(info.currency)
-      lastDetectedTicker.current = symbol.toUpperCase()
+      const response = await searchStockSymbols(symbol)
+      if (generation !== searchGeneration.current) return
+      lastSearchedSymbol.current = symbol.toUpperCase()
+      if (response.matches.length === 0) {
+        setSearchStatus('no-matches')
+        return
+      }
+      setMatches(response.matches)
+      setSearchStatus('matched')
+      if (response.matches.length === 1) {
+        applyMatch(response.matches[0])
+      }
     } catch {
-      // Detection failed silently — user can fill exchange manually
-    } finally {
-      setIsDetectingExchange(false)
+      if (generation !== searchGeneration.current) return
+      setSearchStatus('error')
+    }
+  }
+
+  const applyMatch = (match: StockSymbolSearchMatch) => {
+    setSelectedMatch(match)
+    if (match.exchange.currency) {
+      setPositionCurrency(match.exchange.currency.toUpperCase())
+    }
+  }
+
+  const handleTickerChange = (next: string) => {
+    setTicker(next)
+    // Any keystroke after a search invalidates the prior selection and cancels any in-flight search.
+    if (lastSearchedSymbol.current && next.toUpperCase() !== lastSearchedSymbol.current) {
+      searchGeneration.current++
+      setSelectedMatch(null)
+      setMatches([])
+      setSearchStatus('idle')
+      lastSearchedSymbol.current = ''
     }
   }
 
   const handleTickerBlur = () => {
     const trimmed = ticker.trim()
     if (assetType !== 'STOCK' || !trimmed) return
-    if (trimmed.toUpperCase() === lastDetectedTicker.current) return
-    detectExchange(trimmed)
+    if (trimmed.toUpperCase() === lastSearchedSymbol.current) return
+    void runSymbolSearch(trimmed)
   }
 
   const handleAssetTypeChange = (newAssetType: 'STOCK' | 'CRYPTO') => {
     setAssetType(newAssetType)
-    // Clear fields that are type-specific
     setTicker('')
     setCoinGeckoId('')
     setSelectedCoinDisplay('')
-    setExchange('')
-    lastDetectedTicker.current = ''
+    setMatches([])
+    setSelectedMatch(null)
+    setSearchStatus('idle')
+    lastSearchedSymbol.current = ''
+    searchGeneration.current++
     // Crypto prices come from CoinGecko in USD; stock defaults back to user's base currency
     setPositionCurrency(newAssetType === 'CRYPTO' ? 'USD' : currency)
   }
@@ -122,8 +165,8 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
       dialog.error(t('positions.selectCoinFromList'), t('positions.validationError'))
       return
     }
-    if (assetType === 'STOCK' && !exchange.trim()) {
-      dialog.error(t('positions.enterExchange'), t('positions.validationError'))
+    if (assetType === 'STOCK' && !selectedMatch) {
+      dialog.error(t('positions.selectExchangeRequired'), t('positions.validationError'))
       return
     }
     if (!quantity || parseFloat(quantity) <= 0) {
@@ -148,11 +191,15 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
       const positionData: any = {
         ticker: ticker.toUpperCase(),
         assetType,
-        exchange: assetType === 'STOCK' ? exchange : '',
         currency: positionCurrency.toUpperCase() || currency,
         entryDate: entryDateTime.toISOString(),
         tags: newPositionTags,
         remarks: positionRemarks || ''
+      }
+
+      if (assetType === 'STOCK' && selectedMatch) {
+        positionData.exchangeId = selectedMatch.exchange.id
+        positionData.finnhubSymbolId = selectedMatch.finnhubSymbolId
       }
 
       if (assetType === 'CRYPTO' && coinGeckoId) {
@@ -187,6 +234,7 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
   }
 
   const hasAssetType = assetType === 'STOCK' || assetType === 'CRYPTO'
+  const stockReady = assetType === 'STOCK' && selectedMatch !== null
 
   return (
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
@@ -227,10 +275,11 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
                   id="ticker"
                   placeholder={t('positions.symbolPlaceholder')}
                   value={ticker}
-                  onChange={(e) => setTicker(e.target.value)}
+                  onChange={(e) => handleTickerChange(e.target.value)}
                   onBlur={handleTickerBlur}
                   className="uppercase"
                 />
+                <p className="text-xs text-gray-500">{t('positions.symbolSearchHint')}</p>
               </div>
             )}
 
@@ -246,26 +295,60 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
               </div>
             )}
 
-            {hasAssetType && (
-              <>
-                {assetType === 'STOCK' && (
-                  <div className="space-y-2">
-                    <Label htmlFor="exchange">
-                      {t('positions.exchange')} <span className="text-red-600">*</span>
-                    </Label>
-                    <Input
-                      id="exchange"
-                      placeholder={t('positions.exchangePlaceholder')}
-                      value={exchange}
-                      onChange={(e) => setExchange(e.target.value)}
-                      disabled={isDetectingExchange}
-                    />
-                    {isDetectingExchange && (
-                      <p className="text-xs text-gray-500">{t('positions.detectingExchange')}</p>
-                    )}
+            {assetType === 'STOCK' && (
+              <div className="space-y-2">
+                <Label>
+                  {t('positions.exchange')} <span className="text-red-600">*</span>
+                </Label>
+
+                {searchStatus === 'idle' && (
+                  <p className="text-sm text-muted-foreground">{t('positions.exchangeAwaitingSymbol')}</p>
+                )}
+
+                {searchStatus === 'searching' && (
+                  <p className="text-sm text-gray-500">{t('positions.searchingSymbol')}</p>
+                )}
+
+                {searchStatus === 'no-matches' && (
+                  <p className="text-sm text-red-600">{t('positions.noMatchesFound')}</p>
+                )}
+
+                {searchStatus === 'error' && (
+                  <p className="text-sm text-red-600">{t('positions.searchError')}</p>
+                )}
+
+                {searchStatus === 'matched' && matches.length === 1 && selectedMatch && (
+                  <div className="text-sm">
+                    <p className="text-gray-900">{selectedMatch.exchange.name}</p>
+                    <p className="text-xs text-gray-500">{selectedMatch.description}</p>
                   </div>
                 )}
 
+                {searchStatus === 'matched' && matches.length > 1 && (
+                  <Select
+                    value={selectedMatch?.finnhubSymbolId ?? ''}
+                    onValueChange={(value) => {
+                      const next = matches.find((m) => m.finnhubSymbolId === value)
+                      if (next) applyMatch(next)
+                    }}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder={t('positions.selectExchangePlaceholder')} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {matches.map((m) => (
+                        <SelectItem key={m.finnhubSymbolId} value={m.finnhubSymbolId}>
+                          {m.exchange.name} — {m.description}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              </div>
+            )}
+
+            {(assetType === 'CRYPTO' || stockReady) && (
+              <>
                 <div className="space-y-2">
                   <Label htmlFor="positionCurrency">
                     {t('common.currency')} <span className="text-red-600">*</span>
@@ -317,7 +400,7 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
             )}
           </div>
 
-          {hasAssetType && (
+          {(assetType === 'CRYPTO' || stockReady) && (
             <div className="space-y-4 pt-4 border-t">
               <h3 className="font-medium text-gray-900">{t('positions.firstTransaction')}</h3>
 

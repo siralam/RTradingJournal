@@ -65,6 +65,23 @@ export async function getSymbolInfo(ticker: string): Promise<SymbolInfo> {
 }
 
 /**
+ * Search Finnhub for stock symbols. Backend filters to common stocks whose
+ * suffix maps to a known exchange. Throws on rate-limit / network error.
+ */
+export async function searchStockSymbols(
+  query: string,
+): Promise<import('../types').StockSymbolSearchResponse> {
+  const response = await fetch(
+    `${NESTJS_API_BASE}/market/stock-search?q=${encodeURIComponent(query)}`,
+  )
+  if (!response.ok) {
+    const reason = response.status === 503 ? 'rate-limit' : `${response.status}`
+    throw new Error(`Stock symbol search failed: ${reason}`)
+  }
+  return response.json()
+}
+
+/**
  * Get stock ticker data
  */
 export async function getStockTicker(ticker: string): Promise<StockTickerData> {

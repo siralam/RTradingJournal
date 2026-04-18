@@ -109,7 +109,29 @@ export interface PositionRecord {
   tags: string[]
   remarks: string
   coinGeckoId: string | null // CoinGecko coin ID for CRYPTO (e.g. "bitcoin"). Null for STOCK.
+  exchangeId: string | null // FK to Exchange row (STOCK only, new flow)
+  finnhubSymbolId: string | null // Finnhub query symbol, e.g. "AAPL.MX"
   createdAt: string
+}
+
+// Stock symbol search result (from /market/stock-search)
+export interface StockSymbolSearchExchange {
+  id: string
+  finnhubExchangeId: string
+  name: string
+  currency: string
+}
+
+export interface StockSymbolSearchMatch {
+  finnhubSymbolId: string
+  displaySymbol: string
+  description: string
+  exchange: StockSymbolSearchExchange
+}
+
+export interface StockSymbolSearchResponse {
+  query: string
+  matches: StockSymbolSearchMatch[]
 }
 
 // Position with calculated fields (for display in UI)
