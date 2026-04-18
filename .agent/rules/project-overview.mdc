@@ -129,6 +129,16 @@ r_trading_journal/          ← you are here (parent workspace)
 
 This section marks some TODO items here so that we won't forget in the future when trying to improve the codebase. The items should be sorted by priority: P1 (important, should be done before releasing to public), P2 (better do asap after releasing to public), P3 (nice to have).
 
+### P1 — Set up web unit test infrastructure and cover critical utilities
+
+**Context**: The web app (`r_trading_journal_web/`) currently has no unit test infrastructure. Pure utility functions (FX-aware NAV/TWRR/R-unit math in `src/utils/calculations.ts`, language resolution in `src/utils/language.ts` and `src/i18n/index.ts`, API helpers in `src/utils/api/`) are tested only manually, so silent regressions in currency or portfolio math are likely during refactors.
+
+**Suggested approach**: Add Vitest + React Testing Library to the web project (Vite already ships Vitest-compatible config). Start with:
+- `src/i18n/resolveBrowserLanguage` — exact match, prefix match (`en-US` → `en`), missing `navigator.languages`, unsupported locale → fallback `en`.
+- `src/utils/language/applyLanguagePreference` — `null` clears `rtj.preferredLanguage` and applies browser default; string value writes the key and calls `i18n.changeLanguage`.
+- `src/utils/calculations.ts` — NAV, TWRR, R-unit, and per-position P&L paths, including multi-currency aggregation with injected FX rates (the invariants from cross-cutting convention #9).
+Further tests (hooks, integration) are nice-to-haves once the infra exists.
+
 ### P2 — Implement Polygon.io WebSocket for PREMIUM tier users
 
 **Context**: The backend now has a `subscriptionTier` field on `UserSettings` (FREE/PREMIUM) and a `MarketDataProvider` interface. FREE users get 15-min delayed data from Finnhub via `TickerRefreshService`. PREMIUM users should get real-time data from Polygon.io via a WebSocket connection.
