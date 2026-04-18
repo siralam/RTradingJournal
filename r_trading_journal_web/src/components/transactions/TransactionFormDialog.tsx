@@ -18,12 +18,13 @@ interface TransactionFormDialogProps {
   positions: Position[]
   tags: Tag[]
   editingTransaction: Transaction | null
+  defaultPositionTicker?: string | null
   onAddSuccess?: () => void
 }
 
 export function TransactionFormDialog({
   isOpen, onOpenChange, positions, tags,
-  editingTransaction, onAddSuccess,
+  editingTransaction, defaultPositionTicker, onAddSuccess,
 }: TransactionFormDialogProps) {
   const { t } = useTranslation()
   const dialog = useDialog()
@@ -64,9 +65,10 @@ export function TransactionFormDialog({
         setSelectedTags(editingTransaction.tags || [])
       } else {
         resetForm()
+        if (defaultPositionTicker) setSelectedPosition(defaultPositionTicker)
       }
     }
-  }, [isOpen, editingTransaction])
+  }, [isOpen, editingTransaction, defaultPositionTicker])
 
   const toggleTag = (tagId: string) => {
     setSelectedTags(prev =>

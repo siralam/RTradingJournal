@@ -17,6 +17,7 @@ import { PositionDetailDialog } from './PositionDetailDialog'
 import { AddPositionDialog } from './AddPositionDialog'
 import { EditPositionDialog } from './EditPositionDialog'
 import { PositionBulkActions } from './PositionBulkActions'
+import { TransactionFormDialog } from '../transactions/TransactionFormDialog'
 
 interface PositionListProps {
   positions: Position[]
@@ -50,6 +51,14 @@ export function PositionList({
 
   const [viewingPosition, setViewingPosition] = useState<Position | null>(null)
   const [isDetailDialogOpen, setIsDetailDialogOpen] = useState(false)
+
+  const [addTxnTicker, setAddTxnTicker] = useState<string | null>(null)
+  const [isAddTxnDialogOpen, setIsAddTxnDialogOpen] = useState(false)
+
+  const handleAddTransaction = (ticker: string) => {
+    setAddTxnTicker(ticker)
+    setIsAddTxnDialogOpen(true)
+  }
 
   const [searchInput, setSearchInput] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
@@ -287,6 +296,7 @@ export function PositionList({
                       }
                     }}
                     onView={handleViewPosition}
+                    onAddTransaction={handleAddTransaction}
                     getEntryDateTime={getEntryDateTime}
                     positionMetadata={positionMetadata}
                   />
@@ -301,6 +311,7 @@ export function PositionList({
                         positionCurrency={positionMetadata[position.ticker]?.currency}
                         entryDate={getEntryDateTime(position.ticker)}
                         onView={() => handleViewPosition(position)}
+                        onAddTransaction={() => handleAddTransaction(position.ticker)}
                       />
                     ))}
                   </div>
@@ -342,6 +353,7 @@ export function PositionList({
                       }
                     }}
                     onView={handleViewPosition}
+                    onAddTransaction={handleAddTransaction}
                     getEntryDateTime={getEntryDateTime}
                     positionMetadata={positionMetadata}
                   />
@@ -356,6 +368,7 @@ export function PositionList({
                         positionCurrency={positionMetadata[position.ticker]?.currency}
                         entryDate={getEntryDateTime(position.ticker)}
                         onView={() => handleViewPosition(position)}
+                        onAddTransaction={() => handleAddTransaction(position.ticker)}
                       />
                     ))}
                   </div>
@@ -405,6 +418,15 @@ export function PositionList({
         tags={tags}
         currency={currency}
         rPercentage={rPercentage}
+      />
+
+      <TransactionFormDialog
+        isOpen={isAddTxnDialogOpen}
+        onOpenChange={setIsAddTxnDialogOpen}
+        positions={positions}
+        tags={tags}
+        editingTransaction={null}
+        defaultPositionTicker={addTxnTicker}
       />
 
       <PositionBulkActions

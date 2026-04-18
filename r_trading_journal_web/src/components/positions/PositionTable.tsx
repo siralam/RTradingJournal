@@ -1,7 +1,9 @@
 import { useTranslation } from 'react-i18next'
+import { ArrowLeftRight } from 'lucide-react'
 import { Position, Tag } from '../../types'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table'
 import { Checkbox } from '../ui/checkbox'
+import { Button } from '../ui/button'
 import { formatNumberClean } from '../../utils/calculations'
 
 interface PositionTableProps {
@@ -13,6 +15,7 @@ interface PositionTableProps {
   selectAllIndeterminate?: boolean
   onSelectAllChange: (checked: boolean) => void
   onView: (position: Position) => void
+  onAddTransaction: (ticker: string) => void
   getEntryDateTime: (ticker: string) => Date | null
   positionMetadata: Record<string, any>
 }
@@ -20,7 +23,7 @@ interface PositionTableProps {
 export function PositionTable({
   positions, tags, selectedIds, onToggleSelect,
   selectAllChecked, selectAllIndeterminate, onSelectAllChange,
-  onView, getEntryDateTime, positionMetadata,
+  onView, onAddTransaction, getEntryDateTime, positionMetadata,
 }: PositionTableProps) {
   const { t } = useTranslation()
 
@@ -41,7 +44,8 @@ export function PositionTable({
             <TableHead className="text-right">{t('positions.totalPnl')}</TableHead>
             <TableHead className="text-right">{t('positions.percentNAV')}</TableHead>
             <TableHead className="text-right">{t('positions.sizeR')}</TableHead>
-            <TableHead className="text-right pr-6">{t('positions.currStop')}</TableHead>
+            <TableHead className="text-right">{t('positions.currStop')}</TableHead>
+            <TableHead className="w-12 pr-6"></TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -88,8 +92,20 @@ export function PositionTable({
                 <TableCell className="text-right">
                   {position.positionSizeInR !== null ? `${formatNumberClean(position.positionSizeInR, 2)}R` : '-'}
                 </TableCell>
-                <TableCell className="text-right pr-6">
+                <TableCell className="text-right">
                   {currentStop ? formatNumberClean(currentStop) : '-'}
+                </TableCell>
+                <TableCell className="w-12 pr-6" onClick={(e) => e.stopPropagation()}>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                    onClick={() => onAddTransaction(position.ticker)}
+                    title={t('actions.addTransaction')}
+                    aria-label={t('actions.addTransaction')}
+                  >
+                    <ArrowLeftRight className="h-4 w-4" />
+                  </Button>
                 </TableCell>
               </TableRow>
             )
