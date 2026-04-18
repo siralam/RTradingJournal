@@ -19,6 +19,7 @@ import { DollarSign, AlertTriangle, Repeat, Code, Database, Languages } from 'lu
 import { formatCurrency } from '../utils/calculations'
 import { SettingsShimmer } from './LoadingShimmers'
 import { applyLanguagePreference } from '../utils/language'
+import i18n from '../i18n'
 
 interface SettingsPageProps {
   tags: Tag[]
@@ -60,7 +61,7 @@ export function SettingsPage({ tags, nav, isLoading: initialLoading }: SettingsP
         preferredLanguage: nextLanguage,
       })
       await applyLanguagePreference(nextLanguage)
-      await dialog.success(t('settings.settingsSavedSuccess'))
+      await dialog.success(i18n.t('settings.settingsSavedSuccess'))
     } catch (error) {
       console.error('Error saving settings:', error)
       dialog.error(t('settings.settingsSaveFailed'))

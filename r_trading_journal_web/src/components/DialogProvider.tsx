@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, ReactNode } from 'react'
-import { useTranslation } from 'react-i18next'
+import i18n from '../i18n'
 import { ConfirmDialog } from './ConfirmDialog'
 import { AlertCircle, CheckCircle2, Info, AlertTriangle, Trash2 } from 'lucide-react'
 
@@ -30,7 +30,10 @@ interface DialogContextType {
 const DialogContext = createContext<DialogContextType | undefined>(undefined)
 
 export function DialogProvider({ children }: { children: ReactNode }) {
-  const { t } = useTranslation()
+  // NOTE: use i18n.t directly rather than useTranslation's closured t so that
+  // dialogs opened immediately after i18n.changeLanguage (e.g. the success
+  // toast after saving a new preferred language) render in the new language.
+  const t = (key: string) => i18n.t(key)
   const [isOpen, setIsOpen] = useState(false)
   const [config, setConfig] = useState<DialogConfig>({ message: '' })
   const [resolver, setResolver] = useState<((value: boolean) => void) | null>(null)
