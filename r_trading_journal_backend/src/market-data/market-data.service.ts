@@ -440,13 +440,29 @@ export class MarketDataService {
     // priced in fiat, and compatible with our quantity/price/cost model.
     const ALLOWED_TYPES = new Set([
       'Common Stock',
-      'ETP',           // Exchange Traded Products (ETFs, tracker funds)
-      'ADR',           // American Depositary Receipt
-      'GDR',           // Global Depositary Receipt
-      'Canadian DR',   // Finnhub's label for Canadian depositary receipts
-      'REIT',
+      'Equity',          // Finnhub catch-all for equities
       'Preferred Stock',
-      'Equity',        // Finnhub catch-all for equities
+      'REIT',
+      'ETP',             // Exchange Traded Products (ETFs, tracker funds)
+      'ETN',             // Exchange Traded Notes
+      'ADR',             // American Depositary Receipt
+      'GDR',             // Global Depositary Receipt
+      'Canadian DR',     // Canadian depositary receipt
+      'SDR',             // Swedish Depositary Receipt
+      'NVDR',            // Non-Voting Depositary Receipt (Thailand)
+      'CDI',             // CHESS Depositary Interest (Australia)
+      'Receipt',         // Generic depositary receipt
+      'NY Reg Shrs',     // NY-registered ordinary shares (e.g. ASML, Unilever NV)
+      'Dutch Cert',      // Dutch certificates
+      'Foreign Sh.',     // Foreign-listed ordinary shares
+      'Savings Share',   // Italian savings shares
+      'Stapled Security',// Stapled securities (AU/SG REIT-style)
+      'Unit',            // Trust / MLP units
+      'Ltd Part',        // Limited partnership units
+      'MLP',             // Master Limited Partnership
+      'Royalty Trust',
+      'Tracking Stock',
+      'Closed-End Fund', // Trades like equity on exchange
     ]);
     const commonStocks = matches.filter((m) => ALLOWED_TYPES.has(m.type));
 
