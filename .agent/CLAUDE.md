@@ -125,3 +125,5 @@ r_trading_journal/          ← you are here (parent workspace)
 ## Reminders
 
 - Whenever you make architectural or tech-stack level changes, check if you need to update `.agent/rules/project-overview.mdc` (for Cursor) and `.agent/CLAUDE.md` (for Claude Code) as well.
+- All frontend changes should be applied to responsive mobile design as well.
+- All copy/wording updates should be applied to all available languages (`en`, `zh-TW`).
