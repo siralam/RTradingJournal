@@ -135,6 +135,14 @@ This section marks some TODO items here so that we won't forget in the future wh
 
 **Suggested approach**: Create `PolygonProvider` implementing `MarketDataProvider`, add a persistent WebSocket connection in `TickerRefreshService` that subscribes to tickers for PREMIUM users and writes to a separate Redis key namespace (`price:realtime:{assetType}:{ticker}`). Add `JwtAuthGuard` to `POST /market/batch` and route reads based on the user's tier.
 
+### P2 — `/market/*` endpoints are unauthenticated (DoS risk, worsened by symbol search)
+
+**Files**: `r_trading_journal_backend/src/market-data/market-data.controller.ts`
+
+**Problem**: None of the `/market/*` routes apply `JwtAuthGuard`. The new `GET /market/stock-search?q=...` is particularly exploitable: the cache key is an arbitrary user query (unbounded key space), each cache miss consumes a token from the shared `FinnhubRateLimiterService` (58/min), and there is no per-IP throttling. An anonymous caller can trivially exhaust the Finnhub budget by sending 60 unique queries/min, blocking legitimate position creation and price refresh across all users. The same concern applies at smaller scale to `/market/ticker/*`, `/market/fx-rates`, and `/market/batch`.
+
+**Suggested fix**: Add `@UseGuards(JwtAuthGuard)` at the controller level; update the frontend `fetch` calls in `src/utils/marketData.ts` to send the `Authorization: Bearer` header (use the existing `apiClient` wrapper rather than bare `fetch`). Consider adding per-IP rate limiting (`@nestjs/throttler`) on top for defense in depth.
+
 ### P2 — On-demand Finnhub calls in MarketDataService bypass the shared rate-limit budget
 
 **Files**: `r_trading_journal_backend/src/market-data/market-data.service.ts` — `getStockTickerData()`; `providers/finnhub.provider.ts` — `getSymbolInfo()`
