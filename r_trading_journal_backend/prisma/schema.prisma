@@ -32,6 +32,7 @@ model UserSettings {
   rPercentage             Float
   includeFXInPerformance  Boolean @default(true)
   subscriptionTier        String  @default("FREE")
+  preferredLanguage       String?
 
   user                    User    @relation(fields: [userId], references: [id])
 }

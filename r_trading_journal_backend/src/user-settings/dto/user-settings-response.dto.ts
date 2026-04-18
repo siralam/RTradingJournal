@@ -25,5 +25,12 @@ export class UserSettingsResponseDto {
     enum: ['FREE', 'PREMIUM'],
   })
   subscriptionTier: string;
+
+  @ApiProperty({
+    description: 'Preferred UI language code. Null means follow browser locale.',
+    example: 'en',
+    nullable: true,
+  })
+  preferredLanguage: string | null;
 }
 

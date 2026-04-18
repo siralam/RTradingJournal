@@ -29,6 +29,7 @@ export class UserSettingsService {
       rPercentage: settings.rPercentage,
       includeFXInPerformance: settings.includeFXInPerformance,
       subscriptionTier: settings.subscriptionTier,
+      preferredLanguage: settings.preferredLanguage,
     };
   }
 
@@ -51,6 +52,7 @@ export class UserSettingsService {
           currency: updateDto.currency ?? 'USD',
           rPercentage: updateDto.rPercentage ?? 1.0,
           includeFXInPerformance: updateDto.includeFXInPerformance ?? true,
+          preferredLanguage: updateDto.preferredLanguage ?? null,
         },
       });
     } else {
@@ -66,6 +68,9 @@ export class UserSettingsService {
       if (updateDto.includeFXInPerformance !== undefined) {
         updateData.includeFXInPerformance = updateDto.includeFXInPerformance;
       }
+      if (updateDto.preferredLanguage !== undefined) {
+        updateData.preferredLanguage = updateDto.preferredLanguage;
+      }
 
       settings = await this.prisma.userSettings.update({
         where: { userId },
@@ -78,6 +83,7 @@ export class UserSettingsService {
       rPercentage: settings.rPercentage,
       includeFXInPerformance: settings.includeFXInPerformance,
       subscriptionTier: settings.subscriptionTier,
+      preferredLanguage: settings.preferredLanguage,
     };
   }
 }

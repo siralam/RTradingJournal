@@ -1,4 +1,4 @@
-import { IsString, IsNumber, IsBoolean, IsOptional, Min, Max } from 'class-validator';
+import { IsString, IsNumber, IsBoolean, IsOptional, Min, Max, IsIn } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 
 export class UpdateUserSettingsDto {
@@ -33,5 +33,16 @@ export class UpdateUserSettingsDto {
   @IsOptional()
   @IsBoolean()
   includeFXInPerformance?: boolean;
+
+  @ApiProperty({
+    description: 'Preferred UI language code. Null means follow browser locale.',
+    example: 'en',
+    enum: ['en', 'zh-TW'],
+    required: false,
+    nullable: true,
+  })
+  @IsOptional()
+  @IsIn(['en', 'zh-TW'])
+  preferredLanguage?: string | null;
 }
 
