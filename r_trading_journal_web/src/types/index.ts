@@ -93,6 +93,7 @@ export interface UserSettings {
   rPercentage: number
   includeFXInPerformance?: boolean
   subscriptionTier?: 'FREE' | 'PREMIUM'
+  preferredLanguage?: string | null
 }
 
 // Position database record (stored in backend)

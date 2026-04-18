@@ -17,6 +17,7 @@ import { AppHeader } from './components/AppHeader'
 import { AppFooter } from './components/AppFooter'
 import { TrendingUp, LayoutDashboard, ArrowLeftRight, Briefcase, DollarSign, Repeat, Settings, AlertTriangle } from 'lucide-react'
 import { useAuth, usePortfolioData } from './hooks'
+import { applyLanguagePreference } from './utils/language'
 
 // ---------------------------------------------------------------------------
 // Auth context — shared between layout and login route
@@ -71,6 +72,12 @@ function AuthenticatedLayout() {
   const [showImportDialog, setShowImportDialog] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
 
+  const preferredLanguage = portfolioData.settings.preferredLanguage ?? null
+  useEffect(() => {
+    if (!isAuthenticated) return
+    applyLanguagePreference(preferredLanguage)
+  }, [isAuthenticated, preferredLanguage])
+
   if (!isAuthenticated) {
     return <Navigate to="/login" replace />
   }
@@ -117,6 +124,12 @@ function AuthenticatedLayout() {
 
 function LoginRoute() {
   const { isAuthenticated, handleLogin } = useAuthContext()
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      applyLanguagePreference(null)
+    }
+  }, [isAuthenticated])
 
   if (isAuthenticated) {
     return <Navigate to="/" replace />

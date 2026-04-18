@@ -13,10 +13,12 @@ import { Label } from './ui/label'
 import { CurrencySelect } from './ui/currency-select'
 import { Switch } from './ui/switch'
 import { Separator } from './ui/separator'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select'
 import { TagManager } from './TagManager'
-import { Settings, DollarSign, AlertTriangle, Repeat, Code, Database } from 'lucide-react'
+import { DollarSign, AlertTriangle, Repeat, Code, Database, Languages } from 'lucide-react'
 import { formatCurrency } from '../utils/calculations'
 import { SettingsShimmer } from './LoadingShimmers'
+import { applyLanguagePreference } from '../utils/language'
 
 interface SettingsPageProps {
   tags: Tag[]
@@ -33,6 +35,7 @@ export function SettingsPage({ tags, nav, isLoading: initialLoading }: SettingsP
   const [currency, setCurrency] = useState('USD')
   const [rPercentage, setRPercentage] = useState('1.0')
   const [includeFXInPerformance, setIncludeFXInPerformance] = useState(false)
+  const [preferredLanguage, setPreferredLanguage] = useState<string>('system')
   const isLoading = settingsQuery.isLoading || initialLoading
   const isSaving = updateSettingsMutation.isPending
   const [isGeneratingMockData, setIsGeneratingMockData] = useState(false)
@@ -43,16 +46,20 @@ export function SettingsPage({ tags, nav, isLoading: initialLoading }: SettingsP
       setCurrency(settingsQuery.data.currency)
       setRPercentage(settingsQuery.data.rPercentage.toString())
       setIncludeFXInPerformance(settingsQuery.data.includeFXInPerformance || false)
+      setPreferredLanguage(settingsQuery.data.preferredLanguage ?? 'system')
     }
   }, [settingsQuery.data])
 
   const handleSave = async () => {
     try {
+      const nextLanguage = preferredLanguage === 'system' ? null : preferredLanguage
       await updateSettingsMutation.mutateAsync({
         currency,
         rPercentage: parseFloat(rPercentage),
-        includeFXInPerformance
+        includeFXInPerformance,
+        preferredLanguage: nextLanguage,
       })
+      await applyLanguagePreference(nextLanguage)
       await dialog.success(t('settings.settingsSavedSuccess'))
     } catch (error) {
       console.error('Error saving settings:', error)
@@ -224,6 +231,34 @@ export function SettingsPage({ tags, nav, isLoading: initialLoading }: SettingsP
                 </div>
               </div>
             )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Languages className="w-5 h-5" />
+              {t('settings.languageSettings')}
+            </CardTitle>
+            <CardDescription>{t('settings.languageSettingsDescription')}</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="preferredLanguage">{t('settings.preferredLanguage')}</Label>
+              <Select value={preferredLanguage} onValueChange={setPreferredLanguage}>
+                <SelectTrigger id="preferredLanguage">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="system">{t('settings.languageSystemDefault')}</SelectItem>
+                  <SelectItem value="en">English</SelectItem>
+                  <SelectItem value="zh-TW">繁體中文</SelectItem>
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-gray-500">
+                {t('settings.preferredLanguageDescription')}
+              </p>
+            </div>
           </CardContent>
         </Card>
 

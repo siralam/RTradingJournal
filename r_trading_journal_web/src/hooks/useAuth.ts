@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import * as api from '../utils/api'
+import { applyLanguagePreference } from '../utils/language'
 
 export function useAuth() {
   const queryClient = useQueryClient()
@@ -24,6 +25,7 @@ export function useAuth() {
       api.setAccessToken(null)
       setAccessToken(null)
       queryClient.clear()
+      applyLanguagePreference(null)
     })
     return () => { api.onUnauthorized(null) }
   }, [queryClient])
@@ -38,6 +40,7 @@ export function useAuth() {
     api.setAccessToken(null)
     setAccessToken(null)
     queryClient.clear()
+    applyLanguagePreference(null)
   }
 
   return { isAuthenticated, isCheckingSession, handleLogin, handleLogout }
