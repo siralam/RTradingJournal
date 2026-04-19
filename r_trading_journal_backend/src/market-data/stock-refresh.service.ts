@@ -13,7 +13,7 @@ interface StockEntry {
   finnhubSymbolId?: string | null;
 }
 
-const FETCH_SPACING_MS = 1_030; // ~1s between calls to spread load throughout the minute
+const MAX_CONCURRENT_REFRESHES = 5;
 const REDIS_PRICE_TTL = 5 * 60; // 5 minutes
 const REDIS_PREFIX = 'price:';
 
@@ -75,6 +75,7 @@ export class StockRefreshService implements OnModuleInit {
       }
 
       let fetched = 0;
+      const inFlight = new Set<Promise<void>>();
 
       while (this.queue.length > 0) {
         const entry = this.queue[0];
@@ -97,25 +98,36 @@ export class StockRefreshService implements OnModuleInit {
         // shift() stays in the same synchronous block as tryConsume() for Finnhub tickers.
         this.queue.shift();
 
-        try {
-          await this.fetchAndCache(entry);
-          fetched++;
-          this.tickersRefreshedInCycle++;
-        } catch (error) {
-          if (error instanceof InvalidStockSymbolError) {
-            this.logger.warn(
-              `Skipping invalid ticker in refresh queue: ${entry.ticker}`,
-            );
-          } else {
-            this.logger.error(
-              `Failed to refresh STOCK:${entry.ticker}: ${error instanceof Error ? error.message : error}`,
-            );
-          }
+        if (inFlight.size >= MAX_CONCURRENT_REFRESHES) {
+          await Promise.race(inFlight);
         }
 
-        if (this.queue.length > 0) {
-          await this.sleep(FETCH_SPACING_MS);
-        }
+        const task: Promise<void> = this.fetchAndCache(entry)
+          .then(() => {
+            fetched++;
+            this.tickersRefreshedInCycle++;
+          })
+          .catch((error) => {
+            if (error instanceof InvalidStockSymbolError) {
+              this.logger.warn(
+                `Skipping invalid ticker in refresh queue: ${entry.ticker}`,
+              );
+            } else {
+              this.logger.error(
+                `Failed to refresh STOCK:${entry.ticker}: ${error instanceof Error ? error.message : error}`,
+              );
+            }
+          })
+          .finally(() => {
+            inFlight.delete(task);
+          });
+        inFlight.add(task);
+      }
+
+      // Wait for any outstanding requests from this tick to settle before
+      // releasing the isProcessing lock.
+      if (inFlight.size > 0) {
+        await Promise.all(inFlight);
       }
 
       if (this.queue.length === 0) {
@@ -258,7 +270,4 @@ export class StockRefreshService implements OnModuleInit {
     return !finnhubSymbolId.includes('.');
   }
 
-  private sleep(ms: number): Promise<void> {
-    return new Promise((resolve) => setTimeout(resolve, ms));
-  }
 }
