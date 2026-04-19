@@ -3,6 +3,7 @@ import { PrismaModule } from '../prisma/prisma.module';
 import { MarketDataService } from './market-data.service';
 import { MarketDataController } from './market-data.controller';
 import { FinnhubProvider } from './providers/finnhub.provider';
+import { YahooProvider } from './providers/yahoo.provider';
 import { CoinGeckoProvider } from './providers/coingecko.provider';
 import { StockRefreshService } from './stock-refresh.service';
 import { CryptoRefreshService } from './crypto-refresh.service';
@@ -14,6 +15,7 @@ import { ExchangeSeedService } from './exchange-seed.service';
   providers: [
     FinnhubRateLimiterService,
     FinnhubProvider,
+    YahooProvider,
     CoinGeckoProvider,
     MarketDataService,
     StockRefreshService,

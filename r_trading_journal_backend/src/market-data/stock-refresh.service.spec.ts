@@ -3,6 +3,7 @@ import { StockRefreshService, PrimeCacheOutcome } from './stock-refresh.service'
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { FinnhubProvider } from './providers/finnhub.provider';
+import { YahooProvider } from './providers/yahoo.provider';
 import { FinnhubRateLimiterService } from './finnhub-rate-limiter.service';
 import { InvalidStockSymbolError } from './errors/invalid-stock-symbol.error';
 
@@ -19,6 +20,11 @@ const mockRedis = {
 };
 
 const mockFinnhub = {
+  isConfigured: true,
+  getQuote: jest.fn(),
+};
+
+const mockYahoo = {
   isConfigured: true,
   getQuote: jest.fn(),
 };
@@ -50,6 +56,7 @@ describe('StockRefreshService', () => {
 
     // Safe defaults
     mockFinnhub.isConfigured = true;
+    mockYahoo.isConfigured = true;
     mockRateLimiter.tryConsume.mockReturnValue(true);
     mockRedis.get.mockResolvedValue(null);
     mockRedis.set.mockResolvedValue(undefined);
@@ -60,6 +67,7 @@ describe('StockRefreshService', () => {
         { provide: PrismaService, useValue: mockPrisma },
         { provide: RedisService, useValue: mockRedis },
         { provide: FinnhubProvider, useValue: mockFinnhub },
+        { provide: YahooProvider, useValue: mockYahoo },
         { provide: FinnhubRateLimiterService, useValue: mockRateLimiter },
       ],
     }).compile();
@@ -67,11 +75,11 @@ describe('StockRefreshService', () => {
     service = module.get<StockRefreshService>(StockRefreshService);
   });
 
-  // ─── primeCacheIfMissing ─────────────────────────────────────────────────────
+  // ─── primeCacheIfMissing (Finnhub / US path) ─────────────────────────────────
 
-  describe('primeCacheIfMissing', () => {
+  describe('primeCacheIfMissing — US ticker (Finnhub path)', () => {
     describe('NOT_CONFIGURED', () => {
-      it('returns NOT_CONFIGURED when Finnhub is not configured', async () => {
+      it('returns NOT_CONFIGURED when Finnhub is not configured and ticker is US', async () => {
         mockFinnhub.isConfigured = false;
 
         const result = await service.primeCacheIfMissing('AAPL');
@@ -79,14 +87,14 @@ describe('StockRefreshService', () => {
         expect(result).toBe<PrimeCacheOutcome>('NOT_CONFIGURED');
       });
 
-      it('does not touch Redis or consume a rate limit token when not configured', async () => {
+      it('does not consume a rate limit token or call Finnhub when not configured', async () => {
         mockFinnhub.isConfigured = false;
 
         await service.primeCacheIfMissing('AAPL');
 
-        expect(mockRedis.get).not.toHaveBeenCalled();
         expect(mockRateLimiter.tryConsume).not.toHaveBeenCalled();
         expect(mockFinnhub.getQuote).not.toHaveBeenCalled();
+        expect(mockYahoo.getQuote).not.toHaveBeenCalled();
       });
     });
 
@@ -171,7 +179,7 @@ describe('StockRefreshService', () => {
         );
       });
 
-      it('calls Finnhub with the correct ticker', async () => {
+      it('calls Finnhub with the correct ticker for US symbols', async () => {
         mockRedis.get.mockResolvedValue(null);
         mockRateLimiter.tryConsume.mockReturnValue(true);
         mockFinnhub.getQuote.mockResolvedValue(makeQuote({ ticker: 'TSLA' }));
@@ -179,6 +187,7 @@ describe('StockRefreshService', () => {
         await service.primeCacheIfMissing('TSLA');
 
         expect(mockFinnhub.getQuote).toHaveBeenCalledWith('TSLA');
+        expect(mockYahoo.getQuote).not.toHaveBeenCalled();
       });
     });
 
@@ -223,6 +232,70 @@ describe('StockRefreshService', () => {
 
         expect(mockRedis.set).not.toHaveBeenCalled();
       });
+    });
+  });
+
+  // ─── primeCacheIfMissing (Yahoo / non-US path) ───────────────────────────────
+
+  describe('primeCacheIfMissing — non-US ticker (Yahoo path)', () => {
+    it('routes symbols with a dot suffix to Yahoo and bypasses the Finnhub rate limiter', async () => {
+      mockRedis.get.mockResolvedValue(null);
+      mockYahoo.getQuote.mockResolvedValue(
+        makeQuote({ ticker: '2828.HK', price: 90.5 }),
+      );
+
+      const result = await service.primeCacheIfMissing('2828', '2828.HK');
+
+      expect(result).toBe<PrimeCacheOutcome>('CACHED');
+      expect(mockYahoo.getQuote).toHaveBeenCalledWith('2828.HK');
+      expect(mockFinnhub.getQuote).not.toHaveBeenCalled();
+      expect(mockRateLimiter.tryConsume).not.toHaveBeenCalled();
+    });
+
+    it('succeeds via Yahoo even when Finnhub is not configured', async () => {
+      mockFinnhub.isConfigured = false;
+      mockRedis.get.mockResolvedValue(null);
+      mockYahoo.getQuote.mockResolvedValue(
+        makeQuote({ ticker: 'VOD.L', price: 75.2 }),
+      );
+
+      const result = await service.primeCacheIfMissing('VOD', 'VOD.L');
+
+      expect(result).toBe<PrimeCacheOutcome>('CACHED');
+      expect(mockYahoo.getQuote).toHaveBeenCalledWith('VOD.L');
+    });
+
+    it('writes the Yahoo-fetched price under the user-facing ticker key', async () => {
+      mockRedis.get.mockResolvedValue(null);
+      mockYahoo.getQuote.mockResolvedValue(
+        makeQuote({ ticker: '2828.HK', price: 90.5 }),
+      );
+
+      await service.primeCacheIfMissing('2828', '2828.HK');
+
+      expect(mockRedis.set).toHaveBeenCalledWith(
+        'price:STOCK:2828',
+        expect.stringContaining('"price":90.5'),
+        300,
+      );
+    });
+
+    it('rethrows InvalidStockSymbolError from Yahoo', async () => {
+      mockRedis.get.mockResolvedValue(null);
+      mockYahoo.getQuote.mockRejectedValue(new InvalidStockSymbolError('BOGUS.HK'));
+
+      await expect(
+        service.primeCacheIfMissing('BOGUS', 'BOGUS.HK'),
+      ).rejects.toThrow(InvalidStockSymbolError);
+    });
+
+    it('returns FETCH_ERROR on transient Yahoo errors', async () => {
+      mockRedis.get.mockResolvedValue(null);
+      mockYahoo.getQuote.mockRejectedValue(new Error('Network timeout'));
+
+      const result = await service.primeCacheIfMissing('2828', '2828.HK');
+
+      expect(result).toBe<PrimeCacheOutcome>('FETCH_ERROR');
     });
   });
 });

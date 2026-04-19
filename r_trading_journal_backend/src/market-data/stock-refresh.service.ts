@@ -3,8 +3,10 @@ import { Interval } from '@nestjs/schedule';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { FinnhubProvider } from './providers/finnhub.provider';
+import { YahooProvider } from './providers/yahoo.provider';
 import { FinnhubRateLimiterService } from './finnhub-rate-limiter.service';
 import { InvalidStockSymbolError } from './errors/invalid-stock-symbol.error';
+import type { MarketDataProvider } from './providers/market-data-provider.interface';
 
 interface StockEntry {
   ticker: string;
@@ -17,10 +19,10 @@ const REDIS_PREFIX = 'price:';
 
 export type PrimeCacheOutcome =
   | 'ALREADY_CACHED' // ticker was already warm in Redis (previously validated)
-  | 'CACHED' // fetched from Finnhub and written to Redis
-  | 'RATE_LIMITED' // rate limit exhausted; ticker is cold and unvalidated
-  | 'FETCH_ERROR' // transient Finnhub/network error (not an invalid symbol)
-  | 'NOT_CONFIGURED'; // Finnhub API key missing — critical infra issue
+  | 'CACHED' // fetched from upstream provider and written to Redis
+  | 'RATE_LIMITED' // Finnhub rate limit exhausted; US ticker is cold and unvalidated
+  | 'FETCH_ERROR' // transient upstream/network error (not an invalid symbol)
+  | 'NOT_CONFIGURED'; // Finnhub API key missing and ticker is US-only — critical infra issue
 
 @Injectable()
 export class StockRefreshService implements OnModuleInit {
@@ -34,15 +36,17 @@ export class StockRefreshService implements OnModuleInit {
     private readonly prisma: PrismaService,
     private readonly redis: RedisService,
     private readonly finnhub: FinnhubProvider,
+    private readonly yahoo: YahooProvider,
     private readonly rateLimiter: FinnhubRateLimiterService,
   ) {}
 
   async onModuleInit() {
+    // Yahoo needs no configuration and serves all non-US tickers even without
+    // a Finnhub key, so the refresh cycle always runs.
     if (!this.finnhub.isConfigured) {
       this.logger.warn(
-        'FinnhubProvider not configured — stock refresh disabled',
+        'FinnhubProvider not configured — US stock refresh disabled (non-US stocks still refresh via Yahoo)',
       );
-      return;
     }
     this.logger.log('Starting initial stock refresh...');
     await this.tick();
@@ -54,8 +58,6 @@ export class StockRefreshService implements OnModuleInit {
   }
 
   async tick() {
-    if (!this.finnhub.isConfigured) return;
-
     if (this.isProcessing) {
       this.logger.debug('Previous tick still running — skipping');
       return;
@@ -75,15 +77,25 @@ export class StockRefreshService implements OnModuleInit {
       let fetched = 0;
 
       while (this.queue.length > 0) {
-        if (!this.rateLimiter.tryConsume()) {
-          this.logger.warn(
-            `Rate limit exhausted mid-tick — ${this.queue.length} tickers deferred to next tick`,
-          );
-          break;
+        const entry = this.queue[0];
+        const usesFinnhub = this.shouldUseFinnhub(entry.finnhubSymbolId);
+
+        if (usesFinnhub) {
+          if (!this.finnhub.isConfigured) {
+            // Drop US tickers silently this tick if Finnhub is unconfigured.
+            this.queue.shift();
+            continue;
+          }
+          if (!this.rateLimiter.tryConsume()) {
+            this.logger.warn(
+              `Finnhub rate limit exhausted mid-tick — ${this.queue.length} US tickers deferred to next tick`,
+            );
+            break;
+          }
         }
 
-        // shift() is in the same synchronous block as tryConsume() — atomic in Node.js
-        const entry = this.queue.shift()!;
+        // shift() stays in the same synchronous block as tryConsume() for Finnhub tickers.
+        this.queue.shift();
 
         try {
           await this.fetchAndCache(entry);
@@ -122,37 +134,43 @@ export class StockRefreshService implements OnModuleInit {
   }
 
   /**
-   * Validate a stock ticker against Finnhub and write its price to Redis immediately.
-   * Called synchronously during position creation before the DB insert.
+   * Validate a stock ticker and write its price to Redis immediately. Called
+   * synchronously during position creation before the DB insert.
    *
-   * `finnhubSymbolId` (optional) is the exact symbol used to query Finnhub
-   * (e.g. "AAPL.MX"). If omitted, the user-facing ticker is used as the query.
+   * Routing: symbols containing a dot (e.g. "2828.HK", "VOD.L") are resolved
+   * via Yahoo Finance; plain symbols (e.g. "AAPL") go to Finnhub. Finnhub's
+   * free tier returns 403 for non-US `/quote` calls, so Yahoo is required to
+   * cover those exchanges during development.
+   *
    * The Redis key always uses the user-facing ticker.
    *
    * Returns a PrimeCacheOutcome indicating the result.
-   * Throws InvalidStockSymbolError if the ticker is not found in Finnhub — caller must not create the position.
+   * Throws InvalidStockSymbolError if the ticker is not found upstream — caller must not create the position.
    */
   async primeCacheIfMissing(
     ticker: string,
     finnhubSymbolId?: string | null,
   ): Promise<PrimeCacheOutcome> {
-    if (!this.finnhub.isConfigured) {
-      this.logger.error(
-        'CRITICAL: Finnhub is not configured — stock positions cannot be validated or priced',
-      );
-      return 'NOT_CONFIGURED';
-    }
-
     const redisKey = `${REDIS_PREFIX}STOCK:${ticker}`;
     if (await this.redis.get(redisKey)) {
       return 'ALREADY_CACHED';
     }
 
-    if (!this.rateLimiter.tryConsume()) {
-      this.logger.warn(
-        `Rate limit exhausted, cannot validate new ticker ${ticker}`,
-      );
-      return 'RATE_LIMITED';
+    const usesFinnhub = this.shouldUseFinnhub(finnhubSymbolId);
+
+    if (usesFinnhub) {
+      if (!this.finnhub.isConfigured) {
+        this.logger.error(
+          'CRITICAL: Finnhub is not configured — US stock positions cannot be validated or priced',
+        );
+        return 'NOT_CONFIGURED';
+      }
+      if (!this.rateLimiter.tryConsume()) {
+        this.logger.warn(
+          `Finnhub rate limit exhausted, cannot validate new US ticker ${ticker}`,
+        );
+        return 'RATE_LIMITED';
+      }
     }
 
     try {
@@ -203,7 +221,12 @@ export class StockRefreshService implements OnModuleInit {
   private async fetchAndCache(entry: StockEntry): Promise<void> {
     const redisKey = `${REDIS_PREFIX}STOCK:${entry.ticker}`;
     const querySymbol = entry.finnhubSymbolId ?? entry.ticker;
-    const data = await this.finnhub.getQuote(querySymbol);
+    const provider: MarketDataProvider = this.shouldUseFinnhub(
+      entry.finnhubSymbolId,
+    )
+      ? this.finnhub
+      : this.yahoo;
+    const data = await provider.getQuote(querySymbol);
     const cached = {
       ticker: entry.ticker,
       assetType: 'STOCK',
@@ -219,6 +242,20 @@ export class StockRefreshService implements OnModuleInit {
       updatedAt: new Date().toISOString(),
     };
     await this.redis.set(redisKey, JSON.stringify(cached), REDIS_PRICE_TTL);
+  }
+
+  /**
+   * Routing rule: Finnhub covers US symbols (no suffix, e.g. "AAPL"). Any
+   * symbol with a dot suffix (e.g. "2828.HK", "VOD.L") is considered non-US
+   * and goes through Yahoo. Finnhub's free plan returns 403 on non-US quotes,
+   * which is why the split exists.
+   *
+   * If finnhubSymbolId is null/undefined we conservatively assume US/Finnhub —
+   * legacy positions predate the symbol-resolution flow and are mostly US.
+   */
+  private shouldUseFinnhub(finnhubSymbolId?: string | null): boolean {
+    if (!finnhubSymbolId) return true;
+    return !finnhubSymbolId.includes('.');
   }
 
   private sleep(ms: number): Promise<void> {
