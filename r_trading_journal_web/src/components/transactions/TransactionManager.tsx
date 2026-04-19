@@ -126,7 +126,6 @@ export function TransactionManager({ transactions, positions, tags, currency, op
             <CardTitle>{t('transactions.historyTitle', { count: totalItems })}</CardTitle>
             <Button
               onClick={() => handleOpenDialog()}
-              size="sm"
               className="bg-primary hover:bg-primary/90"
             >
               <Plus className="w-4 h-4 mr-1 md:mr-2" />

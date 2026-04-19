@@ -7,6 +7,7 @@ import { Button } from '../ui/button'
 import { Input } from '../ui/input'
 import { Label } from '../ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
+import { cn } from '../ui/utils'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog'
 import { DateTimePicker } from '../ui/date-time-picker'
 import { Textarea } from '../ui/textarea'
@@ -147,20 +148,47 @@ export function TransactionFormDialog({
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
-            <Label htmlFor="type">
+            <Label>
               {t('common.type')} <span className="text-red-500">*</span>
             </Label>
-            <Select value={type} onValueChange={(v) => setType(v as 'BUY' | 'SELL' | 'DIVIDEND' | 'OTHERS')}>
-              <SelectTrigger id="type">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="BUY">{t('transactions.buy')}</SelectItem>
-                <SelectItem value="SELL">{t('transactions.sell')}</SelectItem>
-                <SelectItem value="DIVIDEND">{t('transactions.dividend')}</SelectItem>
-                <SelectItem value="OTHERS">{t('transactions.others')}</SelectItem>
-              </SelectContent>
-            </Select>
+            <div className="grid grid-cols-4 gap-2">
+              {(['BUY', 'SELL', 'DIVIDEND', 'OTHERS'] as const).map((v) => {
+                const isActive = type === v
+                const activeClass =
+                  v === 'BUY'
+                    ? 'bg-green-600 border-green-600 text-white hover:bg-green-700'
+                    : v === 'SELL'
+                    ? 'bg-red-600 border-red-600 text-white hover:bg-red-700'
+                    : 'bg-primary border-primary text-primary-foreground hover:bg-primary/90'
+                const inactiveClass =
+                  v === 'BUY'
+                    ? 'border-green-600 text-green-600 hover:bg-green-50 dark:hover:bg-green-950'
+                    : v === 'SELL'
+                    ? 'border-red-600 text-red-600 hover:bg-red-50 dark:hover:bg-red-950'
+                    : 'border-primary text-primary hover:bg-primary/10'
+                const label =
+                  v === 'BUY'
+                    ? t('transactions.buy')
+                    : v === 'SELL'
+                    ? t('transactions.sell')
+                    : v === 'DIVIDEND'
+                    ? t('transactions.dividend')
+                    : t('transactions.others')
+                return (
+                  <button
+                    key={v}
+                    type="button"
+                    onClick={() => setType(v)}
+                    className={cn(
+                      'rounded-md border px-3 py-2 text-sm font-medium transition-colors',
+                      isActive ? activeClass : inactiveClass
+                    )}
+                  >
+                    {label}
+                  </button>
+                )
+              })}
+            </div>
           </div>
 
           <div className="space-y-2">

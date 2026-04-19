@@ -238,7 +238,6 @@ export function PositionList({
                 </div>
                 <Button
                   onClick={() => setIsAddDialogOpen(true)}
-                  size="sm"
                   className="bg-primary hover:bg-primary/90 shrink-0"
                 >
                   <Plus className="w-4 h-4 mr-1 md:mr-2" />
@@ -335,7 +334,6 @@ export function PositionList({
                 </div>
                 <Button
                   onClick={() => setIsAddDialogOpen(true)}
-                  size="sm"
                   className="bg-primary hover:bg-primary/90 shrink-0"
                 >
                   <Plus className="w-4 h-4 mr-1 md:mr-2" />

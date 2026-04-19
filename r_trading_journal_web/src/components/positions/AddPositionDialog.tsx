@@ -1,5 +1,7 @@
 import { useState, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import * as DialogPrimitive from '@radix-ui/react-dialog'
+import { XIcon } from 'lucide-react'
 import { Tag, StockSymbolSearchMatch } from '../../types'
 import { useCreatePosition, useAddTransaction } from '../../hooks'
 import { useDialog } from '../DialogProvider'
@@ -8,13 +10,14 @@ import { Input } from '../ui/input'
 import { Label } from '../ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
 import { CurrencySelect } from '../ui/currency-select'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogOverlay, DialogPortal, DialogTitle } from '../ui/dialog'
 import { DateTimePicker } from '../ui/date-time-picker'
 import { Textarea } from '../ui/textarea'
 import { TagSelector } from '../TagSelector'
 import { CryptoCoinSearch } from '../ui/crypto-coin-search'
 import { searchStockSymbols } from '../../utils/marketData'
 import { CoinListEntry } from '../../utils/marketData'
+import { useIsMobile } from '../ui/use-mobile'
 
 interface AddPositionDialogProps {
   isOpen: boolean
@@ -32,6 +35,7 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
   const createPositionMutation = useCreatePosition()
   const addTransactionMutation = useAddTransaction()
   const isSubmitting = createPositionMutation.isPending || addTransactionMutation.isPending
+  const isMobile = useIsMobile()
 
   const [assetType, setAssetType] = useState<'STOCK' | 'CRYPTO' | ''>('')
   const [ticker, setTicker] = useState('')
@@ -236,10 +240,9 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
   const hasAssetType = assetType === 'STOCK' || assetType === 'CRYPTO'
   const stockReady = assetType === 'STOCK' && selectedMatch !== null
 
-  return (
-    <Dialog open={isOpen} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
+  const body = (
+    <>
+      <DialogHeader>
           <DialogTitle>{t('positions.addNewTitle')}</DialogTitle>
           <DialogDescription>{t('positions.addNewDescription')}</DialogDescription>
         </DialogHeader>
@@ -472,7 +475,30 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
             </Button>
           </div>
         </div>
-      </DialogContent>
+    </>
+  )
+
+  return (
+    <Dialog open={isOpen} onOpenChange={onOpenChange}>
+      {isMobile ? (
+        <DialogPortal>
+          <DialogOverlay />
+          <DialogPrimitive.Content
+            data-slot="dialog-content"
+            className="bg-background fixed top-[5vh] left-4 right-4 z-50 flex flex-col gap-4 rounded-lg border p-6 shadow-lg max-h-[90vh] overflow-x-hidden overflow-y-auto data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0"
+          >
+            {body}
+            <DialogPrimitive.Close className="ring-offset-background focus:ring-ring absolute top-4 right-4 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4">
+              <XIcon />
+              <span className="sr-only">Close</span>
+            </DialogPrimitive.Close>
+          </DialogPrimitive.Content>
+        </DialogPortal>
+      ) : (
+        <DialogContent className="max-h-[90vh] overflow-y-auto w-fit sm:max-w-none min-w-[32rem]">
+          {body}
+        </DialogContent>
+      )}
     </Dialog>
   )
 }

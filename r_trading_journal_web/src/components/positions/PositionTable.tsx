@@ -5,6 +5,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { Checkbox } from '../ui/checkbox'
 import { Button } from '../ui/button'
 import { formatNumberClean } from '../../utils/calculations'
+import { TagDisplay } from '../TagDisplay'
 
 interface PositionTableProps {
   positions: Position[]
@@ -31,7 +32,7 @@ export function PositionTable({
     <div className="overflow-x-auto hidden md:block -mx-6">
       <Table>
         <TableHeader>
-          <TableRow>
+          <TableRow className="hover:bg-transparent">
             <TableHead className="w-10 pl-6">
               <Checkbox
                 checked={selectAllIndeterminate ? "indeterminate" : selectAllChecked}
@@ -77,6 +78,11 @@ export function PositionTable({
                         <> &middot; {entryDate.toLocaleDateString()}</>
                       )}
                     </div>
+                    {position.tags.length > 0 && (
+                      <div className="mt-1.5">
+                        <TagDisplay tags={tags} selectedTagIds={position.tags} maxVisible={3} size="sm" />
+                      </div>
+                    )}
                   </div>
                 </TableCell>
                 <TableCell className="text-right">{formatNumberClean(position.units)}</TableCell>
