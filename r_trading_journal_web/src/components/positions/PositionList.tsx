@@ -19,6 +19,9 @@ import { EditPositionDialog } from './EditPositionDialog'
 import { PositionBulkActions } from './PositionBulkActions'
 import { TransactionFormDialog } from '../transactions/TransactionFormDialog'
 
+const MATERIAL_TAB_TRIGGER =
+  'rounded-none border-0 border-b-2 border-transparent bg-transparent shadow-none px-4 py-2 h-auto text-muted-foreground hover:text-foreground data-[state=active]:bg-transparent data-[state=active]:border-primary data-[state=active]:text-foreground data-[state=active]:shadow-none dark:data-[state=active]:bg-transparent dark:data-[state=active]:border-primary'
+
 interface PositionListProps {
   positions: Position[]
   tags: Tag[]
@@ -215,37 +218,32 @@ export function PositionList({
 
   return (
     <div className="space-y-4 md:space-y-6">
-      <div className="hidden md:flex justify-between items-start">
-        <div>
-          <h2 className="text-gray-900 text-2xl">{t('positions.title')}</h2>
-          <p className="text-gray-600 mt-1 text-sm">{t('positions.description')}</p>
-        </div>
-        <Button onClick={() => setIsAddDialogOpen(true)} className="bg-primary hover:bg-primary/90">
-          <Plus className="w-4 h-4 mr-2" />
-          {t('actions.addPosition')}
-        </Button>
-      </div>
-
       <Tabs defaultValue="open">
-        <TabsList>
-          <TabsTrigger value="open">{t('positions.openCount', { count: openPositions.length })}</TabsTrigger>
-          <TabsTrigger value="closed">{t('positions.closedCount', { count: closedPositions.length })}</TabsTrigger>
+        <TabsList className="bg-transparent p-0 h-auto rounded-none w-fit justify-start gap-0 border-0">
+          <TabsTrigger value="open" className={MATERIAL_TAB_TRIGGER}>
+            {t('positions.openCount', { count: openPositions.length })}
+          </TabsTrigger>
+          <TabsTrigger value="closed" className={MATERIAL_TAB_TRIGGER}>
+            {t('positions.closedCount', { count: closedPositions.length })}
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="open">
           <Card>
             <CardHeader>
-              <div className="flex items-center justify-between">
+              <div className="flex items-start justify-between gap-3">
                 <div>
                   <CardTitle>{t('positions.openTitle')}</CardTitle>
                   <CardDescription className="hidden md:block">{t('positions.openDescription')}</CardDescription>
                 </div>
-                {subscriptionTier === 'FREE' && (
-                  <Badge variant="secondary" className="gap-1 text-xs font-normal">
-                    <Clock className="h-3 w-3" />
-                    {t('marketData.delayedPrices')}
-                  </Badge>
-                )}
+                <Button
+                  onClick={() => setIsAddDialogOpen(true)}
+                  size="sm"
+                  className="bg-primary hover:bg-primary/90 shrink-0"
+                >
+                  <Plus className="w-4 h-4 mr-1 md:mr-2" />
+                  {t('actions.addPosition')}
+                </Button>
               </div>
             </CardHeader>
             <CardContent>
@@ -330,8 +328,20 @@ export function PositionList({
         <TabsContent value="closed">
           <Card>
             <CardHeader>
-              <CardTitle>{t('positions.closedTitle')}</CardTitle>
-              <CardDescription className="hidden md:block">{t('positions.closedDescription')}</CardDescription>
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <CardTitle>{t('positions.closedTitle')}</CardTitle>
+                  <CardDescription className="hidden md:block">{t('positions.closedDescription')}</CardDescription>
+                </div>
+                <Button
+                  onClick={() => setIsAddDialogOpen(true)}
+                  size="sm"
+                  className="bg-primary hover:bg-primary/90 shrink-0"
+                >
+                  <Plus className="w-4 h-4 mr-1 md:mr-2" />
+                  {t('actions.addPosition')}
+                </Button>
+              </div>
             </CardHeader>
             <CardContent>
               {isLoading ? (
@@ -384,6 +394,15 @@ export function PositionList({
           </Card>
         </TabsContent>
       </Tabs>
+
+      {subscriptionTier === 'FREE' && (
+        <div className="flex justify-end">
+          <Badge variant="secondary" className="gap-1 text-xs font-normal">
+            <Clock className="h-3 w-3" />
+            {t('marketData.delayedPrices')}
+          </Badge>
+        </div>
+      )}
 
       <PositionDetailDialog
         isOpen={isDetailDialogOpen}

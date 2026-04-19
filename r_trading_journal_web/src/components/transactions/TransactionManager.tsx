@@ -111,17 +111,6 @@ export function TransactionManager({ transactions, positions, tags, currency, op
 
   return (
     <div className="space-y-4 md:space-y-6">
-      <div className="hidden md:flex justify-between items-center">
-        <div>
-          <h2 className="text-gray-900 text-2xl">{t('transactions.title')}</h2>
-          <p className="text-gray-600 mt-1 text-sm">{t('transactions.description')}</p>
-        </div>
-        <Button onClick={() => handleOpenDialog()} className="bg-primary hover:bg-primary/90 hidden md:flex">
-          <Plus className="w-4 h-4 mr-2" />
-          {t('actions.addTransaction')}
-        </Button>
-      </div>
-
       <TransactionFormDialog
         isOpen={isDialogOpen}
         onOpenChange={setIsDialogOpen}
@@ -133,7 +122,17 @@ export function TransactionManager({ transactions, positions, tags, currency, op
 
       <Card>
         <CardHeader>
-          <CardTitle>{t('transactions.historyTitle', { count: totalItems })}</CardTitle>
+          <div className="flex items-center justify-between gap-3">
+            <CardTitle>{t('transactions.historyTitle', { count: totalItems })}</CardTitle>
+            <Button
+              onClick={() => handleOpenDialog()}
+              size="sm"
+              className="bg-primary hover:bg-primary/90"
+            >
+              <Plus className="w-4 h-4 mr-1 md:mr-2" />
+              {t('actions.addTransaction')}
+            </Button>
+          </div>
         </CardHeader>
         <CardContent>
           <div className="flex gap-2 mb-4">
