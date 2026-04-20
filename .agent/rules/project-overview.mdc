@@ -123,7 +123,8 @@ r_trading_journal/          ← you are here (parent workspace)
 6. **i18n**: every user-facing string in the frontend must use `t('key')` from `useTranslation()`. Keys are organised by feature namespace (e.g. `dashboard.*`, `positions.*`)
 7. **CORS**: backend allows `localhost:5173` and `localhost:3000`
 8. **Port defaults**: backend 3001, frontend 3000
-9. **Currency display rule**: entity-level amounts (position price, cost, P&L, transaction amounts, cashflow amounts) are always in **their own currency** — no conversion. Portfolio-level aggregations (NAV, total P&L, market exposure, % NAV, R units, exposure by tag, TWRR) convert all amounts to the **user's base currency** via FX rates before aggregation. `usePortfolioData` exposes `needsFXRates` and `fxRatesError` flags; when FX rates are needed but unavailable, the app shows an error banner and `--` for affected metrics
+9. **Decimal contract**: all monetary/quantity values use arbitrary-precision decimals end-to-end — **no IEEE-754 floats**. Postgres columns are `numeric(65,30)` (Prisma default); the wire format is JSON **string** (e.g. `"123.45"`); backend operates on Prisma `Decimal`; frontend operates on `decimal.js` `Decimal` (precision 50, `ROUND_HALF_UP`). Parse-on-ingress at the TanStack Query boundary via `src/utils/parsers.ts`; serialize-on-egress via `.toFixed()`. Backend DTOs validate numeric strings with `@IsDecimalString()` (rejects scientific notation). Form inputs use `<DecimalInput>` (type="text", inputMode="decimal", no step buttons) — never `<Input type="number">` for money/quantities. Use `ZERO`/`HUNDRED` constants from `src/utils/decimal.ts`. `.toNumber()` only at Recharts boundaries.
+10. **Currency display rule**: entity-level amounts (position price, cost, P&L, transaction amounts, cashflow amounts) are always in **their own currency** — no conversion. Portfolio-level aggregations (NAV, total P&L, market exposure, % NAV, R units, exposure by tag, TWRR) convert all amounts to the **user's base currency** via FX rates before aggregation. `usePortfolioData` exposes `needsFXRates` and `fxRatesError` flags; when FX rates are needed but unavailable, the app shows an error banner and `--` for affected metrics
 
 ## TODO list for future reference
 
@@ -134,10 +135,13 @@ This section marks some TODO items here so that we won't forget in the future wh
 **Context**: The web app (`r_trading_journal_web/`) currently has no unit test infrastructure. Pure utility functions (FX-aware NAV/TWRR/R-unit math in `src/utils/calculations.ts`, language resolution in `src/utils/language.ts` and `src/i18n/index.ts`, API helpers in `src/utils/api/`) are tested only manually, so silent regressions in currency or portfolio math are likely during refactors.
 
 **Suggested approach**: Add Vitest + React Testing Library to the web project (Vite already ships Vitest-compatible config). Start with:
+- `src/utils/decimal.ts` — `parseDecimal` / `parseDecimalOrZero` / `serializeDecimal` / `formatDecimal` / `formatCurrency` / `formatPercent`. Cover: null/undefined/empty → null-or-'--', trailing-zero stripping behaviour at `maxDp` vs `minDp`, thousands grouping with negatives, `showPositiveSign` interaction with zero, `formatCurrency` symbol placement for negative amounts, invalid input (e.g. `"abc"`, `"1e5"` — should warn and return null, not throw). These power every money display in the app.
+- `src/utils/api/parsers.ts` — wire→domain parsers (`parseTransaction`, `parseCashflow`, etc.) correctly inflate string fields to `Decimal` and leave other fields untouched; serializers emit canonical decimal strings (no scientific notation) and preserve `null` semantics for nullable fields (`initialStopLoss`, transaction `units`/`price`).
+- `src/components/ui/decimal-input.tsx` — typing sequences (`"10."` trailing dot preserved in text but emits `Decimal(10)`), paste with grouping (`"1,234.56"` → `Decimal(1234.56)`), whitespace stripping, sign toggle with `allowNegative`, blur canonicalisation, parent-driven value reset doesn't clobber in-progress text (the `lastEmittedRef` feedback-loop guard).
+- `src/utils/calculations.ts` — NAV, TWRR, R-unit, and per-position P&L paths, including multi-currency aggregation with injected FX rates (the invariants from cross-cutting convention #10).
 - `src/i18n/resolveBrowserLanguage` — exact match, prefix match (`en-US` → `en`), missing `navigator.languages`, unsupported locale → fallback `en`.
 - `src/utils/language/applyLanguagePreference` — `null` clears `rtj.preferredLanguage` and applies browser default; string value writes the key and calls `i18n.changeLanguage`.
-- `src/utils/calculations.ts` — NAV, TWRR, R-unit, and per-position P&L paths, including multi-currency aggregation with injected FX rates (the invariants from cross-cutting convention #9).
-Further tests (hooks, integration) are nice-to-haves once the infra exists.
+Further tests (hooks, integration) are nice-to-haves once the infra exists. The decimal/parsers/DecimalInput trio is the top priority — they are the full monetary boundary of the app and a silent bug there corrupts money without surfacing an error.
 
 ### P2 — Implement Polygon.io WebSocket for PREMIUM tier users
 
@@ -160,6 +164,14 @@ Further tests (hooks, integration) are nice-to-haves once the infra exists.
 **Problem**: `MarketDataService.getStockTickerData()` falls back to a live Finnhub call on a Redis miss. These calls are not deducted from `FinnhubRateLimiterService`'s 58-calls/min sliding window budget, so under load they can push total Finnhub usage past the 60/min hard limit and trigger 429 responses.
 
 **Current state**: `FinnhubRateLimiterService` (`src/market-data/finnhub-rate-limiter.service.ts`) already exists and is injected into `StockRefreshService`. It just needs to also be injected into `MarketDataService` and `tryConsume()` called before the fallback Finnhub call in `getStockTickerData()`. If the token is unavailable, throw a `ServiceUnavailableException` rather than proceeding unthrottled.
+
+### P2 — Auto-derive `Wire*` types from domain types in `src/utils/api/parsers.ts`
+
+**File**: `r_trading_journal_web/src/utils/api/parsers.ts`
+
+**Problem**: Each decimal-bearing entity has a hand-written `WireX` interface that mirrors the domain interface but swaps `Decimal`/`Decimal | null` for `string`/`string | null`. Adding a new decimal field requires edits in three places (Prisma schema → `types/index.ts` domain type → `parsers.ts` wire type); forgetting the third means the parser silently drops the field, which TypeScript won't catch because wire types are structurally typed against raw JSON.
+
+**Suggested approach**: Define a mapped type `type Wire<T> = { [K in keyof T]: T[K] extends Decimal ? string : T[K] extends Decimal | null ? string | null : T[K] }` and derive `WireTransaction = Wire<Transaction>`, etc. Keeps one source of truth on the domain types. Needs verification that the mapped type handles optional fields and union members correctly. Low urgency — the set of decimal entities is small and changes rarely.
 
 ### P2 — Rename Finnhub-specific columns to provider-agnostic names
 
