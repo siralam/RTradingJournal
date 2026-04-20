@@ -12,6 +12,6 @@ The code review focus should be:
 
 Avoid making trivial changes.
 
-If you are unsure about whether you should make any changes, ask me to clarify before you proceed; otherwise you can just go ahead to make changes that you think is obviously correct / reasonable.
+If you found some issues that don't worth changing in the same commit, but should be done in the future, suggest adding them to the TODO list section of project-overview.mdc with proper explanation and remarks.
 
-If you found some issues that don't worth changing in the same commit, but should be done in the future, add them to the TODO list section of project-overview.mdc with proper explanation and remarks.
+Summarise your findings and let me review whether we should move on with your suggestions.
