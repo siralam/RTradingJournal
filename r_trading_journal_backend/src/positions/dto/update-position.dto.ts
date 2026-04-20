@@ -2,9 +2,9 @@ import {
   IsString,
   IsDateString,
   IsOptional,
-  IsNumber,
   IsArray,
 } from 'class-validator';
+import { IsDecimalString } from '../../common/validators/is-decimal-string.validator';
 import { ApiProperty } from '@nestjs/swagger';
 
 export class UpdatePositionDto {
@@ -18,22 +18,24 @@ export class UpdatePositionDto {
   entryDate?: string;
 
   @ApiProperty({
-    description: 'Initial stop loss price',
-    example: 150.0,
+    description: 'Initial stop loss price (decimal string)',
+    type: String,
+    example: '150.0',
     required: false,
   })
   @IsOptional()
-  @IsNumber()
-  initialStopLoss?: number;
+  @IsDecimalString()
+  initialStopLoss?: string | null;
 
   @ApiProperty({
-    description: 'Current stop loss price (can be updated)',
-    example: 155.0,
+    description: 'Current stop loss price (decimal string)',
+    type: String,
+    example: '155.0',
     required: false,
   })
   @IsOptional()
-  @IsNumber()
-  currentStopLoss?: number;
+  @IsDecimalString()
+  currentStopLoss?: string | null;
 
   @ApiProperty({
     description: 'Array of tag names associated with this position',

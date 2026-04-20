@@ -3,9 +3,9 @@ import {
   IsEnum,
   IsDateString,
   IsOptional,
-  IsNumber,
   IsArray,
 } from 'class-validator';
+import { IsDecimalString } from '../../common/validators/is-decimal-string.validator';
 import { ApiProperty } from '@nestjs/swagger';
 import { TransactionType, AssetType } from './create-transaction.dto';
 
@@ -49,40 +49,44 @@ export class UpdateTransactionDto {
   date?: string;
 
   @ApiProperty({
-    description: 'Number of units/shares traded',
-    example: 10,
+    description: 'Number of units/shares traded (decimal string)',
+    type: String,
+    example: '10',
     required: false,
   })
   @IsOptional()
-  @IsNumber()
-  units?: number;
+  @IsDecimalString()
+  units?: string | null;
 
   @ApiProperty({
-    description: 'Price per unit/share',
-    example: 150.5,
+    description: 'Price per unit/share (decimal string)',
+    type: String,
+    example: '150.5',
     required: false,
   })
   @IsOptional()
-  @IsNumber()
-  price?: number;
+  @IsDecimalString()
+  price?: string | null;
 
   @ApiProperty({
-    description: 'Transaction fees',
-    example: 1.99,
+    description: 'Transaction fees (decimal string)',
+    type: String,
+    example: '1.99',
     required: false,
   })
   @IsOptional()
-  @IsNumber()
-  fees?: number;
+  @IsDecimalString()
+  fees?: string;
 
   @ApiProperty({
-    description: 'Total transaction amount',
-    example: 1506.99,
+    description: 'Total transaction amount (decimal string)',
+    type: String,
+    example: '1506.99',
     required: false,
   })
   @IsOptional()
-  @IsNumber()
-  amount?: number;
+  @IsDecimalString()
+  amount?: string;
 
   @ApiProperty({
     description: 'Additional notes or remarks',

@@ -29,7 +29,7 @@ model UserSettings {
   id                      String  @id @default(uuid())
   userId                  String  @unique
   currency                String
-  rPercentage             Float
+  rPercentage             Decimal
   includeFXInPerformance  Boolean @default(true)
   subscriptionTier        String  @default("FREE")
   preferredLanguage       String?
@@ -46,8 +46,8 @@ model Position {
   currency        String        @default("USD")
   entryDate       DateTime
   exitDate        DateTime?
-  initialStopLoss Float?
-  currentStopLoss Float?
+  initialStopLoss Decimal?
+  currentStopLoss Decimal?
   tags            String[]
   remarks         String?
   coinGeckoId     String?       // CoinGecko coin ID for CRYPTO (e.g. "bitcoin"). Null for STOCK.
@@ -83,10 +83,10 @@ model Transaction {
   ticker      String
   assetType   String
   date        DateTime
-  units       Float?
-  price       Float?
-  fees        Float
-  amount      Float
+  units       Decimal?
+  price       Decimal?
+  fees        Decimal
+  amount      Decimal
   remarks     String?
   tags        String[]
   createdAt   DateTime @default(now())
@@ -115,7 +115,7 @@ model Cashflow {
   type                  String
   date                  DateTime
   currency              String
-  amount                Float
+  amount                Decimal
   remarks               String?
   tags                  String[]
   recurringCashflowId   String?
@@ -133,7 +133,7 @@ model RecurringCashflow {
   userId              String
   type                String
   currency            String
-  amount              Float
+  amount              Decimal
   remarks             String?
   tags                String[]
   frequency           String
@@ -158,11 +158,11 @@ model FXConversion {
   userId                    String
   date                      DateTime
   fromCurrency              String
-  fromAmount                Float
+  fromAmount                Decimal
   toCurrency                String
-  toAmount                  Float
+  toAmount                  Decimal
   transactionCostCurrency   String
-  transactionCost           Float
+  transactionCost           Decimal
   remarks                   String?
   tags                      String[]
   recurringFXConversionId   String?
@@ -179,11 +179,11 @@ model RecurringFXConversion {
   id                        String   @id @default(uuid())
   userId                    String
   fromCurrency              String
-  fromAmount                Float
+  fromAmount                Decimal
   toCurrency                String
-  toAmount                  Float
+  toAmount                  Decimal
   transactionCostCurrency   String
-  transactionCost           Float
+  transactionCost           Decimal
   remarks                   String?
   tags                      String[]
   frequency                 String

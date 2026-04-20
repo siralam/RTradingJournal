@@ -18,7 +18,7 @@ export class UserSettingsService {
         data: {
           userId,
           currency: 'USD',
-          rPercentage: 1.0,
+          rPercentage: '1.0',
           includeFXInPerformance: true,
         },
       });
@@ -26,7 +26,7 @@ export class UserSettingsService {
 
     return {
       currency: settings.currency,
-      rPercentage: settings.rPercentage,
+      rPercentage: settings.rPercentage.toString(),
       includeFXInPerformance: settings.includeFXInPerformance,
       subscriptionTier: settings.subscriptionTier,
       preferredLanguage: settings.preferredLanguage,
@@ -50,7 +50,7 @@ export class UserSettingsService {
         data: {
           userId,
           currency: updateDto.currency ?? 'USD',
-          rPercentage: updateDto.rPercentage ?? 1.0,
+          rPercentage: updateDto.rPercentage ?? '1.0',
           includeFXInPerformance: updateDto.includeFXInPerformance ?? true,
           preferredLanguage: updateDto.preferredLanguage ?? null,
         },
@@ -80,7 +80,7 @@ export class UserSettingsService {
 
     return {
       currency: settings.currency,
-      rPercentage: settings.rPercentage,
+      rPercentage: settings.rPercentage.toString(),
       includeFXInPerformance: settings.includeFXInPerformance,
       subscriptionTier: settings.subscriptionTier,
       preferredLanguage: settings.preferredLanguage,

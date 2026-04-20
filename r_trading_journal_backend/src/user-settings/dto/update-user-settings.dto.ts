@@ -1,4 +1,5 @@
-import { IsString, IsNumber, IsBoolean, IsOptional, Min, Max, IsIn } from 'class-validator';
+import { IsString, IsBoolean, IsOptional, IsIn } from 'class-validator';
+import { IsDecimalString } from '../../common/validators/is-decimal-string.validator';
 import { ApiProperty } from '@nestjs/swagger';
 
 export class UpdateUserSettingsDto {
@@ -12,18 +13,15 @@ export class UpdateUserSettingsDto {
   @IsString()
   currency?: string;
 
-  @ApiProperty({ 
-    description: 'R percentage for risk calculations (0-100)', 
-    example: 1.0,
-    minimum: 0,
-    maximum: 100,
-    required: false
+  @ApiProperty({
+    description: 'R percentage for risk calculations (0-100, decimal string)',
+    type: String,
+    example: '1.0',
+    required: false,
   })
   @IsOptional()
-  @IsNumber()
-  @Min(0)
-  @Max(100)
-  rPercentage?: number;
+  @IsDecimalString()
+  rPercentage?: string;
 
   @ApiProperty({ 
     description: 'Whether to include FX conversions in performance calculations', 

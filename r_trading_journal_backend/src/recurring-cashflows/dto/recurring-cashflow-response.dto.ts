@@ -27,10 +27,11 @@ export class RecurringCashflowResponseDto {
   currency: string;
 
   @ApiProperty({
-    description: 'Amount of the cashflow',
-    example: 1000.50,
+    description: 'Amount of the cashflow (decimal string)',
+    type: String,
+    example: '1000.50',
   })
-  amount: number;
+  amount: string;
 
   @ApiProperty({
     description: 'Optional remarks',

@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { Prisma } from '@prisma/client';
 import { RecurringCashflowsService } from './recurring-cashflows.service';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -23,7 +24,7 @@ function makeRc(overrides: Record<string, any> = {}) {
     userId: 'user-1',
     type: 'COST',
     currency: 'USD',
-    amount: 100,
+    amount: new Prisma.Decimal(100),
     remarks: null,
     tags: [],
     frequency: 'MONTHLY',
@@ -70,7 +71,7 @@ describe('RecurringCashflowsService', () => {
       mockPrisma.recurringCashflow.create.mockResolvedValue(rc);
 
       await service.create('user-1', {
-        type: 'COST', currency: 'USD', amount: 100, tags: [],
+        type: 'COST', currency: 'USD', amount: '100', tags: [],
         frequency: 'MONTHLY', interval: 1,
         startDate: '2026-01-01T00:00:00.000Z',
         endType: 'NEVER',
@@ -92,7 +93,7 @@ describe('RecurringCashflowsService', () => {
       mockPrisma.recurringCashflow.create.mockResolvedValue(rc);
 
       await service.create('user-1', {
-        type: 'COST', currency: 'USD', amount: 100, tags: [],
+        type: 'COST', currency: 'USD', amount: '100', tags: [],
         frequency: 'MONTHLY', interval: 1,
         startDate: '2026-01-01T00:00:00.000Z',
         endType: 'AFTER_COUNT', endCount: 2,
@@ -112,7 +113,7 @@ describe('RecurringCashflowsService', () => {
       mockPrisma.recurringCashflow.create.mockResolvedValue(rc);
 
       await service.create('user-1', {
-        type: 'COST', currency: 'USD', amount: 100, tags: [],
+        type: 'COST', currency: 'USD', amount: '100', tags: [],
         frequency: 'MONTHLY', interval: 1,
         startDate: '2026-05-01T00:00:00.000Z',
         endType: 'NEVER',
@@ -131,7 +132,7 @@ describe('RecurringCashflowsService', () => {
       mockPrisma.recurringCashflow.create.mockResolvedValue(rc);
 
       await service.create('user-1', {
-        type: 'COST', currency: 'USD', amount: 100, tags: [],
+        type: 'COST', currency: 'USD', amount: '100', tags: [],
         frequency: 'MONTHLY', interval: 1,
         startDate: '2026-01-01T00:00:00.000Z',
         endType: 'NEVER',

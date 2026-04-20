@@ -44,30 +44,34 @@ export class TransactionResponseDto {
   date: string;
 
   @ApiProperty({
-    description: 'Number of units/shares traded',
-    example: 10,
+    description: 'Number of units/shares traded (decimal string)',
+    type: String,
+    example: '10',
     nullable: true,
   })
-  units: number | null;
+  units: string | null;
 
   @ApiProperty({
-    description: 'Price per unit/share',
-    example: 150.5,
+    description: 'Price per unit/share (decimal string)',
+    type: String,
+    example: '150.5',
     nullable: true,
   })
-  price: number | null;
+  price: string | null;
 
   @ApiProperty({
-    description: 'Transaction fees',
-    example: 1.99,
+    description: 'Transaction fees (decimal string)',
+    type: String,
+    example: '1.99',
   })
-  fees: number;
+  fees: string;
 
   @ApiProperty({
-    description: 'Total transaction amount',
-    example: 1506.99,
+    description: 'Total transaction amount (decimal string)',
+    type: String,
+    example: '1506.99',
   })
-  amount: number;
+  amount: string;
 
   @ApiProperty({
     description: 'Additional notes or remarks',

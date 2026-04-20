@@ -1,4 +1,5 @@
-import { IsString, IsNumber, IsOptional, IsArray, IsDateString, IsIn, IsBoolean, IsInt, Min } from 'class-validator';
+import { IsString, IsOptional, IsArray, IsDateString, IsIn, IsBoolean, IsInt, Min } from 'class-validator';
+import { IsDecimalString } from '../../common/validators/is-decimal-string.validator';
 import { ApiProperty } from '@nestjs/swagger';
 
 export class CreateRecurringFXConversionDto {
@@ -10,11 +11,12 @@ export class CreateRecurringFXConversionDto {
   fromCurrency: string;
 
   @ApiProperty({
-    description: 'Amount in source currency',
-    example: 1000.00,
+    description: 'Amount in source currency (decimal string)',
+    type: String,
+    example: '1000.00',
   })
-  @IsNumber()
-  fromAmount: number;
+  @IsDecimalString()
+  fromAmount: string;
 
   @ApiProperty({
     description: 'Target currency code',
@@ -24,11 +26,12 @@ export class CreateRecurringFXConversionDto {
   toCurrency: string;
 
   @ApiProperty({
-    description: 'Amount in target currency',
-    example: 920.50,
+    description: 'Amount in target currency (decimal string)',
+    type: String,
+    example: '920.50',
   })
-  @IsNumber()
-  toAmount: number;
+  @IsDecimalString()
+  toAmount: string;
 
   @ApiProperty({
     description: 'Currency code for transaction cost',
@@ -38,11 +41,12 @@ export class CreateRecurringFXConversionDto {
   transactionCostCurrency: string;
 
   @ApiProperty({
-    description: 'Transaction cost amount',
-    example: 5.00,
+    description: 'Transaction cost amount (decimal string)',
+    type: String,
+    example: '5.00',
   })
-  @IsNumber()
-  transactionCost: number;
+  @IsDecimalString()
+  transactionCost: string;
 
   @ApiProperty({
     description: 'Optional remarks',

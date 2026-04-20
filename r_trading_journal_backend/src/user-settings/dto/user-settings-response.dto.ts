@@ -7,11 +7,12 @@ export class UserSettingsResponseDto {
   })
   currency: string;
 
-  @ApiProperty({ 
-    description: 'R percentage for risk calculations', 
-    example: 1.0
+  @ApiProperty({
+    description: 'R percentage for risk calculations (decimal string)',
+    type: String,
+    example: '1.0',
   })
-  rPercentage: number;
+  rPercentage: string;
 
   @ApiProperty({ 
     description: 'Whether to include FX conversions in performance calculations', 

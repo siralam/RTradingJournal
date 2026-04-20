@@ -7,11 +7,11 @@ export interface RecurringFXConversionResponseDto {
   id: string;
   userId: string;
   fromCurrency: string;
-  fromAmount: number;
+  fromAmount: string;
   toCurrency: string;
-  toAmount: number;
+  toAmount: string;
   transactionCostCurrency: string;
-  transactionCost: number;
+  transactionCost: string;
   remarks: string | null;
   tags: string[];
   frequency: string;
@@ -286,11 +286,11 @@ export class RecurringFxConversionsService {
       id: rfc.id,
       userId: rfc.userId,
       fromCurrency: rfc.fromCurrency,
-      fromAmount: rfc.fromAmount,
+      fromAmount: rfc.fromAmount.toString(),
       toCurrency: rfc.toCurrency,
-      toAmount: rfc.toAmount,
+      toAmount: rfc.toAmount.toString(),
       transactionCostCurrency: rfc.transactionCostCurrency,
-      transactionCost: rfc.transactionCost,
+      transactionCost: rfc.transactionCost.toString(),
       remarks: rfc.remarks,
       tags: rfc.tags,
       frequency: rfc.frequency,

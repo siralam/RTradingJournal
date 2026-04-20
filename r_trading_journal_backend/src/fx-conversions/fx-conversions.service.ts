@@ -8,11 +8,11 @@ export interface FXConversionResponseDto {
   userId: string;
   date: string;
   fromCurrency: string;
-  fromAmount: number;
+  fromAmount: string;
   toCurrency: string;
-  toAmount: number;
+  toAmount: string;
   transactionCostCurrency: string;
-  transactionCost: number;
+  transactionCost: string;
   remarks: string | null;
   tags: string[];
   recurringFXConversionId: string | null;
@@ -79,11 +79,11 @@ export class FxConversionsService {
       userId: fx.userId,
       date: fx.date.toISOString(),
       fromCurrency: fx.fromCurrency,
-      fromAmount: fx.fromAmount,
+      fromAmount: fx.fromAmount.toString(),
       toCurrency: fx.toCurrency,
-      toAmount: fx.toAmount,
+      toAmount: fx.toAmount.toString(),
       transactionCostCurrency: fx.transactionCostCurrency,
-      transactionCost: fx.transactionCost,
+      transactionCost: fx.transactionCost.toString(),
       remarks: fx.remarks,
       tags: fx.tags,
       recurringFXConversionId: fx.recurringFXConversionId,
@@ -130,11 +130,11 @@ export class FxConversionsService {
       userId: fxConversion.userId,
       date: fxConversion.date.toISOString(),
       fromCurrency: fxConversion.fromCurrency,
-      fromAmount: fxConversion.fromAmount,
+      fromAmount: fxConversion.fromAmount.toString(),
       toCurrency: fxConversion.toCurrency,
-      toAmount: fxConversion.toAmount,
+      toAmount: fxConversion.toAmount.toString(),
       transactionCostCurrency: fxConversion.transactionCostCurrency,
-      transactionCost: fxConversion.transactionCost,
+      transactionCost: fxConversion.transactionCost.toString(),
       remarks: fxConversion.remarks,
       tags: fxConversion.tags,
       recurringFXConversionId: fxConversion.recurringFXConversionId,
@@ -206,11 +206,11 @@ export class FxConversionsService {
       userId: updated.userId,
       date: updated.date.toISOString(),
       fromCurrency: updated.fromCurrency,
-      fromAmount: updated.fromAmount,
+      fromAmount: updated.fromAmount.toString(),
       toCurrency: updated.toCurrency,
-      toAmount: updated.toAmount,
+      toAmount: updated.toAmount.toString(),
       transactionCostCurrency: updated.transactionCostCurrency,
-      transactionCost: updated.transactionCost,
+      transactionCost: updated.transactionCost.toString(),
       remarks: updated.remarks,
       tags: updated.tags,
       recurringFXConversionId: updated.recurringFXConversionId,

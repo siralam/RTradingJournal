@@ -1,4 +1,5 @@
-import { IsString, IsNumber, IsOptional, IsArray, IsDateString, IsIn } from 'class-validator';
+import { IsString, IsOptional, IsArray, IsDateString, IsIn } from 'class-validator';
+import { IsDecimalString } from '../../common/validators/is-decimal-string.validator';
 import { ApiProperty } from '@nestjs/swagger';
 
 export class UpdateCashflowDto {
@@ -32,13 +33,14 @@ export class UpdateCashflowDto {
   currency?: string;
 
   @ApiProperty({
-    description: 'Amount of the cashflow',
-    example: 1000.50,
+    description: 'Amount of the cashflow (decimal string)',
+    type: String,
+    example: '1000.50',
     required: false,
   })
   @IsOptional()
-  @IsNumber()
-  amount?: number;
+  @IsDecimalString()
+  amount?: string;
 
   @ApiProperty({
     description: 'Optional remarks',

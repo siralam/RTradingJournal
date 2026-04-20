@@ -332,7 +332,7 @@ export class RecurringCashflowsService {
       userId: rc.userId,
       type: rc.type,
       currency: rc.currency,
-      amount: rc.amount,
+      amount: rc.amount.toString(),
       remarks: rc.remarks,
       tags: rc.tags,
       frequency: rc.frequency,

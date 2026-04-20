@@ -51,18 +51,20 @@ export class PositionResponseDto {
   exitDate: string | null;
 
   @ApiProperty({
-    description: 'Initial stop loss price',
-    example: 150.0,
+    description: 'Initial stop loss price (decimal string)',
+    type: String,
+    example: '150.0',
     nullable: true,
   })
-  initialStopLoss: number | null;
+  initialStopLoss: string | null;
 
   @ApiProperty({
-    description: 'Current stop loss price',
-    example: 155.0,
+    description: 'Current stop loss price (decimal string)',
+    type: String,
+    example: '155.0',
     nullable: true,
   })
-  currentStopLoss: number | null;
+  currentStopLoss: string | null;
 
   @ApiProperty({
     description: 'Array of tag names',
