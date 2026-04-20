@@ -1,10 +1,11 @@
 import { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FXConversion, Tag } from '../../types'
+import { Decimal, ZERO } from '../../utils/decimal'
 import { useAddFXConversion, useUpdateFXConversion } from '../../hooks'
 import { useDialog } from '../DialogProvider'
 import { Button } from '../ui/button'
-import { Input } from '../ui/input'
+import { DecimalInput } from '../ui/decimal-input'
 import { Label } from '../ui/label'
 import { CurrencySelect } from '../ui/currency-select'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog'
@@ -38,11 +39,11 @@ export function FXConversionFormDialog({
 
   const [fxDateTime, setFXDateTime] = useState<Date | null>(new Date())
   const [fromCurrency, setFromCurrency] = useState(currency)
-  const [fromAmount, setFromAmount] = useState('')
+  const [fromAmount, setFromAmount] = useState<Decimal | null>(null)
   const [toCurrency, setToCurrency] = useState('')
-  const [toAmount, setToAmount] = useState('')
+  const [toAmount, setToAmount] = useState<Decimal | null>(null)
   const [transactionCostCurrency, setTransactionCostCurrency] = useState(currency)
-  const [transactionCost, setTransactionCost] = useState('0')
+  const [transactionCost, setTransactionCost] = useState<Decimal | null>(ZERO)
   const [remarks, setRemarks] = useState('')
   const [selectedTags, setSelectedTags] = useState<string[]>([])
 
@@ -51,21 +52,21 @@ export function FXConversionFormDialog({
     if (editingFXConversion) {
       setFXDateTime(new Date(editingFXConversion.date))
       setFromCurrency(editingFXConversion.fromCurrency)
-      setFromAmount(editingFXConversion.fromAmount.toString())
+      setFromAmount(editingFXConversion.fromAmount)
       setToCurrency(editingFXConversion.toCurrency)
-      setToAmount(editingFXConversion.toAmount.toString())
+      setToAmount(editingFXConversion.toAmount)
       setTransactionCostCurrency(editingFXConversion.transactionCostCurrency)
-      setTransactionCost(editingFXConversion.transactionCost.toString())
+      setTransactionCost(editingFXConversion.transactionCost)
       setRemarks(editingFXConversion.remarks || '')
       setSelectedTags(editingFXConversion.tags || [])
     } else {
       setFXDateTime(new Date())
       setFromCurrency(currency)
-      setFromAmount('')
+      setFromAmount(null)
       setToCurrency('')
-      setToAmount('')
+      setToAmount(null)
       setTransactionCostCurrency(currency)
-      setTransactionCost('0')
+      setTransactionCost(ZERO)
       setRemarks('')
       setSelectedTags([])
     }
@@ -83,14 +84,11 @@ export function FXConversionFormDialog({
     return (
       fxDateTime &&
       fromCurrency &&
-      fromAmount &&
-      parseFloat(fromAmount) > 0 &&
+      fromAmount !== null && fromAmount.gt(0) &&
       toCurrency &&
-      toAmount &&
-      parseFloat(toAmount) > 0 &&
+      toAmount !== null && toAmount.gt(0) &&
       transactionCostCurrency &&
-      transactionCost !== '' &&
-      parseFloat(transactionCost) >= 0
+      transactionCost !== null && transactionCost.gte(0)
     )
   }
 
@@ -107,11 +105,11 @@ export function FXConversionFormDialog({
       const fxConversionData = {
         date: fxDateTime.toISOString(),
         fromCurrency: fromCurrency.toUpperCase(),
-        fromAmount: parseFloat(fromAmount),
+        fromAmount: fromAmount!,
         toCurrency: toCurrency.toUpperCase(),
-        toAmount: parseFloat(toAmount),
+        toAmount: toAmount!,
         transactionCostCurrency: transactionCostCurrency.toUpperCase(),
-        transactionCost: parseFloat(transactionCost),
+        transactionCost: transactionCost ?? ZERO,
         remarks: remarks || undefined,
         tags: selectedTags
       }
@@ -153,12 +151,10 @@ export function FXConversionFormDialog({
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="fromAmount">{t('common.amount')}</Label>
-                <Input
+                <DecimalInput
                   id="fromAmount"
-                  type="number"
-                  step="0.01"
                   value={fromAmount}
-                  onChange={(e) => setFromAmount(e.target.value)}
+                  onChange={(v) => setFromAmount(v)}
                   placeholder=""
                 />
               </div>
@@ -182,12 +178,10 @@ export function FXConversionFormDialog({
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="toAmount">{t('common.amount')}</Label>
-                <Input
+                <DecimalInput
                   id="toAmount"
-                  type="number"
-                  step="0.01"
                   value={toAmount}
-                  onChange={(e) => setToAmount(e.target.value)}
+                  onChange={(v) => setToAmount(v)}
                   placeholder=""
                 />
               </div>
@@ -207,12 +201,10 @@ export function FXConversionFormDialog({
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="transactionCost">{t('common.amount')}</Label>
-                <Input
+                <DecimalInput
                   id="transactionCost"
-                  type="number"
-                  step="0.01"
                   value={transactionCost}
-                  onChange={(e) => setTransactionCost(e.target.value)}
+                  onChange={(v) => setTransactionCost(v)}
                   placeholder=""
                 />
               </div>

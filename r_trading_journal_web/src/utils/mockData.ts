@@ -1,4 +1,8 @@
-import { Transaction, Cashflow, FXConversion } from '../types'
+import { Decimal } from './decimal'
+
+function D(value: number | string): Decimal {
+  return new Decimal(value)
+}
 
 // Helper to generate random dates within the past year
 function randomDate(start: Date, end: Date): Date {
@@ -11,11 +15,11 @@ function randomInRange(min: number, max: number): number {
 }
 
 // Generate mock transactions
-export function generateMockTransactions(count: number): Omit<Transaction, 'id' | 'createdAt'>[] {
+export function generateMockTransactions(count: number): any[] {
   const stockTickers = ['AAPL', 'GOOGL', 'MSFT', 'AMZN', 'TSLA', 'META', 'NVDA', 'SPY', 'QQQ', 'VOO']
   const cryptoTickers = ['BTC', 'ETH', 'SOL', 'ADA', 'DOT']
   const types: ('BUY' | 'SELL' | 'DIVIDEND' | 'OTHERS')[] = ['BUY', 'SELL', 'DIVIDEND', 'OTHERS']
-  const transactions: Omit<Transaction, 'id' | 'createdAt'>[] = []
+  const transactions: any[] = []
   
   const endDate = new Date()
   const startDate = new Date()
@@ -30,7 +34,7 @@ export function generateMockTransactions(count: number): Omit<Transaction, 'id' 
     const assetType = isStock ? 'STOCK' : 'CRYPTO'
     const date = randomDate(startDate, endDate)
     
-    let transaction: Omit<Transaction, 'id' | 'createdAt'>
+    let transaction: any
     
     if (type === 'BUY' || type === 'SELL') {
       transaction = {
@@ -38,10 +42,10 @@ export function generateMockTransactions(count: number): Omit<Transaction, 'id' 
         type,
         ticker,
         assetType,
-        units: parseFloat(randomInRange(1, 100).toFixed(isStock ? 2 : 8)),
-        price: parseFloat(randomInRange(isStock ? 50 : 1000, isStock ? 500 : 50000).toFixed(2)),
-        fees: parseFloat(randomInRange(0, 10).toFixed(2)),
-        amount: 0, // Will be calculated
+        units: D(randomInRange(1, 100).toFixed(isStock ? 2 : 8)),
+        price: D(randomInRange(isStock ? 50 : 1000, isStock ? 500 : 50000).toFixed(2)),
+        fees: D(randomInRange(0, 10).toFixed(2)),
+        amount: D(0), // Will be calculated
         tags: [],
         remarks: Math.random() > 0.7 ? `Mock ${type.toLowerCase()} transaction` : undefined
       }
@@ -51,8 +55,8 @@ export function generateMockTransactions(count: number): Omit<Transaction, 'id' 
         type,
         ticker,
         assetType,
-        amount: parseFloat(randomInRange(10, 500).toFixed(2)),
-        fees: 0,
+        amount: D(randomInRange(10, 500).toFixed(2)),
+        fees: D(0),
         tags: [],
         remarks: Math.random() > 0.7 ? 'Mock dividend payment' : undefined
       }
@@ -62,8 +66,8 @@ export function generateMockTransactions(count: number): Omit<Transaction, 'id' 
         type,
         ticker,
         assetType,
-        amount: parseFloat(randomInRange(-1000, 1000).toFixed(2)),
-        fees: 0,
+        amount: D(randomInRange(-1000, 1000).toFixed(2)),
+        fees: D(0),
         tags: [],
         remarks: Math.random() > 0.7 ? 'Mock other transaction' : undefined
       }
@@ -77,9 +81,9 @@ export function generateMockTransactions(count: number): Omit<Transaction, 'id' 
 }
 
 // Generate mock cashflows
-export function generateMockCashflows(count: number): Omit<Cashflow, 'id' | 'createdAt'>[] {
+export function generateMockCashflows(count: number): any[] {
   const types: ('DEPOSIT' | 'WITHDRAWAL')[] = ['DEPOSIT', 'WITHDRAWAL']
-  const cashflows: Omit<Cashflow, 'id' | 'createdAt'>[] = []
+  const cashflows: any[] = []
   
   const endDate = new Date()
   const startDate = new Date()
@@ -92,7 +96,7 @@ export function generateMockCashflows(count: number): Omit<Cashflow, 'id' | 'cre
     cashflows.push({
       date: date.toISOString(),
       type,
-      amount: parseFloat(randomInRange(100, 10000).toFixed(2)),
+      amount: D(randomInRange(100, 10000).toFixed(2)),
       remarks: Math.random() > 0.5 ? `Mock ${type.toLowerCase()} #${i + 1}` : undefined,
       tags: []
     })
@@ -103,9 +107,9 @@ export function generateMockCashflows(count: number): Omit<Cashflow, 'id' | 'cre
 }
 
 // Generate mock FX conversions
-export function generateMockFXConversions(count: number): Omit<FXConversion, 'id' | 'createdAt'>[] {
+export function generateMockFXConversions(count: number): any[] {
   const currencies = ['USD', 'EUR', 'GBP', 'JPY', 'CAD', 'AUD', 'CHF', 'CNY', 'HKD']
-  const fxConversions: Omit<FXConversion, 'id' | 'createdAt'>[] = []
+  const fxConversions: any[] = []
   
   const endDate = new Date()
   const startDate = new Date()
@@ -128,11 +132,11 @@ export function generateMockFXConversions(count: number): Omit<FXConversion, 'id
     fxConversions.push({
       date: date.toISOString(),
       fromCurrency,
-      fromAmount,
+      fromAmount: D(fromAmount),
       toCurrency,
-      toAmount,
+      toAmount: D(toAmount),
       transactionCostCurrency: fromCurrency,
-      transactionCost: parseFloat(randomInRange(0, 50).toFixed(2)),
+      transactionCost: D(randomInRange(0, 50).toFixed(2)),
       remarks: Math.random() > 0.5 ? `Mock FX conversion #${i + 1}` : undefined,
       tags: []
     })
@@ -212,7 +216,7 @@ export async function batchAddMockFXConversions(
 // Each position will have 1-5 transactions (starting with a BUY)
 export function generateMockPositionsAndTransactions(positionCount: number): {
   positions: any[]
-  transactions: Omit<Transaction, 'id' | 'createdAt'>[]
+  transactions: any[]
 } {
   const stockTickers = ['AAPL', 'GOOGL', 'MSFT', 'AMZN', 'TSLA', 'META', 'NVDA', 'SPY', 'QQQ', 'VOO', 'DIS', 'NFLX', 'AMD', 'INTC', 'BABA']
   const cryptoTickers = ['BTC', 'ETH', 'SOL', 'ADA', 'DOT', 'MATIC', 'AVAX', 'LINK', 'UNI', 'ATOM']
@@ -220,7 +224,7 @@ export function generateMockPositionsAndTransactions(positionCount: number): {
   const cryptoExchanges = ['Binance', 'Coinbase', 'Kraken', 'Gemini', 'FTX']
   
   const allPositions: any[] = []
-  const allTransactions: Omit<Transaction, 'id' | 'createdAt'>[] = []
+  const allTransactions: any[] = []
   
   const endDate = new Date()
   const startDate = new Date()
@@ -245,7 +249,7 @@ export function generateMockPositionsAndTransactions(positionCount: number): {
     const positionStartDate = randomDate(startDate, endDate)
     let currentDate = new Date(positionStartDate)
     let totalQuantity = 0
-    let lastTransactionDate = positionStartDate
+    let lastTransactionDate: string = positionStartDate.toISOString()
     
     for (let j = 0; j < txnCount; j++) {
       let type: 'BUY' | 'SELL' | 'DIVIDEND'
@@ -281,10 +285,10 @@ export function generateMockPositionsAndTransactions(positionCount: number): {
           type,
           ticker,
           assetType,
-          units: quantity,
-          price: parseFloat(randomInRange(isStock ? 50 : 1000, isStock ? 500 : 50000).toFixed(2)),
-          fees: parseFloat(randomInRange(0, 10).toFixed(2)),
-          amount: 0,
+          units: D(quantity),
+          price: D(randomInRange(isStock ? 50 : 1000, isStock ? 500 : 50000).toFixed(2)),
+          fees: D(randomInRange(0, 10).toFixed(2)),
+          amount: D(0),
           tags: [],
           remarks: Math.random() > 0.8 ? `Opening/adding to ${ticker} position` : undefined
         })
@@ -298,10 +302,10 @@ export function generateMockPositionsAndTransactions(positionCount: number): {
           type,
           ticker,
           assetType,
-          units: quantity,
-          price: parseFloat(randomInRange(isStock ? 50 : 1000, isStock ? 500 : 50000).toFixed(2)),
-          fees: parseFloat(randomInRange(0, 10).toFixed(2)),
-          amount: 0,
+          units: D(quantity),
+          price: D(randomInRange(isStock ? 50 : 1000, isStock ? 500 : 50000).toFixed(2)),
+          fees: D(randomInRange(0, 10).toFixed(2)),
+          amount: D(0),
           tags: [],
           remarks: Math.random() > 0.8 ? `Reducing/closing ${ticker} position` : undefined
         })
@@ -311,8 +315,8 @@ export function generateMockPositionsAndTransactions(positionCount: number): {
           type,
           ticker,
           assetType,
-          amount: parseFloat(randomInRange(10, 500).toFixed(2)),
-          fees: 0,
+          amount: D(randomInRange(10, 500).toFixed(2)),
+          fees: D(0),
           tags: [],
           remarks: Math.random() > 0.8 ? `${ticker} dividend payment` : undefined
         })
@@ -348,7 +352,7 @@ export function generateMockPositionsAndTransactions(positionCount: number): {
 }
 
 // Legacy function for backward compatibility
-export function generateMockPositions(positionCount: number): Omit<Transaction, 'id' | 'createdAt'>[] {
+export function generateMockPositions(positionCount: number): any[] {
   const result = generateMockPositionsAndTransactions(positionCount)
   return result.transactions
 }

@@ -1,10 +1,12 @@
 import { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Tag } from '../../types'
+import { Decimal } from '../../utils/decimal'
 import { useAddRecurringCashflow, useUpdateRecurringCashflow } from '../../hooks'
 import { useDialog } from '../DialogProvider'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
+import { DecimalInput } from '../ui/decimal-input'
 import { Label } from '../ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
 import { CurrencySelect } from '../ui/currency-select'
@@ -37,7 +39,7 @@ export function RecurringCashflowFormDialog({
 
   const [type, setType] = useState<'DEPOSIT' | 'WITHDRAWAL' | 'COST' | 'PROFIT'>('DEPOSIT')
   const [selectedCurrency, setSelectedCurrency] = useState(currency)
-  const [amount, setAmount] = useState('')
+  const [amount, setAmount] = useState<Decimal | null>(null)
   const [remarks, setRemarks] = useState('')
   const [selectedTags, setSelectedTags] = useState<string[]>([])
   const [frequency, setFrequency] = useState<'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY'>('MONTHLY')
@@ -53,7 +55,7 @@ export function RecurringCashflowFormDialog({
     if (editingRecurring) {
       setType(editingRecurring.type)
       setSelectedCurrency(editingRecurring.currency)
-      setAmount(editingRecurring.amount.toString())
+      setAmount(editingRecurring.amount instanceof Decimal ? editingRecurring.amount : new Decimal(editingRecurring.amount))
       setRemarks(editingRecurring.remarks || '')
       setSelectedTags(editingRecurring.tags || [])
       setFrequency(editingRecurring.frequency)
@@ -65,7 +67,7 @@ export function RecurringCashflowFormDialog({
     } else {
       setType('DEPOSIT')
       setSelectedCurrency(currency)
-      setAmount('')
+      setAmount(null)
       setRemarks('')
       setSelectedTags([])
       setFrequency('MONTHLY')
@@ -87,7 +89,7 @@ export function RecurringCashflowFormDialog({
   }
 
   const isFormValid = () => {
-    if (!type || !startDate || !amount || parseFloat(amount) <= 0 || !selectedCurrency) return false
+    if (!type || !startDate || !amount || amount.lte(0) || !selectedCurrency) return false
     if (!interval || parseInt(interval) <= 0) return false
     if (endType === 'AFTER_COUNT' && (!endCount || parseInt(endCount) <= 0)) return false
     if (endType === 'ON_DATE' && !endDate) return false
@@ -107,7 +109,7 @@ export function RecurringCashflowFormDialog({
       const recurringData = {
         type,
         currency: selectedCurrency,
-        amount: parseFloat(amount),
+        amount: amount!,
         remarks: remarks || undefined,
         tags: selectedTags,
         frequency,
@@ -159,12 +161,10 @@ export function RecurringCashflowFormDialog({
 
             <div className="space-y-2">
               <Label htmlFor="amount">{t('common.amount')}</Label>
-              <Input
+              <DecimalInput
                 id="amount"
-                type="number"
-                step="0.01"
                 value={amount}
-                onChange={(e) => setAmount(e.target.value)}
+                onChange={(v) => setAmount(v)}
                 placeholder=""
               />
             </div>

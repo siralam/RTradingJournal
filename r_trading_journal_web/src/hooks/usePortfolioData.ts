@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react'
 import { DateFilter } from '../types'
 import { calculatePositions, calculatePortfolioMetrics, filterTransactionsByDate } from '../utils/calculations'
+import { Decimal } from '../utils/decimal'
 import { useTransactions } from './useTransactions'
 import { usePositionRecords } from './usePositions'
 import { useCashflows } from './useCashflows'
@@ -9,8 +10,9 @@ import { useTags } from './useTags'
 import { useUserSettings } from './useUserSettings'
 import { useBatchPrices, useFXRates } from './useMarketData'
 
-const DEFAULT_SETTINGS = { currency: 'USD', rPercentage: 1.0, subscriptionTier: 'FREE' as const, preferredLanguage: null as string | null }
-const EMPTY_METRICS = { nav: 0, totalPnl: 0, twrr: 0, marketExposure: 0, cashBalance: 0 }
+const DEFAULT_SETTINGS = { currency: 'USD', rPercentage: new Decimal('1.0'), subscriptionTier: 'FREE' as const, preferredLanguage: null as string | null }
+const ZERO = new Decimal(0)
+const EMPTY_METRICS = { nav: ZERO, totalPnl: ZERO, twrr: ZERO, marketExposure: ZERO, cashBalance: ZERO }
 
 export function usePortfolioData(isAuthenticated: boolean) {
   const [dateFilter, setDateFilter] = useState<DateFilter>('ALL')
@@ -117,7 +119,7 @@ export function usePortfolioData(isAuthenticated: boolean) {
       // First pass: calculate positions without NAV (to determine market exposure)
       const calculatedPositions = calculatePositions(
         transactions, currentPrices, positionTags, positionMetadata,
-        settings.rPercentage, 0, fxRates
+        settings.rPercentage, ZERO, fxRates
       )
 
       // Calculate metrics with FX conversion

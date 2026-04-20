@@ -1,15 +1,31 @@
+import { RecurringCashflow } from '../../types'
 import { apiClient } from './client'
+import { WireRecurringCashflow, parseRecurringCashflow, serializeRecurringCashflowInput } from './parsers'
 
-export function getRecurringCashflows(): Promise<any[]> {
-  return apiClient('/recurring-cashflows')
+export async function getRecurringCashflows(): Promise<RecurringCashflow[]> {
+  const raw = await apiClient<WireRecurringCashflow[]>('/recurring-cashflows')
+  return raw.map(parseRecurringCashflow)
 }
 
-export function addRecurringCashflow(recurring: any): Promise<any> {
-  return apiClient('/recurring-cashflows', { method: 'POST', body: recurring })
+export async function addRecurringCashflow(
+  recurring: Parameters<typeof serializeRecurringCashflowInput>[0]
+): Promise<RecurringCashflow> {
+  const raw = await apiClient<WireRecurringCashflow>('/recurring-cashflows', {
+    method: 'POST',
+    body: serializeRecurringCashflowInput(recurring),
+  })
+  return parseRecurringCashflow(raw)
 }
 
-export function updateRecurringCashflow(id: string, recurring: any): Promise<any> {
-  return apiClient(`/recurring-cashflows/${id}`, { method: 'PUT', body: recurring })
+export async function updateRecurringCashflow(
+  id: string,
+  recurring: Parameters<typeof serializeRecurringCashflowInput>[0]
+): Promise<RecurringCashflow> {
+  const raw = await apiClient<WireRecurringCashflow>(`/recurring-cashflows/${id}`, {
+    method: 'PUT',
+    body: serializeRecurringCashflowInput(recurring),
+  })
+  return parseRecurringCashflow(raw)
 }
 
 export function deleteRecurringCashflow(id: string): Promise<any> {

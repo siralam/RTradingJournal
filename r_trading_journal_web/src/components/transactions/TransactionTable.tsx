@@ -6,6 +6,7 @@ import { Checkbox } from '../ui/checkbox'
 import { TagDisplay } from '../TagDisplay'
 import { Pencil, Trash2 } from 'lucide-react'
 import { formatNumberClean } from '../../utils/calculations'
+import { ZERO } from '../../utils/decimal'
 
 interface TransactionTableProps {
   transactions: Transaction[]
@@ -105,9 +106,9 @@ export function TransactionTable({
                   </TableCell>
                   <TableCell className="text-right">
                     {txn.type === 'BUY' || txn.type === 'SELL'
-                      ? formatNumberClean((txn.units || 0) * (txn.price || 0))
-                      : txn.type === 'OTHERS' && txn.amount < 0
-                      ? `(${formatNumberClean(Math.abs(txn.amount))})`
+                      ? formatNumberClean((txn.units ?? ZERO).times(txn.price ?? ZERO))
+                      : txn.type === 'OTHERS' && txn.amount.lt(0)
+                      ? `(${formatNumberClean(txn.amount.abs())})`
                       : formatNumberClean(txn.amount)}
                   </TableCell>
                   <TableCell className="text-right">

@@ -1,3 +1,5 @@
+import { Decimal } from '../utils/decimal'
+
 export interface Transaction {
   id: string
   positionId: string
@@ -5,10 +7,10 @@ export interface Transaction {
   ticker: string
   assetType: 'STOCK' | 'CRYPTO'
   date: string // ISO datetime string
-  units?: number
-  price?: number
-  fees: number
-  amount: number // For dividends and others
+  units: Decimal | null
+  price: Decimal | null
+  fees: Decimal
+  amount: Decimal // For dividends and others
   remarks?: string
   tags: string[]
   createdAt: string
@@ -19,60 +21,60 @@ export interface Cashflow {
   type: 'DEPOSIT' | 'WITHDRAWAL' | 'COST' | 'PROFIT'
   date: string // ISO datetime string
   currency: string
-  amount: number
+  amount: Decimal
   remarks?: string
   tags: string[]
   createdAt: string
-  recurringCashflowId?: string // Link to recurring cashflow if generated from one
+  recurringCashflowId?: string
 }
 
 export interface RecurringCashflow {
   id: string
   type: 'DEPOSIT' | 'WITHDRAWAL' | 'COST' | 'PROFIT'
   currency: string
-  amount: number
+  amount: Decimal
   remarks?: string
   tags: string[]
   frequency: 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY'
-  interval: number // e.g., 1 for every month, 2 for every 2 months
-  startDate: string // ISO datetime string
+  interval: number
+  startDate: string
   endType: 'NEVER' | 'AFTER_COUNT' | 'ON_DATE'
-  endCount?: number // Number of occurrences if endType is AFTER_COUNT
-  endDate?: string // ISO datetime string if endType is ON_DATE
+  endCount?: number
+  endDate?: string
   isActive: boolean
   createdAt: string
-  lastGeneratedDate?: string // Last date we generated cashflows up to
-  remainingCount?: number | null // Only set when endType is AFTER_COUNT
+  lastGeneratedDate?: string
+  remainingCount?: number | null
 }
 
 export interface FXConversion {
   id: string
-  date: string // ISO datetime string
+  date: string
   fromCurrency: string
-  fromAmount: number
+  fromAmount: Decimal
   toCurrency: string
-  toAmount: number
+  toAmount: Decimal
   transactionCostCurrency: string
-  transactionCost: number
+  transactionCost: Decimal
   remarks?: string
   tags: string[]
   createdAt: string
-  recurringFXConversionId?: string // Link to recurring FX conversion if generated from one
+  recurringFXConversionId?: string
 }
 
 export interface RecurringFXConversion {
   id: string
   fromCurrency: string
-  fromAmount: number
+  fromAmount: Decimal
   toCurrency: string
-  toAmount: number
+  toAmount: Decimal
   transactionCostCurrency: string
-  transactionCost: number
+  transactionCost: Decimal
   remarks?: string
   tags: string[]
   frequency: 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY'
   interval: number
-  startDate: string // ISO datetime string
+  startDate: string
   endType: 'NEVER' | 'AFTER_COUNT' | 'ON_DATE'
   endCount?: number
   endDate?: string
@@ -90,7 +92,7 @@ export interface Tag {
 
 export interface UserSettings {
   currency: string
-  rPercentage: number
+  rPercentage: Decimal
   includeFXInPerformance?: boolean
   subscriptionTier?: 'FREE' | 'PREMIUM'
   preferredLanguage?: string | null
@@ -103,19 +105,18 @@ export interface PositionRecord {
   assetType: 'STOCK' | 'CRYPTO'
   exchange: string
   currency: string
-  entryDate: string // ISO datetime string
-  exitDate: string | null // Set when position is closed
-  initialStopLoss: number | null
-  currentStopLoss: number | null
+  entryDate: string
+  exitDate: string | null
+  initialStopLoss: Decimal | null
+  currentStopLoss: Decimal | null
   tags: string[]
   remarks: string
-  coinGeckoId: string | null // CoinGecko coin ID for CRYPTO (e.g. "bitcoin"). Null for STOCK.
-  exchangeId: string | null // FK to Exchange row (STOCK only, new flow)
-  finnhubSymbolId: string | null // Finnhub query symbol, e.g. "AAPL.MX"
+  coinGeckoId: string | null
+  exchangeId: string | null
+  finnhubSymbolId: string | null
   createdAt: string
 }
 
-// Stock symbol search result (from /market/stock-search)
 export interface StockSymbolSearchExchange {
   id: string
   finnhubExchangeId: string
@@ -137,25 +138,24 @@ export interface StockSymbolSearchResponse {
 
 // Position with calculated fields (for display in UI)
 export interface Position extends PositionRecord {
-  // Calculated fields from transactions
-  units: number
-  avgEntry: number
-  currentPrice: number | null
-  marketValue: number
-  marketValueInBase: number
-  totalPnl: number
-  unrealisedPnl: number
-  realisedPnl: number
-  percentOfNav: number
-  riskInR: number | null
-  positionSizeInR: number | null
+  units: Decimal
+  avgEntry: Decimal
+  currentPrice: Decimal | null
+  marketValue: Decimal
+  marketValueInBase: Decimal
+  totalPnl: Decimal
+  unrealisedPnl: Decimal
+  realisedPnl: Decimal
+  percentOfNav: Decimal
+  riskInR: Decimal | null
+  positionSizeInR: Decimal | null
   isOpen: boolean
 }
 
-// Legacy - keeping for backward compatibility
+// Legacy - kept for backward compatibility
 export interface PositionMetadata {
-  initialStopLoss?: number
-  currentStopLoss?: number
+  initialStopLoss?: Decimal | null
+  currentStopLoss?: Decimal | null
   exchange?: string
   currency?: string
   entryDateTime?: string
@@ -163,11 +163,11 @@ export interface PositionMetadata {
 }
 
 export interface PortfolioMetrics {
-  nav: number
-  totalPnl: number
-  twrr: number
-  marketExposure: number
-  cashBalance: number
+  nav: Decimal
+  totalPnl: Decimal
+  twrr: Decimal
+  marketExposure: Decimal
+  cashBalance: Decimal
 }
 
 export type DateFilter = '1M' | '6M' | 'YTD' | '1Y' | 'ALL'

@@ -100,7 +100,7 @@ export function FXConversionTable({
                   </TableCell>
                   <TableCell>
                     <div className="text-gray-600">
-                      {fxConversion.transactionCost > 0 ? (
+                      {fxConversion.transactionCost.gt(0) ? (
                         <>-{formatNumberClean(fxConversion.transactionCost)} {fxConversion.transactionCostCurrency}</>
                       ) : (
                         '-'

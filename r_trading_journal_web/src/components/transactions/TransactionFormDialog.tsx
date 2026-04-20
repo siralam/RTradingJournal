@@ -1,10 +1,11 @@
 import { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Transaction, Tag, Position } from '../../types'
+import { Decimal, ZERO } from '../../utils/decimal'
 import { useAddTransaction, useUpdateTransaction } from '../../hooks'
 import { useDialog } from '../DialogProvider'
 import { Button } from '../ui/button'
-import { Input } from '../ui/input'
+import { DecimalInput } from '../ui/decimal-input'
 import { Label } from '../ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
 import { cn } from '../ui/utils'
@@ -36,9 +37,9 @@ export function TransactionFormDialog({
   const [selectedPosition, setSelectedPosition] = useState('')
   const [type, setType] = useState<'BUY' | 'SELL' | 'DIVIDEND' | 'OTHERS'>('BUY')
   const [transactionDateTime, setTransactionDateTime] = useState<Date | null>(new Date())
-  const [quantity, setQuantity] = useState('')
-  const [price, setPrice] = useState('')
-  const [fees, setFees] = useState('0')
+  const [quantity, setQuantity] = useState<Decimal | null>(null)
+  const [price, setPrice] = useState<Decimal | null>(null)
+  const [fees, setFees] = useState<Decimal | null>(ZERO)
   const [remarks, setRemarks] = useState('')
   const [selectedTags, setSelectedTags] = useState<string[]>([])
 
@@ -46,9 +47,9 @@ export function TransactionFormDialog({
     setSelectedPosition('')
     setType('BUY')
     setTransactionDateTime(new Date())
-    setQuantity('')
-    setPrice('')
-    setFees('0')
+    setQuantity(null)
+    setPrice(null)
+    setFees(ZERO)
     setRemarks('')
     setSelectedTags([])
   }
@@ -59,9 +60,9 @@ export function TransactionFormDialog({
         setSelectedPosition(editingTransaction.ticker || '')
         setType(editingTransaction.type as 'BUY' | 'SELL' | 'DIVIDEND' | 'OTHERS')
         setTransactionDateTime(new Date(editingTransaction.date))
-        setQuantity(editingTransaction.units?.toString() || '')
-        setPrice(editingTransaction.price?.toString() || editingTransaction.amount?.toString() || '')
-        setFees(editingTransaction.fees?.toString() || '0')
+        setQuantity(editingTransaction.units ?? null)
+        setPrice(editingTransaction.price ?? editingTransaction.amount ?? null)
+        setFees(editingTransaction.fees ?? ZERO)
         setRemarks(editingTransaction.remarks || '')
         setSelectedTags(editingTransaction.tags || [])
       } else {
@@ -80,10 +81,10 @@ export function TransactionFormDialog({
   const isFormValid = () => {
     if (!selectedPosition || !type || !transactionDateTime) return false
     if (type === 'BUY' || type === 'SELL') {
-      return quantity && parseFloat(quantity) > 0 && price && parseFloat(price) > 0
+      return !!quantity && quantity.gt(0) && !!price && price.gt(0)
     }
     if (type === 'DIVIDEND' || type === 'OTHERS') {
-      return price
+      return price !== null
     }
     return false
   }
@@ -107,19 +108,19 @@ export function TransactionFormDialog({
         ticker: position.ticker,
         assetType: position.assetType,
         date: transactionDateTime.toISOString(),
-        fees: (type === 'DIVIDEND' || type === 'OTHERS') ? 0 : (parseFloat(fees) || 0),
+        fees: (type === 'DIVIDEND' || type === 'OTHERS') ? ZERO : (fees ?? ZERO),
         remarks: remarks || undefined,
         tags: selectedTags
       }
 
       if (type === 'BUY' || type === 'SELL') {
-        transactionData.units = parseFloat(quantity)
-        transactionData.price = parseFloat(price)
-        transactionData.amount = 0
+        transactionData.units = quantity!
+        transactionData.price = price!
+        transactionData.amount = ZERO
       } else if (type === 'DIVIDEND' || type === 'OTHERS') {
-        transactionData.units = 0
-        transactionData.price = 0
-        transactionData.amount = parseFloat(price)
+        transactionData.units = ZERO
+        transactionData.price = ZERO
+        transactionData.amount = price!
       }
 
       if (editingTransaction) {
@@ -221,26 +222,22 @@ export function TransactionFormDialog({
                 <Label htmlFor="quantity">
                   {t('transactions.quantity')} <span className="text-red-500">*</span>
                 </Label>
-                <Input
+                <DecimalInput
                   id="quantity"
-                  type="number"
-                  step="0.00000001"
                   placeholder=""
                   value={quantity}
-                  onChange={(e) => setQuantity(e.target.value)}
+                  onChange={(v) => setQuantity(v)}
                 />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="price">
                   {t('transactions.price')} <span className="text-red-500">*</span>
                 </Label>
-                <Input
+                <DecimalInput
                   id="price"
-                  type="number"
-                  step="0.01"
                   placeholder=""
                   value={price}
-                  onChange={(e) => setPrice(e.target.value)}
+                  onChange={(v) => setPrice(v)}
                 />
               </div>
             </div>
@@ -251,13 +248,11 @@ export function TransactionFormDialog({
               <Label htmlFor="dividendAmount">
                 {t('common.amount')} <span className="text-red-500">*</span>
               </Label>
-              <Input
+              <DecimalInput
                 id="dividendAmount"
-                type="number"
-                step="0.01"
                 placeholder=""
                 value={price}
-                onChange={(e) => setPrice(e.target.value)}
+                onChange={(v) => setPrice(v)}
               />
             </div>
           )}
@@ -267,13 +262,12 @@ export function TransactionFormDialog({
               <Label htmlFor="othersAmount">
                 {t('common.amount')} <span className="text-red-500">*</span>
               </Label>
-              <Input
+              <DecimalInput
                 id="othersAmount"
-                type="number"
-                step="0.01"
                 placeholder=""
                 value={price}
-                onChange={(e) => setPrice(e.target.value)}
+                onChange={(v) => setPrice(v)}
+                allowNegative
               />
               <p className="text-xs text-gray-500">
                 {t('transactions.othersHint')}
@@ -294,13 +288,11 @@ export function TransactionFormDialog({
           {(type === 'BUY' || type === 'SELL') && (
             <div className="space-y-2">
               <Label htmlFor="fees">{t('transactions.fees')}</Label>
-              <Input
+              <DecimalInput
                 id="fees"
-                type="number"
-                step="0.01"
                 placeholder=""
                 value={fees}
-                onChange={(e) => setFees(e.target.value)}
+                onChange={(v) => setFees(v)}
               />
             </div>
           )}

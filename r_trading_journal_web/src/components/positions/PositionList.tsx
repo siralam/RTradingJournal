@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Position, Tag, Transaction } from '../../types'
+import { Decimal } from '../../utils/decimal'
 import { useBulkDeletePositions, useDeletePosition } from '../../hooks'
 import { useDialog } from '../DialogProvider'
 import { Button } from '../ui/button'
@@ -26,8 +27,8 @@ interface PositionListProps {
   positions: Position[]
   tags: Tag[]
   currency: string
-  rPercentage: number
-  nav: number
+  rPercentage: Decimal
+  nav: Decimal
   positionRecords: any[]
   positionMetadata: Record<string, any>
   transactions: Transaction[]

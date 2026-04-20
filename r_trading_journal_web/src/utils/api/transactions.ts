@@ -1,25 +1,45 @@
 import { Transaction } from '../../types'
 import { apiClient, PaginatedResponse } from './client'
+import {
+  WireTransaction,
+  parseTransaction,
+  serializeTransactionInput,
+} from './parsers'
 
 export async function getTransactions(): Promise<Transaction[]> {
-  const result = await apiClient<PaginatedResponse<Transaction> | Transaction[]>('/transactions', {
+  const result = await apiClient<PaginatedResponse<WireTransaction> | WireTransaction[]>('/transactions', {
     params: { page: 1, pageSize: 10000 },
   })
-  return Array.isArray(result) ? result : result.data
+  const raw = Array.isArray(result) ? result : result.data
+  return raw.map(parseTransaction)
 }
 
-export function getTransactionsPaginated(page = 1, pageSize = 50, search?: string) {
-  return apiClient<PaginatedResponse<Transaction>>('/transactions', {
+export async function getTransactionsPaginated(page = 1, pageSize = 50, search?: string) {
+  const result = await apiClient<PaginatedResponse<WireTransaction>>('/transactions', {
     params: { page, pageSize, ...(search ? { search } : {}) },
   })
+  return { ...result, data: result.data.map(parseTransaction) }
 }
 
-export function addTransaction(transaction: Omit<Transaction, 'id' | 'createdAt'>): Promise<Transaction> {
-  return apiClient('/transactions', { method: 'POST', body: transaction })
+export async function addTransaction(
+  transaction: Parameters<typeof serializeTransactionInput>[0]
+): Promise<Transaction> {
+  const raw = await apiClient<WireTransaction>('/transactions', {
+    method: 'POST',
+    body: serializeTransactionInput(transaction),
+  })
+  return parseTransaction(raw)
 }
 
-export function updateTransaction(id: string, transaction: Partial<Transaction>): Promise<Transaction> {
-  return apiClient(`/transactions/${id}`, { method: 'PUT', body: transaction })
+export async function updateTransaction(
+  id: string,
+  transaction: Parameters<typeof serializeTransactionInput>[0]
+): Promise<Transaction> {
+  const raw = await apiClient<WireTransaction>(`/transactions/${id}`, {
+    method: 'PUT',
+    body: serializeTransactionInput(transaction),
+  })
+  return parseTransaction(raw)
 }
 
 export function deleteTransaction(id: string): Promise<void> {

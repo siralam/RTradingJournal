@@ -71,7 +71,7 @@ export const FXConversionCard = memo(function FXConversionCard({ fxConversion, t
             </div>
           </div>
 
-          {fxConversion.transactionCost > 0 && (
+          {fxConversion.transactionCost.gt(0) && (
             <div className="text-sm text-gray-600">
               {t('fxConversions.costLabel', { amount: formatNumberClean(fxConversion.transactionCost), currency: fxConversion.transactionCostCurrency })}
             </div>

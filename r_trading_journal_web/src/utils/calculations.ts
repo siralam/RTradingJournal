@@ -1,102 +1,114 @@
+import { Decimal, ZERO, HUNDRED, formatDecimal } from './decimal'
 import { Transaction, Position, PortfolioMetrics, Cashflow } from '../types'
+
+const fxRateOf = (rates: Record<string, number>, currency: string): Decimal =>
+  new Decimal(rates[currency] ?? 1)
 
 export function calculatePositions(
   transactions: Transaction[],
   currentPrices: Record<string, number | undefined>,
   positionTags: Record<string, string[]>,
   positionMetadata: Record<string, any>,
-  rPercentage: number,
-  nav: number,
+  rPercentage: Decimal,
+  nav: Decimal,
   fxRates: Record<string, number> = {}
 ): Position[] {
   const positionMap = new Map<string, {
     ticker: string
     assetType: 'STOCK' | 'CRYPTO'
-    units: number
-    totalCost: number
-    realisedPnl: number
+    units: Decimal
+    totalCost: Decimal
+    realisedPnl: Decimal
     tags: string[]
   }>()
-  
-  // Sort transactions by date
-  const sortedTransactions = [...transactions].sort((a, b) => 
+
+  const sortedTransactions = [...transactions].sort((a, b) =>
     new Date(a.date).getTime() - new Date(b.date).getTime()
   )
-  
-  // Process all buy/sell transactions
+
   for (const txn of sortedTransactions) {
-    if (txn.type === 'BUY' && txn.ticker && txn.units && txn.price !== undefined) {
+    if (txn.type === 'BUY' && txn.ticker && txn.units && txn.price) {
       const key = txn.ticker
       const existing = positionMap.get(key) || {
         ticker: txn.ticker,
-        assetType: txn.assetType!,
-        units: 0,
-        totalCost: 0,
-        realisedPnl: 0,
+        assetType: txn.assetType,
+        units: ZERO,
+        totalCost: ZERO,
+        realisedPnl: ZERO,
         tags: positionTags[txn.ticker] || []
       }
-      
-      existing.units += txn.units
-      existing.totalCost += (txn.units * txn.price) + txn.fees
+
+      existing.units = existing.units.plus(txn.units)
+      existing.totalCost = existing.totalCost.plus(txn.units.times(txn.price)).plus(txn.fees)
       positionMap.set(key, existing)
-      
-    } else if (txn.type === 'SELL' && txn.ticker && txn.units && txn.price !== undefined) {
+
+    } else if (txn.type === 'SELL' && txn.ticker && txn.units && txn.price) {
       const key = txn.ticker
       const existing = positionMap.get(key)
-      
-      if (existing && existing.units > 0) {
-        const avgCost = existing.totalCost / existing.units
-        const saleProceeds = (txn.units * txn.price) - txn.fees
-        const costBasis = txn.units * avgCost
-        
-        existing.realisedPnl += saleProceeds - costBasis
-        existing.units -= txn.units
-        existing.totalCost -= costBasis
-        
+
+      if (existing && existing.units.gt(0)) {
+        const avgCost = existing.totalCost.div(existing.units)
+        const saleProceeds = txn.units.times(txn.price).minus(txn.fees)
+        const costBasis = txn.units.times(avgCost)
+
+        existing.realisedPnl = existing.realisedPnl.plus(saleProceeds.minus(costBasis))
+        existing.units = existing.units.minus(txn.units)
+        existing.totalCost = existing.totalCost.minus(costBasis)
+
         positionMap.set(key, existing)
       }
     }
   }
-  
-  // Calculate position metrics
+
   const positions: Position[] = []
-  
+
   for (const [ticker, data] of positionMap.entries()) {
-    const currentPrice: number | null = currentPrices[ticker] ?? null
-    const numericPrice = currentPrice ?? 0
-    const marketValue = data.units * numericPrice
-    const avgEntry = data.units > 0 ? data.totalCost / data.units : 0
-    const unrealisedPnl = data.units > 0 ? marketValue - data.totalCost : 0
-    const totalPnl = unrealisedPnl + data.realisedPnl
-    const isOpen = data.units > 0
-    
+    const rawPrice = currentPrices[ticker]
+    const currentPrice: Decimal | null = rawPrice !== undefined ? new Decimal(rawPrice) : null
+    const priceForMath = currentPrice ?? ZERO
+    const marketValue = data.units.times(priceForMath)
+    const avgEntry = data.units.gt(0) ? data.totalCost.div(data.units) : ZERO
+    const unrealisedPnl = data.units.gt(0) ? marketValue.minus(data.totalCost) : ZERO
+    const totalPnl = unrealisedPnl.plus(data.realisedPnl)
+    const isOpen = data.units.gt(0)
+
     const metadata = positionMetadata[ticker]
     const currency: string = metadata?.currency || 'USD'
-    const fxRate = fxRates[currency] || 1
-    const marketValueInBase = marketValue * fxRate
+    const fxRate = fxRateOf(fxRates, currency)
+    const marketValueInBase = marketValue.times(fxRate)
 
     // R value is derived from NAV (already in base currency)
-    const rValue = (nav * rPercentage) / 100
+    const rValue = nav.times(rPercentage).div(HUNDRED)
 
-    let riskInR: number | null = null
-    let positionSizeInR: number | null = null
-    
-    // Convert risk to base currency before dividing by R value
-    const stopLoss = metadata?.currentStopLoss ?? metadata?.initialStopLoss
-    if (stopLoss && currentPrice && currentPrice > 0 && data.units > 0) {
-      const totalRisk = Math.abs(currentPrice - stopLoss) * data.units * fxRate
-      riskInR = rValue > 0 ? totalRisk / rValue : null
+    let riskInR: Decimal | null = null
+    let positionSizeInR: Decimal | null = null
+
+    const stopLoss: Decimal | null = metadata?.currentStopLoss ?? metadata?.initialStopLoss ?? null
+    if (stopLoss && currentPrice && currentPrice.gt(0) && data.units.gt(0)) {
+      const totalRisk = currentPrice.minus(stopLoss).abs().times(data.units).times(fxRate)
+      riskInR = rValue.gt(0) ? totalRisk.div(rValue) : null
     }
-    
-    if (metadata?.initialStopLoss && avgEntry && avgEntry > 0 && data.units > 0) {
-      const totalRisk = Math.abs(avgEntry - metadata.initialStopLoss) * data.units * fxRate
-      positionSizeInR = rValue > 0 ? totalRisk / rValue : null
+
+    const initialStopLoss: Decimal | null = metadata?.initialStopLoss ?? null
+    if (initialStopLoss && avgEntry.gt(0) && data.units.gt(0)) {
+      const totalRisk = avgEntry.minus(initialStopLoss).abs().times(data.units).times(fxRate)
+      positionSizeInR = rValue.gt(0) ? totalRisk.div(rValue) : null
     }
-    
+
     positions.push({
       id: metadata?.id ?? '',
       ticker,
       assetType: data.assetType,
+      exchange: metadata?.exchange ?? '',
+      entryDate: metadata?.entryDate ?? '',
+      exitDate: metadata?.exitDate ?? null,
+      initialStopLoss: metadata?.initialStopLoss ?? null,
+      currentStopLoss: metadata?.currentStopLoss ?? null,
+      remarks: metadata?.remarks ?? '',
+      coinGeckoId: metadata?.coinGeckoId ?? null,
+      exchangeId: metadata?.exchangeId ?? null,
+      finnhubSymbolId: metadata?.finnhubSymbolId ?? null,
+      createdAt: metadata?.createdAt ?? '',
       currency,
       units: data.units,
       avgEntry,
@@ -106,14 +118,14 @@ export function calculatePositions(
       totalPnl,
       unrealisedPnl,
       realisedPnl: data.realisedPnl,
-      percentOfNav: nav > 0 ? (marketValueInBase / nav) * 100 : 0,
+      percentOfNav: nav.gt(0) ? marketValueInBase.div(nav).times(HUNDRED) : ZERO,
       tags: data.tags,
       riskInR,
       positionSizeInR,
       isOpen
     })
   }
-  
+
   return positions
 }
 
@@ -124,85 +136,85 @@ export function calculatePortfolioMetrics(
   fxRates: Record<string, number> = {},
   tickerCurrencies: Record<string, string> = {}
 ): PortfolioMetrics {
-  let cashBalance = 0
-  let pnlAdjustment = 0
-  
-  // Calculate cash balance from cashflows (converted to base currency)
+  let cashBalance = ZERO
+  let pnlAdjustment = ZERO
+
   for (const cf of cashflows) {
-    const fxRate = fxRates[cf.currency] || 1
-    const amountInBase = cf.amount * fxRate
+    const fxRate = fxRateOf(fxRates, cf.currency)
+    const amountInBase = cf.amount.times(fxRate)
 
     if (cf.type === 'DEPOSIT') {
-      cashBalance += amountInBase
+      cashBalance = cashBalance.plus(amountInBase)
     } else if (cf.type === 'WITHDRAWAL') {
-      cashBalance -= amountInBase
+      cashBalance = cashBalance.minus(amountInBase)
     } else if (cf.type === 'PROFIT') {
-      cashBalance += amountInBase
-      pnlAdjustment += amountInBase
+      cashBalance = cashBalance.plus(amountInBase)
+      pnlAdjustment = pnlAdjustment.plus(amountInBase)
     } else if (cf.type === 'COST') {
-      cashBalance -= amountInBase
-      pnlAdjustment -= amountInBase
+      cashBalance = cashBalance.minus(amountInBase)
+      pnlAdjustment = pnlAdjustment.minus(amountInBase)
     }
   }
-  
-  // Calculate cash balance from transactions (converted to base currency)
+
   for (const txn of transactions) {
     const txnCurrency = tickerCurrencies[txn.ticker] || 'USD'
-    const fxRate = fxRates[txnCurrency] || 1
+    const fxRate = fxRateOf(fxRates, txnCurrency)
 
     if (txn.type === 'DIVIDEND') {
-      cashBalance += txn.amount * fxRate
+      cashBalance = cashBalance.plus(txn.amount.times(fxRate))
     } else if (txn.type === 'OTHERS') {
-      cashBalance += txn.amount * fxRate
-      pnlAdjustment += txn.amount * fxRate
-    } else if (txn.type === 'BUY' && txn.units && txn.price !== undefined) {
-      cashBalance -= ((txn.units * txn.price) + txn.fees) * fxRate
-    } else if (txn.type === 'SELL' && txn.units && txn.price !== undefined) {
-      cashBalance += ((txn.units * txn.price) - txn.fees) * fxRate
+      const adj = txn.amount.times(fxRate)
+      cashBalance = cashBalance.plus(adj)
+      pnlAdjustment = pnlAdjustment.plus(adj)
+    } else if (txn.type === 'BUY' && txn.units && txn.price) {
+      const cost = txn.units.times(txn.price).plus(txn.fees).times(fxRate)
+      cashBalance = cashBalance.minus(cost)
+    } else if (txn.type === 'SELL' && txn.units && txn.price) {
+      const proceeds = txn.units.times(txn.price).minus(txn.fees).times(fxRate)
+      cashBalance = cashBalance.plus(proceeds)
     }
   }
-  
+
   const marketExposure = positions
     .filter(p => p.isOpen)
-    .reduce((sum, p) => sum + p.marketValueInBase, 0)
-  
-  const nav = cashBalance + marketExposure
-  
-  // P&L: convert each position's P&L to base currency before summing
+    .reduce((sum, p) => sum.plus(p.marketValueInBase), ZERO)
+
+  const nav = cashBalance.plus(marketExposure)
+
   const totalPnl = positions.reduce((sum, p) => {
-    const fxRate = fxRates[p.currency] || 1
-    return sum + p.totalPnl * fxRate
-  }, 0) + pnlAdjustment
-  
+    const fxRate = fxRateOf(fxRates, p.currency)
+    return sum.plus(p.totalPnl.times(fxRate))
+  }, ZERO).plus(pnlAdjustment)
+
   const twrr = calculateTWRR(cashflows, nav, fxRates)
-  
+
   return {
     nav,
     totalPnl,
     twrr,
     marketExposure,
-    cashBalance
+    cashBalance,
   }
 }
 
 function calculateTWRR(
   cashflows: Cashflow[],
-  currentNav: number,
+  currentNav: Decimal,
   fxRates: Record<string, number>
-): number {
+): Decimal {
   const deposits = cashflows
     .filter(cf => cf.type === 'DEPOSIT')
-    .reduce((sum, cf) => sum + cf.amount * (fxRates[cf.currency] || 1), 0)
-  
+    .reduce((sum, cf) => sum.plus(cf.amount.times(fxRateOf(fxRates, cf.currency))), ZERO)
+
   const withdrawals = cashflows
     .filter(cf => cf.type === 'WITHDRAWAL')
-    .reduce((sum, cf) => sum + cf.amount * (fxRates[cf.currency] || 1), 0)
-  
-  const totalInvested = deposits - withdrawals
-  
-  if (totalInvested === 0) return 0
-  
-  return ((currentNav - totalInvested) / totalInvested) * 100
+    .reduce((sum, cf) => sum.plus(cf.amount.times(fxRateOf(fxRates, cf.currency))), ZERO)
+
+  const totalInvested = deposits.minus(withdrawals)
+
+  if (totalInvested.isZero()) return ZERO
+
+  return currentNav.minus(totalInvested).div(totalInvested).times(HUNDRED)
 }
 
 export function filterTransactionsByDate(
@@ -210,82 +222,59 @@ export function filterTransactionsByDate(
   dateFilter: '1M' | '6M' | 'YTD' | '1Y' | 'ALL'
 ): Transaction[] {
   if (dateFilter === 'ALL') return transactions
-  
+
   const now = new Date()
   let startDate: Date
-  
+
   switch (dateFilter) {
     case '1M':
-      startDate = new Date(now.getFullYear(), now.getMonth() - 1, now.getDate())
-      break
+      startDate = new Date(now.getFullYear(), now.getMonth() - 1, now.getDate()); break
     case '6M':
-      startDate = new Date(now.getFullYear(), now.getMonth() - 6, now.getDate())
-      break
+      startDate = new Date(now.getFullYear(), now.getMonth() - 6, now.getDate()); break
     case 'YTD':
-      startDate = new Date(now.getFullYear(), 0, 1)
-      break
+      startDate = new Date(now.getFullYear(), 0, 1); break
     case '1Y':
-      startDate = new Date(now.getFullYear() - 1, now.getMonth(), now.getDate())
-      break
+      startDate = new Date(now.getFullYear() - 1, now.getMonth(), now.getDate()); break
     default:
       return transactions
   }
-  
+
   return transactions.filter(t => new Date(t.date) >= startDate)
 }
 
 export function getDateRangeFromFilter(dateFilter: '1M' | '6M' | 'YTD' | '1Y' | 'ALL'): { start: Date; end: Date } {
   const end = new Date()
   let start: Date
-  
+
   switch (dateFilter) {
     case '1M':
-      start = new Date(end.getFullYear(), end.getMonth() - 1, end.getDate())
-      break
+      start = new Date(end.getFullYear(), end.getMonth() - 1, end.getDate()); break
     case '6M':
-      start = new Date(end.getFullYear(), end.getMonth() - 6, end.getDate())
-      break
+      start = new Date(end.getFullYear(), end.getMonth() - 6, end.getDate()); break
     case 'YTD':
-      start = new Date(end.getFullYear(), 0, 1)
-      break
+      start = new Date(end.getFullYear(), 0, 1); break
     case '1Y':
-      start = new Date(end.getFullYear() - 1, end.getMonth(), end.getDate())
-      break
+      start = new Date(end.getFullYear() - 1, end.getMonth(), end.getDate()); break
     case 'ALL':
     default:
-      start = new Date(2020, 0, 1) // Default to 2020
-      break
+      start = new Date(2020, 0, 1); break
   }
-  
+
   return { start, end }
 }
 
-export function formatCurrency(value: number, currency: string = 'USD'): string {
-  return new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: currency,
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2
-  }).format(value)
-}
-
-export function formatPercent(value: number): string {
-  return `${value >= 0 ? '+' : ''}${value.toFixed(2)}%`
-}
+// Re-export display helpers so existing imports keep working.
+export { formatDecimal, formatCurrency, formatPercent } from './decimal'
 
 /**
- * Format a number removing unnecessary trailing zeros, up to 8 decimal places
- * @param value - The number to format
- * @param maxDecimals - Maximum decimal places to show (default 8)
- * @returns Formatted number string without trailing zeros
+ * Legacy helper — uses formatDecimal under the hood with the old default (trim trailing zeros, up to 8 dp).
  */
-export function formatNumberClean(value: number | null | undefined, maxDecimals: number = 8): string {
-  if (value === null || value === undefined) return '--'
-  if (value === 0) return '0'
-  
-  // Format with up to maxDecimals decimal places
-  const formatted = value.toFixed(maxDecimals)
-  
-  // Remove trailing zeros and unnecessary decimal point
-  return formatted.replace(/\.?0+$/, '')
+export function formatNumberClean(
+  value: Decimal | string | number | null | undefined,
+  maxDecimals: number = 8,
+): string {
+  if (value === null || value === undefined || value === '') return '--'
+  const d = value instanceof Decimal ? value : new Decimal(value)
+  if (d.isZero()) return '0'
+  return formatDecimal(d, { minDp: 0, maxDp: maxDecimals, grouping: false })
 }

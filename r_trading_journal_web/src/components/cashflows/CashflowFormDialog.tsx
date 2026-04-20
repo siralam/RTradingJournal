@@ -1,10 +1,12 @@
 import { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Cashflow, Tag } from '../../types'
+import { Decimal } from '../../utils/decimal'
 import { useAddCashflow, useUpdateCashflow } from '../../hooks'
 import { useDialog } from '../DialogProvider'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
+import { DecimalInput } from '../ui/decimal-input'
 import { Label } from '../ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
 import { CurrencySelect } from '../ui/currency-select'
@@ -38,7 +40,7 @@ export function CashflowFormDialog({
 
   const [cashflowDateTime, setCashflowDateTime] = useState<Date | null>(new Date())
   const [type, setType] = useState<'DEPOSIT' | 'WITHDRAWAL' | 'COST' | 'PROFIT'>('DEPOSIT')
-  const [amount, setAmount] = useState('')
+  const [amount, setAmount] = useState<Decimal | null>(null)
   const [cashflowCurrency, setCashflowCurrency] = useState(currency)
   const [remarks, setRemarks] = useState('')
   const [selectedTags, setSelectedTags] = useState<string[]>([])
@@ -48,14 +50,14 @@ export function CashflowFormDialog({
     if (editingCashflow) {
       setCashflowDateTime(new Date(editingCashflow.date))
       setType(editingCashflow.type)
-      setAmount(editingCashflow.amount.toString())
+      setAmount(editingCashflow.amount)
       setCashflowCurrency(editingCashflow.currency)
       setRemarks(editingCashflow.remarks || '')
       setSelectedTags(editingCashflow.tags || [])
     } else {
       setCashflowDateTime(new Date())
       setType('DEPOSIT')
-      setAmount('')
+      setAmount(null)
       setCashflowCurrency(currency)
       setRemarks('')
       setSelectedTags([])
@@ -74,8 +76,8 @@ export function CashflowFormDialog({
     return (
       cashflowDateTime &&
       type &&
-      amount &&
-      parseFloat(amount) > 0 &&
+      amount !== null &&
+      amount.gt(0) &&
       cashflowCurrency
     )
   }
@@ -92,7 +94,7 @@ export function CashflowFormDialog({
     try {
       const cashflowData = {
         type,
-        amount: parseFloat(amount),
+        amount: amount!,
         currency: cashflowCurrency.toUpperCase(),
         date: cashflowDateTime.toISOString(),
         remarks: remarks || undefined,
@@ -155,12 +157,10 @@ export function CashflowFormDialog({
               <Label htmlFor="amount">
                 {t('common.amount')} <span className="text-red-500">*</span>
               </Label>
-              <Input
+              <DecimalInput
                 id="amount"
-                type="number"
-                step="0.01"
                 value={amount}
-                onChange={(e) => setAmount(e.target.value)}
+                onChange={(v) => setAmount(v)}
                 placeholder=""
               />
             </div>

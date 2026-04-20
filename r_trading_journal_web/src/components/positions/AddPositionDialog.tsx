@@ -3,10 +3,12 @@ import { useTranslation } from 'react-i18next'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { XIcon } from 'lucide-react'
 import { Tag, StockSymbolSearchMatch } from '../../types'
+import { Decimal, ZERO } from '../../utils/decimal'
 import { useCreatePosition, useAddTransaction } from '../../hooks'
 import { useDialog } from '../DialogProvider'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
+import { DecimalInput } from '../ui/decimal-input'
 import { Label } from '../ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
 import { CurrencySelect } from '../ui/currency-select'
@@ -24,7 +26,7 @@ interface AddPositionDialogProps {
   onOpenChange: (open: boolean) => void
   tags: Tag[]
   currency: string
-  rPercentage: number
+  rPercentage: Decimal
 }
 
 type SearchStatus = 'idle' | 'searching' | 'matched' | 'no-matches' | 'error'
@@ -52,10 +54,10 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
   const searchGeneration = useRef(0)
 
   const [entryDateTime, setEntryDateTime] = useState<Date | null>(new Date())
-  const [quantity, setQuantity] = useState('')
-  const [price, setPrice] = useState('')
-  const [transactionCost, setTransactionCost] = useState('0')
-  const [stopLossPrice, setStopLossPrice] = useState('')
+  const [quantity, setQuantity] = useState<Decimal | null>(null)
+  const [price, setPrice] = useState<Decimal | null>(null)
+  const [transactionCost, setTransactionCost] = useState<Decimal | null>(ZERO)
+  const [stopLossPrice, setStopLossPrice] = useState<Decimal | null>(null)
   const [positionCurrency, setPositionCurrency] = useState(currency)
   const [newPositionTags, setNewPositionTags] = useState<string[]>([])
   const [positionRemarks, setPositionRemarks] = useState('')
@@ -71,10 +73,10 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
     lastSearchedSymbol.current = ''
     searchGeneration.current++
     setEntryDateTime(new Date())
-    setQuantity('')
-    setPrice('')
-    setTransactionCost('0')
-    setStopLossPrice('')
+    setQuantity(null)
+    setPrice(null)
+    setTransactionCost(ZERO)
+    setStopLossPrice(null)
     setPositionCurrency(currency)
     setNewPositionTags([])
     setPositionRemarks('')
@@ -173,11 +175,11 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
       dialog.error(t('positions.selectExchangeRequired'), t('positions.validationError'))
       return
     }
-    if (!quantity || parseFloat(quantity) <= 0) {
+    if (!quantity || quantity.lte(0)) {
       dialog.error(t('positions.enterQuantity'), t('positions.validationError'))
       return
     }
-    if (!price || parseFloat(price) <= 0) {
+    if (!price || price.lte(0)) {
       dialog.error(t('positions.enterPrice'), t('positions.validationError'))
       return
     }
@@ -187,10 +189,10 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
     }
 
     try {
-      const units = parseFloat(quantity)
-      const pricePerUnit = parseFloat(price)
-      const fees = parseFloat(transactionCost || '0')
-      const totalAmount = (units * pricePerUnit) + fees
+      const units = quantity
+      const pricePerUnit = price
+      const fees = transactionCost ?? ZERO
+      const totalAmount = units.times(pricePerUnit).plus(fees)
 
       const positionData: any = {
         ticker: ticker.toUpperCase(),
@@ -210,8 +212,8 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
         positionData.coinGeckoId = coinGeckoId
       }
 
-      if (stopLossPrice && parseFloat(stopLossPrice) > 0) {
-        positionData.initialStopLoss = parseFloat(stopLossPrice)
+      if (stopLossPrice && stopLossPrice.gt(0)) {
+        positionData.initialStopLoss = stopLossPrice
       }
 
       const newPosition = await createPositionMutation.mutateAsync(positionData)
@@ -381,13 +383,11 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
 
                 <div className="space-y-2">
                   <Label htmlFor="stopLossPrice">{t('positions.stopLossPrice')}</Label>
-                  <Input
+                  <DecimalInput
                     id="stopLossPrice"
-                    type="number"
-                    step="0.01"
                     placeholder=""
                     value={stopLossPrice}
-                    onChange={(e) => setStopLossPrice(e.target.value)}
+                    onChange={(v) => setStopLossPrice(v)}
                   />
                   <p className="text-xs text-gray-500">
                     {t('positions.stopLossHint', { percentage: rPercentage })}
@@ -411,13 +411,11 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
                 <Label htmlFor="quantity">
                   {t('common.quantity')} <span className="text-red-600">*</span>
                 </Label>
-                <Input
+                <DecimalInput
                   id="quantity"
-                  type="number"
-                  step="0.00000001"
                   placeholder=""
                   value={quantity}
-                  onChange={(e) => setQuantity(e.target.value)}
+                  onChange={(v) => setQuantity(v)}
                 />
               </div>
 
@@ -425,25 +423,21 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
                 <Label htmlFor="price">
                   {t('transactions.price')} <span className="text-red-600">*</span>
                 </Label>
-                <Input
+                <DecimalInput
                   id="price"
-                  type="number"
-                  step="0.01"
                   placeholder=""
                   value={price}
-                  onChange={(e) => setPrice(e.target.value)}
+                  onChange={(v) => setPrice(v)}
                 />
               </div>
 
               <div className="space-y-2">
                 <Label htmlFor="transactionCost">{t('common.transactionCost')}</Label>
-                <Input
+                <DecimalInput
                   id="transactionCost"
-                  type="number"
-                  step="0.01"
                   placeholder=""
                   value={transactionCost}
-                  onChange={(e) => setTransactionCost(e.target.value)}
+                  onChange={(v) => setTransactionCost(v)}
                 />
                 <p className="text-xs text-gray-500">
                   {t('positions.transactionCostHint')}

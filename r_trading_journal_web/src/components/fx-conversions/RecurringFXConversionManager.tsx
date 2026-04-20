@@ -140,7 +140,7 @@ export function RecurringFXConversionManager({
                             </span>
                           </div>
                         </div>
-                        {recurring.transactionCost > 0 && (
+                        {recurring.transactionCost.gt(0) && (
                           <div className="text-sm text-gray-600">
                             {t('fxConversions.costLabel', { amount: formatNumberClean(recurring.transactionCost), currency: recurring.transactionCostCurrency })}
                           </div>

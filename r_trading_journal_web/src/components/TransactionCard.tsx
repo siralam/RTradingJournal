@@ -6,6 +6,7 @@ import { Badge } from './ui/badge'
 import { Button } from './ui/button'
 import { Pencil, Trash2 } from 'lucide-react'
 import { formatNumberClean } from '../utils/calculations'
+import { ZERO } from '../utils/decimal'
 import { TagDisplay } from './TagDisplay'
 
 interface TransactionCardProps {
@@ -19,8 +20,8 @@ interface TransactionCardProps {
 
 export const TransactionCard = memo(function TransactionCard({ transaction, position, tags, currency, onEdit, onDelete }: TransactionCardProps) {
   const { t } = useTranslation()
-  const isProfit = transaction.type === 'DIVIDEND' || (transaction.type === 'OTHERS' && transaction.amount > 0)
-  const isCost = transaction.type === 'OTHERS' && transaction.amount < 0
+  const isProfit = transaction.type === 'DIVIDEND' || (transaction.type === 'OTHERS' && transaction.amount.gt(0))
+  const isCost = transaction.type === 'OTHERS' && transaction.amount.lt(0)
 
   return (
     <Card className="border hover:shadow-md transition-shadow">
@@ -101,7 +102,7 @@ export const TransactionCard = memo(function TransactionCard({ transaction, posi
               <div>
                 <div className="text-gray-500 text-xs">{t('transactions.value')}</div>
                 <div className="font-medium">
-                  {formatNumberClean((transaction.units || 0) * (transaction.price || 0))}
+                  {formatNumberClean((transaction.units ?? ZERO).times(transaction.price ?? ZERO))}
                 </div>
               </div>
               <div>
@@ -117,7 +118,7 @@ export const TransactionCard = memo(function TransactionCard({ transaction, posi
               <div className={`font-medium ${
                 isProfit ? 'text-green-600' : isCost ? 'text-red-600' : ''
               }`}>
-                {isCost && '-'}{formatNumberClean(Math.abs(transaction.amount))}
+                {isCost && '-'}{formatNumberClean(transaction.amount.abs())}
               </div>
             </div>
           )}

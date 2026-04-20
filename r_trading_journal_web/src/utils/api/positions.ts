@@ -1,24 +1,40 @@
+import { PositionRecord } from '../../types'
 import { apiClient, PaginatedResponse } from './client'
+import { WirePositionRecord, parsePositionRecord, serializePositionInput } from './parsers'
 
-export async function getPositions() {
-  const result = await apiClient<PaginatedResponse<any> | any[]>('/positions', {
+export async function getPositions(): Promise<PositionRecord[]> {
+  const result = await apiClient<PaginatedResponse<WirePositionRecord> | WirePositionRecord[]>('/positions', {
     params: { page: 1, pageSize: 10000 },
   })
-  return Array.isArray(result) ? result : result.data
+  const raw = Array.isArray(result) ? result : result.data
+  return raw.map(parsePositionRecord)
 }
 
-export function getPositionsPaginated(page = 1, pageSize = 50, search?: string): Promise<PaginatedResponse<any>> {
-  return apiClient('/positions', {
+export async function getPositionsPaginated(
+  page = 1,
+  pageSize = 50,
+  search?: string,
+): Promise<PaginatedResponse<PositionRecord>> {
+  const result = await apiClient<PaginatedResponse<WirePositionRecord>>('/positions', {
     params: { page, pageSize, ...(search ? { search } : {}) },
   })
+  return { ...result, data: result.data.map(parsePositionRecord) }
 }
 
-export function createPosition(position: any): Promise<any> {
-  return apiClient('/positions', { method: 'POST', body: position })
+export async function createPosition(position: any): Promise<PositionRecord> {
+  const raw = await apiClient<WirePositionRecord>('/positions', {
+    method: 'POST',
+    body: serializePositionInput(position),
+  })
+  return parsePositionRecord(raw)
 }
 
-export function updatePosition(id: string, data: any): Promise<any> {
-  return apiClient(`/positions/${id}`, { method: 'PUT', body: data })
+export async function updatePosition(id: string, data: any): Promise<PositionRecord> {
+  const raw = await apiClient<WirePositionRecord>(`/positions/${id}`, {
+    method: 'PUT',
+    body: serializePositionInput(data),
+  })
+  return parsePositionRecord(raw)
 }
 
 export function deletePosition(id: string): Promise<void> {

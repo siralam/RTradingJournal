@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Position, PortfolioMetrics, DateFilter, Tag } from '../types'
 import { formatCurrency, formatPercent } from '../utils/calculations'
+import { Decimal } from '../utils/decimal'
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select'
 import { Button } from './ui/button'
@@ -63,7 +64,7 @@ export function Dashboard({
     { date: '2024-11', portfolio: 2.5, benchmark: 1.8 },
     { date: '2024-12', portfolio: 5.2, benchmark: 3.5 },
     { date: '2025-01', portfolio: 7.8, benchmark: 5.2 },
-    { date: '2025-02', portfolio: metrics.twrr || 0, benchmark: 6.8 }
+    { date: '2025-02', portfolio: metrics.twrr.toNumber(), benchmark: 6.8 }
   ]
   
   // Calculate exposure by tag (using base-currency values for correct cross-currency aggregation)
@@ -71,11 +72,11 @@ export function Dashboard({
     const tagPositions = positions.filter(p => 
       p.isOpen && p.tags.includes(tag.id)
     )
-    const value = tagPositions.reduce((sum, p) => sum + p.marketValueInBase, 0)
-    
+    const value = tagPositions.reduce((sum, p) => sum.plus(p.marketValueInBase), new Decimal(0))
+
     return {
       name: tag.name,
-      value,
+      value: value.toNumber(),
       color: tag.color
     }
   }).filter(item => item.value > 0)
@@ -84,12 +85,12 @@ export function Dashboard({
   const untaggedPositions = positions.filter(p => 
     p.isOpen && (!p.tags || p.tags.length === 0)
   )
-  const untaggedValue = untaggedPositions.reduce((sum, p) => sum + p.marketValueInBase, 0)
-  
-  if (untaggedValue > 0) {
+  const untaggedValue = untaggedPositions.reduce((sum, p) => sum.plus(p.marketValueInBase), new Decimal(0))
+
+  if (untaggedValue.gt(0)) {
     exposureByTag.push({
       name: t('tags.untagged'),
-      value: untaggedValue,
+      value: untaggedValue.toNumber(),
       color: '#94a3b8'
     })
   }
@@ -172,14 +173,14 @@ export function Dashboard({
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
             <CardTitle className="text-xs md:text-sm text-gray-600">{t('dashboard.pnl')}</CardTitle>
-            {metrics.totalPnl >= 0 ? (
+            {metrics.totalPnl.gte(0) ? (
               <TrendingUp className="w-3 h-3 md:w-4 md:h-4 text-green-600" />
             ) : (
               <TrendingDown className="w-3 h-3 md:w-4 md:h-4 text-red-600" />
             )}
           </CardHeader>
           <CardContent>
-            <div className={`text-base md:text-2xl ${metrics.totalPnl >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+            <div className={`text-base md:text-2xl ${metrics.totalPnl.gte(0) ? 'text-green-600' : 'text-red-600'}`}>
               {fxRatesMissing ? '--' : formatCurrency(metrics.totalPnl, currency)}
             </div>
             <p className="text-xs text-gray-500 mt-0.5 md:mt-1 hidden sm:block">{t('dashboard.totalGainLoss')}</p>
@@ -189,14 +190,14 @@ export function Dashboard({
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
             <CardTitle className="text-xs md:text-sm text-gray-600">{t('dashboard.twrr')}</CardTitle>
-            {metrics.twrr >= 0 ? (
+            {metrics.twrr.gte(0) ? (
               <TrendingUp className="w-3 h-3 md:w-4 md:h-4 text-green-600" />
             ) : (
               <TrendingDown className="w-3 h-3 md:w-4 md:h-4 text-red-600" />
             )}
           </CardHeader>
           <CardContent>
-            <div className={`text-base md:text-2xl ${metrics.twrr >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+            <div className={`text-base md:text-2xl ${metrics.twrr.gte(0) ? 'text-green-600' : 'text-red-600'}`}>
               {fxRatesMissing ? '--' : formatPercent(metrics.twrr)}
             </div>
             <p className="text-xs text-gray-500 mt-0.5 md:mt-1 hidden sm:block">{t('dashboard.returnRate')}</p>
@@ -314,7 +315,7 @@ export function Dashboard({
                       <div className="text-right">
                         <div className="text-gray-900">{formatCurrency(item.value, currency)}</div>
                         <div className="text-xs text-gray-500">
-                          {((item.value / metrics.nav) * 100).toFixed(1)}% {t('dashboard.ofNav')}
+                          {metrics.nav.gt(0) ? new Decimal(item.value).div(metrics.nav).times(100).toFixed(1) : '0.0'}% {t('dashboard.ofNav')}
                         </div>
                       </div>
                     </div>

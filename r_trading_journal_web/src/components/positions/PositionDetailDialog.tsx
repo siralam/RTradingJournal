@@ -119,18 +119,18 @@ export function PositionDetailDialog({
             <MetricItem
               label={t('positions.totalPnl')}
               value={formatNumberClean(position.totalPnl)}
-              className={position.totalPnl >= 0 ? 'text-green-600' : 'text-red-600'}
-              icon={position.totalPnl >= 0 ? <TrendingUp className="w-3.5 h-3.5" /> : <TrendingDown className="w-3.5 h-3.5" />}
+              className={position.totalPnl.gte(0) ? 'text-green-600' : 'text-red-600'}
+              icon={position.totalPnl.gte(0) ? <TrendingUp className="w-3.5 h-3.5" /> : <TrendingDown className="w-3.5 h-3.5" />}
             />
             <MetricItem
               label={t('positions.unrealised')}
               value={formatNumberClean(position.unrealisedPnl)}
-              className={position.unrealisedPnl >= 0 ? 'text-green-600' : 'text-red-600'}
+              className={position.unrealisedPnl.gte(0) ? 'text-green-600' : 'text-red-600'}
             />
             <MetricItem
               label={t('positions.realised')}
               value={formatNumberClean(position.realisedPnl)}
-              className={position.realisedPnl >= 0 ? 'text-green-600' : 'text-red-600'}
+              className={position.realisedPnl.gte(0) ? 'text-green-600' : 'text-red-600'}
             />
           </div>
         </div>

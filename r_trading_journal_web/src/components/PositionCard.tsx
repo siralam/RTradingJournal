@@ -40,8 +40,8 @@ export const PositionCard = memo(function PositionCard({ position, tags, currenc
           </div>
           <div className="flex items-center gap-1">
             <div className="text-right">
-              <div className={`font-semibold flex items-center gap-1 justify-end ${position.totalPnl >= 0 ? 'text-green-600' : 'text-red-600'}`}>
-                {position.totalPnl >= 0 ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
+              <div className={`font-semibold flex items-center gap-1 justify-end ${position.totalPnl.gte(0) ? 'text-green-600' : 'text-red-600'}`}>
+                {position.totalPnl.gte(0) ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
                 {formatNumberClean(position.totalPnl)}
               </div>
               <div className="text-xs text-muted-foreground">

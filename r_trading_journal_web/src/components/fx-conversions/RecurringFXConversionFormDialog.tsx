@@ -1,10 +1,12 @@
 import { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Tag } from '../../types'
+import { Decimal, ZERO } from '../../utils/decimal'
 import { useAddRecurringFXConversion, useUpdateRecurringFXConversion } from '../../hooks'
 import { useDialog } from '../DialogProvider'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
+import { DecimalInput } from '../ui/decimal-input'
 import { Label } from '../ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
 import { CurrencySelect } from '../ui/currency-select'
@@ -36,11 +38,11 @@ export function RecurringFXConversionFormDialog({
   const isSubmitting = addMutation.isPending || updateMutation.isPending
 
   const [fromCurrency, setFromCurrency] = useState(currency)
-  const [fromAmount, setFromAmount] = useState('')
+  const [fromAmount, setFromAmount] = useState<Decimal | null>(null)
   const [toCurrency, setToCurrency] = useState('')
-  const [toAmount, setToAmount] = useState('')
+  const [toAmount, setToAmount] = useState<Decimal | null>(null)
   const [transactionCostCurrency, setTransactionCostCurrency] = useState(currency)
-  const [transactionCost, setTransactionCost] = useState('0')
+  const [transactionCost, setTransactionCost] = useState<Decimal | null>(ZERO)
   const [remarks, setRemarks] = useState('')
   const [selectedTags, setSelectedTags] = useState<string[]>([])
   const [frequency, setFrequency] = useState<'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY'>('MONTHLY')
@@ -54,11 +56,11 @@ export function RecurringFXConversionFormDialog({
     if (!isOpen) return
     if (editingRecurring) {
       setFromCurrency(editingRecurring.fromCurrency)
-      setFromAmount(editingRecurring.fromAmount.toString())
+      setFromAmount(editingRecurring.fromAmount instanceof Decimal ? editingRecurring.fromAmount : new Decimal(editingRecurring.fromAmount))
       setToCurrency(editingRecurring.toCurrency)
-      setToAmount(editingRecurring.toAmount.toString())
+      setToAmount(editingRecurring.toAmount instanceof Decimal ? editingRecurring.toAmount : new Decimal(editingRecurring.toAmount))
       setTransactionCostCurrency(editingRecurring.transactionCostCurrency)
-      setTransactionCost(editingRecurring.transactionCost.toString())
+      setTransactionCost(editingRecurring.transactionCost instanceof Decimal ? editingRecurring.transactionCost : new Decimal(editingRecurring.transactionCost))
       setRemarks(editingRecurring.remarks || '')
       setSelectedTags(editingRecurring.tags || [])
       setFrequency(editingRecurring.frequency)
@@ -69,11 +71,11 @@ export function RecurringFXConversionFormDialog({
       setEndDate(editingRecurring.endDate ? new Date(editingRecurring.endDate) : null)
     } else {
       setFromCurrency(currency)
-      setFromAmount('')
+      setFromAmount(null)
       setToCurrency('')
-      setToAmount('')
+      setToAmount(null)
       setTransactionCostCurrency(currency)
-      setTransactionCost('0')
+      setTransactionCost(ZERO)
       setRemarks('')
       setSelectedTags([])
       setFrequency('MONTHLY')
@@ -94,9 +96,9 @@ export function RecurringFXConversionFormDialog({
   }
 
   const isFormValid = () => {
-    if (!startDate || !fromCurrency || !fromAmount || parseFloat(fromAmount) <= 0) return false
-    if (!toCurrency || !toAmount || parseFloat(toAmount) <= 0) return false
-    if (!transactionCostCurrency || transactionCost === '' || parseFloat(transactionCost) < 0) return false
+    if (!startDate || !fromCurrency || !fromAmount || fromAmount.lte(0)) return false
+    if (!toCurrency || !toAmount || toAmount.lte(0)) return false
+    if (!transactionCostCurrency || transactionCost === null || transactionCost.lt(0)) return false
     if (!interval || parseInt(interval) <= 0) return false
     if (endType === 'AFTER_COUNT' && (!endCount || parseInt(endCount) <= 0)) return false
     if (endType === 'ON_DATE' && !endDate) return false
@@ -115,11 +117,11 @@ export function RecurringFXConversionFormDialog({
     try {
       const recurringData = {
         fromCurrency: fromCurrency.toUpperCase(),
-        fromAmount: parseFloat(fromAmount),
+        fromAmount: fromAmount!,
         toCurrency: toCurrency.toUpperCase(),
-        toAmount: parseFloat(toAmount),
+        toAmount: toAmount!,
         transactionCostCurrency: transactionCostCurrency.toUpperCase(),
-        transactionCost: parseFloat(transactionCost),
+        transactionCost: transactionCost ?? ZERO,
         remarks: remarks || undefined,
         tags: selectedTags,
         frequency,
@@ -158,12 +160,10 @@ export function RecurringFXConversionFormDialog({
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="rec-fromAmount">{t('common.amount')}</Label>
-                <Input
+                <DecimalInput
                   id="rec-fromAmount"
-                  type="number"
-                  step="0.01"
                   value={fromAmount}
-                  onChange={(e) => setFromAmount(e.target.value)}
+                  onChange={(v) => setFromAmount(v)}
                   placeholder=""
                 />
               </div>
@@ -187,12 +187,10 @@ export function RecurringFXConversionFormDialog({
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="rec-toAmount">{t('common.amount')}</Label>
-                <Input
+                <DecimalInput
                   id="rec-toAmount"
-                  type="number"
-                  step="0.01"
                   value={toAmount}
-                  onChange={(e) => setToAmount(e.target.value)}
+                  onChange={(v) => setToAmount(v)}
                   placeholder=""
                 />
               </div>
@@ -212,12 +210,10 @@ export function RecurringFXConversionFormDialog({
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="rec-transactionCost">{t('common.amount')}</Label>
-                <Input
+                <DecimalInput
                   id="rec-transactionCost"
-                  type="number"
-                  step="0.01"
                   value={transactionCost}
-                  onChange={(e) => setTransactionCost(e.target.value)}
+                  onChange={(v) => setTransactionCost(v)}
                   placeholder=""
                 />
               </div>

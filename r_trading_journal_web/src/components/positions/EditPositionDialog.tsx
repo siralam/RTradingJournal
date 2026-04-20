@@ -1,10 +1,12 @@
 import { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Position, Tag } from '../../types'
+import { Decimal } from '../../utils/decimal'
 import { useUpdatePosition, useDeletePosition } from '../../hooks'
 import { useDialog } from '../DialogProvider'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
+import { DecimalInput } from '../ui/decimal-input'
 import { Label } from '../ui/label'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog'
 import { DateTimePicker } from '../ui/date-time-picker'
@@ -16,7 +18,7 @@ interface EditPositionDialogProps {
   isOpen: boolean
   onOpenChange: (open: boolean) => void
   tags: Tag[]
-  rPercentage: number
+  rPercentage: Decimal
   positionRecordId?: string
   metadata: any
   transactionCount: number
@@ -34,16 +36,16 @@ export function EditPositionDialog({
   const isSubmitting = updatePositionMutation.isPending || deletePositionMutation.isPending
 
   const [selectedTags, setSelectedTags] = useState<string[]>([])
-  const [initialStopLoss, setInitialStopLoss] = useState('')
-  const [currentStopLoss, setCurrentStopLoss] = useState('')
+  const [initialStopLoss, setInitialStopLoss] = useState<Decimal | null>(null)
+  const [currentStopLoss, setCurrentStopLoss] = useState<Decimal | null>(null)
   const [editEntryDateTime, setEditEntryDateTime] = useState<Date | null>(null)
   const [editRemarks, setEditRemarks] = useState('')
 
   useEffect(() => {
     if (position && isOpen) {
       setSelectedTags(position.tags)
-      setInitialStopLoss(metadata?.initialStopLoss?.toString() || '')
-      setCurrentStopLoss(metadata?.currentStopLoss?.toString() || '')
+      setInitialStopLoss(metadata?.initialStopLoss ?? null)
+      setCurrentStopLoss(metadata?.currentStopLoss ?? null)
       setEditEntryDateTime(entryDateTime)
       setEditRemarks(metadata?.remarks || '')
     }
@@ -63,8 +65,8 @@ export function EditPositionDialog({
 
     try {
       const updateData: any = { tags: selectedTags }
-      if (initialStopLoss) updateData.initialStopLoss = parseFloat(initialStopLoss)
-      if (currentStopLoss) updateData.currentStopLoss = parseFloat(currentStopLoss)
+      if (initialStopLoss) updateData.initialStopLoss = initialStopLoss
+      if (currentStopLoss) updateData.currentStopLoss = currentStopLoss
       if (editEntryDateTime) updateData.entryDate = editEntryDateTime.toISOString()
       if (editRemarks !== undefined) updateData.remarks = editRemarks
 
@@ -132,13 +134,11 @@ export function EditPositionDialog({
 
           <div className="space-y-2">
             <Label htmlFor="initialStopLoss">{t('positions.initialStopLoss')}</Label>
-            <Input
+            <DecimalInput
               id="initialStopLoss"
-              type="number"
-              step="0.01"
               placeholder=""
               value={initialStopLoss}
-              onChange={(e) => setInitialStopLoss(e.target.value)}
+              onChange={(v) => setInitialStopLoss(v)}
             />
             <p className="text-xs text-gray-500">
               {t('positions.initialStopLossHint')}
@@ -147,13 +147,11 @@ export function EditPositionDialog({
 
           <div className="space-y-2">
             <Label htmlFor="currentStopLoss">{t('positions.currentStopLoss')}</Label>
-            <Input
+            <DecimalInput
               id="currentStopLoss"
-              type="number"
-              step="0.01"
               placeholder=""
               value={currentStopLoss}
-              onChange={(e) => setCurrentStopLoss(e.target.value)}
+              onChange={(v) => setCurrentStopLoss(v)}
             />
             <p className="text-xs text-gray-500">
               {t('positions.currentStopLossHint', { percentage: rPercentage })}

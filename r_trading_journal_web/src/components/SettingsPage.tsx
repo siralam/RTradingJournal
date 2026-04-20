@@ -3,12 +3,14 @@ import { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQueryClient } from '@tanstack/react-query'
 import { UserSettings, Tag } from '../types'
+import { Decimal } from '../utils/decimal'
 import { addTransaction, addCashflow, addFXConversion, createPosition } from '../utils/api'
 import { useUserSettings, useUpdateUserSettings } from '../hooks'
 import { useDialog } from './DialogProvider'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
+import { DecimalInput } from './ui/decimal-input'
 import { Label } from './ui/label'
 import { CurrencySelect } from './ui/currency-select'
 import { Switch } from './ui/switch'
@@ -23,7 +25,7 @@ import i18n from '../i18n'
 
 interface SettingsPageProps {
   tags: Tag[]
-  nav: number
+  nav: Decimal
   isLoading?: boolean
 }
 
@@ -34,7 +36,7 @@ export function SettingsPage({ tags, nav, isLoading: initialLoading }: SettingsP
   const settingsQuery = useUserSettings()
   const updateSettingsMutation = useUpdateUserSettings()
   const [currency, setCurrency] = useState('USD')
-  const [rPercentage, setRPercentage] = useState('1.0')
+  const [rPercentage, setRPercentage] = useState<Decimal | null>(new Decimal('1.0'))
   const [includeFXInPerformance, setIncludeFXInPerformance] = useState(false)
   const [preferredLanguage, setPreferredLanguage] = useState<string>('system')
   const isLoading = settingsQuery.isLoading || initialLoading
@@ -45,7 +47,7 @@ export function SettingsPage({ tags, nav, isLoading: initialLoading }: SettingsP
   useEffect(() => {
     if (settingsQuery.data) {
       setCurrency(settingsQuery.data.currency)
-      setRPercentage(settingsQuery.data.rPercentage.toString())
+      setRPercentage(settingsQuery.data.rPercentage)
       setIncludeFXInPerformance(settingsQuery.data.includeFXInPerformance || false)
       setPreferredLanguage(settingsQuery.data.preferredLanguage ?? 'system')
     }
@@ -56,7 +58,7 @@ export function SettingsPage({ tags, nav, isLoading: initialLoading }: SettingsP
       const nextLanguage = preferredLanguage === 'system' ? null : preferredLanguage
       await updateSettingsMutation.mutateAsync({
         currency,
-        rPercentage: parseFloat(rPercentage),
+        rPercentage: rPercentage ?? new Decimal('1.0'),
         includeFXInPerformance,
         preferredLanguage: nextLanguage,
       })
@@ -164,7 +166,7 @@ export function SettingsPage({ tags, nav, isLoading: initialLoading }: SettingsP
     }
   }
 
-  const rValue = (nav * parseFloat(rPercentage)) / 100
+  const rValue = nav.times(rPercentage ?? 0).div(100)
 
   if (isLoading) {
     return <SettingsShimmer />
@@ -208,21 +210,17 @@ export function SettingsPage({ tags, nav, isLoading: initialLoading }: SettingsP
           <CardContent className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor="rPercentage">{t('settings.rUnit')}</Label>
-              <Input
+              <DecimalInput
                 id="rPercentage"
-                type="number"
-                step="0.1"
-                min="0.1"
-                max="10"
                 value={rPercentage}
-                onChange={(e) => setRPercentage(e.target.value)}
+                onChange={(v) => setRPercentage(v)}
               />
               <p className="text-xs text-gray-500">
                 {t('settings.rUnitDescription')}
               </p>
             </div>
 
-            {nav > 0 && settingsQuery.data && (
+            {nav.gt(0) && settingsQuery.data && (
               <div className="p-3 bg-primary/5 rounded-lg border border-primary/20">
                 <div className="text-sm text-foreground">
                   {t('settings.currentRValue')}: <span>{formatCurrency(rValue, settingsQuery.data.currency)}</span>

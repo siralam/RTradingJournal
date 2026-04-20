@@ -1,16 +1,35 @@
 import { RecurringFXConversion } from '../../types'
 import { apiClient } from './client'
+import {
+  WireRecurringFXConversion,
+  parseRecurringFXConversion,
+  serializeRecurringFXConversionInput,
+} from './parsers'
 
-export function getRecurringFXConversions(): Promise<RecurringFXConversion[]> {
-  return apiClient('/recurring-fx-conversions')
+export async function getRecurringFXConversions(): Promise<RecurringFXConversion[]> {
+  const raw = await apiClient<WireRecurringFXConversion[]>('/recurring-fx-conversions')
+  return raw.map(parseRecurringFXConversion)
 }
 
-export function addRecurringFXConversion(recurring: any): Promise<any> {
-  return apiClient('/recurring-fx-conversions', { method: 'POST', body: recurring })
+export async function addRecurringFXConversion(
+  recurring: Parameters<typeof serializeRecurringFXConversionInput>[0]
+): Promise<RecurringFXConversion> {
+  const raw = await apiClient<WireRecurringFXConversion>('/recurring-fx-conversions', {
+    method: 'POST',
+    body: serializeRecurringFXConversionInput(recurring),
+  })
+  return parseRecurringFXConversion(raw)
 }
 
-export function updateRecurringFXConversion(id: string, recurring: any): Promise<any> {
-  return apiClient(`/recurring-fx-conversions/${id}`, { method: 'PUT', body: recurring })
+export async function updateRecurringFXConversion(
+  id: string,
+  recurring: Parameters<typeof serializeRecurringFXConversionInput>[0]
+): Promise<RecurringFXConversion> {
+  const raw = await apiClient<WireRecurringFXConversion>(`/recurring-fx-conversions/${id}`, {
+    method: 'PUT',
+    body: serializeRecurringFXConversionInput(recurring),
+  })
+  return parseRecurringFXConversion(raw)
 }
 
 export function deleteRecurringFXConversion(id: string): Promise<any> {

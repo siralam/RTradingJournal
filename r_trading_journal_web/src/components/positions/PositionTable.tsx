@@ -88,7 +88,7 @@ export function PositionTable({
                 <TableCell className="text-right">{formatNumberClean(position.units)}</TableCell>
                 <TableCell className="text-right">{formatNumberClean(position.currentPrice)}</TableCell>
                 <TableCell className="text-right">
-                  <span className={position.totalPnl >= 0 ? 'text-green-600' : 'text-red-600'}>
+                  <span className={position.totalPnl.gte(0) ? 'text-green-600' : 'text-red-600'}>
                     {formatNumberClean(position.totalPnl)}
                   </span>
                 </TableCell>
