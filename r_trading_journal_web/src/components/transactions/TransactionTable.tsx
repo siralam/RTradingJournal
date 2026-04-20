@@ -49,106 +49,89 @@ export function TransactionTable({
             <TableHead className="text-right pr-6">{t('common.actions')}</TableHead>
           </TableRow>
         </TableHeader>
-        <TableBody>
-          {transactions.map((txn) => {
-            const position = positions.find(p => p.ticker === txn.ticker)
-            const hasTags = txn.tags && txn.tags.length > 0
-            const isSelected = selectedIds.has(txn.id)
+        {transactions.map((txn) => {
+          const position = positions.find(p => p.ticker === txn.ticker)
+          const hasTags = txn.tags && txn.tags.length > 0
+          const isSelected = selectedIds.has(txn.id)
+          const rowBg = isSelected ? 'bg-blue-50' : 'group-hover:bg-muted/50'
 
-            return (
-              <>
-                <TableRow
-                  key={txn.id}
-                  className={`${hasTags ? 'border-b-0' : ''} ${isSelected ? 'bg-blue-50' : ''} transition-colors`}
-                >
-                  <TableCell className="w-4 pl-6">
-                    <Checkbox
-                      checked={isSelected}
-                      onCheckedChange={(checked) => onToggleSelect(txn.id, !!checked)}
-                    />
-                  </TableCell>
-                  <TableCell>
+          return (
+            <TableBody key={txn.id} className="group border-b [&_tr]:border-0">
+              <TableRow className={`${rowBg} ${hasTags ? 'border-b-0' : ''} transition-colors`}>
+                <TableCell className="w-4 pl-6">
+                  <Checkbox
+                    checked={isSelected}
+                    onCheckedChange={(checked) => onToggleSelect(txn.id, !!checked)}
+                  />
+                </TableCell>
+                <TableCell>
+                  <div>
+                    <div>{new Date(txn.date).toLocaleDateString()}</div>
+                    <div className="text-xs text-gray-500">
+                      {new Date(txn.date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    </div>
+                  </div>
+                </TableCell>
+                <TableCell>
+                  <span className={
+                    txn.type === 'BUY' ? 'text-green-600 font-medium' :
+                    txn.type === 'SELL' ? 'text-red-600 font-medium' :
+                    txn.type === 'DIVIDEND' ? 'text-purple-600 font-medium' :
+                    txn.type === 'OTHERS' ? 'text-gray-600 font-medium' :
+                    ''
+                  }>
+                    {txn.type}
+                  </span>
+                </TableCell>
+                <TableCell>
+                  {txn.ticker ? (
                     <div>
-                      <div>{new Date(txn.date).toLocaleDateString()}</div>
-                      <div className="text-xs text-gray-500">
-                        {new Date(txn.date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                      </div>
+                      <div>{txn.ticker}</div>
+                      {position && (
+                        <div className="text-xs text-gray-500">
+                          {position.assetType}{!position.isOpen && ` • ${t('positions.closed')}`}
+                        </div>
+                      )}
                     </div>
-                  </TableCell>
-                  <TableCell>
-                    <span className={
-                      txn.type === 'BUY' ? 'text-green-600 font-medium' :
-                      txn.type === 'SELL' ? 'text-red-600 font-medium' :
-                      txn.type === 'DIVIDEND' ? 'text-purple-600 font-medium' :
-                      txn.type === 'OTHERS' ? 'text-gray-600 font-medium' :
-                      ''
-                    }>
-                      {txn.type}
-                    </span>
-                  </TableCell>
-                  <TableCell>
-                    {txn.ticker ? (
-                      <div>
-                        <div>{txn.ticker}</div>
-                        {position && (
-                          <div className="text-xs text-gray-500">
-                            {position.assetType}{!position.isOpen && ` • ${t('positions.closed')}`}
-                          </div>
-                        )}
-                      </div>
-                    ) : '-'}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    {txn.units ? formatNumberClean(txn.units) : '-'}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    {txn.price ? formatNumberClean(txn.price) : '-'}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    {txn.type === 'BUY' || txn.type === 'SELL'
-                      ? formatNumberClean((txn.units ?? ZERO).times(txn.price ?? ZERO))
-                      : txn.type === 'OTHERS' && txn.amount.lt(0)
-                      ? `(${formatNumberClean(txn.amount.abs())})`
-                      : formatNumberClean(txn.amount)}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    {formatNumberClean(txn.fees)}
-                  </TableCell>
-                  <TableCell className="text-right pr-6">
-                    <div className="flex gap-1 justify-end">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => onEdit(txn)}
-                      >
-                        <Pencil className="w-4 h-4" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => onDelete(txn.id)}
-                      >
-                        <Trash2 className="w-4 h-4 text-red-600" />
-                      </Button>
-                    </div>
+                  ) : '-'}
+                </TableCell>
+                <TableCell className="text-right">
+                  {txn.units ? formatNumberClean(txn.units) : '-'}
+                </TableCell>
+                <TableCell className="text-right">
+                  {txn.price ? formatNumberClean(txn.price) : '-'}
+                </TableCell>
+                <TableCell className="text-right">
+                  {txn.type === 'BUY' || txn.type === 'SELL'
+                    ? formatNumberClean((txn.units ?? ZERO).times(txn.price ?? ZERO))
+                    : txn.type === 'OTHERS' && txn.amount.lt(0)
+                    ? `(${formatNumberClean(txn.amount.abs())})`
+                    : formatNumberClean(txn.amount)}
+                </TableCell>
+                <TableCell className="text-right">
+                  {formatNumberClean(txn.fees)}
+                </TableCell>
+                <TableCell className="text-right pr-6">
+                  <div className="flex gap-1 justify-end">
+                    <Button variant="ghost" size="sm" onClick={() => onEdit(txn)}>
+                      <Pencil className="w-4 h-4" />
+                    </Button>
+                    <Button variant="ghost" size="sm" onClick={() => onDelete(txn.id)}>
+                      <Trash2 className="w-4 h-4 text-red-600" />
+                    </Button>
+                  </div>
+                </TableCell>
+              </TableRow>
+              {hasTags && (
+                <TableRow className={`${rowBg} transition-colors`}>
+                  <TableCell colSpan={9} className="pt-0 pb-2 pl-6 pr-6">
+                    <TagDisplay tags={tags} selectedTagIds={txn.tags!} maxVisible={10} size="sm" />
                   </TableCell>
                 </TableRow>
-                {hasTags && (
-                  <TableRow key={`${txn.id}-tags`} className="border-b">
-                    <TableCell colSpan={9} className="py-2 bg-gray-50/50 pl-6 pr-6">
-                      <TagDisplay
-                        tags={tags}
-                        selectedTagIds={txn.tags!}
-                        maxVisible={10}
-                        size="sm"
-                      />
-                    </TableCell>
-                  </TableRow>
-                )}
-              </>
-            )
-          })}
-        </TableBody>
+              )}
+            </TableBody>
+          )
+        })}
       </Table>
     </div>
   )
