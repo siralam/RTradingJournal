@@ -42,6 +42,32 @@ export function serializeDecimalOrNull(value: Decimal | null | undefined): strin
   return value ? serializeDecimal(value) : null
 }
 
+export type AbbreviateUnit = 'K' | 'M' | 'B' | 'T'
+
+const ABBREVIATE_UNITS_DESC: AbbreviateUnit[] = ['T', 'B', 'M', 'K']
+const ABBREVIATE_THRESHOLDS: Record<AbbreviateUnit, Decimal> = {
+  K: new Decimal('1e3'),
+  M: new Decimal('1e6'),
+  B: new Decimal('1e9'),
+  T: new Decimal('1e12'),
+}
+
+function abbreviateDecimal(
+  value: Decimal,
+  allowed: readonly AbbreviateUnit[]
+): { scaled: Decimal; unit: AbbreviateUnit } | null {
+  if (allowed.length === 0) return null
+  const abs = value.abs()
+  for (const unit of ABBREVIATE_UNITS_DESC) {
+    if (!allowed.includes(unit)) continue
+    const threshold = ABBREVIATE_THRESHOLDS[unit]
+    if (abs.gte(threshold)) {
+      return { scaled: value.div(threshold), unit }
+    }
+  }
+  return null
+}
+
 export interface FormatDecimalOptions {
   /** Minimum fraction digits (default 0) */
   minDp?: number
@@ -53,6 +79,11 @@ export interface FormatDecimalOptions {
   grouping?: boolean
   /** Prefix "+" for positive values (default false) */
   showPositiveSign?: boolean
+  /**
+   * Units to abbreviate with (e.g. ['K','M','B','T']). Default [] = no abbreviation.
+   * Picks the largest allowed unit whose threshold the absolute value meets.
+   */
+  abbreviate?: readonly AbbreviateUnit[]
 }
 
 /**
@@ -72,9 +103,12 @@ export function formatDecimal(
     rounding = Decimal.ROUND_HALF_UP,
     grouping = true,
     showPositiveSign = false,
+    abbreviate = [],
   } = options
 
-  const d = value instanceof Decimal ? value : new Decimal(value)
+  const input = value instanceof Decimal ? value : new Decimal(value)
+  const abbrev = abbreviateDecimal(input, abbreviate)
+  const d = abbrev ? abbrev.scaled : input
 
   // Round to maxDp first.
   const rounded = d.toDecimalPlaces(maxDp, rounding)
@@ -105,6 +139,10 @@ export function formatDecimal(
     const absInt = sign ? intPart.slice(1) : intPart
     const grouped = absInt.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
     formatted = fracPart ? `${sign}${grouped}.${fracPart}` : `${sign}${grouped}`
+  }
+
+  if (abbrev) {
+    formatted = `${formatted}${abbrev.unit}`
   }
 
   if (showPositiveSign && !rounded.isNegative() && !rounded.isZero()) {
