@@ -130,18 +130,13 @@ r_trading_journal/          ← you are here (parent workspace)
 
 This section marks some TODO items here so that we won't forget in the future when trying to improve the codebase. The items should be sorted by priority: P1 (important, should be done before releasing to public), P2 (better do asap after releasing to public), P3 (nice to have).
 
-### P1 — Cover critical web utilities with unit tests
+### P2 — Rename `units` → `quantity` end-to-end
 
-**Context**: Vitest + React Testing Library infrastructure is now set up in `r_trading_journal_web/` (config in `vite.config.ts` `test` block, setup in `src/setupTests.ts`, scripts `npm test` / `npm run test:watch`, convention: co-located `*.test.ts(x)` next to source). No tests have been written yet. Pure utility functions (FX-aware NAV/TWRR/R-unit math in `src/utils/calculations.ts`, language resolution in `src/utils/language.ts` and `src/i18n/index.ts`, API helpers in `src/utils/api/`) are tested only manually, so silent regressions in currency or portfolio math are likely during refactors.
+**Context**: The Prisma column `Transaction.units`, its parallel DTO fields, and the web domain type field all use `units`. The codebase handles stocks + crypto (not mutual funds), for which `quantity` is the more universal and self-documenting term. `units` has no domain justification here — the name is a legacy choice, not a deliberate finance convention.
 
-**Suggested approach**: Start with:
-- `src/utils/decimal.ts` — `parseDecimal` / `parseDecimalOrZero` / `serializeDecimal` / `formatDecimal` / `formatCurrency` / `formatPercent`. Cover: null/undefined/empty → null-or-'--', trailing-zero stripping behaviour at `maxDp` vs `minDp`, thousands grouping with negatives, `showPositiveSign` interaction with zero, `formatCurrency` symbol placement for negative amounts, invalid input (e.g. `"abc"`, `"1e5"` — should warn and return null, not throw). These power every money display in the app.
-- `src/utils/api/parsers.ts` — wire→domain parsers (`parseTransaction`, `parseCashflow`, etc.) correctly inflate string fields to `Decimal` and leave other fields untouched; serializers emit canonical decimal strings (no scientific notation) and preserve `null` semantics for nullable fields (`initialStopLoss`, transaction `units`/`price`).
-- `src/components/ui/decimal-input.tsx` — typing sequences (`"10."` trailing dot preserved in text but emits `Decimal(10)`), paste with grouping (`"1,234.56"` → `Decimal(1234.56)`), whitespace stripping, sign toggle with `allowNegative`, blur canonicalisation, parent-driven value reset doesn't clobber in-progress text (the `lastEmittedRef` feedback-loop guard).
-- `src/utils/calculations.ts` — NAV, TWRR, R-unit, and per-position P&L paths, including multi-currency aggregation with injected FX rates (the invariants from cross-cutting convention #10).
-- `src/i18n/resolveBrowserLanguage` — exact match, prefix match (`en-US` → `en`), missing `navigator.languages`, unsupported locale → fallback `en`.
-- `src/utils/language/applyLanguagePreference` — `null` clears `rtj.preferredLanguage` and applies browser default; string value writes the key and calls `i18n.changeLanguage`.
-Further tests (hooks, integration) are nice-to-haves once the infra exists. The decimal/parsers/DecimalInput trio is the top priority — they are the full monetary boundary of the app and a silent bug there corrupts money without surfacing an error.
+**Scope**: Prisma schema column rename + migration; backend DTOs (`CreateTransactionDto`, `UpdateTransactionDto`, `TransactionResponseDto`); service/repository code; Swagger / OpenAPI annotations; web `WireTransaction` + `Transaction` types in `src/types/index.ts`; `api/parsers.ts` wire<->domain mapping; all consumers (`calculations.ts`, transaction form components, table columns); i18n keys in `en.json` and `zh-TW.json` if any reference `units`; test fixtures and assertions. Ensure the wire format changes atomically — a single deploy that updates both backend and frontend at the cutover.
+
+**Suggested approach**: One PR per submodule + a root pointer bump. Backend PR first (Prisma migration + DTO rename with a temporary alias for the old field name for one release if needed for safety), then web PR consuming the new wire field. Or do both in a single session with a hard cutover if migration windows are flexible.
 
 ### P2 — Set up CI pipeline
 
