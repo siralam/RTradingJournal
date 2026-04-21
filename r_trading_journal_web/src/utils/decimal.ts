@@ -13,9 +13,17 @@ export type DecimalLike = Decimal | string | number
  * Parse a wire-format decimal (string, or legacy number) into a Decimal.
  * Null/undefined/empty → null.
  */
+const SCIENTIFIC_NOTATION = /[eE]/
+
 export function parseDecimal(value: DecimalLike | null | undefined): Decimal | null {
   if (value === null || value === undefined || value === '') return null
   if (value instanceof Decimal) return value
+  // Reject scientific notation (e.g. "1e5", "1.5E-3") — the wire contract is
+  // plain fixed-notation decimal strings only.
+  if (typeof value === 'string' && SCIENTIFIC_NOTATION.test(value)) {
+    console.warn('[parseDecimal] rejected scientific notation input', value)
+    return null
+  }
   try {
     return new Decimal(value)
   } catch (err) {

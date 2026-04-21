@@ -176,7 +176,7 @@ const toWireDecimal = (v: DecimalInput | null | undefined): string | null => {
 }
 
 export const serializeTransactionInput = (
-  t: Partial<Omit<Transaction, 'id' | 'createdAt'>> & { units?: DecimalInput | null; price?: DecimalInput | null; fees?: DecimalInput; amount?: DecimalInput }
+  t: Partial<Omit<Transaction, 'id' | 'createdAt' | 'units' | 'price' | 'fees' | 'amount'>> & { units?: DecimalInput | null; price?: DecimalInput | null; fees?: DecimalInput; amount?: DecimalInput }
 ): any => {
   const body: any = { ...t }
   if ('units' in t) body.units = toWireDecimal(t.units)
@@ -187,7 +187,7 @@ export const serializeTransactionInput = (
 }
 
 export const serializeCashflowInput = (
-  c: Partial<Omit<Cashflow, 'id' | 'createdAt'>> & { amount?: DecimalInput }
+  c: Partial<Omit<Cashflow, 'id' | 'createdAt' | 'amount'>> & { amount?: DecimalInput }
 ): any => {
   const body: any = { ...c }
   if ('amount' in c) body.amount = toWireDecimal(c.amount)
@@ -195,7 +195,7 @@ export const serializeCashflowInput = (
 }
 
 export const serializeRecurringCashflowInput = (
-  c: Partial<Omit<RecurringCashflow, 'id' | 'createdAt'>> & { amount?: DecimalInput }
+  c: Partial<Omit<RecurringCashflow, 'id' | 'createdAt' | 'amount'>> & { amount?: DecimalInput }
 ): any => {
   const body: any = { ...c }
   if ('amount' in c) body.amount = toWireDecimal(c.amount)
@@ -203,7 +203,7 @@ export const serializeRecurringCashflowInput = (
 }
 
 export const serializeFXConversionInput = (
-  f: Partial<Omit<FXConversion, 'id' | 'createdAt'>> & { fromAmount?: DecimalInput; toAmount?: DecimalInput; transactionCost?: DecimalInput }
+  f: Partial<Omit<FXConversion, 'id' | 'createdAt' | 'fromAmount' | 'toAmount' | 'transactionCost'>> & { fromAmount?: DecimalInput; toAmount?: DecimalInput; transactionCost?: DecimalInput }
 ): any => {
   const body: any = { ...f }
   if ('fromAmount' in f) body.fromAmount = toWireDecimal(f.fromAmount)
@@ -213,7 +213,7 @@ export const serializeFXConversionInput = (
 }
 
 export const serializeRecurringFXConversionInput = (
-  f: Partial<Omit<RecurringFXConversion, 'id' | 'createdAt'>> & { fromAmount?: DecimalInput; toAmount?: DecimalInput; transactionCost?: DecimalInput }
+  f: Partial<Omit<RecurringFXConversion, 'id' | 'createdAt' | 'fromAmount' | 'toAmount' | 'transactionCost'>> & { fromAmount?: DecimalInput; toAmount?: DecimalInput; transactionCost?: DecimalInput }
 ): any => {
   const body: any = { ...f }
   if ('fromAmount' in f) body.fromAmount = toWireDecimal(f.fromAmount)
@@ -223,7 +223,7 @@ export const serializeRecurringFXConversionInput = (
 }
 
 export const serializeUserSettingsInput = (
-  s: Partial<UserSettings> & { rPercentage?: DecimalInput }
+  s: Partial<Omit<UserSettings, 'rPercentage'>> & { rPercentage?: DecimalInput }
 ): any => {
   const body: any = { ...s }
   if ('rPercentage' in s) body.rPercentage = toWireDecimal(s.rPercentage)
@@ -231,7 +231,7 @@ export const serializeUserSettingsInput = (
 }
 
 export const serializePositionInput = (
-  p: Partial<PositionRecord> & { initialStopLoss?: DecimalInput | null; currentStopLoss?: DecimalInput | null }
+  p: Partial<Omit<PositionRecord, 'initialStopLoss' | 'currentStopLoss'>> & { initialStopLoss?: DecimalInput | null; currentStopLoss?: DecimalInput | null }
 ): any => {
   const body: any = { ...p }
   if ('initialStopLoss' in p) body.initialStopLoss = serializeDecimalOrNull(parseDecimal(p.initialStopLoss))

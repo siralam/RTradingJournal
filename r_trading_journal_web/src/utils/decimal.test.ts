@@ -6,6 +6,7 @@ import {
   serializeDecimalOrNull,
   formatDecimal,
   formatCurrency,
+  formatPercent,
   Decimal,
 } from './decimal';
 
@@ -23,6 +24,13 @@ describe('parseDecimal', () => {
   it('returns null (and does not throw) for invalid input', () => {
     expect(parseDecimal('abc')).toBeNull();
     expect(parseDecimal('1.2.3')).toBeNull();
+  });
+
+  it('rejects scientific notation (wire contract: plain fixed-notation only)', () => {
+    expect(parseDecimal('1e5')).toBeNull();
+    expect(parseDecimal('1E5')).toBeNull();
+    expect(parseDecimal('1.5e-3')).toBeNull();
+    expect(parseDecimal('1.5E-3')).toBeNull();
   });
 
   it('passes through an existing Decimal instance (identity)', () => {
@@ -282,5 +290,41 @@ describe('formatCurrency', () => {
     expect(
       formatCurrency(-1_500_000, 'USD', { abbreviate: ['M'], minDp: 1, maxDp: 1 })
     ).toBe('-$1.5M');
+  });
+});
+
+// ───────────────────────────────────────────────────────────────
+// formatPercent
+// ───────────────────────────────────────────────────────────────
+
+describe('formatPercent', () => {
+  it("returns '--' for null / undefined", () => {
+    expect(formatPercent(null)).toBe('--');
+    expect(formatPercent(undefined)).toBe('--');
+  });
+
+  it('defaults to minDp=2, maxDp=2, showPositiveSign=true', () => {
+    expect(formatPercent('12.34')).toBe('+12.34%');
+    expect(formatPercent('5')).toBe('+5.00%');
+  });
+
+  it('rounds to 2dp by default', () => {
+    expect(formatPercent('12.3456')).toBe('+12.35%');
+  });
+
+  it('omits + for zero', () => {
+    expect(formatPercent('0')).toBe('0.00%');
+  });
+
+  it('formats negatives with a minus (no + prefix)', () => {
+    expect(formatPercent('-5')).toBe('-5.00%');
+  });
+
+  it('honours explicit showPositiveSign=false', () => {
+    expect(formatPercent('12.34', { showPositiveSign: false })).toBe('12.34%');
+  });
+
+  it('honours explicit maxDp override', () => {
+    expect(formatPercent('12.3456', { minDp: 4, maxDp: 4 })).toBe('+12.3456%');
   });
 });

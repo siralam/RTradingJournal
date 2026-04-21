@@ -9,16 +9,21 @@ export interface DecimalInputProps
   allowNegative?: boolean
 }
 
-// Characters users can type: digits, dot (decimal), comma (grouping — stripped before parse),
-// whitespace (stripped), and optionally a leading minus.
-const POSITIVE_INPUT_PATTERN = /^[\d.,\s]*$/
-const SIGNED_INPUT_PATTERN = /^-?[\d.,\s]*$/
-// After stripping grouping/whitespace, the remaining numeric string must match this.
+// Characters users can type: digits, dot (decimal), comma (grouping — stripped immediately),
+// and optionally a leading minus. Whitespace is stripped immediately on entry so it never
+// shows in the displayed text.
+const POSITIVE_INPUT_PATTERN = /^[\d.,]*$/
+const SIGNED_INPUT_PATTERN = /^-?[\d.,]*$/
+// After stripping grouping, the remaining numeric string must match this.
 const POSITIVE_NUMERIC_PATTERN = /^\d*\.?\d*$/
 const SIGNED_NUMERIC_PATTERN = /^-?\d*\.?\d*$/
 
 function stripGrouping(s: string): string {
-  return s.replace(/[,\s]/g, '')
+  return s.replace(/,/g, '')
+}
+
+function stripWhitespace(s: string): string {
+  return s.replace(/\s/g, '')
 }
 
 function DecimalInput({
@@ -42,14 +47,15 @@ function DecimalInput({
   }, [value])
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const next = e.target.value
+    // Strip whitespace immediately so it never appears in the displayed text.
+    const next = stripWhitespace(e.target.value)
     // Reject any character outside the allowed input set — prevents letters, symbols,
     // multiple minus signs, etc. Intermediate typing states (empty, lone '-' or '.') pass.
     if (!inputPattern.test(next)) return
 
     const stripped = stripGrouping(next)
-    // After stripping grouping/whitespace, ensure we still have a shape that could
-    // become a valid number (or an intermediate state like "", "-", ".").
+    // After stripping grouping, ensure we still have a shape that could become a
+    // valid number (or an intermediate state like "", "-", ".").
     if (stripped !== '' && stripped !== '-' && stripped !== '.' && !numericPattern.test(stripped)) return
 
     setText(next)
@@ -68,7 +74,7 @@ function DecimalInput({
         lastEmittedRef.current = canonical
       }
     } else if (stripped === '' && text !== '') {
-      // User had only whitespace/commas — treat as cleared.
+      // User had only commas — treat as cleared.
       setText('')
       lastEmittedRef.current = ''
       onChange(null, '')

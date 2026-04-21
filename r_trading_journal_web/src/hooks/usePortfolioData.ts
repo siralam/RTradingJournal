@@ -114,11 +114,15 @@ export function usePortfolioData(isAuthenticated: boolean) {
     }
 
     try {
-      const filteredTransactions = filterTransactionsByDate(transactions, dateFilter)
+      // Calc layer expects transactions sorted by date ascending.
+      const sortedTransactions = [...transactions].sort(
+        (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
+      )
+      const filteredTransactions = filterTransactionsByDate(sortedTransactions, dateFilter)
 
       // First pass: calculate positions without NAV (to determine market exposure)
       const calculatedPositions = calculatePositions(
-        transactions, currentPrices, positionTags, positionMetadata,
+        sortedTransactions, currentPrices, positionTags, positionMetadata,
         settings.rPercentage, ZERO, fxRates
       )
 
@@ -130,7 +134,7 @@ export function usePortfolioData(isAuthenticated: boolean) {
 
       // Second pass: recalculate positions with correct NAV for %NAV and R metrics
       const finalPositions = calculatePositions(
-        transactions, currentPrices, positionTags, positionMetadata,
+        sortedTransactions, currentPrices, positionTags, positionMetadata,
         settings.rPercentage, calculatedMetrics.nav, fxRates
       )
 
