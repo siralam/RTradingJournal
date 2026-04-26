@@ -121,11 +121,6 @@ export function DialogProvider({ children }: { children: ReactNode }) {
     setIsOpen(false);
   };
 
-  const handleCancel = () => {
-    if (resolver) resolver(false);
-    setIsOpen(false);
-  };
-
   const handleOpenChange = (open: boolean) => {
     if (!open && resolver) {
       resolver(false);

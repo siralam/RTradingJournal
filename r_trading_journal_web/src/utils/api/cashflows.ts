@@ -43,10 +43,10 @@ export async function updateCashflow(
   return parseCashflow(raw);
 }
 
-export function deleteCashflow(id: string): Promise<any> {
+export function deleteCashflow(id: string): Promise<unknown> {
   return apiClient(`/cashflows/${id}`, { method: 'DELETE' });
 }
 
-export function bulkDeleteCashflows(ids: string[]): Promise<any> {
+export function bulkDeleteCashflows(ids: string[]): Promise<unknown> {
   return apiClient('/cashflows/bulk-delete', { method: 'POST', body: { ids } });
 }

@@ -109,19 +109,15 @@ export function ConfirmDialog({
 export function useConfirmDialog() {
   return {
     // Simple alert
-    alert: (message: string, title?: string) => {
-      return new Promise<void>((resolve) => {
-        const handleClose = () => {
-          resolve();
-        };
-        // This needs to be rendered in the component tree
-        // We'll use a different approach with context
+    alert: (_message: string, _title?: string) => {
+      return new Promise<void>((_resolve) => {
+        // Placeholder — actual rendering happens via DialogProvider context
       });
     },
     // Confirmation dialog
-    confirm: (message: string, title?: string) => {
-      return new Promise<boolean>((resolve) => {
-        // Similar approach needed
+    confirm: (_message: string, _title?: string) => {
+      return new Promise<boolean>((_resolve) => {
+        // Placeholder — actual rendering happens via DialogProvider context
       });
     },
   };

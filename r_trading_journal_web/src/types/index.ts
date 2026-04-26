@@ -154,12 +154,19 @@ export interface Position extends PositionRecord {
 
 // Legacy - kept for backward compatibility
 export interface PositionMetadata {
+  id?: string;
   initialStopLoss?: Decimal | null;
   currentStopLoss?: Decimal | null;
   exchange?: string;
   currency?: string;
   entryDateTime?: string;
+  entryDate?: string;
+  exitDate?: string | null;
   remarks?: string;
+  coinGeckoId?: string | null;
+  exchangeId?: string | null;
+  finnhubSymbolId?: string | null;
+  createdAt?: string;
 }
 
 export interface PortfolioMetrics {

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Tag } from '../../types';
+import { RecurringCashflow, Tag } from '../../types';
 import { Decimal } from '../../utils/decimal';
 import {
   useAddRecurringCashflow,
@@ -34,7 +34,7 @@ import { Checkbox } from '../ui/checkbox';
 interface RecurringCashflowFormDialogProps {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
-  editingRecurring: any | null;
+  editingRecurring: RecurringCashflow | null;
   tags: Tag[];
   currency: string;
 }
@@ -188,7 +188,7 @@ export function RecurringCashflowFormDialog({
               <Label htmlFor="type">{t('common.type')}</Label>
               <Select
                 value={type}
-                onValueChange={(value: any) => setType(value)}
+                onValueChange={(value) => setType(value as typeof type)}
               >
                 <SelectTrigger id="type">
                   <SelectValue />
@@ -226,7 +226,9 @@ export function RecurringCashflowFormDialog({
               <Label htmlFor="frequency">{t('recurring.frequency')}</Label>
               <Select
                 value={frequency}
-                onValueChange={(value: any) => setFrequency(value)}
+                onValueChange={(value) =>
+                  setFrequency(value as typeof frequency)
+                }
               >
                 <SelectTrigger id="frequency">
                   <SelectValue />
@@ -293,7 +295,7 @@ export function RecurringCashflowFormDialog({
             <Label>{t('recurring.endCondition')}</Label>
             <Select
               value={endType}
-              onValueChange={(value: any) => setEndType(value)}
+              onValueChange={(value) => setEndType(value as typeof endType)}
             >
               <SelectTrigger>
                 <SelectValue />

@@ -197,8 +197,8 @@ export const serializeTransactionInput = (
     fees?: DecimalInput;
     amount?: DecimalInput;
   },
-): any => {
-  const body: any = { ...t };
+): Record<string, unknown> => {
+  const body: Record<string, unknown> = { ...t };
   if ('quantity' in t) body.quantity = toWireDecimal(t.quantity);
   if ('price' in t) body.price = toWireDecimal(t.price);
   if ('fees' in t) body.fees = toWireDecimal(t.fees);
@@ -210,8 +210,8 @@ export const serializeCashflowInput = (
   c: Partial<Omit<Cashflow, 'id' | 'createdAt' | 'amount'>> & {
     amount?: DecimalInput;
   },
-): any => {
-  const body: any = { ...c };
+): Record<string, unknown> => {
+  const body: Record<string, unknown> = { ...c };
   if ('amount' in c) body.amount = toWireDecimal(c.amount);
   return body;
 };
@@ -220,8 +220,8 @@ export const serializeRecurringCashflowInput = (
   c: Partial<Omit<RecurringCashflow, 'id' | 'createdAt' | 'amount'>> & {
     amount?: DecimalInput;
   },
-): any => {
-  const body: any = { ...c };
+): Record<string, unknown> => {
+  const body: Record<string, unknown> = { ...c };
   if ('amount' in c) body.amount = toWireDecimal(c.amount);
   return body;
 };
@@ -237,8 +237,8 @@ export const serializeFXConversionInput = (
     toAmount?: DecimalInput;
     transactionCost?: DecimalInput;
   },
-): any => {
-  const body: any = { ...f };
+): Record<string, unknown> => {
+  const body: Record<string, unknown> = { ...f };
   if ('fromAmount' in f) body.fromAmount = toWireDecimal(f.fromAmount);
   if ('toAmount' in f) body.toAmount = toWireDecimal(f.toAmount);
   if ('transactionCost' in f)
@@ -257,8 +257,8 @@ export const serializeRecurringFXConversionInput = (
     toAmount?: DecimalInput;
     transactionCost?: DecimalInput;
   },
-): any => {
-  const body: any = { ...f };
+): Record<string, unknown> => {
+  const body: Record<string, unknown> = { ...f };
   if ('fromAmount' in f) body.fromAmount = toWireDecimal(f.fromAmount);
   if ('toAmount' in f) body.toAmount = toWireDecimal(f.toAmount);
   if ('transactionCost' in f)
@@ -270,8 +270,8 @@ export const serializeUserSettingsInput = (
   s: Partial<Omit<UserSettings, 'rPercentage'>> & {
     rPercentage?: DecimalInput;
   },
-): any => {
-  const body: any = { ...s };
+): Record<string, unknown> => {
+  const body: Record<string, unknown> = { ...s };
   if ('rPercentage' in s) body.rPercentage = toWireDecimal(s.rPercentage);
   return body;
 };
@@ -281,8 +281,8 @@ export const serializePositionInput = (
     initialStopLoss?: DecimalInput | null;
     currentStopLoss?: DecimalInput | null;
   },
-): any => {
-  const body: any = { ...p };
+): Record<string, unknown> => {
+  const body: Record<string, unknown> = { ...p };
   if ('initialStopLoss' in p)
     body.initialStopLoss = serializeDecimalOrNull(
       parseDecimal(p.initialStopLoss),

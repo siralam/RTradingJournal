@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Position, PortfolioMetrics, DateFilter, Tag } from '../types';
 import { formatCurrency, formatPercent } from '../utils/calculations';
@@ -11,15 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from './ui/select';
-import { Button } from './ui/button';
-import {
-  TrendingUp,
-  TrendingDown,
-  DollarSign,
-  PieChart,
-  Wallet,
-  Filter,
-} from 'lucide-react';
+import { TrendingUp, TrendingDown, DollarSign, PieChart, Wallet } from 'lucide-react';
 import {
   LineChart,
   Line,
@@ -33,7 +25,6 @@ import {
   Pie,
   Cell,
 } from 'recharts';
-import { Badge } from './ui/badge';
 import { TagFilter } from './TagFilter';
 import { DashboardShimmer } from './LoadingShimmers';
 import { EmptyState } from './EmptyState';
@@ -59,16 +50,6 @@ const BENCHMARK_OPTIONS = [
   { value: 'DIA', labelKey: 'benchmark.dowJones' },
 ];
 
-const COLORS = [
-  '#3b82f6',
-  '#8b5cf6',
-  '#ec4899',
-  '#f59e0b',
-  '#10b981',
-  '#06b6d4',
-  '#6366f1',
-];
-
 export function Dashboard({
   metrics,
   positions,
@@ -80,7 +61,7 @@ export function Dashboard({
   onToggleTagFilter,
   onClearTagFilters,
   isLoading,
-  onAddPosition,
+  onAddPosition: _onAddPosition,
   fxRatesMissing = false,
 }: DashboardProps) {
   const { t } = useTranslation();
@@ -322,7 +303,9 @@ export function Dashboard({
               <CartesianGrid strokeDasharray="3 3" />
               <XAxis dataKey="date" />
               <YAxis tickFormatter={(value) => `${value}%`} />
-              <Tooltip formatter={(value: any) => `${value.toFixed(2)}%`} />
+              <Tooltip
+                formatter={(value: number) => `${value.toFixed(2)}%`}
+              />
               <Legend />
               <Line
                 type="monotone"
@@ -373,7 +356,7 @@ export function Dashboard({
                       ))}
                     </Pie>
                     <Tooltip
-                      formatter={(value: any) =>
+                      formatter={(value: number) =>
                         formatCurrency(value, currency)
                       }
                     />

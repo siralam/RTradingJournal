@@ -42,10 +42,10 @@ export async function updateRecurringFXConversion(
   return parseRecurringFXConversion(raw);
 }
 
-export function deleteRecurringFXConversion(id: string): Promise<any> {
+export function deleteRecurringFXConversion(id: string): Promise<unknown> {
   return apiClient(`/recurring-fx-conversions/${id}`, { method: 'DELETE' });
 }
 
-export function regenerateRecurringFXConversions(): Promise<any> {
+export function regenerateRecurringFXConversions(): Promise<unknown> {
   return apiClient('/recurring-fx-conversions/regenerate', { method: 'POST' });
 }

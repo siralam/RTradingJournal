@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Tag } from '../../types';
+import { RecurringFXConversion, Tag } from '../../types';
 import { Decimal, ZERO } from '../../utils/decimal';
 import {
   useAddRecurringFXConversion,
@@ -34,7 +34,7 @@ import { ArrowRightLeft } from 'lucide-react';
 interface RecurringFXConversionFormDialogProps {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
-  editingRecurring: any | null;
+  editingRecurring: RecurringFXConversion | null;
   tags: Tag[];
   currency: string;
 }
@@ -296,7 +296,9 @@ export function RecurringFXConversionFormDialog({
               <Label htmlFor="rec-frequency">{t('recurring.frequency')}</Label>
               <Select
                 value={frequency}
-                onValueChange={(value: any) => setFrequency(value)}
+                onValueChange={(value) =>
+                  setFrequency(value as typeof frequency)
+                }
               >
                 <SelectTrigger id="rec-frequency">
                   <SelectValue />
@@ -333,7 +335,7 @@ export function RecurringFXConversionFormDialog({
             <Label htmlFor="rec-endType">{t('recurring.endCondition')}</Label>
             <Select
               value={endType}
-              onValueChange={(value: any) => setEndType(value)}
+              onValueChange={(value) => setEndType(value as typeof endType)}
             >
               <SelectTrigger id="rec-endType">
                 <SelectValue />

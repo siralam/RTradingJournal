@@ -1,6 +1,12 @@
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Position, Tag, Transaction } from '../../types';
+import {
+  Position,
+  PositionMetadata,
+  PositionRecord,
+  Tag,
+  Transaction,
+} from '../../types';
 import { Decimal } from '../../utils/decimal';
 import { useBulkDeletePositions, useDeletePosition } from '../../hooks';
 import { useDialog } from '../DialogProvider';
@@ -35,8 +41,8 @@ interface PositionListProps {
   currency: string;
   rPercentage: Decimal;
   nav: Decimal;
-  positionRecords: any[];
-  positionMetadata: Record<string, any>;
+  positionRecords: PositionRecord[];
+  positionMetadata: Record<string, PositionMetadata>;
   transactions: Transaction[];
   openAddDialog?: boolean;
   onAddDialogClose?: () => void;
@@ -49,7 +55,7 @@ export function PositionList({
   tags,
   currency,
   rPercentage,
-  nav,
+  nav: _nav,
   positionRecords,
   positionMetadata,
   transactions,
@@ -92,7 +98,7 @@ export function PositionList({
   }, [isAddDialogOpen, onAddDialogClose]);
 
   const getPositionRecord = (ticker: string) =>
-    positionRecords.find((p: any) => p.ticker === ticker);
+    positionRecords.find((p) => p.ticker === ticker);
 
   const getEntryDateTime = (ticker: string): Date | null => {
     const metadata = positionMetadata[ticker];
@@ -237,9 +243,9 @@ export function PositionList({
     }
   };
 
-  const editMetadata = editingPosition
-    ? positionMetadata[editingPosition.ticker]
-    : null;
+  const editMetadata: PositionMetadata = editingPosition
+    ? (positionMetadata[editingPosition.ticker] ?? {})
+    : {};
   const editRecordId = editingPosition
     ? getPositionRecord(editingPosition.ticker)?.id
     : undefined;
@@ -250,11 +256,11 @@ export function PositionList({
     ? getEntryDateTime(editingPosition.ticker)
     : null;
 
-  const viewMetadata = viewingPosition
-    ? positionMetadata[viewingPosition.ticker]
-    : null;
+  const viewMetadata: PositionMetadata = viewingPosition
+    ? (positionMetadata[viewingPosition.ticker] ?? {})
+    : {};
   const viewRecord = viewingPosition
-    ? getPositionRecord(viewingPosition.ticker)
+    ? (getPositionRecord(viewingPosition.ticker) ?? null)
     : null;
   const viewTransactionCount = viewingPosition
     ? transactions.filter((t) => t.ticker === viewingPosition.ticker).length

@@ -19,7 +19,8 @@ export function useRecurringCashflows(enabled = true) {
 export function useAddRecurringCashflow() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (recurring: any) => addRecurringCashflow(recurring),
+    mutationFn: (recurring: Parameters<typeof addRecurringCashflow>[0]) =>
+      addRecurringCashflow(recurring),
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({
         queryKey: queryKeys.recurringCashflows.all,
@@ -35,8 +36,13 @@ export function useAddRecurringCashflow() {
 export function useUpdateRecurringCashflow() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, data }: { id: string; data: any }) =>
-      updateRecurringCashflow(id, data),
+    mutationFn: ({
+      id,
+      data,
+    }: {
+      id: string;
+      data: Parameters<typeof updateRecurringCashflow>[1];
+    }) => updateRecurringCashflow(id, data),
     onSuccess: () => {
       queryClient.invalidateQueries({
         queryKey: queryKeys.recurringCashflows.all,

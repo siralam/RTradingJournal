@@ -30,7 +30,9 @@ export async function getPositionsPaginated(
   return { ...result, data: result.data.map(parsePositionRecord) };
 }
 
-export async function createPosition(position: any): Promise<PositionRecord> {
+export async function createPosition(
+  position: Parameters<typeof serializePositionInput>[0],
+): Promise<PositionRecord> {
   const raw = await apiClient<WirePositionRecord>('/positions', {
     method: 'POST',
     body: serializePositionInput(position),
@@ -40,7 +42,7 @@ export async function createPosition(position: any): Promise<PositionRecord> {
 
 export async function updatePosition(
   id: string,
-  data: any,
+  data: Parameters<typeof serializePositionInput>[0],
 ): Promise<PositionRecord> {
   const raw = await apiClient<WirePositionRecord>(`/positions/${id}`, {
     method: 'PUT',
@@ -53,6 +55,6 @@ export function deletePosition(id: string): Promise<void> {
   return apiClient(`/positions/${id}`, { method: 'DELETE' });
 }
 
-export function bulkDeletePositions(ids: string[]): Promise<any> {
+export function bulkDeletePositions(ids: string[]): Promise<unknown> {
   return apiClient('/positions/bulk-delete', { method: 'POST', body: { ids } });
 }

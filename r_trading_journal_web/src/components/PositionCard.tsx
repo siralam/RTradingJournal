@@ -21,7 +21,7 @@ interface PositionCardProps {
 export const PositionCard = memo(function PositionCard({
   position,
   tags,
-  currency,
+  currency: _currency,
   positionCurrency,
   entryDate,
   onView,

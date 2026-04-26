@@ -55,7 +55,7 @@ export function deleteTransaction(id: string): Promise<void> {
   return apiClient(`/transactions/${id}`, { method: 'DELETE' });
 }
 
-export function bulkDeleteTransactions(ids: string[]): Promise<any> {
+export function bulkDeleteTransactions(ids: string[]): Promise<unknown> {
   return apiClient('/transactions/bulk-delete', {
     method: 'POST',
     body: { ids },

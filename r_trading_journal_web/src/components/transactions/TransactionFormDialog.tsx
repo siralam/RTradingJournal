@@ -127,7 +127,9 @@ export function TransactionFormDialog({
       const position = positions.find((p) => p.ticker === selectedPosition);
       if (!position) throw new Error('Selected position not found');
 
-      const transactionData: any = {
+      const transactionData: Parameters<
+        typeof addMutation.mutateAsync
+      >[0] = {
         positionId: position.id,
         type,
         ticker: position.ticker,
@@ -136,15 +138,15 @@ export function TransactionFormDialog({
         fees: type === 'DIVIDEND' || type === 'OTHERS' ? ZERO : (fees ?? ZERO),
         remarks: remarks || undefined,
         tags: selectedTags,
+        quantity: ZERO,
+        price: ZERO,
+        amount: ZERO,
       };
 
       if (type === 'BUY' || type === 'SELL') {
         transactionData.quantity = quantity!;
         transactionData.price = price!;
-        transactionData.amount = ZERO;
       } else if (type === 'DIVIDEND' || type === 'OTHERS') {
-        transactionData.quantity = ZERO;
-        transactionData.price = ZERO;
         transactionData.amount = price!;
       }
 

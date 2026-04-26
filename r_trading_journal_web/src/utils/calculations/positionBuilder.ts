@@ -1,5 +1,5 @@
 import { Decimal, HUNDRED, ZERO } from '../decimal';
-import { Position, Transaction } from '../../types';
+import { Position, PositionMetadata, Transaction } from '../../types';
 import {
   applyTransactionToPnl,
   derivePnl,
@@ -20,7 +20,7 @@ export interface BuildPositionsInput {
   transactions: Transaction[];
   currentPrices: Record<string, number | undefined>;
   positionTags: Record<string, string[]>;
-  positionMetadata: Record<string, any>;
+  positionMetadata: Record<string, PositionMetadata>;
   rPercentage: Decimal;
   nav: Decimal;
   fxRates?: Record<string, number>;
@@ -122,7 +122,7 @@ export const calculatePositions = (
   transactions: Transaction[],
   currentPrices: Record<string, number | undefined>,
   positionTags: Record<string, string[]>,
-  positionMetadata: Record<string, any>,
+  positionMetadata: Record<string, PositionMetadata>,
   rPercentage: Decimal,
   nav: Decimal,
   fxRates: Record<string, number> = {},

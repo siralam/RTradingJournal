@@ -22,7 +22,7 @@ export const TransactionCard = memo(function TransactionCard({
   transaction,
   position,
   tags,
-  currency,
+  currency: _currency,
   onEdit,
   onDelete,
 }: TransactionCardProps) {

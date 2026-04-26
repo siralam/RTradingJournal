@@ -47,11 +47,11 @@ export async function updateFXConversion(
   return parseFXConversion(raw);
 }
 
-export function deleteFXConversion(id: string): Promise<any> {
+export function deleteFXConversion(id: string): Promise<unknown> {
   return apiClient(`/fx-conversions/${id}`, { method: 'DELETE' });
 }
 
-export function bulkDeleteFXConversions(ids: string[]): Promise<any> {
+export function bulkDeleteFXConversions(ids: string[]): Promise<unknown> {
   return apiClient('/fx-conversions/bulk-delete', {
     method: 'POST',
     body: { ids },

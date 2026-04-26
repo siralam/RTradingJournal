@@ -52,9 +52,9 @@ export function LoginPage({ onLogin }: LoginPageProps) {
       } else {
         throw new Error(t('auth.noAccessToken'));
       }
-    } catch (err: any) {
+    } catch (err) {
       console.error('Sign in error:', err);
-      setError(err.message || t('auth.failedToSignIn'));
+      setError((err instanceof Error ? err.message : null) || t('auth.failedToSignIn'));
     } finally {
       setIsLoading(false);
     }
@@ -97,9 +97,9 @@ export function LoginPage({ onLogin }: LoginPageProps) {
         setSignUpPassword('');
         setSignUpName('');
       }
-    } catch (err: any) {
+    } catch (err) {
       console.error('Sign up error:', err);
-      setError(err.message || t('auth.failedToSignUp'));
+      setError((err instanceof Error ? err.message : null) || t('auth.failedToSignUp'));
     } finally {
       setIsLoading(false);
     }
@@ -113,9 +113,9 @@ export function LoginPage({ onLogin }: LoginPageProps) {
     try {
       // Google OAuth not yet implemented in NestJS backend
       throw new Error(t('auth.googleSignInNotAvailable'));
-    } catch (err: any) {
+    } catch (err) {
       console.error('Google sign in error:', err);
-      setError(err.message || t('auth.failedToSignIn'));
+      setError((err instanceof Error ? err.message : null) || t('auth.failedToSignIn'));
     } finally {
       setIsLoading(false);
     }

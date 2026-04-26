@@ -34,7 +34,7 @@ interface FXConversionManagerProps {
 }
 
 export function FXConversionManager({
-  fxConversions,
+  fxConversions: _fxConversions,
   tags,
   currency,
   openAddDialog = false,

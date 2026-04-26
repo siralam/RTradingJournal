@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Tag } from '../../types';
+import { RecurringFXConversion, Tag } from '../../types';
 import {
   useRecurringFXConversions,
   useUpdateRecurringFXConversion,
@@ -40,9 +40,10 @@ export function RecurringFXConversionManager({
   const recurringFXConversions = recurringQuery.data ?? [];
   const isLoading = recurringQuery.isLoading;
   const [isDialogOpen, setIsDialogOpen] = useState(false);
-  const [editingRecurring, setEditingRecurring] = useState<any | null>(null);
+  const [editingRecurring, setEditingRecurring] =
+    useState<RecurringFXConversion | null>(null);
 
-  const handleOpenDialog = (recurring?: any) => {
+  const handleOpenDialog = (recurring?: RecurringFXConversion) => {
     setEditingRecurring(recurring || null);
     setIsDialogOpen(true);
   };
@@ -66,7 +67,7 @@ export function RecurringFXConversionManager({
     }
   };
 
-  const handleToggleActive = async (recurring: any) => {
+  const handleToggleActive = async (recurring: RecurringFXConversion) => {
     try {
       await updateMutation.mutateAsync({
         id: recurring.id,
@@ -78,7 +79,7 @@ export function RecurringFXConversionManager({
     }
   };
 
-  const getFrequencyText = (recurring: any) => {
+  const getFrequencyText = (recurring: RecurringFXConversion) => {
     const intervalText = recurring.interval > 1 ? `${recurring.interval} ` : '';
     const frequencyMap: Record<string, string> = {
       DAILY: t('recurring.daily').toLowerCase(),
@@ -89,13 +90,13 @@ export function RecurringFXConversionManager({
     return `${t('recurring.repeatEvery')} ${intervalText}${frequencyMap[recurring.frequency]}`;
   };
 
-  const getEndText = (recurring: any) => {
+  const getEndText = (recurring: RecurringFXConversion) => {
     if (recurring.endType === 'NEVER') return t('recurring.neverEnds');
     if (recurring.endType === 'AFTER_COUNT')
       return t('recurring.afterCount', { count: recurring.endCount });
     if (recurring.endType === 'ON_DATE')
       return t('recurring.untilDate', {
-        date: format(new Date(recurring.endDate), 'MMM dd, yyyy'),
+        date: format(new Date(recurring.endDate!), 'MMM dd, yyyy'),
       });
     return '';
   };

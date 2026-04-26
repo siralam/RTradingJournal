@@ -30,7 +30,7 @@ interface TransactionManagerProps {
 }
 
 export function TransactionManager({
-  transactions,
+  transactions: _transactions,
   positions,
   tags,
   currency,
@@ -65,6 +65,11 @@ export function TransactionManager({
   const isPaginationLoading =
     paginatedQuery.isLoading || paginatedQuery.isFetching;
 
+  const handleOpenDialog = (transaction?: Transaction) => {
+    setEditingTransaction(transaction || null);
+    setIsDialogOpen(true);
+  };
+
   useEffect(() => {
     if (openAddDialog) handleOpenDialog();
   }, [openAddDialog]);
@@ -72,11 +77,6 @@ export function TransactionManager({
   useEffect(() => {
     if (!isDialogOpen && onAddDialogClose) onAddDialogClose();
   }, [isDialogOpen, onAddDialogClose]);
-
-  const handleOpenDialog = (transaction?: Transaction) => {
-    setEditingTransaction(transaction || null);
-    setIsDialogOpen(true);
-  };
 
   const handleDelete = async (id: string) => {
     const confirmed = await dialog.showDialog({

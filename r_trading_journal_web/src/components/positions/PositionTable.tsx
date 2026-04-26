@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { ArrowLeftRight } from 'lucide-react';
-import { Position, Tag } from '../../types';
+import { Position, PositionMetadata, Tag } from '../../types';
 import {
   Table,
   TableBody,
@@ -25,7 +25,7 @@ interface PositionTableProps {
   onView: (position: Position) => void;
   onAddTransaction: (ticker: string) => void;
   getEntryDateTime: (ticker: string) => Date | null;
-  positionMetadata: Record<string, any>;
+  positionMetadata: Record<string, PositionMetadata>;
 }
 
 export function PositionTable({

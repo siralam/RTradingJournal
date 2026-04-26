@@ -235,7 +235,9 @@ export function AddPositionDialog({
       const fees = transactionCost ?? ZERO;
       const totalAmount = quantity.times(pricePerUnit).plus(fees);
 
-      const positionData: any = {
+      const positionData: Parameters<
+        typeof createPositionMutation.mutateAsync
+      >[0] = {
         ticker: ticker.toUpperCase(),
         assetType,
         currency: positionCurrency.toUpperCase() || currency,
@@ -271,7 +273,8 @@ export function AddPositionDialog({
         amount: totalAmount,
         remarks: undefined,
         positionId: newPosition.id,
-      } as any);
+        tags: [],
+      });
 
       onOpenChange(false);
       resetForm();

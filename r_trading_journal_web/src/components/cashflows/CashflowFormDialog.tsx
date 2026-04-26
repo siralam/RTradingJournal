@@ -5,7 +5,6 @@ import { Decimal } from '../../utils/decimal';
 import { useAddCashflow, useUpdateCashflow } from '../../hooks';
 import { useDialog } from '../DialogProvider';
 import { Button } from '../ui/button';
-import { Input } from '../ui/input';
 import { DecimalInput } from '../ui/decimal-input';
 import { Label } from '../ui/label';
 import {

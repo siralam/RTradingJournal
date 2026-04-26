@@ -35,7 +35,7 @@ interface CashflowManagerProps {
 }
 
 export function CashflowManager({
-  cashflows,
+  cashflows: _cashflows,
   tags,
   currency,
   openAddDialog = false,

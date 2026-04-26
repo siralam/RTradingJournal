@@ -1,5 +1,10 @@
 import { useTranslation } from 'react-i18next';
-import { Position, Tag } from '../../types';
+import {
+  Position,
+  PositionMetadata,
+  PositionRecord,
+  Tag,
+} from '../../types';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../ui/dialog';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
@@ -19,8 +24,8 @@ interface PositionDetailDialogProps {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
   position: Position | null;
-  positionRecord: any | null;
-  metadata: any;
+  positionRecord: PositionRecord | null;
+  metadata: PositionMetadata;
   tags: Tag[];
   currency: string;
   entryDateTime: Date | null;
@@ -61,7 +66,7 @@ export function PositionDetailDialog({
   positionRecord,
   metadata,
   tags,
-  currency,
+  currency: _currency,
   entryDateTime,
   transactionCount,
   onEdit,

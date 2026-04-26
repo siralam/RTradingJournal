@@ -33,7 +33,8 @@ export function usePositionsPaginated(
 export function useCreatePosition() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (position: any) => createPosition(position),
+    mutationFn: (position: Parameters<typeof createPosition>[0]) =>
+      createPosition(position),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.positions.all });
       queryClient.invalidateQueries({ queryKey: ['positions', 'paginated'] });
@@ -44,8 +45,13 @@ export function useCreatePosition() {
 export function useUpdatePosition() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, data }: { id: string; data: any }) =>
-      updatePosition(id, data),
+    mutationFn: ({
+      id,
+      data,
+    }: {
+      id: string;
+      data: Parameters<typeof updatePosition>[1];
+    }) => updatePosition(id, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.positions.all });
       queryClient.invalidateQueries({ queryKey: ['positions', 'paginated'] });

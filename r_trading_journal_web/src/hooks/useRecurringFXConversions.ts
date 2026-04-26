@@ -19,7 +19,8 @@ export function useRecurringFXConversions(enabled = true) {
 export function useAddRecurringFXConversion() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (recurring: any) => addRecurringFXConversion(recurring),
+    mutationFn: (recurring: Parameters<typeof addRecurringFXConversion>[0]) =>
+      addRecurringFXConversion(recurring),
     onSuccess: () => {
       queryClient.invalidateQueries({
         queryKey: queryKeys.recurringFxConversions.all,
@@ -31,8 +32,13 @@ export function useAddRecurringFXConversion() {
 export function useUpdateRecurringFXConversion() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, data }: { id: string; data: any }) =>
-      updateRecurringFXConversion(id, data),
+    mutationFn: ({
+      id,
+      data,
+    }: {
+      id: string;
+      data: Parameters<typeof updateRecurringFXConversion>[1];
+    }) => updateRecurringFXConversion(id, data),
     onSuccess: () => {
       queryClient.invalidateQueries({
         queryKey: queryKeys.recurringFxConversions.all,

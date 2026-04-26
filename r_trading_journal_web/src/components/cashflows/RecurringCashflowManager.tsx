@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Tag } from '../../types';
+import { RecurringCashflow, Tag } from '../../types';
 import { useRecurringCashflows, useDeleteRecurringCashflow } from '../../hooks';
 import { useDialog } from '../DialogProvider';
 import { Button } from '../ui/button';
@@ -34,9 +34,10 @@ export function RecurringCashflowManager({
   const recurringCashflows = recurringQuery.data ?? [];
   const isLoading = recurringQuery.isLoading;
   const [isDialogOpen, setIsDialogOpen] = useState(false);
-  const [editingRecurring, setEditingRecurring] = useState<any | null>(null);
+  const [editingRecurring, setEditingRecurring] =
+    useState<RecurringCashflow | null>(null);
 
-  const handleOpenDialog = (recurring?: any) => {
+  const handleOpenDialog = (recurring?: RecurringCashflow) => {
     setEditingRecurring(recurring || null);
     setIsDialogOpen(true);
   };
@@ -60,7 +61,7 @@ export function RecurringCashflowManager({
     }
   };
 
-  const getFrequencyText = (rec: any) => {
+  const getFrequencyText = (rec: RecurringCashflow) => {
     const intervalNum = rec.interval;
     const freq = rec.frequency.toLowerCase();
     if (intervalNum === 1) {
@@ -81,7 +82,7 @@ export function RecurringCashflowManager({
     return `${t('recurring.repeatEvery')} ${intervalNum} ${unitMap[freq] || freq}`;
   };
 
-  const getEndText = (rec: any) => {
+  const getEndText = (rec: RecurringCashflow) => {
     if (rec.endType === 'NEVER') return t('recurring.neverEnds');
     if (rec.endType === 'AFTER_COUNT') {
       if (rec.remainingCount != null) {
@@ -94,7 +95,7 @@ export function RecurringCashflowManager({
     }
     if (rec.endType === 'ON_DATE')
       return t('recurring.endsOnDate', {
-        date: format(new Date(rec.endDate), 'MMM d, yyyy'),
+        date: format(new Date(rec.endDate!), 'MMM d, yyyy'),
       });
     return '';
   };

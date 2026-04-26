@@ -7,7 +7,7 @@ import {
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
-import { UserSettings, Tag } from '../types';
+import { Tag } from '../types';
 import { Decimal } from '../utils/decimal';
 import {
   addTransaction,
@@ -25,7 +25,6 @@ import {
   CardTitle,
 } from './ui/card';
 import { Button } from './ui/button';
-import { Input } from './ui/input';
 import { DecimalInput } from './ui/decimal-input';
 import { Label } from './ui/label';
 import { CurrencySelect } from './ui/currency-select';

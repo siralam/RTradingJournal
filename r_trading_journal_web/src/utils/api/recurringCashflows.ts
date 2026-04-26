@@ -12,11 +12,18 @@ export async function getRecurringCashflows(): Promise<RecurringCashflow[]> {
 }
 
 export async function addRecurringCashflow(
-  recurring: Parameters<typeof serializeRecurringCashflowInput>[0],
+  recurring: Parameters<typeof serializeRecurringCashflowInput>[0] & {
+    backfillFromStartDate?: boolean;
+  },
 ): Promise<RecurringCashflow> {
+  const { backfillFromStartDate, ...rest } = recurring;
+  const body = serializeRecurringCashflowInput(rest);
+  if (backfillFromStartDate !== undefined) {
+    body.backfillFromStartDate = backfillFromStartDate;
+  }
   const raw = await apiClient<WireRecurringCashflow>('/recurring-cashflows', {
     method: 'POST',
-    body: serializeRecurringCashflowInput(recurring),
+    body,
   });
   return parseRecurringCashflow(raw);
 }
@@ -35,10 +42,10 @@ export async function updateRecurringCashflow(
   return parseRecurringCashflow(raw);
 }
 
-export function deleteRecurringCashflow(id: string): Promise<any> {
+export function deleteRecurringCashflow(id: string): Promise<unknown> {
   return apiClient(`/recurring-cashflows/${id}`, { method: 'DELETE' });
 }
 
-export function regenerateRecurringCashflows(): Promise<any> {
+export function regenerateRecurringCashflows(): Promise<unknown> {
   return apiClient('/recurring-cashflows/regenerate', { method: 'POST' });
 }

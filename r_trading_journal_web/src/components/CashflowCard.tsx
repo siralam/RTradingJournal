@@ -26,7 +26,7 @@ interface CashflowCardProps {
 export const CashflowCard = memo(function CashflowCard({
   cashflow,
   tags,
-  currency,
+  currency: _currency,
   onEdit,
   onDelete,
 }: CashflowCardProps) {

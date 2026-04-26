@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { DateFilter } from '../types';
+import { DateFilter, PositionMetadata } from '../types';
 import {
   calculatePositions,
   calculatePortfolioMetrics,
@@ -49,10 +49,10 @@ export function usePortfolioData(isAuthenticated: boolean) {
 
   const { positionTags, positionMetadata } = useMemo(() => {
     const extractedPositionTags: Record<string, string[]> = {};
-    const extractedPositionMetadata: Record<string, any> = {};
+    const extractedPositionMetadata: Record<string, PositionMetadata> = {};
 
     if (positionRecords && Array.isArray(positionRecords)) {
-      positionRecords.forEach((pos: any) => {
+      positionRecords.forEach((pos) => {
         extractedPositionTags[pos.ticker] = pos.tags || [];
         extractedPositionMetadata[pos.ticker] = {
           id: pos.id,
@@ -82,7 +82,7 @@ export function usePortfolioData(isAuthenticated: boolean) {
 
     // Build ticker → coinGeckoId lookup from position records
     const tickerToCoinGeckoId: Record<string, string | null> = {};
-    positionRecords.forEach((pos: any) => {
+    positionRecords.forEach((pos) => {
       tickerToCoinGeckoId[pos.ticker] = pos.coinGeckoId ?? null;
     });
 
@@ -105,7 +105,7 @@ export function usePortfolioData(isAuthenticated: boolean) {
   const tickerCurrencies = useMemo(() => {
     const map: Record<string, string> = {};
     for (const [ticker, meta] of Object.entries(positionMetadata)) {
-      map[ticker] = (meta as any).currency || 'USD';
+      map[ticker] = meta.currency || 'USD';
     }
     return map;
   }, [positionMetadata]);
@@ -120,7 +120,7 @@ export function usePortfolioData(isAuthenticated: boolean) {
   const needsFXRates = useMemo(() => {
     const baseCurrency = settings.currency;
     const hasCrossCurrencyPosition = Object.values(positionMetadata).some(
-      (meta: any) => meta.currency && meta.currency !== baseCurrency,
+      (meta) => meta.currency && meta.currency !== baseCurrency,
     );
     const hasCrossCurrencyCashflow = cashflows.some(
       (cf) => cf.currency !== baseCurrency,

@@ -17,7 +17,7 @@ function randomInRange(min: number, max: number): number {
 }
 
 // Generate mock transactions
-export function generateMockTransactions(count: number): any[] {
+export function generateMockTransactions(count: number): Record<string, unknown>[] {
   const stockTickers = [
     'AAPL',
     'GOOGL',
@@ -37,7 +37,7 @@ export function generateMockTransactions(count: number): any[] {
     'DIVIDEND',
     'OTHERS',
   ];
-  const transactions: any[] = [];
+  const transactions: Record<string, unknown>[] = [];
 
   const endDate = new Date();
   const startDate = new Date();
@@ -52,7 +52,7 @@ export function generateMockTransactions(count: number): any[] {
     const assetType = isStock ? 'STOCK' : 'CRYPTO';
     const date = randomDate(startDate, endDate);
 
-    let transaction: any;
+    let transaction: Record<string, unknown>;
 
     if (type === 'BUY' || type === 'SELL') {
       transaction = {
@@ -102,14 +102,14 @@ export function generateMockTransactions(count: number): any[] {
 
   // Sort by date descending
   return transactions.sort(
-    (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime(),
+    (a, b) => new Date(b.date as string).getTime() - new Date(a.date as string).getTime(),
   );
 }
 
 // Generate mock cashflows
-export function generateMockCashflows(count: number): any[] {
+export function generateMockCashflows(count: number): Record<string, unknown>[] {
   const types: ('DEPOSIT' | 'WITHDRAWAL')[] = ['DEPOSIT', 'WITHDRAWAL'];
-  const cashflows: any[] = [];
+  const cashflows: Record<string, unknown>[] = [];
 
   const endDate = new Date();
   const startDate = new Date();
@@ -133,12 +133,12 @@ export function generateMockCashflows(count: number): any[] {
 
   // Sort by date descending
   return cashflows.sort(
-    (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime(),
+    (a, b) => new Date(b.date as string).getTime() - new Date(a.date as string).getTime(),
   );
 }
 
 // Generate mock FX conversions
-export function generateMockFXConversions(count: number): any[] {
+export function generateMockFXConversions(count: number): Record<string, unknown>[] {
   const currencies = [
     'USD',
     'EUR',
@@ -150,7 +150,7 @@ export function generateMockFXConversions(count: number): any[] {
     'CNY',
     'HKD',
   ];
-  const fxConversions: any[] = [];
+  const fxConversions: Record<string, unknown>[] = [];
 
   const endDate = new Date();
   const startDate = new Date();
@@ -186,14 +186,14 @@ export function generateMockFXConversions(count: number): any[] {
 
   // Sort by date descending
   return fxConversions.sort(
-    (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime(),
+    (a, b) => new Date(b.date as string).getTime() - new Date(a.date as string).getTime(),
   );
 }
 
 // Batch add function for transactions
 export async function batchAddMockTransactions(
   count: number,
-  addTransactionFn: (txn: any) => Promise<any>,
+  addTransactionFn: (txn: Record<string, unknown>) => Promise<unknown>,
 ): Promise<void> {
   const mockTransactions = generateMockTransactions(count);
   console.log(`Adding ${count} mock transactions...`);
@@ -215,7 +215,7 @@ export async function batchAddMockTransactions(
 // Batch add function for cashflows
 export async function batchAddMockCashflows(
   count: number,
-  addCashflowFn: (cf: any) => Promise<any>,
+  addCashflowFn: (cf: Record<string, unknown>) => Promise<unknown>,
 ): Promise<void> {
   const mockCashflows = generateMockCashflows(count);
   console.log(`Adding ${count} mock cashflows...`);
@@ -237,7 +237,7 @@ export async function batchAddMockCashflows(
 // Batch add function for FX conversions
 export async function batchAddMockFXConversions(
   count: number,
-  addFXConversionFn: (fx: any) => Promise<any>,
+  addFXConversionFn: (fx: Record<string, unknown>) => Promise<unknown>,
 ): Promise<void> {
   const mockFXConversions = generateMockFXConversions(count);
   console.log(`Adding ${count} mock FX conversions...`);
@@ -259,8 +259,8 @@ export async function batchAddMockFXConversions(
 // Generate mock positions with realistic transaction sequences
 // Each position will have 1-5 transactions (starting with a BUY)
 export function generateMockPositionsAndTransactions(positionCount: number): {
-  positions: any[];
-  transactions: any[];
+  positions: Record<string, unknown>[];
+  transactions: Record<string, unknown>[];
 } {
   const stockTickers = [
     'AAPL',
@@ -294,8 +294,8 @@ export function generateMockPositionsAndTransactions(positionCount: number): {
   const stockExchanges = ['NYSE', 'NASDAQ', 'LSE', 'TSE', 'HKEX'];
   const cryptoExchanges = ['Binance', 'Coinbase', 'Kraken', 'Gemini', 'FTX'];
 
-  const allPositions: any[] = [];
-  const allTransactions: any[] = [];
+  const allPositions: Record<string, unknown>[] = [];
+  const allTransactions: Record<string, unknown>[] = [];
 
   const endDate = new Date();
   const startDate = new Date();
@@ -451,14 +451,14 @@ export function generateMockPositionsAndTransactions(positionCount: number): {
 
   // Sort transactions by date descending (newest first)
   const sortedTransactions = allTransactions.sort(
-    (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime(),
+    (a, b) => new Date(b.date as string).getTime() - new Date(a.date as string).getTime(),
   );
 
   return { positions: allPositions, transactions: sortedTransactions };
 }
 
 // Legacy function for backward compatibility
-export function generateMockPositions(positionCount: number): any[] {
+export function generateMockPositions(positionCount: number): Record<string, unknown>[] {
   const result = generateMockPositionsAndTransactions(positionCount);
   return result.transactions;
 }
@@ -466,8 +466,8 @@ export function generateMockPositions(positionCount: number): any[] {
 // Batch add function for positions
 export async function batchAddMockPositions(
   positionCount: number,
-  addPositionFn: (position: any) => Promise<any>,
-  addTransactionFn: (txn: any) => Promise<any>,
+  addPositionFn: (position: Record<string, unknown>) => Promise<unknown>,
+  addTransactionFn: (txn: Record<string, unknown>) => Promise<unknown>,
 ): Promise<void> {
   const { positions, transactions } =
     generateMockPositionsAndTransactions(positionCount);

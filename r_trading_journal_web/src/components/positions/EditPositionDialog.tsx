@@ -1,11 +1,10 @@
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Position, Tag } from '../../types';
+import { Position, PositionMetadata, Tag } from '../../types';
 import { Decimal } from '../../utils/decimal';
 import { useUpdatePosition, useDeletePosition } from '../../hooks';
 import { useDialog } from '../DialogProvider';
 import { Button } from '../ui/button';
-import { Input } from '../ui/input';
 import { DecimalInput } from '../ui/decimal-input';
 import { Label } from '../ui/label';
 import {
@@ -26,7 +25,7 @@ interface EditPositionDialogProps {
   tags: Tag[];
   rPercentage: Decimal;
   positionRecordId?: string;
-  metadata: any;
+  metadata: PositionMetadata;
   transactionCount: number;
   entryDateTime: Date | null;
 }
@@ -80,7 +79,9 @@ export function EditPositionDialog({
     }
 
     try {
-      const updateData: any = { tags: selectedTags };
+      const updateData: Parameters<
+        typeof updatePositionMutation.mutateAsync
+      >[0]['data'] = { tags: selectedTags };
       if (initialStopLoss) updateData.initialStopLoss = initialStopLoss;
       if (currentStopLoss) updateData.currentStopLoss = currentStopLoss;
       if (editEntryDateTime)
