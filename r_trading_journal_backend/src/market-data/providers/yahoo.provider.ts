@@ -106,7 +106,7 @@ export class YahooProvider implements MarketDataProvider {
     const lastIndex = bar?.close ? bar.close.length - 1 : -1;
     const openFromBar =
       lastIndex >= 0 && typeof bar?.open?.[lastIndex] === 'number'
-        ? (bar.open![lastIndex] as number)
+        ? bar.open[lastIndex]
         : null;
 
     const price = meta.regularMarketPrice;
