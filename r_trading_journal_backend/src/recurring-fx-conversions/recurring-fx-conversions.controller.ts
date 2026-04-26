@@ -18,6 +18,7 @@ import {
   ApiBearerAuth,
 } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import type { AuthenticatedRequest } from '../common/types/authenticated-request';
 import { RecurringFxConversionsService } from './recurring-fx-conversions.service';
 import { CreateRecurringFXConversionDto } from './dto/create-recurring-fx-conversion.dto';
 import { UpdateRecurringFXConversionDto } from './dto/update-recurring-fx-conversion.dto';
@@ -44,7 +45,7 @@ export class RecurringFxConversionsController {
     status: 401,
     description: 'Unauthorized - Invalid or missing token',
   })
-  async findAll(@Request() req: any) {
+  async findAll(@Request() req: AuthenticatedRequest) {
     const userId = req.user.id;
     return this.recurringFxConversionsService.findAll(userId);
   }
@@ -67,7 +68,7 @@ export class RecurringFxConversionsController {
     description: 'Unauthorized - Invalid or missing token',
   })
   async create(
-    @Request() req: any,
+    @Request() req: AuthenticatedRequest,
     @Body() createDto: CreateRecurringFXConversionDto,
   ) {
     const userId = req.user.id;
@@ -97,7 +98,7 @@ export class RecurringFxConversionsController {
     description: 'Recurring FX conversion not found',
   })
   async update(
-    @Request() req: any,
+    @Request() req: AuthenticatedRequest,
     @Param('id') id: string,
     @Body() updateDto: UpdateRecurringFXConversionDto,
   ) {
@@ -123,7 +124,7 @@ export class RecurringFxConversionsController {
     status: 404,
     description: 'Recurring FX conversion not found',
   })
-  async delete(@Request() req: any, @Param('id') id: string): Promise<void> {
+  async delete(@Request() req: AuthenticatedRequest, @Param('id') id: string): Promise<void> {
     const userId = req.user.id;
     return this.recurringFxConversionsService.delete(id, userId);
   }
@@ -152,7 +153,7 @@ export class RecurringFxConversionsController {
     status: 401,
     description: 'Unauthorized - Invalid or missing token',
   })
-  async regenerate(@Request() req: any): Promise<{ generated: number }> {
+  async regenerate(@Request() req: AuthenticatedRequest): Promise<{ generated: number }> {
     const userId = req.user.id;
     return this.recurringFxConversionsService.regenerate(userId);
   }

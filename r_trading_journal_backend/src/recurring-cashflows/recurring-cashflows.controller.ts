@@ -18,6 +18,7 @@ import {
   ApiBearerAuth,
 } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import type { AuthenticatedRequest } from '../common/types/authenticated-request';
 import { RecurringCashflowsService } from './recurring-cashflows.service';
 import {
   CreateRecurringCashflowDto,
@@ -48,7 +49,7 @@ export class RecurringCashflowsController {
     status: 401,
     description: 'Unauthorized - Invalid or missing token',
   })
-  async findAll(@Request() req: any): Promise<RecurringCashflowResponseDto[]> {
+  async findAll(@Request() req: AuthenticatedRequest): Promise<RecurringCashflowResponseDto[]> {
     const userId = req.user.id;
     return this.recurringCashflowsService.findAll(userId);
   }
@@ -72,7 +73,7 @@ export class RecurringCashflowsController {
     description: 'Unauthorized - Invalid or missing token',
   })
   async create(
-    @Request() req: any,
+    @Request() req: AuthenticatedRequest,
     @Body() createDto: CreateRecurringCashflowDto,
   ): Promise<RecurringCashflowResponseDto> {
     const userId = req.user.id;
@@ -102,7 +103,7 @@ export class RecurringCashflowsController {
     description: 'Recurring cashflow not found',
   })
   async update(
-    @Request() req: any,
+    @Request() req: AuthenticatedRequest,
     @Param('id') id: string,
     @Body() updateDto: UpdateRecurringCashflowDto,
   ): Promise<RecurringCashflowResponseDto> {
@@ -128,7 +129,7 @@ export class RecurringCashflowsController {
     status: 404,
     description: 'Recurring cashflow not found',
   })
-  async delete(@Request() req: any, @Param('id') id: string): Promise<void> {
+  async delete(@Request() req: AuthenticatedRequest, @Param('id') id: string): Promise<void> {
     const userId = req.user.id;
     return this.recurringCashflowsService.delete(id, userId);
   }
@@ -157,7 +158,7 @@ export class RecurringCashflowsController {
     status: 401,
     description: 'Unauthorized - Invalid or missing token',
   })
-  async regenerate(@Request() req: any): Promise<{ generated: number }> {
+  async regenerate(@Request() req: AuthenticatedRequest): Promise<{ generated: number }> {
     const userId = req.user.id;
     return this.recurringCashflowsService.regenerate(userId);
   }

@@ -22,6 +22,7 @@ import {
   ApiQuery,
 } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import type { AuthenticatedRequest } from '../common/types/authenticated-request';
 import { TransactionsService } from './transactions.service';
 import {
   CreateTransactionDto,
@@ -75,7 +76,7 @@ export class TransactionsController {
     description: 'Unauthorized - Invalid or missing token',
   })
   async findAll(
-    @Request() req: any,
+    @Request() req: AuthenticatedRequest,
     @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number,
     @Query('pageSize', new DefaultValuePipe(50), ParseIntPipe) pageSize: number,
     @Query('search') search?: string,
@@ -103,7 +104,7 @@ export class TransactionsController {
     description: 'Unauthorized - Invalid or missing token',
   })
   async create(
-    @Request() req: any,
+    @Request() req: AuthenticatedRequest,
     @Body() createTransactionDto: CreateTransactionDto,
   ): Promise<TransactionResponseDto> {
     const userId = req.user.id;
@@ -133,7 +134,7 @@ export class TransactionsController {
     description: 'Transaction not found',
   })
   async update(
-    @Request() req: any,
+    @Request() req: AuthenticatedRequest,
     @Param('id') id: string,
     @Body() updateTransactionDto: UpdateTransactionDto,
   ): Promise<TransactionResponseDto> {
@@ -159,7 +160,7 @@ export class TransactionsController {
     status: 404,
     description: 'Transaction not found',
   })
-  async delete(@Request() req: any, @Param('id') id: string): Promise<void> {
+  async delete(@Request() req: AuthenticatedRequest, @Param('id') id: string): Promise<void> {
     const userId = req.user.id;
     return this.transactionsService.delete(id, userId);
   }
@@ -191,7 +192,7 @@ export class TransactionsController {
     description: 'Unauthorized - Invalid or missing token',
   })
   async bulkDelete(
-    @Request() req: any,
+    @Request() req: AuthenticatedRequest,
     @Body() bulkDeleteDto: BulkDeleteTransactionsDto,
   ): Promise<{ deleted: number }> {
     const userId = req.user.id;

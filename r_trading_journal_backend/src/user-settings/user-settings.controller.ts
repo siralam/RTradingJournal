@@ -6,6 +6,7 @@ import {
   ApiBearerAuth,
 } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import type { AuthenticatedRequest } from '../common/types/authenticated-request';
 import { UserSettingsService } from './user-settings.service';
 import { UpdateUserSettingsDto, UserSettingsResponseDto } from './dto';
 
@@ -31,7 +32,7 @@ export class UserSettingsController {
     status: 401,
     description: 'Unauthorized - Invalid or missing token',
   })
-  async getSettings(@Request() req: any): Promise<UserSettingsResponseDto> {
+  async getSettings(@Request() req: AuthenticatedRequest): Promise<UserSettingsResponseDto> {
     const userId = req.user.id;
     return this.userSettingsService.getSettings(userId);
   }
@@ -56,7 +57,7 @@ export class UserSettingsController {
     description: 'Unauthorized - Invalid or missing token',
   })
   async updateSettings(
-    @Request() req: any,
+    @Request() req: AuthenticatedRequest,
     @Body() updateDto: UpdateUserSettingsDto,
   ): Promise<UserSettingsResponseDto> {
     const userId = req.user.id;

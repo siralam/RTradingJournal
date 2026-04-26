@@ -22,6 +22,7 @@ import {
   ApiQuery,
 } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import type { AuthenticatedRequest } from '../common/types/authenticated-request';
 import { FxConversionsService } from './fx-conversions.service';
 import { CreateFXConversionDto } from './dto/create-fx-conversion.dto';
 import { UpdateFXConversionDto } from './dto/update-fx-conversion.dto';
@@ -70,7 +71,7 @@ export class FxConversionsController {
     description: 'Unauthorized - Invalid or missing token',
   })
   async findAll(
-    @Request() req: any,
+    @Request() req: AuthenticatedRequest,
     @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number,
     @Query('pageSize', new DefaultValuePipe(50), ParseIntPipe) pageSize: number,
     @Query('search') search?: string,
@@ -96,7 +97,7 @@ export class FxConversionsController {
     status: 401,
     description: 'Unauthorized - Invalid or missing token',
   })
-  async create(@Request() req: any, @Body() createDto: CreateFXConversionDto) {
+  async create(@Request() req: AuthenticatedRequest, @Body() createDto: CreateFXConversionDto) {
     const userId = req.user.id;
     return this.fxConversionsService.create(userId, createDto);
   }
@@ -123,7 +124,7 @@ export class FxConversionsController {
     description: 'FX conversion not found',
   })
   async update(
-    @Request() req: any,
+    @Request() req: AuthenticatedRequest,
     @Param('id') id: string,
     @Body() updateDto: UpdateFXConversionDto,
   ) {
@@ -149,7 +150,7 @@ export class FxConversionsController {
     status: 404,
     description: 'FX conversion not found',
   })
-  async delete(@Request() req: any, @Param('id') id: string): Promise<void> {
+  async delete(@Request() req: AuthenticatedRequest, @Param('id') id: string): Promise<void> {
     const userId = req.user.id;
     return this.fxConversionsService.delete(id, userId);
   }
@@ -181,7 +182,7 @@ export class FxConversionsController {
     description: 'Unauthorized - Invalid or missing token',
   })
   async bulkDelete(
-    @Request() req: any,
+    @Request() req: AuthenticatedRequest,
     @Body() bulkDeleteDto: BulkDeleteDto,
   ): Promise<{ deleted: number }> {
     const userId = req.user.id;
