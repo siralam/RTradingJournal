@@ -1,5 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { Prisma } from '@prisma/client';
+import { Prisma, RecurringCashflow } from '@prisma/client';
 import { RecurringCashflowsService } from './recurring-cashflows.service';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -17,8 +17,15 @@ const mockPrisma = {
   },
 };
 
+interface RecurringCashflowsServiceInternals {
+  generateCashflowsForRecurring: (
+    rc: RecurringCashflow,
+    upToDate: Date,
+  ) => Promise<number>;
+}
+
 // Helper to build a recurring cashflow fixture
-function makeRc(overrides: Record<string, any> = {}) {
+function makeRc(overrides: Partial<RecurringCashflow> = {}): RecurringCashflow {
   return {
     id: 'rc-1',
     userId: 'user-1',
@@ -82,8 +89,11 @@ describe('RecurringCashflowsService', () => {
         backfillFromStartDate: true,
       });
 
-      const created = mockPrisma.cashflow.createMany.mock.calls[0][0]
-        .data as any[];
+      const created = (
+        mockPrisma.cashflow.createMany.mock.calls as [
+          { data: Prisma.CashflowCreateManyInput[] },
+        ][]
+      )[0][0].data;
       expect(created).toHaveLength(4);
       expect(created[0].date).toEqual(new Date('2026-01-01T00:00:00.000Z'));
       expect(created[3].date).toEqual(new Date('2026-04-01T00:00:00.000Z'));
@@ -110,8 +120,11 @@ describe('RecurringCashflowsService', () => {
         backfillFromStartDate: true,
       });
 
-      const created = mockPrisma.cashflow.createMany.mock.calls[0][0]
-        .data as any[];
+      const created = (
+        mockPrisma.cashflow.createMany.mock.calls as [
+          { data: Prisma.CashflowCreateManyInput[] },
+        ][]
+      )[0][0].data;
       expect(created).toHaveLength(2);
 
       jest.useRealTimers();
@@ -158,7 +171,11 @@ describe('RecurringCashflowsService', () => {
         backfillFromStartDate: true,
       });
 
-      const updateCall = mockPrisma.recurringCashflow.update.mock.calls[0][0];
+      const updateCall = (
+        mockPrisma.recurringCashflow.update.mock.calls as [
+          { data: Prisma.RecurringCashflowUpdateInput },
+        ][]
+      )[0][0];
       expect(updateCall.data.lastGeneratedDate).toEqual(
         new Date('2026-04-01T00:00:00.000Z'),
       );
@@ -182,13 +199,15 @@ describe('RecurringCashflowsService', () => {
       // Simulate 4 cashflows already exist from backfill
       mockPrisma.cashflow.count.mockResolvedValue(4);
 
-      await (service as any).generateCashflowsForRecurring(
-        rc,
-        new Date('2026-05-15T00:00:00.000Z'),
-      );
+      await (
+        service as unknown as RecurringCashflowsServiceInternals
+      ).generateCashflowsForRecurring(rc, new Date('2026-05-15T00:00:00.000Z'));
 
-      const created = mockPrisma.cashflow.createMany.mock.calls[0][0]
-        .data as any[];
+      const created = (
+        mockPrisma.cashflow.createMany.mock.calls as [
+          { data: Prisma.CashflowCreateManyInput[] },
+        ][]
+      )[0][0].data;
       expect(created).toHaveLength(1);
       expect(created[0].date).toEqual(new Date('2026-05-01T00:00:00.000Z'));
     });
@@ -202,10 +221,9 @@ describe('RecurringCashflowsService', () => {
       mockPrisma.recurringCashflow.findMany.mockResolvedValue([rc]);
       mockPrisma.cashflow.count.mockResolvedValue(4); // all 4 already used
 
-      await (service as any).generateCashflowsForRecurring(
-        rc,
-        new Date('2026-05-15T00:00:00.000Z'),
-      );
+      await (
+        service as unknown as RecurringCashflowsServiceInternals
+      ).generateCashflowsForRecurring(rc, new Date('2026-05-15T00:00:00.000Z'));
 
       expect(mockPrisma.cashflow.createMany).not.toHaveBeenCalled();
     });
@@ -222,7 +240,9 @@ describe('RecurringCashflowsService', () => {
         lastGeneratedDate: new Date('2026-04-01T00:00:00.000Z'),
       };
       mockPrisma.cashflow.count.mockResolvedValueOnce(4);
-      const gen1 = await (service as any).generateCashflowsForRecurring(
+      const gen1 = await (
+        service as unknown as RecurringCashflowsServiceInternals
+      ).generateCashflowsForRecurring(
         rc1,
         new Date('2026-05-15T00:00:00.000Z'),
       );
@@ -234,7 +254,9 @@ describe('RecurringCashflowsService', () => {
         lastGeneratedDate: new Date('2026-05-01T00:00:00.000Z'),
       };
       mockPrisma.cashflow.count.mockResolvedValueOnce(5);
-      const gen2 = await (service as any).generateCashflowsForRecurring(
+      const gen2 = await (
+        service as unknown as RecurringCashflowsServiceInternals
+      ).generateCashflowsForRecurring(
         rc2,
         new Date('2026-06-15T00:00:00.000Z'),
       );
@@ -246,7 +268,9 @@ describe('RecurringCashflowsService', () => {
         lastGeneratedDate: new Date('2026-06-01T00:00:00.000Z'),
       };
       mockPrisma.cashflow.count.mockResolvedValueOnce(6);
-      const gen3 = await (service as any).generateCashflowsForRecurring(
+      const gen3 = await (
+        service as unknown as RecurringCashflowsServiceInternals
+      ).generateCashflowsForRecurring(
         rc3,
         new Date('2026-07-15T00:00:00.000Z'),
       );
@@ -263,10 +287,9 @@ describe('RecurringCashflowsService', () => {
         lastGeneratedDate: new Date('2026-01-01T00:00:00.000Z'),
       });
 
-      const generated = await (service as any).generateCashflowsForRecurring(
-        rc,
-        new Date('2026-04-15T00:00:00.000Z'),
-      );
+      const generated = await (
+        service as unknown as RecurringCashflowsServiceInternals
+      ).generateCashflowsForRecurring(rc, new Date('2026-04-15T00:00:00.000Z'));
 
       // Feb, Mar, Apr = 3
       expect(generated).toBe(3);
@@ -279,10 +302,9 @@ describe('RecurringCashflowsService', () => {
         lastGeneratedDate: new Date('2026-01-01T00:00:00.000Z'),
       });
 
-      const generated = await (service as any).generateCashflowsForRecurring(
-        rc,
-        new Date('2026-06-01T00:00:00.000Z'),
-      );
+      const generated = await (
+        service as unknown as RecurringCashflowsServiceInternals
+      ).generateCashflowsForRecurring(rc, new Date('2026-06-01T00:00:00.000Z'));
 
       // Feb 1, Mar 1 — Apr 1 > Mar 15 so stops. = 2
       expect(generated).toBe(2);

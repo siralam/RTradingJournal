@@ -8,91 +8,91 @@ datasource db {
 }
 
 model User {
-  id        String        @id @default(uuid())
-  email     String        @unique
+  id        String   @id @default(uuid())
+  email     String   @unique
   password  String
   name      String
-  createdAt DateTime      @default(now())
-  updatedAt DateTime      @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  settings  UserSettings?
-  positions Position[]
-  transactions Transaction[]
-  tags      Tag[]
-  cashflows Cashflow[]
-  recurringCashflows RecurringCashflow[]
-  fxConversions FXConversion[]
+  settings               UserSettings?
+  positions              Position[]
+  transactions           Transaction[]
+  tags                   Tag[]
+  cashflows              Cashflow[]
+  recurringCashflows     RecurringCashflow[]
+  fxConversions          FXConversion[]
   recurringFXConversions RecurringFXConversion[]
 }
 
 model UserSettings {
-  id                      String  @id @default(uuid())
-  userId                  String  @unique
-  currency                String
-  rPercentage             Decimal
-  includeFXInPerformance  Boolean @default(true)
-  subscriptionTier        String  @default("FREE")
-  preferredLanguage       String?
+  id                     String  @id @default(uuid())
+  userId                 String  @unique
+  currency               String
+  rPercentage            Decimal
+  includeFXInPerformance Boolean @default(true)
+  subscriptionTier       String  @default("FREE")
+  preferredLanguage      String?
 
-  user                    User    @relation(fields: [userId], references: [id])
+  user User @relation(fields: [userId], references: [id])
 }
 
 model Position {
-  id              String        @id @default(uuid())
+  id              String    @id @default(uuid())
   userId          String
   ticker          String
   assetType       String
   exchange        String
-  currency        String        @default("USD")
+  currency        String    @default("USD")
   entryDate       DateTime
   exitDate        DateTime?
   initialStopLoss Decimal?
   currentStopLoss Decimal?
   tags            String[]
   remarks         String?
-  coinGeckoId     String?       // CoinGecko coin ID for CRYPTO (e.g. "bitcoin"). Null for STOCK.
-  exchangeId      String?       // FK to Exchange for STOCK positions
-  finnhubSymbolId String?       // The exact symbol used to query Finnhub (e.g. "AAPL", "AAPL.MX", "2330.TW")
-  createdAt       DateTime      @default(now())
+  coinGeckoId     String? // CoinGecko coin ID for CRYPTO (e.g. "bitcoin"). Null for STOCK.
+  exchangeId      String? // FK to Exchange for STOCK positions
+  finnhubSymbolId String? // The exact symbol used to query Finnhub (e.g. "AAPL", "AAPL.MX", "2330.TW")
+  createdAt       DateTime  @default(now())
 
-  user            User          @relation(fields: [userId], references: [id])
-  exchangeRef     Exchange?     @relation(fields: [exchangeId], references: [id])
-  transactions    Transaction[]
+  user         User          @relation(fields: [userId], references: [id])
+  exchangeRef  Exchange?     @relation(fields: [exchangeId], references: [id])
+  transactions Transaction[]
 
   @@index([exchangeId])
 }
 
 model Exchange {
-  id                  String     @id @default(uuid())
-  finnhubExchangeId   String     @unique
-  name                String
-  currency            String
-  createdAt           DateTime   @default(now())
-  updatedAt           DateTime   @updatedAt
+  id                String   @id @default(uuid())
+  finnhubExchangeId String   @unique
+  name              String
+  currency          String
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 
-  positions           Position[]
+  positions Position[]
 
   @@map("exchanges")
 }
 
 model Transaction {
-  id          String   @id @default(uuid())
-  userId      String
-  positionId  String
-  type        String
-  ticker      String
-  assetType   String
-  date        DateTime
-  quantity    Decimal?
-  price       Decimal?
-  fees        Decimal
-  amount      Decimal
-  remarks     String?
-  tags        String[]
-  createdAt   DateTime @default(now())
+  id         String   @id @default(uuid())
+  userId     String
+  positionId String
+  type       String
+  ticker     String
+  assetType  String
+  date       DateTime
+  quantity   Decimal?
+  price      Decimal?
+  fees       Decimal
+  amount     Decimal
+  remarks    String?
+  tags       String[]
+  createdAt  DateTime @default(now())
 
-  user        User     @relation(fields: [userId], references: [id])
-  position    Position @relation(fields: [positionId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id])
+  position Position @relation(fields: [positionId], references: [id], onDelete: Cascade)
 }
 
 model Tag {
@@ -103,25 +103,25 @@ model Tag {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@map("tags")
 }
 
 model Cashflow {
-  id                    String   @id @default(uuid())
-  userId                String
-  type                  String
-  date                  DateTime
-  currency              String
-  amount                Decimal
-  remarks               String?
-  tags                  String[]
-  recurringCashflowId   String?
-  createdAt             DateTime @default(now())
+  id                  String   @id @default(uuid())
+  userId              String
+  type                String
+  date                DateTime
+  currency            String
+  amount              Decimal
+  remarks             String?
+  tags                String[]
+  recurringCashflowId String?
+  createdAt           DateTime @default(now())
 
-  user                  User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@index([recurringCashflowId])
@@ -129,46 +129,46 @@ model Cashflow {
 }
 
 model RecurringCashflow {
-  id                  String   @id @default(uuid())
-  userId              String
-  type                String
-  currency            String
-  amount              Decimal
-  remarks             String?
-  tags                String[]
-  frequency           String
-  interval            Int
-  startDate           DateTime
-  endType             String
-  endCount            Int?
-  endDate             DateTime?
-  isActive            Boolean  @default(true)
-  lastGeneratedDate   DateTime?
-  createdAt           DateTime @default(now())
-  updatedAt           DateTime @updatedAt
+  id                String    @id @default(uuid())
+  userId            String
+  type              String
+  currency          String
+  amount            Decimal
+  remarks           String?
+  tags              String[]
+  frequency         String
+  interval          Int
+  startDate         DateTime
+  endType           String
+  endCount          Int?
+  endDate           DateTime?
+  isActive          Boolean   @default(true)
+  lastGeneratedDate DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 
-  user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@map("recurring_cashflows")
 }
 
 model FXConversion {
-  id                        String   @id @default(uuid())
-  userId                    String
-  date                      DateTime
-  fromCurrency              String
-  fromAmount                Decimal
-  toCurrency                String
-  toAmount                  Decimal
-  transactionCostCurrency   String
-  transactionCost           Decimal
-  remarks                   String?
-  tags                      String[]
-  recurringFXConversionId   String?
-  createdAt                 DateTime @default(now())
+  id                      String   @id @default(uuid())
+  userId                  String
+  date                    DateTime
+  fromCurrency            String
+  fromAmount              Decimal
+  toCurrency              String
+  toAmount                Decimal
+  transactionCostCurrency String
+  transactionCost         Decimal
+  remarks                 String?
+  tags                    String[]
+  recurringFXConversionId String?
+  createdAt               DateTime @default(now())
 
-  user                      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@index([recurringFXConversionId])
@@ -176,28 +176,28 @@ model FXConversion {
 }
 
 model RecurringFXConversion {
-  id                        String   @id @default(uuid())
-  userId                    String
-  fromCurrency              String
-  fromAmount                Decimal
-  toCurrency                String
-  toAmount                  Decimal
-  transactionCostCurrency   String
-  transactionCost           Decimal
-  remarks                   String?
-  tags                      String[]
-  frequency                 String
-  interval                  Int
-  startDate                 DateTime
-  endType                   String
-  endCount                  Int?
-  endDate                   DateTime?
-  isActive                  Boolean  @default(true)
-  lastGeneratedDate         DateTime?
-  createdAt                 DateTime @default(now())
-  updatedAt                 DateTime @updatedAt
+  id                      String    @id @default(uuid())
+  userId                  String
+  fromCurrency            String
+  fromAmount              Decimal
+  toCurrency              String
+  toAmount                Decimal
+  transactionCostCurrency String
+  transactionCost         Decimal
+  remarks                 String?
+  tags                    String[]
+  frequency               String
+  interval                Int
+  startDate               DateTime
+  endType                 String
+  endCount                Int?
+  endDate                 DateTime?
+  isActive                Boolean   @default(true)
+  lastGeneratedDate       DateTime?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
 
-  user                      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@map("recurring_fx_conversions")

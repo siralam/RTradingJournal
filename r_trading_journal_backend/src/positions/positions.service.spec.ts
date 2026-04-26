@@ -5,6 +5,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { PositionsService } from './positions.service';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   StockRefreshService,
@@ -313,7 +314,7 @@ describe('PositionsService', () => {
     describe('exchange resolution validation', () => {
       it('throws MISSING_EXCHANGE_RESOLUTION when exchangeId is absent', async () => {
         const dto = makeCreateDto();
-        delete (dto as any).exchangeId;
+        delete (dto as Partial<CreatePositionDto>).exchangeId;
 
         try {
           await service.create('user-1', dto);
@@ -330,7 +331,7 @@ describe('PositionsService', () => {
 
       it('throws MISSING_EXCHANGE_RESOLUTION when finnhubSymbolId is absent', async () => {
         const dto = makeCreateDto();
-        delete (dto as any).finnhubSymbolId;
+        delete (dto as Partial<CreatePositionDto>).finnhubSymbolId;
 
         await expect(service.create('user-1', dto)).rejects.toThrow(
           BadRequestException,
@@ -366,7 +367,9 @@ describe('PositionsService', () => {
           makeCreateDto({ exchange: 'BogusClientValue' }),
         );
 
-        const createArg = mockPrisma.position.create.mock.calls[0][0];
+        const createArg = (
+          mockPrisma.position.create.mock.calls as [Prisma.PositionCreateArgs][]
+        )[0][0];
         expect(createArg.data.exchange).toBe(US_EXCHANGE_ROW.name);
       });
     });

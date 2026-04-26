@@ -231,7 +231,7 @@ describe('MarketDataService', () => {
         expect(caughtError).toBeInstanceOf(ServiceUnavailableException);
         const response = (
           caughtError as ServiceUnavailableException
-        ).getResponse() as any;
+        ).getResponse() as { errorCode: string; tickers: string[] };
         expect(response.errorCode).toBe('PRICE_DATA_UNAVAILABLE');
         expect(response.tickers).toContain('AAPL');
         expect(response.tickers).toContain('BTC');
@@ -319,7 +319,7 @@ describe('MarketDataService', () => {
       expect(caught).toBeInstanceOf(ServiceUnavailableException);
       const response = (
         caught as ServiceUnavailableException
-      ).getResponse() as any;
+      ).getResponse() as { errorCode: string };
       expect(response.errorCode).toBe('FINNHUB_RATE_LIMITED');
       expect(mockFinnhub.searchSymbols).not.toHaveBeenCalled();
     });
@@ -484,8 +484,11 @@ describe('MarketDataService', () => {
         expect.any(String),
         24 * 60 * 60,
       );
-      const [, serialized] = mockRedis.set.mock.calls[0];
-      expect(JSON.parse(serialized).matches[0].finnhubSymbolId).toBe('AAPL');
+      const [, serialized] = mockRedis.set.mock.calls[0] as [string, string];
+      const parsed = JSON.parse(serialized) as {
+        matches: { finnhubSymbolId: string }[];
+      };
+      expect(parsed.matches[0].finnhubSymbolId).toBe('AAPL');
     });
   });
 });
