@@ -130,12 +130,6 @@ r_trading_journal/          ← you are here (parent workspace)
 
 This section marks some TODO items here so that we won't forget in the future when trying to improve the codebase. The items should be sorted by priority: P1 (important, should be done before releasing to public), P2 (better do asap after releasing to public), P3 (nice to have).
 
-### P2 — Backend lint + format cleanup, then add gates to CI
-
-**Context**: The backend repo has Prettier (`.prettierrc`) and ESLint (`eslint.config.mjs`) configured but they aren't run in CI. Current state of `main` has **762 ESLint errors** and **72 unformatted files**. CI lint/format jobs were deferred to keep this task focused.
-
-**Suggested approach**: Run `npm run lint -- --fix` and `npm run format` to auto-fix what's fixable. Manually resolve remaining ESLint errors. Land in a single dedicated PR (will be a large diff). Then add `lint` and `format` jobs to `.github/workflows/ci.yml` (run `npx eslint "{src,apps,libs,test}/**/*.ts"` and `npx prettier --check "src/**/*.ts" "test/**/*.ts"`).
-
 ### P2 — Web ESLint + Prettier setup, then add gates to CI
 
 **Context**: The web repo has neither ESLint nor Prettier configured. CI currently runs typecheck, build, and test only. Without lint/format, style drift and common React/TypeScript anti-patterns go uncaught.
