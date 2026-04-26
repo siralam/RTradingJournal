@@ -71,6 +71,13 @@ r_trading_journal/          ← you are here (parent workspace)
 - **Error handling**: NestJS built-in exceptions (`NotFoundException`, `UnauthorizedException`, `ConflictException`). Unauthorised access returns 404 (security through obscurity)
 - **Pagination**: query params `page` (default 1) and `pageSize` (default 50). Response shape: `{ data: T[], pagination: { page, pageSize, totalItems, totalPages } }`
 - **Bulk deletes**: `POST /{resource}/bulk-delete` with body `{ ids: string[] }`
+- **Lint/format gates (CI)**: backend CI runs `eslint "{src,apps,libs,test}/**/*.ts" --max-warnings 0` and `prettier --check "src/**/*.ts" "test/**/*.ts"` before typecheck/build/test. ESLint extends `tseslint.configs.recommendedTypeChecked` (all `no-unsafe-*` rules active). Conventions established during cleanup:
+  - Never introduce `any` — use Prisma generated types (`Prisma.<Entity>UpdateInput`, `Prisma.<Entity>CreateManyInput`) for service update/create payloads, and Prisma model types (`RecurringCashflow`, etc.) for service helper params.
+  - Controllers receiving `req.user` use `@Request() req: AuthenticatedRequest` from `src/common/types/authenticated-request.ts`. Import it with `import type` (TS1272 with `emitDecoratorMetadata`).
+  - Untyped JSON sources (`JSON.parse`, `await fetch(...).json()`) require an explicit `as <Interface>` cast at the boundary.
+  - Use `??` for env-var/optional fallbacks, not `||`.
+  - In specs, type Jest mock arg extraction (e.g. `mock.calls as [Prisma.PositionCreateArgs][]`) instead of `as any`.
+  - Run `npm run lint` and `npm run format` locally before pushing — CI will fail on any error or warning.
 
 ### Key Environment Variables
 
