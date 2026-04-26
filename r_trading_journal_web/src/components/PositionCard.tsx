@@ -64,7 +64,7 @@ export const PositionCard = memo(function PositionCard({ position, tags, currenc
         <div className="grid grid-cols-3 gap-3 text-sm">
           <div>
             <div className="text-muted-foreground text-xs">{t('positions.qty')}</div>
-            <div className="font-medium">{formatNumberClean(position.units)}</div>
+            <div className="font-medium">{formatNumberClean(position.quantity)}</div>
           </div>
           <div>
             <div className="text-muted-foreground text-xs">{t('positions.avgEntry')}</div>

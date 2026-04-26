@@ -96,14 +96,14 @@ export function TransactionTable({
                   ) : '-'}
                 </TableCell>
                 <TableCell className="text-right">
-                  {txn.units ? formatNumberClean(txn.units) : '-'}
+                  {txn.quantity ? formatNumberClean(txn.quantity) : '-'}
                 </TableCell>
                 <TableCell className="text-right">
                   {txn.price ? formatNumberClean(txn.price) : '-'}
                 </TableCell>
                 <TableCell className="text-right">
                   {txn.type === 'BUY' || txn.type === 'SELL'
-                    ? formatNumberClean((txn.units ?? ZERO).times(txn.price ?? ZERO))
+                    ? formatNumberClean((txn.quantity ?? ZERO).times(txn.price ?? ZERO))
                     : txn.type === 'OTHERS' && txn.amount.lt(0)
                     ? `(${formatNumberClean(txn.amount.abs())})`
                     : formatNumberClean(txn.amount)}

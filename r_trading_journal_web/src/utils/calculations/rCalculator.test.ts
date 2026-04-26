@@ -20,7 +20,7 @@ describe('computeRiskInR', () => {
   const rValue = D(1000)
   const fx = D(1)
 
-  it('simple long risk: (price − stop) × units × fx / rValue', () => {
+  it('simple long risk: (price − stop) × quantity × fx / rValue', () => {
     // (100 - 90) * 10 * 1 / 1000 = 0.1
     expect(computeRiskInR(D(100), D(90), D(10), fx, rValue)!.toFixed()).toBe('0.1')
   })
@@ -44,7 +44,7 @@ describe('computeRiskInR', () => {
     expect(computeRiskInR(ZERO, D(90), D(10), fx, rValue)).toBeNull()
   })
 
-  it('returns null when units ≤ 0', () => {
+  it('returns null when quantity ≤ 0', () => {
     expect(computeRiskInR(D(100), D(90), ZERO, fx, rValue)).toBeNull()
   })
 
@@ -57,7 +57,7 @@ describe('computePositionSizeInR', () => {
   const rValue = D(1000)
   const fx = D(1)
 
-  it('= (avgEntry − initialStopLoss) × units × fx / rValue', () => {
+  it('= (avgEntry − initialStopLoss) × quantity × fx / rValue', () => {
     expect(computePositionSizeInR(D(100), D(90), D(10), fx, rValue)!.toFixed()).toBe('0.1')
   })
 
@@ -69,7 +69,7 @@ describe('computePositionSizeInR', () => {
     expect(computePositionSizeInR(ZERO, D(90), D(10), fx, rValue)).toBeNull()
   })
 
-  it('returns null when units ≤ 0 or rValue ≤ 0', () => {
+  it('returns null when quantity ≤ 0 or rValue ≤ 0', () => {
     expect(computePositionSizeInR(D(100), D(90), ZERO, fx, rValue)).toBeNull()
     expect(computePositionSizeInR(D(100), D(90), D(10), fx, ZERO)).toBeNull()
   })

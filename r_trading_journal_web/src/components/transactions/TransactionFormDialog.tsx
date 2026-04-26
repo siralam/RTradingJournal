@@ -60,7 +60,7 @@ export function TransactionFormDialog({
         setSelectedPosition(editingTransaction.ticker || '')
         setType(editingTransaction.type as 'BUY' | 'SELL' | 'DIVIDEND' | 'OTHERS')
         setTransactionDateTime(new Date(editingTransaction.date))
-        setQuantity(editingTransaction.units ?? null)
+        setQuantity(editingTransaction.quantity ?? null)
         setPrice(editingTransaction.price ?? editingTransaction.amount ?? null)
         setFees(editingTransaction.fees ?? ZERO)
         setRemarks(editingTransaction.remarks || '')
@@ -114,11 +114,11 @@ export function TransactionFormDialog({
       }
 
       if (type === 'BUY' || type === 'SELL') {
-        transactionData.units = quantity!
+        transactionData.quantity = quantity!
         transactionData.price = price!
         transactionData.amount = ZERO
       } else if (type === 'DIVIDEND' || type === 'OTHERS') {
-        transactionData.units = ZERO
+        transactionData.quantity = ZERO
         transactionData.price = ZERO
         transactionData.amount = price!
       }

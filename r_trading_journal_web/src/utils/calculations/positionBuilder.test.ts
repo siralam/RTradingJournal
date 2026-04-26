@@ -5,9 +5,9 @@ import { buildPositions } from './positionBuilder'
 
 const D = (v: string | number) => new Decimal(v)
 
-const buy = (ticker: string, units: string, price: string, date = '2026-01-01'): Transaction => ({
+const buy = (ticker: string, quantity: string, price: string, date = '2026-01-01'): Transaction => ({
   id: ticker + date, positionId: ticker, type: 'BUY', ticker, assetType: 'STOCK',
-  date, units: D(units), price: D(price), fees: D(0), amount: D(0),
+  date, quantity: D(quantity), price: D(price), fees: D(0), amount: D(0),
   tags: [], createdAt: '',
 })
 
@@ -32,7 +32,7 @@ describe('buildPositions', () => {
     expect(result).toHaveLength(1)
     const p = result[0]
     expect(p.ticker).toBe('AAPL')
-    expect(p.units.toFixed()).toBe('10')
+    expect(p.quantity.toFixed()).toBe('10')
     expect(p.avgEntry.toFixed()).toBe('100')
     expect(p.currentPrice!.toFixed()).toBe('150')
     expect(p.marketValue.toFixed()).toBe('1500')
@@ -99,10 +99,10 @@ describe('buildPositions', () => {
     expect(result[0].marketValue.toFixed()).toBe('0')
   })
 
-  it('skips malformed transactions (missing units/price/ticker)', () => {
+  it('skips malformed transactions (missing quantity/price/ticker)', () => {
     const result = buildPositions({
       transactions: [
-        { ...buy('AAPL', '10', '100'), units: null },
+        { ...buy('AAPL', '10', '100'), quantity: null },
         { ...buy('AAPL', '10', '100'), ticker: '' },
       ],
       currentPrices: {},

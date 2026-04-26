@@ -18,7 +18,7 @@ const cf = (type: Cashflow['type'], amount: string, currency = 'USD'): Cashflow 
 
 const txn = (overrides: Partial<Transaction>): Transaction => ({
   id: 't', positionId: 'p', type: 'BUY', ticker: 'AAPL', assetType: 'STOCK',
-  date: '2026-01-01', units: null, price: null, fees: D(0), amount: D(0),
+  date: '2026-01-01', quantity: null, price: null, fees: D(0), amount: D(0),
   tags: [], createdAt: '', ...overrides,
 })
 
@@ -26,7 +26,7 @@ const pos = (overrides: Partial<Position>): Position => ({
   id: 'p', ticker: 'AAPL', assetType: 'STOCK', exchange: 'NASDAQ', currency: 'USD',
   entryDate: '', exitDate: null, initialStopLoss: null, currentStopLoss: null,
   tags: [], remarks: '', coinGeckoId: null, exchangeId: null, finnhubSymbolId: null,
-  createdAt: '', units: ZERO, avgEntry: ZERO, currentPrice: null,
+  createdAt: '', quantity: ZERO, avgEntry: ZERO, currentPrice: null,
   marketValue: ZERO, marketValueInBase: ZERO, totalPnl: ZERO, unrealisedPnl: ZERO,
   realisedPnl: ZERO, percentOfNav: ZERO, riskInR: null, positionSizeInR: null,
   isOpen: false, ...overrides,
@@ -58,18 +58,18 @@ describe('computeCashAndPnlAdjustment — cashflows', () => {
 })
 
 describe('computeCashAndPnlAdjustment — transactions', () => {
-  it('BUY reduces cash by (units*price+fees)*fx', () => {
+  it('BUY reduces cash by (quantity*price+fees)*fx', () => {
     const { cashBalance, pnlAdjustment } = computeCashAndPnlAdjustment(
-      [txn({ type: 'BUY', units: D(10), price: D(100), fees: D(5) })],
+      [txn({ type: 'BUY', quantity: D(10), price: D(100), fees: D(5) })],
       [], {}, { AAPL: 'USD' }
     )
     expect(cashBalance.toFixed()).toBe('-1005')
     expect(pnlAdjustment.toFixed()).toBe('0')
   })
 
-  it('SELL increases cash by (units*price-fees)*fx', () => {
+  it('SELL increases cash by (quantity*price-fees)*fx', () => {
     const { cashBalance } = computeCashAndPnlAdjustment(
-      [txn({ type: 'SELL', units: D(10), price: D(100), fees: D(5) })],
+      [txn({ type: 'SELL', quantity: D(10), price: D(100), fees: D(5) })],
       [], {}, { AAPL: 'USD' }
     )
     expect(cashBalance.toFixed()).toBe('995')
@@ -93,7 +93,7 @@ describe('computeCashAndPnlAdjustment — transactions', () => {
 
   it('converts transactions to base currency via tickerCurrencies + fxRates', () => {
     const { cashBalance } = computeCashAndPnlAdjustment(
-      [txn({ type: 'BUY', ticker: '2828.HK', units: D(100), price: D(10), fees: D(0) })],
+      [txn({ type: 'BUY', ticker: '2828.HK', quantity: D(100), price: D(10), fees: D(0) })],
       [], { HKD: 0.128 }, { '2828.HK': 'HKD' }
     )
     expect(cashBalance.toFixed()).toBe('-128')

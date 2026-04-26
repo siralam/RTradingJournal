@@ -5,7 +5,7 @@ import { filterTransactionsByDate, getDateRangeFromFilter } from './dateFilter'
 
 const txn = (date: string): Transaction => ({
   id: date, positionId: 'p', type: 'BUY', ticker: 'AAPL', assetType: 'STOCK',
-  date, units: new Decimal(1), price: new Decimal(1), fees: new Decimal(0),
+  date, quantity: new Decimal(1), price: new Decimal(1), fees: new Decimal(0),
   amount: new Decimal(0), tags: [], createdAt: '',
 })
 

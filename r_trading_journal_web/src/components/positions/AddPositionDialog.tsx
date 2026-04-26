@@ -189,10 +189,9 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
     }
 
     try {
-      const units = quantity
       const pricePerUnit = price
       const fees = transactionCost ?? ZERO
-      const totalAmount = units.times(pricePerUnit).plus(fees)
+      const totalAmount = quantity.times(pricePerUnit).plus(fees)
 
       const positionData: any = {
         ticker: ticker.toUpperCase(),
@@ -223,7 +222,7 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
         ticker: ticker.toUpperCase(),
         assetType,
         date: entryDateTime.toISOString(),
-        units,
+        quantity,
         price: pricePerUnit,
         fees,
         amount: totalAmount,

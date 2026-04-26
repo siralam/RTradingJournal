@@ -93,7 +93,7 @@ export const TransactionCard = memo(function TransactionCard({ transaction, posi
             <>
               <div>
                 <div className="text-gray-500 text-xs">{t('common.quantity')}</div>
-                <div className="font-medium">{formatNumberClean(transaction.units || 0)}</div>
+                <div className="font-medium">{formatNumberClean(transaction.quantity || 0)}</div>
               </div>
               <div>
                 <div className="text-gray-500 text-xs">{t('transactions.price')}</div>
@@ -102,7 +102,7 @@ export const TransactionCard = memo(function TransactionCard({ transaction, posi
               <div>
                 <div className="text-gray-500 text-xs">{t('transactions.value')}</div>
                 <div className="font-medium">
-                  {formatNumberClean((transaction.units ?? ZERO).times(transaction.price ?? ZERO))}
+                  {formatNumberClean((transaction.quantity ?? ZERO).times(transaction.price ?? ZERO))}
                 </div>
               </div>
               <div>

@@ -13,7 +13,7 @@ import { Decimal } from '../decimal';
 // Parsers/serializers carry three load-bearing behaviours beyond the raw
 // Decimal conversions already covered by decimal.test.ts:
 //   1. PATCH semantics on serialisers — omitted fields must NOT appear on output.
-//   2. Nullable-decimal `null` preservation (units/price/stop losses use parseDecimal,
+//   2. Nullable-decimal `null` preservation (quantity/price/stop losses use parseDecimal,
 //      not parseDecimalOrZero).
 //   3. Canonical wire output: Decimal | string | number inputs all produce the same
 //      fixed-notation string (no scientific notation, no trailing-zero drift).
@@ -25,7 +25,7 @@ const baseWireTxn: WireTransaction = {
   ticker: 'AAPL',
   assetType: 'STOCK',
   date: '2026-04-01T00:00:00.000Z',
-  units: '10',
+  quantity: '10',
   price: '150.5',
   fees: '1',
   amount: '0',
@@ -59,15 +59,15 @@ describe('parseTransaction — decimal inflation + passthrough', () => {
     expect(txn.amount.toFixed()).toBe('0');
   });
 
-  it('preserves null on nullable decimals (units, price)', () => {
-    const txn = parseTransaction({ ...baseWireTxn, units: null, price: null });
-    expect(txn.units).toBeNull();
+  it('preserves null on nullable decimals (quantity, price)', () => {
+    const txn = parseTransaction({ ...baseWireTxn, quantity: null, price: null });
+    expect(txn.quantity).toBeNull();
     expect(txn.price).toBeNull();
   });
 
   it('inflates nullable decimals to Decimal when present', () => {
     const txn = parseTransaction(baseWireTxn);
-    expect(txn.units?.toFixed()).toBe('10');
+    expect(txn.quantity?.toFixed()).toBe('10');
     expect(txn.price?.toFixed()).toBe('150.5');
   });
 
@@ -107,7 +107,7 @@ describe('serializeTransactionInput — PATCH semantics', () => {
   it('omits fields that were not present on input (partial update)', () => {
     const body = serializeTransactionInput({ amount: '1.5' });
     expect(body).toEqual({ amount: '1.5' });
-    expect('units' in body).toBe(false);
+    expect('quantity' in body).toBe(false);
     expect('price' in body).toBe(false);
     expect('fees' in body).toBe(false);
   });
@@ -117,9 +117,9 @@ describe('serializeTransactionInput — PATCH semantics', () => {
   });
 
   it('explicit null on nullable decimals serialises to null (not undefined, not dropped)', () => {
-    const body = serializeTransactionInput({ units: null, price: null });
-    expect(body).toEqual({ units: null, price: null });
-    expect(body.units).toBeNull();
+    const body = serializeTransactionInput({ quantity: null, price: null });
+    expect(body).toEqual({ quantity: null, price: null });
+    expect(body.quantity).toBeNull();
     expect(body.price).toBeNull();
   });
 

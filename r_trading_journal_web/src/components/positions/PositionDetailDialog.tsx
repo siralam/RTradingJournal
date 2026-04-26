@@ -102,7 +102,7 @@ export function PositionDetailDialog({
         <div>
           <h4 className="text-sm font-medium text-muted-foreground mb-3">{t('positions.positionSummary')}</h4>
           <div className="grid grid-cols-3 gap-4">
-            <MetricItem label={t('positions.quantity')} value={formatNumberClean(position.units)} />
+            <MetricItem label={t('positions.quantity')} value={formatNumberClean(position.quantity)} />
             <MetricItem label={t('positions.avgEntry')} value={formatNumberClean(position.avgEntry)} />
             <MetricItem label={t('positions.currentPrice')} value={formatNumberClean(position.currentPrice)} />
             <MetricItem label={t('positions.marketValue')} value={formatNumberClean(position.marketValue)} />

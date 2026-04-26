@@ -7,7 +7,7 @@ export interface Transaction {
   ticker: string
   assetType: 'STOCK' | 'CRYPTO'
   date: string // ISO datetime string
-  units: Decimal | null
+  quantity: Decimal | null
   price: Decimal | null
   fees: Decimal
   amount: Decimal // For dividends and others
@@ -138,7 +138,7 @@ export interface StockSymbolSearchResponse {
 
 // Position with calculated fields (for display in UI)
 export interface Position extends PositionRecord {
-  units: Decimal
+  quantity: Decimal
   avgEntry: Decimal
   currentPrice: Decimal | null
   marketValue: Decimal

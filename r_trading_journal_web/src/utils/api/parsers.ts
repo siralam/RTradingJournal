@@ -18,7 +18,7 @@ export interface WireTransaction {
   ticker: string
   assetType: Transaction['assetType']
   date: string
-  units?: string | null
+  quantity?: string | null
   price?: string | null
   fees: string
   amount: string
@@ -124,7 +124,7 @@ export interface WirePositionRecord {
 
 export const parseTransaction = (w: WireTransaction): Transaction => ({
   ...w,
-  units: parseDecimal(w.units),
+  quantity: parseDecimal(w.quantity),
   price: parseDecimal(w.price),
   fees: parseDecimalOrZero(w.fees),
   amount: parseDecimalOrZero(w.amount),
@@ -176,10 +176,10 @@ const toWireDecimal = (v: DecimalInput | null | undefined): string | null => {
 }
 
 export const serializeTransactionInput = (
-  t: Partial<Omit<Transaction, 'id' | 'createdAt' | 'units' | 'price' | 'fees' | 'amount'>> & { units?: DecimalInput | null; price?: DecimalInput | null; fees?: DecimalInput; amount?: DecimalInput }
+  t: Partial<Omit<Transaction, 'id' | 'createdAt' | 'quantity' | 'price' | 'fees' | 'amount'>> & { quantity?: DecimalInput | null; price?: DecimalInput | null; fees?: DecimalInput; amount?: DecimalInput }
 ): any => {
   const body: any = { ...t }
-  if ('units' in t) body.units = toWireDecimal(t.units)
+  if ('quantity' in t) body.quantity = toWireDecimal(t.quantity)
   if ('price' in t) body.price = toWireDecimal(t.price)
   if ('fees' in t) body.fees = toWireDecimal(t.fees)
   if ('amount' in t) body.amount = toWireDecimal(t.amount)

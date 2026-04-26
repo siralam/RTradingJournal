@@ -35,7 +35,7 @@ export function buildPositions({
 
   for (const txn of transactions) {
     if (txn.type !== 'BUY' && txn.type !== 'SELL') continue
-    if (!txn.ticker || !txn.units || !txn.price) continue
+    if (!txn.ticker || !txn.quantity || !txn.price) continue
     const key = txn.ticker
     const current = accumulators.get(key) ?? emptyAccumulator(key, txn.assetType)
     accumulators.set(key, applyTransactionToPnl(current, txn))
@@ -58,9 +58,9 @@ export function buildPositions({
       metadata?.currentStopLoss ?? metadata?.initialStopLoss ?? null
     const initialStopLoss: Decimal | null = metadata?.initialStopLoss ?? null
 
-    const riskInR = computeRiskInR(currentPrice, currentStopLoss, acc.units, fxRate, rValue)
+    const riskInR = computeRiskInR(currentPrice, currentStopLoss, acc.quantity, fxRate, rValue)
     const positionSizeInR = computePositionSizeInR(
-      pnl.avgEntry, initialStopLoss, acc.units, fxRate, rValue
+      pnl.avgEntry, initialStopLoss, acc.quantity, fxRate, rValue
     )
 
     positions.push({
@@ -78,7 +78,7 @@ export function buildPositions({
       finnhubSymbolId: metadata?.finnhubSymbolId ?? null,
       createdAt: metadata?.createdAt ?? '',
       currency,
-      units: acc.units,
+      quantity: acc.quantity,
       avgEntry: pnl.avgEntry,
       currentPrice,
       marketValue: pnl.marketValue,

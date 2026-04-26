@@ -19,8 +19,8 @@ export interface CashAndPnlAdjustment {
  *   - COST: decreases cash AND pnl.
  *
  * Transaction rules (cash impact):
- *   - BUY: cash − (units × price + fees) × fx.
- *   - SELL: cash + (units × price − fees) × fx.
+ *   - BUY: cash − (quantity × price + fees) × fx.
+ *   - SELL: cash + (quantity × price − fees) × fx.
  *   - DIVIDEND: cash + amount × fx; AND counts toward pnl.
  *   - OTHERS: cash ± amount × fx; AND counts toward pnl.
  */
@@ -60,11 +60,11 @@ export function computeCashAndPnlAdjustment(
       const adj = txn.amount.times(fxRate)
       cashBalance = cashBalance.plus(adj)
       pnlAdjustment = pnlAdjustment.plus(adj)
-    } else if (txn.type === 'BUY' && txn.units && txn.price) {
-      const cost = txn.units.times(txn.price).plus(txn.fees).times(fxRate)
+    } else if (txn.type === 'BUY' && txn.quantity && txn.price) {
+      const cost = txn.quantity.times(txn.price).plus(txn.fees).times(fxRate)
       cashBalance = cashBalance.minus(cost)
-    } else if (txn.type === 'SELL' && txn.units && txn.price) {
-      const proceeds = txn.units.times(txn.price).minus(txn.fees).times(fxRate)
+    } else if (txn.type === 'SELL' && txn.quantity && txn.price) {
+      const proceeds = txn.quantity.times(txn.price).minus(txn.fees).times(fxRate)
       cashBalance = cashBalance.plus(proceeds)
     }
   }
