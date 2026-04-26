@@ -76,16 +76,6 @@
     ],
     "rootDir": "src",
     "testRegex": ".*\\.spec\\.ts$",
-    "testPathIgnorePatterns": [
-      "/node_modules/",
-      "auth/auth.controller.spec.ts",
-      "auth/auth.service.spec.ts",
-      "positions/positions.controller.spec.ts",
-      "transactions/transactions.controller.spec.ts",
-      "transactions/transactions.service.spec.ts",
-      "users/users.controller.spec.ts",
-      "users/users.service.spec.ts"
-    ],
     "transform": {
       "^.+\\.(t|j)s$": "ts-jest"
     },
