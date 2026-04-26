@@ -49,11 +49,14 @@ describe('parseDecimal', () => {
     ['1234567.89', '1234567.89'],
     ['1234567.8900', '1234567.89'],
     ['-1234.56', '-1234.56'],
-  ])('parseDecimal(%p) → Decimal of value %p (fixed notation)', (input, expected) => {
-    const result = parseDecimal(input);
-    expect(result).not.toBeNull();
-    expect(result!.toFixed()).toBe(expected);
-  });
+  ])(
+    'parseDecimal(%p) → Decimal of value %p (fixed notation)',
+    (input, expected) => {
+      const result = parseDecimal(input);
+      expect(result).not.toBeNull();
+      expect(result!.toFixed()).toBe(expected);
+    },
+  );
 
   it('accepts numeric (legacy) input', () => {
     expect(parseDecimal(123.45)!.toFixed()).toBe('123.45');
@@ -92,7 +95,9 @@ describe('serializeDecimal', () => {
   });
 
   it('never emits scientific notation even for very small/large values', () => {
-    expect(serializeDecimal(new Decimal('1e-20'))).toBe('0.00000000000000000001');
+    expect(serializeDecimal(new Decimal('1e-20'))).toBe(
+      '0.00000000000000000001',
+    );
     expect(serializeDecimal(new Decimal('1e20'))).toBe('100000000000000000000');
   });
 });
@@ -165,17 +170,21 @@ describe('formatDecimal — minDp / maxDp / trailing zeros', () => {
 
 describe('formatDecimal — grouping separator', () => {
   it('adds grouping by default', () => {
-    expect(formatDecimal('1234567.89', { minDp: 2, maxDp: 2 })).toBe('1,234,567.89');
+    expect(formatDecimal('1234567.89', { minDp: 2, maxDp: 2 })).toBe(
+      '1,234,567.89',
+    );
   });
 
   it('omits grouping when grouping=false', () => {
     expect(
-      formatDecimal('1234567.89', { minDp: 2, maxDp: 2, grouping: false })
+      formatDecimal('1234567.89', { minDp: 2, maxDp: 2, grouping: false }),
     ).toBe('1234567.89');
   });
 
   it('handles negative values with grouping', () => {
-    expect(formatDecimal('-1234567.89', { minDp: 2, maxDp: 2 })).toBe('-1,234,567.89');
+    expect(formatDecimal('-1234567.89', { minDp: 2, maxDp: 2 })).toBe(
+      '-1,234,567.89',
+    );
   });
 });
 
@@ -187,7 +196,11 @@ describe('formatDecimal — rounding', () => {
 
   it('respects an explicit rounding mode', () => {
     expect(
-      formatDecimal('0.125', { minDp: 2, maxDp: 2, rounding: Decimal.ROUND_DOWN })
+      formatDecimal('0.125', {
+        minDp: 2,
+        maxDp: 2,
+        rounding: Decimal.ROUND_DOWN,
+      }),
     ).toBe('0.12');
   });
 });
@@ -198,7 +211,9 @@ describe('formatDecimal — showPositiveSign', () => {
   });
 
   it('does not prepend + for zero', () => {
-    expect(formatDecimal('0', { minDp: 2, maxDp: 2, showPositiveSign: true })).toBe('0.00');
+    expect(
+      formatDecimal('0', { minDp: 2, maxDp: 2, showPositiveSign: true }),
+    ).toBe('0.00');
   });
 
   it('does not touch negative values', () => {
@@ -217,39 +232,57 @@ describe('formatDecimal — abbreviation', () => {
   });
 
   it('values below 1K pass through unabbreviated', () => {
-    expect(formatDecimal(999, { abbreviate: ['K', 'M', 'B', 'T'] })).toBe('999');
+    expect(formatDecimal(999, { abbreviate: ['K', 'M', 'B', 'T'] })).toBe(
+      '999',
+    );
     expect(formatDecimal(0, { abbreviate: ['K', 'M', 'B', 'T'] })).toBe('0');
   });
 
   it('picks the largest allowed unit whose threshold is met', () => {
     const units = ['K', 'M', 'B', 'T'] as const;
     expect(formatDecimal(1_500, { abbreviate: units, maxDp: 1 })).toBe('1.5K');
-    expect(formatDecimal(1_500_000, { abbreviate: units, maxDp: 1 })).toBe('1.5M');
-    expect(formatDecimal(2_500_000_000, { abbreviate: units, maxDp: 1 })).toBe('2.5B');
-    expect(formatDecimal(1_200_000_000_000, { abbreviate: units, maxDp: 1 })).toBe('1.2T');
+    expect(formatDecimal(1_500_000, { abbreviate: units, maxDp: 1 })).toBe(
+      '1.5M',
+    );
+    expect(formatDecimal(2_500_000_000, { abbreviate: units, maxDp: 1 })).toBe(
+      '2.5B',
+    );
+    expect(
+      formatDecimal(1_200_000_000_000, { abbreviate: units, maxDp: 1 }),
+    ).toBe('1.2T');
   });
 
   it('restricts to the units the caller allows (skips larger unit if excluded)', () => {
-    expect(formatDecimal(1_500_000, { abbreviate: ['K'], maxDp: 0 })).toBe('1,500K');
-    expect(formatDecimal(1_500_000, { abbreviate: ['M'], maxDp: 1 })).toBe('1.5M');
+    expect(formatDecimal(1_500_000, { abbreviate: ['K'], maxDp: 0 })).toBe(
+      '1,500K',
+    );
+    expect(formatDecimal(1_500_000, { abbreviate: ['M'], maxDp: 1 })).toBe(
+      '1.5M',
+    );
   });
 
   it('abbreviates by absolute value and preserves the sign', () => {
-    expect(formatDecimal(-1_500_000, { abbreviate: ['M'], maxDp: 1 })).toBe('-1.5M');
+    expect(formatDecimal(-1_500_000, { abbreviate: ['M'], maxDp: 1 })).toBe(
+      '-1.5M',
+    );
   });
 
   it('respects minDp / maxDp on the scaled value', () => {
     expect(
-      formatDecimal(1_234_567, { abbreviate: ['M'], minDp: 2, maxDp: 2 })
+      formatDecimal(1_234_567, { abbreviate: ['M'], minDp: 2, maxDp: 2 }),
     ).toBe('1.23M');
     expect(
-      formatDecimal(1_500_000, { abbreviate: ['M'], minDp: 2, maxDp: 2 })
+      formatDecimal(1_500_000, { abbreviate: ['M'], minDp: 2, maxDp: 2 }),
     ).toBe('1.50M');
   });
 
   it('showPositiveSign prepends + after abbreviation', () => {
     expect(
-      formatDecimal(1_500_000, { abbreviate: ['M'], maxDp: 1, showPositiveSign: true })
+      formatDecimal(1_500_000, {
+        abbreviate: ['M'],
+        maxDp: 1,
+        showPositiveSign: true,
+      }),
     ).toBe('+1.5M');
   });
 });
@@ -282,13 +315,21 @@ describe('formatCurrency', () => {
 
   it('passes abbreviation through to positive values', () => {
     expect(
-      formatCurrency(1_500_000, 'USD', { abbreviate: ['M'], minDp: 1, maxDp: 1 })
+      formatCurrency(1_500_000, 'USD', {
+        abbreviate: ['M'],
+        minDp: 1,
+        maxDp: 1,
+      }),
     ).toBe('$1.5M');
   });
 
   it('places the minus sign before the symbol on abbreviated negatives', () => {
     expect(
-      formatCurrency(-1_500_000, 'USD', { abbreviate: ['M'], minDp: 1, maxDp: 1 })
+      formatCurrency(-1_500_000, 'USD', {
+        abbreviate: ['M'],
+        minDp: 1,
+        maxDp: 1,
+      }),
     ).toBe('-$1.5M');
   });
 });

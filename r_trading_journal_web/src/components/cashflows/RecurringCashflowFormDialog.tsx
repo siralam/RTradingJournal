@@ -1,27 +1,42 @@
-import { useState, useEffect } from 'react'
-import { useTranslation } from 'react-i18next'
-import { Tag } from '../../types'
-import { Decimal } from '../../utils/decimal'
-import { useAddRecurringCashflow, useUpdateRecurringCashflow } from '../../hooks'
-import { useDialog } from '../DialogProvider'
-import { Button } from '../ui/button'
-import { Input } from '../ui/input'
-import { DecimalInput } from '../ui/decimal-input'
-import { Label } from '../ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
-import { CurrencySelect } from '../ui/currency-select'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog'
-import { DateTimePicker } from '../ui/date-time-picker'
-import { Textarea } from '../ui/textarea'
-import { TagSelector } from '../TagSelector'
-import { Checkbox } from '../ui/checkbox'
+import { useState, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Tag } from '../../types';
+import { Decimal } from '../../utils/decimal';
+import {
+  useAddRecurringCashflow,
+  useUpdateRecurringCashflow,
+} from '../../hooks';
+import { useDialog } from '../DialogProvider';
+import { Button } from '../ui/button';
+import { Input } from '../ui/input';
+import { DecimalInput } from '../ui/decimal-input';
+import { Label } from '../ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '../ui/select';
+import { CurrencySelect } from '../ui/currency-select';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '../ui/dialog';
+import { DateTimePicker } from '../ui/date-time-picker';
+import { Textarea } from '../ui/textarea';
+import { TagSelector } from '../TagSelector';
+import { Checkbox } from '../ui/checkbox';
 
 interface RecurringCashflowFormDialogProps {
-  isOpen: boolean
-  onOpenChange: (open: boolean) => void
-  editingRecurring: any | null
-  tags: Tag[]
-  currency: string
+  isOpen: boolean;
+  onOpenChange: (open: boolean) => void;
+  editingRecurring: any | null;
+  tags: Tag[];
+  currency: string;
 }
 
 export function RecurringCashflowFormDialog({
@@ -31,78 +46,92 @@ export function RecurringCashflowFormDialog({
   tags,
   currency,
 }: RecurringCashflowFormDialogProps) {
-  const { t } = useTranslation()
-  const dialog = useDialog()
-  const addMutation = useAddRecurringCashflow()
-  const updateMutation = useUpdateRecurringCashflow()
-  const isSubmitting = addMutation.isPending || updateMutation.isPending
+  const { t } = useTranslation();
+  const dialog = useDialog();
+  const addMutation = useAddRecurringCashflow();
+  const updateMutation = useUpdateRecurringCashflow();
+  const isSubmitting = addMutation.isPending || updateMutation.isPending;
 
-  const [type, setType] = useState<'DEPOSIT' | 'WITHDRAWAL' | 'COST' | 'PROFIT'>('DEPOSIT')
-  const [selectedCurrency, setSelectedCurrency] = useState(currency)
-  const [amount, setAmount] = useState<Decimal | null>(null)
-  const [remarks, setRemarks] = useState('')
-  const [selectedTags, setSelectedTags] = useState<string[]>([])
-  const [frequency, setFrequency] = useState<'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY'>('MONTHLY')
-  const [interval, setInterval] = useState('1')
-  const [startDate, setStartDate] = useState<Date | null>(new Date())
-  const [endType, setEndType] = useState<'NEVER' | 'AFTER_COUNT' | 'ON_DATE'>('NEVER')
-  const [endCount, setEndCount] = useState('12')
-  const [endDate, setEndDate] = useState<Date | null>(null)
-  const [backfillFromStartDate, setBackfillFromStartDate] = useState(false)
+  const [type, setType] = useState<
+    'DEPOSIT' | 'WITHDRAWAL' | 'COST' | 'PROFIT'
+  >('DEPOSIT');
+  const [selectedCurrency, setSelectedCurrency] = useState(currency);
+  const [amount, setAmount] = useState<Decimal | null>(null);
+  const [remarks, setRemarks] = useState('');
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const [frequency, setFrequency] = useState<
+    'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY'
+  >('MONTHLY');
+  const [interval, setInterval] = useState('1');
+  const [startDate, setStartDate] = useState<Date | null>(new Date());
+  const [endType, setEndType] = useState<'NEVER' | 'AFTER_COUNT' | 'ON_DATE'>(
+    'NEVER',
+  );
+  const [endCount, setEndCount] = useState('12');
+  const [endDate, setEndDate] = useState<Date | null>(null);
+  const [backfillFromStartDate, setBackfillFromStartDate] = useState(false);
 
   useEffect(() => {
-    if (!isOpen) return
+    if (!isOpen) return;
     if (editingRecurring) {
-      setType(editingRecurring.type)
-      setSelectedCurrency(editingRecurring.currency)
-      setAmount(editingRecurring.amount instanceof Decimal ? editingRecurring.amount : new Decimal(editingRecurring.amount))
-      setRemarks(editingRecurring.remarks || '')
-      setSelectedTags(editingRecurring.tags || [])
-      setFrequency(editingRecurring.frequency)
-      setInterval(editingRecurring.interval.toString())
-      setStartDate(new Date(editingRecurring.startDate))
-      setEndType(editingRecurring.endType)
-      setEndCount(editingRecurring.endCount?.toString() || '12')
-      setEndDate(editingRecurring.endDate ? new Date(editingRecurring.endDate) : null)
+      setType(editingRecurring.type);
+      setSelectedCurrency(editingRecurring.currency);
+      setAmount(
+        editingRecurring.amount instanceof Decimal
+          ? editingRecurring.amount
+          : new Decimal(editingRecurring.amount),
+      );
+      setRemarks(editingRecurring.remarks || '');
+      setSelectedTags(editingRecurring.tags || []);
+      setFrequency(editingRecurring.frequency);
+      setInterval(editingRecurring.interval.toString());
+      setStartDate(new Date(editingRecurring.startDate));
+      setEndType(editingRecurring.endType);
+      setEndCount(editingRecurring.endCount?.toString() || '12');
+      setEndDate(
+        editingRecurring.endDate ? new Date(editingRecurring.endDate) : null,
+      );
     } else {
-      setType('DEPOSIT')
-      setSelectedCurrency(currency)
-      setAmount(null)
-      setRemarks('')
-      setSelectedTags([])
-      setFrequency('MONTHLY')
-      setInterval('1')
-      setStartDate(new Date())
-      setEndType('NEVER')
-      setEndCount('12')
-      setEndDate(null)
-      setBackfillFromStartDate(false)
+      setType('DEPOSIT');
+      setSelectedCurrency(currency);
+      setAmount(null);
+      setRemarks('');
+      setSelectedTags([]);
+      setFrequency('MONTHLY');
+      setInterval('1');
+      setStartDate(new Date());
+      setEndType('NEVER');
+      setEndCount('12');
+      setEndDate(null);
+      setBackfillFromStartDate(false);
     }
-  }, [isOpen, editingRecurring, currency])
+  }, [isOpen, editingRecurring, currency]);
 
   const toggleTag = (tagId: string) => {
-    setSelectedTags(prev =>
+    setSelectedTags((prev) =>
       prev.includes(tagId)
-        ? prev.filter(id => id !== tagId)
-        : [...prev, tagId]
-    )
-  }
+        ? prev.filter((id) => id !== tagId)
+        : [...prev, tagId],
+    );
+  };
 
   const isFormValid = () => {
-    if (!type || !startDate || !amount || amount.lte(0) || !selectedCurrency) return false
-    if (!interval || parseInt(interval) <= 0) return false
-    if (endType === 'AFTER_COUNT' && (!endCount || parseInt(endCount) <= 0)) return false
-    if (endType === 'ON_DATE' && !endDate) return false
-    return true
-  }
+    if (!type || !startDate || !amount || amount.lte(0) || !selectedCurrency)
+      return false;
+    if (!interval || parseInt(interval) <= 0) return false;
+    if (endType === 'AFTER_COUNT' && (!endCount || parseInt(endCount) <= 0))
+      return false;
+    if (endType === 'ON_DATE' && !endDate) return false;
+    return true;
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!isFormValid()) return
+    e.preventDefault();
+    if (!isFormValid()) return;
 
     if (!startDate) {
-      dialog.error(t('cashflows.selectStartDateError'), t('common.error'))
-      return
+      dialog.error(t('cashflows.selectStartDateError'), t('common.error'));
+      return;
     }
 
     try {
@@ -117,27 +146,38 @@ export function RecurringCashflowFormDialog({
         startDate: startDate.toISOString(),
         endType,
         endCount: endType === 'AFTER_COUNT' ? parseInt(endCount) : undefined,
-        endDate: endType === 'ON_DATE' && endDate ? endDate.toISOString() : undefined
-      }
+        endDate:
+          endType === 'ON_DATE' && endDate ? endDate.toISOString() : undefined,
+      };
 
       if (editingRecurring) {
-        await updateMutation.mutateAsync({ id: editingRecurring.id, data: recurringData })
+        await updateMutation.mutateAsync({
+          id: editingRecurring.id,
+          data: recurringData,
+        });
       } else {
-        await addMutation.mutateAsync({ ...recurringData, backfillFromStartDate: backfillFromStartDate || undefined })
+        await addMutation.mutateAsync({
+          ...recurringData,
+          backfillFromStartDate: backfillFromStartDate || undefined,
+        });
       }
 
-      onOpenChange(false)
+      onOpenChange(false);
     } catch (error) {
-      console.error('Error saving recurring cashflow:', error)
-      dialog.error(t('cashflows.savingRecurringFailed'))
+      console.error('Error saving recurring cashflow:', error);
+      dialog.error(t('cashflows.savingRecurringFailed'));
     }
-  }
+  };
 
   return (
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto max-w-2xl">
         <DialogHeader>
-          <DialogTitle>{editingRecurring ? t('cashflows.editRecurringTitle') : t('cashflows.addRecurringTitle')}</DialogTitle>
+          <DialogTitle>
+            {editingRecurring
+              ? t('cashflows.editRecurringTitle')
+              : t('cashflows.addRecurringTitle')}
+          </DialogTitle>
           <DialogDescription>
             {t('cashflows.recurringSetupDescription')}
           </DialogDescription>
@@ -146,15 +186,26 @@ export function RecurringCashflowFormDialog({
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label htmlFor="type">{t('common.type')}</Label>
-              <Select value={type} onValueChange={(value: any) => setType(value)}>
+              <Select
+                value={type}
+                onValueChange={(value: any) => setType(value)}
+              >
                 <SelectTrigger id="type">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="DEPOSIT">{t('cashflows.deposit')}</SelectItem>
-                  <SelectItem value="WITHDRAWAL">{t('cashflows.withdrawal')}</SelectItem>
-                  <SelectItem value="COST">{t('cashflows.costLabel')}</SelectItem>
-                  <SelectItem value="PROFIT">{t('cashflows.profit')}</SelectItem>
+                  <SelectItem value="DEPOSIT">
+                    {t('cashflows.deposit')}
+                  </SelectItem>
+                  <SelectItem value="WITHDRAWAL">
+                    {t('cashflows.withdrawal')}
+                  </SelectItem>
+                  <SelectItem value="COST">
+                    {t('cashflows.costLabel')}
+                  </SelectItem>
+                  <SelectItem value="PROFIT">
+                    {t('cashflows.profit')}
+                  </SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -173,15 +224,24 @@ export function RecurringCashflowFormDialog({
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label htmlFor="frequency">{t('recurring.frequency')}</Label>
-              <Select value={frequency} onValueChange={(value: any) => setFrequency(value)}>
+              <Select
+                value={frequency}
+                onValueChange={(value: any) => setFrequency(value)}
+              >
                 <SelectTrigger id="frequency">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="DAILY">{t('recurring.daily')}</SelectItem>
-                  <SelectItem value="WEEKLY">{t('recurring.weekly')}</SelectItem>
-                  <SelectItem value="MONTHLY">{t('recurring.monthly')}</SelectItem>
-                  <SelectItem value="YEARLY">{t('recurring.yearly')}</SelectItem>
+                  <SelectItem value="WEEKLY">
+                    {t('recurring.weekly')}
+                  </SelectItem>
+                  <SelectItem value="MONTHLY">
+                    {t('recurring.monthly')}
+                  </SelectItem>
+                  <SelectItem value="YEARLY">
+                    {t('recurring.yearly')}
+                  </SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -198,7 +258,8 @@ export function RecurringCashflowFormDialog({
                   className="w-20"
                 />
                 <span className="text-sm text-muted-foreground">
-                  {frequency.toLowerCase()}{interval !== '1' ? 's' : ''}
+                  {frequency.toLowerCase()}
+                  {interval !== '1' ? 's' : ''}
                 </span>
               </div>
             </div>
@@ -219,7 +280,10 @@ export function RecurringCashflowFormDialog({
                 checked={backfillFromStartDate}
                 onCheckedChange={(v) => setBackfillFromStartDate(!!v)}
               />
-              <Label htmlFor="backfillFromStartDate" className="text-sm font-normal cursor-pointer">
+              <Label
+                htmlFor="backfillFromStartDate"
+                className="text-sm font-normal cursor-pointer"
+              >
                 {t('cashflows.backfillFromStartDate')}
               </Label>
             </div>
@@ -227,20 +291,29 @@ export function RecurringCashflowFormDialog({
 
           <div className="space-y-3">
             <Label>{t('recurring.endCondition')}</Label>
-            <Select value={endType} onValueChange={(value: any) => setEndType(value)}>
+            <Select
+              value={endType}
+              onValueChange={(value: any) => setEndType(value)}
+            >
               <SelectTrigger>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="NEVER">{t('recurring.endNever')}</SelectItem>
-                <SelectItem value="AFTER_COUNT">{t('recurring.endAfterCount')}</SelectItem>
-                <SelectItem value="ON_DATE">{t('recurring.endOnDate')}</SelectItem>
+                <SelectItem value="AFTER_COUNT">
+                  {t('recurring.endAfterCount')}
+                </SelectItem>
+                <SelectItem value="ON_DATE">
+                  {t('recurring.endOnDate')}
+                </SelectItem>
               </SelectContent>
             </Select>
 
             {endType === 'AFTER_COUNT' && (
               <div className="space-y-2">
-                <Label htmlFor="endCount">{t('recurring.numberOfOccurrences')}</Label>
+                <Label htmlFor="endCount">
+                  {t('recurring.numberOfOccurrences')}
+                </Label>
                 <Input
                   id="endCount"
                   type="number"
@@ -295,7 +368,11 @@ export function RecurringCashflowFormDialog({
               className="flex-1 bg-primary hover:bg-primary/90"
               disabled={!isFormValid() || isSubmitting}
             >
-              {isSubmitting ? t('common.saving') : (editingRecurring ? t('common.update') : t('common.create'))}
+              {isSubmitting
+                ? t('common.saving')
+                : editingRecurring
+                  ? t('common.update')
+                  : t('common.create')}
             </Button>
             <Button
               type="button"
@@ -308,5 +385,5 @@ export function RecurringCashflowFormDialog({
         </form>
       </DialogContent>
     </Dialog>
-  )
+  );
 }

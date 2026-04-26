@@ -1,7 +1,7 @@
-import { useTranslation } from 'react-i18next'
+import { useTranslation } from 'react-i18next';
 
 export function AppFooter() {
-  const { t } = useTranslation()
+  const { t } = useTranslation();
 
   return (
     <footer className="hidden md:block bg-white border-t border-gray-200 mt-12">
@@ -12,12 +12,18 @@ export function AppFooter() {
             <span>{t('app.copyright')}</span>
           </div>
           <div className="flex items-center gap-6">
-            <a href="#" className="hover:text-primary transition-colors">{t('nav.help')}</a>
-            <a href="#" className="hover:text-primary transition-colors">{t('nav.privacy')}</a>
-            <a href="#" className="hover:text-primary transition-colors">{t('nav.terms')}</a>
+            <a href="#" className="hover:text-primary transition-colors">
+              {t('nav.help')}
+            </a>
+            <a href="#" className="hover:text-primary transition-colors">
+              {t('nav.privacy')}
+            </a>
+            <a href="#" className="hover:text-primary transition-colors">
+              {t('nav.terms')}
+            </a>
           </div>
         </div>
       </div>
     </footer>
-  )
+  );
 }

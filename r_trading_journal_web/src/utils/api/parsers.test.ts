@@ -60,7 +60,11 @@ describe('parseTransaction — decimal inflation + passthrough', () => {
   });
 
   it('preserves null on nullable decimals (quantity, price)', () => {
-    const txn = parseTransaction({ ...baseWireTxn, quantity: null, price: null });
+    const txn = parseTransaction({
+      ...baseWireTxn,
+      quantity: null,
+      price: null,
+    });
     expect(txn.quantity).toBeNull();
     expect(txn.price).toBeNull();
   });
@@ -97,7 +101,10 @@ describe('parsePositionRecord — null preservation on stop loss fields', () => 
   });
 
   it('inflates stop-loss fields to Decimal when present', () => {
-    const pos = parsePositionRecord({ ...baseWirePosition, currentStopLoss: '145.25' });
+    const pos = parsePositionRecord({
+      ...baseWirePosition,
+      currentStopLoss: '145.25',
+    });
     expect(pos.initialStopLoss?.toFixed()).toBe('140');
     expect(pos.currentStopLoss?.toFixed()).toBe('145.25');
   });
@@ -133,7 +140,9 @@ describe('serializeTransactionInput — PATCH semantics', () => {
   });
 
   it('serialises very-small values without scientific notation', () => {
-    const body = serializeTransactionInput({ amount: new Decimal('0.0000001') });
+    const body = serializeTransactionInput({
+      amount: new Decimal('0.0000001'),
+    });
     expect(body.amount).toBe('0.0000001');
   });
 
@@ -153,7 +162,10 @@ describe('serializeTransactionInput — PATCH semantics', () => {
 
 describe('serializePositionInput — null preservation on stop losses', () => {
   it('serialises null stop losses as null', () => {
-    const body = serializePositionInput({ initialStopLoss: null, currentStopLoss: null });
+    const body = serializePositionInput({
+      initialStopLoss: null,
+      currentStopLoss: null,
+    });
     expect(body).toEqual({ initialStopLoss: null, currentStopLoss: null });
   });
 
@@ -165,7 +177,9 @@ describe('serializePositionInput — null preservation on stop losses', () => {
   });
 
   it('canonicalises Decimal stop loss to fixed-notation wire string', () => {
-    const body = serializePositionInput({ initialStopLoss: new Decimal('140.5000') });
+    const body = serializePositionInput({
+      initialStopLoss: new Decimal('140.5000'),
+    });
     expect(body.initialStopLoss).toBe('140.5');
   });
 });

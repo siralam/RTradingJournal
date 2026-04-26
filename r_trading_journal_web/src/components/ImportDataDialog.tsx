@@ -1,31 +1,38 @@
-import { useTranslation } from 'react-i18next'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './ui/dialog'
-import { FileSpreadsheet, Sparkles } from 'lucide-react'
+import { useTranslation } from 'react-i18next';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from './ui/dialog';
+import { FileSpreadsheet, Sparkles } from 'lucide-react';
 
 interface ImportDataDialogProps {
-  open: boolean
-  onOpenChange: (open: boolean) => void
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 }
 
-export function ImportDataDialog({ open, onOpenChange }: ImportDataDialogProps) {
-  const { t } = useTranslation()
-  
+export function ImportDataDialog({
+  open,
+  onOpenChange,
+}: ImportDataDialogProps) {
+  const { t } = useTranslation();
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{t('import.title')}</DialogTitle>
-          <DialogDescription>
-            {t('import.description')}
-          </DialogDescription>
+          <DialogDescription>{t('import.description')}</DialogDescription>
         </DialogHeader>
-        
+
         <div className="grid gap-4 py-4">
           {/* CSV Upload Option */}
           <button
             onClick={() => {
               // TODO: Implement CSV upload
-              console.log('CSV upload clicked')
+              console.log('CSV upload clicked');
             }}
             className="flex items-start gap-4 p-4 rounded-lg border border-gray-300 hover:border-primary hover:bg-primary/5 transition-all text-left group"
           >
@@ -44,7 +51,7 @@ export function ImportDataDialog({ open, onOpenChange }: ImportDataDialogProps) 
           <button
             onClick={() => {
               // TODO: Implement AI import
-              console.log('AI import clicked')
+              console.log('AI import clicked');
             }}
             className="flex items-start gap-4 p-4 rounded-lg border border-gray-300 hover:border-primary hover:bg-primary/5 transition-all text-left group"
           >
@@ -61,5 +68,5 @@ export function ImportDataDialog({ open, onOpenChange }: ImportDataDialogProps) 
         </div>
       </DialogContent>
     </Dialog>
-  )
+  );
 }

@@ -1,25 +1,32 @@
-import React from 'react'
-import { useTranslation } from 'react-i18next'
-import { FXConversion, Tag } from '../../types'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table'
-import { Button } from '../ui/button'
-import { Badge } from '../ui/badge'
-import { Checkbox } from '../ui/checkbox'
-import { Pencil, Trash2, ArrowRightLeft, Repeat } from 'lucide-react'
-import { formatNumberClean } from '../../utils/calculations'
-import { format } from 'date-fns'
-import { TagDisplay } from '../TagDisplay'
+import React from 'react';
+import { useTranslation } from 'react-i18next';
+import { FXConversion, Tag } from '../../types';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '../ui/table';
+import { Button } from '../ui/button';
+import { Badge } from '../ui/badge';
+import { Checkbox } from '../ui/checkbox';
+import { Pencil, Trash2, ArrowRightLeft, Repeat } from 'lucide-react';
+import { formatNumberClean } from '../../utils/calculations';
+import { format } from 'date-fns';
+import { TagDisplay } from '../TagDisplay';
 
 interface FXConversionTableProps {
-  fxConversions: FXConversion[]
-  tags: Tag[]
-  selectedIds: Set<string>
-  onToggleSelect: (id: string, checked: boolean) => void
-  selectAllChecked: boolean
-  selectAllIndeterminate?: boolean
-  onSelectAllChange: (checked: boolean) => void
-  onEdit: (fxConversion: FXConversion) => void
-  onDelete: (id: string) => void
+  fxConversions: FXConversion[];
+  tags: Tag[];
+  selectedIds: Set<string>;
+  onToggleSelect: (id: string, checked: boolean) => void;
+  selectAllChecked: boolean;
+  selectAllIndeterminate?: boolean;
+  onSelectAllChange: (checked: boolean) => void;
+  onEdit: (fxConversion: FXConversion) => void;
+  onDelete: (id: string) => void;
 }
 
 export function FXConversionTable({
@@ -33,7 +40,7 @@ export function FXConversionTable({
   onEdit,
   onDelete,
 }: FXConversionTableProps) {
-  const { t } = useTranslation()
+  const { t } = useTranslation();
 
   return (
     <div className="overflow-x-auto hidden md:block -mx-6">
@@ -42,7 +49,9 @@ export function FXConversionTable({
           <TableRow>
             <TableHead className="w-4 pl-6">
               <Checkbox
-                checked={selectAllIndeterminate ? "indeterminate" : selectAllChecked}
+                checked={
+                  selectAllIndeterminate ? 'indeterminate' : selectAllChecked
+                }
                 onCheckedChange={(checked) => onSelectAllChange(!!checked)}
               />
             </TableHead>
@@ -52,13 +61,15 @@ export function FXConversionTable({
             <TableHead>{t('common.to')}</TableHead>
             <TableHead>{t('common.transactionCost')}</TableHead>
             <TableHead>{t('common.remarks')}</TableHead>
-            <TableHead className="text-right pr-6">{t('common.actions')}</TableHead>
+            <TableHead className="text-right pr-6">
+              {t('common.actions')}
+            </TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {fxConversions.map((fxConversion) => {
-            const hasTags = fxConversion.tags && fxConversion.tags.length > 0
-            const isSelected = selectedIds.has(fxConversion.id)
+            const hasTags = fxConversion.tags && fxConversion.tags.length > 0;
+            const isSelected = selectedIds.has(fxConversion.id);
 
             return (
               <React.Fragment key={fxConversion.id}>
@@ -68,12 +79,16 @@ export function FXConversionTable({
                   <TableCell className="w-4 pl-6">
                     <Checkbox
                       checked={isSelected}
-                      onCheckedChange={(checked) => onToggleSelect(fxConversion.id, !!checked)}
+                      onCheckedChange={(checked) =>
+                        onToggleSelect(fxConversion.id, !!checked)
+                      }
                     />
                   </TableCell>
                   <TableCell>
                     <div>
-                      <div>{format(new Date(fxConversion.date), 'MMM dd, yyyy')}</div>
+                      <div>
+                        {format(new Date(fxConversion.date), 'MMM dd, yyyy')}
+                      </div>
                       <div className="text-xs text-gray-500">
                         {format(new Date(fxConversion.date), 'hh:mm a')}
                       </div>
@@ -87,7 +102,8 @@ export function FXConversionTable({
                   </TableCell>
                   <TableCell>
                     <div className="text-red-600">
-                      -{formatNumberClean(fxConversion.fromAmount)} {fxConversion.fromCurrency}
+                      -{formatNumberClean(fxConversion.fromAmount)}{' '}
+                      {fxConversion.fromCurrency}
                     </div>
                   </TableCell>
                   <TableCell className="text-center">
@@ -95,13 +111,17 @@ export function FXConversionTable({
                   </TableCell>
                   <TableCell>
                     <div className="text-green-600">
-                      +{formatNumberClean(fxConversion.toAmount)} {fxConversion.toCurrency}
+                      +{formatNumberClean(fxConversion.toAmount)}{' '}
+                      {fxConversion.toCurrency}
                     </div>
                   </TableCell>
                   <TableCell>
                     <div className="text-gray-600">
                       {fxConversion.transactionCost.gt(0) ? (
-                        <>-{formatNumberClean(fxConversion.transactionCost)} {fxConversion.transactionCostCurrency}</>
+                        <>
+                          -{formatNumberClean(fxConversion.transactionCost)}{' '}
+                          {fxConversion.transactionCostCurrency}
+                        </>
                       ) : (
                         '-'
                       )}
@@ -133,7 +153,10 @@ export function FXConversionTable({
                 </TableRow>
                 {hasTags && (
                   <TableRow className="border-b">
-                    <TableCell colSpan={8} className="py-2 bg-gray-50/50 pl-6 pr-6">
+                    <TableCell
+                      colSpan={8}
+                      className="py-2 bg-gray-50/50 pl-6 pr-6"
+                    >
                       <TagDisplay
                         tags={tags}
                         selectedTagIds={fxConversion.tags!}
@@ -144,10 +167,10 @@ export function FXConversionTable({
                   </TableRow>
                 )}
               </React.Fragment>
-            )
+            );
           })}
         </TableBody>
       </Table>
     </div>
-  )
+  );
 }

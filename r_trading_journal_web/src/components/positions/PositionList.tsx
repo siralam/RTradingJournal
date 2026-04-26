@@ -1,221 +1,267 @@
-import { useState, useEffect } from 'react'
-import { useTranslation } from 'react-i18next'
-import { Position, Tag, Transaction } from '../../types'
-import { Decimal } from '../../utils/decimal'
-import { useBulkDeletePositions, useDeletePosition } from '../../hooks'
-import { useDialog } from '../DialogProvider'
-import { Button } from '../ui/button'
-import { Input } from '../ui/input'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs'
-import { Plus, TrendingUp, TrendingDown, Search, X, Clock } from 'lucide-react'
-import { Badge } from '../ui/badge'
-import { PositionCard } from '../PositionCard'
-import { PositionListShimmer } from '../LoadingShimmers'
-import { EmptyState } from '../EmptyState'
-import { PositionTable } from './PositionTable'
-import { PositionDetailDialog } from './PositionDetailDialog'
-import { AddPositionDialog } from './AddPositionDialog'
-import { EditPositionDialog } from './EditPositionDialog'
-import { PositionBulkActions } from './PositionBulkActions'
-import { TransactionFormDialog } from '../transactions/TransactionFormDialog'
+import { useState, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Position, Tag, Transaction } from '../../types';
+import { Decimal } from '../../utils/decimal';
+import { useBulkDeletePositions, useDeletePosition } from '../../hooks';
+import { useDialog } from '../DialogProvider';
+import { Button } from '../ui/button';
+import { Input } from '../ui/input';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '../ui/card';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs';
+import { Plus, TrendingUp, TrendingDown, Search, X, Clock } from 'lucide-react';
+import { Badge } from '../ui/badge';
+import { PositionCard } from '../PositionCard';
+import { PositionListShimmer } from '../LoadingShimmers';
+import { EmptyState } from '../EmptyState';
+import { PositionTable } from './PositionTable';
+import { PositionDetailDialog } from './PositionDetailDialog';
+import { AddPositionDialog } from './AddPositionDialog';
+import { EditPositionDialog } from './EditPositionDialog';
+import { PositionBulkActions } from './PositionBulkActions';
+import { TransactionFormDialog } from '../transactions/TransactionFormDialog';
 
 const MATERIAL_TAB_TRIGGER =
-  'rounded-none border-0 border-b-2 border-transparent bg-transparent shadow-none px-4 py-2 h-auto text-muted-foreground hover:text-foreground data-[state=active]:bg-transparent data-[state=active]:border-primary data-[state=active]:text-foreground data-[state=active]:shadow-none dark:data-[state=active]:bg-transparent dark:data-[state=active]:border-primary'
+  'rounded-none border-0 border-b-2 border-transparent bg-transparent shadow-none px-4 py-2 h-auto text-muted-foreground hover:text-foreground data-[state=active]:bg-transparent data-[state=active]:border-primary data-[state=active]:text-foreground data-[state=active]:shadow-none dark:data-[state=active]:bg-transparent dark:data-[state=active]:border-primary';
 
 interface PositionListProps {
-  positions: Position[]
-  tags: Tag[]
-  currency: string
-  rPercentage: Decimal
-  nav: Decimal
-  positionRecords: any[]
-  positionMetadata: Record<string, any>
-  transactions: Transaction[]
-  openAddDialog?: boolean
-  onAddDialogClose?: () => void
-  isLoading?: boolean
-  subscriptionTier?: string
+  positions: Position[];
+  tags: Tag[];
+  currency: string;
+  rPercentage: Decimal;
+  nav: Decimal;
+  positionRecords: any[];
+  positionMetadata: Record<string, any>;
+  transactions: Transaction[];
+  openAddDialog?: boolean;
+  onAddDialogClose?: () => void;
+  isLoading?: boolean;
+  subscriptionTier?: string;
 }
 
 export function PositionList({
-  positions, tags, currency, rPercentage, nav,
-  positionRecords, positionMetadata, transactions,
-  openAddDialog = false, onAddDialogClose, isLoading = false,
+  positions,
+  tags,
+  currency,
+  rPercentage,
+  nav,
+  positionRecords,
+  positionMetadata,
+  transactions,
+  openAddDialog = false,
+  onAddDialogClose,
+  isLoading = false,
   subscriptionTier = 'FREE',
 }: PositionListProps) {
-  const { t } = useTranslation()
-  const dialog = useDialog()
-  const bulkDeletePositionsMutation = useBulkDeletePositions()
-  const deletePositionMutation = useDeletePosition()
+  const { t } = useTranslation();
+  const dialog = useDialog();
+  const bulkDeletePositionsMutation = useBulkDeletePositions();
+  const deletePositionMutation = useDeletePosition();
 
-  const [editingPosition, setEditingPosition] = useState<Position | null>(null)
-  const [isEditDialogOpen, setIsEditDialogOpen] = useState(false)
-  const [isAddDialogOpen, setIsAddDialogOpen] = useState(false)
+  const [editingPosition, setEditingPosition] = useState<Position | null>(null);
+  const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
+  const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
 
-  const [viewingPosition, setViewingPosition] = useState<Position | null>(null)
-  const [isDetailDialogOpen, setIsDetailDialogOpen] = useState(false)
+  const [viewingPosition, setViewingPosition] = useState<Position | null>(null);
+  const [isDetailDialogOpen, setIsDetailDialogOpen] = useState(false);
 
-  const [addTxnTicker, setAddTxnTicker] = useState<string | null>(null)
-  const [isAddTxnDialogOpen, setIsAddTxnDialogOpen] = useState(false)
+  const [addTxnTicker, setAddTxnTicker] = useState<string | null>(null);
+  const [isAddTxnDialogOpen, setIsAddTxnDialogOpen] = useState(false);
 
   const handleAddTransaction = (ticker: string) => {
-    setAddTxnTicker(ticker)
-    setIsAddTxnDialogOpen(true)
-  }
+    setAddTxnTicker(ticker);
+    setIsAddTxnDialogOpen(true);
+  };
 
-  const [searchInput, setSearchInput] = useState('')
-  const [searchQuery, setSearchQuery] = useState('')
+  const [searchInput, setSearchInput] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
 
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
-
-  useEffect(() => {
-    if (openAddDialog) setIsAddDialogOpen(true)
-  }, [openAddDialog])
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
   useEffect(() => {
-    if (!isAddDialogOpen && onAddDialogClose) onAddDialogClose()
-  }, [isAddDialogOpen, onAddDialogClose])
+    if (openAddDialog) setIsAddDialogOpen(true);
+  }, [openAddDialog]);
+
+  useEffect(() => {
+    if (!isAddDialogOpen && onAddDialogClose) onAddDialogClose();
+  }, [isAddDialogOpen, onAddDialogClose]);
 
   const getPositionRecord = (ticker: string) =>
-    positionRecords.find((p: any) => p.ticker === ticker)
+    positionRecords.find((p: any) => p.ticker === ticker);
 
   const getEntryDateTime = (ticker: string): Date | null => {
-    const metadata = positionMetadata[ticker]
-    if (metadata?.entryDateTime) return new Date(metadata.entryDateTime)
+    const metadata = positionMetadata[ticker];
+    if (metadata?.entryDateTime) return new Date(metadata.entryDateTime);
 
     const firstBuy = transactions
-      .filter(t => t.type === 'BUY' && t.ticker === ticker)
-      .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())[0]
+      .filter((t) => t.type === 'BUY' && t.ticker === ticker)
+      .sort(
+        (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime(),
+      )[0];
 
-    return firstBuy ? new Date(firstBuy.date) : null
-  }
+    return firstBuy ? new Date(firstBuy.date) : null;
+  };
 
   const filterPositions = (positionList: Position[]) => {
-    if (!searchQuery) return positionList
-    const query = searchQuery.toLowerCase()
-    return positionList.filter(position => {
-      if (position.ticker.toLowerCase().includes(query)) return true
-      if (position.assetType.toLowerCase().includes(query)) return true
-      const metadata = positionMetadata[position.ticker]
-      if (metadata?.remarks && metadata.remarks.toLowerCase().includes(query)) return true
-      return false
-    })
-  }
+    if (!searchQuery) return positionList;
+    const query = searchQuery.toLowerCase();
+    return positionList.filter((position) => {
+      if (position.ticker.toLowerCase().includes(query)) return true;
+      if (position.assetType.toLowerCase().includes(query)) return true;
+      const metadata = positionMetadata[position.ticker];
+      if (metadata?.remarks && metadata.remarks.toLowerCase().includes(query))
+        return true;
+      return false;
+    });
+  };
 
   const sortPositionsByLatest = (positionList: Position[]) => {
     return [...positionList].sort((a, b) => {
-      const aDate = getEntryDateTime(a.ticker)
-      const bDate = getEntryDateTime(b.ticker)
-      if (!aDate && !bDate) return 0
-      if (!aDate) return 1
-      if (!bDate) return -1
-      return bDate.getTime() - aDate.getTime()
-    })
-  }
+      const aDate = getEntryDateTime(a.ticker);
+      const bDate = getEntryDateTime(b.ticker);
+      if (!aDate && !bDate) return 0;
+      if (!aDate) return 1;
+      if (!bDate) return -1;
+      return bDate.getTime() - aDate.getTime();
+    });
+  };
 
-  const handleSearch = () => setSearchQuery(searchInput.trim())
-  const handleClearSearch = () => { setSearchInput(''); setSearchQuery('') }
+  const handleSearch = () => setSearchQuery(searchInput.trim());
+  const handleClearSearch = () => {
+    setSearchInput('');
+    setSearchQuery('');
+  };
 
-  const filteredPositions = filterPositions(positions)
-  const sortedPositions = sortPositionsByLatest(filteredPositions)
-  const openPositions = sortedPositions.filter(p => p.isOpen)
-  const closedPositions = sortedPositions.filter(p => !p.isOpen)
+  const filteredPositions = filterPositions(positions);
+  const sortedPositions = sortPositionsByLatest(filteredPositions);
+  const openPositions = sortedPositions.filter((p) => p.isOpen);
+  const closedPositions = sortedPositions.filter((p) => !p.isOpen);
 
   const handleViewPosition = (position: Position) => {
-    setViewingPosition(position)
-    setIsDetailDialogOpen(true)
-  }
+    setViewingPosition(position);
+    setIsDetailDialogOpen(true);
+  };
 
   const handleEditFromDetail = () => {
-    if (!viewingPosition) return
-    setIsDetailDialogOpen(false)
-    setEditingPosition(viewingPosition)
-    setIsEditDialogOpen(true)
-  }
+    if (!viewingPosition) return;
+    setIsDetailDialogOpen(false);
+    setEditingPosition(viewingPosition);
+    setIsEditDialogOpen(true);
+  };
 
   const handleDeleteFromDetail = async () => {
-    if (!viewingPosition) return
+    if (!viewingPosition) return;
 
-    const record = getPositionRecord(viewingPosition.ticker)
+    const record = getPositionRecord(viewingPosition.ticker);
     if (!record) {
-      dialog.error(t('positions.notFoundError'))
-      return
+      dialog.error(t('positions.notFoundError'));
+      return;
     }
 
-    const txnCount = transactions.filter(t => t.ticker === viewingPosition.ticker).length
+    const txnCount = transactions.filter(
+      (t) => t.ticker === viewingPosition.ticker,
+    ).length;
 
     const confirmed = await dialog.showDialog({
       title: t('positions.deleteTitle'),
-      message: t('positions.deleteMessage', { ticker: viewingPosition.ticker, count: txnCount }),
+      message: t('positions.deleteMessage', {
+        ticker: viewingPosition.ticker,
+        count: txnCount,
+      }),
       icon: 'delete',
       primaryButton: { label: t('common.delete'), variant: 'destructive' },
-      showCancel: true
-    })
+      showCancel: true,
+    });
 
-    if (!confirmed) return
+    if (!confirmed) return;
 
     try {
-      await deletePositionMutation.mutateAsync(record.id)
-      setIsDetailDialogOpen(false)
-      setViewingPosition(null)
+      await deletePositionMutation.mutateAsync(record.id);
+      setIsDetailDialogOpen(false);
+      setViewingPosition(null);
     } catch (error) {
-      console.error('Error deleting position:', error)
-      dialog.error(t('positions.deleteFailed'))
+      console.error('Error deleting position:', error);
+      dialog.error(t('positions.deleteFailed'));
     }
-  }
+  };
 
   const handleToggleSelect = (ticker: string, checked: boolean) => {
     if (checked) {
-      setSelectedIds(prev => new Set([...prev, ticker]))
+      setSelectedIds((prev) => new Set([...prev, ticker]));
     } else {
-      setSelectedIds(prev => new Set([...prev].filter(id => id !== ticker)))
+      setSelectedIds(
+        (prev) => new Set([...prev].filter((id) => id !== ticker)),
+      );
     }
-  }
+  };
 
   const handleBulkDelete = async () => {
-    const tickers = Array.from(selectedIds)
+    const tickers = Array.from(selectedIds);
     const positionIds = tickers
-      .map(ticker => getPositionRecord(ticker)?.id)
-      .filter((id): id is string => id !== undefined)
+      .map((ticker) => getPositionRecord(ticker)?.id)
+      .filter((id): id is string => id !== undefined);
 
     if (positionIds.length === 0) {
-      dialog.error(t('positions.noPositionsToDelete'))
-      return
+      dialog.error(t('positions.noPositionsToDelete'));
+      return;
     }
 
     const totalTransactions = tickers.reduce((sum, ticker) => {
-      return sum + transactions.filter(t => t.ticker === ticker).length
-    }, 0)
+      return sum + transactions.filter((t) => t.ticker === ticker).length;
+    }, 0);
 
     const confirmed = await dialog.showDialog({
       title: t('positions.bulkDeleteTitle'),
-      message: t('positions.bulkDeleteMessage', { count: tickers.length, transactionCount: totalTransactions }),
+      message: t('positions.bulkDeleteMessage', {
+        count: tickers.length,
+        transactionCount: totalTransactions,
+      }),
       icon: 'delete',
       primaryButton: { label: t('common.delete'), variant: 'destructive' },
-      showCancel: true
-    })
+      showCancel: true,
+    });
 
-    if (!confirmed) return
+    if (!confirmed) return;
 
     try {
-      await bulkDeletePositionsMutation.mutateAsync(positionIds)
-      setSelectedIds(new Set())
+      await bulkDeletePositionsMutation.mutateAsync(positionIds);
+      setSelectedIds(new Set());
     } catch (error) {
-      console.error('Error deleting positions:', error)
-      dialog.error(t('positions.bulkDeleteFailed'))
+      console.error('Error deleting positions:', error);
+      dialog.error(t('positions.bulkDeleteFailed'));
     }
-  }
+  };
 
-  const editMetadata = editingPosition ? positionMetadata[editingPosition.ticker] : null
-  const editRecordId = editingPosition ? getPositionRecord(editingPosition.ticker)?.id : undefined
-  const editTransactionCount = editingPosition ? transactions.filter(t => t.ticker === editingPosition.ticker).length : 0
-  const editEntryDateTime = editingPosition ? getEntryDateTime(editingPosition.ticker) : null
+  const editMetadata = editingPosition
+    ? positionMetadata[editingPosition.ticker]
+    : null;
+  const editRecordId = editingPosition
+    ? getPositionRecord(editingPosition.ticker)?.id
+    : undefined;
+  const editTransactionCount = editingPosition
+    ? transactions.filter((t) => t.ticker === editingPosition.ticker).length
+    : 0;
+  const editEntryDateTime = editingPosition
+    ? getEntryDateTime(editingPosition.ticker)
+    : null;
 
-  const viewMetadata = viewingPosition ? positionMetadata[viewingPosition.ticker] : null
-  const viewRecord = viewingPosition ? getPositionRecord(viewingPosition.ticker) : null
-  const viewTransactionCount = viewingPosition ? transactions.filter(t => t.ticker === viewingPosition.ticker).length : 0
-  const viewEntryDateTime = viewingPosition ? getEntryDateTime(viewingPosition.ticker) : null
+  const viewMetadata = viewingPosition
+    ? positionMetadata[viewingPosition.ticker]
+    : null;
+  const viewRecord = viewingPosition
+    ? getPositionRecord(viewingPosition.ticker)
+    : null;
+  const viewTransactionCount = viewingPosition
+    ? transactions.filter((t) => t.ticker === viewingPosition.ticker).length
+    : 0;
+  const viewEntryDateTime = viewingPosition
+    ? getEntryDateTime(viewingPosition.ticker)
+    : null;
 
   return (
     <div className="space-y-4 md:space-y-6">
@@ -235,7 +281,9 @@ export function PositionList({
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <CardTitle>{t('positions.openTitle')}</CardTitle>
-                  <CardDescription className="hidden md:block">{t('positions.openDescription')}</CardDescription>
+                  <CardDescription className="hidden md:block">
+                    {t('positions.openDescription')}
+                  </CardDescription>
                 </div>
                 <Button
                   onClick={() => setIsAddDialogOpen(true)}
@@ -272,7 +320,8 @@ export function PositionList({
 
               {searchQuery && (
                 <div className="mb-4 text-sm text-gray-600">
-                  {t('common.showingResultsFor')} <span className="font-medium">"{searchQuery}"</span>
+                  {t('common.showingResultsFor')}{' '}
+                  <span className="font-medium">"{searchQuery}"</span>
                 </div>
               )}
 
@@ -288,9 +337,11 @@ export function PositionList({
                     selectAllChecked={selectedIds.size > 0}
                     onSelectAllChange={(checked) => {
                       if (checked) {
-                        setSelectedIds(new Set(openPositions.map(p => p.ticker)))
+                        setSelectedIds(
+                          new Set(openPositions.map((p) => p.ticker)),
+                        );
                       } else {
-                        setSelectedIds(new Set())
+                        setSelectedIds(new Set());
                       }
                     }}
                     onView={handleViewPosition}
@@ -300,16 +351,20 @@ export function PositionList({
                   />
 
                   <div className="md:hidden space-y-3">
-                    {openPositions.map(position => (
+                    {openPositions.map((position) => (
                       <PositionCard
                         key={position.ticker}
                         position={position}
                         tags={tags}
                         currency={currency}
-                        positionCurrency={positionMetadata[position.ticker]?.currency}
+                        positionCurrency={
+                          positionMetadata[position.ticker]?.currency
+                        }
                         entryDate={getEntryDateTime(position.ticker)}
                         onView={() => handleViewPosition(position)}
-                        onAddTransaction={() => handleAddTransaction(position.ticker)}
+                        onAddTransaction={() =>
+                          handleAddTransaction(position.ticker)
+                        }
                       />
                     ))}
                   </div>
@@ -331,7 +386,9 @@ export function PositionList({
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <CardTitle>{t('positions.closedTitle')}</CardTitle>
-                  <CardDescription className="hidden md:block">{t('positions.closedDescription')}</CardDescription>
+                  <CardDescription className="hidden md:block">
+                    {t('positions.closedDescription')}
+                  </CardDescription>
                 </div>
                 <Button
                   onClick={() => setIsAddDialogOpen(true)}
@@ -352,13 +409,31 @@ export function PositionList({
                     tags={tags}
                     selectedIds={selectedIds}
                     onToggleSelect={handleToggleSelect}
-                    selectAllChecked={selectedIds.size > 0 && closedPositions.every(p => selectedIds.has(p.ticker))}
-                    selectAllIndeterminate={selectedIds.size > 0 && !closedPositions.every(p => selectedIds.has(p.ticker))}
+                    selectAllChecked={
+                      selectedIds.size > 0 &&
+                      closedPositions.every((p) => selectedIds.has(p.ticker))
+                    }
+                    selectAllIndeterminate={
+                      selectedIds.size > 0 &&
+                      !closedPositions.every((p) => selectedIds.has(p.ticker))
+                    }
                     onSelectAllChange={(checked) => {
                       if (checked) {
-                        setSelectedIds(new Set([...selectedIds, ...closedPositions.map(p => p.ticker)]))
+                        setSelectedIds(
+                          new Set([
+                            ...selectedIds,
+                            ...closedPositions.map((p) => p.ticker),
+                          ]),
+                        );
                       } else {
-                        setSelectedIds(new Set([...selectedIds].filter(id => !closedPositions.find(p => p.ticker === id))))
+                        setSelectedIds(
+                          new Set(
+                            [...selectedIds].filter(
+                              (id) =>
+                                !closedPositions.find((p) => p.ticker === id),
+                            ),
+                          ),
+                        );
                       }
                     }}
                     onView={handleViewPosition}
@@ -368,16 +443,20 @@ export function PositionList({
                   />
 
                   <div className="md:hidden space-y-3">
-                    {closedPositions.map(position => (
+                    {closedPositions.map((position) => (
                       <PositionCard
                         key={position.ticker}
                         position={position}
                         tags={tags}
                         currency={currency}
-                        positionCurrency={positionMetadata[position.ticker]?.currency}
+                        positionCurrency={
+                          positionMetadata[position.ticker]?.currency
+                        }
                         entryDate={getEntryDateTime(position.ticker)}
                         onView={() => handleViewPosition(position)}
-                        onAddTransaction={() => handleAddTransaction(position.ticker)}
+                        onAddTransaction={() =>
+                          handleAddTransaction(position.ticker)
+                        }
                       />
                     ))}
                   </div>
@@ -454,5 +533,5 @@ export function PositionList({
         isDeleting={bulkDeletePositionsMutation.isPending}
       />
     </div>
-  )
+  );
 }

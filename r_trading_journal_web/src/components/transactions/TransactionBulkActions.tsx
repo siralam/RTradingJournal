@@ -1,17 +1,22 @@
-import { useTranslation } from 'react-i18next'
-import { Button } from '../ui/button'
-import { Trash2 } from 'lucide-react'
-import { motion, AnimatePresence } from 'framer-motion'
+import { useTranslation } from 'react-i18next';
+import { Button } from '../ui/button';
+import { Trash2 } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
 
 interface TransactionBulkActionsProps {
-  selectedCount: number
-  onClear: () => void
-  onDelete: () => void
-  isDeleting: boolean
+  selectedCount: number;
+  onClear: () => void;
+  onDelete: () => void;
+  isDeleting: boolean;
 }
 
-export function TransactionBulkActions({ selectedCount, onClear, onDelete, isDeleting }: TransactionBulkActionsProps) {
-  const { t } = useTranslation()
+export function TransactionBulkActions({
+  selectedCount,
+  onClear,
+  onDelete,
+  isDeleting,
+}: TransactionBulkActionsProps) {
+  const { t } = useTranslation();
   return (
     <AnimatePresence>
       {selectedCount > 0 && (
@@ -53,5 +58,5 @@ export function TransactionBulkActions({ selectedCount, onClear, onDelete, isDel
         </motion.div>
       )}
     </AnimatePresence>
-  )
+  );
 }

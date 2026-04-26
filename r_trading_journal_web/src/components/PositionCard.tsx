@@ -1,25 +1,33 @@
-import { memo } from 'react'
-import { useTranslation } from 'react-i18next'
-import { Position, Tag } from '../types'
-import { Card, CardContent } from './ui/card'
-import { Badge } from './ui/badge'
-import { Button } from './ui/button'
-import { TrendingUp, TrendingDown, ArrowLeftRight } from 'lucide-react'
-import { formatNumberClean } from '../utils/calculations'
-import { TagDisplay } from './TagDisplay'
+import { memo } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Position, Tag } from '../types';
+import { Card, CardContent } from './ui/card';
+import { Badge } from './ui/badge';
+import { Button } from './ui/button';
+import { TrendingUp, TrendingDown, ArrowLeftRight } from 'lucide-react';
+import { formatNumberClean } from '../utils/calculations';
+import { TagDisplay } from './TagDisplay';
 
 interface PositionCardProps {
-  position: Position
-  tags: Tag[]
-  currency: string
-  positionCurrency?: string
-  entryDate: Date | null
-  onView: () => void
-  onAddTransaction: () => void
+  position: Position;
+  tags: Tag[];
+  currency: string;
+  positionCurrency?: string;
+  entryDate: Date | null;
+  onView: () => void;
+  onAddTransaction: () => void;
 }
 
-export const PositionCard = memo(function PositionCard({ position, tags, currency, positionCurrency, entryDate, onView, onAddTransaction }: PositionCardProps) {
-  const { t } = useTranslation()
+export const PositionCard = memo(function PositionCard({
+  position,
+  tags,
+  currency,
+  positionCurrency,
+  entryDate,
+  onView,
+  onAddTransaction,
+}: PositionCardProps) {
+  const { t } = useTranslation();
 
   return (
     <Card
@@ -31,7 +39,9 @@ export const PositionCard = memo(function PositionCard({ position, tags, currenc
           <div>
             <div className="flex items-center gap-2">
               <span className="font-semibold text-lg">{position.ticker}</span>
-              <Badge variant="outline" className="text-xs">{position.assetType}</Badge>
+              <Badge variant="outline" className="text-xs">
+                {position.assetType}
+              </Badge>
             </div>
             <div className="text-xs text-muted-foreground mt-0.5">
               {positionCurrency && <>{positionCurrency} &middot; </>}
@@ -40,19 +50,29 @@ export const PositionCard = memo(function PositionCard({ position, tags, currenc
           </div>
           <div className="flex items-center gap-1">
             <div className="text-right">
-              <div className={`font-semibold flex items-center gap-1 justify-end ${position.totalPnl.gte(0) ? 'text-green-600' : 'text-red-600'}`}>
-                {position.totalPnl.gte(0) ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
+              <div
+                className={`font-semibold flex items-center gap-1 justify-end ${position.totalPnl.gte(0) ? 'text-green-600' : 'text-red-600'}`}
+              >
+                {position.totalPnl.gte(0) ? (
+                  <TrendingUp className="w-3 h-3" />
+                ) : (
+                  <TrendingDown className="w-3 h-3" />
+                )}
                 {formatNumberClean(position.totalPnl)}
               </div>
               <div className="text-xs text-muted-foreground">
-                {formatNumberClean(position.percentOfNav, 2)}{t('common.percentOfNav')}
+                {formatNumberClean(position.percentOfNav, 2)}
+                {t('common.percentOfNav')}
               </div>
             </div>
             <Button
               variant="ghost"
               size="icon"
               className="h-8 w-8 -mr-1 text-muted-foreground hover:text-foreground"
-              onClick={(e) => { e.stopPropagation(); onAddTransaction() }}
+              onClick={(e) => {
+                e.stopPropagation();
+                onAddTransaction();
+              }}
               title={t('actions.addTransaction')}
               aria-label={t('actions.addTransaction')}
             >
@@ -63,25 +83,42 @@ export const PositionCard = memo(function PositionCard({ position, tags, currenc
 
         <div className="grid grid-cols-3 gap-3 text-sm">
           <div>
-            <div className="text-muted-foreground text-xs">{t('positions.qty')}</div>
-            <div className="font-medium">{formatNumberClean(position.quantity)}</div>
+            <div className="text-muted-foreground text-xs">
+              {t('positions.qty')}
+            </div>
+            <div className="font-medium">
+              {formatNumberClean(position.quantity)}
+            </div>
           </div>
           <div>
-            <div className="text-muted-foreground text-xs">{t('positions.avgEntry')}</div>
-            <div className="font-medium">{formatNumberClean(position.avgEntry)}</div>
+            <div className="text-muted-foreground text-xs">
+              {t('positions.avgEntry')}
+            </div>
+            <div className="font-medium">
+              {formatNumberClean(position.avgEntry)}
+            </div>
           </div>
           <div>
-            <div className="text-muted-foreground text-xs">{t('positions.current')}</div>
-            <div className="font-medium">{formatNumberClean(position.currentPrice)}</div>
+            <div className="text-muted-foreground text-xs">
+              {t('positions.current')}
+            </div>
+            <div className="font-medium">
+              {formatNumberClean(position.currentPrice)}
+            </div>
           </div>
         </div>
 
         {position.tags.length > 0 && (
           <div className="mt-3 pt-2 border-t">
-            <TagDisplay tags={tags} selectedTagIds={position.tags} maxVisible={4} size="sm" />
+            <TagDisplay
+              tags={tags}
+              selectedTagIds={position.tags}
+              maxVisible={4}
+              size="sm"
+            />
           </div>
         )}
       </CardContent>
     </Card>
-  )
-})
+  );
+});

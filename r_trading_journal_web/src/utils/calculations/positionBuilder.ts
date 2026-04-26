@@ -1,25 +1,29 @@
-import { Decimal, HUNDRED, ZERO } from '../decimal'
-import { Position, Transaction } from '../../types'
+import { Decimal, HUNDRED, ZERO } from '../decimal';
+import { Position, Transaction } from '../../types';
 import {
   applyTransactionToPnl,
   derivePnl,
   emptyAccumulator,
   PositionAccumulator,
-} from './pnlCalculator'
-import { computePositionSizeInR, computeRiskInR, computeRValue } from './rCalculator'
+} from './pnlCalculator';
+import {
+  computePositionSizeInR,
+  computeRiskInR,
+  computeRValue,
+} from './rCalculator';
 
 const fxRateOf = (rates: Record<string, number>, currency: string): Decimal =>
-  new Decimal(rates[currency] ?? 1)
+  new Decimal(rates[currency] ?? 1);
 
 export interface BuildPositionsInput {
   /** Transactions sorted by date ascending. Caller's responsibility — this function does not sort. */
-  transactions: Transaction[]
-  currentPrices: Record<string, number | undefined>
-  positionTags: Record<string, string[]>
-  positionMetadata: Record<string, any>
-  rPercentage: Decimal
-  nav: Decimal
-  fxRates?: Record<string, number>
+  transactions: Transaction[];
+  currentPrices: Record<string, number | undefined>;
+  positionTags: Record<string, string[]>;
+  positionMetadata: Record<string, any>;
+  rPercentage: Decimal;
+  nav: Decimal;
+  fxRates?: Record<string, number>;
 }
 
 export function buildPositions({
@@ -31,37 +35,49 @@ export function buildPositions({
   nav,
   fxRates = {},
 }: BuildPositionsInput): Position[] {
-  const accumulators = new Map<string, PositionAccumulator>()
+  const accumulators = new Map<string, PositionAccumulator>();
 
   for (const txn of transactions) {
-    if (txn.type !== 'BUY' && txn.type !== 'SELL') continue
-    if (!txn.ticker || !txn.quantity || !txn.price) continue
-    const key = txn.ticker
-    const current = accumulators.get(key) ?? emptyAccumulator(key, txn.assetType)
-    accumulators.set(key, applyTransactionToPnl(current, txn))
+    if (txn.type !== 'BUY' && txn.type !== 'SELL') continue;
+    if (!txn.ticker || !txn.quantity || !txn.price) continue;
+    const key = txn.ticker;
+    const current =
+      accumulators.get(key) ?? emptyAccumulator(key, txn.assetType);
+    accumulators.set(key, applyTransactionToPnl(current, txn));
   }
 
-  const rValue = computeRValue(nav, rPercentage)
-  const positions: Position[] = []
+  const rValue = computeRValue(nav, rPercentage);
+  const positions: Position[] = [];
 
   for (const [ticker, acc] of accumulators) {
-    const rawPrice = currentPrices[ticker]
-    const currentPrice: Decimal | null = rawPrice !== undefined ? new Decimal(rawPrice) : null
-    const pnl = derivePnl(acc, currentPrice)
+    const rawPrice = currentPrices[ticker];
+    const currentPrice: Decimal | null =
+      rawPrice !== undefined ? new Decimal(rawPrice) : null;
+    const pnl = derivePnl(acc, currentPrice);
 
-    const metadata = positionMetadata[ticker]
-    const currency: string = metadata?.currency || 'USD'
-    const fxRate = fxRateOf(fxRates, currency)
-    const marketValueInBase = pnl.marketValue.times(fxRate)
+    const metadata = positionMetadata[ticker];
+    const currency: string = metadata?.currency || 'USD';
+    const fxRate = fxRateOf(fxRates, currency);
+    const marketValueInBase = pnl.marketValue.times(fxRate);
 
     const currentStopLoss: Decimal | null =
-      metadata?.currentStopLoss ?? metadata?.initialStopLoss ?? null
-    const initialStopLoss: Decimal | null = metadata?.initialStopLoss ?? null
+      metadata?.currentStopLoss ?? metadata?.initialStopLoss ?? null;
+    const initialStopLoss: Decimal | null = metadata?.initialStopLoss ?? null;
 
-    const riskInR = computeRiskInR(currentPrice, currentStopLoss, acc.quantity, fxRate, rValue)
+    const riskInR = computeRiskInR(
+      currentPrice,
+      currentStopLoss,
+      acc.quantity,
+      fxRate,
+      rValue,
+    );
     const positionSizeInR = computePositionSizeInR(
-      pnl.avgEntry, initialStopLoss, acc.quantity, fxRate, rValue
-    )
+      pnl.avgEntry,
+      initialStopLoss,
+      acc.quantity,
+      fxRate,
+      rValue,
+    );
 
     positions.push({
       id: metadata?.id ?? '',
@@ -86,15 +102,17 @@ export function buildPositions({
       totalPnl: pnl.totalPnl,
       unrealisedPnl: pnl.unrealisedPnl,
       realisedPnl: acc.realisedPnl,
-      percentOfNav: nav.gt(0) ? marketValueInBase.div(nav).times(HUNDRED) : ZERO,
+      percentOfNav: nav.gt(0)
+        ? marketValueInBase.div(nav).times(HUNDRED)
+        : ZERO,
       tags: positionTags[ticker] ?? [],
       riskInR,
       positionSizeInR,
       isOpen: pnl.isOpen,
-    })
+    });
   }
 
-  return positions
+  return positions;
 }
 
 /**
@@ -107,7 +125,7 @@ export const calculatePositions = (
   positionMetadata: Record<string, any>,
   rPercentage: Decimal,
   nav: Decimal,
-  fxRates: Record<string, number> = {}
+  fxRates: Record<string, number> = {},
 ): Position[] =>
   buildPositions({
     transactions,
@@ -117,4 +135,4 @@ export const calculatePositions = (
     rPercentage,
     nav,
     fxRates,
-  })
+  });

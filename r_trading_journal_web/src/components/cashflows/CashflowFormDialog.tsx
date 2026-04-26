@@ -1,27 +1,39 @@
-import { useState, useEffect } from 'react'
-import { useTranslation } from 'react-i18next'
-import { Cashflow, Tag } from '../../types'
-import { Decimal } from '../../utils/decimal'
-import { useAddCashflow, useUpdateCashflow } from '../../hooks'
-import { useDialog } from '../DialogProvider'
-import { Button } from '../ui/button'
-import { Input } from '../ui/input'
-import { DecimalInput } from '../ui/decimal-input'
-import { Label } from '../ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
-import { CurrencySelect } from '../ui/currency-select'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog'
-import { DateTimePicker } from '../ui/date-time-picker'
-import { Textarea } from '../ui/textarea'
-import { TagSelector } from '../TagSelector'
+import { useState, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Cashflow, Tag } from '../../types';
+import { Decimal } from '../../utils/decimal';
+import { useAddCashflow, useUpdateCashflow } from '../../hooks';
+import { useDialog } from '../DialogProvider';
+import { Button } from '../ui/button';
+import { Input } from '../ui/input';
+import { DecimalInput } from '../ui/decimal-input';
+import { Label } from '../ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '../ui/select';
+import { CurrencySelect } from '../ui/currency-select';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '../ui/dialog';
+import { DateTimePicker } from '../ui/date-time-picker';
+import { Textarea } from '../ui/textarea';
+import { TagSelector } from '../TagSelector';
 
 interface CashflowFormDialogProps {
-  isOpen: boolean
-  onOpenChange: (open: boolean) => void
-  editingCashflow: Cashflow | null
-  tags: Tag[]
-  currency: string
-  onAddSuccess?: () => void
+  isOpen: boolean;
+  onOpenChange: (open: boolean) => void;
+  editingCashflow: Cashflow | null;
+  tags: Tag[];
+  currency: string;
+  onAddSuccess?: () => void;
 }
 
 export function CashflowFormDialog({
@@ -30,47 +42,51 @@ export function CashflowFormDialog({
   editingCashflow,
   tags,
   currency,
-  onAddSuccess
+  onAddSuccess,
 }: CashflowFormDialogProps) {
-  const { t } = useTranslation()
-  const dialog = useDialog()
-  const addMutation = useAddCashflow()
-  const updateMutation = useUpdateCashflow()
-  const isSubmitting = addMutation.isPending || updateMutation.isPending
+  const { t } = useTranslation();
+  const dialog = useDialog();
+  const addMutation = useAddCashflow();
+  const updateMutation = useUpdateCashflow();
+  const isSubmitting = addMutation.isPending || updateMutation.isPending;
 
-  const [cashflowDateTime, setCashflowDateTime] = useState<Date | null>(new Date())
-  const [type, setType] = useState<'DEPOSIT' | 'WITHDRAWAL' | 'COST' | 'PROFIT'>('DEPOSIT')
-  const [amount, setAmount] = useState<Decimal | null>(null)
-  const [cashflowCurrency, setCashflowCurrency] = useState(currency)
-  const [remarks, setRemarks] = useState('')
-  const [selectedTags, setSelectedTags] = useState<string[]>([])
+  const [cashflowDateTime, setCashflowDateTime] = useState<Date | null>(
+    new Date(),
+  );
+  const [type, setType] = useState<
+    'DEPOSIT' | 'WITHDRAWAL' | 'COST' | 'PROFIT'
+  >('DEPOSIT');
+  const [amount, setAmount] = useState<Decimal | null>(null);
+  const [cashflowCurrency, setCashflowCurrency] = useState(currency);
+  const [remarks, setRemarks] = useState('');
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
 
   useEffect(() => {
-    if (!isOpen) return
+    if (!isOpen) return;
     if (editingCashflow) {
-      setCashflowDateTime(new Date(editingCashflow.date))
-      setType(editingCashflow.type)
-      setAmount(editingCashflow.amount)
-      setCashflowCurrency(editingCashflow.currency)
-      setRemarks(editingCashflow.remarks || '')
-      setSelectedTags(editingCashflow.tags || [])
+      setCashflowDateTime(new Date(editingCashflow.date));
+      setType(editingCashflow.type);
+      setAmount(editingCashflow.amount);
+      setCashflowCurrency(editingCashflow.currency);
+      setRemarks(editingCashflow.remarks || '');
+      setSelectedTags(editingCashflow.tags || []);
     } else {
-      setCashflowDateTime(new Date())
-      setType('DEPOSIT')
-      setAmount(null)
-      setCashflowCurrency(currency)
-      setRemarks('')
-      setSelectedTags([])
+      setCashflowDateTime(new Date());
+      setType('DEPOSIT');
+      setAmount(null);
+      setCashflowCurrency(currency);
+      setRemarks('');
+      setSelectedTags([]);
     }
-  }, [isOpen, editingCashflow, currency])
+  }, [isOpen, editingCashflow, currency]);
 
   const toggleTag = (tagId: string) => {
-    setSelectedTags(prev =>
+    setSelectedTags((prev) =>
       prev.includes(tagId)
-        ? prev.filter(id => id !== tagId)
-        : [...prev, tagId]
-    )
-  }
+        ? prev.filter((id) => id !== tagId)
+        : [...prev, tagId],
+    );
+  };
 
   const isFormValid = () => {
     return (
@@ -79,16 +95,16 @@ export function CashflowFormDialog({
       amount !== null &&
       amount.gt(0) &&
       cashflowCurrency
-    )
-  }
+    );
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!isFormValid()) return
+    e.preventDefault();
+    if (!isFormValid()) return;
 
     if (!cashflowDateTime) {
-      dialog.error(t('cashflows.selectStartDateError'), t('common.error'))
-      return
+      dialog.error(t('cashflows.selectStartDateError'), t('common.error'));
+      return;
     }
 
     try {
@@ -98,30 +114,39 @@ export function CashflowFormDialog({
         currency: cashflowCurrency.toUpperCase(),
         date: cashflowDateTime.toISOString(),
         remarks: remarks || undefined,
-        tags: selectedTags
-      }
+        tags: selectedTags,
+      };
 
       if (editingCashflow) {
-        await updateMutation.mutateAsync({ id: editingCashflow.id, data: cashflowData })
+        await updateMutation.mutateAsync({
+          id: editingCashflow.id,
+          data: cashflowData,
+        });
       } else {
-        await addMutation.mutateAsync(cashflowData)
-        onAddSuccess?.()
+        await addMutation.mutateAsync(cashflowData);
+        onAddSuccess?.();
       }
 
-      onOpenChange(false)
+      onOpenChange(false);
     } catch (error) {
-      console.error('Error saving cashflow:', error)
-      dialog.error(t('cashflows.saveFailed'))
+      console.error('Error saving cashflow:', error);
+      dialog.error(t('cashflows.saveFailed'));
     }
-  }
+  };
 
   return (
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{editingCashflow ? t('cashflows.editTitle') : t('cashflows.addTitle')}</DialogTitle>
+          <DialogTitle>
+            {editingCashflow
+              ? t('cashflows.editTitle')
+              : t('cashflows.addTitle')}
+          </DialogTitle>
           <DialogDescription>
-            {editingCashflow ? t('cashflows.editDescription') : t('cashflows.addDescription')}
+            {editingCashflow
+              ? t('cashflows.editDescription')
+              : t('cashflows.addDescription')}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-6">
@@ -129,13 +154,22 @@ export function CashflowFormDialog({
             <Label htmlFor="type">
               {t('common.type')} <span className="text-red-500">*</span>
             </Label>
-            <Select value={type} onValueChange={(v) => setType(v as 'DEPOSIT' | 'WITHDRAWAL' | 'COST' | 'PROFIT')}>
+            <Select
+              value={type}
+              onValueChange={(v) =>
+                setType(v as 'DEPOSIT' | 'WITHDRAWAL' | 'COST' | 'PROFIT')
+              }
+            >
               <SelectTrigger id="type">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="DEPOSIT">{t('cashflows.deposit')}</SelectItem>
-                <SelectItem value="WITHDRAWAL">{t('cashflows.withdrawal')}</SelectItem>
+                <SelectItem value="DEPOSIT">
+                  {t('cashflows.deposit')}
+                </SelectItem>
+                <SelectItem value="WITHDRAWAL">
+                  {t('cashflows.withdrawal')}
+                </SelectItem>
                 <SelectItem value="PROFIT">{t('cashflows.profit')}</SelectItem>
                 <SelectItem value="COST">{t('cashflows.cost')}</SelectItem>
               </SelectContent>
@@ -199,7 +233,11 @@ export function CashflowFormDialog({
               className="flex-1 bg-primary hover:bg-primary/90"
               disabled={!isFormValid() || isSubmitting}
             >
-              {isSubmitting ? t('common.saving') : (editingCashflow ? t('common.update') : t('common.add'))}
+              {isSubmitting
+                ? t('common.saving')
+                : editingCashflow
+                  ? t('common.update')
+                  : t('common.add')}
             </Button>
             <Button
               type="button"
@@ -212,5 +250,5 @@ export function CashflowFormDialog({
         </form>
       </DialogContent>
     </Dialog>
-  )
+  );
 }

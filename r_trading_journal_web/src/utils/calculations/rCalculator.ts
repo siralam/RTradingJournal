@@ -1,10 +1,10 @@
-import { Decimal, HUNDRED } from '../decimal'
+import { Decimal, HUNDRED } from '../decimal';
 
 /**
  * rValue = NAV × rPercentage / 100. NAV and rValue are in the user's base currency.
  */
 export function computeRValue(nav: Decimal, rPercentage: Decimal): Decimal {
-  return nav.times(rPercentage).div(HUNDRED)
+  return nav.times(rPercentage).div(HUNDRED);
 }
 
 /**
@@ -23,13 +23,13 @@ export function computeRiskInR(
   stopLoss: Decimal | null,
   quantity: Decimal,
   fxRate: Decimal,
-  rValue: Decimal
+  rValue: Decimal,
 ): Decimal | null {
-  if (!stopLoss) return null
-  if (!currentPrice || !currentPrice.gt(0)) return null
-  if (!quantity.gt(0)) return null
-  if (!rValue.gt(0)) return null
-  return currentPrice.minus(stopLoss).times(quantity).times(fxRate).div(rValue)
+  if (!stopLoss) return null;
+  if (!currentPrice || !currentPrice.gt(0)) return null;
+  if (!quantity.gt(0)) return null;
+  if (!rValue.gt(0)) return null;
+  return currentPrice.minus(stopLoss).times(quantity).times(fxRate).div(rValue);
 }
 
 /**
@@ -47,11 +47,15 @@ export function computePositionSizeInR(
   initialStopLoss: Decimal | null,
   quantity: Decimal,
   fxRate: Decimal,
-  rValue: Decimal
+  rValue: Decimal,
 ): Decimal | null {
-  if (!initialStopLoss) return null
-  if (!avgEntry.gt(0)) return null
-  if (!quantity.gt(0)) return null
-  if (!rValue.gt(0)) return null
-  return avgEntry.minus(initialStopLoss).times(quantity).times(fxRate).div(rValue)
+  if (!initialStopLoss) return null;
+  if (!avgEntry.gt(0)) return null;
+  if (!quantity.gt(0)) return null;
+  if (!rValue.gt(0)) return null;
+  return avgEntry
+    .minus(initialStopLoss)
+    .times(quantity)
+    .times(fxRate)
+    .div(rValue);
 }

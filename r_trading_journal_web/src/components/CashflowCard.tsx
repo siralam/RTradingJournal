@@ -1,34 +1,48 @@
-import { memo } from 'react'
-import { useTranslation } from 'react-i18next'
-import { Cashflow, Tag } from '../types'
-import { Card, CardContent } from './ui/card'
-import { Badge } from './ui/badge'
-import { Button } from './ui/button'
-import { Pencil, Trash2, ArrowDownCircle, ArrowUpCircle, Repeat } from 'lucide-react'
-import { formatNumberClean } from '../utils/calculations'
-import { format } from 'date-fns'
-import { TagDisplay } from './TagDisplay'
+import { memo } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Cashflow, Tag } from '../types';
+import { Card, CardContent } from './ui/card';
+import { Badge } from './ui/badge';
+import { Button } from './ui/button';
+import {
+  Pencil,
+  Trash2,
+  ArrowDownCircle,
+  ArrowUpCircle,
+  Repeat,
+} from 'lucide-react';
+import { formatNumberClean } from '../utils/calculations';
+import { format } from 'date-fns';
+import { TagDisplay } from './TagDisplay';
 
 interface CashflowCardProps {
-  cashflow: Cashflow
-  tags: Tag[]
-  currency: string
-  onEdit: () => void
-  onDelete: () => void
+  cashflow: Cashflow;
+  tags: Tag[];
+  currency: string;
+  onEdit: () => void;
+  onDelete: () => void;
 }
 
-export const CashflowCard = memo(function CashflowCard({ cashflow, tags, currency, onEdit, onDelete }: CashflowCardProps) {
-  const { t } = useTranslation()
-  const isInflow = cashflow.type === 'DEPOSIT' || cashflow.type === 'PROFIT'
-  const IconComponent = isInflow ? ArrowDownCircle : ArrowUpCircle
-  const colorClass = isInflow ? 'text-green-600' : 'text-red-600'
+export const CashflowCard = memo(function CashflowCard({
+  cashflow,
+  tags,
+  currency,
+  onEdit,
+  onDelete,
+}: CashflowCardProps) {
+  const { t } = useTranslation();
+  const isInflow = cashflow.type === 'DEPOSIT' || cashflow.type === 'PROFIT';
+  const IconComponent = isInflow ? ArrowDownCircle : ArrowUpCircle;
+  const colorClass = isInflow ? 'text-green-600' : 'text-red-600';
 
   return (
     <Card className="border hover:shadow-md transition-shadow">
       <CardContent className="pt-4 space-y-3">
         <div className="flex justify-between items-start">
           <div>
-            <div className="text-sm">{format(new Date(cashflow.date), 'MMM dd, yyyy')}</div>
+            <div className="text-sm">
+              {format(new Date(cashflow.date), 'MMM dd, yyyy')}
+            </div>
             <div className="text-xs text-gray-500">
               {format(new Date(cashflow.date), 'hh:mm a')}
             </div>
@@ -55,7 +69,11 @@ export const CashflowCard = memo(function CashflowCard({ cashflow, tags, currenc
 
         <div className="flex items-center gap-2">
           <IconComponent className={`w-5 h-5 ${colorClass}`} />
-          <Badge className={isInflow ? 'bg-green-600 text-white' : 'bg-red-600 text-white'}>
+          <Badge
+            className={
+              isInflow ? 'bg-green-600 text-white' : 'bg-red-600 text-white'
+            }
+          >
             {cashflow.type}
           </Badge>
         </div>
@@ -72,7 +90,8 @@ export const CashflowCard = memo(function CashflowCard({ cashflow, tags, currenc
         )}
 
         <div className={`text-2xl font-semibold ${colorClass}`}>
-          {!isInflow && '-'}{formatNumberClean(cashflow.amount)} {cashflow.currency}
+          {!isInflow && '-'}
+          {formatNumberClean(cashflow.amount)} {cashflow.currency}
         </div>
 
         {cashflow.recurringCashflowId && (
@@ -89,5 +108,5 @@ export const CashflowCard = memo(function CashflowCard({ cashflow, tags, currenc
         )}
       </CardContent>
     </Card>
-  )
-})
+  );
+});

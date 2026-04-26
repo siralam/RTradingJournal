@@ -1,16 +1,22 @@
-import { useState, useMemo } from 'react'
-import { useTranslation } from 'react-i18next'
-import { ChevronsUpDown } from 'lucide-react'
-import { Popover, PopoverContent, PopoverTrigger } from './popover'
-import { Button } from './button'
-import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from './command'
-import { useCoins } from '../../hooks'
-import { CoinListEntry } from '../../utils/marketData'
+import { useState, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
+import { ChevronsUpDown } from 'lucide-react';
+import { Popover, PopoverContent, PopoverTrigger } from './popover';
+import { Button } from './button';
+import {
+  Command,
+  CommandEmpty,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from './command';
+import { useCoins } from '../../hooks';
+import { CoinListEntry } from '../../utils/marketData';
 
 interface CryptoCoinSearchProps {
-  onSelect: (coin: CoinListEntry) => void
-  value?: string   // Display string shown in trigger, e.g. "BTC (Bitcoin)"
-  disabled?: boolean
+  onSelect: (coin: CoinListEntry) => void;
+  value?: string; // Display string shown in trigger, e.g. "BTC (Bitcoin)"
+  disabled?: boolean;
 }
 
 /**
@@ -18,42 +24,58 @@ interface CryptoCoinSearchProps {
  * Loads the full coin list once (cached 7 days by react-query) and filters client-side.
  * Each item displays as "BTC (Bitcoin)" and can be searched by symbol or name.
  */
-export function CryptoCoinSearch({ onSelect, value, disabled }: CryptoCoinSearchProps) {
-  const { t } = useTranslation()
-  const [open, setOpen] = useState(false)
-  const [query, setQuery] = useState('')
+export function CryptoCoinSearch({
+  onSelect,
+  value,
+  disabled,
+}: CryptoCoinSearchProps) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
 
-  const { data: coins = [], isLoading } = useCoins()
+  const { data: coins = [], isLoading } = useCoins();
 
   const filtered = useMemo(() => {
-    if (!query.trim()) return coins.slice(0, 20)
+    if (!query.trim()) return coins.slice(0, 20);
 
-    const q = query.toLowerCase()
-    const exactSymbol: CoinListEntry[] = []
-    const symbolStarts: CoinListEntry[] = []
-    const nameStarts: CoinListEntry[] = []
-    const nameContains: CoinListEntry[] = []
+    const q = query.toLowerCase();
+    const exactSymbol: CoinListEntry[] = [];
+    const symbolStarts: CoinListEntry[] = [];
+    const nameStarts: CoinListEntry[] = [];
+    const nameContains: CoinListEntry[] = [];
 
     for (const coin of coins) {
-      const sym = coin.symbol.toLowerCase()
-      const name = coin.name.toLowerCase()
+      const sym = coin.symbol.toLowerCase();
+      const name = coin.name.toLowerCase();
 
-      if (sym === q) exactSymbol.push(coin)
-      else if (sym.startsWith(q)) symbolStarts.push(coin)
-      else if (name.startsWith(q)) nameStarts.push(coin)
-      else if (name.includes(q)) nameContains.push(coin)
+      if (sym === q) exactSymbol.push(coin);
+      else if (sym.startsWith(q)) symbolStarts.push(coin);
+      else if (name.startsWith(q)) nameStarts.push(coin);
+      else if (name.includes(q)) nameContains.push(coin);
 
-      if (exactSymbol.length + symbolStarts.length + nameStarts.length + nameContains.length >= 50) break
+      if (
+        exactSymbol.length +
+          symbolStarts.length +
+          nameStarts.length +
+          nameContains.length >=
+        50
+      )
+        break;
     }
 
-    return [...exactSymbol, ...symbolStarts, ...nameStarts, ...nameContains].slice(0, 20)
-  }, [coins, query])
+    return [
+      ...exactSymbol,
+      ...symbolStarts,
+      ...nameStarts,
+      ...nameContains,
+    ].slice(0, 20);
+  }, [coins, query]);
 
   const handleSelect = (coin: CoinListEntry) => {
-    onSelect(coin)
-    setOpen(false)
-    setQuery('')
-  }
+    onSelect(coin);
+    setOpen(false);
+    setQuery('');
+  };
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -100,5 +122,5 @@ export function CryptoCoinSearch({ onSelect, value, disabled }: CryptoCoinSearch
         </Command>
       </PopoverContent>
     </Popover>
-  )
+  );
 }

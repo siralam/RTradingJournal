@@ -1,106 +1,131 @@
-import { useState, useEffect } from 'react'
-import { useTranslation } from 'react-i18next'
-import { Transaction, Tag, Position } from '../../types'
-import { Decimal, ZERO } from '../../utils/decimal'
-import { useAddTransaction, useUpdateTransaction } from '../../hooks'
-import { useDialog } from '../DialogProvider'
-import { Button } from '../ui/button'
-import { DecimalInput } from '../ui/decimal-input'
-import { Label } from '../ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
-import { cn } from '../ui/utils'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog'
-import { DateTimePicker } from '../ui/date-time-picker'
-import { Textarea } from '../ui/textarea'
-import { TagSelector } from '../TagSelector'
+import { useState, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Transaction, Tag, Position } from '../../types';
+import { Decimal, ZERO } from '../../utils/decimal';
+import { useAddTransaction, useUpdateTransaction } from '../../hooks';
+import { useDialog } from '../DialogProvider';
+import { Button } from '../ui/button';
+import { DecimalInput } from '../ui/decimal-input';
+import { Label } from '../ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '../ui/select';
+import { cn } from '../ui/utils';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '../ui/dialog';
+import { DateTimePicker } from '../ui/date-time-picker';
+import { Textarea } from '../ui/textarea';
+import { TagSelector } from '../TagSelector';
 
 interface TransactionFormDialogProps {
-  isOpen: boolean
-  onOpenChange: (open: boolean) => void
-  positions: Position[]
-  tags: Tag[]
-  editingTransaction: Transaction | null
-  defaultPositionTicker?: string | null
-  onAddSuccess?: () => void
+  isOpen: boolean;
+  onOpenChange: (open: boolean) => void;
+  positions: Position[];
+  tags: Tag[];
+  editingTransaction: Transaction | null;
+  defaultPositionTicker?: string | null;
+  onAddSuccess?: () => void;
 }
 
 export function TransactionFormDialog({
-  isOpen, onOpenChange, positions, tags,
-  editingTransaction, defaultPositionTicker, onAddSuccess,
+  isOpen,
+  onOpenChange,
+  positions,
+  tags,
+  editingTransaction,
+  defaultPositionTicker,
+  onAddSuccess,
 }: TransactionFormDialogProps) {
-  const { t } = useTranslation()
-  const dialog = useDialog()
-  const addMutation = useAddTransaction()
-  const updateMutation = useUpdateTransaction()
-  const isSubmitting = addMutation.isPending || updateMutation.isPending
+  const { t } = useTranslation();
+  const dialog = useDialog();
+  const addMutation = useAddTransaction();
+  const updateMutation = useUpdateTransaction();
+  const isSubmitting = addMutation.isPending || updateMutation.isPending;
 
-  const [selectedPosition, setSelectedPosition] = useState('')
-  const [type, setType] = useState<'BUY' | 'SELL' | 'DIVIDEND' | 'OTHERS'>('BUY')
-  const [transactionDateTime, setTransactionDateTime] = useState<Date | null>(new Date())
-  const [quantity, setQuantity] = useState<Decimal | null>(null)
-  const [price, setPrice] = useState<Decimal | null>(null)
-  const [fees, setFees] = useState<Decimal | null>(ZERO)
-  const [remarks, setRemarks] = useState('')
-  const [selectedTags, setSelectedTags] = useState<string[]>([])
+  const [selectedPosition, setSelectedPosition] = useState('');
+  const [type, setType] = useState<'BUY' | 'SELL' | 'DIVIDEND' | 'OTHERS'>(
+    'BUY',
+  );
+  const [transactionDateTime, setTransactionDateTime] = useState<Date | null>(
+    new Date(),
+  );
+  const [quantity, setQuantity] = useState<Decimal | null>(null);
+  const [price, setPrice] = useState<Decimal | null>(null);
+  const [fees, setFees] = useState<Decimal | null>(ZERO);
+  const [remarks, setRemarks] = useState('');
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
 
   const resetForm = () => {
-    setSelectedPosition('')
-    setType('BUY')
-    setTransactionDateTime(new Date())
-    setQuantity(null)
-    setPrice(null)
-    setFees(ZERO)
-    setRemarks('')
-    setSelectedTags([])
-  }
+    setSelectedPosition('');
+    setType('BUY');
+    setTransactionDateTime(new Date());
+    setQuantity(null);
+    setPrice(null);
+    setFees(ZERO);
+    setRemarks('');
+    setSelectedTags([]);
+  };
 
   useEffect(() => {
     if (isOpen) {
       if (editingTransaction) {
-        setSelectedPosition(editingTransaction.ticker || '')
-        setType(editingTransaction.type as 'BUY' | 'SELL' | 'DIVIDEND' | 'OTHERS')
-        setTransactionDateTime(new Date(editingTransaction.date))
-        setQuantity(editingTransaction.quantity ?? null)
-        setPrice(editingTransaction.price ?? editingTransaction.amount ?? null)
-        setFees(editingTransaction.fees ?? ZERO)
-        setRemarks(editingTransaction.remarks || '')
-        setSelectedTags(editingTransaction.tags || [])
+        setSelectedPosition(editingTransaction.ticker || '');
+        setType(
+          editingTransaction.type as 'BUY' | 'SELL' | 'DIVIDEND' | 'OTHERS',
+        );
+        setTransactionDateTime(new Date(editingTransaction.date));
+        setQuantity(editingTransaction.quantity ?? null);
+        setPrice(editingTransaction.price ?? editingTransaction.amount ?? null);
+        setFees(editingTransaction.fees ?? ZERO);
+        setRemarks(editingTransaction.remarks || '');
+        setSelectedTags(editingTransaction.tags || []);
       } else {
-        resetForm()
-        if (defaultPositionTicker) setSelectedPosition(defaultPositionTicker)
+        resetForm();
+        if (defaultPositionTicker) setSelectedPosition(defaultPositionTicker);
       }
     }
-  }, [isOpen, editingTransaction, defaultPositionTicker])
+  }, [isOpen, editingTransaction, defaultPositionTicker]);
 
   const toggleTag = (tagId: string) => {
-    setSelectedTags(prev =>
-      prev.includes(tagId) ? prev.filter(id => id !== tagId) : [...prev, tagId]
-    )
-  }
+    setSelectedTags((prev) =>
+      prev.includes(tagId)
+        ? prev.filter((id) => id !== tagId)
+        : [...prev, tagId],
+    );
+  };
 
   const isFormValid = () => {
-    if (!selectedPosition || !type || !transactionDateTime) return false
+    if (!selectedPosition || !type || !transactionDateTime) return false;
     if (type === 'BUY' || type === 'SELL') {
-      return !!quantity && quantity.gt(0) && !!price && price.gt(0)
+      return !!quantity && quantity.gt(0) && !!price && price.gt(0);
     }
     if (type === 'DIVIDEND' || type === 'OTHERS') {
-      return price !== null
+      return price !== null;
     }
-    return false
-  }
+    return false;
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!isFormValid()) return
+    e.preventDefault();
+    if (!isFormValid()) return;
 
     if (!transactionDateTime) {
-      dialog.error(t('transactions.selectDateTimeError'), t('common.error'))
-      return
+      dialog.error(t('transactions.selectDateTimeError'), t('common.error'));
+      return;
     }
 
     try {
-      const position = positions.find(p => p.ticker === selectedPosition)
-      if (!position) throw new Error('Selected position not found')
+      const position = positions.find((p) => p.ticker === selectedPosition);
+      if (!position) throw new Error('Selected position not found');
 
       const transactionData: any = {
         positionId: position.id,
@@ -108,43 +133,52 @@ export function TransactionFormDialog({
         ticker: position.ticker,
         assetType: position.assetType,
         date: transactionDateTime.toISOString(),
-        fees: (type === 'DIVIDEND' || type === 'OTHERS') ? ZERO : (fees ?? ZERO),
+        fees: type === 'DIVIDEND' || type === 'OTHERS' ? ZERO : (fees ?? ZERO),
         remarks: remarks || undefined,
-        tags: selectedTags
-      }
+        tags: selectedTags,
+      };
 
       if (type === 'BUY' || type === 'SELL') {
-        transactionData.quantity = quantity!
-        transactionData.price = price!
-        transactionData.amount = ZERO
+        transactionData.quantity = quantity!;
+        transactionData.price = price!;
+        transactionData.amount = ZERO;
       } else if (type === 'DIVIDEND' || type === 'OTHERS') {
-        transactionData.quantity = ZERO
-        transactionData.price = ZERO
-        transactionData.amount = price!
+        transactionData.quantity = ZERO;
+        transactionData.price = ZERO;
+        transactionData.amount = price!;
       }
 
       if (editingTransaction) {
-        await updateMutation.mutateAsync({ id: editingTransaction.id, data: transactionData })
+        await updateMutation.mutateAsync({
+          id: editingTransaction.id,
+          data: transactionData,
+        });
       } else {
-        await addMutation.mutateAsync(transactionData)
-        onAddSuccess?.()
+        await addMutation.mutateAsync(transactionData);
+        onAddSuccess?.();
       }
 
-      onOpenChange(false)
-      resetForm()
+      onOpenChange(false);
+      resetForm();
     } catch (error) {
-      console.error('Error saving transaction:', error)
-      dialog.error(t('transactions.saveFailed'))
+      console.error('Error saving transaction:', error);
+      dialog.error(t('transactions.saveFailed'));
     }
-  }
+  };
 
   return (
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{editingTransaction ? t('transactions.editTitle') : t('transactions.addTitle')}</DialogTitle>
+          <DialogTitle>
+            {editingTransaction
+              ? t('transactions.editTitle')
+              : t('transactions.addTitle')}
+          </DialogTitle>
           <DialogDescription>
-            {editingTransaction ? t('transactions.editDescription') : t('transactions.addDescription')}
+            {editingTransaction
+              ? t('transactions.editDescription')
+              : t('transactions.addDescription')}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -154,27 +188,27 @@ export function TransactionFormDialog({
             </Label>
             <div className="grid grid-cols-4 gap-2">
               {(['BUY', 'SELL', 'DIVIDEND', 'OTHERS'] as const).map((v) => {
-                const isActive = type === v
+                const isActive = type === v;
                 const activeClass =
                   v === 'BUY'
                     ? 'bg-green-600 border-green-600 text-white hover:bg-green-700'
                     : v === 'SELL'
-                    ? 'bg-red-600 border-red-600 text-white hover:bg-red-700'
-                    : 'bg-primary border-primary text-primary-foreground hover:bg-primary/90'
+                      ? 'bg-red-600 border-red-600 text-white hover:bg-red-700'
+                      : 'bg-primary border-primary text-primary-foreground hover:bg-primary/90';
                 const inactiveClass =
                   v === 'BUY'
                     ? 'border-green-600 text-green-600 hover:bg-green-50 dark:hover:bg-green-950'
                     : v === 'SELL'
-                    ? 'border-red-600 text-red-600 hover:bg-red-50 dark:hover:bg-red-950'
-                    : 'border-primary text-primary hover:bg-primary/10'
+                      ? 'border-red-600 text-red-600 hover:bg-red-50 dark:hover:bg-red-950'
+                      : 'border-primary text-primary hover:bg-primary/10';
                 const label =
                   v === 'BUY'
                     ? t('transactions.buy')
                     : v === 'SELL'
-                    ? t('transactions.sell')
-                    : v === 'DIVIDEND'
-                    ? t('transactions.dividend')
-                    : t('transactions.others')
+                      ? t('transactions.sell')
+                      : v === 'DIVIDEND'
+                        ? t('transactions.dividend')
+                        : t('transactions.others');
                 return (
                   <button
                     key={v}
@@ -182,21 +216,25 @@ export function TransactionFormDialog({
                     onClick={() => setType(v)}
                     className={cn(
                       'rounded-md border px-3 py-2 text-sm font-medium transition-colors',
-                      isActive ? activeClass : inactiveClass
+                      isActive ? activeClass : inactiveClass,
                     )}
                   >
                     {label}
                   </button>
-                )
+                );
               })}
             </div>
           </div>
 
           <div className="space-y-2">
             <Label htmlFor="position">
-              {t('transactions.existingPosition')} <span className="text-red-500">*</span>
+              {t('transactions.existingPosition')}{' '}
+              <span className="text-red-500">*</span>
             </Label>
-            <Select value={selectedPosition} onValueChange={setSelectedPosition}>
+            <Select
+              value={selectedPosition}
+              onValueChange={setSelectedPosition}
+            >
               <SelectTrigger id="position">
                 <SelectValue placeholder={t('transactions.selectPosition')} />
               </SelectTrigger>
@@ -208,7 +246,8 @@ export function TransactionFormDialog({
                 ) : (
                   positions.map((pos) => (
                     <SelectItem key={pos.ticker} value={pos.ticker}>
-                      {pos.ticker} ({pos.assetType}){!pos.isOpen && t('transactions.closed')}
+                      {pos.ticker} ({pos.assetType})
+                      {!pos.isOpen && t('transactions.closed')}
                     </SelectItem>
                   ))
                 )}
@@ -220,7 +259,8 @@ export function TransactionFormDialog({
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="quantity">
-                  {t('transactions.quantity')} <span className="text-red-500">*</span>
+                  {t('transactions.quantity')}{' '}
+                  <span className="text-red-500">*</span>
                 </Label>
                 <DecimalInput
                   id="quantity"
@@ -231,7 +271,8 @@ export function TransactionFormDialog({
               </div>
               <div className="space-y-2">
                 <Label htmlFor="price">
-                  {t('transactions.price')} <span className="text-red-500">*</span>
+                  {t('transactions.price')}{' '}
+                  <span className="text-red-500">*</span>
                 </Label>
                 <DecimalInput
                   id="price"
@@ -315,8 +356,16 @@ export function TransactionFormDialog({
           />
 
           <div className="flex gap-2 pt-4">
-            <Button type="submit" className="flex-1 bg-primary hover:bg-primary/90" disabled={isSubmitting || !isFormValid()}>
-              {isSubmitting ? t('common.saving') : editingTransaction ? t('common.update') : t('transactions.addTitle')}
+            <Button
+              type="submit"
+              className="flex-1 bg-primary hover:bg-primary/90"
+              disabled={isSubmitting || !isFormValid()}
+            >
+              {isSubmitting
+                ? t('common.saving')
+                : editingTransaction
+                  ? t('common.update')
+                  : t('transactions.addTitle')}
             </Button>
             <Button
               type="button"
@@ -329,5 +378,5 @@ export function TransactionFormDialog({
         </form>
       </DialogContent>
     </Dialog>
-  )
+  );
 }

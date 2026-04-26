@@ -1,197 +1,239 @@
-import { useState, useRef } from 'react'
-import { useTranslation } from 'react-i18next'
-import * as DialogPrimitive from '@radix-ui/react-dialog'
-import { XIcon } from 'lucide-react'
-import { Tag, StockSymbolSearchMatch } from '../../types'
-import { Decimal, ZERO } from '../../utils/decimal'
-import { useCreatePosition, useAddTransaction } from '../../hooks'
-import { useDialog } from '../DialogProvider'
-import { Button } from '../ui/button'
-import { Input } from '../ui/input'
-import { DecimalInput } from '../ui/decimal-input'
-import { Label } from '../ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
-import { CurrencySelect } from '../ui/currency-select'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogOverlay, DialogPortal, DialogTitle } from '../ui/dialog'
-import { DateTimePicker } from '../ui/date-time-picker'
-import { Textarea } from '../ui/textarea'
-import { TagSelector } from '../TagSelector'
-import { CryptoCoinSearch } from '../ui/crypto-coin-search'
-import { searchStockSymbols } from '../../utils/marketData'
-import { CoinListEntry } from '../../utils/marketData'
-import { useIsMobile } from '../ui/use-mobile'
+import { useState, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
+import * as DialogPrimitive from '@radix-ui/react-dialog';
+import { XIcon } from 'lucide-react';
+import { Tag, StockSymbolSearchMatch } from '../../types';
+import { Decimal, ZERO } from '../../utils/decimal';
+import { useCreatePosition, useAddTransaction } from '../../hooks';
+import { useDialog } from '../DialogProvider';
+import { Button } from '../ui/button';
+import { Input } from '../ui/input';
+import { DecimalInput } from '../ui/decimal-input';
+import { Label } from '../ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '../ui/select';
+import { CurrencySelect } from '../ui/currency-select';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogOverlay,
+  DialogPortal,
+  DialogTitle,
+} from '../ui/dialog';
+import { DateTimePicker } from '../ui/date-time-picker';
+import { Textarea } from '../ui/textarea';
+import { TagSelector } from '../TagSelector';
+import { CryptoCoinSearch } from '../ui/crypto-coin-search';
+import { searchStockSymbols } from '../../utils/marketData';
+import { CoinListEntry } from '../../utils/marketData';
+import { useIsMobile } from '../ui/use-mobile';
 
 interface AddPositionDialogProps {
-  isOpen: boolean
-  onOpenChange: (open: boolean) => void
-  tags: Tag[]
-  currency: string
-  rPercentage: Decimal
+  isOpen: boolean;
+  onOpenChange: (open: boolean) => void;
+  tags: Tag[];
+  currency: string;
+  rPercentage: Decimal;
 }
 
-type SearchStatus = 'idle' | 'searching' | 'matched' | 'no-matches' | 'error'
+type SearchStatus = 'idle' | 'searching' | 'matched' | 'no-matches' | 'error';
 
-export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPercentage }: AddPositionDialogProps) {
-  const { t } = useTranslation()
-  const dialog = useDialog()
-  const createPositionMutation = useCreatePosition()
-  const addTransactionMutation = useAddTransaction()
-  const isSubmitting = createPositionMutation.isPending || addTransactionMutation.isPending
-  const isMobile = useIsMobile()
+export function AddPositionDialog({
+  isOpen,
+  onOpenChange,
+  tags,
+  currency,
+  rPercentage,
+}: AddPositionDialogProps) {
+  const { t } = useTranslation();
+  const dialog = useDialog();
+  const createPositionMutation = useCreatePosition();
+  const addTransactionMutation = useAddTransaction();
+  const isSubmitting =
+    createPositionMutation.isPending || addTransactionMutation.isPending;
+  const isMobile = useIsMobile();
 
-  const [assetType, setAssetType] = useState<'STOCK' | 'CRYPTO' | ''>('')
-  const [ticker, setTicker] = useState('')
-  const [coinGeckoId, setCoinGeckoId] = useState('')
-  const [selectedCoinDisplay, setSelectedCoinDisplay] = useState('')
+  const [assetType, setAssetType] = useState<'STOCK' | 'CRYPTO' | ''>('');
+  const [ticker, setTicker] = useState('');
+  const [coinGeckoId, setCoinGeckoId] = useState('');
+  const [selectedCoinDisplay, setSelectedCoinDisplay] = useState('');
 
   // Stock symbol search state
-  const [searchStatus, setSearchStatus] = useState<SearchStatus>('idle')
-  const [matches, setMatches] = useState<StockSymbolSearchMatch[]>([])
-  const [selectedMatch, setSelectedMatch] = useState<StockSymbolSearchMatch | null>(null)
-  const lastSearchedSymbol = useRef('')
+  const [searchStatus, setSearchStatus] = useState<SearchStatus>('idle');
+  const [matches, setMatches] = useState<StockSymbolSearchMatch[]>([]);
+  const [selectedMatch, setSelectedMatch] =
+    useState<StockSymbolSearchMatch | null>(null);
+  const lastSearchedSymbol = useRef('');
   // Monotonically increasing id — responses older than the latest request are discarded
   // so rapid blur-focus-blur sequences don't overwrite newer selections with stale results.
-  const searchGeneration = useRef(0)
+  const searchGeneration = useRef(0);
 
-  const [entryDateTime, setEntryDateTime] = useState<Date | null>(new Date())
-  const [quantity, setQuantity] = useState<Decimal | null>(null)
-  const [price, setPrice] = useState<Decimal | null>(null)
-  const [transactionCost, setTransactionCost] = useState<Decimal | null>(ZERO)
-  const [stopLossPrice, setStopLossPrice] = useState<Decimal | null>(null)
-  const [positionCurrency, setPositionCurrency] = useState(currency)
-  const [newPositionTags, setNewPositionTags] = useState<string[]>([])
-  const [positionRemarks, setPositionRemarks] = useState('')
+  const [entryDateTime, setEntryDateTime] = useState<Date | null>(new Date());
+  const [quantity, setQuantity] = useState<Decimal | null>(null);
+  const [price, setPrice] = useState<Decimal | null>(null);
+  const [transactionCost, setTransactionCost] = useState<Decimal | null>(ZERO);
+  const [stopLossPrice, setStopLossPrice] = useState<Decimal | null>(null);
+  const [positionCurrency, setPositionCurrency] = useState(currency);
+  const [newPositionTags, setNewPositionTags] = useState<string[]>([]);
+  const [positionRemarks, setPositionRemarks] = useState('');
 
   const resetForm = () => {
-    setAssetType('')
-    setTicker('')
-    setCoinGeckoId('')
-    setSelectedCoinDisplay('')
-    setSearchStatus('idle')
-    setMatches([])
-    setSelectedMatch(null)
-    lastSearchedSymbol.current = ''
-    searchGeneration.current++
-    setEntryDateTime(new Date())
-    setQuantity(null)
-    setPrice(null)
-    setTransactionCost(ZERO)
-    setStopLossPrice(null)
-    setPositionCurrency(currency)
-    setNewPositionTags([])
-    setPositionRemarks('')
-  }
+    setAssetType('');
+    setTicker('');
+    setCoinGeckoId('');
+    setSelectedCoinDisplay('');
+    setSearchStatus('idle');
+    setMatches([]);
+    setSelectedMatch(null);
+    lastSearchedSymbol.current = '';
+    searchGeneration.current++;
+    setEntryDateTime(new Date());
+    setQuantity(null);
+    setPrice(null);
+    setTransactionCost(ZERO);
+    setStopLossPrice(null);
+    setPositionCurrency(currency);
+    setNewPositionTags([]);
+    setPositionRemarks('');
+  };
 
   const toggleTag = (tagId: string) => {
-    setNewPositionTags(prev =>
-      prev.includes(tagId) ? prev.filter(id => id !== tagId) : [...prev, tagId]
-    )
-  }
+    setNewPositionTags((prev) =>
+      prev.includes(tagId)
+        ? prev.filter((id) => id !== tagId)
+        : [...prev, tagId],
+    );
+  };
 
   const runSymbolSearch = async (symbol: string) => {
-    const generation = ++searchGeneration.current
-    setSearchStatus('searching')
-    setMatches([])
-    setSelectedMatch(null)
+    const generation = ++searchGeneration.current;
+    setSearchStatus('searching');
+    setMatches([]);
+    setSelectedMatch(null);
     try {
-      const response = await searchStockSymbols(symbol)
-      if (generation !== searchGeneration.current) return
-      lastSearchedSymbol.current = symbol.toUpperCase()
+      const response = await searchStockSymbols(symbol);
+      if (generation !== searchGeneration.current) return;
+      lastSearchedSymbol.current = symbol.toUpperCase();
       if (response.matches.length === 0) {
-        setSearchStatus('no-matches')
-        return
+        setSearchStatus('no-matches');
+        return;
       }
-      setMatches(response.matches)
-      setSearchStatus('matched')
+      setMatches(response.matches);
+      setSearchStatus('matched');
       if (response.matches.length === 1) {
-        applyMatch(response.matches[0])
+        applyMatch(response.matches[0]);
       }
     } catch {
-      if (generation !== searchGeneration.current) return
-      setSearchStatus('error')
+      if (generation !== searchGeneration.current) return;
+      setSearchStatus('error');
     }
-  }
+  };
 
   const applyMatch = (match: StockSymbolSearchMatch) => {
-    setSelectedMatch(match)
+    setSelectedMatch(match);
     if (match.exchange.currency) {
-      setPositionCurrency(match.exchange.currency.toUpperCase())
+      setPositionCurrency(match.exchange.currency.toUpperCase());
     }
-  }
+  };
 
   const handleTickerChange = (next: string) => {
-    setTicker(next)
+    setTicker(next);
     // Any keystroke after a search invalidates the prior selection and cancels any in-flight search.
-    if (lastSearchedSymbol.current && next.toUpperCase() !== lastSearchedSymbol.current) {
-      searchGeneration.current++
-      setSelectedMatch(null)
-      setMatches([])
-      setSearchStatus('idle')
-      lastSearchedSymbol.current = ''
+    if (
+      lastSearchedSymbol.current &&
+      next.toUpperCase() !== lastSearchedSymbol.current
+    ) {
+      searchGeneration.current++;
+      setSelectedMatch(null);
+      setMatches([]);
+      setSearchStatus('idle');
+      lastSearchedSymbol.current = '';
     }
-  }
+  };
 
   const handleTickerBlur = () => {
-    const trimmed = ticker.trim()
-    if (assetType !== 'STOCK' || !trimmed) return
-    if (trimmed.toUpperCase() === lastSearchedSymbol.current) return
-    void runSymbolSearch(trimmed)
-  }
+    const trimmed = ticker.trim();
+    if (assetType !== 'STOCK' || !trimmed) return;
+    if (trimmed.toUpperCase() === lastSearchedSymbol.current) return;
+    void runSymbolSearch(trimmed);
+  };
 
   const handleAssetTypeChange = (newAssetType: 'STOCK' | 'CRYPTO') => {
-    setAssetType(newAssetType)
-    setTicker('')
-    setCoinGeckoId('')
-    setSelectedCoinDisplay('')
-    setMatches([])
-    setSelectedMatch(null)
-    setSearchStatus('idle')
-    lastSearchedSymbol.current = ''
-    searchGeneration.current++
+    setAssetType(newAssetType);
+    setTicker('');
+    setCoinGeckoId('');
+    setSelectedCoinDisplay('');
+    setMatches([]);
+    setSelectedMatch(null);
+    setSearchStatus('idle');
+    lastSearchedSymbol.current = '';
+    searchGeneration.current++;
     // Crypto prices come from CoinGecko in USD; stock defaults back to user's base currency
-    setPositionCurrency(newAssetType === 'CRYPTO' ? 'USD' : currency)
-  }
+    setPositionCurrency(newAssetType === 'CRYPTO' ? 'USD' : currency);
+  };
 
   const handleCoinSelect = (coin: CoinListEntry) => {
-    setTicker(coin.symbol.toUpperCase())
-    setCoinGeckoId(coin.id)
-    setSelectedCoinDisplay(`${coin.symbol.toUpperCase()} (${coin.name})`)
-  }
+    setTicker(coin.symbol.toUpperCase());
+    setCoinGeckoId(coin.id);
+    setSelectedCoinDisplay(`${coin.symbol.toUpperCase()} (${coin.name})`);
+  };
 
   const handleAddPosition = async () => {
     if (!assetType) {
-      dialog.error(t('positions.selectAssetTypeFirst'), t('positions.validationError'))
-      return
+      dialog.error(
+        t('positions.selectAssetTypeFirst'),
+        t('positions.validationError'),
+      );
+      return;
     }
     if (assetType === 'STOCK' && !ticker.trim()) {
-      dialog.error(t('positions.enterTicker'), t('positions.validationError'))
-      return
+      dialog.error(t('positions.enterTicker'), t('positions.validationError'));
+      return;
     }
     if (assetType === 'CRYPTO' && !coinGeckoId) {
-      dialog.error(t('positions.selectCoinFromList'), t('positions.validationError'))
-      return
+      dialog.error(
+        t('positions.selectCoinFromList'),
+        t('positions.validationError'),
+      );
+      return;
     }
     if (assetType === 'STOCK' && !selectedMatch) {
-      dialog.error(t('positions.selectExchangeRequired'), t('positions.validationError'))
-      return
+      dialog.error(
+        t('positions.selectExchangeRequired'),
+        t('positions.validationError'),
+      );
+      return;
     }
     if (!quantity || quantity.lte(0)) {
-      dialog.error(t('positions.enterQuantity'), t('positions.validationError'))
-      return
+      dialog.error(
+        t('positions.enterQuantity'),
+        t('positions.validationError'),
+      );
+      return;
     }
     if (!price || price.lte(0)) {
-      dialog.error(t('positions.enterPrice'), t('positions.validationError'))
-      return
+      dialog.error(t('positions.enterPrice'), t('positions.validationError'));
+      return;
     }
     if (!entryDateTime) {
-      dialog.error(t('positions.selectEntryDateTime'), t('positions.validationError'))
-      return
+      dialog.error(
+        t('positions.selectEntryDateTime'),
+        t('positions.validationError'),
+      );
+      return;
     }
 
     try {
-      const pricePerUnit = price
-      const fees = transactionCost ?? ZERO
-      const totalAmount = quantity.times(pricePerUnit).plus(fees)
+      const pricePerUnit = price;
+      const fees = transactionCost ?? ZERO;
+      const totalAmount = quantity.times(pricePerUnit).plus(fees);
 
       const positionData: any = {
         ticker: ticker.toUpperCase(),
@@ -199,23 +241,24 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
         currency: positionCurrency.toUpperCase() || currency,
         entryDate: entryDateTime.toISOString(),
         tags: newPositionTags,
-        remarks: positionRemarks || ''
-      }
+        remarks: positionRemarks || '',
+      };
 
       if (assetType === 'STOCK' && selectedMatch) {
-        positionData.exchangeId = selectedMatch.exchange.id
-        positionData.finnhubSymbolId = selectedMatch.finnhubSymbolId
+        positionData.exchangeId = selectedMatch.exchange.id;
+        positionData.finnhubSymbolId = selectedMatch.finnhubSymbolId;
       }
 
       if (assetType === 'CRYPTO' && coinGeckoId) {
-        positionData.coinGeckoId = coinGeckoId
+        positionData.coinGeckoId = coinGeckoId;
       }
 
       if (stopLossPrice && stopLossPrice.gt(0)) {
-        positionData.initialStopLoss = stopLossPrice
+        positionData.initialStopLoss = stopLossPrice;
       }
 
-      const newPosition = await createPositionMutation.mutateAsync(positionData)
+      const newPosition =
+        await createPositionMutation.mutateAsync(positionData);
 
       await addTransactionMutation.mutateAsync({
         type: 'BUY',
@@ -227,249 +270,294 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
         fees,
         amount: totalAmount,
         remarks: undefined,
-        positionId: newPosition.id
-      } as any)
+        positionId: newPosition.id,
+      } as any);
 
-      onOpenChange(false)
-      resetForm()
+      onOpenChange(false);
+      resetForm();
     } catch (error) {
-      console.error('Error adding position:', error)
-      dialog.error(t('positions.addFailed'))
+      console.error('Error adding position:', error);
+      dialog.error(t('positions.addFailed'));
     }
-  }
+  };
 
-  const hasAssetType = assetType === 'STOCK' || assetType === 'CRYPTO'
-  const stockReady = assetType === 'STOCK' && selectedMatch !== null
+  const hasAssetType = assetType === 'STOCK' || assetType === 'CRYPTO';
+  const stockReady = assetType === 'STOCK' && selectedMatch !== null;
 
   const body = (
     <>
       <DialogHeader>
-          <DialogTitle>{t('positions.addNewTitle')}</DialogTitle>
-          <DialogDescription>{t('positions.addNewDescription')}</DialogDescription>
-        </DialogHeader>
-        <div className="space-y-6">
-          <div className="space-y-4">
-            <h3 className="font-medium text-gray-900">{t('positions.positionDetails')}</h3>
+        <DialogTitle>{t('positions.addNewTitle')}</DialogTitle>
+        <DialogDescription>
+          {t('positions.addNewDescription')}
+        </DialogDescription>
+      </DialogHeader>
+      <div className="space-y-6">
+        <div className="space-y-4">
+          <h3 className="font-medium text-gray-900">
+            {t('positions.positionDetails')}
+          </h3>
 
+          <div className="space-y-2">
+            <Label htmlFor="assetType">
+              {t('positions.assetType')} <span className="text-red-600">*</span>
+            </Label>
+            <Select value={assetType} onValueChange={handleAssetTypeChange}>
+              <SelectTrigger>
+                <SelectValue placeholder={t('positions.selectAssetType')} />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="STOCK">{t('positions.stock')}</SelectItem>
+                <SelectItem value="CRYPTO">{t('positions.crypto')}</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          {!hasAssetType && (
+            <p className="text-sm text-muted-foreground">
+              {t('positions.selectAssetTypeFirst')}
+            </p>
+          )}
+
+          {assetType === 'STOCK' && (
             <div className="space-y-2">
-              <Label htmlFor="assetType">
-                {t('positions.assetType')} <span className="text-red-600">*</span>
+              <Label htmlFor="ticker">
+                {t('positions.symbol')} <span className="text-red-600">*</span>
               </Label>
-              <Select value={assetType} onValueChange={handleAssetTypeChange}>
-                <SelectTrigger>
-                  <SelectValue placeholder={t('positions.selectAssetType')} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="STOCK">{t('positions.stock')}</SelectItem>
-                  <SelectItem value="CRYPTO">{t('positions.crypto')}</SelectItem>
-                </SelectContent>
-              </Select>
+              <Input
+                id="ticker"
+                placeholder={t('positions.symbolPlaceholder')}
+                value={ticker}
+                onChange={(e) => handleTickerChange(e.target.value)}
+                onBlur={handleTickerBlur}
+                className="uppercase"
+              />
+              <p className="text-xs text-gray-500">
+                {t('positions.symbolSearchHint')}
+              </p>
             </div>
+          )}
 
-            {!hasAssetType && (
-              <p className="text-sm text-muted-foreground">{t('positions.selectAssetTypeFirst')}</p>
-            )}
+          {assetType === 'CRYPTO' && (
+            <div className="space-y-2">
+              <Label>
+                {t('positions.symbol')} <span className="text-red-600">*</span>
+              </Label>
+              <CryptoCoinSearch
+                onSelect={handleCoinSelect}
+                value={selectedCoinDisplay}
+              />
+            </div>
+          )}
 
-            {assetType === 'STOCK' && (
-              <div className="space-y-2">
-                <Label htmlFor="ticker">
-                  {t('positions.symbol')} <span className="text-red-600">*</span>
-                </Label>
-                <Input
-                  id="ticker"
-                  placeholder={t('positions.symbolPlaceholder')}
-                  value={ticker}
-                  onChange={(e) => handleTickerChange(e.target.value)}
-                  onBlur={handleTickerBlur}
-                  className="uppercase"
-                />
-                <p className="text-xs text-gray-500">{t('positions.symbolSearchHint')}</p>
-              </div>
-            )}
+          {assetType === 'STOCK' && (
+            <div className="space-y-2">
+              <Label>
+                {t('positions.exchange')}{' '}
+                <span className="text-red-600">*</span>
+              </Label>
 
-            {assetType === 'CRYPTO' && (
-              <div className="space-y-2">
-                <Label>
-                  {t('positions.symbol')} <span className="text-red-600">*</span>
-                </Label>
-                <CryptoCoinSearch
-                  onSelect={handleCoinSelect}
-                  value={selectedCoinDisplay}
-                />
-              </div>
-            )}
+              {searchStatus === 'idle' && (
+                <p className="text-sm text-muted-foreground">
+                  {t('positions.exchangeAwaitingSymbol')}
+                </p>
+              )}
 
-            {assetType === 'STOCK' && (
-              <div className="space-y-2">
-                <Label>
-                  {t('positions.exchange')} <span className="text-red-600">*</span>
-                </Label>
+              {searchStatus === 'searching' && (
+                <p className="text-sm text-gray-500">
+                  {t('positions.searchingSymbol')}
+                </p>
+              )}
 
-                {searchStatus === 'idle' && (
-                  <p className="text-sm text-muted-foreground">{t('positions.exchangeAwaitingSymbol')}</p>
-                )}
+              {searchStatus === 'no-matches' && (
+                <p className="text-sm text-red-600">
+                  {t('positions.noMatchesFound')}
+                </p>
+              )}
 
-                {searchStatus === 'searching' && (
-                  <p className="text-sm text-gray-500">{t('positions.searchingSymbol')}</p>
-                )}
+              {searchStatus === 'error' && (
+                <p className="text-sm text-red-600">
+                  {t('positions.searchError')}
+                </p>
+              )}
 
-                {searchStatus === 'no-matches' && (
-                  <p className="text-sm text-red-600">{t('positions.noMatchesFound')}</p>
-                )}
-
-                {searchStatus === 'error' && (
-                  <p className="text-sm text-red-600">{t('positions.searchError')}</p>
-                )}
-
-                {searchStatus === 'matched' && matches.length === 1 && selectedMatch && (
+              {searchStatus === 'matched' &&
+                matches.length === 1 &&
+                selectedMatch && (
                   <div className="text-sm">
-                    <p className="text-gray-900">{selectedMatch.exchange.name}</p>
-                    <p className="text-xs text-gray-500">{selectedMatch.description}</p>
+                    <p className="text-gray-900">
+                      {selectedMatch.exchange.name}
+                    </p>
+                    <p className="text-xs text-gray-500">
+                      {selectedMatch.description}
+                    </p>
                   </div>
                 )}
 
-                {searchStatus === 'matched' && matches.length > 1 && (
-                  <Select
-                    value={selectedMatch?.finnhubSymbolId ?? ''}
-                    onValueChange={(value) => {
-                      const next = matches.find((m) => m.finnhubSymbolId === value)
-                      if (next) applyMatch(next)
-                    }}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder={t('positions.selectExchangePlaceholder')} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {matches.map((m) => (
-                        <SelectItem key={m.finnhubSymbolId} value={m.finnhubSymbolId}>
-                          {m.exchange.name} — {m.description}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                )}
-              </div>
-            )}
-
-            {(assetType === 'CRYPTO' || stockReady) && (
-              <>
-                <div className="space-y-2">
-                  <Label htmlFor="positionCurrency">
-                    {t('common.currency')} <span className="text-red-600">*</span>
-                  </Label>
-                  <CurrencySelect
-                    id="positionCurrency"
-                    value={positionCurrency}
-                    onValueChange={setPositionCurrency}
-                    disabled={assetType === 'CRYPTO'}
-                  />
-                  <p className="text-xs text-gray-500">
-                    {assetType === 'CRYPTO'
-                      ? t('positions.cryptoCurrencyNote')
-                      : t('positions.currencyNote')}
-                  </p>
-                </div>
-
-                <div className="space-y-2">
-                  <Label>
-                    {t('positions.entryDateTime')} <span className="text-red-600">*</span>
-                  </Label>
-                  <DateTimePicker
-                    value={entryDateTime}
-                    onChange={(newValue) => setEntryDateTime(newValue)}
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="stopLossPrice">{t('positions.stopLossPrice')}</Label>
-                  <DecimalInput
-                    id="stopLossPrice"
-                    placeholder=""
-                    value={stopLossPrice}
-                    onChange={(v) => setStopLossPrice(v)}
-                  />
-                  <p className="text-xs text-gray-500">
-                    {t('positions.stopLossHint', { percentage: rPercentage })}
-                  </p>
-                </div>
-
-                <TagSelector
-                  tags={tags}
-                  selectedTags={newPositionTags}
-                  onToggle={toggleTag}
-                />
-              </>
-            )}
-          </div>
+              {searchStatus === 'matched' && matches.length > 1 && (
+                <Select
+                  value={selectedMatch?.finnhubSymbolId ?? ''}
+                  onValueChange={(value) => {
+                    const next = matches.find(
+                      (m) => m.finnhubSymbolId === value,
+                    );
+                    if (next) applyMatch(next);
+                  }}
+                >
+                  <SelectTrigger>
+                    <SelectValue
+                      placeholder={t('positions.selectExchangePlaceholder')}
+                    />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {matches.map((m) => (
+                      <SelectItem
+                        key={m.finnhubSymbolId}
+                        value={m.finnhubSymbolId}
+                      >
+                        {m.exchange.name} — {m.description}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            </div>
+          )}
 
           {(assetType === 'CRYPTO' || stockReady) && (
-            <div className="space-y-4 pt-4 border-t">
-              <h3 className="font-medium text-gray-900">{t('positions.firstTransaction')}</h3>
-
+            <>
               <div className="space-y-2">
-                <Label htmlFor="quantity">
-                  {t('common.quantity')} <span className="text-red-600">*</span>
+                <Label htmlFor="positionCurrency">
+                  {t('common.currency')} <span className="text-red-600">*</span>
                 </Label>
-                <DecimalInput
-                  id="quantity"
-                  placeholder=""
-                  value={quantity}
-                  onChange={(v) => setQuantity(v)}
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="price">
-                  {t('transactions.price')} <span className="text-red-600">*</span>
-                </Label>
-                <DecimalInput
-                  id="price"
-                  placeholder=""
-                  value={price}
-                  onChange={(v) => setPrice(v)}
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="transactionCost">{t('common.transactionCost')}</Label>
-                <DecimalInput
-                  id="transactionCost"
-                  placeholder=""
-                  value={transactionCost}
-                  onChange={(v) => setTransactionCost(v)}
+                <CurrencySelect
+                  id="positionCurrency"
+                  value={positionCurrency}
+                  onValueChange={setPositionCurrency}
+                  disabled={assetType === 'CRYPTO'}
                 />
                 <p className="text-xs text-gray-500">
-                  {t('positions.transactionCostHint')}
+                  {assetType === 'CRYPTO'
+                    ? t('positions.cryptoCurrencyNote')
+                    : t('positions.currencyNote')}
                 </p>
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="positionRemarks">{t('positions.remarks')}</Label>
-                <Textarea
-                  id="positionRemarks"
-                  value={positionRemarks}
-                  onChange={(e) => setPositionRemarks(e.target.value)}
-                  placeholder={t('positions.remarksPlaceholder')}
-                  rows={3}
+                <Label>
+                  {t('positions.entryDateTime')}{' '}
+                  <span className="text-red-600">*</span>
+                </Label>
+                <DateTimePicker
+                  value={entryDateTime}
+                  onChange={(newValue) => setEntryDateTime(newValue)}
                 />
               </div>
-            </div>
-          )}
 
-          <div className="flex gap-2 pt-4">
-            <Button onClick={handleAddPosition} className="flex-1 bg-primary hover:bg-primary/90" disabled={isSubmitting}>
-              {isSubmitting ? t('positions.adding') : t('actions.addPosition')}
-            </Button>
-            <Button variant="outline" onClick={() => {
-              onOpenChange(false)
-              resetForm()
-            }}>
-              {t('common.cancel')}
-            </Button>
-          </div>
+              <div className="space-y-2">
+                <Label htmlFor="stopLossPrice">
+                  {t('positions.stopLossPrice')}
+                </Label>
+                <DecimalInput
+                  id="stopLossPrice"
+                  placeholder=""
+                  value={stopLossPrice}
+                  onChange={(v) => setStopLossPrice(v)}
+                />
+                <p className="text-xs text-gray-500">
+                  {t('positions.stopLossHint', { percentage: rPercentage })}
+                </p>
+              </div>
+
+              <TagSelector
+                tags={tags}
+                selectedTags={newPositionTags}
+                onToggle={toggleTag}
+              />
+            </>
+          )}
         </div>
+
+        {(assetType === 'CRYPTO' || stockReady) && (
+          <div className="space-y-4 pt-4 border-t">
+            <h3 className="font-medium text-gray-900">
+              {t('positions.firstTransaction')}
+            </h3>
+
+            <div className="space-y-2">
+              <Label htmlFor="quantity">
+                {t('common.quantity')} <span className="text-red-600">*</span>
+              </Label>
+              <DecimalInput
+                id="quantity"
+                placeholder=""
+                value={quantity}
+                onChange={(v) => setQuantity(v)}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="price">
+                {t('transactions.price')}{' '}
+                <span className="text-red-600">*</span>
+              </Label>
+              <DecimalInput
+                id="price"
+                placeholder=""
+                value={price}
+                onChange={(v) => setPrice(v)}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="transactionCost">
+                {t('common.transactionCost')}
+              </Label>
+              <DecimalInput
+                id="transactionCost"
+                placeholder=""
+                value={transactionCost}
+                onChange={(v) => setTransactionCost(v)}
+              />
+              <p className="text-xs text-gray-500">
+                {t('positions.transactionCostHint')}
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="positionRemarks">{t('positions.remarks')}</Label>
+              <Textarea
+                id="positionRemarks"
+                value={positionRemarks}
+                onChange={(e) => setPositionRemarks(e.target.value)}
+                placeholder={t('positions.remarksPlaceholder')}
+                rows={3}
+              />
+            </div>
+          </div>
+        )}
+
+        <div className="flex gap-2 pt-4">
+          <Button
+            onClick={handleAddPosition}
+            className="flex-1 bg-primary hover:bg-primary/90"
+            disabled={isSubmitting}
+          >
+            {isSubmitting ? t('positions.adding') : t('actions.addPosition')}
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => {
+              onOpenChange(false);
+              resetForm();
+            }}
+          >
+            {t('common.cancel')}
+          </Button>
+        </div>
+      </div>
     </>
-  )
+  );
 
   return (
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
@@ -493,5 +581,5 @@ export function AddPositionDialog({ isOpen, onOpenChange, tags, currency, rPerce
         </DialogContent>
       )}
     </Dialog>
-  )
+  );
 }

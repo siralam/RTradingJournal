@@ -1,5 +1,5 @@
-import { Card, CardContent, CardHeader } from './ui/card'
-import { Skeleton } from './ui/skeleton'
+import { Card, CardContent, CardHeader } from './ui/card';
+import { Skeleton } from './ui/skeleton';
 
 export function DashboardShimmer() {
   return (
@@ -79,7 +79,7 @@ export function DashboardShimmer() {
         </CardContent>
       </Card>
     </div>
-  )
+  );
 }
 
 export function PositionListShimmer() {
@@ -145,7 +145,7 @@ export function PositionListShimmer() {
         ))}
       </div>
     </div>
-  )
+  );
 }
 
 export function TransactionListShimmer() {
@@ -194,7 +194,7 @@ export function TransactionListShimmer() {
         ))}
       </div>
     </div>
-  )
+  );
 }
 
 export function CashflowListShimmer() {
@@ -240,7 +240,7 @@ export function CashflowListShimmer() {
         ))}
       </div>
     </div>
-  )
+  );
 }
 
 export function SettingsShimmer() {
@@ -291,7 +291,10 @@ export function SettingsShimmer() {
           </div>
           <div className="space-y-2">
             {[...Array(4)].map((_, i) => (
-              <div key={i} className="flex items-center gap-3 p-3 border rounded-lg">
+              <div
+                key={i}
+                className="flex items-center gap-3 p-3 border rounded-lg"
+              >
                 <Skeleton className="h-6 w-6 rounded" />
                 <Skeleton className="h-4 flex-1" />
                 <Skeleton className="h-8 w-8 rounded" />
@@ -301,7 +304,7 @@ export function SettingsShimmer() {
         </div>
       </div>
     </div>
-  )
+  );
 }
 
 export function RecurringListShimmer() {
@@ -349,5 +352,5 @@ export function RecurringListShimmer() {
         ))}
       </div>
     </div>
-  )
+  );
 }

@@ -1,26 +1,32 @@
-import { useState, useEffect } from 'react'
-import { useTranslation } from 'react-i18next'
-import { FXConversion, Tag } from '../../types'
-import { Decimal, ZERO } from '../../utils/decimal'
-import { useAddFXConversion, useUpdateFXConversion } from '../../hooks'
-import { useDialog } from '../DialogProvider'
-import { Button } from '../ui/button'
-import { DecimalInput } from '../ui/decimal-input'
-import { Label } from '../ui/label'
-import { CurrencySelect } from '../ui/currency-select'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog'
-import { DateTimePicker } from '../ui/date-time-picker'
-import { Textarea } from '../ui/textarea'
-import { TagSelector } from '../TagSelector'
-import { ArrowRightLeft } from 'lucide-react'
+import { useState, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
+import { FXConversion, Tag } from '../../types';
+import { Decimal, ZERO } from '../../utils/decimal';
+import { useAddFXConversion, useUpdateFXConversion } from '../../hooks';
+import { useDialog } from '../DialogProvider';
+import { Button } from '../ui/button';
+import { DecimalInput } from '../ui/decimal-input';
+import { Label } from '../ui/label';
+import { CurrencySelect } from '../ui/currency-select';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '../ui/dialog';
+import { DateTimePicker } from '../ui/date-time-picker';
+import { Textarea } from '../ui/textarea';
+import { TagSelector } from '../TagSelector';
+import { ArrowRightLeft } from 'lucide-react';
 
 interface FXConversionFormDialogProps {
-  isOpen: boolean
-  onOpenChange: (open: boolean) => void
-  editingFXConversion: FXConversion | null
-  tags: Tag[]
-  currency: string
-  onAddSuccess?: () => void
+  isOpen: boolean;
+  onOpenChange: (open: boolean) => void;
+  editingFXConversion: FXConversion | null;
+  tags: Tag[];
+  currency: string;
+  onAddSuccess?: () => void;
 }
 
 export function FXConversionFormDialog({
@@ -29,76 +35,80 @@ export function FXConversionFormDialog({
   editingFXConversion,
   tags,
   currency,
-  onAddSuccess
+  onAddSuccess,
 }: FXConversionFormDialogProps) {
-  const { t } = useTranslation()
-  const dialog = useDialog()
-  const addMutation = useAddFXConversion()
-  const updateMutation = useUpdateFXConversion()
-  const isSubmitting = addMutation.isPending || updateMutation.isPending
+  const { t } = useTranslation();
+  const dialog = useDialog();
+  const addMutation = useAddFXConversion();
+  const updateMutation = useUpdateFXConversion();
+  const isSubmitting = addMutation.isPending || updateMutation.isPending;
 
-  const [fxDateTime, setFXDateTime] = useState<Date | null>(new Date())
-  const [fromCurrency, setFromCurrency] = useState(currency)
-  const [fromAmount, setFromAmount] = useState<Decimal | null>(null)
-  const [toCurrency, setToCurrency] = useState('')
-  const [toAmount, setToAmount] = useState<Decimal | null>(null)
-  const [transactionCostCurrency, setTransactionCostCurrency] = useState(currency)
-  const [transactionCost, setTransactionCost] = useState<Decimal | null>(ZERO)
-  const [remarks, setRemarks] = useState('')
-  const [selectedTags, setSelectedTags] = useState<string[]>([])
+  const [fxDateTime, setFXDateTime] = useState<Date | null>(new Date());
+  const [fromCurrency, setFromCurrency] = useState(currency);
+  const [fromAmount, setFromAmount] = useState<Decimal | null>(null);
+  const [toCurrency, setToCurrency] = useState('');
+  const [toAmount, setToAmount] = useState<Decimal | null>(null);
+  const [transactionCostCurrency, setTransactionCostCurrency] =
+    useState(currency);
+  const [transactionCost, setTransactionCost] = useState<Decimal | null>(ZERO);
+  const [remarks, setRemarks] = useState('');
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
 
   useEffect(() => {
-    if (!isOpen) return
+    if (!isOpen) return;
     if (editingFXConversion) {
-      setFXDateTime(new Date(editingFXConversion.date))
-      setFromCurrency(editingFXConversion.fromCurrency)
-      setFromAmount(editingFXConversion.fromAmount)
-      setToCurrency(editingFXConversion.toCurrency)
-      setToAmount(editingFXConversion.toAmount)
-      setTransactionCostCurrency(editingFXConversion.transactionCostCurrency)
-      setTransactionCost(editingFXConversion.transactionCost)
-      setRemarks(editingFXConversion.remarks || '')
-      setSelectedTags(editingFXConversion.tags || [])
+      setFXDateTime(new Date(editingFXConversion.date));
+      setFromCurrency(editingFXConversion.fromCurrency);
+      setFromAmount(editingFXConversion.fromAmount);
+      setToCurrency(editingFXConversion.toCurrency);
+      setToAmount(editingFXConversion.toAmount);
+      setTransactionCostCurrency(editingFXConversion.transactionCostCurrency);
+      setTransactionCost(editingFXConversion.transactionCost);
+      setRemarks(editingFXConversion.remarks || '');
+      setSelectedTags(editingFXConversion.tags || []);
     } else {
-      setFXDateTime(new Date())
-      setFromCurrency(currency)
-      setFromAmount(null)
-      setToCurrency('')
-      setToAmount(null)
-      setTransactionCostCurrency(currency)
-      setTransactionCost(ZERO)
-      setRemarks('')
-      setSelectedTags([])
+      setFXDateTime(new Date());
+      setFromCurrency(currency);
+      setFromAmount(null);
+      setToCurrency('');
+      setToAmount(null);
+      setTransactionCostCurrency(currency);
+      setTransactionCost(ZERO);
+      setRemarks('');
+      setSelectedTags([]);
     }
-  }, [isOpen, editingFXConversion, currency])
+  }, [isOpen, editingFXConversion, currency]);
 
   const toggleTag = (tagId: string) => {
-    setSelectedTags(prev =>
+    setSelectedTags((prev) =>
       prev.includes(tagId)
-        ? prev.filter(id => id !== tagId)
-        : [...prev, tagId]
-    )
-  }
+        ? prev.filter((id) => id !== tagId)
+        : [...prev, tagId],
+    );
+  };
 
   const isFormValid = () => {
     return (
       fxDateTime &&
       fromCurrency &&
-      fromAmount !== null && fromAmount.gt(0) &&
+      fromAmount !== null &&
+      fromAmount.gt(0) &&
       toCurrency &&
-      toAmount !== null && toAmount.gt(0) &&
+      toAmount !== null &&
+      toAmount.gt(0) &&
       transactionCostCurrency &&
-      transactionCost !== null && transactionCost.gte(0)
-    )
-  }
+      transactionCost !== null &&
+      transactionCost.gte(0)
+    );
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!isFormValid()) return
+    e.preventDefault();
+    if (!isFormValid()) return;
 
     if (!fxDateTime) {
-      dialog.error(t('fxConversions.selectStartDateError'), t('common.error'))
-      return
+      dialog.error(t('fxConversions.selectStartDateError'), t('common.error'));
+      return;
     }
 
     try {
@@ -111,30 +121,39 @@ export function FXConversionFormDialog({
         transactionCostCurrency: transactionCostCurrency.toUpperCase(),
         transactionCost: transactionCost ?? ZERO,
         remarks: remarks || undefined,
-        tags: selectedTags
-      }
+        tags: selectedTags,
+      };
 
       if (editingFXConversion) {
-        await updateMutation.mutateAsync({ id: editingFXConversion.id, data: fxConversionData })
+        await updateMutation.mutateAsync({
+          id: editingFXConversion.id,
+          data: fxConversionData,
+        });
       } else {
-        await addMutation.mutateAsync(fxConversionData)
-        onAddSuccess?.()
+        await addMutation.mutateAsync(fxConversionData);
+        onAddSuccess?.();
       }
 
-      onOpenChange(false)
+      onOpenChange(false);
     } catch (error) {
-      console.error('Error saving FX conversion:', error)
-      dialog.error(t('fxConversions.saveFailed'))
+      console.error('Error saving FX conversion:', error);
+      dialog.error(t('fxConversions.saveFailed'));
     }
-  }
+  };
 
   return (
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{editingFXConversion ? t('fxConversions.editTitle') : t('fxConversions.addTitle')}</DialogTitle>
+          <DialogTitle>
+            {editingFXConversion
+              ? t('fxConversions.editTitle')
+              : t('fxConversions.addTitle')}
+          </DialogTitle>
           <DialogDescription>
-            {editingFXConversion ? t('fxConversions.editDescription') : t('fxConversions.addDescription')}
+            {editingFXConversion
+              ? t('fxConversions.editDescription')
+              : t('fxConversions.addDescription')}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-6">
@@ -197,7 +216,9 @@ export function FXConversionFormDialog({
           </div>
 
           <div className="space-y-4 p-4 border rounded-lg bg-gray-50">
-            <Label className="text-base">{t('fxConversions.transactionCost')}</Label>
+            <Label className="text-base">
+              {t('fxConversions.transactionCost')}
+            </Label>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="transactionCost">{t('common.amount')}</Label>
@@ -209,7 +230,9 @@ export function FXConversionFormDialog({
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="transactionCostCurrency">{t('common.currency')}</Label>
+                <Label htmlFor="transactionCostCurrency">
+                  {t('common.currency')}
+                </Label>
                 <CurrencySelect
                   id="transactionCostCurrency"
                   value={transactionCostCurrency}
@@ -242,7 +265,11 @@ export function FXConversionFormDialog({
               className="flex-1 bg-primary hover:bg-primary/90"
               disabled={!isFormValid() || isSubmitting}
             >
-              {isSubmitting ? t('common.saving') : (editingFXConversion ? t('common.update') : t('common.add'))}
+              {isSubmitting
+                ? t('common.saving')
+                : editingFXConversion
+                  ? t('common.update')
+                  : t('common.add')}
             </Button>
             <Button
               type="button"
@@ -255,5 +282,5 @@ export function FXConversionFormDialog({
         </form>
       </DialogContent>
     </Dialog>
-  )
+  );
 }

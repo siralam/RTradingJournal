@@ -1,18 +1,23 @@
-import { useTranslation } from 'react-i18next'
-import { Tag } from '../types'
-import { Badge } from './ui/badge'
-import { Label } from './ui/label'
+import { useTranslation } from 'react-i18next';
+import { Tag } from '../types';
+import { Badge } from './ui/badge';
+import { Label } from './ui/label';
 
 interface TagSelectorProps {
-  tags: Tag[]
-  selectedTags: string[]
-  onToggle: (tagId: string) => void
-  label?: string
+  tags: Tag[];
+  selectedTags: string[];
+  onToggle: (tagId: string) => void;
+  label?: string;
 }
 
-export function TagSelector({ tags, selectedTags, onToggle, label }: TagSelectorProps) {
-  const { t } = useTranslation()
-  const displayLabel = label ?? t('tags.tagsLabel')
+export function TagSelector({
+  tags,
+  selectedTags,
+  onToggle,
+  label,
+}: TagSelectorProps) {
+  const { t } = useTranslation();
+  const displayLabel = label ?? t('tags.tagsLabel');
 
   return (
     <div className="space-y-2">
@@ -24,7 +29,7 @@ export function TagSelector({ tags, selectedTags, onToggle, label }: TagSelector
               key={tag.id}
               style={{
                 backgroundColor: tag.color,
-                opacity: selectedTags.includes(tag.id) ? 1 : 0.3
+                opacity: selectedTags.includes(tag.id) ? 1 : 0.3,
               }}
               className="cursor-pointer hover:opacity-100 transition-opacity text-white"
               onClick={() => onToggle(tag.id)}
@@ -37,5 +42,5 @@ export function TagSelector({ tags, selectedTags, onToggle, label }: TagSelector
         <p className="text-sm text-gray-500">{t('tags.noTagsAvailable')}</p>
       )}
     </div>
-  )
+  );
 }

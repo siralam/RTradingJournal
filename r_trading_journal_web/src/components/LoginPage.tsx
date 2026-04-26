@@ -1,115 +1,125 @@
-import { useState } from 'react'
-import { useTranslation } from 'react-i18next'
-import { setAccessToken, signup as apiSignup, login as apiLogin } from '../utils/api'
-import { Button } from './ui/button'
-import { Input } from './ui/input'
-import { Label } from './ui/label'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from './ui/tabs'
-import { TrendingUp } from 'lucide-react'
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import {
+  setAccessToken,
+  signup as apiSignup,
+  login as apiLogin,
+} from '../utils/api';
+import { Button } from './ui/button';
+import { Input } from './ui/input';
+import { Label } from './ui/label';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from './ui/card';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from './ui/tabs';
+import { TrendingUp } from 'lucide-react';
 
 interface LoginPageProps {
-  onLogin: (accessToken: string) => void
+  onLogin: (accessToken: string) => void;
 }
 
 export function LoginPage({ onLogin }: LoginPageProps) {
-  const { t } = useTranslation()
-  const [isLoading, setIsLoading] = useState(false)
-  const [error, setError] = useState('')
-  const [successMessage, setSuccessMessage] = useState('')
-  
+  const { t } = useTranslation();
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [successMessage, setSuccessMessage] = useState('');
+
   // Sign in state
-  const [signInEmail, setSignInEmail] = useState('')
-  const [signInPassword, setSignInPassword] = useState('')
-  
+  const [signInEmail, setSignInEmail] = useState('');
+  const [signInPassword, setSignInPassword] = useState('');
+
   // Sign up state
-  const [signUpEmail, setSignUpEmail] = useState('')
-  const [signUpPassword, setSignUpPassword] = useState('')
-  const [signUpName, setSignUpName] = useState('')
+  const [signUpEmail, setSignUpEmail] = useState('');
+  const [signUpPassword, setSignUpPassword] = useState('');
+  const [signUpName, setSignUpName] = useState('');
 
   const handleSignIn = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setIsLoading(true)
-    setError('')
-    setSuccessMessage('')
-    
+    e.preventDefault();
+    setIsLoading(true);
+    setError('');
+    setSuccessMessage('');
+
     try {
-      const data = await apiLogin(signInEmail, signInPassword)
-      
+      const data = await apiLogin(signInEmail, signInPassword);
+
       if (data.accessToken) {
-        setAccessToken(data.accessToken)
-        onLogin(data.accessToken)
+        setAccessToken(data.accessToken);
+        onLogin(data.accessToken);
       } else {
-        throw new Error(t('auth.noAccessToken'))
+        throw new Error(t('auth.noAccessToken'));
       }
     } catch (err: any) {
-      console.error('Sign in error:', err)
-      setError(err.message || t('auth.failedToSignIn'))
+      console.error('Sign in error:', err);
+      setError(err.message || t('auth.failedToSignIn'));
     } finally {
-      setIsLoading(false)
+      setIsLoading(false);
     }
-  }
+  };
 
   const handleSignUp = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setIsLoading(true)
-    setError('')
-    setSuccessMessage('')
-    
+    e.preventDefault();
+    setIsLoading(true);
+    setError('');
+    setSuccessMessage('');
+
     try {
       // Validate password length
       if (signUpPassword.length < 6) {
-        throw new Error(t('auth.passwordMinLength'))
+        throw new Error(t('auth.passwordMinLength'));
       }
-      
+
       // Sign up with NestJS backend
-      console.log('Creating user account for:', signUpEmail)
-      const userData = await apiSignup(signUpEmail, signUpPassword, signUpName)
-      
+      console.log('Creating user account for:', signUpEmail);
+      const userData = await apiSignup(signUpEmail, signUpPassword, signUpName);
+
       if (!userData || !userData.id) {
-        throw new Error(t('auth.accountCreationFailed'))
+        throw new Error(t('auth.accountCreationFailed'));
       }
-      
-      console.log('User created successfully:', userData.id)
-      
+
+      console.log('User created successfully:', userData.id);
+
       // After successful signup, automatically log in
-      const loginData = await apiLogin(signUpEmail, signUpPassword)
-      
+      const loginData = await apiLogin(signUpEmail, signUpPassword);
+
       if (loginData.accessToken) {
-        console.log('User automatically signed in after signup')
-        setAccessToken(loginData.accessToken)
-        onLogin(loginData.accessToken)
+        console.log('User automatically signed in after signup');
+        setAccessToken(loginData.accessToken);
+        onLogin(loginData.accessToken);
       } else {
         // Signup successful but login failed - show success message
-        setSuccessMessage(t('auth.accountCreatedSuccess'))
+        setSuccessMessage(t('auth.accountCreatedSuccess'));
         // Clear the form
-        setSignUpEmail('')
-        setSignUpPassword('')
-        setSignUpName('')
+        setSignUpEmail('');
+        setSignUpPassword('');
+        setSignUpName('');
       }
     } catch (err: any) {
-      console.error('Sign up error:', err)
-      setError(err.message || t('auth.failedToSignUp'))
+      console.error('Sign up error:', err);
+      setError(err.message || t('auth.failedToSignUp'));
     } finally {
-      setIsLoading(false)
+      setIsLoading(false);
     }
-  }
+  };
 
   const handleGoogleSignIn = async () => {
-    setIsLoading(true)
-    setError('')
-    setSuccessMessage('')
-    
+    setIsLoading(true);
+    setError('');
+    setSuccessMessage('');
+
     try {
       // Google OAuth not yet implemented in NestJS backend
-      throw new Error(t('auth.googleSignInNotAvailable'))
+      throw new Error(t('auth.googleSignInNotAvailable'));
     } catch (err: any) {
-      console.error('Google sign in error:', err)
-      setError(err.message || t('auth.failedToSignIn'))
+      console.error('Google sign in error:', err);
+      setError(err.message || t('auth.failedToSignIn'));
     } finally {
-      setIsLoading(false)
+      setIsLoading(false);
     }
-  }
+  };
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 to-indigo-100 p-4">
@@ -121,7 +131,7 @@ export function LoginPage({ onLogin }: LoginPageProps) {
           <h1 className="text-primary">{t('app.name')}</h1>
           <p className="text-gray-600 mt-2">{t('app.tagline')}</p>
         </div>
-        
+
         <Card>
           <CardHeader>
             <CardTitle>{t('auth.welcome')}</CardTitle>
@@ -133,7 +143,7 @@ export function LoginPage({ onLogin }: LoginPageProps) {
                 <TabsTrigger value="signin">{t('auth.signIn')}</TabsTrigger>
                 <TabsTrigger value="signup">{t('auth.signUp')}</TabsTrigger>
               </TabsList>
-              
+
               <TabsContent value="signin">
                 <form onSubmit={handleSignIn} className="space-y-4">
                   <div className="space-y-2">
@@ -148,7 +158,9 @@ export function LoginPage({ onLogin }: LoginPageProps) {
                     />
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="signin-password">{t('auth.password')}</Label>
+                    <Label htmlFor="signin-password">
+                      {t('auth.password')}
+                    </Label>
                     <Input
                       id="signin-password"
                       type="password"
@@ -158,23 +170,33 @@ export function LoginPage({ onLogin }: LoginPageProps) {
                     />
                   </div>
                   {error && (
-                    <div className="text-red-600 text-sm bg-red-50 p-3 rounded">{error}</div>
+                    <div className="text-red-600 text-sm bg-red-50 p-3 rounded">
+                      {error}
+                    </div>
                   )}
                   {successMessage && (
-                    <div className="text-green-700 text-sm bg-green-50 p-3 rounded border border-green-200">{successMessage}</div>
+                    <div className="text-green-700 text-sm bg-green-50 p-3 rounded border border-green-200">
+                      {successMessage}
+                    </div>
                   )}
-                  <Button type="submit" className="w-full bg-primary hover:bg-primary/90" disabled={isLoading}>
+                  <Button
+                    type="submit"
+                    className="w-full bg-primary hover:bg-primary/90"
+                    disabled={isLoading}
+                  >
                     {isLoading ? t('auth.signingIn') : t('auth.signIn')}
                   </Button>
                 </form>
-                
+
                 <div className="mt-4">
                   <div className="relative">
                     <div className="absolute inset-0 flex items-center">
                       <span className="w-full border-t" />
                     </div>
                     <div className="relative flex justify-center text-xs uppercase">
-                      <span className="bg-white px-2 text-gray-500">{t('auth.orContinueWith')}</span>
+                      <span className="bg-white px-2 text-gray-500">
+                        {t('auth.orContinueWith')}
+                      </span>
                     </div>
                   </div>
                   <Button
@@ -206,7 +228,7 @@ export function LoginPage({ onLogin }: LoginPageProps) {
                   </Button>
                 </div>
               </TabsContent>
-              
+
               <TabsContent value="signup">
                 <form onSubmit={handleSignUp} className="space-y-4">
                   <div className="space-y-2">
@@ -232,7 +254,9 @@ export function LoginPage({ onLogin }: LoginPageProps) {
                     />
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="signup-password">{t('auth.password')}</Label>
+                    <Label htmlFor="signup-password">
+                      {t('auth.password')}
+                    </Label>
                     <Input
                       id="signup-password"
                       type="password"
@@ -243,13 +267,19 @@ export function LoginPage({ onLogin }: LoginPageProps) {
                     />
                   </div>
                   {error && (
-                    <div className="text-red-600 text-sm bg-red-50 p-3 rounded">{error}</div>
+                    <div className="text-red-600 text-sm bg-red-50 p-3 rounded">
+                      {error}
+                    </div>
                   )}
                   {successMessage && (
-                    <div className="text-green-700 text-sm bg-green-50 p-3 rounded border border-green-200">{successMessage}</div>
+                    <div className="text-green-700 text-sm bg-green-50 p-3 rounded border border-green-200">
+                      {successMessage}
+                    </div>
                   )}
                   <Button type="submit" className="w-full" disabled={isLoading}>
-                    {isLoading ? t('auth.creatingAccount') : t('auth.createAccount')}
+                    {isLoading
+                      ? t('auth.creatingAccount')
+                      : t('auth.createAccount')}
                   </Button>
                 </form>
               </TabsContent>
@@ -258,5 +288,5 @@ export function LoginPage({ onLogin }: LoginPageProps) {
         </Card>
       </div>
     </div>
-  )
+  );
 }

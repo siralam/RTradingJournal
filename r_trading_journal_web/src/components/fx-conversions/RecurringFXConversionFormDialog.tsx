@@ -1,27 +1,42 @@
-import { useState, useEffect } from 'react'
-import { useTranslation } from 'react-i18next'
-import { Tag } from '../../types'
-import { Decimal, ZERO } from '../../utils/decimal'
-import { useAddRecurringFXConversion, useUpdateRecurringFXConversion } from '../../hooks'
-import { useDialog } from '../DialogProvider'
-import { Button } from '../ui/button'
-import { Input } from '../ui/input'
-import { DecimalInput } from '../ui/decimal-input'
-import { Label } from '../ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
-import { CurrencySelect } from '../ui/currency-select'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog'
-import { DateTimePicker } from '../ui/date-time-picker'
-import { Textarea } from '../ui/textarea'
-import { TagSelector } from '../TagSelector'
-import { ArrowRightLeft } from 'lucide-react'
+import { useState, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Tag } from '../../types';
+import { Decimal, ZERO } from '../../utils/decimal';
+import {
+  useAddRecurringFXConversion,
+  useUpdateRecurringFXConversion,
+} from '../../hooks';
+import { useDialog } from '../DialogProvider';
+import { Button } from '../ui/button';
+import { Input } from '../ui/input';
+import { DecimalInput } from '../ui/decimal-input';
+import { Label } from '../ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '../ui/select';
+import { CurrencySelect } from '../ui/currency-select';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '../ui/dialog';
+import { DateTimePicker } from '../ui/date-time-picker';
+import { Textarea } from '../ui/textarea';
+import { TagSelector } from '../TagSelector';
+import { ArrowRightLeft } from 'lucide-react';
 
 interface RecurringFXConversionFormDialogProps {
-  isOpen: boolean
-  onOpenChange: (open: boolean) => void
-  editingRecurring: any | null
-  tags: Tag[]
-  currency: string
+  isOpen: boolean;
+  onOpenChange: (open: boolean) => void;
+  editingRecurring: any | null;
+  tags: Tag[];
+  currency: string;
 }
 
 export function RecurringFXConversionFormDialog({
@@ -31,87 +46,113 @@ export function RecurringFXConversionFormDialog({
   tags,
   currency,
 }: RecurringFXConversionFormDialogProps) {
-  const { t } = useTranslation()
-  const dialog = useDialog()
-  const addMutation = useAddRecurringFXConversion()
-  const updateMutation = useUpdateRecurringFXConversion()
-  const isSubmitting = addMutation.isPending || updateMutation.isPending
+  const { t } = useTranslation();
+  const dialog = useDialog();
+  const addMutation = useAddRecurringFXConversion();
+  const updateMutation = useUpdateRecurringFXConversion();
+  const isSubmitting = addMutation.isPending || updateMutation.isPending;
 
-  const [fromCurrency, setFromCurrency] = useState(currency)
-  const [fromAmount, setFromAmount] = useState<Decimal | null>(null)
-  const [toCurrency, setToCurrency] = useState('')
-  const [toAmount, setToAmount] = useState<Decimal | null>(null)
-  const [transactionCostCurrency, setTransactionCostCurrency] = useState(currency)
-  const [transactionCost, setTransactionCost] = useState<Decimal | null>(ZERO)
-  const [remarks, setRemarks] = useState('')
-  const [selectedTags, setSelectedTags] = useState<string[]>([])
-  const [frequency, setFrequency] = useState<'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY'>('MONTHLY')
-  const [interval, setInterval] = useState('1')
-  const [startDate, setStartDate] = useState<Date | null>(new Date())
-  const [endType, setEndType] = useState<'NEVER' | 'AFTER_COUNT' | 'ON_DATE'>('NEVER')
-  const [endCount, setEndCount] = useState('12')
-  const [endDate, setEndDate] = useState<Date | null>(null)
+  const [fromCurrency, setFromCurrency] = useState(currency);
+  const [fromAmount, setFromAmount] = useState<Decimal | null>(null);
+  const [toCurrency, setToCurrency] = useState('');
+  const [toAmount, setToAmount] = useState<Decimal | null>(null);
+  const [transactionCostCurrency, setTransactionCostCurrency] =
+    useState(currency);
+  const [transactionCost, setTransactionCost] = useState<Decimal | null>(ZERO);
+  const [remarks, setRemarks] = useState('');
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const [frequency, setFrequency] = useState<
+    'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY'
+  >('MONTHLY');
+  const [interval, setInterval] = useState('1');
+  const [startDate, setStartDate] = useState<Date | null>(new Date());
+  const [endType, setEndType] = useState<'NEVER' | 'AFTER_COUNT' | 'ON_DATE'>(
+    'NEVER',
+  );
+  const [endCount, setEndCount] = useState('12');
+  const [endDate, setEndDate] = useState<Date | null>(null);
 
   useEffect(() => {
-    if (!isOpen) return
+    if (!isOpen) return;
     if (editingRecurring) {
-      setFromCurrency(editingRecurring.fromCurrency)
-      setFromAmount(editingRecurring.fromAmount instanceof Decimal ? editingRecurring.fromAmount : new Decimal(editingRecurring.fromAmount))
-      setToCurrency(editingRecurring.toCurrency)
-      setToAmount(editingRecurring.toAmount instanceof Decimal ? editingRecurring.toAmount : new Decimal(editingRecurring.toAmount))
-      setTransactionCostCurrency(editingRecurring.transactionCostCurrency)
-      setTransactionCost(editingRecurring.transactionCost instanceof Decimal ? editingRecurring.transactionCost : new Decimal(editingRecurring.transactionCost))
-      setRemarks(editingRecurring.remarks || '')
-      setSelectedTags(editingRecurring.tags || [])
-      setFrequency(editingRecurring.frequency)
-      setInterval(editingRecurring.interval.toString())
-      setStartDate(new Date(editingRecurring.startDate))
-      setEndType(editingRecurring.endType)
-      setEndCount(editingRecurring.endCount?.toString() || '12')
-      setEndDate(editingRecurring.endDate ? new Date(editingRecurring.endDate) : null)
+      setFromCurrency(editingRecurring.fromCurrency);
+      setFromAmount(
+        editingRecurring.fromAmount instanceof Decimal
+          ? editingRecurring.fromAmount
+          : new Decimal(editingRecurring.fromAmount),
+      );
+      setToCurrency(editingRecurring.toCurrency);
+      setToAmount(
+        editingRecurring.toAmount instanceof Decimal
+          ? editingRecurring.toAmount
+          : new Decimal(editingRecurring.toAmount),
+      );
+      setTransactionCostCurrency(editingRecurring.transactionCostCurrency);
+      setTransactionCost(
+        editingRecurring.transactionCost instanceof Decimal
+          ? editingRecurring.transactionCost
+          : new Decimal(editingRecurring.transactionCost),
+      );
+      setRemarks(editingRecurring.remarks || '');
+      setSelectedTags(editingRecurring.tags || []);
+      setFrequency(editingRecurring.frequency);
+      setInterval(editingRecurring.interval.toString());
+      setStartDate(new Date(editingRecurring.startDate));
+      setEndType(editingRecurring.endType);
+      setEndCount(editingRecurring.endCount?.toString() || '12');
+      setEndDate(
+        editingRecurring.endDate ? new Date(editingRecurring.endDate) : null,
+      );
     } else {
-      setFromCurrency(currency)
-      setFromAmount(null)
-      setToCurrency('')
-      setToAmount(null)
-      setTransactionCostCurrency(currency)
-      setTransactionCost(ZERO)
-      setRemarks('')
-      setSelectedTags([])
-      setFrequency('MONTHLY')
-      setInterval('1')
-      setStartDate(new Date())
-      setEndType('NEVER')
-      setEndCount('12')
-      setEndDate(null)
+      setFromCurrency(currency);
+      setFromAmount(null);
+      setToCurrency('');
+      setToAmount(null);
+      setTransactionCostCurrency(currency);
+      setTransactionCost(ZERO);
+      setRemarks('');
+      setSelectedTags([]);
+      setFrequency('MONTHLY');
+      setInterval('1');
+      setStartDate(new Date());
+      setEndType('NEVER');
+      setEndCount('12');
+      setEndDate(null);
     }
-  }, [isOpen, editingRecurring, currency])
+  }, [isOpen, editingRecurring, currency]);
 
   const toggleTag = (tagId: string) => {
-    setSelectedTags(prev =>
+    setSelectedTags((prev) =>
       prev.includes(tagId)
-        ? prev.filter(id => id !== tagId)
-        : [...prev, tagId]
-    )
-  }
+        ? prev.filter((id) => id !== tagId)
+        : [...prev, tagId],
+    );
+  };
 
   const isFormValid = () => {
-    if (!startDate || !fromCurrency || !fromAmount || fromAmount.lte(0)) return false
-    if (!toCurrency || !toAmount || toAmount.lte(0)) return false
-    if (!transactionCostCurrency || transactionCost === null || transactionCost.lt(0)) return false
-    if (!interval || parseInt(interval) <= 0) return false
-    if (endType === 'AFTER_COUNT' && (!endCount || parseInt(endCount) <= 0)) return false
-    if (endType === 'ON_DATE' && !endDate) return false
-    return true
-  }
+    if (!startDate || !fromCurrency || !fromAmount || fromAmount.lte(0))
+      return false;
+    if (!toCurrency || !toAmount || toAmount.lte(0)) return false;
+    if (
+      !transactionCostCurrency ||
+      transactionCost === null ||
+      transactionCost.lt(0)
+    )
+      return false;
+    if (!interval || parseInt(interval) <= 0) return false;
+    if (endType === 'AFTER_COUNT' && (!endCount || parseInt(endCount) <= 0))
+      return false;
+    if (endType === 'ON_DATE' && !endDate) return false;
+    return true;
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!isFormValid()) return
+    e.preventDefault();
+    if (!isFormValid()) return;
 
     if (!startDate) {
-      dialog.error(t('fxConversions.selectStartDateError'), t('common.error'))
-      return
+      dialog.error(t('fxConversions.selectStartDateError'), t('common.error'));
+      return;
     }
 
     try {
@@ -129,27 +170,35 @@ export function RecurringFXConversionFormDialog({
         startDate: startDate.toISOString(),
         endType,
         endCount: endType === 'AFTER_COUNT' ? parseInt(endCount) : undefined,
-        endDate: endType === 'ON_DATE' && endDate ? endDate.toISOString() : undefined
-      }
+        endDate:
+          endType === 'ON_DATE' && endDate ? endDate.toISOString() : undefined,
+      };
 
       if (editingRecurring) {
-        await updateMutation.mutateAsync({ id: editingRecurring.id, data: recurringData })
+        await updateMutation.mutateAsync({
+          id: editingRecurring.id,
+          data: recurringData,
+        });
       } else {
-        await addMutation.mutateAsync(recurringData)
+        await addMutation.mutateAsync(recurringData);
       }
 
-      onOpenChange(false)
+      onOpenChange(false);
     } catch (error) {
-      console.error('Error saving recurring FX conversion:', error)
-      dialog.error(t('fxConversions.savingRecurringFailed'))
+      console.error('Error saving recurring FX conversion:', error);
+      dialog.error(t('fxConversions.savingRecurringFailed'));
     }
-  }
+  };
 
   return (
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto max-w-2xl">
         <DialogHeader>
-          <DialogTitle>{editingRecurring ? t('fxConversions.editRecurringTitle') : t('fxConversions.addRecurringTitle')}</DialogTitle>
+          <DialogTitle>
+            {editingRecurring
+              ? t('fxConversions.editRecurringTitle')
+              : t('fxConversions.addRecurringTitle')}
+          </DialogTitle>
           <DialogDescription>
             {t('fxConversions.recurringSetupDescription')}
           </DialogDescription>
@@ -206,10 +255,14 @@ export function RecurringFXConversionFormDialog({
           </div>
 
           <div className="space-y-4 p-4 border rounded-lg bg-gray-50">
-            <Label className="text-base">{t('fxConversions.transactionCost')}</Label>
+            <Label className="text-base">
+              {t('fxConversions.transactionCost')}
+            </Label>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label htmlFor="rec-transactionCost">{t('common.amount')}</Label>
+                <Label htmlFor="rec-transactionCost">
+                  {t('common.amount')}
+                </Label>
                 <DecimalInput
                   id="rec-transactionCost"
                   value={transactionCost}
@@ -218,7 +271,9 @@ export function RecurringFXConversionFormDialog({
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="rec-transactionCostCurrency">{t('common.currency')}</Label>
+                <Label htmlFor="rec-transactionCostCurrency">
+                  {t('common.currency')}
+                </Label>
                 <CurrencySelect
                   id="rec-transactionCostCurrency"
                   value={transactionCostCurrency}
@@ -239,15 +294,24 @@ export function RecurringFXConversionFormDialog({
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label htmlFor="rec-frequency">{t('recurring.frequency')}</Label>
-              <Select value={frequency} onValueChange={(value: any) => setFrequency(value)}>
+              <Select
+                value={frequency}
+                onValueChange={(value: any) => setFrequency(value)}
+              >
                 <SelectTrigger id="rec-frequency">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="DAILY">{t('recurring.daily')}</SelectItem>
-                  <SelectItem value="WEEKLY">{t('recurring.weekly')}</SelectItem>
-                  <SelectItem value="MONTHLY">{t('recurring.monthly')}</SelectItem>
-                  <SelectItem value="YEARLY">{t('recurring.yearly')}</SelectItem>
+                  <SelectItem value="WEEKLY">
+                    {t('recurring.weekly')}
+                  </SelectItem>
+                  <SelectItem value="MONTHLY">
+                    {t('recurring.monthly')}
+                  </SelectItem>
+                  <SelectItem value="YEARLY">
+                    {t('recurring.yearly')}
+                  </SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -267,21 +331,30 @@ export function RecurringFXConversionFormDialog({
 
           <div className="space-y-2">
             <Label htmlFor="rec-endType">{t('recurring.endCondition')}</Label>
-            <Select value={endType} onValueChange={(value: any) => setEndType(value)}>
+            <Select
+              value={endType}
+              onValueChange={(value: any) => setEndType(value)}
+            >
               <SelectTrigger id="rec-endType">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="NEVER">{t('recurring.never')}</SelectItem>
-                <SelectItem value="AFTER_COUNT">{t('recurring.endAfterCount')}</SelectItem>
-                <SelectItem value="ON_DATE">{t('recurring.endOnDate')}</SelectItem>
+                <SelectItem value="AFTER_COUNT">
+                  {t('recurring.endAfterCount')}
+                </SelectItem>
+                <SelectItem value="ON_DATE">
+                  {t('recurring.endOnDate')}
+                </SelectItem>
               </SelectContent>
             </Select>
           </div>
 
           {endType === 'AFTER_COUNT' && (
             <div className="space-y-2">
-              <Label htmlFor="rec-endCount">{t('recurring.numberOfOccurrences')}</Label>
+              <Label htmlFor="rec-endCount">
+                {t('recurring.numberOfOccurrences')}
+              </Label>
               <Input
                 id="rec-endCount"
                 type="number"
@@ -326,7 +399,11 @@ export function RecurringFXConversionFormDialog({
               className="flex-1 bg-primary hover:bg-primary/90"
               disabled={!isFormValid() || isSubmitting}
             >
-              {isSubmitting ? t('common.saving') : (editingRecurring ? t('common.update') : t('common.add'))}
+              {isSubmitting
+                ? t('common.saving')
+                : editingRecurring
+                  ? t('common.update')
+                  : t('common.add')}
             </Button>
             <Button
               type="button"
@@ -339,5 +416,5 @@ export function RecurringFXConversionFormDialog({
         </form>
       </DialogContent>
     </Dialog>
-  )
+  );
 }

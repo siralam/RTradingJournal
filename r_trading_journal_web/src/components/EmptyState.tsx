@@ -1,15 +1,15 @@
-import { memo } from 'react'
-import { Button } from './ui/button'
-import { LucideIcon } from 'lucide-react'
+import { memo } from 'react';
+import { Button } from './ui/button';
+import { LucideIcon } from 'lucide-react';
 
 interface EmptyStateProps {
-  icon: LucideIcon
-  title: string
-  description: string
-  actionLabel?: string
-  onAction?: () => void
-  secondaryActionLabel?: string
-  onSecondaryAction?: () => void
+  icon: LucideIcon;
+  title: string;
+  description: string;
+  actionLabel?: string;
+  onAction?: () => void;
+  secondaryActionLabel?: string;
+  onSecondaryAction?: () => void;
 }
 
 export const EmptyState = memo(function EmptyState({
@@ -19,7 +19,7 @@ export const EmptyState = memo(function EmptyState({
   actionLabel,
   onAction,
   secondaryActionLabel,
-  onSecondaryAction
+  onSecondaryAction,
 }: EmptyStateProps) {
   return (
     <div className="flex flex-col items-center justify-center py-12 px-4 text-center">
@@ -28,11 +28,14 @@ export const EmptyState = memo(function EmptyState({
       </div>
       <h3 className="text-gray-900 mb-2">{title}</h3>
       <p className="text-gray-600 text-sm max-w-md mb-6">{description}</p>
-      
+
       {(actionLabel || secondaryActionLabel) && (
         <div className="flex flex-col sm:flex-row gap-3">
           {actionLabel && onAction && (
-            <Button onClick={onAction} className="bg-primary hover:bg-primary/90">
+            <Button
+              onClick={onAction}
+              className="bg-primary hover:bg-primary/90"
+            >
               {actionLabel}
             </Button>
           )}
@@ -44,5 +47,5 @@ export const EmptyState = memo(function EmptyState({
         </div>
       )}
     </div>
-  )
-})
+  );
+});

@@ -1,25 +1,25 @@
-import { Decimal, ZERO } from '../decimal'
-import { Transaction } from '../../types'
+import { Decimal, ZERO } from '../decimal';
+import { Transaction } from '../../types';
 
 export interface PositionAccumulator {
-  ticker: string
-  assetType: 'STOCK' | 'CRYPTO'
-  quantity: Decimal
-  totalCost: Decimal
-  realisedPnl: Decimal
+  ticker: string;
+  assetType: 'STOCK' | 'CRYPTO';
+  quantity: Decimal;
+  totalCost: Decimal;
+  realisedPnl: Decimal;
 }
 
 export interface PnlResult {
-  marketValue: Decimal
-  avgEntry: Decimal
-  unrealisedPnl: Decimal
-  totalPnl: Decimal
-  isOpen: boolean
+  marketValue: Decimal;
+  avgEntry: Decimal;
+  unrealisedPnl: Decimal;
+  totalPnl: Decimal;
+  isOpen: boolean;
 }
 
 export function emptyAccumulator(
   ticker: string,
-  assetType: 'STOCK' | 'CRYPTO'
+  assetType: 'STOCK' | 'CRYPTO',
 ): PositionAccumulator {
   return {
     ticker,
@@ -27,7 +27,7 @@ export function emptyAccumulator(
     quantity: ZERO,
     totalCost: ZERO,
     realisedPnl: ZERO,
-  }
+  };
 }
 
 /**
@@ -37,31 +37,33 @@ export function emptyAccumulator(
  */
 export function applyTransactionToPnl(
   acc: PositionAccumulator,
-  txn: Transaction
+  txn: Transaction,
 ): PositionAccumulator {
-  if (!txn.quantity || !txn.price) return acc
+  if (!txn.quantity || !txn.price) return acc;
 
   if (txn.type === 'BUY') {
     return {
       ...acc,
       quantity: acc.quantity.plus(txn.quantity),
-      totalCost: acc.totalCost.plus(txn.quantity.times(txn.price)).plus(txn.fees),
-    }
+      totalCost: acc.totalCost
+        .plus(txn.quantity.times(txn.price))
+        .plus(txn.fees),
+    };
   }
 
   if (txn.type === 'SELL' && acc.quantity.gt(0)) {
-    const avgCost = acc.totalCost.div(acc.quantity)
-    const saleProceeds = txn.quantity.times(txn.price).minus(txn.fees)
-    const costBasis = txn.quantity.times(avgCost)
+    const avgCost = acc.totalCost.div(acc.quantity);
+    const saleProceeds = txn.quantity.times(txn.price).minus(txn.fees);
+    const costBasis = txn.quantity.times(avgCost);
     return {
       ...acc,
       quantity: acc.quantity.minus(txn.quantity),
       totalCost: acc.totalCost.minus(costBasis),
       realisedPnl: acc.realisedPnl.plus(saleProceeds.minus(costBasis)),
-    }
+    };
   }
 
-  return acc
+  return acc;
 }
 
 /**
@@ -70,13 +72,13 @@ export function applyTransactionToPnl(
  */
 export function derivePnl(
   acc: PositionAccumulator,
-  currentPrice: Decimal | null
+  currentPrice: Decimal | null,
 ): PnlResult {
-  const priceForMath = currentPrice ?? ZERO
-  const isOpen = acc.quantity.gt(0)
-  const marketValue = acc.quantity.times(priceForMath)
-  const avgEntry = isOpen ? acc.totalCost.div(acc.quantity) : ZERO
-  const unrealisedPnl = isOpen ? marketValue.minus(acc.totalCost) : ZERO
-  const totalPnl = unrealisedPnl.plus(acc.realisedPnl)
-  return { marketValue, avgEntry, unrealisedPnl, totalPnl, isOpen }
+  const priceForMath = currentPrice ?? ZERO;
+  const isOpen = acc.quantity.gt(0);
+  const marketValue = acc.quantity.times(priceForMath);
+  const avgEntry = isOpen ? acc.totalCost.div(acc.quantity) : ZERO;
+  const unrealisedPnl = isOpen ? marketValue.minus(acc.totalCost) : ZERO;
+  const totalPnl = unrealisedPnl.plus(acc.realisedPnl);
+  return { marketValue, avgEntry, unrealisedPnl, totalPnl, isOpen };
 }

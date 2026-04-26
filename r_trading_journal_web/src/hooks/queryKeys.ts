@@ -38,7 +38,6 @@ export const queryKeys = {
   },
   fxRates: {
     all: ['fxRates'] as const,
-    byBase: (baseCurrency: string) =>
-      ['fxRates', baseCurrency] as const,
+    byBase: (baseCurrency: string) => ['fxRates', baseCurrency] as const,
   },
-}
+};

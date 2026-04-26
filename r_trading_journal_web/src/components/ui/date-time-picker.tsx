@@ -1,14 +1,14 @@
-"use client";
+'use client';
 
-import * as React from "react";
-import { CalendarIcon } from "lucide-react";
-import { format, parse, isValid } from "date-fns";
-import { useTranslation } from "react-i18next";
+import * as React from 'react';
+import { CalendarIcon } from 'lucide-react';
+import { format, parse, isValid } from 'date-fns';
+import { useTranslation } from 'react-i18next';
 
-import { cn } from "./utils";
-import { Calendar } from "./calendar";
-import { Popover, PopoverContent, PopoverAnchor } from "./popover";
-import { Input } from "./input";
+import { cn } from './utils';
+import { Calendar } from './calendar';
+import { Popover, PopoverContent, PopoverAnchor } from './popover';
+import { Input } from './input';
 
 interface DateTimePickerProps {
   value: Date | null;
@@ -21,14 +21,14 @@ interface DateTimePickerProps {
 function DateTimePicker({
   value,
   onChange,
-  placeholder = "YYYY-MM-DD",
+  placeholder = 'YYYY-MM-DD',
   disabled = false,
   className,
 }: DateTimePickerProps) {
   const { t } = useTranslation();
   const [open, setOpen] = React.useState(false);
   const [inputValue, setInputValue] = React.useState(
-    value ? format(value, "yyyy-MM-dd") : "",
+    value ? format(value, 'yyyy-MM-dd') : '',
   );
   const [error, setError] = React.useState<string | null>(null);
 
@@ -41,7 +41,7 @@ function DateTimePicker({
   inputValueRef.current = inputValue;
 
   React.useEffect(() => {
-    setInputValue(value ? format(value, "yyyy-MM-dd") : "");
+    setInputValue(value ? format(value, 'yyyy-MM-dd') : '');
     setError(null);
   }, [value]);
 
@@ -58,15 +58,15 @@ function DateTimePicker({
       return;
     }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(val)) {
-      setError(t("validation.invalidDateFormat"));
+      setError(t('validation.invalidDateFormat'));
       return;
     }
-    const parsed = parse(val, "yyyy-MM-dd", new Date());
+    const parsed = parse(val, 'yyyy-MM-dd', new Date());
     if (isValid(parsed)) {
       onChange(parsed);
       setError(null);
     } else {
-      setError(t("validation.invalidDateFormat"));
+      setError(t('validation.invalidDateFormat'));
     }
   };
 
@@ -84,7 +84,7 @@ function DateTimePicker({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter") {
+    if (e.key === 'Enter') {
       e.preventDefault();
       validateAndApply(inputValue);
       setOpen(false);
@@ -94,7 +94,7 @@ function DateTimePicker({
   const handleDateSelect = (day: Date | undefined) => {
     if (!day) return;
     if (blurTimeoutRef.current) clearTimeout(blurTimeoutRef.current);
-    const formatted = format(day, "yyyy-MM-dd");
+    const formatted = format(day, 'yyyy-MM-dd');
     setInputValue(formatted);
     onChange(day);
     setError(null);
@@ -118,9 +118,9 @@ function DateTimePicker({
               placeholder={placeholder}
               disabled={disabled}
               className={cn(
-                "h-9 pr-9",
+                'h-9 pr-9',
                 error &&
-                  "border-destructive focus-visible:border-destructive focus-visible:ring-destructive/50",
+                  'border-destructive focus-visible:border-destructive focus-visible:ring-destructive/50',
                 className,
               )}
             />

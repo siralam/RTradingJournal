@@ -1,10 +1,14 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { getBatchPrices, getFXRates, fetchAllCoins } from '../utils/marketData'
-import { queryKeys } from './queryKeys'
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { getBatchPrices, getFXRates, fetchAllCoins } from '../utils/marketData';
+import { queryKeys } from './queryKeys';
 
 export function useBatchPrices(
-  tickers: Array<{ assetType: 'STOCK' | 'CRYPTO'; ticker: string; coinGeckoId?: string }>,
-  enabled = true
+  tickers: Array<{
+    assetType: 'STOCK' | 'CRYPTO';
+    ticker: string;
+    coinGeckoId?: string;
+  }>,
+  enabled = true,
 ) {
   return useQuery({
     queryKey: queryKeys.batchPrices.byTickers(tickers),
@@ -14,7 +18,7 @@ export function useBatchPrices(
     // Keep previous prices visible while the new batch (with the added ticker) is being fetched,
     // preventing all positions from briefly showing price 0 on each ticker-set change.
     placeholderData: keepPreviousData,
-  })
+  });
 }
 
 /**
@@ -26,7 +30,7 @@ export function useCoins() {
     queryKey: ['coins'],
     queryFn: fetchAllCoins,
     staleTime: 7 * 24 * 60 * 60 * 1000,
-  })
+  });
 }
 
 export function useFXRates(baseCurrency: string, enabled = true) {
@@ -36,5 +40,5 @@ export function useFXRates(baseCurrency: string, enabled = true) {
     enabled,
     staleTime: 10 * 60 * 1000,
     retry: 2,
-  })
+  });
 }

@@ -1,26 +1,36 @@
-import { useState, useEffect } from 'react'
-import { useTranslation } from 'react-i18next'
-import { FXConversion, Tag } from '../../types'
-import { useFXConversionsPaginated, useDeleteFXConversion, useBulkDeleteFXConversions } from '../../hooks'
-import { useDialog } from '../DialogProvider'
-import { Button } from '../ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card'
-import { Plus, Repeat } from 'lucide-react'
-import { EmptyState } from '../EmptyState'
-import { DataPagination } from '../DataPagination'
-import { FXConversionFormDialog } from './FXConversionFormDialog'
-import { FXConversionTable } from './FXConversionTable'
-import { FXConversionCard } from './FXConversionCard'
-import { RecurringFXConversionManager } from './RecurringFXConversionManager'
-import { BulkActionBar } from '../BulkActionBar'
+import { useState, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
+import { FXConversion, Tag } from '../../types';
+import {
+  useFXConversionsPaginated,
+  useDeleteFXConversion,
+  useBulkDeleteFXConversions,
+} from '../../hooks';
+import { useDialog } from '../DialogProvider';
+import { Button } from '../ui/button';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '../ui/card';
+import { Plus, Repeat } from 'lucide-react';
+import { EmptyState } from '../EmptyState';
+import { DataPagination } from '../DataPagination';
+import { FXConversionFormDialog } from './FXConversionFormDialog';
+import { FXConversionTable } from './FXConversionTable';
+import { FXConversionCard } from './FXConversionCard';
+import { RecurringFXConversionManager } from './RecurringFXConversionManager';
+import { BulkActionBar } from '../BulkActionBar';
 
 interface FXConversionManagerProps {
-  fxConversions: FXConversion[]
-  tags: Tag[]
-  currency: string
-  openAddDialog?: boolean
-  onAddDialogClose?: () => void
-  isLoading?: boolean
+  fxConversions: FXConversion[];
+  tags: Tag[];
+  currency: string;
+  openAddDialog?: boolean;
+  onAddDialogClose?: () => void;
+  isLoading?: boolean;
 }
 
 export function FXConversionManager({
@@ -29,44 +39,50 @@ export function FXConversionManager({
   currency,
   openAddDialog = false,
   onAddDialogClose,
-  isLoading = false
+  isLoading = false,
 }: FXConversionManagerProps) {
-  const { t } = useTranslation()
-  const dialog = useDialog()
-  const [isDialogOpen, setIsDialogOpen] = useState(false)
-  const [editingFXConversion, setEditingFXConversion] = useState<FXConversion | null>(null)
+  const { t } = useTranslation();
+  const dialog = useDialog();
+  const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [editingFXConversion, setEditingFXConversion] =
+    useState<FXConversion | null>(null);
 
-  const deleteMutation = useDeleteFXConversion()
-  const bulkDeleteMutation = useBulkDeleteFXConversions()
+  const deleteMutation = useDeleteFXConversion();
+  const bulkDeleteMutation = useBulkDeleteFXConversions();
 
-  const [currentPage, setCurrentPage] = useState(1)
-  const [pageSize] = useState(50)
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize] = useState(50);
 
-  const paginatedQuery = useFXConversionsPaginated(currentPage, pageSize, !isLoading)
-  const paginatedFXConversions = paginatedQuery.data?.data ?? []
-  const totalItems = paginatedQuery.data?.pagination.totalItems ?? 0
-  const totalPages = paginatedQuery.data?.pagination.totalPages ?? 0
-  const isPaginationLoading = paginatedQuery.isLoading || paginatedQuery.isFetching
+  const paginatedQuery = useFXConversionsPaginated(
+    currentPage,
+    pageSize,
+    !isLoading,
+  );
+  const paginatedFXConversions = paginatedQuery.data?.data ?? [];
+  const totalItems = paginatedQuery.data?.pagination.totalItems ?? 0;
+  const totalPages = paginatedQuery.data?.pagination.totalPages ?? 0;
+  const isPaginationLoading =
+    paginatedQuery.isLoading || paginatedQuery.isFetching;
 
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     if (openAddDialog) {
-      setEditingFXConversion(null)
-      setIsDialogOpen(true)
+      setEditingFXConversion(null);
+      setIsDialogOpen(true);
     }
-  }, [openAddDialog])
+  }, [openAddDialog]);
 
   useEffect(() => {
     if (!isDialogOpen && onAddDialogClose) {
-      onAddDialogClose()
+      onAddDialogClose();
     }
-  }, [isDialogOpen, onAddDialogClose])
+  }, [isDialogOpen, onAddDialogClose]);
 
   const handleOpenDialog = (fxConversion?: FXConversion) => {
-    setEditingFXConversion(fxConversion || null)
-    setIsDialogOpen(true)
-  }
+    setEditingFXConversion(fxConversion || null);
+    setIsDialogOpen(true);
+  };
 
   const handleDelete = async (id: string) => {
     const confirmed = await dialog.showDialog({
@@ -74,18 +90,18 @@ export function FXConversionManager({
       message: t('fxConversions.deleteMessage'),
       icon: 'delete',
       primaryButton: { label: t('common.delete'), variant: 'destructive' },
-      showCancel: true
-    })
+      showCancel: true,
+    });
 
-    if (!confirmed) return
+    if (!confirmed) return;
 
     try {
-      await deleteMutation.mutateAsync(id)
+      await deleteMutation.mutateAsync(id);
     } catch (error) {
-      console.error('Error deleting FX conversion:', error)
-      dialog.error(t('fxConversions.deleteFailed'))
+      console.error('Error deleting FX conversion:', error);
+      dialog.error(t('fxConversions.deleteFailed'));
     }
-  }
+  };
 
   const handleBulkDelete = async () => {
     const confirmed = await dialog.showDialog({
@@ -93,37 +109,44 @@ export function FXConversionManager({
       message: t('fxConversions.bulkDeleteMessage'),
       icon: 'delete',
       primaryButton: { label: t('common.delete'), variant: 'destructive' },
-      showCancel: true
-    })
+      showCancel: true,
+    });
 
-    if (!confirmed) return
+    if (!confirmed) return;
 
     try {
-      await bulkDeleteMutation.mutateAsync(Array.from(selectedIds))
-      setSelectedIds(new Set())
+      await bulkDeleteMutation.mutateAsync(Array.from(selectedIds));
+      setSelectedIds(new Set());
     } catch (error) {
-      console.error('Error deleting FX conversions:', error)
-      dialog.error(t('fxConversions.bulkDeleteFailed'))
+      console.error('Error deleting FX conversions:', error);
+      dialog.error(t('fxConversions.bulkDeleteFailed'));
     }
-  }
+  };
 
   const handleToggleSelect = (id: string, checked: boolean) => {
     if (checked) {
-      setSelectedIds(prev => new Set([...prev, id]))
+      setSelectedIds((prev) => new Set([...prev, id]));
     } else {
-      setSelectedIds(prev => new Set([...prev].filter(i => i !== id)))
+      setSelectedIds((prev) => new Set([...prev].filter((i) => i !== id)));
     }
-  }
+  };
 
   return (
     <div className="space-y-4 md:space-y-6">
       <Card>
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-4">
           <div>
-            <CardTitle className="text-xl md:text-2xl">{t('fxConversions.cardTitle')}</CardTitle>
-            <CardDescription className="hidden md:block">{t('fxConversions.cardDescription')}</CardDescription>
+            <CardTitle className="text-xl md:text-2xl">
+              {t('fxConversions.cardTitle')}
+            </CardTitle>
+            <CardDescription className="hidden md:block">
+              {t('fxConversions.cardDescription')}
+            </CardDescription>
           </div>
-          <Button onClick={() => handleOpenDialog()} className="bg-primary hover:bg-primary/90 hidden md:flex">
+          <Button
+            onClick={() => handleOpenDialog()}
+            className="bg-primary hover:bg-primary/90 hidden md:flex"
+          >
             <Plus className="w-4 h-4 mr-2" />
             {t('actions.addFXConversion')}
           </Button>
@@ -141,12 +164,17 @@ export function FXConversionManager({
                 selectedIds={selectedIds}
                 onToggleSelect={handleToggleSelect}
                 selectAllChecked={selectedIds.size > 0}
-                selectAllIndeterminate={selectedIds.size > 0 && selectedIds.size < paginatedFXConversions.length}
+                selectAllIndeterminate={
+                  selectedIds.size > 0 &&
+                  selectedIds.size < paginatedFXConversions.length
+                }
                 onSelectAllChange={(checked) => {
                   if (checked) {
-                    setSelectedIds(new Set(paginatedFXConversions.map(fx => fx.id)))
+                    setSelectedIds(
+                      new Set(paginatedFXConversions.map((fx) => fx.id)),
+                    );
                   } else {
-                    setSelectedIds(new Set())
+                    setSelectedIds(new Set());
                   }
                 }}
                 onEdit={handleOpenDialog}
@@ -175,10 +203,7 @@ export function FXConversionManager({
         </CardContent>
       </Card>
 
-      <RecurringFXConversionManager
-        tags={tags}
-        currency={currency}
-      />
+      <RecurringFXConversionManager tags={tags} currency={currency} />
 
       {paginatedFXConversions.length > 0 && (
         <DataPagination
@@ -202,11 +227,13 @@ export function FXConversionManager({
 
       <BulkActionBar
         selectedCount={selectedIds.size}
-        selectionText={t('fxConversions.selectedCount', { count: selectedIds.size })}
+        selectionText={t('fxConversions.selectedCount', {
+          count: selectedIds.size,
+        })}
         onClear={() => setSelectedIds(new Set())}
         onDelete={handleBulkDelete}
         isDeleting={bulkDeleteMutation.isPending}
       />
     </div>
-  )
+  );
 }

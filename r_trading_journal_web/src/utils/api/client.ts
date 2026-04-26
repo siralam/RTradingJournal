@@ -1,4 +1,4 @@
-const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:3001'
+const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:3001';
 
 // ============================================================================
 // API CLIENT INFRASTRUCTURE
@@ -9,28 +9,28 @@ export class ApiError extends Error {
   constructor(
     public readonly status: number,
     message: string,
-    public readonly details?: unknown
+    public readonly details?: unknown,
   ) {
-    super(message)
-    this.name = 'ApiError'
+    super(message);
+    this.name = 'ApiError';
   }
 }
 
 // --- Token management ---
 
-let accessToken: string | null = null
+let accessToken: string | null = null;
 
 export function setAccessToken(token: string | null) {
-  accessToken = token
+  accessToken = token;
 }
 
 export function getAccessToken() {
-  return accessToken
+  return accessToken;
 }
 
 // --- 401 handler ---
 
-let unauthorizedHandler: (() => void) | null = null
+let unauthorizedHandler: (() => void) | null = null;
 
 /**
  * Register a callback invoked when an authenticated request receives a 401.
@@ -38,17 +38,17 @@ let unauthorizedHandler: (() => void) | null = null
  * Pass `null` to unregister.
  */
 export function onUnauthorized(handler: (() => void) | null) {
-  unauthorizedHandler = handler
+  unauthorizedHandler = handler;
 }
 
 // --- Core fetch wrapper ---
 
 export interface RequestOptions {
-  method?: string
-  body?: unknown
+  method?: string;
+  body?: unknown;
   /** Set to false for unauthenticated endpoints (login, signup). Default true. */
-  auth?: boolean
-  params?: Record<string, string | number | undefined>
+  auth?: boolean;
+  params?: Record<string, string | number | undefined>;
 }
 
 /**
@@ -58,66 +58,69 @@ export interface RequestOptions {
  *  – On non-2xx responses throws ApiError with the server message
  *  – On 401 for authenticated requests, calls the registered unauthorizedHandler
  */
-export async function apiClient<T>(endpoint: string, options: RequestOptions = {}): Promise<T> {
-  const { method = 'GET', body, auth = true, params } = options
+export async function apiClient<T>(
+  endpoint: string,
+  options: RequestOptions = {},
+): Promise<T> {
+  const { method = 'GET', body, auth = true, params } = options;
 
-  const headers: Record<string, string> = {}
-  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  const headers: Record<string, string> = {};
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (auth && accessToken) {
-    headers['Authorization'] = `Bearer ${accessToken}`
+    headers['Authorization'] = `Bearer ${accessToken}`;
   }
 
   // Build URL with optional query string
-  let url = `${API_BASE}${endpoint}`
+  let url = `${API_BASE}${endpoint}`;
   if (params) {
-    const sp = new URLSearchParams()
+    const sp = new URLSearchParams();
     for (const [key, value] of Object.entries(params)) {
-      if (value !== undefined && value !== null) sp.set(key, String(value))
+      if (value !== undefined && value !== null) sp.set(key, String(value));
     }
-    const qs = sp.toString()
-    if (qs) url += `?${qs}`
+    const qs = sp.toString();
+    if (qs) url += `?${qs}`;
   }
 
-  const init: RequestInit = { method, headers }
-  if (body !== undefined) init.body = JSON.stringify(body)
+  const init: RequestInit = { method, headers };
+  if (body !== undefined) init.body = JSON.stringify(body);
 
-  const response = await fetch(url, init)
+  const response = await fetch(url, init);
 
   // --- Error handling ---
   if (!response.ok) {
-    let errorMessage = `Request failed: ${response.statusText}`
-    let errorDetails: unknown
+    let errorMessage = `Request failed: ${response.statusText}`;
+    let errorDetails: unknown;
 
     try {
-      const data = await response.json()
-      errorDetails = data
+      const data = await response.json();
+      errorDetails = data;
       // NestJS returns { message, statusCode, error }
-      errorMessage = data.message || data.error || errorMessage
+      errorMessage = data.message || data.error || errorMessage;
     } catch {
       // body wasn't JSON — keep the default message
     }
 
     if (response.status === 401 && auth) {
-      unauthorizedHandler?.()
+      unauthorizedHandler?.();
     }
 
-    throw new ApiError(response.status, errorMessage, errorDetails)
+    throw new ApiError(response.status, errorMessage, errorDetails);
   }
 
   // Handle empty bodies (204 No Content / some DELETEs)
-  const text = await response.text()
-  if (!text) return undefined as T
-  return JSON.parse(text) as T
+  const text = await response.text();
+  if (!text) return undefined as T;
+  return JSON.parse(text) as T;
 }
 
 // --- Paginated response type ---
 
 export interface PaginatedResponse<T> {
-  data: T[]
+  data: T[];
   pagination: {
-    page: number
-    pageSize: number
-    totalItems: number
-    totalPages: number
-  }
+    page: number;
+    pageSize: number;
+    totalItems: number;
+    totalPages: number;
+  };
 }

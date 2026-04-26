@@ -1,12 +1,12 @@
-import { Decimal, HUNDRED, ZERO } from '../decimal'
-import { Cashflow, Position, PortfolioMetrics, Transaction } from '../../types'
+import { Decimal, HUNDRED, ZERO } from '../decimal';
+import { Cashflow, Position, PortfolioMetrics, Transaction } from '../../types';
 
 const fxRateOf = (rates: Record<string, number>, currency: string): Decimal =>
-  new Decimal(rates[currency] ?? 1)
+  new Decimal(rates[currency] ?? 1);
 
 export interface CashAndPnlAdjustment {
-  cashBalance: Decimal
-  pnlAdjustment: Decimal
+  cashBalance: Decimal;
+  pnlAdjustment: Decimal;
 }
 
 /**
@@ -28,48 +28,51 @@ export function computeCashAndPnlAdjustment(
   transactions: Transaction[],
   cashflows: Cashflow[],
   fxRates: Record<string, number>,
-  tickerCurrencies: Record<string, string>
+  tickerCurrencies: Record<string, string>,
 ): CashAndPnlAdjustment {
-  let cashBalance = ZERO
-  let pnlAdjustment = ZERO
+  let cashBalance = ZERO;
+  let pnlAdjustment = ZERO;
 
   for (const cf of cashflows) {
-    const amountInBase = cf.amount.times(fxRateOf(fxRates, cf.currency))
+    const amountInBase = cf.amount.times(fxRateOf(fxRates, cf.currency));
     if (cf.type === 'DEPOSIT') {
-      cashBalance = cashBalance.plus(amountInBase)
+      cashBalance = cashBalance.plus(amountInBase);
     } else if (cf.type === 'WITHDRAWAL') {
-      cashBalance = cashBalance.minus(amountInBase)
+      cashBalance = cashBalance.minus(amountInBase);
     } else if (cf.type === 'PROFIT') {
-      cashBalance = cashBalance.plus(amountInBase)
-      pnlAdjustment = pnlAdjustment.plus(amountInBase)
+      cashBalance = cashBalance.plus(amountInBase);
+      pnlAdjustment = pnlAdjustment.plus(amountInBase);
     } else if (cf.type === 'COST') {
-      cashBalance = cashBalance.minus(amountInBase)
-      pnlAdjustment = pnlAdjustment.minus(amountInBase)
+      cashBalance = cashBalance.minus(amountInBase);
+      pnlAdjustment = pnlAdjustment.minus(amountInBase);
     }
   }
 
   for (const txn of transactions) {
-    const txnCurrency = tickerCurrencies[txn.ticker] || 'USD'
-    const fxRate = fxRateOf(fxRates, txnCurrency)
+    const txnCurrency = tickerCurrencies[txn.ticker] || 'USD';
+    const fxRate = fxRateOf(fxRates, txnCurrency);
 
     if (txn.type === 'DIVIDEND') {
-      const adj = txn.amount.times(fxRate)
-      cashBalance = cashBalance.plus(adj)
-      pnlAdjustment = pnlAdjustment.plus(adj)
+      const adj = txn.amount.times(fxRate);
+      cashBalance = cashBalance.plus(adj);
+      pnlAdjustment = pnlAdjustment.plus(adj);
     } else if (txn.type === 'OTHERS') {
-      const adj = txn.amount.times(fxRate)
-      cashBalance = cashBalance.plus(adj)
-      pnlAdjustment = pnlAdjustment.plus(adj)
+      const adj = txn.amount.times(fxRate);
+      cashBalance = cashBalance.plus(adj);
+      pnlAdjustment = pnlAdjustment.plus(adj);
     } else if (txn.type === 'BUY' && txn.quantity && txn.price) {
-      const cost = txn.quantity.times(txn.price).plus(txn.fees).times(fxRate)
-      cashBalance = cashBalance.minus(cost)
+      const cost = txn.quantity.times(txn.price).plus(txn.fees).times(fxRate);
+      cashBalance = cashBalance.minus(cost);
     } else if (txn.type === 'SELL' && txn.quantity && txn.price) {
-      const proceeds = txn.quantity.times(txn.price).minus(txn.fees).times(fxRate)
-      cashBalance = cashBalance.plus(proceeds)
+      const proceeds = txn.quantity
+        .times(txn.price)
+        .minus(txn.fees)
+        .times(fxRate);
+      cashBalance = cashBalance.plus(proceeds);
     }
   }
 
-  return { cashBalance, pnlAdjustment }
+  return { cashBalance, pnlAdjustment };
 }
 
 /**
@@ -77,8 +80,8 @@ export function computeCashAndPnlAdjustment(
  */
 export function computeMarketExposure(positions: Position[]): Decimal {
   return positions
-    .filter(p => p.isOpen)
-    .reduce((sum, p) => sum.plus(p.marketValueInBase), ZERO)
+    .filter((p) => p.isOpen)
+    .reduce((sum, p) => sum.plus(p.marketValueInBase), ZERO);
 }
 
 /**
@@ -87,11 +90,14 @@ export function computeMarketExposure(positions: Position[]): Decimal {
 export function computePortfolioTotalPnl(
   positions: Position[],
   fxRates: Record<string, number>,
-  pnlAdjustment: Decimal
+  pnlAdjustment: Decimal,
 ): Decimal {
   return positions
-    .reduce((sum, p) => sum.plus(p.totalPnl.times(fxRateOf(fxRates, p.currency))), ZERO)
-    .plus(pnlAdjustment)
+    .reduce(
+      (sum, p) => sum.plus(p.totalPnl.times(fxRateOf(fxRates, p.currency))),
+      ZERO,
+    )
+    .plus(pnlAdjustment);
 }
 
 /**
@@ -102,17 +108,23 @@ export function computePortfolioTotalPnl(
 export function computeTWRR(
   cashflows: Cashflow[],
   currentNav: Decimal,
-  fxRates: Record<string, number>
+  fxRates: Record<string, number>,
 ): Decimal {
   const deposits = cashflows
-    .filter(cf => cf.type === 'DEPOSIT')
-    .reduce((sum, cf) => sum.plus(cf.amount.times(fxRateOf(fxRates, cf.currency))), ZERO)
+    .filter((cf) => cf.type === 'DEPOSIT')
+    .reduce(
+      (sum, cf) => sum.plus(cf.amount.times(fxRateOf(fxRates, cf.currency))),
+      ZERO,
+    );
   const withdrawals = cashflows
-    .filter(cf => cf.type === 'WITHDRAWAL')
-    .reduce((sum, cf) => sum.plus(cf.amount.times(fxRateOf(fxRates, cf.currency))), ZERO)
-  const totalInvested = deposits.minus(withdrawals)
-  if (totalInvested.isZero()) return ZERO
-  return currentNav.minus(totalInvested).div(totalInvested).times(HUNDRED)
+    .filter((cf) => cf.type === 'WITHDRAWAL')
+    .reduce(
+      (sum, cf) => sum.plus(cf.amount.times(fxRateOf(fxRates, cf.currency))),
+      ZERO,
+    );
+  const totalInvested = deposits.minus(withdrawals);
+  if (totalInvested.isZero()) return ZERO;
+  return currentNav.minus(totalInvested).div(totalInvested).times(HUNDRED);
 }
 
 /**
@@ -123,14 +135,17 @@ export function calculatePortfolioMetrics(
   cashflows: Cashflow[],
   positions: Position[],
   fxRates: Record<string, number> = {},
-  tickerCurrencies: Record<string, string> = {}
+  tickerCurrencies: Record<string, string> = {},
 ): PortfolioMetrics {
   const { cashBalance, pnlAdjustment } = computeCashAndPnlAdjustment(
-    transactions, cashflows, fxRates, tickerCurrencies
-  )
-  const marketExposure = computeMarketExposure(positions)
-  const nav = cashBalance.plus(marketExposure)
-  const totalPnl = computePortfolioTotalPnl(positions, fxRates, pnlAdjustment)
-  const twrr = computeTWRR(cashflows, nav, fxRates)
-  return { nav, totalPnl, twrr, marketExposure, cashBalance }
+    transactions,
+    cashflows,
+    fxRates,
+    tickerCurrencies,
+  );
+  const marketExposure = computeMarketExposure(positions);
+  const nav = cashBalance.plus(marketExposure);
+  const totalPnl = computePortfolioTotalPnl(positions, fxRates, pnlAdjustment);
+  const twrr = computeTWRR(cashflows, nav, fxRates);
+  return { nav, totalPnl, twrr, marketExposure, cashBalance };
 }

@@ -1,19 +1,31 @@
-import { apiClient } from './client'
+import { apiClient } from './client';
 
 interface LoginResponse {
-  accessToken: string
+  accessToken: string;
 }
 
 interface SignupResponse {
-  id: string
-  email: string
-  name: string
+  id: string;
+  email: string;
+  name: string;
 }
 
-export function signup(email: string, password: string, name: string): Promise<SignupResponse> {
-  return apiClient('/users/signup', { method: 'POST', body: { email, password, name }, auth: false })
+export function signup(
+  email: string,
+  password: string,
+  name: string,
+): Promise<SignupResponse> {
+  return apiClient('/users/signup', {
+    method: 'POST',
+    body: { email, password, name },
+    auth: false,
+  });
 }
 
 export function login(email: string, password: string): Promise<LoginResponse> {
-  return apiClient('/auth/login', { method: 'POST', body: { email, password }, auth: false })
+  return apiClient('/auth/login', {
+    method: 'POST',
+    body: { email, password },
+    auth: false,
+  });
 }

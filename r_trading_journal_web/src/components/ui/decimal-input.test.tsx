@@ -188,7 +188,7 @@ describe('DecimalInput — blur canonicalisation', () => {
         value={null}
         onChange={() => {}}
         onBlur={onBlur}
-      />
+      />,
     );
     await user.click(getInput());
     await user.tab();

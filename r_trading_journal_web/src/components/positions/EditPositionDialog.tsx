@@ -1,114 +1,141 @@
-import { useState, useEffect } from 'react'
-import { useTranslation } from 'react-i18next'
-import { Position, Tag } from '../../types'
-import { Decimal } from '../../utils/decimal'
-import { useUpdatePosition, useDeletePosition } from '../../hooks'
-import { useDialog } from '../DialogProvider'
-import { Button } from '../ui/button'
-import { Input } from '../ui/input'
-import { DecimalInput } from '../ui/decimal-input'
-import { Label } from '../ui/label'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog'
-import { DateTimePicker } from '../ui/date-time-picker'
-import { Textarea } from '../ui/textarea'
-import { TagSelector } from '../TagSelector'
+import { useState, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Position, Tag } from '../../types';
+import { Decimal } from '../../utils/decimal';
+import { useUpdatePosition, useDeletePosition } from '../../hooks';
+import { useDialog } from '../DialogProvider';
+import { Button } from '../ui/button';
+import { Input } from '../ui/input';
+import { DecimalInput } from '../ui/decimal-input';
+import { Label } from '../ui/label';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '../ui/dialog';
+import { DateTimePicker } from '../ui/date-time-picker';
+import { Textarea } from '../ui/textarea';
+import { TagSelector } from '../TagSelector';
 
 interface EditPositionDialogProps {
-  position: Position | null
-  isOpen: boolean
-  onOpenChange: (open: boolean) => void
-  tags: Tag[]
-  rPercentage: Decimal
-  positionRecordId?: string
-  metadata: any
-  transactionCount: number
-  entryDateTime: Date | null
+  position: Position | null;
+  isOpen: boolean;
+  onOpenChange: (open: boolean) => void;
+  tags: Tag[];
+  rPercentage: Decimal;
+  positionRecordId?: string;
+  metadata: any;
+  transactionCount: number;
+  entryDateTime: Date | null;
 }
 
 export function EditPositionDialog({
-  position, isOpen, onOpenChange, tags, rPercentage,
-  positionRecordId, metadata, transactionCount, entryDateTime,
+  position,
+  isOpen,
+  onOpenChange,
+  tags,
+  rPercentage,
+  positionRecordId,
+  metadata,
+  transactionCount,
+  entryDateTime,
 }: EditPositionDialogProps) {
-  const { t } = useTranslation()
-  const dialog = useDialog()
-  const updatePositionMutation = useUpdatePosition()
-  const deletePositionMutation = useDeletePosition()
-  const isSubmitting = updatePositionMutation.isPending || deletePositionMutation.isPending
+  const { t } = useTranslation();
+  const dialog = useDialog();
+  const updatePositionMutation = useUpdatePosition();
+  const deletePositionMutation = useDeletePosition();
+  const isSubmitting =
+    updatePositionMutation.isPending || deletePositionMutation.isPending;
 
-  const [selectedTags, setSelectedTags] = useState<string[]>([])
-  const [initialStopLoss, setInitialStopLoss] = useState<Decimal | null>(null)
-  const [currentStopLoss, setCurrentStopLoss] = useState<Decimal | null>(null)
-  const [editEntryDateTime, setEditEntryDateTime] = useState<Date | null>(null)
-  const [editRemarks, setEditRemarks] = useState('')
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const [initialStopLoss, setInitialStopLoss] = useState<Decimal | null>(null);
+  const [currentStopLoss, setCurrentStopLoss] = useState<Decimal | null>(null);
+  const [editEntryDateTime, setEditEntryDateTime] = useState<Date | null>(null);
+  const [editRemarks, setEditRemarks] = useState('');
 
   useEffect(() => {
     if (position && isOpen) {
-      setSelectedTags(position.tags)
-      setInitialStopLoss(metadata?.initialStopLoss ?? null)
-      setCurrentStopLoss(metadata?.currentStopLoss ?? null)
-      setEditEntryDateTime(entryDateTime)
-      setEditRemarks(metadata?.remarks || '')
+      setSelectedTags(position.tags);
+      setInitialStopLoss(metadata?.initialStopLoss ?? null);
+      setCurrentStopLoss(metadata?.currentStopLoss ?? null);
+      setEditEntryDateTime(entryDateTime);
+      setEditRemarks(metadata?.remarks || '');
     }
-  }, [position, isOpen])
+  }, [position, isOpen]);
 
   const toggleTag = (tagId: string) => {
-    setSelectedTags(prev =>
-      prev.includes(tagId) ? prev.filter(id => id !== tagId) : [...prev, tagId]
-    )
-  }
+    setSelectedTags((prev) =>
+      prev.includes(tagId)
+        ? prev.filter((id) => id !== tagId)
+        : [...prev, tagId],
+    );
+  };
 
   const handleSave = async () => {
     if (!position || !positionRecordId) {
-      dialog.error(t('positions.positionNotFound'))
-      return
+      dialog.error(t('positions.positionNotFound'));
+      return;
     }
 
     try {
-      const updateData: any = { tags: selectedTags }
-      if (initialStopLoss) updateData.initialStopLoss = initialStopLoss
-      if (currentStopLoss) updateData.currentStopLoss = currentStopLoss
-      if (editEntryDateTime) updateData.entryDate = editEntryDateTime.toISOString()
-      if (editRemarks !== undefined) updateData.remarks = editRemarks
+      const updateData: any = { tags: selectedTags };
+      if (initialStopLoss) updateData.initialStopLoss = initialStopLoss;
+      if (currentStopLoss) updateData.currentStopLoss = currentStopLoss;
+      if (editEntryDateTime)
+        updateData.entryDate = editEntryDateTime.toISOString();
+      if (editRemarks !== undefined) updateData.remarks = editRemarks;
 
-      await updatePositionMutation.mutateAsync({ id: positionRecordId, data: updateData })
-      onOpenChange(false)
+      await updatePositionMutation.mutateAsync({
+        id: positionRecordId,
+        data: updateData,
+      });
+      onOpenChange(false);
     } catch (error) {
-      console.error('Error updating position:', error)
-      dialog.error(t('positions.updateFailed'))
+      console.error('Error updating position:', error);
+      dialog.error(t('positions.updateFailed'));
     }
-  }
+  };
 
   const handleDelete = async () => {
     if (!position || !positionRecordId) {
-      dialog.error(t('positions.positionNotFound'))
-      return
+      dialog.error(t('positions.positionNotFound'));
+      return;
     }
 
     const confirmed = await dialog.showDialog({
       title: t('positions.deleteTitle'),
-      message: t('positions.deleteMessage', { ticker: position.ticker, count: transactionCount }),
+      message: t('positions.deleteMessage', {
+        ticker: position.ticker,
+        count: transactionCount,
+      }),
       icon: 'delete',
       primaryButton: { label: t('common.delete'), variant: 'destructive' },
-      showCancel: true
-    })
+      showCancel: true,
+    });
 
-    if (!confirmed) return
+    if (!confirmed) return;
 
     try {
-      await deletePositionMutation.mutateAsync(positionRecordId)
-      onOpenChange(false)
+      await deletePositionMutation.mutateAsync(positionRecordId);
+      onOpenChange(false);
     } catch (error) {
-      console.error('Error deleting position:', error)
-      dialog.error(t('positions.deleteFailed'))
+      console.error('Error deleting position:', error);
+      dialog.error(t('positions.deleteFailed'));
     }
-  }
+  };
 
   return (
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{t('actions.editPosition')}: {position?.ticker}</DialogTitle>
-          <DialogDescription>{t('positions.editDescription')}</DialogDescription>
+          <DialogTitle>
+            {t('actions.editPosition')}: {position?.ticker}
+          </DialogTitle>
+          <DialogDescription>
+            {t('positions.editDescription')}
+          </DialogDescription>
         </DialogHeader>
         <div className="space-y-6">
           {position?.assetType === 'STOCK' && metadata?.exchange && (
@@ -133,7 +160,9 @@ export function EditPositionDialog({
           />
 
           <div className="space-y-2">
-            <Label htmlFor="initialStopLoss">{t('positions.initialStopLoss')}</Label>
+            <Label htmlFor="initialStopLoss">
+              {t('positions.initialStopLoss')}
+            </Label>
             <DecimalInput
               id="initialStopLoss"
               placeholder=""
@@ -146,7 +175,9 @@ export function EditPositionDialog({
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="currentStopLoss">{t('positions.currentStopLoss')}</Label>
+            <Label htmlFor="currentStopLoss">
+              {t('positions.currentStopLoss')}
+            </Label>
             <DecimalInput
               id="currentStopLoss"
               placeholder=""
@@ -170,7 +201,11 @@ export function EditPositionDialog({
           </div>
 
           <div className="flex gap-2">
-            <Button onClick={handleSave} className="flex-1 bg-primary hover:bg-primary/90" disabled={isSubmitting}>
+            <Button
+              onClick={handleSave}
+              className="flex-1 bg-primary hover:bg-primary/90"
+              disabled={isSubmitting}
+            >
               {isSubmitting ? t('common.saving') : t('common.saveChanges')}
             </Button>
             <Button variant="outline" onClick={() => onOpenChange(false)}>
@@ -187,5 +222,5 @@ export function EditPositionDialog({
         </div>
       </DialogContent>
     </Dialog>
-  )
+  );
 }
