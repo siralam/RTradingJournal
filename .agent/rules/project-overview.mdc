@@ -113,6 +113,12 @@ r_trading_journal/          ← you are here (parent workspace)
 - **Loading states**: skeleton shimmer components in `LoadingShimmers.tsx`
 - **Responsive**: mobile-first Tailwind breakpoints; mobile navigation via Sheet component
 - **Path alias**: `@/*` maps to `./src/*` (configured but currently unused)
+- **Lint/format gates (CI)**: web CI runs `npm run lint` (eslint flat config: `@eslint/js` + `typescript-eslint` recommended + `eslint-plugin-react-hooks` v7 + `eslint-plugin-react-refresh` + `eslint-config-prettier`) and `npm run format:check` before typecheck/build/test. Conventions established during cleanup:
+  - Never introduce `any` — use `Record<string, unknown>` for opaque JSON request bodies (the apiClient body type is `unknown`), or `Parameters<typeof fn>[0]` to derive input types from existing functions.
+  - Prefix genuinely unused parameters/destructures with `_` (rule allows `^_`); don't suppress with `// eslint-disable`.
+  - Three React 19 hook rules are downgraded to **warn**, not error: `react-hooks/set-state-in-effect`, `react-hooks/refs`, `react-refresh/only-export-components`. Reason: these flag legacy prop→state sync patterns and shadcn-generated UI files that are out of scope for routine work. Treat new warnings as smells worth investigating, not blockers.
+  - `recommendedTypeChecked` is intentionally **not** enabled (would surface `no-unsafe-*` against `Record<string, unknown>` API bodies). Revisit if specific bug classes warrant it.
+  - Run `npm run lint` and `npm run format` locally before pushing — CI will fail on any error.
 
 ### Key Environment Variables
 
@@ -123,7 +129,7 @@ r_trading_journal/          ← you are here (parent workspace)
 ## Cross-Cutting Conventions
 
 1. **Language**: all code is TypeScript with strict mode enabled in both projects
-2. **Formatting**: ESLint + Prettier in backend; Tailwind class ordering in frontend
+2. **Formatting**: ESLint + Prettier in both backend and frontend
 3. **Naming**: camelCase for variables/functions; PascalCase for types, classes, and React components; kebab-case for NestJS module folders
 4. **API contract**: REST with JSON bodies. Dates are ISO 8601 strings over the wire, `Date` objects in the backend DB layer
 5. **Auth flow**: frontend calls `POST /auth/login` → stores JWT in localStorage → sends `Authorization: Bearer <token>` on every subsequent request
@@ -136,12 +142,6 @@ r_trading_journal/          ← you are here (parent workspace)
 ## TODO list for future reference
 
 This section marks some TODO items here so that we won't forget in the future when trying to improve the codebase. The items should be sorted by priority: P1 (important, should be done before releasing to public), P2 (better do asap after releasing to public), P3 (nice to have).
-
-### P2 — Web ESLint + Prettier setup, then add gates to CI
-
-**Context**: The web repo has neither ESLint nor Prettier configured. CI currently runs typecheck, build, and test only. Without lint/format, style drift and common React/TypeScript anti-patterns go uncaught.
-
-**Suggested approach**: Add `eslint` with `@eslint/js`, `typescript-eslint`, `eslint-plugin-react-hooks`, `eslint-plugin-react-refresh` (Vite default stack); add `prettier` with a `.prettierrc` matching the backend style (`singleQuote: true`, `trailingComma: "all"`). Run `npm run format` once to normalise the existing tree. Add `lint` and `format` jobs to `r_trading_journal_web/.github/workflows/ci.yml`.
 
 ### P2 — `/market/*` endpoints are unauthenticated (DoS risk, worsened by symbol search)
 

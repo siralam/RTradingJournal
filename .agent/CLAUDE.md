@@ -108,6 +108,12 @@ r_trading_journal/          ← you are here (parent workspace)
 - **Loading states**: skeleton shimmer components in `LoadingShimmers.tsx`
 - **Responsive**: mobile-first Tailwind breakpoints; mobile navigation via Sheet component
 - **Path alias**: `@/*` maps to `./src/*` (configured but currently unused)
+- **Lint/format gates (CI)**: web CI runs `npm run lint` (eslint flat config: `@eslint/js` + `typescript-eslint` recommended + `eslint-plugin-react-hooks` v7 + `eslint-plugin-react-refresh` + `eslint-config-prettier`) and `npm run format:check` before typecheck/build/test. Conventions established during cleanup:
+  - Never introduce `any` — use `Record<string, unknown>` for opaque JSON request bodies (the apiClient body type is `unknown`), or `Parameters<typeof fn>[0]` to derive input types from existing functions.
+  - Prefix genuinely unused parameters/destructures with `_` (rule allows `^_`); don't suppress with `// eslint-disable`.
+  - Three React 19 hook rules are downgraded to **warn**, not error: `react-hooks/set-state-in-effect`, `react-hooks/refs`, `react-refresh/only-export-components`. Reason: these flag legacy prop→state sync patterns and shadcn-generated UI files that are out of scope for routine work. Treat new warnings as smells worth investigating, not blockers.
+  - `recommendedTypeChecked` is intentionally **not** enabled (would surface `no-unsafe-*` against `Record<string, unknown>` API bodies). Revisit if specific bug classes warrant it.
+  - Run `npm run lint` and `npm run format` locally before pushing — CI will fail on any error.
 
 ### Key Environment Variables
 
@@ -118,7 +124,7 @@ r_trading_journal/          ← you are here (parent workspace)
 ## Cross-Cutting Conventions
 
 1. **Language**: all code is TypeScript with strict mode enabled in both projects
-2. **Formatting**: ESLint + Prettier in backend; Tailwind class ordering in frontend
+2. **Formatting**: ESLint + Prettier in both backend and frontend
 3. **Naming**: camelCase for variables/functions; PascalCase for types, classes, and React components; kebab-case for NestJS module folders
 4. **API contract**: REST with JSON bodies. Dates are ISO 8601 strings over the wire, `Date` objects in the backend DB layer
 5. **Auth flow**: frontend calls `POST /auth/login` → stores JWT in localStorage → sends `Authorization: Bearer <token>` on every subsequent request
