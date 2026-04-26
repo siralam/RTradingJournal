@@ -158,10 +158,7 @@ export class PositionsController {
     status: 404,
     description: 'Position not found',
   })
-  async delete(
-    @Request() req: any,
-    @Param('id') id: string,
-  ): Promise<void> {
+  async delete(@Request() req: any, @Param('id') id: string): Promise<void> {
     const userId = req.user.id;
     return this.positionsService.delete(id, userId);
   }

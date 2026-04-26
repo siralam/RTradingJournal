@@ -31,10 +31,16 @@ export class StockTickerData {
   @ApiProperty({ example: 185.0, description: 'Previous close price' })
   previousClose: number;
 
-  @ApiProperty({ example: 1.75, description: 'Price change from previous close' })
+  @ApiProperty({
+    example: 1.75,
+    description: 'Price change from previous close',
+  })
   change: number;
 
-  @ApiProperty({ example: '0.95%', description: 'Percentage change from previous close' })
+  @ApiProperty({
+    example: '0.95%',
+    description: 'Percentage change from previous close',
+  })
   changePercent: string;
 }
 
@@ -60,7 +66,10 @@ export class CryptoTickerData {
   @ApiProperty({ example: 95050.0, description: 'Ask price' })
   askPrice: number;
 
-  @ApiProperty({ example: '2026-01-11 12:30:00', description: 'Last refreshed time' })
+  @ApiProperty({
+    example: '2026-01-11 12:30:00',
+    description: 'Last refreshed time',
+  })
   lastRefreshed: string;
 }
 
@@ -68,4 +77,3 @@ export class CryptoTickerData {
  * Union type for ticker data response
  */
 export type TickerData = StockTickerData | CryptoTickerData;
-

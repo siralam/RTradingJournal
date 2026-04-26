@@ -3,11 +3,11 @@ import { IsDecimalString } from '../../common/validators/is-decimal-string.valid
 import { ApiProperty } from '@nestjs/swagger';
 
 export class UpdateUserSettingsDto {
-  @ApiProperty({ 
-    description: 'Base currency for the portfolio', 
+  @ApiProperty({
+    description: 'Base currency for the portfolio',
     example: 'USD',
     enum: ['USD', 'EUR', 'GBP', 'JPY', 'CAD', 'AUD', 'CHF', 'HKD'],
-    required: false
+    required: false,
   })
   @IsOptional()
   @IsString()
@@ -23,17 +23,19 @@ export class UpdateUserSettingsDto {
   @IsDecimalString()
   rPercentage?: string;
 
-  @ApiProperty({ 
-    description: 'Whether to include FX conversions in performance calculations', 
+  @ApiProperty({
+    description:
+      'Whether to include FX conversions in performance calculations',
     example: true,
-    required: false
+    required: false,
   })
   @IsOptional()
   @IsBoolean()
   includeFXInPerformance?: boolean;
 
   @ApiProperty({
-    description: 'Preferred UI language code. Null means follow browser locale.',
+    description:
+      'Preferred UI language code. Null means follow browser locale.',
     example: 'en',
     enum: ['en', 'zh-TW'],
     required: false,
@@ -43,4 +45,3 @@ export class UpdateUserSettingsDto {
   @IsIn(['en', 'zh-TW'])
   preferredLanguage?: string | null;
 }
-

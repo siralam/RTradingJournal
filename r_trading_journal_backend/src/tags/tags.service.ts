@@ -56,7 +56,7 @@ export class TagsService {
 
     // Build update data
     const updateData: any = {};
-    
+
     if (updateTagDto.name !== undefined) {
       updateData.name = updateTagDto.name;
     }

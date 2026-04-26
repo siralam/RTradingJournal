@@ -72,7 +72,9 @@ export class FinnhubProvider implements MarketDataProvider {
     }
 
     const url = `${this.baseUrl}/quote?symbol=${encodeURIComponent(ticker)}&token=${this.apiKey}`;
-    const response = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    const response = await fetch(url, {
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
 
     if (!response.ok) {
       throw new Error(`Finnhub API error: ${response.status}`);
@@ -108,7 +110,9 @@ export class FinnhubProvider implements MarketDataProvider {
 
     try {
       const url = `${this.baseUrl}/stock/profile2?symbol=${encodeURIComponent(ticker)}&token=${this.apiKey}`;
-      const response = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+      const response = await fetch(url, {
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      });
 
       if (!response.ok) {
         throw new Error(`Finnhub API error: ${response.status}`);
@@ -123,10 +127,7 @@ export class FinnhubProvider implements MarketDataProvider {
         name: data.name || null,
       };
     } catch (error) {
-      this.logger.error(
-        `Error fetching symbol info for ${ticker}:`,
-        error,
-      );
+      this.logger.error(`Error fetching symbol info for ${ticker}:`, error);
       return { ticker, exchange: null, currency: null, name: null };
     }
   }
@@ -141,7 +142,9 @@ export class FinnhubProvider implements MarketDataProvider {
     }
 
     const url = `${this.baseUrl}/search?q=${encodeURIComponent(query)}&token=${this.apiKey}`;
-    const response = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    const response = await fetch(url, {
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
 
     if (!response.ok) {
       throw new Error(`Finnhub API error: ${response.status}`);
@@ -189,7 +192,9 @@ export class FinnhubProvider implements MarketDataProvider {
       `${this.baseUrl}/stock/candle?symbol=${encodeURIComponent(symbol)}` +
       `&resolution=D&from=${fromUnix}&to=${toUnix}&token=${this.apiKey}`;
 
-    const response = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    const response = await fetch(url, {
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
 
     if (!response.ok) {
       throw new Error(`Finnhub API error: ${response.status}`);
@@ -197,7 +202,15 @@ export class FinnhubProvider implements MarketDataProvider {
 
     const data: FinnhubCandleResponse = await response.json();
 
-    if (data.s !== 'ok' || !data.t || !data.o || !data.h || !data.l || !data.c || !data.v) {
+    if (
+      data.s !== 'ok' ||
+      !data.t ||
+      !data.o ||
+      !data.h ||
+      !data.l ||
+      !data.c ||
+      !data.v
+    ) {
       this.logger.warn(`No historical data for ${symbol}: status=${data.s}`);
       return [];
     }

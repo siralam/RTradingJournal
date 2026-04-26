@@ -1,11 +1,4 @@
-import {
-  Controller,
-  Get,
-  Put,
-  Body,
-  UseGuards,
-  Request,
-} from '@nestjs/common';
+import { Controller, Get, Put, Body, UseGuards, Request } from '@nestjs/common';
 import {
   ApiTags,
   ApiOperation,
@@ -26,7 +19,8 @@ export class UserSettingsController {
   @Get()
   @ApiOperation({
     summary: 'Get user settings',
-    description: 'Retrieve settings for authenticated user. Creates default settings if none exist.',
+    description:
+      'Retrieve settings for authenticated user. Creates default settings if none exist.',
   })
   @ApiResponse({
     status: 200,
@@ -45,7 +39,8 @@ export class UserSettingsController {
   @Put()
   @ApiOperation({
     summary: 'Update user settings',
-    description: 'Update settings for authenticated user. Creates settings if none exist.',
+    description:
+      'Update settings for authenticated user. Creates settings if none exist.',
   })
   @ApiResponse({
     status: 200,

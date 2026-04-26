@@ -128,10 +128,7 @@ export class RecurringCashflowsController {
     status: 404,
     description: 'Recurring cashflow not found',
   })
-  async delete(
-    @Request() req: any,
-    @Param('id') id: string,
-  ): Promise<void> {
+  async delete(@Request() req: any, @Param('id') id: string): Promise<void> {
     const userId = req.user.id;
     return this.recurringCashflowsService.delete(id, userId);
   }

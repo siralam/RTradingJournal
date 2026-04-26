@@ -53,7 +53,8 @@ export class CashflowResponseDto {
   tags: string[];
 
   @ApiProperty({
-    description: 'ID of the recurring cashflow that generated this (if applicable)',
+    description:
+      'ID of the recurring cashflow that generated this (if applicable)',
     example: '507f1f77bcf86cd799439011',
     nullable: true,
   })
@@ -65,4 +66,3 @@ export class CashflowResponseDto {
   })
   createdAt: string;
 }
-

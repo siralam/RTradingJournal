@@ -93,4 +93,3 @@ export class TransactionResponseDto {
   })
   createdAt: string;
 }
-

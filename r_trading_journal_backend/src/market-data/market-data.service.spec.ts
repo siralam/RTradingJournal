@@ -40,7 +40,12 @@ const mockRateLimiter = {
 };
 
 function makeCachedEntry(price: number, assetType = 'STOCK', ticker = 'AAPL') {
-  return JSON.stringify({ ticker, assetType, price, updatedAt: new Date().toISOString() });
+  return JSON.stringify({
+    ticker,
+    assetType,
+    price,
+    updatedAt: new Date().toISOString(),
+  });
 }
 
 describe('MarketDataService', () => {
@@ -189,7 +194,10 @@ describe('MarketDataService', () => {
 
         // Attach the rejection handler BEFORE advancing timers to prevent unhandled rejection
         const assertion = expect(
-          service.getBatchPrices([{ assetType: 'STOCK', ticker: 'AAPL' }], 1_000),
+          service.getBatchPrices(
+            [{ assetType: 'STOCK', ticker: 'AAPL' }],
+            1_000,
+          ),
         ).rejects.toThrow(ServiceUnavailableException);
 
         await jest.advanceTimersByTimeAsync(1_500);
@@ -212,14 +220,18 @@ describe('MarketDataService', () => {
           1_000,
         );
         // Attach handler before advancing to prevent unhandled rejection
-        callPromise.catch((err) => { caughtError = err; });
+        callPromise.catch((err) => {
+          caughtError = err;
+        });
 
         await jest.advanceTimersByTimeAsync(1_500);
         // Allow the catch handler to run
         await Promise.resolve();
 
         expect(caughtError).toBeInstanceOf(ServiceUnavailableException);
-        const response = (caughtError as ServiceUnavailableException).getResponse() as any;
+        const response = (
+          caughtError as ServiceUnavailableException
+        ).getResponse() as any;
         expect(response.errorCode).toBe('PRICE_DATA_UNAVAILABLE');
         expect(response.tickers).toContain('AAPL');
         expect(response.tickers).toContain('BTC');
@@ -233,7 +245,10 @@ describe('MarketDataService', () => {
         mockRedis.get.mockResolvedValue(null);
 
         const assertion = expect(
-          service.getBatchPrices([{ assetType: 'CRYPTO', ticker: 'BTC' }], 1_000),
+          service.getBatchPrices(
+            [{ assetType: 'CRYPTO', ticker: 'BTC' }],
+            1_000,
+          ),
         ).rejects.toThrow(ServiceUnavailableException);
 
         await jest.advanceTimersByTimeAsync(1_500);
@@ -271,7 +286,14 @@ describe('MarketDataService', () => {
     it('serves cached results from Redis without consuming rate limit or calling Finnhub', async () => {
       const cached = {
         query: 'AAPL',
-        matches: [{ finnhubSymbolId: 'AAPL', displaySymbol: 'AAPL', description: 'APPLE INC', exchange: US_EXCHANGE }],
+        matches: [
+          {
+            finnhubSymbolId: 'AAPL',
+            displaySymbol: 'AAPL',
+            description: 'APPLE INC',
+            exchange: US_EXCHANGE,
+          },
+        ],
       };
       mockRedis.get.mockResolvedValueOnce(JSON.stringify(cached));
 
@@ -295,7 +317,9 @@ describe('MarketDataService', () => {
       }
 
       expect(caught).toBeInstanceOf(ServiceUnavailableException);
-      const response = (caught as ServiceUnavailableException).getResponse() as any;
+      const response = (
+        caught as ServiceUnavailableException
+      ).getResponse() as any;
       expect(response.errorCode).toBe('FINNHUB_RATE_LIMITED');
       expect(mockFinnhub.searchSymbols).not.toHaveBeenCalled();
     });
@@ -304,10 +328,30 @@ describe('MarketDataService', () => {
       mockRedis.get.mockResolvedValueOnce(null);
       mockRateLimiter.tryConsume.mockReturnValueOnce(true);
       mockFinnhub.searchSymbols.mockResolvedValueOnce([
-        { symbol: 'AAPL', displaySymbol: 'AAPL', description: 'APPLE INC', type: 'Common Stock' },
-        { symbol: 'AAPL.WT', displaySymbol: 'AAPL.WT', description: 'APPLE WARRANT', type: 'Warrant' },
-        { symbol: 'AAPL.R', displaySymbol: 'AAPL.R', description: 'APPLE RIGHT', type: 'Right' },
-        { symbol: 'AAPL.B', displaySymbol: 'AAPL.B', description: 'APPLE BOND', type: 'Bond' },
+        {
+          symbol: 'AAPL',
+          displaySymbol: 'AAPL',
+          description: 'APPLE INC',
+          type: 'Common Stock',
+        },
+        {
+          symbol: 'AAPL.WT',
+          displaySymbol: 'AAPL.WT',
+          description: 'APPLE WARRANT',
+          type: 'Warrant',
+        },
+        {
+          symbol: 'AAPL.R',
+          displaySymbol: 'AAPL.R',
+          description: 'APPLE RIGHT',
+          type: 'Right',
+        },
+        {
+          symbol: 'AAPL.B',
+          displaySymbol: 'AAPL.B',
+          description: 'APPLE BOND',
+          type: 'Bond',
+        },
       ]);
       mockPrisma.exchange.findMany.mockResolvedValueOnce([US_EXCHANGE]);
 
@@ -321,17 +365,57 @@ describe('MarketDataService', () => {
       mockRedis.get.mockResolvedValueOnce(null);
       mockRateLimiter.tryConsume.mockReturnValueOnce(true);
       mockFinnhub.searchSymbols.mockResolvedValueOnce([
-        { symbol: 'QQQ', displaySymbol: 'QQQ', description: 'INVESCO QQQ', type: 'ETP' },
-        { symbol: 'BABA', displaySymbol: 'BABA', description: 'ALIBABA ADR', type: 'ADR' },
-        { symbol: 'BRK.TO', displaySymbol: 'BRK.TO', description: 'BERKSHIRE CDR', type: 'Canadian DR' },
-        { symbol: 'O', displaySymbol: 'O', description: 'REALTY INCOME', type: 'REIT' },
-        { symbol: 'PFD', displaySymbol: 'PFD', description: 'SOME PREFERRED', type: 'Preferred Stock' },
-        { symbol: 'EQ', displaySymbol: 'EQ', description: 'SOME EQUITY', type: 'Equity' },
-        { symbol: 'GDR', displaySymbol: 'GDR', description: 'SOME GDR', type: 'GDR' },
+        {
+          symbol: 'QQQ',
+          displaySymbol: 'QQQ',
+          description: 'INVESCO QQQ',
+          type: 'ETP',
+        },
+        {
+          symbol: 'BABA',
+          displaySymbol: 'BABA',
+          description: 'ALIBABA ADR',
+          type: 'ADR',
+        },
+        {
+          symbol: 'BRK.TO',
+          displaySymbol: 'BRK.TO',
+          description: 'BERKSHIRE CDR',
+          type: 'Canadian DR',
+        },
+        {
+          symbol: 'O',
+          displaySymbol: 'O',
+          description: 'REALTY INCOME',
+          type: 'REIT',
+        },
+        {
+          symbol: 'PFD',
+          displaySymbol: 'PFD',
+          description: 'SOME PREFERRED',
+          type: 'Preferred Stock',
+        },
+        {
+          symbol: 'EQ',
+          displaySymbol: 'EQ',
+          description: 'SOME EQUITY',
+          type: 'Equity',
+        },
+        {
+          symbol: 'GDR',
+          displaySymbol: 'GDR',
+          description: 'SOME GDR',
+          type: 'GDR',
+        },
       ]);
       mockPrisma.exchange.findMany.mockResolvedValueOnce([
         US_EXCHANGE,
-        { id: 'ex-to', finnhubExchangeId: 'TO', name: 'Toronto', currency: 'CAD' },
+        {
+          id: 'ex-to',
+          finnhubExchangeId: 'TO',
+          name: 'Toronto',
+          currency: 'CAD',
+        },
       ]);
 
       const result = await service.searchStockSymbols('MIXED');
@@ -345,24 +429,51 @@ describe('MarketDataService', () => {
       mockRedis.get.mockResolvedValueOnce(null);
       mockRateLimiter.tryConsume.mockReturnValueOnce(true);
       mockFinnhub.searchSymbols.mockResolvedValueOnce([
-        { symbol: 'AAPL', displaySymbol: 'AAPL', description: 'APPLE INC', type: 'Common Stock' },
-        { symbol: 'AAPL.MX', displaySymbol: 'AAPL.MX', description: 'APPLE MX', type: 'Common Stock' },
-        { symbol: 'AAPL.ZZ', displaySymbol: 'AAPL.ZZ', description: 'APPLE UNKNOWN', type: 'Common Stock' },
+        {
+          symbol: 'AAPL',
+          displaySymbol: 'AAPL',
+          description: 'APPLE INC',
+          type: 'Common Stock',
+        },
+        {
+          symbol: 'AAPL.MX',
+          displaySymbol: 'AAPL.MX',
+          description: 'APPLE MX',
+          type: 'Common Stock',
+        },
+        {
+          symbol: 'AAPL.ZZ',
+          displaySymbol: 'AAPL.ZZ',
+          description: 'APPLE UNKNOWN',
+          type: 'Common Stock',
+        },
       ]);
-      mockPrisma.exchange.findMany.mockResolvedValueOnce([US_EXCHANGE, MX_EXCHANGE]);
+      mockPrisma.exchange.findMany.mockResolvedValueOnce([
+        US_EXCHANGE,
+        MX_EXCHANGE,
+      ]);
 
       const result = await service.searchStockSymbols('AAPL');
 
       expect(result.matches).toHaveLength(2);
-      expect(result.matches.find((m) => m.finnhubSymbolId === 'AAPL')?.exchange).toEqual(US_EXCHANGE);
-      expect(result.matches.find((m) => m.finnhubSymbolId === 'AAPL.MX')?.exchange).toEqual(MX_EXCHANGE);
+      expect(
+        result.matches.find((m) => m.finnhubSymbolId === 'AAPL')?.exchange,
+      ).toEqual(US_EXCHANGE);
+      expect(
+        result.matches.find((m) => m.finnhubSymbolId === 'AAPL.MX')?.exchange,
+      ).toEqual(MX_EXCHANGE);
     });
 
     it('writes the computed result to Redis with the 24h TTL', async () => {
       mockRedis.get.mockResolvedValueOnce(null);
       mockRateLimiter.tryConsume.mockReturnValueOnce(true);
       mockFinnhub.searchSymbols.mockResolvedValueOnce([
-        { symbol: 'AAPL', displaySymbol: 'AAPL', description: 'APPLE INC', type: 'Common Stock' },
+        {
+          symbol: 'AAPL',
+          displaySymbol: 'AAPL',
+          description: 'APPLE INC',
+          type: 'Common Stock',
+        },
       ]);
       mockPrisma.exchange.findMany.mockResolvedValueOnce([US_EXCHANGE]);
 

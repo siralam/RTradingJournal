@@ -22,25 +22,38 @@ export class MarketDataController {
 
   @Get('ticker/stock/:ticker')
   @ApiOperation({ summary: 'Get comprehensive data for a stock ticker' })
-  @ApiParam({ name: 'ticker', example: 'AAPL', description: 'Stock ticker symbol' })
+  @ApiParam({
+    name: 'ticker',
+    example: 'AAPL',
+    description: 'Stock ticker symbol',
+  })
   @ApiResponse({
     status: 200,
-    description: 'Returns comprehensive stock data including open, high, low, price, volume, change',
+    description:
+      'Returns comprehensive stock data including open, high, low, price, volume, change',
     type: StockTickerData,
   })
-  async getStockTicker(@Param('ticker') ticker: string): Promise<StockTickerData> {
+  async getStockTicker(
+    @Param('ticker') ticker: string,
+  ): Promise<StockTickerData> {
     return this.marketDataService.getStockTickerData(ticker.toUpperCase());
   }
 
   @Get('ticker/crypto/:ticker')
   @ApiOperation({ summary: 'Get comprehensive data for a cryptocurrency' })
-  @ApiParam({ name: 'ticker', example: 'BTC', description: 'Cryptocurrency symbol' })
+  @ApiParam({
+    name: 'ticker',
+    example: 'BTC',
+    description: 'Cryptocurrency symbol',
+  })
   @ApiResponse({
     status: 200,
     description: 'Returns crypto data including price, bid, ask, and name',
     type: CryptoTickerData,
   })
-  async getCryptoTicker(@Param('ticker') ticker: string): Promise<CryptoTickerData> {
+  async getCryptoTicker(
+    @Param('ticker') ticker: string,
+  ): Promise<CryptoTickerData> {
     return this.marketDataService.getCryptoTickerData(ticker.toUpperCase());
   }
 
@@ -125,7 +138,9 @@ export class MarketDataController {
   }
 
   @Get('coins')
-  @ApiOperation({ summary: 'Get full CoinGecko coin list for client-side search' })
+  @ApiOperation({
+    summary: 'Get full CoinGecko coin list for client-side search',
+  })
   @ApiResponse({
     status: 200,
     description:
@@ -148,7 +163,11 @@ export class MarketDataController {
 
   @Get('benchmark/:symbol')
   @ApiOperation({ summary: 'Get historical benchmark data' })
-  @ApiParam({ name: 'symbol', example: 'SPY', description: 'Benchmark symbol (e.g., SPY, QQQ)' })
+  @ApiParam({
+    name: 'symbol',
+    example: 'SPY',
+    description: 'Benchmark symbol (e.g., SPY, QQQ)',
+  })
   @ApiQuery({
     name: 'startDate',
     required: true,

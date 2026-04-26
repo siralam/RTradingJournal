@@ -65,7 +65,11 @@ export class CryptoRefreshService implements OnModuleInit {
               price,
               updatedAt: new Date().toISOString(),
             };
-            await this.redis.set(redisKey, JSON.stringify(value), REDIS_PRICE_TTL);
+            await this.redis.set(
+              redisKey,
+              JSON.stringify(value),
+              REDIS_PRICE_TTL,
+            );
             cached++;
           }
         }
@@ -82,7 +86,11 @@ export class CryptoRefreshService implements OnModuleInit {
             price,
             updatedAt: new Date().toISOString(),
           };
-          await this.redis.set(redisKey, JSON.stringify(value), REDIS_PRICE_TTL);
+          await this.redis.set(
+            redisKey,
+            JSON.stringify(value),
+            REDIS_PRICE_TTL,
+          );
           cached++;
         }
       }
@@ -113,7 +121,9 @@ export class CryptoRefreshService implements OnModuleInit {
     if (cached) return;
 
     try {
-      const prices = await this.coingecko.getBatchPrices([{ ticker, coinGeckoId }]);
+      const prices = await this.coingecko.getBatchPrices([
+        { ticker, coinGeckoId },
+      ]);
       const price = prices[ticker];
       if (price != null) {
         const value = {

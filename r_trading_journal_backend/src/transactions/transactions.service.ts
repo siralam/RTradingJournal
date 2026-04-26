@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  BadRequestException,
+} from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   CreateTransactionDto,
@@ -181,7 +185,7 @@ export class TransactionsService {
 
     // Build update data
     const updateData: any = {};
-    
+
     if (updateTransactionDto.type !== undefined) {
       updateData.type = updateTransactionDto.type;
     }
@@ -261,7 +265,10 @@ export class TransactionsService {
     });
   }
 
-  async bulkDelete(ids: string[], userId: string): Promise<{ deleted: number }> {
+  async bulkDelete(
+    ids: string[],
+    userId: string,
+  ): Promise<{ deleted: number }> {
     // Verify all transactions belong to the user
     const transactions = await this.prisma.transaction.findMany({
       where: {
@@ -271,7 +278,7 @@ export class TransactionsService {
       select: { id: true },
     });
 
-    const validIds = transactions.map(t => t.id);
+    const validIds = transactions.map((t) => t.id);
 
     // Delete only the transactions that belong to the user
     const result = await this.prisma.transaction.deleteMany({

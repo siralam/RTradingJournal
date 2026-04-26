@@ -77,7 +77,8 @@ export class RecurringFxConversionsController {
   @Put(':id')
   @ApiOperation({
     summary: 'Update recurring FX conversion',
-    description: 'Update an existing recurring FX conversion for authenticated user',
+    description:
+      'Update an existing recurring FX conversion for authenticated user',
   })
   @ApiResponse({
     status: 200,
@@ -122,10 +123,7 @@ export class RecurringFxConversionsController {
     status: 404,
     description: 'Recurring FX conversion not found',
   })
-  async delete(
-    @Request() req: any,
-    @Param('id') id: string,
-  ): Promise<void> {
+  async delete(@Request() req: any, @Param('id') id: string): Promise<void> {
     const userId = req.user.id;
     return this.recurringFxConversionsService.delete(id, userId);
   }

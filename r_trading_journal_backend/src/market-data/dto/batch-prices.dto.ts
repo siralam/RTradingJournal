@@ -1,4 +1,10 @@
-import { IsString, IsArray, ValidateNested, IsIn, IsOptional } from 'class-validator';
+import {
+  IsString,
+  IsArray,
+  ValidateNested,
+  IsIn,
+  IsOptional,
+} from 'class-validator';
 import { Type } from 'class-transformer';
 import { ApiProperty } from '@nestjs/swagger';
 
@@ -17,7 +23,8 @@ export class TickerRequest {
 
   @ApiProperty({
     example: 'bitcoin',
-    description: 'CoinGecko coin ID (CRYPTO only). When present, used for unambiguous price lookup.',
+    description:
+      'CoinGecko coin ID (CRYPTO only). When present, used for unambiguous price lookup.',
     required: false,
   })
   @IsOptional()

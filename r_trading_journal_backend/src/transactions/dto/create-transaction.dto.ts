@@ -114,4 +114,3 @@ export class CreateTransactionDto {
   @IsString()
   positionId: string;
 }
-

@@ -58,7 +58,7 @@ export class UserSettingsService {
     } else {
       // Update existing settings
       const updateData: any = {};
-      
+
       if (updateDto.currency !== undefined) {
         updateData.currency = updateDto.currency;
       }

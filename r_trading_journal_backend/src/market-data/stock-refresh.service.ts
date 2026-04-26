@@ -269,5 +269,4 @@ export class StockRefreshService implements OnModuleInit {
     if (!finnhubSymbolId) return true;
     return !finnhubSymbolId.includes('.');
   }
-
 }

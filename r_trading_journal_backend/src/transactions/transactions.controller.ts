@@ -41,7 +41,8 @@ export class TransactionsController {
   @Get()
   @ApiOperation({
     summary: 'Get all transactions',
-    description: 'Retrieve paginated list of transactions for authenticated user',
+    description:
+      'Retrieve paginated list of transactions for authenticated user',
   })
   @ApiQuery({
     name: 'page',
@@ -158,10 +159,7 @@ export class TransactionsController {
     status: 404,
     description: 'Transaction not found',
   })
-  async delete(
-    @Request() req: any,
-    @Param('id') id: string,
-  ): Promise<void> {
+  async delete(@Request() req: any, @Param('id') id: string): Promise<void> {
     const userId = req.user.id;
     return this.transactionsService.delete(id, userId);
   }

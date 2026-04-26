@@ -232,7 +232,10 @@ export class PositionsService {
     // immediately — without this, the frontend would see a missing price for up to
     // 5 minutes until the next CryptoRefreshService cycle runs.
     if (position.assetType === 'CRYPTO' && position.coinGeckoId) {
-      await this.cryptoRefresh.primeCacheForCoin(position.ticker, position.coinGeckoId);
+      await this.cryptoRefresh.primeCacheForCoin(
+        position.ticker,
+        position.coinGeckoId,
+      );
     }
 
     // Map to response DTO
@@ -308,7 +311,9 @@ export class PositionsService {
       exchange: updatedPosition.exchange,
       currency: updatedPosition.currency,
       entryDate: updatedPosition.entryDate.toISOString(),
-      exitDate: updatedPosition.exitDate ? updatedPosition.exitDate.toISOString() : null,
+      exitDate: updatedPosition.exitDate
+        ? updatedPosition.exitDate.toISOString()
+        : null,
       initialStopLoss: updatedPosition.initialStopLoss?.toString() ?? null,
       currentStopLoss: updatedPosition.currentStopLoss?.toString() ?? null,
       tags: updatedPosition.tags,
@@ -340,7 +345,10 @@ export class PositionsService {
     });
   }
 
-  async bulkDelete(ids: string[], userId: string): Promise<{ deleted: number }> {
+  async bulkDelete(
+    ids: string[],
+    userId: string,
+  ): Promise<{ deleted: number }> {
     // Verify all positions belong to the user
     const positions = await this.prisma.position.findMany({
       where: {
@@ -350,7 +358,7 @@ export class PositionsService {
       select: { id: true },
     });
 
-    const validIds = positions.map(p => p.id);
+    const validIds = positions.map((p) => p.id);
 
     // Delete only the positions that belong to the user
     const result = await this.prisma.position.deleteMany({

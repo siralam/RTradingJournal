@@ -40,4 +40,3 @@ export class PaginatedTransactionsDto {
   })
   pagination: PaginationMetadata;
 }
-

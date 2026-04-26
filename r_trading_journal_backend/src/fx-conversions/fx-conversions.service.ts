@@ -43,7 +43,9 @@ export class FxConversionsService {
     const searchFilter = search
       ? {
           OR: [
-            { fromCurrency: { contains: search, mode: 'insensitive' as const } },
+            {
+              fromCurrency: { contains: search, mode: 'insensitive' as const },
+            },
             { toCurrency: { contains: search, mode: 'insensitive' as const } },
             { remarks: { contains: search, mode: 'insensitive' as const } },
           ],
@@ -238,7 +240,10 @@ export class FxConversionsService {
     });
   }
 
-  async bulkDelete(ids: string[], userId: string): Promise<{ deleted: number }> {
+  async bulkDelete(
+    ids: string[],
+    userId: string,
+  ): Promise<{ deleted: number }> {
     // Verify all FX conversions belong to the user
     const fxConversions = await this.prisma.fXConversion.findMany({
       where: {

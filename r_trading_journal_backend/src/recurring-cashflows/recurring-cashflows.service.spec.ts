@@ -71,14 +71,19 @@ describe('RecurringCashflowsService', () => {
       mockPrisma.recurringCashflow.create.mockResolvedValue(rc);
 
       await service.create('user-1', {
-        type: 'COST', currency: 'USD', amount: '100', tags: [],
-        frequency: 'MONTHLY', interval: 1,
+        type: 'COST',
+        currency: 'USD',
+        amount: '100',
+        tags: [],
+        frequency: 'MONTHLY',
+        interval: 1,
         startDate: '2026-01-01T00:00:00.000Z',
         endType: 'NEVER',
         backfillFromStartDate: true,
       });
 
-      const created = mockPrisma.cashflow.createMany.mock.calls[0][0].data as any[];
+      const created = mockPrisma.cashflow.createMany.mock.calls[0][0]
+        .data as any[];
       expect(created).toHaveLength(4);
       expect(created[0].date).toEqual(new Date('2026-01-01T00:00:00.000Z'));
       expect(created[3].date).toEqual(new Date('2026-04-01T00:00:00.000Z'));
@@ -93,14 +98,20 @@ describe('RecurringCashflowsService', () => {
       mockPrisma.recurringCashflow.create.mockResolvedValue(rc);
 
       await service.create('user-1', {
-        type: 'COST', currency: 'USD', amount: '100', tags: [],
-        frequency: 'MONTHLY', interval: 1,
+        type: 'COST',
+        currency: 'USD',
+        amount: '100',
+        tags: [],
+        frequency: 'MONTHLY',
+        interval: 1,
         startDate: '2026-01-01T00:00:00.000Z',
-        endType: 'AFTER_COUNT', endCount: 2,
+        endType: 'AFTER_COUNT',
+        endCount: 2,
         backfillFromStartDate: true,
       });
 
-      const created = mockPrisma.cashflow.createMany.mock.calls[0][0].data as any[];
+      const created = mockPrisma.cashflow.createMany.mock.calls[0][0]
+        .data as any[];
       expect(created).toHaveLength(2);
 
       jest.useRealTimers();
@@ -113,8 +124,12 @@ describe('RecurringCashflowsService', () => {
       mockPrisma.recurringCashflow.create.mockResolvedValue(rc);
 
       await service.create('user-1', {
-        type: 'COST', currency: 'USD', amount: '100', tags: [],
-        frequency: 'MONTHLY', interval: 1,
+        type: 'COST',
+        currency: 'USD',
+        amount: '100',
+        tags: [],
+        frequency: 'MONTHLY',
+        interval: 1,
         startDate: '2026-05-01T00:00:00.000Z',
         endType: 'NEVER',
         backfillFromStartDate: true,
@@ -132,15 +147,21 @@ describe('RecurringCashflowsService', () => {
       mockPrisma.recurringCashflow.create.mockResolvedValue(rc);
 
       await service.create('user-1', {
-        type: 'COST', currency: 'USD', amount: '100', tags: [],
-        frequency: 'MONTHLY', interval: 1,
+        type: 'COST',
+        currency: 'USD',
+        amount: '100',
+        tags: [],
+        frequency: 'MONTHLY',
+        interval: 1,
         startDate: '2026-01-01T00:00:00.000Z',
         endType: 'NEVER',
         backfillFromStartDate: true,
       });
 
       const updateCall = mockPrisma.recurringCashflow.update.mock.calls[0][0];
-      expect(updateCall.data.lastGeneratedDate).toEqual(new Date('2026-04-01T00:00:00.000Z'));
+      expect(updateCall.data.lastGeneratedDate).toEqual(
+        new Date('2026-04-01T00:00:00.000Z'),
+      );
 
       jest.useRealTimers();
     });
@@ -166,7 +187,8 @@ describe('RecurringCashflowsService', () => {
         new Date('2026-05-15T00:00:00.000Z'),
       );
 
-      const created = mockPrisma.cashflow.createMany.mock.calls[0][0].data as any[];
+      const created = mockPrisma.cashflow.createMany.mock.calls[0][0]
+        .data as any[];
       expect(created).toHaveLength(1);
       expect(created[0].date).toEqual(new Date('2026-05-01T00:00:00.000Z'));
     });
@@ -195,7 +217,10 @@ describe('RecurringCashflowsService', () => {
       const baseRc = makeRc({ endType: 'AFTER_COUNT', endCount: 6 });
 
       // --- First regenerate: 4 already exist, lastGeneratedDate=Apr 1 ---
-      const rc1 = { ...baseRc, lastGeneratedDate: new Date('2026-04-01T00:00:00.000Z') };
+      const rc1 = {
+        ...baseRc,
+        lastGeneratedDate: new Date('2026-04-01T00:00:00.000Z'),
+      };
       mockPrisma.cashflow.count.mockResolvedValueOnce(4);
       const gen1 = await (service as any).generateCashflowsForRecurring(
         rc1,
@@ -204,7 +229,10 @@ describe('RecurringCashflowsService', () => {
       expect(gen1).toBe(1);
 
       // --- Second regenerate: 5 exist, lastGeneratedDate=May 1 ---
-      const rc2 = { ...baseRc, lastGeneratedDate: new Date('2026-05-01T00:00:00.000Z') };
+      const rc2 = {
+        ...baseRc,
+        lastGeneratedDate: new Date('2026-05-01T00:00:00.000Z'),
+      };
       mockPrisma.cashflow.count.mockResolvedValueOnce(5);
       const gen2 = await (service as any).generateCashflowsForRecurring(
         rc2,
@@ -213,7 +241,10 @@ describe('RecurringCashflowsService', () => {
       expect(gen2).toBe(1);
 
       // --- Third regenerate: 6 exist, limit reached ---
-      const rc3 = { ...baseRc, lastGeneratedDate: new Date('2026-06-01T00:00:00.000Z') };
+      const rc3 = {
+        ...baseRc,
+        lastGeneratedDate: new Date('2026-06-01T00:00:00.000Z'),
+      };
       mockPrisma.cashflow.count.mockResolvedValueOnce(6);
       const gen3 = await (service as any).generateCashflowsForRecurring(
         rc3,

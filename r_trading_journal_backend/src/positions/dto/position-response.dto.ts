@@ -81,7 +81,8 @@ export class PositionResponseDto {
   remarks: string | null;
 
   @ApiProperty({
-    description: 'CoinGecko coin ID (CRYPTO only, e.g. "bitcoin"). Null for STOCK.',
+    description:
+      'CoinGecko coin ID (CRYPTO only, e.g. "bitcoin"). Null for STOCK.',
     example: 'bitcoin',
     nullable: true,
   })
@@ -109,4 +110,3 @@ export class PositionResponseDto {
   })
   createdAt: string;
 }
-

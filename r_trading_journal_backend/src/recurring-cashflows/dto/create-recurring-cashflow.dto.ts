@@ -1,4 +1,13 @@
-import { IsString, IsOptional, IsArray, IsDateString, IsIn, IsBoolean, IsInt, Min } from 'class-validator';
+import {
+  IsString,
+  IsOptional,
+  IsArray,
+  IsDateString,
+  IsIn,
+  IsBoolean,
+  IsInt,
+  Min,
+} from 'class-validator';
 import { IsDecimalString } from '../../common/validators/is-decimal-string.validator';
 import { ApiProperty } from '@nestjs/swagger';
 
@@ -56,7 +65,8 @@ export class CreateRecurringCashflowDto {
   frequency: string;
 
   @ApiProperty({
-    description: 'Interval for recurrence (e.g., 1 for every month, 2 for every 2 months)',
+    description:
+      'Interval for recurrence (e.g., 1 for every month, 2 for every 2 months)',
     example: 1,
   })
   @IsInt()
@@ -108,7 +118,8 @@ export class CreateRecurringCashflowDto {
   isActive?: boolean;
 
   @ApiProperty({
-    description: 'If true, immediately generate cashflows from startDate up to today on creation',
+    description:
+      'If true, immediately generate cashflows from startDate up to today on creation',
     example: false,
     required: false,
   })
@@ -116,4 +127,3 @@ export class CreateRecurringCashflowDto {
   @IsBoolean()
   backfillFromStartDate?: boolean;
 }
-

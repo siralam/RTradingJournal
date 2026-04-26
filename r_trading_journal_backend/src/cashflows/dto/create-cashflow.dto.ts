@@ -1,4 +1,10 @@
-import { IsString, IsOptional, IsArray, IsDateString, IsIn } from 'class-validator';
+import {
+  IsString,
+  IsOptional,
+  IsArray,
+  IsDateString,
+  IsIn,
+} from 'class-validator';
 import { IsDecimalString } from '../../common/validators/is-decimal-string.validator';
 import { ApiProperty } from '@nestjs/swagger';
 
@@ -54,7 +60,8 @@ export class CreateCashflowDto {
   tags: string[] = [];
 
   @ApiProperty({
-    description: 'ID of the recurring cashflow that generated this (if applicable)',
+    description:
+      'ID of the recurring cashflow that generated this (if applicable)',
     example: '507f1f77bcf86cd799439011',
     required: false,
   })
@@ -62,4 +69,3 @@ export class CreateCashflowDto {
   @IsString()
   recurringCashflowId?: string;
 }
-

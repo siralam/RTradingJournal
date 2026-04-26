@@ -39,9 +39,7 @@ export class DebugAdminService implements OnModuleInit {
       });
 
       if (existingAdmin) {
-        this.logger.log(
-          `Debug admin account already exists: ${adminEmail}`,
-        );
+        this.logger.log(`Debug admin account already exists: ${adminEmail}`);
         return;
       }
 

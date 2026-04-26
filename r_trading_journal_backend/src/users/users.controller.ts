@@ -10,7 +10,10 @@ export class UsersController {
   constructor(private readonly usersService: UsersService) {}
 
   @Post('signup')
-  @ApiOperation({ summary: 'User signup', description: 'Create a new user account' })
+  @ApiOperation({
+    summary: 'User signup',
+    description: 'Create a new user account',
+  })
   @ApiResponse({
     status: 201,
     description: 'User created successfully',

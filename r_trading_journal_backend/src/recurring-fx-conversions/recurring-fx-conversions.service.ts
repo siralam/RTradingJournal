@@ -31,10 +31,11 @@ export class RecurringFxConversionsService {
   constructor(private prisma: PrismaService) {}
 
   async findAll(userId: string): Promise<RecurringFXConversionResponseDto[]> {
-    const recurringFXConversions = await this.prisma.recurringFXConversion.findMany({
-      where: { userId },
-      orderBy: { createdAt: 'desc' },
-    });
+    const recurringFXConversions =
+      await this.prisma.recurringFXConversion.findMany({
+        where: { userId },
+        orderBy: { createdAt: 'desc' },
+      });
 
     return recurringFXConversions.map((rfc) => this.mapToResponseDto(rfc));
   }
@@ -43,29 +44,30 @@ export class RecurringFxConversionsService {
     userId: string,
     createDto: CreateRecurringFXConversionDto,
   ): Promise<RecurringFXConversionResponseDto> {
-    const recurringFXConversion = await this.prisma.recurringFXConversion.create({
-      data: {
-        fromCurrency: createDto.fromCurrency,
-        fromAmount: createDto.fromAmount,
-        toCurrency: createDto.toCurrency,
-        toAmount: createDto.toAmount,
-        transactionCostCurrency: createDto.transactionCostCurrency,
-        transactionCost: createDto.transactionCost,
-        remarks: createDto.remarks ?? null,
-        tags: createDto.tags,
-        frequency: createDto.frequency,
-        interval: createDto.interval,
-        startDate: new Date(createDto.startDate),
-        endType: createDto.endType,
-        endCount: createDto.endCount ?? null,
-        endDate: createDto.endDate ? new Date(createDto.endDate) : null,
-        isActive: createDto.isActive ?? true,
-        lastGeneratedDate: null,
-        user: {
-          connect: { id: userId },
+    const recurringFXConversion =
+      await this.prisma.recurringFXConversion.create({
+        data: {
+          fromCurrency: createDto.fromCurrency,
+          fromAmount: createDto.fromAmount,
+          toCurrency: createDto.toCurrency,
+          toAmount: createDto.toAmount,
+          transactionCostCurrency: createDto.transactionCostCurrency,
+          transactionCost: createDto.transactionCost,
+          remarks: createDto.remarks ?? null,
+          tags: createDto.tags,
+          frequency: createDto.frequency,
+          interval: createDto.interval,
+          startDate: new Date(createDto.startDate),
+          endType: createDto.endType,
+          endCount: createDto.endCount ?? null,
+          endDate: createDto.endDate ? new Date(createDto.endDate) : null,
+          isActive: createDto.isActive ?? true,
+          lastGeneratedDate: null,
+          user: {
+            connect: { id: userId },
+          },
         },
-      },
-    });
+      });
 
     return this.mapToResponseDto(recurringFXConversion);
   }
@@ -76,16 +78,21 @@ export class RecurringFxConversionsService {
     updateDto: UpdateRecurringFXConversionDto,
   ): Promise<RecurringFXConversionResponseDto> {
     // Verify ownership
-    const recurringFXConversion = await this.prisma.recurringFXConversion.findUnique({
-      where: { id },
-    });
+    const recurringFXConversion =
+      await this.prisma.recurringFXConversion.findUnique({
+        where: { id },
+      });
 
     if (!recurringFXConversion) {
-      throw new NotFoundException(`Recurring FX conversion with ID ${id} not found`);
+      throw new NotFoundException(
+        `Recurring FX conversion with ID ${id} not found`,
+      );
     }
 
     if (recurringFXConversion.userId !== userId) {
-      throw new NotFoundException(`Recurring FX conversion with ID ${id} not found`);
+      throw new NotFoundException(
+        `Recurring FX conversion with ID ${id} not found`,
+      );
     }
 
     // Build update data
@@ -131,7 +138,9 @@ export class RecurringFxConversionsService {
       updateData.endCount = updateDto.endCount;
     }
     if (updateDto.endDate !== undefined) {
-      updateData.endDate = updateDto.endDate ? new Date(updateDto.endDate) : null;
+      updateData.endDate = updateDto.endDate
+        ? new Date(updateDto.endDate)
+        : null;
     }
     if (updateDto.isActive !== undefined) {
       updateData.isActive = updateDto.isActive;
@@ -147,16 +156,21 @@ export class RecurringFxConversionsService {
 
   async delete(id: string, userId: string): Promise<void> {
     // Verify ownership
-    const recurringFXConversion = await this.prisma.recurringFXConversion.findUnique({
-      where: { id },
-    });
+    const recurringFXConversion =
+      await this.prisma.recurringFXConversion.findUnique({
+        where: { id },
+      });
 
     if (!recurringFXConversion) {
-      throw new NotFoundException(`Recurring FX conversion with ID ${id} not found`);
+      throw new NotFoundException(
+        `Recurring FX conversion with ID ${id} not found`,
+      );
     }
 
     if (recurringFXConversion.userId !== userId) {
-      throw new NotFoundException(`Recurring FX conversion with ID ${id} not found`);
+      throw new NotFoundException(
+        `Recurring FX conversion with ID ${id} not found`,
+      );
     }
 
     // Delete recurring FX conversion
@@ -167,12 +181,13 @@ export class RecurringFxConversionsService {
 
   async regenerate(userId: string): Promise<{ generated: number }> {
     // Get all active recurring FX conversions for the user
-    const recurringFXConversions = await this.prisma.recurringFXConversion.findMany({
-      where: {
-        userId,
-        isActive: true,
-      },
-    });
+    const recurringFXConversions =
+      await this.prisma.recurringFXConversion.findMany({
+        where: {
+          userId,
+          isActive: true,
+        },
+      });
 
     let totalGenerated = 0;
     const now = new Date();
@@ -200,7 +215,9 @@ export class RecurringFxConversionsService {
     // Generate FX conversions up to the current date
     while (currentDate <= upToDate) {
       // Check if we should stop based on end conditions
-      if (this.shouldStopGenerating(recurringFXConversion, currentDate, count)) {
+      if (
+        this.shouldStopGenerating(recurringFXConversion, currentDate, count)
+      ) {
         break;
       }
 
@@ -232,7 +249,8 @@ export class RecurringFxConversionsService {
       await this.prisma.recurringFXConversion.update({
         where: { id: recurringFXConversion.id },
         data: {
-          lastGeneratedDate: fxConversionsToCreate[fxConversionsToCreate.length - 1].date,
+          lastGeneratedDate:
+            fxConversionsToCreate[fxConversionsToCreate.length - 1].date,
         },
       });
     }
@@ -240,7 +258,10 @@ export class RecurringFxConversionsService {
     return fxConversionsToCreate.length;
   }
 
-  private getNextOccurrence(currentDate: Date, recurringFXConversion: any): Date {
+  private getNextOccurrence(
+    currentDate: Date,
+    recurringFXConversion: any,
+  ): Date {
     const next = new Date(currentDate);
 
     switch (recurringFXConversion.frequency) {

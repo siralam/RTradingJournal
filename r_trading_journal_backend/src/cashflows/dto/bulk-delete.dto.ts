@@ -12,4 +12,3 @@ export class BulkDeleteCashflowsDto {
   @IsString({ each: true })
   ids: string[];
 }
-

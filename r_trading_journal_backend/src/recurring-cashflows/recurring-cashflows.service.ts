@@ -131,7 +131,9 @@ export class RecurringCashflowsService {
       updateData.endCount = updateDto.endCount;
     }
     if (updateDto.endDate !== undefined) {
-      updateData.endDate = updateDto.endDate ? new Date(updateDto.endDate) : null;
+      updateData.endDate = updateDto.endDate
+        ? new Date(updateDto.endDate)
+        : null;
     }
     if (updateDto.isActive !== undefined) {
       updateData.isActive = updateDto.isActive;
@@ -216,7 +218,9 @@ export class RecurringCashflowsService {
     await this.prisma.cashflow.createMany({ data: cashflowsToCreate });
     await this.prisma.recurringCashflow.update({
       where: { id: recurringCashflow.id },
-      data: { lastGeneratedDate: cashflowsToCreate[cashflowsToCreate.length - 1].date },
+      data: {
+        lastGeneratedDate: cashflowsToCreate[cashflowsToCreate.length - 1].date,
+      },
     });
   }
 
@@ -272,7 +276,8 @@ export class RecurringCashflowsService {
       await this.prisma.recurringCashflow.update({
         where: { id: recurringCashflow.id },
         data: {
-          lastGeneratedDate: cashflowsToCreate[cashflowsToCreate.length - 1].date,
+          lastGeneratedDate:
+            cashflowsToCreate[cashflowsToCreate.length - 1].date,
         },
       });
     }
@@ -321,7 +326,10 @@ export class RecurringCashflowsService {
     }
   }
 
-  private mapToResponseDto(rc: any, generatedCount = 0): RecurringCashflowResponseDto {
+  private mapToResponseDto(
+    rc: any,
+    generatedCount = 0,
+  ): RecurringCashflowResponseDto {
     const remainingCount =
       rc.endType === 'AFTER_COUNT' && rc.endCount != null
         ? Math.max(0, rc.endCount - generatedCount)

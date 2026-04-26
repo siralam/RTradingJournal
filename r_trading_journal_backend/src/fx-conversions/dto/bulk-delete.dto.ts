@@ -10,4 +10,3 @@ export class BulkDeleteDto {
   @IsString({ each: true })
   ids: string[];
 }
-

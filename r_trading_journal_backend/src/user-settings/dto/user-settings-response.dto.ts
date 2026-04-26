@@ -1,9 +1,9 @@
 import { ApiProperty } from '@nestjs/swagger';
 
 export class UserSettingsResponseDto {
-  @ApiProperty({ 
-    description: 'Base currency for the portfolio', 
-    example: 'USD'
+  @ApiProperty({
+    description: 'Base currency for the portfolio',
+    example: 'USD',
   })
   currency: string;
 
@@ -14,9 +14,10 @@ export class UserSettingsResponseDto {
   })
   rPercentage: string;
 
-  @ApiProperty({ 
-    description: 'Whether to include FX conversions in performance calculations', 
-    example: true
+  @ApiProperty({
+    description:
+      'Whether to include FX conversions in performance calculations',
+    example: true,
   })
   includeFXInPerformance: boolean;
 
@@ -28,10 +29,10 @@ export class UserSettingsResponseDto {
   subscriptionTier: string;
 
   @ApiProperty({
-    description: 'Preferred UI language code. Null means follow browser locale.',
+    description:
+      'Preferred UI language code. Null means follow browser locale.',
     example: 'en',
     nullable: true,
   })
   preferredLanguage: string | null;
 }
-

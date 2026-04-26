@@ -195,7 +195,10 @@ export class CashflowsService {
     });
   }
 
-  async bulkDelete(ids: string[], userId: string): Promise<{ deleted: number }> {
+  async bulkDelete(
+    ids: string[],
+    userId: string,
+  ): Promise<{ deleted: number }> {
     // Verify all cashflows belong to the user
     const cashflows = await this.prisma.cashflow.findMany({
       where: {

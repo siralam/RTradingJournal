@@ -37,7 +37,8 @@ export class FxConversionsController {
   @Get()
   @ApiOperation({
     summary: 'Get all FX conversions',
-    description: 'Retrieve paginated list of FX conversions for authenticated user',
+    description:
+      'Retrieve paginated list of FX conversions for authenticated user',
   })
   @ApiQuery({
     name: 'page',
@@ -95,10 +96,7 @@ export class FxConversionsController {
     status: 401,
     description: 'Unauthorized - Invalid or missing token',
   })
-  async create(
-    @Request() req: any,
-    @Body() createDto: CreateFXConversionDto,
-  ) {
+  async create(@Request() req: any, @Body() createDto: CreateFXConversionDto) {
     const userId = req.user.id;
     return this.fxConversionsService.create(userId, createDto);
   }
@@ -151,10 +149,7 @@ export class FxConversionsController {
     status: 404,
     description: 'FX conversion not found',
   })
-  async delete(
-    @Request() req: any,
-    @Param('id') id: string,
-  ): Promise<void> {
+  async delete(@Request() req: any, @Param('id') id: string): Promise<void> {
     const userId = req.user.id;
     return this.fxConversionsService.delete(id, userId);
   }

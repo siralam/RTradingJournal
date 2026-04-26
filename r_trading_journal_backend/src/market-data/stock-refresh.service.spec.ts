@@ -1,5 +1,8 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { StockRefreshService, PrimeCacheOutcome } from './stock-refresh.service';
+import {
+  StockRefreshService,
+  PrimeCacheOutcome,
+} from './stock-refresh.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { FinnhubProvider } from './providers/finnhub.provider';
@@ -168,7 +171,9 @@ describe('StockRefreshService', () => {
       it('writes the fetched price to the correct Redis key with 5-minute TTL', async () => {
         mockRedis.get.mockResolvedValue(null);
         mockRateLimiter.tryConsume.mockReturnValue(true);
-        mockFinnhub.getQuote.mockResolvedValue(makeQuote({ ticker: 'AAPL', price: 185.5 }));
+        mockFinnhub.getQuote.mockResolvedValue(
+          makeQuote({ ticker: 'AAPL', price: 185.5 }),
+        );
 
         await service.primeCacheIfMissing('AAPL');
 
@@ -195,7 +200,9 @@ describe('StockRefreshService', () => {
       it('rethrows InvalidStockSymbolError so the caller can reject position creation', async () => {
         mockRedis.get.mockResolvedValue(null);
         mockRateLimiter.tryConsume.mockReturnValue(true);
-        mockFinnhub.getQuote.mockRejectedValue(new InvalidStockSymbolError('FAKEXYZ'));
+        mockFinnhub.getQuote.mockRejectedValue(
+          new InvalidStockSymbolError('FAKEXYZ'),
+        );
 
         await expect(service.primeCacheIfMissing('FAKEXYZ')).rejects.toThrow(
           InvalidStockSymbolError,
@@ -205,7 +212,9 @@ describe('StockRefreshService', () => {
       it('does not write anything to Redis when symbol is invalid', async () => {
         mockRedis.get.mockResolvedValue(null);
         mockRateLimiter.tryConsume.mockReturnValue(true);
-        mockFinnhub.getQuote.mockRejectedValue(new InvalidStockSymbolError('FAKEXYZ'));
+        mockFinnhub.getQuote.mockRejectedValue(
+          new InvalidStockSymbolError('FAKEXYZ'),
+        );
 
         await expect(service.primeCacheIfMissing('FAKEXYZ')).rejects.toThrow();
         expect(mockRedis.set).not.toHaveBeenCalled();
@@ -282,7 +291,9 @@ describe('StockRefreshService', () => {
 
     it('rethrows InvalidStockSymbolError from Yahoo', async () => {
       mockRedis.get.mockResolvedValue(null);
-      mockYahoo.getQuote.mockRejectedValue(new InvalidStockSymbolError('BOGUS.HK'));
+      mockYahoo.getQuote.mockRejectedValue(
+        new InvalidStockSymbolError('BOGUS.HK'),
+      );
 
       await expect(
         service.primeCacheIfMissing('BOGUS', 'BOGUS.HK'),

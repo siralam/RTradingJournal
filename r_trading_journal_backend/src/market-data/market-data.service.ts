@@ -1,12 +1,23 @@
-import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
-import { StockTickerData, CryptoTickerData, TickerData } from './dto/ticker-data.dto';
+import {
+  Injectable,
+  Logger,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import {
+  StockTickerData,
+  CryptoTickerData,
+  TickerData,
+} from './dto/ticker-data.dto';
 import { SymbolInfoDto } from './dto/symbol-info.dto';
 import { FXRateResponseDto } from './dto/fx-rate-response.dto';
 import { StockSymbolSearchResponseDto } from './dto/stock-symbol-search.dto';
 import { RedisService } from '../redis/redis.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { FinnhubProvider } from './providers/finnhub.provider';
-import { CoinGeckoProvider, CoinListEntry } from './providers/coingecko.provider';
+import {
+  CoinGeckoProvider,
+  CoinListEntry,
+} from './providers/coingecko.provider';
 import { FinnhubRateLimiterService } from './finnhub-rate-limiter.service';
 
 interface CacheEntry<T> {
@@ -59,9 +70,8 @@ export class MarketDataService {
         latestTradingDay: data.latestTradingDay ?? '',
         previousClose: data.previousClose ?? 0,
         change: data.change ?? 0,
-        changePercent: data.changePercent != null
-          ? `${data.changePercent}%`
-          : '0%',
+        changePercent:
+          data.changePercent != null ? `${data.changePercent}%` : '0%',
       };
     }
 
@@ -109,7 +119,9 @@ export class MarketDataService {
       };
     }
 
-    this.logger.debug(`Redis miss for crypto ${ticker} — fetching from CoinGecko`);
+    this.logger.debug(
+      `Redis miss for crypto ${ticker} — fetching from CoinGecko`,
+    );
     try {
       const quote = await this.coingecko.getPrice(ticker);
       return {
@@ -152,13 +164,21 @@ export class MarketDataService {
    * with errorCode 'PRICE_DATA_UNAVAILABLE' so callers never silently receive 0 prices.
    */
   async getBatchPrices(
-    tickers: Array<{ assetType: 'STOCK' | 'CRYPTO'; ticker: string; coinGeckoId?: string }>,
+    tickers: Array<{
+      assetType: 'STOCK' | 'CRYPTO';
+      ticker: string;
+      coinGeckoId?: string;
+    }>,
     timeoutMs = 0,
   ): Promise<Record<string, number>> {
     const prices: Record<string, number> = {};
     let missingTickers = [...tickers];
 
-    const redisKeyFor = (entry: { assetType: string; ticker: string; coinGeckoId?: string }) => {
+    const redisKeyFor = (entry: {
+      assetType: string;
+      ticker: string;
+      coinGeckoId?: string;
+    }) => {
       const suffix =
         entry.assetType === 'CRYPTO' && entry.coinGeckoId
           ? entry.coinGeckoId
@@ -217,7 +237,10 @@ export class MarketDataService {
               stillMissing.push(entry);
             }
           } catch (error) {
-            this.logger.error(`Failed to read price for ${entry.ticker}:`, error);
+            this.logger.error(
+              `Failed to read price for ${entry.ticker}:`,
+              error,
+            );
             stillMissing.push(entry);
           }
         }
@@ -260,12 +283,28 @@ export class MarketDataService {
     symbol: string,
     startDate: Date,
     endDate: Date,
-  ): Promise<Array<{ date: string; open: number; high: number; low: number; close: number; volume: number }>> {
+  ): Promise<
+    Array<{
+      date: string;
+      open: number;
+      high: number;
+      low: number;
+      close: number;
+      volume: number;
+    }>
+  > {
     const startDateStr = startDate.toISOString().split('T')[0];
     const endDateStr = endDate.toISOString().split('T')[0];
     const cacheKey = `market_benchmark_${symbol}_${startDateStr}_${endDateStr}`;
 
-    type BenchmarkRow = { date: string; open: number; high: number; low: number; close: number; volume: number };
+    type BenchmarkRow = {
+      date: string;
+      open: number;
+      high: number;
+      low: number;
+      close: number;
+      volume: number;
+    };
     const cached = this.getFromBenchmarkCache<BenchmarkRow[]>(cacheKey);
     if (cached !== null) {
       this.logger.debug(`Cache hit for benchmark ${symbol}`);
@@ -273,7 +312,11 @@ export class MarketDataService {
     }
 
     try {
-      const data = await this.finnhub.getHistoricalData(symbol, startDate, endDate);
+      const data = await this.finnhub.getHistoricalData(
+        symbol,
+        startDate,
+        endDate,
+      );
 
       const result = data.map((d) => ({
         date: d.date,
@@ -410,7 +453,9 @@ export class MarketDataService {
    * matches whose suffix maps to one of our Exchange rows. Cached in Redis for
    * 24 hours and rate-limited via the shared Finnhub bucket.
    */
-  async searchStockSymbols(query: string): Promise<StockSymbolSearchResponseDto> {
+  async searchStockSymbols(
+    query: string,
+  ): Promise<StockSymbolSearchResponseDto> {
     const normalized = query.trim().toUpperCase();
     if (!normalized) {
       return { query: normalized, matches: [] };
@@ -440,26 +485,26 @@ export class MarketDataService {
     // priced in fiat, and compatible with our quantity/price/cost model.
     const ALLOWED_TYPES = new Set([
       'Common Stock',
-      'Equity',          // Finnhub catch-all for equities
+      'Equity', // Finnhub catch-all for equities
       'Preferred Stock',
       'REIT',
-      'ETP',             // Exchange Traded Products (ETFs, tracker funds)
-      'ETN',             // Exchange Traded Notes
-      'ADR',             // American Depositary Receipt
-      'GDR',             // Global Depositary Receipt
-      'Canadian DR',     // Canadian depositary receipt
-      'SDR',             // Swedish Depositary Receipt
-      'NVDR',            // Non-Voting Depositary Receipt (Thailand)
-      'CDI',             // CHESS Depositary Interest (Australia)
-      'Receipt',         // Generic depositary receipt
-      'NY Reg Shrs',     // NY-registered ordinary shares (e.g. ASML, Unilever NV)
-      'Dutch Cert',      // Dutch certificates
-      'Foreign Sh.',     // Foreign-listed ordinary shares
-      'Savings Share',   // Italian savings shares
-      'Stapled Security',// Stapled securities (AU/SG REIT-style)
-      'Unit',            // Trust / MLP units
-      'Ltd Part',        // Limited partnership units
-      'MLP',             // Master Limited Partnership
+      'ETP', // Exchange Traded Products (ETFs, tracker funds)
+      'ETN', // Exchange Traded Notes
+      'ADR', // American Depositary Receipt
+      'GDR', // Global Depositary Receipt
+      'Canadian DR', // Canadian depositary receipt
+      'SDR', // Swedish Depositary Receipt
+      'NVDR', // Non-Voting Depositary Receipt (Thailand)
+      'CDI', // CHESS Depositary Interest (Australia)
+      'Receipt', // Generic depositary receipt
+      'NY Reg Shrs', // NY-registered ordinary shares (e.g. ASML, Unilever NV)
+      'Dutch Cert', // Dutch certificates
+      'Foreign Sh.', // Foreign-listed ordinary shares
+      'Savings Share', // Italian savings shares
+      'Stapled Security', // Stapled securities (AU/SG REIT-style)
+      'Unit', // Trust / MLP units
+      'Ltd Part', // Limited partnership units
+      'MLP', // Master Limited Partnership
       'Royalty Trust',
       'Tracking Stock',
       'Closed-End Fund', // Trades like equity on exchange

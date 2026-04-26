@@ -11,4 +11,3 @@ export class BulkDeletePositionsDto {
   @IsString({ each: true })
   ids: string[];
 }
-

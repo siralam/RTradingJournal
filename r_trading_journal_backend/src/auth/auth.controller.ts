@@ -25,7 +25,10 @@ export class AuthController {
   constructor(private authService: AuthService) {}
 
   @Post('login')
-  @ApiOperation({ summary: 'User login', description: 'Authenticate user and return JWT token' })
+  @ApiOperation({
+    summary: 'User login',
+    description: 'Authenticate user and return JWT token',
+  })
   @ApiResponse({
     status: 200,
     description: 'Successfully authenticated',
@@ -51,7 +54,10 @@ export class AuthController {
   @Get('profile')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth('JWT-auth')
-  @ApiOperation({ summary: 'Get user profile', description: 'Get authenticated user profile information' })
+  @ApiOperation({
+    summary: 'Get user profile',
+    description: 'Get authenticated user profile information',
+  })
   @ApiResponse({
     status: 200,
     description: 'User profile retrieved successfully',

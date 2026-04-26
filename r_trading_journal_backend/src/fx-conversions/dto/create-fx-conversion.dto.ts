@@ -75,7 +75,8 @@ export class CreateFXConversionDto {
   tags: string[] = [];
 
   @ApiProperty({
-    description: 'ID of the recurring FX conversion that generated this (if applicable)',
+    description:
+      'ID of the recurring FX conversion that generated this (if applicable)',
     example: '507f1f77bcf86cd799439011',
     required: false,
   })
@@ -83,4 +84,3 @@ export class CreateFXConversionDto {
   @IsString()
   recurringFXConversionId?: string;
 }
-

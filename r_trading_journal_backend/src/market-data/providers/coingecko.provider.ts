@@ -190,13 +190,21 @@ export class CoinGeckoProvider {
    * Stored as 3-tuples [id, UPPERCASE_symbol, name] to rebuild both structures on load.
    */
   async ensureIdToSymbolMap(): Promise<void> {
-    if (this.mapLoadedAt > 0 && Date.now() - this.mapLoadedAt < COIN_DATA_TTL_MS) return;
+    if (
+      this.mapLoadedAt > 0 &&
+      Date.now() - this.mapLoadedAt < COIN_DATA_TTL_MS
+    )
+      return;
 
     const cached = await this.redis.get(COIN_DATA_REDIS_KEY);
     if (cached) {
       const tuples: [string, string, string][] = JSON.parse(cached);
       this.idToSymbol = new Map(tuples.map(([id, symbol]) => [id, symbol]));
-      this.coinList = tuples.map(([id, symbol, name]) => ({ id, symbol, name }));
+      this.coinList = tuples.map(([id, symbol, name]) => ({
+        id,
+        symbol,
+        name,
+      }));
       this.mapLoadedAt = Date.now();
       this.logger.debug(
         `Loaded CoinGecko coin data from Redis (${this.idToSymbol.size} entries)`,
@@ -236,7 +244,11 @@ export class CoinGeckoProvider {
       c.symbol.toUpperCase(),
       c.name,
     ]);
-    await this.redis.set(COIN_DATA_REDIS_KEY, JSON.stringify(tuples), COIN_DATA_TTL_SEC);
+    await this.redis.set(
+      COIN_DATA_REDIS_KEY,
+      JSON.stringify(tuples),
+      COIN_DATA_TTL_SEC,
+    );
 
     this.logger.log(
       `CoinGecko coin data built and cached (${coins.length} entries)`,
