@@ -130,14 +130,6 @@ r_trading_journal/          ← you are here (parent workspace)
 
 This section marks some TODO items here so that we won't forget in the future when trying to improve the codebase. The items should be sorted by priority: P1 (important, should be done before releasing to public), P2 (better do asap after releasing to public), P3 (nice to have).
 
-### P2 — Rename `units` → `quantity` end-to-end
-
-**Context**: The Prisma column `Transaction.units`, its parallel DTO fields, and the web domain type field all use `units`. The codebase handles stocks + crypto (not mutual funds), for which `quantity` is the more universal and self-documenting term. `units` has no domain justification here — the name is a legacy choice, not a deliberate finance convention.
-
-**Scope**: Prisma schema column rename + migration; backend DTOs (`CreateTransactionDto`, `UpdateTransactionDto`, `TransactionResponseDto`); service/repository code; Swagger / OpenAPI annotations; web `WireTransaction` + `Transaction` types in `src/types/index.ts`; `api/parsers.ts` wire<->domain mapping; all consumers (`calculations.ts`, transaction form components, table columns); i18n keys in `en.json` and `zh-TW.json` if any reference `units`; test fixtures and assertions. Ensure the wire format changes atomically — a single deploy that updates both backend and frontend at the cutover.
-
-**Suggested approach**: One PR per submodule + a root pointer bump. Backend PR first (Prisma migration + DTO rename with a temporary alias for the old field name for one release if needed for safety), then web PR consuming the new wire field. Or do both in a single session with a hard cutover if migration windows are flexible.
-
 ### P2 — Set up CI pipeline
 
 **Context**: Neither the backend nor the web repo has a CI pipeline configured. Vitest is now wired up on the web side (`npm test`) and the backend already has `npm test` via NestJS defaults, but nothing enforces them on push/PR. Type-checking (`tsc --noEmit`), linting, and build steps are likewise unverified in CI.
