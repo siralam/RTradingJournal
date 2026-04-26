@@ -60,7 +60,7 @@ export class TransactionsService {
       ticker: transaction.ticker,
       assetType: transaction.assetType,
       date: transaction.date.toISOString(),
-      units: transaction.units?.toString() ?? null,
+      quantity: transaction.quantity?.toString() ?? null,
       price: transaction.price?.toString() ?? null,
       fees: transaction.fees.toString(),
       amount: transaction.amount.toString(),
@@ -108,7 +108,7 @@ export class TransactionsService {
         ticker: createTransactionDto.ticker,
         assetType: createTransactionDto.assetType,
         date: new Date(createTransactionDto.date),
-        units: createTransactionDto.units ?? null,
+        quantity: createTransactionDto.quantity ?? null,
         price: createTransactionDto.price ?? null,
         fees: createTransactionDto.fees,
         amount: createTransactionDto.amount,
@@ -132,7 +132,7 @@ export class TransactionsService {
       ticker: transaction.ticker,
       assetType: transaction.assetType,
       date: transaction.date.toISOString(),
-      units: transaction.units?.toString() ?? null,
+      quantity: transaction.quantity?.toString() ?? null,
       price: transaction.price?.toString() ?? null,
       fees: transaction.fees.toString(),
       amount: transaction.amount.toString(),
@@ -194,8 +194,8 @@ export class TransactionsService {
     if (updateTransactionDto.date !== undefined) {
       updateData.date = new Date(updateTransactionDto.date);
     }
-    if (updateTransactionDto.units !== undefined) {
-      updateData.units = updateTransactionDto.units;
+    if (updateTransactionDto.quantity !== undefined) {
+      updateData.quantity = updateTransactionDto.quantity;
     }
     if (updateTransactionDto.price !== undefined) {
       updateData.price = updateTransactionDto.price;
@@ -231,7 +231,7 @@ export class TransactionsService {
       ticker: updatedTransaction.ticker,
       assetType: updatedTransaction.assetType,
       date: updatedTransaction.date.toISOString(),
-      units: updatedTransaction.units?.toString() ?? null,
+      quantity: updatedTransaction.quantity?.toString() ?? null,
       price: updatedTransaction.price?.toString() ?? null,
       fees: updatedTransaction.fees.toString(),
       amount: updatedTransaction.amount.toString(),

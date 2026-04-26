@@ -83,7 +83,7 @@ model Transaction {
   ticker      String
   assetType   String
   date        DateTime
-  units       Decimal?
+  quantity    Decimal?
   price       Decimal?
   fees        Decimal
   amount      Decimal

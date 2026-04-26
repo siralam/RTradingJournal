@@ -52,17 +52,17 @@ export class CreateTransactionDto {
   date: string;
 
   @ApiProperty({
-    description: 'Number of units/shares traded (decimal string)',
+    description: 'Quantity of shares/units traded (decimal string)',
     type: String,
     example: '10',
     required: false,
   })
   @IsOptional()
   @IsDecimalString()
-  units?: string;
+  quantity?: string;
 
   @ApiProperty({
-    description: 'Price per unit/share (decimal string)',
+    description: 'Price per share/unit (decimal string)',
     type: String,
     example: '150.5',
     required: false,

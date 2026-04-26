@@ -145,7 +145,7 @@ TRANSACTION_DATA="{
   \"ticker\": \"AAPL\",
   \"assetType\": \"STOCK\",
   \"date\": \"2024-01-15T10:30:00Z\",
-  \"units\": 10,
+  \"quantity\": 10,
   \"price\": 150.50,
   \"fees\": 1.99,
   \"amount\": 0,
