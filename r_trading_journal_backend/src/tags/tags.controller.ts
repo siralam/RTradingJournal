@@ -86,7 +86,10 @@ export class TagsController {
     status: 401,
     description: 'Unauthorized - Invalid or missing token',
   })
-  async create(@Request() req: AuthenticatedRequest, @Body() createTagDto: CreateTagDto) {
+  async create(
+    @Request() req: AuthenticatedRequest,
+    @Body() createTagDto: CreateTagDto,
+  ) {
     const userId = req.user.id;
     return this.tagsService.create(userId, createTagDto);
   }
@@ -148,7 +151,10 @@ export class TagsController {
     status: 404,
     description: 'Tag not found',
   })
-  async delete(@Request() req: AuthenticatedRequest, @Param('id') id: string): Promise<void> {
+  async delete(
+    @Request() req: AuthenticatedRequest,
+    @Param('id') id: string,
+  ): Promise<void> {
     const userId = req.user.id;
     return this.tagsService.delete(id, userId);
   }

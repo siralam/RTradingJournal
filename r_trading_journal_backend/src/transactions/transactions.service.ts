@@ -3,6 +3,7 @@ import {
   NotFoundException,
   BadRequestException,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   CreateTransactionDto,
@@ -184,7 +185,7 @@ export class TransactionsService {
     }
 
     // Build update data
-    const updateData: any = {};
+    const updateData: Prisma.TransactionUpdateInput = {};
 
     if (updateTransactionDto.type !== undefined) {
       updateData.type = updateTransactionDto.type;
@@ -217,7 +218,9 @@ export class TransactionsService {
       updateData.tags = updateTransactionDto.tags;
     }
     if (updateTransactionDto.positionId !== undefined) {
-      updateData.positionId = updateTransactionDto.positionId;
+      updateData.position = {
+        connect: { id: updateTransactionDto.positionId },
+      };
     }
 
     // Update transaction

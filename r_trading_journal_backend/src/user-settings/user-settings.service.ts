@@ -1,4 +1,5 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { UpdateUserSettingsDto, UserSettingsResponseDto } from './dto';
 
@@ -57,7 +58,7 @@ export class UserSettingsService {
       });
     } else {
       // Update existing settings
-      const updateData: any = {};
+      const updateData: Prisma.UserSettingsUpdateInput = {};
 
       if (updateDto.currency !== undefined) {
         updateData.currency = updateDto.currency;

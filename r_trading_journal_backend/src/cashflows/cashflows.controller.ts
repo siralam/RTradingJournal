@@ -159,7 +159,10 @@ export class CashflowsController {
     status: 404,
     description: 'Cashflow not found',
   })
-  async delete(@Request() req: AuthenticatedRequest, @Param('id') id: string): Promise<void> {
+  async delete(
+    @Request() req: AuthenticatedRequest,
+    @Param('id') id: string,
+  ): Promise<void> {
     const userId = req.user.id;
     return this.cashflowsService.delete(id, userId);
   }

@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateTagDto } from './dto/create-tag.dto';
 import { UpdateTagDto } from './dto/update-tag.dto';
@@ -55,7 +56,7 @@ export class TagsService {
     }
 
     // Build update data
-    const updateData: any = {};
+    const updateData: Prisma.TagUpdateInput = {};
 
     if (updateTagDto.name !== undefined) {
       updateData.name = updateTagDto.name;

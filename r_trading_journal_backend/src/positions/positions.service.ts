@@ -6,8 +6,10 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import {
+  AssetType,
   CreatePositionDto,
   UpdatePositionDto,
   PaginatedPositionsDto,
@@ -107,7 +109,7 @@ export class PositionsService {
     // STOCK positions require both exchangeId and finnhubSymbolId (resolved by the symbol-search
     // flow); CRYPTO positions must not supply them.
     let resolvedExchangeName: string | null = null;
-    if (createPositionDto.assetType === 'STOCK') {
+    if (createPositionDto.assetType === AssetType.STOCK) {
       if (!createPositionDto.exchangeId || !createPositionDto.finnhubSymbolId) {
         throw new BadRequestException({
           errorCode: 'MISSING_EXCHANGE_RESOLUTION',
@@ -136,7 +138,7 @@ export class PositionsService {
       });
     }
 
-    if (createPositionDto.assetType === 'STOCK') {
+    if (createPositionDto.assetType === AssetType.STOCK) {
       try {
         const outcome = await this.stockRefresh.primeCacheIfMissing(
           createPositionDto.ticker,
@@ -278,7 +280,7 @@ export class PositionsService {
     }
 
     // Build update data — only mutable fields; ticker/assetType/exchange/currency are immutable
-    const updateData: any = {};
+    const updateData: Prisma.PositionUpdateInput = {};
 
     if (updatePositionDto.entryDate !== undefined) {
       updateData.entryDate = new Date(updatePositionDto.entryDate);

@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateFXConversionDto } from './dto/create-fx-conversion.dto';
 import { UpdateFXConversionDto } from './dto/update-fx-conversion.dto';
@@ -163,7 +164,7 @@ export class FxConversionsService {
     }
 
     // Build update data
-    const updateData: any = {};
+    const updateData: Prisma.FXConversionUpdateInput = {};
 
     if (updateDto.date !== undefined) {
       updateData.date = new Date(updateDto.date);

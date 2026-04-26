@@ -32,7 +32,9 @@ export class UserSettingsController {
     status: 401,
     description: 'Unauthorized - Invalid or missing token',
   })
-  async getSettings(@Request() req: AuthenticatedRequest): Promise<UserSettingsResponseDto> {
+  async getSettings(
+    @Request() req: AuthenticatedRequest,
+  ): Promise<UserSettingsResponseDto> {
     const userId = req.user.id;
     return this.userSettingsService.getSettings(userId);
   }

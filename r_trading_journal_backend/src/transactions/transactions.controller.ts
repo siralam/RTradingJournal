@@ -160,7 +160,10 @@ export class TransactionsController {
     status: 404,
     description: 'Transaction not found',
   })
-  async delete(@Request() req: AuthenticatedRequest, @Param('id') id: string): Promise<void> {
+  async delete(
+    @Request() req: AuthenticatedRequest,
+    @Param('id') id: string,
+  ): Promise<void> {
     const userId = req.user.id;
     return this.transactionsService.delete(id, userId);
   }

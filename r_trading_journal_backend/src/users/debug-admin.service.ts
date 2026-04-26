@@ -69,9 +69,10 @@ export class DebugAdminService implements OnModuleInit {
         `✅ Debug admin account created successfully: ${adminEmail} / ${adminPassword}`,
       );
     } catch (error) {
+      const err = error as Error;
       this.logger.error(
-        `Failed to create debug admin account: ${error.message}`,
-        error.stack,
+        `Failed to create debug admin account: ${err.message}`,
+        err.stack,
       );
     }
   }

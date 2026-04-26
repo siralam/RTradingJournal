@@ -97,7 +97,10 @@ export class FxConversionsController {
     status: 401,
     description: 'Unauthorized - Invalid or missing token',
   })
-  async create(@Request() req: AuthenticatedRequest, @Body() createDto: CreateFXConversionDto) {
+  async create(
+    @Request() req: AuthenticatedRequest,
+    @Body() createDto: CreateFXConversionDto,
+  ) {
     const userId = req.user.id;
     return this.fxConversionsService.create(userId, createDto);
   }
@@ -150,7 +153,10 @@ export class FxConversionsController {
     status: 404,
     description: 'FX conversion not found',
   })
-  async delete(@Request() req: AuthenticatedRequest, @Param('id') id: string): Promise<void> {
+  async delete(
+    @Request() req: AuthenticatedRequest,
+    @Param('id') id: string,
+  ): Promise<void> {
     const userId = req.user.id;
     return this.fxConversionsService.delete(id, userId);
   }

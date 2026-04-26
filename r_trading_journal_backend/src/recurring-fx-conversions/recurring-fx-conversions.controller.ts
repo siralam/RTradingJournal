@@ -124,7 +124,10 @@ export class RecurringFxConversionsController {
     status: 404,
     description: 'Recurring FX conversion not found',
   })
-  async delete(@Request() req: AuthenticatedRequest, @Param('id') id: string): Promise<void> {
+  async delete(
+    @Request() req: AuthenticatedRequest,
+    @Param('id') id: string,
+  ): Promise<void> {
     const userId = req.user.id;
     return this.recurringFxConversionsService.delete(id, userId);
   }
@@ -153,7 +156,9 @@ export class RecurringFxConversionsController {
     status: 401,
     description: 'Unauthorized - Invalid or missing token',
   })
-  async regenerate(@Request() req: AuthenticatedRequest): Promise<{ generated: number }> {
+  async regenerate(
+    @Request() req: AuthenticatedRequest,
+  ): Promise<{ generated: number }> {
     const userId = req.user.id;
     return this.recurringFxConversionsService.regenerate(userId);
   }

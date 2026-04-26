@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   CreateCashflowDto,
@@ -130,7 +131,7 @@ export class CashflowsService {
     }
 
     // Build update data
-    const updateData: any = {};
+    const updateData: Prisma.CashflowUpdateInput = {};
 
     if (updateCashflowDto.type !== undefined) {
       updateData.type = updateCashflowDto.type;

@@ -36,7 +36,7 @@ export class RedisService implements OnModuleDestroy {
 
     this.client
       .connect()
-      .catch((err) =>
+      .catch((err: Error) =>
         this.logger.error('Failed to connect to Redis:', err.message),
       );
   }

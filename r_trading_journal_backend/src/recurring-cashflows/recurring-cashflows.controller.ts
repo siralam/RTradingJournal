@@ -49,7 +49,9 @@ export class RecurringCashflowsController {
     status: 401,
     description: 'Unauthorized - Invalid or missing token',
   })
-  async findAll(@Request() req: AuthenticatedRequest): Promise<RecurringCashflowResponseDto[]> {
+  async findAll(
+    @Request() req: AuthenticatedRequest,
+  ): Promise<RecurringCashflowResponseDto[]> {
     const userId = req.user.id;
     return this.recurringCashflowsService.findAll(userId);
   }
@@ -129,7 +131,10 @@ export class RecurringCashflowsController {
     status: 404,
     description: 'Recurring cashflow not found',
   })
-  async delete(@Request() req: AuthenticatedRequest, @Param('id') id: string): Promise<void> {
+  async delete(
+    @Request() req: AuthenticatedRequest,
+    @Param('id') id: string,
+  ): Promise<void> {
     const userId = req.user.id;
     return this.recurringCashflowsService.delete(id, userId);
   }
@@ -158,7 +163,9 @@ export class RecurringCashflowsController {
     status: 401,
     description: 'Unauthorized - Invalid or missing token',
   })
-  async regenerate(@Request() req: AuthenticatedRequest): Promise<{ generated: number }> {
+  async regenerate(
+    @Request() req: AuthenticatedRequest,
+  ): Promise<{ generated: number }> {
     const userId = req.user.id;
     return this.recurringCashflowsService.regenerate(userId);
   }

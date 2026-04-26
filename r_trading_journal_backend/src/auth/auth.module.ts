@@ -14,11 +14,11 @@ import { UsersModule } from '../users/users.module';
     JwtModule.registerAsync({
       imports: [ConfigModule],
       useFactory: (configService: ConfigService) => {
-        const expiresIn = configService.get<string>('JWT_EXPIRATION') || '7d';
+        const expiresIn = configService.get<string>('JWT_EXPIRATION') ?? '7d';
         return {
-          secret: configService.get<string>('JWT_SECRET') || 'default-secret',
+          secret: configService.get<string>('JWT_SECRET') ?? 'default-secret',
           signOptions: {
-            expiresIn: expiresIn as any,
+            expiresIn: expiresIn as `${number}${'s' | 'm' | 'h' | 'd'}`,
           },
         };
       },
