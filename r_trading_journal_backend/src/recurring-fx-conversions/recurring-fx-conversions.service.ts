@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma, RecurringFXConversion } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateRecurringFXConversionDto } from './dto/create-recurring-fx-conversion.dto';
 import { UpdateRecurringFXConversionDto } from './dto/update-recurring-fx-conversion.dto';
@@ -96,7 +97,7 @@ export class RecurringFxConversionsService {
     }
 
     // Build update data
-    const updateData: any = {};
+    const updateData: Prisma.RecurringFXConversionUpdateInput = {};
 
     if (updateDto.fromCurrency !== undefined) {
       updateData.fromCurrency = updateDto.fromCurrency;
@@ -201,14 +202,14 @@ export class RecurringFxConversionsService {
   }
 
   private async generateFXConversionsForRecurring(
-    recurringFXConversion: any,
+    recurringFXConversion: RecurringFXConversion,
     upToDate: Date,
   ): Promise<number> {
     const startDate = recurringFXConversion.lastGeneratedDate
       ? new Date(recurringFXConversion.lastGeneratedDate)
       : new Date(recurringFXConversion.startDate);
 
-    const fxConversionsToCreate: any[] = [];
+    const fxConversionsToCreate: Prisma.FXConversionCreateManyInput[] = [];
     let currentDate = this.getNextOccurrence(startDate, recurringFXConversion);
     let count = 0;
 
@@ -260,7 +261,7 @@ export class RecurringFxConversionsService {
 
   private getNextOccurrence(
     currentDate: Date,
-    recurringFXConversion: any,
+    recurringFXConversion: RecurringFXConversion,
   ): Date {
     const next = new Date(currentDate);
 
@@ -283,7 +284,7 @@ export class RecurringFxConversionsService {
   }
 
   private shouldStopGenerating(
-    recurringFXConversion: any,
+    recurringFXConversion: RecurringFXConversion,
     currentDate: Date,
     count: number,
   ): boolean {
@@ -291,10 +292,10 @@ export class RecurringFxConversionsService {
       case 'NEVER':
         return false;
       case 'AFTER_COUNT':
-        return count >= (recurringFXConversion.endCount || 0);
+        return count >= (recurringFXConversion.endCount ?? 0);
       case 'ON_DATE':
         return (
-          recurringFXConversion.endDate &&
+          recurringFXConversion.endDate !== null &&
           currentDate > new Date(recurringFXConversion.endDate)
         );
       default:
@@ -302,7 +303,9 @@ export class RecurringFxConversionsService {
     }
   }
 
-  private mapToResponseDto(rfc: any): RecurringFXConversionResponseDto {
+  private mapToResponseDto(
+    rfc: RecurringFXConversion,
+  ): RecurringFXConversionResponseDto {
     return {
       id: rfc.id,
       userId: rfc.userId,

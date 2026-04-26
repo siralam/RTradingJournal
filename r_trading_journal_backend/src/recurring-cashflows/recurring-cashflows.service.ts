@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma, RecurringCashflow } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   CreateRecurringCashflowDto,
@@ -98,7 +99,7 @@ export class RecurringCashflowsService {
     }
 
     // Build update data
-    const updateData: any = {};
+    const updateData: Prisma.RecurringCashflowUpdateInput = {};
 
     if (updateDto.type !== undefined) {
       updateData.type = updateDto.type;
@@ -187,9 +188,11 @@ export class RecurringCashflowsService {
     return { generated: totalGenerated };
   }
 
-  private async backfillCashflows(recurringCashflow: any): Promise<void> {
+  private async backfillCashflows(
+    recurringCashflow: RecurringCashflow,
+  ): Promise<void> {
     const now = new Date();
-    const cashflowsToCreate: any[] = [];
+    const cashflowsToCreate: Prisma.CashflowCreateManyInput[] = [];
     let currentDate = new Date(recurringCashflow.startDate);
     let count = 0;
 
@@ -225,14 +228,14 @@ export class RecurringCashflowsService {
   }
 
   private async generateCashflowsForRecurring(
-    recurringCashflow: any,
+    recurringCashflow: RecurringCashflow,
     upToDate: Date,
   ): Promise<number> {
     const startDate = recurringCashflow.lastGeneratedDate
       ? new Date(recurringCashflow.lastGeneratedDate)
       : new Date(recurringCashflow.startDate);
 
-    const cashflowsToCreate: any[] = [];
+    const cashflowsToCreate: Prisma.CashflowCreateManyInput[] = [];
     let currentDate = this.getNextOccurrence(startDate, recurringCashflow);
 
     // For AFTER_COUNT, seed count with cashflows already generated so the
@@ -285,7 +288,10 @@ export class RecurringCashflowsService {
     return cashflowsToCreate.length;
   }
 
-  private getNextOccurrence(currentDate: Date, recurringCashflow: any): Date {
+  private getNextOccurrence(
+    currentDate: Date,
+    recurringCashflow: RecurringCashflow,
+  ): Date {
     const next = new Date(currentDate);
 
     switch (recurringCashflow.frequency) {
@@ -307,7 +313,7 @@ export class RecurringCashflowsService {
   }
 
   private shouldStopGenerating(
-    recurringCashflow: any,
+    recurringCashflow: RecurringCashflow,
     currentDate: Date,
     count: number,
   ): boolean {
@@ -315,10 +321,10 @@ export class RecurringCashflowsService {
       case 'NEVER':
         return false;
       case 'AFTER_COUNT':
-        return count >= (recurringCashflow.endCount || 0);
+        return count >= (recurringCashflow.endCount ?? 0);
       case 'ON_DATE':
         return (
-          recurringCashflow.endDate &&
+          recurringCashflow.endDate !== null &&
           currentDate > new Date(recurringCashflow.endDate)
         );
       default:
@@ -327,7 +333,7 @@ export class RecurringCashflowsService {
   }
 
   private mapToResponseDto(
-    rc: any,
+    rc: RecurringCashflow,
     generatedCount = 0,
   ): RecurringCashflowResponseDto {
     const remainingCount =
