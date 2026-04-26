@@ -71,7 +71,7 @@ export class CoinGeckoProvider {
       throw new Error(`CoinGecko API error: ${response.status}`);
     }
 
-    const data: SimplePriceResponse = await response.json();
+    const data = (await response.json()) as SimplePriceResponse;
     const prices: Record<string, number> = {};
 
     for (const [coinId, priceData] of Object.entries(data)) {
@@ -115,7 +115,7 @@ export class CoinGeckoProvider {
       throw new Error(`CoinGecko API error: ${response.status}`);
     }
 
-    const data: SimplePriceResponse = await response.json();
+    const data = (await response.json()) as SimplePriceResponse;
     const prices: Record<string, number> = {};
 
     for (const [responseKey, priceData] of Object.entries(data)) {
@@ -156,7 +156,7 @@ export class CoinGeckoProvider {
       throw new Error(`CoinGecko API error: ${response.status}`);
     }
 
-    const data: SimplePriceResponse = await response.json();
+    const data = (await response.json()) as SimplePriceResponse;
     const entries = Object.entries(data);
 
     if (entries.length === 0) {
@@ -198,7 +198,7 @@ export class CoinGeckoProvider {
 
     const cached = await this.redis.get(COIN_DATA_REDIS_KEY);
     if (cached) {
-      const tuples: [string, string, string][] = JSON.parse(cached);
+      const tuples = JSON.parse(cached) as [string, string, string][];
       this.idToSymbol = new Map(tuples.map(([id, symbol]) => [id, symbol]));
       this.coinList = tuples.map(([id, symbol, name]) => ({
         id,
@@ -227,7 +227,7 @@ export class CoinGeckoProvider {
       throw new Error(`CoinGecko /coins/list error: ${response.status}`);
     }
 
-    const coins: CoinListEntry[] = await response.json();
+    const coins = (await response.json()) as CoinListEntry[];
 
     const map = new Map<string, string>();
     for (const coin of coins) {

@@ -80,7 +80,7 @@ export class FinnhubProvider implements MarketDataProvider {
       throw new Error(`Finnhub API error: ${response.status}`);
     }
 
-    const data: FinnhubQuoteResponse = await response.json();
+    const data = (await response.json()) as FinnhubQuoteResponse;
 
     if (data.c === 0 && data.h === 0 && data.l === 0 && data.o === 0) {
       this.logger.warn(`Invalid stock symbol detected: ${ticker}`);
@@ -118,7 +118,7 @@ export class FinnhubProvider implements MarketDataProvider {
         throw new Error(`Finnhub API error: ${response.status}`);
       }
 
-      const data: FinnhubProfileResponse = await response.json();
+      const data = (await response.json()) as FinnhubProfileResponse;
 
       return {
         ticker,
@@ -200,7 +200,7 @@ export class FinnhubProvider implements MarketDataProvider {
       throw new Error(`Finnhub API error: ${response.status}`);
     }
 
-    const data: FinnhubCandleResponse = await response.json();
+    const data = (await response.json()) as FinnhubCandleResponse;
 
     if (
       data.s !== 'ok' ||

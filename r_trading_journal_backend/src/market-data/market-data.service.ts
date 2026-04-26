@@ -25,13 +25,47 @@ interface CacheEntry<T> {
   expiresAt: number;
 }
 
+interface CachedStockPrice {
+  ticker: string;
+  open?: number;
+  high?: number;
+  low?: number;
+  price?: number;
+  volume?: number;
+  latestTradingDay?: string;
+  previousClose?: number;
+  change?: number;
+  changePercent?: number;
+}
+
+interface CachedCryptoPrice {
+  ticker: string;
+  price?: number;
+  updatedAt?: string;
+}
+
+interface CachedBatchPrice {
+  price?: number;
+}
+
+interface CachedSymbolInfo {
+  exchange: string;
+  currency: string;
+}
+
+interface ExchangeRateApiResponse {
+  result?: string;
+  base_code?: string;
+  rates?: Record<string, number>;
+}
+
 const REDIS_PRICE_PREFIX = 'price:';
 
 @Injectable()
 export class MarketDataService {
   private readonly logger = new Logger(MarketDataService.name);
   private readonly BENCHMARK_CACHE_TTL = 3600000; // 1 hour
-  private benchmarkCache = new Map<string, CacheEntry<any>>();
+  private benchmarkCache = new Map<string, CacheEntry<unknown>>();
 
   private static readonly SYMBOL_INFO_REDIS_PREFIX = 'symbol_info:';
   private static readonly SYMBOL_INFO_TTL = 30 * 24 * 60 * 60; // 30 days
@@ -58,7 +92,7 @@ export class MarketDataService {
 
     if (cached) {
       this.logger.debug(`Redis hit for stock ${ticker}`);
-      const data = JSON.parse(cached);
+      const data = JSON.parse(cached) as CachedStockPrice;
       return {
         ticker: data.ticker,
         assetType: 'STOCK',
@@ -107,7 +141,7 @@ export class MarketDataService {
 
     if (cached) {
       this.logger.debug(`Redis hit for crypto ${ticker}`);
-      const data = JSON.parse(cached);
+      const data = JSON.parse(cached) as CachedCryptoPrice;
       return {
         ticker: data.ticker,
         assetType: 'CRYPTO',
@@ -193,7 +227,7 @@ export class MarketDataService {
       try {
         const cached = await this.redisService.get(redisKey);
         if (cached) {
-          const data = JSON.parse(cached);
+          const data = JSON.parse(cached) as CachedBatchPrice;
           if (data.price != null) {
             prices[entry.ticker] = data.price;
           } else {
@@ -227,7 +261,7 @@ export class MarketDataService {
           try {
             const cached = await this.redisService.get(redisKey);
             if (cached) {
-              const data = JSON.parse(cached);
+              const data = JSON.parse(cached) as CachedBatchPrice;
               if (data.price != null) {
                 prices[entry.ticker] = data.price;
               } else {
@@ -352,7 +386,10 @@ export class MarketDataService {
     const cached = await this.redisService.get(redisKey);
     if (cached) {
       this.logger.debug(`Redis cache hit for symbol info: ${upperTicker}`);
-      return { ticker: upperTicker, ...JSON.parse(cached) };
+      return {
+        ticker: upperTicker,
+        ...(JSON.parse(cached) as CachedSymbolInfo),
+      };
     }
 
     const info = await this.finnhub.getSymbolInfo(upperTicker);
@@ -390,7 +427,7 @@ export class MarketDataService {
     const cached = await this.redisService.get(redisKey);
     if (cached) {
       this.logger.debug(`Redis cache hit for FX rates: ${upperBase}`);
-      return JSON.parse(cached);
+      return JSON.parse(cached) as FXRateResponseDto;
     }
 
     const url = `https://open.er-api.com/v6/latest/${upperBase}`;
@@ -402,7 +439,7 @@ export class MarketDataService {
       );
     }
 
-    const data = await response.json();
+    const data = (await response.json()) as ExchangeRateApiResponse;
 
     if (data.result !== 'success' || !data.rates) {
       throw new Error(
@@ -412,8 +449,7 @@ export class MarketDataService {
 
     const invertedRates: Record<string, number> = {};
     for (const [currency, rate] of Object.entries(data.rates)) {
-      const numRate = rate as number;
-      invertedRates[currency] = numRate === 0 ? 0 : 1 / numRate;
+      invertedRates[currency] = rate === 0 ? 0 : 1 / rate;
     }
     invertedRates[upperBase] = 1;
 
@@ -441,7 +477,7 @@ export class MarketDataService {
       this.benchmarkCache.delete(key);
       return null;
     }
-    return entry.data;
+    return entry.data as T;
   }
 
   private setBenchmarkCache<T>(key: string, data: T, ttlMs: number): void {
@@ -465,7 +501,7 @@ export class MarketDataService {
     const cached = await this.redisService.get(redisKey);
     if (cached) {
       this.logger.debug(`Redis hit for stock search: ${normalized}`);
-      return JSON.parse(cached);
+      return JSON.parse(cached) as StockSymbolSearchResponseDto;
     }
 
     if (!this.rateLimiter.tryConsume()) {
