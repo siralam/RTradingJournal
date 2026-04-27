@@ -145,14 +145,6 @@ This section marks some TODO items here so that we won't forget in the future wh
 
 When an item is done, please remove it from this list.
 
-### P2 — On-demand Finnhub calls in MarketDataService bypass the shared rate-limit budget
-
-**Files**: `r_trading_journal_backend/src/market-data/market-data.service.ts` — `getStockTickerData()`; `providers/finnhub.provider.ts` — `getSymbolInfo()`
-
-**Problem**: `MarketDataService.getStockTickerData()` falls back to a live Finnhub call on a Redis miss. These calls are not deducted from `FinnhubRateLimiterService`'s 58-calls/min sliding window budget, so under load they can push total Finnhub usage past the 60/min hard limit and trigger 429 responses.
-
-**Current state**: `FinnhubRateLimiterService` (`src/market-data/finnhub-rate-limiter.service.ts`) already exists and is injected into `StockRefreshService`. It just needs to also be injected into `MarketDataService` and `tryConsume()` called before the fallback Finnhub call in `getStockTickerData()`. If the token is unavailable, throw a `ServiceUnavailableException` rather than proceeding unthrottled.
-
 ### P2 — Auto-derive `Wire*` types from domain types in `src/utils/api/parsers.ts`
 
 **File**: `r_trading_journal_web/src/utils/api/parsers.ts`
