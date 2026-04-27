@@ -10,7 +10,7 @@ import type { MarketDataProvider } from './providers/market-data-provider.interf
 
 interface StockEntry {
   ticker: string;
-  finnhubSymbolId?: string | null;
+  canonicalSymbol?: string | null;
 }
 
 const MAX_CONCURRENT_REFRESHES = 5;
@@ -79,7 +79,7 @@ export class StockRefreshService implements OnModuleInit {
 
       while (this.queue.length > 0) {
         const entry = this.queue[0];
-        const usesFinnhub = this.shouldUseFinnhub(entry.finnhubSymbolId);
+        const usesFinnhub = this.shouldUseFinnhub(entry.canonicalSymbol);
 
         if (usesFinnhub) {
           if (!this.finnhub.isConfigured) {
@@ -161,14 +161,14 @@ export class StockRefreshService implements OnModuleInit {
    */
   async primeCacheIfMissing(
     ticker: string,
-    finnhubSymbolId?: string | null,
+    canonicalSymbol?: string | null,
   ): Promise<PrimeCacheOutcome> {
     const redisKey = `${REDIS_PREFIX}STOCK:${ticker}`;
     if (await this.redis.get(redisKey)) {
       return 'ALREADY_CACHED';
     }
 
-    const usesFinnhub = this.shouldUseFinnhub(finnhubSymbolId);
+    const usesFinnhub = this.shouldUseFinnhub(canonicalSymbol);
 
     if (usesFinnhub) {
       if (!this.finnhub.isConfigured) {
@@ -186,7 +186,7 @@ export class StockRefreshService implements OnModuleInit {
     }
 
     try {
-      await this.fetchAndCache({ ticker, finnhubSymbolId });
+      await this.fetchAndCache({ ticker, canonicalSymbol });
       return 'CACHED';
     } catch (error) {
       if (error instanceof InvalidStockSymbolError) {
@@ -204,19 +204,19 @@ export class StockRefreshService implements OnModuleInit {
 
   private async rebuildQueue(): Promise<void> {
     // Pull all stock positions and dedupe by ticker; prefer any row that has a
-    // resolved finnhubSymbolId (legacy rows without one fall back to ticker).
+    // resolved canonicalSymbol (legacy rows without one fall back to ticker).
     const positions = await this.prisma.position.findMany({
       where: { assetType: 'STOCK' },
-      select: { ticker: true, finnhubSymbolId: true },
+      select: { ticker: true, canonicalSymbol: true },
     });
 
     const byTicker = new Map<string, StockEntry>();
     for (const pos of positions) {
       const existing = byTicker.get(pos.ticker);
-      if (!existing || (!existing.finnhubSymbolId && pos.finnhubSymbolId)) {
+      if (!existing || (!existing.canonicalSymbol && pos.canonicalSymbol)) {
         byTicker.set(pos.ticker, {
           ticker: pos.ticker,
-          finnhubSymbolId: pos.finnhubSymbolId,
+          canonicalSymbol: pos.canonicalSymbol,
         });
       }
     }
@@ -232,9 +232,9 @@ export class StockRefreshService implements OnModuleInit {
 
   private async fetchAndCache(entry: StockEntry): Promise<void> {
     const redisKey = `${REDIS_PREFIX}STOCK:${entry.ticker}`;
-    const querySymbol = entry.finnhubSymbolId ?? entry.ticker;
+    const querySymbol = entry.canonicalSymbol ?? entry.ticker;
     const provider: MarketDataProvider = this.shouldUseFinnhub(
-      entry.finnhubSymbolId,
+      entry.canonicalSymbol,
     )
       ? this.finnhub
       : this.yahoo;
@@ -262,11 +262,11 @@ export class StockRefreshService implements OnModuleInit {
    * and goes through Yahoo. Finnhub's free plan returns 403 on non-US quotes,
    * which is why the split exists.
    *
-   * If finnhubSymbolId is null/undefined we conservatively assume US/Finnhub —
+   * If canonicalSymbol is null/undefined we conservatively assume US/Finnhub —
    * legacy positions predate the symbol-resolution flow and are mostly US.
    */
-  private shouldUseFinnhub(finnhubSymbolId?: string | null): boolean {
-    if (!finnhubSymbolId) return true;
-    return !finnhubSymbolId.includes('.');
+  private shouldUseFinnhub(canonicalSymbol?: string | null): boolean {
+    if (!canonicalSymbol) return true;
+    return !canonicalSymbol.includes('.');
   }
 }

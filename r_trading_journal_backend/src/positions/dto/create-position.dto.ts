@@ -41,13 +41,13 @@ export class CreatePositionDto {
 
   @ApiProperty({
     description:
-      'The exact Finnhub symbol used to query prices, e.g. "AAPL", "AAPL.MX", "2330.TW". Required for STOCK; must be omitted for CRYPTO.',
+      'Canonical exchange-qualified symbol used to look up market data, e.g. "AAPL", "AAPL.MX", "2330.TW". Required for STOCK; must be omitted for CRYPTO.',
     example: 'AAPL',
     required: false,
   })
   @IsOptional()
   @IsString()
-  finnhubSymbolId?: string;
+  canonicalSymbol?: string;
 
   @ApiProperty({
     description: 'Currency the asset is denominated in',

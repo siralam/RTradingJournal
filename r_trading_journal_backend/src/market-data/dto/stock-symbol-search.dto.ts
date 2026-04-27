@@ -4,8 +4,12 @@ export class StockSymbolSearchExchangeDto {
   @ApiProperty({ example: 'cl1abcd2e0000xyz' })
   id!: string;
 
-  @ApiProperty({ example: 'MX' })
-  finnhubExchangeId!: string;
+  @ApiProperty({
+    example: 'MX',
+    description:
+      'Provider-agnostic exchange code (the suffix used in canonical symbols, e.g. "MX" → "AAPL.MX").',
+  })
+  exchangeCode!: string;
 
   @ApiProperty({ example: 'Mexican Stock Exchange' })
   name!: string;
@@ -17,9 +21,10 @@ export class StockSymbolSearchExchangeDto {
 export class StockSymbolSearchMatchDto {
   @ApiProperty({
     example: 'AAPL.MX',
-    description: 'The Finnhub query symbol to use when fetching prices',
+    description:
+      'Canonical exchange-qualified symbol used to look up market data.',
   })
-  finnhubSymbolId!: string;
+  canonicalSymbol!: string;
 
   @ApiProperty({
     example: 'AAPL.MX',

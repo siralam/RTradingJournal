@@ -1,11 +1,13 @@
 /**
  * Static seed for the Exchange table.
  *
- * Source: Finnhub's published exchange-codes documentation
+ * Source: originally Finnhub's published exchange-codes documentation
  * (https://docs.finnhub.io/docs/api/stock-symbols). Finnhub does NOT expose
- * this list as a JSON API endpoint, so we maintain it in code.
+ * this list as a JSON API endpoint, so we maintain it in code. The codes
+ * happen to also work as Yahoo Finance suffixes, so the same value is used
+ * regardless of which provider currently serves a given exchange.
  *
- * `finnhubExchangeId` is the suffix used in Finnhub symbol IDs:
+ * `exchangeCode` is the suffix used in canonical symbols:
  *   - "" / "US" → no suffix (e.g. AAPL)
  *   - "MX"      → AAPL.MX
  *   - "TW"      → 2330.TW
@@ -17,141 +19,141 @@
  */
 
 export interface ExchangeSeedRecord {
-  finnhubExchangeId: string;
+  exchangeCode: string;
   name: string;
   currency: string;
 }
 
 export const EXCHANGE_SEED: ExchangeSeedRecord[] = [
   {
-    finnhubExchangeId: 'US',
+    exchangeCode: 'US',
     name: 'US Exchanges (NYSE / NASDAQ / AMEX)',
     currency: 'USD',
   },
-  { finnhubExchangeId: 'AS', name: 'Euronext Amsterdam', currency: 'EUR' },
-  { finnhubExchangeId: 'AT', name: 'Athens Stock Exchange', currency: 'EUR' },
+  { exchangeCode: 'AS', name: 'Euronext Amsterdam', currency: 'EUR' },
+  { exchangeCode: 'AT', name: 'Athens Stock Exchange', currency: 'EUR' },
   {
-    finnhubExchangeId: 'AX',
+    exchangeCode: 'AX',
     name: 'Australian Securities Exchange',
     currency: 'AUD',
   },
   {
-    finnhubExchangeId: 'BA',
+    exchangeCode: 'BA',
     name: 'Buenos Aires Stock Exchange',
     currency: 'ARS',
   },
-  { finnhubExchangeId: 'BC', name: 'Bolsa de Barcelona', currency: 'EUR' },
-  { finnhubExchangeId: 'BD', name: 'Budapest Stock Exchange', currency: 'HUF' },
-  { finnhubExchangeId: 'BE', name: 'Berlin Stock Exchange', currency: 'EUR' },
+  { exchangeCode: 'BC', name: 'Bolsa de Barcelona', currency: 'EUR' },
+  { exchangeCode: 'BD', name: 'Budapest Stock Exchange', currency: 'HUF' },
+  { exchangeCode: 'BE', name: 'Berlin Stock Exchange', currency: 'EUR' },
   {
-    finnhubExchangeId: 'BK',
+    exchangeCode: 'BK',
     name: 'Stock Exchange of Thailand',
     currency: 'THB',
   },
-  { finnhubExchangeId: 'BO', name: 'Bombay Stock Exchange', currency: 'INR' },
-  { finnhubExchangeId: 'BR', name: 'Euronext Brussels', currency: 'EUR' },
+  { exchangeCode: 'BO', name: 'Bombay Stock Exchange', currency: 'INR' },
+  { exchangeCode: 'BR', name: 'Euronext Brussels', currency: 'EUR' },
   {
-    finnhubExchangeId: 'CN',
+    exchangeCode: 'CN',
     name: 'Canadian Securities Exchange',
     currency: 'CAD',
   },
-  { finnhubExchangeId: 'CO', name: 'Nasdaq Copenhagen', currency: 'DKK' },
-  { finnhubExchangeId: 'CR', name: 'Caracas Stock Exchange', currency: 'VES' },
-  { finnhubExchangeId: 'DE', name: 'XETRA', currency: 'EUR' },
+  { exchangeCode: 'CO', name: 'Nasdaq Copenhagen', currency: 'DKK' },
+  { exchangeCode: 'CR', name: 'Caracas Stock Exchange', currency: 'VES' },
+  { exchangeCode: 'DE', name: 'XETRA', currency: 'EUR' },
   {
-    finnhubExchangeId: 'DU',
+    exchangeCode: 'DU',
     name: 'Düsseldorf Stock Exchange',
     currency: 'EUR',
   },
-  { finnhubExchangeId: 'F', name: 'Frankfurt Stock Exchange', currency: 'EUR' },
-  { finnhubExchangeId: 'HE', name: 'Nasdaq Helsinki', currency: 'EUR' },
+  { exchangeCode: 'F', name: 'Frankfurt Stock Exchange', currency: 'EUR' },
+  { exchangeCode: 'HE', name: 'Nasdaq Helsinki', currency: 'EUR' },
   {
-    finnhubExchangeId: 'HK',
+    exchangeCode: 'HK',
     name: 'Hong Kong Stock Exchange',
     currency: 'HKD',
   },
-  { finnhubExchangeId: 'HM', name: 'Hamburg Stock Exchange', currency: 'EUR' },
-  { finnhubExchangeId: 'IC', name: 'Nasdaq Iceland', currency: 'ISK' },
-  { finnhubExchangeId: 'IR', name: 'Euronext Dublin', currency: 'EUR' },
-  { finnhubExchangeId: 'IS', name: 'Borsa Istanbul', currency: 'TRY' },
+  { exchangeCode: 'HM', name: 'Hamburg Stock Exchange', currency: 'EUR' },
+  { exchangeCode: 'IC', name: 'Nasdaq Iceland', currency: 'ISK' },
+  { exchangeCode: 'IR', name: 'Euronext Dublin', currency: 'EUR' },
+  { exchangeCode: 'IS', name: 'Borsa Istanbul', currency: 'TRY' },
   {
-    finnhubExchangeId: 'JK',
+    exchangeCode: 'JK',
     name: 'Indonesia Stock Exchange',
     currency: 'IDR',
   },
   {
-    finnhubExchangeId: 'JO',
+    exchangeCode: 'JO',
     name: 'Johannesburg Stock Exchange',
     currency: 'ZAR',
   },
-  { finnhubExchangeId: 'KL', name: 'Bursa Malaysia', currency: 'MYR' },
-  { finnhubExchangeId: 'KQ', name: 'KOSDAQ', currency: 'KRW' },
-  { finnhubExchangeId: 'KS', name: 'Korea Stock Exchange', currency: 'KRW' },
-  { finnhubExchangeId: 'L', name: 'London Stock Exchange', currency: 'GBp' },
-  { finnhubExchangeId: 'LS', name: 'Euronext Lisbon', currency: 'EUR' },
-  { finnhubExchangeId: 'MC', name: 'Bolsa de Madrid', currency: 'EUR' },
-  { finnhubExchangeId: 'ME', name: 'Moscow Exchange', currency: 'RUB' },
-  { finnhubExchangeId: 'MI', name: 'Borsa Italiana', currency: 'EUR' },
-  { finnhubExchangeId: 'MU', name: 'Munich Stock Exchange', currency: 'EUR' },
+  { exchangeCode: 'KL', name: 'Bursa Malaysia', currency: 'MYR' },
+  { exchangeCode: 'KQ', name: 'KOSDAQ', currency: 'KRW' },
+  { exchangeCode: 'KS', name: 'Korea Stock Exchange', currency: 'KRW' },
+  { exchangeCode: 'L', name: 'London Stock Exchange', currency: 'GBp' },
+  { exchangeCode: 'LS', name: 'Euronext Lisbon', currency: 'EUR' },
+  { exchangeCode: 'MC', name: 'Bolsa de Madrid', currency: 'EUR' },
+  { exchangeCode: 'ME', name: 'Moscow Exchange', currency: 'RUB' },
+  { exchangeCode: 'MI', name: 'Borsa Italiana', currency: 'EUR' },
+  { exchangeCode: 'MU', name: 'Munich Stock Exchange', currency: 'EUR' },
   {
-    finnhubExchangeId: 'MX',
+    exchangeCode: 'MX',
     name: 'Bolsa Mexicana de Valores',
     currency: 'MXN',
   },
   {
-    finnhubExchangeId: 'NE',
+    exchangeCode: 'NE',
     name: 'NEO Exchange (Cboe Canada)',
     currency: 'CAD',
   },
   {
-    finnhubExchangeId: 'NS',
+    exchangeCode: 'NS',
     name: 'National Stock Exchange of India',
     currency: 'INR',
   },
   {
-    finnhubExchangeId: 'NZ',
+    exchangeCode: 'NZ',
     name: 'New Zealand Stock Exchange',
     currency: 'NZD',
   },
-  { finnhubExchangeId: 'OL', name: 'Oslo Stock Exchange', currency: 'NOK' },
-  { finnhubExchangeId: 'PA', name: 'Euronext Paris', currency: 'EUR' },
-  { finnhubExchangeId: 'PR', name: 'Prague Stock Exchange', currency: 'CZK' },
-  { finnhubExchangeId: 'QA', name: 'Qatar Stock Exchange', currency: 'QAR' },
-  { finnhubExchangeId: 'RG', name: 'Nasdaq Riga', currency: 'EUR' },
+  { exchangeCode: 'OL', name: 'Oslo Stock Exchange', currency: 'NOK' },
+  { exchangeCode: 'PA', name: 'Euronext Paris', currency: 'EUR' },
+  { exchangeCode: 'PR', name: 'Prague Stock Exchange', currency: 'CZK' },
+  { exchangeCode: 'QA', name: 'Qatar Stock Exchange', currency: 'QAR' },
+  { exchangeCode: 'RG', name: 'Nasdaq Riga', currency: 'EUR' },
   {
-    finnhubExchangeId: 'SA',
+    exchangeCode: 'SA',
     name: 'B3 — Brasil Bolsa Balcão',
     currency: 'BRL',
   },
   {
-    finnhubExchangeId: 'SG',
+    exchangeCode: 'SG',
     name: 'Stuttgart Stock Exchange',
     currency: 'EUR',
   },
-  { finnhubExchangeId: 'SI', name: 'Singapore Exchange', currency: 'SGD' },
-  { finnhubExchangeId: 'SN', name: 'Santiago Stock Exchange', currency: 'CLP' },
+  { exchangeCode: 'SI', name: 'Singapore Exchange', currency: 'SGD' },
+  { exchangeCode: 'SN', name: 'Santiago Stock Exchange', currency: 'CLP' },
   {
-    finnhubExchangeId: 'SR',
+    exchangeCode: 'SR',
     name: 'Saudi Stock Exchange (Tadawul)',
     currency: 'SAR',
   },
-  { finnhubExchangeId: 'SS', name: 'Shanghai Stock Exchange', currency: 'CNY' },
-  { finnhubExchangeId: 'ST', name: 'Nasdaq Stockholm', currency: 'SEK' },
-  { finnhubExchangeId: 'SW', name: 'SIX Swiss Exchange', currency: 'CHF' },
-  { finnhubExchangeId: 'SZ', name: 'Shenzhen Stock Exchange', currency: 'CNY' },
-  { finnhubExchangeId: 'T', name: 'Tokyo Stock Exchange', currency: 'JPY' },
-  { finnhubExchangeId: 'TA', name: 'Tel Aviv Stock Exchange', currency: 'ILS' },
-  { finnhubExchangeId: 'TL', name: 'Nasdaq Tallinn', currency: 'EUR' },
-  { finnhubExchangeId: 'TO', name: 'Toronto Stock Exchange', currency: 'CAD' },
-  { finnhubExchangeId: 'TW', name: 'Taiwan Stock Exchange', currency: 'TWD' },
-  { finnhubExchangeId: 'TWO', name: 'Taipei Exchange', currency: 'TWD' },
-  { finnhubExchangeId: 'V', name: 'TSX Venture Exchange', currency: 'CAD' },
-  { finnhubExchangeId: 'VI', name: 'Vienna Stock Exchange', currency: 'EUR' },
+  { exchangeCode: 'SS', name: 'Shanghai Stock Exchange', currency: 'CNY' },
+  { exchangeCode: 'ST', name: 'Nasdaq Stockholm', currency: 'SEK' },
+  { exchangeCode: 'SW', name: 'SIX Swiss Exchange', currency: 'CHF' },
+  { exchangeCode: 'SZ', name: 'Shenzhen Stock Exchange', currency: 'CNY' },
+  { exchangeCode: 'T', name: 'Tokyo Stock Exchange', currency: 'JPY' },
+  { exchangeCode: 'TA', name: 'Tel Aviv Stock Exchange', currency: 'ILS' },
+  { exchangeCode: 'TL', name: 'Nasdaq Tallinn', currency: 'EUR' },
+  { exchangeCode: 'TO', name: 'Toronto Stock Exchange', currency: 'CAD' },
+  { exchangeCode: 'TW', name: 'Taiwan Stock Exchange', currency: 'TWD' },
+  { exchangeCode: 'TWO', name: 'Taipei Exchange', currency: 'TWD' },
+  { exchangeCode: 'V', name: 'TSX Venture Exchange', currency: 'CAD' },
+  { exchangeCode: 'VI', name: 'Vienna Stock Exchange', currency: 'EUR' },
   {
-    finnhubExchangeId: 'VN',
+    exchangeCode: 'VN',
     name: 'Ho Chi Minh Stock Exchange',
     currency: 'VND',
   },
-  { finnhubExchangeId: 'VS', name: 'Nasdaq Vilnius', currency: 'EUR' },
-  { finnhubExchangeId: 'WA', name: 'Warsaw Stock Exchange', currency: 'PLN' },
+  { exchangeCode: 'VS', name: 'Nasdaq Vilnius', currency: 'EUR' },
+  { exchangeCode: 'WA', name: 'Warsaw Stock Exchange', currency: 'PLN' },
 ];

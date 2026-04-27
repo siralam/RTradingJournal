@@ -5,7 +5,7 @@ import {
   QuoteData,
   SymbolInfoResult,
   OHLCVData,
-  FinnhubSearchMatch,
+  SymbolSearchMatch,
 } from './market-data-provider.interface';
 import { InvalidStockSymbolError } from '../errors/invalid-stock-symbol.error';
 
@@ -136,7 +136,7 @@ export class FinnhubProvider implements MarketDataProvider {
    * Search Finnhub's symbol database. Returns raw matches; caller is
    * responsible for filtering by type and mapping to our exchange table.
    */
-  async searchSymbols(query: string): Promise<FinnhubSearchMatch[]> {
+  async searchSymbols(query: string): Promise<SymbolSearchMatch[]> {
     if (!this.apiKey) {
       throw new Error('Finnhub API key not configured');
     }

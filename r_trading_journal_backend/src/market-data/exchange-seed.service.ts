@@ -20,7 +20,7 @@ export class ExchangeSeedService implements OnModuleInit {
     );
     await this.prisma.exchange.createMany({
       data: EXCHANGE_SEED.map((rec) => ({
-        finnhubExchangeId: rec.finnhubExchangeId,
+        exchangeCode: rec.exchangeCode,
         name: rec.name,
         currency: rec.currency,
       })),

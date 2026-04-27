@@ -570,7 +570,7 @@ export class MarketDataService {
     // Build a map of suffix → exchange row, including the empty suffix (US default).
     const exchanges = await this.prisma.exchange.findMany();
     const exchangeBySuffix = new Map(
-      exchanges.map((e) => [e.finnhubExchangeId.toUpperCase(), e]),
+      exchanges.map((e) => [e.exchangeCode.toUpperCase(), e]),
     );
 
     const result: StockSymbolSearchResponseDto = {
@@ -586,12 +586,12 @@ export class MarketDataService {
         continue;
       }
       result.matches.push({
-        finnhubSymbolId: m.symbol,
+        canonicalSymbol: m.symbol,
         displaySymbol: m.displaySymbol,
         description: m.description,
         exchange: {
           id: exchange.id,
-          finnhubExchangeId: exchange.finnhubExchangeId,
+          exchangeCode: exchange.exchangeCode,
           name: exchange.name,
           currency: exchange.currency,
         },
@@ -608,7 +608,7 @@ export class MarketDataService {
   }
 
   /**
-   * Extract the exchange suffix from a Finnhub symbol.
+   * Extract the exchange suffix from a canonical symbol.
    * "AAPL" → "US" (no dot = default to US).
    * "AAPL.MX" → "MX".
    * "2330.TW" → "TW".

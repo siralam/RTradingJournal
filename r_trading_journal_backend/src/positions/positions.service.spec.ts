@@ -32,7 +32,7 @@ const mockPrisma = {
 
 const US_EXCHANGE_ROW = {
   id: 'ex-us',
-  finnhubExchangeId: 'US',
+  exchangeCode: 'US',
   name: 'US Exchanges',
   currency: 'USD',
 };
@@ -56,7 +56,7 @@ function makeCreateDto(overrides: Record<string, any> = {}): CreatePositionDto {
   };
   if (isStock) {
     base.exchangeId = 'ex-us';
-    base.finnhubSymbolId = 'AAPL';
+    base.canonicalSymbol = 'AAPL';
   }
   return { ...base, ...overrides } as CreatePositionDto;
 }
@@ -77,7 +77,7 @@ function makePositionRecord(overrides: Record<string, any> = {}) {
     remarks: null,
     coinGeckoId: null,
     exchangeId: 'ex-us',
-    finnhubSymbolId: 'AAPL',
+    canonicalSymbol: 'AAPL',
     createdAt: new Date('2026-01-01T00:00:00.000Z'),
     ...overrides,
   };
@@ -329,9 +329,9 @@ describe('PositionsService', () => {
         expect(mockStockRefresh.primeCacheIfMissing).not.toHaveBeenCalled();
       });
 
-      it('throws MISSING_EXCHANGE_RESOLUTION when finnhubSymbolId is absent', async () => {
+      it('throws MISSING_EXCHANGE_RESOLUTION when canonicalSymbol is absent', async () => {
         const dto = makeCreateDto();
-        delete (dto as Partial<CreatePositionDto>).finnhubSymbolId;
+        delete (dto as Partial<CreatePositionDto>).canonicalSymbol;
 
         await expect(service.create('user-1', dto)).rejects.toThrow(
           BadRequestException,
@@ -424,7 +424,7 @@ describe('PositionsService', () => {
       );
     });
 
-    it('throws EXCHANGE_FIELDS_NOT_ALLOWED when CRYPTO positions supply exchangeId or finnhubSymbolId', async () => {
+    it('throws EXCHANGE_FIELDS_NOT_ALLOWED when CRYPTO positions supply exchangeId or canonicalSymbol', async () => {
       try {
         await service.create(
           'user-1',

@@ -264,13 +264,13 @@ describe('MarketDataService', () => {
   describe('searchStockSymbols', () => {
     const US_EXCHANGE = {
       id: 'ex-us',
-      finnhubExchangeId: 'US',
+      exchangeCode: 'US',
       name: 'US Exchanges',
       currency: 'USD',
     };
     const MX_EXCHANGE = {
       id: 'ex-mx',
-      finnhubExchangeId: 'MX',
+      exchangeCode: 'MX',
       name: 'Bolsa Mexicana',
       currency: 'MXN',
     };
@@ -288,7 +288,7 @@ describe('MarketDataService', () => {
         query: 'AAPL',
         matches: [
           {
-            finnhubSymbolId: 'AAPL',
+            canonicalSymbol: 'AAPL',
             displaySymbol: 'AAPL',
             description: 'APPLE INC',
             exchange: US_EXCHANGE,
@@ -358,7 +358,7 @@ describe('MarketDataService', () => {
       const result = await service.searchStockSymbols('AAPL');
 
       expect(result.matches).toHaveLength(1);
-      expect(result.matches[0].finnhubSymbolId).toBe('AAPL');
+      expect(result.matches[0].canonicalSymbol).toBe('AAPL');
     });
 
     it('accepts ETP, ADR, Canadian DR, REIT, Preferred Stock, Equity, GDR as stock-like', async () => {
@@ -412,7 +412,7 @@ describe('MarketDataService', () => {
         US_EXCHANGE,
         {
           id: 'ex-to',
-          finnhubExchangeId: 'TO',
+          exchangeCode: 'TO',
           name: 'Toronto',
           currency: 'CAD',
         },
@@ -420,7 +420,7 @@ describe('MarketDataService', () => {
 
       const result = await service.searchStockSymbols('MIXED');
 
-      expect(result.matches.map((m) => m.finnhubSymbolId).sort()).toEqual(
+      expect(result.matches.map((m) => m.canonicalSymbol).sort()).toEqual(
         ['BABA', 'BRK.TO', 'EQ', 'GDR', 'O', 'PFD', 'QQQ'].sort(),
       );
     });
@@ -457,10 +457,10 @@ describe('MarketDataService', () => {
 
       expect(result.matches).toHaveLength(2);
       expect(
-        result.matches.find((m) => m.finnhubSymbolId === 'AAPL')?.exchange,
+        result.matches.find((m) => m.canonicalSymbol === 'AAPL')?.exchange,
       ).toEqual(US_EXCHANGE);
       expect(
-        result.matches.find((m) => m.finnhubSymbolId === 'AAPL.MX')?.exchange,
+        result.matches.find((m) => m.canonicalSymbol === 'AAPL.MX')?.exchange,
       ).toEqual(MX_EXCHANGE);
     });
 
@@ -486,9 +486,9 @@ describe('MarketDataService', () => {
       );
       const [, serialized] = mockRedis.set.mock.calls[0] as [string, string];
       const parsed = JSON.parse(serialized) as {
-        matches: { finnhubSymbolId: string }[];
+        matches: { canonicalSymbol: string }[];
       };
-      expect(parsed.matches[0].finnhubSymbolId).toBe('AAPL');
+      expect(parsed.matches[0].canonicalSymbol).toBe('AAPL');
     });
   });
 });

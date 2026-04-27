@@ -98,11 +98,11 @@ export class PositionResponseDto {
 
   @ApiProperty({
     description:
-      'The exact Finnhub symbol used by the price-refresh service. Falls back to ticker when null.',
+      'Canonical exchange-qualified symbol used by the price-refresh service. Falls back to ticker when null.',
     example: 'AAPL',
     nullable: true,
   })
-  finnhubSymbolId: string | null;
+  canonicalSymbol: string | null;
 
   @ApiProperty({
     description: 'Position creation timestamp',

@@ -84,7 +84,7 @@ export class PositionsService {
       remarks: position.remarks,
       coinGeckoId: position.coinGeckoId,
       exchangeId: position.exchangeId,
-      finnhubSymbolId: position.finnhubSymbolId,
+      canonicalSymbol: position.canonicalSymbol,
       createdAt: position.createdAt.toISOString(),
     }));
 
@@ -106,15 +106,15 @@ export class PositionsService {
     // Validate stock ticker against Finnhub and prime Redis cache before creating the DB row.
     // This ensures: (a) invalid symbols are rejected immediately, (b) prices are available
     // without waiting for the next background refresh cycle.
-    // STOCK positions require both exchangeId and finnhubSymbolId (resolved by the symbol-search
+    // STOCK positions require both exchangeId and canonicalSymbol (resolved by the symbol-search
     // flow); CRYPTO positions must not supply them.
     let resolvedExchangeName: string | null = null;
     if (createPositionDto.assetType === AssetType.STOCK) {
-      if (!createPositionDto.exchangeId || !createPositionDto.finnhubSymbolId) {
+      if (!createPositionDto.exchangeId || !createPositionDto.canonicalSymbol) {
         throw new BadRequestException({
           errorCode: 'MISSING_EXCHANGE_RESOLUTION',
           message:
-            'STOCK positions require both exchangeId and finnhubSymbolId.',
+            'STOCK positions require both exchangeId and canonicalSymbol.',
         });
       }
       const exchange = await this.prisma.exchange.findUnique({
@@ -129,12 +129,12 @@ export class PositionsService {
       resolvedExchangeName = exchange.name;
     } else if (
       createPositionDto.exchangeId ||
-      createPositionDto.finnhubSymbolId
+      createPositionDto.canonicalSymbol
     ) {
       throw new BadRequestException({
         errorCode: 'EXCHANGE_FIELDS_NOT_ALLOWED',
         message:
-          'exchangeId and finnhubSymbolId are only valid for STOCK positions.',
+          'exchangeId and canonicalSymbol are only valid for STOCK positions.',
       });
     }
 
@@ -142,7 +142,7 @@ export class PositionsService {
       try {
         const outcome = await this.stockRefresh.primeCacheIfMissing(
           createPositionDto.ticker,
-          createPositionDto.finnhubSymbolId,
+          createPositionDto.canonicalSymbol,
         );
 
         if (outcome === 'NOT_CONFIGURED') {
@@ -220,7 +220,7 @@ export class PositionsService {
         tags: createPositionDto.tags,
         remarks: createPositionDto.remarks ?? null,
         coinGeckoId: createPositionDto.coinGeckoId ?? null,
-        finnhubSymbolId: createPositionDto.finnhubSymbolId ?? null,
+        canonicalSymbol: createPositionDto.canonicalSymbol ?? null,
         user: {
           connect: { id: userId },
         },
@@ -256,7 +256,7 @@ export class PositionsService {
       remarks: position.remarks,
       coinGeckoId: position.coinGeckoId,
       exchangeId: position.exchangeId,
-      finnhubSymbolId: position.finnhubSymbolId,
+      canonicalSymbol: position.canonicalSymbol,
       createdAt: position.createdAt.toISOString(),
     };
   }
@@ -322,7 +322,7 @@ export class PositionsService {
       remarks: updatedPosition.remarks,
       coinGeckoId: updatedPosition.coinGeckoId,
       exchangeId: updatedPosition.exchangeId,
-      finnhubSymbolId: updatedPosition.finnhubSymbolId,
+      canonicalSymbol: updatedPosition.canonicalSymbol,
       createdAt: updatedPosition.createdAt.toISOString(),
     };
   }
