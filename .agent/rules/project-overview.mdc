@@ -145,14 +145,6 @@ This section marks some TODO items here so that we won't forget in the future wh
 
 When an item is done, please remove it from this list.
 
-### P2 — Rename Finnhub-specific columns to provider-agnostic names
-
-**Files**: `r_trading_journal_backend/prisma/schema.prisma` — `Position.finnhubSymbolId`, `Exchange.finnhubExchangeId`; all consumers in `src/`.
-
-**Context**: Since the Yahoo fallback was added, these columns are no longer Finnhub-specific — the symbol/suffix is used by whichever provider covers the position (Finnhub for US, Yahoo for non-US). Names are misleading.
-
-**Suggested rename**: `finnhubSymbolId` → `externalSymbolId`; `Exchange.finnhubExchangeId` → `externalExchangeId`. Needs a Prisma migration plus touch-ups in DTOs, services, and specs. Internal-only — no user-facing churn. Deferred because rename has no functional value; do it opportunistically when next touching the stock path.
-
 ### P3 — Concurrent `primeCacheIfMissing` calls for the same cold ticker waste rate-limit tokens
 
 **File**: `r_trading_journal_backend/src/market-data/stock-refresh.service.ts` — `primeCacheIfMissing()`
