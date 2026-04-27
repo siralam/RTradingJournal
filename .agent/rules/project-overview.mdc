@@ -143,13 +143,7 @@ r_trading_journal/          ← you are here (parent workspace)
 
 This section marks some TODO items here so that we won't forget in the future when trying to improve the codebase. The items should be sorted by priority: P1 (important, should be done before releasing to public), P2 (better do asap after releasing to public), P3 (nice to have).
 
-### P2 — `/market/*` endpoints are unauthenticated (DoS risk, worsened by symbol search)
-
-**Files**: `r_trading_journal_backend/src/market-data/market-data.controller.ts`
-
-**Problem**: None of the `/market/*` routes apply `JwtAuthGuard`. The new `GET /market/stock-search?q=...` is particularly exploitable: the cache key is an arbitrary user query (unbounded key space), each cache miss consumes a token from the shared `FinnhubRateLimiterService` (58/min), and there is no per-IP throttling. An anonymous caller can trivially exhaust the Finnhub budget by sending 60 unique queries/min, blocking legitimate position creation and price refresh across all users. The same concern applies at smaller scale to `/market/ticker/*`, `/market/fx-rates`, and `/market/batch`.
-
-**Suggested fix**: Add `@UseGuards(JwtAuthGuard)` at the controller level; update the frontend `fetch` calls in `src/utils/marketData.ts` to send the `Authorization: Bearer` header (use the existing `apiClient` wrapper rather than bare `fetch`). Consider adding per-IP rate limiting (`@nestjs/throttler`) on top for defense in depth.
+When an item is done, please remove it from this list.
 
 ### P2 — On-demand Finnhub calls in MarketDataService bypass the shared rate-limit budget
 
