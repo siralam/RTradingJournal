@@ -1,4 +1,12 @@
-import { Controller, Get, Post, Param, Query, Body } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Param,
+  Query,
+  Body,
+  UseGuards,
+} from '@nestjs/common';
 import {
   ApiTags,
   ApiOperation,
@@ -6,6 +14,7 @@ import {
   ApiQuery,
   ApiResponse,
   ApiExtraModels,
+  ApiBearerAuth,
 } from '@nestjs/swagger';
 import { MarketDataService } from './market-data.service';
 import { BatchPricesDto } from './dto/batch-prices.dto';
@@ -13,9 +22,12 @@ import { StockTickerData, CryptoTickerData } from './dto/ticker-data.dto';
 import { SymbolInfoDto } from './dto/symbol-info.dto';
 import { FXRateResponseDto } from './dto/fx-rate-response.dto';
 import { StockSymbolSearchResponseDto } from './dto/stock-symbol-search.dto';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 
 @ApiTags('market-data')
 @Controller('market')
+@UseGuards(JwtAuthGuard)
+@ApiBearerAuth('JWT-auth')
 @ApiExtraModels(StockTickerData, CryptoTickerData)
 export class MarketDataController {
   constructor(private readonly marketDataService: MarketDataService) {}
