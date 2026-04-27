@@ -2,8 +2,8 @@
 // MARKET DATA API - NestJS Backend
 // ============================================================================
 
-const NESTJS_API_BASE =
-  import.meta.env.VITE_API_BASE || 'http://localhost:3001';
+import { apiClient } from './api/client';
+import type { StockSymbolSearchResponse } from '../types';
 
 // Response types
 export interface StockTickerData {
@@ -60,12 +60,7 @@ export interface CoinListEntry {
  * Get exchange and currency info for a stock ticker (cached via Redis on backend)
  */
 export async function getSymbolInfo(ticker: string): Promise<SymbolInfo> {
-  const response = await fetch(
-    `${NESTJS_API_BASE}/market/exchange/${ticker.toUpperCase()}`,
-  );
-  if (!response.ok)
-    throw new Error(`Failed to fetch symbol info for ${ticker}`);
-  return response.json();
+  return apiClient<SymbolInfo>(`/market/exchange/${ticker.toUpperCase()}`);
 }
 
 /**
@@ -74,27 +69,19 @@ export async function getSymbolInfo(ticker: string): Promise<SymbolInfo> {
  */
 export async function searchStockSymbols(
   query: string,
-): Promise<import('../types').StockSymbolSearchResponse> {
-  const response = await fetch(
-    `${NESTJS_API_BASE}/market/stock-search?q=${encodeURIComponent(query)}`,
-  );
-  if (!response.ok) {
-    const reason =
-      response.status === 503 ? 'rate-limit' : `${response.status}`;
-    throw new Error(`Stock symbol search failed: ${reason}`);
-  }
-  return response.json();
+): Promise<StockSymbolSearchResponse> {
+  return apiClient<StockSymbolSearchResponse>(`/market/stock-search`, {
+    params: { q: query },
+  });
 }
 
 /**
  * Get stock ticker data
  */
 export async function getStockTicker(ticker: string): Promise<StockTickerData> {
-  const response = await fetch(
-    `${NESTJS_API_BASE}/market/ticker/stock/${ticker.toUpperCase()}`,
+  return apiClient<StockTickerData>(
+    `/market/ticker/stock/${ticker.toUpperCase()}`,
   );
-  if (!response.ok) throw new Error(`Failed to fetch stock data for ${ticker}`);
-  return response.json();
 }
 
 /**
@@ -103,12 +90,9 @@ export async function getStockTicker(ticker: string): Promise<StockTickerData> {
 export async function getCryptoTicker(
   ticker: string,
 ): Promise<CryptoTickerData> {
-  const response = await fetch(
-    `${NESTJS_API_BASE}/market/ticker/crypto/${ticker.toUpperCase()}`,
+  return apiClient<CryptoTickerData>(
+    `/market/ticker/crypto/${ticker.toUpperCase()}`,
   );
-  if (!response.ok)
-    throw new Error(`Failed to fetch crypto data for ${ticker}`);
-  return response.json();
 }
 
 /**
@@ -121,13 +105,10 @@ export async function getBatchPrices(
     coinGeckoId?: string;
   }>,
 ): Promise<Record<string, number>> {
-  const response = await fetch(`${NESTJS_API_BASE}/market/batch`, {
+  return apiClient<Record<string, number>>(`/market/batch`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ tickers }),
+    body: { tickers },
   });
-  if (!response.ok) throw new Error('Failed to fetch batch prices');
-  return response.json();
 }
 
 /**
@@ -137,12 +118,9 @@ export async function getBatchPrices(
 export async function getFXRates(
   baseCurrency: string,
 ): Promise<FXRateResponse> {
-  const response = await fetch(
-    `${NESTJS_API_BASE}/market/fx-rates?base=${baseCurrency.toUpperCase()}`,
-  );
-  if (!response.ok)
-    throw new Error(`Failed to fetch FX rates for ${baseCurrency}`);
-  return response.json();
+  return apiClient<FXRateResponse>(`/market/fx-rates`, {
+    params: { base: baseCurrency.toUpperCase() },
+  });
 }
 
 /**
@@ -150,9 +128,7 @@ export async function getFXRates(
  * Cached on the backend in Redis for 7 days.
  */
 export async function fetchAllCoins(): Promise<CoinListEntry[]> {
-  const response = await fetch(`${NESTJS_API_BASE}/market/coins`);
-  if (!response.ok) throw new Error('Failed to fetch coin list');
-  return response.json();
+  return apiClient<CoinListEntry[]>(`/market/coins`);
 }
 
 /**
@@ -163,10 +139,13 @@ export async function getBenchmarkData(
   startDate: Date,
   endDate: Date,
 ): Promise<BenchmarkDataPoint[]> {
-  const response = await fetch(
-    `${NESTJS_API_BASE}/market/benchmark/${symbol.toUpperCase()}?startDate=${startDate.toISOString()}&endDate=${endDate.toISOString()}`,
+  return apiClient<BenchmarkDataPoint[]>(
+    `/market/benchmark/${symbol.toUpperCase()}`,
+    {
+      params: {
+        startDate: startDate.toISOString(),
+        endDate: endDate.toISOString(),
+      },
+    },
   );
-  if (!response.ok)
-    throw new Error(`Failed to fetch benchmark data for ${symbol}`);
-  return response.json();
 }
