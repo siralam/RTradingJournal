@@ -110,6 +110,16 @@ export class MarketDataService {
     }
 
     this.logger.debug(`Redis miss for stock ${ticker} — fetching from Finnhub`);
+    if (!this.rateLimiter.tryConsume()) {
+      this.logger.warn(
+        `Rate limit exhausted; rejecting on-demand quote fetch for ${ticker}`,
+      );
+      throw new ServiceUnavailableException({
+        errorCode: 'FINNHUB_RATE_LIMITED',
+        message:
+          'Stock price is temporarily unavailable due to upstream rate limits. Please retry shortly.',
+      });
+    }
     try {
       const quote = await this.finnhub.getQuote(ticker);
       return {
@@ -392,6 +402,16 @@ export class MarketDataService {
       };
     }
 
+    if (!this.rateLimiter.tryConsume()) {
+      this.logger.warn(
+        `Rate limit exhausted; rejecting on-demand symbol info fetch for ${upperTicker}`,
+      );
+      throw new ServiceUnavailableException({
+        errorCode: 'FINNHUB_RATE_LIMITED',
+        message:
+          'Symbol info is temporarily unavailable due to upstream rate limits. Please retry shortly.',
+      });
+    }
     const info = await this.finnhub.getSymbolInfo(upperTicker);
 
     if (info.exchange || info.currency) {
