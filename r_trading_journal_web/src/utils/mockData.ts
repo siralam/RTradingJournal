@@ -17,7 +17,9 @@ function randomInRange(min: number, max: number): number {
 }
 
 // Generate mock transactions
-export function generateMockTransactions(count: number): Record<string, unknown>[] {
+export function generateMockTransactions(
+  count: number,
+): Record<string, unknown>[] {
   const stockTickers = [
     'AAPL',
     'GOOGL',
@@ -102,12 +104,16 @@ export function generateMockTransactions(count: number): Record<string, unknown>
 
   // Sort by date descending
   return transactions.sort(
-    (a, b) => new Date(b.date as string).getTime() - new Date(a.date as string).getTime(),
+    (a, b) =>
+      new Date(b.date as string).getTime() -
+      new Date(a.date as string).getTime(),
   );
 }
 
 // Generate mock cashflows
-export function generateMockCashflows(count: number): Record<string, unknown>[] {
+export function generateMockCashflows(
+  count: number,
+): Record<string, unknown>[] {
   const types: ('DEPOSIT' | 'WITHDRAWAL')[] = ['DEPOSIT', 'WITHDRAWAL'];
   const cashflows: Record<string, unknown>[] = [];
 
@@ -133,12 +139,16 @@ export function generateMockCashflows(count: number): Record<string, unknown>[] 
 
   // Sort by date descending
   return cashflows.sort(
-    (a, b) => new Date(b.date as string).getTime() - new Date(a.date as string).getTime(),
+    (a, b) =>
+      new Date(b.date as string).getTime() -
+      new Date(a.date as string).getTime(),
   );
 }
 
 // Generate mock FX conversions
-export function generateMockFXConversions(count: number): Record<string, unknown>[] {
+export function generateMockFXConversions(
+  count: number,
+): Record<string, unknown>[] {
   const currencies = [
     'USD',
     'EUR',
@@ -186,7 +196,9 @@ export function generateMockFXConversions(count: number): Record<string, unknown
 
   // Sort by date descending
   return fxConversions.sort(
-    (a, b) => new Date(b.date as string).getTime() - new Date(a.date as string).getTime(),
+    (a, b) =>
+      new Date(b.date as string).getTime() -
+      new Date(a.date as string).getTime(),
   );
 }
 
@@ -451,14 +463,18 @@ export function generateMockPositionsAndTransactions(positionCount: number): {
 
   // Sort transactions by date descending (newest first)
   const sortedTransactions = allTransactions.sort(
-    (a, b) => new Date(b.date as string).getTime() - new Date(a.date as string).getTime(),
+    (a, b) =>
+      new Date(b.date as string).getTime() -
+      new Date(a.date as string).getTime(),
   );
 
   return { positions: allPositions, transactions: sortedTransactions };
 }
 
 // Legacy function for backward compatibility
-export function generateMockPositions(positionCount: number): Record<string, unknown>[] {
+export function generateMockPositions(
+  positionCount: number,
+): Record<string, unknown>[] {
   const result = generateMockPositionsAndTransactions(positionCount);
   return result.transactions;
 }

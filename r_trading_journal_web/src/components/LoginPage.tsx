@@ -54,7 +54,9 @@ export function LoginPage({ onLogin }: LoginPageProps) {
       }
     } catch (err) {
       console.error('Sign in error:', err);
-      setError((err instanceof Error ? err.message : null) || t('auth.failedToSignIn'));
+      setError(
+        (err instanceof Error ? err.message : null) || t('auth.failedToSignIn'),
+      );
     } finally {
       setIsLoading(false);
     }
@@ -99,7 +101,9 @@ export function LoginPage({ onLogin }: LoginPageProps) {
       }
     } catch (err) {
       console.error('Sign up error:', err);
-      setError((err instanceof Error ? err.message : null) || t('auth.failedToSignUp'));
+      setError(
+        (err instanceof Error ? err.message : null) || t('auth.failedToSignUp'),
+      );
     } finally {
       setIsLoading(false);
     }
@@ -115,7 +119,9 @@ export function LoginPage({ onLogin }: LoginPageProps) {
       throw new Error(t('auth.googleSignInNotAvailable'));
     } catch (err) {
       console.error('Google sign in error:', err);
-      setError((err instanceof Error ? err.message : null) || t('auth.failedToSignIn'));
+      setError(
+        (err instanceof Error ? err.message : null) || t('auth.failedToSignIn'),
+      );
     } finally {
       setIsLoading(false);
     }

@@ -127,9 +127,7 @@ export function TransactionFormDialog({
       const position = positions.find((p) => p.ticker === selectedPosition);
       if (!position) throw new Error('Selected position not found');
 
-      const transactionData: Parameters<
-        typeof addMutation.mutateAsync
-      >[0] = {
+      const transactionData: Parameters<typeof addMutation.mutateAsync>[0] = {
         positionId: position.id,
         type,
         ticker: position.ticker,

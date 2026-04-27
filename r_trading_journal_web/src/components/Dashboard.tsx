@@ -11,7 +11,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from './ui/select';
-import { TrendingUp, TrendingDown, DollarSign, PieChart, Wallet } from 'lucide-react';
+import {
+  TrendingUp,
+  TrendingDown,
+  DollarSign,
+  PieChart,
+  Wallet,
+} from 'lucide-react';
 import {
   LineChart,
   Line,
@@ -303,9 +309,7 @@ export function Dashboard({
               <CartesianGrid strokeDasharray="3 3" />
               <XAxis dataKey="date" />
               <YAxis tickFormatter={(value) => `${value}%`} />
-              <Tooltip
-                formatter={(value: number) => `${value.toFixed(2)}%`}
-              />
+              <Tooltip formatter={(value: number) => `${value.toFixed(2)}%`} />
               <Legend />
               <Line
                 type="monotone"
