@@ -15,116 +15,20 @@ import {
   Decimal,
 } from '../decimal';
 
-// Wire shapes — raw JSON as returned by the backend (decimal fields as strings).
+// Wire shapes — raw JSON as returned by the backend. Derived from the domain
+// types by mapping every `Decimal` field to `string` (JSON has no decimal
+// type; precision is preserved by serializing as a string). Distribution over
+// union members handles `Decimal | null` → `string | null` automatically.
+type WireField<V> = V extends Decimal ? string : V;
+type Wire<T> = { [K in keyof T]: WireField<T[K]> };
 
-export interface WireTransaction {
-  id: string;
-  positionId: string;
-  type: Transaction['type'];
-  ticker: string;
-  assetType: Transaction['assetType'];
-  date: string;
-  quantity?: string | null;
-  price?: string | null;
-  fees: string;
-  amount: string;
-  remarks?: string;
-  tags: string[];
-  createdAt: string;
-}
-
-export interface WireCashflow {
-  id: string;
-  type: Cashflow['type'];
-  date: string;
-  currency: string;
-  amount: string;
-  remarks?: string;
-  tags: string[];
-  createdAt: string;
-  recurringCashflowId?: string;
-}
-
-export interface WireRecurringCashflow {
-  id: string;
-  type: RecurringCashflow['type'];
-  currency: string;
-  amount: string;
-  remarks?: string;
-  tags: string[];
-  frequency: RecurringCashflow['frequency'];
-  interval: number;
-  startDate: string;
-  endType: RecurringCashflow['endType'];
-  endCount?: number;
-  endDate?: string;
-  isActive: boolean;
-  createdAt: string;
-  lastGeneratedDate?: string;
-  remainingCount?: number | null;
-}
-
-export interface WireFXConversion {
-  id: string;
-  date: string;
-  fromCurrency: string;
-  fromAmount: string;
-  toCurrency: string;
-  toAmount: string;
-  transactionCostCurrency: string;
-  transactionCost: string;
-  remarks?: string;
-  tags: string[];
-  createdAt: string;
-  recurringFXConversionId?: string;
-}
-
-export interface WireRecurringFXConversion {
-  id: string;
-  fromCurrency: string;
-  fromAmount: string;
-  toCurrency: string;
-  toAmount: string;
-  transactionCostCurrency: string;
-  transactionCost: string;
-  remarks?: string;
-  tags: string[];
-  frequency: RecurringFXConversion['frequency'];
-  interval: number;
-  startDate: string;
-  endType: RecurringFXConversion['endType'];
-  endCount?: number;
-  endDate?: string;
-  isActive: boolean;
-  createdAt: string;
-  lastGeneratedDate?: string;
-}
-
-export interface WireUserSettings {
-  currency: string;
-  rPercentage: string;
-  includeFXInPerformance?: boolean;
-  subscriptionTier?: 'FREE' | 'PREMIUM';
-  preferredLanguage?: string | null;
-}
-
-export interface WirePositionRecord {
-  id: string;
-  ticker: string;
-  assetType: PositionRecord['assetType'];
-  exchange: string;
-  currency: string;
-  entryDate: string;
-  exitDate: string | null;
-  initialStopLoss: string | null;
-  currentStopLoss: string | null;
-  tags: string[];
-  remarks: string;
-  coinGeckoId: string | null;
-  exchangeId: string | null;
-  finnhubSymbolId: string | null;
-  createdAt: string;
-}
+export type WireTransaction = Wire<Transaction>;
+export type WireCashflow = Wire<Cashflow>;
+export type WireRecurringCashflow = Wire<RecurringCashflow>;
+export type WireFXConversion = Wire<FXConversion>;
+export type WireRecurringFXConversion = Wire<RecurringFXConversion>;
+export type WireUserSettings = Wire<UserSettings>;
+export type WirePositionRecord = Wire<PositionRecord>;
 
 // ---------- Parsers (wire → domain) ----------
 
