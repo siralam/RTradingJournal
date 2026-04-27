@@ -145,14 +145,6 @@ This section marks some TODO items here so that we won't forget in the future wh
 
 When an item is done, please remove it from this list.
 
-### P2 — Auto-derive `Wire*` types from domain types in `src/utils/api/parsers.ts`
-
-**File**: `r_trading_journal_web/src/utils/api/parsers.ts`
-
-**Problem**: Each decimal-bearing entity has a hand-written `WireX` interface that mirrors the domain interface but swaps `Decimal`/`Decimal | null` for `string`/`string | null`. Adding a new decimal field requires edits in three places (Prisma schema → `types/index.ts` domain type → `parsers.ts` wire type); forgetting the third means the parser silently drops the field, which TypeScript won't catch because wire types are structurally typed against raw JSON.
-
-**Suggested approach**: Define a mapped type `type Wire<T> = { [K in keyof T]: T[K] extends Decimal ? string : T[K] extends Decimal | null ? string | null : T[K] }` and derive `WireTransaction = Wire<Transaction>`, etc. Keeps one source of truth on the domain types. Needs verification that the mapped type handles optional fields and union members correctly. Low urgency — the set of decimal entities is small and changes rarely.
-
 ### P2 — Rename Finnhub-specific columns to provider-agnostic names
 
 **Files**: `r_trading_journal_backend/prisma/schema.prisma` — `Position.finnhubSymbolId`, `Exchange.finnhubExchangeId`; all consumers in `src/`.
