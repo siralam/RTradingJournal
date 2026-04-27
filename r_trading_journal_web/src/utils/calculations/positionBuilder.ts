@@ -91,7 +91,7 @@ export function buildPositions({
       remarks: metadata?.remarks ?? '',
       coinGeckoId: metadata?.coinGeckoId ?? null,
       exchangeId: metadata?.exchangeId ?? null,
-      finnhubSymbolId: metadata?.finnhubSymbolId ?? null,
+      canonicalSymbol: metadata?.canonicalSymbol ?? null,
       createdAt: metadata?.createdAt ?? '',
       currency,
       quantity: acc.quantity,

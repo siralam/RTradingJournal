@@ -55,7 +55,7 @@ const pos = (overrides: Partial<Position>): Position => ({
   remarks: '',
   coinGeckoId: null,
   exchangeId: null,
-  finnhubSymbolId: null,
+  canonicalSymbol: null,
   createdAt: '',
   quantity: ZERO,
   avgEntry: ZERO,

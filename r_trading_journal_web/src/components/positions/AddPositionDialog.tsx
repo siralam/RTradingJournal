@@ -248,7 +248,7 @@ export function AddPositionDialog({
 
       if (assetType === 'STOCK' && selectedMatch) {
         positionData.exchangeId = selectedMatch.exchange.id;
-        positionData.finnhubSymbolId = selectedMatch.finnhubSymbolId;
+        positionData.canonicalSymbol = selectedMatch.canonicalSymbol;
       }
 
       if (assetType === 'CRYPTO' && coinGeckoId) {
@@ -399,10 +399,10 @@ export function AddPositionDialog({
 
               {searchStatus === 'matched' && matches.length > 1 && (
                 <Select
-                  value={selectedMatch?.finnhubSymbolId ?? ''}
+                  value={selectedMatch?.canonicalSymbol ?? ''}
                   onValueChange={(value) => {
                     const next = matches.find(
-                      (m) => m.finnhubSymbolId === value,
+                      (m) => m.canonicalSymbol === value,
                     );
                     if (next) applyMatch(next);
                   }}
@@ -415,8 +415,8 @@ export function AddPositionDialog({
                   <SelectContent>
                     {matches.map((m) => (
                       <SelectItem
-                        key={m.finnhubSymbolId}
-                        value={m.finnhubSymbolId}
+                        key={m.canonicalSymbol}
+                        value={m.canonicalSymbol}
                       >
                         {m.exchange.name} — {m.description}
                       </SelectItem>

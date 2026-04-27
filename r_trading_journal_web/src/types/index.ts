@@ -113,19 +113,19 @@ export interface PositionRecord {
   remarks: string;
   coinGeckoId: string | null;
   exchangeId: string | null;
-  finnhubSymbolId: string | null;
+  canonicalSymbol: string | null;
   createdAt: string;
 }
 
 export interface StockSymbolSearchExchange {
   id: string;
-  finnhubExchangeId: string;
+  exchangeCode: string;
   name: string;
   currency: string;
 }
 
 export interface StockSymbolSearchMatch {
-  finnhubSymbolId: string;
+  canonicalSymbol: string;
   displaySymbol: string;
   description: string;
   exchange: StockSymbolSearchExchange;
@@ -165,7 +165,7 @@ export interface PositionMetadata {
   remarks?: string;
   coinGeckoId?: string | null;
   exchangeId?: string | null;
-  finnhubSymbolId?: string | null;
+  canonicalSymbol?: string | null;
   createdAt?: string;
 }
 
