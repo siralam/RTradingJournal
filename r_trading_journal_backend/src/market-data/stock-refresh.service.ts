@@ -31,6 +31,10 @@ export class StockRefreshService implements OnModuleInit {
   private isProcessing = false;
   private totalTickersInCycle = 0;
   private tickersRefreshedInCycle = 0;
+  private readonly inFlightPrime = new Map<
+    string,
+    Promise<PrimeCacheOutcome>
+  >();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -160,6 +164,26 @@ export class StockRefreshService implements OnModuleInit {
    * Throws InvalidStockSymbolError if the ticker is not found upstream — caller must not create the position.
    */
   async primeCacheIfMissing(
+    ticker: string,
+    canonicalSymbol?: string | null,
+  ): Promise<PrimeCacheOutcome> {
+    // Coalesce concurrent calls for the same ticker so two simultaneous
+    // position creations don't both consume a rate-limit token and double-fetch
+    // upstream. All callers share the same outcome (including thrown
+    // InvalidStockSymbolError).
+    const existing = this.inFlightPrime.get(ticker);
+    if (existing) return existing;
+
+    const promise = this.doPrimeCacheIfMissing(ticker, canonicalSymbol).finally(
+      () => {
+        this.inFlightPrime.delete(ticker);
+      },
+    );
+    this.inFlightPrime.set(ticker, promise);
+    return promise;
+  }
+
+  private async doPrimeCacheIfMissing(
     ticker: string,
     canonicalSymbol?: string | null,
   ): Promise<PrimeCacheOutcome> {

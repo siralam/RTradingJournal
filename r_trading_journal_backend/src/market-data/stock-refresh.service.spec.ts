@@ -309,4 +309,54 @@ describe('StockRefreshService', () => {
       expect(result).toBe<PrimeCacheOutcome>('FETCH_ERROR');
     });
   });
+
+  // ─── primeCacheIfMissing (concurrent dedupe) ──────────────────────────────
+
+  describe('primeCacheIfMissing — concurrent calls for the same ticker', () => {
+    it('coalesces in-flight calls so only one rate-limit token and upstream fetch are spent', async () => {
+      mockRedis.get.mockResolvedValue(null);
+      let resolveQuote!: (value: ReturnType<typeof makeQuote>) => void;
+      mockFinnhub.getQuote.mockReturnValue(
+        new Promise((resolve) => {
+          resolveQuote = resolve;
+        }),
+      );
+
+      const p1 = service.primeCacheIfMissing('AAPL');
+      const p2 = service.primeCacheIfMissing('AAPL');
+
+      resolveQuote(makeQuote());
+      const [r1, r2] = await Promise.all([p1, p2]);
+
+      expect(r1).toBe<PrimeCacheOutcome>('CACHED');
+      expect(r2).toBe<PrimeCacheOutcome>('CACHED');
+      expect(mockRateLimiter.tryConsume).toHaveBeenCalledTimes(1);
+      expect(mockFinnhub.getQuote).toHaveBeenCalledTimes(1);
+      expect(mockRedis.set).toHaveBeenCalledTimes(1);
+    });
+
+    it('shares an InvalidStockSymbolError rejection with all concurrent callers', async () => {
+      mockRedis.get.mockResolvedValue(null);
+      mockFinnhub.getQuote.mockRejectedValue(
+        new InvalidStockSymbolError('FAKEXYZ'),
+      );
+
+      const p1 = service.primeCacheIfMissing('FAKEXYZ');
+      const p2 = service.primeCacheIfMissing('FAKEXYZ');
+
+      await expect(p1).rejects.toThrow(InvalidStockSymbolError);
+      await expect(p2).rejects.toThrow(InvalidStockSymbolError);
+      expect(mockFinnhub.getQuote).toHaveBeenCalledTimes(1);
+    });
+
+    it('starts a fresh fetch after the previous in-flight call settles', async () => {
+      mockRedis.get.mockResolvedValue(null);
+      mockFinnhub.getQuote.mockResolvedValue(makeQuote());
+
+      await service.primeCacheIfMissing('AAPL');
+      await service.primeCacheIfMissing('AAPL');
+
+      expect(mockFinnhub.getQuote).toHaveBeenCalledTimes(2);
+    });
+  });
 });
