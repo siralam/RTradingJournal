@@ -145,10 +145,3 @@ This section marks some TODO items here so that we won't forget in the future wh
 
 When an item is done, please remove it from this list.
 
-### P3 — Concurrent `primeCacheIfMissing` calls for the same cold ticker waste rate-limit tokens
-
-**File**: `r_trading_journal_backend/src/market-data/stock-refresh.service.ts` — `primeCacheIfMissing()`
-
-**Problem**: Two users creating a position for the same cold ticker simultaneously will both pass the Redis check (both see a miss), both consume a rate-limit token, and both fetch from Finnhub. The double-write is idempotent, but two tokens are spent instead of one.
-
-**Suggested fix**: Add a private `inFlight: Set<string>` to `StockRefreshService`. Check synchronously before the Redis `await`; if already in-flight, return `'RATE_LIMITED'` or wait. Clear the entry after the Redis write or on error. Low priority given how rare exact-same-cold-ticker concurrent creation is in practice.
