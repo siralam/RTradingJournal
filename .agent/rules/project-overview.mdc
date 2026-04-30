@@ -145,3 +145,8 @@ This section marks some TODO items here so that we won't forget in the future wh
 
 When an item is done, please remove it from this list.
 
+### P3 - UX improvement when exchange query failed
+
+Currently when user unfocus the stock symbol input, an API call to find available exchange will be fired, and the UI will show "fetching Finnhub blablabla". I want to remove all "Finnhub" or "Yahoo" exposure from the UI. 
+
+Also, when the exchange fetch failed, currently we show an error message - which is good. However, there's no retry button - user has to guess they need to refocus the symbol field, and unfocus again (by pressing Tab key) which is not straight forward. Let's add a retry button next to the text, aligned to the right of the dialog. 
