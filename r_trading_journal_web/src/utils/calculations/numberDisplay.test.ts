@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { Decimal } from '../decimal';
-import { formatNumberClean } from './numberDisplay';
+import { formatNumberClean, formatPriceCompact } from './numberDisplay';
 
 describe('formatNumberClean', () => {
   it('returns "--" for null/undefined/empty string', () => {
@@ -32,5 +32,44 @@ describe('formatNumberClean', () => {
     expect(formatNumberClean(new Decimal('1.5'))).toBe('1.5');
     expect(formatNumberClean(1.5)).toBe('1.5');
     expect(formatNumberClean('1.5')).toBe('1.5');
+  });
+});
+
+describe('formatPriceCompact', () => {
+  it('returns "--" for null/undefined/empty string', () => {
+    expect(formatPriceCompact(null)).toBe('--');
+    expect(formatPriceCompact(undefined)).toBe('--');
+    expect(formatPriceCompact('')).toBe('--');
+  });
+
+  it('returns "0" for zero', () => {
+    expect(formatPriceCompact(0)).toBe('0');
+    expect(formatPriceCompact('0.0000')).toBe('0');
+  });
+
+  it('rounds to 6 significant digits and strips trailing zeros from rounding', () => {
+    expect(formatPriceCompact('0.0001234001234')).toBe('0.0001234');
+  });
+
+  it('keeps original precision when fewer than 6 significant digits', () => {
+    expect(formatPriceCompact('0.001234')).toBe('0.001234');
+  });
+
+  it('groups thousands and rounds to 6 sig figs for typical prices', () => {
+    expect(formatPriceCompact('101123.45')).toBe('101,123');
+    expect(formatPriceCompact('98765.4321')).toBe('98,765.4');
+  });
+
+  it('preserves full integer precision for values >= 1,000,000', () => {
+    expect(formatPriceCompact('1234567')).toBe('1,234,567');
+  });
+
+  it('handles negative values', () => {
+    expect(formatPriceCompact('-101123.45')).toBe('-101,123');
+  });
+
+  it('accepts Decimal, string, number', () => {
+    expect(formatPriceCompact(new Decimal('98765.4321'))).toBe('98,765.4');
+    expect(formatPriceCompact(98765.4321)).toBe('98,765.4');
   });
 });

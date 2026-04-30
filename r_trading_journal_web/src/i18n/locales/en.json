@@ -238,6 +238,7 @@
     "dates": "Dates",
     "exitDate": "Exit Date",
     "qty": "Qty",
+    "entry": "Entry",
     "current": "Current",
     "percentNAV": "% NAV",
     "sizeR": "Size (R)",

@@ -11,7 +11,10 @@ import {
 } from '../ui/table';
 import { Checkbox } from '../ui/checkbox';
 import { Button } from '../ui/button';
-import { formatNumberClean } from '../../utils/calculations';
+import {
+  formatNumberClean,
+  formatPriceCompact,
+} from '../../utils/calculations';
 import { TagDisplay } from '../TagDisplay';
 
 interface PositionTableProps {
@@ -58,10 +61,13 @@ export function PositionTable({
             </TableHead>
             <TableHead>{t('positions.ticker')}</TableHead>
             <TableHead className="text-right">{t('positions.qty')}</TableHead>
-            <TableHead className="text-right">
+            <TableHead className="text-right w-[110px]">
+              {t('positions.entry')}
+            </TableHead>
+            <TableHead className="text-right w-[110px]">
               {t('positions.current')}
             </TableHead>
-            <TableHead className="text-right">
+            <TableHead className="text-right w-[110px]">
               {t('positions.totalPnl')}
             </TableHead>
             <TableHead className="text-right">
@@ -125,7 +131,10 @@ export function PositionTable({
                   {formatNumberClean(position.quantity)}
                 </TableCell>
                 <TableCell className="text-right">
-                  {formatNumberClean(position.currentPrice)}
+                  {formatPriceCompact(position.avgEntry)}
+                </TableCell>
+                <TableCell className="text-right">
+                  {formatPriceCompact(position.currentPrice)}
                 </TableCell>
                 <TableCell className="text-right">
                   <span

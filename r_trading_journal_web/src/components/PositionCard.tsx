@@ -5,7 +5,10 @@ import { Card, CardContent } from './ui/card';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import { TrendingUp, TrendingDown, ArrowLeftRight } from 'lucide-react';
-import { formatNumberClean } from '../utils/calculations';
+import {
+  formatNumberClean,
+  formatPriceCompact,
+} from '../utils/calculations';
 import { TagDisplay } from './TagDisplay';
 
 interface PositionCardProps {
@@ -95,7 +98,7 @@ export const PositionCard = memo(function PositionCard({
               {t('positions.avgEntry')}
             </div>
             <div className="font-medium">
-              {formatNumberClean(position.avgEntry)}
+              {formatPriceCompact(position.avgEntry)}
             </div>
           </div>
           <div>
@@ -103,7 +106,7 @@ export const PositionCard = memo(function PositionCard({
               {t('positions.current')}
             </div>
             <div className="font-medium">
-              {formatNumberClean(position.currentPrice)}
+              {formatPriceCompact(position.currentPrice)}
             </div>
           </div>
         </div>
