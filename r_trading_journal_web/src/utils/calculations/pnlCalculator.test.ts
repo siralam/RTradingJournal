@@ -86,13 +86,89 @@ describe('applyTransactionToPnl — SELL', () => {
     expect(acc.realisedPnl.toFixed()).toBe('200');
   });
 
-  it('ignores SELL when accumulator has no quantity', () => {
+  it('SELL when flat opens a short position (signed quantity)', () => {
     const acc = applyTransactionToPnl(
       emptyAccumulator('AAPL', 'STOCK'),
-      sell('1', '100'),
+      sell('10', '100', '5'),
     );
-    expect(acc.quantity.toFixed()).toBe('0');
+    // proceeds banked = 10*100 - 5 = 995; quantity = -10; avg entry = 99.5
+    expect(acc.quantity.toFixed()).toBe('-10');
+    expect(acc.totalCost.toFixed()).toBe('-995');
     expect(acc.realisedPnl.toFixed()).toBe('0');
+    const pnl = derivePnl(acc, D(90));
+    expect(pnl.isOpen).toBe(true);
+    expect(pnl.avgEntry.toFixed()).toBe('99.5');
+    // marketValue = -10 * 90 = -900; unrealised = -900 - (-995) = 95
+    expect(pnl.marketValue.toFixed()).toBe('-900');
+    expect(pnl.unrealisedPnl.toFixed()).toBe('95');
+  });
+});
+
+describe('applyTransactionToPnl — order independence of quantity', () => {
+  it('quantity is the same regardless of BUY/SELL order on same date', () => {
+    // Reproduces the MSFT bug: BUY 22 + SELL 7 should always yield qty 15.
+    let accBuyFirst = emptyAccumulator('MSFT', 'STOCK');
+    accBuyFirst = applyTransactionToPnl(accBuyFirst, buy('22', '426.04'));
+    accBuyFirst = applyTransactionToPnl(accBuyFirst, sell('7', '386.76'));
+    expect(accBuyFirst.quantity.toFixed()).toBe('15');
+
+    let accSellFirst = emptyAccumulator('MSFT', 'STOCK');
+    accSellFirst = applyTransactionToPnl(accSellFirst, sell('7', '386.76'));
+    accSellFirst = applyTransactionToPnl(accSellFirst, buy('22', '426.04'));
+    expect(accSellFirst.quantity.toFixed()).toBe('15');
+  });
+});
+
+describe('applyTransactionToPnl — short positions', () => {
+  it('SELL then BUY (cover) realises pnl symmetric to long round-trip', () => {
+    let acc = emptyAccumulator('AAPL', 'STOCK');
+    acc = applyTransactionToPnl(acc, sell('10', '100')); // open short, banked 1000
+    acc = applyTransactionToPnl(acc, buy('10', '80')); // cover at 80, paid 800
+    expect(acc.quantity.toFixed()).toBe('0');
+    expect(acc.realisedPnl.toFixed()).toBe('200');
+  });
+
+  it('partial cover keeps remaining short with same avg entry', () => {
+    let acc = emptyAccumulator('AAPL', 'STOCK');
+    acc = applyTransactionToPnl(acc, sell('10', '100')); // -10 @ 100
+    acc = applyTransactionToPnl(acc, buy('4', '80')); // cover 4 @ 80
+    expect(acc.quantity.toFixed()).toBe('-6');
+    // costBasisRemoved = -1000 * 4/10 = -400; totalCost = -1000 - (-400) = -600
+    expect(acc.totalCost.toFixed()).toBe('-600');
+    // realised = -(4*80) - (-400) = -320 + 400 = 80
+    expect(acc.realisedPnl.toFixed()).toBe('80');
+  });
+
+  it('SELL larger than long qty: same position flips to net short, realises pnl on closed portion', () => {
+    let acc = emptyAccumulator('AAPL', 'STOCK');
+    acc = applyTransactionToPnl(acc, buy('10', '100')); // long 10 @ 100
+    acc = applyTransactionToPnl(acc, sell('15', '120')); // sell 15 @ 120
+    // Close 10: realised = 10*120 - 10*100 = 200. Open short 5 @ 120.
+    expect(acc.quantity.toFixed()).toBe('-5');
+    expect(acc.realisedPnl.toFixed()).toBe('200');
+    expect(acc.totalCost.toFixed()).toBe('-600');
+  });
+
+  it('BUY larger than short qty: same position flips to net long, realises pnl on closed portion', () => {
+    let acc = emptyAccumulator('AAPL', 'STOCK');
+    acc = applyTransactionToPnl(acc, sell('10', '100')); // short 10 @ 100
+    acc = applyTransactionToPnl(acc, buy('15', '80')); // buy 15 @ 80
+    // Close 10: realised = -(10*80) - (-1000) = 200. Open long 5 @ 80.
+    expect(acc.quantity.toFixed()).toBe('5');
+    expect(acc.realisedPnl.toFixed()).toBe('200');
+    expect(acc.totalCost.toFixed()).toBe('400');
+  });
+
+  it('flip txn prorates fees between the closed portion (realised) and the remainder (cost basis)', () => {
+    let acc = emptyAccumulator('AAPL', 'STOCK');
+    acc = applyTransactionToPnl(acc, buy('10', '100')); // long 10 @ 100
+    acc = applyTransactionToPnl(acc, sell('15', '120', '15')); // sell 15 @ 120, fees 15
+    // closeFees = 15 * 10/15 = 10; openFees = 5
+    // close 10: proceeds = 10*120 - 10 = 1190; basis = 1000; realised = 190
+    // open short 5: cost = -(5*120 - 5) = -595
+    expect(acc.quantity.toFixed()).toBe('-5');
+    expect(acc.realisedPnl.toFixed()).toBe('190');
+    expect(acc.totalCost.toFixed()).toBe('-595');
   });
 });
 
