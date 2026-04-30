@@ -130,10 +130,17 @@ export function PositionList({
     return [...positionList].sort((a, b) => {
       const aDate = getEntryDateTime(a.ticker);
       const bDate = getEntryDateTime(b.ticker);
-      if (!aDate && !bDate) return 0;
-      if (!aDate) return 1;
-      if (!bDate) return -1;
-      return bDate.getTime() - aDate.getTime();
+      if (aDate && bDate) {
+        const diff = bDate.getTime() - aDate.getTime();
+        if (diff !== 0) return diff;
+      } else if (!aDate && bDate) {
+        return 1;
+      } else if (aDate && !bDate) {
+        return -1;
+      }
+      return (
+        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      );
     });
   };
 
