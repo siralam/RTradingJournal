@@ -49,9 +49,7 @@ export class TransactionsService {
     // Fetch transactions
     const transactions = await this.prisma.transaction.findMany({
       where,
-      orderBy: {
-        createdAt: 'desc',
-      },
+      orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
       skip,
       take: pageSize,
     });
