@@ -273,7 +273,7 @@ export function AddPositionDialog({
         amount: totalAmount,
         remarks: undefined,
         positionId: newPosition.id,
-        tags: [],
+        tags: newPositionTags,
       });
 
       onOpenChange(false);

@@ -90,10 +90,22 @@ export function TransactionFormDialog({
         setSelectedTags(editingTransaction.tags || []);
       } else {
         resetForm();
-        if (defaultPositionTicker) setSelectedPosition(defaultPositionTicker);
+        if (defaultPositionTicker) {
+          setSelectedPosition(defaultPositionTicker);
+          const pos = positions.find((p) => p.ticker === defaultPositionTicker);
+          if (pos) setSelectedTags(pos.tags || []);
+        }
       }
     }
-  }, [isOpen, editingTransaction, defaultPositionTicker]);
+  }, [isOpen, editingTransaction, defaultPositionTicker, positions]);
+
+  const handlePositionChange = (ticker: string) => {
+    setSelectedPosition(ticker);
+    if (!editingTransaction) {
+      const pos = positions.find((p) => p.ticker === ticker);
+      if (pos) setSelectedTags(pos.tags || []);
+    }
+  };
 
   const toggleTag = (tagId: string) => {
     setSelectedTags((prev) =>
@@ -233,7 +245,7 @@ export function TransactionFormDialog({
             </Label>
             <Select
               value={selectedPosition}
-              onValueChange={setSelectedPosition}
+              onValueChange={handlePositionChange}
             >
               <SelectTrigger id="position">
                 <SelectValue placeholder={t('transactions.selectPosition')} />
