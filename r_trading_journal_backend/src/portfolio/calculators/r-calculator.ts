@@ -1,0 +1,65 @@
+import { Decimal, HUNDRED } from './decimal';
+
+/**
+ * rValue = NAV × rPercentage / 100. NAV and rValue are in the user's base currency.
+ */
+export function computeRValue(nav: Decimal, rPercentage: Decimal): Decimal {
+  return nav.times(rPercentage).div(HUNDRED);
+}
+
+/**
+ * Risk in R units for an open position at the current price against the current stop.
+ * Formula: (currentPrice − stopLoss) × quantity × fxRate / rValue.
+ * The sign is preserved: a negative result indicates the position has moved past the stop.
+ *
+ * Returns null when a required input is missing / non-positive:
+ *   - stopLoss is null
+ *   - currentPrice is null or ≤ 0
+ *   - quantity ≤ 0 (closed or empty position)
+ *   - rValue ≤ 0 (NAV or rPercentage is zero)
+ */
+export function computeRiskInR(
+  currentPrice: Decimal | null,
+  stopLoss: Decimal | null,
+  quantity: Decimal,
+  fxRate: Decimal,
+  rValue: Decimal,
+): Decimal | null {
+  if (!stopLoss) return null;
+  if (!currentPrice || !currentPrice.gt(0)) return null;
+  if (!quantity.gt(0)) return null;
+  if (!rValue.gt(0)) return null;
+  return currentPrice.minus(stopLoss).times(quantity).times(fxRate).div(rValue);
+}
+
+/**
+ * Intended position size at entry, expressed in R units.
+ * Formula: (initialEntry − initialStopLoss) × quantity × fxRate / rValue.
+ *
+ * Uses the initial entry price (the price of the first transaction that opened
+ * the position) rather than a running weighted average, so that taking partial
+ * profit or scaling in does not retroactively shift the position-size measure.
+ *
+ * Returns null when a required input is missing / non-positive:
+ *   - initialStopLoss is null
+ *   - initialEntry is null or ≤ 0
+ *   - quantity ≤ 0
+ *   - rValue ≤ 0
+ */
+export function computePositionSizeInR(
+  initialEntry: Decimal | null,
+  initialStopLoss: Decimal | null,
+  quantity: Decimal,
+  fxRate: Decimal,
+  rValue: Decimal,
+): Decimal | null {
+  if (!initialStopLoss) return null;
+  if (!initialEntry || !initialEntry.gt(0)) return null;
+  if (!quantity.gt(0)) return null;
+  if (!rValue.gt(0)) return null;
+  return initialEntry
+    .minus(initialStopLoss)
+    .times(quantity)
+    .times(fxRate)
+    .div(rValue);
+}
