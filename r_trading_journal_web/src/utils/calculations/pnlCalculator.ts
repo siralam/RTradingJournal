@@ -7,9 +7,6 @@ export interface PositionAccumulator {
   quantity: Decimal;
   totalCost: Decimal;
   realisedPnl: Decimal;
-  // Price of the first BUY/SELL transaction that opened this ticker. Frozen
-  // after first set — re-opening a flat position does not reset it.
-  initialEntry: Decimal | null;
 }
 
 export interface PnlResult {
@@ -30,7 +27,6 @@ export function emptyAccumulator(
     quantity: ZERO,
     totalCost: ZERO,
     realisedPnl: ZERO,
-    initialEntry: null,
   };
 }
 
@@ -67,11 +63,6 @@ export function applyTransactionToPnl(
   const price = txn.price;
   const fees = txn.fees;
   const signedQty = txn.type === 'BUY' ? q : q.negated();
-
-  // Capture the price of the very first opening transaction for this ticker.
-  if (!acc.initialEntry) {
-    acc = { ...acc, initialEntry: price };
-  }
 
   const flat = acc.quantity.isZero();
   const sameDirection =

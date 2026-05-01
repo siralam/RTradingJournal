@@ -15,6 +15,16 @@ import {
 const fxRateOf = (rates: Record<string, number>, currency: string): Decimal =>
   new Decimal(rates[currency] ?? 1);
 
+function isEarlierEntry(
+  candidate: Transaction,
+  incumbent: Transaction,
+): boolean {
+  const dateDiff =
+    new Date(candidate.date).getTime() - new Date(incumbent.date).getTime();
+  if (dateDiff !== 0) return dateDiff < 0;
+  return candidate.createdAt < incumbent.createdAt;
+}
+
 export interface BuildPositionsInput {
   /** Transactions sorted by date ascending. Caller's responsibility — this function does not sort. */
   transactions: Transaction[];
@@ -36,6 +46,7 @@ export function buildPositions({
   fxRates = {},
 }: BuildPositionsInput): Position[] {
   const accumulators = new Map<string, PositionAccumulator>();
+  const initialEntries = new Map<string, Transaction>();
 
   for (const txn of transactions) {
     if (txn.type !== 'BUY' && txn.type !== 'SELL') continue;
@@ -44,6 +55,13 @@ export function buildPositions({
     const current =
       accumulators.get(key) ?? emptyAccumulator(key, txn.assetType);
     accumulators.set(key, applyTransactionToPnl(current, txn));
+
+    // Pick the position's initial entry: earliest by date, then by createdAt
+    // when multiple trades share the earliest datetime.
+    const incumbent = initialEntries.get(key);
+    if (!incumbent || isEarlierEntry(txn, incumbent)) {
+      initialEntries.set(key, txn);
+    }
   }
 
   const rValue = computeRValue(nav, rPercentage);
@@ -63,6 +81,8 @@ export function buildPositions({
     const currentStopLoss: Decimal | null =
       metadata?.currentStopLoss ?? metadata?.initialStopLoss ?? null;
     const initialStopLoss: Decimal | null = metadata?.initialStopLoss ?? null;
+    const initialEntry: Decimal | null =
+      initialEntries.get(ticker)?.price ?? null;
 
     const riskInR = computeRiskInR(
       currentPrice,
@@ -72,7 +92,7 @@ export function buildPositions({
       rValue,
     );
     const positionSizeInR = computePositionSizeInR(
-      acc.initialEntry,
+      initialEntry,
       initialStopLoss,
       acc.quantity,
       fxRate,
@@ -95,7 +115,7 @@ export function buildPositions({
       createdAt: metadata?.createdAt ?? '',
       currency,
       quantity: acc.quantity,
-      initialEntry: acc.initialEntry,
+      initialEntry,
       avgEntry: pnl.avgEntry,
       currentPrice,
       marketValue: pnl.marketValue,

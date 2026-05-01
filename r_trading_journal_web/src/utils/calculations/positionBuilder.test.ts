@@ -111,6 +111,29 @@ describe('buildPositions', () => {
     expect(result[0].initialEntry!.toFixed()).toBe('100');
   });
 
+  it('initialEntry tiebreaks same-datetime trades by createdAt ascending', () => {
+    const earlier: Transaction = {
+      ...buy('AAPL', '10', '100', '2026-01-01'),
+      id: 'b',
+      createdAt: '2026-01-01T00:00:00.000Z',
+    };
+    const later: Transaction = {
+      ...buy('AAPL', '10', '200', '2026-01-01'),
+      id: 'a',
+      createdAt: '2026-01-01T00:00:01.000Z',
+    };
+    // Pass them in the "wrong" order to prove tiebreak is on createdAt, not array order.
+    const result = buildPositions({
+      transactions: [later, earlier],
+      currentPrices: { AAPL: 200 },
+      positionTags: {},
+      positionMetadata: { AAPL: { currency: 'USD' } },
+      rPercentage: D(1),
+      nav: D(100000),
+    });
+    expect(result[0].initialEntry!.toFixed()).toBe('100');
+  });
+
   it('initialEntry is the first BUY price; avgEntry blends subsequent fills', () => {
     const result = buildPositions({
       transactions: [
