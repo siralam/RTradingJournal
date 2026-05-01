@@ -23,6 +23,11 @@ import { ExchangeSeedService } from './exchange-seed.service';
     ExchangeSeedService,
   ],
   controllers: [MarketDataController],
-  exports: [StockRefreshService, CryptoRefreshService, ExchangeSeedService],
+  exports: [
+    MarketDataService,
+    StockRefreshService,
+    CryptoRefreshService,
+    ExchangeSeedService,
+  ],
 })
 export class MarketDataModule {}
