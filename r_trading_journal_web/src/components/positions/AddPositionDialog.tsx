@@ -379,9 +379,22 @@ export function AddPositionDialog({
               )}
 
               {searchStatus === 'error' && (
-                <p className="text-sm text-red-600">
-                  {t('positions.searchError')}
-                </p>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-sm text-red-600">
+                    {t('positions.searchError')}
+                  </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      const trimmed = ticker.trim();
+                      if (trimmed) void runSymbolSearch(trimmed);
+                    }}
+                  >
+                    {t('common.retry')}
+                  </Button>
+                </div>
               )}
 
               {searchStatus === 'matched' &&
