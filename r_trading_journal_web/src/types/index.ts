@@ -139,6 +139,7 @@ export interface StockSymbolSearchResponse {
 // Position with calculated fields (for display in UI)
 export interface Position extends PositionRecord {
   quantity: Decimal;
+  initialEntry: Decimal | null;
   avgEntry: Decimal;
   currentPrice: Decimal | null;
   marketValue: Decimal;

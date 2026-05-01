@@ -34,26 +34,30 @@ export function computeRiskInR(
 
 /**
  * Intended position size at entry, expressed in R units.
- * Formula: (avgEntry − initialStopLoss) × quantity × fxRate / rValue.
+ * Formula: (initialEntry − initialStopLoss) × quantity × fxRate / rValue.
+ *
+ * Uses the initial entry price (the price of the first transaction that opened
+ * the position) rather than a running weighted average, so that taking partial
+ * profit or scaling in does not retroactively shift the position-size measure.
  *
  * Returns null when a required input is missing / non-positive:
  *   - initialStopLoss is null
- *   - avgEntry ≤ 0
+ *   - initialEntry is null or ≤ 0
  *   - quantity ≤ 0
  *   - rValue ≤ 0
  */
 export function computePositionSizeInR(
-  avgEntry: Decimal,
+  initialEntry: Decimal | null,
   initialStopLoss: Decimal | null,
   quantity: Decimal,
   fxRate: Decimal,
   rValue: Decimal,
 ): Decimal | null {
   if (!initialStopLoss) return null;
-  if (!avgEntry.gt(0)) return null;
+  if (!initialEntry || !initialEntry.gt(0)) return null;
   if (!quantity.gt(0)) return null;
   if (!rValue.gt(0)) return null;
-  return avgEntry
+  return initialEntry
     .minus(initialStopLoss)
     .times(quantity)
     .times(fxRate)

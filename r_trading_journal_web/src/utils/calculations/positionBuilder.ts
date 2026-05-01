@@ -72,7 +72,7 @@ export function buildPositions({
       rValue,
     );
     const positionSizeInR = computePositionSizeInR(
-      pnl.avgEntry,
+      acc.initialEntry,
       initialStopLoss,
       acc.quantity,
       fxRate,
@@ -95,6 +95,7 @@ export function buildPositions({
       createdAt: metadata?.createdAt ?? '',
       currency,
       quantity: acc.quantity,
+      initialEntry: acc.initialEntry,
       avgEntry: pnl.avgEntry,
       currentPrice,
       marketValue: pnl.marketValue,

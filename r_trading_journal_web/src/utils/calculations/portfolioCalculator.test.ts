@@ -58,6 +58,7 @@ const pos = (overrides: Partial<Position>): Position => ({
   canonicalSymbol: null,
   createdAt: '',
   quantity: ZERO,
+  initialEntry: null,
   avgEntry: ZERO,
   currentPrice: null,
   marketValue: ZERO,

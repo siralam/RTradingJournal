@@ -5,10 +5,7 @@ import { Card, CardContent } from './ui/card';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import { TrendingUp, TrendingDown, ArrowLeftRight } from 'lucide-react';
-import {
-  formatNumberClean,
-  formatPriceCompact,
-} from '../utils/calculations';
+import { formatNumberClean, formatPriceCompact } from '../utils/calculations';
 import { TagDisplay } from './TagDisplay';
 
 interface PositionCardProps {

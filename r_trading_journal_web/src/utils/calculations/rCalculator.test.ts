@@ -67,7 +67,7 @@ describe('computePositionSizeInR', () => {
   const rValue = D(1000);
   const fx = D(1);
 
-  it('= (avgEntry − initialStopLoss) × quantity × fx / rValue', () => {
+  it('= (initialEntry − initialStopLoss) × quantity × fx / rValue', () => {
     expect(
       computePositionSizeInR(D(100), D(90), D(10), fx, rValue)!.toFixed(),
     ).toBe('0.1');
@@ -77,7 +77,8 @@ describe('computePositionSizeInR', () => {
     expect(computePositionSizeInR(D(100), null, D(10), fx, rValue)).toBeNull();
   });
 
-  it('returns null when avgEntry ≤ 0', () => {
+  it('returns null when initialEntry is null or ≤ 0', () => {
+    expect(computePositionSizeInR(null, D(90), D(10), fx, rValue)).toBeNull();
     expect(computePositionSizeInR(ZERO, D(90), D(10), fx, rValue)).toBeNull();
   });
 

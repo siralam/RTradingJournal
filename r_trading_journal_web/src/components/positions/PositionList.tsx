@@ -138,9 +138,7 @@ export function PositionList({
       } else if (aDate && !bDate) {
         return -1;
       }
-      return (
-        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-      );
+      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
     });
   };
 
@@ -269,9 +267,6 @@ export function PositionList({
   const viewRecord = viewingPosition
     ? (getPositionRecord(viewingPosition.ticker) ?? null)
     : null;
-  const viewTransactionCount = viewingPosition
-    ? transactions.filter((t) => t.ticker === viewingPosition.ticker).length
-    : 0;
   const viewEntryDateTime = viewingPosition
     ? getEntryDateTime(viewingPosition.ticker)
     : null;
@@ -504,7 +499,6 @@ export function PositionList({
         tags={tags}
         currency={currency}
         entryDateTime={viewEntryDateTime}
-        transactionCount={viewTransactionCount}
         onEdit={handleEditFromDetail}
         onDelete={handleDeleteFromDetail}
         isDeleting={deletePositionMutation.isPending}

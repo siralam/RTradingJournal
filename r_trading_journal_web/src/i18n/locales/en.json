@@ -228,6 +228,7 @@
     "selectCoinFromList": "Please select a coin from the search list",
     "positionSummary": "Position Summary",
     "avgEntry": "Avg Entry",
+    "initialEntry": "Initial Entry",
     "transactionsLabel": "Transactions",
     "performance": "Performance",
     "totalPnl": "Total P&L",

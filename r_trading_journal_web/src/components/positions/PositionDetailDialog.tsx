@@ -24,7 +24,6 @@ interface PositionDetailDialogProps {
   tags: Tag[];
   currency: string;
   entryDateTime: Date | null;
-  transactionCount: number;
   onEdit: () => void;
   onDelete: () => Promise<void>;
   isDeleting: boolean;
@@ -63,7 +62,6 @@ export function PositionDetailDialog({
   tags,
   currency: _currency,
   entryDateTime,
-  transactionCount,
   onEdit,
   onDelete,
   isDeleting,
@@ -140,6 +138,14 @@ export function PositionDetailDialog({
               value={formatNumberClean(position.quantity)}
             />
             <MetricItem
+              label={t('positions.initialEntry')}
+              value={
+                position.initialEntry
+                  ? formatNumberClean(position.initialEntry)
+                  : '-'
+              }
+            />
+            <MetricItem
               label={t('positions.avgEntry')}
               value={formatNumberClean(position.avgEntry)}
             />
@@ -154,10 +160,6 @@ export function PositionDetailDialog({
             <MetricItem
               label={t('positions.percentNAV')}
               value={`${formatNumberClean(position.percentOfNav, 2)}%`}
-            />
-            <MetricItem
-              label={t('positions.transactionsLabel')}
-              value={transactionCount.toString()}
             />
           </div>
         </div>

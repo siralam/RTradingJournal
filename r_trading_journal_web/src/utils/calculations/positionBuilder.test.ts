@@ -106,8 +106,31 @@ describe('buildPositions', () => {
     // rValue = 100000 * 1 / 100 = 1000
     // riskInR = (150 - 140) * 10 * 1 / 1000 = 0.1
     expect(result[0].riskInR!.toFixed()).toBe('0.1');
-    // positionSizeInR = (100 - 90) * 10 * 1 / 1000 = 0.1
+    // positionSizeInR = (initialEntry 100 - 90) * 10 * 1 / 1000 = 0.1
     expect(result[0].positionSizeInR!.toFixed()).toBe('0.1');
+    expect(result[0].initialEntry!.toFixed()).toBe('100');
+  });
+
+  it('initialEntry is the first BUY price; avgEntry blends subsequent fills', () => {
+    const result = buildPositions({
+      transactions: [
+        buy('AAPL', '10', '100', '2026-01-01'),
+        buy('AAPL', '10', '200', '2026-01-02'),
+      ],
+      currentPrices: { AAPL: 200 },
+      positionTags: {},
+      positionMetadata: {
+        AAPL: { currency: 'USD', initialStopLoss: D(90) },
+      },
+      rPercentage: D(1),
+      nav: D(100000),
+    });
+    // avgEntry = (10*100 + 10*200) / 20 = 150; initialEntry stays at 100.
+    expect(result[0].avgEntry.toFixed()).toBe('150');
+    expect(result[0].initialEntry!.toFixed()).toBe('100');
+    // positionSizeInR uses initialEntry (100), not avgEntry (150).
+    // (100 - 90) * 20 * 1 / 1000 = 0.2
+    expect(result[0].positionSizeInR!.toFixed()).toBe('0.2');
   });
 
   it('currentPrice=null (ticker missing from currentPrices) → null currentPrice', () => {

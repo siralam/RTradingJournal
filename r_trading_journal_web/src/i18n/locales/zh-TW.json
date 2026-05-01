@@ -228,6 +228,7 @@
     "selectCoinFromList": "請從搜尋列表中選擇幣種",
     "positionSummary": "持倉概要",
     "avgEntry": "平均進場價",
+    "initialEntry": "初始進場價",
     "transactionsLabel": "交易筆數",
     "performance": "績效",
     "totalPnl": "總損益",
