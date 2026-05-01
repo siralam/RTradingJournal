@@ -1,0 +1,112 @@
+import { ApiProperty } from '@nestjs/swagger';
+import { PositionResponseDto } from './position-response.dto';
+
+/**
+ * Position enriched with server-computed aggregation fields.
+ *
+ * All numeric values are decimal strings with at most 20 decimal places.
+ * Display formatting (compact notation, percent suffixes, etc.) is the
+ * frontend's responsibility — never pre-format on the server.
+ */
+export class EnrichedPositionResponseDto extends PositionResponseDto {
+  @ApiProperty({
+    description: 'Net signed quantity across all BUY/SELL transactions.',
+    type: String,
+    example: '100',
+  })
+  quantity: string;
+
+  @ApiProperty({
+    description:
+      'Latest market price from Redis cache. Null when price is unavailable (e.g. Redis miss for a freshly-added ticker).',
+    type: String,
+    example: '189.45',
+    nullable: true,
+  })
+  currentPrice: string | null;
+
+  @ApiProperty({
+    description:
+      'Average entry price (cost basis) in the position currency. Zero for fully-closed positions.',
+    type: String,
+    example: '152.30',
+  })
+  avgEntry: string;
+
+  @ApiProperty({
+    description:
+      "Price of the position's earliest BUY/SELL transaction (used for sizeR computation). Null when no trades exist yet.",
+    type: String,
+    example: '150.00',
+    nullable: true,
+  })
+  initialEntry: string | null;
+
+  @ApiProperty({
+    description:
+      'Current market value (quantity × currentPrice) in the position currency. Zero when currentPrice is null or the position is closed.',
+    type: String,
+    example: '18945.00',
+  })
+  marketValue: string;
+
+  @ApiProperty({
+    description: 'Market value converted to the user’s base currency via FX.',
+    type: String,
+    example: '18945.00',
+  })
+  marketValueInBase: string;
+
+  @ApiProperty({
+    description: 'Total P&L (realised + unrealised) in the position currency.',
+    type: String,
+    example: '3715.00',
+  })
+  totalPnl: string;
+
+  @ApiProperty({
+    description: 'Unrealised P&L in the position currency.',
+    type: String,
+    example: '3715.00',
+  })
+  unrealisedPnl: string;
+
+  @ApiProperty({
+    description: 'Realised P&L from closed portions in the position currency.',
+    type: String,
+    example: '0',
+  })
+  realisedPnl: string;
+
+  @ApiProperty({
+    description:
+      'marketValueInBase / NAV × 100. Returned as a percent value (e.g. "12.34" means 12.34%). Zero when NAV ≤ 0.',
+    type: String,
+    example: '12.34',
+  })
+  percentOfNav: string;
+
+  @ApiProperty({
+    description:
+      'Position size expressed in R units (computed from initial entry, initial stop loss, quantity, FX, and the NAV-derived R value). Null when any required input is missing.',
+    type: String,
+    example: '1.25',
+    nullable: true,
+  })
+  positionSizeInR: string | null;
+
+  @ApiProperty({
+    description:
+      'Current open risk in R units (uses currentStopLoss). Null when any required input is missing.',
+    type: String,
+    example: '0.85',
+    nullable: true,
+  })
+  riskInR: string | null;
+
+  @ApiProperty({
+    description: 'True when net quantity > 0, false otherwise.',
+    example: true,
+  })
+  isOpen: boolean;
+}
