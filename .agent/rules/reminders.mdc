@@ -1,7 +1,0 @@
----
-alwaysApply: true
----
-
-- Whenever you make architectural, or tech-stack level changes, you should check if you need to update project-overview.mdc as well.
-- All frontend changes should be applied to responsive mobile design as well.
-- All copy/wording updates should be applied to all available languages (`en`, `zh-TW`).
