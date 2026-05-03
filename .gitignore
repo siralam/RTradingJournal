@@ -1,4 +1,5 @@
 .ai/temp/
+.claude/worktrees/
 .agents/temp/*
 !.agents/temp/.gitkeep
 .DS_Store
