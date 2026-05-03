@@ -18,6 +18,8 @@ import {
 import { StockRefreshService } from '../market-data/stock-refresh.service';
 import { CryptoRefreshService } from '../market-data/crypto-refresh.service';
 import { InvalidStockSymbolError } from '../market-data/errors/invalid-stock-symbol.error';
+import { PortfolioService } from '../portfolio/portfolio.service';
+import { toEnrichedPositionDto } from '../portfolio/adapters/calc-to-dto';
 
 @Injectable()
 export class PositionsService {
@@ -27,6 +29,7 @@ export class PositionsService {
     private readonly prisma: PrismaService,
     private readonly stockRefresh: StockRefreshService,
     private readonly cryptoRefresh: CryptoRefreshService,
+    private readonly portfolio: PortfolioService,
   ) {}
 
   async findAll(
@@ -35,67 +38,32 @@ export class PositionsService {
     pageSize: number = 50,
     search?: string,
   ): Promise<PaginatedPositionsDto> {
-    // Build search filter
-    const searchFilter = search
-      ? {
-          OR: [
-            { ticker: { contains: search, mode: 'insensitive' as const } },
-            { remarks: { contains: search, mode: 'insensitive' as const } },
-          ],
-        }
-      : {};
+    // Delegate aggregation: enriched positions are computed server-side from
+    // transactions + cashflows + market prices + FX. Returns only positions
+    // that have at least one BUY/SELL transaction (matches the legacy
+    // frontend-aggregation behavior and the practical "every position has an
+    // initial trade" UX).
+    const { positions } = await this.portfolio.aggregate(userId);
 
-    // Build where clause
-    const where = {
-      userId,
-      ...searchFilter,
-    };
+    // In-memory search filter (ticker / remarks, case-insensitive).
+    const filtered = search
+      ? positions.filter(matchesSearch(search))
+      : positions;
 
-    // Get total count for pagination
-    const totalItems = await this.prisma.position.count({ where });
+    // Sort by createdAt desc to preserve current ordering. Server-side sort
+    // by other columns is a follow-up (see P2 TODO in CLAUDE.md).
+    const sorted = [...filtered].sort((a, b) =>
+      b.createdAt.localeCompare(a.createdAt),
+    );
 
-    // Calculate pagination
-    const totalPages = Math.ceil(totalItems / pageSize);
+    const totalItems = sorted.length;
+    const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
     const skip = (page - 1) * pageSize;
-
-    // Fetch positions
-    const positions = await this.prisma.position.findMany({
-      where,
-      orderBy: {
-        createdAt: 'desc',
-      },
-      skip,
-      take: pageSize,
-    });
-
-    // Map to response DTOs
-    const data: PositionResponseDto[] = positions.map((position) => ({
-      id: position.id,
-      userId: position.userId,
-      ticker: position.ticker,
-      assetType: position.assetType,
-      exchange: position.exchange,
-      currency: position.currency,
-      entryDate: position.entryDate.toISOString(),
-      exitDate: position.exitDate ? position.exitDate.toISOString() : null,
-      initialStopLoss: position.initialStopLoss?.toString() ?? null,
-      currentStopLoss: position.currentStopLoss?.toString() ?? null,
-      tags: position.tags,
-      remarks: position.remarks,
-      coinGeckoId: position.coinGeckoId,
-      exchangeId: position.exchangeId,
-      canonicalSymbol: position.canonicalSymbol,
-      createdAt: position.createdAt.toISOString(),
-    }));
+    const pageRows = sorted.slice(skip, skip + pageSize);
 
     return {
-      data,
-      pagination: {
-        page,
-        pageSize,
-        totalItems,
-        totalPages,
-      },
+      data: pageRows.map((p) => toEnrichedPositionDto(p, userId)),
+      pagination: { page, pageSize, totalItems, totalPages },
     };
   }
 
@@ -372,4 +340,12 @@ export class PositionsService {
 
     return { deleted: result.count };
   }
+}
+
+function matchesSearch(query: string) {
+  const q = query.toLowerCase();
+  return (p: { ticker: string; assetType: string; remarks: string }): boolean =>
+    p.ticker.toLowerCase().includes(q) ||
+    p.assetType.toLowerCase().includes(q) ||
+    p.remarks.toLowerCase().includes(q);
 }

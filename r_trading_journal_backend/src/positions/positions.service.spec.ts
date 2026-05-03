@@ -5,6 +5,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { PositionsService } from './positions.service';
+import { PortfolioService } from '../portfolio/portfolio.service';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -43,6 +44,10 @@ const mockStockRefresh = {
 
 const mockCryptoRefresh = {
   primeCacheForCoin: jest.fn().mockResolvedValue(undefined),
+};
+
+const mockPortfolio = {
+  aggregate: jest.fn().mockResolvedValue({ positions: [], metrics: {} }),
 };
 
 function makeCreateDto(overrides: Record<string, any> = {}): CreatePositionDto {
@@ -96,6 +101,7 @@ describe('PositionsService', () => {
         { provide: PrismaService, useValue: mockPrisma },
         { provide: StockRefreshService, useValue: mockStockRefresh },
         { provide: CryptoRefreshService, useValue: mockCryptoRefresh },
+        { provide: PortfolioService, useValue: mockPortfolio },
       ],
     }).compile();
 
@@ -460,6 +466,143 @@ describe('PositionsService', () => {
       );
 
       expect(mockCryptoRefresh.primeCacheForCoin).not.toHaveBeenCalled();
+    });
+  });
+
+  // ─── findAll — enriched output ──────────────────────────────────────────────
+
+  describe('findAll', () => {
+    const calcPosition = (overrides: Record<string, unknown> = {}) => ({
+      id: 'p1',
+      ticker: 'AAPL',
+      assetType: 'STOCK' as const,
+      exchange: 'NASDAQ',
+      currency: 'USD',
+      entryDate: '2026-01-01T00:00:00.000Z',
+      exitDate: null,
+      initialStopLoss: null,
+      currentStopLoss: null,
+      remarks: '',
+      coinGeckoId: null,
+      exchangeId: 'ex-us',
+      canonicalSymbol: 'AAPL',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      tags: [],
+      quantity: new Prisma.Decimal(10),
+      initialEntry: new Prisma.Decimal(100),
+      avgEntry: new Prisma.Decimal(100),
+      currentPrice: new Prisma.Decimal(150),
+      marketValue: new Prisma.Decimal(1500),
+      marketValueInBase: new Prisma.Decimal(1500),
+      totalPnl: new Prisma.Decimal(500),
+      unrealisedPnl: new Prisma.Decimal(500),
+      realisedPnl: new Prisma.Decimal(0),
+      percentOfNav: new Prisma.Decimal('14.2857'),
+      riskInR: null,
+      positionSizeInR: null,
+      isOpen: true,
+      ...overrides,
+    });
+
+    it('delegates to portfolio.aggregate and returns enriched DTOs', async () => {
+      mockPortfolio.aggregate.mockResolvedValue({
+        positions: [calcPosition()],
+        metrics: {},
+      });
+
+      const result = await service.findAll('user-1');
+
+      expect(mockPortfolio.aggregate).toHaveBeenCalledWith('user-1');
+      expect(result.data).toHaveLength(1);
+      const row = result.data[0];
+      expect(row.ticker).toBe('AAPL');
+      expect(row.userId).toBe('user-1');
+      expect(row.quantity).toBe('10');
+      expect(row.currentPrice).toBe('150');
+      expect(row.totalPnl).toBe('500');
+      expect(row.percentOfNav).toBe('14.2857');
+      expect(row.isOpen).toBe(true);
+    });
+
+    it('serializes Decimal values with at most 20 decimal places', async () => {
+      mockPortfolio.aggregate.mockResolvedValue({
+        positions: [
+          calcPosition({
+            percentOfNav: new Prisma.Decimal(
+              '14.123456789012345678901234567890',
+            ),
+          }),
+        ],
+        metrics: {},
+      });
+
+      const result = await service.findAll('user-1');
+      // toDecimalPlaces(20, HALF_UP) caps at 20dp; .toString() strips trailing
+      // zeros — the 20th digit was 0, so the wire form is 19 digits.
+      expect(result.data[0].percentOfNav).toBe('14.1234567890123456789');
+    });
+
+    it('orders by createdAt desc and paginates', async () => {
+      mockPortfolio.aggregate.mockResolvedValue({
+        positions: [
+          calcPosition({
+            id: 'old',
+            ticker: 'OLD',
+            createdAt: '2026-01-01T00:00:00.000Z',
+          }),
+          calcPosition({
+            id: 'new',
+            ticker: 'NEW',
+            createdAt: '2026-02-01T00:00:00.000Z',
+          }),
+          calcPosition({
+            id: 'mid',
+            ticker: 'MID',
+            createdAt: '2026-01-15T00:00:00.000Z',
+          }),
+        ],
+        metrics: {},
+      });
+
+      const page1 = await service.findAll('user-1', 1, 2);
+      expect(page1.data.map((p) => p.ticker)).toEqual(['NEW', 'MID']);
+      expect(page1.pagination).toEqual({
+        page: 1,
+        pageSize: 2,
+        totalItems: 3,
+        totalPages: 2,
+      });
+
+      const page2 = await service.findAll('user-1', 2, 2);
+      expect(page2.data.map((p) => p.ticker)).toEqual(['OLD']);
+    });
+
+    it('search filters by ticker, assetType, and remarks (case-insensitive)', async () => {
+      mockPortfolio.aggregate.mockResolvedValue({
+        positions: [
+          calcPosition({ id: '1', ticker: 'AAPL', remarks: 'tech leader' }),
+          calcPosition({
+            id: '2',
+            ticker: 'BTC',
+            assetType: 'CRYPTO',
+            remarks: '',
+          }),
+          calcPosition({ id: '3', ticker: 'MSFT', remarks: 'Tech rotation' }),
+        ],
+        metrics: {},
+      });
+
+      const byTicker = await service.findAll('u1', 1, 50, 'aapl');
+      expect(byTicker.data.map((p) => p.ticker)).toEqual(['AAPL']);
+
+      const byAssetType = await service.findAll('u1', 1, 50, 'crypto');
+      expect(byAssetType.data.map((p) => p.ticker)).toEqual(['BTC']);
+
+      const byRemarks = await service.findAll('u1', 1, 50, 'tech');
+      expect(byRemarks.data.map((p) => p.ticker).sort()).toEqual([
+        'AAPL',
+        'MSFT',
+      ]);
     });
   });
 });

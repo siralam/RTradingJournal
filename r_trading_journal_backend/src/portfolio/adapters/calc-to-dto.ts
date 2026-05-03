@@ -1,0 +1,50 @@
+import { serializeDecimal } from '../../common/decimal';
+import { EnrichedPositionResponseDto } from '../../positions/dto/enriched-position.dto';
+import { CalcPosition } from '../calculators/types';
+
+/**
+ * Map an enriched CalcPosition into the JSON-serializable response DTO.
+ *
+ * All numeric values are serialized as decimal strings with at most 20
+ * decimal places (HALF_UP rounding). Display formatting is the frontend's
+ * responsibility.
+ */
+export function toEnrichedPositionDto(
+  p: CalcPosition,
+  userId: string,
+): EnrichedPositionResponseDto {
+  return {
+    // Core position fields (parity with PositionResponseDto).
+    id: p.id,
+    userId,
+    ticker: p.ticker,
+    assetType: p.assetType,
+    exchange: p.exchange,
+    currency: p.currency,
+    entryDate: p.entryDate,
+    exitDate: p.exitDate,
+    initialStopLoss: serializeDecimal(p.initialStopLoss),
+    currentStopLoss: serializeDecimal(p.currentStopLoss),
+    tags: p.tags,
+    remarks: p.remarks,
+    coinGeckoId: p.coinGeckoId,
+    exchangeId: p.exchangeId,
+    canonicalSymbol: p.canonicalSymbol,
+    createdAt: p.createdAt,
+
+    // Enriched fields.
+    quantity: serializeDecimal(p.quantity),
+    currentPrice: serializeDecimal(p.currentPrice),
+    avgEntry: serializeDecimal(p.avgEntry),
+    initialEntry: serializeDecimal(p.initialEntry),
+    marketValue: serializeDecimal(p.marketValue),
+    marketValueInBase: serializeDecimal(p.marketValueInBase),
+    totalPnl: serializeDecimal(p.totalPnl),
+    unrealisedPnl: serializeDecimal(p.unrealisedPnl),
+    realisedPnl: serializeDecimal(p.realisedPnl),
+    percentOfNav: serializeDecimal(p.percentOfNav),
+    positionSizeInR: serializeDecimal(p.positionSizeInR),
+    riskInR: serializeDecimal(p.riskInR),
+    isOpen: p.isOpen,
+  };
+}
