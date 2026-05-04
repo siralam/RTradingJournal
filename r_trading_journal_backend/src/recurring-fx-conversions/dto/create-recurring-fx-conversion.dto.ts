@@ -10,13 +10,16 @@ import {
 } from 'class-validator';
 import { IsDecimalString } from '../../common/validators/is-decimal-string.validator';
 import { ApiProperty } from '@nestjs/swagger';
+import { SUPPORTED_CURRENCIES } from '../../portfolio/constants';
 
 export class CreateRecurringFXConversionDto {
   @ApiProperty({
     description: 'Source currency code',
     example: 'USD',
+    enum: SUPPORTED_CURRENCIES,
   })
   @IsString()
+  @IsIn(SUPPORTED_CURRENCIES)
   fromCurrency: string;
 
   @ApiProperty({
@@ -30,8 +33,10 @@ export class CreateRecurringFXConversionDto {
   @ApiProperty({
     description: 'Target currency code',
     example: 'EUR',
+    enum: SUPPORTED_CURRENCIES,
   })
   @IsString()
+  @IsIn(SUPPORTED_CURRENCIES)
   toCurrency: string;
 
   @ApiProperty({
@@ -45,8 +50,10 @@ export class CreateRecurringFXConversionDto {
   @ApiProperty({
     description: 'Currency code for transaction cost',
     example: 'USD',
+    enum: SUPPORTED_CURRENCIES,
   })
   @IsString()
+  @IsIn(SUPPORTED_CURRENCIES)
   transactionCostCurrency: string;
 
   @ApiProperty({

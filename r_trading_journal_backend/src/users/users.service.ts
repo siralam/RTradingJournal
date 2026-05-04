@@ -7,6 +7,12 @@ import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UserResponseDto } from './dto/user-response.dto';
+import {
+  DEFAULT_PORTFOLIO_CURRENCY,
+  DEFAULT_PORTFOLIO_NAME,
+  DEFAULT_R_PERCENTAGE,
+  SUPPORTED_CURRENCIES,
+} from '../portfolio/constants';
 
 @Injectable()
 export class UsersService {
@@ -25,26 +31,43 @@ export class UsersService {
     // Hash password
     const hashedPassword = await bcrypt.hash(createUserDto.password, 10);
 
-    // Create user
-    const user = await this.prisma.user.create({
-      data: {
-        email: createUserDto.email,
-        password: hashedPassword,
-        name: createUserDto.name,
-      },
+    // Create user, default UserSettings, default Portfolio, and zero Balance
+    // rows per supported currency atomically. Eager Balance creation means
+    // every later write hook can update an existing row instead of getOrCreate.
+    const user = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.user.create({
+        data: {
+          email: createUserDto.email,
+          password: hashedPassword,
+          name: createUserDto.name,
+        },
+      });
+
+      await tx.userSettings.create({
+        data: {
+          userId: created.id,
+          includeFXInPerformance: true,
+        },
+      });
+
+      await tx.portfolio.create({
+        data: {
+          userId: created.id,
+          name: DEFAULT_PORTFOLIO_NAME,
+          currency: DEFAULT_PORTFOLIO_CURRENCY,
+          rPercentage: DEFAULT_R_PERCENTAGE,
+          balances: {
+            create: SUPPORTED_CURRENCIES.map((currency) => ({
+              currency,
+              amount: '0',
+            })),
+          },
+        },
+      });
+
+      return created;
     });
 
-    // Create default user settings
-    await this.prisma.userSettings.create({
-      data: {
-        userId: user.id,
-        currency: 'USD',
-        rPercentage: 1.0,
-        includeFXInPerformance: true,
-      },
-    });
-
-    // Return user without password
     return new UserResponseDto({
       id: user.id,
       email: user.email,

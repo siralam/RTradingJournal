@@ -10,6 +10,7 @@ import {
 } from 'class-validator';
 import { IsDecimalString } from '../../common/validators/is-decimal-string.validator';
 import { ApiProperty } from '@nestjs/swagger';
+import { SUPPORTED_CURRENCIES } from '../../portfolio/constants';
 
 export class UpdateRecurringCashflowDto {
   @ApiProperty({
@@ -26,10 +27,12 @@ export class UpdateRecurringCashflowDto {
   @ApiProperty({
     description: 'Currency code',
     example: 'USD',
+    enum: SUPPORTED_CURRENCIES,
     required: false,
   })
   @IsOptional()
   @IsString()
+  @IsIn(SUPPORTED_CURRENCIES)
   currency?: string;
 
   @ApiProperty({

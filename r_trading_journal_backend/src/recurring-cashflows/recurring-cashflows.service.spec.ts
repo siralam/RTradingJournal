@@ -2,33 +2,61 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { Prisma, RecurringCashflow } from '@prisma/client';
 import { RecurringCashflowsService } from './recurring-cashflows.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { PortfolioService } from '../portfolio/portfolio.service';
 
-const mockPrisma = {
+/**
+ * Migrated from the userId-based shape after the Step A schema redesign.
+ * Intentions preserved:
+ *   - backfill generates from startDate up to today (inclusive)
+ *   - AFTER_COUNT enforces a hard cap that survives across multiple regenerate calls
+ *   - NEVER + ON_DATE sanity (indefinite vs cutoff)
+ *
+ * What's new vs. the old spec:
+ *   - mocks include `$transaction` (write paths now wrap in one) and `balance.update`
+ *     (every cashflow generation also adjusts the per-currency Balance row)
+ *   - PortfolioService.getDefaultPortfolioId is mocked to return 'portfolio-1'
+ *   - rc fixture uses portfolioId, not userId
+ */
+
+const tx = {
   recurringCashflow: {
     create: jest.fn(),
     findMany: jest.fn(),
     findUnique: jest.fn(),
     update: jest.fn(),
-    delete: jest.fn(),
   },
   cashflow: {
     createMany: jest.fn(),
     count: jest.fn(),
   },
+  balance: {
+    update: jest.fn(),
+  },
+};
+
+const mockPrisma = {
+  ...tx,
+  $transaction: jest.fn(async (fn: (t: typeof tx) => Promise<unknown>) =>
+    fn(tx),
+  ),
+};
+
+const mockPortfolio = {
+  getDefaultPortfolioId: jest.fn().mockResolvedValue('portfolio-1'),
 };
 
 interface RecurringCashflowsServiceInternals {
   generateCashflowsForRecurring: (
+    tx: typeof mockPrisma,
     rc: RecurringCashflow,
     upToDate: Date,
   ) => Promise<number>;
 }
 
-// Helper to build a recurring cashflow fixture
 function makeRc(overrides: Partial<RecurringCashflow> = {}): RecurringCashflow {
   return {
     id: 'rc-1',
-    userId: 'user-1',
+    portfolioId: 'portfolio-1',
     type: 'COST',
     currency: 'USD',
     amount: new Prisma.Decimal(100),
@@ -42,6 +70,7 @@ function makeRc(overrides: Partial<RecurringCashflow> = {}): RecurringCashflow {
     endDate: null,
     isActive: true,
     lastGeneratedDate: null,
+    deletedAt: null,
     createdAt: new Date('2026-01-01T00:00:00.000Z'),
     updatedAt: new Date('2026-01-01T00:00:00.000Z'),
     ...overrides,
@@ -53,29 +82,29 @@ describe('RecurringCashflowsService', () => {
 
   beforeEach(async () => {
     jest.clearAllMocks();
-    mockPrisma.cashflow.createMany.mockResolvedValue({ count: 0 });
-    mockPrisma.recurringCashflow.update.mockResolvedValue({});
-    mockPrisma.cashflow.count.mockResolvedValue(0);
+    mockPortfolio.getDefaultPortfolioId.mockResolvedValue('portfolio-1');
+    tx.cashflow.createMany.mockResolvedValue({ count: 0 });
+    tx.recurringCashflow.update.mockResolvedValue({});
+    tx.cashflow.count.mockResolvedValue(0);
+    tx.balance.update.mockResolvedValue({});
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         RecurringCashflowsService,
         { provide: PrismaService, useValue: mockPrisma },
+        { provide: PortfolioService, useValue: mockPortfolio },
       ],
     }).compile();
 
     service = module.get<RecurringCashflowsService>(RecurringCashflowsService);
   });
 
-  // ─── backfillCashflows ───────────────────────────────────────────────────────
-
   describe('backfillCashflows (via create with backfillFromStartDate)', () => {
     it('generates cashflows from startDate up to today inclusive', async () => {
-      // Jan 1 → Apr 11 monthly = Jan, Feb, Mar, Apr (4 entries)
       jest.useFakeTimers({ now: new Date('2026-04-11T12:00:00.000Z') });
 
       const rc = makeRc({ endType: 'NEVER' });
-      mockPrisma.recurringCashflow.create.mockResolvedValue(rc);
+      tx.recurringCashflow.create.mockResolvedValue(rc);
 
       await service.create('user-1', {
         type: 'COST',
@@ -90,7 +119,7 @@ describe('RecurringCashflowsService', () => {
       });
 
       const created = (
-        mockPrisma.cashflow.createMany.mock.calls as [
+        tx.cashflow.createMany.mock.calls as [
           { data: Prisma.CashflowCreateManyInput[] },
         ][]
       )[0][0].data;
@@ -105,7 +134,7 @@ describe('RecurringCashflowsService', () => {
       jest.useFakeTimers({ now: new Date('2026-04-11T12:00:00.000Z') });
 
       const rc = makeRc({ endType: 'AFTER_COUNT', endCount: 2 });
-      mockPrisma.recurringCashflow.create.mockResolvedValue(rc);
+      tx.recurringCashflow.create.mockResolvedValue(rc);
 
       await service.create('user-1', {
         type: 'COST',
@@ -121,7 +150,7 @@ describe('RecurringCashflowsService', () => {
       });
 
       const created = (
-        mockPrisma.cashflow.createMany.mock.calls as [
+        tx.cashflow.createMany.mock.calls as [
           { data: Prisma.CashflowCreateManyInput[] },
         ][]
       )[0][0].data;
@@ -134,7 +163,7 @@ describe('RecurringCashflowsService', () => {
       jest.useFakeTimers({ now: new Date('2026-04-11T12:00:00.000Z') });
 
       const rc = makeRc({ startDate: new Date('2026-05-01T00:00:00.000Z') });
-      mockPrisma.recurringCashflow.create.mockResolvedValue(rc);
+      tx.recurringCashflow.create.mockResolvedValue(rc);
 
       await service.create('user-1', {
         type: 'COST',
@@ -148,7 +177,7 @@ describe('RecurringCashflowsService', () => {
         backfillFromStartDate: true,
       });
 
-      expect(mockPrisma.cashflow.createMany).not.toHaveBeenCalled();
+      expect(tx.cashflow.createMany).not.toHaveBeenCalled();
 
       jest.useRealTimers();
     });
@@ -157,7 +186,7 @@ describe('RecurringCashflowsService', () => {
       jest.useFakeTimers({ now: new Date('2026-04-11T12:00:00.000Z') });
 
       const rc = makeRc({ endType: 'NEVER' });
-      mockPrisma.recurringCashflow.create.mockResolvedValue(rc);
+      tx.recurringCashflow.create.mockResolvedValue(rc);
 
       await service.create('user-1', {
         type: 'COST',
@@ -172,7 +201,7 @@ describe('RecurringCashflowsService', () => {
       });
 
       const updateCall = (
-        mockPrisma.recurringCashflow.update.mock.calls as [
+        tx.recurringCashflow.update.mock.calls as [
           { data: Prisma.RecurringCashflowUpdateInput },
         ][]
       )[0][0];
@@ -184,27 +213,26 @@ describe('RecurringCashflowsService', () => {
     });
   });
 
-  // ─── AFTER_COUNT cumulative deduction ───────────────────────────────────────
-
   describe('AFTER_COUNT: regenerate deducts backfilled cashflows from remaining count', () => {
     it('generates only remaining slots after backfill', async () => {
-      // Setup: 12-occurrence monthly since Jan 1, backfilled 4 entries already.
-      // On May 15, regenerate should produce only 1 more (May 1), not 12.
       const rc = makeRc({
         endType: 'AFTER_COUNT',
         endCount: 12,
         lastGeneratedDate: new Date('2026-04-01T00:00:00.000Z'),
       });
-      mockPrisma.recurringCashflow.findMany.mockResolvedValue([rc]);
-      // Simulate 4 cashflows already exist from backfill
-      mockPrisma.cashflow.count.mockResolvedValue(4);
+      tx.recurringCashflow.findMany.mockResolvedValue([rc]);
+      tx.cashflow.count.mockResolvedValue(4);
 
       await (
         service as unknown as RecurringCashflowsServiceInternals
-      ).generateCashflowsForRecurring(rc, new Date('2026-05-15T00:00:00.000Z'));
+      ).generateCashflowsForRecurring(
+        mockPrisma,
+        rc,
+        new Date('2026-05-15T00:00:00.000Z'),
+      );
 
       const created = (
-        mockPrisma.cashflow.createMany.mock.calls as [
+        tx.cashflow.createMany.mock.calls as [
           { data: Prisma.CashflowCreateManyInput[] },
         ][]
       )[0][0].data;
@@ -218,67 +246,66 @@ describe('RecurringCashflowsService', () => {
         endCount: 4,
         lastGeneratedDate: new Date('2026-04-01T00:00:00.000Z'),
       });
-      mockPrisma.recurringCashflow.findMany.mockResolvedValue([rc]);
-      mockPrisma.cashflow.count.mockResolvedValue(4); // all 4 already used
+      tx.recurringCashflow.findMany.mockResolvedValue([rc]);
+      tx.cashflow.count.mockResolvedValue(4);
 
       await (
         service as unknown as RecurringCashflowsServiceInternals
-      ).generateCashflowsForRecurring(rc, new Date('2026-05-15T00:00:00.000Z'));
+      ).generateCashflowsForRecurring(
+        mockPrisma,
+        rc,
+        new Date('2026-05-15T00:00:00.000Z'),
+      );
 
-      expect(mockPrisma.cashflow.createMany).not.toHaveBeenCalled();
+      expect(tx.cashflow.createMany).not.toHaveBeenCalled();
     });
 
     it('generates up to remaining slots across multiple regenerate calls', async () => {
-      // endCount=6, 4 backfilled. First regenerate (May 15) → 1 more (May 1) = 5 total.
-      // Second regenerate (Jun 15) with count=5 → 1 more (Jun 1) = 6 total.
-      // Third regenerate (Jul 15) with count=6 → 0 more.
       const baseRc = makeRc({ endType: 'AFTER_COUNT', endCount: 6 });
 
-      // --- First regenerate: 4 already exist, lastGeneratedDate=Apr 1 ---
       const rc1 = {
         ...baseRc,
         lastGeneratedDate: new Date('2026-04-01T00:00:00.000Z'),
       };
-      mockPrisma.cashflow.count.mockResolvedValueOnce(4);
+      tx.cashflow.count.mockResolvedValueOnce(4);
       const gen1 = await (
         service as unknown as RecurringCashflowsServiceInternals
       ).generateCashflowsForRecurring(
+        mockPrisma,
         rc1,
         new Date('2026-05-15T00:00:00.000Z'),
       );
       expect(gen1).toBe(1);
 
-      // --- Second regenerate: 5 exist, lastGeneratedDate=May 1 ---
       const rc2 = {
         ...baseRc,
         lastGeneratedDate: new Date('2026-05-01T00:00:00.000Z'),
       };
-      mockPrisma.cashflow.count.mockResolvedValueOnce(5);
+      tx.cashflow.count.mockResolvedValueOnce(5);
       const gen2 = await (
         service as unknown as RecurringCashflowsServiceInternals
       ).generateCashflowsForRecurring(
+        mockPrisma,
         rc2,
         new Date('2026-06-15T00:00:00.000Z'),
       );
       expect(gen2).toBe(1);
 
-      // --- Third regenerate: 6 exist, limit reached ---
       const rc3 = {
         ...baseRc,
         lastGeneratedDate: new Date('2026-06-01T00:00:00.000Z'),
       };
-      mockPrisma.cashflow.count.mockResolvedValueOnce(6);
+      tx.cashflow.count.mockResolvedValueOnce(6);
       const gen3 = await (
         service as unknown as RecurringCashflowsServiceInternals
       ).generateCashflowsForRecurring(
+        mockPrisma,
         rc3,
         new Date('2026-07-15T00:00:00.000Z'),
       );
       expect(gen3).toBe(0);
     });
   });
-
-  // ─── NEVER / ON_DATE (sanity checks) ────────────────────────────────────────
 
   describe('generateCashflowsForRecurring – other end conditions', () => {
     it('generates indefinitely for NEVER until upToDate', async () => {
@@ -289,9 +316,12 @@ describe('RecurringCashflowsService', () => {
 
       const generated = await (
         service as unknown as RecurringCashflowsServiceInternals
-      ).generateCashflowsForRecurring(rc, new Date('2026-04-15T00:00:00.000Z'));
+      ).generateCashflowsForRecurring(
+        mockPrisma,
+        rc,
+        new Date('2026-04-15T00:00:00.000Z'),
+      );
 
-      // Feb, Mar, Apr = 3
       expect(generated).toBe(3);
     });
 
@@ -304,10 +334,45 @@ describe('RecurringCashflowsService', () => {
 
       const generated = await (
         service as unknown as RecurringCashflowsServiceInternals
-      ).generateCashflowsForRecurring(rc, new Date('2026-06-01T00:00:00.000Z'));
+      ).generateCashflowsForRecurring(
+        mockPrisma,
+        rc,
+        new Date('2026-06-01T00:00:00.000Z'),
+      );
 
-      // Feb 1, Mar 1 — Apr 1 > Mar 15 so stops. = 2
       expect(generated).toBe(2);
+    });
+  });
+
+  describe('write hooks: balance adjustment', () => {
+    it('applies cumulative Balance impact = per-row × rows.length', async () => {
+      jest.useFakeTimers({ now: new Date('2026-04-11T12:00:00.000Z') });
+      const rc = makeRc({ endType: 'NEVER' });
+      tx.recurringCashflow.create.mockResolvedValue(rc);
+
+      await service.create('user-1', {
+        type: 'COST',
+        currency: 'USD',
+        amount: '100',
+        tags: [],
+        frequency: 'MONTHLY',
+        interval: 1,
+        startDate: '2026-01-01T00:00:00.000Z',
+        endType: 'NEVER',
+        backfillFromStartDate: true,
+      });
+
+      // 4 generated rows × COST per-row delta of -100 USD = -400 USD on the
+      // (portfolio-1, USD) Balance row.
+      expect(tx.balance.update).toHaveBeenCalledTimes(1);
+      const balanceCall = (
+        tx.balance.update.mock.calls as [
+          { data: { amount: { increment: Prisma.Decimal } } },
+        ][]
+      )[0][0];
+      expect(balanceCall.data.amount.increment.toString()).toBe('-400');
+
+      jest.useRealTimers();
     });
   });
 });

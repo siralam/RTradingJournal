@@ -1,23 +1,34 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, RecurringCashflow } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { PortfolioService } from '../portfolio/portfolio.service';
+import { cashflowEffect } from '../portfolio/write-hooks';
 import {
   CreateRecurringCashflowDto,
   UpdateRecurringCashflowDto,
   RecurringCashflowResponseDto,
 } from './dto';
 
+type Tx = Prisma.TransactionClient;
+
 @Injectable()
 export class RecurringCashflowsService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private portfolio: PortfolioService,
+  ) {}
 
   async findAll(userId: string): Promise<RecurringCashflowResponseDto[]> {
+    const portfolioId = await this.portfolio.getDefaultPortfolioId(userId);
+
     const recurringCashflows = await this.prisma.recurringCashflow.findMany({
-      where: { userId },
+      where: { portfolioId, deletedAt: null },
       orderBy: { createdAt: 'desc' },
     });
 
-    // Batch-fetch generated counts for all AFTER_COUNT templates in one query
+    // Batch-fetch generated counts for all AFTER_COUNT templates in one query.
+    // Counts include generated cashflows even if archived — endCount enforces
+    // a hard upper bound on lifetime executions, not currently-live ones.
     const afterCountIds = recurringCashflows
       .filter((rc) => rc.endType === 'AFTER_COUNT')
       .map((rc) => rc.id);
@@ -37,331 +48,323 @@ export class RecurringCashflowsService {
     }
 
     return recurringCashflows.map((rc) =>
-      this.mapToResponseDto(rc, countMap.get(rc.id) ?? 0),
+      mapToResponseDto(rc, countMap.get(rc.id) ?? 0),
     );
   }
 
   async create(
     userId: string,
-    createDto: CreateRecurringCashflowDto,
+    dto: CreateRecurringCashflowDto,
   ): Promise<RecurringCashflowResponseDto> {
-    const recurringCashflow = await this.prisma.recurringCashflow.create({
-      data: {
-        type: createDto.type,
-        currency: createDto.currency,
-        amount: createDto.amount,
-        remarks: createDto.remarks ?? null,
-        tags: createDto.tags,
-        frequency: createDto.frequency,
-        interval: createDto.interval,
-        startDate: new Date(createDto.startDate),
-        endType: createDto.endType,
-        endCount: createDto.endCount ?? null,
-        endDate: createDto.endDate ? new Date(createDto.endDate) : null,
-        isActive: createDto.isActive ?? true,
-        lastGeneratedDate: null,
-        user: {
-          connect: { id: userId },
-        },
+    const portfolioId = await this.portfolio.getDefaultPortfolioId(userId);
+
+    const { template, generatedCount } = await this.prisma.$transaction(
+      async (tx) => {
+        const created = await tx.recurringCashflow.create({
+          data: {
+            portfolioId,
+            type: dto.type,
+            currency: dto.currency,
+            amount: dto.amount,
+            remarks: dto.remarks ?? null,
+            tags: dto.tags,
+            frequency: dto.frequency,
+            interval: dto.interval,
+            startDate: new Date(dto.startDate),
+            endType: dto.endType,
+            endCount: dto.endCount ?? null,
+            endDate: dto.endDate ? new Date(dto.endDate) : null,
+            isActive: dto.isActive ?? true,
+            lastGeneratedDate: null,
+          },
+        });
+
+        let generated = 0;
+        if (dto.backfillFromStartDate) {
+          generated = await this.backfillCashflows(tx, created);
+        }
+
+        const totalGenerated =
+          created.endType === 'AFTER_COUNT'
+            ? await tx.cashflow.count({
+                where: { recurringCashflowId: created.id },
+              })
+            : generated;
+
+        return { template: created, generatedCount: totalGenerated };
       },
-    });
+    );
 
-    if (createDto.backfillFromStartDate) {
-      await this.backfillCashflows(recurringCashflow);
-    }
-
-    const generatedCount =
-      recurringCashflow.endType === 'AFTER_COUNT'
-        ? await this.prisma.cashflow.count({
-            where: { recurringCashflowId: recurringCashflow.id },
-          })
-        : 0;
-
-    return this.mapToResponseDto(recurringCashflow, generatedCount);
+    return mapToResponseDto(template, generatedCount);
   }
 
   async update(
     id: string,
     userId: string,
-    updateDto: UpdateRecurringCashflowDto,
+    dto: UpdateRecurringCashflowDto,
   ): Promise<RecurringCashflowResponseDto> {
-    // Verify ownership
-    const recurringCashflow = await this.prisma.recurringCashflow.findUnique({
-      where: { id },
+    const portfolioId = await this.portfolio.getDefaultPortfolioId(userId);
+
+    // Wrap in $transaction so the find-then-update pair is atomic. Without
+    // this, a concurrent delete between read and update would resurrect the
+    // soft-deleted row.
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.recurringCashflow.findUnique({ where: { id } });
+      if (
+        !existing ||
+        existing.portfolioId !== portfolioId ||
+        existing.deletedAt !== null
+      ) {
+        throw new NotFoundException(
+          `Recurring cashflow with ID ${id} not found`,
+        );
+      }
+
+      const updateData: Prisma.RecurringCashflowUpdateInput = {};
+      if (dto.type !== undefined) updateData.type = dto.type;
+      if (dto.currency !== undefined) updateData.currency = dto.currency;
+      if (dto.amount !== undefined) updateData.amount = dto.amount;
+      if (dto.remarks !== undefined) updateData.remarks = dto.remarks;
+      if (dto.tags !== undefined) updateData.tags = dto.tags;
+      if (dto.frequency !== undefined) updateData.frequency = dto.frequency;
+      if (dto.interval !== undefined) updateData.interval = dto.interval;
+      if (dto.startDate !== undefined)
+        updateData.startDate = new Date(dto.startDate);
+      if (dto.endType !== undefined) updateData.endType = dto.endType;
+      if (dto.endCount !== undefined) updateData.endCount = dto.endCount;
+      if (dto.endDate !== undefined) {
+        updateData.endDate = dto.endDate ? new Date(dto.endDate) : null;
+      }
+      if (dto.isActive !== undefined) updateData.isActive = dto.isActive;
+
+      return tx.recurringCashflow.update({ where: { id }, data: updateData });
     });
 
-    if (!recurringCashflow) {
-      throw new NotFoundException(`Recurring cashflow with ID ${id} not found`);
-    }
-
-    if (recurringCashflow.userId !== userId) {
-      throw new NotFoundException(`Recurring cashflow with ID ${id} not found`);
-    }
-
-    // Build update data
-    const updateData: Prisma.RecurringCashflowUpdateInput = {};
-
-    if (updateDto.type !== undefined) {
-      updateData.type = updateDto.type;
-    }
-    if (updateDto.currency !== undefined) {
-      updateData.currency = updateDto.currency;
-    }
-    if (updateDto.amount !== undefined) {
-      updateData.amount = updateDto.amount;
-    }
-    if (updateDto.remarks !== undefined) {
-      updateData.remarks = updateDto.remarks;
-    }
-    if (updateDto.tags !== undefined) {
-      updateData.tags = updateDto.tags;
-    }
-    if (updateDto.frequency !== undefined) {
-      updateData.frequency = updateDto.frequency;
-    }
-    if (updateDto.interval !== undefined) {
-      updateData.interval = updateDto.interval;
-    }
-    if (updateDto.startDate !== undefined) {
-      updateData.startDate = new Date(updateDto.startDate);
-    }
-    if (updateDto.endType !== undefined) {
-      updateData.endType = updateDto.endType;
-    }
-    if (updateDto.endCount !== undefined) {
-      updateData.endCount = updateDto.endCount;
-    }
-    if (updateDto.endDate !== undefined) {
-      updateData.endDate = updateDto.endDate
-        ? new Date(updateDto.endDate)
-        : null;
-    }
-    if (updateDto.isActive !== undefined) {
-      updateData.isActive = updateDto.isActive;
-    }
-
-    const updated = await this.prisma.recurringCashflow.update({
-      where: { id },
-      data: updateData,
-    });
-
-    return this.mapToResponseDto(updated);
+    return mapToResponseDto(updated);
   }
 
   async delete(id: string, userId: string): Promise<void> {
-    // Verify ownership
-    const recurringCashflow = await this.prisma.recurringCashflow.findUnique({
-      where: { id },
-    });
+    const portfolioId = await this.portfolio.getDefaultPortfolioId(userId);
 
-    if (!recurringCashflow) {
-      throw new NotFoundException(`Recurring cashflow with ID ${id} not found`);
-    }
+    await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.recurringCashflow.findUnique({ where: { id } });
+      if (
+        !existing ||
+        existing.portfolioId !== portfolioId ||
+        existing.deletedAt !== null
+      ) {
+        throw new NotFoundException(
+          `Recurring cashflow with ID ${id} not found`,
+        );
+      }
 
-    if (recurringCashflow.userId !== userId) {
-      throw new NotFoundException(`Recurring cashflow with ID ${id} not found`);
-    }
-
-    // Delete recurring cashflow
-    await this.prisma.recurringCashflow.delete({
-      where: { id },
+      // Soft-delete the template only. Already-generated Cashflow rows
+      // represent real cash movements and stay live. See CLAUDE.md §12.
+      await tx.recurringCashflow.update({
+        where: { id },
+        data: { deletedAt: new Date() },
+      });
     });
   }
 
   async regenerate(userId: string): Promise<{ generated: number }> {
-    // Get all active recurring cashflows for the user
-    const recurringCashflows = await this.prisma.recurringCashflow.findMany({
-      where: {
-        userId,
-        isActive: true,
-      },
-    });
+    const portfolioId = await this.portfolio.getDefaultPortfolioId(userId);
 
-    let totalGenerated = 0;
-    const now = new Date();
-
-    for (const rc of recurringCashflows) {
-      const generated = await this.generateCashflowsForRecurring(rc, now);
-      totalGenerated += generated;
-    }
-
-    return { generated: totalGenerated };
-  }
-
-  private async backfillCashflows(
-    recurringCashflow: RecurringCashflow,
-  ): Promise<void> {
-    const now = new Date();
-    const cashflowsToCreate: Prisma.CashflowCreateManyInput[] = [];
-    let currentDate = new Date(recurringCashflow.startDate);
-    let count = 0;
-
-    while (currentDate <= now) {
-      if (this.shouldStopGenerating(recurringCashflow, currentDate, count)) {
-        break;
-      }
-
-      cashflowsToCreate.push({
-        userId: recurringCashflow.userId,
-        type: recurringCashflow.type,
-        date: new Date(currentDate),
-        currency: recurringCashflow.currency,
-        amount: recurringCashflow.amount,
-        remarks: recurringCashflow.remarks,
-        tags: recurringCashflow.tags,
-        recurringCashflowId: recurringCashflow.id,
+    return this.prisma.$transaction(async (tx) => {
+      const recurring = await tx.recurringCashflow.findMany({
+        where: { portfolioId, isActive: true, deletedAt: null },
       });
 
-      count++;
-      currentDate = this.getNextOccurrence(currentDate, recurringCashflow);
-    }
-
-    if (cashflowsToCreate.length === 0) return;
-
-    await this.prisma.cashflow.createMany({ data: cashflowsToCreate });
-    await this.prisma.recurringCashflow.update({
-      where: { id: recurringCashflow.id },
-      data: {
-        lastGeneratedDate: cashflowsToCreate[cashflowsToCreate.length - 1].date,
-      },
+      let totalGenerated = 0;
+      const now = new Date();
+      for (const rc of recurring) {
+        totalGenerated += await this.generateCashflowsForRecurring(tx, rc, now);
+      }
+      return { generated: totalGenerated };
     });
   }
 
+  // ===========================================================================
+  // Private helpers — all run inside the caller's $transaction so the bulk
+  // Cashflow inserts and the matching Balance adjustment commit atomically.
+  // ===========================================================================
+
+  /**
+   * Generate cashflows from `startDate` up to now and apply the cumulative
+   * Balance impact in one update. Returns the number of rows created.
+   */
+  private async backfillCashflows(
+    tx: Tx,
+    rc: RecurringCashflow,
+  ): Promise<number> {
+    const now = new Date();
+    const rows = this.buildOccurrences(rc, new Date(rc.startDate), now, 0);
+    if (rows.length === 0) return 0;
+    await this.persistGeneratedCashflows(tx, rc, rows);
+    return rows.length;
+  }
+
+  /**
+   * Generate cashflows from `lastGeneratedDate` up to `upToDate` and apply
+   * cumulative Balance impact. Returns the number of rows created.
+   */
   private async generateCashflowsForRecurring(
-    recurringCashflow: RecurringCashflow,
+    tx: Tx,
+    rc: RecurringCashflow,
     upToDate: Date,
   ): Promise<number> {
-    const startDate = recurringCashflow.lastGeneratedDate
-      ? new Date(recurringCashflow.lastGeneratedDate)
-      : new Date(recurringCashflow.startDate);
+    const startDate = rc.lastGeneratedDate
+      ? new Date(rc.lastGeneratedDate)
+      : new Date(rc.startDate);
 
-    const cashflowsToCreate: Prisma.CashflowCreateManyInput[] = [];
-    let currentDate = this.getNextOccurrence(startDate, recurringCashflow);
-
-    // For AFTER_COUNT, seed count with cashflows already generated so the
-    // cumulative total never exceeds endCount across backfill + regenerate runs.
-    let count = 0;
-    if (recurringCashflow.endType === 'AFTER_COUNT') {
-      count = await this.prisma.cashflow.count({
-        where: { recurringCashflowId: recurringCashflow.id },
+    // For AFTER_COUNT, seed count with existing rows (including archived) so
+    // the cumulative total never exceeds endCount across multiple regenerate
+    // runs. Matches legacy behavior.
+    let alreadyGenerated = 0;
+    if (rc.endType === 'AFTER_COUNT') {
+      alreadyGenerated = await tx.cashflow.count({
+        where: { recurringCashflowId: rc.id },
       });
     }
 
-    // Generate cashflows up to the current date
-    while (currentDate <= upToDate) {
-      // Check if we should stop based on end conditions
-      if (this.shouldStopGenerating(recurringCashflow, currentDate, count)) {
-        break;
-      }
+    const firstDate = this.getNextOccurrence(startDate, rc);
+    const rows = this.buildOccurrences(
+      rc,
+      firstDate,
+      upToDate,
+      alreadyGenerated,
+    );
+    if (rows.length === 0) return 0;
+    await this.persistGeneratedCashflows(tx, rc, rows);
+    return rows.length;
+  }
 
-      cashflowsToCreate.push({
-        userId: recurringCashflow.userId,
-        type: recurringCashflow.type,
-        date: currentDate,
-        currency: recurringCashflow.currency,
-        amount: recurringCashflow.amount,
-        remarks: recurringCashflow.remarks,
-        tags: recurringCashflow.tags,
-        recurringCashflowId: recurringCashflow.id,
+  private buildOccurrences(
+    rc: RecurringCashflow,
+    startInclusive: Date,
+    endInclusive: Date,
+    seedCount: number,
+  ): Prisma.CashflowCreateManyInput[] {
+    const rows: Prisma.CashflowCreateManyInput[] = [];
+    let currentDate = new Date(startInclusive);
+    let count = seedCount;
+
+    while (currentDate <= endInclusive) {
+      if (this.shouldStopGenerating(rc, currentDate, count)) break;
+      rows.push({
+        portfolioId: rc.portfolioId,
+        type: rc.type,
+        date: new Date(currentDate),
+        currency: rc.currency,
+        amount: rc.amount,
+        remarks: rc.remarks,
+        tags: rc.tags,
+        recurringCashflowId: rc.id,
       });
-
       count++;
-      currentDate = this.getNextOccurrence(currentDate, recurringCashflow);
+      currentDate = this.getNextOccurrence(currentDate, rc);
     }
+    return rows;
+  }
 
-    // Create all cashflows in a transaction
-    if (cashflowsToCreate.length > 0) {
-      await this.prisma.cashflow.createMany({
-        data: cashflowsToCreate,
-      });
+  /**
+   * Persists N generated cashflows + applies their cumulative Balance delta.
+   * All rows share the template's currency/type/amount, so the per-row
+   * `cashflowEffect` is identical and we can multiply once instead of looping.
+   */
+  private async persistGeneratedCashflows(
+    tx: Tx,
+    rc: RecurringCashflow,
+    rows: Prisma.CashflowCreateManyInput[],
+  ): Promise<void> {
+    await tx.cashflow.createMany({ data: rows });
+    await tx.recurringCashflow.update({
+      where: { id: rc.id },
+      data: { lastGeneratedDate: rows[rows.length - 1].date },
+    });
 
-      // Update lastGeneratedDate
-      await this.prisma.recurringCashflow.update({
-        where: { id: recurringCashflow.id },
+    const perRowDelta = cashflowEffect(rc);
+    if (!perRowDelta.isZero()) {
+      await tx.balance.update({
+        where: {
+          portfolioId_currency: {
+            portfolioId: rc.portfolioId,
+            currency: rc.currency,
+          },
+        },
         data: {
-          lastGeneratedDate:
-            cashflowsToCreate[cashflowsToCreate.length - 1].date,
+          amount: { increment: perRowDelta.times(rows.length) },
         },
       });
     }
-
-    return cashflowsToCreate.length;
   }
 
-  private getNextOccurrence(
-    currentDate: Date,
-    recurringCashflow: RecurringCashflow,
-  ): Date {
+  private getNextOccurrence(currentDate: Date, rc: RecurringCashflow): Date {
     const next = new Date(currentDate);
-
-    switch (recurringCashflow.frequency) {
+    switch (rc.frequency) {
       case 'DAILY':
-        next.setDate(next.getDate() + recurringCashflow.interval);
+        next.setDate(next.getDate() + rc.interval);
         break;
       case 'WEEKLY':
-        next.setDate(next.getDate() + 7 * recurringCashflow.interval);
+        next.setDate(next.getDate() + 7 * rc.interval);
         break;
       case 'MONTHLY':
-        next.setMonth(next.getMonth() + recurringCashflow.interval);
+        next.setMonth(next.getMonth() + rc.interval);
         break;
       case 'YEARLY':
-        next.setFullYear(next.getFullYear() + recurringCashflow.interval);
+        next.setFullYear(next.getFullYear() + rc.interval);
         break;
     }
-
     return next;
   }
 
   private shouldStopGenerating(
-    recurringCashflow: RecurringCashflow,
+    rc: RecurringCashflow,
     currentDate: Date,
     count: number,
   ): boolean {
-    switch (recurringCashflow.endType) {
+    switch (rc.endType) {
       case 'NEVER':
         return false;
       case 'AFTER_COUNT':
-        return count >= (recurringCashflow.endCount ?? 0);
+        return count >= (rc.endCount ?? 0);
       case 'ON_DATE':
-        return (
-          recurringCashflow.endDate !== null &&
-          currentDate > new Date(recurringCashflow.endDate)
-        );
+        return rc.endDate !== null && currentDate > new Date(rc.endDate);
       default:
         return false;
     }
   }
+}
 
-  private mapToResponseDto(
-    rc: RecurringCashflow,
-    generatedCount = 0,
-  ): RecurringCashflowResponseDto {
-    const remainingCount =
-      rc.endType === 'AFTER_COUNT' && rc.endCount != null
-        ? Math.max(0, rc.endCount - generatedCount)
-        : null;
+function mapToResponseDto(
+  rc: RecurringCashflow,
+  generatedCount = 0,
+): RecurringCashflowResponseDto {
+  const remainingCount =
+    rc.endType === 'AFTER_COUNT' && rc.endCount != null
+      ? Math.max(0, rc.endCount - generatedCount)
+      : null;
 
-    return {
-      id: rc.id,
-      userId: rc.userId,
-      type: rc.type,
-      currency: rc.currency,
-      amount: rc.amount.toString(),
-      remarks: rc.remarks,
-      tags: rc.tags,
-      frequency: rc.frequency,
-      interval: rc.interval,
-      startDate: rc.startDate.toISOString(),
-      endType: rc.endType,
-      endCount: rc.endCount,
-      endDate: rc.endDate ? rc.endDate.toISOString() : null,
-      isActive: rc.isActive,
-      lastGeneratedDate: rc.lastGeneratedDate
-        ? rc.lastGeneratedDate.toISOString()
-        : null,
-      createdAt: rc.createdAt.toISOString(),
-      updatedAt: rc.updatedAt.toISOString(),
-      remainingCount,
-    };
-  }
+  return {
+    id: rc.id,
+    portfolioId: rc.portfolioId,
+    type: rc.type,
+    currency: rc.currency,
+    amount: rc.amount.toString(),
+    remarks: rc.remarks,
+    tags: rc.tags,
+    frequency: rc.frequency,
+    interval: rc.interval,
+    startDate: rc.startDate.toISOString(),
+    endType: rc.endType,
+    endCount: rc.endCount,
+    endDate: rc.endDate ? rc.endDate.toISOString() : null,
+    isActive: rc.isActive,
+    lastGeneratedDate: rc.lastGeneratedDate
+      ? rc.lastGeneratedDate.toISOString()
+      : null,
+    createdAt: rc.createdAt.toISOString(),
+    updatedAt: rc.updatedAt.toISOString(),
+    remainingCount,
+  };
 }

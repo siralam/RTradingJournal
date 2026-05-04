@@ -8,10 +8,10 @@ export class RecurringCashflowResponseDto {
   id: string;
 
   @ApiProperty({
-    description: 'User ID',
+    description: 'Portfolio ID',
     example: '507f1f77bcf86cd799439012',
   })
-  userId: string;
+  portfolioId: string;
 
   @ApiProperty({
     description: 'Type of cashflow',

@@ -11,12 +11,12 @@ import { CalcPosition } from '../calculators/types';
  */
 export function toEnrichedPositionDto(
   p: CalcPosition,
-  userId: string,
+  portfolioId: string,
 ): EnrichedPositionResponseDto {
   return {
     // Core position fields (parity with PositionResponseDto).
     id: p.id,
-    userId,
+    portfolioId,
     ticker: p.ticker,
     assetType: p.assetType,
     exchange: p.exchange,

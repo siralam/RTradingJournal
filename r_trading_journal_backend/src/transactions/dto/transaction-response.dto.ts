@@ -8,10 +8,10 @@ export class TransactionResponseDto {
   id: string;
 
   @ApiProperty({
-    description: 'User ID who owns this transaction',
+    description: 'Portfolio ID this transaction belongs to',
     example: '507f1f77bcf86cd799439012',
   })
-  userId: string;
+  portfolioId: string;
 
   @ApiProperty({
     description: 'Position ID this transaction belongs to',

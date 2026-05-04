@@ -1,0 +1,182 @@
+import { Test, TestingModule } from '@nestjs/testing';
+import { Prisma } from '@prisma/client';
+import { CashflowsService } from './cashflows.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { PortfolioService } from '../portfolio/portfolio.service';
+
+/**
+ * Regression coverage for the reverse-then-apply update path. The single
+ * non-obvious case the design has to get right: when a user changes a
+ * cashflow's *currency* on update, the old row's effect must be reversed
+ * from the OLD currency Balance row, and the new row's effect applied to
+ * the NEW currency Balance row. This test pins that behaviour.
+ */
+
+const D = (s: string | number) => new Prisma.Decimal(s);
+
+const tx = {
+  cashflow: {
+    create: jest.fn(),
+    findUnique: jest.fn(),
+    findMany: jest.fn(),
+    update: jest.fn(),
+    updateMany: jest.fn(),
+    count: jest.fn(),
+  },
+  balance: {
+    update: jest.fn(),
+  },
+};
+
+const mockPrisma = {
+  ...tx,
+  $transaction: jest.fn(async (fn: (t: typeof tx) => Promise<unknown>) =>
+    fn(tx),
+  ),
+};
+
+const mockPortfolio = {
+  getDefaultPortfolioId: jest.fn().mockResolvedValue('portfolio-1'),
+};
+
+describe('CashflowsService — reverse-then-apply', () => {
+  let service: CashflowsService;
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    mockPortfolio.getDefaultPortfolioId.mockResolvedValue('portfolio-1');
+
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        CashflowsService,
+        { provide: PrismaService, useValue: mockPrisma },
+        { provide: PortfolioService, useValue: mockPortfolio },
+      ],
+    }).compile();
+
+    service = module.get<CashflowsService>(CashflowsService);
+  });
+
+  it('reverses the OLD currency Balance and applies the NEW currency Balance when currency changes on update', async () => {
+    // Existing: USD 100 DEPOSIT  → Balance(USD) was credited +100.
+    // Update to: HKD 800 DEPOSIT → reverse USD +100 (i.e. -100 to USD)
+    //                              apply HKD +800 (i.e. +800 to HKD)
+    const existing = {
+      id: 'cf-1',
+      portfolioId: 'portfolio-1',
+      type: 'DEPOSIT',
+      date: new Date('2026-01-15T00:00:00.000Z'),
+      currency: 'USD',
+      amount: D(100),
+      remarks: null,
+      tags: [],
+      recurringCashflowId: null,
+      deletedAt: null,
+      createdAt: new Date('2026-01-15T00:00:00.000Z'),
+    };
+    const next = { ...existing, currency: 'HKD', amount: D(800) };
+
+    tx.cashflow.findUnique.mockResolvedValue(existing);
+    tx.cashflow.update.mockResolvedValue(next);
+    tx.balance.update.mockResolvedValue({});
+
+    await service.update('cf-1', 'user-1', { currency: 'HKD', amount: '800' });
+
+    // Two balance.update calls: one for the reverse on USD, one for the apply on HKD.
+    expect(tx.balance.update).toHaveBeenCalledTimes(2);
+    const calls = tx.balance.update.mock.calls as [
+      {
+        where: {
+          portfolioId_currency: { portfolioId: string; currency: string };
+        };
+        data: { amount: { increment: Prisma.Decimal } };
+      },
+    ][];
+
+    const [first, second] = calls;
+    expect(first[0].where.portfolioId_currency).toEqual({
+      portfolioId: 'portfolio-1',
+      currency: 'USD',
+    });
+    expect(first[0].data.amount.increment.toString()).toBe('-100');
+
+    expect(second[0].where.portfolioId_currency).toEqual({
+      portfolioId: 'portfolio-1',
+      currency: 'HKD',
+    });
+    expect(second[0].data.amount.increment.toString()).toBe('800');
+  });
+
+  it('reverses the type-flip case correctly (DEPOSIT → WITHDRAWAL)', async () => {
+    // Existing: USD 100 DEPOSIT → +100 USD on Balance.
+    // Update to: USD 100 WITHDRAWAL → reverse +100, apply -100 → net -200.
+    const existing = {
+      id: 'cf-1',
+      portfolioId: 'portfolio-1',
+      type: 'DEPOSIT',
+      date: new Date('2026-01-15T00:00:00.000Z'),
+      currency: 'USD',
+      amount: D(100),
+      remarks: null,
+      tags: [],
+      recurringCashflowId: null,
+      deletedAt: null,
+      createdAt: new Date('2026-01-15T00:00:00.000Z'),
+    };
+    const next = { ...existing, type: 'WITHDRAWAL' };
+
+    tx.cashflow.findUnique.mockResolvedValue(existing);
+    tx.cashflow.update.mockResolvedValue(next);
+    tx.balance.update.mockResolvedValue({});
+
+    await service.update('cf-1', 'user-1', { type: 'WITHDRAWAL' });
+
+    const calls = tx.balance.update.mock.calls as [
+      {
+        where: {
+          portfolioId_currency: { portfolioId: string; currency: string };
+        };
+        data: { amount: { increment: Prisma.Decimal } };
+      },
+    ][];
+    const totalDelta = calls.reduce(
+      (sum, [arg]) => sum.plus(arg.data.amount.increment),
+      new Prisma.Decimal(0),
+    );
+    expect(totalDelta.toString()).toBe('-200');
+  });
+
+  it('throws NotFoundException for archived rows (cannot resurrect)', async () => {
+    tx.cashflow.findUnique.mockResolvedValue({
+      id: 'cf-1',
+      portfolioId: 'portfolio-1',
+      type: 'DEPOSIT',
+      currency: 'USD',
+      amount: D(100),
+      deletedAt: new Date('2026-02-01T00:00:00.000Z'),
+    });
+
+    await expect(
+      service.update('cf-1', 'user-1', { amount: '200' }),
+    ).rejects.toThrow(/not found/i);
+    expect(tx.cashflow.update).not.toHaveBeenCalled();
+    expect(tx.balance.update).not.toHaveBeenCalled();
+  });
+
+  it('throws NotFoundException for cross-portfolio access (security-through-obscurity)', async () => {
+    tx.cashflow.findUnique.mockResolvedValue({
+      id: 'cf-1',
+      portfolioId: 'portfolio-OTHER',
+      type: 'DEPOSIT',
+      currency: 'USD',
+      amount: D(100),
+      deletedAt: null,
+    });
+
+    await expect(
+      service.update('cf-1', 'user-1', { amount: '200' }),
+    ).rejects.toThrow(/not found/i);
+    expect(tx.cashflow.update).not.toHaveBeenCalled();
+    expect(tx.balance.update).not.toHaveBeenCalled();
+  });
+});

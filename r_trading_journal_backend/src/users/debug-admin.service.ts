@@ -1,7 +1,7 @@
 import { Injectable, OnModuleInit, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../prisma/prisma.service';
+import { UsersService } from './users.service';
 
 @Injectable()
 export class DebugAdminService implements OnModuleInit {
@@ -10,10 +10,10 @@ export class DebugAdminService implements OnModuleInit {
   constructor(
     private prisma: PrismaService,
     private configService: ConfigService,
+    private usersService: UsersService,
   ) {}
 
   async onModuleInit() {
-    // Only create admin account in development/debug environment
     const nodeEnv = this.configService.get<string>('NODE_ENV', 'development');
     const isDevelopment = nodeEnv === 'development' || nodeEnv !== 'production';
 
@@ -33,36 +33,20 @@ export class DebugAdminService implements OnModuleInit {
     const adminName = 'Debug Admin';
 
     try {
-      // Check if admin account already exists
       const existingAdmin = await this.prisma.user.findUnique({
         where: { email: adminEmail },
       });
-
       if (existingAdmin) {
         this.logger.log(`Debug admin account already exists: ${adminEmail}`);
         return;
       }
 
-      // Hash password
-      const hashedPassword = await bcrypt.hash(adminPassword, 10);
-
-      // Create admin user
-      const adminUser = await this.prisma.user.create({
-        data: {
-          email: adminEmail,
-          password: hashedPassword,
-          name: adminName,
-        },
-      });
-
-      // Create default user settings for admin
-      await this.prisma.userSettings.create({
-        data: {
-          userId: adminUser.id,
-          currency: 'USD',
-          rPercentage: 1.0,
-          includeFXInPerformance: true,
-        },
+      // Reuse UsersService.create so admin gets the same User + UserSettings +
+      // Portfolio + Balance seed in one $transaction as a real signup.
+      await this.usersService.create({
+        email: adminEmail,
+        password: adminPassword,
+        name: adminName,
       });
 
       this.logger.log(

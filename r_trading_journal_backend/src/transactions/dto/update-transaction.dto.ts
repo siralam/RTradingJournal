@@ -108,12 +108,8 @@ export class UpdateTransactionDto {
   @IsString({ each: true })
   tags?: string[];
 
-  @ApiProperty({
-    description: 'ID of the position this transaction belongs to',
-    example: '507f1f77bcf86cd799439011',
-    required: false,
-  })
-  @IsOptional()
-  @IsString()
-  positionId?: string;
+  // positionId is intentionally NOT in this DTO. Transactions cannot be moved
+  // between positions — to relocate a txn, the user must delete it and create
+  // a new one. This invariant simplifies the Position denormalized-columns
+  // hook (only one position needs recomputation per txn mutation).
 }

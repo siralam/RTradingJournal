@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { EnrichedPositionResponseDto } from './enriched-position.dto';
+import { PositionResponseDto } from './position-response.dto';
 
 export class PaginationMetadata {
   @ApiProperty({
@@ -29,10 +29,11 @@ export class PaginationMetadata {
 
 export class PaginatedPositionsDto {
   @ApiProperty({
-    description: 'Array of enriched positions (server-aggregated)',
-    type: [EnrichedPositionResponseDto],
+    description:
+      'Array of positions (raw — Step C will replace this with /positions/open and /positions/closed which return enriched + lean shapes respectively).',
+    type: [PositionResponseDto],
   })
-  data: EnrichedPositionResponseDto[];
+  data: PositionResponseDto[];
 
   @ApiProperty({
     description: 'Pagination metadata',

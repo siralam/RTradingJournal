@@ -6,7 +6,7 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Position, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   AssetType,
@@ -19,7 +19,7 @@ import { StockRefreshService } from '../market-data/stock-refresh.service';
 import { CryptoRefreshService } from '../market-data/crypto-refresh.service';
 import { InvalidStockSymbolError } from '../market-data/errors/invalid-stock-symbol.error';
 import { PortfolioService } from '../portfolio/portfolio.service';
-import { toEnrichedPositionDto } from '../portfolio/adapters/calc-to-dto';
+import { archiveTransactionsForPosition } from '../portfolio/write-hooks';
 
 @Injectable()
 export class PositionsService {
@@ -38,47 +38,51 @@ export class PositionsService {
     pageSize: number = 50,
     search?: string,
   ): Promise<PaginatedPositionsDto> {
-    // Delegate aggregation: enriched positions are computed server-side from
-    // transactions + cashflows + market prices + FX. Returns only positions
-    // that have at least one BUY/SELL transaction (matches the legacy
-    // frontend-aggregation behavior and the practical "every position has an
-    // initial trade" UX).
-    const { positions } = await this.portfolio.aggregate(userId);
+    // NOTE: Step C will rewrite this to read from /positions/open and
+    // /positions/closed. For Step B we keep a thin pass-through that returns
+    // raw Position rows (no enrichment) so the existing endpoint compiles.
+    // The frontend will switch to the new endpoints in Step D.
+    const portfolioId = await this.portfolio.getDefaultPortfolioId(userId);
 
-    // In-memory search filter (ticker / remarks, case-insensitive).
-    const filtered = search
-      ? positions.filter(matchesSearch(search))
-      : positions;
+    const where: Prisma.PositionWhereInput = {
+      portfolioId,
+      deletedAt: null,
+      ...(search
+        ? {
+            OR: [
+              { ticker: { contains: search, mode: 'insensitive' as const } },
+              { remarks: { contains: search, mode: 'insensitive' as const } },
+            ],
+          }
+        : {}),
+    };
 
-    // Sort by createdAt desc to preserve current ordering. Server-side sort
-    // by other columns is a follow-up (see P2 TODO in CLAUDE.md).
-    const sorted = [...filtered].sort((a, b) =>
-      b.createdAt.localeCompare(a.createdAt),
-    );
-
-    const totalItems = sorted.length;
+    const totalItems = await this.prisma.position.count({ where });
     const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
     const skip = (page - 1) * pageSize;
-    const pageRows = sorted.slice(skip, skip + pageSize);
+
+    const rows = await this.prisma.position.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      skip,
+      take: pageSize,
+    });
 
     return {
-      data: pageRows.map((p) => toEnrichedPositionDto(p, userId)),
+      data: rows.map(toResponseDto),
       pagination: { page, pageSize, totalItems, totalPages },
     };
   }
 
   async create(
     userId: string,
-    createPositionDto: CreatePositionDto,
+    dto: CreatePositionDto,
   ): Promise<PositionResponseDto> {
-    // Validate stock ticker against Finnhub and prime Redis cache before creating the DB row.
-    // This ensures: (a) invalid symbols are rejected immediately, (b) prices are available
-    // without waiting for the next background refresh cycle.
-    // STOCK positions require both exchangeId and canonicalSymbol (resolved by the symbol-search
-    // flow); CRYPTO positions must not supply them.
+    const portfolioId = await this.portfolio.getDefaultPortfolioId(userId);
+
     let resolvedExchangeName: string | null = null;
-    if (createPositionDto.assetType === AssetType.STOCK) {
-      if (!createPositionDto.exchangeId || !createPositionDto.canonicalSymbol) {
+    if (dto.assetType === AssetType.STOCK) {
+      if (!dto.exchangeId || !dto.canonicalSymbol) {
         throw new BadRequestException({
           errorCode: 'MISSING_EXCHANGE_RESOLUTION',
           message:
@@ -86,19 +90,16 @@ export class PositionsService {
         });
       }
       const exchange = await this.prisma.exchange.findUnique({
-        where: { id: createPositionDto.exchangeId },
+        where: { id: dto.exchangeId },
       });
       if (!exchange) {
         throw new BadRequestException({
           errorCode: 'INVALID_EXCHANGE_ID',
-          message: `Unknown exchangeId: ${createPositionDto.exchangeId}`,
+          message: `Unknown exchangeId: ${dto.exchangeId}`,
         });
       }
       resolvedExchangeName = exchange.name;
-    } else if (
-      createPositionDto.exchangeId ||
-      createPositionDto.canonicalSymbol
-    ) {
+    } else if (dto.exchangeId || dto.canonicalSymbol) {
       throw new BadRequestException({
         errorCode: 'EXCHANGE_FIELDS_NOT_ALLOWED',
         message:
@@ -106,13 +107,24 @@ export class PositionsService {
       });
     }
 
-    if (createPositionDto.assetType === AssetType.STOCK) {
+    // CRYPTO positions require a coinGeckoId to be priceable. Without it we
+    // can't prime the cache or fetch live price, and the position would
+    // silently render with no current price. Reject upfront.
+    // (CoinGecko is the current provider; renaming this to a provider-agnostic
+    //  field is a P3 follow-up — see TODO.md.)
+    if (dto.assetType === AssetType.CRYPTO && !dto.coinGeckoId) {
+      throw new BadRequestException({
+        errorCode: 'MISSING_COIN_GECKO_ID',
+        message: 'CRYPTO positions require coinGeckoId.',
+      });
+    }
+
+    if (dto.assetType === AssetType.STOCK) {
       try {
         const outcome = await this.stockRefresh.primeCacheIfMissing(
-          createPositionDto.ticker,
-          createPositionDto.canonicalSymbol,
+          dto.ticker,
+          dto.canonicalSymbol,
         );
-
         if (outcome === 'NOT_CONFIGURED') {
           this.logger.error(
             `Cannot create STOCK position — Finnhub is not configured`,
@@ -123,10 +135,9 @@ export class PositionsService {
               'Market data service is not available. Please contact support.',
           });
         }
-
         if (outcome === 'RATE_LIMITED') {
           this.logger.warn(
-            `Cannot validate new ticker ${createPositionDto.ticker} — Finnhub rate limit exhausted`,
+            `Cannot validate new ticker ${dto.ticker} — Finnhub rate limit exhausted`,
           );
           throw new ServiceUnavailableException({
             errorCode: 'FINNHUB_RATE_LIMITED',
@@ -134,10 +145,9 @@ export class PositionsService {
               'Too many requests are being processed. Please try creating your position again in a moment.',
           });
         }
-
         if (outcome === 'FETCH_ERROR') {
           this.logger.warn(
-            `Cannot validate new ticker ${createPositionDto.ticker} — transient Finnhub error`,
+            `Cannot validate new ticker ${dto.ticker} — transient Finnhub error`,
           );
           throw new ServiceUnavailableException({
             errorCode: 'FINNHUB_FETCH_ERROR',
@@ -149,12 +159,12 @@ export class PositionsService {
       } catch (error) {
         if (error instanceof InvalidStockSymbolError) {
           this.logger.warn(
-            `Rejected position creation for invalid stock symbol: ${createPositionDto.ticker}`,
+            `Rejected position creation for invalid stock symbol: ${dto.ticker}`,
           );
           throw new BadRequestException({
             errorCode: 'INVALID_STOCK_SYMBOL',
-            ticker: createPositionDto.ticker,
-            message: `Stock symbol "${createPositionDto.ticker}" could not be found. Please check the ticker and try again.`,
+            ticker: dto.ticker,
+            message: `Stock symbol "${dto.ticker}" could not be found. Please check the ticker and try again.`,
           });
         }
         if (
@@ -164,43 +174,32 @@ export class PositionsService {
           throw error;
         }
         this.logger.error(
-          `Unexpected error in primeCacheIfMissing for ${createPositionDto.ticker}: ` +
-            `${error instanceof Error ? error.message : error}`,
+          `Unexpected error in primeCacheIfMissing for ${dto.ticker}: ` +
+            `${error instanceof Error ? error.message : String(error)}`,
         );
         throw new InternalServerErrorException({ errorCode: 'INTERNAL_ERROR' });
       }
     }
 
-    // Create position in database. For STOCK, exchange display name is derived from
-    // the Exchange row. For CRYPTO, the field is empty (no exchange concept).
     const position = await this.prisma.position.create({
       data: {
-        ticker: createPositionDto.ticker,
-        assetType: createPositionDto.assetType,
+        portfolioId,
+        ticker: dto.ticker,
+        assetType: dto.assetType,
         exchange: resolvedExchangeName ?? '',
-        currency: createPositionDto.currency ?? 'USD',
-        entryDate: new Date(createPositionDto.entryDate),
-        exitDate: createPositionDto.exitDate
-          ? new Date(createPositionDto.exitDate)
-          : null,
-        initialStopLoss: createPositionDto.initialStopLoss ?? null,
-        currentStopLoss: createPositionDto.currentStopLoss ?? null,
-        tags: createPositionDto.tags,
-        remarks: createPositionDto.remarks ?? null,
-        coinGeckoId: createPositionDto.coinGeckoId ?? null,
-        canonicalSymbol: createPositionDto.canonicalSymbol ?? null,
-        user: {
-          connect: { id: userId },
-        },
-        ...(createPositionDto.exchangeId
-          ? { exchangeRef: { connect: { id: createPositionDto.exchangeId } } }
-          : {}),
+        currency: dto.currency ?? 'USD',
+        entryDate: new Date(dto.entryDate),
+        exitDate: dto.exitDate ? new Date(dto.exitDate) : null,
+        initialStopLoss: dto.initialStopLoss ?? null,
+        currentStopLoss: dto.currentStopLoss ?? null,
+        tags: dto.tags,
+        remarks: dto.remarks ?? null,
+        coinGeckoId: dto.coinGeckoId ?? null,
+        canonicalSymbol: dto.canonicalSymbol ?? null,
+        exchangeId: dto.exchangeId ?? null,
       },
     });
 
-    // Prime Redis cache for the new CRYPTO position so the price is available
-    // immediately — without this, the frontend would see a missing price for up to
-    // 5 minutes until the next CryptoRefreshService cycle runs.
     if (position.assetType === 'CRYPTO' && position.coinGeckoId) {
       await this.cryptoRefresh.primeCacheForCoin(
         position.ticker,
@@ -208,110 +207,74 @@ export class PositionsService {
       );
     }
 
-    // Map to response DTO
-    return {
-      id: position.id,
-      userId: position.userId,
-      ticker: position.ticker,
-      assetType: position.assetType,
-      exchange: position.exchange,
-      currency: position.currency,
-      entryDate: position.entryDate.toISOString(),
-      exitDate: position.exitDate ? position.exitDate.toISOString() : null,
-      initialStopLoss: position.initialStopLoss?.toString() ?? null,
-      currentStopLoss: position.currentStopLoss?.toString() ?? null,
-      tags: position.tags,
-      remarks: position.remarks,
-      coinGeckoId: position.coinGeckoId,
-      exchangeId: position.exchangeId,
-      canonicalSymbol: position.canonicalSymbol,
-      createdAt: position.createdAt.toISOString(),
-    };
+    return toResponseDto(position);
   }
 
   async update(
     id: string,
     userId: string,
-    updatePositionDto: UpdatePositionDto,
+    dto: UpdatePositionDto,
   ): Promise<PositionResponseDto> {
-    // Verify ownership
-    const position = await this.prisma.position.findUnique({
-      where: { id },
-    });
+    const portfolioId = await this.portfolio.getDefaultPortfolioId(userId);
 
-    if (!position) {
+    const position = await this.prisma.position.findUnique({ where: { id } });
+    if (
+      !position ||
+      position.portfolioId !== portfolioId ||
+      position.deletedAt !== null
+    ) {
       throw new NotFoundException(`Position with ID ${id} not found`);
     }
 
-    if (position.userId !== userId) {
-      throw new NotFoundException(`Position with ID ${id} not found`);
-    }
-
-    // Build update data — only mutable fields; ticker/assetType/exchange/currency are immutable
     const updateData: Prisma.PositionUpdateInput = {};
+    if (dto.entryDate !== undefined)
+      updateData.entryDate = new Date(dto.entryDate);
+    if (dto.initialStopLoss !== undefined)
+      updateData.initialStopLoss = dto.initialStopLoss;
+    if (dto.currentStopLoss !== undefined)
+      updateData.currentStopLoss = dto.currentStopLoss;
+    if (dto.tags !== undefined) updateData.tags = dto.tags;
+    if (dto.remarks !== undefined) updateData.remarks = dto.remarks;
 
-    if (updatePositionDto.entryDate !== undefined) {
-      updateData.entryDate = new Date(updatePositionDto.entryDate);
-    }
-    if (updatePositionDto.initialStopLoss !== undefined) {
-      updateData.initialStopLoss = updatePositionDto.initialStopLoss;
-    }
-    if (updatePositionDto.currentStopLoss !== undefined) {
-      updateData.currentStopLoss = updatePositionDto.currentStopLoss;
-    }
-    if (updatePositionDto.tags !== undefined) {
-      updateData.tags = updatePositionDto.tags;
-    }
-    if (updatePositionDto.remarks !== undefined) {
-      updateData.remarks = updatePositionDto.remarks;
-    }
-
-    // Update position
-    const updatedPosition = await this.prisma.position.update({
+    const updated = await this.prisma.position.update({
       where: { id },
       data: updateData,
     });
 
-    // Map to response DTO
-    return {
-      id: updatedPosition.id,
-      userId: updatedPosition.userId,
-      ticker: updatedPosition.ticker,
-      assetType: updatedPosition.assetType,
-      exchange: updatedPosition.exchange,
-      currency: updatedPosition.currency,
-      entryDate: updatedPosition.entryDate.toISOString(),
-      exitDate: updatedPosition.exitDate
-        ? updatedPosition.exitDate.toISOString()
-        : null,
-      initialStopLoss: updatedPosition.initialStopLoss?.toString() ?? null,
-      currentStopLoss: updatedPosition.currentStopLoss?.toString() ?? null,
-      tags: updatedPosition.tags,
-      remarks: updatedPosition.remarks,
-      coinGeckoId: updatedPosition.coinGeckoId,
-      exchangeId: updatedPosition.exchangeId,
-      canonicalSymbol: updatedPosition.canonicalSymbol,
-      createdAt: updatedPosition.createdAt.toISOString(),
-    };
+    return toResponseDto(updated);
   }
 
   async delete(id: string, userId: string): Promise<void> {
-    // Verify ownership
-    const position = await this.prisma.position.findUnique({
-      where: { id },
-    });
+    const portfolioId = await this.portfolio.getDefaultPortfolioId(userId);
 
-    if (!position) {
-      throw new NotFoundException(`Position with ID ${id} not found`);
-    }
+    await this.prisma.$transaction(async (tx) => {
+      const position = await tx.position.findUnique({ where: { id } });
+      if (
+        !position ||
+        position.portfolioId !== portfolioId ||
+        position.deletedAt !== null
+      ) {
+        throw new NotFoundException(`Position with ID ${id} not found`);
+      }
 
-    if (position.userId !== userId) {
-      throw new NotFoundException(`Position with ID ${id} not found`);
-    }
+      // Cascade-archive: every live transaction is archived through the same
+      // helper Transactions.delete uses, so Balance impact is reversed
+      // identically. Then archive the position itself.
+      //
+      // Deliberately DO NOT call `recomputePositionDenormalized` here — once
+      // every txn is archived the replay would zero out the denormalized
+      // columns, destroying the historical realisedPnl that audit tooling
+      // (or a future "restore archived position" feature) may want to read
+      // off the archived row.
+      const liveTxns = await tx.transaction.findMany({
+        where: { positionId: position.id, deletedAt: null },
+      });
+      await archiveTransactionsForPosition(tx, position, liveTxns);
 
-    // Delete position (cascade will delete related transactions)
-    await this.prisma.position.delete({
-      where: { id },
+      await tx.position.update({
+        where: { id: position.id },
+        data: { deletedAt: new Date() },
+      });
     });
   }
 
@@ -319,33 +282,53 @@ export class PositionsService {
     ids: string[],
     userId: string,
   ): Promise<{ deleted: number }> {
-    // Verify all positions belong to the user
-    const positions = await this.prisma.position.findMany({
-      where: {
-        id: { in: ids },
-        userId,
-      },
-      select: { id: true },
+    const portfolioId = await this.portfolio.getDefaultPortfolioId(userId);
+
+    return this.prisma.$transaction(async (tx) => {
+      const positions = await tx.position.findMany({
+        where: { id: { in: ids }, portfolioId, deletedAt: null },
+      });
+      if (positions.length === 0) return { deleted: 0 };
+
+      // Archive each position's live transactions through the shared helper
+      // (each call sees a clean position, txns batch).
+      // No `recomputePositionDenormalized` call here — see PositionsService.delete
+      // for the rationale: post-archive zeroing would destroy realisedPnl history.
+      for (const position of positions) {
+        const liveTxns = await tx.transaction.findMany({
+          where: { positionId: position.id, deletedAt: null },
+        });
+        await archiveTransactionsForPosition(tx, position, liveTxns);
+      }
+
+      const now = new Date();
+      const result = await tx.position.updateMany({
+        where: { id: { in: positions.map((p) => p.id) } },
+        data: { deletedAt: now },
+      });
+
+      return { deleted: result.count };
     });
-
-    const validIds = positions.map((p) => p.id);
-
-    // Delete only the positions that belong to the user
-    const result = await this.prisma.position.deleteMany({
-      where: {
-        id: { in: validIds },
-        userId,
-      },
-    });
-
-    return { deleted: result.count };
   }
 }
 
-function matchesSearch(query: string) {
-  const q = query.toLowerCase();
-  return (p: { ticker: string; assetType: string; remarks: string }): boolean =>
-    p.ticker.toLowerCase().includes(q) ||
-    p.assetType.toLowerCase().includes(q) ||
-    p.remarks.toLowerCase().includes(q);
+function toResponseDto(p: Position): PositionResponseDto {
+  return {
+    id: p.id,
+    portfolioId: p.portfolioId,
+    ticker: p.ticker,
+    assetType: p.assetType,
+    exchange: p.exchange,
+    currency: p.currency,
+    entryDate: p.entryDate.toISOString(),
+    exitDate: p.exitDate ? p.exitDate.toISOString() : null,
+    initialStopLoss: p.initialStopLoss?.toString() ?? null,
+    currentStopLoss: p.currentStopLoss?.toString() ?? null,
+    tags: p.tags,
+    remarks: p.remarks,
+    coinGeckoId: p.coinGeckoId,
+    exchangeId: p.exchangeId,
+    canonicalSymbol: p.canonicalSymbol,
+    createdAt: p.createdAt.toISOString(),
+  };
 }

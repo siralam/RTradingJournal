@@ -1,12 +1,14 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, RecurringFXConversion } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { PortfolioService } from '../portfolio/portfolio.service';
+import { fxConversionEffects } from '../portfolio/write-hooks';
 import { CreateRecurringFXConversionDto } from './dto/create-recurring-fx-conversion.dto';
 import { UpdateRecurringFXConversionDto } from './dto/update-recurring-fx-conversion.dto';
 
 export interface RecurringFXConversionResponseDto {
   id: string;
-  userId: string;
+  portfolioId: string;
   fromCurrency: string;
   fromAmount: string;
   toCurrency: string;
@@ -27,308 +29,287 @@ export interface RecurringFXConversionResponseDto {
   updatedAt: string;
 }
 
+type Tx = Prisma.TransactionClient;
+
 @Injectable()
 export class RecurringFxConversionsService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private portfolio: PortfolioService,
+  ) {}
 
   async findAll(userId: string): Promise<RecurringFXConversionResponseDto[]> {
-    const recurringFXConversions =
-      await this.prisma.recurringFXConversion.findMany({
-        where: { userId },
-        orderBy: { createdAt: 'desc' },
-      });
-
-    return recurringFXConversions.map((rfc) => this.mapToResponseDto(rfc));
+    const portfolioId = await this.portfolio.getDefaultPortfolioId(userId);
+    const rows = await this.prisma.recurringFXConversion.findMany({
+      where: { portfolioId, deletedAt: null },
+      orderBy: { createdAt: 'desc' },
+    });
+    return rows.map(mapToResponseDto);
   }
 
   async create(
     userId: string,
-    createDto: CreateRecurringFXConversionDto,
+    dto: CreateRecurringFXConversionDto,
   ): Promise<RecurringFXConversionResponseDto> {
-    const recurringFXConversion =
-      await this.prisma.recurringFXConversion.create({
-        data: {
-          fromCurrency: createDto.fromCurrency,
-          fromAmount: createDto.fromAmount,
-          toCurrency: createDto.toCurrency,
-          toAmount: createDto.toAmount,
-          transactionCostCurrency: createDto.transactionCostCurrency,
-          transactionCost: createDto.transactionCost,
-          remarks: createDto.remarks ?? null,
-          tags: createDto.tags,
-          frequency: createDto.frequency,
-          interval: createDto.interval,
-          startDate: new Date(createDto.startDate),
-          endType: createDto.endType,
-          endCount: createDto.endCount ?? null,
-          endDate: createDto.endDate ? new Date(createDto.endDate) : null,
-          isActive: createDto.isActive ?? true,
-          lastGeneratedDate: null,
-          user: {
-            connect: { id: userId },
-          },
-        },
-      });
+    const portfolioId = await this.portfolio.getDefaultPortfolioId(userId);
 
-    return this.mapToResponseDto(recurringFXConversion);
+    const created = await this.prisma.recurringFXConversion.create({
+      data: {
+        portfolioId,
+        fromCurrency: dto.fromCurrency,
+        fromAmount: dto.fromAmount,
+        toCurrency: dto.toCurrency,
+        toAmount: dto.toAmount,
+        transactionCostCurrency: dto.transactionCostCurrency,
+        transactionCost: dto.transactionCost,
+        remarks: dto.remarks ?? null,
+        tags: dto.tags,
+        frequency: dto.frequency,
+        interval: dto.interval,
+        startDate: new Date(dto.startDate),
+        endType: dto.endType,
+        endCount: dto.endCount ?? null,
+        endDate: dto.endDate ? new Date(dto.endDate) : null,
+        isActive: dto.isActive ?? true,
+        lastGeneratedDate: null,
+      },
+    });
+
+    return mapToResponseDto(created);
   }
 
   async update(
     id: string,
     userId: string,
-    updateDto: UpdateRecurringFXConversionDto,
+    dto: UpdateRecurringFXConversionDto,
   ): Promise<RecurringFXConversionResponseDto> {
-    // Verify ownership
-    const recurringFXConversion =
-      await this.prisma.recurringFXConversion.findUnique({
+    const portfolioId = await this.portfolio.getDefaultPortfolioId(userId);
+
+    // $transaction wrap: same race-window argument as RecurringCashflowsService.
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.recurringFXConversion.findUnique({
         where: { id },
       });
+      if (
+        !existing ||
+        existing.portfolioId !== portfolioId ||
+        existing.deletedAt !== null
+      ) {
+        throw new NotFoundException(
+          `Recurring FX conversion with ID ${id} not found`,
+        );
+      }
 
-    if (!recurringFXConversion) {
-      throw new NotFoundException(
-        `Recurring FX conversion with ID ${id} not found`,
-      );
-    }
+      const updateData: Prisma.RecurringFXConversionUpdateInput = {};
+      if (dto.fromCurrency !== undefined)
+        updateData.fromCurrency = dto.fromCurrency;
+      if (dto.fromAmount !== undefined) updateData.fromAmount = dto.fromAmount;
+      if (dto.toCurrency !== undefined) updateData.toCurrency = dto.toCurrency;
+      if (dto.toAmount !== undefined) updateData.toAmount = dto.toAmount;
+      if (dto.transactionCostCurrency !== undefined)
+        updateData.transactionCostCurrency = dto.transactionCostCurrency;
+      if (dto.transactionCost !== undefined)
+        updateData.transactionCost = dto.transactionCost;
+      if (dto.remarks !== undefined) updateData.remarks = dto.remarks;
+      if (dto.tags !== undefined) updateData.tags = dto.tags;
+      if (dto.frequency !== undefined) updateData.frequency = dto.frequency;
+      if (dto.interval !== undefined) updateData.interval = dto.interval;
+      if (dto.startDate !== undefined)
+        updateData.startDate = new Date(dto.startDate);
+      if (dto.endType !== undefined) updateData.endType = dto.endType;
+      if (dto.endCount !== undefined) updateData.endCount = dto.endCount;
+      if (dto.endDate !== undefined) {
+        updateData.endDate = dto.endDate ? new Date(dto.endDate) : null;
+      }
+      if (dto.isActive !== undefined) updateData.isActive = dto.isActive;
 
-    if (recurringFXConversion.userId !== userId) {
-      throw new NotFoundException(
-        `Recurring FX conversion with ID ${id} not found`,
-      );
-    }
-
-    // Build update data
-    const updateData: Prisma.RecurringFXConversionUpdateInput = {};
-
-    if (updateDto.fromCurrency !== undefined) {
-      updateData.fromCurrency = updateDto.fromCurrency;
-    }
-    if (updateDto.fromAmount !== undefined) {
-      updateData.fromAmount = updateDto.fromAmount;
-    }
-    if (updateDto.toCurrency !== undefined) {
-      updateData.toCurrency = updateDto.toCurrency;
-    }
-    if (updateDto.toAmount !== undefined) {
-      updateData.toAmount = updateDto.toAmount;
-    }
-    if (updateDto.transactionCostCurrency !== undefined) {
-      updateData.transactionCostCurrency = updateDto.transactionCostCurrency;
-    }
-    if (updateDto.transactionCost !== undefined) {
-      updateData.transactionCost = updateDto.transactionCost;
-    }
-    if (updateDto.remarks !== undefined) {
-      updateData.remarks = updateDto.remarks;
-    }
-    if (updateDto.tags !== undefined) {
-      updateData.tags = updateDto.tags;
-    }
-    if (updateDto.frequency !== undefined) {
-      updateData.frequency = updateDto.frequency;
-    }
-    if (updateDto.interval !== undefined) {
-      updateData.interval = updateDto.interval;
-    }
-    if (updateDto.startDate !== undefined) {
-      updateData.startDate = new Date(updateDto.startDate);
-    }
-    if (updateDto.endType !== undefined) {
-      updateData.endType = updateDto.endType;
-    }
-    if (updateDto.endCount !== undefined) {
-      updateData.endCount = updateDto.endCount;
-    }
-    if (updateDto.endDate !== undefined) {
-      updateData.endDate = updateDto.endDate
-        ? new Date(updateDto.endDate)
-        : null;
-    }
-    if (updateDto.isActive !== undefined) {
-      updateData.isActive = updateDto.isActive;
-    }
-
-    const updated = await this.prisma.recurringFXConversion.update({
-      where: { id },
-      data: updateData,
+      return tx.recurringFXConversion.update({
+        where: { id },
+        data: updateData,
+      });
     });
-
-    return this.mapToResponseDto(updated);
+    return mapToResponseDto(updated);
   }
 
   async delete(id: string, userId: string): Promise<void> {
-    // Verify ownership
-    const recurringFXConversion =
-      await this.prisma.recurringFXConversion.findUnique({
+    const portfolioId = await this.portfolio.getDefaultPortfolioId(userId);
+
+    await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.recurringFXConversion.findUnique({
         where: { id },
       });
+      if (
+        !existing ||
+        existing.portfolioId !== portfolioId ||
+        existing.deletedAt !== null
+      ) {
+        throw new NotFoundException(
+          `Recurring FX conversion with ID ${id} not found`,
+        );
+      }
 
-    if (!recurringFXConversion) {
-      throw new NotFoundException(
-        `Recurring FX conversion with ID ${id} not found`,
-      );
-    }
-
-    if (recurringFXConversion.userId !== userId) {
-      throw new NotFoundException(
-        `Recurring FX conversion with ID ${id} not found`,
-      );
-    }
-
-    // Delete recurring FX conversion
-    await this.prisma.recurringFXConversion.delete({
-      where: { id },
+      // Soft-delete the template only. Already-generated FXConversion rows
+      // represent real transfers and stay live. See CLAUDE.md §12.
+      await tx.recurringFXConversion.update({
+        where: { id },
+        data: { deletedAt: new Date() },
+      });
     });
   }
 
   async regenerate(userId: string): Promise<{ generated: number }> {
-    // Get all active recurring FX conversions for the user
-    const recurringFXConversions =
-      await this.prisma.recurringFXConversion.findMany({
-        where: {
-          userId,
-          isActive: true,
-        },
+    const portfolioId = await this.portfolio.getDefaultPortfolioId(userId);
+
+    return this.prisma.$transaction(async (tx) => {
+      const recurring = await tx.recurringFXConversion.findMany({
+        where: { portfolioId, isActive: true, deletedAt: null },
       });
 
-    let totalGenerated = 0;
-    const now = new Date();
-
-    for (const rfc of recurringFXConversions) {
-      const generated = await this.generateFXConversionsForRecurring(rfc, now);
-      totalGenerated += generated;
-    }
-
-    return { generated: totalGenerated };
+      let totalGenerated = 0;
+      const now = new Date();
+      for (const rfc of recurring) {
+        totalGenerated += await this.generateFXConversionsForRecurring(
+          tx,
+          rfc,
+          now,
+        );
+      }
+      return { generated: totalGenerated };
+    });
   }
 
   private async generateFXConversionsForRecurring(
-    recurringFXConversion: RecurringFXConversion,
+    tx: Tx,
+    rfc: RecurringFXConversion,
     upToDate: Date,
   ): Promise<number> {
-    const startDate = recurringFXConversion.lastGeneratedDate
-      ? new Date(recurringFXConversion.lastGeneratedDate)
-      : new Date(recurringFXConversion.startDate);
+    const startDate = rfc.lastGeneratedDate
+      ? new Date(rfc.lastGeneratedDate)
+      : new Date(rfc.startDate);
 
-    const fxConversionsToCreate: Prisma.FXConversionCreateManyInput[] = [];
-    let currentDate = this.getNextOccurrence(startDate, recurringFXConversion);
+    // For AFTER_COUNT, seed with rows already generated (including archived) so
+    // the cumulative total never exceeds endCount across multiple regenerate
+    // runs. Mirrors the recurring-cashflows analog.
     let count = 0;
+    if (rfc.endType === 'AFTER_COUNT') {
+      count = await tx.fXConversion.count({
+        where: { recurringFXConversionId: rfc.id },
+      });
+    }
 
-    // Generate FX conversions up to the current date
+    const rows: Prisma.FXConversionCreateManyInput[] = [];
+    let currentDate = this.getNextOccurrence(startDate, rfc);
+
     while (currentDate <= upToDate) {
-      // Check if we should stop based on end conditions
-      if (
-        this.shouldStopGenerating(recurringFXConversion, currentDate, count)
-      ) {
-        break;
-      }
-
-      fxConversionsToCreate.push({
-        userId: recurringFXConversion.userId,
+      if (this.shouldStopGenerating(rfc, currentDate, count)) break;
+      rows.push({
+        portfolioId: rfc.portfolioId,
         date: currentDate,
-        fromCurrency: recurringFXConversion.fromCurrency,
-        fromAmount: recurringFXConversion.fromAmount,
-        toCurrency: recurringFXConversion.toCurrency,
-        toAmount: recurringFXConversion.toAmount,
-        transactionCostCurrency: recurringFXConversion.transactionCostCurrency,
-        transactionCost: recurringFXConversion.transactionCost,
-        remarks: recurringFXConversion.remarks,
-        tags: recurringFXConversion.tags,
-        recurringFXConversionId: recurringFXConversion.id,
+        fromCurrency: rfc.fromCurrency,
+        fromAmount: rfc.fromAmount,
+        toCurrency: rfc.toCurrency,
+        toAmount: rfc.toAmount,
+        transactionCostCurrency: rfc.transactionCostCurrency,
+        transactionCost: rfc.transactionCost,
+        remarks: rfc.remarks,
+        tags: rfc.tags,
+        recurringFXConversionId: rfc.id,
       });
-
       count++;
-      currentDate = this.getNextOccurrence(currentDate, recurringFXConversion);
+      currentDate = this.getNextOccurrence(currentDate, rfc);
     }
 
-    // Create all FX conversions in a transaction
-    if (fxConversionsToCreate.length > 0) {
-      await this.prisma.fXConversion.createMany({
-        data: fxConversionsToCreate,
-      });
+    if (rows.length === 0) return 0;
 
-      // Update lastGeneratedDate
-      await this.prisma.recurringFXConversion.update({
-        where: { id: recurringFXConversion.id },
-        data: {
-          lastGeneratedDate:
-            fxConversionsToCreate[fxConversionsToCreate.length - 1].date,
+    await tx.fXConversion.createMany({ data: rows });
+    await tx.recurringFXConversion.update({
+      where: { id: rfc.id },
+      data: { lastGeneratedDate: rows[rows.length - 1].date },
+    });
+
+    // Apply cumulative Balance impact: every generated row shares the same
+    // template parameters, so each currency's per-row delta multiplies cleanly.
+    for (const { currency, delta } of fxConversionEffects(rfc)) {
+      if (delta.isZero()) continue;
+      await tx.balance.update({
+        where: {
+          portfolioId_currency: {
+            portfolioId: rfc.portfolioId,
+            currency,
+          },
         },
+        data: { amount: { increment: delta.times(rows.length) } },
       });
     }
 
-    return fxConversionsToCreate.length;
+    return rows.length;
   }
 
   private getNextOccurrence(
     currentDate: Date,
-    recurringFXConversion: RecurringFXConversion,
+    rfc: RecurringFXConversion,
   ): Date {
     const next = new Date(currentDate);
-
-    switch (recurringFXConversion.frequency) {
+    switch (rfc.frequency) {
       case 'DAILY':
-        next.setDate(next.getDate() + recurringFXConversion.interval);
+        next.setDate(next.getDate() + rfc.interval);
         break;
       case 'WEEKLY':
-        next.setDate(next.getDate() + 7 * recurringFXConversion.interval);
+        next.setDate(next.getDate() + 7 * rfc.interval);
         break;
       case 'MONTHLY':
-        next.setMonth(next.getMonth() + recurringFXConversion.interval);
+        next.setMonth(next.getMonth() + rfc.interval);
         break;
       case 'YEARLY':
-        next.setFullYear(next.getFullYear() + recurringFXConversion.interval);
+        next.setFullYear(next.getFullYear() + rfc.interval);
         break;
     }
-
     return next;
   }
 
   private shouldStopGenerating(
-    recurringFXConversion: RecurringFXConversion,
+    rfc: RecurringFXConversion,
     currentDate: Date,
     count: number,
   ): boolean {
-    switch (recurringFXConversion.endType) {
+    switch (rfc.endType) {
       case 'NEVER':
         return false;
       case 'AFTER_COUNT':
-        return count >= (recurringFXConversion.endCount ?? 0);
+        return count >= (rfc.endCount ?? 0);
       case 'ON_DATE':
-        return (
-          recurringFXConversion.endDate !== null &&
-          currentDate > new Date(recurringFXConversion.endDate)
-        );
+        return rfc.endDate !== null && currentDate > new Date(rfc.endDate);
       default:
         return false;
     }
   }
+}
 
-  private mapToResponseDto(
-    rfc: RecurringFXConversion,
-  ): RecurringFXConversionResponseDto {
-    return {
-      id: rfc.id,
-      userId: rfc.userId,
-      fromCurrency: rfc.fromCurrency,
-      fromAmount: rfc.fromAmount.toString(),
-      toCurrency: rfc.toCurrency,
-      toAmount: rfc.toAmount.toString(),
-      transactionCostCurrency: rfc.transactionCostCurrency,
-      transactionCost: rfc.transactionCost.toString(),
-      remarks: rfc.remarks,
-      tags: rfc.tags,
-      frequency: rfc.frequency,
-      interval: rfc.interval,
-      startDate: rfc.startDate.toISOString(),
-      endType: rfc.endType,
-      endCount: rfc.endCount,
-      endDate: rfc.endDate ? rfc.endDate.toISOString() : null,
-      isActive: rfc.isActive,
-      lastGeneratedDate: rfc.lastGeneratedDate
-        ? rfc.lastGeneratedDate.toISOString()
-        : null,
-      createdAt: rfc.createdAt.toISOString(),
-      updatedAt: rfc.updatedAt.toISOString(),
-    };
-  }
+function mapToResponseDto(
+  rfc: RecurringFXConversion,
+): RecurringFXConversionResponseDto {
+  return {
+    id: rfc.id,
+    portfolioId: rfc.portfolioId,
+    fromCurrency: rfc.fromCurrency,
+    fromAmount: rfc.fromAmount.toString(),
+    toCurrency: rfc.toCurrency,
+    toAmount: rfc.toAmount.toString(),
+    transactionCostCurrency: rfc.transactionCostCurrency,
+    transactionCost: rfc.transactionCost.toString(),
+    remarks: rfc.remarks,
+    tags: rfc.tags,
+    frequency: rfc.frequency,
+    interval: rfc.interval,
+    startDate: rfc.startDate.toISOString(),
+    endType: rfc.endType,
+    endCount: rfc.endCount,
+    endDate: rfc.endDate ? rfc.endDate.toISOString() : null,
+    isActive: rfc.isActive,
+    lastGeneratedDate: rfc.lastGeneratedDate
+      ? rfc.lastGeneratedDate.toISOString()
+      : null,
+    createdAt: rfc.createdAt.toISOString(),
+    updatedAt: rfc.updatedAt.toISOString(),
+  };
 }

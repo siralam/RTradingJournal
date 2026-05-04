@@ -8,10 +8,10 @@ export class PositionResponseDto {
   id: string;
 
   @ApiProperty({
-    description: 'User ID who owns this position',
+    description: 'Portfolio ID this position belongs to',
     example: '507f1f77bcf86cd799439012',
   })
-  userId: string;
+  portfolioId: string;
 
   @ApiProperty({
     description: 'Stock ticker or crypto symbol',

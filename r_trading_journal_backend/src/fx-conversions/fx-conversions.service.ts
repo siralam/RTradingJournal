@@ -1,12 +1,17 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { FXConversion, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { PortfolioService } from '../portfolio/portfolio.service';
+import {
+  applyFXConversionToBalance,
+  reverseFXConversionFromBalance,
+} from '../portfolio/write-hooks';
 import { CreateFXConversionDto } from './dto/create-fx-conversion.dto';
 import { UpdateFXConversionDto } from './dto/update-fx-conversion.dto';
 
 export interface FXConversionResponseDto {
   id: string;
-  userId: string;
+  portfolioId: string;
   date: string;
   fromCurrency: string;
   fromAmount: string;
@@ -32,7 +37,10 @@ export interface PaginatedFXConversionsDto {
 
 @Injectable()
 export class FxConversionsService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private portfolio: PortfolioService,
+  ) {}
 
   async findAll(
     userId: string,
@@ -40,7 +48,8 @@ export class FxConversionsService {
     pageSize: number = 50,
     search?: string,
   ): Promise<PaginatedFXConversionsDto> {
-    // Build search filter
+    const portfolioId = await this.portfolio.getDefaultPortfolioId(userId);
+
     const searchFilter = search
       ? {
           OR: [
@@ -53,191 +62,123 @@ export class FxConversionsService {
         }
       : {};
 
-    // Build where clause
-    const where = {
-      userId,
+    const where: Prisma.FXConversionWhereInput = {
+      portfolioId,
+      deletedAt: null,
       ...searchFilter,
     };
 
-    // Get total count for pagination
     const totalItems = await this.prisma.fXConversion.count({ where });
-
-    // Calculate pagination
     const totalPages = Math.ceil(totalItems / pageSize);
     const skip = (page - 1) * pageSize;
 
-    // Fetch FX conversions
     const fxConversions = await this.prisma.fXConversion.findMany({
       where,
-      orderBy: {
-        date: 'desc',
-      },
+      orderBy: { date: 'desc' },
       skip,
       take: pageSize,
     });
 
-    // Map to response DTOs
-    const data: FXConversionResponseDto[] = fxConversions.map((fx) => ({
-      id: fx.id,
-      userId: fx.userId,
-      date: fx.date.toISOString(),
-      fromCurrency: fx.fromCurrency,
-      fromAmount: fx.fromAmount.toString(),
-      toCurrency: fx.toCurrency,
-      toAmount: fx.toAmount.toString(),
-      transactionCostCurrency: fx.transactionCostCurrency,
-      transactionCost: fx.transactionCost.toString(),
-      remarks: fx.remarks,
-      tags: fx.tags,
-      recurringFXConversionId: fx.recurringFXConversionId,
-      createdAt: fx.createdAt.toISOString(),
-    }));
-
     return {
-      data,
-      pagination: {
-        page,
-        pageSize,
-        totalItems,
-        totalPages,
-      },
+      data: fxConversions.map(toResponseDto),
+      pagination: { page, pageSize, totalItems, totalPages },
     };
   }
 
   async create(
     userId: string,
-    createDto: CreateFXConversionDto,
+    dto: CreateFXConversionDto,
   ): Promise<FXConversionResponseDto> {
-    // Create FX conversion in database
-    const fxConversion = await this.prisma.fXConversion.create({
-      data: {
-        date: new Date(createDto.date),
-        fromCurrency: createDto.fromCurrency,
-        fromAmount: createDto.fromAmount,
-        toCurrency: createDto.toCurrency,
-        toAmount: createDto.toAmount,
-        transactionCostCurrency: createDto.transactionCostCurrency,
-        transactionCost: createDto.transactionCost,
-        remarks: createDto.remarks ?? null,
-        tags: createDto.tags,
-        recurringFXConversionId: createDto.recurringFXConversionId ?? null,
-        user: {
-          connect: { id: userId },
+    const portfolioId = await this.portfolio.getDefaultPortfolioId(userId);
+
+    const created = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.fXConversion.create({
+        data: {
+          portfolioId,
+          date: new Date(dto.date),
+          fromCurrency: dto.fromCurrency,
+          fromAmount: dto.fromAmount,
+          toCurrency: dto.toCurrency,
+          toAmount: dto.toAmount,
+          transactionCostCurrency: dto.transactionCostCurrency,
+          transactionCost: dto.transactionCost,
+          remarks: dto.remarks ?? null,
+          tags: dto.tags,
+          recurringFXConversionId: dto.recurringFXConversionId ?? null,
         },
-      },
+      });
+      await applyFXConversionToBalance(tx, row);
+      return row;
     });
 
-    // Map to response DTO
-    return {
-      id: fxConversion.id,
-      userId: fxConversion.userId,
-      date: fxConversion.date.toISOString(),
-      fromCurrency: fxConversion.fromCurrency,
-      fromAmount: fxConversion.fromAmount.toString(),
-      toCurrency: fxConversion.toCurrency,
-      toAmount: fxConversion.toAmount.toString(),
-      transactionCostCurrency: fxConversion.transactionCostCurrency,
-      transactionCost: fxConversion.transactionCost.toString(),
-      remarks: fxConversion.remarks,
-      tags: fxConversion.tags,
-      recurringFXConversionId: fxConversion.recurringFXConversionId,
-      createdAt: fxConversion.createdAt.toISOString(),
-    };
+    return toResponseDto(created);
   }
 
   async update(
     id: string,
     userId: string,
-    updateDto: UpdateFXConversionDto,
+    dto: UpdateFXConversionDto,
   ): Promise<FXConversionResponseDto> {
-    // Verify ownership
-    const fxConversion = await this.prisma.fXConversion.findUnique({
-      where: { id },
+    const portfolioId = await this.portfolio.getDefaultPortfolioId(userId);
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.fXConversion.findUnique({ where: { id } });
+      if (
+        !existing ||
+        existing.portfolioId !== portfolioId ||
+        existing.deletedAt !== null
+      ) {
+        throw new NotFoundException(`FX conversion with ID ${id} not found`);
+      }
+
+      const updateData: Prisma.FXConversionUpdateInput = {};
+      if (dto.date !== undefined) updateData.date = new Date(dto.date);
+      if (dto.fromCurrency !== undefined)
+        updateData.fromCurrency = dto.fromCurrency;
+      if (dto.fromAmount !== undefined) updateData.fromAmount = dto.fromAmount;
+      if (dto.toCurrency !== undefined) updateData.toCurrency = dto.toCurrency;
+      if (dto.toAmount !== undefined) updateData.toAmount = dto.toAmount;
+      if (dto.transactionCostCurrency !== undefined)
+        updateData.transactionCostCurrency = dto.transactionCostCurrency;
+      if (dto.transactionCost !== undefined)
+        updateData.transactionCost = dto.transactionCost;
+      if (dto.remarks !== undefined) updateData.remarks = dto.remarks;
+      if (dto.tags !== undefined) updateData.tags = dto.tags;
+      if (dto.recurringFXConversionId !== undefined)
+        updateData.recurringFXConversionId = dto.recurringFXConversionId;
+
+      // Reverse-then-apply: collapses any combination of currency/amount/cost
+      // changes into one consistent path with no special-cases.
+      await reverseFXConversionFromBalance(tx, existing);
+      const next = await tx.fXConversion.update({
+        where: { id },
+        data: updateData,
+      });
+      await applyFXConversionToBalance(tx, next);
+      return next;
     });
 
-    if (!fxConversion) {
-      throw new NotFoundException(`FX conversion with ID ${id} not found`);
-    }
-
-    if (fxConversion.userId !== userId) {
-      throw new NotFoundException(`FX conversion with ID ${id} not found`);
-    }
-
-    // Build update data
-    const updateData: Prisma.FXConversionUpdateInput = {};
-
-    if (updateDto.date !== undefined) {
-      updateData.date = new Date(updateDto.date);
-    }
-    if (updateDto.fromCurrency !== undefined) {
-      updateData.fromCurrency = updateDto.fromCurrency;
-    }
-    if (updateDto.fromAmount !== undefined) {
-      updateData.fromAmount = updateDto.fromAmount;
-    }
-    if (updateDto.toCurrency !== undefined) {
-      updateData.toCurrency = updateDto.toCurrency;
-    }
-    if (updateDto.toAmount !== undefined) {
-      updateData.toAmount = updateDto.toAmount;
-    }
-    if (updateDto.transactionCostCurrency !== undefined) {
-      updateData.transactionCostCurrency = updateDto.transactionCostCurrency;
-    }
-    if (updateDto.transactionCost !== undefined) {
-      updateData.transactionCost = updateDto.transactionCost;
-    }
-    if (updateDto.remarks !== undefined) {
-      updateData.remarks = updateDto.remarks;
-    }
-    if (updateDto.tags !== undefined) {
-      updateData.tags = updateDto.tags;
-    }
-    if (updateDto.recurringFXConversionId !== undefined) {
-      updateData.recurringFXConversionId = updateDto.recurringFXConversionId;
-    }
-
-    // Update FX conversion
-    const updated = await this.prisma.fXConversion.update({
-      where: { id },
-      data: updateData,
-    });
-
-    // Map to response DTO
-    return {
-      id: updated.id,
-      userId: updated.userId,
-      date: updated.date.toISOString(),
-      fromCurrency: updated.fromCurrency,
-      fromAmount: updated.fromAmount.toString(),
-      toCurrency: updated.toCurrency,
-      toAmount: updated.toAmount.toString(),
-      transactionCostCurrency: updated.transactionCostCurrency,
-      transactionCost: updated.transactionCost.toString(),
-      remarks: updated.remarks,
-      tags: updated.tags,
-      recurringFXConversionId: updated.recurringFXConversionId,
-      createdAt: updated.createdAt.toISOString(),
-    };
+    return toResponseDto(updated);
   }
 
   async delete(id: string, userId: string): Promise<void> {
-    // Verify ownership
-    const fxConversion = await this.prisma.fXConversion.findUnique({
-      where: { id },
-    });
+    const portfolioId = await this.portfolio.getDefaultPortfolioId(userId);
 
-    if (!fxConversion) {
-      throw new NotFoundException(`FX conversion with ID ${id} not found`);
-    }
-
-    if (fxConversion.userId !== userId) {
-      throw new NotFoundException(`FX conversion with ID ${id} not found`);
-    }
-
-    // Delete FX conversion
-    await this.prisma.fXConversion.delete({
-      where: { id },
+    await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.fXConversion.findUnique({ where: { id } });
+      if (
+        !existing ||
+        existing.portfolioId !== portfolioId ||
+        existing.deletedAt !== null
+      ) {
+        throw new NotFoundException(`FX conversion with ID ${id} not found`);
+      }
+      await reverseFXConversionFromBalance(tx, existing);
+      // Soft-delete: archive the row, keep audit trail. See CLAUDE.md §12.
+      await tx.fXConversion.update({
+        where: { id },
+        data: { deletedAt: new Date() },
+      });
     });
   }
 
@@ -245,25 +186,39 @@ export class FxConversionsService {
     ids: string[],
     userId: string,
   ): Promise<{ deleted: number }> {
-    // Verify all FX conversions belong to the user
-    const fxConversions = await this.prisma.fXConversion.findMany({
-      where: {
-        id: { in: ids },
-        userId,
-      },
-      select: { id: true },
+    const portfolioId = await this.portfolio.getDefaultPortfolioId(userId);
+
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.fXConversion.findMany({
+        where: { id: { in: ids }, portfolioId, deletedAt: null },
+      });
+      for (const fx of existing) {
+        await reverseFXConversionFromBalance(tx, fx);
+      }
+      const now = new Date();
+      const result = await tx.fXConversion.updateMany({
+        where: { id: { in: existing.map((fx) => fx.id) } },
+        data: { deletedAt: now },
+      });
+      return { deleted: result.count };
     });
-
-    const validIds = fxConversions.map((fx) => fx.id);
-
-    // Delete only the FX conversions that belong to the user
-    const result = await this.prisma.fXConversion.deleteMany({
-      where: {
-        id: { in: validIds },
-        userId,
-      },
-    });
-
-    return { deleted: result.count };
   }
+}
+
+function toResponseDto(fx: FXConversion): FXConversionResponseDto {
+  return {
+    id: fx.id,
+    portfolioId: fx.portfolioId,
+    date: fx.date.toISOString(),
+    fromCurrency: fx.fromCurrency,
+    fromAmount: fx.fromAmount.toString(),
+    toCurrency: fx.toCurrency,
+    toAmount: fx.toAmount.toString(),
+    transactionCostCurrency: fx.transactionCostCurrency,
+    transactionCost: fx.transactionCost.toString(),
+    remarks: fx.remarks,
+    tags: fx.tags,
+    recurringFXConversionId: fx.recurringFXConversionId,
+    createdAt: fx.createdAt.toISOString(),
+  };
 }

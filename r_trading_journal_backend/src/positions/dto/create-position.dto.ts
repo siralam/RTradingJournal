@@ -4,9 +4,11 @@ import {
   IsDateString,
   IsOptional,
   IsArray,
+  IsIn,
 } from 'class-validator';
 import { IsDecimalString } from '../../common/validators/is-decimal-string.validator';
 import { ApiProperty } from '@nestjs/swagger';
+import { SUPPORTED_CURRENCIES } from '../../portfolio/constants';
 
 export enum AssetType {
   STOCK = 'STOCK',
@@ -52,10 +54,12 @@ export class CreatePositionDto {
   @ApiProperty({
     description: 'Currency the asset is denominated in',
     example: 'USD',
+    enum: SUPPORTED_CURRENCIES,
     required: false,
   })
   @IsOptional()
   @IsString()
+  @IsIn(SUPPORTED_CURRENCIES)
   currency?: string;
 
   @ApiProperty({

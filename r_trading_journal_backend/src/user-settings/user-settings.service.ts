@@ -1,33 +1,42 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { PortfolioService } from '../portfolio/portfolio.service';
+import { DEFAULT_PORTFOLIO_NAME } from '../portfolio/constants';
 import { UpdateUserSettingsDto, UserSettingsResponseDto } from './dto';
 
+/**
+ * UserSettings + base currency / R% live on different tables now (Step A
+ * redesign): UserSettings keeps subscription tier, FX-in-performance flag,
+ * language; the user's default Portfolio owns `currency` and `rPercentage`.
+ *
+ * The API surface keeps a single `/settings` endpoint that reads/writes
+ * both, projected through the response DTO. Frontend doesn't need to know
+ * the underlying split.
+ */
 @Injectable()
 export class UserSettingsService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private portfolio: PortfolioService,
+  ) {}
 
   async getSettings(userId: string): Promise<UserSettingsResponseDto> {
-    // Try to find existing settings
-    let settings = await this.prisma.userSettings.findUnique({
-      where: { userId },
-    });
+    const [settings, defaultPortfolio] = await Promise.all([
+      this.prisma.userSettings.findUnique({ where: { userId } }),
+      this.prisma.portfolio.findFirst({
+        where: { userId, name: DEFAULT_PORTFOLIO_NAME },
+        select: { currency: true, rPercentage: true },
+      }),
+    ]);
 
-    // If no settings exist, create default settings
-    if (!settings) {
-      settings = await this.prisma.userSettings.create({
-        data: {
-          userId,
-          currency: 'USD',
-          rPercentage: '1.0',
-          includeFXInPerformance: true,
-        },
-      });
+    if (!settings || !defaultPortfolio) {
+      throw new NotFoundException(`Settings not found for user ${userId}`);
     }
 
     return {
-      currency: settings.currency,
-      rPercentage: settings.rPercentage.toString(),
+      currency: defaultPortfolio.currency,
+      rPercentage: defaultPortfolio.rPercentage.toString(),
       includeFXInPerformance: settings.includeFXInPerformance,
       subscriptionTier: settings.subscriptionTier,
       preferredLanguage: settings.preferredLanguage,
@@ -36,55 +45,54 @@ export class UserSettingsService {
 
   async updateSettings(
     userId: string,
-    updateDto: UpdateUserSettingsDto,
+    dto: UpdateUserSettingsDto,
   ): Promise<UserSettingsResponseDto> {
-    // Check if settings exist
-    const existingSettings = await this.prisma.userSettings.findUnique({
-      where: { userId },
+    return this.prisma.$transaction(async (tx) => {
+      const [settings, defaultPortfolio] = await Promise.all([
+        tx.userSettings.findUnique({ where: { userId } }),
+        tx.portfolio.findFirst({
+          where: { userId, name: DEFAULT_PORTFOLIO_NAME },
+        }),
+      ]);
+
+      if (!settings || !defaultPortfolio) {
+        throw new NotFoundException(`Settings not found for user ${userId}`);
+      }
+
+      // UserSettings updates (FX flag, language)
+      const settingsUpdate: Prisma.UserSettingsUpdateInput = {};
+      if (dto.includeFXInPerformance !== undefined) {
+        settingsUpdate.includeFXInPerformance = dto.includeFXInPerformance;
+      }
+      if (dto.preferredLanguage !== undefined) {
+        settingsUpdate.preferredLanguage = dto.preferredLanguage;
+      }
+      const updatedSettings = Object.keys(settingsUpdate).length
+        ? await tx.userSettings.update({
+            where: { userId },
+            data: settingsUpdate,
+          })
+        : settings;
+
+      // Portfolio updates (currency, R%)
+      const portfolioUpdate: Prisma.PortfolioUpdateInput = {};
+      if (dto.currency !== undefined) portfolioUpdate.currency = dto.currency;
+      if (dto.rPercentage !== undefined)
+        portfolioUpdate.rPercentage = dto.rPercentage;
+      const updatedPortfolio = Object.keys(portfolioUpdate).length
+        ? await tx.portfolio.update({
+            where: { id: defaultPortfolio.id },
+            data: portfolioUpdate,
+          })
+        : defaultPortfolio;
+
+      return {
+        currency: updatedPortfolio.currency,
+        rPercentage: updatedPortfolio.rPercentage.toString(),
+        includeFXInPerformance: updatedSettings.includeFXInPerformance,
+        subscriptionTier: updatedSettings.subscriptionTier,
+        preferredLanguage: updatedSettings.preferredLanguage,
+      };
     });
-
-    let settings;
-
-    if (!existingSettings) {
-      // Create new settings with provided values and defaults
-      settings = await this.prisma.userSettings.create({
-        data: {
-          userId,
-          currency: updateDto.currency ?? 'USD',
-          rPercentage: updateDto.rPercentage ?? '1.0',
-          includeFXInPerformance: updateDto.includeFXInPerformance ?? true,
-          preferredLanguage: updateDto.preferredLanguage ?? null,
-        },
-      });
-    } else {
-      // Update existing settings
-      const updateData: Prisma.UserSettingsUpdateInput = {};
-
-      if (updateDto.currency !== undefined) {
-        updateData.currency = updateDto.currency;
-      }
-      if (updateDto.rPercentage !== undefined) {
-        updateData.rPercentage = updateDto.rPercentage;
-      }
-      if (updateDto.includeFXInPerformance !== undefined) {
-        updateData.includeFXInPerformance = updateDto.includeFXInPerformance;
-      }
-      if (updateDto.preferredLanguage !== undefined) {
-        updateData.preferredLanguage = updateDto.preferredLanguage;
-      }
-
-      settings = await this.prisma.userSettings.update({
-        where: { userId },
-        data: updateData,
-      });
-    }
-
-    return {
-      currency: settings.currency,
-      rPercentage: settings.rPercentage.toString(),
-      includeFXInPerformance: settings.includeFXInPerformance,
-      subscriptionTier: settings.subscriptionTier,
-      preferredLanguage: settings.preferredLanguage,
-    };
   }
 }

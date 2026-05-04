@@ -1,10 +1,13 @@
-import {
-  Injectable,
-  NotFoundException,
-  BadRequestException,
-} from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { Position, Prisma, Transaction } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { PortfolioService } from '../portfolio/portfolio.service';
+import {
+  applyTransactionToBalance,
+  archiveTransactionsForPosition,
+  recomputePositionDenormalized,
+  reverseTransactionFromBalance,
+} from '../portfolio/write-hooks';
 import {
   CreateTransactionDto,
   UpdateTransactionDto,
@@ -12,9 +15,14 @@ import {
   TransactionResponseDto,
 } from './dto';
 
+type Tx = Prisma.TransactionClient;
+
 @Injectable()
 export class TransactionsService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private portfolio: PortfolioService,
+  ) {}
 
   async findAll(
     userId: string,
@@ -22,7 +30,8 @@ export class TransactionsService {
     pageSize: number = 50,
     search?: string,
   ): Promise<PaginatedTransactionsDto> {
-    // Build search filter
+    const portfolioId = await this.portfolio.getDefaultPortfolioId(userId);
+
     const searchFilter = search
       ? {
           OR: [
@@ -33,20 +42,16 @@ export class TransactionsService {
         }
       : {};
 
-    // Build where clause
-    const where = {
-      userId,
+    const where: Prisma.TransactionWhereInput = {
+      portfolioId,
+      deletedAt: null,
       ...searchFilter,
     };
 
-    // Get total count for pagination
     const totalItems = await this.prisma.transaction.count({ where });
-
-    // Calculate pagination
     const totalPages = Math.ceil(totalItems / pageSize);
     const skip = (page - 1) * pageSize;
 
-    // Fetch transactions
     const transactions = await this.prisma.transaction.findMany({
       where,
       orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
@@ -54,215 +59,146 @@ export class TransactionsService {
       take: pageSize,
     });
 
-    // Map to response DTOs
-    const data: TransactionResponseDto[] = transactions.map((transaction) => ({
-      id: transaction.id,
-      userId: transaction.userId,
-      positionId: transaction.positionId,
-      type: transaction.type,
-      ticker: transaction.ticker,
-      assetType: transaction.assetType,
-      date: transaction.date.toISOString(),
-      quantity: transaction.quantity?.toString() ?? null,
-      price: transaction.price?.toString() ?? null,
-      fees: transaction.fees.toString(),
-      amount: transaction.amount.toString(),
-      remarks: transaction.remarks,
-      tags: transaction.tags,
-      createdAt: transaction.createdAt.toISOString(),
-    }));
-
     return {
-      data,
-      pagination: {
-        page,
-        pageSize,
-        totalItems,
-        totalPages,
-      },
+      data: transactions.map(toResponseDto),
+      pagination: { page, pageSize, totalItems, totalPages },
     };
   }
 
   async create(
     userId: string,
-    createTransactionDto: CreateTransactionDto,
+    dto: CreateTransactionDto,
   ): Promise<TransactionResponseDto> {
-    // Verify that the position exists and belongs to the user
-    const position = await this.prisma.position.findUnique({
-      where: { id: createTransactionDto.positionId },
+    const portfolioId = await this.portfolio.getDefaultPortfolioId(userId);
+
+    const created = await this.prisma.$transaction(async (tx) => {
+      const position = await loadPositionForWrite(
+        tx,
+        dto.positionId,
+        portfolioId,
+      );
+
+      const row = await tx.transaction.create({
+        data: {
+          portfolioId,
+          positionId: position.id,
+          type: dto.type,
+          ticker: dto.ticker,
+          assetType: dto.assetType,
+          date: new Date(dto.date),
+          quantity: dto.quantity ?? null,
+          price: dto.price ?? null,
+          fees: dto.fees,
+          amount: dto.amount,
+          remarks: dto.remarks ?? null,
+          tags: dto.tags,
+        },
+      });
+
+      // Apply this txn's cash effect to the position-currency Balance row.
+      await applyTransactionToBalance(tx, {
+        ...row,
+        portfolioId,
+        currency: position.currency,
+      });
+
+      // Recompute Position denormalized columns from full transaction replay.
+      // Replay is path-dependent (realisedPnl depends on avgEntry at each
+      // close) — see CLAUDE.md soft-delete note + spec §write-path-contract.
+      await recomputePositionDenormalized(tx, position.id);
+
+      return row;
     });
 
-    if (!position) {
-      throw new NotFoundException(
-        `Position with ID ${createTransactionDto.positionId} not found`,
-      );
-    }
-
-    if (position.userId !== userId) {
-      throw new BadRequestException(
-        'Position does not belong to the authenticated user',
-      );
-    }
-
-    // Create transaction in database
-    const transaction = await this.prisma.transaction.create({
-      data: {
-        type: createTransactionDto.type,
-        ticker: createTransactionDto.ticker,
-        assetType: createTransactionDto.assetType,
-        date: new Date(createTransactionDto.date),
-        quantity: createTransactionDto.quantity ?? null,
-        price: createTransactionDto.price ?? null,
-        fees: createTransactionDto.fees,
-        amount: createTransactionDto.amount,
-        remarks: createTransactionDto.remarks ?? null,
-        tags: createTransactionDto.tags,
-        user: {
-          connect: { id: userId },
-        },
-        position: {
-          connect: { id: createTransactionDto.positionId },
-        },
-      },
-    });
-
-    // Map to response DTO
-    return {
-      id: transaction.id,
-      userId: transaction.userId,
-      positionId: transaction.positionId,
-      type: transaction.type,
-      ticker: transaction.ticker,
-      assetType: transaction.assetType,
-      date: transaction.date.toISOString(),
-      quantity: transaction.quantity?.toString() ?? null,
-      price: transaction.price?.toString() ?? null,
-      fees: transaction.fees.toString(),
-      amount: transaction.amount.toString(),
-      remarks: transaction.remarks,
-      tags: transaction.tags,
-      createdAt: transaction.createdAt.toISOString(),
-    };
+    return toResponseDto(created);
   }
 
   async update(
     id: string,
     userId: string,
-    updateTransactionDto: UpdateTransactionDto,
+    dto: UpdateTransactionDto,
   ): Promise<TransactionResponseDto> {
-    // Verify ownership
-    const transaction = await this.prisma.transaction.findUnique({
-      where: { id },
-    });
+    const portfolioId = await this.portfolio.getDefaultPortfolioId(userId);
 
-    if (!transaction) {
-      throw new NotFoundException(`Transaction with ID ${id} not found`);
-    }
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.transaction.findUnique({ where: { id } });
+      if (
+        !existing ||
+        existing.portfolioId !== portfolioId ||
+        existing.deletedAt !== null
+      ) {
+        throw new NotFoundException(`Transaction with ID ${id} not found`);
+      }
 
-    if (transaction.userId !== userId) {
-      throw new NotFoundException(`Transaction with ID ${id} not found`);
-    }
+      const position = await loadPositionForWrite(
+        tx,
+        existing.positionId,
+        portfolioId,
+      );
 
-    // If positionId is being updated, verify the new position exists and belongs to user
-    if (updateTransactionDto.positionId) {
-      const position = await this.prisma.position.findUnique({
-        where: { id: updateTransactionDto.positionId },
+      const updateData: Prisma.TransactionUpdateInput = {};
+      if (dto.type !== undefined) updateData.type = dto.type;
+      if (dto.ticker !== undefined) updateData.ticker = dto.ticker;
+      if (dto.assetType !== undefined) updateData.assetType = dto.assetType;
+      if (dto.date !== undefined) updateData.date = new Date(dto.date);
+      if (dto.quantity !== undefined) updateData.quantity = dto.quantity;
+      if (dto.price !== undefined) updateData.price = dto.price;
+      if (dto.fees !== undefined) updateData.fees = dto.fees;
+      if (dto.amount !== undefined) updateData.amount = dto.amount;
+      if (dto.remarks !== undefined) updateData.remarks = dto.remarks;
+      if (dto.tags !== undefined) updateData.tags = dto.tags;
+
+      // Reverse-then-apply: collapses any combination of type/quantity/price/
+      // fees/amount changes into one path. Replay (below) handles denormalized
+      // columns regardless of what changed.
+      await reverseTransactionFromBalance(tx, {
+        ...existing,
+        portfolioId,
+        currency: position.currency,
       });
 
-      if (!position) {
-        throw new NotFoundException(
-          `Position with ID ${updateTransactionDto.positionId} not found`,
-        );
-      }
+      const next = await tx.transaction.update({
+        where: { id },
+        data: updateData,
+      });
 
-      if (position.userId !== userId) {
-        throw new BadRequestException(
-          'Position does not belong to the authenticated user',
-        );
-      }
-    }
+      await applyTransactionToBalance(tx, {
+        ...next,
+        portfolioId,
+        currency: position.currency,
+      });
 
-    // Build update data
-    const updateData: Prisma.TransactionUpdateInput = {};
+      await recomputePositionDenormalized(tx, position.id);
 
-    if (updateTransactionDto.type !== undefined) {
-      updateData.type = updateTransactionDto.type;
-    }
-    if (updateTransactionDto.ticker !== undefined) {
-      updateData.ticker = updateTransactionDto.ticker;
-    }
-    if (updateTransactionDto.assetType !== undefined) {
-      updateData.assetType = updateTransactionDto.assetType;
-    }
-    if (updateTransactionDto.date !== undefined) {
-      updateData.date = new Date(updateTransactionDto.date);
-    }
-    if (updateTransactionDto.quantity !== undefined) {
-      updateData.quantity = updateTransactionDto.quantity;
-    }
-    if (updateTransactionDto.price !== undefined) {
-      updateData.price = updateTransactionDto.price;
-    }
-    if (updateTransactionDto.fees !== undefined) {
-      updateData.fees = updateTransactionDto.fees;
-    }
-    if (updateTransactionDto.amount !== undefined) {
-      updateData.amount = updateTransactionDto.amount;
-    }
-    if (updateTransactionDto.remarks !== undefined) {
-      updateData.remarks = updateTransactionDto.remarks;
-    }
-    if (updateTransactionDto.tags !== undefined) {
-      updateData.tags = updateTransactionDto.tags;
-    }
-    if (updateTransactionDto.positionId !== undefined) {
-      updateData.position = {
-        connect: { id: updateTransactionDto.positionId },
-      };
-    }
-
-    // Update transaction
-    const updatedTransaction = await this.prisma.transaction.update({
-      where: { id },
-      data: updateData,
+      return next;
     });
 
-    // Map to response DTO
-    return {
-      id: updatedTransaction.id,
-      userId: updatedTransaction.userId,
-      positionId: updatedTransaction.positionId,
-      type: updatedTransaction.type,
-      ticker: updatedTransaction.ticker,
-      assetType: updatedTransaction.assetType,
-      date: updatedTransaction.date.toISOString(),
-      quantity: updatedTransaction.quantity?.toString() ?? null,
-      price: updatedTransaction.price?.toString() ?? null,
-      fees: updatedTransaction.fees.toString(),
-      amount: updatedTransaction.amount.toString(),
-      remarks: updatedTransaction.remarks,
-      tags: updatedTransaction.tags,
-      createdAt: updatedTransaction.createdAt.toISOString(),
-    };
+    return toResponseDto(updated);
   }
 
   async delete(id: string, userId: string): Promise<void> {
-    // Verify ownership
-    const transaction = await this.prisma.transaction.findUnique({
-      where: { id },
-    });
+    const portfolioId = await this.portfolio.getDefaultPortfolioId(userId);
 
-    if (!transaction) {
-      throw new NotFoundException(`Transaction with ID ${id} not found`);
-    }
+    await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.transaction.findUnique({ where: { id } });
+      if (
+        !existing ||
+        existing.portfolioId !== portfolioId ||
+        existing.deletedAt !== null
+      ) {
+        throw new NotFoundException(`Transaction with ID ${id} not found`);
+      }
 
-    if (transaction.userId !== userId) {
-      throw new NotFoundException(`Transaction with ID ${id} not found`);
-    }
+      const position = await loadPositionForWrite(
+        tx,
+        existing.positionId,
+        portfolioId,
+      );
 
-    // Delete transaction
-    await this.prisma.transaction.delete({
-      where: { id },
+      // Single source of truth for txn archival (shared with Position
+      // cascade-archive). Reverses Balance impact + sets deletedAt.
+      await archiveTransactionsForPosition(tx, position, [existing]);
+      await recomputePositionDenormalized(tx, position.id);
     });
   }
 
@@ -270,25 +206,82 @@ export class TransactionsService {
     ids: string[],
     userId: string,
   ): Promise<{ deleted: number }> {
-    // Verify all transactions belong to the user
-    const transactions = await this.prisma.transaction.findMany({
-      where: {
-        id: { in: ids },
-        userId,
-      },
-      select: { id: true },
+    const portfolioId = await this.portfolio.getDefaultPortfolioId(userId);
+
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.transaction.findMany({
+        where: { id: { in: ids }, portfolioId, deletedAt: null },
+      });
+      if (existing.length === 0) return { deleted: 0 };
+
+      // Group txns by position so the shared archive helper sees a clean
+      // (position, txns) batch each call, and so each position is recomputed
+      // exactly once at the end.
+      const byPositionId = new Map<string, typeof existing>();
+      for (const t of existing) {
+        const list = byPositionId.get(t.positionId) ?? [];
+        list.push(t);
+        byPositionId.set(t.positionId, list);
+      }
+
+      const positions = await tx.position.findMany({
+        where: { id: { in: [...byPositionId.keys()] } },
+      });
+      const positionById = new Map(positions.map((p) => [p.id, p]));
+
+      for (const [positionId, txnsForPosition] of byPositionId) {
+        const position = positionById.get(positionId);
+        if (!position) continue;
+        await archiveTransactionsForPosition(tx, position, txnsForPosition);
+      }
+
+      for (const positionId of byPositionId.keys()) {
+        await recomputePositionDenormalized(tx, positionId);
+      }
+
+      return { deleted: existing.length };
     });
-
-    const validIds = transactions.map((t) => t.id);
-
-    // Delete only the transactions that belong to the user
-    const result = await this.prisma.transaction.deleteMany({
-      where: {
-        id: { in: validIds },
-        userId,
-      },
-    });
-
-    return { deleted: result.count };
   }
+}
+
+/**
+ * Loads a position for a write operation. Verifies portfolio ownership and
+ * that the position is not archived. Per CLAUDE.md (Architecture & Patterns →
+ * Error handling), all three failure modes (missing / wrong portfolio /
+ * archived) collapse to a single NotFoundException so cross-tenant probes
+ * cannot distinguish "exists but not yours" from "doesn't exist".
+ */
+async function loadPositionForWrite(
+  tx: Tx,
+  positionId: string,
+  portfolioId: string,
+): Promise<Position> {
+  const position = await tx.position.findUnique({ where: { id: positionId } });
+  if (
+    !position ||
+    position.portfolioId !== portfolioId ||
+    position.deletedAt !== null
+  ) {
+    throw new NotFoundException(`Position with ID ${positionId} not found`);
+  }
+  return position;
+}
+
+function toResponseDto(t: Transaction): TransactionResponseDto {
+  return {
+    id: t.id,
+    portfolioId: t.portfolioId,
+    positionId: t.positionId,
+    type: t.type,
+    ticker: t.ticker,
+    assetType: t.assetType,
+    date: t.date.toISOString(),
+    quantity: t.quantity?.toString() ?? null,
+    price: t.price?.toString() ?? null,
+    fees: t.fees.toString(),
+    amount: t.amount.toString(),
+    remarks: t.remarks,
+    tags: t.tags,
+    createdAt: t.createdAt.toISOString(),
+  };
 }
