@@ -47,10 +47,10 @@ r_trading_journal/          ← you are here (parent workspace)
 - **Framework**: NestJS 11
 - **HTTP server**: Fastify (`@nestjs/platform-fastify`)
 - **Database**: PostgreSQL via Prisma 5.22
-- **Cache**: Redis via ioredis (stock prices 5-min TTL, crypto prices 10-min TTL, symbol info 30-day TTL, FX rates 15-min TTL, CoinGecko symbol map 7-day TTL)
-- **Market data**: Two independent refresh services write to Redis; `MarketDataService.getBatchPrices()` reads exclusively from Redis. **Stocks**: `StockRefreshService` routes by exchange — US symbols (no dot suffix, e.g. `AAPL`) go through `FinnhubProvider` under the 60 calls/min rate-limited queue; non-US symbols (e.g. `2828.HK`, `VOD.L`) go through `YahooProvider` (`v8/finance/chart`, no API key, ≤5 concurrent requests). Routing exists because Finnhub's free plan returns 403 on non-US `/quote`. Symbol search still uses Finnhub (covers global on free tier). Scheduler: `@Interval(60_000)`. **Crypto**: `CryptoRefreshService` + `CoinGeckoProvider` — single batch call covering all crypto tickers via `/simple/price`, `@Interval(300_000)` (5 min). CoinGecko provides consolidated cross-exchange USD prices; symbol-to-ID mapping cached in Redis from `/coins/list`
+- **Cache**: Redis via ioredis for current market data and FX rates
+- **Market data**: independent refresh services write to Redis; `MarketDataService.getBatchPrices()` reads exclusively from Redis. Read `MARKET_DATA.md` before changing provider routing, refresh jobs, symbol lookup, price TTLs, or FX-rate proxy behavior
 - **Scheduler**: `@nestjs/schedule` — `ScheduleModule.forRoot()` in AppModule
-- **FX rates**: ExchangeRate-API (`open.er-api.com`) — free, no API key, 161+ currencies. Proxied through `GET /market/fx-rates?base={currency}`
+- **FX rates**: proxied through `GET /market/fx-rates?base={currency}`; provider details live in `MARKET_DATA.md`
 - **Auth**: JWT (passport-jwt) + bcrypt password hashing
 - **Validation**: class-validator + class-transformer with a global `ValidationPipe` (`whitelist`, `forbidNonWhitelisted`, `transform`)
 - **Docs**: Swagger/OpenAPI at `/api`
@@ -135,44 +135,19 @@ r_trading_journal/          ← you are here (parent workspace)
 9. **Decimal contract**: all monetary/quantity values use arbitrary-precision decimals end-to-end — **no IEEE-754 floats**. Postgres columns are `numeric(65,30)` (Prisma default); the wire format is JSON **string** (e.g. `"123.45"`); backend operates on Prisma `Decimal`; frontend operates on `decimal.js` `Decimal` (precision 50, `ROUND_HALF_UP`). Parse-on-ingress at the TanStack Query boundary via `src/utils/parsers.ts`; serialize-on-egress via `.toFixed()`. Backend DTOs validate numeric strings with `@IsDecimalString()` (rejects scientific notation). Form inputs use `<DecimalInput>` (type="text", inputMode="decimal", no step buttons) — never `<Input type="number">` for money/quantities. Use `ZERO`/`HUNDRED` constants from `src/utils/decimal.ts`. `.toNumber()` only at Recharts boundaries.
 10. **Currency display rule**: entity-level amounts (position price, cost, P&L, transaction amounts, cashflow amounts) are always in **their own currency** — no conversion. Portfolio-level aggregations (NAV, total P&L, market exposure, % NAV, R units, exposure by tag, TWRR) convert all amounts to the **user's base currency** via FX rates before aggregation. `usePortfolioData` exposes `needsFXRates` and `fxRatesError` flags; when FX rates are needed but unavailable, the app shows an error banner and `--` for affected metrics
 11. **Scalability target**: design and review every architectural decision for **~100k total users / ~100 concurrent users**. The current testing user is the developer alone, but premature optimisation should still be avoided — favour designs that scale linearly to that target without rewrites, and explicitly defer designs needed only beyond it. Document the reasoning when a "good enough at 100 concurrent" choice is made over a more elaborate one.
+12. **Soft-delete policy**: **user-initiated deletes are soft-delete only** — every API path that removes a user-owned entity (Position, Transaction, Cashflow, FXConversion, RecurringCashflow, RecurringFXConversion, Tag) sets `deletedAt = NOW()` instead of issuing `DELETE`. Cascading deletes triggered by user intent (e.g. deleting a Position archives its Transactions) follow the same rule and must be implemented in app code — Prisma's `onDelete: Cascade` does **not** fire on soft-delete. Every read query against a soft-deletable entity must filter `deletedAt: null`; this is explicit (no Prisma middleware magic) so the filter is greppable and AI-edits stay correct. Hard `DELETE` is reserved for: schema migrations, test fixtures, internal cleanup/admin scripts — i.e. anything not initiated by an authenticated user. Write hooks (Balance / denormalized columns) **must still run** on soft-delete: archiving a cashflow reverses its Balance impact, archiving a position reverses its cash impact and recomputes nothing.
 
 ---
 
-## TODO list for future reference
+## On-Demand Project Notes
 
-This section marks some TODO items here so that we won't forget in the future when trying to improve the codebase. The items should be sorted by priority: P1 (important, should be done before releasing to public), P2 (better do asap after releasing to public), P3 (nice to have).
-
-When an item is done, please remove it from this list.
-
-### P2
-
-- **Sortable position list columns**. After the positions endpoint becomes server-aggregated, implement column-header sorting on `/positions`:
-  - Sortable columns: Date, Quantity, Total P&L, % NAV, Size (R).
-  - New first column: **Date** (extracted from the Ticker subtitle, no time component, default sort = `date desc`).
-  - Active column shows `ChevronUp`/`ChevronDown`; inactive sortable headers look like normal text but have a light-gray hover background. No persistent hover icon on inactive columns.
-  - Click on the already-active column toggles direction; click on a different column starts at `desc`.
-  - Nulls (e.g. missing entry date, null `sizeR`) sort to the bottom regardless of direction.
-  - Sort state is shared across the Open/Closed tabs (single source of truth) and is **not** persisted across page loads.
-  - Sort fires a new API call: query params `?sortBy=date|quantity|totalPnl|percentNAV|sizeR&sortDir=asc|desc&status=open|closed|all`. Server sorts the enriched set, then paginates.
-  - Loading: show `PositionListShimmer` while a re-sort request is pending.
-  - Mobile: replace the sort-by-headers UX with a sort icon button in the search row that opens a Popover with the 5 options (radio list) and an asc/desc toggle.
-  - i18n keys under `positions.sort.*` for both `en` and `zh-TW`.
-
-### P3
-
-- **Time-series storage for historical price data** (prerequisite for Historical P&L / 7-day P&L / 30-day P&L / equity curve features). **Requires a technical design discussion before implementation.** Open questions to resolve in that design:
-  - Storage choice: TimescaleDB extension on the existing Postgres (preferred — same DB, hypertables + continuous aggregates handle partitioning and rollups out of the box) vs. a dedicated time-series DB (InfluxDB / QuestDB / Clickhouse — better raw perf but adds an operational store to keep in sync) vs. plain Postgres partitioning (manual, fine for early scale).
-  - Schema: `price_history (ticker, asset_type, timestamp, price)` hypertable; whether to also store FX rate history (likely yes — historical P&L in base currency requires period-correct FX).
-  - Write path: extend `StockRefreshService` / `CryptoRefreshService` to write through to both Redis (current price) and Postgres (history) on each refresh tick. Consider write batching.
-  - Retention policy: how far back to keep raw ticks; what continuous-aggregate windows to materialise (1d / 7d / 30d / 1y rolling); compression policy.
-  - Backfill: do we backfill historical prices on first user signup or first position add? Where from? (Most providers limit free historical access.)
-  - Read path: where the Historical P&L computation lives (likely a new service in the `portfolio/` module that joins user transactions against price history at chosen timestamps).
-  - Decision must be revisited only when the Historical P&L feature is on the active roadmap — do not pre-build the infrastructure.
+- `TODO.md` contains the future-work roadmap. Read it when the user asks about TODOs, roadmap items, or when planning work that may complete or change a listed item.
+- `MARKET_DATA.md` contains provider routing, refresh intervals, cache TTLs, and FX-rate provider details. Read it before touching market data or FX-rate integration code.
 
 ---
 
 ## Reminders
 
-- **Update this `CLAUDE.md` whenever any change in this file is needed after a task is done — typically before committing.** This file is the single source of truth for both Claude Code and Cursor; it must reflect the current state of the codebase. Examples of updates that must land in the same commit as the code change: new module / removed module, changed tech-stack item, new convention, new env var, finished TODO (remove the entry), new TODO (add it under the appropriate priority).
+- **Update this `CLAUDE.md` or its referenced on-demand notes whenever project guidance changes — typically before committing.** `CLAUDE.md` should stay focused on context needed in most AI sessions. Examples of updates that must land in the same commit as the code change: new module / removed module, changed tech-stack item, new convention, new env var, finished TODO (remove the entry from `TODO.md`), new TODO (add it under the appropriate priority in `TODO.md`).
 - All frontend changes should be applied to responsive mobile design as well.
 - All copy/wording updates should be applied to all available languages (`en`, `zh-TW`).
