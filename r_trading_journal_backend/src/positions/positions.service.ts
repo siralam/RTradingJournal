@@ -12,7 +12,6 @@ import {
   AssetType,
   CreatePositionDto,
   UpdatePositionDto,
-  PaginatedPositionsDto,
   PositionResponseDto,
 } from './dto';
 import { StockRefreshService } from '../market-data/stock-refresh.service';
@@ -31,48 +30,6 @@ export class PositionsService {
     private readonly cryptoRefresh: CryptoRefreshService,
     private readonly portfolio: PortfolioService,
   ) {}
-
-  async findAll(
-    userId: string,
-    page: number = 1,
-    pageSize: number = 50,
-    search?: string,
-  ): Promise<PaginatedPositionsDto> {
-    // NOTE: Step C will rewrite this to read from /positions/open and
-    // /positions/closed. For Step B we keep a thin pass-through that returns
-    // raw Position rows (no enrichment) so the existing endpoint compiles.
-    // The frontend will switch to the new endpoints in Step D.
-    const portfolioId = await this.portfolio.getDefaultPortfolioId(userId);
-
-    const where: Prisma.PositionWhereInput = {
-      portfolioId,
-      deletedAt: null,
-      ...(search
-        ? {
-            OR: [
-              { ticker: { contains: search, mode: 'insensitive' as const } },
-              { remarks: { contains: search, mode: 'insensitive' as const } },
-            ],
-          }
-        : {}),
-    };
-
-    const totalItems = await this.prisma.position.count({ where });
-    const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
-    const skip = (page - 1) * pageSize;
-
-    const rows = await this.prisma.position.findMany({
-      where,
-      orderBy: { createdAt: 'desc' },
-      skip,
-      take: pageSize,
-    });
-
-    return {
-      data: rows.map(toResponseDto),
-      pagination: { page, pageSize, totalItems, totalPages },
-    };
-  }
 
   async create(
     userId: string,

@@ -30,7 +30,11 @@ export class PortfolioController {
   async getNav(
     @Request() req: AuthenticatedRequest,
   ): Promise<PortfolioNavResponseDto> {
-    const { metrics } = await this.portfolioService.aggregate(req.user.id);
+    const portfolioId = await this.portfolioService.getDefaultPortfolioId(
+      req.user.id,
+    );
+    const metrics =
+      await this.portfolioService.getPortfolioMetrics(portfolioId);
     return {
       nav: serializeDecimal(metrics.nav),
       totalPnl: serializeDecimal(metrics.totalPnl),

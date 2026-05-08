@@ -1,57 +1,66 @@
 import {
   Injectable,
   NotFoundException,
-  NotImplementedException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
+import { Position, Prisma, Transaction } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { MarketDataService } from '../market-data/market-data.service';
-import { CalcPosition, PortfolioMetrics } from './calculators/types';
+import { Decimal, HUNDRED, ZERO } from './calculators/decimal';
+import { derivePnl } from './calculators/pnl-calculator';
+import {
+  computePositionSizeInR,
+  computeRiskInR,
+  computeRValue,
+} from './calculators/r-calculator';
+import { AssetType, CalcPosition, PortfolioMetrics } from './calculators/types';
 import { DEFAULT_PORTFOLIO_NAME } from './constants';
-
-export interface PortfolioAggregate {
-  positions: CalcPosition[];
-  metrics: PortfolioMetrics;
-}
 
 const DEFAULT_PORTFOLIO_CACHE_MAX = 10_000;
 
+const fxRateOf = (rates: Record<string, number>, currency: string): Decimal =>
+  new Decimal(rates[currency] ?? 1);
+
 /**
- * PortfolioService — orchestrator for cross-entity aggregation.
+ * PortfolioService — read-path orchestration for the Portfolio + Balance
+ * redesign.
  *
- * Step B scope: only `getDefaultPortfolioId` is live. The legacy
- * `aggregate()` is stubbed pending Step C, which replaces it with the
- * three small read-path methods (`getOpenPositions`, `getClosedPositions`,
- * `getPortfolioMetrics`) defined in the spec.
+ *   - `getDefaultPortfolioId(userId)` resolves the JWT user's default
+ *     portfolio (cached) so controllers don't have to thread it.
+ *   - `getOpenPositions(portfolioId)` returns the enriched live view of
+ *     currently-open positions. Single-pass NAV: marketValueInBase per
+ *     position is computed once, summed for marketExposure, then NAV
+ *     drives percentOfNav and sizeR in the same call.
+ *   - `getClosedPositions(...)` is a pure indexed Postgres query, no calc
+ *     layer / FX / Redis.
+ *   - `getPortfolioMetrics(portfolioId)` returns NAV / cashBalance /
+ *     marketExposure / totalPnl / TWRR. Sources Σ Balance × FX (no
+ *     transaction walk) for cashBalance, the same per-position pass for
+ *     marketExposure, Σ Position.realisedPnl × FX (DIVIDEND/OTHERS already
+ *     baked in by the pnl-calculator) plus PROFIT/COST cashflows × FX for
+ *     totalPnl.
  */
 @Injectable()
 export class PortfolioService {
   constructor(
     private readonly prisma: PrismaService,
-    // MarketDataService kept in DI for Step C (FX + price reads). Unused in Step B.
-
     private readonly marketData: MarketDataService,
   ) {}
 
+  // ─── default portfolio resolver (cached) ────────────────────────────────────
+
   /**
-   * Resolves the user's default portfolio. Every user gets one auto-seeded
-   * at signup (see `UsersService.create`). Multi-portfolio support is
-   * schema-only for now; controllers call this once per request.
+   * Resolves the user's default portfolio. See spec §read-path: every user
+   * gets one auto-seeded at signup; multi-portfolio is schema-only for now.
    *
-   * Cached because (userId → defaultPortfolioId) is effectively immutable
-   * for the user's lifetime: the row is created at signup, never renamed,
-   * and currently has no API path to delete it. A simple Map gives O(1) hit;
-   * eviction kicks in past `DEFAULT_PORTFOLIO_CACHE_MAX` entries (FIFO via
-   * Map insertion order, refreshed on hit so it behaves as LRU). Sized for
-   * the 100k-user target — at ~80 bytes per entry, 10k caps memory at
-   * ~800 KB even when fully populated.
-   *
-   * If/when a "delete portfolio" API path is added, it must call
-   * `invalidateDefaultPortfolioCache(userId)` before completing.
+   * Cached as FIFO+refresh-on-hit (LRU semantics via Map insertion order).
+   * Cap at `DEFAULT_PORTFOLIO_CACHE_MAX` keeps memory bounded at 100k-user
+   * scale. `invalidateDefaultPortfolioCache(userId)` is exposed for the
+   * future portfolio-delete API path.
    */
   async getDefaultPortfolioId(userId: string): Promise<string> {
     const cached = this.defaultPortfolioCache.get(userId);
     if (cached !== undefined) {
-      // Refresh insertion order so this entry survives the next eviction.
       this.defaultPortfolioCache.delete(userId);
       this.defaultPortfolioCache.set(userId, cached);
       return cached;
@@ -70,9 +79,7 @@ export class PortfolioService {
     this.defaultPortfolioCache.set(userId, portfolio.id);
     if (this.defaultPortfolioCache.size > DEFAULT_PORTFOLIO_CACHE_MAX) {
       const iterator = this.defaultPortfolioCache.keys().next();
-      if (!iterator.done) {
-        this.defaultPortfolioCache.delete(iterator.value);
-      }
+      if (!iterator.done) this.defaultPortfolioCache.delete(iterator.value);
     }
     return portfolio.id;
   }
@@ -83,27 +90,393 @@ export class PortfolioService {
 
   private readonly defaultPortfolioCache = new Map<string, string>();
 
+  // ─── open positions ──────────────────────────────────────────────────────────
+
+  async getOpenPositions(portfolioId: string): Promise<CalcPosition[]> {
+    const state = await this.loadPortfolioState(portfolioId);
+    return state.openPositions;
+  }
+
+  // ─── closed positions ───────────────────────────────────────────────────────
+
   /**
-   * STUB — replaced in Step C of the portfolio + balance redesign.
+   * Server-sorted, server-paginated closed positions. Pure indexed Postgres
+   * query — no Redis, no FX, no calc layer. Each valid sortBy value is
+   * backed by a partial index (`idx_position_closed_by_*`).
    *
-   * The old transaction-walk approach is incompatible with the new schema
-   * (position/transaction now key off portfolioId, and NAV is derived from
-   * Σ Balance × FX + Σ open marketValueInBase, not by replaying every txn).
-   * Step C rewrites this method into three small ones:
-   *   - getOpenPositions(portfolioId)
-   *   - getClosedPositions(portfolioId, sortBy, sortDir, page, pageSize)
-   *   - getPortfolioMetrics(portfolioId)
+   * Filters `lastTransactionDate IS NOT NULL` so positions created without
+   * any transaction (a corner case allowed by the schema; today's UI always
+   * creates an initial txn) don't pollute the closed list.
    *
-   * Until then, /portfolio/nav fails loud rather than returning silently
-   * wrong numbers.
+   * Reopened-position note: a position that closes (currentQuantity → 0),
+   * reopens (currentQuantity → ≠ 0), and then closes again is shown here.
+   * A position that is currently OPEN is NOT shown — even if it has prior
+   * closed cycles whose `realisedPnl` lives on the row. The closed list is
+   * "currently flat" by design, not "ever closed".
    */
-  // eslint-disable-next-line @typescript-eslint/require-await
-  async aggregate(userId: string): Promise<PortfolioAggregate> {
-    void userId;
-    throw new NotImplementedException({
-      errorCode: 'PORTFOLIO_AGGREGATE_NOT_IMPLEMENTED',
-      message:
-        'Portfolio aggregation is being rewritten (Step C of portfolio + balance redesign). Use /portfolio/nav after Step C lands.',
+  async getClosedPositions(
+    portfolioId: string,
+    sortBy: 'entryDate' | 'lastTransactionDate' | 'realisedPnl',
+    sortDir: 'asc' | 'desc',
+    page: number,
+    pageSize: number,
+  ): Promise<{
+    positions: Position[];
+    pagination: {
+      page: number;
+      pageSize: number;
+      totalItems: number;
+      totalPages: number;
+    };
+  }> {
+    const where: Prisma.PositionWhereInput = {
+      portfolioId,
+      deletedAt: null,
+      currentQuantity: 0,
+      lastTransactionDate: { not: null },
+    };
+    const totalItems = await this.prisma.position.count({ where });
+    const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+    const skip = (page - 1) * pageSize;
+
+    const positions = await this.prisma.position.findMany({
+      where,
+      orderBy: { [sortBy]: sortDir },
+      skip,
+      take: pageSize,
     });
+
+    return {
+      positions,
+      pagination: { page, pageSize, totalItems, totalPages },
+    };
+  }
+
+  // ─── portfolio metrics (NAV / cash / exposure / totalPnl / TWRR) ────────────
+
+  async getPortfolioMetrics(portfolioId: string): Promise<PortfolioMetrics> {
+    const state = await this.loadPortfolioState(portfolioId);
+    let { fxRates } = state;
+    const { baseCurrency, cashBalance, marketExposure, nav, openPositions } =
+      state;
+
+    // Single SUM-by-currency over closed positions — avoids loading every
+    // closed-position row just to add up realisedPnl.
+    // Single Cashflow query over both bucket types (PROFIT/COST and
+    // DEPOSIT/WITHDRAWAL) — half the round-trips of the original two
+    // separate findManys.
+    // DIVIDEND/OTHERS are NOT pulled here; they are already in
+    // Position.realisedPnl via the pnl-calculator. Pulling them again would
+    // double-count.
+    const [closedSums, cashflows] = await Promise.all([
+      this.prisma.position.groupBy({
+        by: ['currency'],
+        where: {
+          portfolioId,
+          deletedAt: null,
+          currentQuantity: 0,
+          lastTransactionDate: { not: null },
+        },
+        _sum: { realisedPnl: true },
+      }),
+      this.prisma.cashflow.findMany({
+        where: {
+          portfolioId,
+          deletedAt: null,
+          type: { in: ['PROFIT', 'COST', 'DEPOSIT', 'WITHDRAWAL'] },
+        },
+        select: { type: true, currency: true, amount: true },
+      }),
+    ]);
+
+    // The loader's FX scope only covered open positions + balances. Closed
+    // realisedPnl currencies and cashflow currencies may add new entries.
+    // If any of them are non-base AND missing from fxRates, refetch with
+    // the wider scope. Cheap (provider's own short-TTL cache absorbs a
+    // double-call within one request).
+    const wider = new Set<string>();
+    for (const c of closedSums) wider.add(c.currency);
+    for (const c of cashflows) wider.add(c.currency);
+    const missing = [...wider].filter(
+      (c) => c !== baseCurrency && fxRates[c] === undefined,
+    );
+    if (missing.length > 0) {
+      fxRates = (await this.fetchFXRates(baseCurrency)).rates;
+    }
+
+    const closedPnlInBase = closedSums.reduce(
+      (sum, row) =>
+        sum.plus(
+          (row._sum.realisedPnl ?? ZERO).times(fxRateOf(fxRates, row.currency)),
+        ),
+      ZERO,
+    );
+    const openPnlInBase = openPositions.reduce(
+      (sum, p) => sum.plus(p.totalPnl.times(fxRateOf(fxRates, p.currency))),
+      ZERO,
+    );
+
+    let profitCostAdjustment = ZERO;
+    let totalInvested = ZERO;
+    for (const cf of cashflows) {
+      const inBase = cf.amount.times(fxRateOf(fxRates, cf.currency));
+      if (cf.type === 'PROFIT')
+        profitCostAdjustment = profitCostAdjustment.plus(inBase);
+      else if (cf.type === 'COST')
+        profitCostAdjustment = profitCostAdjustment.minus(inBase);
+      else if (cf.type === 'DEPOSIT')
+        totalInvested = totalInvested.plus(inBase);
+      else if (cf.type === 'WITHDRAWAL')
+        totalInvested = totalInvested.minus(inBase);
+    }
+
+    const totalPnl = openPnlInBase
+      .plus(closedPnlInBase)
+      .plus(profitCostAdjustment);
+    const twrr = totalInvested.isZero()
+      ? ZERO
+      : nav.minus(totalInvested).div(totalInvested).times(HUNDRED);
+
+    return { nav, totalPnl, twrr, marketExposure, cashBalance };
+  }
+
+  // ─── shared loader ──────────────────────────────────────────────────────────
+
+  /**
+   * Single load used by both `getOpenPositions` and `getPortfolioMetrics` so
+   * a request that needs both endpoints can call once. (Today each endpoint
+   * runs the loader independently — fine, but a controller-level cache
+   * could collapse the duplicate at hot-path scale.)
+   *
+   * Order of operations:
+   *   1. Load Portfolio (currency, rPercentage), open positions, balances.
+   *   2. Batch-load each open position's first BUY/SELL txn (for initialEntry).
+   *   3. Fetch live prices + FX in parallel.
+   *   4. Compute marketValueInBase per position → sum for marketExposure.
+   *   5. cashBalance from Σ Balance × FX. NAV = cash + exposure.
+   *   6. Derive percentOfNav, sizeR (NAV-dependent) per position.
+   */
+  private async loadPortfolioState(portfolioId: string): Promise<{
+    baseCurrency: string;
+    openPositions: CalcPosition[];
+    fxRates: Record<string, number>;
+    cashBalance: Decimal;
+    marketExposure: Decimal;
+    nav: Decimal;
+  }> {
+    // `Balance` is intentionally NOT soft-deletable (eager-seeded at signup;
+    // never user-deletable; rows are mutated in place by the write hooks).
+    // No `deletedAt: null` filter needed here. If a future migration adds
+    // soft-delete to Balance, this query needs the filter — flag the
+    // omission explicitly so the next reader doesn't assume it's a bug.
+    const [portfolio, positions, balances] = await Promise.all([
+      this.prisma.portfolio.findUnique({ where: { id: portfolioId } }),
+      this.prisma.position.findMany({
+        where: {
+          portfolioId,
+          deletedAt: null,
+          currentQuantity: { not: 0 },
+        },
+        orderBy: { entryDate: 'desc' },
+      }),
+      this.prisma.balance.findMany({ where: { portfolioId } }),
+    ]);
+
+    // Defence-in-depth: even though `getDefaultPortfolioId` upstream throws
+    // NotFound on a missing portfolio, the cached id could go stale once the
+    // portfolio-delete API lands. Surface 404 instead of letting a Prisma
+    // P2025 propagate as 500 (Convention #5).
+    if (!portfolio) {
+      throw new NotFoundException(`Portfolio ${portfolioId} not found`);
+    }
+
+    // Batch-load each open position's first BUY/SELL txn so initialEntry is
+    // accurate. One query, N rows, grouped client-side.
+    const firstTradeByPositionId = new Map<string, Transaction>();
+    if (positions.length > 0) {
+      const trades = await this.prisma.transaction.findMany({
+        where: {
+          positionId: { in: positions.map((p) => p.id) },
+          type: { in: ['BUY', 'SELL'] },
+          deletedAt: null,
+        },
+        orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
+      });
+      for (const t of trades) {
+        if (!firstTradeByPositionId.has(t.positionId)) {
+          firstTradeByPositionId.set(t.positionId, t);
+        }
+      }
+    }
+
+    // FX is only needed when at least one currency in play differs from the
+    // portfolio's base currency. A USD-base portfolio holding only USD
+    // positions and USD balances doesn't need to hit the FX provider — and
+    // shouldn't 503 just because the provider is down.
+    const baseCurrency = portfolio.currency;
+    const currenciesInUse = new Set<string>([baseCurrency]);
+    for (const p of positions) currenciesInUse.add(p.currency);
+    for (const b of balances) currenciesInUse.add(b.currency);
+    const needsFx =
+      currenciesInUse.size > 1 || !currenciesInUse.has(baseCurrency);
+
+    const tickerEntries = positions.map((p) => ({
+      ticker: p.ticker,
+      assetType: p.assetType as AssetType,
+      ...(p.coinGeckoId ? { coinGeckoId: p.coinGeckoId } : {}),
+    }));
+    const [currentPrices, fxRates] = await Promise.all([
+      tickerEntries.length > 0
+        ? this.marketData.getBatchPrices(tickerEntries)
+        : Promise.resolve({} as Record<string, number>),
+      needsFx
+        ? this.fetchFXRates(baseCurrency).then((r) => r.rates)
+        : Promise.resolve<Record<string, number>>({ [baseCurrency]: 1 }),
+    ]);
+
+    // First pass: marketValueInBase per position → marketExposure → NAV.
+    type PositionPartial = {
+      position: Position;
+      currentPrice: Decimal | null;
+      fxRate: Decimal;
+      marketValue: Decimal;
+      marketValueInBase: Decimal;
+    };
+    const partials: PositionPartial[] = positions.map((position) => {
+      const fxRate = fxRateOf(fxRates, position.currency);
+      const rawPrice = currentPrices[position.ticker];
+      const currentPrice =
+        rawPrice !== undefined ? new Decimal(rawPrice) : null;
+      const marketValue =
+        currentPrice !== null
+          ? position.currentQuantity.times(currentPrice)
+          : ZERO;
+      return {
+        position,
+        currentPrice,
+        fxRate,
+        marketValue,
+        marketValueInBase: marketValue.times(fxRate),
+      };
+    });
+
+    const cashBalance = balances.reduce(
+      (sum, b) => sum.plus(b.amount.times(fxRateOf(fxRates, b.currency))),
+      ZERO,
+    );
+    const marketExposure = partials.reduce(
+      (sum, x) => sum.plus(x.marketValueInBase),
+      ZERO,
+    );
+    const nav = cashBalance.plus(marketExposure);
+    const rValue = computeRValue(nav, portfolio.rPercentage);
+
+    // Second pass: derive NAV-dependent fields per position.
+    const openPositions: CalcPosition[] = partials.map(
+      ({ position, currentPrice, fxRate, marketValue, marketValueInBase }) => {
+        // Reconstruct accumulator state from denormalized columns so the
+        // shared `derivePnl` math owns the unrealisedPnl / totalPnl rules.
+        // totalCost is signed (positive for longs, negative for shorts);
+        // averageEntryPrice on Position is unsigned, quantity carries the
+        // sign — multiplying gives the correct signed totalCost.
+        const totalCost = position.currentQuantity.times(
+          position.averageEntryPrice,
+        );
+        const pnl = derivePnl(
+          {
+            ticker: position.ticker,
+            assetType: position.assetType as AssetType,
+            quantity: position.currentQuantity,
+            totalCost,
+            realisedPnl: position.realisedPnl,
+          },
+          currentPrice,
+        );
+
+        const firstTrade = firstTradeByPositionId.get(position.id);
+        const initialEntry: Decimal | null = firstTrade?.price ?? null;
+        const initialStopLoss: Decimal | null = position.initialStopLoss;
+        // For risk-in-R, fall back to initialStopLoss when the user has not
+        // yet set a current stop. The DTO field `currentStopLoss` (below)
+        // still emits the raw column so the UI can show "no stop set".
+        const stopForRisk: Decimal | null =
+          position.currentStopLoss ?? position.initialStopLoss;
+
+        const riskInR = computeRiskInR(
+          currentPrice,
+          stopForRisk,
+          position.currentQuantity,
+          fxRate,
+          rValue,
+        );
+        const positionSizeInR = computePositionSizeInR(
+          initialEntry,
+          initialStopLoss,
+          position.currentQuantity,
+          fxRate,
+          rValue,
+        );
+
+        const percentOfNav = nav.gt(0)
+          ? marketValueInBase.div(nav).times(HUNDRED)
+          : ZERO;
+
+        return {
+          id: position.id,
+          ticker: position.ticker,
+          assetType: position.assetType as AssetType,
+          exchange: position.exchange,
+          currency: position.currency,
+          entryDate: position.entryDate.toISOString(),
+          exitDate: position.exitDate?.toISOString() ?? null,
+          initialStopLoss,
+          currentStopLoss: position.currentStopLoss,
+          remarks: position.remarks,
+          coinGeckoId: position.coinGeckoId,
+          exchangeId: position.exchangeId,
+          canonicalSymbol: position.canonicalSymbol,
+          createdAt: position.createdAt.toISOString(),
+          tags: position.tags,
+
+          quantity: position.currentQuantity,
+          initialEntry,
+          avgEntry: pnl.avgEntry,
+          currentPrice,
+          marketValue,
+          marketValueInBase,
+          totalPnl: pnl.totalPnl,
+          unrealisedPnl: pnl.unrealisedPnl,
+          realisedPnl: position.realisedPnl,
+          percentOfNav,
+          riskInR,
+          positionSizeInR,
+          isOpen: pnl.isOpen,
+        };
+      },
+    );
+
+    return {
+      baseCurrency,
+      openPositions,
+      fxRates,
+      cashBalance,
+      marketExposure,
+      nav,
+    };
+  }
+
+  // ─── FX rate fetch (fail loud on full failure; per-currency missing rate
+  //     is silently treated as 1.0 — see TODO.md "strict per-currency FX") ──
+
+  private async fetchFXRates(baseCurrency: string) {
+    try {
+      return await this.marketData.getFXRates(baseCurrency);
+    } catch {
+      throw new ServiceUnavailableException({
+        errorCode: 'FX_RATES_UNAVAILABLE',
+        message:
+          'FX rates are temporarily unavailable. Portfolio metrics cannot be computed accurately. Please retry shortly.',
+      });
+    }
   }
 }

@@ -1,5 +1,5 @@
 import { serializeDecimal } from '../../common/decimal';
-import { EnrichedPositionResponseDto } from '../../positions/dto/enriched-position.dto';
+import { OpenPositionResponseDto } from '../../positions/dto/open-position.dto';
 import { CalcPosition } from '../calculators/types';
 
 /**
@@ -12,7 +12,7 @@ import { CalcPosition } from '../calculators/types';
 export function toEnrichedPositionDto(
   p: CalcPosition,
   portfolioId: string,
-): EnrichedPositionResponseDto {
+): OpenPositionResponseDto {
   return {
     // Core position fields (parity with PositionResponseDto).
     id: p.id,

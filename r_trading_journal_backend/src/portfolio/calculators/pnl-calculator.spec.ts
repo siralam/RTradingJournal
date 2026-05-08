@@ -185,12 +185,25 @@ describe('derivePnl', () => {
     expect(pnl.totalPnl.toFixed()).toBe('500');
   });
 
-  it('currentPrice=null yields zero marketValue/unrealised', () => {
+  it('currentPrice=null yields zero marketValue + zero unrealisedPnl (cannot mark-to-market without a price)', () => {
     let acc = emptyAccumulator('AAPL', 'STOCK');
     acc = applyTransactionToPnl(acc, buy('10', '100'));
     const pnl = derivePnl(acc, null);
     expect(pnl.marketValue.toFixed()).toBe('0');
-    expect(pnl.unrealisedPnl.toFixed()).toBe('-1000');
+    expect(pnl.unrealisedPnl.toFixed()).toBe('0');
+    // totalPnl falls back to realisedPnl (0 here since no SELL has happened).
+    expect(pnl.totalPnl.toFixed()).toBe('0');
+  });
+
+  it('currentPrice=null still surfaces realised P&L via totalPnl', () => {
+    // Price flicker offline must not erase historical realised P&L.
+    // BUY 10 @ 100, SELL 5 @ 120 (realised 100), price now unavailable.
+    let acc = emptyAccumulator('AAPL', 'STOCK');
+    acc = applyTransactionToPnl(acc, buy('10', '100'));
+    acc = applyTransactionToPnl(acc, sell('5', '120'));
+    const pnl = derivePnl(acc, null);
+    expect(pnl.unrealisedPnl.toFixed()).toBe('0');
+    expect(pnl.totalPnl.toFixed()).toBe('100');
   });
 
   it('closed position (quantity=0) has no avgEntry/unrealised, totalPnl=realised', () => {

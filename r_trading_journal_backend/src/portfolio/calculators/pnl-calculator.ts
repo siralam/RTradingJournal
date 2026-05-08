@@ -148,17 +148,23 @@ function closePart(
 
 /**
  * Derive display-facing pnl metrics from an accumulator + current price.
- * currentPrice=null means "no live price available" — market value/unrealised fall to 0.
+ *
+ * `currentPrice = null` means "no live price available" (e.g. Redis miss for
+ * a freshly-added ticker). In that case marketValue AND unrealisedPnl both
+ * fall to 0 — we cannot compute mark-to-market P&L without a price, and
+ * reporting `-totalCost` (the value of marking the holding to zero) is
+ * misleading. totalPnl falls back to just acc.realisedPnl.
  */
 export function derivePnl(
   acc: PositionAccumulator,
   currentPrice: Decimal | null,
 ): PnlResult {
-  const priceForMath = currentPrice ?? ZERO;
   const isOpen = !acc.quantity.isZero();
-  const marketValue = acc.quantity.times(priceForMath);
+  const marketValue =
+    currentPrice !== null ? acc.quantity.times(currentPrice) : ZERO;
   const avgEntry = isOpen ? acc.totalCost.div(acc.quantity) : ZERO;
-  const unrealisedPnl = isOpen ? marketValue.minus(acc.totalCost) : ZERO;
+  const unrealisedPnl =
+    isOpen && currentPrice !== null ? marketValue.minus(acc.totalCost) : ZERO;
   const totalPnl = unrealisedPnl.plus(acc.realisedPnl);
   return { marketValue, avgEntry, unrealisedPnl, totalPnl, isOpen };
 }

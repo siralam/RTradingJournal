@@ -14,7 +14,7 @@ export class PortfolioNavResponseDto {
 
   @ApiProperty({
     description:
-      'Total P&L: Σ position P&L (FX-converted) + non-trade pnl adjustments (DIVIDEND, OTHERS, COST, PROFIT cashflows).',
+      'Total P&L in base currency. Σ position.totalPnl (open + closed; includes DIVIDEND/OTHERS via the per-position accumulator) + Σ PROFIT cashflows − Σ COST cashflows. All FX-converted.',
     type: String,
     example: '12345.67',
   })
@@ -37,7 +37,7 @@ export class PortfolioNavResponseDto {
 
   @ApiProperty({
     description:
-      'Cash balance: deposits − withdrawals + profit − cost − net trading cash flow (all FX-converted).',
+      'Cash balance: Σ Balance.amount × FX (per-portfolio per-currency rows maintained by Cashflow / FXConversion / Transaction write hooks).',
     type: String,
     example: '30000.00',
   })

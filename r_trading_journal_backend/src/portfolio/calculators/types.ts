@@ -27,36 +27,10 @@ export interface CalcTransaction {
   createdAt: string;
 }
 
-export type CashflowType = 'DEPOSIT' | 'WITHDRAWAL' | 'PROFIT' | 'COST';
-
-export interface CalcCashflow {
-  id: string;
-  type: CashflowType;
-  /** ISO 8601 string. */
-  date: string;
-  currency: string;
-  amount: Decimal;
-}
-
-export interface CalcPositionMetadata {
-  id?: string;
-  initialStopLoss?: Decimal | null;
-  currentStopLoss?: Decimal | null;
-  exchange?: string;
-  currency?: string;
-  /** ISO 8601 string of the position's entry datetime. */
-  entryDate?: string;
-  exitDate?: string | null;
-  remarks?: string | null;
-  coinGeckoId?: string | null;
-  exchangeId?: string | null;
-  canonicalSymbol?: string | null;
-  createdAt?: string;
-}
-
 /**
- * Output of `buildPositions` — fully-enriched position view used by the
- * positions endpoint and by portfolio metric aggregation.
+ * Fully-enriched open-position view returned by
+ * `PortfolioService.getOpenPositions`. Mapped to `OpenPositionResponseDto`
+ * by `toEnrichedPositionDto`.
  */
 export interface CalcPosition {
   id: string;
@@ -68,7 +42,7 @@ export interface CalcPosition {
   exitDate: string | null;
   initialStopLoss: Decimal | null;
   currentStopLoss: Decimal | null;
-  remarks: string;
+  remarks: string | null;
   coinGeckoId: string | null;
   exchangeId: string | null;
   canonicalSymbol: string | null;

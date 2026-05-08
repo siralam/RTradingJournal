@@ -2,13 +2,19 @@ import { ApiProperty } from '@nestjs/swagger';
 import { PositionResponseDto } from './position-response.dto';
 
 /**
- * Position enriched with server-computed aggregation fields.
+ * Open position enriched with server-computed aggregation fields.
+ * Returned by `GET /positions/open`.
+ *
+ * Unlike `ClosedPositionResponseDto`, this shape is NAV-aware: percentOfNav
+ * and positionSizeInR are computed against the same single-pass NAV used by
+ * `GET /portfolio/nav`, so the two endpoints are guaranteed consistent
+ * within a request.
  *
  * All numeric values are decimal strings with at most 20 decimal places.
  * Display formatting (compact notation, percent suffixes, etc.) is the
  * frontend's responsibility — never pre-format on the server.
  */
-export class EnrichedPositionResponseDto extends PositionResponseDto {
+export class OpenPositionResponseDto extends PositionResponseDto {
   @ApiProperty({
     description: 'Net signed quantity across all BUY/SELL transactions.',
     type: String,
@@ -105,7 +111,8 @@ export class EnrichedPositionResponseDto extends PositionResponseDto {
   riskInR: string | null;
 
   @ApiProperty({
-    description: 'True when net quantity > 0, false otherwise.',
+    description:
+      'True when net quantity is non-zero (long OR short). False when fully closed.',
     example: true,
   })
   isOpen: boolean;

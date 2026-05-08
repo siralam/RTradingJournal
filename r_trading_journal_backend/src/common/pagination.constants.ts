@@ -1,0 +1,7 @@
+/**
+ * Server-side caps on pageSize for paginated list endpoints. Keeps a
+ * malicious / buggy client from triggering OOM on the JSON serialiser via
+ * `?pageSize=10000`. Pick a per-endpoint value here so the limit is shared
+ * across the controller + any direct service callers (e.g. tests).
+ */
+export const MAX_CLOSED_POSITION_PAGE_SIZE = 200;
