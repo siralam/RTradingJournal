@@ -7,6 +7,7 @@ Items are sorted by priority:
 - **P1**: important, should be done before releasing to public
 - **P2**: better to do soon after releasing to public
 - **P3**: nice to have
+- **P4**: extreme-case protection — accept the downfall at current scale; revisit only if observed
 
 When an item is done, remove it from this file.
 
@@ -25,6 +26,14 @@ When an item is done, remove it from this file.
   - i18n keys under `positions.sort.*` for both `en` and `zh-TW`.
 
 ## P3
+
+- **Per-request memoization of `loadPortfolioState`** (or a combined `/portfolio/snapshot` endpoint). Today `GET /portfolio/nav` and `GET /positions/open` each call `PortfolioService.loadPortfolioState` independently, doubling the `getBatchPrices` + `getFXRates` work when both endpoints fire on the same page-load. Acceptable while the dashboard widget and positions page are on different routes; revisit when (a) the dashboard adds an open-positions widget alongside the NAV widget, or (b) measured Finnhub queue pressure justifies the change. Two acceptable shapes: (1) `AsyncLocalStorage`-keyed per-request memoizer on `MarketDataService.getBatchPrices` + `getFXRates`, (2) collapse to one `/portfolio/snapshot` endpoint returning both metrics + open positions in a single call. Prefer (2) — cleaner contract.
+
+- **Strict per-currency FX missing detection**. `PortfolioService.fxRateOf` silently falls back to `1.0` when a currency is missing from the FX response. Outright FX failure already throws `FX_RATES_UNAVAILABLE`, but a partially-incomplete map (e.g. base USD, response missing JPY) silently treats JPY-denominated positions as if 1 JPY = 1 USD. Switch to log-and-warn per missing currency, or fail loud with a per-currency error code, when the FX provider's incomplete-response behaviour is better understood.
+
+- **TWRR is misnamed**. The formula `(NAV − totalInvested) / totalInvested × 100` is "total return on invested cash", not Time-Weighted Rate of Return (which requires sub-period geometric linking around each cashflow). Either rename the response field to `totalReturnPct` (cleanest, but breaks the API contract — coordinate with frontend) or implement a proper TWRR. Pre-existing; flagged so the next dashboard / Historical-P&L feature can decide.
+
+- **Use `class-validator` + global `ValidationPipe` for query-param validation**. `GET /positions/closed` currently does an inline `if (!CLOSED_POSITION_SORT_BY.includes(...)) throw` check. Cleaner to define a `ClosedPositionsQueryDto` with `@IsIn(CLOSED_POSITION_SORT_BY)` etc. so the global ValidationPipe handles it consistently with the rest of the codebase. Cosmetic but worth doing when other sortable list endpoints land.
 
 - **Provider-agnostic crypto symbol resolution**. Today `Position.coinGeckoId` is required for CRYPTO and bakes the provider name (CoinGecko) into both the schema and the API. Mirror what was done for stocks (canonical symbol resolved by the provider class, not by the Position): introduce a provider-agnostic `cryptoCanonicalSymbol` (or rename `coinGeckoId` to a neutral name) and have `CryptoRefreshService`/`CoinGeckoProvider` own the translation. Migration path: add the new column, dual-write for one release, then drop `coinGeckoId`. Touch CreatePositionDto + service validation accordingly.
 
@@ -60,3 +69,7 @@ When an item is done, remove it from this file.
   - Backfill: do we backfill historical prices on first user signup or first position add? Where from? Most providers limit free historical access.
   - Read path: where the Historical P&L computation lives (likely a new service in the `portfolio/` module that joins user transactions against price history at chosen timestamps).
   - Decision must be revisited only when the Historical P&L feature is on the active roadmap. Do not pre-build the infrastructure.
+
+## P4
+
+- **Soft-cap on `GET /positions/open` payload size**. The endpoint is intentionally unpaginated (open lists are small in practice). At 100k-user scale, a power user with 1000+ open positions produces a multi-MB response and triggers an unbounded first-trade `findMany`. The downfall is acceptable at current scale (no user observed near 200 open positions). When it does become a problem, options: (a) hard-cap at e.g. 500 with a 413 response over that, (b) opt-in pagination via `?page=&pageSize=` while keeping the default unpaginated, (c) a distinct `/positions/open/summary` endpoint that returns ticker + qty + marketValue only.
