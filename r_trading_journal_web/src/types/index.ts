@@ -98,9 +98,11 @@ export interface UserSettings {
   preferredLanguage?: string | null;
 }
 
-// Position database record (stored in backend)
+// Position database record (stored in backend). Returned by POST/PUT /positions
+// (CRUD endpoints). Matches `PositionResponseDto` on the backend.
 export interface PositionRecord {
   id: string;
+  portfolioId: string;
   ticker: string;
   assetType: 'STOCK' | 'CRYPTO';
   exchange: string;
@@ -110,11 +112,21 @@ export interface PositionRecord {
   initialStopLoss: Decimal | null;
   currentStopLoss: Decimal | null;
   tags: string[];
-  remarks: string;
+  remarks: string | null;
   coinGeckoId: string | null;
   exchangeId: string | null;
   canonicalSymbol: string | null;
   createdAt: string;
+}
+
+// Closed-position aggregate shape returned by GET /positions/closed.
+// Inherits all PositionRecord fields (so the existing detail / edit / delete
+// dialogs can be reused without a follow-up GET /positions/:id) and adds the
+// two denormalized closed-only columns. No live-data fields (currentPrice,
+// marketValue, %NAV, sizeR/riskInR) — those are only meaningful for opens.
+export interface ClosedPosition extends PositionRecord {
+  lastTransactionDate: string | null;
+  realisedPnl: Decimal;
 }
 
 export interface StockSymbolSearchExchange {
@@ -136,8 +148,11 @@ export interface StockSymbolSearchResponse {
   matches: StockSymbolSearchMatch[];
 }
 
-// Position with calculated fields (for display in UI)
-export interface Position extends PositionRecord {
+// Open position enriched with server-computed aggregation fields (price, P&L,
+// %NAV, R units). Returned by GET /positions/open. Matches
+// `OpenPositionResponseDto` on the backend. The `Position` alias is kept for
+// downstream consumers that don't yet care about open-vs-closed.
+export interface OpenPosition extends PositionRecord {
   quantity: Decimal;
   initialEntry: Decimal | null;
   avgEntry: Decimal;
@@ -152,6 +167,14 @@ export interface Position extends PositionRecord {
   positionSizeInR: Decimal | null;
   isOpen: boolean;
 }
+
+/**
+ * Legacy alias for `OpenPosition`. Most pre-Step-D code imports `Position`;
+ * Step D5 will sweep those to `OpenPosition` and drop this alias. Until then,
+ * either name resolves to the same type — `OpenPosition` is the preferred
+ * spelling for new code.
+ */
+export type Position = OpenPosition;
 
 // Legacy - kept for backward compatibility
 export interface PositionMetadata {

@@ -224,23 +224,15 @@ function DashboardPage() {
 }
 
 function PositionsPage() {
-  const ctx = usePortfolioContext();
+  // PositionList is now self-sufficient (reads server-aggregated data via
+  // useOpenPositions / useClosedPositions / useUserSettings / useTags) — no
+  // longer needs the legacy `usePortfolioContext` aggregation pipe.
   const { openAddDialog, onAddDialogClose } = useAddDialogTrigger();
 
   return (
     <PositionList
-      positions={ctx.positions}
-      tags={ctx.tags}
-      currency={ctx.settings.currency}
-      rPercentage={ctx.settings.rPercentage}
-      nav={ctx.metrics.nav}
-      positionRecords={ctx.positionRecords}
-      positionMetadata={ctx.positionMetadata}
-      transactions={ctx.transactions}
       openAddDialog={openAddDialog}
       onAddDialogClose={onAddDialogClose}
-      isLoading={ctx.isLoading}
-      subscriptionTier={ctx.settings.subscriptionTier}
     />
   );
 }

@@ -28,6 +28,8 @@ export { getTags, createTag, updateTag, deleteTag } from './tags';
 
 // Positions
 export {
+  getOpenPositions,
+  getClosedPositions,
   getPositions,
   getPositionsPaginated,
   createPosition,
@@ -35,6 +37,13 @@ export {
   deletePosition,
   bulkDeletePositions,
 } from './positions';
+export type {
+  ClosedPositionSortBy,
+  ClosedPositionSortDir,
+} from './positions';
+
+// Portfolio (server-aggregated metrics)
+export { getPortfolioMetrics } from './portfolio';
 
 // Cashflows
 export {

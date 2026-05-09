@@ -20,14 +20,18 @@ import { TagDisplay } from '../TagDisplay';
 interface PositionTableProps {
   positions: Position[];
   tags: Tag[];
+  /**
+   * Selected position IDs (NOT tickers — multiple positions can share a
+   * ticker, e.g. a long-term and a swing position on AAPL, or a closed
+   * AAPL alongside a fresh re-buy).
+   */
   selectedIds: Set<string>;
-  onToggleSelect: (ticker: string, checked: boolean) => void;
+  onToggleSelect: (id: string, checked: boolean) => void;
   selectAllChecked: boolean;
   selectAllIndeterminate?: boolean;
   onSelectAllChange: (checked: boolean) => void;
   onView: (position: Position) => void;
   onAddTransaction: (ticker: string) => void;
-  getEntryDateTime: (ticker: string) => Date | null;
   positionMetadata: Record<string, PositionMetadata>;
 }
 
@@ -41,7 +45,6 @@ export function PositionTable({
   onSelectAllChange,
   onView,
   onAddTransaction,
-  getEntryDateTime,
   positionMetadata,
 }: PositionTableProps) {
   const { t } = useTranslation();
@@ -82,15 +85,15 @@ export function PositionTable({
         </TableHeader>
         <TableBody>
           {positions.map((position) => {
-            const entryDate = getEntryDateTime(position.ticker);
-            const isSelected = selectedIds.has(position.ticker);
+            const entryDate = new Date(position.entryDate);
+            const isSelected = selectedIds.has(position.id);
             const metadata = positionMetadata[position.ticker];
             const currentStop =
               metadata?.currentStopLoss ?? metadata?.initialStopLoss;
 
             return (
               <TableRow
-                key={position.ticker}
+                key={position.id}
                 className={`cursor-pointer transition-colors ${isSelected ? 'bg-blue-50' : 'hover:bg-muted/50'}`}
                 onClick={() => onView(position)}
               >
@@ -101,7 +104,7 @@ export function PositionTable({
                   <Checkbox
                     checked={isSelected}
                     onCheckedChange={(checked) =>
-                      onToggleSelect(position.ticker, !!checked)
+                      onToggleSelect(position.id, !!checked)
                     }
                   />
                 </TableCell>
@@ -111,9 +114,7 @@ export function PositionTable({
                     <div className="text-xs text-muted-foreground">
                       {position.assetType}
                       {metadata?.currency && <> &middot; {metadata.currency}</>}
-                      {entryDate && (
-                        <> &middot; {entryDate.toLocaleDateString()}</>
-                      )}
+                      <> &middot; {entryDate.toLocaleDateString()}</>
                     </div>
                     {position.tags.length > 0 && (
                       <div className="mt-1.5">

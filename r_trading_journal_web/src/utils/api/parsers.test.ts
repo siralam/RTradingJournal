@@ -2,11 +2,17 @@ import { describe, it, expect } from 'vitest';
 import {
   parseTransaction,
   parsePositionRecord,
+  parseOpenPosition,
+  parseClosedPosition,
+  parsePortfolioMetrics,
   serializeTransactionInput,
   serializePositionInput,
   serializeCashflowInput,
   WireTransaction,
   WirePositionRecord,
+  WireOpenPosition,
+  WireClosedPosition,
+  WirePortfolioMetrics,
 } from './parsers';
 import { Decimal } from '../decimal';
 
@@ -36,6 +42,7 @@ const baseWireTxn: WireTransaction = {
 
 const baseWirePosition: WirePositionRecord = {
   id: 'p1',
+  portfolioId: 'pf1',
   ticker: 'AAPL',
   assetType: 'STOCK',
   exchange: 'NASDAQ',
@@ -188,5 +195,133 @@ describe('serializeCashflowInput — smoke check (single decimal field)', () => 
   it('omits amount when absent; serialises to canonical string when present', () => {
     expect(serializeCashflowInput({})).toEqual({});
     expect(serializeCashflowInput({ amount: '100.50' }).amount).toBe('100.5');
+  });
+});
+
+// ─── New endpoints (Step C/D server-aggregated reads) ──────────────────────
+
+const baseWireOpen: WireOpenPosition = {
+  ...baseWirePosition,
+  quantity: '10',
+  initialEntry: '150',
+  avgEntry: '150',
+  currentPrice: '189.45',
+  marketValue: '1894.5',
+  marketValueInBase: '1894.5',
+  totalPnl: '394.5',
+  unrealisedPnl: '394.5',
+  realisedPnl: '0',
+  percentOfNav: '12.34',
+  riskInR: '0.85',
+  positionSizeInR: '1.25',
+  isOpen: true,
+};
+
+describe('parseOpenPosition', () => {
+  it('inflates every Decimal field, preserving null on nullable ones', () => {
+    const open = parseOpenPosition(baseWireOpen);
+    expect(open.quantity.toFixed()).toBe('10');
+    expect(open.avgEntry.toFixed()).toBe('150');
+    expect(open.currentPrice?.toFixed()).toBe('189.45');
+    expect(open.marketValue.toFixed()).toBe('1894.5');
+    expect(open.marketValueInBase.toFixed()).toBe('1894.5');
+    expect(open.totalPnl.toFixed()).toBe('394.5');
+    expect(open.unrealisedPnl.toFixed()).toBe('394.5');
+    expect(open.realisedPnl.toFixed()).toBe('0');
+    expect(open.percentOfNav.toFixed()).toBe('12.34');
+    expect(open.riskInR?.toFixed()).toBe('0.85');
+    expect(open.positionSizeInR?.toFixed()).toBe('1.25');
+    expect(open.initialEntry?.toFixed()).toBe('150');
+    expect(open.initialStopLoss?.toFixed()).toBe('140');
+  });
+
+  it('preserves null on nullable decimals (currentPrice, riskInR, sizeR, initialEntry)', () => {
+    const open = parseOpenPosition({
+      ...baseWireOpen,
+      currentPrice: null,
+      riskInR: null,
+      positionSizeInR: null,
+      initialEntry: null,
+      currentStopLoss: null,
+    });
+    expect(open.currentPrice).toBeNull();
+    expect(open.riskInR).toBeNull();
+    expect(open.positionSizeInR).toBeNull();
+    expect(open.initialEntry).toBeNull();
+    expect(open.currentStopLoss).toBeNull();
+  });
+
+  it('passes scalar fields through verbatim (id, portfolioId, ticker, isOpen, tags)', () => {
+    const open = parseOpenPosition({
+      ...baseWireOpen,
+      tags: ['tech', 'growth'],
+    });
+    expect(open.id).toBe('p1');
+    expect(open.portfolioId).toBe('pf1');
+    expect(open.ticker).toBe('AAPL');
+    expect(open.isOpen).toBe(true);
+    expect(open.tags).toEqual(['tech', 'growth']);
+  });
+});
+
+const baseWireClosed: WireClosedPosition = {
+  ...baseWirePosition,
+  lastTransactionDate: '2026-08-01T00:00:00.000Z',
+  realisedPnl: '372.55',
+};
+
+describe('parseClosedPosition', () => {
+  it('inflates realisedPnl + stop-loss decimals; preserves nullable lastTransactionDate', () => {
+    const closed = parseClosedPosition(baseWireClosed);
+    expect(closed.realisedPnl.toFixed()).toBe('372.55');
+    expect(closed.initialStopLoss?.toFixed()).toBe('140');
+    expect(closed.lastTransactionDate).toBe('2026-08-01T00:00:00.000Z');
+  });
+
+  it('preserves null lastTransactionDate', () => {
+    const closed = parseClosedPosition({
+      ...baseWireClosed,
+      lastTransactionDate: null,
+    });
+    expect(closed.lastTransactionDate).toBeNull();
+  });
+
+  it('inherits all PositionRecord fields (id / portfolioId / ticker / etc.)', () => {
+    const closed = parseClosedPosition(baseWireClosed);
+    expect(closed.id).toBe('p1');
+    expect(closed.portfolioId).toBe('pf1');
+    expect(closed.ticker).toBe('AAPL');
+    expect(closed.exchange).toBe('NASDAQ');
+    expect(closed.exitDate).toBeNull();
+  });
+});
+
+describe('parsePortfolioMetrics', () => {
+  const baseWireMetrics: WirePortfolioMetrics = {
+    nav: '125430.50',
+    totalPnl: '12345.67',
+    twrr: '12.34',
+    marketExposure: '95430.50',
+    cashBalance: '30000.00',
+  };
+
+  it('inflates all five Decimal fields', () => {
+    const m = parsePortfolioMetrics(baseWireMetrics);
+    expect(m.nav.toFixed()).toBe('125430.5');
+    expect(m.totalPnl.toFixed()).toBe('12345.67');
+    expect(m.twrr.toFixed()).toBe('12.34');
+    expect(m.marketExposure.toFixed()).toBe('95430.5');
+    expect(m.cashBalance.toFixed()).toBe('30000');
+  });
+
+  it('treats empty / null wire values as zero (no NaN leak from ingress)', () => {
+    const m = parsePortfolioMetrics({
+      nav: '0',
+      totalPnl: '',
+      twrr: '0',
+      marketExposure: '0',
+      cashBalance: '0',
+    } as WirePortfolioMetrics);
+    expect(m.totalPnl.toFixed()).toBe('0');
   });
 });

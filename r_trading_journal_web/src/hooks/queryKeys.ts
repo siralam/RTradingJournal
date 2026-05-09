@@ -6,8 +6,20 @@ export const queryKeys = {
   },
   positions: {
     all: ['positions'] as const,
+    open: ['positions', 'open'] as const,
+    closed: (
+      sortBy: string,
+      sortDir: string,
+      page: number,
+      pageSize: number,
+    ) =>
+      ['positions', 'closed', { sortBy, sortDir, page, pageSize }] as const,
+    closedAll: ['positions', 'closed'] as const,
     paginated: (page: number, pageSize: number, search?: string) =>
       ['positions', 'paginated', { page, pageSize, search }] as const,
+  },
+  portfolio: {
+    metrics: ['portfolio', 'metrics'] as const,
   },
   cashflows: {
     all: ['cashflows'] as const,

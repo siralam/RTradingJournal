@@ -1,13 +1,45 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
+  getOpenPositions,
+  getClosedPositions,
   getPositions,
   getPositionsPaginated,
   createPosition,
   updatePosition,
   deletePosition,
   bulkDeletePositions,
+  type ClosedPositionSortBy,
+  type ClosedPositionSortDir,
 } from '../utils/api';
 import { queryKeys } from './queryKeys';
+
+// ─── New server-aggregated reads ────────────────────────────────────────────
+
+/** Currently-open positions, server-enriched (price, P&L, %NAV, R units). */
+export function useOpenPositions(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.positions.open,
+    queryFn: getOpenPositions,
+    enabled,
+  });
+}
+
+/** Server-sorted, server-paginated closed-position list. */
+export function useClosedPositions(
+  sortBy: ClosedPositionSortBy,
+  sortDir: ClosedPositionSortDir,
+  page: number,
+  pageSize: number,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: queryKeys.positions.closed(sortBy, sortDir, page, pageSize),
+    queryFn: () => getClosedPositions(sortBy, sortDir, page, pageSize),
+    enabled,
+  });
+}
+
+// ─── Legacy reads (kept until Step D5 deletes consumers) ────────────────────
 
 export function usePositionRecords(enabled = true) {
   return useQuery({
@@ -37,7 +69,11 @@ export function useCreatePosition() {
       createPosition(position),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.positions.all });
-      queryClient.invalidateQueries({ queryKey: ['positions', 'paginated'] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.portfolio.metrics });
+      // New ticker → next render needs a fresh price for the live-price
+      // column. Without this, a brand-new position shows "—" until the
+      // background refresh tick.
+      queryClient.invalidateQueries({ queryKey: queryKeys.batchPrices.all });
     },
   });
 }
@@ -54,7 +90,8 @@ export function useUpdatePosition() {
     }) => updatePosition(id, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.positions.all });
-      queryClient.invalidateQueries({ queryKey: ['positions', 'paginated'] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.portfolio.metrics });
+      queryClient.invalidateQueries({ queryKey: queryKeys.batchPrices.all });
     },
   });
 }
@@ -65,9 +102,9 @@ export function useDeletePosition() {
     mutationFn: (id: string) => deletePosition(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.positions.all });
-      queryClient.invalidateQueries({ queryKey: ['positions', 'paginated'] });
       queryClient.invalidateQueries({ queryKey: queryKeys.transactions.all });
       queryClient.invalidateQueries({ queryKey: queryKeys.batchPrices.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.portfolio.metrics });
     },
   });
 }
@@ -78,9 +115,9 @@ export function useBulkDeletePositions() {
     mutationFn: (ids: string[]) => bulkDeletePositions(ids),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.positions.all });
-      queryClient.invalidateQueries({ queryKey: ['positions', 'paginated'] });
       queryClient.invalidateQueries({ queryKey: queryKeys.transactions.all });
       queryClient.invalidateQueries({ queryKey: queryKeys.batchPrices.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.portfolio.metrics });
     },
   });
 }

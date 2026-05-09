@@ -1,10 +1,44 @@
-import { PositionRecord } from '../../types';
+import { OpenPosition, ClosedPosition, PositionRecord } from '../../types';
 import { apiClient, PaginatedResponse } from './client';
 import {
+  WireOpenPosition,
+  WireClosedPosition,
   WirePositionRecord,
+  parseOpenPosition,
+  parseClosedPosition,
   parsePositionRecord,
   serializePositionInput,
 } from './parsers';
+
+// ─── New endpoints (post Step C read-path split) ────────────────────────────
+
+export type ClosedPositionSortBy =
+  | 'entryDate'
+  | 'lastTransactionDate'
+  | 'realisedPnl';
+export type ClosedPositionSortDir = 'asc' | 'desc';
+
+export async function getOpenPositions(): Promise<OpenPosition[]> {
+  const raw = await apiClient<WireOpenPosition[]>('/positions/open');
+  return raw.map(parseOpenPosition);
+}
+
+export async function getClosedPositions(
+  sortBy: ClosedPositionSortBy = 'lastTransactionDate',
+  sortDir: ClosedPositionSortDir = 'desc',
+  page = 1,
+  pageSize = 50,
+): Promise<PaginatedResponse<ClosedPosition>> {
+  const result = await apiClient<PaginatedResponse<WireClosedPosition>>(
+    '/positions/closed',
+    {
+      params: { sortBy, sortDir, page, pageSize },
+    },
+  );
+  return { ...result, data: result.data.map(parseClosedPosition) };
+}
+
+// ─── Legacy (kept until Step D5 deletes consumers) ──────────────────────────
 
 export async function getPositions(): Promise<PositionRecord[]> {
   const result = await apiClient<

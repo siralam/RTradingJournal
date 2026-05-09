@@ -11,6 +11,8 @@ export {
   useBulkDeleteTransactions,
 } from './useTransactions';
 export {
+  useOpenPositions,
+  useClosedPositions,
   usePositionRecords,
   usePositionsPaginated,
   useCreatePosition,
@@ -18,6 +20,7 @@ export {
   useDeletePosition,
   useBulkDeletePositions,
 } from './usePositions';
+export { usePortfolioMetrics } from './usePortfolioMetrics';
 export {
   useCashflows,
   useCashflowsPaginated,

@@ -6,6 +6,9 @@ import {
   RecurringFXConversion,
   UserSettings,
   PositionRecord,
+  OpenPosition,
+  ClosedPosition,
+  PortfolioMetrics,
 } from '../../types';
 import {
   parseDecimal,
@@ -29,6 +32,9 @@ export type WireFXConversion = Wire<FXConversion>;
 export type WireRecurringFXConversion = Wire<RecurringFXConversion>;
 export type WireUserSettings = Wire<UserSettings>;
 export type WirePositionRecord = Wire<PositionRecord>;
+export type WireOpenPosition = Wire<OpenPosition>;
+export type WireClosedPosition = Wire<ClosedPosition>;
+export type WirePortfolioMetrics = Wire<PortfolioMetrics>;
 
 // ---------- Parsers (wire → domain) ----------
 
@@ -77,6 +83,41 @@ export const parsePositionRecord = (w: WirePositionRecord): PositionRecord => ({
   ...w,
   initialStopLoss: parseDecimal(w.initialStopLoss),
   currentStopLoss: parseDecimal(w.currentStopLoss),
+});
+
+export const parseOpenPosition = (w: WireOpenPosition): OpenPosition => ({
+  ...w,
+  initialStopLoss: parseDecimal(w.initialStopLoss),
+  currentStopLoss: parseDecimal(w.currentStopLoss),
+  quantity: parseDecimalOrZero(w.quantity),
+  initialEntry: parseDecimal(w.initialEntry),
+  avgEntry: parseDecimalOrZero(w.avgEntry),
+  currentPrice: parseDecimal(w.currentPrice),
+  marketValue: parseDecimalOrZero(w.marketValue),
+  marketValueInBase: parseDecimalOrZero(w.marketValueInBase),
+  totalPnl: parseDecimalOrZero(w.totalPnl),
+  unrealisedPnl: parseDecimalOrZero(w.unrealisedPnl),
+  realisedPnl: parseDecimalOrZero(w.realisedPnl),
+  percentOfNav: parseDecimalOrZero(w.percentOfNav),
+  riskInR: parseDecimal(w.riskInR),
+  positionSizeInR: parseDecimal(w.positionSizeInR),
+});
+
+export const parseClosedPosition = (w: WireClosedPosition): ClosedPosition => ({
+  ...w,
+  initialStopLoss: parseDecimal(w.initialStopLoss),
+  currentStopLoss: parseDecimal(w.currentStopLoss),
+  realisedPnl: parseDecimalOrZero(w.realisedPnl),
+});
+
+export const parsePortfolioMetrics = (
+  w: WirePortfolioMetrics,
+): PortfolioMetrics => ({
+  nav: parseDecimalOrZero(w.nav),
+  totalPnl: parseDecimalOrZero(w.totalPnl),
+  twrr: parseDecimalOrZero(w.twrr),
+  marketExposure: parseDecimalOrZero(w.marketExposure),
+  cashBalance: parseDecimalOrZero(w.cashBalance),
 });
 
 // ---------- Serializers (domain → wire) ----------
