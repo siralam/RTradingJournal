@@ -3,7 +3,7 @@ import { serializeDecimal } from '../../common/decimal';
 import { ClosedPositionResponseDto } from '../../positions/dto/closed-position.dto';
 
 /**
- * Map a raw Prisma Position row (closed-state expected) to the lean closed-
+ * Map a raw Prisma Position row (closed-state expected) to the closed-
  * position response shape. No live data — reads denormalized columns only.
  */
 export function toClosedPositionDto(p: Position): ClosedPositionResponseDto {
@@ -16,10 +16,15 @@ export function toClosedPositionDto(p: Position): ClosedPositionResponseDto {
     currency: p.currency,
     entryDate: p.entryDate.toISOString(),
     exitDate: p.exitDate?.toISOString() ?? null,
-    lastTransactionDate: p.lastTransactionDate?.toISOString() ?? null,
-    realisedPnl: serializeDecimal(p.realisedPnl),
+    initialStopLoss: p.initialStopLoss?.toString() ?? null,
+    currentStopLoss: p.currentStopLoss?.toString() ?? null,
     tags: p.tags,
     remarks: p.remarks,
+    coinGeckoId: p.coinGeckoId,
+    exchangeId: p.exchangeId,
+    canonicalSymbol: p.canonicalSymbol,
     createdAt: p.createdAt.toISOString(),
+    lastTransactionDate: p.lastTransactionDate?.toISOString() ?? null,
+    realisedPnl: serializeDecimal(p.realisedPnl),
   };
 }

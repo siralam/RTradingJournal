@@ -1,61 +1,22 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { PositionResponseDto } from './position-response.dto';
 
 /**
- * Closed position — lean shape returned by `GET /positions/closed`.
+ * Closed position — lean aggregate shape returned by `GET /positions/closed`.
  *
- * Drops fields that don't apply to closed positions: currentPrice,
- * marketValue / marketValueInBase, unrealisedPnl, percentOfNav,
- * positionSizeInR, riskInR, averageEntryPrice (always 0 for closed rows
- * — the accumulator zeroes it on close). Reads come straight from the
- * denormalized Position columns; no Redis, no FX, no calc layer.
+ * Inherits the immutable position metadata fields from `PositionResponseDto`
+ * (id / portfolioId / ticker / currency / entryDate / exitDate / stops /
+ * etc.) so the frontend can reuse the existing detail / edit / delete dialogs
+ * by id without a follow-up `GET /positions/:id` call.
  *
- * All numeric values are decimal strings with at most 20 decimal places.
+ * Drops the live-data fields that don't apply to closed positions:
+ * currentPrice, marketValue / marketValueInBase, unrealisedPnl, percentOfNav,
+ * positionSizeInR, riskInR, isOpen, quantity, avgEntry, initialEntry,
+ * averageEntryPrice (always 0 once fully closed). Adds `lastTransactionDate`
+ * and `realisedPnl` from the denormalized columns. Reads come straight from
+ * the Position table; no Redis, no FX, no calc layer.
  */
-export class ClosedPositionResponseDto {
-  @ApiProperty({
-    description: 'Position unique identifier',
-    example: 'cl1abcd2e0000xyzpos1',
-  })
-  id: string;
-
-  @ApiProperty({
-    description: 'Portfolio ID this position belongs to',
-    example: 'cl1abcd2e0000xyzport',
-  })
-  portfolioId: string;
-
-  @ApiProperty({
-    description: 'Stock ticker or crypto symbol',
-    example: 'AAPL',
-  })
-  ticker: string;
-
-  @ApiProperty({ description: 'Type of asset', example: 'STOCK' })
-  assetType: string;
-
-  @ApiProperty({ description: 'Exchange display name', example: 'NASDAQ' })
-  exchange: string;
-
-  @ApiProperty({
-    description: 'Currency the position is denominated in',
-    example: 'USD',
-  })
-  currency: string;
-
-  @ApiProperty({
-    description: 'Position entry date (ISO 8601)',
-    example: '2024-01-15T10:30:00.000Z',
-  })
-  entryDate: string;
-
-  @ApiProperty({
-    description:
-      'Position exit date if the user explicitly set one (ISO 8601). Distinct from `lastTransactionDate` — exitDate is a user-curated field, not derived from transactions.',
-    example: '2024-08-10T15:45:00.000Z',
-    nullable: true,
-  })
-  exitDate: string | null;
-
+export class ClosedPositionResponseDto extends PositionResponseDto {
   @ApiProperty({
     description: 'Most recent transaction date for this position (ISO 8601).',
     example: '2024-08-10T15:45:00.000Z',
@@ -69,24 +30,4 @@ export class ClosedPositionResponseDto {
     example: '372.55',
   })
   realisedPnl: string;
-
-  @ApiProperty({
-    description: 'Array of tag names',
-    type: [String],
-    example: ['tech', 'closed'],
-  })
-  tags: string[];
-
-  @ApiProperty({
-    description: 'Additional notes or remarks',
-    example: 'Closed after earnings',
-    nullable: true,
-  })
-  remarks: string | null;
-
-  @ApiProperty({
-    description: 'Position creation timestamp (ISO 8601)',
-    example: '2024-01-15T10:30:00.000Z',
-  })
-  createdAt: string;
 }
