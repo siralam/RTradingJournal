@@ -149,5 +149,6 @@ r_trading_journal/          ← you are here (parent workspace)
 ## Reminders
 
 - **Update this `CLAUDE.md` or its referenced on-demand notes whenever project guidance changes — typically before committing.** `CLAUDE.md` should stay focused on context needed in most AI sessions. Examples of updates that must land in the same commit as the code change: new module / removed module, changed tech-stack item, new convention, new env var, finished TODO (remove the entry from `TODO.md`), new TODO (add it under the appropriate priority in `TODO.md`).
+- Communicate in a non-native-English-speaker-friendly style: prefer clear, accurate wording over compact phrasing; avoid rare vocabulary, idioms, and overly dense sentences.
 - All frontend changes should be applied to responsive mobile design as well.
 - All copy/wording updates should be applied to all available languages (`en`, `zh-TW`).
