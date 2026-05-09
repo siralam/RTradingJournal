@@ -37,10 +37,7 @@ export {
   deletePosition,
   bulkDeletePositions,
 } from './positions';
-export type {
-  ClosedPositionSortBy,
-  ClosedPositionSortDir,
-} from './positions';
+export type { ClosedPositionSortBy, ClosedPositionSortDir } from './positions';
 
 // Portfolio (server-aggregated metrics)
 export { getPortfolioMetrics } from './portfolio';

@@ -1,6 +1,18 @@
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Transaction, Tag, Position } from '../../types';
+
+/**
+ * Slim shape of a Position needed to render and submit the txn form.
+ * Accepting this superset means PositionList can pass both open positions
+ * (the full enriched `OpenPosition`) and closed positions (the lean
+ * `ClosedPosition`) without an adapter — only `id`, `ticker`, `assetType`,
+ * `tags`, and `isOpen` are read here.
+ */
+export type PositionForTxnForm = Pick<
+  Position,
+  'id' | 'ticker' | 'assetType' | 'tags'
+> & { isOpen: boolean };
 import { Decimal, ZERO } from '../../utils/decimal';
 import { useAddTransaction, useUpdateTransaction } from '../../hooks';
 import { useDialog } from '../DialogProvider';
@@ -29,7 +41,7 @@ import { TagSelector } from '../TagSelector';
 interface TransactionFormDialogProps {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
-  positions: Position[];
+  positions: PositionForTxnForm[];
   tags: Tag[];
   editingTransaction: Transaction | null;
   defaultPositionTicker?: string | null;

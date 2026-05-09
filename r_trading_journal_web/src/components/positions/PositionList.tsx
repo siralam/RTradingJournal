@@ -32,12 +32,23 @@ import { Badge } from '../ui/badge';
 import { PositionCard } from '../PositionCard';
 import { PositionListShimmer } from '../LoadingShimmers';
 import { EmptyState } from '../EmptyState';
+import { DataPagination } from '../DataPagination';
 import { PositionTable } from './PositionTable';
+import {
+  ClosedPositionTable,
+  type ClosedPositionSortBy,
+  type ClosedPositionSortDir,
+} from './ClosedPositionTable';
+import { ClosedPositionCard } from './ClosedPositionCard';
+import { ClosedPositionSortControl } from './ClosedPositionSortControl';
 import { PositionDetailDialog } from './PositionDetailDialog';
 import { AddPositionDialog } from './AddPositionDialog';
 import { EditPositionDialog } from './EditPositionDialog';
 import { PositionBulkActions } from './PositionBulkActions';
-import { TransactionFormDialog } from '../transactions/TransactionFormDialog';
+import {
+  TransactionFormDialog,
+  type PositionForTxnForm,
+} from '../transactions/TransactionFormDialog';
 
 const MATERIAL_TAB_TRIGGER =
   'rounded-none border-0 border-b-2 border-transparent bg-transparent shadow-none px-4 py-2 h-auto text-muted-foreground hover:text-foreground data-[state=active]:bg-transparent data-[state=active]:border-primary data-[state=active]:text-foreground data-[state=active]:shadow-none dark:data-[state=active]:bg-transparent dark:data-[state=active]:border-primary';
@@ -50,20 +61,22 @@ const DEFAULT_SETTINGS = {
   subscriptionTier: 'FREE' as const,
 };
 
+const CLOSED_PAGE_SIZE = 50;
+
 interface PositionListProps {
   openAddDialog?: boolean;
   onAddDialogClose?: () => void;
 }
 
 /**
- * Adapt a ClosedPosition (lean shape from `GET /positions/closed`) into the
- * legacy enriched `Position` shape so existing dialogs / table rows can
- * render closed rows without a parallel component tree. Live-data fields
- * are zero / null because they are not meaningful for a closed position.
- *
- * Step D3 will replace this with a dedicated lean closed-list UI.
+ * Bridge a `ClosedPosition` into the legacy enriched `Position` shape so the
+ * existing `PositionDetailDialog` can render closed-row details without a
+ * parallel dialog. This is intentionally scoped to the detail-dialog flow —
+ * the closed-list rendering itself uses `ClosedPosition` directly via
+ * `ClosedPositionTable` / `ClosedPositionCard`. A future step will redesign
+ * the detail dialog to branch on `isOpen` and drop this bridge entirely.
  */
-function closedToPosition(c: ClosedPosition): OpenPosition {
+function bridgeClosedForDetailDialog(c: ClosedPosition): OpenPosition {
   return {
     ...c,
     quantity: ZERO,
@@ -94,15 +107,19 @@ export function PositionList({
   const tagsQuery = useTags(true);
   const settingsQuery = useUserSettings(true);
   const openQuery = useOpenPositions(true);
-  // Closed list defaults to lastTransactionDate desc — sort UI + proper
-  // pagination land in D3. Pageize set to the backend cap (200) as a
-  // stop-gap so power users with >50 closed positions can at least see them
-  // until the dedicated UI ships.
-  const closedQuery = useClosedPositions(
+
+  const [closedSortBy, setClosedSortBy] = useState<ClosedPositionSortBy>(
     'lastTransactionDate',
-    'desc',
-    1,
-    200,
+  );
+  const [closedSortDir, setClosedSortDir] =
+    useState<ClosedPositionSortDir>('desc');
+  const [closedPage, setClosedPage] = useState(1);
+
+  const closedQuery = useClosedPositions(
+    closedSortBy,
+    closedSortDir,
+    closedPage,
+    CLOSED_PAGE_SIZE,
     true,
   );
 
@@ -111,19 +128,12 @@ export function PositionList({
   const openPositionsRaw = openQuery.data ?? [];
   const closedPositionsRaw = closedQuery.data?.data ?? [];
 
-  const isLoading =
-    openQuery.isLoading || closedQuery.isLoading || tagsQuery.isLoading;
+  const isOpenLoading = openQuery.isLoading || tagsQuery.isLoading;
+  // Drop `isFetching` here so paginate / sort interactions keep the previous
+  // page visible instead of flashing a full-page shimmer; `DataPagination`
+  // already renders its own subtle loading indicator off `isFetching`.
+  const isClosedLoading = closedQuery.isLoading || tagsQuery.isLoading;
 
-  const closedAsPositions = useMemo(
-    () => closedPositionsRaw.map(closedToPosition),
-    [closedPositionsRaw],
-  );
-
-  // Lookup tables keyed by position **id** — never ticker. A user can hold
-  // multiple positions on the same ticker (long-term + swing, or a closed
-  // AAPL alongside a fresh re-buy); ticker-keyed maps would silently
-  // collapse those rows and leak each other's metadata, and bulk-delete
-  // would dispatch the wrong id.
   const positionRecordsById = useMemo(() => {
     const out: Record<string, PositionRecord> = {};
     for (const p of openPositionsRaw) out[p.id] = p;
@@ -131,12 +141,6 @@ export function PositionList({
     return out;
   }, [openPositionsRaw, closedPositionsRaw]);
 
-  // PositionTable / dialogs still consume `PositionMetadata` keyed by
-  // ticker (legacy shape). Step D3+ will rewire those consumers to receive
-  // metadata directly off `position`. For now we rebuild the map keyed by
-  // ticker, but with the caveat that same-ticker rows take last-wins —
-  // the actual position record + id resolution happens via
-  // `positionRecordsById` above, which is correct.
   const positionMetadataByTicker = useMemo(() => {
     const out: Record<string, PositionMetadata> = {};
     for (const p of openPositionsRaw) {
@@ -147,6 +151,20 @@ export function PositionList({
     }
     return out;
   }, [openPositionsRaw, closedPositionsRaw]);
+
+  const txnFormPositions: PositionForTxnForm[] = useMemo(
+    () => [
+      ...openPositionsRaw,
+      ...closedPositionsRaw.map((c) => ({
+        id: c.id,
+        ticker: c.ticker,
+        assetType: c.assetType,
+        tags: c.tags,
+        isOpen: false,
+      })),
+    ],
+    [openPositionsRaw, closedPositionsRaw],
+  );
 
   const [editingPosition, setEditingPosition] = useState<Position | null>(null);
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
@@ -176,23 +194,44 @@ export function PositionList({
     if (!isAddDialogOpen && onAddDialogClose) onAddDialogClose();
   }, [isAddDialogOpen, onAddDialogClose]);
 
+  // Clamp the closed-tab page if the total drops below the current cursor
+  // (e.g. user deletes the last row on the last page, refetch shrinks the
+  // total). Without this the user lands on an empty page with the
+  // pagination control hidden (totalPages <= 1) — no way back.
+  useEffect(() => {
+    const totalPages = closedQuery.data?.pagination.totalPages;
+    if (totalPages !== undefined && closedPage > Math.max(1, totalPages)) {
+      setClosedPage(Math.max(1, totalPages));
+    }
+  }, [closedQuery.data?.pagination.totalPages, closedPage]);
+
   const getPositionRecordById = (id: string) => positionRecordsById[id];
 
-  const filterPositions = (positionList: Position[]) => {
-    if (!searchQuery) return positionList;
+  const filterOpen = (list: OpenPosition[]) => {
+    if (!searchQuery) return list;
     const query = searchQuery.toLowerCase();
-    return positionList.filter((position) => {
-      if (position.ticker.toLowerCase().includes(query)) return true;
-      if (position.assetType.toLowerCase().includes(query)) return true;
-      const remarks = position.remarks ?? '';
+    return list.filter((p) => {
+      if (p.ticker.toLowerCase().includes(query)) return true;
+      if (p.assetType.toLowerCase().includes(query)) return true;
+      const remarks = p.remarks ?? '';
       if (remarks.toLowerCase().includes(query)) return true;
       return false;
     });
   };
 
-  // Open list: client-side sort by entryDate desc (most recent first).
-  // Bounded list — server sort would be premature.
-  const sortByEntryDateDesc = (list: Position[]) =>
+  const filterClosed = (list: ClosedPosition[]) => {
+    if (!searchQuery) return list;
+    const query = searchQuery.toLowerCase();
+    return list.filter((p) => {
+      if (p.ticker.toLowerCase().includes(query)) return true;
+      if (p.assetType.toLowerCase().includes(query)) return true;
+      const remarks = p.remarks ?? '';
+      if (remarks.toLowerCase().includes(query)) return true;
+      return false;
+    });
+  };
+
+  const sortByEntryDateDesc = (list: OpenPosition[]) =>
     [...list].sort(
       (a, b) =>
         new Date(b.entryDate).getTime() - new Date(a.entryDate).getTime(),
@@ -204,14 +243,17 @@ export function PositionList({
     setSearchQuery('');
   };
 
-  const openPositions = sortByEntryDateDesc(filterPositions(openPositionsRaw));
-  // Closed list comes already sorted from the server. Search filter is
-  // client-side over the current page only — full-text search on closed
-  // is a future enhancement (TODO).
-  const closedPositions = filterPositions(closedAsPositions);
+  const openPositions = sortByEntryDateDesc(filterOpen(openPositionsRaw));
+  // Closed list is server-sorted; search filters the current page only.
+  const closedPositions = filterClosed(closedPositionsRaw);
 
-  const handleViewPosition = (position: Position) => {
+  const handleViewOpen = (position: OpenPosition) => {
     setViewingPosition(position);
+    setIsDetailDialogOpen(true);
+  };
+
+  const handleViewClosed = (position: ClosedPosition) => {
+    setViewingPosition(bridgeClosedForDetailDialog(position));
     setIsDetailDialogOpen(true);
   };
 
@@ -231,10 +273,6 @@ export function PositionList({
       return;
     }
 
-    // Transaction count was previously shown in the confirmation message
-    // but required fetching the user's full transaction history just for
-    // a number. Dropped per CLAUDE.md scalability convention; the message
-    // is now generic ("delete this position and all its transactions").
     const confirmed = await dialog.showDialog({
       title: t('positions.deleteTitle'),
       message: t('positions.deleteMessage', {
@@ -261,10 +299,38 @@ export function PositionList({
     if (checked) {
       setSelectedIds((prev) => new Set([...prev, id]));
     } else {
-      setSelectedIds(
-        (prev) => new Set([...prev].filter((x) => x !== id)),
-      );
+      setSelectedIds((prev) => new Set([...prev].filter((x) => x !== id)));
     }
+  };
+
+  // Selection is keyed by id and shared across tabs/pages. Clearing on tab
+  // switch, sort, and page change prevents a footgun where bulk-delete
+  // would target rows the user can no longer see (or rows that belong to
+  // a different list entirely).
+  const handleTabChange = () => {
+    setSelectedIds(new Set());
+  };
+
+  const handleSortByChange = (next: ClosedPositionSortBy) => {
+    if (next === closedSortBy) {
+      setClosedSortDir(closedSortDir === 'asc' ? 'desc' : 'asc');
+    } else {
+      setClosedSortBy(next);
+      setClosedSortDir('desc');
+    }
+    setClosedPage(1);
+    setSelectedIds(new Set());
+  };
+
+  const handleSortDirChange = (next: ClosedPositionSortDir) => {
+    setClosedSortDir(next);
+    setClosedPage(1);
+    setSelectedIds(new Set());
+  };
+
+  const handleClosedPageChange = (page: number) => {
+    setClosedPage(page);
+    setSelectedIds(new Set());
   };
 
   const handleBulkDelete = async () => {
@@ -310,21 +376,22 @@ export function PositionList({
   const viewRecord = viewingPosition
     ? (getPositionRecordById(viewingPosition.id) ?? null)
     : null;
-  const viewEntryDateTime = viewRecord
-    ? new Date(viewRecord.entryDate)
-    : null;
+  const viewEntryDateTime = viewRecord ? new Date(viewRecord.entryDate) : null;
+
+  const closedTotalPages = closedQuery.data?.pagination.totalPages ?? 0;
+  const closedTotalItems = closedQuery.data?.pagination.totalItems ?? 0;
 
   return (
     <div className="space-y-4 md:space-y-6">
-      <Tabs defaultValue="open">
+      <Tabs defaultValue="open" onValueChange={handleTabChange}>
         <TabsList className="bg-transparent p-0 h-auto rounded-none w-fit justify-start gap-0 border-0">
           <TabsTrigger value="open" className={MATERIAL_TAB_TRIGGER}>
-            {t('positions.openCount', { count: openPositions.length })}
+            {openQuery.isSuccess
+              ? t('positions.openCount', { count: openPositions.length })
+              : t('positions.openLabel')}
           </TabsTrigger>
           <TabsTrigger value="closed" className={MATERIAL_TAB_TRIGGER}>
-            {t('positions.closedCount', {
-              count: closedQuery.data?.pagination.totalItems ?? 0,
-            })}
+            {t('positions.closedLabel')}
           </TabsTrigger>
         </TabsList>
 
@@ -378,7 +445,7 @@ export function PositionList({
                 </div>
               )}
 
-              {isLoading ? (
+              {isOpenLoading ? (
                 <PositionListShimmer />
               ) : openPositions.length > 0 ? (
                 <>
@@ -412,7 +479,7 @@ export function PositionList({
                         );
                       }
                     }}
-                    onView={handleViewPosition}
+                    onView={handleViewOpen}
                     onAddTransaction={handleAddTransaction}
                     positionMetadata={positionMetadataByTicker}
                   />
@@ -428,7 +495,7 @@ export function PositionList({
                           positionMetadataByTicker[position.ticker]?.currency
                         }
                         entryDate={new Date(position.entryDate)}
-                        onView={() => handleViewPosition(position)}
+                        onView={() => handleViewOpen(position)}
                         onAddTransaction={() =>
                           handleAddTransaction(position.ticker)
                         }
@@ -457,21 +524,65 @@ export function PositionList({
                     {t('positions.closedDescription')}
                   </CardDescription>
                 </div>
-                <Button
-                  onClick={() => setIsAddDialogOpen(true)}
-                  className="bg-primary hover:bg-primary/90 shrink-0"
-                >
-                  <Plus className="w-4 h-4 mr-1 md:mr-2" />
-                  {t('actions.addPosition')}
-                </Button>
+                <div className="flex items-center gap-2 shrink-0">
+                  <ClosedPositionSortControl
+                    sortBy={closedSortBy}
+                    sortDir={closedSortDir}
+                    onSortByChange={(value) => {
+                      setClosedSortBy(value);
+                      setClosedPage(1);
+                    }}
+                    onSortDirChange={handleSortDirChange}
+                  />
+                  <Button
+                    onClick={() => setIsAddDialogOpen(true)}
+                    className="bg-primary hover:bg-primary/90"
+                  >
+                    <Plus className="w-4 h-4 mr-1 md:mr-2" />
+                    {t('actions.addPosition')}
+                  </Button>
+                </div>
               </div>
             </CardHeader>
             <CardContent>
-              {isLoading ? (
+              <div className="flex gap-2 mb-4">
+                <div className="relative flex-1">
+                  <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
+                  <Input
+                    type="text"
+                    placeholder={t('positions.searchPlaceholder')}
+                    value={searchInput}
+                    onChange={(e) => setSearchInput(e.target.value)}
+                    onKeyPress={(e) => e.key === 'Enter' && handleSearch()}
+                    className="pl-10 pr-10"
+                  />
+                  {searchInput && (
+                    <button
+                      onClick={handleClearSearch}
+                      className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
+                <Button onClick={handleSearch}>{t('common.search')}</Button>
+              </div>
+
+              {searchQuery && (
+                <div className="mb-4 text-sm text-gray-600">
+                  {t('common.showingResultsFor')}{' '}
+                  <span className="font-medium">"{searchQuery}"</span>
+                  <span className="ml-2 text-xs text-gray-500">
+                    {t('positions.searchCurrentPageOnly')}
+                  </span>
+                </div>
+              )}
+
+              {isClosedLoading ? (
                 <PositionListShimmer />
               ) : closedPositions.length > 0 ? (
                 <>
-                  <PositionTable
+                  <ClosedPositionTable
                     positions={closedPositions}
                     tags={tags}
                     selectedIds={selectedIds}
@@ -505,23 +616,20 @@ export function PositionList({
                         );
                       }
                     }}
-                    onView={handleViewPosition}
+                    onView={handleViewClosed}
                     onAddTransaction={handleAddTransaction}
-                    positionMetadata={positionMetadataByTicker}
+                    sortBy={closedSortBy}
+                    sortDir={closedSortDir}
+                    onSortChange={handleSortByChange}
                   />
 
                   <div className="md:hidden space-y-3">
                     {closedPositions.map((position) => (
-                      <PositionCard
+                      <ClosedPositionCard
                         key={position.id}
                         position={position}
                         tags={tags}
-                        currency={settings.currency}
-                        positionCurrency={
-                          positionMetadataByTicker[position.ticker]?.currency
-                        }
-                        entryDate={new Date(position.entryDate)}
-                        onView={() => handleViewPosition(position)}
+                        onView={() => handleViewClosed(position)}
                         onAddTransaction={() =>
                           handleAddTransaction(position.ticker)
                         }
@@ -534,6 +642,17 @@ export function PositionList({
                   icon={TrendingDown}
                   title={t('positions.noClosedPositions')}
                   description={t('positions.noClosedDescription')}
+                />
+              )}
+
+              {closedTotalPages > 1 && (
+                <DataPagination
+                  currentPage={closedPage}
+                  totalPages={closedTotalPages}
+                  totalItems={closedTotalItems}
+                  pageSize={CLOSED_PAGE_SIZE}
+                  onPageChange={handleClosedPageChange}
+                  isLoading={closedQuery.isFetching}
                 />
               )}
             </CardContent>
@@ -587,9 +706,7 @@ export function PositionList({
       <TransactionFormDialog
         isOpen={isAddTxnDialogOpen}
         onOpenChange={setIsAddTxnDialogOpen}
-        // Closed positions also need to be selectable so the user can log a
-        // late-arriving DIVIDEND or correction against a closed row.
-        positions={[...openPositionsRaw, ...closedAsPositions]}
+        positions={txnFormPositions}
         tags={tags}
         editingTransaction={null}
         defaultPositionTicker={addTxnTicker}

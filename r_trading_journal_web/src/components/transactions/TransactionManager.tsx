@@ -149,9 +149,7 @@ export function TransactionManager({
       <Card>
         <CardHeader>
           <div className="flex items-center justify-between gap-3">
-            <CardTitle>
-              {t('transactions.historyTitle', { count: totalItems })}
-            </CardTitle>
+            <CardTitle>{t('transactions.historyTitle')}</CardTitle>
             <Button
               onClick={() => handleOpenDialog()}
               className="bg-primary hover:bg-primary/90"
