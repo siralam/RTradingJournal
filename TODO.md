@@ -70,6 +70,16 @@ When an item is done, remove it from this file.
   - Read path: where the Historical P&L computation lives (likely a new service in the `portfolio/` module that joins user transactions against price history at chosen timestamps).
   - Decision must be revisited only when the Historical P&L feature is on the active roadmap. Do not pre-build the infrastructure.
 
+- **Closed-position detail dialog redesign**. `PositionList.bridgeClosedForDetailDialog` synthesizes `currentPrice=0`, `unrealisedPnl=0`, etc. so the legacy `PositionDetailDialog` can render a closed row. Those zero fields are then displayed verbatim in the dialog ("Current Price: 0", "Unrealised P&L: 0") with green/red coloring — visually misleading. Redesign the dialog to branch on `position.isOpen` and only show the fields that apply to closed positions (entry / exit dates, realised P&L, average entry, fees, transactions list). Then drop `bridgeClosedForDetailDialog` entirely.
+
+- **Mobile bulk-select on closed positions**. Desktop closed table has Checkbox + bulk delete. Mobile `ClosedPositionCard` has no Checkbox, so mobile users can't multi-select for `PositionBulkActions`. Add a Checkbox to the card mirroring `PositionCard`'s pattern and plumb `isSelected` / `onToggleSelect` through.
+
+- **`aria-sort` + `aria-label` on `ClosedPositionTable` sort headers**. Sort buttons on the closed-position table communicate state visually (icon + opacity) but expose nothing to assistive tech. Add `aria-sort={...}` on `<TableHead>` and `aria-label="Sort by X, currently Y"` on the button.
+
+- **Backend search support on `/positions/closed`**. Today the closed-tab search input filters only the current page (the backend endpoint accepts only `sortBy / sortDir / page / pageSize`). UI shows a "(searching current page only)" disclaimer as a stop-gap. Add `?search=` to `getClosedPositions` (case-insensitive ticker / assetType / remarks match), then drop the disclaimer from the frontend.
+
+- **Position-picker fetch independent of closed-tab pagination**. `TransactionFormDialog`'s `positions` prop is built from `[...openPositionsRaw, ...closedPositionsRaw]` — when the user logs a late-arriving DIVIDEND/correction against a closed position, that position must currently be on the visible closed-tab page or it won't appear in the dropdown. Long-term fix: dedicated `GET /positions/lookup?ticker=` (or unpaginated lean list) for the txn form's picker.
+
 ## P4
 
 - **Soft-cap on `GET /positions/open` payload size**. The endpoint is intentionally unpaginated (open lists are small in practice). At 100k-user scale, a power user with 1000+ open positions produces a multi-MB response and triggers an unbounded first-trade `findMany`. The downfall is acceptable at current scale (no user observed near 200 open positions). When it does become a problem, options: (a) hard-cap at e.g. 500 with a 413 response over that, (b) opt-in pagination via `?page=&pageSize=` while keeping the default unpaginated, (c) a distinct `/positions/open/summary` endpoint that returns ticker + qty + marketValue only.
