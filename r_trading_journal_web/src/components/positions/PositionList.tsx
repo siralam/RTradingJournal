@@ -125,12 +125,15 @@ export function PositionList({
   const [closedSortDir, setClosedSortDir] =
     useState<ClosedPositionSortDir>('desc');
   const [closedPage, setClosedPage] = useState(1);
+  const [searchInput, setSearchInput] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
 
   const closedQuery = useClosedPositions(
     closedSortBy,
     closedSortDir,
     closedPage,
     CLOSED_PAGE_SIZE,
+    searchQuery || undefined,
     true,
   );
 
@@ -192,9 +195,6 @@ export function PositionList({
     setIsAddTxnDialogOpen(true);
   };
 
-  const [searchInput, setSearchInput] = useState('');
-  const [searchQuery, setSearchQuery] = useState('');
-
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
   useEffect(() => {
@@ -219,18 +219,6 @@ export function PositionList({
   const getPositionRecordById = (id: string) => positionRecordsById[id];
 
   const filterOpen = (list: OpenPosition[]) => {
-    if (!searchQuery) return list;
-    const query = searchQuery.toLowerCase();
-    return list.filter((p) => {
-      if (p.ticker.toLowerCase().includes(query)) return true;
-      if (p.assetType.toLowerCase().includes(query)) return true;
-      const remarks = p.remarks ?? '';
-      if (remarks.toLowerCase().includes(query)) return true;
-      return false;
-    });
-  };
-
-  const filterClosed = (list: ClosedPosition[]) => {
     if (!searchQuery) return list;
     const query = searchQuery.toLowerCase();
     return list.filter((p) => {
@@ -294,15 +282,21 @@ export function PositionList({
     setOpenSortDir('desc');
   };
 
-  const handleSearch = () => setSearchQuery(searchInput.trim());
+  const handleSearch = () => {
+    setSearchQuery(searchInput.trim());
+    setClosedPage(1);
+    setSelectedIds(new Set());
+  };
+
   const handleClearSearch = () => {
     setSearchInput('');
     setSearchQuery('');
+    setClosedPage(1);
+    setSelectedIds(new Set());
   };
 
   const openPositions = sortOpenPositions(filterOpen(openPositionsRaw));
-  // Closed list is server-sorted; search filters the current page only.
-  const closedPositions = filterClosed(closedPositionsRaw);
+  const closedPositions = closedPositionsRaw;
 
   const handleViewOpen = (position: OpenPosition) => {
     setViewingPosition(position);
@@ -640,9 +634,6 @@ export function PositionList({
                 <div className="mb-4 text-sm text-gray-600">
                   {t('common.showingResultsFor')}{' '}
                   <span className="font-medium">"{searchQuery}"</span>
-                  <span className="ml-2 text-xs text-gray-500">
-                    {t('positions.searchCurrentPageOnly')}
-                  </span>
                 </div>
               )}
 

@@ -178,7 +178,6 @@
     "closedTitle": "Closed Positions",
     "closedDescription": "Historical positions that have been fully exited",
     "searchPlaceholder": "Search by ticker, asset type, or remarks...",
-    "searchCurrentPageOnly": "(searching current page only)",
     "noOpenDescription": "Add your first position to start tracking your portfolio performance and P&L",
     "noClosedDescription": "Positions will appear here after you fully exit them by selling all shares",
     "deleteTitle": "Delete Position",

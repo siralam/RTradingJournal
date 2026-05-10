@@ -28,11 +28,18 @@ export async function getClosedPositions(
   sortDir: ClosedPositionSortDir = 'desc',
   page = 1,
   pageSize = 50,
+  search?: string,
 ): Promise<PaginatedResponse<ClosedPosition>> {
   const result = await apiClient<PaginatedResponse<WireClosedPosition>>(
     '/positions/closed',
     {
-      params: { sortBy, sortDir, page, pageSize },
+      params: {
+        sortBy,
+        sortDir,
+        page,
+        pageSize,
+        ...(search ? { search } : {}),
+      },
     },
   );
   return { ...result, data: result.data.map(parseClosedPosition) };

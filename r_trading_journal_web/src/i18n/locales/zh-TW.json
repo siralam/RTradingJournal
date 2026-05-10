@@ -178,7 +178,6 @@
     "closedTitle": "已平倉持倉",
     "closedDescription": "已全數出場的歷史持倉",
     "searchPlaceholder": "依代碼、資產類別或備註搜尋...",
-    "searchCurrentPageOnly": "（僅搜尋目前頁面）",
     "noOpenDescription": "新增您的第一筆持倉，開始追蹤投資組合績效與損益",
     "noClosedDescription": "全數賣出後，持倉將顯示於此",
     "deleteTitle": "刪除持倉",

@@ -36,11 +36,18 @@ export function useClosedPositions(
   sortDir: ClosedPositionSortDir,
   page: number,
   pageSize: number,
+  search?: string,
   enabled = true,
 ) {
   return useQuery({
-    queryKey: queryKeys.positions.closed(sortBy, sortDir, page, pageSize),
-    queryFn: () => getClosedPositions(sortBy, sortDir, page, pageSize),
+    queryKey: queryKeys.positions.closed(
+      sortBy,
+      sortDir,
+      page,
+      pageSize,
+      search,
+    ),
+    queryFn: () => getClosedPositions(sortBy, sortDir, page, pageSize, search),
     enabled,
     placeholderData: keepPreviousData,
   });
