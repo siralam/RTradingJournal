@@ -15,6 +15,7 @@ import {
 import { CryptoRefreshService } from '../market-data/crypto-refresh.service';
 import { InvalidStockSymbolError } from '../market-data/errors/invalid-stock-symbol.error';
 import { AssetType, CreatePositionDto } from './dto/create-position.dto';
+import { UpdatePositionDto } from './dto/update-position.dto';
 
 /**
  * PositionsService specs cover create-time validation + cache-priming
@@ -123,6 +124,47 @@ describe('PositionsService', () => {
     }).compile();
 
     service = module.get<PositionsService>(PositionsService);
+  });
+
+  describe('update', () => {
+    it('updates mutable position fields', async () => {
+      mockPrisma.position.findUnique.mockResolvedValue(makePositionRecord());
+      mockPrisma.position.update.mockResolvedValue(
+        makePositionRecord({
+          entryDate: new Date('2026-01-02T00:00:00.000Z'),
+          remarks: 'Updated plan',
+        }),
+      );
+
+      const result = await service.update('pos-1', 'user-1', {
+        entryDate: '2026-01-02T00:00:00.000Z',
+        remarks: 'Updated plan',
+      });
+
+      const updateArg = (
+        mockPrisma.position.update.mock.calls as [Prisma.PositionUpdateArgs][]
+      )[0][0];
+      expect(updateArg).toMatchObject({
+        where: { id: 'pos-1' },
+        data: {
+          entryDate: new Date('2026-01-02T00:00:00.000Z'),
+          remarks: 'Updated plan',
+        },
+      });
+      expect(result.remarks).toBe('Updated plan');
+    });
+
+    it('rejects currency updates even if a caller bypasses the DTO shape', async () => {
+      mockPrisma.position.findUnique.mockResolvedValue(makePositionRecord());
+
+      await expect(
+        service.update('pos-1', 'user-1', {
+          currency: 'HKD',
+        } as unknown as UpdatePositionDto),
+      ).rejects.toThrow(BadRequestException);
+
+      expect(mockPrisma.position.update).not.toHaveBeenCalled();
+    });
   });
 
   // ─── create — STOCK positions ────────────────────────────────────────────────

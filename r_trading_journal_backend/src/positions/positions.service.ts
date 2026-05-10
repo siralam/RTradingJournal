@@ -183,6 +183,14 @@ export class PositionsService {
       throw new NotFoundException(`Position with ID ${id} not found`);
     }
 
+    if ('currency' in dto) {
+      throw new BadRequestException({
+        errorCode: 'POSITION_CURRENCY_IMMUTABLE',
+        message:
+          'Position currency cannot be changed after creation because transactions use it to update balances.',
+      });
+    }
+
     const updateData: Prisma.PositionUpdateInput = {};
     if (dto.entryDate !== undefined)
       updateData.entryDate = new Date(dto.entryDate);
