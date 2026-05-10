@@ -17,8 +17,6 @@ When an item is done, remove it from this file.
 
 ## P3
 
-- **Use `class-validator` + global `ValidationPipe` for query-param validation**. `GET /positions/closed` currently does an inline `if (!CLOSED_POSITION_SORT_BY.includes(...)) throw` check. Cleaner to define a `ClosedPositionsQueryDto` with `@IsIn(CLOSED_POSITION_SORT_BY)` etc. so the global ValidationPipe handles it consistently with the rest of the codebase. Cosmetic but worth doing when other sortable list endpoints land.
-
 - **Provider-agnostic crypto symbol resolution**. Today `Position.coinGeckoId` is required for CRYPTO and bakes the provider name (CoinGecko) into both the schema and the API. Mirror what was done for stocks (canonical symbol resolved by the provider class, not by the Position): introduce a provider-agnostic `cryptoCanonicalSymbol` (or rename `coinGeckoId` to a neutral name) and have `CryptoRefreshService`/`CoinGeckoProvider` own the translation. Migration path: add the new column, dual-write for one release, then drop `coinGeckoId`. Touch CreatePositionDto + service validation accordingly.
 
 - **Reconciliation / atomicity coverage at unit-test layer is missing**. Every spec that mocks `prisma.$transaction` does so as `(fn) => fn(tx)` — the callback runs against the same mock with no rollback semantics. So if a service throws inside the callback, our tests can't verify that the writes performed before the throw are rolled back. We currently have **zero unit-level coverage** of the atomicity guarantees that the entire write-hooks design depends on. Plan: lean on the real-DB reconciliation integration test (separate TODO below) once the test-DB harness is in. Pick this up before the next major refactor of the write-path.
