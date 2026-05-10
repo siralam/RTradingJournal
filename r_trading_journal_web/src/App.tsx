@@ -31,7 +31,16 @@ import {
   Settings,
   AlertTriangle,
 } from 'lucide-react';
-import { useAuth, usePortfolioData } from './hooks';
+import {
+  useAuth,
+  usePortfolioData,
+  useOpenPositions,
+  usePortfolioMetrics,
+  useTags,
+  useUserSettings,
+} from './hooks';
+import { DateFilter, PortfolioMetrics } from './types';
+import { ZERO } from './utils/decimal';
 import { applyLanguagePreference } from './utils/language';
 
 // ---------------------------------------------------------------------------
@@ -201,24 +210,76 @@ function useAddDialogTrigger() {
   return { openAddDialog: trigger, onAddDialogClose: () => setTrigger(false) };
 }
 
+const EMPTY_METRICS: PortfolioMetrics = {
+  nav: ZERO,
+  totalPnl: ZERO,
+  twrr: ZERO,
+  marketExposure: ZERO,
+  cashBalance: ZERO,
+};
+
+/**
+ * DashboardPage is self-sufficient: it reads server-aggregated metrics +
+ * open positions directly via dedicated hooks, no longer relying on the
+ * legacy `usePortfolioContext` pipeline. Date filter + tag filter are
+ * UI-only state (the date filter does not yet drive any server query —
+ * historical/period metrics are a future feature; today only the mocked
+ * benchmark chart consumes the value).
+ */
 function DashboardPage() {
-  const ctx = usePortfolioContext();
   const navigate = useNavigate();
+
+  const metricsQuery = usePortfolioMetrics(true);
+  const openPositionsQuery = useOpenPositions(true);
+  const tagsQuery = useTags(true);
+  const settingsQuery = useUserSettings(true);
+
+  const [dateFilter, setDateFilter] = useState<DateFilter>('ALL');
+  const [selectedTagFilter, setSelectedTagFilter] = useState<string[]>([]);
+
+  const toggleTagFilter = (tagId: string) => {
+    setSelectedTagFilter((prev) =>
+      prev.includes(tagId)
+        ? prev.filter((id) => id !== tagId)
+        : [...prev, tagId],
+    );
+  };
+  const clearTagFilters = () => setSelectedTagFilter([]);
+
+  const metrics = metricsQuery.data ?? EMPTY_METRICS;
+  const allOpenPositions = openPositionsQuery.data ?? [];
+  const tags = tagsQuery.data ?? [];
+  const currency = settingsQuery.data?.currency ?? 'USD';
+
+  // Tag filter is applied here so the Dashboard's exposure-by-tag chart and
+  // any future per-position widgets see only the selected slice.
+  const positions =
+    selectedTagFilter.length > 0
+      ? allOpenPositions.filter((p) =>
+          selectedTagFilter.some((tagId) => p.tags.includes(tagId)),
+        )
+      : allOpenPositions;
+
+  const isLoading =
+    metricsQuery.isLoading ||
+    openPositionsQuery.isLoading ||
+    tagsQuery.isLoading ||
+    settingsQuery.isLoading;
 
   return (
     <Dashboard
-      metrics={ctx.metrics}
-      positions={ctx.positions}
-      dateFilter={ctx.dateFilter}
-      onDateFilterChange={ctx.setDateFilter}
-      tags={ctx.tags}
-      selectedTags={ctx.selectedTagFilter}
-      currency={ctx.settings.currency}
-      onToggleTagFilter={ctx.toggleTagFilter}
-      onClearTagFilters={ctx.clearTagFilters}
-      isLoading={ctx.isLoading}
+      metrics={metrics}
+      positions={positions}
+      dateFilter={dateFilter}
+      onDateFilterChange={setDateFilter}
+      tags={tags}
+      selectedTags={selectedTagFilter}
+      currency={currency}
+      onToggleTagFilter={toggleTagFilter}
+      onClearTagFilters={clearTagFilters}
+      isLoading={isLoading}
       onAddPosition={() => navigate('/positions?action=add')}
-      fxRatesMissing={ctx.needsFXRates && ctx.fxRatesError}
+      fxRatesMissing={metricsQuery.isError}
     />
   );
 }
