@@ -113,6 +113,29 @@ export async function apiClient<T>(
   return JSON.parse(text) as T;
 }
 
+// --- FX-unavailable detection ---
+
+/**
+ * Returns true when the error is the backend's `FX_RATES_UNAVAILABLE`
+ * 503 — i.e. the metrics endpoint could not compute base-currency
+ * aggregates because an FX rate was missing. Other failures (auth lapse,
+ * 500s, network) return false so callers don't surface FX-specific copy
+ * for unrelated outages.
+ */
+export function isFxRatesUnavailableError(error: unknown): boolean {
+  if (!(error instanceof ApiError) || error.status !== 503) return false;
+  const details = error.details;
+  if (
+    details &&
+    typeof details === 'object' &&
+    'errorCode' in details &&
+    (details as { errorCode?: unknown }).errorCode === 'FX_RATES_UNAVAILABLE'
+  ) {
+    return true;
+  }
+  return false;
+}
+
 // --- Paginated response type ---
 
 export interface PaginatedResponse<T> {

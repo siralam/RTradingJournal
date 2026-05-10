@@ -39,6 +39,7 @@ import {
 } from './hooks';
 import { DateFilter, PortfolioMetrics } from './types';
 import { ZERO } from './utils/decimal';
+import { isFxRatesUnavailableError } from './utils/api';
 import { applyLanguagePreference } from './utils/language';
 
 // ---------------------------------------------------------------------------
@@ -106,6 +107,7 @@ function AuthenticatedLayout() {
   // when it both needs FX and can't reach the provider. No client-side
   // `needsFXRates` heuristic anymore.
   const metricsQuery = usePortfolioMetrics(isAuthenticated);
+  const fxRatesMissing = isFxRatesUnavailableError(metricsQuery.error);
   const [showImportDialog, setShowImportDialog] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -133,7 +135,7 @@ function AuthenticatedLayout() {
       />
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 md:py-8">
-        {metricsQuery.isError && (
+        {fxRatesMissing && (
           <div className="mb-4 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
             <AlertTriangle className="h-4 w-4 shrink-0" />
             <span>{t('errors.fxRatesUnavailable')}</span>
@@ -263,7 +265,7 @@ function DashboardPage() {
       onClearTagFilters={clearTagFilters}
       isLoading={isLoading}
       onAddPosition={() => navigate('/positions?action=add')}
-      fxRatesMissing={metricsQuery.isError}
+      fxRatesMissing={isFxRatesUnavailableError(metricsQuery.error)}
     />
   );
 }
