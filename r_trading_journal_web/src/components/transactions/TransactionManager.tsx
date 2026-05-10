@@ -20,7 +20,6 @@ import { TransactionTable } from './TransactionTable';
 import { TransactionBulkActions } from './TransactionBulkActions';
 
 interface TransactionManagerProps {
-  transactions: Transaction[];
   positions: Position[];
   tags: Tag[];
   currency: string;
@@ -30,7 +29,6 @@ interface TransactionManagerProps {
 }
 
 export function TransactionManager({
-  transactions: _transactions,
   positions,
   tags,
   currency,

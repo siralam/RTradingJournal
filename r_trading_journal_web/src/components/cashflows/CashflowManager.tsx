@@ -26,7 +26,6 @@ import { RecurringCashflowManager } from './RecurringCashflowManager';
 import { BulkActionBar } from '../BulkActionBar';
 
 interface CashflowManagerProps {
-  cashflows: Cashflow[];
   tags: Tag[];
   currency: string;
   openAddDialog?: boolean;
@@ -35,7 +34,6 @@ interface CashflowManagerProps {
 }
 
 export function CashflowManager({
-  cashflows: _cashflows,
   tags,
   currency,
   openAddDialog = false,

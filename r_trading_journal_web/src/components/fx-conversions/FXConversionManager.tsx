@@ -25,7 +25,6 @@ import { RecurringFXConversionManager } from './RecurringFXConversionManager';
 import { BulkActionBar } from '../BulkActionBar';
 
 interface FXConversionManagerProps {
-  fxConversions: FXConversion[];
   tags: Tag[];
   currency: string;
   openAddDialog?: boolean;
@@ -34,7 +33,6 @@ interface FXConversionManagerProps {
 }
 
 export function FXConversionManager({
-  fxConversions: _fxConversions,
   tags,
   currency,
   openAddDialog = false,

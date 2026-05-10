@@ -1,6 +1,5 @@
 export { queryKeys } from './queryKeys';
 export { useAuth } from './useAuth';
-export { usePortfolioData } from './usePortfolioData';
 
 export {
   useTransactions,

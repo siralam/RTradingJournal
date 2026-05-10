@@ -7,7 +7,6 @@ import {
   useLocation,
   useNavigate,
   useSearchParams,
-  useOutletContext,
 } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { LoginPage } from './components/LoginPage';
@@ -33,7 +32,6 @@ import {
 } from 'lucide-react';
 import {
   useAuth,
-  usePortfolioData,
   useOpenPositions,
   usePortfolioMetrics,
   useTags,
@@ -60,16 +58,6 @@ function useAuthContext() {
   if (!ctx)
     throw new Error('useAuthContext must be used within AuthContext.Provider');
   return ctx;
-}
-
-// ---------------------------------------------------------------------------
-// Portfolio context — passed via Outlet
-// ---------------------------------------------------------------------------
-
-type PortfolioContext = ReturnType<typeof usePortfolioData>;
-
-function usePortfolioContext() {
-  return useOutletContext<PortfolioContext>();
 }
 
 // ---------------------------------------------------------------------------
@@ -112,11 +100,16 @@ function AuthenticatedLayout() {
   const { isAuthenticated, handleLogout } = useAuthContext();
   const { t } = useTranslation();
   const location = useLocation();
-  const portfolioData = usePortfolioData(isAuthenticated);
+  const settingsQuery = useUserSettings(isAuthenticated);
+  // FX banner is driven solely by the metrics query: the server already
+  // decides whether FX is needed and only returns 503 / FX_RATES_UNAVAILABLE
+  // when it both needs FX and can't reach the provider. No client-side
+  // `needsFXRates` heuristic anymore.
+  const metricsQuery = usePortfolioMetrics(isAuthenticated);
   const [showImportDialog, setShowImportDialog] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const preferredLanguage = portfolioData.settings.preferredLanguage ?? null;
+  const preferredLanguage = settingsQuery.data?.preferredLanguage ?? null;
   useEffect(() => {
     if (!isAuthenticated) return;
     applyLanguagePreference(preferredLanguage);
@@ -127,11 +120,12 @@ function AuthenticatedLayout() {
   }
 
   const meta = ROUTE_META[location.pathname] ?? ROUTE_META['/'];
+  const currency = settingsQuery.data?.currency ?? 'USD';
 
   return (
     <div className="min-h-screen bg-gray-50">
       <AppHeader
-        currency={portfolioData.settings.currency}
+        currency={currency}
         mobileMenuOpen={mobileMenuOpen}
         onMobileMenuOpenChange={setMobileMenuOpen}
         onShowImport={() => setShowImportDialog(true)}
@@ -139,7 +133,7 @@ function AuthenticatedLayout() {
       />
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 md:py-8">
-        {portfolioData.needsFXRates && portfolioData.fxRatesError && (
+        {metricsQuery.isError && (
           <div className="mb-4 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
             <AlertTriangle className="h-4 w-4 shrink-0" />
             <span>{t('errors.fxRatesUnavailable')}</span>
@@ -153,7 +147,7 @@ function AuthenticatedLayout() {
           </h2>
         </div>
 
-        <Outlet context={portfolioData} />
+        <Outlet />
       </main>
 
       <AppFooter />
@@ -186,7 +180,7 @@ function LoginRoute() {
 }
 
 // ---------------------------------------------------------------------------
-// Page wrappers — bridge router context to existing component props
+// Page wrappers — each fetches its own data
 // ---------------------------------------------------------------------------
 
 /**
@@ -218,14 +212,6 @@ const EMPTY_METRICS: PortfolioMetrics = {
   cashBalance: ZERO,
 };
 
-/**
- * DashboardPage is self-sufficient: it reads server-aggregated metrics +
- * open positions directly via dedicated hooks, no longer relying on the
- * legacy `usePortfolioContext` pipeline. Date filter + tag filter are
- * UI-only state (the date filter does not yet drive any server query —
- * historical/period metrics are a future feature; today only the mocked
- * benchmark chart consumes the value).
- */
 function DashboardPage() {
   const navigate = useNavigate();
 
@@ -251,8 +237,6 @@ function DashboardPage() {
   const tags = tagsQuery.data ?? [];
   const currency = settingsQuery.data?.currency ?? 'USD';
 
-  // Tag filter is applied here so the Dashboard's exposure-by-tag chart and
-  // any future per-position widgets see only the selected slice.
   const positions =
     selectedTagFilter.length > 0
       ? allOpenPositions.filter((p) =>
@@ -285,11 +269,7 @@ function DashboardPage() {
 }
 
 function PositionsPage() {
-  // PositionList is now self-sufficient (reads server-aggregated data via
-  // useOpenPositions / useClosedPositions / useUserSettings / useTags) — no
-  // longer needs the legacy `usePortfolioContext` aggregation pipe.
   const { openAddDialog, onAddDialogClose } = useAddDialogTrigger();
-
   return (
     <PositionList
       openAddDialog={openAddDialog}
@@ -299,62 +279,71 @@ function PositionsPage() {
 }
 
 function TransactionsPage() {
-  const ctx = usePortfolioContext();
   const { openAddDialog, onAddDialogClose } = useAddDialogTrigger();
+  // Open positions feed the txn-form-dialog dropdown for new transactions.
+  // Adding a late transaction on a closed position is supported via the
+  // PositionList → closed-row "add transaction" affordance.
+  const openPositionsQuery = useOpenPositions(true);
+  const tagsQuery = useTags(true);
+  const settingsQuery = useUserSettings(true);
 
   return (
     <TransactionManager
-      transactions={ctx.transactions}
-      positions={ctx.positions}
-      tags={ctx.tags}
-      currency={ctx.settings.currency}
+      positions={openPositionsQuery.data ?? []}
+      tags={tagsQuery.data ?? []}
+      currency={settingsQuery.data?.currency ?? 'USD'}
       openAddDialog={openAddDialog}
       onAddDialogClose={onAddDialogClose}
-      isLoading={ctx.isLoading}
+      isLoading={
+        openPositionsQuery.isLoading ||
+        tagsQuery.isLoading ||
+        settingsQuery.isLoading
+      }
     />
   );
 }
 
 function CashflowsPage() {
-  const ctx = usePortfolioContext();
   const { openAddDialog, onAddDialogClose } = useAddDialogTrigger();
+  const tagsQuery = useTags(true);
+  const settingsQuery = useUserSettings(true);
 
   return (
     <CashflowManager
-      cashflows={ctx.cashflows}
-      tags={ctx.tags}
-      currency={ctx.settings.currency}
+      tags={tagsQuery.data ?? []}
+      currency={settingsQuery.data?.currency ?? 'USD'}
       openAddDialog={openAddDialog}
       onAddDialogClose={onAddDialogClose}
-      isLoading={ctx.isLoading}
+      isLoading={tagsQuery.isLoading || settingsQuery.isLoading}
     />
   );
 }
 
 function FXConversionsPage() {
-  const ctx = usePortfolioContext();
   const { openAddDialog, onAddDialogClose } = useAddDialogTrigger();
+  const tagsQuery = useTags(true);
+  const settingsQuery = useUserSettings(true);
 
   return (
     <FXConversionManager
-      fxConversions={ctx.fxConversions}
-      tags={ctx.tags}
-      currency={ctx.settings.currency}
+      tags={tagsQuery.data ?? []}
+      currency={settingsQuery.data?.currency ?? 'USD'}
       openAddDialog={openAddDialog}
       onAddDialogClose={onAddDialogClose}
-      isLoading={ctx.isLoading}
+      isLoading={tagsQuery.isLoading || settingsQuery.isLoading}
     />
   );
 }
 
 function SettingsRoute() {
-  const ctx = usePortfolioContext();
+  const tagsQuery = useTags(true);
+  const metricsQuery = usePortfolioMetrics(true);
 
   return (
     <SettingsPage
-      tags={ctx.tags}
-      nav={ctx.metrics.nav}
-      isLoading={ctx.isLoading}
+      tags={tagsQuery.data ?? []}
+      nav={metricsQuery.data?.nav ?? ZERO}
+      isLoading={tagsQuery.isLoading || metricsQuery.isLoading}
     />
   );
 }
