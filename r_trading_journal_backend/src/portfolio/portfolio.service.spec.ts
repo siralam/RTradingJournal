@@ -506,7 +506,7 @@ describe('PortfolioService', () => {
       expect(m.cashBalance.toString()).toBe('0');
       expect(m.marketExposure.toString()).toBe('0');
       expect(m.totalPnl.toString()).toBe('0');
-      expect(m.twrr.toString()).toBe('0');
+      expect(m.xirr.toString()).toBe('0');
     });
 
     it('cashBalance = Σ Balance × FX (multi-currency)', async () => {
@@ -594,35 +594,196 @@ describe('PortfolioService', () => {
       expect(cashflowQueryWhere.type.in).not.toContain('OTHERS');
     });
 
-    it('TWRR = (NAV − Σ(DEPOSIT − WITHDRAWAL)) / Σ(DEPOSIT − WITHDRAWAL) × 100', async () => {
-      // DEPOSIT 1000, no positions → NAV = cashBalance = 1000 (deposit lands on Balance via the cashflow write hook in real usage; in this mock we wire the Balance directly).
-      // Without market activity, TWRR = (1000 − 1000) / 1000 × 100 = 0.
+    it('XIRR ≈ 0 when NAV equals deposited capital with no time decay', async () => {
+      // Deposit 1000 one year ago (365 days), NAV 1000 today → no return → XIRR ≈ 0.
+      jest.useFakeTimers().setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
       mockPrisma.balance.findMany.mockResolvedValue([makeBalance('USD', 1000)]);
       mockPrisma.cashflow.findMany.mockResolvedValue([
-        { type: 'DEPOSIT', currency: 'USD', amount: D(1000) },
+        {
+          type: 'DEPOSIT',
+          currency: 'USD',
+          amount: D(1000),
+          date: new Date('2025-01-01T00:00:00.000Z'),
+        },
       ]);
 
       const m = await service.getPortfolioMetrics('portfolio-1');
-      expect(m.twrr.toString()).toBe('0');
+      expect(Math.abs(parseFloat(m.xirr.toString()))).toBeLessThan(1e-4);
+      jest.useRealTimers();
     });
 
-    it('TWRR returns 0 when totalInvested is zero (avoids divide-by-zero)', async () => {
-      // No DEPOSIT/WITHDRAWAL cashflows; balance comes from elsewhere.
+    it('XIRR is 0 when there are no DEPOSIT/WITHDRAWAL cashflows (undefined → fallback)', async () => {
+      // With no external flows the series has no sign change → calculator
+      // returns null → service surfaces 0 to the API.
       mockPrisma.balance.findMany.mockResolvedValue([makeBalance('USD', 500)]);
 
       const m = await service.getPortfolioMetrics('portfolio-1');
-      expect(m.twrr.toString()).toBe('0');
+      expect(m.xirr.toString()).toBe('0');
     });
 
-    it('TWRR positive when NAV > totalInvested', async () => {
-      // Deposited 1000, NAV grew to 1500 (e.g. via realised gains landing on Balance) → TWRR = 50.
+    it('XIRR ≈ 50% when NAV grew from 1000 → 1500 over one year', async () => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
       mockPrisma.balance.findMany.mockResolvedValue([makeBalance('USD', 1500)]);
       mockPrisma.cashflow.findMany.mockResolvedValue([
-        { type: 'DEPOSIT', currency: 'USD', amount: D(1000) },
+        {
+          type: 'DEPOSIT',
+          currency: 'USD',
+          amount: D(1000),
+          date: new Date('2025-01-01T00:00:00.000Z'),
+        },
       ]);
 
       const m = await service.getPortfolioMetrics('portfolio-1');
-      expect(m.twrr.toString()).toBe('50');
+      expect(parseFloat(m.xirr.toString())).toBeCloseTo(50, 4);
+      jest.useRealTimers();
+    });
+
+    it('XIRR uses cashflow dates (annualises sub-year returns)', async () => {
+      // Deposit 1000 six months ago, NAV 1100 today → XIRR ≈ (1.10)^2 − 1 = 21%.
+      jest.useFakeTimers().setSystemTime(new Date('2024-12-31T00:00:00.000Z'));
+      mockPrisma.balance.findMany.mockResolvedValue([makeBalance('USD', 1100)]);
+      mockPrisma.cashflow.findMany.mockResolvedValue([
+        {
+          type: 'DEPOSIT',
+          currency: 'USD',
+          amount: D(1000),
+          date: new Date('2024-07-02T00:00:00.000Z'), // 182 days before "now"
+        },
+      ]);
+
+      const m = await service.getPortfolioMetrics('portfolio-1');
+      const expected = (Math.pow(1.1, 365 / 182) - 1) * 100;
+      expect(parseFloat(m.xirr.toString())).toBeCloseTo(expected, 2);
+      jest.useRealTimers();
+    });
+
+    it('PROFIT/COST cashflows are NOT XIRR external flows (already in NAV growth)', async () => {
+      // Deposit 1000 one year ago. PROFIT 100 mid-year (already on Balance →
+      // NAV 1100). XIRR should treat this as "deposit 1000, NAV 1100 a year
+      // later" = ~10%, NOT pull PROFIT into the XIRR series.
+      jest.useFakeTimers().setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+      mockPrisma.balance.findMany.mockResolvedValue([makeBalance('USD', 1100)]);
+      mockPrisma.cashflow.findMany.mockResolvedValue([
+        {
+          type: 'DEPOSIT',
+          currency: 'USD',
+          amount: D(1000),
+          date: new Date('2025-01-01T00:00:00.000Z'),
+        },
+        {
+          type: 'PROFIT',
+          currency: 'USD',
+          amount: D(100),
+          date: new Date('2025-07-01T00:00:00.000Z'),
+        },
+      ]);
+
+      const m = await service.getPortfolioMetrics('portfolio-1');
+      expect(parseFloat(m.xirr.toString())).toBeCloseTo(10, 4);
+      jest.useRealTimers();
+    });
+
+    it('XIRR FX-converts non-base-currency DEPOSIT/WITHDRAWAL before solving', async () => {
+      // Base USD. User deposited 10000 HKD one year ago (FX HKD→USD = 0.13 →
+      // 1300 USD). Today NAV = 1500 USD. Expected XIRR ≈ (1500-1300)/1300 ≈ 15.38%.
+      // If FX conversion were skipped, the calculator would see -10000 vs +1500
+      // and return ≈ -85% — the test would fail loud.
+      jest.useFakeTimers().setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+      mockPrisma.balance.findMany.mockResolvedValue([makeBalance('USD', 1500)]);
+      mockMarketData.getFXRates.mockResolvedValue({
+        rates: { USD: 1, HKD: 0.13 },
+      });
+      mockPrisma.cashflow.findMany.mockResolvedValue([
+        {
+          type: 'DEPOSIT',
+          currency: 'HKD',
+          amount: D(10000),
+          date: new Date('2025-01-01T00:00:00.000Z'),
+        },
+      ]);
+
+      const m = await service.getPortfolioMetrics('portfolio-1');
+      expect(parseFloat(m.xirr.toString())).toBeCloseTo(
+        ((1500 - 1300) / 1300) * 100,
+        2,
+      );
+      jest.useRealTimers();
+    });
+
+    it('XIRR uses each cashflow date independently (multi-deposit series)', async () => {
+      // Three deposits on three distinct dates, plus current NAV. Verify the
+      // returned rate satisfies NPV ≈ 0 against the canonical XIRR formula —
+      // a regression that flattens all dates to a single value would still
+      // pass the simpler one-deposit tests but break this one.
+      jest.useFakeTimers().setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+      mockPrisma.balance.findMany.mockResolvedValue([makeBalance('USD', 3500)]);
+      mockPrisma.cashflow.findMany.mockResolvedValue([
+        {
+          type: 'DEPOSIT',
+          currency: 'USD',
+          amount: D(1000),
+          date: new Date('2024-01-01T00:00:00.000Z'),
+        },
+        {
+          type: 'DEPOSIT',
+          currency: 'USD',
+          amount: D(1000),
+          date: new Date('2024-07-01T00:00:00.000Z'),
+        },
+        {
+          type: 'DEPOSIT',
+          currency: 'USD',
+          amount: D(1000),
+          date: new Date('2025-01-01T00:00:00.000Z'),
+        },
+      ]);
+
+      const m = await service.getPortfolioMetrics('portfolio-1');
+      const r = parseFloat(m.xirr.toString()) / 100;
+      const dMin = new Date('2024-01-01T00:00:00.000Z').getTime();
+      const t = (iso: string) =>
+        (new Date(iso).getTime() - dMin) / 86400000 / 365;
+      const npv =
+        -1000 / Math.pow(1 + r, t('2024-01-01T00:00:00.000Z')) +
+        -1000 / Math.pow(1 + r, t('2024-07-01T00:00:00.000Z')) +
+        -1000 / Math.pow(1 + r, t('2025-01-01T00:00:00.000Z')) +
+        3500 / Math.pow(1 + r, t('2026-01-01T00:00:00.000Z'));
+      expect(Math.abs(npv)).toBeLessThan(1e-3);
+      // Sanity: positive return (3500 ≥ 3000 invested).
+      expect(r).toBeGreaterThan(0);
+      jest.useRealTimers();
+    });
+
+    it('XIRR = -100% on total loss (NAV = 0, only deposits)', async () => {
+      // Deposited 1000 a year ago, NAV is now 0 → XIRR is the asymptotic
+      // -100%, not the misleading "0" the calculator's no-sign-change
+      // fallback would otherwise produce.
+      jest.useFakeTimers().setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+      mockPrisma.balance.findMany.mockResolvedValue([]);
+      mockPrisma.cashflow.findMany.mockResolvedValue([
+        {
+          type: 'DEPOSIT',
+          currency: 'USD',
+          amount: D(1000),
+          date: new Date('2025-01-01T00:00:00.000Z'),
+        },
+      ]);
+
+      const m = await service.getPortfolioMetrics('portfolio-1');
+      expect(m.nav.toString()).toBe('0');
+      expect(m.xirr.toString()).toBe('-100');
+      jest.useRealTimers();
+    });
+
+    it('XIRR is 0 (not -100%) when NAV = 0 AND no deposits ever happened', async () => {
+      // Fresh empty portfolio → no flows, no NAV → XIRR is undefined → 0.
+      // Confirms the -100% special case requires actual deposits.
+      mockPrisma.balance.findMany.mockResolvedValue([]);
+      mockPrisma.cashflow.findMany.mockResolvedValue([]);
+
+      const m = await service.getPortfolioMetrics('portfolio-1');
+      expect(m.nav.toString()).toBe('0');
+      expect(m.xirr.toString()).toBe('0');
     });
 
     it('throws NotFoundException when the portfolio row does not exist (stale cache / deleted)', async () => {
@@ -642,10 +803,13 @@ describe('PortfolioService', () => {
       //   Closed:  realisedPnl sums: USD 30, HKD 100 (FX 0.13) → 30 + 13 = 43 USD.
       //   Cash balances: USD 500, HKD 200 → 500 + 26 = 526.
       //   PROFIT 10 USD − COST 4 USD → +6.
-      //   DEPOSIT 600 USD, WITHDRAWAL 100 USD → totalInvested 500.
       //   marketExposure = 1200; NAV = 526 + 1200 = 1726.
       //   totalPnl = 250 + 43 + 6 = 299.
-      //   TWRR = (1726 − 500) / 500 × 100 = 245.2.
+      //   XIRR series (pinned "now" = 2026-01-01):
+      //     -600 on 2025-01-01 (deposit), +100 on 2025-07-01 (withdrawal),
+      //     +1726 today. We don't hard-code the rate — we re-solve NPV at
+      //     the returned rate and assert it ≈ 0 (the defining property).
+      jest.useFakeTimers().setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
       mockPrisma.position.findMany.mockResolvedValue([
         makePositionRow({
           id: 'pos-aapl',
@@ -668,10 +832,30 @@ describe('PortfolioService', () => {
         { currency: 'HKD', _sum: { realisedPnl: D(100) } },
       ]);
       mockPrisma.cashflow.findMany.mockResolvedValue([
-        { type: 'PROFIT', currency: 'USD', amount: D(10) },
-        { type: 'COST', currency: 'USD', amount: D(4) },
-        { type: 'DEPOSIT', currency: 'USD', amount: D(600) },
-        { type: 'WITHDRAWAL', currency: 'USD', amount: D(100) },
+        {
+          type: 'PROFIT',
+          currency: 'USD',
+          amount: D(10),
+          date: new Date('2025-06-01T00:00:00.000Z'),
+        },
+        {
+          type: 'COST',
+          currency: 'USD',
+          amount: D(4),
+          date: new Date('2025-06-01T00:00:00.000Z'),
+        },
+        {
+          type: 'DEPOSIT',
+          currency: 'USD',
+          amount: D(600),
+          date: new Date('2025-01-01T00:00:00.000Z'),
+        },
+        {
+          type: 'WITHDRAWAL',
+          currency: 'USD',
+          amount: D(100),
+          date: new Date('2025-07-01T00:00:00.000Z'),
+        },
       ]);
 
       const m = await service.getPortfolioMetrics('portfolio-1');
@@ -679,7 +863,18 @@ describe('PortfolioService', () => {
       expect(m.marketExposure.toString()).toBe('1200');
       expect(m.nav.toString()).toBe('1726');
       expect(m.totalPnl.toString()).toBe('299');
-      expect(m.twrr.toString()).toBe('245.2');
+      // Independently re-solve XIRR NPV at the returned rate; assert ≈ 0.
+      // Canonical form: PV at d_min = Σ Cf_i / (1+r)^((d_i − d_min)/365).
+      const r = parseFloat(m.xirr.toString()) / 100;
+      const dMin = new Date('2025-01-01T00:00:00.000Z').getTime();
+      const t = (iso: string) =>
+        (new Date(iso).getTime() - dMin) / 86400000 / 365;
+      const npv =
+        -600 / Math.pow(1 + r, t('2025-01-01T00:00:00.000Z')) +
+        100 / Math.pow(1 + r, t('2025-07-01T00:00:00.000Z')) +
+        1726 / Math.pow(1 + r, t('2026-01-01T00:00:00.000Z'));
+      expect(Math.abs(npv)).toBeLessThan(1e-3);
+      jest.useRealTimers();
     });
   });
 });

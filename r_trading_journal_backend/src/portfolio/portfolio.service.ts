@@ -14,6 +14,7 @@ import {
   computeRValue,
 } from './calculators/r-calculator';
 import { AssetType, CalcPosition, PortfolioMetrics } from './calculators/types';
+import { calculateXirr, XirrCashflow } from './calculators/xirr-calculator';
 import { DEFAULT_PORTFOLIO_NAME } from './constants';
 
 const DEFAULT_PORTFOLIO_CACHE_MAX = 10_000;
@@ -57,7 +58,7 @@ const requireFxRate = (
  *   - `getClosedPositions(...)` is a pure indexed Postgres query, no calc
  *     layer / FX / Redis.
  *   - `getPortfolioMetrics(portfolioId)` returns NAV / cashBalance /
- *     marketExposure / totalPnl / TWRR. Sources Σ Balance × FX (no
+ *     marketExposure / totalPnl / XIRR. Sources Σ Balance × FX (no
  *     transaction walk) for cashBalance, the same per-position pass for
  *     marketExposure, Σ Position.realisedPnl × FX (DIVIDEND/OTHERS already
  *     baked in by the pnl-calculator) plus PROFIT/COST cashflows × FX for
@@ -175,7 +176,7 @@ export class PortfolioService {
     };
   }
 
-  // ─── portfolio metrics (NAV / cash / exposure / totalPnl / TWRR) ────────────
+  // ─── portfolio metrics (NAV / cash / exposure / totalPnl / XIRR) ────────────
 
   async getPortfolioMetrics(portfolioId: string): Promise<PortfolioMetrics> {
     const state = await this.loadPortfolioState(portfolioId);
@@ -208,7 +209,7 @@ export class PortfolioService {
           deletedAt: null,
           type: { in: ['PROFIT', 'COST', 'DEPOSIT', 'WITHDRAWAL'] },
         },
-        select: { type: true, currency: true, amount: true },
+        select: { type: true, currency: true, amount: true, date: true },
       }),
     ]);
 
@@ -245,7 +246,11 @@ export class PortfolioService {
     );
 
     let profitCostAdjustment = ZERO;
-    let totalInvested = ZERO;
+    // External cashflows for XIRR: deposits = capital in (negative from
+    // investor's POV), withdrawals = capital out (positive). PROFIT/COST are
+    // internal NAV adjustments — already reflected in NAV's growth, so they
+    // are NOT external XIRR flows.
+    const xirrFlows: XirrCashflow[] = [];
     for (const cf of cashflows) {
       const inBase = cf.amount.times(
         requireFxRate(fxRates, cf.currency, baseCurrency),
@@ -255,19 +260,39 @@ export class PortfolioService {
       else if (cf.type === 'COST')
         profitCostAdjustment = profitCostAdjustment.minus(inBase);
       else if (cf.type === 'DEPOSIT')
-        totalInvested = totalInvested.plus(inBase);
+        xirrFlows.push({ amount: inBase.negated(), date: cf.date });
       else if (cf.type === 'WITHDRAWAL')
-        totalInvested = totalInvested.minus(inBase);
+        xirrFlows.push({ amount: inBase, date: cf.date });
     }
 
     const totalPnl = openPnlInBase
       .plus(closedPnlInBase)
       .plus(profitCostAdjustment);
-    const twrr = totalInvested.isZero()
-      ? ZERO
-      : nav.minus(totalInvested).div(totalInvested).times(HUNDRED);
 
-    return { nav, totalPnl, twrr, marketExposure, cashBalance };
+    // Terminal cashflow: current NAV at "now", treated as if liquidated today
+    // (positive sign matches WITHDRAWAL convention). Skip when NAV is zero —
+    // a zero terminal flow doesn't change the root.
+    if (nav.gt(0)) xirrFlows.push({ amount: nav, date: new Date() });
+    const xirrRate = calculateXirr(xirrFlows);
+    let xirr: Decimal;
+    if (xirrRate) {
+      xirr = xirrRate.times(HUNDRED);
+    } else if (
+      nav.lte(0) &&
+      xirrFlows.length > 0 &&
+      xirrFlows.every((f) => f.amount.lt(0))
+    ) {
+      // Total-loss special case: NAV is zero/negative AND every external flow
+      // is a deposit (no withdrawals returned any capital). Mathematically
+      // XIRR = -100% (the rate where the discounted deposits sum to zero is
+      // r → -1). The solver can't reach that asymptote, so surface it
+      // explicitly rather than the misleading "0" fallback.
+      xirr = new Decimal(-100);
+    } else {
+      xirr = ZERO;
+    }
+
+    return { nav, totalPnl, xirr, marketExposure, cashBalance };
   }
 
   // ─── shared loader ──────────────────────────────────────────────────────────

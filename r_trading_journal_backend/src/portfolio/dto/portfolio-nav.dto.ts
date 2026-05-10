@@ -22,11 +22,11 @@ export class PortfolioNavResponseDto {
 
   @ApiProperty({
     description:
-      'Time-Weighted Rate of Return as a percent (e.g. "12.34" means 12.34%).',
+      'XIRR (money-weighted, annualised return) as a percent — same convention as Excel/Google Sheets XIRR multiplied by 100 (e.g. "12.34" means 12.34%). "0" when XIRR is undefined for the current cashflow series (e.g. no deposits yet, all flows on the same date, or NAV is zero).',
     type: String,
     example: '12.34',
   })
-  twrr: string;
+  xirr: string;
 
   @ApiProperty({
     description: 'Sum of open positions’ market value in base currency.',
