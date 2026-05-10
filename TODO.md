@@ -13,17 +13,7 @@ When an item is done, remove it from this file.
 
 ## P2
 
-- **Sortable position list columns**. After the positions endpoint becomes server-aggregated, implement column-header sorting on `/positions`:
-  - Sortable columns: Date, Quantity, Total P&L, % NAV, Size (R).
-  - New first column: **Date** (extracted from the Ticker subtitle, no time component, default sort = `date desc`).
-  - Active column shows `ChevronUp`/`ChevronDown`; inactive sortable headers look like normal text but have a light-gray hover background. No persistent hover icon on inactive columns.
-  - Click on the already-active column toggles direction; click on a different column starts at `desc`.
-  - Nulls (e.g. missing entry date, null `sizeR`) sort to the bottom regardless of direction.
-  - Sort state is shared across the Open/Closed tabs (single source of truth) and is **not** persisted across page loads.
-  - Sort fires a new API call: query params `?sortBy=date|quantity|totalPnl|percentNAV|sizeR&sortDir=asc|desc&status=open|closed|all`. Server sorts the enriched set, then paginates.
-  - Loading: show `PositionListShimmer` while a re-sort request is pending.
-  - Mobile: replace the sort-by-headers UX with a sort icon button in the search row that opens a Popover with the 5 options (radio list) and an asc/desc toggle.
-  - i18n keys under `positions.sort.*` for both `en` and `zh-TW`.
+(none currently)
 
 ## P3
 

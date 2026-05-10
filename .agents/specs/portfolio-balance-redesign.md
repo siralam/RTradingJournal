@@ -1,6 +1,6 @@
 # Portfolio + Balance Redesign — Spec
 
-**Status:** active design, not yet implemented
+**Status:** implemented (2026-05-10) — Steps A–E shipped end-to-end. Tracker: `.agents/temp/portfolio-balance-redesign.md`
 **Author:** discussion between user and Claude (2026-05-03)
 **Supersedes:** `.agents/temp/positions-server-aggregation-refactor.md` (Steps 1–4 of that effort land as foundation; the rest is replaced by Steps A–E here)
 
