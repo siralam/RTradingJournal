@@ -6,11 +6,13 @@ import {
   IsIn,
   IsBoolean,
   IsInt,
+  IsEnum,
   Min,
 } from 'class-validator';
 import { IsDecimalString } from '../../common/validators/is-decimal-string.validator';
 import { ApiProperty } from '@nestjs/swagger';
 import { SUPPORTED_CURRENCIES } from '../../portfolio/constants';
+import { RecurrenceEndType } from '@prisma/client';
 
 export class CreateRecurringFXConversionDto {
   @ApiProperty({
@@ -110,12 +112,11 @@ export class CreateRecurringFXConversionDto {
 
   @ApiProperty({
     description: 'End type for the recurring FX conversion',
-    example: 'NEVER',
-    enum: ['NEVER', 'AFTER_COUNT', 'ON_DATE'],
+    example: RecurrenceEndType.NEVER,
+    enum: RecurrenceEndType,
   })
-  @IsString()
-  @IsIn(['NEVER', 'AFTER_COUNT', 'ON_DATE'])
-  endType: string;
+  @IsEnum(RecurrenceEndType)
+  endType: RecurrenceEndType;
 
   @ApiProperty({
     description: 'Number of occurrences (required if endType is AFTER_COUNT)',

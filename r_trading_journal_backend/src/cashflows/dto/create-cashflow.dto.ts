@@ -4,20 +4,23 @@ import {
   IsArray,
   IsDateString,
   IsIn,
+  IsEnum,
 } from 'class-validator';
 import { IsDecimalString } from '../../common/validators/is-decimal-string.validator';
 import { ApiProperty } from '@nestjs/swagger';
 import { SUPPORTED_CURRENCIES } from '../../portfolio/constants';
+import { CashflowType } from '@prisma/client';
+
+export { CashflowType };
 
 export class CreateCashflowDto {
   @ApiProperty({
     description: 'Type of cashflow',
-    example: 'DEPOSIT',
-    enum: ['DEPOSIT', 'WITHDRAWAL', 'COST', 'PROFIT'],
+    example: CashflowType.DEPOSIT,
+    enum: CashflowType,
   })
-  @IsString()
-  @IsIn(['DEPOSIT', 'WITHDRAWAL', 'COST', 'PROFIT'])
-  type: string;
+  @IsEnum(CashflowType)
+  type: CashflowType;
 
   @ApiProperty({
     description: 'Date of the cashflow',

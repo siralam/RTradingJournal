@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { Position, Prisma, Transaction } from '@prisma/client';
+import { Position, Prisma, Transaction, TransactionType } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { PortfolioService } from '../portfolio/portfolio.service';
 import {
@@ -32,11 +32,21 @@ export class TransactionsService {
   ): Promise<PaginatedTransactionsDto> {
     const portfolioId = await this.portfolio.getDefaultPortfolioId(userId);
 
-    const searchFilter = search
+    // `type` is now a Postgres enum, so substring search no longer applies;
+    // include it in the OR only when the (case-insensitive) search term is
+    // an exact enum value.
+    const txTypes = Object.values(TransactionType) as string[];
+    const upperSearch = search?.toUpperCase();
+    const typeOr: Prisma.TransactionWhereInput[] =
+      upperSearch && txTypes.includes(upperSearch)
+        ? [{ type: upperSearch as TransactionType }]
+        : [];
+
+    const searchFilter: Prisma.TransactionWhereInput = search
       ? {
           OR: [
             { ticker: { contains: search, mode: 'insensitive' as const } },
-            { type: { contains: search, mode: 'insensitive' as const } },
+            ...typeOr,
             { remarks: { contains: search, mode: 'insensitive' as const } },
           ],
         }

@@ -6,23 +6,24 @@ import {
   IsIn,
   IsBoolean,
   IsInt,
+  IsEnum,
   Min,
 } from 'class-validator';
 import { IsDecimalString } from '../../common/validators/is-decimal-string.validator';
 import { ApiProperty } from '@nestjs/swagger';
 import { SUPPORTED_CURRENCIES } from '../../portfolio/constants';
+import { CashflowType, RecurrenceEndType } from '@prisma/client';
 
 export class UpdateRecurringCashflowDto {
   @ApiProperty({
     description: 'Type of cashflow',
-    example: 'DEPOSIT',
-    enum: ['DEPOSIT', 'WITHDRAWAL', 'COST', 'PROFIT'],
+    example: CashflowType.DEPOSIT,
+    enum: CashflowType,
     required: false,
   })
   @IsOptional()
-  @IsString()
-  @IsIn(['DEPOSIT', 'WITHDRAWAL', 'COST', 'PROFIT'])
-  type?: string;
+  @IsEnum(CashflowType)
+  type?: CashflowType;
 
   @ApiProperty({
     description: 'Currency code',
@@ -97,14 +98,13 @@ export class UpdateRecurringCashflowDto {
 
   @ApiProperty({
     description: 'End type for the recurring cashflow',
-    example: 'NEVER',
-    enum: ['NEVER', 'AFTER_COUNT', 'ON_DATE'],
+    example: RecurrenceEndType.NEVER,
+    enum: RecurrenceEndType,
     required: false,
   })
   @IsOptional()
-  @IsString()
-  @IsIn(['NEVER', 'AFTER_COUNT', 'ON_DATE'])
-  endType?: string;
+  @IsEnum(RecurrenceEndType)
+  endType?: RecurrenceEndType;
 
   @ApiProperty({
     description: 'Number of occurrences (required if endType is AFTER_COUNT)',

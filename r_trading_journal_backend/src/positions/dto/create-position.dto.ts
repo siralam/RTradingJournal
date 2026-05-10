@@ -9,11 +9,9 @@ import {
 import { IsDecimalString } from '../../common/validators/is-decimal-string.validator';
 import { ApiProperty } from '@nestjs/swagger';
 import { SUPPORTED_CURRENCIES } from '../../portfolio/constants';
+import { AssetType } from '@prisma/client';
 
-export enum AssetType {
-  STOCK = 'STOCK',
-  CRYPTO = 'CRYPTO',
-}
+export { AssetType };
 
 export class CreatePositionDto {
   @ApiProperty({

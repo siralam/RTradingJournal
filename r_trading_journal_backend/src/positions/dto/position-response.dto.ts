@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { AssetType } from '@prisma/client';
 
 export class PositionResponseDto {
   @ApiProperty({
@@ -21,9 +22,10 @@ export class PositionResponseDto {
 
   @ApiProperty({
     description: 'Type of asset',
-    example: 'STOCK',
+    example: AssetType.STOCK,
+    enum: AssetType,
   })
-  assetType: string;
+  assetType: AssetType;
 
   @ApiProperty({
     description: 'Exchange where the asset is traded',

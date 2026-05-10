@@ -74,7 +74,7 @@ function makeCreateDto(
     base.exchangeId = 'ex-us';
     base.canonicalSymbol = 'AAPL';
   }
-  return { ...base, ...overrides } as CreatePositionDto;
+  return { ...base, ...overrides } as unknown as CreatePositionDto;
 }
 
 function makePositionRecord(overrides: Record<string, unknown> = {}) {

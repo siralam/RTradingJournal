@@ -7,18 +7,9 @@ import {
 } from 'class-validator';
 import { IsDecimalString } from '../../common/validators/is-decimal-string.validator';
 import { ApiProperty } from '@nestjs/swagger';
+import { TransactionType, AssetType } from '@prisma/client';
 
-export enum TransactionType {
-  BUY = 'BUY',
-  SELL = 'SELL',
-  DIVIDEND = 'DIVIDEND',
-  OTHERS = 'OTHERS',
-}
-
-export enum AssetType {
-  STOCK = 'STOCK',
-  CRYPTO = 'CRYPTO',
-}
+export { TransactionType, AssetType };
 
 export class CreateTransactionDto {
   @ApiProperty({

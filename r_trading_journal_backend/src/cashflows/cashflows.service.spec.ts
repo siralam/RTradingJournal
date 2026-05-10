@@ -180,3 +180,51 @@ describe('CashflowsService — reverse-then-apply', () => {
     expect(tx.balance.update).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * Regression coverage for the search filter on `findAll`. After enumising
+ * `Cashflow.type`, substring matching on `type` was no longer possible —
+ * the OR clause now includes a `type` equality filter ONLY when the
+ * search term (case-insensitive) is exactly an enum member.
+ */
+describe('CashflowsService — search filter', () => {
+  let service: CashflowsService;
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    mockPortfolio.getDefaultPortfolioId.mockResolvedValue('portfolio-1');
+    mockPrisma.cashflow.count = jest.fn().mockResolvedValue(0);
+    mockPrisma.cashflow.findMany = jest.fn().mockResolvedValue([]);
+
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        CashflowsService,
+        { provide: PrismaService, useValue: mockPrisma },
+        { provide: PortfolioService, useValue: mockPortfolio },
+      ],
+    }).compile();
+
+    service = module.get<CashflowsService>(CashflowsService);
+  });
+
+  it('matches `type` exactly when search is an enum member (case-insensitive)', async () => {
+    await service.findAll('user-1', 1, 50, 'deposit');
+
+    const calls = mockPrisma.cashflow.findMany.mock.calls as [
+      Prisma.CashflowFindManyArgs,
+    ][];
+    const where = calls[0][0].where!;
+    expect(where.OR).toEqual(expect.arrayContaining([{ type: 'DEPOSIT' }]));
+  });
+
+  it('omits the `type` clause when search is not a full enum value (no substring match)', async () => {
+    await service.findAll('user-1', 1, 50, 'depo');
+
+    const calls = mockPrisma.cashflow.findMany.mock.calls as [
+      Prisma.CashflowFindManyArgs,
+    ][];
+    const orClauses = calls[0][0].where?.OR ?? [];
+    const orArr = Array.isArray(orClauses) ? orClauses : [orClauses];
+    expect(orArr.some((c) => 'type' in c)).toBe(false);
+  });
+});

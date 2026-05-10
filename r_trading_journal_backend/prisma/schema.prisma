@@ -7,6 +7,31 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+enum AssetType {
+  STOCK
+  CRYPTO
+}
+
+enum TransactionType {
+  BUY
+  SELL
+  DIVIDEND
+  OTHERS
+}
+
+enum CashflowType {
+  DEPOSIT
+  WITHDRAWAL
+  COST
+  PROFIT
+}
+
+enum RecurrenceEndType {
+  NEVER
+  AFTER_COUNT
+  ON_DATE
+}
+
 model User {
   id        String   @id @default(uuid())
   email     String   @unique
@@ -69,7 +94,7 @@ model Position {
   id                  String    @id @default(uuid())
   portfolioId         String
   ticker              String
-  assetType           String
+  assetType           AssetType
   exchange            String
   currency            String    @default("USD")
   entryDate           DateTime
@@ -114,9 +139,9 @@ model Transaction {
   id          String    @id @default(uuid())
   portfolioId String
   positionId  String
-  type        String
+  type        TransactionType
   ticker      String
-  assetType   String
+  assetType   AssetType
   date        DateTime
   quantity    Decimal?
   price       Decimal?
@@ -152,7 +177,7 @@ model Tag {
 model Cashflow {
   id                  String    @id @default(uuid())
   portfolioId         String
-  type                String
+  type                CashflowType
   date                DateTime
   currency            String
   amount              Decimal
@@ -172,7 +197,7 @@ model Cashflow {
 model RecurringCashflow {
   id                String    @id @default(uuid())
   portfolioId       String
-  type              String
+  type              CashflowType
   currency          String
   amount            Decimal
   remarks           String?
@@ -180,7 +205,7 @@ model RecurringCashflow {
   frequency         String
   interval          Int
   startDate         DateTime
-  endType           String
+  endType           RecurrenceEndType
   endCount          Int?
   endDate           DateTime?
   isActive          Boolean   @default(true)
@@ -232,7 +257,7 @@ model RecurringFXConversion {
   frequency               String
   interval                Int
   startDate               DateTime
-  endType                 String
+  endType                 RecurrenceEndType
   endCount                Int?
   endDate                 DateTime?
   isActive                Boolean   @default(true)

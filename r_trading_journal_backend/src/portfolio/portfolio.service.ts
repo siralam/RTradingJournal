@@ -13,7 +13,7 @@ import {
   computeRiskInR,
   computeRValue,
 } from './calculators/r-calculator';
-import { AssetType, CalcPosition, PortfolioMetrics } from './calculators/types';
+import { CalcPosition, PortfolioMetrics } from './calculators/types';
 import { calculateXirr, XirrCashflow } from './calculators/xirr-calculator';
 import { DEFAULT_PORTFOLIO_NAME } from './constants';
 
@@ -390,7 +390,7 @@ export class PortfolioService {
 
     const tickerEntries = positions.map((p) => ({
       ticker: p.ticker,
-      assetType: p.assetType as AssetType,
+      assetType: p.assetType,
       ...(p.coinGeckoId ? { coinGeckoId: p.coinGeckoId } : {}),
     }));
     const [currentPrices, fxRates] = await Promise.all([
@@ -456,7 +456,7 @@ export class PortfolioService {
         const pnl = derivePnl(
           {
             ticker: position.ticker,
-            assetType: position.assetType as AssetType,
+            assetType: position.assetType,
             quantity: position.currentQuantity,
             totalCost,
             realisedPnl: position.realisedPnl,
@@ -495,7 +495,7 @@ export class PortfolioService {
         return {
           id: position.id,
           ticker: position.ticker,
-          assetType: position.assetType as AssetType,
+          assetType: position.assetType,
           exchange: position.exchange,
           currency: position.currency,
           entryDate: position.entryDate.toISOString(),

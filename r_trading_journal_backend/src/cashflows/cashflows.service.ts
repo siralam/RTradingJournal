@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { Cashflow, Prisma } from '@prisma/client';
+import { Cashflow, CashflowType, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { PortfolioService } from '../portfolio/portfolio.service';
 import {
@@ -28,10 +28,20 @@ export class CashflowsService {
   ): Promise<PaginatedCashflowsDto> {
     const portfolioId = await this.portfolio.getDefaultPortfolioId(userId);
 
-    const searchFilter = search
+    // `type` is now a Postgres enum, so substring search no longer applies;
+    // include it in the OR only when the (case-insensitive) search term is
+    // an exact enum value.
+    const cashflowTypes = Object.values(CashflowType) as string[];
+    const upperSearch = search?.toUpperCase();
+    const typeOr: Prisma.CashflowWhereInput[] =
+      upperSearch && cashflowTypes.includes(upperSearch)
+        ? [{ type: upperSearch as CashflowType }]
+        : [];
+
+    const searchFilter: Prisma.CashflowWhereInput = search
       ? {
           OR: [
-            { type: { contains: search, mode: 'insensitive' as const } },
+            ...typeOr,
             { currency: { contains: search, mode: 'insensitive' as const } },
             { remarks: { contains: search, mode: 'insensitive' as const } },
           ],

@@ -3,7 +3,6 @@ import {
   applyTransactionToPnl,
   emptyAccumulator,
 } from '../calculators/pnl-calculator';
-import { AssetType } from '../calculators/types';
 import { toCalcTransaction } from '../adapters/prisma-to-calc';
 
 /**
@@ -42,7 +41,7 @@ export async function recomputePositionDenormalized(
 
   const acc = txns.reduce(
     (a, t) => applyTransactionToPnl(a, toCalcTransaction(t)),
-    emptyAccumulator(position.ticker, position.assetType as AssetType),
+    emptyAccumulator(position.ticker, position.assetType),
   );
 
   const isOpen = !acc.quantity.isZero();

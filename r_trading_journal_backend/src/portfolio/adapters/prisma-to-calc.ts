@@ -1,9 +1,5 @@
 import { Transaction } from '@prisma/client';
-import {
-  AssetType,
-  CalcTransaction,
-  TransactionType,
-} from '../calculators/types';
+import { CalcTransaction } from '../calculators/types';
 
 /**
  * Adapter from a Prisma `Transaction` row into the framework-free
@@ -16,9 +12,9 @@ import {
 export function toCalcTransaction(t: Transaction): CalcTransaction {
   return {
     id: t.id,
-    type: t.type as TransactionType,
+    type: t.type,
     ticker: t.ticker,
-    assetType: t.assetType as AssetType,
+    assetType: t.assetType,
     date: t.date.toISOString(),
     quantity: t.quantity,
     price: t.price,

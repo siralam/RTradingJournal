@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { CashflowType } from '@prisma/client';
 
 export class CashflowResponseDto {
   @ApiProperty({
@@ -15,10 +16,10 @@ export class CashflowResponseDto {
 
   @ApiProperty({
     description: 'Type of cashflow',
-    example: 'DEPOSIT',
-    enum: ['DEPOSIT', 'WITHDRAWAL', 'COST', 'PROFIT'],
+    example: CashflowType.DEPOSIT,
+    enum: CashflowType,
   })
-  type: string;
+  type: CashflowType;
 
   @ApiProperty({
     description: 'Date of the cashflow',

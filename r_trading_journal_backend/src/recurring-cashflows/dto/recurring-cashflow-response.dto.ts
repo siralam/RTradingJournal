@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { CashflowType, RecurrenceEndType } from '@prisma/client';
 
 export class RecurringCashflowResponseDto {
   @ApiProperty({
@@ -15,10 +16,10 @@ export class RecurringCashflowResponseDto {
 
   @ApiProperty({
     description: 'Type of cashflow',
-    example: 'DEPOSIT',
-    enum: ['DEPOSIT', 'WITHDRAWAL', 'COST', 'PROFIT'],
+    example: CashflowType.DEPOSIT,
+    enum: CashflowType,
   })
-  type: string;
+  type: CashflowType;
 
   @ApiProperty({
     description: 'Currency code',
@@ -67,10 +68,10 @@ export class RecurringCashflowResponseDto {
 
   @ApiProperty({
     description: 'End type for the recurring cashflow',
-    example: 'NEVER',
-    enum: ['NEVER', 'AFTER_COUNT', 'ON_DATE'],
+    example: RecurrenceEndType.NEVER,
+    enum: RecurrenceEndType,
   })
-  endType: string;
+  endType: RecurrenceEndType;
 
   @ApiProperty({
     description: 'Number of occurrences',
