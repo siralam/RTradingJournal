@@ -1,4 +1,9 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  useQuery,
+  useMutation,
+  useQueryClient,
+  keepPreviousData,
+} from '@tanstack/react-query';
 import { getTags, createTag, updateTag, deleteTag } from '../utils/api';
 import type { Tag } from '../types';
 import { queryKeys } from './queryKeys';
@@ -8,6 +13,7 @@ export function useTags(enabled = true) {
     queryKey: queryKeys.tags.all,
     queryFn: getTags,
     enabled,
+    placeholderData: keepPreviousData,
   });
 }
 

@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import { getPortfolioMetrics } from '../utils/api';
 import { queryKeys } from './queryKeys';
 
@@ -13,5 +13,6 @@ export function usePortfolioMetrics(enabled = true) {
     queryKey: queryKeys.portfolio.metrics,
     queryFn: getPortfolioMetrics,
     enabled,
+    placeholderData: keepPreviousData,
   });
 }

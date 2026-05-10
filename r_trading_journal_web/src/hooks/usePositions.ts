@@ -1,4 +1,9 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  useQuery,
+  useMutation,
+  useQueryClient,
+  keepPreviousData,
+} from '@tanstack/react-query';
 import {
   getOpenPositions,
   getClosedPositions,
@@ -21,6 +26,7 @@ export function useOpenPositions(enabled = true) {
     queryKey: queryKeys.positions.open,
     queryFn: getOpenPositions,
     enabled,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -36,6 +42,7 @@ export function useClosedPositions(
     queryKey: queryKeys.positions.closed(sortBy, sortDir, page, pageSize),
     queryFn: () => getClosedPositions(sortBy, sortDir, page, pageSize),
     enabled,
+    placeholderData: keepPreviousData,
   });
 }
 

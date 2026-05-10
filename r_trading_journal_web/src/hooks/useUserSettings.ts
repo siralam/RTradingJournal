@@ -1,4 +1,9 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  useQuery,
+  useMutation,
+  useQueryClient,
+  keepPreviousData,
+} from '@tanstack/react-query';
 import { getUserSettings, updateUserSettings } from '../utils/api';
 import type { UserSettings } from '../types';
 import { queryKeys } from './queryKeys';
@@ -8,6 +13,7 @@ export function useUserSettings(enabled = true) {
     queryKey: queryKeys.userSettings.all,
     queryFn: getUserSettings,
     enabled,
+    placeholderData: keepPreviousData,
   });
 }
 
