@@ -113,6 +113,11 @@
     "deleteCashflow": "刪除現金流",
     "deleteFXConversion": "刪除外匯兌換"
   },
+  "a11y": {
+    "sortByAscending": "按 {{label}} 排序，目前為遞增",
+    "sortByDescending": "按 {{label}} 排序，目前為遞減",
+    "sortByNone": "按 {{label}} 排序"
+  },
   "dashboard": {
     "title": "投資組合儀表板",
     "description": "全面檢視您的投資績效",

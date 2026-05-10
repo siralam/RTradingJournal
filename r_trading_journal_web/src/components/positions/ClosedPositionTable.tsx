@@ -62,6 +62,22 @@ export function ClosedPositionTable({
     );
   };
 
+  const ariaSortFor = (
+    column: ClosedPositionSortBy,
+  ): 'ascending' | 'descending' | 'none' => {
+    if (column !== sortBy) return 'none';
+    return sortDir === 'asc' ? 'ascending' : 'descending';
+  };
+
+  const sortLabelFor = (column: ClosedPositionSortBy, label: string) => {
+    const state = ariaSortFor(column);
+    if (state === 'ascending')
+      return t('a11y.sortByAscending', { label });
+    if (state === 'descending')
+      return t('a11y.sortByDescending', { label });
+    return t('a11y.sortByNone', { label });
+  };
+
   const renderSortableHeader = (
     column: ClosedPositionSortBy,
     label: string,
@@ -70,6 +86,7 @@ export function ClosedPositionTable({
     <button
       type="button"
       onClick={() => onSortChange(column)}
+      aria-label={sortLabelFor(column, label)}
       className={`inline-flex items-center gap-1 hover:text-foreground transition-colors ${
         align === 'right' ? 'justify-end w-full' : ''
       }`}
@@ -93,16 +110,19 @@ export function ClosedPositionTable({
               />
             </TableHead>
             <TableHead>{t('positions.ticker')}</TableHead>
-            <TableHead>
+            <TableHead aria-sort={ariaSortFor('entryDate')}>
               {renderSortableHeader('entryDate', t('positions.entryDate'))}
             </TableHead>
-            <TableHead>
+            <TableHead aria-sort={ariaSortFor('lastTransactionDate')}>
               {renderSortableHeader(
                 'lastTransactionDate',
                 t('positions.lastTransactionDate'),
               )}
             </TableHead>
-            <TableHead className="text-right w-[140px]">
+            <TableHead
+              aria-sort={ariaSortFor('realisedPnl')}
+              className="text-right w-[140px]"
+            >
               {renderSortableHeader(
                 'realisedPnl',
                 t('positions.realisedPnl'),

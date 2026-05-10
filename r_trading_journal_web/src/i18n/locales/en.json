@@ -113,6 +113,11 @@
     "deleteCashflow": "Delete Cashflow",
     "deleteFXConversion": "Delete FX Conversion"
   },
+  "a11y": {
+    "sortByAscending": "Sort by {{label}}, currently ascending",
+    "sortByDescending": "Sort by {{label}}, currently descending",
+    "sortByNone": "Sort by {{label}}"
+  },
   "dashboard": {
     "title": "Portfolio Dashboard",
     "description": "Comprehensive view of your investment performance",
