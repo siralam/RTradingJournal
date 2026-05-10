@@ -19,8 +19,6 @@ When an item is done, remove it from this file.
 
 ### Medium / large
 
-- **Transaction.currency snapshot column — guard option**. Today `Transaction` has no `currency` field; the position-currency Balance row that the txn debits/credits is inferred from `position.currency` at write time. `UpdatePositionDto` doesn't expose `currency` so this is safe today, but the schema invites silent Balance corruption if `Position.currency` ever becomes mutable. Cheapest defence: add an explicit guard on Position update that throws if any code path tries to mutate `currency`. (The denormalize-onto-Transaction alternative is over-defence given the current write surface.)
-
 - **Backend search support on `/positions/closed`**. Today the closed-tab search input filters only the current page (the backend endpoint accepts only `sortBy / sortDir / page / pageSize`). UI shows a "(searching current page only)" disclaimer as a stop-gap. Add `?search=` to `getClosedPositions` (case-insensitive ticker / assetType / remarks match), then drop the disclaimer from the frontend.
 
 - **Prisma enum for recurring `frequency` column** (`RecurringCashflow.frequency`, `RecurringFXConversion.frequency`). The 2026-05-10 enum migration converted `type` and `endType` on these tables but left `frequency` as a free-form `String` validated only by `@IsIn(['DAILY','WEEKLY','MONTHLY','YEARLY'])` in the create DTOs. Same risk profile as the original enum TODO: any non-API write path can silently insert a wrong-cased or invalid value, and it is now inconsistent with `endType` on the very same model. Cost: a one-time Postgres column-type migration per column plus the matching DTO/Swagger updates.
