@@ -697,6 +697,10 @@ export function PositionList({
                         key={position.id}
                         position={position}
                         tags={tags}
+                        isSelected={selectedIds.has(position.id)}
+                        onToggleSelect={(checked) =>
+                          handleToggleSelect(position.id, checked)
+                        }
                         onView={() => handleViewClosed(position)}
                         onAddTransaction={() =>
                           handleAddTransaction(position.ticker)

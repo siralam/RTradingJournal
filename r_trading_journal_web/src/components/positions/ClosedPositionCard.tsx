@@ -5,12 +5,15 @@ import { ClosedPosition, Tag } from '../../types';
 import { Card, CardContent } from '../ui/card';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
+import { Checkbox } from '../ui/checkbox';
 import { formatNumberClean } from '../../utils/calculations';
 import { TagDisplay } from '../TagDisplay';
 
 interface ClosedPositionCardProps {
   position: ClosedPosition;
   tags: Tag[];
+  isSelected: boolean;
+  onToggleSelect: (checked: boolean) => void;
   onView: () => void;
   onAddTransaction: () => void;
 }
@@ -18,6 +21,8 @@ interface ClosedPositionCardProps {
 export const ClosedPositionCard = memo(function ClosedPositionCard({
   position,
   tags,
+  isSelected,
+  onToggleSelect,
   onView,
   onAddTransaction,
 }: ClosedPositionCardProps) {
@@ -31,12 +36,21 @@ export const ClosedPositionCard = memo(function ClosedPositionCard({
 
   return (
     <Card
-      className="hover:shadow-md transition-shadow cursor-pointer active:scale-[0.99]"
+      className={`hover:shadow-md transition-shadow cursor-pointer active:scale-[0.99] ${
+        isSelected ? 'ring-2 ring-primary' : ''
+      }`}
       onClick={onView}
     >
       <CardContent className="p-4">
-        <div className="flex justify-between items-start mb-3">
-          <div>
+        <div className="flex justify-between items-start mb-3 gap-2">
+          <div className="pt-0.5" onClick={(e) => e.stopPropagation()}>
+            <Checkbox
+              checked={isSelected}
+              onCheckedChange={(checked) => onToggleSelect(!!checked)}
+              aria-label={position.ticker}
+            />
+          </div>
+          <div className="flex-1">
             <div className="flex items-center gap-2">
               <span className="font-semibold text-lg">{position.ticker}</span>
               <Badge variant="outline" className="text-xs">
