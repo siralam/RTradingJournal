@@ -9,18 +9,14 @@ import {
   Query,
   UseGuards,
   Request,
-  ParseIntPipe,
-  DefaultValuePipe,
   HttpCode,
   HttpStatus,
-  BadRequestException,
 } from '@nestjs/common';
 import {
   ApiTags,
   ApiOperation,
   ApiResponse,
   ApiBearerAuth,
-  ApiQuery,
 } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import type { AuthenticatedRequest } from '../common/types/authenticated-request';
@@ -28,7 +24,6 @@ import { PositionsService } from './positions.service';
 import { PortfolioService } from '../portfolio/portfolio.service';
 import { toEnrichedPositionDto } from '../portfolio/adapters/calc-to-dto';
 import { toClosedPositionDto } from '../portfolio/adapters/position-to-closed-dto';
-import { MAX_CLOSED_POSITION_PAGE_SIZE } from '../common/pagination.constants';
 import {
   CreatePositionDto,
   UpdatePositionDto,
@@ -36,10 +31,7 @@ import {
   PositionResponseDto,
   OpenPositionResponseDto,
   PaginatedClosedPositionsDto,
-  CLOSED_POSITION_SORT_BY,
-  CLOSED_POSITION_SORT_DIR,
-  ClosedPositionSortBy,
-  ClosedPositionSortDir,
+  ClosedPositionsQueryDto,
 } from './dto';
 
 @ApiTags('positions')
@@ -80,20 +72,6 @@ export class PositionsController {
     description:
       'Pure indexed Postgres query against denormalized columns. Sortable by entryDate, lastTransactionDate, or realisedPnl.',
   })
-  @ApiQuery({
-    name: 'sortBy',
-    required: false,
-    enum: CLOSED_POSITION_SORT_BY,
-    description: 'Sort column (default: lastTransactionDate)',
-  })
-  @ApiQuery({
-    name: 'sortDir',
-    required: false,
-    enum: CLOSED_POSITION_SORT_DIR,
-    description: 'Sort direction (default: desc)',
-  })
-  @ApiQuery({ name: 'page', required: false, type: Number, example: 1 })
-  @ApiQuery({ name: 'pageSize', required: false, type: Number, example: 50 })
   @ApiResponse({
     status: 200,
     description: 'Closed positions retrieved successfully',
@@ -101,38 +79,17 @@ export class PositionsController {
   })
   async findClosed(
     @Request() req: AuthenticatedRequest,
-    @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number,
-    @Query('pageSize', new DefaultValuePipe(50), ParseIntPipe) pageSize: number,
-    @Query('sortBy', new DefaultValuePipe('lastTransactionDate'))
-    sortBy: string,
-    @Query('sortDir', new DefaultValuePipe('desc')) sortDir: string,
+    @Query() query: ClosedPositionsQueryDto,
   ): Promise<PaginatedClosedPositionsDto> {
-    if (!CLOSED_POSITION_SORT_BY.includes(sortBy as ClosedPositionSortBy)) {
-      throw new BadRequestException(
-        `Invalid sortBy. Allowed: ${CLOSED_POSITION_SORT_BY.join(', ')}`,
-      );
-    }
-    if (!CLOSED_POSITION_SORT_DIR.includes(sortDir as ClosedPositionSortDir)) {
-      throw new BadRequestException(
-        `Invalid sortDir. Allowed: ${CLOSED_POSITION_SORT_DIR.join(', ')}`,
-      );
-    }
-    // Cap pageSize so a malicious / buggy client can't OOM the JSON
-    // serializer with `?pageSize=10000`.
-    if (pageSize < 1 || pageSize > MAX_CLOSED_POSITION_PAGE_SIZE) {
-      throw new BadRequestException(
-        `pageSize must be between 1 and ${MAX_CLOSED_POSITION_PAGE_SIZE}`,
-      );
-    }
     const portfolioId = await this.portfolioService.getDefaultPortfolioId(
       req.user.id,
     );
     const result = await this.portfolioService.getClosedPositions(
       portfolioId,
-      sortBy as ClosedPositionSortBy,
-      sortDir as ClosedPositionSortDir,
-      page,
-      pageSize,
+      query.sortBy,
+      query.sortDir,
+      query.page,
+      query.pageSize,
     );
     return {
       data: result.positions.map(toClosedPositionDto),
