@@ -17,8 +17,6 @@ When an item is done, remove it from this file.
 
 ## P3
 
-- **Strict per-currency FX missing detection**. `PortfolioService.fxRateOf` silently falls back to `1.0` when a currency is missing from the FX response. Outright FX failure already throws `FX_RATES_UNAVAILABLE`, but a partially-incomplete map (e.g. base USD, response missing JPY) silently treats JPY-denominated positions as if 1 JPY = 1 USD. Switch to log-and-warn per missing currency, or fail loud with a per-currency error code, when the FX provider's incomplete-response behaviour is better understood.
-
 - **TWRR is misnamed**. The formula `(NAV − totalInvested) / totalInvested × 100` is "total return on invested cash", not Time-Weighted Rate of Return (which requires sub-period geometric linking around each cashflow). Either rename the response field to `totalReturnPct` (cleanest, but breaks the API contract — coordinate with frontend) or implement a proper TWRR. Pre-existing; flagged so the next dashboard / Historical-P&L feature can decide.
 
 - **Use `class-validator` + global `ValidationPipe` for query-param validation**. `GET /positions/closed` currently does an inline `if (!CLOSED_POSITION_SORT_BY.includes(...)) throw` check. Cleaner to define a `ClosedPositionsQueryDto` with `@IsIn(CLOSED_POSITION_SORT_BY)` etc. so the global ValidationPipe handles it consistently with the rest of the codebase. Cosmetic but worth doing when other sortable list endpoints land.
