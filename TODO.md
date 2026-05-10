@@ -19,8 +19,6 @@ When an item is done, remove it from this file.
 
 ### Medium / large
 
-- **Backend search support on `/positions/closed`**. Today the closed-tab search input filters only the current page (the backend endpoint accepts only `sortBy / sortDir / page / pageSize`). UI shows a "(searching current page only)" disclaimer as a stop-gap. Add `?search=` to `getClosedPositions` (case-insensitive ticker / assetType / remarks match), then drop the disclaimer from the frontend.
-
 - **Prisma enum for recurring `frequency` column** (`RecurringCashflow.frequency`, `RecurringFXConversion.frequency`). The 2026-05-10 enum migration converted `type` and `endType` on these tables but left `frequency` as a free-form `String` validated only by `@IsIn(['DAILY','WEEKLY','MONTHLY','YEARLY'])` in the create DTOs. Same risk profile as the original enum TODO: any non-API write path can silently insert a wrong-cased or invalid value, and it is now inconsistent with `endType` on the very same model. Cost: a one-time Postgres column-type migration per column plus the matching DTO/Swagger updates.
 
 - **Provider-agnostic crypto symbol resolution**. Today `Position.coinGeckoId` is required for CRYPTO and bakes the provider name (CoinGecko) into both the schema and the API. Mirror what was done for stocks (canonical symbol resolved by the provider class, not by the Position): introduce a provider-agnostic `cryptoCanonicalSymbol` (or rename `coinGeckoId` to a neutral name) and have `CryptoRefreshService`/`CoinGeckoProvider` own the translation. Migration path: add the new column, dual-write for one release, then drop `coinGeckoId`. Touch CreatePositionDto + service validation accordingly.
