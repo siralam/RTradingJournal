@@ -18,8 +18,31 @@ import { DEFAULT_PORTFOLIO_NAME } from './constants';
 
 const DEFAULT_PORTFOLIO_CACHE_MAX = 10_000;
 
-const fxRateOf = (rates: Record<string, number>, currency: string): Decimal =>
-  new Decimal(rates[currency] ?? 1);
+/**
+ * Resolve `currency`'s FX rate against `baseCurrency` from the provider map.
+ *
+ * Strict per-currency: when `currency` is non-base AND missing from `rates`,
+ * we throw `FX_RATES_UNAVAILABLE` rather than silently treating it as 1.0.
+ * A partially-incomplete provider response (e.g. base USD, response missing
+ * JPY) would otherwise misreport JPY-denominated NAV / P&L as if 1 JPY = 1
+ * USD. The frontend already handles this error code (banner + `--`
+ * placeholders) so failing loud is the correct behaviour.
+ */
+const requireFxRate = (
+  rates: Record<string, number>,
+  currency: string,
+  baseCurrency: string,
+): Decimal => {
+  if (currency === baseCurrency) return new Decimal(1);
+  const rate = rates[currency];
+  if (rate === undefined) {
+    throw new ServiceUnavailableException({
+      errorCode: 'FX_RATES_UNAVAILABLE',
+      message: `FX rate for ${currency} (against base ${baseCurrency}) is unavailable. Portfolio metrics cannot be computed accurately. Please retry shortly.`,
+    });
+  }
+  return new Decimal(rate);
+};
 
 /**
  * PortfolioService — read-path orchestration for the Portfolio + Balance
@@ -207,19 +230,26 @@ export class PortfolioService {
     const closedPnlInBase = closedSums.reduce(
       (sum, row) =>
         sum.plus(
-          (row._sum.realisedPnl ?? ZERO).times(fxRateOf(fxRates, row.currency)),
+          (row._sum.realisedPnl ?? ZERO).times(
+            requireFxRate(fxRates, row.currency, baseCurrency),
+          ),
         ),
       ZERO,
     );
     const openPnlInBase = openPositions.reduce(
-      (sum, p) => sum.plus(p.totalPnl.times(fxRateOf(fxRates, p.currency))),
+      (sum, p) =>
+        sum.plus(
+          p.totalPnl.times(requireFxRate(fxRates, p.currency, baseCurrency)),
+        ),
       ZERO,
     );
 
     let profitCostAdjustment = ZERO;
     let totalInvested = ZERO;
     for (const cf of cashflows) {
-      const inBase = cf.amount.times(fxRateOf(fxRates, cf.currency));
+      const inBase = cf.amount.times(
+        requireFxRate(fxRates, cf.currency, baseCurrency),
+      );
       if (cf.type === 'PROFIT')
         profitCostAdjustment = profitCostAdjustment.plus(inBase);
       else if (cf.type === 'COST')
@@ -343,7 +373,7 @@ export class PortfolioService {
       marketValueInBase: Decimal;
     };
     const partials: PositionPartial[] = positions.map((position) => {
-      const fxRate = fxRateOf(fxRates, position.currency);
+      const fxRate = requireFxRate(fxRates, position.currency, baseCurrency);
       const rawPrice = currentPrices[position.ticker];
       const currentPrice =
         rawPrice !== undefined ? new Decimal(rawPrice) : null;
@@ -361,7 +391,10 @@ export class PortfolioService {
     });
 
     const cashBalance = balances.reduce(
-      (sum, b) => sum.plus(b.amount.times(fxRateOf(fxRates, b.currency))),
+      (sum, b) =>
+        sum.plus(
+          b.amount.times(requireFxRate(fxRates, b.currency, baseCurrency)),
+        ),
       ZERO,
     );
     const marketExposure = partials.reduce(
@@ -465,8 +498,9 @@ export class PortfolioService {
     };
   }
 
-  // ─── FX rate fetch (fail loud on full failure; per-currency missing rate
-  //     is silently treated as 1.0 — see TODO.md "strict per-currency FX") ──
+  // ─── FX rate fetch (fail loud on full failure; `requireFxRate` above also
+  //     fails loud per-currency when a non-base currency is missing from the
+  //     provider response). ─────────────────────────────────────────────────
 
   private async fetchFXRates(baseCurrency: string) {
     try {

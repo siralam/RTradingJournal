@@ -274,6 +274,21 @@ describe('PortfolioService', () => {
       );
     });
 
+    it('throws ServiceUnavailableException with FX_RATES_UNAVAILABLE when a non-base currency is missing from the FX response', async () => {
+      // Provider returns base USD but omits JPY — without the strict check,
+      // JPY positions would silently be valued as if 1 JPY = 1 USD.
+      mockMarketData.getFXRates.mockResolvedValue({
+        rates: { USD: 1, HKD: 0.13 },
+      });
+      mockPrisma.position.findMany.mockResolvedValue([
+        makePositionRow({ id: 'pos-jp', currency: 'JPY' }),
+      ]);
+
+      await expect(service.getOpenPositions('portfolio-1')).rejects.toThrow(
+        ServiceUnavailableException,
+      );
+    });
+
     it('skips FX fetch when only the base currency is in play (single-currency users unaffected by FX outages)', async () => {
       mockPrisma.position.findMany.mockResolvedValue([
         makePositionRow({
