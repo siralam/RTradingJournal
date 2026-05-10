@@ -300,7 +300,7 @@ describe('parsePortfolioMetrics', () => {
   const baseWireMetrics: WirePortfolioMetrics = {
     nav: '125430.50',
     totalPnl: '12345.67',
-    twrr: '12.34',
+    xirr: '12.34',
     marketExposure: '95430.50',
     cashBalance: '30000.00',
   };
@@ -309,7 +309,7 @@ describe('parsePortfolioMetrics', () => {
     const m = parsePortfolioMetrics(baseWireMetrics);
     expect(m.nav.toFixed()).toBe('125430.5');
     expect(m.totalPnl.toFixed()).toBe('12345.67');
-    expect(m.twrr.toFixed()).toBe('12.34');
+    expect(m.xirr.toFixed()).toBe('12.34');
     expect(m.marketExposure.toFixed()).toBe('95430.5');
     expect(m.cashBalance.toFixed()).toBe('30000');
   });
@@ -318,7 +318,7 @@ describe('parsePortfolioMetrics', () => {
     const m = parsePortfolioMetrics({
       nav: '0',
       totalPnl: '',
-      twrr: '0',
+      xirr: '0',
       marketExposure: '0',
       cashBalance: '0',
     } as WirePortfolioMetrics);

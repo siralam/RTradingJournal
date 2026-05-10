@@ -84,7 +84,7 @@ export function Dashboard({
     { date: '2024-11', portfolio: 2.5, benchmark: 1.8 },
     { date: '2024-12', portfolio: 5.2, benchmark: 3.5 },
     { date: '2025-01', portfolio: 7.8, benchmark: 5.2 },
-    { date: '2025-02', portfolio: metrics.twrr.toNumber(), benchmark: 6.8 },
+    { date: '2025-02', portfolio: metrics.xirr.toNumber(), benchmark: 6.8 },
   ];
 
   // Calculate exposure by tag (using base-currency values for correct cross-currency aggregation)
@@ -238,9 +238,9 @@ export function Dashboard({
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
             <CardTitle className="text-xs md:text-sm text-gray-600">
-              {t('dashboard.twrr')}
+              {t('dashboard.xirr')}
             </CardTitle>
-            {metrics.twrr.gte(0) ? (
+            {metrics.xirr.gte(0) ? (
               <TrendingUp className="w-3 h-3 md:w-4 md:h-4 text-green-600" />
             ) : (
               <TrendingDown className="w-3 h-3 md:w-4 md:h-4 text-red-600" />
@@ -248,9 +248,9 @@ export function Dashboard({
           </CardHeader>
           <CardContent>
             <div
-              className={`text-base md:text-2xl ${metrics.twrr.gte(0) ? 'text-green-600' : 'text-red-600'}`}
+              className={`text-base md:text-2xl ${metrics.xirr.gte(0) ? 'text-green-600' : 'text-red-600'}`}
             >
-              {fxRatesMissing ? '--' : formatPercent(metrics.twrr)}
+              {fxRatesMissing ? '--' : formatPercent(metrics.xirr)}
             </div>
             <p className="text-xs text-gray-500 mt-0.5 md:mt-1 hidden sm:block">
               {t('dashboard.returnRate')}

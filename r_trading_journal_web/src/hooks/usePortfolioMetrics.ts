@@ -4,7 +4,7 @@ import { queryKeys } from './queryKeys';
 
 /**
  * Server-aggregated portfolio metrics (NAV / cashBalance / marketExposure /
- * totalPnl / TWRR), all in the user's base currency.
+ * totalPnl / XIRR), all in the user's base currency.
  *
  * Replaces the legacy client-side `calculatePortfolioMetrics` pipeline.
  */

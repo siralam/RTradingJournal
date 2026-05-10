@@ -196,7 +196,7 @@ export interface PositionMetadata {
 export interface PortfolioMetrics {
   nav: Decimal;
   totalPnl: Decimal;
-  twrr: Decimal;
+  xirr: Decimal;
   marketExposure: Decimal;
   cashBalance: Decimal;
 }

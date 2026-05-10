@@ -207,7 +207,7 @@ function useAddDialogTrigger() {
 const EMPTY_METRICS: PortfolioMetrics = {
   nav: ZERO,
   totalPnl: ZERO,
-  twrr: ZERO,
+  xirr: ZERO,
   marketExposure: ZERO,
   cashBalance: ZERO,
 };

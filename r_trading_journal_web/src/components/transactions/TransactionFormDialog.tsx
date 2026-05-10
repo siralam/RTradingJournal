@@ -168,7 +168,10 @@ export function TransactionFormDialog({
         throw new Error('Selected position not found');
       }
 
-      const transactionData: Parameters<typeof addMutation.mutateAsync>[0] = {
+      type CreateData = Parameters<typeof addMutation.mutateAsync>[0];
+      const transactionData: Omit<CreateData, 'positionId'> & {
+        positionId?: string;
+      } = {
         type,
         ticker,
         assetType,
@@ -180,13 +183,10 @@ export function TransactionFormDialog({
         price: ZERO,
         amount: ZERO,
       };
-      // Only include positionId on create. The backend's
-      // UpdateTransactionDto explicitly omits it (txns can't move
-      // between positions); sending it would 400 under
+      // positionId is only sent on create (spread into the addMutation
+      // call below). UpdateTransactionDto explicitly omits it — txns can't
+      // move between positions — so including it on update would 400 under
       // `forbidNonWhitelisted: true`.
-      if (!editingTransaction) {
-        transactionData.positionId = positionId;
-      }
 
       if (type === 'BUY' || type === 'SELL') {
         transactionData.quantity = quantity!;
@@ -201,7 +201,7 @@ export function TransactionFormDialog({
           data: transactionData,
         });
       } else {
-        await addMutation.mutateAsync(transactionData);
+        await addMutation.mutateAsync({ ...transactionData, positionId });
         onAddSuccess?.();
       }
 

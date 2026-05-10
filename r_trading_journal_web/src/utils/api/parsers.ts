@@ -115,7 +115,7 @@ export const parsePortfolioMetrics = (
 ): PortfolioMetrics => ({
   nav: parseDecimalOrZero(w.nav),
   totalPnl: parseDecimalOrZero(w.totalPnl),
-  twrr: parseDecimalOrZero(w.twrr),
+  xirr: parseDecimalOrZero(w.xirr),
   marketExposure: parseDecimalOrZero(w.marketExposure),
   cashBalance: parseDecimalOrZero(w.cashBalance),
 });
