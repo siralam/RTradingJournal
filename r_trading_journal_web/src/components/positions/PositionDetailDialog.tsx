@@ -6,6 +6,7 @@ import { Button } from '../ui/button';
 import { Separator } from '../ui/separator';
 import { TagDisplay } from '../TagDisplay';
 import { formatNumberClean } from '../../utils/calculations';
+import { formatDecimal } from '../../utils/decimal';
 import {
   Pencil,
   Trash2,
@@ -159,7 +160,11 @@ export function PositionDetailDialog({
             />
             <MetricItem
               label={t('positions.percentNAV')}
-              value={`${formatNumberClean(position.percentOfNav, 2)}%`}
+              value={`${formatDecimal(position.percentOfNav, {
+                minDp: 2,
+                maxDp: 2,
+                grouping: false,
+              })}%`}
             />
           </div>
         </div>

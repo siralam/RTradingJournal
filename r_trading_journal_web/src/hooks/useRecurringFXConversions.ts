@@ -71,6 +71,7 @@ export function useRegenerateRecurringFXConversions() {
       queryClient.invalidateQueries({
         queryKey: ['fxConversions', 'paginated'],
       });
+      queryClient.invalidateQueries({ queryKey: queryKeys.portfolio.metrics });
     },
   });
 }

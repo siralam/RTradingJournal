@@ -28,6 +28,9 @@ export function useAddRecurringCashflow() {
       if (variables?.backfillFromStartDate) {
         queryClient.invalidateQueries({ queryKey: queryKeys.cashflows.all });
         queryClient.invalidateQueries({ queryKey: ['cashflows', 'paginated'] });
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.portfolio.metrics,
+        });
       }
     },
   });
@@ -73,6 +76,7 @@ export function useRegenerateRecurringCashflows() {
       });
       queryClient.invalidateQueries({ queryKey: queryKeys.cashflows.all });
       queryClient.invalidateQueries({ queryKey: ['cashflows', 'paginated'] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.portfolio.metrics });
     },
   });
 }

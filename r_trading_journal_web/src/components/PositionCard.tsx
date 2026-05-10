@@ -6,6 +6,7 @@ import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import { TrendingUp, TrendingDown, ArrowLeftRight } from 'lucide-react';
 import { formatNumberClean, formatPriceCompact } from '../utils/calculations';
+import { formatDecimal } from '../utils/decimal';
 import { TagDisplay } from './TagDisplay';
 
 interface PositionCardProps {
@@ -61,7 +62,11 @@ export const PositionCard = memo(function PositionCard({
                 {formatNumberClean(position.totalPnl)}
               </div>
               <div className="text-xs text-muted-foreground">
-                {formatNumberClean(position.percentOfNav, 2)}
+                {formatDecimal(position.percentOfNav, {
+                  minDp: 2,
+                  maxDp: 2,
+                  grouping: false,
+                })}
                 {t('common.percentOfNav')}
               </div>
             </div>

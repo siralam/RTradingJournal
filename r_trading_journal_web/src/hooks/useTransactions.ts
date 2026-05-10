@@ -41,6 +41,11 @@ export function useAddTransaction() {
       queryClient.invalidateQueries({
         queryKey: ['transactions', 'paginated'],
       });
+      // A txn mutation changes position quantity / avgEntry / realisedPnl,
+      // and therefore NAV / cashBalance / totalPnl. Invalidate the
+      // server-aggregated reads so the dashboard + positions tabs refresh.
+      queryClient.invalidateQueries({ queryKey: queryKeys.positions.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.portfolio.metrics });
       queryClient.invalidateQueries({ queryKey: queryKeys.batchPrices.all });
     },
   });
@@ -56,6 +61,11 @@ export function useUpdateTransaction() {
       queryClient.invalidateQueries({
         queryKey: ['transactions', 'paginated'],
       });
+      // A txn mutation changes position quantity / avgEntry / realisedPnl,
+      // and therefore NAV / cashBalance / totalPnl. Invalidate the
+      // server-aggregated reads so the dashboard + positions tabs refresh.
+      queryClient.invalidateQueries({ queryKey: queryKeys.positions.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.portfolio.metrics });
       queryClient.invalidateQueries({ queryKey: queryKeys.batchPrices.all });
     },
   });
@@ -70,6 +80,11 @@ export function useDeleteTransaction() {
       queryClient.invalidateQueries({
         queryKey: ['transactions', 'paginated'],
       });
+      // A txn mutation changes position quantity / avgEntry / realisedPnl,
+      // and therefore NAV / cashBalance / totalPnl. Invalidate the
+      // server-aggregated reads so the dashboard + positions tabs refresh.
+      queryClient.invalidateQueries({ queryKey: queryKeys.positions.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.portfolio.metrics });
       queryClient.invalidateQueries({ queryKey: queryKeys.batchPrices.all });
     },
   });
@@ -84,6 +99,11 @@ export function useBulkDeleteTransactions() {
       queryClient.invalidateQueries({
         queryKey: ['transactions', 'paginated'],
       });
+      // A txn mutation changes position quantity / avgEntry / realisedPnl,
+      // and therefore NAV / cashBalance / totalPnl. Invalidate the
+      // server-aggregated reads so the dashboard + positions tabs refresh.
+      queryClient.invalidateQueries({ queryKey: queryKeys.positions.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.portfolio.metrics });
       queryClient.invalidateQueries({ queryKey: queryKeys.batchPrices.all });
     },
   });

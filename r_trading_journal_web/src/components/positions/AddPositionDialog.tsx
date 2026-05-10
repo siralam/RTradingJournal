@@ -17,7 +17,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../ui/select';
-import { CurrencySelect } from '../ui/currency-select';
+import { CurrencySelect, CURRENCY_CODES } from '../ui/currency-select';
 import {
   Dialog,
   DialogContent,
@@ -207,6 +207,24 @@ export function AddPositionDialog({
     if (assetType === 'STOCK' && !selectedMatch) {
       dialog.error(
         t('positions.selectExchangeRequired'),
+        t('positions.validationError'),
+      );
+      return;
+    }
+    // For STOCKs, currency is locked to the matched exchange's currency.
+    // If that currency isn't in our supported list, the position cannot be
+    // created (backend would reject with @IsIn(SUPPORTED_CURRENCIES)).
+    if (
+      assetType === 'STOCK' &&
+      selectedMatch &&
+      !(CURRENCY_CODES as readonly string[]).includes(
+        positionCurrency.toUpperCase(),
+      )
+    ) {
+      dialog.error(
+        t('positions.unsupportedExchangeCurrency', {
+          currency: positionCurrency,
+        }),
         t('positions.validationError'),
       );
       return;
@@ -450,12 +468,17 @@ export function AddPositionDialog({
                   id="positionCurrency"
                   value={positionCurrency}
                   onValueChange={setPositionCurrency}
-                  disabled={assetType === 'CRYPTO'}
+                  disabled={
+                    assetType === 'CRYPTO' ||
+                    (assetType === 'STOCK' && !!selectedMatch)
+                  }
                 />
                 <p className="text-xs text-gray-500">
                   {assetType === 'CRYPTO'
                     ? t('positions.cryptoCurrencyNote')
-                    : t('positions.currencyNote')}
+                    : assetType === 'STOCK' && selectedMatch
+                      ? t('positions.currencyLockedFromExchange')
+                      : t('positions.currencyNote')}
                 </p>
               </div>
 

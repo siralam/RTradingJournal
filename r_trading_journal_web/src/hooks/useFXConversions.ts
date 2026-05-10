@@ -40,6 +40,9 @@ export function useAddFXConversion() {
       queryClient.invalidateQueries({
         queryKey: ['fxConversions', 'paginated'],
       });
+      // FX conversions move balances across currencies → NAV in base
+      // currency may shift even though no individual amount changed.
+      queryClient.invalidateQueries({ queryKey: queryKeys.portfolio.metrics });
     },
   });
 }
@@ -54,6 +57,9 @@ export function useUpdateFXConversion() {
       queryClient.invalidateQueries({
         queryKey: ['fxConversions', 'paginated'],
       });
+      // FX conversions move balances across currencies → NAV in base
+      // currency may shift even though no individual amount changed.
+      queryClient.invalidateQueries({ queryKey: queryKeys.portfolio.metrics });
     },
   });
 }
@@ -67,6 +73,9 @@ export function useDeleteFXConversion() {
       queryClient.invalidateQueries({
         queryKey: ['fxConversions', 'paginated'],
       });
+      // FX conversions move balances across currencies → NAV in base
+      // currency may shift even though no individual amount changed.
+      queryClient.invalidateQueries({ queryKey: queryKeys.portfolio.metrics });
     },
   });
 }
@@ -80,6 +89,9 @@ export function useBulkDeleteFXConversions() {
       queryClient.invalidateQueries({
         queryKey: ['fxConversions', 'paginated'],
       });
+      // FX conversions move balances across currencies → NAV in base
+      // currency may shift even though no individual amount changed.
+      queryClient.invalidateQueries({ queryKey: queryKeys.portfolio.metrics });
     },
   });
 }

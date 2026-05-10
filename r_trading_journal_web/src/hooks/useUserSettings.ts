@@ -17,6 +17,11 @@ export function useUpdateUserSettings() {
     mutationFn: (settings: UserSettings) => updateUserSettings(settings),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.userSettings.all });
+      // R% / base currency live on the portfolio. Changing either
+      // recomputes NAV / sizeR / riskInR on the server, so the dashboard
+      // and open-positions list both need to refetch.
+      queryClient.invalidateQueries({ queryKey: queryKeys.portfolio.metrics });
+      queryClient.invalidateQueries({ queryKey: queryKeys.positions.all });
     },
   });
 }

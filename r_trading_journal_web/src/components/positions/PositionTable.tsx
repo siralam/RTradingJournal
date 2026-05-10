@@ -15,6 +15,7 @@ import {
   formatNumberClean,
   formatPriceCompact,
 } from '../../utils/calculations';
+import { formatDecimal } from '../../utils/decimal';
 import { TagDisplay } from '../TagDisplay';
 
 interface PositionTableProps {
@@ -149,7 +150,12 @@ export function PositionTable({
                   </span>
                 </TableCell>
                 <TableCell className="text-right">
-                  {formatNumberClean(position.percentOfNav, 2)}%
+                  {formatDecimal(position.percentOfNav, {
+                    minDp: 2,
+                    maxDp: 2,
+                    grouping: false,
+                  })}
+                  %
                 </TableCell>
                 <TableCell className="text-right">
                   {position.positionSizeInR !== null

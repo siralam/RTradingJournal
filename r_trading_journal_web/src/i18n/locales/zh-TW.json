@@ -211,6 +211,8 @@
     "selectExchangeRequired": "請選擇有效的代號與交易所",
     "currencyNote": "資產所用的計價幣別",
     "cryptoCurrencyNote": "加密貨幣價格由 CoinGecko 以美元計價",
+    "currencyLockedFromExchange": "幣別會依所選交易所自動設定",
+    "unsupportedExchangeCurrency": "所選交易所使用 {{currency}}，目前尚未支援。請改選其他代碼或交易所。",
     "entryDateTime": "進場日期與時間",
     "stopLossPrice": "停損價格",
     "stopLossHint": "用於計算 R 單位風險。R = 淨值的 {{percentage}}%",

@@ -38,6 +38,9 @@ export function useAddCashflow() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.cashflows.all });
       queryClient.invalidateQueries({ queryKey: ['cashflows', 'paginated'] });
+      // Cashflow mutations move cashBalance and (for PROFIT / COST)
+      // totalPnl — both flow into NAV. Invalidate metrics.
+      queryClient.invalidateQueries({ queryKey: queryKeys.portfolio.metrics });
     },
   });
 }
@@ -50,6 +53,9 @@ export function useUpdateCashflow() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.cashflows.all });
       queryClient.invalidateQueries({ queryKey: ['cashflows', 'paginated'] });
+      // Cashflow mutations move cashBalance and (for PROFIT / COST)
+      // totalPnl — both flow into NAV. Invalidate metrics.
+      queryClient.invalidateQueries({ queryKey: queryKeys.portfolio.metrics });
     },
   });
 }
@@ -61,6 +67,9 @@ export function useDeleteCashflow() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.cashflows.all });
       queryClient.invalidateQueries({ queryKey: ['cashflows', 'paginated'] });
+      // Cashflow mutations move cashBalance and (for PROFIT / COST)
+      // totalPnl — both flow into NAV. Invalidate metrics.
+      queryClient.invalidateQueries({ queryKey: queryKeys.portfolio.metrics });
     },
   });
 }
@@ -72,6 +81,9 @@ export function useBulkDeleteCashflows() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.cashflows.all });
       queryClient.invalidateQueries({ queryKey: ['cashflows', 'paginated'] });
+      // Cashflow mutations move cashBalance and (for PROFIT / COST)
+      // totalPnl — both flow into NAV. Invalidate metrics.
+      queryClient.invalidateQueries({ queryKey: queryKeys.portfolio.metrics });
     },
   });
 }
