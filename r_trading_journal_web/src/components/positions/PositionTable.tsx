@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { ArrowLeftRight } from 'lucide-react';
+import { ArrowDown, ArrowLeftRight, ArrowUp, ArrowUpDown } from 'lucide-react';
 import { Position, PositionMetadata, Tag } from '../../types';
 import {
   Table,
@@ -18,6 +18,13 @@ import {
 import { formatDecimal } from '../../utils/decimal';
 import { TagDisplay } from '../TagDisplay';
 
+export type OpenPositionSortBy =
+  | 'entryDate'
+  | 'totalPnl'
+  | 'percentOfNav'
+  | 'positionSizeInR';
+export type OpenPositionSortDir = 'asc' | 'desc';
+
 interface PositionTableProps {
   positions: Position[];
   tags: Tag[];
@@ -34,6 +41,10 @@ interface PositionTableProps {
   onView: (position: Position) => void;
   onAddTransaction: (ticker: string) => void;
   positionMetadata: Record<string, PositionMetadata>;
+  /** `null` → no explicit sort; rows render in the parent's default order. */
+  sortBy: OpenPositionSortBy | null;
+  sortDir: OpenPositionSortDir;
+  onSortChange: (sortBy: OpenPositionSortBy) => void;
 }
 
 export function PositionTable({
@@ -47,8 +58,33 @@ export function PositionTable({
   onView,
   onAddTransaction,
   positionMetadata,
+  sortBy,
+  sortDir,
+  onSortChange,
 }: PositionTableProps) {
   const { t } = useTranslation();
+
+  const renderSortIcon = (column: OpenPositionSortBy) => {
+    if (column !== sortBy) {
+      return <ArrowUpDown className="h-3.5 w-3.5 opacity-40" />;
+    }
+    return sortDir === 'asc' ? (
+      <ArrowUp className="h-3.5 w-3.5" />
+    ) : (
+      <ArrowDown className="h-3.5 w-3.5" />
+    );
+  };
+
+  const renderSortableHeader = (column: OpenPositionSortBy, label: string) => (
+    <button
+      type="button"
+      onClick={() => onSortChange(column)}
+      className="inline-flex items-center gap-1 justify-end w-full hover:text-foreground transition-colors"
+    >
+      {label}
+      {renderSortIcon(column)}
+    </button>
+  );
 
   return (
     <div className="overflow-x-auto hidden md:block -mx-6">
@@ -63,6 +99,9 @@ export function PositionTable({
                 onCheckedChange={(checked) => onSelectAllChange(!!checked)}
               />
             </TableHead>
+            <TableHead className="w-[90px]">
+              {t('positions.entryDate')}
+            </TableHead>
             <TableHead>{t('positions.ticker')}</TableHead>
             <TableHead className="text-right">{t('positions.qty')}</TableHead>
             <TableHead className="text-right w-[110px]">
@@ -71,14 +110,16 @@ export function PositionTable({
             <TableHead className="text-right w-[110px]">
               {t('positions.current')}
             </TableHead>
-            <TableHead className="text-right w-[110px]">
-              {t('positions.totalPnl')}
+            <TableHead className="text-right w-[140px]">
+              {renderSortableHeader('totalPnl', t('positions.totalPnl'))}
             </TableHead>
-            <TableHead className="text-right">
-              {t('positions.percentNAV')}
+            <TableHead className="text-right w-[100px]">
+              {renderSortableHeader('percentOfNav', t('positions.percentNAV'))}
             </TableHead>
-            <TableHead className="text-right">{t('positions.sizeR')}</TableHead>
-            <TableHead className="text-right">
+            <TableHead className="text-right w-[100px]">
+              {renderSortableHeader('positionSizeInR', t('positions.sizeR'))}
+            </TableHead>
+            <TableHead className="text-right w-[100px]">
               {t('positions.currStop')}
             </TableHead>
             <TableHead className="w-12 pr-6"></TableHead>
@@ -109,13 +150,15 @@ export function PositionTable({
                     }
                   />
                 </TableCell>
+                <TableCell className="whitespace-nowrap">
+                  {entryDate.toLocaleDateString()}
+                </TableCell>
                 <TableCell>
                   <div>
                     <div className="font-medium">{position.ticker}</div>
                     <div className="text-xs text-muted-foreground">
                       {position.assetType}
                       {metadata?.currency && <> &middot; {metadata.currency}</>}
-                      <> &middot; {entryDate.toLocaleDateString()}</>
                     </div>
                     {position.tags.length > 0 && (
                       <div className="mt-1.5">

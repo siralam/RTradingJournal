@@ -33,7 +33,11 @@ import { PositionCard } from '../PositionCard';
 import { PositionListShimmer } from '../LoadingShimmers';
 import { EmptyState } from '../EmptyState';
 import { DataPagination } from '../DataPagination';
-import { PositionTable } from './PositionTable';
+import {
+  PositionTable,
+  type OpenPositionSortBy,
+  type OpenPositionSortDir,
+} from './PositionTable';
 import {
   ClosedPositionTable,
   type ClosedPositionSortBy,
@@ -41,6 +45,7 @@ import {
 } from './ClosedPositionTable';
 import { ClosedPositionCard } from './ClosedPositionCard';
 import { ClosedPositionSortControl } from './ClosedPositionSortControl';
+import { OpenPositionSortControl } from './OpenPositionSortControl';
 import { PositionDetailDialog } from './PositionDetailDialog';
 import { AddPositionDialog } from './AddPositionDialog';
 import { EditPositionDialog } from './EditPositionDialog';
@@ -107,6 +112,12 @@ export function PositionList({
   const tagsQuery = useTags(true);
   const settingsQuery = useUserSettings(true);
   const openQuery = useOpenPositions(true);
+
+  // `null` is the default-order state. Click cycle on a column header
+  // is none → desc → asc → none, so the user can always return to the
+  // implicit default (entryDate desc → createdAt desc tiebreak).
+  const [openSortBy, setOpenSortBy] = useState<OpenPositionSortBy | null>(null);
+  const [openSortDir, setOpenSortDir] = useState<OpenPositionSortDir>('desc');
 
   const [closedSortBy, setClosedSortBy] = useState<ClosedPositionSortBy>(
     'lastTransactionDate',
@@ -231,11 +242,57 @@ export function PositionList({
     });
   };
 
-  const sortByEntryDateDesc = (list: OpenPosition[]) =>
-    [...list].sort(
-      (a, b) =>
-        new Date(b.entryDate).getTime() - new Date(a.entryDate).getTime(),
-    );
+  // Default ordering, used when `openSortBy === null` and as the
+  // tiebreak across every other column: entryDate desc → createdAt desc.
+  const defaultOpenCompare = (a: OpenPosition, b: OpenPosition): number => {
+    const entryCmp =
+      new Date(b.entryDate).getTime() - new Date(a.entryDate).getTime();
+    if (entryCmp !== 0) return entryCmp;
+    return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+  };
+
+  const sortOpenPositions = (list: OpenPosition[]) => {
+    if (openSortBy === null) {
+      return [...list].sort(defaultOpenCompare);
+    }
+
+    const dir = openSortDir === 'asc' ? 1 : -1;
+    const primary = (p: OpenPosition): number => {
+      switch (openSortBy) {
+        case 'entryDate':
+          return new Date(p.entryDate).getTime();
+        case 'totalPnl':
+          return p.totalPnl.toNumber();
+        case 'percentOfNav':
+          return p.percentOfNav.toNumber();
+        case 'positionSizeInR':
+          return p.positionSizeInR === null ? 0 : p.positionSizeInR.toNumber();
+      }
+    };
+
+    return [...list].sort((a, b) => {
+      const cmp = (primary(a) - primary(b)) * dir;
+      if (cmp !== 0) return cmp;
+      return defaultOpenCompare(a, b);
+    });
+  };
+
+  // Click cycle on a column header: none → desc → asc → none.
+  // Clicking a different column starts a fresh cycle at desc.
+  const handleOpenSortByChange = (next: OpenPositionSortBy) => {
+    if (next !== openSortBy) {
+      setOpenSortBy(next);
+      setOpenSortDir('desc');
+      return;
+    }
+    if (openSortDir === 'desc') {
+      setOpenSortDir('asc');
+      return;
+    }
+    // openSortDir === 'asc' on the active column → reset to default.
+    setOpenSortBy(null);
+    setOpenSortDir('desc');
+  };
 
   const handleSearch = () => setSearchQuery(searchInput.trim());
   const handleClearSearch = () => {
@@ -243,7 +300,7 @@ export function PositionList({
     setSearchQuery('');
   };
 
-  const openPositions = sortByEntryDateDesc(filterOpen(openPositionsRaw));
+  const openPositions = sortOpenPositions(filterOpen(openPositionsRaw));
   // Closed list is server-sorted; search filters the current page only.
   const closedPositions = filterClosed(closedPositionsRaw);
 
@@ -405,13 +462,21 @@ export function PositionList({
                     {t('positions.openDescription')}
                   </CardDescription>
                 </div>
-                <Button
-                  onClick={() => setIsAddDialogOpen(true)}
-                  className="bg-primary hover:bg-primary/90 shrink-0"
-                >
-                  <Plus className="w-4 h-4 mr-1 md:mr-2" />
-                  {t('actions.addPosition')}
-                </Button>
+                <div className="flex items-center gap-2 shrink-0">
+                  <OpenPositionSortControl
+                    sortBy={openSortBy}
+                    sortDir={openSortDir}
+                    onSortByChange={setOpenSortBy}
+                    onSortDirChange={setOpenSortDir}
+                  />
+                  <Button
+                    onClick={() => setIsAddDialogOpen(true)}
+                    className="bg-primary hover:bg-primary/90"
+                  >
+                    <Plus className="w-4 h-4 mr-1 md:mr-2" />
+                    {t('actions.addPosition')}
+                  </Button>
+                </div>
               </div>
             </CardHeader>
             <CardContent>
@@ -482,6 +547,9 @@ export function PositionList({
                     onView={handleViewOpen}
                     onAddTransaction={handleAddTransaction}
                     positionMetadata={positionMetadataByTicker}
+                    sortBy={openSortBy}
+                    sortDir={openSortDir}
+                    onSortChange={handleOpenSortByChange}
                   />
 
                   <div className="md:hidden space-y-3">
