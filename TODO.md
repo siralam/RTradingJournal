@@ -17,20 +17,6 @@ When an item is done, remove it from this file.
 
 ## P3
 
-### Small / self-contained
-
-- **Narrow FX-unavailable detection to the 503 / `FX_RATES_UNAVAILABLE` code**. Today `metricsQuery.isError` (used by both the `AuthenticatedLayout` banner and the `Dashboard`'s `fxRatesMissing` prop) flags *any* query failure as "FX rates missing" — auth lapse, generic 500, network outage all surface as FX-specific copy. Switch the check to inspect `error instanceof ApiError && error.status === 503` (and ideally `error.details.code === 'FX_RATES_UNAVAILABLE'`).
-
-- **Date-filter dropdown on Dashboard is currently cosmetic**. Pre-D4 it filtered transactions before client-side metrics recomputation; post-D4 the dropdown is local state passed only to the mocked benchmark chart. Until historical/period metrics ship (separate TODO below re: time-series storage), the control changes nothing user-visible. Either hide it, or wire it to a real `?from=&to=` query against a future `/portfolio/metrics?period=` endpoint. Hide is the cheap fix today.
-
-- **`aria-sort` + `aria-label` on `ClosedPositionTable` sort headers**. Sort buttons on the closed-position table communicate state visually (icon + opacity) but expose nothing to assistive tech. Add `aria-sort={...}` on `<TableHead>` and `aria-label="Sort by X, currently Y"` on the button.
-
-- **`placeholderData: keepPreviousData` across portfolio/positions queries**. Today the dashboard and `PositionList` flash a full-page shimmer on every mutation invalidation because each query's `isLoading` flips back to `true` on refetch. Switching to TanStack v5's `placeholderData: keepPreviousData` keeps the previous snapshot visible during the refetch. Apply to: `usePortfolioMetrics`, `useOpenPositions`, `useClosedPositions`, `useTags`, `useUserSettings`.
-
-- **Mobile bulk-select on closed positions**. Desktop closed table has Checkbox + bulk delete. Mobile `ClosedPositionCard` has no Checkbox, so mobile users can't multi-select for `PositionBulkActions`. Add a Checkbox to the card mirroring `PositionCard`'s pattern and plumb `isSelected` / `onToggleSelect` through.
-
-- **TTL fallback on `PortfolioService.getDefaultPortfolioId` cache (~1h)**. The cache is invalidated explicitly via `invalidateDefaultPortfolioCache(userId)`, but there are no callers today (the user-delete / portfolio-delete paths don't exist yet). A low-cost TTL fallback ensures out-of-band changes (manual SQL, future bulk-portfolio-rename) are eventually picked up without anyone needing to remember the explicit-invalidate call.
-
 ### Medium / large
 
 - **Prisma enums for `Position.assetType`, `Transaction.type`, `Cashflow.type`, recurring `endType`**. Today these are free-form `String` columns; the "STOCK"/"CRYPTO" constraint lives in DTO validators + TypeScript types only. Any code path that writes to the DB without going through the API layer (future bulk import, admin tooling, migration script) can silently insert a wrong-cased or invalid value, and the frontend chokes on read. Converting to Prisma enums adds a database-level CHECK and lets us delete the `as AssetType` casts in calculators. Cost: a one-time Postgres column-type migration per column.
