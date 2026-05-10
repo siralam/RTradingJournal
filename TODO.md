@@ -17,8 +17,6 @@ When an item is done, remove it from this file.
 
 ## P3
 
-- **TWRR is misnamed**. The formula `(NAV − totalInvested) / totalInvested × 100` is "total return on invested cash", not Time-Weighted Rate of Return (which requires sub-period geometric linking around each cashflow). Either rename the response field to `totalReturnPct` (cleanest, but breaks the API contract — coordinate with frontend) or implement a proper TWRR. Pre-existing; flagged so the next dashboard / Historical-P&L feature can decide.
-
 - **Use `class-validator` + global `ValidationPipe` for query-param validation**. `GET /positions/closed` currently does an inline `if (!CLOSED_POSITION_SORT_BY.includes(...)) throw` check. Cleaner to define a `ClosedPositionsQueryDto` with `@IsIn(CLOSED_POSITION_SORT_BY)` etc. so the global ValidationPipe handles it consistently with the rest of the codebase. Cosmetic but worth doing when other sortable list endpoints land.
 
 - **Provider-agnostic crypto symbol resolution**. Today `Position.coinGeckoId` is required for CRYPTO and bakes the provider name (CoinGecko) into both the schema and the API. Mirror what was done for stocks (canonical symbol resolved by the provider class, not by the Position): introduce a provider-agnostic `cryptoCanonicalSymbol` (or rename `coinGeckoId` to a neutral name) and have `CryptoRefreshService`/`CoinGeckoProvider` own the translation. Migration path: add the new column, dual-write for one release, then drop `coinGeckoId`. Touch CreatePositionDto + service validation accordingly.
