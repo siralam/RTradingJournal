@@ -131,13 +131,6 @@
     "addTransactionsToSeeExposure": "新增交易後即可查看依標籤及類別的曝險分佈",
     "portfolio": "投資組合"
   },
-  "dateFilter": {
-    "1M": "1 個月",
-    "6M": "6 個月",
-    "YTD": "今年至今",
-    "1Y": "1 年",
-    "ALL": "全部期間"
-  },
   "benchmark": {
     "sp500": "S&P 500 (SPY)",
     "nasdaq": "NASDAQ (QQQ)",

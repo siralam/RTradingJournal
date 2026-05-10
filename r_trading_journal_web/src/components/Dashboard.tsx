@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Position, PortfolioMetrics, DateFilter, Tag } from '../types';
+import { Position, PortfolioMetrics, Tag } from '../types';
 import { formatCurrency, formatPercent } from '../utils/calculations';
 import { Decimal } from '../utils/decimal';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
@@ -38,8 +38,6 @@ import { EmptyState } from './EmptyState';
 interface DashboardProps {
   metrics: PortfolioMetrics;
   positions: Position[];
-  dateFilter: DateFilter;
-  onDateFilterChange: (filter: DateFilter) => void;
   tags: Tag[];
   selectedTags: string[];
   currency: string;
@@ -59,8 +57,6 @@ const BENCHMARK_OPTIONS = [
 export function Dashboard({
   metrics,
   positions,
-  dateFilter,
-  onDateFilterChange,
   tags,
   selectedTags,
   currency,
@@ -143,53 +139,20 @@ export function Dashboard({
               onClearFilters={onClearTagFilters}
             />
           )}
-
-          {/* Time Filter */}
-          <Select
-            value={dateFilter}
-            onValueChange={(v) => onDateFilterChange(v as DateFilter)}
-          >
-            <SelectTrigger className="w-32 h-9">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="1M">{t('dateFilter.1M')}</SelectItem>
-              <SelectItem value="6M">{t('dateFilter.6M')}</SelectItem>
-              <SelectItem value="YTD">{t('dateFilter.YTD')}</SelectItem>
-              <SelectItem value="1Y">{t('dateFilter.1Y')}</SelectItem>
-              <SelectItem value="ALL">{t('dateFilter.ALL')}</SelectItem>
-            </SelectContent>
-          </Select>
         </div>
       </div>
 
       {/* Mobile Filters */}
-      <div className="md:hidden flex items-center gap-2 justify-end">
-        {tags.length > 0 && (
+      {tags.length > 0 && (
+        <div className="md:hidden flex items-center gap-2 justify-end">
           <TagFilter
             tags={tags}
             selectedTags={selectedTags}
             onToggleTagFilter={onToggleTagFilter}
             onClearFilters={onClearTagFilters}
           />
-        )}
-
-        <Select
-          value={dateFilter}
-          onValueChange={(v) => onDateFilterChange(v as DateFilter)}
-        >
-          <SelectTrigger className="w-24 h-8 text-xs">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="1M">1M</SelectItem>
-            <SelectItem value="6M">6M</SelectItem>
-            <SelectItem value="YTD">{t('dateFilter.YTD')}</SelectItem>
-            <SelectItem value="1Y">1Y</SelectItem>
-            <SelectItem value="ALL">{t('common.all')}</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
+        </div>
+      )}
 
       {/* KPI Cards - More compact on mobile */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">

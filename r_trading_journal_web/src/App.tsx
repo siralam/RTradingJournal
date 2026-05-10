@@ -37,7 +37,7 @@ import {
   useTags,
   useUserSettings,
 } from './hooks';
-import { DateFilter, PortfolioMetrics } from './types';
+import { PortfolioMetrics } from './types';
 import { ZERO } from './utils/decimal';
 import { isFxRatesUnavailableError } from './utils/api';
 import { applyLanguagePreference } from './utils/language';
@@ -222,7 +222,6 @@ function DashboardPage() {
   const tagsQuery = useTags(true);
   const settingsQuery = useUserSettings(true);
 
-  const [dateFilter, setDateFilter] = useState<DateFilter>('ALL');
   const [selectedTagFilter, setSelectedTagFilter] = useState<string[]>([]);
 
   const toggleTagFilter = (tagId: string) => {
@@ -256,8 +255,6 @@ function DashboardPage() {
     <Dashboard
       metrics={metrics}
       positions={positions}
-      dateFilter={dateFilter}
-      onDateFilterChange={setDateFilter}
       tags={tags}
       selectedTags={selectedTagFilter}
       currency={currency}

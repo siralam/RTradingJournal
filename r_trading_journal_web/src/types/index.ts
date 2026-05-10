@@ -201,4 +201,3 @@ export interface PortfolioMetrics {
   cashBalance: Decimal;
 }
 
-export type DateFilter = '1M' | '6M' | 'YTD' | '1Y' | 'ALL';
