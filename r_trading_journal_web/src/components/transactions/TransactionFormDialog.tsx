@@ -148,14 +148,30 @@ export function TransactionFormDialog({
     }
 
     try {
-      const position = positions.find((p) => p.ticker === selectedPosition);
-      if (!position) throw new Error('Selected position not found');
+      // On edit, the txn's position is immutable — source ticker /
+      // assetType from the transaction itself rather than looking up
+      // from the (open-only) positions array, which would miss txns on
+      // closed positions. On create, the picker is the source of truth.
+      const ticker = editingTransaction
+        ? editingTransaction.ticker
+        : (positions.find((p) => p.ticker === selectedPosition)?.ticker ??
+          null);
+      const assetType = editingTransaction
+        ? editingTransaction.assetType
+        : (positions.find((p) => p.ticker === selectedPosition)?.assetType ??
+          null);
+      const positionId = editingTransaction
+        ? editingTransaction.positionId
+        : (positions.find((p) => p.ticker === selectedPosition)?.id ?? null);
+
+      if (!ticker || !assetType || !positionId) {
+        throw new Error('Selected position not found');
+      }
 
       const transactionData: Parameters<typeof addMutation.mutateAsync>[0] = {
-        positionId: position.id,
         type,
-        ticker: position.ticker,
-        assetType: position.assetType,
+        ticker,
+        assetType,
         date: transactionDateTime.toISOString(),
         fees: type === 'DIVIDEND' || type === 'OTHERS' ? ZERO : (fees ?? ZERO),
         remarks: remarks || undefined,
@@ -164,6 +180,13 @@ export function TransactionFormDialog({
         price: ZERO,
         amount: ZERO,
       };
+      // Only include positionId on create. The backend's
+      // UpdateTransactionDto explicitly omits it (txns can't move
+      // between positions); sending it would 400 under
+      // `forbidNonWhitelisted: true`.
+      if (!editingTransaction) {
+        transactionData.positionId = positionId;
+      }
 
       if (type === 'BUY' || type === 'SELL') {
         transactionData.quantity = quantity!;
@@ -255,28 +278,42 @@ export function TransactionFormDialog({
               {t('transactions.existingPosition')}{' '}
               <span className="text-red-500">*</span>
             </Label>
-            <Select
-              value={selectedPosition}
-              onValueChange={handlePositionChange}
-            >
-              <SelectTrigger id="position">
-                <SelectValue placeholder={t('transactions.selectPosition')} />
-              </SelectTrigger>
-              <SelectContent>
-                {positions.length === 0 ? (
-                  <div className="px-2 py-6 text-center text-sm text-gray-500">
-                    {t('transactions.noPositionsAvailable')}
-                  </div>
-                ) : (
-                  positions.map((pos) => (
-                    <SelectItem key={pos.ticker} value={pos.ticker}>
-                      {pos.ticker} ({pos.assetType})
-                      {!pos.isOpen && t('transactions.closed')}
-                    </SelectItem>
-                  ))
-                )}
-              </SelectContent>
-            </Select>
+            {editingTransaction ? (
+              // A transaction's positionId is immutable on the backend
+              // (Step B3 removed it from UpdateTransactionDto). Render
+              // the position as a read-only label sourced from the txn
+              // itself, so closed-position txns also display correctly
+              // without the picker needing to fetch closed positions.
+              <div
+                id="position"
+                className="rounded-md border bg-muted/40 px-3 py-2 text-sm text-foreground"
+              >
+                {editingTransaction.ticker} ({editingTransaction.assetType})
+              </div>
+            ) : (
+              <Select
+                value={selectedPosition}
+                onValueChange={handlePositionChange}
+              >
+                <SelectTrigger id="position">
+                  <SelectValue placeholder={t('transactions.selectPosition')} />
+                </SelectTrigger>
+                <SelectContent>
+                  {positions.length === 0 ? (
+                    <div className="px-2 py-6 text-center text-sm text-gray-500">
+                      {t('transactions.noPositionsAvailable')}
+                    </div>
+                  ) : (
+                    positions.map((pos) => (
+                      <SelectItem key={pos.ticker} value={pos.ticker}>
+                        {pos.ticker} ({pos.assetType})
+                        {!pos.isOpen && t('transactions.closed')}
+                      </SelectItem>
+                    ))
+                  )}
+                </SelectContent>
+              </Select>
+            )}
           </div>
 
           {(type === 'BUY' || type === 'SELL') && (
