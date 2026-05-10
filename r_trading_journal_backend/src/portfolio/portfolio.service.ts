@@ -18,6 +18,7 @@ import { calculateXirr, XirrCashflow } from './calculators/xirr-calculator';
 import { DEFAULT_PORTFOLIO_NAME } from './constants';
 
 const DEFAULT_PORTFOLIO_CACHE_MAX = 10_000;
+const DEFAULT_PORTFOLIO_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
 
 /**
  * Resolve `currency`'s FX rate against `baseCurrency` from the provider map.
@@ -79,15 +80,21 @@ export class PortfolioService {
    *
    * Cached as FIFO+refresh-on-hit (LRU semantics via Map insertion order).
    * Cap at `DEFAULT_PORTFOLIO_CACHE_MAX` keeps memory bounded at 100k-user
-   * scale. `invalidateDefaultPortfolioCache(userId)` is exposed for the
-   * future portfolio-delete API path.
+   * scale. Entries expire after `DEFAULT_PORTFOLIO_CACHE_TTL_MS` so
+   * out-of-band changes (manual SQL, future bulk-portfolio-rename) are
+   * eventually picked up without an explicit invalidate call.
+   * `invalidateDefaultPortfolioCache(userId)` is exposed for the future
+   * portfolio-delete API path.
    */
   async getDefaultPortfolioId(userId: string): Promise<string> {
     const cached = this.defaultPortfolioCache.get(userId);
     if (cached !== undefined) {
+      if (Date.now() - cached.cachedAt < DEFAULT_PORTFOLIO_CACHE_TTL_MS) {
+        this.defaultPortfolioCache.delete(userId);
+        this.defaultPortfolioCache.set(userId, cached);
+        return cached.portfolioId;
+      }
       this.defaultPortfolioCache.delete(userId);
-      this.defaultPortfolioCache.set(userId, cached);
-      return cached;
     }
 
     const portfolio = await this.prisma.portfolio.findFirst({
@@ -100,7 +107,10 @@ export class PortfolioService {
       );
     }
 
-    this.defaultPortfolioCache.set(userId, portfolio.id);
+    this.defaultPortfolioCache.set(userId, {
+      portfolioId: portfolio.id,
+      cachedAt: Date.now(),
+    });
     if (this.defaultPortfolioCache.size > DEFAULT_PORTFOLIO_CACHE_MAX) {
       const iterator = this.defaultPortfolioCache.keys().next();
       if (!iterator.done) this.defaultPortfolioCache.delete(iterator.value);
@@ -112,7 +122,10 @@ export class PortfolioService {
     this.defaultPortfolioCache.delete(userId);
   }
 
-  private readonly defaultPortfolioCache = new Map<string, string>();
+  private readonly defaultPortfolioCache = new Map<
+    string,
+    { portfolioId: string; cachedAt: number }
+  >();
 
   // ─── open positions ──────────────────────────────────────────────────────────
 

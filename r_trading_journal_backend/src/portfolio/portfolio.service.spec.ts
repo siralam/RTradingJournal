@@ -139,6 +139,25 @@ describe('PortfolioService', () => {
       await service.getDefaultPortfolioId('u-1');
       expect(mockPrisma.portfolio.findFirst).toHaveBeenCalledTimes(2);
     });
+
+    it('refetches from DB after the 1h TTL expires', async () => {
+      mockPrisma.portfolio.findFirst.mockResolvedValue({ id: 'p-1' });
+      const nowSpy = jest.spyOn(Date, 'now');
+      nowSpy.mockReturnValue(1_000_000);
+      await service.getDefaultPortfolioId('u-1');
+
+      // Within TTL → still cached.
+      nowSpy.mockReturnValue(1_000_000 + 30 * 60 * 1000);
+      await service.getDefaultPortfolioId('u-1');
+      expect(mockPrisma.portfolio.findFirst).toHaveBeenCalledTimes(1);
+
+      // Past TTL → DB hit.
+      nowSpy.mockReturnValue(1_000_000 + 61 * 60 * 1000);
+      await service.getDefaultPortfolioId('u-1');
+      expect(mockPrisma.portfolio.findFirst).toHaveBeenCalledTimes(2);
+
+      nowSpy.mockRestore();
+    });
   });
 
   // ─── getOpenPositions ──────────────────────────────────────────────────────
