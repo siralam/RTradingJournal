@@ -90,6 +90,7 @@ export class PositionsController {
       query.sortDir,
       query.page,
       query.pageSize,
+      query.search,
     );
     return {
       data: result.positions.map(toClosedPositionDto),

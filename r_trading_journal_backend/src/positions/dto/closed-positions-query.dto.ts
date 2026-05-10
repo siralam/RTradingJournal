@@ -1,5 +1,13 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsIn, IsInt, IsOptional, Max, Min } from 'class-validator';
+import {
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
 import { Type } from 'class-transformer';
 import { MAX_CLOSED_POSITION_PAGE_SIZE } from '../../common/pagination.constants';
 import {
@@ -51,4 +59,14 @@ export class ClosedPositionsQueryDto {
   @Min(1)
   @Max(MAX_CLOSED_POSITION_PAGE_SIZE)
   pageSize: number = 50;
+
+  @ApiPropertyOptional({
+    description:
+      'Case-insensitive search across ticker, asset type, and remarks.',
+    maxLength: 100,
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  search?: string;
 }

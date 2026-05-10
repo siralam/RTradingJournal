@@ -477,6 +477,50 @@ describe('PortfolioService', () => {
       expect(findManyArgs.take).toBe(25);
     });
 
+    it('applies case-insensitive search before counting and pagination', async () => {
+      mockPrisma.position.count.mockResolvedValue(1);
+      mockPrisma.position.findMany.mockResolvedValue([
+        makePositionRow({
+          id: 'crypto-1',
+          assetType: 'CRYPTO',
+          currentQuantity: D(0),
+        }),
+      ]);
+
+      await service.getClosedPositions(
+        'portfolio-1',
+        'lastTransactionDate',
+        'desc',
+        1,
+        50,
+        'cry',
+      );
+
+      const where = (
+        mockPrisma.position.count.mock.calls as [
+          { where: Prisma.PositionWhereInput },
+        ][]
+      )[0][0].where;
+      expect(where).toMatchObject({
+        portfolioId: 'portfolio-1',
+        deletedAt: null,
+        currentQuantity: 0,
+        lastTransactionDate: { not: null },
+        OR: [
+          { ticker: { contains: 'cry', mode: 'insensitive' } },
+          { assetType: { in: ['CRYPTO'] } },
+          { remarks: { contains: 'cry', mode: 'insensitive' } },
+        ],
+      });
+
+      const findManyArgs = (
+        mockPrisma.position.findMany.mock.calls as [
+          { where: Prisma.PositionWhereInput },
+        ][]
+      )[0][0];
+      expect(findManyArgs.where).toEqual(where);
+    });
+
     it('returns the rows + pagination metadata', async () => {
       mockPrisma.position.count.mockResolvedValue(7);
       mockPrisma.position.findMany.mockResolvedValue([

@@ -3,7 +3,7 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { Position, Prisma, Transaction } from '@prisma/client';
+import { AssetType, Position, Prisma, Transaction } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { MarketDataService } from '../market-data/market-data.service';
 import { Decimal, HUNDRED, ZERO } from './calculators/decimal';
@@ -157,6 +157,7 @@ export class PortfolioService {
     sortDir: 'asc' | 'desc',
     page: number,
     pageSize: number,
+    search?: string,
   ): Promise<{
     positions: Position[];
     pagination: {
@@ -166,11 +167,42 @@ export class PortfolioService {
       totalPages: number;
     };
   }> {
+    const trimmedSearch = search?.trim();
+    const matchingAssetTypes = trimmedSearch
+      ? Object.values(AssetType).filter((assetType) =>
+          assetType.toLowerCase().includes(trimmedSearch.toLowerCase()),
+        )
+      : [];
+    const assetTypeOr: Prisma.PositionWhereInput[] =
+      matchingAssetTypes.length > 0
+        ? [{ assetType: { in: matchingAssetTypes } }]
+        : [];
+    const searchFilter: Prisma.PositionWhereInput = trimmedSearch
+      ? {
+          OR: [
+            {
+              ticker: {
+                contains: trimmedSearch,
+                mode: 'insensitive' as const,
+              },
+            },
+            ...assetTypeOr,
+            {
+              remarks: {
+                contains: trimmedSearch,
+                mode: 'insensitive' as const,
+              },
+            },
+          ],
+        }
+      : {};
+
     const where: Prisma.PositionWhereInput = {
       portfolioId,
       deletedAt: null,
       currentQuantity: 0,
       lastTransactionDate: { not: null },
+      ...searchFilter,
     };
     const totalItems = await this.prisma.position.count({ where });
     const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
