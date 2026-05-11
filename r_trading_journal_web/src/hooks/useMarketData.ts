@@ -6,7 +6,7 @@ export function useBatchPrices(
   tickers: Array<{
     assetType: 'STOCK' | 'CRYPTO';
     ticker: string;
-    coinGeckoId?: string;
+    cryptoAssetId?: string;
   }>,
   enabled = true,
 ) {
@@ -22,7 +22,7 @@ export function useBatchPrices(
 }
 
 /**
- * Fetches the full CoinGecko coin list once per session (7-day stale time matches Redis TTL).
+ * Fetches the crypto asset list once per session (7-day stale time matches Redis TTL).
  * Used by CryptoCoinSearch for client-side filtering.
  */
 export function useCoins() {

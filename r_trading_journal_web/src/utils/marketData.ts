@@ -89,9 +89,13 @@ export async function getStockTicker(ticker: string): Promise<StockTickerData> {
  */
 export async function getCryptoTicker(
   ticker: string,
+  cryptoAssetId: string,
 ): Promise<CryptoTickerData> {
   return apiClient<CryptoTickerData>(
     `/market/ticker/crypto/${ticker.toUpperCase()}`,
+    {
+      params: { cryptoAssetId },
+    },
   );
 }
 
@@ -102,7 +106,7 @@ export async function getBatchPrices(
   tickers: Array<{
     assetType: 'STOCK' | 'CRYPTO';
     ticker: string;
-    coinGeckoId?: string;
+    cryptoAssetId?: string;
   }>,
 ): Promise<Record<string, number>> {
   return apiClient<Record<string, number>>(`/market/batch`, {
@@ -124,8 +128,8 @@ export async function getFXRates(
 }
 
 /**
- * Fetch the full CoinGecko coin list for client-side search.
- * Cached on the backend in Redis for 7 days.
+ * Fetch the internal crypto asset list for client-side search.
+ * CoinGecko currently populates the backend asset registry and mappings.
  */
 export async function fetchAllCoins(): Promise<CoinListEntry[]> {
   return apiClient<CoinListEntry[]>(`/market/coins`);

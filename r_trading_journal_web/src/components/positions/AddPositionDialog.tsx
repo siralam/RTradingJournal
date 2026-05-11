@@ -62,7 +62,7 @@ export function AddPositionDialog({
 
   const [assetType, setAssetType] = useState<'STOCK' | 'CRYPTO' | ''>('');
   const [ticker, setTicker] = useState('');
-  const [coinGeckoId, setCoinGeckoId] = useState('');
+  const [cryptoAssetId, setCryptoAssetId] = useState('');
   const [selectedCoinDisplay, setSelectedCoinDisplay] = useState('');
 
   // Stock symbol search state
@@ -87,7 +87,7 @@ export function AddPositionDialog({
   const resetForm = () => {
     setAssetType('');
     setTicker('');
-    setCoinGeckoId('');
+    setCryptoAssetId('');
     setSelectedCoinDisplay('');
     setSearchStatus('idle');
     setMatches([]);
@@ -168,7 +168,7 @@ export function AddPositionDialog({
   const handleAssetTypeChange = (newAssetType: 'STOCK' | 'CRYPTO') => {
     setAssetType(newAssetType);
     setTicker('');
-    setCoinGeckoId('');
+    setCryptoAssetId('');
     setSelectedCoinDisplay('');
     setMatches([]);
     setSelectedMatch(null);
@@ -181,7 +181,7 @@ export function AddPositionDialog({
 
   const handleCoinSelect = (coin: CoinListEntry) => {
     setTicker(coin.symbol.toUpperCase());
-    setCoinGeckoId(coin.id);
+    setCryptoAssetId(coin.id);
     setSelectedCoinDisplay(`${coin.symbol.toUpperCase()} (${coin.name})`);
   };
 
@@ -197,7 +197,7 @@ export function AddPositionDialog({
       dialog.error(t('positions.enterTicker'), t('positions.validationError'));
       return;
     }
-    if (assetType === 'CRYPTO' && !coinGeckoId) {
+    if (assetType === 'CRYPTO' && !cryptoAssetId) {
       dialog.error(
         t('positions.selectCoinFromList'),
         t('positions.validationError'),
@@ -269,8 +269,8 @@ export function AddPositionDialog({
         positionData.canonicalSymbol = selectedMatch.canonicalSymbol;
       }
 
-      if (assetType === 'CRYPTO' && coinGeckoId) {
-        positionData.coinGeckoId = coinGeckoId;
+      if (assetType === 'CRYPTO' && cryptoAssetId) {
+        positionData.cryptoAssetId = cryptoAssetId;
       }
 
       if (stopLossPrice && stopLossPrice.gt(0)) {

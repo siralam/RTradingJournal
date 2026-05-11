@@ -113,7 +113,7 @@ export interface PositionRecord {
   currentStopLoss: Decimal | null;
   tags: string[];
   remarks: string | null;
-  coinGeckoId: string | null;
+  cryptoAssetId: string | null;
   exchangeId: string | null;
   canonicalSymbol: string | null;
   createdAt: string;
@@ -187,7 +187,7 @@ export interface PositionMetadata {
   entryDate?: string;
   exitDate?: string | null;
   remarks?: string;
-  coinGeckoId?: string | null;
+  cryptoAssetId?: string | null;
   exchangeId?: string | null;
   canonicalSymbol?: string | null;
   createdAt?: string;
@@ -200,4 +200,3 @@ export interface PortfolioMetrics {
   marketExposure: Decimal;
   cashBalance: Decimal;
 }
-

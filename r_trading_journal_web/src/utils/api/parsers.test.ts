@@ -53,7 +53,7 @@ const baseWirePosition: WirePositionRecord = {
   currentStopLoss: null,
   tags: [],
   remarks: '',
-  coinGeckoId: null,
+  cryptoAssetId: null,
   exchangeId: null,
   canonicalSymbol: null,
   createdAt: '2026-04-01T00:00:00.000Z',

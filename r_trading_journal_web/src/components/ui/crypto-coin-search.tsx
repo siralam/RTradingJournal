@@ -20,7 +20,7 @@ interface CryptoCoinSearchProps {
 }
 
 /**
- * Searchable dropdown for selecting a CoinGecko-listed crypto coin.
+ * Searchable dropdown for selecting an internal crypto asset.
  * Loads the full coin list once (cached 7 days by react-query) and filters client-side.
  * Each item displays as "BTC (Bitcoin)" and can be searched by symbol or name.
  */

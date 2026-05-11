@@ -50,8 +50,13 @@ export const queryKeys = {
   },
   batchPrices: {
     all: ['batchPrices'] as const,
-    byTickers: (tickers: Array<{ assetType: string; ticker: string }>) =>
-      ['batchPrices', tickers] as const,
+    byTickers: (
+      tickers: Array<{
+        assetType: string;
+        ticker: string;
+        cryptoAssetId?: string;
+      }>,
+    ) => ['batchPrices', tickers] as const,
   },
   fxRates: {
     all: ['fxRates'] as const,
