@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Injectable,
   Logger,
   ServiceUnavailableException,
@@ -16,7 +17,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { FinnhubProvider } from './providers/finnhub.provider';
 import {
   CoinGeckoProvider,
-  CoinListEntry,
+  CryptoAssetListEntry,
 } from './providers/coingecko.provider';
 import { FinnhubRateLimiterService } from './finnhub-rate-limiter.service';
 
@@ -143,14 +144,24 @@ export class MarketDataService {
 
   /**
    * Read crypto ticker data from Redis (populated by CryptoRefreshService).
-   * Falls back to a live CoinGecko call if not cached.
+   * Requires cryptoAssetId because crypto tickers are not globally unique.
    */
-  async getCryptoTickerData(ticker: string): Promise<CryptoTickerData> {
-    const redisKey = `${REDIS_PRICE_PREFIX}CRYPTO:${ticker}`;
+  async getCryptoTickerData(
+    ticker: string,
+    cryptoAssetId: string,
+  ): Promise<CryptoTickerData> {
+    if (!cryptoAssetId) {
+      throw new BadRequestException({
+        errorCode: 'MISSING_CRYPTO_ASSET_ID',
+        message: 'CRYPTO ticker lookups require cryptoAssetId.',
+      });
+    }
+
+    const redisKey = `${REDIS_PRICE_PREFIX}CRYPTO:${cryptoAssetId}`;
     const cached = await this.redisService.get(redisKey);
 
     if (cached) {
-      this.logger.debug(`Redis hit for crypto ${ticker}`);
+      this.logger.debug(`Redis hit for crypto ${cryptoAssetId}`);
       const data = JSON.parse(cached) as CachedCryptoPrice;
       return {
         ticker: data.ticker,
@@ -163,24 +174,11 @@ export class MarketDataService {
       };
     }
 
-    this.logger.debug(
-      `Redis miss for crypto ${ticker} — fetching from CoinGecko`,
-    );
-    try {
-      const quote = await this.coingecko.getPrice(ticker);
-      return {
-        ticker,
-        assetType: 'CRYPTO',
-        name: '',
-        price: quote.price,
-        bidPrice: 0,
-        askPrice: 0,
-        lastRefreshed: new Date().toISOString(),
-      };
-    } catch (error) {
-      this.logger.error(`Error fetching crypto ${ticker}:`, error);
-      throw error;
-    }
+    throw new ServiceUnavailableException({
+      errorCode: 'PRICE_DATA_UNAVAILABLE',
+      tickers: [ticker],
+      message: 'Price data not yet available. Please retry shortly.',
+    });
   }
 
   /**
@@ -189,9 +187,16 @@ export class MarketDataService {
   async getTickerData(
     assetType: 'STOCK' | 'CRYPTO',
     ticker: string,
+    cryptoAssetId?: string,
   ): Promise<TickerData> {
     if (assetType === 'CRYPTO') {
-      return this.getCryptoTickerData(ticker);
+      if (!cryptoAssetId) {
+        throw new BadRequestException({
+          errorCode: 'MISSING_CRYPTO_ASSET_ID',
+          message: 'CRYPTO ticker lookups require cryptoAssetId.',
+        });
+      }
+      return this.getCryptoTickerData(ticker, cryptoAssetId);
     }
     return this.getStockTickerData(ticker);
   }
@@ -200,8 +205,8 @@ export class MarketDataService {
    * Get prices for multiple tickers — reads exclusively from Redis.
    * StockRefreshService and CryptoRefreshService keep Redis warm in the background.
    *
-   * For CRYPTO entries with a coinGeckoId, the Redis key is `price:CRYPTO:{coinGeckoId}`.
-   * For CRYPTO entries without coinGeckoId (legacy), the key is `price:CRYPTO:{ticker}`.
+   * For CRYPTO entries, `cryptoAssetId` is required and the Redis key is
+   * `price:CRYPTO:{cryptoAssetId}`.
    *
    * When timeoutMs > 0, polls Redis for missing tickers up to that duration.
    * If tickers are still missing after the timeout, throws ServiceUnavailableException
@@ -211,24 +216,40 @@ export class MarketDataService {
     tickers: Array<{
       assetType: 'STOCK' | 'CRYPTO';
       ticker: string;
-      coinGeckoId?: string;
+      cryptoAssetId?: string;
     }>,
     timeoutMs = 0,
   ): Promise<Record<string, number>> {
     const prices: Record<string, number> = {};
     let missingTickers = [...tickers];
 
+    for (const entry of tickers) {
+      if (entry.assetType === 'CRYPTO' && !entry.cryptoAssetId) {
+        throw new BadRequestException({
+          errorCode: 'MISSING_CRYPTO_ASSET_ID',
+          ticker: entry.ticker,
+          message: 'CRYPTO price lookups require cryptoAssetId.',
+        });
+      }
+    }
+
     const redisKeyFor = (entry: {
       assetType: string;
       ticker: string;
-      coinGeckoId?: string;
+      cryptoAssetId?: string;
     }) => {
       const suffix =
-        entry.assetType === 'CRYPTO' && entry.coinGeckoId
-          ? entry.coinGeckoId
-          : entry.ticker;
+        entry.assetType === 'CRYPTO' ? entry.cryptoAssetId : entry.ticker;
       return `${REDIS_PRICE_PREFIX}${entry.assetType}:${suffix}`;
     };
+    const resultKeyFor = (entry: {
+      assetType: string;
+      ticker: string;
+      cryptoAssetId?: string;
+    }) =>
+      entry.assetType === 'CRYPTO' && entry.cryptoAssetId
+        ? entry.cryptoAssetId
+        : entry.ticker;
 
     // First pass — read all from Redis
     const remaining: typeof tickers = [];
@@ -239,7 +260,7 @@ export class MarketDataService {
         if (cached) {
           const data = JSON.parse(cached) as CachedBatchPrice;
           if (data.price != null) {
-            prices[entry.ticker] = data.price;
+            prices[resultKeyFor(entry)] = data.price;
           } else {
             remaining.push(entry);
           }
@@ -273,7 +294,7 @@ export class MarketDataService {
             if (cached) {
               const data = JSON.parse(cached) as CachedBatchPrice;
               if (data.price != null) {
-                prices[entry.ticker] = data.price;
+                prices[resultKeyFor(entry)] = data.price;
               } else {
                 stillMissing.push(entry);
               }
@@ -307,12 +328,11 @@ export class MarketDataService {
   }
 
   /**
-   * Returns the full CoinGecko coin list for client-side search.
-   * Fetched from /coins/list on first call and cached in Redis for 7 days.
+   * Returns crypto assets for client-side search.
+   * CoinGecko currently populates the asset list and provider mappings.
    */
-  async getCoinList(): Promise<CoinListEntry[]> {
-    await this.coingecko.ensureIdToSymbolMap();
-    return this.coingecko.getCoinList();
+  async getCoinList(): Promise<CryptoAssetListEntry[]> {
+    return this.coingecko.getCryptoAssetList();
   }
 
   private sleep(ms: number): Promise<void> {

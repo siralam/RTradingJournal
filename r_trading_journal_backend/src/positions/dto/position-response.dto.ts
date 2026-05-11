@@ -83,12 +83,11 @@ export class PositionResponseDto {
   remarks: string | null;
 
   @ApiProperty({
-    description:
-      'CoinGecko coin ID (CRYPTO only, e.g. "bitcoin"). Null for STOCK.',
-    example: 'bitcoin',
+    description: 'Internal crypto asset ID (CRYPTO only). Null for STOCK.',
+    example: 'crypto_5bd9e24dd56f254b30c61e4692b8a77d',
     nullable: true,
   })
-  coinGeckoId: string | null;
+  cryptoAssetId: string | null;
 
   @ApiProperty({
     description:

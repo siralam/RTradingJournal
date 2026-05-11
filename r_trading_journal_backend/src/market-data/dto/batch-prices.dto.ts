@@ -22,14 +22,14 @@ export class TickerRequest {
   ticker: string;
 
   @ApiProperty({
-    example: 'bitcoin',
+    example: 'crypto_5bd9e24dd56f254b30c61e4692b8a77d',
     description:
-      'CoinGecko coin ID (CRYPTO only). When present, used for unambiguous price lookup.',
+      'Internal crypto asset ID (CRYPTO only). When present, used for unambiguous price lookup.',
     required: false,
   })
   @IsOptional()
   @IsString()
-  coinGeckoId?: string;
+  cryptoAssetId?: string;
 }
 
 export class BatchPricesDto {
@@ -38,7 +38,11 @@ export class BatchPricesDto {
     description: 'Array of ticker requests',
     example: [
       { assetType: 'STOCK', ticker: 'AAPL' },
-      { assetType: 'CRYPTO', ticker: 'BTC' },
+      {
+        assetType: 'CRYPTO',
+        ticker: 'BTC',
+        cryptoAssetId: 'crypto_5bd9e24dd56f254b30c61e4692b8a77d',
+      },
     ],
   })
   @IsArray()

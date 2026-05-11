@@ -20,7 +20,7 @@ export function toClosedPositionDto(p: Position): ClosedPositionResponseDto {
     currentStopLoss: p.currentStopLoss?.toString() ?? null,
     tags: p.tags,
     remarks: p.remarks,
-    coinGeckoId: p.coinGeckoId,
+    cryptoAssetId: p.cryptoAssetId,
     exchangeId: p.exchangeId,
     canonicalSymbol: p.canonicalSymbol,
     createdAt: p.createdAt.toISOString(),

@@ -60,7 +60,7 @@ function makePositionRow(overrides: Record<string, unknown> = {}) {
     currentStopLoss: null,
     tags: [] as string[],
     remarks: null as string | null,
-    coinGeckoId: null,
+    cryptoAssetId: null,
     exchangeId: 'ex-us',
     canonicalSymbol: 'AAPL',
     currentQuantity: D(10),
@@ -278,6 +278,52 @@ describe('PortfolioService', () => {
       expect(result.map((p) => p.id).sort()).toEqual([
         'pos-aapl-long',
         'pos-aapl-swing',
+      ]);
+    });
+
+    it('uses cryptoAssetId price keys so same-symbol crypto assets do not share prices', async () => {
+      mockPrisma.position.findMany.mockResolvedValue([
+        makePositionRow({
+          id: 'pos-native-btc',
+          ticker: 'BTC',
+          assetType: 'CRYPTO',
+          cryptoAssetId: 'crypto-bitcoin',
+          currentQuantity: D(1),
+          averageEntryPrice: D(90000),
+        }),
+        makePositionRow({
+          id: 'pos-token-btc',
+          ticker: 'BTC',
+          assetType: 'CRYPTO',
+          cryptoAssetId: 'crypto-btc-token',
+          currentQuantity: D(1000),
+          averageEntryPrice: D('0.005'),
+        }),
+      ]);
+      mockMarketData.getBatchPrices.mockResolvedValue({
+        'crypto-bitcoin': 95000,
+        'crypto-btc-token': 0.01,
+      });
+
+      const result = await service.getOpenPositions('portfolio-1');
+      const native = result.find((p) => p.id === 'pos-native-btc');
+      const token = result.find((p) => p.id === 'pos-token-btc');
+
+      expect(native?.currentPrice?.toString()).toBe('95000');
+      expect(native?.marketValue.toString()).toBe('95000');
+      expect(token?.currentPrice?.toString()).toBe('0.01');
+      expect(token?.marketValue.toString()).toBe('10');
+      expect(mockMarketData.getBatchPrices).toHaveBeenCalledWith([
+        {
+          ticker: 'BTC',
+          assetType: 'CRYPTO',
+          cryptoAssetId: 'crypto-bitcoin',
+        },
+        {
+          ticker: 'BTC',
+          assetType: 'CRYPTO',
+          cryptoAssetId: 'crypto-btc-token',
+        },
       ]);
     });
 

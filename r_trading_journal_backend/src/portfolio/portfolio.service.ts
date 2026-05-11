@@ -423,7 +423,7 @@ export class PortfolioService {
     const tickerEntries = positions.map((p) => ({
       ticker: p.ticker,
       assetType: p.assetType,
-      ...(p.coinGeckoId ? { coinGeckoId: p.coinGeckoId } : {}),
+      ...(p.cryptoAssetId ? { cryptoAssetId: p.cryptoAssetId } : {}),
     }));
     const [currentPrices, fxRates] = await Promise.all([
       tickerEntries.length > 0
@@ -444,7 +444,11 @@ export class PortfolioService {
     };
     const partials: PositionPartial[] = positions.map((position) => {
       const fxRate = requireFxRate(fxRates, position.currency, baseCurrency);
-      const rawPrice = currentPrices[position.ticker];
+      const priceKey =
+        position.assetType === 'CRYPTO' && position.cryptoAssetId
+          ? position.cryptoAssetId
+          : position.ticker;
+      const rawPrice = currentPrices[priceKey];
       const currentPrice =
         rawPrice !== undefined ? new Decimal(rawPrice) : null;
       const marketValue =
@@ -535,7 +539,7 @@ export class PortfolioService {
           initialStopLoss,
           currentStopLoss: position.currentStopLoss,
           remarks: position.remarks,
-          coinGeckoId: position.coinGeckoId,
+          cryptoAssetId: position.cryptoAssetId,
           exchangeId: position.exchangeId,
           canonicalSymbol: position.canonicalSymbol,
           createdAt: position.createdAt.toISOString(),

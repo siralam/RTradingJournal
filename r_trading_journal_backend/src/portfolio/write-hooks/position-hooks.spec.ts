@@ -32,7 +32,7 @@ function makePosition(overrides: Partial<Record<string, unknown>> = {}) {
     currentStopLoss: null,
     tags: [],
     remarks: null,
-    coinGeckoId: null,
+    cryptoAssetId: null,
     exchangeId: 'ex-us',
     canonicalSymbol: 'AAPL',
     currentQuantity: D(0),

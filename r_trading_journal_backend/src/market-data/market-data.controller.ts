@@ -65,8 +65,12 @@ export class MarketDataController {
   })
   async getCryptoTicker(
     @Param('ticker') ticker: string,
+    @Query('cryptoAssetId') cryptoAssetId: string,
   ): Promise<CryptoTickerData> {
-    return this.marketDataService.getCryptoTickerData(ticker.toUpperCase());
+    return this.marketDataService.getCryptoTickerData(
+      ticker.toUpperCase(),
+      cryptoAssetId,
+    );
   }
 
   @Post('batch')
@@ -77,7 +81,11 @@ export class MarketDataController {
     schema: {
       type: 'object',
       additionalProperties: { type: 'number' },
-      example: { AAPL: 185.5, MSFT: 420.3, BTC: 95000 },
+      example: {
+        AAPL: 185.5,
+        MSFT: 420.3,
+        crypto_5bd9e24dd56f254b30c61e4692b8a77d: 95000,
+      },
     },
   })
   async getBatchPrices(@Body() dto: BatchPricesDto) {
@@ -151,18 +159,21 @@ export class MarketDataController {
 
   @Get('coins')
   @ApiOperation({
-    summary: 'Get full CoinGecko coin list for client-side search',
+    summary: 'Get crypto asset list for client-side search',
   })
   @ApiResponse({
     status: 200,
     description:
-      'Returns all coins with id, symbol (uppercase), and name. Cached for 7 days. Used by the frontend for client-side filtering.',
+      'Returns crypto assets with internal id, symbol (uppercase), and name. CoinGecko currently populates the list and provider mappings.',
     schema: {
       type: 'array',
       items: {
         type: 'object',
         properties: {
-          id: { type: 'string', example: 'bitcoin' },
+          id: {
+            type: 'string',
+            example: 'crypto_5bd9e24dd56f254b30c61e4692b8a77d',
+          },
           symbol: { type: 'string', example: 'BTC' },
           name: { type: 'string', example: 'Bitcoin' },
         },

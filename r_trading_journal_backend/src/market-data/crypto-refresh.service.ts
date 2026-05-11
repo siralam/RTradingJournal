@@ -37,30 +37,30 @@ export class CryptoRefreshService implements OnModuleInit {
 
     this.isProcessing = true;
     try {
-      const { withId, withoutId } = await this.getUniqueCryptoCoins();
+      const { withMapping, withoutMapping } =
+        await this.getUniqueCryptoAssets();
 
-      if (withId.length === 0 && withoutId.length === 0) {
+      if (withMapping.length === 0 && withoutMapping.length === 0) {
         this.logger.debug('No crypto tickers to refresh');
         return;
       }
 
-      if (withoutId.length > 0) {
+      if (withoutMapping.length > 0) {
         this.logger.warn(
-          `${withoutId.length} CRYPTO position(s) lack a coinGeckoId — using legacy symbol lookup`,
+          `${withoutMapping.length} CRYPTO asset(s) lack a CoinGecko provider mapping`,
         );
       }
 
       let cached = 0;
 
-      // New path: fetch by coin ID (unambiguous)
-      if (withId.length > 0) {
-        const prices = await this.coingecko.getBatchPrices(withId);
-        for (const coin of withId) {
-          const price = prices[coin.ticker];
+      if (withMapping.length > 0) {
+        const prices = await this.coingecko.getBatchPrices(withMapping);
+        for (const asset of withMapping) {
+          const price = prices[asset.cryptoAssetId];
           if (price != null) {
-            const redisKey = `${REDIS_PREFIX}CRYPTO:${coin.coinGeckoId}`;
+            const redisKey = `${REDIS_PREFIX}CRYPTO:${asset.cryptoAssetId}`;
             const value = {
-              ticker: coin.ticker,
+              ticker: asset.ticker,
               assetType: 'CRYPTO',
               price,
               updatedAt: new Date().toISOString(),
@@ -75,29 +75,9 @@ export class CryptoRefreshService implements OnModuleInit {
         }
       }
 
-      // Legacy path: fetch by symbol for positions without a coinGeckoId
-      if (withoutId.length > 0) {
-        const prices = await this.coingecko.getBatchPricesBySymbols(withoutId);
-        for (const [ticker, price] of Object.entries(prices)) {
-          const redisKey = `${REDIS_PREFIX}CRYPTO:${ticker}`;
-          const value = {
-            ticker,
-            assetType: 'CRYPTO',
-            price,
-            updatedAt: new Date().toISOString(),
-          };
-          await this.redis.set(
-            redisKey,
-            JSON.stringify(value),
-            REDIS_PRICE_TTL,
-          );
-          cached++;
-        }
-      }
-
-      const total = withId.length + withoutId.length;
+      const total = withMapping.length + withoutMapping.length;
       this.logger.log(
-        `Crypto refresh complete: ${cached}/${total} tickers priced`,
+        `Crypto refresh complete: ${cached}/${total} assets priced`,
       );
     } catch (error) {
       this.logger.error(
@@ -109,22 +89,40 @@ export class CryptoRefreshService implements OnModuleInit {
   }
 
   /**
-   * Immediately fetch and cache the price for a single coin by its CoinGecko ID.
+   * Immediately fetch and cache the price for a single internal crypto asset.
    * Called after creating a new CRYPTO position so the price is available right away
    * without waiting for the next background refresh cycle.
    *
    * Silently skips if already cached. Logs a warning on fetch failure but never throws.
    */
-  async primeCacheForCoin(ticker: string, coinGeckoId: string): Promise<void> {
-    const redisKey = `${REDIS_PREFIX}CRYPTO:${coinGeckoId}`;
+  async primeCacheForAsset(
+    ticker: string,
+    cryptoAssetId: string,
+  ): Promise<void> {
+    const redisKey = `${REDIS_PREFIX}CRYPTO:${cryptoAssetId}`;
     const cached = await this.redis.get(redisKey);
     if (cached) return;
 
     try {
+      const providerMapping = await this.prisma.cryptoProviderMapping.findFirst(
+        {
+          where: { provider: 'coingecko', cryptoAssetId },
+        },
+      );
+      if (!providerMapping) {
+        this.logger.warn(
+          `Cannot prime cache for ${ticker} (${cryptoAssetId}) — missing CoinGecko mapping`,
+        );
+        return;
+      }
+
       const prices = await this.coingecko.getBatchPrices([
-        { ticker, coinGeckoId },
+        {
+          cryptoAssetId,
+          providerAssetId: providerMapping.providerAssetId,
+        },
       ]);
-      const price = prices[ticker];
+      const price = prices[cryptoAssetId];
       if (price != null) {
         const value = {
           ticker,
@@ -136,39 +134,59 @@ export class CryptoRefreshService implements OnModuleInit {
       }
     } catch (error) {
       this.logger.warn(
-        `Failed to prime cache for ${ticker} (${coinGeckoId}): ${error instanceof Error ? error.message : error}`,
+        `Failed to prime cache for ${ticker} (${cryptoAssetId}): ${error instanceof Error ? error.message : error}`,
       );
     }
   }
 
-  private async getUniqueCryptoCoins(): Promise<{
-    withId: Array<{ ticker: string; coinGeckoId: string }>;
-    withoutId: string[];
+  private async getUniqueCryptoAssets(): Promise<{
+    withMapping: Array<{
+      ticker: string;
+      cryptoAssetId: string;
+      providerAssetId: string;
+    }>;
+    withoutMapping: string[];
   }> {
     const positions = await this.prisma.position.findMany({
-      where: { assetType: 'CRYPTO' },
-      select: { ticker: true, coinGeckoId: true },
+      where: { assetType: 'CRYPTO', deletedAt: null },
+      select: { ticker: true, cryptoAssetId: true },
     });
 
-    const withId: Array<{ ticker: string; coinGeckoId: string }> = [];
-    const withoutId: string[] = [];
-    const seenIds = new Set<string>();
-    const seenTickers = new Set<string>();
+    const uniqueAssets = new Map<string, string>();
+    const withoutMapping: string[] = [];
 
     for (const pos of positions) {
-      if (pos.coinGeckoId) {
-        if (!seenIds.has(pos.coinGeckoId)) {
-          seenIds.add(pos.coinGeckoId);
-          withId.push({ ticker: pos.ticker, coinGeckoId: pos.coinGeckoId });
-        }
-      } else {
-        if (!seenTickers.has(pos.ticker)) {
-          seenTickers.add(pos.ticker);
-          withoutId.push(pos.ticker);
-        }
+      if (pos.cryptoAssetId && !uniqueAssets.has(pos.cryptoAssetId)) {
+        uniqueAssets.set(pos.cryptoAssetId, pos.ticker);
       }
     }
 
-    return { withId, withoutId };
+    const mappings = await this.prisma.cryptoProviderMapping.findMany({
+      where: {
+        provider: 'coingecko',
+        cryptoAssetId: { in: [...uniqueAssets.keys()] },
+      },
+      select: { cryptoAssetId: true, providerAssetId: true },
+    });
+    const mappingByAssetId = new Map(
+      mappings.map((m) => [m.cryptoAssetId, m.providerAssetId]),
+    );
+
+    const withMapping: Array<{
+      ticker: string;
+      cryptoAssetId: string;
+      providerAssetId: string;
+    }> = [];
+
+    for (const [cryptoAssetId, ticker] of uniqueAssets) {
+      const providerAssetId = mappingByAssetId.get(cryptoAssetId);
+      if (providerAssetId) {
+        withMapping.push({ ticker, cryptoAssetId, providerAssetId });
+      } else {
+        withoutMapping.push(cryptoAssetId);
+      }
+    }
+
+    return { withMapping, withoutMapping };
   }
 }

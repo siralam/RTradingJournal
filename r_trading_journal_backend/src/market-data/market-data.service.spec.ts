@@ -1,5 +1,8 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { ServiceUnavailableException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { MarketDataService } from './market-data.service';
 import { RedisService } from '../redis/redis.service';
 import { FinnhubProvider } from './providers/finnhub.provider';
@@ -48,6 +51,22 @@ function makeCachedEntry(price: number, assetType = 'STOCK', ticker = 'AAPL') {
   });
 }
 
+async function expectBadRequestErrorCode(
+  action: () => Promise<unknown>,
+  errorCode: string,
+): Promise<void> {
+  try {
+    await action();
+  } catch (error) {
+    if (!(error instanceof BadRequestException)) throw error;
+    const response = error.getResponse() as { errorCode?: string };
+    expect(response.errorCode).toBe(errorCode);
+    return;
+  }
+
+  throw new Error('Expected BadRequestException');
+}
+
 describe('MarketDataService', () => {
   let service: MarketDataService;
 
@@ -66,6 +85,30 @@ describe('MarketDataService', () => {
     }).compile();
 
     service = module.get<MarketDataService>(MarketDataService);
+  });
+
+  describe('getTickerData — CRYPTO', () => {
+    it('throws MISSING_CRYPTO_ASSET_ID for ambiguous ticker-only crypto lookups', async () => {
+      await expect(service.getTickerData('CRYPTO', 'BTC')).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(mockRedis.get).not.toHaveBeenCalled();
+    });
+
+    it('reads crypto ticker data from the cryptoAssetId Redis key', async () => {
+      mockRedis.get.mockResolvedValueOnce(
+        makeCachedEntry(95000, 'CRYPTO', 'BTC'),
+      );
+
+      const result = await service.getTickerData('CRYPTO', 'BTC', 'crypto-btc');
+
+      expect(mockRedis.get).toHaveBeenCalledWith('price:CRYPTO:crypto-btc');
+      expect(result).toMatchObject({
+        ticker: 'BTC',
+        assetType: 'CRYPTO',
+        price: 95000,
+      });
+    });
   });
 
   // ─── getBatchPrices ──────────────────────────────────────────────────────────
@@ -92,11 +135,48 @@ describe('MarketDataService', () => {
 
         await service.getBatchPrices([
           { assetType: 'STOCK', ticker: 'AAPL' },
-          { assetType: 'CRYPTO', ticker: 'BTC' },
+          {
+            assetType: 'CRYPTO',
+            ticker: 'BTC',
+            cryptoAssetId: 'crypto-btc',
+          },
         ]);
 
         expect(mockRedis.get).toHaveBeenCalledWith('price:STOCK:AAPL');
-        expect(mockRedis.get).toHaveBeenCalledWith('price:CRYPTO:BTC');
+        expect(mockRedis.get).toHaveBeenCalledWith('price:CRYPTO:crypto-btc');
+      });
+
+      it('returns CRYPTO prices keyed by cryptoAssetId so duplicate symbols do not collide', async () => {
+        mockRedis.get
+          .mockResolvedValueOnce(makeCachedEntry(95000, 'CRYPTO', 'BTC'))
+          .mockResolvedValueOnce(makeCachedEntry(0.01, 'CRYPTO', 'BTC'));
+
+        const result = await service.getBatchPrices([
+          {
+            assetType: 'CRYPTO',
+            ticker: 'BTC',
+            cryptoAssetId: 'crypto-bitcoin',
+          },
+          {
+            assetType: 'CRYPTO',
+            ticker: 'BTC',
+            cryptoAssetId: 'crypto-btc-token',
+          },
+        ]);
+
+        expect(result).toEqual({
+          'crypto-bitcoin': 95000,
+          'crypto-btc-token': 0.01,
+        });
+      });
+
+      it('throws MISSING_CRYPTO_ASSET_ID when a CRYPTO batch request omits cryptoAssetId', async () => {
+        await expectBadRequestErrorCode(
+          () =>
+            service.getBatchPrices([{ assetType: 'CRYPTO', ticker: 'BTC' }]),
+          'MISSING_CRYPTO_ASSET_ID',
+        );
+        expect(mockRedis.get).not.toHaveBeenCalled();
       });
 
       it('returns empty object when tickers array is empty', async () => {
@@ -215,7 +295,11 @@ describe('MarketDataService', () => {
         const callPromise = service.getBatchPrices(
           [
             { assetType: 'STOCK', ticker: 'AAPL' },
-            { assetType: 'CRYPTO', ticker: 'BTC' },
+            {
+              assetType: 'CRYPTO',
+              ticker: 'BTC',
+              cryptoAssetId: 'crypto-btc',
+            },
           ],
           1_000,
         );
@@ -246,7 +330,13 @@ describe('MarketDataService', () => {
 
         const assertion = expect(
           service.getBatchPrices(
-            [{ assetType: 'CRYPTO', ticker: 'BTC' }],
+            [
+              {
+                assetType: 'CRYPTO',
+                ticker: 'BTC',
+                cryptoAssetId: 'crypto-btc',
+              },
+            ],
             1_000,
           ),
         ).rejects.toThrow(ServiceUnavailableException);

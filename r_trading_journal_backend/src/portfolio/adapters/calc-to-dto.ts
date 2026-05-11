@@ -27,7 +27,7 @@ export function toEnrichedPositionDto(
     currentStopLoss: serializeDecimal(p.currentStopLoss),
     tags: p.tags,
     remarks: p.remarks,
-    coinGeckoId: p.coinGeckoId,
+    cryptoAssetId: p.cryptoAssetId,
     exchangeId: p.exchangeId,
     canonicalSymbol: p.canonicalSymbol,
     createdAt: p.createdAt,

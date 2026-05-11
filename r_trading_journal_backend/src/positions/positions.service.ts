@@ -38,7 +38,14 @@ export class PositionsService {
     const portfolioId = await this.portfolio.getDefaultPortfolioId(userId);
 
     let resolvedExchangeName: string | null = null;
+    let resolvedCryptoAsset: { id: string; symbol: string } | null = null;
     if (dto.assetType === AssetType.STOCK) {
+      if (dto.cryptoAssetId) {
+        throw new BadRequestException({
+          errorCode: 'CRYPTO_ASSET_NOT_ALLOWED',
+          message: 'cryptoAssetId is only valid for CRYPTO positions.',
+        });
+      }
       if (!dto.exchangeId || !dto.canonicalSymbol) {
         throw new BadRequestException({
           errorCode: 'MISSING_EXCHANGE_RESOLUTION',
@@ -64,16 +71,37 @@ export class PositionsService {
       });
     }
 
-    // CRYPTO positions require a coinGeckoId to be priceable. Without it we
-    // can't prime the cache or fetch live price, and the position would
-    // silently render with no current price. Reject upfront.
-    // (CoinGecko is the current provider; renaming this to a provider-agnostic
-    //  field is a P3 follow-up — see TODO.md.)
-    if (dto.assetType === AssetType.CRYPTO && !dto.coinGeckoId) {
-      throw new BadRequestException({
-        errorCode: 'MISSING_COIN_GECKO_ID',
-        message: 'CRYPTO positions require coinGeckoId.',
+    if (dto.assetType === AssetType.CRYPTO) {
+      if (!dto.cryptoAssetId) {
+        throw new BadRequestException({
+          errorCode: 'MISSING_CRYPTO_ASSET_ID',
+          message: 'CRYPTO positions require cryptoAssetId.',
+        });
+      }
+      const cryptoAsset = await this.prisma.cryptoAsset.findUnique({
+        where: { id: dto.cryptoAssetId },
+        select: { id: true, symbol: true },
       });
+      if (!cryptoAsset) {
+        throw new BadRequestException({
+          errorCode: 'INVALID_CRYPTO_ASSET_ID',
+          message: `Unknown cryptoAssetId: ${dto.cryptoAssetId}`,
+        });
+      }
+      const providerMapping = await this.prisma.cryptoProviderMapping.findFirst(
+        {
+          where: { provider: 'coingecko', cryptoAssetId: cryptoAsset.id },
+          select: { id: true },
+        },
+      );
+      if (!providerMapping) {
+        throw new BadRequestException({
+          errorCode: 'CRYPTO_ASSET_NOT_PRICEABLE',
+          message:
+            'Selected crypto asset does not have a CoinGecko price mapping.',
+        });
+      }
+      resolvedCryptoAsset = cryptoAsset;
     }
 
     if (dto.assetType === AssetType.STOCK) {
@@ -141,7 +169,7 @@ export class PositionsService {
     const position = await this.prisma.position.create({
       data: {
         portfolioId,
-        ticker: dto.ticker,
+        ticker: resolvedCryptoAsset?.symbol ?? dto.ticker,
         assetType: dto.assetType,
         exchange: resolvedExchangeName ?? '',
         currency: dto.currency ?? 'USD',
@@ -151,16 +179,16 @@ export class PositionsService {
         currentStopLoss: dto.currentStopLoss ?? null,
         tags: dto.tags,
         remarks: dto.remarks ?? null,
-        coinGeckoId: dto.coinGeckoId ?? null,
+        cryptoAssetId: resolvedCryptoAsset?.id ?? null,
         canonicalSymbol: dto.canonicalSymbol ?? null,
         exchangeId: dto.exchangeId ?? null,
       },
     });
 
-    if (position.assetType === 'CRYPTO' && position.coinGeckoId) {
-      await this.cryptoRefresh.primeCacheForCoin(
+    if (position.assetType === 'CRYPTO' && position.cryptoAssetId) {
+      await this.cryptoRefresh.primeCacheForAsset(
         position.ticker,
-        position.coinGeckoId,
+        position.cryptoAssetId,
       );
     }
 
@@ -291,7 +319,7 @@ function toResponseDto(p: Position): PositionResponseDto {
     currentStopLoss: p.currentStopLoss?.toString() ?? null,
     tags: p.tags,
     remarks: p.remarks,
-    coinGeckoId: p.coinGeckoId,
+    cryptoAssetId: p.cryptoAssetId,
     exchangeId: p.exchangeId,
     canonicalSymbol: p.canonicalSymbol,
     createdAt: p.createdAt.toISOString(),

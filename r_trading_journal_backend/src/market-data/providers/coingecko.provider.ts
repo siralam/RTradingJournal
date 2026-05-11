@@ -1,6 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { createHash } from 'node:crypto';
+import { Prisma } from '@prisma/client';
 import { RedisService } from '../../redis/redis.service';
+import { PrismaService } from '../../prisma/prisma.service';
 
 export interface CryptoPrice {
   ticker: string;
@@ -9,6 +12,12 @@ export interface CryptoPrice {
 }
 
 export interface CoinListEntry {
+  id: string;
+  symbol: string;
+  name: string;
+}
+
+export interface CryptoAssetListEntry {
   id: string;
   symbol: string;
   name: string;
@@ -36,10 +45,12 @@ export class CoinGeckoProvider {
   // Full coin list for serving to the frontend.
   private coinList: CoinListEntry[] = [];
   private mapLoadedAt = 0; // epoch ms; 0 = not loaded
+  private dbSyncedAt = 0; // epoch ms; 0 = not synced
 
   constructor(
     private readonly configService: ConfigService,
     private readonly redis: RedisService,
+    private readonly prisma: PrismaService,
   ) {
     this.apiKey = this.configService.get<string>('COINGECKO_API_KEY');
   }
@@ -49,17 +60,22 @@ export class CoinGeckoProvider {
   }
 
   /**
-   * Fetch prices for coins by their CoinGecko IDs (unambiguous lookup).
+   * Fetch prices for coins by their mapped CoinGecko IDs (unambiguous lookup).
    * Uses `?ids=bitcoin,ethereum` — response is always keyed by coin ID.
-   * Returns prices keyed by display ticker (e.g. { BTC: 95000 }).
+   * Returns prices keyed by internal crypto asset ID.
    */
   async getBatchPrices(
-    coins: Array<{ ticker: string; coinGeckoId: string }>,
+    coins: Array<{
+      cryptoAssetId: string;
+      providerAssetId: string;
+    }>,
   ): Promise<Record<string, number>> {
     if (coins.length === 0) return {};
 
-    const idToTicker = new Map(coins.map((c) => [c.coinGeckoId, c.ticker]));
-    const ids = coins.map((c) => c.coinGeckoId).join(',');
+    const providerIdToAssetId = new Map(
+      coins.map((c) => [c.providerAssetId, c.cryptoAssetId]),
+    );
+    const ids = coins.map((c) => c.providerAssetId).join(',');
     const url = `${BASE_URL}/simple/price?ids=${ids}&vs_currencies=usd&include_24hr_change=true`;
 
     const response = await fetch(url, {
@@ -75,10 +91,10 @@ export class CoinGeckoProvider {
     const prices: Record<string, number> = {};
 
     for (const [coinId, priceData] of Object.entries(data)) {
-      const ticker = idToTicker.get(coinId);
-      if (ticker && priceData.usd != null) {
-        prices[ticker] = priceData.usd;
-      } else if (!ticker) {
+      const cryptoAssetId = providerIdToAssetId.get(coinId);
+      if (cryptoAssetId && priceData.usd != null) {
+        prices[cryptoAssetId] = priceData.usd;
+      } else if (!cryptoAssetId) {
         this.logger.debug(`Unmatched CoinGecko response entry: ${coinId}`);
       }
     }
@@ -87,7 +103,7 @@ export class CoinGeckoProvider {
   }
 
   /**
-   * Fetch prices for coins by symbol (legacy fallback for positions without coinGeckoId).
+   * Fetch prices for coins by symbol (legacy fallback for symbol-only lookups).
    * Uses `?symbols=btc,eth` — CoinGecko picks the highest-market-cap coin per symbol.
    * Returns prices keyed by original ticker (uppercase).
    */
@@ -177,11 +193,19 @@ export class CoinGeckoProvider {
   }
 
   /**
-   * Returns the full in-memory coin list for serving to the frontend.
-   * Call ensureIdToSymbolMap() first to guarantee the list is populated.
+   * Returns provider-agnostic crypto assets for serving to the frontend.
+   * CoinGecko remains the source used to populate assets and provider mappings,
+   * but callers receive only our internal asset ID plus display fields.
    */
-  getCoinList(): CoinListEntry[] {
-    return this.coinList;
+  async getCryptoAssetList(): Promise<CryptoAssetListEntry[]> {
+    await this.ensureIdToSymbolMap();
+    await this.syncCoinListToDatabase();
+
+    return this.coinList.map((coin) => ({
+      id: this.cryptoAssetIdForCoinGeckoId(coin.id),
+      symbol: coin.symbol.toUpperCase(),
+      name: coin.name,
+    }));
   }
 
   /**
@@ -253,6 +277,83 @@ export class CoinGeckoProvider {
     this.logger.log(
       `CoinGecko coin data built and cached (${coins.length} entries)`,
     );
+  }
+
+  private async syncCoinListToDatabase(): Promise<void> {
+    if (this.dbSyncedAt >= this.mapLoadedAt) return;
+    if (this.coinList.length === 0) return;
+
+    const now = new Date();
+    const assets = this.coinList.map((coin) => ({
+      id: this.cryptoAssetIdForCoinGeckoId(coin.id),
+      symbol: coin.symbol.toUpperCase(),
+      name: coin.name,
+      createdAt: now,
+      updatedAt: now,
+    }));
+    const mappings = this.coinList.map((coin) => ({
+      id: `coingecko_${this.nonSecurityHash(coin.id)}`,
+      cryptoAssetId: this.cryptoAssetIdForCoinGeckoId(coin.id),
+      provider: 'coingecko',
+      providerAssetId: coin.id,
+      providerSymbol: coin.symbol.toUpperCase(),
+      createdAt: now,
+      updatedAt: now,
+    }));
+
+    for (let i = 0; i < assets.length; i += 1000) {
+      const assetChunk = assets.slice(i, i + 1000);
+      const mappingChunk = mappings.slice(i, i + 1000);
+
+      const assetRows = Prisma.join(
+        assetChunk.map(
+          (asset) =>
+            Prisma.sql`(${asset.id}, ${asset.symbol}, ${asset.name}, ${asset.createdAt}, ${asset.updatedAt})`,
+        ),
+      );
+      await this.prisma.$executeRaw`
+        INSERT INTO "crypto_assets" ("id", "symbol", "name", "createdAt", "updatedAt")
+        VALUES ${assetRows}
+        ON CONFLICT ("id") DO UPDATE SET
+          "symbol" = EXCLUDED."symbol",
+          "name" = EXCLUDED."name",
+          "updatedAt" = EXCLUDED."updatedAt"
+      `;
+
+      const mappingRows = Prisma.join(
+        mappingChunk.map(
+          (mapping) =>
+            Prisma.sql`(${mapping.id}, ${mapping.cryptoAssetId}, ${mapping.provider}, ${mapping.providerAssetId}, ${mapping.providerSymbol}, ${mapping.createdAt}, ${mapping.updatedAt})`,
+        ),
+      );
+      await this.prisma.$executeRaw`
+        INSERT INTO "crypto_provider_mappings" (
+          "id",
+          "cryptoAssetId",
+          "provider",
+          "providerAssetId",
+          "providerSymbol",
+          "createdAt",
+          "updatedAt"
+        )
+        VALUES ${mappingRows}
+        ON CONFLICT ("provider", "providerAssetId") DO UPDATE SET
+          "cryptoAssetId" = EXCLUDED."cryptoAssetId",
+          "providerSymbol" = EXCLUDED."providerSymbol",
+          "updatedAt" = EXCLUDED."updatedAt"
+      `;
+    }
+
+    this.dbSyncedAt = Date.now();
+  }
+
+  private cryptoAssetIdForCoinGeckoId(coinGeckoId: string): string {
+    return `crypto_${this.nonSecurityHash(coinGeckoId)}`;
+  }
+
+  private nonSecurityHash(value: string): string {
+    // Deterministic ID helper only; not used for cryptographic security.
+    return createHash('md5').update(value).digest('hex');
   }
 
   private buildHeaders(): Record<string, string> {

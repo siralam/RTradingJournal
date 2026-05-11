@@ -39,6 +39,12 @@ const mockPrisma = {
   exchange: {
     findUnique: jest.fn(),
   },
+  cryptoAsset: {
+    findUnique: jest.fn(),
+  },
+  cryptoProviderMapping: {
+    findFirst: jest.fn(),
+  },
 };
 
 const US_EXCHANGE_ROW = {
@@ -53,7 +59,7 @@ const mockStockRefresh = {
 };
 
 const mockCryptoRefresh = {
-  primeCacheForCoin: jest.fn().mockResolvedValue(undefined),
+  primeCacheForAsset: jest.fn().mockResolvedValue(undefined),
 };
 
 const mockPortfolio = {
@@ -92,7 +98,7 @@ function makePositionRecord(overrides: Record<string, unknown> = {}) {
     currentStopLoss: null,
     tags: [],
     remarks: null,
-    coinGeckoId: null,
+    cryptoAssetId: null,
     exchangeId: 'ex-us',
     canonicalSymbol: 'AAPL',
     currentQuantity: new Prisma.Decimal(0),
@@ -105,6 +111,22 @@ function makePositionRecord(overrides: Record<string, unknown> = {}) {
   };
 }
 
+async function expectBadRequestErrorCode(
+  action: () => Promise<unknown>,
+  errorCode: string,
+): Promise<void> {
+  try {
+    await action();
+  } catch (error) {
+    if (!(error instanceof BadRequestException)) throw error;
+    const response = error.getResponse() as { errorCode?: string };
+    expect(response.errorCode).toBe(errorCode);
+    return;
+  }
+
+  throw new Error('Expected BadRequestException');
+}
+
 describe('PositionsService', () => {
   let service: PositionsService;
 
@@ -112,6 +134,13 @@ describe('PositionsService', () => {
     jest.clearAllMocks();
     mockPortfolio.getDefaultPortfolioId.mockResolvedValue('portfolio-1');
     mockPrisma.exchange.findUnique.mockResolvedValue(US_EXCHANGE_ROW);
+    mockPrisma.cryptoAsset.findUnique.mockResolvedValue({
+      id: 'crypto-btc',
+      symbol: 'BTC',
+    });
+    mockPrisma.cryptoProviderMapping.findFirst.mockResolvedValue({
+      id: 'mapping-btc',
+    });
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -320,6 +349,18 @@ describe('PositionsService', () => {
           BadRequestException,
         );
       });
+
+      it('throws CRYPTO_ASSET_NOT_ALLOWED when STOCK positions supply cryptoAssetId', async () => {
+        await expectBadRequestErrorCode(
+          () =>
+            service.create(
+              'user-1',
+              makeCreateDto({ cryptoAssetId: 'crypto-btc' }),
+            ),
+          'CRYPTO_ASSET_NOT_ALLOWED',
+        );
+        expect(mockPrisma.position.create).not.toHaveBeenCalled();
+      });
     });
   });
 
@@ -333,7 +374,7 @@ describe('PositionsService', () => {
           exchange: '',
           exchangeId: null,
           canonicalSymbol: null,
-          coinGeckoId: 'bitcoin',
+          cryptoAssetId: 'crypto-btc',
           ticker: 'BTC',
         }),
       );
@@ -343,7 +384,7 @@ describe('PositionsService', () => {
         makeCreateDto({
           assetType: AssetType.CRYPTO,
           ticker: 'BTC',
-          coinGeckoId: 'bitcoin',
+          cryptoAssetId: 'crypto-btc',
           exchangeId: undefined,
           canonicalSymbol: undefined,
         }),
@@ -352,14 +393,14 @@ describe('PositionsService', () => {
       expect(mockStockRefresh.primeCacheIfMissing).not.toHaveBeenCalled();
     });
 
-    it('primes the Redis cache immediately for CRYPTO positions with a coinGeckoId', async () => {
+    it('primes the Redis cache immediately for CRYPTO positions with a cryptoAssetId', async () => {
       mockPrisma.position.create.mockResolvedValue(
         makePositionRecord({
           assetType: 'CRYPTO',
           exchange: '',
           exchangeId: null,
           canonicalSymbol: null,
-          coinGeckoId: 'bitcoin',
+          cryptoAssetId: 'crypto-btc',
           ticker: 'BTC',
         }),
       );
@@ -369,15 +410,15 @@ describe('PositionsService', () => {
         makeCreateDto({
           assetType: AssetType.CRYPTO,
           ticker: 'BTC',
-          coinGeckoId: 'bitcoin',
+          cryptoAssetId: 'crypto-btc',
           exchangeId: undefined,
           canonicalSymbol: undefined,
         }),
       );
 
-      expect(mockCryptoRefresh.primeCacheForCoin).toHaveBeenCalledWith(
+      expect(mockCryptoRefresh.primeCacheForAsset).toHaveBeenCalledWith(
         'BTC',
-        'bitcoin',
+        'crypto-btc',
       );
     });
 
@@ -388,7 +429,7 @@ describe('PositionsService', () => {
           makeCreateDto({
             assetType: AssetType.CRYPTO,
             ticker: 'BTC',
-            coinGeckoId: 'bitcoin',
+            cryptoAssetId: 'crypto-btc',
             exchangeId: 'ex-us',
             canonicalSymbol: 'BTC',
           }),
@@ -397,7 +438,7 @@ describe('PositionsService', () => {
       expect(mockPrisma.position.create).not.toHaveBeenCalled();
     });
 
-    it('rejects CRYPTO position creation when coinGeckoId is missing', async () => {
+    it('rejects CRYPTO position creation when cryptoAssetId is missing', async () => {
       await expect(
         service.create(
           'user-1',
@@ -406,12 +447,54 @@ describe('PositionsService', () => {
             ticker: 'BTC',
             exchangeId: undefined,
             canonicalSymbol: undefined,
-            // no coinGeckoId
+            // no cryptoAssetId
           }),
         ),
       ).rejects.toThrow(BadRequestException);
       expect(mockPrisma.position.create).not.toHaveBeenCalled();
-      expect(mockCryptoRefresh.primeCacheForCoin).not.toHaveBeenCalled();
+      expect(mockCryptoRefresh.primeCacheForAsset).not.toHaveBeenCalled();
+    });
+
+    it('throws INVALID_CRYPTO_ASSET_ID when cryptoAssetId does not exist', async () => {
+      mockPrisma.cryptoAsset.findUnique.mockResolvedValue(null);
+
+      await expectBadRequestErrorCode(
+        () =>
+          service.create(
+            'user-1',
+            makeCreateDto({
+              assetType: AssetType.CRYPTO,
+              ticker: 'BTC',
+              cryptoAssetId: 'missing-asset',
+              exchangeId: undefined,
+              canonicalSymbol: undefined,
+            }),
+          ),
+        'INVALID_CRYPTO_ASSET_ID',
+      );
+      expect(mockPrisma.position.create).not.toHaveBeenCalled();
+      expect(mockCryptoRefresh.primeCacheForAsset).not.toHaveBeenCalled();
+    });
+
+    it('throws CRYPTO_ASSET_NOT_PRICEABLE when the asset lacks a CoinGecko mapping', async () => {
+      mockPrisma.cryptoProviderMapping.findFirst.mockResolvedValue(null);
+
+      await expectBadRequestErrorCode(
+        () =>
+          service.create(
+            'user-1',
+            makeCreateDto({
+              assetType: AssetType.CRYPTO,
+              ticker: 'BTC',
+              cryptoAssetId: 'crypto-btc',
+              exchangeId: undefined,
+              canonicalSymbol: undefined,
+            }),
+          ),
+        'CRYPTO_ASSET_NOT_PRICEABLE',
+      );
+      expect(mockPrisma.position.create).not.toHaveBeenCalled();
+      expect(mockCryptoRefresh.primeCacheForAsset).not.toHaveBeenCalled();
     });
   });
 });

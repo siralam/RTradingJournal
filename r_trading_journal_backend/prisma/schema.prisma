@@ -110,7 +110,7 @@ model Position {
   currentStopLoss     Decimal?
   tags                String[]
   remarks             String?
-  coinGeckoId         String? // CoinGecko coin ID for CRYPTO (e.g. "bitcoin"). Null for STOCK.
+  cryptoAssetId       String? // FK to CryptoAsset for CRYPTO positions. Null for STOCK.
   exchangeId          String? // FK to Exchange for STOCK positions
   canonicalSymbol     String? // Canonical exchange-qualified symbol (e.g. "AAPL", "AAPL.MX", "2330.TW"). Sent to providers as-is; per-provider translation, if needed, is owned by the provider class.
   // Denormalized columns — maintained by Transaction write hooks. See spec.
@@ -122,11 +122,49 @@ model Position {
   createdAt           DateTime  @default(now())
 
   portfolio    Portfolio     @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+  cryptoAsset  CryptoAsset?  @relation(fields: [cryptoAssetId], references: [id])
   exchangeRef  Exchange?     @relation(fields: [exchangeId], references: [id])
   transactions Transaction[]
 
+  @@index([cryptoAssetId])
   @@index([exchangeId])
   @@index([portfolioId])
+}
+
+model CryptoAsset {
+  id              String                  @id @default(uuid())
+  symbol          String
+  name            String
+  kind            String?
+  network         String?
+  contractAddress String?
+  createdAt       DateTime                @default(now())
+  updatedAt       DateTime                @updatedAt
+
+  positions        Position[]
+  providerMappings CryptoProviderMapping[]
+
+  @@index([symbol])
+  @@unique([network, contractAddress])
+  @@map("crypto_assets")
+}
+
+model CryptoProviderMapping {
+  id              String   @id @default(uuid())
+  cryptoAssetId   String
+  provider        String
+  providerAssetId String
+  providerSymbol  String?
+  providerPair    String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  cryptoAsset CryptoAsset @relation(fields: [cryptoAssetId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAssetId])
+  @@index([cryptoAssetId])
+  @@index([provider, providerSymbol])
+  @@map("crypto_provider_mappings")
 }
 
 model Exchange {

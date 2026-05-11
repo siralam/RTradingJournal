@@ -43,7 +43,7 @@ export interface CalcPosition {
   initialStopLoss: Decimal | null;
   currentStopLoss: Decimal | null;
   remarks: string | null;
-  coinGeckoId: string | null;
+  cryptoAssetId: string | null;
   exchangeId: string | null;
   canonicalSymbol: string | null;
   createdAt: string;
