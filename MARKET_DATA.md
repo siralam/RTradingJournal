@@ -22,9 +22,11 @@ Read this file before changing market data refresh, provider routing, symbol loo
 ## Crypto
 
 - `CryptoRefreshService` uses `CoinGeckoProvider`.
-- Prices come from one batch call to `/simple/price` covering all crypto tickers.
+- Positions store `cryptoAssetId`, an internal provider-agnostic FK to `CryptoAsset`.
+- CoinGecko-specific IDs live in `CryptoProviderMapping` rows with `provider = "coingecko"`.
+- Prices come from one batch call to `/simple/price` covering all mapped crypto assets.
 - CoinGecko provides consolidated cross-exchange USD prices.
-- Symbol-to-ID mapping is cached in Redis from `/coins/list`.
+- `/market/coins` returns internal asset IDs plus symbol/name for the frontend selector; CoinGecko `/coins/list` currently populates that registry and mapping table.
 - Crypto refresh interval: `@Interval(300_000)`.
 
 ## Cache TTLs

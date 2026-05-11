@@ -37,6 +37,8 @@ r_trading_journal/          ← you are here (parent workspace)
 | RecurringCashflow | Template that auto-generates cashflows on schedule |
 | FXConversion | Currency conversion record with transaction cost |
 | RecurringFXConversion | Template that auto-generates FX conversions on schedule |
+| CryptoAsset | Provider-agnostic crypto asset master row used by CRYPTO positions |
+| CryptoProviderMapping | Translation from internal CryptoAsset IDs to provider-specific IDs such as CoinGecko coin IDs |
 | Tag | User-scoped label with a colour |
 
 ---
@@ -50,7 +52,7 @@ r_trading_journal/          ← you are here (parent workspace)
 - **HTTP server**: Fastify (`@nestjs/platform-fastify`)
 - **Database**: PostgreSQL via Prisma 5.22
 - **Cache**: Redis via ioredis for current market data and FX rates
-- **Market data**: independent refresh services write to Redis; `MarketDataService.getBatchPrices()` reads exclusively from Redis. Read `MARKET_DATA.md` before changing provider routing, refresh jobs, symbol lookup, price TTLs, or FX-rate proxy behavior
+- **Market data**: independent refresh services write to Redis; `MarketDataService.getBatchPrices()` reads exclusively from Redis. CRYPTO positions store internal `cryptoAssetId` values; provider-specific crypto IDs live in `CryptoProviderMapping`. Read `MARKET_DATA.md` before changing provider routing, refresh jobs, symbol lookup, price TTLs, or FX-rate proxy behavior
 - **Scheduler**: `@nestjs/schedule` — `ScheduleModule.forRoot()` in AppModule
 - **FX rates**: proxied through `GET /market/fx-rates?base={currency}`; provider details live in `MARKET_DATA.md`
 - **Auth**: JWT (passport-jwt) + bcrypt password hashing
