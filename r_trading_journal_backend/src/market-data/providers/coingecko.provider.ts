@@ -21,6 +21,8 @@ export interface CryptoAssetListEntry {
   id: string;
   symbol: string;
   name: string;
+  marketCapRank: number | null;
+  imageUrl: string | null;
 }
 
 interface SimplePriceResponse {
@@ -30,11 +32,31 @@ interface SimplePriceResponse {
   };
 }
 
+interface CoinMarketEntry {
+  id: string;
+  symbol: string;
+  name: string;
+  image: string | null;
+  market_cap: number | null;
+  market_cap_rank: number | null;
+  total_volume: number | null;
+  last_updated: string | null;
+}
+
 const FETCH_TIMEOUT_MS = 10_000;
 const BASE_URL = 'https://api.coingecko.com/api/v3';
 const COIN_DATA_REDIS_KEY = 'coingecko:coin_data';
 const COIN_DATA_TTL_SEC = 60 * 60; // 1 hour
 const COIN_DATA_TTL_MS = COIN_DATA_TTL_SEC * 1000;
+const COINGECKO_PROVIDER = 'coingecko';
+const RANKED_ASSET_REDIS_KEY = 'coingecko:ranked_crypto_assets';
+const MARKET_ASSET_PAGE_SIZE = 250;
+const MARKET_ASSET_PAGES = 4; // 1,000 ranked assets
+/** Public API can return 429 under bursty traffic; space pages and retry. */
+const MARKET_FETCH_INTER_PAGE_DELAY_MS = 2500;
+const MARKET_FETCH_429_MAX_ATTEMPTS = 12;
+const MARKET_FETCH_429_BACKOFF_MS = 25_000;
+const MARKET_FETCH_TIMEOUT_MS = 60_000;
 
 @Injectable()
 export class CoinGeckoProvider {
@@ -42,7 +64,7 @@ export class CoinGeckoProvider {
   private readonly apiKey: string | undefined;
   // coinId → uppercase symbol, e.g. "bitcoin" → "BTC". Unique 1:1 mapping.
   private idToSymbol = new Map<string, string>();
-  // Full coin list for serving to the frontend.
+  // Full CoinGecko ID map for legacy symbol-based price fallbacks.
   private coinList: CoinListEntry[] = [];
   private mapLoadedAt = 0; // epoch ms; 0 = not loaded
   private dbSyncedAt = 0; // epoch ms; 0 = not synced
@@ -193,24 +215,231 @@ export class CoinGeckoProvider {
   }
 
   /**
-   * Returns provider-agnostic crypto assets for serving to the frontend.
-   * CoinGecko remains the source used to populate assets and provider mappings,
-   * but callers receive only our internal asset ID plus display fields.
+   * Returns ranked crypto assets for serving to the frontend.
+   * This method never calls CoinGecko: the scheduled market-list refresh owns
+   * upstream traffic. Reads Redis first, then falls back to Postgres and warms Redis.
    */
   async getCryptoAssetList(): Promise<CryptoAssetListEntry[]> {
-    await this.ensureIdToSymbolMap();
-    await this.syncCoinListToDatabase();
+    const cached = await this.redis.get(RANKED_ASSET_REDIS_KEY);
+    if (cached) {
+      return JSON.parse(cached) as CryptoAssetListEntry[];
+    }
 
-    return this.coinList.map((coin) => ({
-      id: this.cryptoAssetIdForCoinGeckoId(coin.id),
-      symbol: coin.symbol.toUpperCase(),
-      name: coin.name,
+    const assets = await this.getRankedCryptoAssetsFromDatabase();
+    await this.cacheRankedCryptoAssets(assets);
+    return assets;
+  }
+
+  /**
+   * Refreshes the selectable crypto registry from CoinGecko's market-cap sorted
+   * endpoint. Existing ranked assets remain in Postgres so the selectable list
+   * can grow beyond today's top 1,000 over time.
+   */
+  async refreshRankedCryptoAssetList(): Promise<number> {
+    const marketEntries = await this.fetchTopMarketEntries();
+    const syncedAt = new Date();
+
+    await this.upsertMarketEntries(marketEntries, syncedAt);
+
+    const assets = await this.getRankedCryptoAssetsFromDatabase();
+    await this.cacheRankedCryptoAssets(assets);
+
+    return marketEntries.length;
+  }
+
+  private async fetchTopMarketEntries(): Promise<CoinMarketEntry[]> {
+    const allEntries: CoinMarketEntry[] = [];
+
+    for (let page = 1; page <= MARKET_ASSET_PAGES; page++) {
+      if (page > 1) {
+        await this.sleep(MARKET_FETCH_INTER_PAGE_DELAY_MS);
+      }
+
+      const params = new URLSearchParams({
+        vs_currency: 'usd',
+        order: 'market_cap_desc',
+        per_page: String(MARKET_ASSET_PAGE_SIZE),
+        page: String(page),
+        sparkline: 'false',
+      });
+      const url = `${BASE_URL}/coins/markets?${params.toString()}`;
+
+      let entries: CoinMarketEntry[] | null = null;
+      for (
+        let attempt = 1;
+        attempt <= MARKET_FETCH_429_MAX_ATTEMPTS;
+        attempt++
+      ) {
+        const response = await fetch(url, {
+          signal: AbortSignal.timeout(MARKET_FETCH_TIMEOUT_MS),
+          headers: this.buildHeaders(),
+        });
+
+        if (response.ok) {
+          entries = (await response.json()) as CoinMarketEntry[];
+          break;
+        }
+
+        if (
+          response.status === 429 &&
+          attempt < MARKET_FETCH_429_MAX_ATTEMPTS
+        ) {
+          this.logger.warn(
+            `CoinGecko /coins/markets page ${page} rate-limited (429) — retry ${attempt}/${MARKET_FETCH_429_MAX_ATTEMPTS} after ${MARKET_FETCH_429_BACKOFF_MS}ms`,
+          );
+          await this.sleep(MARKET_FETCH_429_BACKOFF_MS);
+          continue;
+        }
+
+        throw new Error(`CoinGecko /coins/markets error: ${response.status}`);
+      }
+
+      if (!entries) {
+        throw new Error(
+          `CoinGecko /coins/markets gave no data after retries (page ${page})`,
+        );
+      }
+
+      allEntries.push(...entries);
+
+      if (entries.length < MARKET_ASSET_PAGE_SIZE) break;
+    }
+
+    return allEntries;
+  }
+
+  private async upsertMarketEntries(
+    entries: CoinMarketEntry[],
+    syncedAt: Date,
+  ): Promise<void> {
+    if (entries.length === 0) return;
+
+    for (let i = 0; i < entries.length; i += 250) {
+      const chunk = entries.slice(i, i + 250);
+      const assetRows = Prisma.join(
+        chunk.map((entry) => {
+          const assetId = this.cryptoAssetIdForCoinGeckoId(entry.id);
+          const updatedAt =
+            entry.last_updated != null ? new Date(entry.last_updated) : null;
+
+          return Prisma.sql`(
+            ${assetId},
+            ${entry.symbol.toUpperCase()},
+            ${entry.name},
+            ${entry.market_cap_rank},
+            ${entry.market_cap},
+            ${entry.total_volume},
+            ${entry.image},
+            ${updatedAt},
+            ${syncedAt},
+            ${syncedAt},
+            ${syncedAt}
+          )`;
+        }),
+      );
+
+      await this.prisma.$executeRaw`
+        INSERT INTO "crypto_assets" (
+          "id",
+          "symbol",
+          "name",
+          "marketCapRank",
+          "marketCap",
+          "totalVolume",
+          "imageUrl",
+          "marketDataUpdatedAt",
+          "marketDataSyncedAt",
+          "createdAt",
+          "updatedAt"
+        )
+        VALUES ${assetRows}
+        ON CONFLICT ("id") DO UPDATE SET
+          "symbol" = EXCLUDED."symbol",
+          "name" = EXCLUDED."name",
+          "marketCapRank" = EXCLUDED."marketCapRank",
+          "marketCap" = EXCLUDED."marketCap",
+          "totalVolume" = EXCLUDED."totalVolume",
+          "imageUrl" = EXCLUDED."imageUrl",
+          "marketDataUpdatedAt" = EXCLUDED."marketDataUpdatedAt",
+          "marketDataSyncedAt" = EXCLUDED."marketDataSyncedAt",
+          "updatedAt" = EXCLUDED."updatedAt"
+      `;
+
+      const mappingRows = Prisma.join(
+        chunk.map((entry) => {
+          const assetId = this.cryptoAssetIdForCoinGeckoId(entry.id);
+          const mappingId = `coingecko_${this.nonSecurityHash(entry.id)}`;
+
+          return Prisma.sql`(
+            ${mappingId},
+            ${assetId},
+            ${COINGECKO_PROVIDER},
+            ${entry.id},
+            ${entry.symbol.toUpperCase()},
+            ${syncedAt},
+            ${syncedAt}
+          )`;
+        }),
+      );
+
+      await this.prisma.$executeRaw`
+        INSERT INTO "crypto_provider_mappings" (
+          "id",
+          "cryptoAssetId",
+          "provider",
+          "providerAssetId",
+          "providerSymbol",
+          "createdAt",
+          "updatedAt"
+        )
+        VALUES ${mappingRows}
+        ON CONFLICT ("provider", "providerAssetId") DO UPDATE SET
+          "cryptoAssetId" = EXCLUDED."cryptoAssetId",
+          "providerSymbol" = EXCLUDED."providerSymbol",
+          "updatedAt" = EXCLUDED."updatedAt"
+      `;
+    }
+  }
+
+  private async getRankedCryptoAssetsFromDatabase(): Promise<
+    CryptoAssetListEntry[]
+  > {
+    const rows = await this.prisma.cryptoAsset.findMany({
+      where: { marketCapRank: { not: null } },
+      orderBy: [
+        { marketDataSyncedAt: 'desc' },
+        { marketCapRank: 'asc' },
+        { symbol: 'asc' },
+        { name: 'asc' },
+      ],
+      take: 5000,
+      select: {
+        id: true,
+        symbol: true,
+        name: true,
+        marketCapRank: true,
+        imageUrl: true,
+      },
+    });
+
+    return rows.map((asset) => ({
+      id: asset.id,
+      symbol: asset.symbol.toUpperCase(),
+      name: asset.name,
+      marketCapRank: asset.marketCapRank,
+      imageUrl: asset.imageUrl,
     }));
+  }
+
+  private async cacheRankedCryptoAssets(
+    assets: CryptoAssetListEntry[],
+  ): Promise<void> {
+    await this.redis.set(RANKED_ASSET_REDIS_KEY, JSON.stringify(assets));
   }
 
   /**
    * Ensure the coinId → symbol map and full coin list are loaded.
-   * Built from /coins/list and cached in Redis for 7 days.
+   * Built from /coins/list and cached in Redis for one hour.
    * Stored as 3-tuples [id, UPPERCASE_symbol, name] to rebuild both structures on load.
    */
   async ensureIdToSymbolMap(): Promise<void> {
@@ -294,7 +523,7 @@ export class CoinGeckoProvider {
     const mappings = this.coinList.map((coin) => ({
       id: `coingecko_${this.nonSecurityHash(coin.id)}`,
       cryptoAssetId: this.cryptoAssetIdForCoinGeckoId(coin.id),
-      provider: 'coingecko',
+      provider: COINGECKO_PROVIDER,
       providerAssetId: coin.id,
       providerSymbol: coin.symbol.toUpperCase(),
       createdAt: now,
@@ -364,5 +593,9 @@ export class CoinGeckoProvider {
       headers['x-cg-demo-api-key'] = this.apiKey;
     }
     return headers;
+  }
+
+  private sleep(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
   }
 }

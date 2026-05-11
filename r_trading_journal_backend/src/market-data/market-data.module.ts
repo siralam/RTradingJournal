@@ -7,6 +7,7 @@ import { YahooProvider } from './providers/yahoo.provider';
 import { CoinGeckoProvider } from './providers/coingecko.provider';
 import { StockRefreshService } from './stock-refresh.service';
 import { CryptoRefreshService } from './crypto-refresh.service';
+import { CryptoAssetRefreshService } from './crypto-asset-refresh.service';
 import { FinnhubRateLimiterService } from './finnhub-rate-limiter.service';
 import { ExchangeSeedService } from './exchange-seed.service';
 
@@ -20,6 +21,7 @@ import { ExchangeSeedService } from './exchange-seed.service';
     MarketDataService,
     StockRefreshService,
     CryptoRefreshService,
+    CryptoAssetRefreshService,
     ExchangeSeedService,
   ],
   controllers: [MarketDataController],
@@ -27,6 +29,7 @@ import { ExchangeSeedService } from './exchange-seed.service';
     MarketDataService,
     StockRefreshService,
     CryptoRefreshService,
+    CryptoAssetRefreshService,
     ExchangeSeedService,
   ],
 })

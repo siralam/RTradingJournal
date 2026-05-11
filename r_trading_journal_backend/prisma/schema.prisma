@@ -132,20 +132,28 @@ model Position {
 }
 
 model CryptoAsset {
-  id              String                  @id @default(uuid())
-  symbol          String
-  name            String
-  kind            String?
-  network         String?
-  contractAddress String?
-  createdAt       DateTime                @default(now())
-  updatedAt       DateTime                @updatedAt
+  id                  String    @id @default(uuid())
+  symbol              String
+  name                String
+  kind                String?
+  network             String?
+  contractAddress     String?
+  marketCapRank       Int?
+  marketCap           Decimal?
+  totalVolume         Decimal?
+  imageUrl            String?
+  marketDataUpdatedAt DateTime?
+  marketDataSyncedAt  DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
 
   positions        Position[]
   providerMappings CryptoProviderMapping[]
 
-  @@index([symbol])
   @@unique([network, contractAddress])
+  @@index([marketCapRank])
+  @@index([marketDataSyncedAt])
+  @@index([symbol])
   @@map("crypto_assets")
 }
 

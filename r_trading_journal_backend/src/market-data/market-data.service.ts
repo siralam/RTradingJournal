@@ -328,8 +328,8 @@ export class MarketDataService {
   }
 
   /**
-   * Returns crypto assets for client-side search.
-   * CoinGecko currently populates the asset list and provider mappings.
+   * Returns ranked crypto assets for client-side search.
+   * The request path reads Redis first and never calls CoinGecko directly.
    */
   async getCoinList(): Promise<CryptoAssetListEntry[]> {
     return this.coingecko.getCryptoAssetList();

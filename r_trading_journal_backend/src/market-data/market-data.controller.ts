@@ -176,6 +176,13 @@ export class MarketDataController {
           },
           symbol: { type: 'string', example: 'BTC' },
           name: { type: 'string', example: 'Bitcoin' },
+          marketCapRank: { type: 'number', nullable: true, example: 1 },
+          imageUrl: {
+            type: 'string',
+            nullable: true,
+            example:
+              'https://assets.coingecko.com/coins/images/1/large/bitcoin.png',
+          },
         },
       },
     },
