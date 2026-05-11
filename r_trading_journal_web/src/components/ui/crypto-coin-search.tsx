@@ -19,6 +19,9 @@ interface CryptoCoinSearchProps {
   disabled?: boolean;
 }
 
+const DEFAULT_RESULT_LIMIT = 100;
+const SEARCH_RESULT_LIMIT = 500;
+
 /**
  * Searchable dropdown for selecting an internal crypto asset.
  * Loads the full coin list once (cached 7 days by react-query) and filters client-side.
@@ -36,7 +39,7 @@ export function CryptoCoinSearch({
   const { data: coins = [], isLoading } = useCoins();
 
   const filtered = useMemo(() => {
-    if (!query.trim()) return coins.slice(0, 20);
+    if (!query.trim()) return coins.slice(0, DEFAULT_RESULT_LIMIT);
 
     const q = query.toLowerCase();
     const exactSymbol: CoinListEntry[] = [];
@@ -58,7 +61,7 @@ export function CryptoCoinSearch({
           symbolStarts.length +
           nameStarts.length +
           nameContains.length >=
-        50
+        SEARCH_RESULT_LIMIT
       )
         break;
     }
@@ -68,7 +71,7 @@ export function CryptoCoinSearch({
       ...symbolStarts,
       ...nameStarts,
       ...nameContains,
-    ].slice(0, 20);
+    ].slice(0, SEARCH_RESULT_LIMIT);
   }, [coins, query]);
 
   const handleSelect = (coin: CoinListEntry) => {
@@ -78,7 +81,7 @@ export function CryptoCoinSearch({
   };
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover modal open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button
           variant="outline"
@@ -93,14 +96,21 @@ export function CryptoCoinSearch({
           <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-full p-0" align="start">
+      <PopoverContent
+        className="w-[var(--radix-popover-trigger-width)] max-h-[var(--radix-popover-content-available-height)] p-0"
+        align="start"
+      >
         <Command shouldFilter={false}>
           <CommandInput
             placeholder={t('positions.searchCoins')}
             value={query}
             onValueChange={setQuery}
           />
-          <CommandList>
+          <CommandList
+            className="max-h-[min(18rem,var(--radix-popover-content-available-height))] overflow-y-scroll overscroll-contain"
+            onWheelCapture={(event) => event.stopPropagation()}
+            onTouchMoveCapture={(event) => event.stopPropagation()}
+          >
             {isLoading ? (
               <div className="py-6 text-center text-sm text-muted-foreground">
                 {t('common.loading')}

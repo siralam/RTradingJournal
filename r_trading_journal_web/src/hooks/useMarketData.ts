@@ -22,13 +22,13 @@ export function useBatchPrices(
 }
 
 /**
- * Fetches the crypto asset list once per session (7-day stale time matches Redis TTL).
- * Used by CryptoCoinSearch for client-side filtering.
+ * Fetches the backend-ranked crypto asset list for client-side filtering.
+ * Backend refreshes the Redis-backed selector list daily.
  */
 export function useCoins() {
   return useQuery({
     queryKey: ['coins'],
     queryFn: fetchAllCoins,
-    staleTime: 7 * 24 * 60 * 60 * 1000,
+    staleTime: 24 * 60 * 60 * 1000,
   });
 }

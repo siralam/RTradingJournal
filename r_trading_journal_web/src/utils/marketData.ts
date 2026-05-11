@@ -54,6 +54,8 @@ export interface CoinListEntry {
   id: string;
   symbol: string; // Uppercase, e.g. "BTC"
   name: string; // Full name, e.g. "Bitcoin"
+  marketCapRank: number | null;
+  imageUrl: string | null;
 }
 
 /**
@@ -129,7 +131,7 @@ export async function getFXRates(
 
 /**
  * Fetch the internal crypto asset list for client-side search.
- * CoinGecko currently populates the backend asset registry and mappings.
+ * Backend serves a Redis-cached market-cap ranked list.
  */
 export async function fetchAllCoins(): Promise<CoinListEntry[]> {
   return apiClient<CoinListEntry[]>(`/market/coins`);
