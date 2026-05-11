@@ -32,6 +32,13 @@ enum RecurrenceEndType {
   ON_DATE
 }
 
+enum RecurrenceFrequency {
+  DAILY
+  WEEKLY
+  MONTHLY
+  YEARLY
+}
+
 model User {
   id        String   @id @default(uuid())
   email     String   @unique
@@ -202,7 +209,7 @@ model RecurringCashflow {
   amount            Decimal
   remarks           String?
   tags              String[]
-  frequency         String
+  frequency         RecurrenceFrequency
   interval          Int
   startDate         DateTime
   endType           RecurrenceEndType
@@ -254,7 +261,7 @@ model RecurringFXConversion {
   transactionCost         Decimal
   remarks                 String?
   tags                    String[]
-  frequency               String
+  frequency               RecurrenceFrequency
   interval                Int
   startDate               DateTime
   endType                 RecurrenceEndType

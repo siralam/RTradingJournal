@@ -1,5 +1,10 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma, RecurringFXConversion } from '@prisma/client';
+import {
+  Prisma,
+  RecurrenceEndType,
+  RecurrenceFrequency,
+  RecurringFXConversion,
+} from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { PortfolioService } from '../portfolio/portfolio.service';
 import { fxConversionEffects } from '../portfolio/write-hooks';
@@ -17,10 +22,10 @@ export interface RecurringFXConversionResponseDto {
   transactionCost: string;
   remarks: string | null;
   tags: string[];
-  frequency: string;
+  frequency: RecurrenceFrequency;
   interval: number;
   startDate: string;
-  endType: string;
+  endType: RecurrenceEndType;
   endCount: number | null;
   endDate: string | null;
   isActive: boolean;

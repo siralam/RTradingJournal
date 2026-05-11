@@ -1,5 +1,9 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { CashflowType, RecurrenceEndType } from '@prisma/client';
+import {
+  CashflowType,
+  RecurrenceEndType,
+  RecurrenceFrequency,
+} from '@prisma/client';
 
 export class RecurringCashflowResponseDto {
   @ApiProperty({
@@ -49,10 +53,10 @@ export class RecurringCashflowResponseDto {
 
   @ApiProperty({
     description: 'Frequency of recurrence',
-    example: 'MONTHLY',
-    enum: ['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'],
+    example: RecurrenceFrequency.MONTHLY,
+    enum: RecurrenceFrequency,
   })
-  frequency: string;
+  frequency: RecurrenceFrequency;
 
   @ApiProperty({
     description: 'Interval for recurrence',

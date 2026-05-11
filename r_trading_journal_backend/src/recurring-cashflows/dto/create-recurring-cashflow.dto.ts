@@ -12,7 +12,11 @@ import {
 import { IsDecimalString } from '../../common/validators/is-decimal-string.validator';
 import { ApiProperty } from '@nestjs/swagger';
 import { SUPPORTED_CURRENCIES } from '../../portfolio/constants';
-import { CashflowType, RecurrenceEndType } from '@prisma/client';
+import {
+  CashflowType,
+  RecurrenceEndType,
+  RecurrenceFrequency,
+} from '@prisma/client';
 
 export class CreateRecurringCashflowDto {
   @ApiProperty({
@@ -61,12 +65,11 @@ export class CreateRecurringCashflowDto {
 
   @ApiProperty({
     description: 'Frequency of recurrence',
-    example: 'MONTHLY',
-    enum: ['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'],
+    example: RecurrenceFrequency.MONTHLY,
+    enum: RecurrenceFrequency,
   })
-  @IsString()
-  @IsIn(['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'])
-  frequency: string;
+  @IsEnum(RecurrenceFrequency)
+  frequency: RecurrenceFrequency;
 
   @ApiProperty({
     description:
