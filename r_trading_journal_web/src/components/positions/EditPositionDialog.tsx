@@ -81,9 +81,11 @@ export function EditPositionDialog({
     try {
       const updateData: Parameters<
         typeof updatePositionMutation.mutateAsync
-      >[0]['data'] = { tags: selectedTags };
-      if (initialStopLoss) updateData.initialStopLoss = initialStopLoss;
-      if (currentStopLoss) updateData.currentStopLoss = currentStopLoss;
+      >[0]['data'] = {
+        tags: selectedTags,
+        initialStopLoss: initialStopLoss ?? null,
+        currentStopLoss: currentStopLoss ?? null,
+      };
       if (editEntryDateTime)
         updateData.entryDate = editEntryDateTime.toISOString();
       if (editRemarks !== undefined) updateData.remarks = editRemarks;
