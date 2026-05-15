@@ -15,6 +15,7 @@ import {
   useClosedPositions,
   useTags,
   useUserSettings,
+  useFxRates,
 } from '../../hooks';
 import { useDialog } from '../DialogProvider';
 import { Button } from '../ui/button';
@@ -112,6 +113,10 @@ export function PositionList({
   const tagsQuery = useTags(true);
   const settingsQuery = useUserSettings(true);
   const openQuery = useOpenPositions(true);
+  const fxRatesQuery = useFxRates(
+    settingsQuery.data?.currency ?? 'USD',
+    settingsQuery.isSuccess,
+  );
 
   // Start at entryDate desc. Click cycle: desc → asc → none (ArrowUpDown) → desc.
   const [openSortBy, setOpenSortBy] = useState<OpenPositionSortBy | null>('entryDate');
@@ -143,6 +148,7 @@ export function PositionList({
   const settings = settingsQuery.data ?? DEFAULT_SETTINGS;
   const openPositionsRaw = openQuery.data ?? [];
   const closedPositionsRaw = closedQuery.data?.data ?? [];
+  const fxRates = fxRatesQuery.data?.rates ?? null;
 
   const isOpenLoading = openQuery.isLoading || tagsQuery.isLoading;
   // Drop `isFetching` here so paginate / sort interactions keep the previous
@@ -251,8 +257,12 @@ export function PositionList({
       switch (openSortBy) {
         case 'entryDate':
           return new Date(p.entryDate).getTime();
-        case 'totalPnl':
+        case 'totalPnl': {
+          if (fxRates && p.currency !== settings.currency && fxRates[p.currency] !== undefined) {
+            return p.totalPnl.times(fxRates[p.currency]).toNumber();
+          }
           return p.totalPnl.toNumber();
+        }
         case 'percentOfNav':
           return p.percentOfNav.toNumber();
         case 'positionSizeInR':
@@ -530,6 +540,8 @@ export function PositionList({
                   <PositionTable
                     positions={openPositions}
                     tags={tags}
+                    baseCurrency={settings.currency}
+                    fxRates={fxRates}
                     selectedIds={selectedIds}
                     onToggleSelect={handleToggleSelect}
                     selectAllChecked={
@@ -575,6 +587,8 @@ export function PositionList({
                         positionCurrency={
                           positionMetadataByTicker[position.ticker]?.currency
                         }
+                        baseCurrency={settings.currency}
+                        fxRates={fxRates}
                         entryDate={new Date(position.entryDate)}
                         onView={() => handleViewOpen(position)}
                         onAddTransaction={() =>
@@ -664,6 +678,8 @@ export function PositionList({
                   <ClosedPositionTable
                     positions={closedPositions}
                     tags={tags}
+                    baseCurrency={settings.currency}
+                    fxRates={fxRates}
                     selectedIds={selectedIds}
                     onToggleSelect={handleToggleSelect}
                     selectAllChecked={
@@ -708,6 +724,8 @@ export function PositionList({
                         key={position.id}
                         position={position}
                         tags={tags}
+                        baseCurrency={settings.currency}
+                        fxRates={fxRates}
                         isSelected={selectedIds.has(position.id)}
                         onToggleSelect={(checked) =>
                           handleToggleSelect(position.id, checked)

@@ -52,4 +52,4 @@ export {
   useDeleteRecurringFXConversion,
   useRegenerateRecurringFXConversions,
 } from './useRecurringFXConversions';
-export { useBatchPrices, useCoins } from './useMarketData';
+export { useBatchPrices, useCoins, useFxRates } from './useMarketData';

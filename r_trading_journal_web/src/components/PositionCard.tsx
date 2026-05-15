@@ -6,14 +6,27 @@ import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import { TrendingUp, TrendingDown, ArrowLeftRight } from 'lucide-react';
 import { formatNumberClean, formatPriceCompact } from '../utils/calculations';
-import { formatDecimal } from '../utils/decimal';
+import { Decimal, formatDecimal } from '../utils/decimal';
 import { TagDisplay } from './TagDisplay';
+
+function toBaseCurrency(
+  value: Decimal,
+  currency: string,
+  baseCurrency: string,
+  fxRates: Record<string, number> | null,
+): Decimal | null {
+  if (currency === baseCurrency) return value;
+  if (!fxRates || fxRates[currency] === undefined) return null;
+  return value.times(fxRates[currency]);
+}
 
 interface PositionCardProps {
   position: Position;
   tags: Tag[];
   currency: string;
   positionCurrency?: string;
+  baseCurrency: string;
+  fxRates: Record<string, number> | null;
   entryDate: Date | null;
   onView: () => void;
   onAddTransaction: () => void;
@@ -24,6 +37,8 @@ export const PositionCard = memo(function PositionCard({
   tags,
   currency: _currency,
   positionCurrency,
+  baseCurrency,
+  fxRates,
   entryDate,
   onView,
   onAddTransaction,
@@ -51,16 +66,32 @@ export const PositionCard = memo(function PositionCard({
           </div>
           <div className="flex items-center gap-1">
             <div className="text-right">
-              <div
-                className={`font-semibold flex items-center gap-1 justify-end ${position.totalPnl.gte(0) ? 'text-green-600' : 'text-red-600'}`}
-              >
-                {position.totalPnl.gte(0) ? (
-                  <TrendingUp className="w-3 h-3" />
-                ) : (
-                  <TrendingDown className="w-3 h-3" />
-                )}
-                {formatNumberClean(position.totalPnl)}
-              </div>
+              {(() => {
+                const posCurrency = positionCurrency ?? position.currency;
+                const pnlInBase = toBaseCurrency(position.totalPnl, posCurrency, baseCurrency, fxRates);
+                const showSecondary = posCurrency !== baseCurrency;
+                const displayPnl = pnlInBase ?? position.totalPnl;
+                const displayCurrency = pnlInBase !== null ? baseCurrency : posCurrency;
+                return (
+                  <>
+                    <div
+                      className={`font-semibold flex items-center gap-1 justify-end ${position.totalPnl.gte(0) ? 'text-green-600' : 'text-red-600'}`}
+                    >
+                      {position.totalPnl.gte(0) ? (
+                        <TrendingUp className="w-3 h-3" />
+                      ) : (
+                        <TrendingDown className="w-3 h-3" />
+                      )}
+                      {formatPriceCompact(displayPnl)} {displayCurrency}
+                    </div>
+                    {showSecondary && pnlInBase !== null && (
+                      <div className="text-xs text-muted-foreground text-right">
+                        {formatPriceCompact(position.totalPnl)} {posCurrency}
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
               <div className="text-xs text-muted-foreground">
                 {formatDecimal(position.percentOfNav, {
                   minDp: 2,

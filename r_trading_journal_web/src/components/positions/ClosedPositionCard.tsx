@@ -6,12 +6,26 @@ import { Card, CardContent } from '../ui/card';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Checkbox } from '../ui/checkbox';
-import { formatNumberClean } from '../../utils/calculations';
+import { formatNumberClean, formatPriceCompact } from '../../utils/calculations';
+import { Decimal } from '../../utils/decimal';
 import { TagDisplay } from '../TagDisplay';
+
+function toBaseCurrency(
+  value: Decimal,
+  currency: string,
+  baseCurrency: string,
+  fxRates: Record<string, number> | null,
+): Decimal | null {
+  if (currency === baseCurrency) return value;
+  if (!fxRates || fxRates[currency] === undefined) return null;
+  return value.times(fxRates[currency]);
+}
 
 interface ClosedPositionCardProps {
   position: ClosedPosition;
   tags: Tag[];
+  baseCurrency: string;
+  fxRates: Record<string, number> | null;
   isSelected: boolean;
   onToggleSelect: (checked: boolean) => void;
   onView: () => void;
@@ -21,6 +35,8 @@ interface ClosedPositionCardProps {
 export const ClosedPositionCard = memo(function ClosedPositionCard({
   position,
   tags,
+  baseCurrency,
+  fxRates,
   isSelected,
   onToggleSelect,
   onView,
@@ -33,6 +49,10 @@ export const ClosedPositionCard = memo(function ClosedPositionCard({
     ? new Date(position.lastTransactionDate)
     : null;
   const isPositive = position.realisedPnl.gte(0);
+  const pnlInBase = toBaseCurrency(position.realisedPnl, position.currency, baseCurrency, fxRates);
+  const showSecondary = position.currency !== baseCurrency;
+  const displayPnl = pnlInBase ?? position.realisedPnl;
+  const displayCurrency = pnlInBase !== null ? baseCurrency : position.currency;
 
   return (
     <Card
@@ -74,8 +94,13 @@ export const ClosedPositionCard = memo(function ClosedPositionCard({
                 ) : (
                   <TrendingDown className="w-3 h-3" />
                 )}
-                {formatNumberClean(position.realisedPnl)}
+                {formatPriceCompact(displayPnl)} {displayCurrency}
               </div>
+              {showSecondary && pnlInBase !== null && (
+                <div className="text-xs text-muted-foreground text-right">
+                  {formatPriceCompact(position.realisedPnl)} {position.currency}
+                </div>
+              )}
               <div className="text-xs text-muted-foreground">
                 {t('positions.realisedPnl')}
               </div>

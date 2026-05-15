@@ -11,8 +11,20 @@ import {
 } from '../ui/table';
 import { Checkbox } from '../ui/checkbox';
 import { Button } from '../ui/button';
-import { formatNumberClean } from '../../utils/calculations';
+import { formatNumberClean, formatPriceCompact } from '../../utils/calculations';
+import { Decimal } from '../../utils/decimal';
 import { TagDisplay } from '../TagDisplay';
+
+function toBaseCurrency(
+  value: Decimal,
+  currency: string,
+  baseCurrency: string,
+  fxRates: Record<string, number> | null,
+): Decimal | null {
+  if (currency === baseCurrency) return value;
+  if (!fxRates || fxRates[currency] === undefined) return null;
+  return value.times(fxRates[currency]);
+}
 
 export type ClosedPositionSortBy =
   | 'entryDate'
@@ -25,6 +37,8 @@ export type ClosedPositionSortByOrNull = ClosedPositionSortBy | null;
 interface ClosedPositionTableProps {
   positions: ClosedPosition[];
   tags: Tag[];
+  baseCurrency: string;
+  fxRates: Record<string, number> | null;
   selectedIds: Set<string>;
   onToggleSelect: (id: string, checked: boolean) => void;
   selectAllChecked: boolean;
@@ -40,6 +54,8 @@ interface ClosedPositionTableProps {
 export function ClosedPositionTable({
   positions,
   tags,
+  baseCurrency,
+  fxRates,
   selectedIds,
   onToggleSelect,
   selectAllChecked,
@@ -185,15 +201,30 @@ export function ClosedPositionTable({
                   {lastTxn ? lastTxn.toLocaleDateString() : '-'}
                 </TableCell>
                 <TableCell className="text-right">
-                  <span
-                    className={
-                      position.realisedPnl.gte(0)
-                        ? 'text-green-600'
-                        : 'text-red-600'
-                    }
-                  >
-                    {formatNumberClean(position.realisedPnl)}
-                  </span>
+                  {(() => {
+                    const pnlInBase = toBaseCurrency(position.realisedPnl, position.currency, baseCurrency, fxRates);
+                    const showSecondary = position.currency !== baseCurrency;
+                    const displayPnl = pnlInBase ?? position.realisedPnl;
+                    const displayCurrency = pnlInBase !== null ? baseCurrency : position.currency;
+                    return (
+                      <>
+                        <span
+                          className={
+                            position.realisedPnl.gte(0)
+                              ? 'text-green-600'
+                              : 'text-red-600'
+                          }
+                        >
+                          {formatPriceCompact(displayPnl)} {displayCurrency}
+                        </span>
+                        {showSecondary && pnlInBase !== null && (
+                          <div className="text-xs text-muted-foreground">
+                            {formatPriceCompact(position.realisedPnl)} {position.currency}
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
                 </TableCell>
                 <TableCell
                   className="w-12 pr-6"

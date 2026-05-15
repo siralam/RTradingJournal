@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { getBatchPrices, fetchAllCoins } from '../utils/marketData';
+import { getBatchPrices, fetchAllCoins, getFXRates } from '../utils/marketData';
 import { queryKeys } from './queryKeys';
 
 export function useBatchPrices(
@@ -18,6 +18,15 @@ export function useBatchPrices(
     // Keep previous prices visible while the new batch (with the added ticker) is being fetched,
     // preventing all positions from briefly showing price 0 on each ticker-set change.
     placeholderData: keepPreviousData,
+  });
+}
+
+export function useFxRates(baseCurrency: string, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.fxRates.byBase(baseCurrency),
+    queryFn: () => getFXRates(baseCurrency),
+    enabled: enabled && !!baseCurrency,
+    staleTime: 5 * 60 * 1000,
   });
 }
 

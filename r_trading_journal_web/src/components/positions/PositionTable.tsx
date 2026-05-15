@@ -15,8 +15,19 @@ import {
   formatNumberClean,
   formatPriceCompact,
 } from '../../utils/calculations';
-import { formatDecimal } from '../../utils/decimal';
+import { Decimal, formatDecimal } from '../../utils/decimal';
 import { TagDisplay } from '../TagDisplay';
+
+function toBaseCurrency(
+  value: Decimal,
+  currency: string,
+  baseCurrency: string,
+  fxRates: Record<string, number> | null,
+): Decimal | null {
+  if (currency === baseCurrency) return value;
+  if (!fxRates || fxRates[currency] === undefined) return null;
+  return value.times(fxRates[currency]);
+}
 
 export type OpenPositionSortBy =
   | 'entryDate'
@@ -28,6 +39,8 @@ export type OpenPositionSortDir = 'asc' | 'desc';
 interface PositionTableProps {
   positions: Position[];
   tags: Tag[];
+  baseCurrency: string;
+  fxRates: Record<string, number> | null;
   /**
    * Selected position IDs (NOT tickers — multiple positions can share a
    * ticker, e.g. a long-term and a swing position on AAPL, or a closed
@@ -50,6 +63,8 @@ interface PositionTableProps {
 export function PositionTable({
   positions,
   tags,
+  baseCurrency,
+  fxRates,
   selectedIds,
   onToggleSelect,
   selectAllChecked,
@@ -186,15 +201,30 @@ export function PositionTable({
                   {formatPriceCompact(position.currentPrice)}
                 </TableCell>
                 <TableCell className="text-right">
-                  <span
-                    className={
-                      position.totalPnl.gte(0)
-                        ? 'text-green-600'
-                        : 'text-red-600'
-                    }
-                  >
-                    {formatNumberClean(position.totalPnl)}
-                  </span>
+                  {(() => {
+                    const pnlInBase = toBaseCurrency(position.totalPnl, position.currency, baseCurrency, fxRates);
+                    const showSecondary = position.currency !== baseCurrency;
+                    const displayPnl = pnlInBase ?? position.totalPnl;
+                    const displayCurrency = pnlInBase !== null ? baseCurrency : position.currency;
+                    return (
+                      <>
+                        <span
+                          className={
+                            position.totalPnl.gte(0)
+                              ? 'text-green-600'
+                              : 'text-red-600'
+                          }
+                        >
+                          {formatPriceCompact(displayPnl)} {displayCurrency}
+                        </span>
+                        {showSecondary && pnlInBase !== null && (
+                          <div className="text-xs text-muted-foreground">
+                            {formatPriceCompact(position.totalPnl)} {position.currency}
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
                 </TableCell>
                 <TableCell className="text-right">
                   {formatDecimal(position.percentOfNav, {
