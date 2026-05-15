@@ -111,6 +111,26 @@ export class TransactionsController {
     return this.transactionsService.create(userId, createTransactionDto);
   }
 
+  @Get('by-position/:positionId')
+  @ApiOperation({
+    summary: 'Get transactions by position',
+    description:
+      'Retrieve all transactions for a given position, sorted by date desc then creation date desc',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Transactions retrieved successfully',
+    type: [TransactionResponseDto],
+  })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  @ApiResponse({ status: 404, description: 'Position not found' })
+  async findByPositionId(
+    @Request() req: AuthenticatedRequest,
+    @Param('positionId') positionId: string,
+  ): Promise<TransactionResponseDto[]> {
+    return this.transactionsService.findByPositionId(req.user.id, positionId);
+  }
+
   @Put(':id')
   @ApiOperation({
     summary: 'Update transaction',

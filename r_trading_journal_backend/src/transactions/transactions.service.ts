@@ -75,6 +75,32 @@ export class TransactionsService {
     };
   }
 
+  async findByPositionId(
+    userId: string,
+    positionId: string,
+  ): Promise<TransactionResponseDto[]> {
+    const portfolioId = await this.portfolio.getDefaultPortfolioId(userId);
+
+    const position = await this.prisma.position.findUnique({
+      where: { id: positionId },
+      select: { portfolioId: true, deletedAt: true },
+    });
+    if (
+      !position ||
+      position.portfolioId !== portfolioId ||
+      position.deletedAt !== null
+    ) {
+      throw new NotFoundException(`Position with ID ${positionId} not found`);
+    }
+
+    const transactions = await this.prisma.transaction.findMany({
+      where: { positionId, deletedAt: null },
+      orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+    });
+
+    return transactions.map(toResponseDto);
+  }
+
   async create(
     userId: string,
     dto: CreateTransactionDto,
