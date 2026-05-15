@@ -56,8 +56,8 @@ const requireFxRate = (
  *     currently-open positions. Single-pass NAV: marketValueInBase per
  *     position is computed once, summed for marketExposure, then NAV
  *     drives percentOfNav and sizeR in the same call.
- *   - `getClosedPositions(...)` is a pure indexed Postgres query, no calc
- *     layer / FX / Redis.
+ *   - `getClosedPositions(...)` is a Postgres query with no Redis / calc layer;
+ *     uses a FxRate JOIN when sorting by realisedPnl (base-currency ranking).
  *   - `getPortfolioMetrics(portfolioId)` returns NAV / cashBalance /
  *     marketExposure / totalPnl / XIRR. Sources Σ Balance × FX (no
  *     transaction walk) for cashBalance, the same per-position pass for
@@ -137,9 +137,12 @@ export class PortfolioService {
   // ─── closed positions ───────────────────────────────────────────────────────
 
   /**
-   * Server-sorted, server-paginated closed positions. Pure indexed Postgres
-   * query — no Redis, no FX, no calc layer. Each valid sortBy value is
-   * backed by a partial index (`idx_position_closed_by_*`).
+   * Server-sorted, server-paginated closed positions. No Redis, no calc layer.
+   * For `entryDate` / `lastTransactionDate` sorts: pure indexed Postgres query.
+   * For `realisedPnl` sort: two-phase query — raw SQL JOIN with `FxRate` table
+   * orders by base-currency P&L, then `findMany` fetches full Prisma objects
+   * for the page. Each non-FX sortBy value is backed by a partial index
+   * (`idx_position_closed_by_*`).
    *
    * Filters `lastTransactionDate IS NOT NULL` so positions created without
    * any transaction (a corner case allowed by the schema; today's UI always

@@ -4,6 +4,7 @@ import {
   Logger,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import {
   StockTickerData,
   CryptoTickerData,
@@ -523,15 +524,17 @@ export class MarketDataService {
   ): Promise<void> {
     const entries = Object.entries(rates);
     if (entries.length === 0) return;
-    await this.prisma.$transaction(
-      entries.map(([currency, rate]) =>
-        this.prisma.fxRate.upsert({
-          where: { base_currency: { base, currency } },
-          update: { rate },
-          create: { base, currency, rate },
-        }),
-      ),
-    );
+    await this.prisma.$executeRaw`
+      INSERT INTO "FxRate" (base, currency, rate, "updatedAt")
+      VALUES ${Prisma.join(
+        entries.map(
+          ([currency, rate]) =>
+            Prisma.sql`(${base}, ${currency}, ${rate}, NOW())`,
+        ),
+      )}
+      ON CONFLICT (base, currency)
+      DO UPDATE SET rate = EXCLUDED.rate, "updatedAt" = NOW()
+    `;
     this.logger.debug(
       `Synced ${entries.length} FX rates to DB for base ${base}`,
     );
