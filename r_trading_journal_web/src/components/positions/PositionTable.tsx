@@ -75,11 +75,15 @@ export function PositionTable({
     );
   };
 
-  const renderSortableHeader = (column: OpenPositionSortBy, label: string) => (
+  const renderSortableHeader = (
+    column: OpenPositionSortBy,
+    label: string,
+    align: 'left' | 'right' = 'right',
+  ) => (
     <button
       type="button"
       onClick={() => onSortChange(column)}
-      className="inline-flex items-center gap-1 justify-end w-full hover:text-foreground transition-colors"
+      className={`inline-flex items-center gap-1 hover:text-foreground transition-colors ${align === 'right' ? 'justify-end w-full' : ''}`}
     >
       {label}
       {renderSortIcon(column)}
@@ -100,7 +104,7 @@ export function PositionTable({
               />
             </TableHead>
             <TableHead className="w-[90px]">
-              {t('positions.entryDate')}
+              {renderSortableHeader('entryDate', t('positions.entryDate'), 'left')}
             </TableHead>
             <TableHead>{t('positions.ticker')}</TableHead>
             <TableHead className="text-right">{t('positions.qty')}</TableHead>

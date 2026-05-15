@@ -32,7 +32,7 @@ export function useOpenPositions(enabled = true) {
 
 /** Server-sorted, server-paginated closed-position list. */
 export function useClosedPositions(
-  sortBy: ClosedPositionSortBy,
+  sortBy: ClosedPositionSortBy | null,
   sortDir: ClosedPositionSortDir,
   page: number,
   pageSize: number,

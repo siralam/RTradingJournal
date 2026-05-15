@@ -166,6 +166,7 @@
     "openLabel": "Open Positions",
     "closedLabel": "Closed Positions",
     "sortBy": "Sort by",
+    "sortDefault": "Default",
     "sortEntryDate": "Entry date",
     "sortLastTransactionDate": "Last transaction date",
     "sortRealisedPnl": "Realised P&L",

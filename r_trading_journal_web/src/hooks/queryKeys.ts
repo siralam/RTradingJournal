@@ -8,7 +8,7 @@ export const queryKeys = {
     all: ['positions'] as const,
     open: ['positions', 'open'] as const,
     closed: (
-      sortBy: string,
+      sortBy: string | null,
       sortDir: string,
       page: number,
       pageSize: number,

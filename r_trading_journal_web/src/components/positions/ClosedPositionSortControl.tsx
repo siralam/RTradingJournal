@@ -6,11 +6,12 @@ import { RadioGroup, RadioGroupItem } from '../ui/radio-group';
 import { Label } from '../ui/label';
 import type {
   ClosedPositionSortBy,
+  ClosedPositionSortByOrNull,
   ClosedPositionSortDir,
 } from './ClosedPositionTable';
 
 interface ClosedPositionSortControlProps {
-  sortBy: ClosedPositionSortBy;
+  sortBy: ClosedPositionSortByOrNull;
   sortDir: ClosedPositionSortDir;
   onSortByChange: (sortBy: ClosedPositionSortBy) => void;
   onSortDirChange: (sortDir: ClosedPositionSortDir) => void;
@@ -38,12 +39,16 @@ export function ClosedPositionSortControl({
     <Popover>
       <PopoverTrigger asChild>
         <Button variant="outline" size="sm" className="gap-2 md:hidden">
-          {sortDir === 'asc' ? (
+          {sortBy === null ? (
+            <ArrowUpDown className="h-3.5 w-3.5 opacity-60" />
+          ) : sortDir === 'asc' ? (
             <ArrowUp className="h-3.5 w-3.5" />
           ) : (
             <ArrowDown className="h-3.5 w-3.5" />
           )}
-          <span className="text-xs">{sortByLabel[sortBy]}</span>
+          <span className="text-xs">
+            {sortBy ? sortByLabel[sortBy] : t('positions.sortDefault')}
+          </span>
           <ArrowUpDown className="h-3.5 w-3.5 opacity-60" />
         </Button>
       </PopoverTrigger>
@@ -54,7 +59,7 @@ export function ClosedPositionSortControl({
               {t('positions.sortBy')}
             </div>
             <RadioGroup
-              value={sortBy}
+              value={sortBy ?? ''}
               onValueChange={(value) =>
                 onSortByChange(value as ClosedPositionSortBy)
               }

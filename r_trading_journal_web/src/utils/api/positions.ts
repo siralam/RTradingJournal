@@ -24,7 +24,7 @@ export async function getOpenPositions(): Promise<OpenPosition[]> {
 }
 
 export async function getClosedPositions(
-  sortBy: ClosedPositionSortBy = 'lastTransactionDate',
+  sortBy: ClosedPositionSortBy | null = null,
   sortDir: ClosedPositionSortDir = 'desc',
   page = 1,
   pageSize = 50,
@@ -34,8 +34,7 @@ export async function getClosedPositions(
     '/positions/closed',
     {
       params: {
-        sortBy,
-        sortDir,
+        ...(sortBy ? { sortBy, sortDir } : {}),
         page,
         pageSize,
         ...(search ? { search } : {}),

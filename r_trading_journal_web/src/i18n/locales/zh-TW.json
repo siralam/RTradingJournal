@@ -166,6 +166,7 @@
     "openLabel": "未平倉",
     "closedLabel": "已平倉",
     "sortBy": "排序方式",
+    "sortDefault": "預設",
     "sortEntryDate": "進場日期",
     "sortLastTransactionDate": "最後交易日期",
     "sortRealisedPnl": "已實現損益",

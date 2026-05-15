@@ -113,27 +113,29 @@ export function PositionList({
   const settingsQuery = useUserSettings(true);
   const openQuery = useOpenPositions(true);
 
-  // `null` is the default-order state. Click cycle on a column header
-  // is none → desc → asc → none, so the user can always return to the
-  // implicit default (entryDate desc → createdAt desc tiebreak).
-  const [openSortBy, setOpenSortBy] = useState<OpenPositionSortBy | null>(null);
+  // Start at entryDate desc. Click cycle: desc → asc → none (ArrowUpDown) → desc.
+  const [openSortBy, setOpenSortBy] = useState<OpenPositionSortBy | null>('entryDate');
   const [openSortDir, setOpenSortDir] = useState<OpenPositionSortDir>('desc');
 
-  const [closedSortBy, setClosedSortBy] = useState<ClosedPositionSortBy>(
-    'lastTransactionDate',
+  const [closedSortBy, setClosedSortBy] = useState<ClosedPositionSortBy | null>(
+    'entryDate',
   );
   const [closedSortDir, setClosedSortDir] =
     useState<ClosedPositionSortDir>('desc');
   const [closedPage, setClosedPage] = useState(1);
-  const [searchInput, setSearchInput] = useState('');
-  const [searchQuery, setSearchQuery] = useState('');
+
+  const [openSearchInput, setOpenSearchInput] = useState('');
+  const [openSearchQuery, setOpenSearchQuery] = useState('');
+
+  const [closedSearchInput, setClosedSearchInput] = useState('');
+  const [closedSearchQuery, setClosedSearchQuery] = useState('');
 
   const closedQuery = useClosedPositions(
     closedSortBy,
     closedSortDir,
     closedPage,
     CLOSED_PAGE_SIZE,
-    searchQuery || undefined,
+    closedSearchQuery || undefined,
     true,
   );
 
@@ -219,8 +221,8 @@ export function PositionList({
   const getPositionRecordById = (id: string) => positionRecordsById[id];
 
   const filterOpen = (list: OpenPosition[]) => {
-    if (!searchQuery) return list;
-    const query = searchQuery.toLowerCase();
+    if (!openSearchQuery) return list;
+    const query = openSearchQuery.toLowerCase();
     return list.filter((p) => {
       if (p.ticker.toLowerCase().includes(query)) return true;
       if (p.assetType.toLowerCase().includes(query)) return true;
@@ -282,15 +284,26 @@ export function PositionList({
     setOpenSortDir('desc');
   };
 
-  const handleSearch = () => {
-    setSearchQuery(searchInput.trim());
+  const handleOpenSearch = () => {
+    setOpenSearchQuery(openSearchInput.trim());
+    setSelectedIds(new Set());
+  };
+
+  const handleOpenClearSearch = () => {
+    setOpenSearchInput('');
+    setOpenSearchQuery('');
+    setSelectedIds(new Set());
+  };
+
+  const handleClosedSearch = () => {
+    setClosedSearchQuery(closedSearchInput.trim());
     setClosedPage(1);
     setSelectedIds(new Set());
   };
 
-  const handleClearSearch = () => {
-    setSearchInput('');
-    setSearchQuery('');
+  const handleClosedClearSearch = () => {
+    setClosedSearchInput('');
+    setClosedSearchQuery('');
     setClosedPage(1);
     setSelectedIds(new Set());
   };
@@ -362,11 +375,17 @@ export function PositionList({
     setSelectedIds(new Set());
   };
 
+  // Click cycle: none → desc → asc → none. Clicking a different column
+  // starts fresh at desc.
   const handleSortByChange = (next: ClosedPositionSortBy) => {
-    if (next === closedSortBy) {
-      setClosedSortDir(closedSortDir === 'asc' ? 'desc' : 'asc');
-    } else {
+    if (next !== closedSortBy) {
       setClosedSortBy(next);
+      setClosedSortDir('desc');
+    } else if (closedSortDir === 'desc') {
+      setClosedSortDir('asc');
+    } else {
+      // asc on the active column → reset to default (no explicit sort)
+      setClosedSortBy(null);
       setClosedSortDir('desc');
     }
     setClosedPage(1);
@@ -480,27 +499,27 @@ export function PositionList({
                   <Input
                     type="text"
                     placeholder={t('positions.searchPlaceholder')}
-                    value={searchInput}
-                    onChange={(e) => setSearchInput(e.target.value)}
-                    onKeyPress={(e) => e.key === 'Enter' && handleSearch()}
+                    value={openSearchInput}
+                    onChange={(e) => setOpenSearchInput(e.target.value)}
+                    onKeyPress={(e) => e.key === 'Enter' && handleOpenSearch()}
                     className="pl-10 pr-10"
                   />
-                  {searchInput && (
+                  {openSearchInput && (
                     <button
-                      onClick={handleClearSearch}
+                      onClick={handleOpenClearSearch}
                       className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600"
                     >
                       <X className="h-4 w-4" />
                     </button>
                   )}
                 </div>
-                <Button onClick={handleSearch}>{t('common.search')}</Button>
+                <Button onClick={handleOpenSearch}>{t('common.search')}</Button>
               </div>
 
-              {searchQuery && (
+              {openSearchQuery && (
                 <div className="mb-4 text-sm text-gray-600">
                   {t('common.showingResultsFor')}{' '}
-                  <span className="font-medium">"{searchQuery}"</span>
+                  <span className="font-medium">"{openSearchQuery}"</span>
                 </div>
               )}
 
@@ -591,8 +610,7 @@ export function PositionList({
                     sortBy={closedSortBy}
                     sortDir={closedSortDir}
                     onSortByChange={(value) => {
-                      setClosedSortBy(value);
-                      setClosedPage(1);
+                      handleSortByChange(value);
                     }}
                     onSortDirChange={handleSortDirChange}
                   />
@@ -613,27 +631,29 @@ export function PositionList({
                   <Input
                     type="text"
                     placeholder={t('positions.searchPlaceholder')}
-                    value={searchInput}
-                    onChange={(e) => setSearchInput(e.target.value)}
-                    onKeyPress={(e) => e.key === 'Enter' && handleSearch()}
+                    value={closedSearchInput}
+                    onChange={(e) => setClosedSearchInput(e.target.value)}
+                    onKeyPress={(e) =>
+                      e.key === 'Enter' && handleClosedSearch()
+                    }
                     className="pl-10 pr-10"
                   />
-                  {searchInput && (
+                  {closedSearchInput && (
                     <button
-                      onClick={handleClearSearch}
+                      onClick={handleClosedClearSearch}
                       className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600"
                     >
                       <X className="h-4 w-4" />
                     </button>
                   )}
                 </div>
-                <Button onClick={handleSearch}>{t('common.search')}</Button>
+                <Button onClick={handleClosedSearch}>{t('common.search')}</Button>
               </div>
 
-              {searchQuery && (
+              {closedSearchQuery && (
                 <div className="mb-4 text-sm text-gray-600">
                   {t('common.showingResultsFor')}{' '}
-                  <span className="font-medium">"{searchQuery}"</span>
+                  <span className="font-medium">"{closedSearchQuery}"</span>
                 </div>
               )}
 

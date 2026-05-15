@@ -19,6 +19,8 @@ export type ClosedPositionSortBy =
   | 'lastTransactionDate'
   | 'realisedPnl';
 export type ClosedPositionSortDir = 'asc' | 'desc';
+/** null = no explicit sort; backend uses default (entryDate desc, createdAt desc). */
+export type ClosedPositionSortByOrNull = ClosedPositionSortBy | null;
 
 interface ClosedPositionTableProps {
   positions: ClosedPosition[];
@@ -30,7 +32,7 @@ interface ClosedPositionTableProps {
   onSelectAllChange: (checked: boolean) => void;
   onView: (position: ClosedPosition) => void;
   onAddTransaction: (ticker: string) => void;
-  sortBy: ClosedPositionSortBy;
+  sortBy: ClosedPositionSortByOrNull;
   sortDir: ClosedPositionSortDir;
   onSortChange: (sortBy: ClosedPositionSortBy) => void;
 }
@@ -65,7 +67,7 @@ export function ClosedPositionTable({
   const ariaSortFor = (
     column: ClosedPositionSortBy,
   ): 'ascending' | 'descending' | 'none' => {
-    if (column !== sortBy) return 'none';
+    if (sortBy === null || column !== sortBy) return 'none';
     return sortDir === 'asc' ? 'ascending' : 'descending';
   };
 
@@ -109,10 +111,10 @@ export function ClosedPositionTable({
                 onCheckedChange={(checked) => onSelectAllChange(!!checked)}
               />
             </TableHead>
-            <TableHead>{t('positions.ticker')}</TableHead>
-            <TableHead aria-sort={ariaSortFor('entryDate')}>
+            <TableHead className="w-[90px]" aria-sort={ariaSortFor('entryDate')}>
               {renderSortableHeader('entryDate', t('positions.entryDate'))}
             </TableHead>
+            <TableHead>{t('positions.ticker')}</TableHead>
             <TableHead aria-sort={ariaSortFor('lastTransactionDate')}>
               {renderSortableHeader(
                 'lastTransactionDate',
@@ -159,6 +161,7 @@ export function ClosedPositionTable({
                     }
                   />
                 </TableCell>
+                <TableCell>{entryDate.toLocaleDateString()}</TableCell>
                 <TableCell>
                   <div>
                     <div className="font-medium">{position.ticker}</div>
@@ -178,7 +181,6 @@ export function ClosedPositionTable({
                     )}
                   </div>
                 </TableCell>
-                <TableCell>{entryDate.toLocaleDateString()}</TableCell>
                 <TableCell>
                   {lastTxn ? lastTxn.toLocaleDateString() : '-'}
                 </TableCell>
