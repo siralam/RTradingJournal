@@ -36,6 +36,7 @@ function DateTimePicker({
   const inputValueRef = React.useRef(inputValue);
   const openRef = React.useRef(open);
   const blurTimeoutRef = React.useRef<ReturnType<typeof setTimeout>>(undefined);
+  const skipNextFocusRef = React.useRef(false);
 
   openRef.current = open;
   inputValueRef.current = inputValue;
@@ -71,8 +72,12 @@ function DateTimePicker({
   };
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setInputValue(e.target.value);
+    const val = e.target.value;
+    setInputValue(val);
     if (error) setError(null);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(val)) {
+      validateAndApply(val);
+    }
   };
 
   const handleBlur = () => {
@@ -99,6 +104,7 @@ function DateTimePicker({
     onChange(day);
     setError(null);
     setOpen(false);
+    skipNextFocusRef.current = true;
     inputRef.current?.focus();
   };
 
@@ -114,7 +120,13 @@ function DateTimePicker({
               onChange={handleInputChange}
               onBlur={handleBlur}
               onKeyDown={handleKeyDown}
-              onFocus={() => setOpen(true)}
+              onFocus={() => {
+                if (skipNextFocusRef.current) {
+                  skipNextFocusRef.current = false;
+                  return;
+                }
+                setOpen(true);
+              }}
               placeholder={placeholder}
               disabled={disabled}
               className={cn(

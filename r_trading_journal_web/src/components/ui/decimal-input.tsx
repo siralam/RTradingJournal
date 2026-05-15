@@ -99,6 +99,7 @@ function DecimalInput({
       {...props}
       type="text"
       inputMode="decimal"
+      autoComplete="off"
       value={text}
       onChange={handleChange}
       onBlur={handleBlur}

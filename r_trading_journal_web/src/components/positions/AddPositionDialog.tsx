@@ -60,7 +60,10 @@ export function AddPositionDialog({
     createPositionMutation.isPending || addTransactionMutation.isPending;
   const isMobile = useIsMobile();
 
-  const [assetType, setAssetType] = useState<'STOCK' | 'CRYPTO' | ''>('');
+  const [assetType, setAssetType] = useState<'STOCK' | 'CRYPTO' | ''>(() => {
+    const saved = localStorage.getItem('lastAssetType');
+    return saved === 'STOCK' || saved === 'CRYPTO' ? saved : '';
+  });
   const [ticker, setTicker] = useState('');
   const [cryptoAssetId, setCryptoAssetId] = useState('');
   const [selectedCoinDisplay, setSelectedCoinDisplay] = useState('');
@@ -80,12 +83,16 @@ export function AddPositionDialog({
   const [price, setPrice] = useState<Decimal | null>(null);
   const [transactionCost, setTransactionCost] = useState<Decimal | null>(ZERO);
   const [stopLossPrice, setStopLossPrice] = useState<Decimal | null>(null);
-  const [positionCurrency, setPositionCurrency] = useState(currency);
+  const [positionCurrency, setPositionCurrency] = useState(() =>
+    localStorage.getItem('lastAssetType') === 'CRYPTO' ? 'USD' : currency,
+  );
   const [newPositionTags, setNewPositionTags] = useState<string[]>([]);
   const [positionRemarks, setPositionRemarks] = useState('');
 
   const resetForm = () => {
-    setAssetType('');
+    const saved = localStorage.getItem('lastAssetType');
+    const savedType = saved === 'STOCK' || saved === 'CRYPTO' ? saved : '';
+    setAssetType(savedType);
     setTicker('');
     setCryptoAssetId('');
     setSelectedCoinDisplay('');
@@ -99,7 +106,7 @@ export function AddPositionDialog({
     setPrice(null);
     setTransactionCost(ZERO);
     setStopLossPrice(null);
-    setPositionCurrency(currency);
+    setPositionCurrency(savedType === 'CRYPTO' ? 'USD' : currency);
     setNewPositionTags([]);
     setPositionRemarks('');
   };
@@ -119,9 +126,7 @@ export function AddPositionDialog({
       }
       setMatches(response.matches);
       setSearchStatus('matched');
-      if (response.matches.length === 1) {
-        applyMatch(response.matches[0]);
-      }
+      applyMatch(response.matches[0]);
     } catch {
       if (generation !== searchGeneration.current) return;
       setSearchStatus('error');
@@ -159,6 +164,7 @@ export function AddPositionDialog({
 
   const handleAssetTypeChange = (newAssetType: 'STOCK' | 'CRYPTO') => {
     setAssetType(newAssetType);
+    localStorage.setItem('lastAssetType', newAssetType);
     setTicker('');
     setCryptoAssetId('');
     setSelectedCoinDisplay('');
