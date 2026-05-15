@@ -26,6 +26,10 @@ export function useFxRates(baseCurrency: string, enabled = true) {
     queryKey: queryKeys.fxRates.byBase(baseCurrency),
     queryFn: () => getFXRates(baseCurrency),
     enabled: enabled && !!baseCurrency,
+    // Backend Redis TTL is 15 min; re-fetching at 5 min keeps display rates
+    // reasonably fresh while still hitting the Redis cache on the server side.
+    // The FxRate DB table (used for server-side sort order) only updates on
+    // Redis cache miss, so sort order may lag display by up to 15 min.
     staleTime: 5 * 60 * 1000,
   });
 }

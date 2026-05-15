@@ -14,20 +14,10 @@ import { Button } from '../ui/button';
 import {
   formatNumberClean,
   formatPriceCompact,
+  toBaseCurrency,
 } from '../../utils/calculations';
-import { Decimal, formatDecimal } from '../../utils/decimal';
+import { formatDecimal } from '../../utils/decimal';
 import { TagDisplay } from '../TagDisplay';
-
-function toBaseCurrency(
-  value: Decimal,
-  currency: string,
-  baseCurrency: string,
-  fxRates: Record<string, number> | null,
-): Decimal | null {
-  if (currency === baseCurrency) return value;
-  if (!fxRates || fxRates[currency] === undefined) return null;
-  return value.times(fxRates[currency]);
-}
 
 export type OpenPositionSortBy =
   | 'entryDate'
