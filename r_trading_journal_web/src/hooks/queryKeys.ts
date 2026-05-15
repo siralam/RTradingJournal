@@ -3,6 +3,8 @@ export const queryKeys = {
     all: ['transactions'] as const,
     paginated: (page: number, pageSize: number, search?: string) =>
       ['transactions', 'paginated', { page, pageSize, search }] as const,
+    byPosition: (positionId: string) =>
+      ['transactions', 'byPosition', positionId] as const,
   },
   positions: {
     all: ['positions'] as const,

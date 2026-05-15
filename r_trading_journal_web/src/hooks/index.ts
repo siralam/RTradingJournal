@@ -4,6 +4,7 @@ export { useAuth } from './useAuth';
 export {
   useTransactions,
   useTransactionsPaginated,
+  useTransactionsByPosition,
   useAddTransaction,
   useUpdateTransaction,
   useDeleteTransaction,

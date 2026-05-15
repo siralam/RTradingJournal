@@ -18,6 +18,7 @@ export { getUserSettings, updateUserSettings } from './userSettings';
 export {
   getTransactions,
   getTransactionsPaginated,
+  getTransactionsByPosition,
   addTransaction,
   updateTransaction,
   deleteTransaction,

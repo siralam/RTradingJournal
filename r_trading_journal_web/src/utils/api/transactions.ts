@@ -30,6 +30,15 @@ export async function getTransactionsPaginated(
   return { ...result, data: result.data.map(parseTransaction) };
 }
 
+export async function getTransactionsByPosition(
+  positionId: string,
+): Promise<Transaction[]> {
+  const raw = await apiClient<WireTransaction[]>(
+    `/transactions/by-position/${positionId}`,
+  );
+  return raw.map(parseTransaction);
+}
+
 export async function addTransaction(
   transaction: Parameters<typeof serializeTransactionInput>[0],
 ): Promise<Transaction> {
