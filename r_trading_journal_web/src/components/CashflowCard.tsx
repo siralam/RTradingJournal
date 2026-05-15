@@ -50,7 +50,7 @@ export const CashflowCard = memo(function CashflowCard({
           <div className="flex gap-2">
             <Button
               variant="ghost"
-              size="sm"
+             
               onClick={onEdit}
               className="h-8 w-8 p-0"
             >
@@ -58,7 +58,7 @@ export const CashflowCard = memo(function CashflowCard({
             </Button>
             <Button
               variant="ghost"
-              size="sm"
+             
               onClick={onDelete}
               className="h-8 w-8 p-0"
             >
@@ -84,7 +84,7 @@ export const CashflowCard = memo(function CashflowCard({
               tags={tags}
               selectedTagIds={cashflow.tags}
               maxVisible={6}
-              size="sm"
+             
             />
           </div>
         )}

@@ -64,14 +64,6 @@ export function EditPositionDialog({
     }
   }, [position, isOpen]);
 
-  const toggleTag = (tagId: string) => {
-    setSelectedTags((prev) =>
-      prev.includes(tagId)
-        ? prev.filter((id) => id !== tagId)
-        : [...prev, tagId],
-    );
-  };
-
   const handleSave = async () => {
     if (!position || !positionRecordId) {
       dialog.error(t('positions.positionNotFound'));
@@ -157,9 +149,9 @@ export function EditPositionDialog({
           </div>
 
           <TagSelector
-            tags={tags}
-            selectedTags={selectedTags}
-            onToggle={toggleTag}
+            options={tags}
+            value={selectedTags}
+            onChange={setSelectedTags}
           />
 
           <div className="space-y-2">

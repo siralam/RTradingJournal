@@ -79,14 +79,6 @@ export function CashflowFormDialog({
     }
   }, [isOpen, editingCashflow, currency]);
 
-  const toggleTag = (tagId: string) => {
-    setSelectedTags((prev) =>
-      prev.includes(tagId)
-        ? prev.filter((id) => id !== tagId)
-        : [...prev, tagId],
-    );
-  };
-
   const isFormValid = () => {
     return (
       cashflowDateTime &&
@@ -221,9 +213,9 @@ export function CashflowFormDialog({
           </div>
 
           <TagSelector
-            tags={tags}
-            selectedTags={selectedTags}
-            onToggle={toggleTag}
+            options={tags}
+            value={selectedTags}
+            onChange={setSelectedTags}
           />
 
           <div className="flex gap-2">

@@ -107,14 +107,6 @@ export function RecurringCashflowFormDialog({
     }
   }, [isOpen, editingRecurring, currency]);
 
-  const toggleTag = (tagId: string) => {
-    setSelectedTags((prev) =>
-      prev.includes(tagId)
-        ? prev.filter((id) => id !== tagId)
-        : [...prev, tagId],
-    );
-  };
-
   const isFormValid = () => {
     if (!type || !startDate || !amount || amount.lte(0) || !selectedCurrency)
       return false;
@@ -359,9 +351,9 @@ export function RecurringCashflowFormDialog({
           </div>
 
           <TagSelector
-            tags={tags}
-            selectedTags={selectedTags}
-            onToggle={toggleTag}
+            options={tags}
+            value={selectedTags}
+            onChange={setSelectedTags}
           />
 
           <div className="flex gap-2">

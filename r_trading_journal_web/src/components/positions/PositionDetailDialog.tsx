@@ -122,7 +122,7 @@ export function PositionDetailDialog({
               tags={tags}
               selectedTagIds={position.tags}
               maxVisible={10}
-              size="sm"
+             
             />
           </div>
         )}

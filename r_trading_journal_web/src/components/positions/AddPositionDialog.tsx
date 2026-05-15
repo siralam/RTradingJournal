@@ -104,14 +104,6 @@ export function AddPositionDialog({
     setPositionRemarks('');
   };
 
-  const toggleTag = (tagId: string) => {
-    setNewPositionTags((prev) =>
-      prev.includes(tagId)
-        ? prev.filter((id) => id !== tagId)
-        : [...prev, tagId],
-    );
-  };
-
   const runSymbolSearch = async (symbol: string) => {
     const generation = ++searchGeneration.current;
     setSearchStatus('searching');
@@ -509,9 +501,9 @@ export function AddPositionDialog({
               </div>
 
               <TagSelector
-                tags={tags}
-                selectedTags={newPositionTags}
-                onToggle={toggleTag}
+                options={tags}
+                value={newPositionTags}
+                onChange={setNewPositionTags}
               />
             </>
           )}

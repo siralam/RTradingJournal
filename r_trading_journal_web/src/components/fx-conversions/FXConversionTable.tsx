@@ -136,14 +136,14 @@ export function FXConversionTable({
                     <div className="flex justify-end gap-2">
                       <Button
                         variant="ghost"
-                        size="sm"
+                       
                         onClick={() => onEdit(fxConversion)}
                       >
                         <Pencil className="w-4 h-4" />
                       </Button>
                       <Button
                         variant="ghost"
-                        size="sm"
+                       
                         onClick={() => onDelete(fxConversion.id)}
                       >
                         <Trash2 className="w-4 h-4 text-red-600" />
@@ -161,7 +161,7 @@ export function FXConversionTable({
                         tags={tags}
                         selectedTagIds={fxConversion.tags!}
                         maxVisible={10}
-                        size="sm"
+                       
                       />
                     </TableCell>
                   </TableRow>

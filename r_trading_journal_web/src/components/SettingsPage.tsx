@@ -7,7 +7,6 @@ import {
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
-import { Tag } from '../types';
 import { Decimal } from '../utils/decimal';
 import {
   addTransaction,
@@ -37,7 +36,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from './ui/select';
-import { TagManager } from './TagManager';
+import { TagSelector } from './TagSelector';
+import { useTags } from '../hooks';
 import {
   DollarSign,
   AlertTriangle,
@@ -45,6 +45,7 @@ import {
   Code,
   Database,
   Languages,
+  Tag as TagIcon,
 } from 'lucide-react';
 import { formatCurrency } from '../utils/calculations';
 import { SettingsShimmer } from './LoadingShimmers';
@@ -52,13 +53,90 @@ import { applyLanguagePreference } from '../utils/language';
 import i18n from '../i18n';
 
 interface SettingsPageProps {
-  tags: Tag[];
   nav: Decimal;
   isLoading?: boolean;
 }
 
+function TagSelectorPlayground() {
+  const { t } = useTranslation();
+  const tagsQuery = useTags(true);
+  const tags = tagsQuery.data ?? [];
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+
+  const STATES = [
+    { label: t('tags.playgroundEmpty'), ids: [] },
+    { label: t('tags.playgroundFew'), ids: tags.slice(0, 2).map((t) => t.id) },
+    {
+      label: t('tags.playgroundOverflow'),
+      ids: tags.slice(0, 7).map((t) => t.id),
+    },
+  ];
+
+  return (
+    <div className="space-y-4">
+      <div className="bg-white rounded-lg border border-yellow-200 p-4">
+        <div className="text-xs font-semibold uppercase tracking-wide text-yellow-700 mb-3">
+          {t('tags.playgroundLive')}
+        </div>
+        <TagSelector
+          value={selectedIds}
+          options={tags}
+          onChange={setSelectedIds}
+        />
+        <div className="flex items-center gap-2 mt-3 pt-3 border-t border-yellow-100">
+          {STATES.map((s) => (
+            <button
+              key={s.label}
+              type="button"
+              className="text-xs text-yellow-700 hover:text-yellow-900 hover:underline"
+              onClick={() => setSelectedIds(s.ids)}
+            >
+              {s.label}
+            </button>
+          ))}
+          <button
+            type="button"
+            className="text-xs text-yellow-700 hover:text-yellow-900 hover:underline ml-auto"
+            onClick={() => setSelectedIds([])}
+          >
+            {t('tags.playgroundClear')}
+          </button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="bg-white rounded-lg border border-yellow-200 p-3">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-yellow-600 mb-2">
+            {t('tags.playgroundEmpty')}
+          </div>
+          <TagSelector value={[]} options={tags} onChange={() => undefined} />
+        </div>
+        <div className="bg-white rounded-lg border border-yellow-200 p-3">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-yellow-600 mb-2">
+            {t('tags.playgroundFew')}
+          </div>
+          <TagSelector
+            value={tags.slice(0, 2).map((t) => t.id)}
+            options={tags}
+            onChange={() => undefined}
+          />
+        </div>
+        <div className="bg-white rounded-lg border border-yellow-200 p-3">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-yellow-600 mb-2">
+            {t('tags.playgroundOverflow')}
+          </div>
+          <TagSelector
+            value={tags.slice(0, 7).map((t) => t.id)}
+            options={tags}
+            onChange={() => undefined}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function SettingsPage({
-  tags,
   nav,
   isLoading: initialLoading,
 }: SettingsPageProps) {
@@ -363,8 +441,6 @@ export function SettingsPage({
 
       <Separator />
 
-      <TagManager tags={tags} />
-
       <Separator />
 
       <Card className="border-dashed border-2 border-yellow-300 bg-yellow-50/50">
@@ -427,6 +503,19 @@ export function SettingsPage({
           <p className="text-xs text-yellow-800 mt-2">
             {t('settings.developerToolsWarning')}
           </p>
+
+          <div className="border-t border-yellow-300 pt-4 mt-2">
+            <div className="flex items-center gap-2 mb-3">
+              <TagIcon className="w-4 h-4 text-yellow-700" />
+              <span className="text-sm font-semibold text-yellow-900">
+                {t('tags.playground')}
+              </span>
+            </div>
+            <p className="text-xs text-yellow-700 mb-4">
+              {t('tags.playgroundDescription')}
+            </p>
+            <TagSelectorPlayground />
+          </div>
         </CardContent>
       </Card>
     </div>

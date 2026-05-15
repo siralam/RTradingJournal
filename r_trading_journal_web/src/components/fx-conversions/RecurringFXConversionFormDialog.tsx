@@ -121,14 +121,6 @@ export function RecurringFXConversionFormDialog({
     }
   }, [isOpen, editingRecurring, currency]);
 
-  const toggleTag = (tagId: string) => {
-    setSelectedTags((prev) =>
-      prev.includes(tagId)
-        ? prev.filter((id) => id !== tagId)
-        : [...prev, tagId],
-    );
-  };
-
   const isFormValid = () => {
     if (!startDate || !fromCurrency || !fromAmount || fromAmount.lte(0))
       return false;
@@ -390,9 +382,9 @@ export function RecurringFXConversionFormDialog({
           </div>
 
           <TagSelector
-            tags={tags}
-            selectedTags={selectedTags}
-            onToggle={toggleTag}
+            options={tags}
+            value={selectedTags}
+            onChange={setSelectedTags}
           />
 
           <div className="flex gap-2">

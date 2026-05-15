@@ -155,14 +155,14 @@ export function TransactionTable({
                   <div className="flex gap-1 justify-end">
                     <Button
                       variant="ghost"
-                      size="sm"
+                     
                       onClick={() => onEdit(txn)}
                     >
                       <Pencil className="w-4 h-4" />
                     </Button>
                     <Button
                       variant="ghost"
-                      size="sm"
+                     
                       onClick={() => onDelete(txn.id)}
                     >
                       <Trash2 className="w-4 h-4 text-red-600" />
@@ -177,7 +177,7 @@ export function TransactionTable({
                       tags={tags}
                       selectedTagIds={txn.tags!}
                       maxVisible={10}
-                      size="sm"
+                     
                     />
                   </TableCell>
                 </TableRow>

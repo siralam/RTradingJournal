@@ -1,20 +1,17 @@
 import { memo, useState } from 'react';
-import { Tag } from '../types';
-import { Badge } from './ui/badge';
+import type { Tag } from '../types';
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover';
 
 interface TagDisplayProps {
   tags: Tag[];
   selectedTagIds: string[];
   maxVisible?: number;
-  size?: 'sm' | 'md';
 }
 
 export const TagDisplay = memo(function TagDisplay({
   tags,
   selectedTagIds,
   maxVisible = 3,
-  size = 'sm',
 }: TagDisplayProps) {
   const [isOpen, setIsOpen] = useState(false);
 
@@ -22,33 +19,29 @@ export const TagDisplay = memo(function TagDisplay({
     .map((tagId) => tags.find((t) => t.id === tagId))
     .filter((tag): tag is Tag => tag !== undefined);
 
-  if (selectedTags.length === 0) {
-    return null;
-  }
+  if (selectedTags.length === 0) return null;
 
   const visibleTags = selectedTags.slice(0, maxVisible);
   const remainingTags = selectedTags.slice(maxVisible);
-  const hasMore = remainingTags.length > 0;
-
-  const badgeClassName = size === 'sm' ? 'text-xs' : 'text-sm';
 
   return (
     <div className="flex flex-wrap items-center gap-1">
       {visibleTags.map((tag) => (
-        <Badge
+        <span
           key={tag.id}
+          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium text-white border border-transparent"
           style={{ backgroundColor: tag.color }}
-          className={`text-white ${badgeClassName}`}
         >
+          <span className="w-1.5 h-1.5 rounded-full bg-white/80 flex-shrink-0" />
           {tag.name}
-        </Badge>
+        </span>
       ))}
 
-      {hasMore && (
+      {remainingTags.length > 0 && (
         <Popover open={isOpen} onOpenChange={setIsOpen}>
           <PopoverTrigger asChild>
             <button
-              className={`inline-flex items-center justify-center rounded-md border border-input bg-background px-2 py-1 ${badgeClassName} hover:bg-accent hover:text-accent-foreground cursor-pointer transition-colors`}
+              className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium border border-[rgba(0,0,0,0.08)] text-muted-foreground bg-white hover:text-primary hover:border-primary cursor-pointer transition-colors"
               onClick={(e) => {
                 e.stopPropagation();
                 setIsOpen(!isOpen);
@@ -57,24 +50,21 @@ export const TagDisplay = memo(function TagDisplay({
               +{remainingTags.length} more
             </button>
           </PopoverTrigger>
-          <PopoverContent
-            className="w-auto max-w-xs p-3 z-50"
-            align="start"
-            side="bottom"
-          >
+          <PopoverContent className="w-auto max-w-xs p-3 z-50" align="start" side="bottom">
             <div className="space-y-1">
-              <div className="text-xs font-medium text-muted-foreground mb-2">
-                Additional Tags
+              <div className="text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground mb-2">
+                More tags
               </div>
               <div className="flex flex-wrap gap-1">
                 {remainingTags.map((tag) => (
-                  <Badge
+                  <span
                     key={tag.id}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium text-white"
                     style={{ backgroundColor: tag.color }}
-                    className={`text-white ${badgeClassName}`}
                   >
+                    <span className="w-1.5 h-1.5 rounded-full bg-white/80 flex-shrink-0" />
                     {tag.name}
-                  </Badge>
+                  </span>
                 ))}
               </div>
             </div>

@@ -170,7 +170,7 @@ export function PositionTable({
                           tags={tags}
                           selectedTagIds={position.tags}
                           maxVisible={3}
-                          size="sm"
+                         
                         />
                       </div>
                     )}

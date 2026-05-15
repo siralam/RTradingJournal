@@ -175,7 +175,7 @@ export function ClosedPositionTable({
                           tags={tags}
                           selectedTagIds={position.tags}
                           maxVisible={3}
-                          size="sm"
+                         
                         />
                       </div>
                     )}

@@ -50,7 +50,7 @@ export const TransactionCard = memo(function TransactionCard({
           <div className="flex gap-2">
             <Button
               variant="ghost"
-              size="sm"
+             
               onClick={onEdit}
               className="h-8 w-8 p-0"
             >
@@ -58,7 +58,7 @@ export const TransactionCard = memo(function TransactionCard({
             </Button>
             <Button
               variant="ghost"
-              size="sm"
+             
               onClick={onDelete}
               className="h-8 w-8 p-0"
             >
@@ -102,7 +102,7 @@ export const TransactionCard = memo(function TransactionCard({
               tags={tags}
               selectedTagIds={transaction.tags}
               maxVisible={6}
-              size="sm"
+             
             />
           </div>
         )}

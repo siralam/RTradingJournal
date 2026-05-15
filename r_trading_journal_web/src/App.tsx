@@ -335,14 +335,12 @@ function FXConversionsPage() {
 }
 
 function SettingsRoute() {
-  const tagsQuery = useTags(true);
   const metricsQuery = usePortfolioMetrics(true);
 
   return (
     <SettingsPage
-      tags={tagsQuery.data ?? []}
       nav={metricsQuery.data?.nav ?? ZERO}
-      isLoading={tagsQuery.isLoading || metricsQuery.isLoading}
+      isLoading={metricsQuery.isLoading}
     />
   );
 }

@@ -39,7 +39,7 @@ export const FXConversionCard = memo(function FXConversionCard({
           <div className="flex gap-2">
             <Button
               variant="ghost"
-              size="sm"
+             
               onClick={onEdit}
               className="h-8 w-8 p-0"
             >
@@ -47,7 +47,7 @@ export const FXConversionCard = memo(function FXConversionCard({
             </Button>
             <Button
               variant="ghost"
-              size="sm"
+             
               onClick={onDelete}
               className="h-8 w-8 p-0"
             >
@@ -62,7 +62,7 @@ export const FXConversionCard = memo(function FXConversionCard({
               tags={tags}
               selectedTagIds={fxConversion.tags}
               maxVisible={6}
-              size="sm"
+             
             />
           </div>
         )}

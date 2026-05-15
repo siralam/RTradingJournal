@@ -119,7 +119,7 @@ export const PositionCard = memo(function PositionCard({
               tags={tags}
               selectedTagIds={position.tags}
               maxVisible={4}
-              size="sm"
+             
             />
           </div>
         )}

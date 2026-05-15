@@ -79,14 +79,6 @@ export function FXConversionFormDialog({
     }
   }, [isOpen, editingFXConversion, currency]);
 
-  const toggleTag = (tagId: string) => {
-    setSelectedTags((prev) =>
-      prev.includes(tagId)
-        ? prev.filter((id) => id !== tagId)
-        : [...prev, tagId],
-    );
-  };
-
   const isFormValid = () => {
     return (
       fxDateTime &&
@@ -254,9 +246,9 @@ export function FXConversionFormDialog({
           </div>
 
           <TagSelector
-            tags={tags}
-            selectedTags={selectedTags}
-            onToggle={toggleTag}
+            options={tags}
+            value={selectedTags}
+            onChange={setSelectedTags}
           />
 
           <div className="flex gap-2">
