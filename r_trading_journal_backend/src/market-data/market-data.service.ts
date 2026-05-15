@@ -507,7 +507,34 @@ export class MarketDataService {
       `Fetched and cached FX rates for ${upperBase} (${Object.keys(invertedRates).length} currencies)`,
     );
 
+    // Sync to DB for SQL-side sorting — fire-and-forget, never blocks the response.
+    this.syncFxRatesToDb(upperBase, invertedRates).catch((err: unknown) => {
+      this.logger.warn(
+        `Failed to sync FX rates to DB for ${upperBase}: ${String(err)}`,
+      );
+    });
+
     return result;
+  }
+
+  private async syncFxRatesToDb(
+    base: string,
+    rates: Record<string, number>,
+  ): Promise<void> {
+    const entries = Object.entries(rates);
+    if (entries.length === 0) return;
+    await this.prisma.$transaction(
+      entries.map(([currency, rate]) =>
+        this.prisma.fxRate.upsert({
+          where: { base_currency: { base, currency } },
+          update: { rate },
+          create: { base, currency, rate },
+        }),
+      ),
+    );
+    this.logger.debug(
+      `Synced ${entries.length} FX rates to DB for base ${base}`,
+    );
   }
 
   private getFromBenchmarkCache<T>(key: string): T | null {

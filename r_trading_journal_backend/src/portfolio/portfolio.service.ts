@@ -204,9 +204,74 @@ export class PortfolioService {
       lastTransactionDate: { not: null },
       ...searchFilter,
     };
+    const skip = (page - 1) * pageSize;
+
+    // Sorting by realisedPnl requires a JOIN with FxRate so the ORDER BY
+    // expression uses base-currency amounts, preventing large-unit currencies
+    // (e.g. JPY) from always ranking first. All other sort fields stay on the
+    // fast Prisma path (pure DB index, no join).
+    if (sortBy === 'realisedPnl') {
+      const portfolio = await this.prisma.portfolio.findUniqueOrThrow({
+        where: { id: portfolioId },
+        select: { currency: true },
+      });
+      const baseCurrency = portfolio.currency.toUpperCase();
+
+      const searchSql = trimmedSearch
+        ? Prisma.sql`AND (
+            p.ticker ILIKE ${'%' + trimmedSearch + '%'}
+            OR p."assetType"::text ILIKE ${'%' + trimmedSearch + '%'}
+            OR p.remarks ILIKE ${'%' + trimmedSearch + '%'}
+          )`
+        : Prisma.sql``;
+
+      const dir = Prisma.raw(sortDir === 'asc' ? 'ASC' : 'DESC');
+
+      const rows = await this.prisma.$queryRaw<
+        { id: string; total_count: bigint }[]
+      >`
+        SELECT p.id, COUNT(*) OVER () AS total_count
+        FROM "Position" p
+        LEFT JOIN "FxRate" fx
+          ON fx.base = ${baseCurrency} AND fx.currency = p.currency
+        WHERE p."portfolioId" = ${portfolioId}
+          AND p."deletedAt" IS NULL
+          AND p."currentQuantity" = 0
+          AND p."lastTransactionDate" IS NOT NULL
+          ${searchSql}
+        ORDER BY p."realisedPnl" * COALESCE(fx.rate, 1) ${dir},
+                 p."createdAt" DESC
+        LIMIT ${pageSize} OFFSET ${skip}
+      `;
+
+      const totalItems = rows.length > 0 ? Number(rows[0].total_count) : 0;
+      const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+      const pageIds = rows.map((r) => r.id);
+
+      if (pageIds.length === 0) {
+        return {
+          positions: [],
+          pagination: { page, pageSize, totalItems, totalPages },
+        };
+      }
+
+      // Fetch full typed Prisma objects for just this page, then restore sort order.
+      const pagePositions = await this.prisma.position.findMany({
+        where: { id: { in: pageIds } },
+      });
+      const byId = new Map(pagePositions.map((p) => [p.id, p]));
+      const positions = pageIds
+        .map((id) => byId.get(id))
+        .filter((p): p is Position => p !== undefined);
+
+      return {
+        positions,
+        pagination: { page, pageSize, totalItems, totalPages },
+      };
+    }
+
     const totalItems = await this.prisma.position.count({ where });
     const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
-    const skip = (page - 1) * pageSize;
 
     const orderBy: Prisma.PositionOrderByWithRelationInput[] = sortBy
       ? [{ [sortBy]: sortDir ?? 'desc' }, { createdAt: 'desc' }]

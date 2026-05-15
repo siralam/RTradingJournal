@@ -296,6 +296,16 @@ model FXConversion {
   @@map("fx_conversions")
 }
 
+model FxRate {
+  base      String
+  currency  String
+  rate      Decimal  @db.Decimal(30, 15)
+  updatedAt DateTime @updatedAt
+
+  @@id([base, currency])
+  @@index([base])
+}
+
 model RecurringFXConversion {
   id                      String    @id @default(uuid())
   portfolioId             String
