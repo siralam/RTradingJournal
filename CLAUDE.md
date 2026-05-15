@@ -40,6 +40,7 @@ r_trading_journal/          ← you are here (parent workspace)
 | CryptoAsset | Provider-agnostic crypto asset master row used by CRYPTO positions |
 | CryptoProviderMapping | Translation from internal CryptoAsset IDs to provider-specific IDs such as CoinGecko coin IDs |
 | Tag | User-scoped label with a colour |
+| FxRate | Latest FX rates keyed by `(base, currency)`. Written by `MarketDataService.syncFxRatesToDb` (fire-and-forget after every Redis cache miss in `getFXRates`). Used by `getClosedPositions` to `ORDER BY realisedPnl * COALESCE(fx.rate, 1)` so closed-position P&L sorting is in base currency |
 
 ---
 
