@@ -1,302 +1,1272 @@
+import { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Position, PositionMetadata, PositionRecord, Tag } from '../../types';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../ui/dialog';
-import { Badge } from '../ui/badge';
-import { Button } from '../ui/button';
-import { Separator } from '../ui/separator';
-import { TagDisplay } from '../TagDisplay';
-import { formatNumberClean } from '../../utils/calculations';
-import { formatDecimal } from '../../utils/decimal';
+import { format } from 'date-fns';
 import {
-  Pencil,
-  Trash2,
-  TrendingUp,
-  TrendingDown,
-  Calendar,
+  ArrowDown,
+  ArrowUp,
   Building2,
+  Calendar,
+  Pencil,
+  Plus,
+  Trash2,
+  X,
 } from 'lucide-react';
+import {
+  ClosedPosition,
+  OpenPosition,
+  PositionMetadata,
+  PositionRecord,
+  Tag,
+  Transaction,
+} from '../../types';
+import { Decimal, formatDecimal } from '../../utils/decimal';
+import {
+  formatNumberClean,
+  formatPriceCompact,
+} from '../../utils/calculations';
+import {
+  useDeletePosition,
+  useDeleteTransaction,
+  useUpdatePosition,
+  useTransactionsByPosition,
+} from '../../hooks';
+import { useDialog } from '../DialogProvider';
+import {
+  TransactionFormDialog,
+  type PositionForTxnForm,
+} from '../transactions/TransactionFormDialog';
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogTitle,
+} from '../ui/dialog';
+import { DateTimePicker } from '../ui/date-time-picker';
+import { DecimalInput } from '../ui/decimal-input';
+import { Button } from '../ui/button';
+import { Textarea } from '../ui/textarea';
+import { TagSelector } from '../TagSelector';
+import { TypeBadge } from '../ui/type-badge';
+import { FilterChip } from '../ui/filter-chip';
+import { cn } from '../ui/utils';
 
 interface PositionDetailDialogProps {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
-  position: Position | null;
+  position: OpenPosition | ClosedPosition | null;
   positionRecord: PositionRecord | null;
   metadata: PositionMetadata;
   tags: Tag[];
-  currency: string;
   entryDateTime: Date | null;
-  onEdit: () => void;
-  onDelete: () => Promise<void>;
-  isDeleting: boolean;
+  rPercentage: Decimal;
+  baseCurrency: string;
+  fxRates?: Record<string, number> | null;
+  nav?: Decimal | null;
+  onAddTransaction?: () => void;
 }
 
-function MetricItem({
+type TxFilter = 'ALL' | 'BUY' | 'SELL' | 'DIVIDEND' | 'OTHERS';
+
+const ZERO = new Decimal(0);
+
+const SECTION_LABEL =
+  'text-[11px] font-semibold uppercase tracking-wider text-muted-foreground';
+
+// ── Stat card shell ──────────────────────────────────────────────────────────
+function StatCard({
   label,
-  value,
-  className = '',
-  icon,
+  children,
+  highlight,
+  editable,
+  className,
 }: {
   label: string;
+  children: React.ReactNode;
+  highlight?: 'green' | 'red' | 'purple';
+  editable?: boolean;
+  className?: string;
+}) {
+  const bg =
+    highlight === 'green'
+      ? 'bg-green-50 ring-green-200/60'
+      : highlight === 'red'
+        ? 'bg-red-50 ring-red-200/60'
+        : highlight === 'purple'
+          ? 'bg-purple-50 ring-purple-200/60'
+          : 'bg-white ring-black/[0.08]';
+  return (
+    <div
+      className={cn(
+        'rounded-[10px] p-3 ring-1 transition-all',
+        bg,
+        editable &&
+          'group cursor-text hover:bg-primary/[0.04] hover:ring-primary/40 has-[:focus-within]:!bg-white has-[:focus-within]:ring-primary/70 has-[:focus-within]:ring-[1.5px]',
+        className,
+      )}
+      onClick={
+        editable
+          ? (e) => {
+              const input = (e.currentTarget as HTMLDivElement).querySelector(
+                'input',
+              );
+              input?.focus();
+            }
+          : undefined
+      }
+    >
+      <div
+        className={cn(
+          'text-[11px] mb-0.5 flex items-center justify-between',
+          highlight === 'green'
+            ? 'text-green-700'
+            : highlight === 'red'
+              ? 'text-red-700'
+              : highlight === 'purple'
+                ? 'text-purple-700'
+                : 'text-muted-foreground',
+        )}
+      >
+        <span>{label}</span>
+        {editable && (
+          <Pencil className="w-3 h-3 text-primary opacity-0 group-hover:opacity-70 group-focus-within:!opacity-0 transition-opacity shrink-0" />
+        )}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function StatVal({
+  value,
+  className,
+}: {
   value: string;
   className?: string;
-  icon?: React.ReactNode;
 }) {
   return (
-    <div>
-      <div className="text-xs text-muted-foreground">{label}</div>
+    <div className={cn('text-[15px] font-semibold tabular-nums', className)}>
+      {value}
+    </div>
+  );
+}
+
+// Secondary line in a stat card (smaller, muted by default)
+function StatSub({
+  value,
+  className,
+}: {
+  value: string;
+  className?: string;
+}) {
+  return (
+    <div
+      className={cn(
+        'text-[10.5px] tabular-nums mt-0.5',
+        className ?? 'text-muted-foreground',
+      )}
+    >
+      {value}
+    </div>
+  );
+}
+
+// ── Transaction row ───────────────────────────────────────────────────────────
+function TxRow({
+  tx,
+  impliedFxRate,
+  baseCurrency,
+  positionCurrency,
+  onEdit,
+  onDelete,
+}: {
+  tx: Transaction;
+  impliedFxRate: Decimal | null;
+  baseCurrency: string;
+  positionCurrency: string;
+  onEdit: (tx: Transaction) => void;
+  onDelete: (tx: Transaction) => void;
+}) {
+  const { t } = useTranslation();
+  const hasQtyPrice =
+    (tx.type === 'BUY' || tx.type === 'SELL') && tx.quantity && tx.price;
+  const totalAmount =
+    hasQtyPrice && tx.quantity && tx.price
+      ? tx.quantity.mul(tx.price)
+      : tx.amount;
+  const showDual = !!impliedFxRate && positionCurrency !== baseCurrency;
+  const totalAmountBase = showDual && impliedFxRate ? totalAmount.mul(impliedFxRate) : null;
+
+  const colorCls =
+    tx.type === 'BUY'
+      ? 'bg-green-50 text-green-700'
+      : tx.type === 'SELL'
+        ? 'bg-red-50 text-red-700'
+        : tx.type === 'DIVIDEND'
+          ? 'bg-purple-50 text-purple-700'
+          : 'bg-gray-100 text-gray-600';
+
+  const barColor =
+    tx.type === 'BUY'
+      ? 'bg-green-500'
+      : tx.type === 'SELL'
+        ? 'bg-red-500'
+        : tx.type === 'DIVIDEND'
+          ? 'bg-purple-500'
+          : 'bg-gray-400';
+
+  return (
+    <div className="group relative rounded-lg px-3 py-2.5 min-h-[80px] hover:bg-black/[0.02]">
       <div
-        className={`text-sm font-semibold flex items-center gap-1 ${className}`}
-      >
-        {icon}
-        {value}
+        className={cn(
+          'absolute left-0 top-2 bottom-2 w-[3px] rounded-r-sm',
+          barColor,
+        )}
+      />
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex items-start gap-2.5 min-w-0">
+          <div
+            className={cn(
+              'h-7 w-7 rounded-md flex items-center justify-center mt-0.5 shrink-0',
+              colorCls,
+            )}
+          >
+            {tx.type === 'BUY' && <ArrowDown className="w-3.5 h-3.5" />}
+            {tx.type === 'SELL' && <ArrowUp className="w-3.5 h-3.5" />}
+            {tx.type === 'DIVIDEND' && (
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <circle cx="12" cy="12" r="10" />
+                <path d="M12 8v8M8 12h8" />
+              </svg>
+            )}
+            {tx.type === 'OTHERS' && (
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <circle cx="12" cy="12" r="1" />
+                <circle cx="19" cy="12" r="1" />
+                <circle cx="5" cy="12" r="1" />
+              </svg>
+            )}
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <TypeBadge variant={tx.type} />
+            </div>
+            {hasQtyPrice && tx.quantity && tx.price ? (
+              <div className="mt-1 text-[12.5px] tabular-nums">
+                <span className="font-semibold">
+                  {formatNumberClean(tx.quantity)}
+                </span>
+                <span className="text-muted-foreground"> × </span>
+                <span className="font-semibold">
+                  {formatNumberClean(tx.price)}
+                </span>
+              </div>
+            ) : (
+              tx.remarks && (
+                <div className="mt-1 text-[12.5px] text-muted-foreground truncate max-w-[160px]">
+                  {tx.remarks}
+                </div>
+              )
+            )}
+            {tx.fees.gt(0) && (
+              <div className="text-[11px] text-muted-foreground mt-0.5">
+                {t('common.fees')} {formatNumberClean(tx.fees)}
+              </div>
+            )}
+          </div>
+        </div>
+        <div className="text-right shrink-0">
+          <div className="text-[13.5px] font-semibold tabular-nums">
+            {totalAmountBase
+              ? `${formatPriceCompact(totalAmountBase)} ${baseCurrency}`
+              : `${formatPriceCompact(totalAmount)} ${positionCurrency}`}
+          </div>
+          {totalAmountBase && (
+            <div className="text-[11px] text-muted-foreground tabular-nums mt-0.5">
+              {formatPriceCompact(totalAmount)} {positionCurrency}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Hover action buttons — absolute so they float above the bottom padding zone */}
+      <div className="absolute bottom-2 right-2 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+        <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); onEdit(tx); }}
+          className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-black/[0.06] transition-colors"
+          title={t('actions.editTransaction')}
+        >
+          <Pencil className="w-3 h-3" />
+        </button>
+        <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); onDelete(tx); }}
+          className="p-1 rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
+          title={t('common.delete')}
+        >
+          <Trash2 className="w-3 h-3" />
+        </button>
       </div>
     </div>
   );
 }
 
+// ── Main component ────────────────────────────────────────────────────────────
 export function PositionDetailDialog({
   isOpen,
   onOpenChange,
-  position,
+  position: positionProp,
   positionRecord,
   metadata,
   tags,
-  currency: _currency,
   entryDateTime,
-  onEdit,
-  onDelete,
-  isDeleting,
+  rPercentage,
+  baseCurrency,
+  fxRates,
+  nav,
+  onAddTransaction,
 }: PositionDetailDialogProps) {
   const { t } = useTranslation();
+  const dialog = useDialog();
+  const updatePositionMutation = useUpdatePosition();
+  const deletePositionMutation = useDeletePosition();
+  const deleteTransactionMutation = useDeleteTransaction();
+  const isSubmitting =
+    updatePositionMutation.isPending || deletePositionMutation.isPending;
+
+  // Normalize ClosedPosition → OpenPosition shape so the rest of the dialog
+  // renders uniformly. ClosedPosition has no live fields (quantity, avgEntry,
+  // market value, etc.) so they default to zero/null.
+  const position: OpenPosition | null = useMemo(() => {
+    if (!positionProp) return null;
+    if ('isOpen' in positionProp) return positionProp;
+    const c = positionProp;
+    return {
+      ...c,
+      quantity: ZERO,
+      initialEntry: null,
+      avgEntry: ZERO,
+      currentPrice: null,
+      marketValue: ZERO,
+      marketValueInBase: ZERO,
+      totalPnl: c.realisedPnl,
+      unrealisedPnl: ZERO,
+      realisedPnl: c.realisedPnl,
+      percentOfNav: ZERO,
+      riskInR: null,
+      positionSizeInR: null,
+      isOpen: false,
+    };
+  }, [positionProp]);
+
+  const [editingTx, setEditingTx] = useState<Transaction | null>(null);
+  const [isEditTxOpen, setIsEditTxOpen] = useState(false);
+
+  const [editEntryDateTime, setEditEntryDateTime] = useState<Date | null>(null);
+  const [editTags, setEditTags] = useState<string[]>([]);
+  const [editInitialStopLoss, setEditInitialStopLoss] =
+    useState<Decimal | null>(null);
+  const [editCurrentStopLoss, setEditCurrentStopLoss] =
+    useState<Decimal | null>(null);
+  const [editRemarks, setEditRemarks] = useState('');
+  const [isDateEditing, setIsDateEditing] = useState(false);
+  const [txFilter, setTxFilter] = useState<TxFilter>('ALL');
+  const [mobileTab, setMobileTab] = useState<'details' | 'transactions'>(
+    'details',
+  );
+
+  const txQuery = useTransactionsByPosition(
+    positionRecord?.id ?? '',
+    isOpen && !!positionRecord?.id,
+  );
+
+  useEffect(() => {
+    if (isOpen && positionRecord) {
+      setEditEntryDateTime(entryDateTime);
+      setEditTags(positionRecord.tags);
+      setEditInitialStopLoss(metadata?.initialStopLoss ?? null);
+      setEditCurrentStopLoss(metadata?.currentStopLoss ?? null);
+      setEditRemarks(metadata?.remarks ?? '');
+      setIsDateEditing(false);
+      setTxFilter('ALL');
+      setMobileTab('details');
+      setEditingTx(null);
+      setIsEditTxOpen(false);
+    }
+  }, [positionRecord?.id, isOpen]);
+
+  const isDirty = useMemo(() => {
+    if (!positionRecord) return false;
+    const dateChanged =
+      editEntryDateTime?.getTime() !== entryDateTime?.getTime();
+    const tagsChanged =
+      [...positionRecord.tags].sort().join(',') !==
+      [...editTags].sort().join(',');
+    const origInitial = (metadata?.initialStopLoss ?? null)?.toString() ?? '';
+    const origCurrent = (metadata?.currentStopLoss ?? null)?.toString() ?? '';
+    const remarksChanged = editRemarks !== (metadata?.remarks ?? '');
+    return (
+      dateChanged ||
+      tagsChanged ||
+      (editInitialStopLoss?.toString() ?? '') !== origInitial ||
+      (editCurrentStopLoss?.toString() ?? '') !== origCurrent ||
+      remarksChanged
+    );
+  }, [
+    editEntryDateTime,
+    editTags,
+    editInitialStopLoss,
+    editCurrentStopLoss,
+    editRemarks,
+    entryDateTime,
+    positionRecord,
+    metadata,
+  ]);
+
+  const transactions: Transaction[] = txQuery.data ?? [];
+
+  const txCounts = useMemo(
+    () => ({
+      ALL: transactions.length,
+      BUY: transactions.filter((tx) => tx.type === 'BUY').length,
+      SELL: transactions.filter((tx) => tx.type === 'SELL').length,
+      DIVIDEND: transactions.filter((tx) => tx.type === 'DIVIDEND').length,
+      OTHERS: transactions.filter((tx) => tx.type === 'OTHERS').length,
+    }),
+    [transactions],
+  );
+
+  const filteredTransactions = useMemo(
+    () =>
+      txFilter === 'ALL'
+        ? transactions
+        : transactions.filter((tx) => tx.type === txFilter),
+    [transactions, txFilter],
+  );
+
+  const dividendTotal = useMemo(
+    () =>
+      transactions
+        .filter((tx) => tx.type === 'DIVIDEND')
+        .reduce((sum, tx) => sum.add(tx.amount), new Decimal(0)),
+    [transactions],
+  );
+
+  const groupedTransactions = useMemo(() => {
+    const groups: { date: string; txs: Transaction[] }[] = [];
+    const seen = new Map<string, Transaction[]>();
+    for (const tx of filteredTransactions) {
+      const key = format(new Date(tx.date), 'MMM dd, yyyy');
+      if (!seen.has(key)) {
+        seen.set(key, []);
+        groups.push({ date: key, txs: seen.get(key)! });
+      }
+      seen.get(key)!.push(tx);
+    }
+    return groups;
+  }, [filteredTransactions]);
+
+  // Back-calculate the effective R unit from the server-computed positionSizeInR
+  // and the original stop loss, so we can show live-updating R values while editing.
+  // Falls back to NAV * rPercentage% for positions where no stop loss has ever
+  // been set (positionSizeInR is null), so setting a stop loss for the first time
+  // immediately shows meaningful R values.
+  const derivedRUnit = useMemo((): Decimal | null => {
+    if (position?.positionSizeInR && metadata?.initialStopLoss) {
+      const qty = position.quantity;
+      if (!qty.gt(0)) return null;
+      const riskAmount = position.avgEntry
+        .minus(metadata.initialStopLoss)
+        .times(qty);
+      if (riskAmount.lte(0)) return null;
+      return riskAmount.div(position.positionSizeInR);
+    }
+    if (nav && nav.gt(0) && rPercentage.gt(0)) {
+      return nav.times(rPercentage).div(100);
+    }
+    return null;
+  }, [position, metadata, nav, rPercentage]);
+
+  const livePositionSizeInR = useMemo((): Decimal | null => {
+    if (!derivedRUnit || !editInitialStopLoss || !position) return null;
+    const qty = position.quantity;
+    if (!qty.gt(0)) return null;
+    const riskAmount = position.avgEntry
+      .minus(editInitialStopLoss)
+      .times(qty);
+    if (riskAmount.lte(0)) return null;
+    return riskAmount.div(derivedRUnit);
+  }, [derivedRUnit, editInitialStopLoss, position]);
+
+  const liveCurrentRiskInR = useMemo((): Decimal | null => {
+    if (!derivedRUnit || !editCurrentStopLoss || !position) return null;
+    if (!position.isOpen || !position.currentPrice) return null;
+    const qty = position.quantity;
+    if (!qty.gt(0)) return null;
+    const riskAmount = position.currentPrice
+      .minus(editCurrentStopLoss)
+      .times(qty);
+    if (riskAmount.lte(0)) return null;
+    return riskAmount.div(derivedRUnit);
+  }, [derivedRUnit, editCurrentStopLoss, position]);
+
+  const positionCurrency = metadata?.currency ?? positionRecord?.currency ?? '';
+
+  // Derive the FX rate from the passed-in fxRates map (base-currency-per-unit-of-position-currency).
+  // Fall back to deriving from server-computed marketValue/marketValueInBase for open positions
+  // where live prices are available.
+  const impliedFxRate = useMemo((): Decimal | null => {
+    if (!position || positionCurrency === baseCurrency || !baseCurrency) return null;
+    if (fxRates && fxRates[positionCurrency] !== undefined) {
+      return new Decimal(fxRates[positionCurrency]);
+    }
+    if (position.isOpen && position.marketValue.gt(0)) {
+      return position.marketValueInBase.div(position.marketValue);
+    }
+    return null;
+  }, [position, positionCurrency, baseCurrency, fxRates]);
+  const hasDualCurrency = !!impliedFxRate;
+
+  const handleDiscard = () => {
+    if (!positionRecord) return;
+    setEditEntryDateTime(entryDateTime);
+    setEditTags(positionRecord.tags);
+    setEditInitialStopLoss(metadata?.initialStopLoss ?? null);
+    setEditCurrentStopLoss(metadata?.currentStopLoss ?? null);
+    setEditRemarks(metadata?.remarks ?? '');
+    setIsDateEditing(false);
+  };
+
+  const handleSave = async () => {
+    if (!positionRecord) return;
+    try {
+      const updateData: Parameters<
+        typeof updatePositionMutation.mutateAsync
+      >[0]['data'] = {
+        tags: editTags,
+        initialStopLoss: editInitialStopLoss ?? null,
+        currentStopLoss: editCurrentStopLoss ?? null,
+        remarks: editRemarks,
+      };
+      if (editEntryDateTime) {
+        updateData.entryDate = editEntryDateTime.toISOString();
+      }
+      await updatePositionMutation.mutateAsync({
+        id: positionRecord.id,
+        data: updateData,
+      });
+    } catch {
+      dialog.error(t('positions.updateFailed'));
+    }
+  };
+
+  const handleEditTx = (tx: Transaction) => {
+    setEditingTx(tx);
+    setIsEditTxOpen(true);
+  };
+
+  const handleDeleteTx = async (tx: Transaction) => {
+    const confirmed = await dialog.showDialog({
+      title: t('transactions.deleteTitle'),
+      message: t('transactions.deleteMessage'),
+      icon: 'delete',
+      primaryButton: { label: t('common.delete'), variant: 'destructive' },
+      showCancel: true,
+    });
+    if (!confirmed) return;
+    try {
+      await deleteTransactionMutation.mutateAsync(tx.id);
+    } catch {
+      dialog.error(t('transactions.deleteFailed'));
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!positionRecord || !position) return;
+    const confirmed = await dialog.showDialog({
+      title: t('positions.deleteTitle'),
+      message: t('positions.deleteMessage', {
+        ticker: position.ticker,
+        count: transactions.length,
+      }),
+      icon: 'delete',
+      primaryButton: { label: t('common.delete'), variant: 'destructive' },
+      showCancel: true,
+    });
+    if (!confirmed) return;
+    try {
+      await deletePositionMutation.mutateAsync(positionRecord.id);
+      onOpenChange(false);
+    } catch {
+      dialog.error(t('positions.deleteFailed'));
+    }
+  };
 
   if (!position) return null;
 
-  const exchange = metadata?.exchange || positionRecord?.exchange || '';
-  const positionCurrency = metadata?.currency || positionRecord?.currency || '';
-  const initialStopLoss =
-    metadata?.initialStopLoss ?? positionRecord?.initialStopLoss;
-  const currentStopLoss =
-    metadata?.currentStopLoss ?? positionRecord?.currentStopLoss;
-  const remarks = metadata?.remarks ?? positionRecord?.remarks ?? '';
-  const exitDate = positionRecord?.exitDate;
+  const positionForTxnForm: PositionForTxnForm = {
+    id: positionRecord?.id ?? position.id,
+    ticker: position.ticker,
+    assetType: position.assetType,
+    tags: editTags,
+    entryDate: positionRecord?.entryDate ?? '',
+    isOpen: position.isOpen,
+    exitDate: positionRecord?.exitDate ?? null,
+  };
 
-  return (
-    <Dialog open={isOpen} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <div className="flex items-center gap-3">
-            <DialogTitle className="text-2xl font-bold">
-              {position.ticker}
-            </DialogTitle>
-            <Badge variant="outline">{position.assetType}</Badge>
-            <Badge variant={position.isOpen ? 'default' : 'secondary'}>
-              {position.isOpen ? t('positions.open') : t('positions.closed')}
-            </Badge>
-          </div>
-          <div className="flex items-center gap-4 text-sm text-muted-foreground mt-1">
-            {exchange && (
-              <span className="flex items-center gap-1">
-                <Building2 className="w-3.5 h-3.5" />
-                {exchange}
-              </span>
-            )}
-            {positionCurrency && (
-              <span className="font-medium">{positionCurrency}</span>
-            )}
-            {entryDateTime && (
-              <span className="flex items-center gap-1">
-                <Calendar className="w-3.5 h-3.5" />
-                {entryDateTime.toLocaleDateString()}{' '}
-                {entryDateTime.toLocaleTimeString([], {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })}
-              </span>
-            )}
-          </div>
-        </DialogHeader>
+  const isPositionOpen = position.isOpen;
+  const exchange = metadata?.exchange ?? positionRecord?.exchange ?? '';
 
-        {position.tags.length > 0 && (
-          <div className="mt-1">
-            <TagDisplay
-              tags={tags}
-              selectedTagIds={position.tags}
-              maxVisible={10}
-             
+  const costBasis =
+    isPositionOpen && position.quantity.gt(0)
+      ? position.quantity.mul(position.avgEntry)
+      : null;
+
+  const totalPnlPct =
+    costBasis && costBasis.gt(0)
+      ? position.totalPnl.div(costBasis).mul(100)
+      : null;
+
+  const unrealisedPct =
+    costBasis && costBasis.gt(0)
+      ? position.unrealisedPnl.div(costBasis).mul(100)
+      : null;
+
+  // Helpers to format a monetary value in one or two currencies
+  function fmtPrimary(posVal: Decimal): string {
+    if (hasDualCurrency && impliedFxRate) {
+      return `${formatPriceCompact(posVal.mul(impliedFxRate))} ${baseCurrency}`;
+    }
+    return `${formatPriceCompact(posVal)} ${positionCurrency}`;
+  }
+
+  function fmtSecondary(posVal: Decimal): string | null {
+    if (!hasDualCurrency) return null;
+    return `${formatPriceCompact(posVal)} ${positionCurrency}`;
+  }
+
+  function pnlSign(val: Decimal): string {
+    return val.gte(0) ? '+' : '';
+  }
+
+  // ── Details content (shared between desktop left col and mobile details tab)
+  const DetailsContent = (
+    <div className="space-y-7">
+      {/* Position Summary */}
+      <section>
+        <div className="flex items-center justify-between mb-3">
+          <div className={SECTION_LABEL}>{t('positions.positionSummary')}</div>
+          <div className="text-[10.5px] text-muted-foreground inline-flex items-center gap-1.5">
+            {isPositionOpen && (
+              <>
+                <span className="font-semibold text-foreground tabular-nums">
+                  {formatDecimal(position.percentOfNav, {
+                    minDp: 2,
+                    maxDp: 2,
+                    grouping: false,
+                  })}
+                  %
+                </span>
+                <span>{t('common.percentOfNav')}</span>
+                <span className="w-px h-3 bg-border" />
+              </>
+            )}
+            <span className="text-[9.5px] font-semibold tracking-wider px-1.5 py-0.5 rounded bg-black/5 text-muted-foreground uppercase">
+              {positionCurrency}
+            </span>
+          </div>
+        </div>
+        <div className="grid grid-cols-3 gap-2">
+          <StatCard label={t('positions.quantity')}>
+            <StatVal
+              value={
+                isPositionOpen ? formatNumberClean(position.quantity) : '--'
+              }
             />
-          </div>
-        )}
-
-        <Separator />
-
-        <div>
-          <h4 className="text-sm font-medium text-muted-foreground mb-3">
-            {t('positions.positionSummary')}
-          </h4>
-          <div className="grid grid-cols-3 gap-4">
-            <MetricItem
-              label={t('positions.quantity')}
-              value={formatNumberClean(position.quantity)}
+          </StatCard>
+          <StatCard label={t('positions.avgEntry')}>
+            <StatVal value={`${formatPriceCompact(position.avgEntry)} ${positionCurrency}`} />
+          </StatCard>
+          <StatCard label={t('positions.currentPrice')}>
+            <StatVal
+              value={
+                isPositionOpen && position.currentPrice !== null
+                  ? `${formatPriceCompact(position.currentPrice)} ${positionCurrency}`
+                  : '--'
+              }
             />
-            <MetricItem
-              label={t('positions.initialEntry')}
+          </StatCard>
+          <StatCard label={t('positions.initialEntry')}>
+            <StatVal
               value={
                 position.initialEntry
-                  ? formatNumberClean(position.initialEntry)
-                  : '-'
+                  ? `${formatPriceCompact(position.initialEntry)} ${positionCurrency}`
+                  : '--'
               }
             />
-            <MetricItem
-              label={t('positions.avgEntry')}
-              value={formatNumberClean(position.avgEntry)}
-            />
-            <MetricItem
-              label={t('positions.currentPrice')}
-              value={formatNumberClean(position.currentPrice)}
-            />
-            <MetricItem
-              label={t('positions.marketValue')}
-              value={formatNumberClean(position.marketValue)}
-            />
-            <MetricItem
-              label={t('positions.percentNAV')}
-              value={`${formatDecimal(position.percentOfNav, {
-                minDp: 2,
-                maxDp: 2,
-                grouping: false,
-              })}%`}
-            />
-          </div>
-        </div>
-
-        <Separator />
-
-        <div>
-          <h4 className="text-sm font-medium text-muted-foreground mb-3">
-            {t('positions.performance')}
-          </h4>
-          <div className="grid grid-cols-3 gap-4">
-            <MetricItem
-              label={t('positions.totalPnl')}
-              value={formatNumberClean(position.totalPnl)}
-              className={
-                position.totalPnl.gte(0) ? 'text-green-600' : 'text-red-600'
-              }
-              icon={
-                position.totalPnl.gte(0) ? (
-                  <TrendingUp className="w-3.5 h-3.5" />
-                ) : (
-                  <TrendingDown className="w-3.5 h-3.5" />
-                )
-              }
-            />
-            <MetricItem
-              label={t('positions.unrealised')}
-              value={formatNumberClean(position.unrealisedPnl)}
-              className={
-                position.unrealisedPnl.gte(0)
-                  ? 'text-green-600'
-                  : 'text-red-600'
-              }
-            />
-            <MetricItem
-              label={t('positions.realised')}
-              value={formatNumberClean(position.realisedPnl)}
-              className={
-                position.realisedPnl.gte(0) ? 'text-green-600' : 'text-red-600'
-              }
-            />
-          </div>
-        </div>
-
-        <Separator />
-
-        <div>
-          <h4 className="text-sm font-medium text-muted-foreground mb-3">
-            {t('positions.risk')}
-          </h4>
-          <div className="grid grid-cols-2 gap-4">
-            <MetricItem
-              label={t('positions.positionSizeR')}
-              value={
-                position.positionSizeInR !== null
-                  ? `${formatNumberClean(position.positionSizeInR, 2)}R`
-                  : '-'
-              }
-            />
-            <MetricItem
-              label={t('positions.currentRiskR')}
-              value={
-                position.riskInR !== null
-                  ? `${formatNumberClean(position.riskInR, 2)}R`
-                  : '-'
-              }
-            />
-            <MetricItem
-              label={t('positions.initialStopLoss')}
-              value={initialStopLoss ? formatNumberClean(initialStopLoss) : '-'}
-            />
-            <MetricItem
-              label={t('positions.currentStopLoss')}
-              value={currentStopLoss ? formatNumberClean(currentStopLoss) : '-'}
-            />
-          </div>
-        </div>
-
-        {exitDate && (
-          <>
-            <Separator />
-            <div>
-              <h4 className="text-sm font-medium text-muted-foreground mb-3">
-                {t('positions.dates')}
-              </h4>
-              <div className="grid grid-cols-2 gap-4">
-                {entryDateTime && (
-                  <MetricItem
-                    label={t('positions.entryDate')}
-                    value={entryDateTime.toLocaleDateString()}
+          </StatCard>
+          <StatCard label={t('positions.marketValue')}>
+            {isPositionOpen ? (
+              <>
+                <StatVal value={fmtPrimary(position.marketValue)} />
+                {hasDualCurrency && (
+                  <StatSub
+                    value={fmtSecondary(position.marketValue) ?? ''}
                   />
                 )}
-                <MetricItem
-                  label={t('positions.exitDate')}
-                  value={new Date(exitDate).toLocaleDateString()}
+              </>
+            ) : (
+              <StatVal value="--" />
+            )}
+          </StatCard>
+          <StatCard label={t('positions.costBasis')}>
+            {costBasis ? (
+              <>
+                <StatVal value={fmtPrimary(costBasis)} />
+                {hasDualCurrency && (
+                  <StatSub value={fmtSecondary(costBasis) ?? ''} />
+                )}
+              </>
+            ) : (
+              <StatVal value="--" />
+            )}
+          </StatCard>
+        </div>
+      </section>
+
+      {/* Performance */}
+      <section>
+        <div className={cn(SECTION_LABEL, 'mb-3')}>
+          {t('positions.performance')}
+        </div>
+        <div className="grid grid-cols-3 gap-2">
+          {/* Unrealised */}
+          <StatCard
+            label={t('positions.unrealised')}
+            highlight={
+              isPositionOpen
+                ? position.unrealisedPnl.gte(0)
+                  ? 'green'
+                  : 'red'
+                : undefined
+            }
+          >
+            {isPositionOpen ? (
+              <>
+                <StatVal
+                  value={`${pnlSign(position.unrealisedPnl)}${fmtPrimary(position.unrealisedPnl)}`}
+                  className={
+                    position.unrealisedPnl.gte(0)
+                      ? 'text-green-600'
+                      : 'text-red-600'
+                  }
+                />
+                <StatSub
+                  value={[
+                    hasDualCurrency
+                      ? `${pnlSign(position.unrealisedPnl)}${fmtSecondary(position.unrealisedPnl)}`
+                      : null,
+                    unrealisedPct
+                      ? `${pnlSign(position.unrealisedPnl)}${formatDecimal(unrealisedPct, { minDp: 2, maxDp: 2, grouping: false })}%`
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                  className={
+                    position.unrealisedPnl.gte(0)
+                      ? 'text-green-600'
+                      : 'text-red-600'
+                  }
+                />
+              </>
+            ) : (
+              <StatVal value="--" />
+            )}
+          </StatCard>
+
+          {/* Realised */}
+          <StatCard
+            label={t('positions.realised')}
+            highlight={
+              position.realisedPnl.gt(0)
+                ? 'green'
+                : position.realisedPnl.lt(0)
+                  ? 'red'
+                  : undefined
+            }
+          >
+            <StatVal
+              value={`${pnlSign(position.realisedPnl)}${fmtPrimary(position.realisedPnl)}`}
+              className={
+                position.realisedPnl.gt(0)
+                  ? 'text-green-600'
+                  : position.realisedPnl.lt(0)
+                    ? 'text-red-600'
+                    : ''
+              }
+            />
+            {hasDualCurrency && (
+              <StatSub
+                value={`${pnlSign(position.realisedPnl)}${fmtSecondary(position.realisedPnl) ?? ''}`}
+                className={
+                  position.realisedPnl.gt(0)
+                    ? 'text-green-600'
+                    : position.realisedPnl.lt(0)
+                      ? 'text-red-600'
+                      : 'text-muted-foreground'
+                }
+              />
+            )}
+          </StatCard>
+
+          {/* Dividends */}
+          <StatCard
+            label={t('positions.dividends')}
+            highlight={dividendTotal.gt(0) ? 'purple' : undefined}
+          >
+            {dividendTotal.gt(0) ? (
+              <>
+                <StatVal
+                  value={`+${fmtPrimary(dividendTotal)}`}
+                  className="text-purple-700"
+                />
+                {hasDualCurrency && (
+                  <StatSub
+                    value={[
+                      `+${fmtSecondary(dividendTotal)}`,
+                      `${txCounts.DIVIDEND} ${t('positions.payments')}`,
+                    ].join(' · ')}
+                  />
+                )}
+                {!hasDualCurrency && txCounts.DIVIDEND > 0 && (
+                  <StatSub
+                    value={`${txCounts.DIVIDEND} ${t('positions.payments')}`}
+                  />
+                )}
+              </>
+            ) : (
+              <StatVal value="--" />
+            )}
+          </StatCard>
+        </div>
+      </section>
+
+      {/* Risk */}
+      <section>
+        <div className={cn(SECTION_LABEL, 'mb-3')}>{t('positions.risk')}</div>
+        <div className="grid grid-cols-2 gap-2">
+          <StatCard label={t('positions.initialStopLoss')} editable>
+            <DecimalInput
+              value={editInitialStopLoss}
+              onChange={setEditInitialStopLoss}
+              placeholder="--"
+              className="h-7 text-[15px] font-semibold px-0 border-0 shadow-none bg-transparent focus-visible:ring-0 focus-visible:ring-offset-0 tabular-nums"
+            />
+          </StatCard>
+          <StatCard label={t('positions.currentStopLoss')} editable>
+            <DecimalInput
+              value={editCurrentStopLoss}
+              onChange={setEditCurrentStopLoss}
+              placeholder="--"
+              className="h-7 text-[15px] font-semibold px-0 border-0 shadow-none bg-transparent focus-visible:ring-0 focus-visible:ring-offset-0 tabular-nums"
+            />
+          </StatCard>
+          <StatCard label={t('positions.positionSizeR')}>
+            <div className="flex items-baseline gap-1">
+              <StatVal
+                value={
+                  livePositionSizeInR !== null
+                    ? formatNumberClean(livePositionSizeInR, 2)
+                    : '--'
+                }
+              />
+              {livePositionSizeInR !== null && (
+                <span className="text-[11px] text-muted-foreground font-medium">
+                  R
+                </span>
+              )}
+            </div>
+          </StatCard>
+          <StatCard label={t('positions.currentRiskR')}>
+            <div className="flex items-baseline gap-1">
+              <StatVal
+                value={
+                  isPositionOpen && liveCurrentRiskInR !== null
+                    ? formatNumberClean(liveCurrentRiskInR, 2)
+                    : '--'
+                }
+              />
+              {isPositionOpen && liveCurrentRiskInR !== null && (
+                <span className="text-[11px] text-muted-foreground font-medium">
+                  R
+                </span>
+              )}
+            </div>
+          </StatCard>
+        </div>
+        <p className="text-[11px] text-muted-foreground mt-2">
+          {t('positions.stopLossEditHint', { percentage: rPercentage })}
+        </p>
+      </section>
+
+      {/* Remarks */}
+      <section>
+        <div className={cn(SECTION_LABEL, 'mb-2')}>
+          {t('positions.remarks')}
+        </div>
+        <Textarea
+          value={editRemarks}
+          onChange={(e) => setEditRemarks(e.target.value)}
+          placeholder={t('positions.remarksPlaceholder')}
+          rows={3}
+          className="resize-none text-[13px] leading-relaxed"
+        />
+      </section>
+    </div>
+  );
+
+  // ── Transactions panel (shared between desktop right col and mobile tab)
+  const TransactionsContent = (
+    <div className="flex flex-col h-full min-h-0">
+      {/* Sticky header */}
+      <div className="px-5 pt-5 pb-3 border-b bg-[#fcfcfd] shrink-0">
+        <div className="flex items-center justify-between mb-0.5">
+          <div className="text-[15px] font-semibold">
+            {t('positions.transactionsTab')}
+          </div>
+          {onAddTransaction && (
+            <button
+              type="button"
+              onClick={onAddTransaction}
+              className="flex items-center gap-1 text-[12px] font-medium text-primary hover:text-primary/80 transition-colors"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              {t('actions.addTransaction')}
+            </button>
+          )}
+        </div>
+        {txQuery.isSuccess && (
+          <div className="text-[11.5px] text-muted-foreground mb-3">
+            {transactions.length} {t('positions.records')}
+          </div>
+        )}
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {(['ALL', 'BUY', 'SELL', 'DIVIDEND', 'OTHERS'] as TxFilter[]).map(
+            (f) => (
+              <FilterChip
+                key={f}
+                label={
+                  f === 'ALL'
+                    ? t('common.all')
+                    : f === 'DIVIDEND'
+                      ? t('transactions.dividend')
+                      : f === 'OTHERS'
+                        ? t('transactions.others')
+                        : f
+                }
+                count={txCounts[f]}
+                active={txFilter === f}
+                onClick={() => setTxFilter(f)}
+              />
+            ),
+          )}
+        </div>
+      </div>
+
+      {/* Scrollable list */}
+      <div className="flex-1 overflow-y-auto px-2 pb-3 min-h-0">
+        {txQuery.isLoading && (
+          <div className="py-8 text-center text-sm text-muted-foreground">
+            {t('common.loading')}
+          </div>
+        )}
+        {txQuery.isSuccess && groupedTransactions.length === 0 && (
+          <div className="py-8 text-center text-sm text-muted-foreground">
+            {t('positions.noTransactions')}
+          </div>
+        )}
+        {groupedTransactions.map((group) => (
+          <div key={group.date}>
+            <div className="px-3 pt-3 pb-1.5 text-[11px] font-semibold tracking-wider uppercase text-muted-foreground">
+              {group.date}
+            </div>
+            {group.txs.map((tx) => (
+              <TxRow
+                key={tx.id}
+                tx={tx}
+                impliedFxRate={impliedFxRate}
+                baseCurrency={baseCurrency}
+                positionCurrency={positionCurrency}
+                onEdit={handleEditTx}
+                onDelete={(t) => void handleDeleteTx(t)}
+              />
+            ))}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+
+  const MobileTabBar = (
+    <div className="flex border-b shrink-0">
+      {(['details', 'transactions'] as const).map((tab) => (
+        <button
+          key={tab}
+          type="button"
+          onClick={() => setMobileTab(tab)}
+          className={cn(
+            'flex-1 py-2.5 text-sm font-medium transition-colors border-b-2',
+            mobileTab === tab
+              ? 'border-primary text-foreground'
+              : 'border-transparent text-muted-foreground hover:text-foreground',
+          )}
+        >
+          {tab === 'details'
+            ? t('positions.detailsTab')
+            : t('positions.transactionsTab')}
+        </button>
+      ))}
+    </div>
+  );
+
+  // Total P&L display values
+  const totalPnlColor = position.totalPnl.gte(0) ? 'text-green-600' : 'text-red-600';
+  const totalPnlPrimary = hasDualCurrency && impliedFxRate
+    ? `${pnlSign(position.totalPnl)}${formatPriceCompact(position.totalPnl.mul(impliedFxRate))} ${baseCurrency}`
+    : `${pnlSign(position.totalPnl)}${formatPriceCompact(position.totalPnl)} ${positionCurrency}`;
+  const totalPnlSecondary =
+    hasDualCurrency
+      ? `${pnlSign(position.totalPnl)}${formatPriceCompact(position.totalPnl)} ${positionCurrency}`
+      : null;
+
+  return (
+    <>
+    <Dialog open={isOpen} onOpenChange={onOpenChange}>
+      <DialogContent
+        className={cn(
+          'sm:max-w-[960px] w-full p-0 gap-0 overflow-hidden flex flex-col',
+          'max-h-[92dvh]',
+        )}
+      >
+        <DialogTitle className="sr-only">
+          {position.ticker} — {t('positions.positionDetails')}
+        </DialogTitle>
+
+        {/* ── HEADER ── */}
+        <header className="relative px-6 md:px-7 pt-5 pb-5 border-b shrink-0 bg-background">
+          {/* pr-12 reserves space for the built-in close button (absolute top-4 right-4) */}
+          <div className="flex items-start justify-between gap-6 pr-12">
+            {/* Left: ticker + meta + tags */}
+            <div className="min-w-0">
+              {/* Ticker row */}
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <h2 className="text-[26px] font-bold tracking-tight leading-none">
+                  {position.ticker}
+                </h2>
+                <TypeBadge variant={position.assetType} />
+              </div>
+
+              {/* Meta row: exchange + entry date (no currency — shown next to %NAV below) */}
+              <div className="mt-2 flex items-center gap-x-4 gap-y-1 flex-wrap text-[13px] text-muted-foreground">
+                {exchange && (
+                  <span className="flex items-center gap-1.5">
+                    <Building2 className="w-3.5 h-3.5" />
+                    {exchange}
+                  </span>
+                )}
+
+                {/* Entry date: display chip / edit mode toggle */}
+                {isDateEditing ? (
+                  <div className="flex items-center gap-2">
+                    <DateTimePicker
+                      value={editEntryDateTime}
+                      onChange={(v) => {
+                        setEditEntryDateTime(v);
+                        setIsDateEditing(false);
+                      }}
+                      autoOpen
+                    />
+                    <button
+                      type="button"
+                      className="text-[12px] text-muted-foreground hover:text-foreground transition-colors"
+                      onClick={() => setIsDateEditing(false)}
+                    >
+                      {t('common.cancel')}
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className={cn(
+                      'flex items-center gap-1.5 px-1.5 py-0.5 -mx-1.5 rounded-md transition-colors group',
+                      editEntryDateTime?.getTime() !== entryDateTime?.getTime()
+                        ? 'text-primary bg-primary/5'
+                        : 'hover:bg-primary/5 hover:text-primary',
+                    )}
+                    onClick={() => setIsDateEditing(true)}
+                  >
+                    <Calendar className="w-3.5 h-3.5" />
+                    <span className="font-medium text-foreground">
+                      {editEntryDateTime
+                        ? format(editEntryDateTime, 'MMM d, yyyy')
+                        : '--'}
+                    </span>
+                    {editEntryDateTime?.getTime() !==
+                      entryDateTime?.getTime() && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-primary" />
+                    )}
+                    <Pencil className="w-3 h-3 opacity-0 group-hover:opacity-60 transition-opacity" />
+                  </button>
+                )}
+              </div>
+
+              {/* Tags */}
+              <div className="mt-3">
+                <TagSelector
+                  value={editTags}
+                  options={tags}
+                  onChange={setEditTags}
                 />
               </div>
             </div>
-          </>
-        )}
 
-        {remarks && (
-          <>
-            <Separator />
-            <div>
-              <h4 className="text-sm font-medium text-muted-foreground mb-2">
-                {t('positions.remarks')}
-              </h4>
-              <p className="text-sm text-foreground whitespace-pre-wrap">
-                {remarks}
-              </p>
+            {/* Right: Total P&L */}
+            <div className="text-right shrink-0 self-start pt-0.5">
+              <div className={cn(SECTION_LABEL, 'mb-1 text-right')}>
+                {t('positions.totalPnl')}
+              </div>
+              <div
+                className={cn(
+                  'text-[28px] font-bold leading-none tabular-nums tracking-tight',
+                  totalPnlColor,
+                )}
+              >
+                {totalPnlPrimary}
+              </div>
+              {totalPnlPct && (
+                <div
+                  className={cn(
+                    'text-[14px] font-semibold tabular-nums mt-0.5',
+                    totalPnlColor,
+                  )}
+                >
+                  {pnlSign(position.totalPnl)}
+                  {formatDecimal(totalPnlPct, {
+                    minDp: 2,
+                    maxDp: 2,
+                    grouping: false,
+                  })}
+                  %
+                </div>
+              )}
+              {totalPnlSecondary && (
+                <div className="mt-1 text-[11.5px] text-muted-foreground tabular-nums">
+                  {totalPnlSecondary}
+                </div>
+              )}
             </div>
-          </>
-        )}
+          </div>
+        </header>
 
-        <Separator />
-
-        <div className="flex gap-2">
-          <Button onClick={onEdit} className="flex-1" variant="outline">
-            <Pencil className="w-4 h-4 mr-2" />
-            {t('common.edit')}
-          </Button>
-          <Button
-            onClick={onDelete}
-            variant="destructive"
-            disabled={isDeleting}
-          >
-            <Trash2 className="w-4 h-4 mr-2" />
-            {isDeleting ? t('common.deleting') : t('common.delete')}
-          </Button>
+        {/* ── BODY: Mobile (direct flex child so flex-1 works) ── */}
+        <div className="md:hidden flex-1 min-h-0 flex flex-col overflow-hidden">
+          {MobileTabBar}
+          <div className="flex-1 overflow-y-auto min-h-0">
+            {mobileTab === 'details' ? (
+              <div className="px-5 py-5">{DetailsContent}</div>
+            ) : (
+              TransactionsContent
+            )}
+          </div>
         </div>
+
+        {/* ── BODY: Desktop two-column (direct flex child so flex-1 works) ── */}
+        <div className="hidden md:grid grid-cols-12 grid-rows-1 flex-1 min-h-0 overflow-hidden">
+          <div className="col-span-7 overflow-y-auto min-h-0 px-7 py-6 border-r">
+            {DetailsContent}
+          </div>
+          <div className="col-span-5 flex flex-col overflow-hidden min-h-0 bg-[#fcfcfd]">
+            {TransactionsContent}
+          </div>
+        </div>
+
+        {/* ── FOOTER ── */}
+        <footer className="px-6 md:px-7 py-4 border-t shrink-0 flex items-center justify-between gap-4 bg-background">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => void handleDelete()}
+            disabled={isSubmitting}
+            className="text-destructive hover:text-destructive hover:bg-destructive/10"
+          >
+            <Trash2 className="w-4 h-4 mr-1.5" />
+            {deletePositionMutation.isPending
+              ? t('common.deleting')
+              : t('positions.deletePosition')}
+          </Button>
+
+          <div className="flex items-center gap-2">
+            {isDirty && (
+              <span className="text-[12px] text-primary font-medium hidden sm:block">
+                {t('positions.unsavedChanges')}
+              </span>
+            )}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleDiscard}
+              disabled={!isDirty || isSubmitting}
+            >
+              {t('common.discard')}
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => void handleSave()}
+              disabled={!isDirty || isSubmitting}
+            >
+              {updatePositionMutation.isPending
+                ? t('common.saving')
+                : t('common.saveChanges')}
+            </Button>
+            {/* Divider + close */}
+            <span className="w-px h-5 bg-border mx-0.5 hidden sm:block" />
+            <DialogClose asChild>
+              <Button variant="outline" size="sm" className="hidden sm:flex">
+                <X className="w-3.5 h-3.5 mr-1" />
+                {t('common.close')}
+              </Button>
+            </DialogClose>
+          </div>
+        </footer>
       </DialogContent>
     </Dialog>
+
+    <TransactionFormDialog
+      isOpen={isEditTxOpen}
+      onOpenChange={setIsEditTxOpen}
+      positions={[positionForTxnForm]}
+      tags={tags}
+      editingTransaction={editingTx}
+      defaultPositionId={positionForTxnForm.id}
+    />
+  </>
   );
 }

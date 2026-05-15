@@ -7,7 +7,6 @@ import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Checkbox } from '../ui/checkbox';
 import {
-  formatNumberClean,
   formatPriceCompact,
   toBaseCurrency,
 } from '../../utils/calculations';
@@ -41,7 +40,12 @@ export const ClosedPositionCard = memo(function ClosedPositionCard({
     ? new Date(position.lastTransactionDate)
     : null;
   const isPositive = position.realisedPnl.gte(0);
-  const pnlInBase = toBaseCurrency(position.realisedPnl, position.currency, baseCurrency, fxRates);
+  const pnlInBase = toBaseCurrency(
+    position.realisedPnl,
+    position.currency,
+    baseCurrency,
+    fxRates,
+  );
   const showSecondary = position.currency !== baseCurrency;
   const displayPnl = pnlInBase ?? position.realisedPnl;
   const displayCurrency = pnlInBase !== null ? baseCurrency : position.currency;
@@ -136,7 +140,6 @@ export const ClosedPositionCard = memo(function ClosedPositionCard({
               tags={tags}
               selectedTagIds={position.tags}
               maxVisible={4}
-             
             />
           </div>
         )}

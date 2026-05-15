@@ -50,7 +50,11 @@ export const TagDisplay = memo(function TagDisplay({
               +{remainingTags.length} more
             </button>
           </PopoverTrigger>
-          <PopoverContent className="w-auto max-w-xs p-3 z-50" align="start" side="bottom">
+          <PopoverContent
+            className="w-auto max-w-xs p-3 z-50"
+            align="start"
+            side="bottom"
+          >
             <div className="space-y-1">
               <div className="text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground mb-2">
                 More tags

@@ -299,7 +299,10 @@ export function TransactionFormDialog({
                     positions.map((pos) => {
                       const dateLabel = pos.isOpen
                         ? t('transactions.openedAt', {
-                            date: format(new Date(pos.entryDate), 'MMM dd, yyyy'),
+                            date: format(
+                              new Date(pos.entryDate),
+                              'MMM dd, yyyy',
+                            ),
                           })
                         : t('transactions.closedAt', {
                             date: format(

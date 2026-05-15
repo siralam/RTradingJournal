@@ -61,10 +61,16 @@ export const PositionCard = memo(function PositionCard({
             <div className="text-right">
               {(() => {
                 const posCurrency = positionCurrency ?? position.currency;
-                const pnlInBase = toBaseCurrency(position.totalPnl, posCurrency, baseCurrency, fxRates);
+                const pnlInBase = toBaseCurrency(
+                  position.totalPnl,
+                  posCurrency,
+                  baseCurrency,
+                  fxRates,
+                );
                 const showSecondary = posCurrency !== baseCurrency;
                 const displayPnl = pnlInBase ?? position.totalPnl;
-                const displayCurrency = pnlInBase !== null ? baseCurrency : posCurrency;
+                const displayCurrency =
+                  pnlInBase !== null ? baseCurrency : posCurrency;
                 return (
                   <>
                     <div
@@ -143,7 +149,6 @@ export const PositionCard = memo(function PositionCard({
               tags={tags}
               selectedTagIds={position.tags}
               maxVisible={4}
-             
             />
           </div>
         )}

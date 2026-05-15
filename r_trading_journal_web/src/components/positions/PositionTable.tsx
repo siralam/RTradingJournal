@@ -109,7 +109,11 @@ export function PositionTable({
               />
             </TableHead>
             <TableHead className="w-[90px]">
-              {renderSortableHeader('entryDate', t('positions.entryDate'), 'left')}
+              {renderSortableHeader(
+                'entryDate',
+                t('positions.entryDate'),
+                'left',
+              )}
             </TableHead>
             <TableHead>{t('positions.ticker')}</TableHead>
             <TableHead className="text-right">{t('positions.qty')}</TableHead>
@@ -175,7 +179,6 @@ export function PositionTable({
                           tags={tags}
                           selectedTagIds={position.tags}
                           maxVisible={3}
-                         
                         />
                       </div>
                     )}
@@ -192,10 +195,16 @@ export function PositionTable({
                 </TableCell>
                 <TableCell className="text-right">
                   {(() => {
-                    const pnlInBase = toBaseCurrency(position.totalPnl, position.currency, baseCurrency, fxRates);
+                    const pnlInBase = toBaseCurrency(
+                      position.totalPnl,
+                      position.currency,
+                      baseCurrency,
+                      fxRates,
+                    );
                     const showSecondary = position.currency !== baseCurrency;
                     const displayPnl = pnlInBase ?? position.totalPnl;
-                    const displayCurrency = pnlInBase !== null ? baseCurrency : position.currency;
+                    const displayCurrency =
+                      pnlInBase !== null ? baseCurrency : position.currency;
                     return (
                       <>
                         <span
@@ -209,7 +218,8 @@ export function PositionTable({
                         </span>
                         {showSecondary && pnlInBase !== null && (
                           <div className="text-xs text-muted-foreground">
-                            {formatPriceCompact(position.totalPnl)} {position.currency}
+                            {formatPriceCompact(position.totalPnl)}{' '}
+                            {position.currency}
                           </div>
                         )}
                       </>

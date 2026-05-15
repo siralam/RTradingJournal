@@ -245,7 +245,10 @@ export function TagSelector({
               filteredOptions.map((tag) => {
                 const sel = value.includes(tag.id);
                 return (
-                  <div key={tag.id} className="relative group flex items-center">
+                  <div
+                    key={tag.id}
+                    className="relative group flex items-center"
+                  >
                     <span
                       className={`${CHIP_CLS} gap-1.5 px-2.5 cursor-pointer ${
                         sel
@@ -336,11 +339,16 @@ export function TagSelector({
                       border: isCustomColor
                         ? '2px solid rgba(0,0,0,0.8)'
                         : '1.5px dashed #cbd5e1',
-                      backgroundColor: isCustomColor ? createColor : 'transparent',
+                      backgroundColor: isCustomColor
+                        ? createColor
+                        : 'transparent',
                     }}
                   >
                     {!isCustomColor && (
-                      <Plus size={10} className="text-muted-foreground pointer-events-none" />
+                      <Plus
+                        size={10}
+                        className="text-muted-foreground pointer-events-none"
+                      />
                     )}
                   </div>
                   <input

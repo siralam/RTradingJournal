@@ -3,19 +3,18 @@ import { useTranslation } from 'react-i18next';
 import {
   ClosedPosition,
   OpenPosition,
-  Position,
   PositionMetadata,
   PositionRecord,
 } from '../../types';
 import { Decimal } from '../../utils/decimal';
 import {
   useBulkDeletePositions,
-  useDeletePosition,
   useOpenPositions,
   useClosedPositions,
   useTags,
   useUserSettings,
   useFxRates,
+  usePortfolioMetrics,
 } from '../../hooks';
 import { useDialog } from '../DialogProvider';
 import { Button } from '../ui/button';
@@ -49,7 +48,6 @@ import { ClosedPositionSortControl } from './ClosedPositionSortControl';
 import { OpenPositionSortControl } from './OpenPositionSortControl';
 import { PositionDetailDialog } from './PositionDetailDialog';
 import { AddPositionDialog } from './AddPositionDialog';
-import { EditPositionDialog } from './EditPositionDialog';
 import { PositionBulkActions } from './PositionBulkActions';
 import {
   TransactionFormDialog,
@@ -58,8 +56,6 @@ import {
 
 const MATERIAL_TAB_TRIGGER =
   'rounded-none border-0 border-b-2 border-transparent bg-transparent shadow-none px-4 py-2 h-auto text-muted-foreground hover:text-foreground data-[state=active]:bg-transparent data-[state=active]:border-primary data-[state=active]:text-foreground data-[state=active]:shadow-none dark:data-[state=active]:bg-transparent dark:data-[state=active]:border-primary';
-
-const ZERO = new Decimal(0);
 
 const DEFAULT_SETTINGS = {
   currency: 'USD',
@@ -74,33 +70,6 @@ interface PositionListProps {
   onAddDialogClose?: () => void;
 }
 
-/**
- * Bridge a `ClosedPosition` into the legacy enriched `Position` shape so the
- * existing `PositionDetailDialog` can render closed-row details without a
- * parallel dialog. This is intentionally scoped to the detail-dialog flow —
- * the closed-list rendering itself uses `ClosedPosition` directly via
- * `ClosedPositionTable` / `ClosedPositionCard`. A future step will redesign
- * the detail dialog to branch on `isOpen` and drop this bridge entirely.
- */
-function bridgeClosedForDetailDialog(c: ClosedPosition): OpenPosition {
-  return {
-    ...c,
-    quantity: ZERO,
-    initialEntry: null,
-    avgEntry: ZERO,
-    currentPrice: null,
-    marketValue: ZERO,
-    marketValueInBase: ZERO,
-    totalPnl: c.realisedPnl,
-    unrealisedPnl: ZERO,
-    realisedPnl: c.realisedPnl,
-    percentOfNav: ZERO,
-    riskInR: null,
-    positionSizeInR: null,
-    isOpen: false,
-  };
-}
-
 export function PositionList({
   openAddDialog = false,
   onAddDialogClose,
@@ -108,7 +77,6 @@ export function PositionList({
   const { t } = useTranslation();
   const dialog = useDialog();
   const bulkDeletePositionsMutation = useBulkDeletePositions();
-  const deletePositionMutation = useDeletePosition();
 
   const tagsQuery = useTags(true);
   const settingsQuery = useUserSettings(true);
@@ -117,9 +85,12 @@ export function PositionList({
     settingsQuery.data?.currency ?? 'USD',
     settingsQuery.isSuccess,
   );
+  const metricsQuery = usePortfolioMetrics(settingsQuery.isSuccess);
 
   // Start at entryDate desc. Click cycle: desc → asc → none (ArrowUpDown) → desc.
-  const [openSortBy, setOpenSortBy] = useState<OpenPositionSortBy | null>('entryDate');
+  const [openSortBy, setOpenSortBy] = useState<OpenPositionSortBy | null>(
+    'entryDate',
+  );
   const [openSortDir, setOpenSortDir] = useState<OpenPositionSortDir>('desc');
 
   const [closedSortBy, setClosedSortBy] = useState<ClosedPositionSortBy | null>(
@@ -190,11 +161,9 @@ export function PositionList({
     [openPositionsRaw, closedPositionsRaw],
   );
 
-  const [editingPosition, setEditingPosition] = useState<Position | null>(null);
-  const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
 
-  const [viewingPosition, setViewingPosition] = useState<Position | null>(null);
+  const [viewingPosition, setViewingPosition] = useState<OpenPosition | ClosedPosition | null>(null);
   const [isDetailDialogOpen, setIsDetailDialogOpen] = useState(false);
 
   const [addTxnPositionId, setAddTxnPositionId] = useState<string | null>(null);
@@ -260,7 +229,11 @@ export function PositionList({
         case 'entryDate':
           return new Date(p.entryDate).getTime();
         case 'totalPnl': {
-          if (fxRates && p.currency !== settings.currency && fxRates[p.currency] !== undefined) {
+          if (
+            fxRates &&
+            p.currency !== settings.currency &&
+            fxRates[p.currency] !== undefined
+          ) {
             return p.totalPnl.times(fxRates[p.currency]).toNumber();
           }
           return p.totalPnl.toNumber();
@@ -329,46 +302,8 @@ export function PositionList({
   };
 
   const handleViewClosed = (position: ClosedPosition) => {
-    setViewingPosition(bridgeClosedForDetailDialog(position));
+    setViewingPosition(position);
     setIsDetailDialogOpen(true);
-  };
-
-  const handleEditFromDetail = () => {
-    if (!viewingPosition) return;
-    setIsDetailDialogOpen(false);
-    setEditingPosition(viewingPosition);
-    setIsEditDialogOpen(true);
-  };
-
-  const handleDeleteFromDetail = async () => {
-    if (!viewingPosition) return;
-
-    const record = getPositionRecordById(viewingPosition.id);
-    if (!record) {
-      dialog.error(t('positions.notFoundError'));
-      return;
-    }
-
-    const confirmed = await dialog.showDialog({
-      title: t('positions.deleteTitle'),
-      message: t('positions.deleteMessage', {
-        ticker: viewingPosition.ticker,
-      }),
-      icon: 'delete',
-      primaryButton: { label: t('common.delete'), variant: 'destructive' },
-      showCancel: true,
-    });
-
-    if (!confirmed) return;
-
-    try {
-      await deletePositionMutation.mutateAsync(record.id);
-      setIsDetailDialogOpen(false);
-      setViewingPosition(null);
-    } catch (error) {
-      console.error('Error deleting position:', error);
-      dialog.error(t('positions.deleteFailed'));
-    }
   };
 
   const handleToggleSelect = (id: string, checked: boolean) => {
@@ -443,14 +378,6 @@ export function PositionList({
       dialog.error(t('positions.bulkDeleteFailed'));
     }
   };
-
-  const editMetadata: PositionMetadata = editingPosition
-    ? (positionMetadataByTicker[editingPosition.ticker] ?? {})
-    : {};
-  const editRecord = editingPosition
-    ? getPositionRecordById(editingPosition.id)
-    : undefined;
-  const editEntryDateTime = editRecord ? new Date(editRecord.entryDate) : null;
 
   const viewMetadata: PositionMetadata = viewingPosition
     ? (positionMetadataByTicker[viewingPosition.ticker] ?? {})
@@ -663,7 +590,9 @@ export function PositionList({
                     </button>
                   )}
                 </div>
-                <Button onClick={handleClosedSearch}>{t('common.search')}</Button>
+                <Button onClick={handleClosedSearch}>
+                  {t('common.search')}
+                </Button>
               </div>
 
               {closedSearchQuery && (
@@ -779,23 +708,16 @@ export function PositionList({
         positionRecord={viewRecord}
         metadata={viewMetadata}
         tags={tags}
-        currency={settings.currency}
         entryDateTime={viewEntryDateTime}
-        onEdit={handleEditFromDetail}
-        onDelete={handleDeleteFromDetail}
-        isDeleting={deletePositionMutation.isPending}
-      />
-
-      <EditPositionDialog
-        position={editingPosition}
-        isOpen={isEditDialogOpen}
-        onOpenChange={setIsEditDialogOpen}
-        tags={tags}
         rPercentage={settings.rPercentage}
-        positionRecordId={editRecord?.id}
-        metadata={editMetadata}
-        transactionCount={0}
-        entryDateTime={editEntryDateTime}
+        baseCurrency={settings.currency}
+        fxRates={fxRates}
+        nav={metricsQuery.data?.nav ?? null}
+        onAddTransaction={
+          viewingPosition
+            ? () => handleAddTransaction(viewingPosition.id)
+            : undefined
+        }
       />
 
       <AddPositionDialog

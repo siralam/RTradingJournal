@@ -16,6 +16,8 @@ interface DateTimePickerProps {
   placeholder?: string;
   disabled?: boolean;
   className?: string;
+  /** When true the calendar pops open immediately on mount. */
+  autoOpen?: boolean;
 }
 
 function DateTimePicker({
@@ -24,6 +26,7 @@ function DateTimePicker({
   placeholder = 'YYYY-MM-DD',
   disabled = false,
   className,
+  autoOpen = false,
 }: DateTimePickerProps) {
   const { t } = useTranslation();
   const [open, setOpen] = React.useState(false);
@@ -120,6 +123,7 @@ function DateTimePicker({
               onChange={handleInputChange}
               onBlur={handleBlur}
               onKeyDown={handleKeyDown}
+              autoFocus={autoOpen}
               onFocus={() => {
                 if (skipNextFocusRef.current) {
                   skipNextFocusRef.current = false;

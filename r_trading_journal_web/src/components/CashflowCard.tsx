@@ -48,20 +48,10 @@ export const CashflowCard = memo(function CashflowCard({
             </div>
           </div>
           <div className="flex gap-2">
-            <Button
-              variant="ghost"
-             
-              onClick={onEdit}
-              className="h-8 w-8 p-0"
-            >
+            <Button variant="ghost" onClick={onEdit} className="h-8 w-8 p-0">
               <Pencil className="w-4 h-4" />
             </Button>
-            <Button
-              variant="ghost"
-             
-              onClick={onDelete}
-              className="h-8 w-8 p-0"
-            >
+            <Button variant="ghost" onClick={onDelete} className="h-8 w-8 p-0">
               <Trash2 className="w-4 h-4 text-red-600" />
             </Button>
           </div>
@@ -84,7 +74,6 @@ export const CashflowCard = memo(function CashflowCard({
               tags={tags}
               selectedTagIds={cashflow.tags}
               maxVisible={6}
-             
             />
           </div>
         )}

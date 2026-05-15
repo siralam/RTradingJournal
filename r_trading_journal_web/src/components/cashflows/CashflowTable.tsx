@@ -125,16 +125,11 @@ export function CashflowTable({
                   </TableCell>
                   <TableCell className="text-right pr-6">
                     <div className="flex justify-end gap-2">
-                      <Button
-                        variant="ghost"
-                       
-                        onClick={() => onEdit(cashflow)}
-                      >
+                      <Button variant="ghost" onClick={() => onEdit(cashflow)}>
                         <Pencil className="w-4 h-4" />
                       </Button>
                       <Button
                         variant="ghost"
-                       
                         onClick={() => onDelete(cashflow.id)}
                       >
                         <Trash2 className="w-4 h-4 text-red-600" />
@@ -152,7 +147,6 @@ export function CashflowTable({
                         tags={tags}
                         selectedTagIds={cashflow.tags!}
                         maxVisible={10}
-                       
                       />
                     </TableCell>
                   </TableRow>

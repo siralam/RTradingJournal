@@ -12,7 +12,6 @@ import {
 import { Checkbox } from '../ui/checkbox';
 import { Button } from '../ui/button';
 import {
-  formatNumberClean,
   formatPriceCompact,
   toBaseCurrency,
 } from '../../utils/calculations';
@@ -81,10 +80,8 @@ export function ClosedPositionTable({
 
   const sortLabelFor = (column: ClosedPositionSortBy, label: string) => {
     const state = ariaSortFor(column);
-    if (state === 'ascending')
-      return t('a11y.sortByAscending', { label });
-    if (state === 'descending')
-      return t('a11y.sortByDescending', { label });
+    if (state === 'ascending') return t('a11y.sortByAscending', { label });
+    if (state === 'descending') return t('a11y.sortByDescending', { label });
     return t('a11y.sortByNone', { label });
   };
 
@@ -119,7 +116,10 @@ export function ClosedPositionTable({
                 onCheckedChange={(checked) => onSelectAllChange(!!checked)}
               />
             </TableHead>
-            <TableHead className="w-[90px]" aria-sort={ariaSortFor('entryDate')}>
+            <TableHead
+              className="w-[90px]"
+              aria-sort={ariaSortFor('entryDate')}
+            >
               {renderSortableHeader('entryDate', t('positions.entryDate'))}
             </TableHead>
             <TableHead>{t('positions.ticker')}</TableHead>
@@ -183,7 +183,6 @@ export function ClosedPositionTable({
                           tags={tags}
                           selectedTagIds={position.tags}
                           maxVisible={3}
-                         
                         />
                       </div>
                     )}
@@ -194,10 +193,16 @@ export function ClosedPositionTable({
                 </TableCell>
                 <TableCell className="text-right">
                   {(() => {
-                    const pnlInBase = toBaseCurrency(position.realisedPnl, position.currency, baseCurrency, fxRates);
+                    const pnlInBase = toBaseCurrency(
+                      position.realisedPnl,
+                      position.currency,
+                      baseCurrency,
+                      fxRates,
+                    );
                     const showSecondary = position.currency !== baseCurrency;
                     const displayPnl = pnlInBase ?? position.realisedPnl;
-                    const displayCurrency = pnlInBase !== null ? baseCurrency : position.currency;
+                    const displayCurrency =
+                      pnlInBase !== null ? baseCurrency : position.currency;
                     return (
                       <>
                         <span
@@ -211,7 +216,8 @@ export function ClosedPositionTable({
                         </span>
                         {showSecondary && pnlInBase !== null && (
                           <div className="text-xs text-muted-foreground">
-                            {formatPriceCompact(position.realisedPnl)} {position.currency}
+                            {formatPriceCompact(position.realisedPnl)}{' '}
+                            {position.currency}
                           </div>
                         )}
                       </>

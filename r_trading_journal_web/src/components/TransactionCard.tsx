@@ -48,20 +48,10 @@ export const TransactionCard = memo(function TransactionCard({
             </div>
           </div>
           <div className="flex gap-2">
-            <Button
-              variant="ghost"
-             
-              onClick={onEdit}
-              className="h-8 w-8 p-0"
-            >
+            <Button variant="ghost" onClick={onEdit} className="h-8 w-8 p-0">
               <Pencil className="w-4 h-4" />
             </Button>
-            <Button
-              variant="ghost"
-             
-              onClick={onDelete}
-              className="h-8 w-8 p-0"
-            >
+            <Button variant="ghost" onClick={onDelete} className="h-8 w-8 p-0">
               <Trash2 className="w-4 h-4 text-red-600" />
             </Button>
           </div>
@@ -102,7 +92,6 @@ export const TransactionCard = memo(function TransactionCard({
               tags={tags}
               selectedTagIds={transaction.tags}
               maxVisible={6}
-             
             />
           </div>
         )}

@@ -32,10 +32,7 @@ export function useTransactionsPaginated(
   });
 }
 
-export function useTransactionsByPosition(
-  positionId: string,
-  enabled = true,
-) {
+export function useTransactionsByPosition(positionId: string, enabled = true) {
   return useQuery({
     queryKey: queryKeys.transactions.byPosition(positionId),
     queryFn: () => getTransactionsByPosition(positionId),

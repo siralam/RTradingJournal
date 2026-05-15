@@ -1,6 +1,7 @@
 {
   "common": {
     "loading": "Loading...",
+    "discard": "Discard",
     "save": "Save",
     "cancel": "Cancel",
     "delete": "Delete",
@@ -254,7 +255,17 @@
     "current": "Current",
     "percentNAV": "% NAV",
     "sizeR": "Size (R)",
-    "currStop": "Curr. Stop"
+    "currStop": "Curr. Stop",
+    "costBasis": "Cost Basis",
+    "dividends": "Dividends",
+    "payments": "payment(s)",
+    "detailsTab": "Details",
+    "transactionsTab": "Transactions",
+    "records": "record(s)",
+    "unsavedChanges": "Unsaved changes",
+    "noTransactions": "No transactions",
+    "stopLossEditHint": "Stop loss values are editable. Position size & current risk are derived. R = {{percentage}}% of NAV",
+    "deletePosition": "Delete position"
   },
   "transactions": {
     "title": "Transactions",

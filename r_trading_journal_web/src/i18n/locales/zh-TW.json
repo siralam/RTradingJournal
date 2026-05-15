@@ -1,6 +1,7 @@
 {
   "common": {
     "loading": "載入中...",
+    "discard": "捨棄",
     "save": "儲存",
     "cancel": "取消",
     "delete": "刪除",
@@ -254,7 +255,16 @@
     "current": "目前",
     "percentNAV": "淨值佔比",
     "sizeR": "大小（R）",
-    "currStop": "目前停損"
+    "currStop": "目前停損",
+    "costBasis": "成本",
+    "dividends": "股息",
+    "payments": "筆收款",
+    "detailsTab": "詳情",
+    "transactionsTab": "交易",
+    "records": "筆記錄",
+    "unsavedChanges": "有未儲存的變更",
+    "noTransactions": "沒有交易記錄",
+    "stopLossEditHint": "停損值可編輯，持倉大小與目前風險為衍生欄位。R = 淨值的 {{percentage}}%"
   },
   "transactions": {
     "title": "交易紀錄",
