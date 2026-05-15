@@ -182,6 +182,8 @@ export function PositionList({
         ticker: c.ticker,
         assetType: c.assetType,
         tags: c.tags,
+        entryDate: c.entryDate,
+        exitDate: c.exitDate,
         isOpen: false,
       })),
     ],
@@ -195,11 +197,11 @@ export function PositionList({
   const [viewingPosition, setViewingPosition] = useState<Position | null>(null);
   const [isDetailDialogOpen, setIsDetailDialogOpen] = useState(false);
 
-  const [addTxnTicker, setAddTxnTicker] = useState<string | null>(null);
+  const [addTxnPositionId, setAddTxnPositionId] = useState<string | null>(null);
   const [isAddTxnDialogOpen, setIsAddTxnDialogOpen] = useState(false);
 
-  const handleAddTransaction = (ticker: string) => {
-    setAddTxnTicker(ticker);
+  const handleAddTransaction = (positionId: string) => {
+    setAddTxnPositionId(positionId);
     setIsAddTxnDialogOpen(true);
   };
 
@@ -592,7 +594,7 @@ export function PositionList({
                         entryDate={new Date(position.entryDate)}
                         onView={() => handleViewOpen(position)}
                         onAddTransaction={() =>
-                          handleAddTransaction(position.ticker)
+                          handleAddTransaction(position.id)
                         }
                       />
                     ))}
@@ -732,7 +734,7 @@ export function PositionList({
                         }
                         onView={() => handleViewClosed(position)}
                         onAddTransaction={() =>
-                          handleAddTransaction(position.ticker)
+                          handleAddTransaction(position.id)
                         }
                       />
                     ))}
@@ -810,7 +812,7 @@ export function PositionList({
         positions={txnFormPositions}
         tags={tags}
         editingTransaction={null}
-        defaultPositionTicker={addTxnTicker}
+        defaultPositionId={addTxnPositionId}
       />
 
       <PositionBulkActions

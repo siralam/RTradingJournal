@@ -37,7 +37,7 @@ interface ClosedPositionTableProps {
   selectAllIndeterminate?: boolean;
   onSelectAllChange: (checked: boolean) => void;
   onView: (position: ClosedPosition) => void;
-  onAddTransaction: (ticker: string) => void;
+  onAddTransaction: (positionId: string) => void;
   sortBy: ClosedPositionSortByOrNull;
   sortDir: ClosedPositionSortDir;
   onSortChange: (sortBy: ClosedPositionSortBy) => void;
@@ -226,7 +226,7 @@ export function ClosedPositionTable({
                     variant="ghost"
                     size="icon"
                     className="h-8 w-8 text-muted-foreground hover:text-foreground"
-                    onClick={() => onAddTransaction(position.ticker)}
+                    onClick={() => onAddTransaction(position.id)}
                     title={t('actions.addTransaction')}
                     aria-label={t('actions.addTransaction')}
                   >

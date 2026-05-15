@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
+import { format } from 'date-fns';
 import { Transaction, Tag, Position } from '../../types';
 
 /**
@@ -11,8 +12,8 @@ import { Transaction, Tag, Position } from '../../types';
  */
 export type PositionForTxnForm = Pick<
   Position,
-  'id' | 'ticker' | 'assetType' | 'tags'
-> & { isOpen: boolean };
+  'id' | 'ticker' | 'assetType' | 'tags' | 'entryDate'
+> & { isOpen: boolean; exitDate?: string | null };
 import { Decimal, ZERO } from '../../utils/decimal';
 import { useAddTransaction, useUpdateTransaction } from '../../hooks';
 import { useDialog } from '../DialogProvider';
@@ -44,7 +45,7 @@ interface TransactionFormDialogProps {
   positions: PositionForTxnForm[];
   tags: Tag[];
   editingTransaction: Transaction | null;
-  defaultPositionTicker?: string | null;
+  defaultPositionId?: string | null;
   onAddSuccess?: () => void;
 }
 
@@ -54,7 +55,7 @@ export function TransactionFormDialog({
   positions,
   tags,
   editingTransaction,
-  defaultPositionTicker,
+  defaultPositionId,
   onAddSuccess,
 }: TransactionFormDialogProps) {
   const { t } = useTranslation();
@@ -90,7 +91,7 @@ export function TransactionFormDialog({
   useEffect(() => {
     if (isOpen) {
       if (editingTransaction) {
-        setSelectedPosition(editingTransaction.ticker || '');
+        setSelectedPosition(editingTransaction.positionId || '');
         setType(
           editingTransaction.type as 'BUY' | 'SELL' | 'DIVIDEND' | 'OTHERS',
         );
@@ -102,19 +103,19 @@ export function TransactionFormDialog({
         setSelectedTags(editingTransaction.tags || []);
       } else {
         resetForm();
-        if (defaultPositionTicker) {
-          setSelectedPosition(defaultPositionTicker);
-          const pos = positions.find((p) => p.ticker === defaultPositionTicker);
+        if (defaultPositionId) {
+          setSelectedPosition(defaultPositionId);
+          const pos = positions.find((p) => p.id === defaultPositionId);
           if (pos) setSelectedTags(pos.tags || []);
         }
       }
     }
-  }, [isOpen, editingTransaction, defaultPositionTicker, positions]);
+  }, [isOpen, editingTransaction, defaultPositionId, positions]);
 
-  const handlePositionChange = (ticker: string) => {
-    setSelectedPosition(ticker);
+  const handlePositionChange = (positionId: string) => {
+    setSelectedPosition(positionId);
     if (!editingTransaction) {
-      const pos = positions.find((p) => p.ticker === ticker);
+      const pos = positions.find((p) => p.id === positionId);
       if (pos) setSelectedTags(pos.tags || []);
     }
   };
@@ -144,17 +145,16 @@ export function TransactionFormDialog({
       // assetType from the transaction itself rather than looking up
       // from the (open-only) positions array, which would miss txns on
       // closed positions. On create, the picker is the source of truth.
+      const selectedPos = positions.find((p) => p.id === selectedPosition);
       const ticker = editingTransaction
         ? editingTransaction.ticker
-        : (positions.find((p) => p.ticker === selectedPosition)?.ticker ??
-          null);
+        : (selectedPos?.ticker ?? null);
       const assetType = editingTransaction
         ? editingTransaction.assetType
-        : (positions.find((p) => p.ticker === selectedPosition)?.assetType ??
-          null);
+        : (selectedPos?.assetType ?? null);
       const positionId = editingTransaction
         ? editingTransaction.positionId
-        : (positions.find((p) => p.ticker === selectedPosition)?.id ?? null);
+        : (selectedPos?.id ?? null);
 
       if (!ticker || !assetType || !positionId) {
         throw new Error('Selected position not found');
@@ -296,12 +296,23 @@ export function TransactionFormDialog({
                       {t('transactions.noPositionsAvailable')}
                     </div>
                   ) : (
-                    positions.map((pos) => (
-                      <SelectItem key={pos.ticker} value={pos.ticker}>
-                        {pos.ticker} ({pos.assetType})
-                        {!pos.isOpen && t('transactions.closed')}
-                      </SelectItem>
-                    ))
+                    positions.map((pos) => {
+                      const dateLabel = pos.isOpen
+                        ? t('transactions.openedAt', {
+                            date: format(new Date(pos.entryDate), 'MMM dd, yyyy'),
+                          })
+                        : t('transactions.closedAt', {
+                            date: format(
+                              new Date(pos.exitDate ?? pos.entryDate),
+                              'MMM dd, yyyy',
+                            ),
+                          });
+                      return (
+                        <SelectItem key={pos.id} value={pos.id}>
+                          {pos.ticker} ({pos.assetType}) {dateLabel}
+                        </SelectItem>
+                      );
+                    })
                   )}
                 </SelectContent>
               </Select>

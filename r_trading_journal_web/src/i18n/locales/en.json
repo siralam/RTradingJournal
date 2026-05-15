@@ -294,6 +294,8 @@
     "selectDateTimeError": "Please select transaction date and time",
     "selectedCount": "{{count}} transaction(s) selected",
     "closed": " - Closed",
+    "openedAt": "Opened at {{date}}",
+    "closedAt": "- Closed at {{date}}",
     "position": "Position",
     "value": "Value"
   },

@@ -294,6 +294,8 @@
     "selectDateTimeError": "請選擇交易日期與時間",
     "selectedCount": "已選 {{count}} 筆交易",
     "closed": " - 已平倉",
+    "openedAt": "開倉於 {{date}}",
+    "closedAt": "- 已平倉於 {{date}}",
     "position": "持倉",
     "value": "價值"
   },
