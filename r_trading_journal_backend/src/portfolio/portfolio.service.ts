@@ -153,8 +153,8 @@ export class PortfolioService {
    */
   async getClosedPositions(
     portfolioId: string,
-    sortBy: 'entryDate' | 'lastTransactionDate' | 'realisedPnl',
-    sortDir: 'asc' | 'desc',
+    sortBy: 'entryDate' | 'lastTransactionDate' | 'realisedPnl' | undefined,
+    sortDir: 'asc' | 'desc' | undefined,
     page: number,
     pageSize: number,
     search?: string,
@@ -208,9 +208,13 @@ export class PortfolioService {
     const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
     const skip = (page - 1) * pageSize;
 
+    const orderBy: Prisma.PositionOrderByWithRelationInput[] = sortBy
+      ? [{ [sortBy]: sortDir ?? 'desc' }, { createdAt: 'desc' }]
+      : [{ entryDate: 'desc' }, { createdAt: 'desc' }];
+
     const positions = await this.prisma.position.findMany({
       where,
-      orderBy: { [sortBy]: sortDir },
+      orderBy,
       skip,
       take: pageSize,
     });

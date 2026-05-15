@@ -26,11 +26,12 @@ import type {
 export class ClosedPositionsQueryDto {
   @ApiPropertyOptional({
     enum: CLOSED_POSITION_SORT_BY,
-    default: 'lastTransactionDate',
+    description:
+      'Column to sort by. Omit to use the default order (entryDate desc, createdAt desc).',
   })
   @IsOptional()
   @IsIn(CLOSED_POSITION_SORT_BY)
-  sortBy: ClosedPositionSortBy = 'lastTransactionDate';
+  sortBy?: ClosedPositionSortBy;
 
   @ApiPropertyOptional({
     enum: CLOSED_POSITION_SORT_DIR,
@@ -38,7 +39,7 @@ export class ClosedPositionsQueryDto {
   })
   @IsOptional()
   @IsIn(CLOSED_POSITION_SORT_DIR)
-  sortDir: ClosedPositionSortDir = 'desc';
+  sortDir?: ClosedPositionSortDir;
 
   @ApiPropertyOptional({ type: Number, minimum: 1, default: 1 })
   @IsOptional()
