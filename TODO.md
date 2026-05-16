@@ -11,6 +11,10 @@ Items are sorted by priority:
 
 When an item is done, remove it from this file.
 
+## P1
+
+- **Fix the failing `getClosedPositions` unit test (`prisma.portfolio.findUniqueOrThrow is not a function`)**. `portfolio.service.spec.ts` test "queries with the closed-list filter and chosen sort" (around line 491) fails because the Prisma mock in that spec does not define `portfolio.findUniqueOrThrow`, while `getClosedPositions` calls it on the `sortBy === 'realisedPnl'` path. Confirmed **pre-existing and unrelated** to the periodReturn work (reproduced with those changes git-stashed). First investigate **when and why** it started failing — `git log -p`/`git bisect` on `portfolio.service.ts` and `portfolio.service.spec.ts` to find the commit that introduced the `findUniqueOrThrow` call (or removed the mock), and confirm whether production code is correct and only the test mock is stale (most likely) or there is a real defect. Then add `findUniqueOrThrow` to the mock (returning a `{ currency }` row) and assert the realised-PnL sort path. P1 because a red test suite masks future regressions.
+
 ## P2
 
 (none currently)
@@ -35,6 +39,9 @@ When an item is done, remove it from this file.
   - Backfill: do we backfill historical prices on first user signup or first position add? Where from? Most providers limit free historical access.
   - Read path: where the Historical P&L computation lives (likely a new service in the `portfolio/` module that joins user transactions against price history at chosen timestamps).
   - Decision must be revisited only when the Historical P&L feature is on the active roadmap. Do not pre-build the infrastructure.
+
+- **True calendar-YTD money-weighted return** (distinct from the shipped `projectedAnnualReturn`). `projectedAnnualReturn` anchors the *terminal* NAV at this year's 31 Dec and needs no snapshot. A *true* calendar-YTD figure (return measured from 1 Jan of the current year up to now) instead needs the **opening NAV on 1 Jan as the first inflow**. The cash portion is replayable from cashflows/transactions, but the **market-exposure portion is not** (replay would need historical market prices of open positions on 1 Jan, which we don't store). So this is blocked on the "Time-series storage for historical price data" item above (or a dedicated NAV-snapshot table). Once unblocked: add a `ytdReturn` field, seed the flow series with opening NAV @ 1 Jan and terminal NAV @ now, and reuse `calculateXirr`. Also enables the deferred SPY YTD comparison.
+  - **Known label limitation in the meantime**: `projectedAnnualReturn` annualises from the *first-ever deposit* to year-end, so for any account older than ~1 year it is effectively the lifetime annualised XIRR (terminal nudged to 31 Dec), **not** "this year's" return — even though the dashboard card reads "Annualised return (this year)" / "本年度年化報酬率". This is accurate only while the account's history is ≲ 1 year (true for the only current user, inception Dec 2025). When this true-YTD item lands it should replace the card, or the label should be softened earlier if the user base ages first.
 
 - **Unit tests for FxRate sync and base-currency P&L sort**. Two untested paths added with the FxRate feature: (1) `MarketDataService.syncFxRatesToDb` — should cover normal upsert, empty-rates guard, and DB failure handling (confirmed warn-only, no re-throw). (2) `PortfolioService.getClosedPositions` with `sortBy === 'realisedPnl'` — should cover the raw-query path, `COALESCE` fallback when no FxRate row exists, search filter interaction, empty-results branch, and the two-phase fetch re-ordering logic. Needs a real-DB test harness (see reconciliation integration test item above) or careful `$queryRaw` mocking.
 
