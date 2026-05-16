@@ -17,6 +17,7 @@
     "submit": "Submit",
     "currency": "Currency",
     "date": "Date",
+    "time": "Time",
     "amount": "Amount",
     "type": "Type",
     "status": "Status",
@@ -578,7 +579,8 @@
     "maxLength": "Must be at most {{max}} characters",
     "positiveNumber": "Must be a positive number",
     "invalidDate": "Please enter a valid date",
-    "invalidDateFormat": "Please enter a valid date (YYYY-MM-DD)"
+    "invalidDateFormat": "Please enter a valid date (YYYY-MM-DD)",
+    "invalidTimeFormat": "Please enter a valid time (HH:MM)"
   },
   "errors": {
     "fxRatesUnavailable": "FX rates are currently unavailable. Cross-currency portfolio metrics may be inaccurate."

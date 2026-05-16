@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { format } from 'date-fns';
 import { Transaction, Tag, Position } from '../../types';
@@ -12,7 +12,7 @@ import { Transaction, Tag, Position } from '../../types';
  */
 export type PositionForTxnForm = Pick<
   Position,
-  'id' | 'ticker' | 'assetType' | 'tags' | 'entryDate'
+  'id' | 'ticker' | 'assetType' | 'tags' | 'entryDate' | 'currency'
 > & { isOpen: boolean; exitDate?: string | null };
 import { Decimal, ZERO } from '../../utils/decimal';
 import { useAddTransaction, useUpdateTransaction } from '../../hooks';
@@ -36,8 +36,12 @@ import {
   DialogTitle,
 } from '../ui/dialog';
 import { DateTimePicker } from '../ui/date-time-picker';
+import { TimePicker } from '../ui/time-picker';
+import { SlideTabSelector } from '../ui/slide-tab-selector';
 import { Textarea } from '../ui/textarea';
 import { TagSelector } from '../TagSelector';
+
+type TxnType = 'BUY' | 'SELL' | 'DIVIDEND' | 'OTHERS';
 
 interface TransactionFormDialogProps {
   isOpen: boolean;
@@ -47,6 +51,31 @@ interface TransactionFormDialogProps {
   editingTransaction: Transaction | null;
   defaultPositionId?: string | null;
   onAddSuccess?: () => void;
+}
+
+const TYPE_COLORS: Record<TxnType, string> = {
+  BUY: 'text-green-600',
+  SELL: 'text-red-600',
+  DIVIDEND: 'text-purple-600',
+  OTHERS: 'text-gray-600',
+};
+
+const SUBMIT_COLORS: Record<TxnType, string> = {
+  BUY: 'bg-green-600 hover:bg-green-700 focus-visible:ring-green-600',
+  SELL: 'bg-red-600 hover:bg-red-700 focus-visible:ring-red-600',
+  DIVIDEND: 'bg-purple-600 hover:bg-purple-700 focus-visible:ring-purple-600',
+  OTHERS: 'bg-gray-600 hover:bg-gray-700 focus-visible:ring-gray-600',
+};
+
+function formatTime(date: Date): string {
+  return `${date.getHours().toString().padStart(2, '0')}:${date.getMinutes().toString().padStart(2, '0')}`;
+}
+
+function combineDateTime(date: Date, time: string): Date {
+  const [h, m] = time.split(':').map(Number);
+  const d = new Date(date);
+  d.setHours(h, m, 0, 0);
+  return d;
 }
 
 export function TransactionFormDialog({
@@ -64,12 +93,22 @@ export function TransactionFormDialog({
   const updateMutation = useUpdateTransaction();
   const isSubmitting = addMutation.isPending || updateMutation.isPending;
 
+  const [dialogEl, setDialogEl] = useState<HTMLElement | null>(null);
+
   const [selectedPosition, setSelectedPosition] = useState('');
-  const [type, setType] = useState<'BUY' | 'SELL' | 'DIVIDEND' | 'OTHERS'>(
-    'BUY',
-  );
-  const [transactionDateTime, setTransactionDateTime] = useState<Date | null>(
+  const [type, setType] = useState<TxnType>('BUY');
+
+  const selectedCurrency = useMemo(() => {
+    const posId = editingTransaction
+      ? editingTransaction.positionId
+      : selectedPosition;
+    return positions.find((p) => p.id === posId)?.currency ?? null;
+  }, [selectedPosition, positions, editingTransaction]);
+  const [transactionDate, setTransactionDate] = useState<Date | null>(
     new Date(),
+  );
+  const [transactionTime, setTransactionTime] = useState<string>(
+    formatTime(new Date()),
   );
   const [quantity, setQuantity] = useState<Decimal | null>(null);
   const [price, setPrice] = useState<Decimal | null>(null);
@@ -78,9 +117,11 @@ export function TransactionFormDialog({
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
 
   const resetForm = () => {
+    const now = new Date();
     setSelectedPosition('');
     setType('BUY');
-    setTransactionDateTime(new Date());
+    setTransactionDate(now);
+    setTransactionTime(formatTime(now));
     setQuantity(null);
     setPrice(null);
     setFees(ZERO);
@@ -91,11 +132,11 @@ export function TransactionFormDialog({
   useEffect(() => {
     if (isOpen) {
       if (editingTransaction) {
+        const txnDate = new Date(editingTransaction.date);
         setSelectedPosition(editingTransaction.positionId || '');
-        setType(
-          editingTransaction.type as 'BUY' | 'SELL' | 'DIVIDEND' | 'OTHERS',
-        );
-        setTransactionDateTime(new Date(editingTransaction.date));
+        setType(editingTransaction.type as TxnType);
+        setTransactionDate(txnDate);
+        setTransactionTime(formatTime(txnDate));
         setQuantity(editingTransaction.quantity ?? null);
         setPrice(editingTransaction.price ?? editingTransaction.amount ?? null);
         setFees(editingTransaction.fees ?? ZERO);
@@ -121,7 +162,8 @@ export function TransactionFormDialog({
   };
 
   const isFormValid = () => {
-    if (!selectedPosition || !type || !transactionDateTime) return false;
+    if (!selectedPosition || !type || !transactionDate || !transactionTime)
+      return false;
     if (type === 'BUY' || type === 'SELL') {
       return !!quantity && quantity.gt(0) && !!price && price.gt(0);
     }
@@ -135,12 +177,17 @@ export function TransactionFormDialog({
     e.preventDefault();
     if (!isFormValid()) return;
 
-    if (!transactionDateTime) {
+    if (!transactionDate) {
       dialog.error(t('transactions.selectDateTimeError'), t('common.error'));
       return;
     }
 
     try {
+      const transactionDateTime = combineDateTime(
+        transactionDate,
+        transactionTime,
+      );
+
       // On edit, the txn's position is immutable — source ticker /
       // assetType from the transaction itself rather than looking up
       // from the (open-only) positions array, which would miss txns on
@@ -168,7 +215,7 @@ export function TransactionFormDialog({
         ticker,
         assetType,
         date: transactionDateTime.toISOString(),
-        fees: type === 'DIVIDEND' || type === 'OTHERS' ? ZERO : (fees ?? ZERO),
+        fees: fees ?? ZERO,
         remarks: remarks || undefined,
         tags: selectedTags,
         quantity: ZERO,
@@ -205,9 +252,35 @@ export function TransactionFormDialog({
     }
   };
 
+  const typeOptions = [
+    {
+      value: 'BUY' as const,
+      label: t('transactions.buy'),
+      activeColor: TYPE_COLORS.BUY,
+    },
+    {
+      value: 'SELL' as const,
+      label: t('transactions.sell'),
+      activeColor: TYPE_COLORS.SELL,
+    },
+    {
+      value: 'DIVIDEND' as const,
+      label: t('transactions.dividend'),
+      activeColor: TYPE_COLORS.DIVIDEND,
+    },
+    {
+      value: 'OTHERS' as const,
+      label: t('transactions.others'),
+      activeColor: TYPE_COLORS.OTHERS,
+    },
+  ];
+
   return (
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
+      <DialogContent
+        ref={setDialogEl}
+        className="max-w-md max-h-[90vh] overflow-y-auto"
+      >
         <DialogHeader>
           <DialogTitle>
             {editingTransaction
@@ -225,44 +298,11 @@ export function TransactionFormDialog({
             <Label>
               {t('common.type')} <span className="text-red-500">*</span>
             </Label>
-            <div className="grid grid-cols-4 gap-2">
-              {(['BUY', 'SELL', 'DIVIDEND', 'OTHERS'] as const).map((v) => {
-                const isActive = type === v;
-                const activeClass =
-                  v === 'BUY'
-                    ? 'bg-green-600 border-green-600 text-white hover:bg-green-700'
-                    : v === 'SELL'
-                      ? 'bg-red-600 border-red-600 text-white hover:bg-red-700'
-                      : 'bg-primary border-primary text-primary-foreground hover:bg-primary/90';
-                const inactiveClass =
-                  v === 'BUY'
-                    ? 'border-green-600 text-green-600 hover:bg-green-50 dark:hover:bg-green-950'
-                    : v === 'SELL'
-                      ? 'border-red-600 text-red-600 hover:bg-red-50 dark:hover:bg-red-950'
-                      : 'border-primary text-primary hover:bg-primary/10';
-                const label =
-                  v === 'BUY'
-                    ? t('transactions.buy')
-                    : v === 'SELL'
-                      ? t('transactions.sell')
-                      : v === 'DIVIDEND'
-                        ? t('transactions.dividend')
-                        : t('transactions.others');
-                return (
-                  <button
-                    key={v}
-                    type="button"
-                    onClick={() => setType(v)}
-                    className={cn(
-                      'rounded-md border px-3 py-2 text-sm font-medium transition-colors',
-                      isActive ? activeClass : inactiveClass,
-                    )}
-                  >
-                    {label}
-                  </button>
-                );
-              })}
-            </div>
+            <SlideTabSelector
+              options={typeOptions}
+              value={type}
+              onChange={setType}
+            />
           </div>
 
           <div className="space-y-2">
@@ -280,7 +320,7 @@ export function TransactionFormDialog({
                 id="position"
                 className="rounded-md border bg-muted/40 px-3 py-2 text-sm text-foreground"
               >
-                {editingTransaction.ticker} ({editingTransaction.assetType})
+                {editingTransaction.ticker} · {editingTransaction.assetType}
               </div>
             ) : (
               <Select
@@ -312,7 +352,7 @@ export function TransactionFormDialog({
                           });
                       return (
                         <SelectItem key={pos.id} value={pos.id}>
-                          {pos.ticker} ({pos.assetType}) {dateLabel}
+                          {pos.ticker} · {pos.assetType} · {dateLabel}
                         </SelectItem>
                       );
                     })
@@ -337,10 +377,17 @@ export function TransactionFormDialog({
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="price">
-                  {t('transactions.price')}{' '}
-                  <span className="text-red-500">*</span>
-                </Label>
+                <div className="flex items-center justify-between">
+                  <Label htmlFor="price">
+                    {t('transactions.price')}{' '}
+                    <span className="text-red-500">*</span>
+                  </Label>
+                  {selectedCurrency && (
+                    <span className="text-xs font-normal text-muted-foreground">
+                      {selectedCurrency}
+                    </span>
+                  )}
+                </div>
                 <DecimalInput
                   id="price"
                   placeholder=""
@@ -353,9 +400,16 @@ export function TransactionFormDialog({
 
           {type === 'DIVIDEND' && (
             <div className="space-y-2">
-              <Label htmlFor="dividendAmount">
-                {t('common.amount')} <span className="text-red-500">*</span>
-              </Label>
+              <div className="flex items-center justify-between">
+                <Label htmlFor="dividendAmount">
+                  {t('common.amount')} <span className="text-red-500">*</span>
+                </Label>
+                {selectedCurrency && (
+                  <span className="text-xs font-normal text-muted-foreground">
+                    {selectedCurrency}
+                  </span>
+                )}
+              </div>
               <DecimalInput
                 id="dividendAmount"
                 placeholder=""
@@ -367,9 +421,16 @@ export function TransactionFormDialog({
 
           {type === 'OTHERS' && (
             <div className="space-y-2">
-              <Label htmlFor="othersAmount">
-                {t('common.amount')} <span className="text-red-500">*</span>
-              </Label>
+              <div className="flex items-center justify-between">
+                <Label htmlFor="othersAmount">
+                  {t('common.amount')} <span className="text-red-500">*</span>
+                </Label>
+                {selectedCurrency && (
+                  <span className="text-xs font-normal text-muted-foreground">
+                    {selectedCurrency}
+                  </span>
+                )}
+              </div>
               <DecimalInput
                 id="othersAmount"
                 placeholder=""
@@ -383,27 +444,44 @@ export function TransactionFormDialog({
             </div>
           )}
 
-          <div className="space-y-2">
-            <Label>
-              {t('common.dateTime')} <span className="text-red-500">*</span>
-            </Label>
-            <DateTimePicker
-              value={transactionDateTime}
-              onChange={(newValue) => setTransactionDateTime(newValue)}
-            />
-          </div>
-
-          {(type === 'BUY' || type === 'SELL') && (
+          <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label htmlFor="fees">{t('transactions.fees')}</Label>
-              <DecimalInput
-                id="fees"
-                placeholder=""
-                value={fees}
-                onChange={(v) => setFees(v)}
+              <Label>
+                {t('common.date')} <span className="text-red-500">*</span>
+              </Label>
+              <DateTimePicker
+                value={transactionDate}
+                onChange={(newValue) => setTransactionDate(newValue)}
               />
             </div>
-          )}
+            <div className="space-y-2">
+              <Label>
+                {t('common.time')} <span className="text-red-500">*</span>
+              </Label>
+              <TimePicker
+                value={transactionTime}
+                onChange={setTransactionTime}
+                portalContainer={dialogEl}
+              />
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <Label htmlFor="fees">{t('transactions.fees')}</Label>
+              {selectedCurrency && (
+                <span className="text-xs font-normal text-muted-foreground">
+                  {selectedCurrency}
+                </span>
+              )}
+            </div>
+            <DecimalInput
+              id="fees"
+              placeholder=""
+              value={fees}
+              onChange={(v) => setFees(v)}
+            />
+          </div>
 
           <div className="space-y-2">
             <Label htmlFor="remarks">{t('positions.remarks')}</Label>
@@ -425,7 +503,7 @@ export function TransactionFormDialog({
           <div className="flex gap-2 pt-4">
             <Button
               type="submit"
-              className="flex-1 bg-primary hover:bg-primary/90"
+              className={cn('flex-1', SUBMIT_COLORS[type])}
               disabled={isSubmitting || !isFormValid()}
             >
               {isSubmitting

@@ -17,6 +17,7 @@
     "submit": "提交",
     "currency": "幣別",
     "date": "日期",
+    "time": "時間",
     "amount": "金額",
     "type": "類型",
     "status": "狀態",
@@ -577,7 +578,8 @@
     "maxLength": "長度不可超過 {{max}} 個字元",
     "positiveNumber": "必須為正數",
     "invalidDate": "請輸入有效的日期",
-    "invalidDateFormat": "請輸入有效的日期（YYYY-MM-DD）"
+    "invalidDateFormat": "請輸入有效的日期（YYYY-MM-DD）",
+    "invalidTimeFormat": "請輸入有效的時間（HH:MM）"
   },
   "errors": {
     "fxRatesUnavailable": "目前無法取得匯率資料，跨幣別的投資組合指標可能不準確。"

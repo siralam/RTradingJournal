@@ -152,6 +152,7 @@ export function PositionList({
         id: c.id,
         ticker: c.ticker,
         assetType: c.assetType,
+        currency: c.currency,
         tags: c.tags,
         entryDate: c.entryDate,
         exitDate: c.exitDate,
@@ -163,7 +164,9 @@ export function PositionList({
 
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
 
-  const [viewingPosition, setViewingPosition] = useState<OpenPosition | ClosedPosition | null>(null);
+  const [viewingPosition, setViewingPosition] = useState<
+    OpenPosition | ClosedPosition | null
+  >(null);
   const [isDetailDialogOpen, setIsDetailDialogOpen] = useState(false);
 
   const [addTxnPositionId, setAddTxnPositionId] = useState<string | null>(null);

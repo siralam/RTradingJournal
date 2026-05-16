@@ -35,12 +35,7 @@ import {
   TransactionFormDialog,
   type PositionForTxnForm,
 } from '../transactions/TransactionFormDialog';
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogTitle,
-} from '../ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogTitle } from '../ui/dialog';
 import { DateTimePicker } from '../ui/date-time-picker';
 import { DecimalInput } from '../ui/decimal-input';
 import { Button } from '../ui/button';
@@ -136,13 +131,7 @@ function StatCard({
   );
 }
 
-function StatVal({
-  value,
-  className,
-}: {
-  value: string;
-  className?: string;
-}) {
+function StatVal({ value, className }: { value: string; className?: string }) {
   return (
     <div className={cn('text-[15px] font-semibold tabular-nums', className)}>
       {value}
@@ -151,13 +140,7 @@ function StatVal({
 }
 
 // Secondary line in a stat card (smaller, muted by default)
-function StatSub({
-  value,
-  className,
-}: {
-  value: string;
-  className?: string;
-}) {
+function StatSub({ value, className }: { value: string; className?: string }) {
   return (
     <div
       className={cn(
@@ -194,7 +177,8 @@ function TxRow({
       ? tx.quantity.mul(tx.price)
       : tx.amount;
   const showDual = !!impliedFxRate && positionCurrency !== baseCurrency;
-  const totalAmountBase = showDual && impliedFxRate ? totalAmount.mul(impliedFxRate) : null;
+  const totalAmountBase =
+    showDual && impliedFxRate ? totalAmount.mul(impliedFxRate) : null;
 
   const colorCls =
     tx.type === 'BUY'
@@ -310,7 +294,10 @@ function TxRow({
       <div className="absolute bottom-2 right-2 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
         <button
           type="button"
-          onClick={(e) => { e.stopPropagation(); onEdit(tx); }}
+          onClick={(e) => {
+            e.stopPropagation();
+            onEdit(tx);
+          }}
           className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-black/[0.06] transition-colors"
           title={t('actions.editTransaction')}
         >
@@ -318,7 +305,10 @@ function TxRow({
         </button>
         <button
           type="button"
-          onClick={(e) => { e.stopPropagation(); onDelete(tx); }}
+          onClick={(e) => {
+            e.stopPropagation();
+            onDelete(tx);
+          }}
           className="p-1 rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
           title={t('common.delete')}
         >
@@ -509,9 +499,7 @@ export function PositionDetailDialog({
     if (!derivedRUnit || !editInitialStopLoss || !position) return null;
     const qty = position.quantity;
     if (!qty.gt(0)) return null;
-    const riskAmount = position.avgEntry
-      .minus(editInitialStopLoss)
-      .times(qty);
+    const riskAmount = position.avgEntry.minus(editInitialStopLoss).times(qty);
     if (riskAmount.lte(0)) return null;
     return riskAmount.div(derivedRUnit);
   }, [derivedRUnit, editInitialStopLoss, position]);
@@ -534,7 +522,8 @@ export function PositionDetailDialog({
   // Fall back to deriving from server-computed marketValue/marketValueInBase for open positions
   // where live prices are available.
   const impliedFxRate = useMemo((): Decimal | null => {
-    if (!position || positionCurrency === baseCurrency || !baseCurrency) return null;
+    if (!position || positionCurrency === baseCurrency || !baseCurrency)
+      return null;
     if (fxRates && fxRates[positionCurrency] !== undefined) {
       return new Decimal(fxRates[positionCurrency]);
     }
@@ -626,6 +615,7 @@ export function PositionDetailDialog({
     id: positionRecord?.id ?? position.id,
     ticker: position.ticker,
     assetType: position.assetType,
+    currency: positionRecord?.currency ?? position.currency,
     tags: editTags,
     entryDate: positionRecord?.entryDate ?? '',
     isOpen: position.isOpen,
@@ -703,7 +693,9 @@ export function PositionDetailDialog({
             />
           </StatCard>
           <StatCard label={t('positions.avgEntry')}>
-            <StatVal value={`${formatPriceCompact(position.avgEntry)} ${positionCurrency}`} />
+            <StatVal
+              value={`${formatPriceCompact(position.avgEntry)} ${positionCurrency}`}
+            />
           </StatCard>
           <StatCard label={t('positions.currentPrice')}>
             <StatVal
@@ -728,9 +720,7 @@ export function PositionDetailDialog({
               <>
                 <StatVal value={fmtPrimary(position.marketValue)} />
                 {hasDualCurrency && (
-                  <StatSub
-                    value={fmtSecondary(position.marketValue) ?? ''}
-                  />
+                  <StatSub value={fmtSecondary(position.marketValue) ?? ''} />
                 )}
               </>
             ) : (
@@ -1048,225 +1038,228 @@ export function PositionDetailDialog({
   );
 
   // Total P&L display values
-  const totalPnlColor = position.totalPnl.gte(0) ? 'text-green-600' : 'text-red-600';
-  const totalPnlPrimary = hasDualCurrency && impliedFxRate
-    ? `${pnlSign(position.totalPnl)}${formatPriceCompact(position.totalPnl.mul(impliedFxRate))} ${baseCurrency}`
-    : `${pnlSign(position.totalPnl)}${formatPriceCompact(position.totalPnl)} ${positionCurrency}`;
-  const totalPnlSecondary =
-    hasDualCurrency
-      ? `${pnlSign(position.totalPnl)}${formatPriceCompact(position.totalPnl)} ${positionCurrency}`
-      : null;
+  const totalPnlColor = position.totalPnl.gte(0)
+    ? 'text-green-600'
+    : 'text-red-600';
+  const totalPnlPrimary =
+    hasDualCurrency && impliedFxRate
+      ? `${pnlSign(position.totalPnl)}${formatPriceCompact(position.totalPnl.mul(impliedFxRate))} ${baseCurrency}`
+      : `${pnlSign(position.totalPnl)}${formatPriceCompact(position.totalPnl)} ${positionCurrency}`;
+  const totalPnlSecondary = hasDualCurrency
+    ? `${pnlSign(position.totalPnl)}${formatPriceCompact(position.totalPnl)} ${positionCurrency}`
+    : null;
 
   return (
     <>
-    <Dialog open={isOpen} onOpenChange={onOpenChange}>
-      <DialogContent
-        className={cn(
-          'sm:max-w-[960px] w-full p-0 gap-0 overflow-hidden flex flex-col',
-          'max-h-[92dvh]',
-        )}
-      >
-        <DialogTitle className="sr-only">
-          {position.ticker} — {t('positions.positionDetails')}
-        </DialogTitle>
+      <Dialog open={isOpen} onOpenChange={onOpenChange}>
+        <DialogContent
+          className={cn(
+            'sm:max-w-[960px] w-full p-0 gap-0 overflow-hidden flex flex-col',
+            'max-h-[92dvh]',
+          )}
+        >
+          <DialogTitle className="sr-only">
+            {position.ticker} — {t('positions.positionDetails')}
+          </DialogTitle>
 
-        {/* ── HEADER ── */}
-        <header className="relative px-6 md:px-7 pt-5 pb-5 border-b shrink-0 bg-background">
-          {/* pr-12 reserves space for the built-in close button (absolute top-4 right-4) */}
-          <div className="flex items-start justify-between gap-6 pr-12">
-            {/* Left: ticker + meta + tags */}
-            <div className="min-w-0">
-              {/* Ticker row */}
-              <div className="flex items-center gap-2.5 flex-wrap">
-                <h2 className="text-[26px] font-bold tracking-tight leading-none">
-                  {position.ticker}
-                </h2>
-                <TypeBadge variant={position.assetType} />
-              </div>
+          {/* ── HEADER ── */}
+          <header className="relative px-6 md:px-7 pt-5 pb-5 border-b shrink-0 bg-background">
+            {/* pr-12 reserves space for the built-in close button (absolute top-4 right-4) */}
+            <div className="flex items-start justify-between gap-6 pr-12">
+              {/* Left: ticker + meta + tags */}
+              <div className="min-w-0">
+                {/* Ticker row */}
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  <h2 className="text-[26px] font-bold tracking-tight leading-none">
+                    {position.ticker}
+                  </h2>
+                  <TypeBadge variant={position.assetType} />
+                </div>
 
-              {/* Meta row: exchange + entry date (no currency — shown next to %NAV below) */}
-              <div className="mt-2 flex items-center gap-x-4 gap-y-1 flex-wrap text-[13px] text-muted-foreground">
-                {exchange && (
-                  <span className="flex items-center gap-1.5">
-                    <Building2 className="w-3.5 h-3.5" />
-                    {exchange}
-                  </span>
-                )}
+                {/* Meta row: exchange + entry date (no currency — shown next to %NAV below) */}
+                <div className="mt-2 flex items-center gap-x-4 gap-y-1 flex-wrap text-[13px] text-muted-foreground">
+                  {exchange && (
+                    <span className="flex items-center gap-1.5">
+                      <Building2 className="w-3.5 h-3.5" />
+                      {exchange}
+                    </span>
+                  )}
 
-                {/* Entry date: display chip / edit mode toggle */}
-                {isDateEditing ? (
-                  <div className="flex items-center gap-2">
-                    <DateTimePicker
-                      value={editEntryDateTime}
-                      onChange={(v) => {
-                        setEditEntryDateTime(v);
-                        setIsDateEditing(false);
-                      }}
-                      autoOpen
-                    />
+                  {/* Entry date: display chip / edit mode toggle */}
+                  {isDateEditing ? (
+                    <div className="flex items-center gap-2">
+                      <DateTimePicker
+                        value={editEntryDateTime}
+                        onChange={(v) => {
+                          setEditEntryDateTime(v);
+                          setIsDateEditing(false);
+                        }}
+                        autoOpen
+                      />
+                      <button
+                        type="button"
+                        className="text-[12px] text-muted-foreground hover:text-foreground transition-colors"
+                        onClick={() => setIsDateEditing(false)}
+                      >
+                        {t('common.cancel')}
+                      </button>
+                    </div>
+                  ) : (
                     <button
                       type="button"
-                      className="text-[12px] text-muted-foreground hover:text-foreground transition-colors"
-                      onClick={() => setIsDateEditing(false)}
+                      className={cn(
+                        'flex items-center gap-1.5 px-1.5 py-0.5 -mx-1.5 rounded-md transition-colors group',
+                        editEntryDateTime?.getTime() !==
+                          entryDateTime?.getTime()
+                          ? 'text-primary bg-primary/5'
+                          : 'hover:bg-primary/5 hover:text-primary',
+                      )}
+                      onClick={() => setIsDateEditing(true)}
                     >
-                      {t('common.cancel')}
+                      <Calendar className="w-3.5 h-3.5" />
+                      <span className="font-medium text-foreground">
+                        {editEntryDateTime
+                          ? format(editEntryDateTime, 'MMM d, yyyy')
+                          : '--'}
+                      </span>
+                      {editEntryDateTime?.getTime() !==
+                        entryDateTime?.getTime() && (
+                        <span className="w-1.5 h-1.5 rounded-full bg-primary" />
+                      )}
+                      <Pencil className="w-3 h-3 opacity-0 group-hover:opacity-60 transition-opacity" />
                     </button>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    className={cn(
-                      'flex items-center gap-1.5 px-1.5 py-0.5 -mx-1.5 rounded-md transition-colors group',
-                      editEntryDateTime?.getTime() !== entryDateTime?.getTime()
-                        ? 'text-primary bg-primary/5'
-                        : 'hover:bg-primary/5 hover:text-primary',
-                    )}
-                    onClick={() => setIsDateEditing(true)}
-                  >
-                    <Calendar className="w-3.5 h-3.5" />
-                    <span className="font-medium text-foreground">
-                      {editEntryDateTime
-                        ? format(editEntryDateTime, 'MMM d, yyyy')
-                        : '--'}
-                    </span>
-                    {editEntryDateTime?.getTime() !==
-                      entryDateTime?.getTime() && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-primary" />
-                    )}
-                    <Pencil className="w-3 h-3 opacity-0 group-hover:opacity-60 transition-opacity" />
-                  </button>
-                )}
+                  )}
+                </div>
+
+                {/* Tags */}
+                <div className="mt-3">
+                  <TagSelector
+                    value={editTags}
+                    options={tags}
+                    onChange={setEditTags}
+                  />
+                </div>
               </div>
 
-              {/* Tags */}
-              <div className="mt-3">
-                <TagSelector
-                  value={editTags}
-                  options={tags}
-                  onChange={setEditTags}
-                />
-              </div>
-            </div>
-
-            {/* Right: Total P&L */}
-            <div className="text-right shrink-0 self-start pt-0.5">
-              <div className={cn(SECTION_LABEL, 'mb-1 text-right')}>
-                {t('positions.totalPnl')}
-              </div>
-              <div
-                className={cn(
-                  'text-[28px] font-bold leading-none tabular-nums tracking-tight',
-                  totalPnlColor,
-                )}
-              >
-                {totalPnlPrimary}
-              </div>
-              {totalPnlPct && (
+              {/* Right: Total P&L */}
+              <div className="text-right shrink-0 self-start pt-0.5">
+                <div className={cn(SECTION_LABEL, 'mb-1 text-right')}>
+                  {t('positions.totalPnl')}
+                </div>
                 <div
                   className={cn(
-                    'text-[14px] font-semibold tabular-nums mt-0.5',
+                    'text-[28px] font-bold leading-none tabular-nums tracking-tight',
                     totalPnlColor,
                   )}
                 >
-                  {pnlSign(position.totalPnl)}
-                  {formatDecimal(totalPnlPct, {
-                    minDp: 2,
-                    maxDp: 2,
-                    grouping: false,
-                  })}
-                  %
+                  {totalPnlPrimary}
                 </div>
-              )}
-              {totalPnlSecondary && (
-                <div className="mt-1 text-[11.5px] text-muted-foreground tabular-nums">
-                  {totalPnlSecondary}
-                </div>
+                {totalPnlPct && (
+                  <div
+                    className={cn(
+                      'text-[14px] font-semibold tabular-nums mt-0.5',
+                      totalPnlColor,
+                    )}
+                  >
+                    {pnlSign(position.totalPnl)}
+                    {formatDecimal(totalPnlPct, {
+                      minDp: 2,
+                      maxDp: 2,
+                      grouping: false,
+                    })}
+                    %
+                  </div>
+                )}
+                {totalPnlSecondary && (
+                  <div className="mt-1 text-[11.5px] text-muted-foreground tabular-nums">
+                    {totalPnlSecondary}
+                  </div>
+                )}
+              </div>
+            </div>
+          </header>
+
+          {/* ── BODY: Mobile (direct flex child so flex-1 works) ── */}
+          <div className="md:hidden flex-1 min-h-0 flex flex-col overflow-hidden">
+            {MobileTabBar}
+            <div className="flex-1 overflow-y-auto min-h-0">
+              {mobileTab === 'details' ? (
+                <div className="px-5 py-5">{DetailsContent}</div>
+              ) : (
+                TransactionsContent
               )}
             </div>
           </div>
-        </header>
 
-        {/* ── BODY: Mobile (direct flex child so flex-1 works) ── */}
-        <div className="md:hidden flex-1 min-h-0 flex flex-col overflow-hidden">
-          {MobileTabBar}
-          <div className="flex-1 overflow-y-auto min-h-0">
-            {mobileTab === 'details' ? (
-              <div className="px-5 py-5">{DetailsContent}</div>
-            ) : (
-              TransactionsContent
-            )}
+          {/* ── BODY: Desktop two-column (direct flex child so flex-1 works) ── */}
+          <div className="hidden md:grid grid-cols-12 grid-rows-1 flex-1 min-h-0 overflow-hidden">
+            <div className="col-span-7 overflow-y-auto min-h-0 px-7 py-6 border-r">
+              {DetailsContent}
+            </div>
+            <div className="col-span-5 flex flex-col overflow-hidden min-h-0 bg-[#fcfcfd]">
+              {TransactionsContent}
+            </div>
           </div>
-        </div>
 
-        {/* ── BODY: Desktop two-column (direct flex child so flex-1 works) ── */}
-        <div className="hidden md:grid grid-cols-12 grid-rows-1 flex-1 min-h-0 overflow-hidden">
-          <div className="col-span-7 overflow-y-auto min-h-0 px-7 py-6 border-r">
-            {DetailsContent}
-          </div>
-          <div className="col-span-5 flex flex-col overflow-hidden min-h-0 bg-[#fcfcfd]">
-            {TransactionsContent}
-          </div>
-        </div>
-
-        {/* ── FOOTER ── */}
-        <footer className="px-6 md:px-7 py-4 border-t shrink-0 flex items-center justify-between gap-4 bg-background">
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => void handleDelete()}
-            disabled={isSubmitting}
-            className="text-destructive hover:text-destructive hover:bg-destructive/10"
-          >
-            <Trash2 className="w-4 h-4 mr-1.5" />
-            {deletePositionMutation.isPending
-              ? t('common.deleting')
-              : t('positions.deletePosition')}
-          </Button>
-
-          <div className="flex items-center gap-2">
-            {isDirty && (
-              <span className="text-[12px] text-primary font-medium hidden sm:block">
-                {t('positions.unsavedChanges')}
-              </span>
-            )}
+          {/* ── FOOTER ── */}
+          <footer className="px-6 md:px-7 py-4 border-t shrink-0 flex items-center justify-between gap-4 bg-background">
             <Button
-              variant="outline"
+              variant="ghost"
               size="sm"
-              onClick={handleDiscard}
-              disabled={!isDirty || isSubmitting}
+              onClick={() => void handleDelete()}
+              disabled={isSubmitting}
+              className="text-destructive hover:text-destructive hover:bg-destructive/10"
             >
-              {t('common.discard')}
+              <Trash2 className="w-4 h-4 mr-1.5" />
+              {deletePositionMutation.isPending
+                ? t('common.deleting')
+                : t('positions.deletePosition')}
             </Button>
-            <Button
-              size="sm"
-              onClick={() => void handleSave()}
-              disabled={!isDirty || isSubmitting}
-            >
-              {updatePositionMutation.isPending
-                ? t('common.saving')
-                : t('common.saveChanges')}
-            </Button>
-            {/* Divider + close */}
-            <span className="w-px h-5 bg-border mx-0.5 hidden sm:block" />
-            <DialogClose asChild>
-              <Button variant="outline" size="sm" className="hidden sm:flex">
-                <X className="w-3.5 h-3.5 mr-1" />
-                {t('common.close')}
+
+            <div className="flex items-center gap-2">
+              {isDirty && (
+                <span className="text-[12px] text-primary font-medium hidden sm:block">
+                  {t('positions.unsavedChanges')}
+                </span>
+              )}
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleDiscard}
+                disabled={!isDirty || isSubmitting}
+              >
+                {t('common.discard')}
               </Button>
-            </DialogClose>
-          </div>
-        </footer>
-      </DialogContent>
-    </Dialog>
+              <Button
+                size="sm"
+                onClick={() => void handleSave()}
+                disabled={!isDirty || isSubmitting}
+              >
+                {updatePositionMutation.isPending
+                  ? t('common.saving')
+                  : t('common.saveChanges')}
+              </Button>
+              {/* Divider + close */}
+              <span className="w-px h-5 bg-border mx-0.5 hidden sm:block" />
+              <DialogClose asChild>
+                <Button variant="outline" size="sm" className="hidden sm:flex">
+                  <X className="w-3.5 h-3.5 mr-1" />
+                  {t('common.close')}
+                </Button>
+              </DialogClose>
+            </div>
+          </footer>
+        </DialogContent>
+      </Dialog>
 
-    <TransactionFormDialog
-      isOpen={isEditTxOpen}
-      onOpenChange={setIsEditTxOpen}
-      positions={[positionForTxnForm]}
-      tags={tags}
-      editingTransaction={editingTx}
-      defaultPositionId={positionForTxnForm.id}
-    />
-  </>
+      <TransactionFormDialog
+        isOpen={isEditTxOpen}
+        onOpenChange={setIsEditTxOpen}
+        positions={[positionForTxnForm]}
+        tags={tags}
+        editingTransaction={editingTx}
+        defaultPositionId={positionForTxnForm.id}
+      />
+    </>
   );
 }
