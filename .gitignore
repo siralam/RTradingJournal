@@ -4,3 +4,6 @@
 !.agents/temp/.gitkeep
 .DS_Store
 github.properties
+
+# Deployment secrets — only .env.example is committed
+.env

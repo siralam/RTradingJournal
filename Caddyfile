@@ -1,0 +1,8 @@
+# SITE_ADDRESS controls TLS behaviour:
+#   :80                  -> plain HTTP, works with the raw Droplet IP (no domain yet)
+#   yourdomain.com       -> Caddy auto-provisions a Let's Encrypt certificate
+# Change it in .env and `docker compose up -d caddy`; no rebuild needed.
+{$SITE_ADDRESS} {
+	encode gzip
+	reverse_proxy web:80
+}
