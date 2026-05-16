@@ -33,3 +33,13 @@ jobs:
 
       - name: Test
         run: npm test
+
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # VITE_API_BASE is baked at build time; a placeholder is fine here
+      # since this job only verifies the image builds, not runtime config.
+      - name: Build Docker image
+        run: docker build --build-arg VITE_API_BASE=http://ci.local -t rtj-web:ci .
