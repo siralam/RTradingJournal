@@ -13,9 +13,18 @@ async function bootstrap() {
     new FastifyAdapter(),
   );
 
-  // Enable CORS for frontend
+  // Enable CORS for frontend. Origins are env-driven so the deployed
+  // instance can allow its public domain without a code change; falls
+  // back to local dev ports when CORS_ORIGINS is unset.
+  const corsOrigins = (process.env.CORS_ORIGINS ?? '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter((o) => o.length > 0);
   app.enableCors({
-    origin: ['http://localhost:5173', 'http://localhost:3000'], // Vite and CRA default ports
+    origin:
+      corsOrigins.length > 0
+        ? corsOrigins
+        : ['http://localhost:5173', 'http://localhost:3000'],
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization'],
