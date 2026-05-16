@@ -36,3 +36,15 @@ jobs:
 
       - name: Test
         run: npm test
+
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Builds the production image so Dockerfile / build-stage breakage
+      # is caught here. Runtime issues that only appear with a real DB
+      # (e.g. the entrypoint path) are covered by the parent repo's
+      # integration smoke workflow.
+      - name: Build Docker image
+        run: docker build -t rtj-backend:ci .
