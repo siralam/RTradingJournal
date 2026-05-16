@@ -39,6 +39,7 @@ export class PortfolioController {
       nav: serializeDecimal(metrics.nav),
       totalPnl: serializeDecimal(metrics.totalPnl),
       xirr: serializeDecimal(metrics.xirr),
+      projectedAnnualReturn: serializeDecimal(metrics.projectedAnnualReturn),
       marketExposure: serializeDecimal(metrics.marketExposure),
       cashBalance: serializeDecimal(metrics.cashBalance),
     };

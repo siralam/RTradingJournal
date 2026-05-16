@@ -386,30 +386,58 @@ export class PortfolioService {
       .plus(closedPnlInBase)
       .plus(profitCostAdjustment);
 
-    // Terminal cashflow: current NAV at "now", treated as if liquidated today
-    // (positive sign matches WITHDRAWAL convention). Skip when NAV is zero —
-    // a zero terminal flow doesn't change the root.
-    if (nav.gt(0)) xirrFlows.push({ amount: nav, date: new Date() });
-    const xirrRate = calculateXirr(xirrFlows);
-    let xirr: Decimal;
-    if (xirrRate) {
-      xirr = xirrRate.times(HUNDRED);
-    } else if (
-      nav.lte(0) &&
-      xirrFlows.length > 0 &&
-      xirrFlows.every((f) => f.amount.lt(0))
-    ) {
+    // Resolve the same undefined / total-loss fallbacks the XIRR series can
+    // hit, so `xirr` and `projectedAnnualReturn` always tell a consistent
+    // story regardless of which terminal date is used.
+    const resolveXirr = (flows: XirrCashflow[]): Decimal => {
+      const rate = calculateXirr(flows);
+      if (rate) return rate.times(HUNDRED);
       // Total-loss special case: NAV is zero/negative AND every external flow
       // is a deposit (no withdrawals returned any capital). Mathematically
       // XIRR = -100% (the rate where the discounted deposits sum to zero is
       // r → -1). The solver can't reach that asymptote, so surface it
       // explicitly rather than the misleading "0" fallback.
-      xirr = new Decimal(-100);
-    } else {
-      xirr = ZERO;
-    }
+      if (
+        nav.lte(0) &&
+        flows.length > 0 &&
+        flows.every((f) => f.amount.lt(0))
+      ) {
+        return new Decimal(-100);
+      }
+      return ZERO;
+    };
 
-    return { nav, totalPnl, xirr, marketExposure, cashBalance };
+    const now = new Date();
+    // Standard XIRR: current NAV treated as if liquidated today (positive sign
+    // matches WITHDRAWAL convention). Skip when NAV is zero — a zero terminal
+    // flow doesn't change the root.
+    const flowsToNow = nav.gt(0)
+      ? [...xirrFlows, { amount: nav, date: now }]
+      : xirrFlows;
+    const xirr = resolveXirr(flowsToNow);
+
+    // Projected annual return for the current calendar year: the same XIRR,
+    // but the current NAV is dated at this year's 31 Dec instead of today.
+    // Anchoring the terminal flow at year-end stretches the horizon to ~1 year
+    // (first deposit → 31 Dec), so a few months of gains read as a realistic
+    // "annual return on track for this year" rather than an inflated
+    // short-horizon annualisation. Mirrors the user's spreadsheet
+    // =XIRR(deposits ; NAV @ DATE(year,12,31)). The anchor always follows the
+    // current year, so it resets each 1 Jan.
+    const yearEnd = new Date(Date.UTC(now.getUTCFullYear(), 11, 31));
+    const flowsToYearEnd = nav.gt(0)
+      ? [...xirrFlows, { amount: nav, date: yearEnd }]
+      : xirrFlows;
+    const projectedAnnualReturn = resolveXirr(flowsToYearEnd);
+
+    return {
+      nav,
+      totalPnl,
+      xirr,
+      projectedAnnualReturn,
+      marketExposure,
+      cashBalance,
+    };
   }
 
   // ─── shared loader ──────────────────────────────────────────────────────────

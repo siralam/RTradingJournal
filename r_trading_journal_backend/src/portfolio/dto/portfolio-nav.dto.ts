@@ -29,6 +29,14 @@ export class PortfolioNavResponseDto {
   xirr: string;
 
   @ApiProperty({
+    description:
+      'Projected annual return for the current calendar year, as a percent. Same money-weighted XIRR as `xirr`, but the current NAV is dated at this year’s 31 Dec instead of today — i.e. =XIRR(deposits ; NAV @ DATE(year,12,31)). Anchoring at year-end stretches the horizon to ~1 year so a few months of gains read as a realistic annual rate rather than an inflated short-horizon annualisation; resets each 1 Jan. Shares xirr’s "0" / "-100" fallbacks.',
+    type: String,
+    example: '9.13',
+  })
+  projectedAnnualReturn: string;
+
+  @ApiProperty({
     description: 'Sum of open positions’ market value in base currency.',
     type: String,
     example: '95430.50',

@@ -616,6 +616,7 @@ describe('PortfolioService', () => {
       expect(m.marketExposure.toString()).toBe('0');
       expect(m.totalPnl.toString()).toBe('0');
       expect(m.xirr.toString()).toBe('0');
+      expect(m.projectedAnnualReturn.toString()).toBe('0');
     });
 
     it('cashBalance = Σ Balance × FX (multi-currency)', async () => {
@@ -728,6 +729,7 @@ describe('PortfolioService', () => {
 
       const m = await service.getPortfolioMetrics('portfolio-1');
       expect(m.xirr.toString()).toBe('0');
+      expect(m.projectedAnnualReturn.toString()).toBe('0');
     });
 
     it('XIRR ≈ 50% when NAV grew from 1000 → 1500 over one year', async () => {
@@ -763,6 +765,63 @@ describe('PortfolioService', () => {
       const m = await service.getPortfolioMetrics('portfolio-1');
       const expected = (Math.pow(1.1, 365 / 182) - 1) * 100;
       expect(parseFloat(m.xirr.toString())).toBeCloseTo(expected, 2);
+      // "now" is 2024-12-31, so the projected-annual-return terminal anchor
+      // (this year's 31 Dec) coincides with today → identical to xirr here.
+      expect(parseFloat(m.projectedAnnualReturn.toString())).toBeCloseTo(
+        expected,
+        2,
+      );
+      jest.useRealTimers();
+    });
+
+    it('projectedAnnualReturn dates terminal NAV at this year-end, deflating short-horizon XIRR', async () => {
+      // Mirrors the admin@admin.com case: ~9% earned in ~4.5 months.
+      // Terminal-today XIRR annualises that to ~27%; pinning the NAV at
+      // 2026-12-31 stretches the horizon to ~1 year so it reads as ~9%.
+      jest.useFakeTimers().setSystemTime(new Date('2026-05-16T00:00:00.000Z'));
+      mockPrisma.balance.findMany.mockResolvedValue([
+        makeBalance('USD', 3563766.63),
+      ]);
+      mockPrisma.cashflow.findMany.mockResolvedValue([
+        {
+          type: 'DEPOSIT',
+          currency: 'USD',
+          amount: D(3090000),
+          date: new Date('2025-12-31T00:00:00.000Z'),
+        },
+        {
+          type: 'DEPOSIT',
+          currency: 'USD',
+          amount: D(45000),
+          date: new Date('2026-01-31T00:00:00.000Z'),
+        },
+        {
+          type: 'DEPOSIT',
+          currency: 'USD',
+          amount: D(45000),
+          date: new Date('2026-02-28T00:00:00.000Z'),
+        },
+        {
+          type: 'DEPOSIT',
+          currency: 'USD',
+          amount: D(45000),
+          date: new Date('2026-03-31T00:00:00.000Z'),
+        },
+        {
+          type: 'DEPOSIT',
+          currency: 'USD',
+          amount: D(45000),
+          date: new Date('2026-04-30T00:00:00.000Z'),
+        },
+      ]);
+
+      const m = await service.getPortfolioMetrics('portfolio-1');
+      // Short-horizon (terminal = today) annualisation is the inflated number.
+      expect(parseFloat(m.xirr.toString())).toBeGreaterThan(25);
+      // Year-end-anchored projection ≈ the realised ~9%, well below xirr.
+      const p = parseFloat(m.projectedAnnualReturn.toString());
+      expect(p).toBeGreaterThan(8);
+      expect(p).toBeLessThan(10);
       jest.useRealTimers();
     });
 
@@ -881,6 +940,7 @@ describe('PortfolioService', () => {
       const m = await service.getPortfolioMetrics('portfolio-1');
       expect(m.nav.toString()).toBe('0');
       expect(m.xirr.toString()).toBe('-100');
+      expect(m.projectedAnnualReturn.toString()).toBe('-100');
       jest.useRealTimers();
     });
 
@@ -893,6 +953,7 @@ describe('PortfolioService', () => {
       const m = await service.getPortfolioMetrics('portfolio-1');
       expect(m.nav.toString()).toBe('0');
       expect(m.xirr.toString()).toBe('0');
+      expect(m.projectedAnnualReturn.toString()).toBe('0');
     });
 
     it('throws NotFoundException when the portfolio row does not exist (stale cache / deleted)', async () => {
