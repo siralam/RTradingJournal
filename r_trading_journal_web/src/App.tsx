@@ -210,6 +210,7 @@ const EMPTY_METRICS: PortfolioMetrics = {
   nav: ZERO,
   totalPnl: ZERO,
   xirr: ZERO,
+  projectedAnnualReturn: ZERO,
   marketExposure: ZERO,
   cashBalance: ZERO,
 };

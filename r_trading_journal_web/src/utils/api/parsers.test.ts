@@ -301,15 +301,17 @@ describe('parsePortfolioMetrics', () => {
     nav: '125430.50',
     totalPnl: '12345.67',
     xirr: '12.34',
+    projectedAnnualReturn: '9.13',
     marketExposure: '95430.50',
     cashBalance: '30000.00',
   };
 
-  it('inflates all five Decimal fields', () => {
+  it('inflates all six Decimal fields', () => {
     const m = parsePortfolioMetrics(baseWireMetrics);
     expect(m.nav.toFixed()).toBe('125430.5');
     expect(m.totalPnl.toFixed()).toBe('12345.67');
     expect(m.xirr.toFixed()).toBe('12.34');
+    expect(m.projectedAnnualReturn.toFixed()).toBe('9.13');
     expect(m.marketExposure.toFixed()).toBe('95430.5');
     expect(m.cashBalance.toFixed()).toBe('30000');
   });

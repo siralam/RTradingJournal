@@ -201,9 +201,9 @@ export function Dashboard({
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
             <CardTitle className="text-xs md:text-sm text-gray-600">
-              {t('dashboard.xirr')}
+              {t('dashboard.projectedAnnualReturn')}
             </CardTitle>
-            {metrics.xirr.gte(0) ? (
+            {metrics.projectedAnnualReturn.gte(0) ? (
               <TrendingUp className="w-3 h-3 md:w-4 md:h-4 text-green-600" />
             ) : (
               <TrendingDown className="w-3 h-3 md:w-4 md:h-4 text-red-600" />
@@ -211,12 +211,14 @@ export function Dashboard({
           </CardHeader>
           <CardContent>
             <div
-              className={`text-base md:text-2xl ${metrics.xirr.gte(0) ? 'text-green-600' : 'text-red-600'}`}
+              className={`text-base md:text-2xl ${metrics.projectedAnnualReturn.gte(0) ? 'text-green-600' : 'text-red-600'}`}
             >
-              {fxRatesMissing ? '--' : formatPercent(metrics.xirr)}
+              {fxRatesMissing
+                ? '--'
+                : formatPercent(metrics.projectedAnnualReturn)}
             </div>
             <p className="text-xs text-gray-500 mt-0.5 md:mt-1 hidden sm:block">
-              {t('dashboard.returnRate')}
+              {t('dashboard.projectedAnnualReturnHint')}
             </p>
           </CardContent>
         </Card>
