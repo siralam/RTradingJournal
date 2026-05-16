@@ -1,0 +1,71 @@
+name: Integration smoke
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Brings the full Docker Compose stack up exactly as it runs on the
+# Droplet and asserts the API and web both respond. This is the
+# automated form of the pre-deploy smoke check; it catches deploy-only
+# failures (prod build, migrate-on-start, nginx SPA serving, container
+# wiring) that the per-repo unit CI cannot see.
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      # Parent repo checked out with the default job token (always has
+      # access to itself); submodules are NOT fetched here.
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      # Fetch the private submodules at their pinned commits using a PAT
+      # scoped to just those two repos.
+      - name: Checkout submodules
+        run: |
+          git config --global url."https://x-access-token:${{ secrets.SUBMODULES_TOKEN }}@github.com/".insteadOf "https://github.com/"
+          git submodule update --init --recursive
+
+      - name: Write CI .env
+        run: |
+          cat > .env <<'EOF'
+          POSTGRES_USER=postgres
+          POSTGRES_PASSWORD=ci-smoke-pw
+          POSTGRES_DB=r_trading_journal
+          JWT_SECRET=ci-smoke-secret
+          JWT_EXPIRATION=7d
+          VITE_API_BASE=http://localhost:3001
+          CORS_ORIGINS=http://localhost
+          API_PORT=3001
+          SITE_ADDRESS=:80
+          FINNHUB_API_KEY=
+          COINGECKO_API_KEY=
+          EOF
+
+      - name: Build images
+        run: docker compose build
+
+      - name: Start stack
+        run: docker compose up -d
+
+      - name: Wait for API and web to respond
+        run: |
+          ok() { curl -fsS -o /dev/null "$1"; }
+          for i in $(seq 1 60); do
+            if ok http://localhost:3001/api && ok http://localhost/; then
+              echo "Stack healthy after ${i} attempts"
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "Stack did not become healthy in time"
+          exit 1
+
+      - name: Dump logs on failure
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Tear down
+        if: always()
+        run: docker compose down -v
