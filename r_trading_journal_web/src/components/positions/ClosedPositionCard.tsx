@@ -6,10 +6,7 @@ import { Card, CardContent } from '../ui/card';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Checkbox } from '../ui/checkbox';
-import {
-  formatPriceCompact,
-  toBaseCurrency,
-} from '../../utils/calculations';
+import { formatPriceCompact, toBaseCurrency } from '../../utils/calculations';
 import { TagDisplay } from '../TagDisplay';
 
 interface ClosedPositionCardProps {

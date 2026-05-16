@@ -206,6 +206,7 @@
     "exchangeAwaitingSymbol": "請於上方輸入代號並按 Tab 以查看可用的交易所",
     "searchingSymbol": "搜尋中...",
     "noMatchesFound": "找不到此代號，請檢查後重試。",
+    "unsupportedCurrencyOnly": "此代號僅在以尚未支援幣別計價的交易所掛牌。",
     "searchError": "代號查詢失敗，請稍後再試。",
     "selectExchangePlaceholder": "請選擇交易所",
     "selectExchangeRequired": "請選擇有效的代號與交易所",
@@ -265,7 +266,19 @@
     "records": "筆記錄",
     "unsavedChanges": "有未儲存的變更",
     "noTransactions": "沒有交易記錄",
-    "stopLossEditHint": "停損值可編輯，持倉大小與目前風險為衍生欄位。R = 淨值的 {{percentage}}%"
+    "stopLossEditHint": "停損值可編輯，持倉大小與目前風險為衍生欄位。R = 淨值的 {{percentage}}%",
+    "name": "名稱",
+    "positionColSub": "你要追蹤的標的",
+    "txColSub": "你如何開倉",
+    "txLockedTitle": "請先確認持倉",
+    "txLockedSubDefault": "先選擇資產類型，再輸入代號或選擇幣種。確認幣別後即可填寫首筆交易。",
+    "txLockedSubStock": "輸入代號並選擇交易所後，即可填寫首筆交易。",
+    "footerHint": "你之後可以在持倉詳情中新增更多交易。",
+    "chooseAssetTypeHint": "請先選擇資產類型。確認追蹤標的後，其餘欄位才會顯示。",
+    "showMoreExchanges": "顯示其他 {{count}} 個交易所",
+    "showFewerExchanges": "收起交易所列表",
+    "direction": "方向",
+    "transactionRemarksPlaceholder": "關於此交易的備註（選填）..."
   },
   "transactions": {
     "title": "交易紀錄",

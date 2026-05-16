@@ -11,10 +11,7 @@ import {
 } from '../ui/table';
 import { Checkbox } from '../ui/checkbox';
 import { Button } from '../ui/button';
-import {
-  formatPriceCompact,
-  toBaseCurrency,
-} from '../../utils/calculations';
+import { formatPriceCompact, toBaseCurrency } from '../../utils/calculations';
 import { TagDisplay } from '../TagDisplay';
 
 export type ClosedPositionSortBy =

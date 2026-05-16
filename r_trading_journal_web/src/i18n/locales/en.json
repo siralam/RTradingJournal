@@ -206,6 +206,7 @@
     "exchangeAwaitingSymbol": "Enter a symbol above and press Tab to see available exchanges",
     "searchingSymbol": "Searching...",
     "noMatchesFound": "No matching symbol found. Check the ticker and try again.",
+    "unsupportedCurrencyOnly": "This symbol is only listed on exchanges priced in a currency we don't support yet.",
     "searchError": "Symbol lookup failed. Please retry in a moment.",
     "selectExchangePlaceholder": "Select an exchange",
     "selectExchangeRequired": "Please choose a valid symbol and exchange",
@@ -266,7 +267,19 @@
     "unsavedChanges": "Unsaved changes",
     "noTransactions": "No transactions",
     "stopLossEditHint": "Stop loss values are editable. Position size & current risk are derived. R = {{percentage}}% of NAV",
-    "deletePosition": "Delete position"
+    "deletePosition": "Delete position",
+    "name": "Name",
+    "positionColSub": "What you're tracking",
+    "txColSub": "How you opened it",
+    "txLockedTitle": "Identify the position first",
+    "txLockedSubDefault": "Pick an asset type, then a symbol or coin. The transaction form unlocks once we know the currency.",
+    "txLockedSubStock": "Enter a symbol and choose an exchange to unlock the first transaction.",
+    "footerHint": "You can add more transactions later from the position detail.",
+    "chooseAssetTypeHint": "Choose an asset type to begin. The rest of the form reveals once we know what you're tracking.",
+    "showMoreExchanges": "Show {{count}} more exchange(s)",
+    "showFewerExchanges": "Show fewer exchanges",
+    "direction": "Direction",
+    "transactionRemarksPlaceholder": "Notes about this transaction (optional)..."
   },
   "transactions": {
     "title": "Transactions",
