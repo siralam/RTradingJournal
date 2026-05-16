@@ -85,7 +85,7 @@ r_trading_journal/          ← you are here (parent workspace)
 
 ### Key Environment Variables
 
-`DATABASE_URL`, `JWT_SECRET`, `JWT_EXPIRATION`, `PORT` (default 3001), `FINNHUB_API_KEY`, `COINGECKO_API_KEY` (optional), `REDIS_URL`
+`DATABASE_URL`, `JWT_SECRET`, `JWT_EXPIRATION`, `PORT` (default 3001), `FINNHUB_API_KEY`, `COINGECKO_API_KEY` (optional), `REDIS_URL`, `CORS_ORIGINS` (comma-separated allowed web origins; unset → local dev defaults `localhost:5173,localhost:3000`)
 
 ---
 
@@ -151,6 +151,7 @@ r_trading_journal/          ← you are here (parent workspace)
 
 - `TODO.md` contains the future-work roadmap. Read it when the user asks about TODOs, roadmap items, or when planning work that may complete or change a listed item.
 - `MARKET_DATA.md` contains provider routing, refresh intervals, cache TTLs, and FX-rate provider details. Read it before touching market data or FX-rate integration code.
+- `DEPLOY.md` is the deployment guide: the app ships as a Docker Compose stack (`caddy` reverse proxy → `web` nginx + `api`, with containerized `postgres` + `redis`) onto a single DigitalOcean Droplet. Each submodule has its own `Dockerfile`; the parent holds `docker-compose.yml`, `Caddyfile`, and `.env.example` (real `.env` is git-ignored, lives only on the Droplet). The `api` image runs `prisma migrate deploy` on start. Read it before touching containerization, the compose stack, or deploy flow.
 
 ---
 

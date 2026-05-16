@@ -1,0 +1,101 @@
+# Deployment — DigitalOcean Droplet + Docker Compose
+
+This is the single-VM deployment path: one Droplet runs the whole stack
+(`caddy`, `web`, `api`, `postgres`, `redis`) via `docker compose`. Postgres
+and Redis are containers; the `pgdata` volume is the only persistent state.
+
+## 1. Create the Droplet
+
+- Ubuntu LTS, smallest size that fits (2 GB RAM is comfortable for this stack).
+- Add your SSH key.
+- Install Docker Engine + the Compose plugin (Docker's official `get.docker.com`
+  script, or DigitalOcean's Docker Marketplace image).
+
+## 2. Get the code (with submodules)
+
+```sh
+git clone --recurse-submodules <parent-repo-url> r_trading_journal
+cd r_trading_journal
+```
+
+If you cloned without `--recurse-submodules`:
+
+```sh
+git submodule update --init --recursive
+```
+
+## 3. Create the `.env`
+
+```sh
+cp .env.example .env
+```
+
+Edit `.env`:
+
+- `POSTGRES_PASSWORD` — a strong password (this is the only DB credential).
+- `JWT_SECRET` — generate with `openssl rand -base64 48`.
+- **No domain yet (current state):** find the Droplet's public IP, then set
+  - `VITE_API_BASE=http://<droplet-ip>:3001`
+  - `CORS_ORIGINS=http://<droplet-ip>`
+  - `SITE_ADDRESS=:80`  (Caddy serves plain HTTP on the IP)
+- `FINNHUB_API_KEY` / `COINGECKO_API_KEY` — optional; market-data features
+  degrade gracefully if blank.
+
+`.env` is git-ignored — it never leaves the Droplet.
+
+## 4. First deploy
+
+```sh
+docker compose up -d --build
+```
+
+The `api` container runs `prisma migrate deploy` on start, so the schema is
+created automatically on a fresh `pgdata` volume. Check health:
+
+```sh
+docker compose ps
+docker compose logs -f api      # expect "Nest application successfully started"
+curl -so /dev/null -w '%{http_code}\n' http://localhost/        # web -> 200
+curl -so /dev/null -w '%{http_code}\n' http://localhost:3001/api # API  -> 200
+```
+
+Open `http://<droplet-ip>/` in a browser.
+
+## 5. Redeploy (new code)
+
+```sh
+git pull --recurse-submodules
+docker compose up -d --build
+```
+
+`VITE_API_BASE` is baked into the web bundle at build time, so changing it
+requires a `--build` (already implied above).
+
+## 6. Adding a domain later (HTTP → auto-HTTPS)
+
+The backend serves Swagger at `/api`, so web and API cannot share one
+hostname by path without colliding. The recommended upgrade once you own a
+domain:
+
+1. DNS: point `yourdomain.com` and `api.yourdomain.com` at the Droplet IP.
+2. Front the API with Caddy on the `api.` subdomain (add an
+   `api.yourdomain.com { reverse_proxy api:3001 }` block to `Caddyfile`;
+   drop the `api` host port publish if you no longer want it public).
+3. In `.env`:
+   - `SITE_ADDRESS=yourdomain.com`  (Caddy auto-provisions Let's Encrypt TLS)
+   - `VITE_API_BASE=https://api.yourdomain.com`
+   - `CORS_ORIGINS=https://yourdomain.com`
+4. `docker compose up -d --build`
+
+## 7. Backups (not automated — do this)
+
+The entire database lives in the `pgdata` volume. At minimum, take periodic
+DigitalOcean Droplet snapshots. Better, a scheduled logical dump:
+
+```sh
+docker compose exec -T postgres \
+  pg_dump -U postgres r_trading_journal | gzip > backup-$(date +%F).sql.gz
+```
+
+Wire that into a host `cron` job and copy the dumps off the Droplet (e.g. to
+DigitalOcean Spaces). Automating this is intentionally deferred — see `TODO.md`.

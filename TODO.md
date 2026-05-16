@@ -49,4 +49,5 @@ When an item is done, remove it from this file.
 
 ## P4
 
+- **Automated Postgres backups for the Droplet deployment**. The compose stack keeps all DB state in the `pgdata` volume; there is currently no automated backup. `DEPLOY.md` documents a manual `pg_dump | gzip` and recommends Droplet snapshots. When this matters, wire a host `cron` job running the dump and ship the artifacts off-Droplet (e.g. DigitalOcean Spaces) with a retention policy.
 - **Soft-cap on `GET /positions/open` payload size**. The endpoint is intentionally unpaginated (open lists are small in practice). At 100k-user scale, a power user with 1000+ open positions produces a multi-MB response and triggers an unbounded first-trade `findMany`. The downfall is acceptable at current scale (no user observed near 200 open positions). When it does become a problem, options: (a) hard-cap at e.g. 500 with a 413 response over that, (b) opt-in pagination via `?page=&pageSize=` while keeping the default unpaginated, (c) a distinct `/positions/open/summary` endpoint that returns ticker + qty + marketValue only.
