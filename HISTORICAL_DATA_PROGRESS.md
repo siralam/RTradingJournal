@@ -21,6 +21,13 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 4. After any submodule change, bump the parent-repo submodule pointer (project
    rule). Update the design doc + this tracker in the **same commit** as code.
 5. Update "Current Status" and the "Session Log" before ending each session.
+6. **Local dev DB must be the `timescale/timescaledb` image** (not bare
+   `postgres`). The `20260517000000_historical_data_schema` migration calls
+   `create_hypertable()`; `prisma migrate dev` replays every migration on a
+   Prisma-created **shadow database** on the same server, so a bare-`postgres`
+   local server fails the shadow replay and blocks authoring any new migration.
+   `prisma migrate deploy` (prod `api` boot) is unaffected — it runs against the
+   real Timescale container. Use the compose Postgres service for local dev.
 
 ## Current Status
 
@@ -89,6 +96,12 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 
 ### Phase 5 — Historical NAV sweep + endpoint
 - [ ] Single-pass sweep service in `portfolio/` (events + days × positions)
+- [ ] Validate index strategy against the **actual** sweep query: the Phase 1
+      composite PKs `(ticker|cryptoAssetId|quote, date)` serve single-key range
+      scans, but the sweep reads many keys for one date range. `EXPLAIN
+      (ANALYZE)` the real query on a seeded DB; add a `(date, key)`-ordered
+      index only if the plan shows it is needed (TimescaleDB already partitions
+      on `date`). Do not pre-add the index speculatively (review finding 2).
 - [ ] Redis cache per design **§6.5**: one per-day-keyed structure (365d
       default), period options are slices, longer custom range = wider single
       sweep
