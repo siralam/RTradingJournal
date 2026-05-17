@@ -7,4 +7,4 @@ echo "Running prisma migrate deploy..."
 npx prisma migrate deploy
 
 echo "Starting API..."
-exec node dist/src/main
+exec node dist/main

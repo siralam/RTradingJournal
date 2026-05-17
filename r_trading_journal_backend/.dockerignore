@@ -1,5 +1,8 @@
 node_modules
 dist
+# Stale incremental tsc cache would make the in-image build skip JS
+# emit — exclude so Docker builds are reproducible regardless of local state.
+*.tsbuildinfo
 .git
 .env
 .env.*
