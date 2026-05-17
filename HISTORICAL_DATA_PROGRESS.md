@@ -1,0 +1,129 @@
+# Historical Data — Progress Tracker
+
+Companion to `HISTORICAL_DATA_DESIGN.md`. This is a **multi-session** task. Each
+phase below is an independently commit-able (and where possible independently
+shippable) unit. Update this file at the end of every session: tick boxes, fill
+the session log, and note any decision changes (which must also be reflected in
+the design doc in the same commit).
+
+Legend: `[ ]` todo · `[~]` in progress · `[x]` done
+
+---
+
+## How to Resume (read first after a context compact)
+
+1. Read `HISTORICAL_DATA_DESIGN.md` in full — it is the complete, approved
+   design. **No open questions remain; do not re-open the design discussion.**
+2. Read this tracker's "Current Status" + "Phases". Start at the first `[ ]`
+   phase, top to bottom. Phases are ordered so each is independently commit-able.
+3. Production fact-table seeding procedure:
+   `r_trading_journal_backend/HISTORICAL_DATA_SEED.md` (referenced by Phases 0/7).
+4. After any submodule change, bump the parent-repo submodule pointer (project
+   rule). Update the design doc + this tracker in the **same commit** as code.
+5. Update "Current Status" and the "Session Log" before ending each session.
+
+## Current Status
+
+- **Phase in progress:** none (design approved, implementation not started)
+- **Next action:** Phase 0 — first concrete step: edit `docker-compose.yml` to
+  switch the Postgres service image to `timescale/timescaledb` (community /
+  Apache-2, matching the current Postgres major version), bring the stack up,
+  and verify `CREATE EXTENSION IF NOT EXISTS timescaledb;` succeeds.
+- **Blockers:** none (all design blockers resolved; decisions locked in design §2)
+
+---
+
+## Phases
+
+### Phase 0 — Infra: TimescaleDB
+- [ ] Swap Postgres service to `timescale/timescaledb` image in `docker-compose.yml`
+- [ ] Local stack comes up; `CREATE EXTENSION IF NOT EXISTS timescaledb` verified
+- [ ] `DEPLOY.md` updated with the image swap + hypertable migration note
+- **Commit:** `chore: switch Postgres to TimescaleDB image`
+
+### Phase 1 — Schema & migrations (no behaviour change)
+- [ ] Prisma models: `stock_price_history`, `crypto_price_history`,
+      `fx_rate_history`, `corporate_actions`, `backfill_state`
+- [ ] Migration adds raw-SQL `create_hypertable(...)` for the three time-series
+      tables (composite PKs include `date`)
+- [ ] `CryptoProviderMapping`: confirm no schema change (rows-only for new providers)
+- **Commit:** `feat(db): historical price/FX/corporate-action schema`
+
+### Phase 2 — Backfill workers (populate only; not yet consumed)
+- [ ] `backfill_state` queue + durable, idempotent, resumable worker scaffold
+- [ ] FX backfill: Frankfurter primary + Alpha Vantage fallback → `fx_rate_history`
+- [ ] Stock backfill: Yahoo chart → `stock_price_history` **and**
+      `corporate_actions` (splits from the same call)
+- [ ] Crypto backfill: CryptoCompare primary + Binance fallback →
+      `crypto_price_history`
+- [ ] Enqueue a `PENDING` row on new untracked ticker / crypto asset
+- [ ] Horizon `max(2000-01-01, provider earliest)`; mark `EXHAUSTED` correctly
+- **Commits (one per source is fine):**
+  `feat(backfill): worker scaffold + FX` ·
+  `feat(backfill): stock prices + splits` ·
+  `feat(backfill): crypto prices`
+
+### Phase 3 — Market-hours gating + scheduler split (independent load win)
+- [ ] Quote-currency → approximate market window helper (documented approximation)
+- [ ] Per-market live-refresh schedulers; skip ticks outside window
+- [ ] FX on its own scheduler; crypto unchanged 24/7
+- [ ] Backfill preferentially placed in off-hours window
+- [ ] `MARKET_DATA.md` updated (topology + approximation + worker)
+- **Commit:** `feat(market-data): market-hours gating and per-market schedulers`
+
+### Phase 4 — Split-aware replay
+- [ ] `pnl-calculator`: `SPLIT` handling (qty `*= r`, avgCost `/= r`, realised
+      P&L untouched); merge transactions + corporate actions by date
+- [ ] `position-hooks`: recompute consumes merged stream
+- [ ] New trigger: ingesting a `corporate_actions` row recomputes affected
+      open positions' denormalized columns
+- [ ] Unit tests: forward split, reverse split, split between two buys, archive
+      after split
+- **Commit:** `feat(portfolio): split-aware position replay`
+
+### Phase 5 — Historical NAV sweep + endpoint
+- [ ] Single-pass sweep service in `portfolio/` (events + days × positions)
+- [ ] Redis cache per design **§6.5**: one per-day-keyed structure (365d
+      default), period options are slices, longer custom range = wider single
+      sweep
+- [ ] Cache key = `userId` + mutation version + **fact version** (or short TTL —
+      pick per §6.5; precise fact version preferred). Invalidate + lazy single
+      recompute; **no incremental splice**
+- [ ] `GET /portfolio/nav/history?from=&to=` → `{ data: [{date,nav,pnl}] }`
+      (Decimal-as-string)
+- [ ] Tests: backdated transaction invalidates cache and yields a corrected
+      curve; in-progress backfill correcting an early day surfaces (fact version)
+- **Commit:** `feat(portfolio): historical NAV sweep endpoint`
+
+### Phase 6 — True calendar-YTD + frontend
+- [ ] `ytdReturn` on `GET /portfolio/nav` (NAV@1Jan inflow + terminal NAV@now,
+      reuse `calculateXirr`, `"0"`/`"-100"` fallbacks)
+- [ ] Equity-curve chart on dashboard (parse-on-ingress; `.toNumber()` only at
+      Recharts boundary)
+- [ ] Fix / re-label `projectedAnnualReturn` card per `TODO.md` note
+- [ ] i18n `en` + `zh-TW`; responsive / mobile
+- **Commits:**
+  `feat(portfolio): true calendar-YTD return` ·
+  `feat(web): equity curve + YTD card`
+
+### Phase 7 — Docs & cleanup
+- [ ] `CLAUDE.md`: modules, env vars (Alpha Vantage / optional CryptoCompare
+      keys), TimescaleDB, new entities, accepted approximations (§9)
+- [ ] `MARKET_DATA.md`: scheduler topology, market-hours approximation, backfill
+      worker, new providers
+- [ ] `DEPLOY.md`: TimescaleDB image swap + hypertable migration + pointer to
+      `r_trading_journal_backend/HISTORICAL_DATA_SEED.md`
+- [ ] Confirm `HISTORICAL_DATA_SEED.md` `--table` list matches final schema names
+- [ ] `TODO.md`: remove the two completed items (+ SPY-YTD sub-note if shipped)
+- [ ] Verify all §9 limitations are documented where the code lives
+- [ ] Submodule pointer bump in the parent repo
+- **Commit:** `docs: finalise historical-data feature notes`
+
+---
+
+## Session Log
+
+| Date | Session summary | Phase touched |
+|---|---|---|
+| 2026-05-17 | Design discussion completed; design doc + this tracker created. No code written. | — |
+| 2026-05-17 | Clarifications folded in: prod seeding = fact-table dump (decision 8 + new `backend/HISTORICAL_DATA_SEED.md`); cache §6.5 (per-day structure, slices, fact-version invalidation, no incremental splice); §9.8 backfill-window eventual consistency. Docs made resume-safe for post-compact. No code written. | — |
