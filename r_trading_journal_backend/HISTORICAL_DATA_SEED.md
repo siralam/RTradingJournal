@@ -97,3 +97,9 @@ pick up only genuinely missing keys and continue forward fills normally.
   dump with the **prod** server's `pg_dump` version (or use `-Fp` plain SQL).
 - Final table/column names must match the Prisma schema produced in Phase 1;
   update the `--table` list here if they change (same-commit rule).
+- The `20260517000000_historical_data_schema` migration runs `CREATE EXTENSION`
+  + `create_hypertable()`. On an empty table in TimescaleDB 2.17.2 this is
+  transaction-safe, so a clean `prisma migrate deploy` on first `api` boot is
+  fine. If that migration ever fails part-way (e.g. extension missing because
+  the Postgres image is wrong), the fix is to correct the image and re-run on a
+  fresh `pgdata` volume — do not hand-patch a half-applied schema.
