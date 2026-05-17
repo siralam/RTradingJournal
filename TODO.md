@@ -13,7 +13,7 @@ When an item is done, remove it from this file.
 
 ## P1
 
-- **Fix the failing `getClosedPositions` unit test (`prisma.portfolio.findUniqueOrThrow is not a function`)**. `portfolio.service.spec.ts` test "queries with the closed-list filter and chosen sort" (around line 491) fails because the Prisma mock in that spec does not define `portfolio.findUniqueOrThrow`, while `getClosedPositions` calls it on the `sortBy === 'realisedPnl'` path. Confirmed **pre-existing and unrelated** to the periodReturn work (reproduced with those changes git-stashed). First investigate **when and why** it started failing — `git log -p`/`git bisect` on `portfolio.service.ts` and `portfolio.service.spec.ts` to find the commit that introduced the `findUniqueOrThrow` call (or removed the mock), and confirm whether production code is correct and only the test mock is stale (most likely) or there is a real defect. Then add `findUniqueOrThrow` to the mock (returning a `{ currency }` row) and assert the realised-PnL sort path. P1 because a red test suite masks future regressions.
+(none currently)
 
 ## P2
 
