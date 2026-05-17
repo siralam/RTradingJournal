@@ -24,11 +24,11 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 
 ## Current Status
 
-- **Phase in progress:** Phase 1 (Phase 0 done)
-- **Next action:** Phase 1 — add Prisma models `stock_price_history`,
-  `crypto_price_history`, `fx_rate_history`, `corporate_actions`,
-  `backfill_state`; migration adds raw-SQL `create_hypertable(...)` for the
-  three time-series tables (composite PKs include `date`). See design §3.1.
+- **Phase in progress:** Phase 2 (Phases 0–1 done)
+- **Next action:** Phase 2 — backfill worker scaffold + `backfill_state` queue,
+  then FX (Frankfurter + Alpha Vantage), stock (Yahoo chart → prices + splits),
+  crypto (CryptoCompare + Binance) backfill into the Phase 1 tables. Not yet
+  consumed by any read path. See design §4.
 - **Blockers:** none (all design blockers resolved; decisions locked in design §2)
 
 ---
@@ -44,11 +44,15 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 - **Commit:** `chore: switch Postgres to TimescaleDB image`
 
 ### Phase 1 — Schema & migrations (no behaviour change)
-- [ ] Prisma models: `stock_price_history`, `crypto_price_history`,
+- [x] Prisma models: `stock_price_history`, `crypto_price_history`,
       `fx_rate_history`, `corporate_actions`, `backfill_state`
-- [ ] Migration adds raw-SQL `create_hypertable(...)` for the three time-series
-      tables (composite PKs include `date`)
-- [ ] `CryptoProviderMapping`: confirm no schema change (rows-only for new providers)
+- [x] Migration adds raw-SQL `create_hypertable(...)` for the three time-series
+      tables (composite PKs include `date`); migration also runs
+      `CREATE EXTENSION IF NOT EXISTS timescaledb`. Verified end-to-end:
+      `prisma migrate deploy` on a fresh TimescaleDB applies clean, all three
+      hypertables register, `prisma migrate status` = up to date
+- [x] `CryptoProviderMapping`: confirmed no schema change (design §3.4 —
+      rows-only for `cryptocompare` / `binance` providers)
 - **Commit:** `feat(db): historical price/FX/corporate-action schema`
 
 ### Phase 2 — Backfill workers (populate only; not yet consumed)
@@ -130,3 +134,4 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 | 2026-05-17 | Design discussion completed; design doc + this tracker created. No code written. | — |
 | 2026-05-17 | Clarifications folded in: prod seeding = fact-table dump (decision 8 + new `backend/HISTORICAL_DATA_SEED.md`); cache §6.5 (per-day structure, slices, fact-version invalidation, no incremental splice); §9.8 backfill-window eventual consistency. Docs made resume-safe for post-compact. No code written. | — |
 | 2026-05-17 | Phase 0 done: `docker-compose.yml` Postgres → `timescale/timescaledb:2.17.2-pg16`; verified extension loads (TimescaleDB 2.17.2 / PG 16.6); `DEPLOY.md` image-swap + hypertable note added. Root-only change (no submodule touched). | Phase 0 |
+| 2026-05-17 | Phase 1 done: 5 Prisma models + 3 enums added; migration `20260517000000_historical_data_schema` creates the extension, tables, indexes, and 3 hypertables. Validated against fresh TimescaleDB (migrate deploy clean, hypertables registered, status up to date). Lint/format/build green. Backend submodule commit + root pointer bump. | Phase 1 |
