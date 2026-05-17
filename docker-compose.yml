@@ -8,9 +8,16 @@
 # proxied + TLS-terminated by Caddy — see DEPLOY.md.
 
 services:
+  # Memory limits are conservative starting points for a small (~2 GB)
+  # Droplet; tune against `docker stats` under real load. `docker compose
+  # up` (non-swarm) honors deploy.resources.limits.memory.
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 512M
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
@@ -26,6 +33,10 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 256M
     volumes:
       - redisdata:/data
     healthcheck:
@@ -38,6 +49,10 @@ services:
     build:
       context: ./r_trading_journal_backend
     restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 768M
     depends_on:
       postgres:
         condition: service_healthy
@@ -61,12 +76,21 @@ services:
       args:
         VITE_API_BASE: ${VITE_API_BASE:?set VITE_API_BASE in .env}
     restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 64M
     depends_on:
-      - api
+      api:
+        condition: service_healthy
 
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 64M
     depends_on:
       - web
     environment:

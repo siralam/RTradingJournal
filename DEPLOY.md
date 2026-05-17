@@ -32,8 +32,12 @@ cp .env.example .env
 
 Edit `.env`:
 
-- `POSTGRES_PASSWORD` — a strong password (this is the only DB credential).
-- `JWT_SECRET` — generate with `openssl rand -base64 48`.
+- `POSTGRES_PASSWORD` — the only DB credential. It is embedded in
+  `DATABASE_URL`, so it **must be URL-safe** (no `@ : / # ? + =`).
+  Generate with `openssl rand -hex 32` — do **not** use `base64`, whose
+  output contains `/` and `+` and will corrupt the connection string.
+- `JWT_SECRET` — generate with `openssl rand -base64 48` (not embedded
+  in a URL, so base64 is fine here).
 - **No domain yet (current state):** find the Droplet's public IP, then set
   - `VITE_API_BASE=http://<droplet-ip>:3001`
   - `CORS_ORIGINS=http://<droplet-ip>`
