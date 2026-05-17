@@ -11,12 +11,14 @@ const mockPrisma = {
   portfolio: {
     findFirst: jest.fn(),
     findUnique: jest.fn(),
+    findUniqueOrThrow: jest.fn(),
   },
   position: {
     findMany: jest.fn(),
     count: jest.fn(),
     groupBy: jest.fn(),
   },
+  $queryRaw: jest.fn(),
   balance: {
     findMany: jest.fn(),
   },
@@ -91,6 +93,8 @@ describe('PortfolioService', () => {
     jest.clearAllMocks();
     // Default: empty portfolio. Each test overrides as needed.
     mockPrisma.portfolio.findUnique.mockResolvedValue(makePortfolio());
+    mockPrisma.portfolio.findUniqueOrThrow.mockResolvedValue(makePortfolio());
+    mockPrisma.$queryRaw.mockResolvedValue([]);
     mockPrisma.position.findMany.mockResolvedValue([]);
     mockPrisma.balance.findMany.mockResolvedValue([]);
     mockPrisma.transaction.findMany.mockResolvedValue([]);
@@ -484,11 +488,23 @@ describe('PortfolioService', () => {
   // ─── getClosedPositions ────────────────────────────────────────────────────
 
   describe('getClosedPositions', () => {
-    it('queries with the closed-list filter and chosen sort', async () => {
-      mockPrisma.position.count.mockResolvedValue(0);
-      mockPrisma.position.findMany.mockResolvedValue([]);
+    it('sorts realisedPnl via the FxRate raw-query path in base currency', async () => {
+      // realisedPnl bypasses the Prisma orderBy path: it resolves the
+      // portfolio's base currency, runs a $queryRaw JOIN against FxRate to
+      // order by base-currency P&L, then re-fetches typed rows by id.
+      mockPrisma.portfolio.findUniqueOrThrow.mockResolvedValue(
+        makePortfolio({ currency: 'usd' }),
+      );
+      mockPrisma.$queryRaw.mockResolvedValue([
+        { id: 'b', total_count: BigInt(30) },
+        { id: 'a', total_count: BigInt(30) },
+      ]);
+      mockPrisma.position.findMany.mockResolvedValue([
+        makePositionRow({ id: 'a', currentQuantity: D(0) }),
+        makePositionRow({ id: 'b', currentQuantity: D(0) }),
+      ]);
 
-      await service.getClosedPositions(
+      const result = await service.getClosedPositions(
         'portfolio-1',
         'realisedPnl',
         'desc',
@@ -496,31 +512,52 @@ describe('PortfolioService', () => {
         25,
       );
 
-      const where = (
-        mockPrisma.position.count.mock.calls as [
-          { where: Record<string, unknown> },
-        ][]
-      )[0][0].where;
-      expect(where).toMatchObject({
-        portfolioId: 'portfolio-1',
-        deletedAt: null,
-        currentQuantity: 0,
-        lastTransactionDate: { not: null },
+      // base currency resolved from the portfolio row
+      expect(mockPrisma.portfolio.findUniqueOrThrow).toHaveBeenCalledWith({
+        where: { id: 'portfolio-1' },
+        select: { currency: true },
       });
+      // raw query drove ordering; the Prisma count/orderBy path is skipped
+      expect(mockPrisma.$queryRaw).toHaveBeenCalled();
+      expect(mockPrisma.position.count).not.toHaveBeenCalled();
 
+      // typed rows re-fetched only for the page ids, in raw-query order
       const findManyArgs = (
         mockPrisma.position.findMany.mock.calls as [
-          {
-            where: Record<string, unknown>;
-            orderBy: Record<string, string>;
-            skip: number;
-            take: number;
-          },
+          { where: { id: { in: string[] } } },
         ][]
       )[0][0];
-      expect(findManyArgs.orderBy).toEqual({ realisedPnl: 'desc' });
-      expect(findManyArgs.skip).toBe(25); // (page=2 - 1) × pageSize=25
-      expect(findManyArgs.take).toBe(25);
+      expect(findManyArgs.where).toEqual({ id: { in: ['b', 'a'] } });
+      expect(result.positions.map((p) => p.id)).toEqual(['b', 'a']);
+
+      // pagination derived from the window COUNT(*) total_count
+      expect(result.pagination).toEqual({
+        page: 2,
+        pageSize: 25,
+        totalItems: 30,
+        totalPages: 2,
+      });
+    });
+
+    it('returns empty results when the realisedPnl raw query finds no rows', async () => {
+      mockPrisma.$queryRaw.mockResolvedValue([]);
+
+      const result = await service.getClosedPositions(
+        'portfolio-1',
+        'realisedPnl',
+        'desc',
+        1,
+        25,
+      );
+
+      expect(mockPrisma.position.findMany).not.toHaveBeenCalled();
+      expect(result.positions).toEqual([]);
+      expect(result.pagination).toEqual({
+        page: 1,
+        pageSize: 25,
+        totalItems: 0,
+        totalPages: 1,
+      });
     });
 
     it('applies case-insensitive search before counting and pagination', async () => {
