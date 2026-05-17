@@ -24,11 +24,11 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 
 ## Current Status
 
-- **Phase in progress:** none (design approved, implementation not started)
-- **Next action:** Phase 0 — first concrete step: edit `docker-compose.yml` to
-  switch the Postgres service image to `timescale/timescaledb` (community /
-  Apache-2, matching the current Postgres major version), bring the stack up,
-  and verify `CREATE EXTENSION IF NOT EXISTS timescaledb;` succeeds.
+- **Phase in progress:** Phase 1 (Phase 0 done)
+- **Next action:** Phase 1 — add Prisma models `stock_price_history`,
+  `crypto_price_history`, `fx_rate_history`, `corporate_actions`,
+  `backfill_state`; migration adds raw-SQL `create_hypertable(...)` for the
+  three time-series tables (composite PKs include `date`). See design §3.1.
 - **Blockers:** none (all design blockers resolved; decisions locked in design §2)
 
 ---
@@ -36,9 +36,11 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 ## Phases
 
 ### Phase 0 — Infra: TimescaleDB
-- [ ] Swap Postgres service to `timescale/timescaledb` image in `docker-compose.yml`
-- [ ] Local stack comes up; `CREATE EXTENSION IF NOT EXISTS timescaledb` verified
-- [ ] `DEPLOY.md` updated with the image swap + hypertable migration note
+- [x] Swap Postgres service to `timescale/timescaledb` image in `docker-compose.yml`
+      (`timescale/timescaledb:2.17.2-pg16`, pinned, Alpine, community/Apache-2)
+- [x] Local stack comes up; `CREATE EXTENSION IF NOT EXISTS timescaledb` verified
+      (TimescaleDB 2.17.2 on Postgres 16.6)
+- [x] `DEPLOY.md` updated with the image swap + hypertable migration note
 - **Commit:** `chore: switch Postgres to TimescaleDB image`
 
 ### Phase 1 — Schema & migrations (no behaviour change)
@@ -127,3 +129,4 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 |---|---|---|
 | 2026-05-17 | Design discussion completed; design doc + this tracker created. No code written. | — |
 | 2026-05-17 | Clarifications folded in: prod seeding = fact-table dump (decision 8 + new `backend/HISTORICAL_DATA_SEED.md`); cache §6.5 (per-day structure, slices, fact-version invalidation, no incremental splice); §9.8 backfill-window eventual consistency. Docs made resume-safe for post-compact. No code written. | — |
+| 2026-05-17 | Phase 0 done: `docker-compose.yml` Postgres → `timescale/timescaledb:2.17.2-pg16`; verified extension loads (TimescaleDB 2.17.2 / PG 16.6); `DEPLOY.md` image-swap + hypertable note added. Root-only change (no submodule touched). | Phase 0 |

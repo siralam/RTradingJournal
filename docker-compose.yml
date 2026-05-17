@@ -12,7 +12,10 @@ services:
   # Droplet; tune against `docker stats` under real load. `docker compose
   # up` (non-swarm) honors deploy.resources.limits.memory.
   postgres:
-    image: postgres:16-alpine
+    # TimescaleDB extension on Postgres 16 (community/Apache-2 image, Alpine).
+    # Hypertables for the historical price/FX tables are created by a raw-SQL
+    # step in the Prisma migration (see HISTORICAL_DATA_DESIGN.md §3.1).
+    image: timescale/timescaledb:2.17.2-pg16
     restart: unless-stopped
     deploy:
       resources:

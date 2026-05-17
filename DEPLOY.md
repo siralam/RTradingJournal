@@ -54,7 +54,13 @@ docker compose up -d --build
 ```
 
 The `api` container runs `prisma migrate deploy` on start, so the schema is
-created automatically on a fresh `pgdata` volume. Check health:
+created automatically on a fresh `pgdata` volume. The migration also creates
+the TimescaleDB extension and converts the historical price/FX tables into
+hypertables via a raw-SQL step, so the Postgres service must run the
+`timescale/timescaledb` image (already set in `docker-compose.yml`) — a plain
+`postgres` image will fail the migration. Restoring a backup of those
+hypertables requires the TimescaleDB pre/post-restore bracketing; see
+`r_trading_journal_backend/HISTORICAL_DATA_SEED.md`. Check health:
 
 ```sh
 docker compose ps
