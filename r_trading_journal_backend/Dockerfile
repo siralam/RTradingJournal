@@ -25,14 +25,27 @@ RUN apt-get update && apt-get install -y --no-install-recommends openssl \
 ENV NODE_ENV=production
 WORKDIR /app
 
-# Copy resolved node_modules (incl. the Prisma CLI used by the entrypoint
-# for `migrate deploy`) from the build stage to avoid a second install.
-COPY --from=builder /app/node_modules ./node_modules
+# Install production-only deps (no Nest CLI / jest / eslint / tsc). The
+# `prisma` CLI used by the entrypoint for `migrate deploy` is a runtime
+# dependency in package.json, so it survives --omit=dev. The generated
+# client is rebuilt here because `prisma generate` writes into
+# node_modules, which we did not copy from the builder.
+COPY package.json package-lock.json ./
+COPY prisma ./prisma
+RUN npm ci --omit=dev \
+    && npx prisma generate \
+    && npm cache clean --force
+
 COPY --from=builder /app/dist ./dist
-COPY --from=builder /app/prisma ./prisma
-COPY package.json ./
 COPY docker-entrypoint.sh ./
 RUN chmod +x docker-entrypoint.sh
 
 EXPOSE 3001
+
+# Liveness probe hits the public, unauthenticated root route (works in
+# production where Swagger /api is disabled). node:slim has no curl, so
+# use Node's global fetch.
+HEALTHCHECK --interval=15s --timeout=5s --start-period=40s --retries=5 \
+  CMD node -e "fetch('http://localhost:3001/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+
 ENTRYPOINT ["./docker-entrypoint.sh"]

@@ -16,10 +16,18 @@ async function bootstrap() {
   // Enable CORS for frontend. Origins are env-driven so the deployed
   // instance can allow its public domain without a code change; falls
   // back to local dev ports when CORS_ORIGINS is unset.
+  const isProduction = process.env.NODE_ENV === 'production';
   const corsOrigins = (process.env.CORS_ORIGINS ?? '')
     .split(',')
     .map((o) => o.trim())
     .filter((o) => o.length > 0);
+  if (corsOrigins.length === 0 && isProduction) {
+    console.warn(
+      '[CORS] CORS_ORIGINS is unset in production — falling back to ' +
+        'localhost dev origins. Browser requests from the real web ' +
+        'origin will be blocked. Set CORS_ORIGINS in .env.',
+    );
+  }
   app.enableCors({
     origin:
       corsOrigins.length > 0
@@ -65,12 +73,17 @@ async function bootstrap() {
     .addTag('transactions', 'Transaction management endpoints')
     .build();
 
-  const document = SwaggerModule.createDocument(app, config);
-  SwaggerModule.setup('api', app, document, {
-    swaggerOptions: {
-      persistAuthorization: true,
-    },
-  });
+  // Do not expose the full API surface publicly in production. The API
+  // port is reachable from the internet on the Droplet, so Swagger is
+  // dev/staging only.
+  if (!isProduction) {
+    const document = SwaggerModule.createDocument(app, config);
+    SwaggerModule.setup('api', app, document, {
+      swaggerOptions: {
+        persistAuthorization: true,
+      },
+    });
+  }
 
   const port = Number(process.env.PORT) || 3000;
   await app.listen({
