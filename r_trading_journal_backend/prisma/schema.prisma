@@ -334,3 +334,82 @@ model RecurringFXConversion {
   @@index([portfolioId])
   @@map("recurring_fx_conversions")
 }
+
+// --- Historical data (see ../../HISTORICAL_DATA_DESIGN.md §3) ---
+//
+// The three *_history tables are TimescaleDB hypertables: the migration runs a
+// raw-SQL `create_hypertable(..., 'date')` after table creation. Hypertables
+// require the partitioning column (`date`) in the primary key, hence the
+// composite PKs below. These tables hold user-independent market facts only.
+
+enum CorporateActionType {
+  SPLIT // forward and reverse; reverse split = ratio < 1
+}
+
+enum BackfillAssetClass {
+  STOCK
+  CRYPTO
+  FX
+}
+
+enum BackfillStatus {
+  PENDING
+  IN_PROGRESS
+  DONE
+  EXHAUSTED
+}
+
+model StockPriceHistory {
+  ticker   String // symbol incl. exchange suffix, e.g. AAPL, 2828.HK
+  date     DateTime @db.Date
+  close    Decimal // raw (unadjusted) close, in `currency`
+  currency String // quote currency of the instrument
+
+  @@id([ticker, date])
+  @@map("stock_price_history")
+}
+
+model CryptoPriceHistory {
+  cryptoAssetId String
+  date          DateTime @db.Date
+  priceUsd      Decimal // consolidated USD price
+
+  @@id([cryptoAssetId, date])
+  @@map("crypto_price_history")
+}
+
+model FxRateHistory {
+  quote String // currency code; row means 1 USD = `rate` quote
+  date  DateTime @db.Date
+  rate  Decimal
+
+  @@id([quote, date])
+  @@map("fx_rate_history")
+}
+
+model CorporateAction {
+  id     String              @id @default(uuid())
+  ticker String
+  exDate DateTime            @db.Date // adjustment applies from this date forward
+  type   CorporateActionType
+  ratio  Decimal // numerator / denominator from provider
+  source String // e.g. yahoo
+
+  @@unique([ticker, exDate, type])
+  @@index([ticker])
+  @@map("corporate_actions")
+}
+
+model BackfillState {
+  assetClass     BackfillAssetClass
+  key            String // ticker / cryptoAssetId / quote-currency
+  earliestFilled DateTime?          @db.Date
+  latestFilled   DateTime?          @db.Date
+  status         BackfillStatus     @default(PENDING)
+  lastError      String?
+  updatedAt      DateTime           @updatedAt
+
+  @@id([assetClass, key])
+  @@index([status])
+  @@map("backfill_state")
+}
