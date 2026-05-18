@@ -1,0 +1,494 @@
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service';
+import { RedisService } from '../redis/redis.service';
+import { serializeDecimal } from '../common/decimal';
+import { Decimal } from './calculators/decimal';
+import {
+  NavHistoryPoint,
+  SweepEvent,
+  SweepPositionMeta,
+  sweepNavSeries,
+} from './calculators/nav-sweep';
+import {
+  transactionCashEffect,
+  fxConversionEffects,
+} from './write-hooks/cash-effect';
+
+const CACHE_TTL_SECONDS = 6 * 60 * 60; // bound for abandoned keys; versions guarantee correctness
+// ~100y guard: only rejects clearly-pathological ranges (a malformed/abuse
+// request), not a legitimate long history. A real user with 20y of trades +
+// 20y of pre-history is well within this; raise it if that ever changes.
+const MAX_RANGE_DAYS = 100 * 366;
+const DEFAULT_WINDOW_DAYS = 365;
+
+type SerializedPoint = { date: string; nav: string; pnl: string };
+
+/**
+ * Last-known-on/before-day resolver over a sparse daily series. Markets are
+ * closed on weekends/holidays and backfill fills gaps over time, so a lookup
+ * for day D must return the most recent value with day ≤ D (carry-forward).
+ */
+function buildResolver(
+  rows: { key: string; day: string; value: Decimal }[],
+): (key: string, day: string) => Decimal | null {
+  const byKey = new Map<string, { day: string; value: Decimal }[]>();
+  for (const r of rows) {
+    const list = byKey.get(r.key) ?? [];
+    list.push({ day: r.day, value: r.value });
+    byKey.set(r.key, list);
+  }
+  for (const list of byKey.values())
+    list.sort((a, b) => (a.day < b.day ? -1 : 1));
+  return (key, day) => {
+    const list = byKey.get(key);
+    if (!list || list.length === 0) return null;
+    let lo = 0;
+    let hi = list.length - 1;
+    let ans: Decimal | null = null;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (list[mid].day <= day) {
+        ans = list[mid].value;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    return ans;
+  };
+}
+
+const isoDay = (d: Date): string => d.toISOString().slice(0, 10);
+
+/**
+ * Strictly parse a `YYYY-MM-DD` query param. Rejects not only bad shape but
+ * also well-formed-but-invalid calendar dates (e.g. `2026-02-31`,
+ * `2026-13-01`) — those would otherwise slip past a regex and later make
+ * `new Date(...).toISOString()` throw a RangeError (a 500 instead of a 400).
+ */
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+function parseDay(value: string, label: 'from' | 'to'): string {
+  if (!DAY_RE.test(value)) {
+    throw new BadRequestException(`\`${label}\` must be YYYY-MM-DD`);
+  }
+  const d = new Date(`${value}T00:00:00.000Z`);
+  if (Number.isNaN(d.getTime()) || isoDay(d) !== value) {
+    throw new BadRequestException(`\`${label}\` is not a valid calendar date`);
+  }
+  return value;
+}
+
+/**
+ * Historical NAV sweep + endpoint backing (design §6.3 / §6.5).
+ *
+ * One single-pass sweep per request (cold path, O(events + days × positions)).
+ * The result is cached in Redis under a key embedding a precise mutation
+ * version and a precise fact version (user's locked decision). Any qualifying
+ * change shifts the key, so the next fetch is an automatic miss → one fresh
+ * single-pass recompute. No explicit invalidate, no incremental splice
+ * (§6.5): the sweep is path-dependent, a full recompute reproduces identical
+ * untouched points anyway.
+ *
+ *  - Mutation version: max(updatedAt)+count over the portfolio's
+ *    Transaction / Cashflow / FXConversion / Position (the `@updatedAt`
+ *    columns added in 20260518…_add_updatedat… make every create/edit/
+ *    soft-delete bump it with zero write-path code).
+ *  - Fact version: max(updatedAt)+count over the backfill_state rows for the
+ *    user's price/FX keys, plus the corporate_actions count for the user's
+ *    stock tickers — so a late split or a backfilled-earlier day correctly
+ *    changes past NAV (design §6.5 / §9.8).
+ */
+@Injectable()
+export class NavHistoryService {
+  private readonly logger = new Logger(NavHistoryService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly redis: RedisService,
+  ) {}
+
+  /**
+   * Resolve and validate the `[from, to]` window. Defaults: `to` = today
+   * (UTC), `from` = 365 days back. Both inclusive, `YYYY-MM-DD`.
+   */
+  resolveRange(
+    from?: string,
+    to?: string,
+  ): { fromDate: string; toDate: string } {
+    const today = isoDay(new Date());
+    const toDate = parseDay(to ?? today, 'to');
+    // A future `to` is meaningless for a *historical* curve (and would only
+    // produce gapped days). Reject rather than silently clamp.
+    if (toDate > today) {
+      throw new BadRequestException('`to` cannot be in the future');
+    }
+    let fromDate: string;
+    if (from) {
+      fromDate = parseDay(from, 'from');
+    } else {
+      const d = new Date(`${toDate}T00:00:00.000Z`);
+      d.setUTCDate(d.getUTCDate() - (DEFAULT_WINDOW_DAYS - 1));
+      fromDate = isoDay(d);
+    }
+    if (fromDate > toDate) {
+      throw new BadRequestException('`from` must be on or before `to`');
+    }
+    const spanDays =
+      (Date.parse(`${toDate}T00:00:00Z`) -
+        Date.parse(`${fromDate}T00:00:00Z`)) /
+      86_400_000;
+    if (spanDays > MAX_RANGE_DAYS) {
+      throw new BadRequestException(
+        `Requested range too large (max ${MAX_RANGE_DAYS} days)`,
+      );
+    }
+    return { fromDate, toDate };
+  }
+
+  async getNavHistory(
+    portfolioId: string,
+    fromDate: string,
+    toDate: string,
+  ): Promise<SerializedPoint[]> {
+    const [mv, fvKeys] = await Promise.all([
+      this.mutationVersion(portfolioId),
+      this.collectFactKeys(portfolioId),
+    ]);
+    const fv = await this.factVersion(fvKeys);
+
+    const cacheKey = `navhist:${portfolioId}:${fromDate}:${toDate}:${mv}:${fv}`;
+    const cached = await this.redis.get(cacheKey);
+    if (cached) {
+      try {
+        return JSON.parse(cached) as SerializedPoint[];
+      } catch {
+        this.logger.warn(
+          `Corrupt nav-history cache for ${cacheKey}; recomputing`,
+        );
+      }
+    }
+
+    const points = await this.computeSeries(portfolioId, fromDate, toDate);
+    const serialized: SerializedPoint[] = points.map((p) => ({
+      date: p.date,
+      nav: serializeDecimal(p.nav),
+      pnl: serializeDecimal(p.pnl),
+    }));
+    await this.redis.set(
+      cacheKey,
+      JSON.stringify(serialized),
+      CACHE_TTL_SECONDS,
+    );
+    return serialized;
+  }
+
+  // ─── version components ─────────────────────────────────────────────────
+
+  private async mutationVersion(portfolioId: string): Promise<string> {
+    // No deletedAt filter: a soft-delete is a Prisma update, so it bumps
+    // updatedAt — and we *want* a delete to shift the version.
+    const where = { portfolioId };
+    const [tx, cf, fx, pos] = await Promise.all([
+      this.prisma.transaction.aggregate({
+        where,
+        _max: { updatedAt: true },
+        _count: true,
+      }),
+      this.prisma.cashflow.aggregate({
+        where,
+        _max: { updatedAt: true },
+        _count: true,
+      }),
+      this.prisma.fXConversion.aggregate({
+        where,
+        _max: { updatedAt: true },
+        _count: true,
+      }),
+      this.prisma.position.aggregate({
+        where,
+        _max: { updatedAt: true },
+        _count: true,
+      }),
+    ]);
+    const stamp = (agg: {
+      _max: { updatedAt: Date | null };
+      _count: number;
+    }): string => `${agg._max.updatedAt?.getTime() ?? 0}.${agg._count}`;
+    return [stamp(tx), stamp(cf), stamp(fx), stamp(pos)].join('-');
+  }
+
+  private async collectFactKeys(portfolioId: string): Promise<{
+    backfillKeys: string[];
+    stockTickers: string[];
+  }> {
+    const positions = await this.prisma.position.findMany({
+      where: { portfolioId, deletedAt: null },
+      select: {
+        ticker: true,
+        canonicalSymbol: true,
+        cryptoAssetId: true,
+        assetType: true,
+        currency: true,
+      },
+    });
+    const stockTickers = new Set<string>();
+    const backfillKeys = new Set<string>();
+    for (const p of positions) {
+      if (p.assetType === 'CRYPTO') {
+        if (p.cryptoAssetId) backfillKeys.add(p.cryptoAssetId);
+      } else {
+        const key = p.canonicalSymbol ?? p.ticker;
+        stockTickers.add(key);
+        backfillKeys.add(key);
+      }
+      backfillKeys.add(p.currency);
+    }
+    return {
+      backfillKeys: [...backfillKeys],
+      stockTickers: [...stockTickers],
+    };
+  }
+
+  private async factVersion(keys: {
+    backfillKeys: string[];
+    stockTickers: string[];
+  }): Promise<string> {
+    const [bf, ca] = await Promise.all([
+      this.prisma.backfillState.aggregate({
+        where: { key: { in: keys.backfillKeys } },
+        _max: { updatedAt: true },
+        _count: true,
+      }),
+      this.prisma.corporateAction.count({
+        where: { ticker: { in: keys.stockTickers } },
+      }),
+    ]);
+    return `${bf._max.updatedAt?.getTime() ?? 0}.${bf._count}.${ca}`;
+  }
+
+  // ─── sweep ──────────────────────────────────────────────────────────────
+
+  private async computeSeries(
+    portfolioId: string,
+    fromDate: string,
+    toDate: string,
+  ): Promise<NavHistoryPoint[]> {
+    const portfolio = await this.prisma.portfolio.findUniqueOrThrow({
+      where: { id: portfolioId },
+      select: { currency: true },
+    });
+    const baseCurrency = portfolio.currency;
+
+    const [positions, transactions, cashflows, fxConversions] =
+      await Promise.all([
+        this.prisma.position.findMany({
+          where: { portfolioId, deletedAt: null },
+          select: {
+            id: true,
+            ticker: true,
+            canonicalSymbol: true,
+            cryptoAssetId: true,
+            assetType: true,
+            currency: true,
+          },
+        }),
+        this.prisma.transaction.findMany({
+          where: { portfolioId, deletedAt: null },
+          select: {
+            positionId: true,
+            type: true,
+            date: true,
+            createdAt: true,
+            quantity: true,
+            price: true,
+            fees: true,
+            amount: true,
+          },
+        }),
+        this.prisma.cashflow.findMany({
+          where: { portfolioId, deletedAt: null },
+          select: { type: true, currency: true, amount: true, date: true },
+        }),
+        this.prisma.fXConversion.findMany({
+          where: { portfolioId, deletedAt: null },
+          select: {
+            date: true,
+            fromCurrency: true,
+            fromAmount: true,
+            toCurrency: true,
+            toAmount: true,
+            transactionCostCurrency: true,
+            transactionCost: true,
+          },
+        }),
+      ]);
+
+    const posMeta: SweepPositionMeta[] = positions.map((p) => ({
+      positionId: p.id,
+      priceKey:
+        p.assetType === 'CRYPTO'
+          ? (p.cryptoAssetId ?? p.ticker)
+          : (p.canonicalSymbol ?? p.ticker),
+      assetType: p.assetType,
+      currency: p.currency,
+    }));
+    const posById = new Map(posMeta.map((p) => [p.positionId, p]));
+
+    const stockKeys = new Set<string>();
+    const cryptoKeys = new Set<string>();
+    const fxCurrencies = new Set<string>();
+    if (baseCurrency !== 'USD') fxCurrencies.add(baseCurrency);
+    for (const p of posMeta) {
+      if (p.assetType === 'CRYPTO') cryptoKeys.add(p.priceKey);
+      else {
+        stockKeys.add(p.priceKey);
+        if (p.currency !== 'USD') fxCurrencies.add(p.currency);
+      }
+    }
+
+    const events: SweepEvent[] = [];
+
+    for (const t of transactions) {
+      const meta = posById.get(t.positionId);
+      if (!meta) continue;
+      const date = t.date.toISOString();
+      if ((t.type === 'BUY' || t.type === 'SELL') && t.quantity && t.price) {
+        events.push({
+          kind: 'POSQTY',
+          date,
+          createdAt: t.createdAt.toISOString(),
+          positionId: t.positionId,
+          qtyDelta: t.type === 'BUY' ? t.quantity : t.quantity.negated(),
+        });
+      }
+      const cashDelta = transactionCashEffect(t);
+      if (!cashDelta.isZero()) {
+        events.push({
+          kind: 'CASH',
+          date,
+          currency: meta.currency,
+          delta: cashDelta,
+          external: null,
+        });
+      }
+    }
+
+    for (const cf of cashflows) {
+      if (cf.currency !== 'USD') fxCurrencies.add(cf.currency);
+      let delta: Decimal;
+      let external: 'IN' | 'OUT' | null = null;
+      if (cf.type === 'DEPOSIT') {
+        delta = cf.amount;
+        external = 'IN';
+      } else if (cf.type === 'WITHDRAWAL') {
+        delta = cf.amount.negated();
+        external = 'OUT';
+      } else if (cf.type === 'PROFIT') {
+        delta = cf.amount;
+      } else if (cf.type === 'COST') {
+        delta = cf.amount.negated();
+      } else {
+        continue;
+      }
+      events.push({
+        kind: 'CASH',
+        date: cf.date.toISOString(),
+        currency: cf.currency,
+        delta,
+        external,
+      });
+    }
+
+    for (const fx of fxConversions) {
+      for (const c of [
+        fx.fromCurrency,
+        fx.toCurrency,
+        fx.transactionCostCurrency,
+      ]) {
+        if (c !== 'USD') fxCurrencies.add(c);
+      }
+      const date = fx.date.toISOString();
+      for (const eff of fxConversionEffects(fx)) {
+        events.push({
+          kind: 'CASH',
+          date,
+          currency: eff.currency,
+          delta: eff.delta,
+          external: null,
+        });
+      }
+    }
+
+    if (stockKeys.size > 0) {
+      const splits = await this.prisma.corporateAction.findMany({
+        where: { ticker: { in: [...stockKeys] }, type: 'SPLIT' },
+        select: { ticker: true, exDate: true, ratio: true },
+      });
+      for (const s of splits) {
+        events.push({
+          kind: 'SPLIT',
+          date: s.exDate.toISOString(),
+          priceKey: s.ticker,
+          ratio: s.ratio,
+        });
+      }
+    }
+
+    // History rows ≤ toDate (no lower bound: last-known-on/before resolves
+    // sparse weekends/holidays and the opening day correctly).
+    const toBound = new Date(`${toDate}T23:59:59.999Z`);
+    const [stockRows, cryptoRows, fxRows] = await Promise.all([
+      stockKeys.size > 0
+        ? this.prisma.stockPriceHistory.findMany({
+            where: { ticker: { in: [...stockKeys] }, date: { lte: toBound } },
+            select: { ticker: true, date: true, close: true },
+          })
+        : Promise.resolve([]),
+      cryptoKeys.size > 0
+        ? this.prisma.cryptoPriceHistory.findMany({
+            where: {
+              cryptoAssetId: { in: [...cryptoKeys] },
+              date: { lte: toBound },
+            },
+            select: { cryptoAssetId: true, date: true, priceUsd: true },
+          })
+        : Promise.resolve([]),
+      fxCurrencies.size > 0
+        ? this.prisma.fxRateHistory.findMany({
+            where: { quote: { in: [...fxCurrencies] }, date: { lte: toBound } },
+            select: { quote: true, date: true, rate: true },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const priceResolver = buildResolver([
+      ...stockRows.map((r) => ({
+        key: r.ticker,
+        day: isoDay(r.date),
+        value: r.close,
+      })),
+      ...cryptoRows.map((r) => ({
+        key: r.cryptoAssetId,
+        day: isoDay(r.date),
+        value: r.priceUsd,
+      })),
+    ]);
+    const fxResolver = buildResolver(
+      fxRows.map((r) => ({
+        key: r.quote,
+        day: isoDay(r.date),
+        value: r.rate,
+      })),
+    );
+
+    return sweepNavSeries({
+      fromDate,
+      toDate,
+      baseCurrency,
+      positions: posMeta,
+      events,
+      priceAt: (key, day) => priceResolver(key, day),
+      fxUsdAt: (currency, day) => fxResolver(currency, day),
+    });
+  }
+}

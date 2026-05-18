@@ -2,10 +2,8 @@ import { Injectable, Logger } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import {
-  SPLIT_INGESTED_EVENT,
-  SplitIngestedEvent,
-} from '../historical-data/events';
+import { SPLIT_INGESTED_EVENT } from '../historical-data/events';
+import type { SplitIngestedEvent } from '../historical-data/events';
 import { recomputePositionDenormalized } from './write-hooks/position-hooks';
 
 /**

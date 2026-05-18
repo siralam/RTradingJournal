@@ -1,7 +1,8 @@
-import { Controller, Get, Request, UseGuards } from '@nestjs/common';
+import { Controller, Get, Query, Request, UseGuards } from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiOperation,
+  ApiQuery,
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
@@ -9,14 +10,18 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import type { AuthenticatedRequest } from '../common/types/authenticated-request';
 import { serializeDecimal } from '../common/decimal';
 import { PortfolioService } from './portfolio.service';
-import { PortfolioNavResponseDto } from './dto';
+import { NavHistoryService } from './nav-history.service';
+import { NavHistoryResponseDto, PortfolioNavResponseDto } from './dto';
 
 @ApiTags('portfolio')
 @Controller('portfolio')
 @UseGuards(JwtAuthGuard)
 @ApiBearerAuth('JWT-auth')
 export class PortfolioController {
-  constructor(private readonly portfolioService: PortfolioService) {}
+  constructor(
+    private readonly portfolioService: PortfolioService,
+    private readonly navHistoryService: NavHistoryService,
+  ) {}
 
   @Get('nav')
   @ApiOperation({
@@ -43,5 +48,43 @@ export class PortfolioController {
       marketExposure: serializeDecimal(metrics.marketExposure),
       cashBalance: serializeDecimal(metrics.cashBalance),
     };
+  }
+
+  @Get('nav/history')
+  @ApiOperation({
+    summary:
+      'Historical NAV / P&L equity curve in base currency (one point per day)',
+  })
+  @ApiQuery({
+    name: 'from',
+    required: false,
+    description:
+      'Inclusive start day YYYY-MM-DD. Default: 365 days before `to`.',
+  })
+  @ApiQuery({
+    name: 'to',
+    required: false,
+    description: 'Inclusive end day YYYY-MM-DD. Default: today (UTC).',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Daily NAV / P&L series',
+    type: NavHistoryResponseDto,
+  })
+  async getNavHistory(
+    @Request() req: AuthenticatedRequest,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ): Promise<NavHistoryResponseDto> {
+    const { fromDate, toDate } = this.navHistoryService.resolveRange(from, to);
+    const portfolioId = await this.portfolioService.getDefaultPortfolioId(
+      req.user.id,
+    );
+    const data = await this.navHistoryService.getNavHistory(
+      portfolioId,
+      fromDate,
+      toDate,
+    );
+    return { data };
   }
 }

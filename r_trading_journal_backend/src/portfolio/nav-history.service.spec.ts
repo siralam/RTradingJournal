@@ -1,0 +1,228 @@
+import { Test, TestingModule } from '@nestjs/testing';
+import { BadRequestException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { NavHistoryService } from './nav-history.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { RedisService } from '../redis/redis.service';
+
+const D = (n: number | string) => new Prisma.Decimal(n);
+
+const agg = (updatedAt: Date | null, count: number) => ({
+  _max: { updatedAt },
+  _count: count,
+});
+
+const mockPrisma = {
+  transaction: { aggregate: jest.fn(), findMany: jest.fn() },
+  cashflow: { aggregate: jest.fn(), findMany: jest.fn() },
+  fXConversion: { aggregate: jest.fn(), findMany: jest.fn() },
+  position: { aggregate: jest.fn(), findMany: jest.fn() },
+  backfillState: { aggregate: jest.fn() },
+  corporateAction: { count: jest.fn(), findMany: jest.fn() },
+  portfolio: { findUniqueOrThrow: jest.fn() },
+  stockPriceHistory: { findMany: jest.fn() },
+  cryptoPriceHistory: { findMany: jest.fn() },
+  fxRateHistory: { findMany: jest.fn() },
+};
+
+const mockRedis = { get: jest.fn(), set: jest.fn() };
+
+const nthGetKey = (i: number): string =>
+  (mockRedis.get.mock.calls as [string][])[i][0];
+
+describe('NavHistoryService', () => {
+  let service: NavHistoryService;
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    const t = new Date('2026-01-10T00:00:00Z');
+    mockPrisma.transaction.aggregate.mockResolvedValue(agg(t, 3));
+    mockPrisma.cashflow.aggregate.mockResolvedValue(agg(t, 1));
+    mockPrisma.fXConversion.aggregate.mockResolvedValue(agg(null, 0));
+    mockPrisma.position.aggregate.mockResolvedValue(agg(t, 2));
+    mockPrisma.position.findMany.mockResolvedValue([]);
+    mockPrisma.backfillState.aggregate.mockResolvedValue(agg(t, 1));
+    mockPrisma.corporateAction.count.mockResolvedValue(0);
+    mockPrisma.corporateAction.findMany.mockResolvedValue([]);
+    mockPrisma.portfolio.findUniqueOrThrow.mockResolvedValue({
+      currency: 'USD',
+    });
+    mockPrisma.transaction.findMany.mockResolvedValue([]);
+    mockPrisma.cashflow.findMany.mockResolvedValue([]);
+    mockPrisma.fXConversion.findMany.mockResolvedValue([]);
+    mockPrisma.stockPriceHistory.findMany.mockResolvedValue([]);
+    mockPrisma.cryptoPriceHistory.findMany.mockResolvedValue([]);
+    mockPrisma.fxRateHistory.findMany.mockResolvedValue([]);
+    mockRedis.get.mockResolvedValue(null);
+    mockRedis.set.mockResolvedValue(undefined);
+
+    const moduleRef: TestingModule = await Test.createTestingModule({
+      providers: [
+        NavHistoryService,
+        { provide: PrismaService, useValue: mockPrisma },
+        { provide: RedisService, useValue: mockRedis },
+      ],
+    }).compile();
+    service = moduleRef.get(NavHistoryService);
+  });
+
+  describe('resolveRange', () => {
+    it('defaults to a 365-day window ending today', () => {
+      const { fromDate, toDate } = service.resolveRange(
+        undefined,
+        '2026-01-10',
+      );
+      expect(toDate).toBe('2026-01-10');
+      expect(fromDate).toBe('2025-01-11'); // 364 days back, inclusive
+    });
+
+    it('rejects malformed dates', () => {
+      expect(() => service.resolveRange('2026/01/01', '2026-01-10')).toThrow(
+        BadRequestException,
+      );
+    });
+
+    it('rejects a well-formed but invalid calendar date (no 500)', () => {
+      expect(() => service.resolveRange('2026-02-31', '2026-03-01')).toThrow(
+        /valid calendar date/i,
+      );
+      expect(() => service.resolveRange('2026-01-01', '2026-13-01')).toThrow(
+        /valid calendar date/i,
+      );
+    });
+
+    it('rejects a future `to`', () => {
+      const d = new Date();
+      d.setUTCFullYear(d.getUTCFullYear() + 1);
+      const future = d.toISOString().slice(0, 10);
+      expect(() => service.resolveRange(undefined, future)).toThrow(/future/i);
+    });
+
+    it('rejects from after to', () => {
+      expect(() => service.resolveRange('2026-02-01', '2026-01-10')).toThrow(
+        BadRequestException,
+      );
+    });
+
+    it('rejects a pathologically large range', () => {
+      expect(() => service.resolveRange('1900-01-01', '2026-01-10')).toThrow(
+        /too large/i,
+      );
+    });
+  });
+
+  describe('cache key versioning', () => {
+    it('serves a cache hit without recomputing', async () => {
+      const cached = JSON.stringify([
+        { date: '2026-01-01', nav: '1', pnl: '0' },
+      ]);
+      mockRedis.get.mockResolvedValue(cached);
+
+      const res = await service.getNavHistory(
+        'pf1',
+        '2026-01-01',
+        '2026-01-02',
+      );
+
+      expect(res).toEqual([{ date: '2026-01-01', nav: '1', pnl: '0' }]);
+      // compute path never entered.
+      expect(mockPrisma.portfolio.findUniqueOrThrow).not.toHaveBeenCalled();
+      expect(mockRedis.set).not.toHaveBeenCalled();
+    });
+
+    it('recomputes and caches on a miss', async () => {
+      const res = await service.getNavHistory(
+        'pf1',
+        '2026-01-01',
+        '2026-01-02',
+      );
+
+      expect(mockPrisma.portfolio.findUniqueOrThrow).toHaveBeenCalled();
+      expect(mockRedis.set).toHaveBeenCalledTimes(1);
+      // empty portfolio → nav 0 each day, 2 days.
+      expect(res).toEqual([
+        { date: '2026-01-01', nav: '0', pnl: '0' },
+        { date: '2026-01-02', nav: '0', pnl: '0' },
+      ]);
+    });
+
+    it('a mutation (newer Transaction.updatedAt) shifts the cache key', async () => {
+      await service.getNavHistory('pf1', '2026-01-01', '2026-01-02');
+      const keyA = nthGetKey(0);
+
+      mockPrisma.transaction.aggregate.mockResolvedValue(
+        agg(new Date('2026-01-11T00:00:00Z'), 4), // backdated edit + 1 row
+      );
+      await service.getNavHistory('pf1', '2026-01-01', '2026-01-02');
+      const keyB = nthGetKey(1);
+
+      expect(keyB).not.toEqual(keyA);
+    });
+
+    it('a late split (corporate_actions count) shifts the cache key (fact version)', async () => {
+      await service.getNavHistory('pf1', '2026-01-01', '2026-01-02');
+      const keyA = nthGetKey(0);
+
+      mockPrisma.corporateAction.count.mockResolvedValue(1);
+      await service.getNavHistory('pf1', '2026-01-01', '2026-01-02');
+      const keyB = nthGetKey(1);
+
+      expect(keyB).not.toEqual(keyA);
+    });
+
+    it('a backfill fill (newer backfill_state.updatedAt) shifts the cache key', async () => {
+      await service.getNavHistory('pf1', '2026-01-01', '2026-01-02');
+      const keyA = nthGetKey(0);
+
+      mockPrisma.backfillState.aggregate.mockResolvedValue(
+        agg(new Date('2026-01-12T00:00:00Z'), 2),
+      );
+      await service.getNavHistory('pf1', '2026-01-01', '2026-01-02');
+      const keyB = nthGetKey(1);
+
+      expect(keyB).not.toEqual(keyA);
+    });
+  });
+
+  it('end-to-end: a USD stock position values across the window', async () => {
+    mockPrisma.position.findMany.mockResolvedValue([
+      {
+        id: 'p1',
+        ticker: 'AAA',
+        canonicalSymbol: 'AAA',
+        cryptoAssetId: null,
+        assetType: 'STOCK',
+        currency: 'USD',
+      },
+    ]);
+    mockPrisma.transaction.findMany.mockResolvedValue([
+      {
+        positionId: 'p1',
+        type: 'BUY',
+        date: new Date('2026-01-01T00:00:00Z'),
+        createdAt: new Date('2026-01-01T00:00:00Z'),
+        quantity: D(10),
+        price: D(100),
+        fees: D(0),
+        amount: D(1000),
+      },
+    ]);
+    mockPrisma.cashflow.findMany.mockResolvedValue([
+      {
+        type: 'DEPOSIT',
+        currency: 'USD',
+        amount: D(1000),
+        date: new Date('2026-01-01T00:00:00Z'),
+      },
+    ]);
+    mockPrisma.stockPriceHistory.findMany.mockResolvedValue([
+      { ticker: 'AAA', date: new Date('2026-01-01T00:00:00Z'), close: D(110) },
+    ]);
+
+    const res = await service.getNavHistory('pf1', '2026-01-01', '2026-01-01');
+
+    // cash: +1000 deposit −1000 buy = 0 ; holding 10 × 110 = 1100.
+    // contrib = 1000 deposit → pnl = 1100 − 1000 = 100.
+    expect(res).toEqual([{ date: '2026-01-01', nav: '1100', pnl: '100' }]);
+  });
+});
