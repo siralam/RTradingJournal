@@ -7,3 +7,6 @@ github.properties
 
 # Deployment secrets — only .env.example is committed
 .env
+
+# Local DB dumps (real user data — never commit)
+.db_backup/

@@ -288,6 +288,24 @@ A new service does **one chronological pass** (not a per-day replay):
 Complexity O(events + days × positions); cold path. Cache + invalidation rules
 are specified in §6.5.
 
+**Missing-data policy (no fabricated values).** A day whose NAV/pnl cannot be
+fully computed — a *held* position with no price on/before that day, a
+required FX rate missing, or a past external contribution not convertible at
+its own date — is **omitted from the series (a gap), never reported as 0**. A
+fabricated `0` on a financial curve is incorrect information and must never be
+shown. Other days/positions still render; the gap self-corrects once the
+backfill fact arrives (fact-version cache key changes → recompute, §9.8). A
+genuinely empty day (no holdings, no cash) is a real `0` and is emitted. This
+differs from the live `/portfolio/nav` metric (which 503s) by *gapping the
+day* rather than failing the whole request, so one lagging newly-added ticker
+does not blank the entire equity curve.
+
+`pnl` is the **cumulative** curve: `NAV(D) − Σ(DEPOSIT − WITHDRAWAL)` to date,
+each external flow converted at its own date. DEPOSIT/WITHDRAWAL are external
+capital (excluded from P&L); PROFIT/COST are realised P&L (a distinct cashflow
+type *because* they belong in P&L) and so flow into `pnl` via NAV. A per-day
+**delta** P&L is a separate future metric (TODO.md), not this field.
+
 ### 6.4 True calendar-YTD
 
 `GET /portfolio/nav` gains `ytdReturn`: seed the XIRR flow series with
@@ -308,21 +326,33 @@ inception" on an account older than a year) is a cache miss that triggers a
 longer — but still **single-pass** (§5/§6.3) — sweep, then replaces the cached
 structure with the wider window.
 
-**Cache key** = `userId` + **mutation version** + **fact version**. Both version
-components must match for a hit.
+**Cache key** = `portfolioId` + window (`from`/`to`) + **mutation version** +
+**fact version**. All components must match for a hit; the version values are
+*embedded in the key* (not compared on read), so any change makes the next
+fetch an automatic miss with no explicit invalidate or delete. A modest TTL
+(6 h) only bounds memory for abandoned keys — correctness is the versions.
+(`portfolioId` is the resolved default portfolio; equivalent to `userId` at the
+current single-portfolio scope and forward-compatible with multi-portfolio.)
 
-- **Mutation version** bumps on any change to the user's own
-  transactions / cashflows / FX conversions / corporate-action-affected
-  positions.
-- **Fact version** bumps when historical facts for the user's tickers change —
-  i.e. as the backfill worker fills earlier days, or a split is ingested late.
-  This is required because **past NAV legitimately changes** while backfill is in
-  progress: a day previously valued with missing price/FX becomes correct once
-  the fact arrives. Without this, the dashboard would show stale wrong history
-  during the backfill window. (Acceptable simpler alternative if a precise
-  per-ticker fact version is too costly initially: a **short TTL** on the cache
-  so freshly backfilled days surface within minutes — see §9.8. Pick one in
-  Phase 5; the precise fact version is preferred.)
+**Decision (locked in Phase 5): full precise versioning**, both components
+DB-derived so there are **zero write-path edits**:
+
+- **Mutation version** = `max(updatedAt)` + row `count` over the portfolio's
+  `Transaction` / `Cashflow` / `FXConversion` / `Position`. An `updatedAt`
+  `@updatedAt` column was added to those four models (migration
+  `20260518…_add_updatedat_for_navhistory_versioning`) so every create, edit,
+  **and soft-delete** (a Prisma update that sets `deletedAt`) bumps it
+  automatically. No `deletedAt` filter on the aggregate — a delete *should*
+  shift the version.
+- **Fact version** = `max(updatedAt)` + `count` over the `backfill_state` rows
+  whose `key` is one of the portfolio's price/FX keys, plus the
+  `corporate_actions` `count` for the portfolio's stock tickers. So a
+  backfilled-earlier day (the worker updates `backfill_state.updatedAt`) or a
+  late-ingested split (a new `corporate_actions` row) correctly changes past
+  NAV. Required because **past NAV legitimately changes** during the backfill
+  window (§9.8): a day once valued with missing price/FX becomes correct once
+  the fact arrives. The short-TTL alternative (§9.8) was considered and
+  rejected for this phase in favour of the precise version.
 
 **Invalidation strategy = invalidate + lazy single recompute. No incremental
 splice.** Any qualifying mutation simply bumps the version; the next dashboard
@@ -344,15 +374,50 @@ fetch does **one** fresh single-pass sweep. We deliberately do **not** implement
   "the new transaction's date". Recorded here so the generalization is not lost;
   incremental recompute remains a **deferred optimization**, not Phase-5 scope.
 
+### 6.6 Fresh-symbol priming & pending UX (Phase 6)
+
+Problem: a position introducing a not-yet-tracked ticker/asset has **no
+history** until the backfill worker reaches it. The §6.3 missing-data policy
+correctly *gaps* those days, but the dashboard then receives an empty series
+and cannot distinguish "backfill pending" from "no activity" — a blank,
+alarming curve. Blocking position-create on a synchronous provider fetch is
+**rejected**: it couples a core mutation to flaky third parties (provider
+outage ⇒ cannot add a position) and fights the durable async queue.
+
+**Decision (locked; Phase 6 scope, not Phase 5).** Three parts:
+
+1. **Prioritized async backfill on a new key.** Creating a position with an
+   untracked ticker/asset enqueues its `backfill_state` and triggers an
+   *immediate, queue-jumping* fill of just the displayed window (recent
+   ~365 d prices + FX + splits); the deep fill (→ 2000) proceeds normally
+   behind it. A new key must **bypass the STOCK off-hours gate** (§5) —
+   otherwise a ticker added during US market hours stays blank for hours.
+   Needs a small priority concept on the queue.
+2. **`pending` indicator on the endpoint.** `GET /portfolio/nav/history`
+   returns `{ data, pending: [{ key, since }] }` so the frontend can show
+   "building price history for X…" instead of a blank/zero curve. Honest (no
+   fabricated numbers — still gaps, never 0), self-explaining, resilient.
+3. **Best-effort synchronous warm-up (optimization only).** On create, a
+   short, tightly-timeboxed synchronous fetch attempt that **never fails the
+   request**: if the provider is healthy the curve shows immediately; if
+   slow/down it silently falls back to (1)+(2). Must not extend the create
+   latency budget beyond the timeout and must not surface provider errors on
+   the write path.
+
+Invariant preserved: the write path never hard-depends on a provider; the
+missing-data policy (§6.3) is unchanged (gap, never 0).
+
 ---
 
 ## 7. API Surface
 
 - `GET /portfolio/nav` — **add** `ytdReturn` (percent string, same contract as
   `xirr` / `projectedAnnualReturn`).
-- `GET /portfolio/nav/history?from=&to=` — **new**. Returns
-  `{ data: [{ date, nav, pnl }] }`, all Decimal-as-string. Drives the equity
-  curve. Pagination not required (daily points, bounded range).
+- `GET /portfolio/nav/history?from=&to=` — **new** (Phase 5). Returns
+  `{ data: [{ date, nav, pnl }] }`, all Decimal-as-string; unknown days are
+  omitted (gap, §6.3), never 0. Drives the equity curve. Pagination not
+  required (daily points, bounded range). **Phase 6** adds a sibling
+  `pending: [{ key, since }]` field (§6.6) — additive, non-breaking.
 - No breaking changes to existing endpoints.
 
 ---
@@ -361,6 +426,9 @@ fetch does **one** fresh single-pass sweep. We deliberately do **not** implement
 
 - Equity-curve chart on the dashboard fed by `GET /portfolio/nav/history`
   (`.toNumber()` only at the Recharts boundary, per the Decimal contract).
+  Unknown days are gaps (not 0) — render as a line discontinuity, not a drop
+  to zero. When `pending` is non-empty (§6.6) show an explicit
+  "building price history for X…" state instead of a blank/zero chart.
 - YTD card: surface real `ytdReturn`; fix / re-label the
   `projectedAnnualReturn` card per the `TODO.md` note.
 - Parse-on-ingress for the new numeric fields via `src/utils/parsers.ts`.

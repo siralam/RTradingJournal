@@ -36,11 +36,20 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 
 ## Current Status
 
-- **Phase in progress:** Phase 5 (Phases 0–3 committed; Phase 4 staged,
+- **Phase in progress:** Phase 5 (Phases 0–4 committed; Phase 5 staged,
   awaiting review/commit)
-- **Next action:** Phase 5 — historical NAV sweep service + endpoint. Single
-  chronological pass (events + days × positions), Redis cache per design §6.5,
-  `GET /portfolio/nav/history?from=&to=`. See design §6.3 / §6.5 / §7.
+- **Next action:** PAUSE — Phase 5 implementation complete + user-alignment
+  round applied (gap-not-0 missing-data policy, 100y guard, P&L-semantics
+  docs, docker-compose → pg17). All gates green (334 tests / 27 suites,
+  lint 0, prettier, build). `/code-review` was started then interrupted for
+  alignment; re-run it, then await explicit approval before commit
+  (resume-rule 7). After commit: Phase 6 (true calendar-YTD + frontend).
+- **Env follow-up (post-commit, non-blocking):** dev DB now runs on a
+  *standalone* `timescale/timescaledb:2.17.2-pg17` container with an
+  **anonymous** volume (fragile). Move dev onto the compose stack with a
+  **named** volume; then prune leftovers (stopped `postgres_pg17_backup`,
+  old pg17 volume `848f7e0c`, 3 stale pg16 volumes, `.db_backup/`) once the
+  user confirms. Compose image already bumped to pg17 this phase.
 - **Blockers:** none (all design blockers resolved; decisions locked in design §2)
 
 ---
@@ -138,23 +147,46 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 - **Commit:** `feat(portfolio): split-aware position replay`
 
 ### Phase 5 — Historical NAV sweep + endpoint
-- [ ] Single-pass sweep service in `portfolio/` (events + days × positions)
-- [ ] Validate index strategy against the **actual** sweep query: the Phase 1
-      composite PKs `(ticker|cryptoAssetId|quote, date)` serve single-key range
-      scans, but the sweep reads many keys for one date range. `EXPLAIN
-      (ANALYZE)` the real query on a seeded DB; add a `(date, key)`-ordered
-      index only if the plan shows it is needed (TimescaleDB already partitions
-      on `date`). Do not pre-add the index speculatively (review finding 2).
-- [ ] Redis cache per design **§6.5**: one per-day-keyed structure (365d
-      default), period options are slices, longer custom range = wider single
-      sweep
-- [ ] Cache key = `userId` + mutation version + **fact version** (or short TTL —
-      pick per §6.5; precise fact version preferred). Invalidate + lazy single
-      recompute; **no incremental splice**
-- [ ] `GET /portfolio/nav/history?from=&to=` → `{ data: [{date,nav,pnl}] }`
-      (Decimal-as-string)
-- [ ] Tests: backdated transaction invalidates cache and yields a corrected
-      curve; in-progress backfill correcting an early day surfaces (fact version)
+- [x] Single-pass sweep service in `portfolio/` (events + days × positions):
+      pure `calculators/nav-sweep.ts` (framework-free; SPLIT-before-same-day-txn
+      §6.1; flat-day forward-fill; USD-pivot FX-at-date; graceful 0 on missing
+      price/FX per §9.8) + `nav-history.service.ts` (loads txns/cashflows/FX/
+      splits/history, builds last-known-on/before resolvers, calls the pure
+      sweep). pnl = NAV − net external contribution (Σ DEPOSIT − Σ WITHDRAWAL at
+      each flow's own-date FX); PROFIT/COST/trade/FX cash excluded (same split
+      as live XIRR).
+- [~] Index strategy: did **not** pre-add a speculative sweep index (review
+      finding 2 honoured). Side effect found+fixed: `prisma migrate dev`
+      drift-dropped TimescaleDB's auto-created `*_date_idx`; declared
+      `@@index([date(sort: Desc)])` on the three history models (names match
+      Timescale's auto index) so future migrations don't drift. `EXPLAIN
+      (ANALYZE)` on a seeded DB still **deferred** — no seeded DB in local dev
+      (logged below / TODO).
+- [x] Redis cache per design **§6.5**: per-`(portfolioId,from,to)` serialized
+      series; period options are slices; longer custom range = wider single
+      sweep; 6 h TTL only bounds abandoned keys.
+- [x] Cache key = `portfolioId` + window + mutation version + **fact version**,
+      **full precise** (user-locked). Versions embedded in the key → automatic
+      miss on any change, lazy single recompute, **no incremental splice**.
+      Both DB-derived (zero write-path edits): mutation = max(updatedAt)+count
+      over Transaction/Cashflow/FXConversion/Position (new `@updatedAt`
+      migration); fact = backfill_state max(updatedAt)+count for the user's keys
+      + corporate_actions count for the user's tickers.
+- [x] `GET /portfolio/nav/history?from=&to=` → `{ data: [{date,nav,pnl}] }`
+      (Decimal-as-string); `resolveRange` defaults (365 d window / today) +
+      strict validation (calendar-valid date — not just regex, so a bad
+      `2026-02-31` is a 400 not a 500; future `to` rejected; from≤to;
+      ≤100 y guard).
+- [x] Missing-data policy (user-aligned, supersedes "graceful 0"): a day with
+      a held position lacking price, a missing required FX, or an unconvertible
+      past contribution is **omitted (gap), never 0**; a genuinely empty day is
+      a real 0. Design §6.3 / CLAUDE.md updated; memory rule saved.
+- [x] Tests: pure sweep (split mid-curve, same-day split-before-sell,
+      forward-fill + real-0 empty day, USD-pivot FX, crypto-USD,
+      gap-on-missing-price, gap-on-missing-FX, gap-from-unconvertible-contrib,
+      contribution baseline, PROFIT/COST in pnl) + service (resolveRange, cache
+      hit/miss, mutation/late-split/backfill version shifts, e2e value).
+      +21 tests → 334 total / 27 suites, all gates green.
 - **Commit:** `feat(portfolio): historical NAV sweep endpoint`
 
 ### Phase 6 — True calendar-YTD + frontend
@@ -163,6 +195,15 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 - [ ] Equity-curve chart on dashboard (parse-on-ingress; `.toNumber()` only at
       Recharts boundary)
 - [ ] Fix / re-label `projectedAnnualReturn` card per `TODO.md` note
+- [ ] Fresh-symbol priming & pending UX (design **§6.6**, user-locked):
+      (a) prioritized queue-jumping async backfill of the displayed window on a
+      new key, bypassing the STOCK off-hours gate (needs a queue priority
+      concept); (b) `GET /portfolio/nav/history` returns additive
+      `pending: [{ key, since }]`; (c) frontend shows "building history…" for
+      pending keys instead of a blank curve; (d) best-effort short-timeout
+      synchronous warm-up on create that NEVER fails the request / surfaces
+      provider errors. Invariant: write path never hard-depends on a provider;
+      missing-data still gaps, never 0.
 - [ ] i18n `en` + `zh-TW`; responsive / mobile
 - **Commits:**
   `feat(portfolio): true calendar-YTD return` ·
@@ -195,4 +236,5 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 | 2026-05-18 | Phase 2 sub-commit 2 (committed backend a97ce96 / root 632c8d1): stock backfill. `YahooProvider.getDailyHistory` (raw close + currency + splits in one `events=split` call, exchange-local dates via `meta.gmtoffset`) exported from MarketDataModule; `StockBackfiller` (key=`canonicalSymbol ?? ticker`, position-currency fallback, idempotent split upsert, watermark-resume) registered in `BackfillService`. Code-reviewed (Opus): fixed in place — currency-null-with-bars now throws (key retries) instead of silent DONE; gmtoffset TZ fix for east-of-UTC split/bar alignment; added reverse-split / idempotent-rerun / exhausted-boundary / TZ regression tests. constants-extraction + DST-fidelity nits → TODO.md. Then per user decision: decimal-contract hardening — provider prices/rates/ratios now carried as plain decimal **strings** end-to-end (string providers verbatim, number providers normalised via `Prisma.Decimal.toFixed()`, split ratio via exact `Decimal.div`); §9.9 rewritten as contract-honoring (no float binding); applies to FX (incl. already-committed sub-commit 1) + stock + future crypto. Third code review (Opus) verified the hardening sound (toFixed no-arg non-exponential, div precision ≤30dp, safe param binding, prior fixes intact); LOW gap addressed with new `providers/fx-providers.spec.ts` (verbatim high-precision passthrough + non-exponential normalisation asserted). 19 new unit tests total; full suite 271 green; lint/format/build green. | Phase 2 |
 | 2026-05-18 | Phase 2 sub-commit 3 (committed backend 44679eb / root 08cfaec): crypto backfill. `CryptoCompareProvider` (`histoday`, backward `toTs` pagination, optional key, number→string normalise, drops pre-listing 0s) + `BinanceProvider` (`klines` 1d, USDT≈USD, close-string verbatim, non-array guard) + `CryptoBackfiller` (key=internal `cryptoAssetId`; symbols from `CryptoProviderMapping` override else `CryptoAsset.symbol`; CryptoCompare→Binance fallback; watermark-resume + 14d overlap; decimal-string priceUsd) registered in `BackfillService` (now `[fx, stock, crypto]`). `CRYPTOCOMPARE_API_KEY` wired into `.env.example`/compose/CLAUDE.md. Code-reviewed (Opus, no blockers): shared backfill constants extracted into `asset-backfiller.interface.ts` (3-copy duplication removed; TODO item dropped); blank-mapping-symbol coalesce fix + test; multi-page CryptoCompare/Binance pagination tests added (all-zero-page heuristic judged safe, no doc needed per user). 21 new unit tests; full suite 285 green; lint/format/build green. Phase 2 backfill workers complete; off-hours/per-market scheduling is Phase 3. | Phase 2 |
 | 2026-05-18 | Phase 3 (committed backend 5e81656 / root d331755): market-hours gating + scheduler split. New `market-data/market-hours.ts` (currency→coarse UTC window, unknown errs OPEN, weekends closed, midnight-wrap handled, `isForexActive`). `StockRefreshService.rebuildQueue` gates enqueue by `isStockMarketOpen` (chosen approach: single gated tick, not separate scheduler classes — user decision). `BackfillService` defers STOCK keys while US market open (off-hours placement); FX/crypto ungated. `MARKET_DATA.md` updated (gating + backfill topology). Code-reviewed (Opus): **HIGH fixed in place** — STOCK defer moved from an in-loop skip to the claim `where` (`assetClass: { not: STOCK }`); the in-loop skip would have let deferred STOCK rows (oldest `updatedAt`) re-fill the bounded 25-row batch every tick and starve FX/CRYPTO for the whole US session. Added mixed-batch regression test (FX still drains while US open). Midnight-wrap + unmapped-currency-no-regression verified correct by review. 8 new unit tests; full suite 293 green; lint/format/build green. | Phase 3 |
-| 2026-05-18 | Phase 4 (staged, awaiting review/commit): split-aware replay. `pnl-calculator` `applySplitToPnl` (qty ×ratio, totalCost unchanged → avg ÷ratio, realised P&L untouched) + `applyEventToPnl` dispatch; `CalcSplit`/`CalcEvent` types; adapter `toCalcSplit` + `mergeEvents` (date asc, SPLIT before same-day txns, createdAt tiebreak). `position-hooks.recomputePositionDenormalized` now folds the merged txn+split stream (splits queried only for STOCK, matched on `canonicalSymbol ?? ticker`). New trigger: `StockBackfiller.recomputeAffectedPositions` recomputes open positions after a split upsert (per-position `$transaction`, best-effort, logged). Code-reviewed (Opus, no blockers): split math + canonicalSymbol key-parity verified correct. Added before commit: same-day split+SELL regression test (realised 350, design §6.1 same-day-ordering note added), commutativity comment on the same-day-split tiebreak, recompute-trigger tests; plus a SELL-then-later-split test and a §6.1 doc note clarifying split-first is the market mechanic, not a tie-break assumption. Then per user layering concern: **decoupled the split→recompute trigger via `@nestjs/event-emitter`** — `historical-data` emits `historical.split.ingested`, new `portfolio/SplitIngestionListener` consumes; `historical-data` no longer imports `portfolio` (dependency now points the correct way). New `historical-data/events.ts` contract; `EventEmitterModule.forRoot()` in AppModule; recompute-trigger tests moved to a listener spec. Re-reviewed (Opus): decoupling verified correct (zero historical-data→portfolio imports, no cycle, self-heal claim verified true); HIGH fixed — listener body fully wrapped (emitter does not await async `@OnEvent`, so an unguarded pre-loop `findMany` rejection would be an unhandled rejection) + rejection test added. 23 new unit tests; full suite 313 green; lint/format/build green. | Phase 4 |
+| 2026-05-18 | Phase 4 (committed backend 7967f7b / root 0783b60): split-aware replay. `pnl-calculator` `applySplitToPnl` (qty ×ratio, totalCost unchanged → avg ÷ratio, realised P&L untouched) + `applyEventToPnl` dispatch; `CalcSplit`/`CalcEvent` types; adapter `toCalcSplit` + `mergeEvents` (date asc, SPLIT before same-day txns, createdAt tiebreak). `position-hooks.recomputePositionDenormalized` now folds the merged txn+split stream (splits queried only for STOCK, matched on `canonicalSymbol ?? ticker`). New trigger: `StockBackfiller.recomputeAffectedPositions` recomputes open positions after a split upsert (per-position `$transaction`, best-effort, logged). Code-reviewed (Opus, no blockers): split math + canonicalSymbol key-parity verified correct. Added before commit: same-day split+SELL regression test (realised 350, design §6.1 same-day-ordering note added), commutativity comment on the same-day-split tiebreak, recompute-trigger tests; plus a SELL-then-later-split test and a §6.1 doc note clarifying split-first is the market mechanic, not a tie-break assumption. Then per user layering concern: **decoupled the split→recompute trigger via `@nestjs/event-emitter`** — `historical-data` emits `historical.split.ingested`, new `portfolio/SplitIngestionListener` consumes; `historical-data` no longer imports `portfolio` (dependency now points the correct way). New `historical-data/events.ts` contract; `EventEmitterModule.forRoot()` in AppModule; recompute-trigger tests moved to a listener spec. Re-reviewed (Opus): decoupling verified correct (zero historical-data→portfolio imports, no cycle, self-heal claim verified true); HIGH fixed — listener body fully wrapped (emitter does not await async `@OnEvent`, so an unguarded pre-loop `findMany` rejection would be an unhandled rejection) + rejection test added. 23 new unit tests; full suite 313 green; lint/format/build green. | Phase 4 |
+| 2026-05-18 | Phase 5 (staged, awaiting review/commit): historical NAV sweep + endpoint. **Env unblock first:** local DB was bare `postgres:17` (couldn't author the migration — Timescale shadow-replay fails on bare PG, resume-note 6). Recovered after an accidental container drop (data was safe in anon volume `848f7e0c`), then dumped pg17 → restored into `timescale/timescaledb:2.17.2-pg17` (same major, no downgrade) → `migrate deploy` applied the pending hypertable migration; dev is now on Timescale (resume-note 6 satisfied), data intact (67 pos/114 txn), backups kept (container `postgres_pg17_backup`, volume `848f7e0c`, `.db_backup/` git-ignored). **Code:** pure `calculators/nav-sweep.ts` + `nav-history.service.ts` + `GET /portfolio/nav/history` + `NavHistory*Dto`; `@updatedAt` migration on Transaction/Cashflow/FXConversion/Position (DB-derived precise mutation version, user-locked full-precise); fact version from backfill_state + corporate_actions. Fixed: Prisma↔Timescale drift (declared `@@index([date(sort: Desc)])` on the 3 history models so `migrate dev` stops drift-dropping Timescale's auto `*_date_idx`); latent Phase-4 clean-build TS1272 in `split-ingestion.listener.ts` (`import type`). +19 tests → 332 / 27 suites; lint 0 / prettier / build green. PAUSED for `/code-review` + approval before commit. | Phase 5 |
