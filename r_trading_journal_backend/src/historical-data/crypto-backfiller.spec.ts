@@ -1,0 +1,188 @@
+import { Test, TestingModule } from '@nestjs/testing';
+import { CryptoBackfiller } from './crypto-backfiller';
+import { PrismaService } from '../prisma/prisma.service';
+import { CryptoCompareProvider } from './providers/cryptocompare.provider';
+import { BinanceProvider } from './providers/binance.provider';
+
+const mockPrisma = {
+  position: { findMany: jest.fn() },
+  cryptoAsset: { findUnique: jest.fn() },
+  cryptoProviderMapping: { findMany: jest.fn() },
+  $executeRaw: jest.fn(),
+};
+
+const mockCc = { getDailyPrices: jest.fn() };
+const mockBn = { getDailyPrices: jest.fn() };
+
+const FRESH = { earliestFilled: null, latestFilled: null };
+
+describe('CryptoBackfiller', () => {
+  let service: CryptoBackfiller;
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    mockPrisma.cryptoAsset.findUnique.mockResolvedValue({ symbol: 'btc' });
+    mockPrisma.cryptoProviderMapping.findMany.mockResolvedValue([]);
+    const moduleRef: TestingModule = await Test.createTestingModule({
+      providers: [
+        CryptoBackfiller,
+        { provide: PrismaService, useValue: mockPrisma },
+        { provide: CryptoCompareProvider, useValue: mockCc },
+        { provide: BinanceProvider, useValue: mockBn },
+      ],
+    }).compile();
+    service = moduleRef.get(CryptoBackfiller);
+  });
+
+  describe('discoverKeys', () => {
+    it('returns distinct non-null cryptoAssetIds', async () => {
+      mockPrisma.position.findMany.mockResolvedValue([
+        { cryptoAssetId: 'a' },
+        { cryptoAssetId: 'b' },
+        { cryptoAssetId: null },
+      ]);
+      expect((await service.discoverKeys()).sort()).toEqual(['a', 'b']);
+    });
+  });
+
+  describe('backfillKey', () => {
+    it('derives symbols from CryptoAsset.symbol and uses CryptoCompare first', async () => {
+      mockCc.getDailyPrices.mockResolvedValue([
+        { date: '2013-04-28', priceUsd: '135.3' },
+        { date: '2013-04-29', priceUsd: '141.96' },
+      ]);
+
+      const res = await service.backfillKey('btc-id', FRESH);
+
+      expect(mockCc.getDailyPrices).toHaveBeenCalledWith(
+        'BTC',
+        expect.any(Date),
+        expect.any(Date),
+      );
+      expect(mockBn.getDailyPrices).not.toHaveBeenCalled();
+      expect(mockPrisma.$executeRaw).toHaveBeenCalledTimes(1);
+      expect(res.earliestFilled?.toISOString()).toBe(
+        '2013-04-28T00:00:00.000Z',
+      );
+      // 2013 start is well after the 2000 horizon.
+      expect(res.exhausted).toBe(true);
+    });
+
+    it('falls back to Binance (<SYMBOL>USDT) when CryptoCompare is empty', async () => {
+      mockCc.getDailyPrices.mockResolvedValue([]);
+      mockBn.getDailyPrices.mockResolvedValue([
+        { date: '2020-01-01', priceUsd: '7200.00000000' },
+      ]);
+
+      await service.backfillKey('btc-id', FRESH);
+
+      expect(mockBn.getDailyPrices).toHaveBeenCalledWith(
+        'BTCUSDT',
+        expect.any(Date),
+        expect.any(Date),
+      );
+      expect(mockPrisma.$executeRaw).toHaveBeenCalledTimes(1);
+    });
+
+    it('prefers CryptoProviderMapping override symbols', async () => {
+      mockPrisma.cryptoProviderMapping.findMany.mockResolvedValue([
+        {
+          provider: 'cryptocompare',
+          providerSymbol: 'XBT',
+          providerAssetId: null,
+          providerPair: null,
+        },
+        {
+          provider: 'binance',
+          providerSymbol: null,
+          providerAssetId: null,
+          providerPair: 'BTCBUSD',
+        },
+      ]);
+      mockCc.getDailyPrices.mockResolvedValue([
+        { date: '2015-01-01', priceUsd: '300' },
+      ]);
+
+      await service.backfillKey('btc-id', FRESH);
+
+      expect(mockCc.getDailyPrices).toHaveBeenCalledWith(
+        'XBT',
+        expect.any(Date),
+        expect.any(Date),
+      );
+    });
+
+    it('treats a blank mapping symbol as absent and falls back to the asset symbol', async () => {
+      mockPrisma.cryptoProviderMapping.findMany.mockResolvedValue([
+        {
+          provider: 'cryptocompare',
+          providerSymbol: '   ',
+          providerAssetId: '',
+          providerPair: null,
+        },
+      ]);
+      mockCc.getDailyPrices.mockResolvedValue([
+        { date: '2015-01-01', priceUsd: '300' },
+      ]);
+
+      await service.backfillKey('btc-id', FRESH);
+
+      expect(mockCc.getDailyPrices).toHaveBeenCalledWith(
+        'BTC',
+        expect.any(Date),
+        expect.any(Date),
+      );
+    });
+
+    it('returns exhausted/null when no symbol can be resolved', async () => {
+      mockPrisma.cryptoAsset.findUnique.mockResolvedValue(null);
+      mockPrisma.cryptoProviderMapping.findMany.mockResolvedValue([]);
+
+      const res = await service.backfillKey('mystery', FRESH);
+
+      expect(res).toEqual({
+        earliestFilled: null,
+        latestFilled: null,
+        exhausted: true,
+      });
+      expect(mockCc.getDailyPrices).not.toHaveBeenCalled();
+      expect(mockBn.getDailyPrices).not.toHaveBeenCalled();
+    });
+
+    it('empty resume keeps the watermark (clean no-op)', async () => {
+      mockCc.getDailyPrices.mockResolvedValue([]);
+      mockBn.getDailyPrices.mockResolvedValue([]);
+      const earliest = new Date('2013-04-28T00:00:00.000Z');
+      const latest = new Date('2024-01-01T00:00:00.000Z');
+
+      const res = await service.backfillKey('btc-id', {
+        earliestFilled: earliest,
+        latestFilled: latest,
+      });
+
+      expect(mockPrisma.$executeRaw).not.toHaveBeenCalled();
+      expect(res).toEqual({
+        earliestFilled: earliest,
+        latestFilled: latest,
+        exhausted: true, // 2013 > 2000 + tolerance
+      });
+    });
+
+    it('resumes from the watermark (from = latest - 14d)', async () => {
+      mockCc.getDailyPrices.mockResolvedValue([
+        { date: '2024-06-01', priceUsd: '60000' },
+      ]);
+      const latest = new Date('2024-06-20T00:00:00.000Z');
+
+      await service.backfillKey('btc-id', {
+        earliestFilled: new Date('2013-04-28T00:00:00.000Z'),
+        latestFilled: latest,
+      });
+
+      const calls = mockCc.getDailyPrices.mock.calls as Array<
+        [string, Date, Date]
+      >;
+      expect(calls[0][1].getTime()).toBe(latest.getTime() - 14 * 86_400_000);
+    });
+  });
+});

@@ -11,6 +11,10 @@ import {
   BackfillResult,
   BackfillWatermark,
   BACKFILL_HORIZON,
+  DAY_MS,
+  UPSERT_CHUNK,
+  HORIZON_TOLERANCE_DAYS,
+  RESUME_OVERLAP_DAYS,
 } from './asset-backfiller.interface';
 import {
   YahooProvider,
@@ -18,10 +22,6 @@ import {
   SplitEvent,
 } from '../market-data/providers/yahoo.provider';
 
-const UPSERT_CHUNK = 1000;
-const DAY_MS = 86_400_000;
-const HORIZON_TOLERANCE_DAYS = 7;
-const RESUME_OVERLAP_DAYS = 14;
 const SPLIT_SOURCE = 'yahoo';
 
 /**

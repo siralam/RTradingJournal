@@ -6,6 +6,26 @@ import { BackfillAssetClass } from '@prisma/client';
  */
 export const BACKFILL_HORIZON = new Date(Date.UTC(2000, 0, 1));
 
+// Shared backfill policy — identical for every asset class. Kept here (next
+// to BACKFILL_HORIZON) so the policy has a single source of truth; changing
+// the resume overlap in one backfiller but not the others would silently
+// break resumability.
+export const DAY_MS = 86_400_000;
+/** Rows per chunked raw upsert. */
+export const UPSERT_CHUNK = 1000;
+/**
+ * A provider whose earliest data starts more than this many days after
+ * BACKFILL_HORIZON is treated as having reached its own horizon (EXHAUSTED
+ * rather than a clean DONE up to 2000-01-01).
+ */
+export const HORIZON_TOLERANCE_DAYS = 7;
+/**
+ * When resuming from a watermark, re-fetch this many days before the last
+ * covered day so late provider corrections / revisions and gaps from missed
+ * ticks are picked up. Re-upserts are idempotent and cheap.
+ */
+export const RESUME_OVERLAP_DAYS = 14;
+
 /** The per-key watermark the orchestrator has persisted so far (design §4). */
 export interface BackfillWatermark {
   earliestFilled: Date | null;

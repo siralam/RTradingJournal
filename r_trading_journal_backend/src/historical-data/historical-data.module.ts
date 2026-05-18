@@ -4,8 +4,11 @@ import { MarketDataModule } from '../market-data/market-data.module';
 import { BackfillService } from './backfill.service';
 import { FxBackfiller } from './fx-backfiller';
 import { StockBackfiller } from './stock-backfiller';
+import { CryptoBackfiller } from './crypto-backfiller';
 import { FrankfurterProvider } from './providers/frankfurter.provider';
 import { AlphaVantageProvider } from './providers/alpha-vantage.provider';
+import { CryptoCompareProvider } from './providers/cryptocompare.provider';
+import { BinanceProvider } from './providers/binance.provider';
 
 /**
  * Historical price/FX/corporate-action backfill (design §4). Populates the
@@ -19,8 +22,11 @@ import { AlphaVantageProvider } from './providers/alpha-vantage.provider';
     BackfillService,
     FxBackfiller,
     StockBackfiller,
+    CryptoBackfiller,
     FrankfurterProvider,
     AlphaVantageProvider,
+    CryptoCompareProvider,
+    BinanceProvider,
   ],
   exports: [BackfillService],
 })

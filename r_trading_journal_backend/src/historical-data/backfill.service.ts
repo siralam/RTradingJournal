@@ -10,6 +10,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AssetBackfiller } from './asset-backfiller.interface';
 import { FxBackfiller } from './fx-backfiller';
 import { StockBackfiller } from './stock-backfiller';
+import { CryptoBackfiller } from './crypto-backfiller';
 
 // Phase 2 = populate only. Off-hours placement / yielding to live refresh is
 // Phase 3 (design §5); for now a conservative low-frequency tick that
@@ -33,9 +34,9 @@ export class BackfillService implements OnModuleInit {
     private readonly prisma: PrismaService,
     fxBackfiller: FxBackfiller,
     stockBackfiller: StockBackfiller,
+    cryptoBackfiller: CryptoBackfiller,
   ) {
-    // The crypto backfiller is added here in the next sub-commit.
-    this.backfillers = [fxBackfiller, stockBackfiller];
+    this.backfillers = [fxBackfiller, stockBackfiller, cryptoBackfiller];
   }
 
   onModuleInit() {

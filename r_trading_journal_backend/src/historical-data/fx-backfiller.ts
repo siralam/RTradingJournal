@@ -6,23 +6,16 @@ import {
   BackfillResult,
   BackfillWatermark,
   BACKFILL_HORIZON,
+  DAY_MS,
+  UPSERT_CHUNK,
+  HORIZON_TOLERANCE_DAYS,
+  RESUME_OVERLAP_DAYS,
 } from './asset-backfiller.interface';
 import {
   FrankfurterProvider,
   DailyFxPoint,
 } from './providers/frankfurter.provider';
 import { AlphaVantageProvider } from './providers/alpha-vantage.provider';
-
-const UPSERT_CHUNK = 1000;
-const DAY_MS = 86_400_000;
-// A provider that cannot reach the horizon will start more than a few days
-// later; treat that as "this is all the history that exists" (EXHAUSTED).
-const HORIZON_TOLERANCE_DAYS = 7;
-// When resuming from a watermark, re-fetch this many days before the last
-// covered day so late provider corrections / revisions and gaps from missed
-// ticks or holiday clusters are picked up. Re-upserts are idempotent and
-// cheap, so a generous window is effectively free.
-const RESUME_OVERLAP_DAYS = 14;
 
 @Injectable()
 export class FxBackfiller implements AssetBackfiller {

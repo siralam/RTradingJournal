@@ -4,6 +4,7 @@ import { BackfillService } from './backfill.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { FxBackfiller } from './fx-backfiller';
 import { StockBackfiller } from './stock-backfiller';
+import { CryptoBackfiller } from './crypto-backfiller';
 
 const mockPrisma = {
   backfillState: {
@@ -25,6 +26,12 @@ const mockStockBackfiller = {
   backfillKey: jest.fn(),
 };
 
+const mockCryptoBackfiller = {
+  assetClass: BackfillAssetClass.CRYPTO,
+  discoverKeys: jest.fn(),
+  backfillKey: jest.fn(),
+};
+
 describe('BackfillService', () => {
   let service: BackfillService;
 
@@ -34,12 +41,14 @@ describe('BackfillService', () => {
     mockPrisma.backfillState.findMany.mockResolvedValue([]);
     mockPrisma.backfillState.update.mockResolvedValue({});
     mockStockBackfiller.discoverKeys.mockResolvedValue([]);
+    mockCryptoBackfiller.discoverKeys.mockResolvedValue([]);
     const moduleRef: TestingModule = await Test.createTestingModule({
       providers: [
         BackfillService,
         { provide: PrismaService, useValue: mockPrisma },
         { provide: FxBackfiller, useValue: mockFxBackfiller },
         { provide: StockBackfiller, useValue: mockStockBackfiller },
+        { provide: CryptoBackfiller, useValue: mockCryptoBackfiller },
       ],
     }).compile();
     service = moduleRef.get(BackfillService);
@@ -119,15 +128,34 @@ describe('BackfillService', () => {
     });
   });
 
-  it('leaves keys with no registered backfiller untouched (no update)', async () => {
+  it('dispatches a CRYPTO row to the crypto backfiller', async () => {
     mockFxBackfiller.discoverKeys.mockResolvedValue([]);
     mockPrisma.backfillState.findMany.mockResolvedValue([
-      { assetClass: BackfillAssetClass.CRYPTO, key: 'bitcoin' },
+      {
+        assetClass: BackfillAssetClass.CRYPTO,
+        key: 'btc-asset-id',
+        earliestFilled: null,
+        latestFilled: null,
+      },
     ]);
+    mockCryptoBackfiller.backfillKey.mockResolvedValue({
+      earliestFilled: new Date('2013-01-01T00:00:00.000Z'),
+      latestFilled: new Date('2024-01-01T00:00:00.000Z'),
+      exhausted: true,
+    });
 
     await service.tick();
 
-    expect(mockPrisma.backfillState.update).not.toHaveBeenCalled();
+    expect(mockCryptoBackfiller.backfillKey).toHaveBeenCalledWith(
+      'btc-asset-id',
+      { earliestFilled: null, latestFilled: null },
+    );
+    const calls = mockPrisma.backfillState.update.mock.calls as Array<
+      [{ data: { status: BackfillStatus } }]
+    >;
+    expect(calls[calls.length - 1][0].data.status).toBe(
+      BackfillStatus.EXHAUSTED,
+    );
   });
 
   it('claims PENDING and stale IN_PROGRESS rows (crash recovery)', async () => {
