@@ -7,6 +7,7 @@ import {
   Prisma,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { isStockMarketOpen } from '../market-data/market-hours';
 import { AssetBackfiller } from './asset-backfiller.interface';
 import { FxBackfiller } from './fx-backfiller';
 import { StockBackfiller } from './stock-backfiller';
@@ -115,8 +116,21 @@ export class BackfillService implements OnModuleInit {
    */
   private async processBatch(): Promise<void> {
     const staleCutoff = new Date(Date.now() - STALE_IN_PROGRESS_MS);
+
+    // Off-hours placement (design §5): defer STOCK backfill while the US
+    // market (the dominant live-refresh load) is open, so heavy historical
+    // pulls do not contend with user-facing price refresh. The exclusion is
+    // applied to the *claim query* itself (not an in-loop skip) — otherwise
+    // skipped STOCK rows keep the oldest `updatedAt` and would re-fill the
+    // bounded batch every tick, starving FX/CRYPTO for the whole session.
+    // FX/CRYPTO are never gated (FX has no rate-limited primary; crypto 24/7).
+    const deferStock = isStockMarketOpen('USD', new Date());
+
     const claimed = await this.prisma.backfillState.findMany({
       where: {
+        ...(deferStock
+          ? { assetClass: { not: BackfillAssetClass.STOCK } }
+          : {}),
         OR: [
           { status: BackfillStatus.PENDING },
           {
@@ -143,8 +157,7 @@ export class BackfillService implements OnModuleInit {
         const row = claimed[cursor++];
         const backfiller = byClass.get(row.assetClass);
         if (!backfiller) {
-          // A class with no registered backfiller yet (e.g. STOCK before its
-          // sub-commit). Leave PENDING; do not error.
+          // Defensive: a class with no registered backfiller. Leave PENDING.
           continue;
         }
         await this.processKey(backfiller, row);

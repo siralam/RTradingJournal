@@ -7,10 +7,12 @@ import { YahooProvider } from './providers/yahoo.provider';
 import { FinnhubRateLimiterService } from './finnhub-rate-limiter.service';
 import { InvalidStockSymbolError } from './errors/invalid-stock-symbol.error';
 import type { MarketDataProvider } from './providers/market-data-provider.interface';
+import { isStockMarketOpen } from './market-hours';
 
 interface StockEntry {
   ticker: string;
   canonicalSymbol?: string | null;
+  currency?: string | null;
 }
 
 const MAX_CONCURRENT_REFRESHES = 5;
@@ -231,7 +233,7 @@ export class StockRefreshService implements OnModuleInit {
     // resolved canonicalSymbol (legacy rows without one fall back to ticker).
     const positions = await this.prisma.position.findMany({
       where: { assetType: 'STOCK' },
-      select: { ticker: true, canonicalSymbol: true },
+      select: { ticker: true, canonicalSymbol: true, currency: true },
     });
 
     const byTicker = new Map<string, StockEntry>();
@@ -241,16 +243,25 @@ export class StockRefreshService implements OnModuleInit {
         byTicker.set(pos.ticker, {
           ticker: pos.ticker,
           canonicalSymbol: pos.canonicalSymbol,
+          currency: pos.currency,
         });
       }
     }
 
-    this.queue = Array.from(byTicker.values());
+    // Market-hours gating (design §5): only enqueue tickers whose market is
+    // approximately open now. Closed-market tickers are re-evaluated on the
+    // next rebuild (~every cycle), so they resume automatically when the
+    // market opens. Unknown currencies err open (see market-hours.ts).
+    const now = new Date();
+    const all = Array.from(byTicker.values());
+    this.queue = all.filter((e) => isStockMarketOpen(e.currency, now));
     this.totalTickersInCycle = this.queue.length;
     this.tickersRefreshedInCycle = 0;
 
+    const skipped = all.length - this.queue.length;
     this.logger.log(
-      `Stock queue rebuilt: ${this.queue.length} unique tickers to refresh`,
+      `Stock queue rebuilt: ${this.queue.length} unique tickers to refresh` +
+        (skipped > 0 ? ` (${skipped} skipped — market closed)` : ''),
     );
   }
 

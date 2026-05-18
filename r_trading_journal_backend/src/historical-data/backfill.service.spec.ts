@@ -206,4 +206,87 @@ describe('BackfillService', () => {
       latestFilled: null,
     });
   });
+
+  describe('stock backfill off-hours gating', () => {
+    afterEach(() => jest.useRealTimers());
+
+    type WhereArg = {
+      where: { assetClass?: { not: BackfillAssetClass } };
+    };
+
+    it('excludes STOCK from the claim query while the US market is open (no FX/CRYPTO starvation)', async () => {
+      // 2024-01-03 15:00 UTC — Wednesday, NYSE window open.
+      jest.useFakeTimers({ now: new Date(Date.UTC(2024, 0, 3, 15)) });
+      mockFxBackfiller.discoverKeys.mockResolvedValue([]);
+      mockPrisma.backfillState.findMany.mockResolvedValue([]);
+
+      await service.tick();
+
+      const calls = mockPrisma.backfillState.findMany.mock.calls as Array<
+        [WhereArg]
+      >;
+      // The exclusion is at the query layer so the bounded batch budget is
+      // spent on workable FX/CRYPTO rows, never wasted on skipped STOCK rows.
+      expect(calls[0][0].where.assetClass).toEqual({
+        not: BackfillAssetClass.STOCK,
+      });
+    });
+
+    it('does NOT restrict assetClass off-hours (US market closed)', async () => {
+      // 2024-01-03 02:00 UTC — Wednesday, NYSE closed.
+      jest.useFakeTimers({ now: new Date(Date.UTC(2024, 0, 3, 2)) });
+      mockFxBackfiller.discoverKeys.mockResolvedValue([]);
+      mockPrisma.backfillState.findMany.mockResolvedValue([
+        {
+          assetClass: BackfillAssetClass.STOCK,
+          key: 'AAPL',
+          earliestFilled: null,
+          latestFilled: null,
+        },
+      ]);
+      mockStockBackfiller.backfillKey.mockResolvedValue({
+        earliestFilled: new Date('2000-01-03T00:00:00.000Z'),
+        latestFilled: new Date('2024-01-01T00:00:00.000Z'),
+        exhausted: false,
+      });
+
+      await service.tick();
+
+      const calls = mockPrisma.backfillState.findMany.mock.calls as Array<
+        [WhereArg]
+      >;
+      expect(calls[0][0].where.assetClass).toBeUndefined();
+      expect(mockStockBackfiller.backfillKey).toHaveBeenCalledWith('AAPL', {
+        earliestFilled: null,
+        latestFilled: null,
+      });
+    });
+
+    it('still drains FX while the US market is open (STOCK deferred at query layer)', async () => {
+      jest.useFakeTimers({ now: new Date(Date.UTC(2024, 0, 3, 15)) });
+      mockFxBackfiller.discoverKeys.mockResolvedValue([]);
+      // The real query would have excluded STOCK; the mock returns only the
+      // FX row the filtered query yields.
+      mockPrisma.backfillState.findMany.mockResolvedValue([
+        {
+          assetClass: BackfillAssetClass.FX,
+          key: 'EUR',
+          earliestFilled: null,
+          latestFilled: null,
+        },
+      ]);
+      mockFxBackfiller.backfillKey.mockResolvedValue({
+        earliestFilled: new Date('2000-01-03T00:00:00.000Z'),
+        latestFilled: new Date('2024-01-01T00:00:00.000Z'),
+        exhausted: false,
+      });
+
+      await service.tick();
+
+      expect(mockFxBackfiller.backfillKey).toHaveBeenCalledWith('EUR', {
+        earliestFilled: null,
+        latestFilled: null,
+      });
+    });
+  });
 });
