@@ -56,6 +56,7 @@ r_trading_journal/          ← you are here (parent workspace)
 - **Cache**: Redis via ioredis for current market data and FX rates
 - **Market data**: independent refresh services write to Redis; `MarketDataService.getBatchPrices()` reads exclusively from Redis. CRYPTO positions store internal `cryptoAssetId` values; provider-specific crypto IDs live in `CryptoProviderMapping`. Read `MARKET_DATA.md` before changing provider routing, refresh jobs, symbol lookup, price TTLs, or FX-rate proxy behavior
 - **Scheduler**: `@nestjs/schedule` — `ScheduleModule.forRoot()` in AppModule
+- **Events**: `@nestjs/event-emitter` — `EventEmitterModule.forRoot()` in AppModule. Used for cross-module decoupling where a lower layer must not depend on a higher one (e.g. `historical-data` emits `historical.split.ingested`; `portfolio` consumes via `@OnEvent`). Event contracts live with the emitter; consumers import the contract, never the reverse
 - **FX rates**: proxied through `GET /market/fx-rates?base={currency}`; provider details live in `MARKET_DATA.md`
 - **Auth**: JWT (passport-jwt) + bcrypt password hashing
 - **Validation**: class-validator + class-transformer with a global `ValidationPipe` (`whitelist`, `forbidNonWhitelisted`, `transform`)

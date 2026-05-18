@@ -36,12 +36,11 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 
 ## Current Status
 
-- **Phase in progress:** Phase 4 (Phase 3 done — staged, awaiting review/commit)
-- **Next action:** Phase 4 — split-aware replay. `pnl-calculator` handles
-  `SPLIT` (qty `*= ratio`, avgCost `/= ratio`, realised P&L untouched);
-  `position-hooks` recompute consumes merged transactions + corporate-actions
-  stream; new trigger: ingesting a `corporate_actions` row recomputes affected
-  open positions. See design §6.1–6.2.
+- **Phase in progress:** Phase 5 (Phases 0–3 committed; Phase 4 staged,
+  awaiting review/commit)
+- **Next action:** Phase 5 — historical NAV sweep service + endpoint. Single
+  chronological pass (events + days × positions), Redis cache per design §6.5,
+  `GET /portfolio/nav/history?from=&to=`. See design §6.3 / §6.5 / §7.
 - **Blockers:** none (all design blockers resolved; decisions locked in design §2)
 
 ---
@@ -120,13 +119,22 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 - **Commit:** `feat(market-data): market-hours gating and per-market schedulers`
 
 ### Phase 4 — Split-aware replay
-- [ ] `pnl-calculator`: `SPLIT` handling (qty `*= r`, avgCost `/= r`, realised
-      P&L untouched); merge transactions + corporate actions by date
-- [ ] `position-hooks`: recompute consumes merged stream
-- [ ] New trigger: ingesting a `corporate_actions` row recomputes affected
-      open positions' denormalized columns
-- [ ] Unit tests: forward split, reverse split, split between two buys, archive
-      after split
+- [x] `pnl-calculator`: `SPLIT` handling (`applySplitToPnl` — qty `*= r`,
+      totalCost unchanged so avgCost `/= r`, realised P&L untouched;
+      `applyEventToPnl` dispatches). `mergeEvents` (adapter) merges
+      transactions + splits by date; SPLIT ordered before same-day txns
+- [x] `position-hooks`: recompute folds `mergeEvents(txns, splits)` via
+      `applyEventToPnl`; splits fetched only for STOCK, matched on
+      `canonicalSymbol ?? ticker`, `type=SPLIT`
+- [x] New trigger: decoupled via domain event (user-requested layering fix).
+      `StockBackfiller` emits `historical.split.ingested` (contract in
+      `historical-data/events.ts`); `portfolio`'s `SplitIngestionListener`
+      (`@OnEvent`, `@nestjs/event-emitter`) recomputes open positions
+      (per-position `$transaction`, best-effort). historical-data no longer
+      imports portfolio — dependency points portfolio → historical-data
+- [x] Unit tests: forward split, reverse split, split between two buys,
+      flat/short split, STOCK-only CA query, canonicalSymbol match,
+      `mergeEvents` ordering + createdAt tiebreak (305 suite green)
 - **Commit:** `feat(portfolio): split-aware position replay`
 
 ### Phase 5 — Historical NAV sweep + endpoint
@@ -186,4 +194,5 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 | 2026-05-18 | Phase 2 sub-commit 1: `historical-data/` module — `BackfillService` scaffold (queue/state machine, 6h tick, stale-`IN_PROGRESS` reclaim, single-instance-claim documented) + FX backfill (`FxBackfiller`, Frankfurter + Alpha Vantage, USD-pivoted, graceful degrade, watermark-resume with 14-day overlap). Code-reviewed (Opus sub-agent): H1 watermark-resume + H2 stale-reclaim fixed in place; M1/M2/H1-deep deferred to `TODO.md` (new P3 "Historical-data backfill hardening"); M3 decimal exception documented; L1 date-bind fixed. 17 unit tests; full suite 253 green; lint/format/build green. `ALPHA_VANTAGE_API_KEY` wired into `.env.example`/compose/CLAUDE.md. Committed backend 91c6890 / root 4590437. | Phase 2 |
 | 2026-05-18 | Phase 2 sub-commit 2 (committed backend a97ce96 / root 632c8d1): stock backfill. `YahooProvider.getDailyHistory` (raw close + currency + splits in one `events=split` call, exchange-local dates via `meta.gmtoffset`) exported from MarketDataModule; `StockBackfiller` (key=`canonicalSymbol ?? ticker`, position-currency fallback, idempotent split upsert, watermark-resume) registered in `BackfillService`. Code-reviewed (Opus): fixed in place — currency-null-with-bars now throws (key retries) instead of silent DONE; gmtoffset TZ fix for east-of-UTC split/bar alignment; added reverse-split / idempotent-rerun / exhausted-boundary / TZ regression tests. constants-extraction + DST-fidelity nits → TODO.md. Then per user decision: decimal-contract hardening — provider prices/rates/ratios now carried as plain decimal **strings** end-to-end (string providers verbatim, number providers normalised via `Prisma.Decimal.toFixed()`, split ratio via exact `Decimal.div`); §9.9 rewritten as contract-honoring (no float binding); applies to FX (incl. already-committed sub-commit 1) + stock + future crypto. Third code review (Opus) verified the hardening sound (toFixed no-arg non-exponential, div precision ≤30dp, safe param binding, prior fixes intact); LOW gap addressed with new `providers/fx-providers.spec.ts` (verbatim high-precision passthrough + non-exponential normalisation asserted). 19 new unit tests total; full suite 271 green; lint/format/build green. | Phase 2 |
 | 2026-05-18 | Phase 2 sub-commit 3 (committed backend 44679eb / root 08cfaec): crypto backfill. `CryptoCompareProvider` (`histoday`, backward `toTs` pagination, optional key, number→string normalise, drops pre-listing 0s) + `BinanceProvider` (`klines` 1d, USDT≈USD, close-string verbatim, non-array guard) + `CryptoBackfiller` (key=internal `cryptoAssetId`; symbols from `CryptoProviderMapping` override else `CryptoAsset.symbol`; CryptoCompare→Binance fallback; watermark-resume + 14d overlap; decimal-string priceUsd) registered in `BackfillService` (now `[fx, stock, crypto]`). `CRYPTOCOMPARE_API_KEY` wired into `.env.example`/compose/CLAUDE.md. Code-reviewed (Opus, no blockers): shared backfill constants extracted into `asset-backfiller.interface.ts` (3-copy duplication removed; TODO item dropped); blank-mapping-symbol coalesce fix + test; multi-page CryptoCompare/Binance pagination tests added (all-zero-page heuristic judged safe, no doc needed per user). 21 new unit tests; full suite 285 green; lint/format/build green. Phase 2 backfill workers complete; off-hours/per-market scheduling is Phase 3. | Phase 2 |
-| 2026-05-18 | Phase 3 (staged, awaiting review/commit): market-hours gating + scheduler split. New `market-data/market-hours.ts` (currency→coarse UTC window, unknown errs OPEN, weekends closed, midnight-wrap handled, `isForexActive`). `StockRefreshService.rebuildQueue` gates enqueue by `isStockMarketOpen` (chosen approach: single gated tick, not separate scheduler classes — user decision). `BackfillService` defers STOCK keys while US market open (off-hours placement); FX/crypto ungated. `MARKET_DATA.md` updated (gating + backfill topology). Code-reviewed (Opus): **HIGH fixed in place** — STOCK defer moved from an in-loop skip to the claim `where` (`assetClass: { not: STOCK }`); the in-loop skip would have let deferred STOCK rows (oldest `updatedAt`) re-fill the bounded 25-row batch every tick and starve FX/CRYPTO for the whole US session. Added mixed-batch regression test (FX still drains while US open). Midnight-wrap + unmapped-currency-no-regression verified correct by review. 8 new unit tests; full suite 293 green; lint/format/build green. | Phase 3 |
+| 2026-05-18 | Phase 3 (committed backend 5e81656 / root d331755): market-hours gating + scheduler split. New `market-data/market-hours.ts` (currency→coarse UTC window, unknown errs OPEN, weekends closed, midnight-wrap handled, `isForexActive`). `StockRefreshService.rebuildQueue` gates enqueue by `isStockMarketOpen` (chosen approach: single gated tick, not separate scheduler classes — user decision). `BackfillService` defers STOCK keys while US market open (off-hours placement); FX/crypto ungated. `MARKET_DATA.md` updated (gating + backfill topology). Code-reviewed (Opus): **HIGH fixed in place** — STOCK defer moved from an in-loop skip to the claim `where` (`assetClass: { not: STOCK }`); the in-loop skip would have let deferred STOCK rows (oldest `updatedAt`) re-fill the bounded 25-row batch every tick and starve FX/CRYPTO for the whole US session. Added mixed-batch regression test (FX still drains while US open). Midnight-wrap + unmapped-currency-no-regression verified correct by review. 8 new unit tests; full suite 293 green; lint/format/build green. | Phase 3 |
+| 2026-05-18 | Phase 4 (staged, awaiting review/commit): split-aware replay. `pnl-calculator` `applySplitToPnl` (qty ×ratio, totalCost unchanged → avg ÷ratio, realised P&L untouched) + `applyEventToPnl` dispatch; `CalcSplit`/`CalcEvent` types; adapter `toCalcSplit` + `mergeEvents` (date asc, SPLIT before same-day txns, createdAt tiebreak). `position-hooks.recomputePositionDenormalized` now folds the merged txn+split stream (splits queried only for STOCK, matched on `canonicalSymbol ?? ticker`). New trigger: `StockBackfiller.recomputeAffectedPositions` recomputes open positions after a split upsert (per-position `$transaction`, best-effort, logged). Code-reviewed (Opus, no blockers): split math + canonicalSymbol key-parity verified correct. Added before commit: same-day split+SELL regression test (realised 350, design §6.1 same-day-ordering note added), commutativity comment on the same-day-split tiebreak, recompute-trigger tests; plus a SELL-then-later-split test and a §6.1 doc note clarifying split-first is the market mechanic, not a tie-break assumption. Then per user layering concern: **decoupled the split→recompute trigger via `@nestjs/event-emitter`** — `historical-data` emits `historical.split.ingested`, new `portfolio/SplitIngestionListener` consumes; `historical-data` no longer imports `portfolio` (dependency now points the correct way). New `historical-data/events.ts` contract; `EventEmitterModule.forRoot()` in AppModule; recompute-trigger tests moved to a listener spec. Re-reviewed (Opus): decoupling verified correct (zero historical-data→portfolio imports, no cycle, self-heal claim verified true); HIGH fixed — listener body fully wrapped (emitter does not await async `@OnEvent`, so an unguarded pre-loop `findMany` rejection would be an unhandled rejection) + rejection test added. 23 new unit tests; full suite 313 green; lint/format/build green. | Phase 4 |

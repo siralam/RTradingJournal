@@ -234,6 +234,27 @@ When the merged event stream reaches a `SPLIT` at `exDate` with `ratio = r`:
 Reverse split is the same formula with `r < 1` (e.g. 1-for-2 → `r = 0.5`,
 quantity halves, average cost doubles).
 
+**Same-day ordering.** In the merged stream a `SPLIT` is ordered **before**
+same-day transactions. A trade the user records *on or after* the ex-date is
+at the post-split price/quantity (that is what their broker executed and what
+they typed in), so the split must be applied to prior holdings first; the
+same-day transaction is then folded against the already-split running state.
+Concretely: BUY 10@100, then on the ex-date a 2-for-1 split **and** SELL
+5@120 → after the split the running position is 20@50; the SELL of 5
+post-split shares realises `5×120 − 5×50 = 350` and leaves 15 shares. This is
+intentional and correct — the user's "5 @ 120" means 5 *post-split* shares.
+
+This is **not a tie-break assumption**. A split has no intraday time and
+none is stored (`corporate_actions.exDate` is date-only) because a split is
+not an intraday event — the exchange applies it as a pre-market adjustment
+effective at the open of the ex-date, so *every* trade during the ex-date
+session is already post-split. Transactions do carry a user-entered time,
+but it is irrelevant here: there is no "split time" to compare against, and
+the split definitionally precedes the whole session. The only case this
+cannot resolve is a user **mis-dating** a genuinely pre-split trade onto the
+ex-date in old-share terms — a data-entry error, out of scope, and not
+something a timestamp would fix.
+
 ### 6.2 Write-hook replay
 
 `position-hooks` recompute of `currentQuantity` / `averageEntryPrice` /
@@ -241,6 +262,16 @@ quantity halves, average cost doubles).
 the position's ticker, not transactions alone. Ingesting a new `corporate_actions`
 row triggers a recompute of every open position holding that ticker (the
 recompute path already exists for transactions; this adds a second trigger).
+
+**Decoupling (layering).** `historical-data` is a pure, immutable fact store
+and must **not** depend on `portfolio`. The second trigger is therefore wired
+as a domain event: `StockBackfiller` emits `historical.split.ingested
+{ ticker }` (contract in `historical-data/events.ts`); a
+`SplitIngestionListener` in `portfolio` (`@OnEvent`) does the position lookup
++ per-position recompute. Dependency points the correct way — `portfolio`
+imports the event contract from `historical-data`, never the reverse.
+Per-position recompute is best-effort (one failure logged, others proceed;
+the next transaction-write recompute or idempotent backfill tick self-heals).
 
 ### 6.3 Historical NAV sweep service (`portfolio/`)
 
