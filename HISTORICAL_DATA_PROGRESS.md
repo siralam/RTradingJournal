@@ -36,11 +36,12 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 
 ## Current Status
 
-- **Phase in progress:** Phase 2 (Phases 0–1 done; Phase 2 scaffold + FX done)
-- **Next action:** Phase 2 cont. — crypto backfill (CryptoCompare `histoday`
-  primary, Binance `klines` fallback → `crypto_price_history`); register
-  `CryptoBackfiller` in `BackfillService.backfillers`. Stock backfill done
-  (awaiting code review before commit). See design §4.
+- **Phase in progress:** Phase 3 (Phase 2 complete: scaffold + FX + stock +
+  crypto all done; crypto staged, awaiting review/commit)
+- **Next action:** Phase 3 — market-hours gating + per-market schedulers; move
+  backfill to off-hours placement; FX on its own scheduler; crypto unchanged
+  24/7. Replace the Phase-2 fixed 6h tick with the Phase-3 topology. See
+  design §5. (`MARKET_DATA.md` scheduler-topology update lands with Phase 3.)
 - **Blockers:** none (all design blockers resolved; decisions locked in design §2)
 
 ---
@@ -83,9 +84,15 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
       its concurrency limiter); key = `canonicalSymbol ?? ticker`; currency
       falls back to the position's currency when Yahoo omits it; splits always
       upserted (idempotent on `ticker+exDate+type`); watermark-resume + 14-day
-      overlap. *Awaiting code review before commit.*
-- [ ] Crypto backfill: CryptoCompare primary + Binance fallback →
-      `crypto_price_history`
+      overlap. Reviewed & committed (backend a97ce96 / root 632c8d1).
+- [x] Crypto backfill: CryptoCompare primary + Binance fallback →
+      `crypto_price_history`. `CryptoBackfiller` + `CryptoCompareProvider`
+      (`histoday`, backward `toTs` pagination, key optional) +
+      `BinanceProvider` (`klines` 1d, USDT≈USD, close-string verbatim);
+      key = internal `cryptoAssetId`; symbols from `CryptoProviderMapping`
+      override else derived from `CryptoAsset.symbol`; watermark-resume +
+      14-day overlap; priceUsd carried as decimal string. *Staged, awaiting
+      code review before commit.*
 - [x] Enqueue a `PENDING` row on new untracked ticker / crypto asset
       (FX keys done via `discoverKeys`; stock/crypto key discovery lands with
       their backfillers)
@@ -169,4 +176,5 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 | 2026-05-17 | Phase 0 done: `docker-compose.yml` Postgres → `timescale/timescaledb:2.17.2-pg16`; verified extension loads (TimescaleDB 2.17.2 / PG 16.6); `DEPLOY.md` image-swap + hypertable note added. Root-only change (no submodule touched). | Phase 0 |
 | 2026-05-17 | Phase 1 done: 5 Prisma models + 3 enums added; migration `20260517000000_historical_data_schema` creates the extension, tables, indexes, and 3 hypertables. Validated against fresh TimescaleDB (migrate deploy clean, hypertables registered, status up to date). Lint/format/build green. Backend submodule commit + root pointer bump. | Phase 1 |
 | 2026-05-18 | Phase 2 sub-commit 1: `historical-data/` module — `BackfillService` scaffold (queue/state machine, 6h tick, stale-`IN_PROGRESS` reclaim, single-instance-claim documented) + FX backfill (`FxBackfiller`, Frankfurter + Alpha Vantage, USD-pivoted, graceful degrade, watermark-resume with 14-day overlap). Code-reviewed (Opus sub-agent): H1 watermark-resume + H2 stale-reclaim fixed in place; M1/M2/H1-deep deferred to `TODO.md` (new P3 "Historical-data backfill hardening"); M3 decimal exception documented; L1 date-bind fixed. 17 unit tests; full suite 253 green; lint/format/build green. `ALPHA_VANTAGE_API_KEY` wired into `.env.example`/compose/CLAUDE.md. Committed backend 91c6890 / root 4590437. | Phase 2 |
-| 2026-05-18 | Phase 2 sub-commit 2 (staged, awaiting commit): stock backfill. `YahooProvider.getDailyHistory` (raw close + currency + splits in one `events=split` call, exchange-local dates via `meta.gmtoffset`) exported from MarketDataModule; `StockBackfiller` (key=`canonicalSymbol ?? ticker`, position-currency fallback, idempotent split upsert, watermark-resume) registered in `BackfillService`. Code-reviewed (Opus): fixed in place — currency-null-with-bars now throws (key retries) instead of silent DONE; gmtoffset TZ fix for east-of-UTC split/bar alignment; added reverse-split / idempotent-rerun / exhausted-boundary / TZ regression tests. constants-extraction + DST-fidelity nits → TODO.md. Then per user decision: decimal-contract hardening — provider prices/rates/ratios now carried as plain decimal **strings** end-to-end (string providers verbatim, number providers normalised via `Prisma.Decimal.toFixed()`, split ratio via exact `Decimal.div`); §9.9 rewritten as contract-honoring (no float binding); applies to FX (incl. already-committed sub-commit 1) + stock + future crypto. Third code review (Opus) verified the hardening sound (toFixed no-arg non-exponential, div precision ≤30dp, safe param binding, prior fixes intact); LOW gap addressed with new `providers/fx-providers.spec.ts` (verbatim high-precision passthrough + non-exponential normalisation asserted). 19 new unit tests total; full suite 271 green; lint/format/build green. | Phase 2 |
+| 2026-05-18 | Phase 2 sub-commit 2 (committed backend a97ce96 / root 632c8d1): stock backfill. `YahooProvider.getDailyHistory` (raw close + currency + splits in one `events=split` call, exchange-local dates via `meta.gmtoffset`) exported from MarketDataModule; `StockBackfiller` (key=`canonicalSymbol ?? ticker`, position-currency fallback, idempotent split upsert, watermark-resume) registered in `BackfillService`. Code-reviewed (Opus): fixed in place — currency-null-with-bars now throws (key retries) instead of silent DONE; gmtoffset TZ fix for east-of-UTC split/bar alignment; added reverse-split / idempotent-rerun / exhausted-boundary / TZ regression tests. constants-extraction + DST-fidelity nits → TODO.md. Then per user decision: decimal-contract hardening — provider prices/rates/ratios now carried as plain decimal **strings** end-to-end (string providers verbatim, number providers normalised via `Prisma.Decimal.toFixed()`, split ratio via exact `Decimal.div`); §9.9 rewritten as contract-honoring (no float binding); applies to FX (incl. already-committed sub-commit 1) + stock + future crypto. Third code review (Opus) verified the hardening sound (toFixed no-arg non-exponential, div precision ≤30dp, safe param binding, prior fixes intact); LOW gap addressed with new `providers/fx-providers.spec.ts` (verbatim high-precision passthrough + non-exponential normalisation asserted). 19 new unit tests total; full suite 271 green; lint/format/build green. | Phase 2 |
+| 2026-05-18 | Phase 2 sub-commit 3 (staged, awaiting review/commit): crypto backfill. `CryptoCompareProvider` (`histoday`, backward `toTs` pagination, optional key, number→string normalise, drops pre-listing 0s) + `BinanceProvider` (`klines` 1d, USDT≈USD, close-string verbatim, non-array guard) + `CryptoBackfiller` (key=internal `cryptoAssetId`; symbols from `CryptoProviderMapping` override else `CryptoAsset.symbol`; CryptoCompare→Binance fallback; watermark-resume + 14d overlap; decimal-string priceUsd) registered in `BackfillService` (now `[fx, stock, crypto]`). `CRYPTOCOMPARE_API_KEY` wired into `.env.example`/compose/CLAUDE.md. Code-reviewed (Opus, no blockers): shared backfill constants extracted into `asset-backfiller.interface.ts` (3-copy duplication removed; TODO item dropped); blank-mapping-symbol coalesce fix + test; multi-page CryptoCompare/Binance pagination tests added (all-zero-page heuristic judged safe, no doc needed per user). 21 new unit tests; full suite 285 green; lint/format/build green. Phase 2 backfill workers complete; off-hours/per-market scheduling is Phase 3. | Phase 2 |
