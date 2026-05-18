@@ -45,3 +45,39 @@ Read this file before changing market data refresh, provider routing, symbol loo
 - ExchangeRate-API (`open.er-api.com`) provides FX rates.
 - It is free, requires no API key, and supports 161+ currencies.
 - The backend proxies rates through `GET /market/fx-rates?base={currency}`.
+
+## Market-hours gating (live refresh)
+
+- `src/market-data/market-hours.ts` maps a position's **quote currency** to a
+  coarse daily UTC trading window (currency as a proxy for exchange). Holidays
+  and half-days are NOT modelled; DST is absorbed by deliberately wide windows.
+- `isStockMarketOpen(currency, now)` — an **unmapped/unknown currency errs
+  OPEN** (never silently stop refreshing a market we did not map). Mapped
+  markets are closed on UTC weekends. Windows that cross UTC midnight (JPY,
+  KRW, AUD) are handled.
+- `StockRefreshService.rebuildQueue()` only enqueues tickers whose market is
+  open at rebuild time; closed-market tickers are re-evaluated on the next
+  rebuild (~each cycle) and resume automatically when the market opens. This
+  is a load-reduction heuristic, not a trading calendar.
+- `isForexActive(now)` — forex approximated as closed all UTC Sat/Sun.
+- Crypto refresh is unchanged: 24/7, no gating.
+
+## Historical backfill worker
+
+- `src/historical-data/` (`HistoricalDataModule`) backfills daily price/FX
+  history + corporate-action splits into the TimescaleDB hypertables. It is
+  **populate-only** — no read path consumes it yet (see
+  `HISTORICAL_DATA_DESIGN.md`).
+- `BackfillService` runs a low-frequency tick: discover needed keys → enqueue
+  in `backfill_state` → claim a bounded batch (PENDING + crash-stale
+  `IN_PROGRESS`) → per-key watermark-resumed fetch → `DONE`/`EXHAUSTED`,
+  failures back to `PENDING`. Idempotent PK upserts.
+- Providers: **FX** Frankfurter (primary) + Alpha Vantage (`ALPHA_VANTAGE_API_KEY`,
+  optional fallback); **stock** Yahoo `chart` (`interval=1d&events=split`,
+  reuses the live Yahoo concurrency limiter); **crypto** CryptoCompare
+  `histoday` (`CRYPTOCOMPARE_API_KEY` optional) + Binance `klines` fallback
+  (USDT≈USD). Provider values are carried as decimal strings (decimal
+  contract — no IEEE-754).
+- **Off-hours placement:** STOCK backfill keys are deferred while the US
+  market is open (the dominant live-refresh load); FX and crypto are not
+  gated. Full per-market scheduling is a future refinement.
