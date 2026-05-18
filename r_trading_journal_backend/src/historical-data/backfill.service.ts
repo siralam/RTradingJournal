@@ -1,0 +1,213 @@
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Interval } from '@nestjs/schedule';
+import {
+  BackfillAssetClass,
+  BackfillState,
+  BackfillStatus,
+  Prisma,
+} from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import { AssetBackfiller } from './asset-backfiller.interface';
+import { FxBackfiller } from './fx-backfiller';
+
+// Phase 2 = populate only. Off-hours placement / yielding to live refresh is
+// Phase 3 (design §5); for now a conservative low-frequency tick that
+// processes a bounded batch is enough and cannot starve the price refresh.
+const TICK_INTERVAL_MS = 6 * 60 * 60 * 1000; // 6h
+const FIRST_RUN_DELAY_MS = 30_000; // let the app finish booting first
+const KEYS_PER_TICK = 25;
+const KEY_CONCURRENCY = 3;
+// An IN_PROGRESS row older than this is assumed orphaned by a crash mid-run
+// and is reclaimed as if PENDING (durability — design §4). Comfortably longer
+// than any single key's backfill.
+const STALE_IN_PROGRESS_MS = 60 * 60 * 1000; // 1h
+
+@Injectable()
+export class BackfillService implements OnModuleInit {
+  private readonly logger = new Logger(BackfillService.name);
+  private readonly backfillers: AssetBackfiller[];
+  private isProcessing = false;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    fxBackfiller: FxBackfiller,
+  ) {
+    // Stock and crypto backfillers are added here in the next sub-commits.
+    this.backfillers = [fxBackfiller];
+  }
+
+  onModuleInit() {
+    setTimeout(() => {
+      void this.tick();
+    }, FIRST_RUN_DELAY_MS);
+  }
+
+  @Interval(TICK_INTERVAL_MS)
+  async handleInterval() {
+    await this.tick();
+  }
+
+  async tick(): Promise<void> {
+    if (this.isProcessing) {
+      this.logger.debug('Previous backfill tick still running — skipping');
+      return;
+    }
+    this.isProcessing = true;
+    try {
+      await this.ensureEnqueued();
+      await this.processBatch();
+    } catch (err) {
+      this.logger.error(
+        `Backfill tick failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    } finally {
+      this.isProcessing = false;
+    }
+  }
+
+  /** Discover currently-needed keys and enqueue any not yet tracked. */
+  private async ensureEnqueued(): Promise<void> {
+    for (const backfiller of this.backfillers) {
+      let keys: string[];
+      try {
+        keys = await backfiller.discoverKeys();
+      } catch (err) {
+        this.logger.warn(
+          `discoverKeys failed for ${backfiller.assetClass}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        continue;
+      }
+      if (keys.length === 0) continue;
+
+      const rows: Prisma.BackfillStateCreateManyInput[] = keys.map((key) => ({
+        assetClass: backfiller.assetClass,
+        key,
+        status: BackfillStatus.PENDING,
+      }));
+      // PK (assetClass, key); skipDuplicates leaves already-tracked keys (and
+      // their watermarks / DONE status) untouched — enqueue is idempotent.
+      const { count } = await this.prisma.backfillState.createMany({
+        data: rows,
+        skipDuplicates: true,
+      });
+      if (count > 0) {
+        this.logger.log(
+          `Enqueued ${count} new ${backfiller.assetClass} backfill key(s)`,
+        );
+      }
+    }
+  }
+
+  /**
+   * Claim and process a bounded batch of work: PENDING keys plus IN_PROGRESS
+   * rows orphaned by a crash mid-run (older than STALE_IN_PROGRESS_MS).
+   *
+   * Single-instance assumption: the claim (findMany) and the IN_PROGRESS
+   * write are not atomic, so two app instances could double-process a key.
+   * The deploy is a single droplet (DEPLOY.md) and same-instance overlap is
+   * blocked by `isProcessing`; all fact writes are idempotent upserts, so the
+   * worst case is wasted provider calls, never corruption. An atomic
+   * `UPDATE ... WHERE status=PENDING RETURNING` claim is the documented
+   * upgrade path before any multi-instance scaling (see TODO.md).
+   */
+  private async processBatch(): Promise<void> {
+    const staleCutoff = new Date(Date.now() - STALE_IN_PROGRESS_MS);
+    const claimed = await this.prisma.backfillState.findMany({
+      where: {
+        OR: [
+          { status: BackfillStatus.PENDING },
+          {
+            status: BackfillStatus.IN_PROGRESS,
+            updatedAt: { lt: staleCutoff },
+          },
+        ],
+      },
+      orderBy: { updatedAt: 'asc' },
+      take: KEYS_PER_TICK,
+    });
+    if (claimed.length === 0) {
+      this.logger.debug('No backfill keys to process');
+      return;
+    }
+
+    const byClass = new Map<BackfillAssetClass, AssetBackfiller>(
+      this.backfillers.map((b) => [b.assetClass, b]),
+    );
+
+    let cursor = 0;
+    const runNext = async (): Promise<void> => {
+      while (cursor < claimed.length) {
+        const row = claimed[cursor++];
+        const backfiller = byClass.get(row.assetClass);
+        if (!backfiller) {
+          // A class with no registered backfiller yet (e.g. STOCK before its
+          // sub-commit). Leave PENDING; do not error.
+          continue;
+        }
+        await this.processKey(backfiller, row);
+      }
+    };
+
+    await Promise.all(
+      Array.from({ length: Math.min(KEY_CONCURRENCY, claimed.length) }, () =>
+        runNext(),
+      ),
+    );
+  }
+
+  private async processKey(
+    backfiller: AssetBackfiller,
+    row: BackfillState,
+  ): Promise<void> {
+    const { assetClass, key } = row;
+    await this.prisma.backfillState.update({
+      where: { assetClass_key: { assetClass, key } },
+      data: { status: BackfillStatus.IN_PROGRESS, lastError: null },
+    });
+
+    try {
+      const result = await backfiller.backfillKey(key, {
+        earliestFilled: row.earliestFilled,
+        latestFilled: row.latestFilled,
+      });
+      // Merge this run's coverage into the persisted watermark so a resume
+      // slice never narrows the recorded range.
+      const mergedEarliest = minDate(row.earliestFilled, result.earliestFilled);
+      const mergedLatest = maxDate(row.latestFilled, result.latestFilled);
+      await this.prisma.backfillState.update({
+        where: { assetClass_key: { assetClass, key } },
+        data: {
+          status: result.exhausted
+            ? BackfillStatus.EXHAUSTED
+            : BackfillStatus.DONE,
+          earliestFilled: mergedEarliest ?? undefined,
+          latestFilled: mergedLatest ?? undefined,
+          lastError: null,
+        },
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.logger.error(`Backfill ${assetClass}:${key} failed: ${message}`);
+      // Back to PENDING so a later tick retries; record the error.
+      await this.prisma.backfillState.update({
+        where: { assetClass_key: { assetClass, key } },
+        data: {
+          status: BackfillStatus.PENDING,
+          lastError: message.slice(0, 1000),
+        },
+      });
+    }
+  }
+}
+
+function minDate(a: Date | null, b: Date | null): Date | null {
+  if (!a) return b;
+  if (!b) return a;
+  return a.getTime() <= b.getTime() ? a : b;
+}
+
+function maxDate(a: Date | null, b: Date | null): Date | null {
+  if (!a) return b;
+  if (!b) return a;
+  return a.getTime() >= b.getTime() ? a : b;
+}

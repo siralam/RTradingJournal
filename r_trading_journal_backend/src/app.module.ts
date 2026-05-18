@@ -15,6 +15,7 @@ import { RecurringCashflowsModule } from './recurring-cashflows/recurring-cashfl
 import { FxConversionsModule } from './fx-conversions/fx-conversions.module';
 import { RecurringFxConversionsModule } from './recurring-fx-conversions/recurring-fx-conversions.module';
 import { MarketDataModule } from './market-data/market-data.module';
+import { HistoricalDataModule } from './historical-data/historical-data.module';
 import { PortfolioModule } from './portfolio/portfolio.module';
 import { RedisModule } from './redis/redis.module';
 
@@ -37,6 +38,7 @@ import { RedisModule } from './redis/redis.module';
     FxConversionsModule,
     RecurringFxConversionsModule,
     MarketDataModule,
+    HistoricalDataModule,
     PortfolioModule,
   ],
   controllers: [AppController],
