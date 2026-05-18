@@ -16,11 +16,13 @@ import {
   HORIZON_TOLERANCE_DAYS,
   RESUME_OVERLAP_DAYS,
 } from './asset-backfiller.interface';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
   YahooProvider,
   DailyBar,
   SplitEvent,
 } from '../market-data/providers/yahoo.provider';
+import { SPLIT_INGESTED_EVENT, SplitIngestedEvent } from './events';
 
 const SPLIT_SOURCE = 'yahoo';
 
@@ -41,6 +43,7 @@ export class StockBackfiller implements AssetBackfiller {
   constructor(
     private readonly prisma: PrismaService,
     private readonly yahoo: YahooProvider,
+    private readonly events: EventEmitter2,
   ) {}
 
   async discoverKeys(): Promise<string[]> {
@@ -72,9 +75,18 @@ export class StockBackfiller implements AssetBackfiller {
     const history = await this.yahoo.getDailyHistory(key, from, today);
 
     // Splits are idempotent and rare — always upsert whatever Yahoo returned
-    // for the window, independent of whether price bars exist.
+    // for the window, independent of whether price bars exist. Ingesting a
+    // split must recompute the denormalized columns of every open position
+    // holding this ticker (design §6.2 — second recompute trigger alongside
+    // the transaction-driven one).
     if (history.splits.length > 0) {
       await this.upsertSplits(key, history.splits);
+      // Announce the fact; portfolio subscribes and recomputes affected
+      // positions. historical-data stays a pure fact store with no knowledge
+      // of positions (design §6.2 — decoupled via domain event).
+      this.events.emit(SPLIT_INGESTED_EVENT, {
+        ticker: key,
+      } satisfies SplitIngestedEvent);
     }
 
     if (history.bars.length === 0) {

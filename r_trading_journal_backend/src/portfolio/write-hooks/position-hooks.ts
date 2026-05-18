@@ -1,9 +1,13 @@
 import { Prisma } from '@prisma/client';
 import {
-  applyTransactionToPnl,
+  applyEventToPnl,
   emptyAccumulator,
 } from '../calculators/pnl-calculator';
-import { toCalcTransaction } from '../adapters/prisma-to-calc';
+import {
+  toCalcTransaction,
+  toCalcSplit,
+  mergeEvents,
+} from '../adapters/prisma-to-calc';
 
 /**
  * Position write hooks. Recomputes denormalized columns on a `Position` row
@@ -15,6 +19,11 @@ import { toCalcTransaction } from '../adapters/prisma-to-calc';
  * every prior trade. Reversing requires reconstructing historical state.
  * At ≤50 txns/position × microseconds per multiplication the cost is
  * invisible (see spec §write-path-contract).
+ *
+ * Split-aware (design §6.2): the replay folds the *merge* of the position's
+ * transactions and its ticker's corporate-action SPLITs, not transactions
+ * alone. Splits only exist for STOCK positions; the ticker key matches the
+ * one the backfiller writes (`canonicalSymbol ?? ticker`).
  *
  * Caller composes this into the same `prisma.$transaction` as the
  * originating Transaction mutation.
@@ -39,8 +48,24 @@ export async function recomputePositionDenormalized(
     }),
   ]);
 
-  const acc = txns.reduce(
-    (a, t) => applyTransactionToPnl(a, toCalcTransaction(t)),
+  // Splits only apply to STOCK positions. Match the corporate-action ticker
+  // the backfiller writes under: canonicalSymbol when present, else ticker.
+  const splits =
+    position.assetType === 'STOCK'
+      ? await tx.corporateAction.findMany({
+          where: {
+            ticker: position.canonicalSymbol ?? position.ticker,
+            type: 'SPLIT',
+          },
+        })
+      : [];
+
+  const events = mergeEvents(
+    txns.map(toCalcTransaction),
+    splits.map(toCalcSplit),
+  );
+  const acc = events.reduce(
+    (a, ev) => applyEventToPnl(a, ev),
     emptyAccumulator(position.ticker, position.assetType),
   );
 

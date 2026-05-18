@@ -1,10 +1,12 @@
 import { Decimal } from './decimal';
 import {
   applyTransactionToPnl,
+  applySplitToPnl,
+  applyEventToPnl,
   derivePnl,
   emptyAccumulator,
 } from './pnl-calculator';
-import { CalcTransaction } from './types';
+import { CalcTransaction, CalcSplit } from './types';
 
 const D = (v: string | number) => new Decimal(v);
 
@@ -215,5 +217,52 @@ describe('derivePnl', () => {
     expect(pnl.avgEntry.toFixed()).toBe('0');
     expect(pnl.unrealisedPnl.toFixed()).toBe('0');
     expect(pnl.totalPnl.toFixed()).toBe('200');
+  });
+});
+
+describe('applySplitToPnl', () => {
+  it('forward split scales quantity by ratio, leaves cost & realised P&L', () => {
+    let acc = emptyAccumulator('AAPL', 'STOCK');
+    acc = applyTransactionToPnl(acc, buy('10', '100')); // qty 10, cost 1000
+    acc = applySplitToPnl(acc, D(4)); // 4-for-1
+    expect(acc.quantity.toFixed()).toBe('40');
+    expect(acc.totalCost.toFixed()).toBe('1000'); // unchanged
+    expect(acc.realisedPnl.toFixed()).toBe('0');
+    // avgEntry derives to 1000/40 = 25.
+    expect(derivePnl(acc, D(30)).avgEntry.toFixed()).toBe('25');
+  });
+
+  it('reverse split (<1) shrinks quantity, raises avg cost', () => {
+    let acc = emptyAccumulator('X', 'STOCK');
+    acc = applyTransactionToPnl(acc, buy('80', '2')); // qty 80, cost 160
+    acc = applySplitToPnl(acc, D('0.125')); // 1-for-8
+    expect(acc.quantity.toFixed()).toBe('10');
+    expect(derivePnl(acc, D(20)).avgEntry.toFixed()).toBe('16');
+  });
+
+  it('split while flat is a no-op; shorts scale by sign', () => {
+    const flat = applySplitToPnl(emptyAccumulator('X', 'STOCK'), D(3));
+    expect(flat.quantity.toFixed()).toBe('0');
+
+    let short = emptyAccumulator('X', 'STOCK');
+    short = applyTransactionToPnl(short, sell('10', '50')); // qty -10
+    short = applySplitToPnl(short, D(2));
+    expect(short.quantity.toFixed()).toBe('-20');
+  });
+});
+
+describe('applyEventToPnl', () => {
+  it('dispatches SPLIT vs transaction by discriminant', () => {
+    const split: CalcSplit = {
+      type: 'SPLIT',
+      ticker: 'AAPL',
+      date: '2026-06-01',
+      ratio: D(2),
+    };
+    let acc = emptyAccumulator('AAPL', 'STOCK');
+    acc = applyEventToPnl(acc, buy('5', '10'));
+    acc = applyEventToPnl(acc, split);
+    expect(acc.quantity.toFixed()).toBe('10');
+    expect(acc.totalCost.toFixed()).toBe('50');
   });
 });

@@ -1,5 +1,5 @@
 import { Decimal, ZERO } from './decimal';
-import { AssetType, CalcTransaction } from './types';
+import { AssetType, CalcTransaction, CalcEvent } from './types';
 
 export interface PositionAccumulator {
   ticker: string;
@@ -144,6 +144,46 @@ function closePart(
     totalCost: acc.totalCost.minus(costBasisRemoved),
     realisedPnl: acc.realisedPnl.plus(realisedDelta),
   };
+}
+
+/**
+ * Apply a corporate-action SPLIT to the accumulator (design §6.1).
+ *
+ * A split with ratio `r` (forward > 1, reverse < 1) multiplies the held
+ * quantity by `r`. `totalCost` is **unchanged** (the cost basis of the
+ * position does not change — you own more/fewer shares of the same total
+ * value), so `avgEntry = totalCost / quantity` is automatically divided by
+ * `r`. `realisedPnl` is **untouched** — already-closed lots are historical
+ * cash facts and user-entered transaction prices are never rewritten.
+ *
+ * A reverse split (e.g. 1-for-8 → r = 0.125) is the same formula: quantity
+ * shrinks, avg cost rises. A split while flat (quantity 0) is a no-op.
+ * Shorts (negative quantity) scale correctly by sign.
+ */
+export function applySplitToPnl(
+  acc: PositionAccumulator,
+  ratio: Decimal,
+): PositionAccumulator {
+  return {
+    ...acc,
+    quantity: acc.quantity.times(ratio),
+  };
+}
+
+/**
+ * Fold one merged-stream event (transaction or split) into the accumulator.
+ * The caller is responsible for providing events in chronological order with
+ * splits ordered before same-day transactions (a trade on the ex-date is
+ * already at the post-split price, so prior holdings must be split first).
+ */
+export function applyEventToPnl(
+  acc: PositionAccumulator,
+  ev: CalcEvent,
+): PositionAccumulator {
+  if (ev.type === 'SPLIT') {
+    return applySplitToPnl(acc, ev.ratio);
+  }
+  return applyTransactionToPnl(acc, ev);
 }
 
 /**

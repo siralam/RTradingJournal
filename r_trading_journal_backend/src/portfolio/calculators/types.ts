@@ -28,6 +28,25 @@ export interface CalcTransaction {
 }
 
 /**
+ * A corporate-action split in the calculator's framework-free shape.
+ * `ratio = numerator / denominator` (forward split > 1, reverse split < 1).
+ * Applies to the running position from `date` (the ex-date) forward.
+ */
+export interface CalcSplit {
+  type: 'SPLIT';
+  ticker: string;
+  /** ISO 8601 string (ex-date). */
+  date: string;
+  ratio: Decimal;
+}
+
+/**
+ * A single event in the merged replay stream: either a transaction or a
+ * split. Discriminated on `type` (`SPLIT` vs the transaction types).
+ */
+export type CalcEvent = CalcTransaction | CalcSplit;
+
+/**
  * Fully-enriched open-position view returned by
  * `PortfolioService.getOpenPositions`. Mapped to `OpenPositionResponseDto`
  * by `toEnrichedPositionDto`.

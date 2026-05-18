@@ -1,7 +1,9 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { StockBackfiller } from './stock-backfiller';
 import { PrismaService } from '../prisma/prisma.service';
 import { YahooProvider } from '../market-data/providers/yahoo.provider';
+import { SPLIT_INGESTED_EVENT } from './events';
 
 const mockPrisma = {
   position: { findMany: jest.fn(), findFirst: jest.fn() },
@@ -12,6 +14,8 @@ const mockYahoo = {
   getDailyHistory: jest.fn(),
 };
 
+const mockEvents = { emit: jest.fn() };
+
 const FRESH = { earliestFilled: null, latestFilled: null };
 
 describe('StockBackfiller', () => {
@@ -19,11 +23,13 @@ describe('StockBackfiller', () => {
 
   beforeEach(async () => {
     jest.clearAllMocks();
+    mockPrisma.position.findMany.mockResolvedValue([]);
     const moduleRef: TestingModule = await Test.createTestingModule({
       providers: [
         StockBackfiller,
         { provide: PrismaService, useValue: mockPrisma },
         { provide: YahooProvider, useValue: mockYahoo },
+        { provide: EventEmitter2, useValue: mockEvents },
       ],
     }).compile();
     service = moduleRef.get(StockBackfiller);
@@ -177,6 +183,37 @@ describe('StockBackfiller', () => {
         [string, Date, Date]
       >;
       expect(calls[0][1].getTime()).toBe(latest.getTime() - 14 * 86_400_000);
+    });
+  });
+
+  describe('split-ingested event (decoupled trigger)', () => {
+    it('emits SPLIT_INGESTED_EVENT with the ticker key after upserting splits', async () => {
+      mockYahoo.getDailyHistory.mockResolvedValue({
+        currency: 'USD',
+        bars: [{ date: '2020-08-31', close: '129' }],
+        splits: [{ date: '2020-08-31', ratio: '4' }],
+      });
+
+      const res = await service.backfillKey('AAPL', FRESH);
+
+      expect(mockEvents.emit).toHaveBeenCalledWith(SPLIT_INGESTED_EVENT, {
+        ticker: 'AAPL',
+      });
+      // historical-data does not touch positions itself.
+      expect(mockPrisma.position.findMany).not.toHaveBeenCalled();
+      expect(res.exhausted).toBe(true); // 2020 > 2000 + tolerance
+    });
+
+    it('does not emit when there are no splits', async () => {
+      mockYahoo.getDailyHistory.mockResolvedValue({
+        currency: 'USD',
+        bars: [{ date: '2020-08-31', close: '129' }],
+        splits: [],
+      });
+
+      await service.backfillKey('AAPL', FRESH);
+
+      expect(mockEvents.emit).not.toHaveBeenCalled();
     });
   });
 });

@@ -66,7 +66,23 @@ function makeTxn(overrides: Partial<Record<string, unknown>>) {
   };
 }
 
-function makeTx(position: ReturnType<typeof makePosition>, txns: unknown[]) {
+function makeSplit(overrides: Partial<Record<string, unknown>>) {
+  return {
+    id: 'ca-x',
+    ticker: 'AAPL',
+    exDate: new Date('2026-06-01T00:00:00.000Z'),
+    type: 'SPLIT',
+    ratio: D(1),
+    source: 'yahoo',
+    ...overrides,
+  };
+}
+
+function makeTx(
+  position: ReturnType<typeof makePosition>,
+  txns: unknown[],
+  splits: unknown[] = [],
+) {
   return {
     position: {
       findUniqueOrThrow: jest.fn().mockResolvedValue(position),
@@ -75,9 +91,13 @@ function makeTx(position: ReturnType<typeof makePosition>, txns: unknown[]) {
     transaction: {
       findMany: jest.fn().mockResolvedValue(txns),
     },
+    corporateAction: {
+      findMany: jest.fn().mockResolvedValue(splits),
+    },
   } as unknown as Prisma.TransactionClient & {
     position: { update: jest.Mock };
     transaction: { findMany: jest.Mock };
+    corporateAction: { findMany: jest.Mock };
   };
 }
 
@@ -283,5 +303,197 @@ describe('recomputePositionDenormalized', () => {
       findManyMock.mock.calls as [{ where: Record<string, unknown> }][]
     )[0][0].where;
     expect(where).toMatchObject({ positionId: 'pos-1', deletedAt: null });
+  });
+
+  describe('split-aware replay (design §6.2)', () => {
+    const dataOf = (tx: ReturnType<typeof makeTx>) =>
+      (
+        (tx as unknown as { position: { update: jest.Mock } }).position.update
+          .mock.calls as [{ data: Record<string, unknown> }][]
+      )[0][0].data;
+
+    it('forward split: quantity ×r, avgEntry ÷r, realisedPnl untouched', async () => {
+      // BUY 10 @ 100 then 4-for-1 split → 40 sh @ 25 avg.
+      const txns = [
+        makeTxn({
+          id: 't1',
+          type: 'BUY',
+          quantity: D(10),
+          price: D(100),
+          date: new Date('2026-01-02T00:00:00.000Z'),
+        }),
+      ];
+      const splits = [
+        makeSplit({ ratio: D(4), exDate: new Date('2026-06-01') }),
+      ];
+      const tx = makeTx(makePosition(), txns, splits);
+
+      await recomputePositionDenormalized(tx, 'pos-1');
+
+      const data = dataOf(tx);
+      expect((data.currentQuantity as Prisma.Decimal).toString()).toBe('40');
+      expect((data.averageEntryPrice as Prisma.Decimal).toString()).toBe('25');
+      expect((data.realisedPnl as Prisma.Decimal).toString()).toBe('0');
+    });
+
+    it('reverse split (1-for-8 → r=0.125): quantity shrinks, avg cost rises', async () => {
+      const txns = [
+        makeTxn({
+          id: 't1',
+          type: 'BUY',
+          quantity: D(80),
+          price: D(2),
+          date: new Date('2026-01-02T00:00:00.000Z'),
+        }),
+      ];
+      const splits = [
+        makeSplit({ ratio: D('0.125'), exDate: new Date('2026-06-01') }),
+      ];
+      const tx = makeTx(makePosition(), txns, splits);
+
+      await recomputePositionDenormalized(tx, 'pos-1');
+
+      const data = dataOf(tx);
+      expect((data.currentQuantity as Prisma.Decimal).toString()).toBe('10');
+      expect((data.averageEntryPrice as Prisma.Decimal).toString()).toBe('16');
+    });
+
+    it('split between two buys: only pre-split lot is adjusted', async () => {
+      // BUY 10 @ 100 (Jan) → split 2:1 (Jun) → BUY 10 @ 60 (Jul).
+      // After split: 20 @ 50 (cost 1000). + 10 @ 60 (cost 600) = 30 sh,
+      // total cost 1600 → avg 53.333...
+      const txns = [
+        makeTxn({
+          id: 't1',
+          type: 'BUY',
+          quantity: D(10),
+          price: D(100),
+          date: new Date('2026-01-02T00:00:00.000Z'),
+          createdAt: new Date('2026-01-02T00:00:00.000Z'),
+        }),
+        makeTxn({
+          id: 't2',
+          type: 'BUY',
+          quantity: D(10),
+          price: D(60),
+          date: new Date('2026-07-01T00:00:00.000Z'),
+          createdAt: new Date('2026-07-01T00:00:00.000Z'),
+        }),
+      ];
+      const splits = [
+        makeSplit({ ratio: D(2), exDate: new Date('2026-06-01') }),
+      ];
+      const tx = makeTx(makePosition(), txns, splits);
+
+      await recomputePositionDenormalized(tx, 'pos-1');
+
+      const data = dataOf(tx);
+      expect((data.currentQuantity as Prisma.Decimal).toString()).toBe('30');
+      expect((data.averageEntryPrice as Prisma.Decimal).toFixed(4)).toBe(
+        '53.3333',
+      );
+    });
+
+    it('SELL then a LATER split: realised locks pre-split, split rescales only the remaining open qty', async () => {
+      // BUY 10@100 (Jan); SELL 5@120 (Feb) -> realised +100, 5 sh left @ 100
+      // (cost 500). 2:1 split (Jun) -> 10 sh, cost 500 unchanged -> avg 50.
+      // realised stays +100 (already-closed lot is a historical cash fact,
+      // never retro-adjusted — design §6.1).
+      const txns = [
+        makeTxn({
+          id: 't1',
+          type: 'BUY',
+          quantity: D(10),
+          price: D(100),
+          date: new Date('2026-01-02T00:00:00.000Z'),
+          createdAt: new Date('2026-01-02T00:00:00.000Z'),
+        }),
+        makeTxn({
+          id: 't2',
+          type: 'SELL',
+          quantity: D(5),
+          price: D(120),
+          date: new Date('2026-02-10T00:00:00.000Z'),
+          createdAt: new Date('2026-02-10T00:00:00.000Z'),
+        }),
+      ];
+      const splits = [
+        makeSplit({ ratio: D(2), exDate: new Date('2026-06-01') }),
+      ];
+      const tx = makeTx(makePosition(), txns, splits);
+
+      await recomputePositionDenormalized(tx, 'pos-1');
+
+      const data = dataOf(tx);
+      expect((data.currentQuantity as Prisma.Decimal).toString()).toBe('10');
+      expect((data.averageEntryPrice as Prisma.Decimal).toString()).toBe('50');
+      expect((data.realisedPnl as Prisma.Decimal).toString()).toBe('100');
+    });
+
+    it('same-day split + position-closing SELL: trade is post-split (realised 350)', async () => {
+      // BUY 10@100; on the ex-date a 2:1 split AND SELL 5@120.
+      // Split first -> 20@50; SELL 5 post-split sh -> realised 5*120-5*50=350,
+      // 15 sh left @ 50. (Design §6.1 same-day ordering.)
+      const txns = [
+        makeTxn({
+          id: 't1',
+          type: 'BUY',
+          quantity: D(10),
+          price: D(100),
+          date: new Date('2026-01-02T00:00:00.000Z'),
+          createdAt: new Date('2026-01-02T00:00:00.000Z'),
+        }),
+        makeTxn({
+          id: 't2',
+          type: 'SELL',
+          quantity: D(5),
+          price: D(120),
+          date: new Date('2026-06-01T00:00:00.000Z'),
+          createdAt: new Date('2026-06-01T15:00:00.000Z'),
+        }),
+      ];
+      const splits = [
+        makeSplit({ ratio: D(2), exDate: new Date('2026-06-01') }),
+      ];
+      const tx = makeTx(makePosition(), txns, splits);
+
+      await recomputePositionDenormalized(tx, 'pos-1');
+
+      const data = dataOf(tx);
+      expect((data.currentQuantity as Prisma.Decimal).toString()).toBe('15');
+      expect((data.averageEntryPrice as Prisma.Decimal).toString()).toBe('50');
+      expect((data.realisedPnl as Prisma.Decimal).toString()).toBe('350');
+    });
+
+    it('only queries corporate_actions for STOCK; CRYPTO skips splits', async () => {
+      const tx = makeTx(
+        makePosition({ assetType: 'CRYPTO', cryptoAssetId: 'btc' }),
+        [],
+      );
+
+      await recomputePositionDenormalized(tx, 'pos-1');
+
+      const caMock = (
+        tx as unknown as { corporateAction: { findMany: jest.Mock } }
+      ).corporateAction.findMany;
+      expect(caMock).not.toHaveBeenCalled();
+    });
+
+    it('matches corporate_actions on canonicalSymbol ?? ticker', async () => {
+      const tx = makeTx(
+        makePosition({ ticker: 'TSMC', canonicalSymbol: '2330.TW' }),
+        [],
+      );
+
+      await recomputePositionDenormalized(tx, 'pos-1');
+
+      const caWhere = (
+        (tx as unknown as { corporateAction: { findMany: jest.Mock } })
+          .corporateAction.findMany.mock.calls as [
+          { where: Record<string, unknown> },
+        ][]
+      )[0][0].where;
+      expect(caWhere).toMatchObject({ ticker: '2330.TW', type: 'SPLIT' });
+    });
   });
 });
