@@ -1,0 +1,104 @@
+import { YahooProvider } from './yahoo.provider';
+
+/**
+ * Focused regression for getDailyHistory's exchange-local date handling.
+ * Daily bars come at exchange-local market open and split events at
+ * exchange-local midnight; the date must reflect the *exchange's* calendar
+ * day, not UTC, or east-of-UTC splits (e.g. .HK / .TW) land one day early
+ * and mis-align against their price bar in the §6.1 split replay.
+ */
+describe('YahooProvider.getDailyHistory date handling', () => {
+  let provider: YahooProvider;
+
+  beforeEach(() => {
+    provider = new YahooProvider();
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  function mockChart(body: unknown) {
+    jest.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve(body),
+    } as Response);
+  }
+
+  it('uses the exchange-local day for an east-of-UTC exchange (HK, +8h)', async () => {
+    const gmtoffset = 8 * 3600;
+    // 2023-06-15 00:00 HKT  ==  2023-06-14 16:00 UTC
+    const splitLocalMidnightUtc = Date.UTC(2023, 5, 14, 16, 0, 0) / 1000;
+    // bar at 2023-06-15 09:30 HKT == 2023-06-15 01:30 UTC
+    const barOpenUtc = Date.UTC(2023, 5, 15, 1, 30, 0) / 1000;
+
+    mockChart({
+      chart: {
+        result: [
+          {
+            meta: { currency: 'HKD', gmtoffset },
+            timestamp: [barOpenUtc],
+            indicators: { quote: [{ close: [12.34] }] },
+            events: {
+              splits: {
+                x: {
+                  date: splitLocalMidnightUtc,
+                  numerator: 2,
+                  denominator: 1,
+                },
+              },
+            },
+          },
+        ],
+      },
+    });
+
+    const hist = await provider.getDailyHistory(
+      '2828.HK',
+      new Date('2023-01-01'),
+      new Date('2023-12-31'),
+    );
+
+    expect(hist.currency).toBe('HKD');
+    expect(hist.bars).toEqual([{ date: '2023-06-15', close: '12.34' }]);
+    // Without the gmtoffset shift this would wrongly be '2023-06-14'.
+    expect(hist.splits).toEqual([{ date: '2023-06-15', ratio: '2' }]);
+  });
+
+  it('handles a US exchange (negative offset) without shifting the day', async () => {
+    const gmtoffset = -4 * 3600; // EDT
+    const barOpenUtc = Date.UTC(2020, 7, 31, 13, 30, 0) / 1000; // 09:30 EDT
+    const splitLocalMidnightUtc = Date.UTC(2020, 7, 31, 4, 0, 0) / 1000;
+
+    mockChart({
+      chart: {
+        result: [
+          {
+            meta: { currency: 'USD', gmtoffset },
+            timestamp: [barOpenUtc],
+            indicators: { quote: [{ close: [129.04] }] },
+            events: {
+              splits: {
+                x: {
+                  date: splitLocalMidnightUtc,
+                  numerator: 4,
+                  denominator: 1,
+                },
+              },
+            },
+          },
+        ],
+      },
+    });
+
+    const hist = await provider.getDailyHistory(
+      'AAPL',
+      new Date('2020-01-01'),
+      new Date('2020-12-31'),
+    );
+
+    expect(hist.bars).toEqual([{ date: '2020-08-31', close: '129.04' }]);
+    expect(hist.splits).toEqual([{ date: '2020-08-31', ratio: '4' }]);
+  });
+});

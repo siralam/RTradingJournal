@@ -1,0 +1,180 @@
+import { randomUUID } from 'crypto';
+import { Injectable, Logger } from '@nestjs/common';
+import {
+  BackfillAssetClass,
+  CorporateActionType,
+  Prisma,
+} from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import {
+  AssetBackfiller,
+  BackfillResult,
+  BackfillWatermark,
+  BACKFILL_HORIZON,
+} from './asset-backfiller.interface';
+import {
+  YahooProvider,
+  DailyBar,
+  SplitEvent,
+} from '../market-data/providers/yahoo.provider';
+
+const UPSERT_CHUNK = 1000;
+const DAY_MS = 86_400_000;
+const HORIZON_TOLERANCE_DAYS = 7;
+const RESUME_OVERLAP_DAYS = 14;
+const SPLIT_SOURCE = 'yahoo';
+
+/**
+ * Stock price + split backfill. One Yahoo `v8/finance/chart` call yields raw
+ * daily closes, the quote currency, and split events together (design §4).
+ *
+ * The backfill key / `stock_price_history.ticker` is the exchange-qualified
+ * `canonicalSymbol` when present, else the user-facing `ticker` — the same
+ * identifier sent to Yahoo and the form the design's "symbol incl. exchange
+ * suffix" intends. Phase 5 (NAV sweep) consumes by this key.
+ */
+@Injectable()
+export class StockBackfiller implements AssetBackfiller {
+  readonly assetClass = BackfillAssetClass.STOCK;
+  private readonly logger = new Logger(StockBackfiller.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly yahoo: YahooProvider,
+  ) {}
+
+  async discoverKeys(): Promise<string[]> {
+    const positions = await this.prisma.position.findMany({
+      where: { assetType: 'STOCK', deletedAt: null },
+      select: { ticker: true, canonicalSymbol: true },
+    });
+    const keys = new Set<string>();
+    for (const p of positions) {
+      keys.add(p.canonicalSymbol ?? p.ticker);
+    }
+    return [...keys];
+  }
+
+  async backfillKey(
+    key: string,
+    watermark: BackfillWatermark,
+  ): Promise<BackfillResult> {
+    const today = new Date();
+    const from = watermark.latestFilled
+      ? new Date(
+          Math.max(
+            BACKFILL_HORIZON.getTime(),
+            watermark.latestFilled.getTime() - RESUME_OVERLAP_DAYS * DAY_MS,
+          ),
+        )
+      : BACKFILL_HORIZON;
+
+    const history = await this.yahoo.getDailyHistory(key, from, today);
+
+    // Splits are idempotent and rare — always upsert whatever Yahoo returned
+    // for the window, independent of whether price bars exist.
+    if (history.splits.length > 0) {
+      await this.upsertSplits(key, history.splits);
+    }
+
+    if (history.bars.length === 0) {
+      if (watermark.latestFilled) {
+        return {
+          earliestFilled: watermark.earliestFilled,
+          latestFilled: watermark.latestFilled,
+          exhausted:
+            (watermark.earliestFilled?.getTime() ?? 0) >
+            BACKFILL_HORIZON.getTime() + HORIZON_TOLERANCE_DAYS * DAY_MS,
+        };
+      }
+      this.logger.warn(`No Yahoo price history for ${key}`);
+      return { earliestFilled: null, latestFilled: null, exhausted: true };
+    }
+
+    const currency = history.currency ?? (await this.fallbackCurrency(key));
+    if (!currency) {
+      // Bars exist but no currency could be resolved. Returning a clean
+      // result would mark the key DONE with zero rows written and it would
+      // never resume (watermark unchanged, skipDuplicates blocks re-enqueue).
+      // Throw so the orchestrator returns it to PENDING and retries later.
+      throw new Error(
+        `No quote currency for ${key} (Yahoo meta + position fallback both empty)`,
+      );
+    }
+
+    await this.upsertBars(key, currency, history.bars);
+
+    const dates = history.bars.map((b) => b.date).sort();
+    const runEarliest = new Date(`${dates[0]}T00:00:00.000Z`);
+    const runLatest = new Date(`${dates[dates.length - 1]}T00:00:00.000Z`);
+    const overallEarliest = watermark.earliestFilled
+      ? new Date(
+          Math.min(watermark.earliestFilled.getTime(), runEarliest.getTime()),
+        )
+      : runEarliest;
+    const exhausted =
+      overallEarliest.getTime() >
+      BACKFILL_HORIZON.getTime() + HORIZON_TOLERANCE_DAYS * DAY_MS;
+
+    this.logger.log(
+      `Stock backfill ${key}: ${history.bars.length} days ${dates[0]}..${dates[dates.length - 1]}, ${history.splits.length} split(s)` +
+        (exhausted ? ' (provider horizon reached)' : ''),
+    );
+    return {
+      earliestFilled: runEarliest,
+      latestFilled: runLatest,
+      exhausted,
+    };
+  }
+
+  private async fallbackCurrency(key: string): Promise<string | null> {
+    const pos = await this.prisma.position.findFirst({
+      where: {
+        assetType: 'STOCK',
+        deletedAt: null,
+        OR: [{ canonicalSymbol: key }, { ticker: key }],
+      },
+      select: { currency: true },
+    });
+    return pos?.currency ?? null;
+  }
+
+  private async upsertBars(
+    ticker: string,
+    currency: string,
+    bars: DailyBar[],
+  ): Promise<void> {
+    // Decimal contract: `b.close` is already a plain decimal string from the
+    // provider layer — bound as a string into numeric(65,30), never as an
+    // IEEE-754 number. Splits are corrected on the quantity side (design §6),
+    // not by rewriting price.
+    for (let i = 0; i < bars.length; i += UPSERT_CHUNK) {
+      const chunk = bars.slice(i, i + UPSERT_CHUNK);
+      await this.prisma.$executeRaw`
+        INSERT INTO "stock_price_history" ("ticker", "date", "close", "currency")
+        VALUES ${Prisma.join(
+          chunk.map(
+            (b) =>
+              Prisma.sql`(${ticker}, ${b.date}::date, ${b.close}, ${currency})`,
+          ),
+        )}
+        ON CONFLICT ("ticker", "date")
+        DO UPDATE SET "close" = EXCLUDED."close", "currency" = EXCLUDED."currency"
+      `;
+    }
+  }
+
+  private async upsertSplits(
+    ticker: string,
+    splits: SplitEvent[],
+  ): Promise<void> {
+    for (const s of splits) {
+      await this.prisma.$executeRaw`
+        INSERT INTO "corporate_actions" ("id", "ticker", "exDate", "type", "ratio", "source")
+        VALUES (${randomUUID()}, ${ticker}, ${s.date}::date, ${CorporateActionType.SPLIT}::"CorporateActionType", ${s.ratio}, ${SPLIT_SOURCE})
+        ON CONFLICT ("ticker", "exDate", "type")
+        DO UPDATE SET "ratio" = EXCLUDED."ratio", "source" = EXCLUDED."source"
+      `;
+    }
+  }
+}

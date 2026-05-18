@@ -31,6 +31,7 @@ import { ExchangeSeedService } from './exchange-seed.service';
     CryptoRefreshService,
     CryptoAssetRefreshService,
     ExchangeSeedService,
+    YahooProvider,
   ],
 })
 export class MarketDataModule {}

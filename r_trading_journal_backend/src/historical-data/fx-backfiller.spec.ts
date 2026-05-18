@@ -76,8 +76,8 @@ describe('FxBackfiller', () => {
         new Set(['EUR']),
       );
       mockFrankfurter.getDailyRates.mockResolvedValue([
-        { date: '2000-01-03', rate: 0.98 },
-        { date: '2000-01-04', rate: 0.99 },
+        { date: '2000-01-03', rate: '0.98' },
+        { date: '2000-01-04', rate: '0.99' },
       ]);
 
       const res = await service.backfillKey('eur', FRESH);
@@ -95,7 +95,7 @@ describe('FxBackfiller', () => {
       mockFrankfurter.getSupportedCurrencies.mockResolvedValue(new Set());
       mockAlphaVantage.isConfigured = true;
       mockAlphaVantage.getDailyRates.mockResolvedValue([
-        { date: '2010-05-01', rate: 1.23 },
+        { date: '2010-05-01', rate: '1.23' },
       ]);
 
       const res = await service.backfillKey('TWD', FRESH);
@@ -122,7 +122,7 @@ describe('FxBackfiller', () => {
         new Set(['EUR']),
       );
       mockFrankfurter.getDailyRates.mockResolvedValue([
-        { date: '2000-01-05', rate: 1 },
+        { date: '2000-01-05', rate: '1' },
       ]);
       const res = await service.backfillKey('EUR', FRESH);
       expect(res.exhausted).toBe(false);
@@ -133,7 +133,7 @@ describe('FxBackfiller', () => {
         new Set(['EUR']),
       );
       mockFrankfurter.getDailyRates.mockResolvedValue([
-        { date: '2000-02-01', rate: 1 },
+        { date: '2000-02-01', rate: '1' },
       ]);
       const res = await service.backfillKey('EUR', FRESH);
       expect(res.exhausted).toBe(true);
@@ -145,7 +145,7 @@ describe('FxBackfiller', () => {
       );
       const points = Array.from({ length: 1500 }, (_, i) => ({
         date: `2001-01-01`,
-        rate: 1 + i / 1000,
+        rate: (1 + i / 1000).toString(),
       }));
       mockFrankfurter.getDailyRates.mockResolvedValue(points);
       await service.backfillKey('EUR', FRESH);
@@ -157,7 +157,7 @@ describe('FxBackfiller', () => {
         new Set(['EUR']),
       );
       mockFrankfurter.getDailyRates.mockResolvedValue([
-        { date: '2024-06-01', rate: 1.07 },
+        { date: '2024-06-01', rate: '1.07' },
       ]);
       const latest = new Date('2024-06-03T00:00:00.000Z');
       const earliest = new Date('2000-01-03T00:00:00.000Z');

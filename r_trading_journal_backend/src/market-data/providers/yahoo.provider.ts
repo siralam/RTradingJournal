@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import {
   MarketDataProvider,
   QuoteData,
@@ -20,6 +21,7 @@ interface YahooChartMeta {
   regularMarketTime?: number;
   chartPreviousClose?: number;
   previousClose?: number;
+  gmtoffset?: number; // seconds east of UTC for the instrument's exchange
 }
 
 interface YahooChartIndicators {
@@ -32,15 +34,50 @@ interface YahooChartIndicators {
   }>;
 }
 
+interface YahooSplitEvent {
+  date?: number;
+  numerator?: number;
+  denominator?: number;
+  splitRatio?: string;
+}
+
 interface YahooChartResponse {
   chart?: {
     result?: Array<{
       meta?: YahooChartMeta;
       indicators?: YahooChartIndicators;
       timestamp?: number[];
+      events?: {
+        splits?: Record<string, YahooSplitEvent>;
+      };
     }> | null;
     error?: { code?: string; description?: string } | null;
   };
+}
+
+export interface DailyBar {
+  /** ISO yyyy-mm-dd (exchange-local trading day). */
+  date: string;
+  /**
+   * Raw (unadjusted) close in the instrument's quote currency, as a plain
+   * decimal **string** (decimal contract: never an IEEE-754 number into the
+   * numeric column). Yahoo's double is its own fidelity ceiling.
+   */
+  close: string;
+}
+
+export interface SplitEvent {
+  /** ISO yyyy-mm-dd (exchange-local) — adjustment applies from this day forward. */
+  date: string;
+  /** numerator / denominator as a decimal string (forward > 1, reverse < 1). */
+  ratio: string;
+}
+
+export interface DailyHistory {
+  /** Quote currency from chart meta, or null if absent. */
+  currency: string | null;
+  bars: DailyBar[];
+  splits: SplitEvent[];
 }
 
 const FETCH_TIMEOUT_MS = 10_000;
@@ -235,6 +272,92 @@ export class YahooProvider implements MarketDataProvider {
     return out;
   }
 
+  /**
+   * Daily raw closes + split events + quote currency over [from, to] in a
+   * single `v8/finance/chart` call (`interval=1d&events=split`). Used by the
+   * historical backfill. `indicators.quote[0].close` is the unadjusted close
+   * (design stores raw prices; splits are applied on the quantity side).
+   * Returns empty bars/splits (currency null) when Yahoo has no data — never
+   * throws for an unknown/empty symbol so the backfiller can mark it cleanly.
+   */
+  async getDailyHistory(
+    symbol: string,
+    from: Date,
+    to: Date,
+  ): Promise<DailyHistory> {
+    const fromUnix = Math.floor(from.getTime() / 1000);
+    const toUnix = Math.floor(to.getTime() / 1000);
+    const url =
+      `${this.baseUrl}/v8/finance/chart/${encodeURIComponent(symbol)}` +
+      `?interval=1d&period1=${fromUnix}&period2=${toUnix}&events=split`;
+
+    const release = await this.acquireSlot();
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        headers: { 'User-Agent': 'Mozilla/5.0' },
+      });
+    } finally {
+      release();
+    }
+
+    if (!response.ok) {
+      throw new Error(`Yahoo Finance error: ${response.status}`);
+    }
+
+    const data = (await response.json()) as YahooChartResponse;
+    const result = data.chart?.result?.[0];
+    if (!result) {
+      this.logger.warn(`No Yahoo history for ${symbol}`);
+      return { currency: null, bars: [], splits: [] };
+    }
+
+    const currency = result.meta?.currency ?? null;
+    // Yahoo timestamps are epoch seconds; daily bars are at exchange-local
+    // market open and split events at exchange-local midnight. Shifting by the
+    // exchange gmtoffset before formatting yields the correct *exchange-local*
+    // calendar day — critical for east-of-UTC exchanges (e.g. 2330.TW,
+    // 2828.HK) where a UTC-formatted date would land one day early and
+    // mis-align a split exDate against its price bar (design §6.1 replay).
+    const gmtoffset = result.meta?.gmtoffset ?? 0;
+    const timestamps = result.timestamp ?? [];
+    const closes = result.indicators?.quote?.[0]?.close ?? [];
+
+    const bars: DailyBar[] = [];
+    for (let i = 0; i < timestamps.length; i++) {
+      const c = closes[i];
+      if (c == null) continue;
+      bars.push({
+        date: unixToIsoDate(timestamps[i], gmtoffset),
+        // Normalise to a plain decimal string (no exponent); the double is
+        // Yahoo's own fidelity ceiling.
+        close: new Prisma.Decimal(c).toFixed(),
+      });
+    }
+
+    const splits: SplitEvent[] = [];
+    const splitMap = result.events?.splits ?? {};
+    for (const ev of Object.values(splitMap)) {
+      if (
+        typeof ev.date !== 'number' ||
+        typeof ev.numerator !== 'number' ||
+        typeof ev.denominator !== 'number' ||
+        ev.denominator === 0
+      ) {
+        continue;
+      }
+      splits.push({
+        date: unixToIsoDate(ev.date, gmtoffset),
+        // Exact rational division to a decimal string (avoids 1/3-style
+        // float error); numerator/denominator are integers from Yahoo.
+        ratio: new Prisma.Decimal(ev.numerator).div(ev.denominator).toFixed(),
+      });
+    }
+
+    return { currency, bars, splits };
+  }
+
   private acquireSlot(): Promise<() => void> {
     return new Promise((resolve) => {
       const grant = () => {
@@ -254,4 +377,12 @@ export class YahooProvider implements MarketDataProvider {
     const next = this.waiters.shift();
     if (next) next();
   }
+}
+
+function unixToIsoDate(unixSeconds: number, gmtoffsetSeconds = 0): string {
+  // Shift into exchange-local time, then read the UTC calendar day so the
+  // result is the trading day as the exchange sees it.
+  return new Date((unixSeconds + gmtoffsetSeconds) * 1000)
+    .toISOString()
+    .split('T')[0];
 }

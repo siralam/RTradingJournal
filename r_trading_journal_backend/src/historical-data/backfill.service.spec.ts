@@ -3,6 +3,7 @@ import { BackfillAssetClass, BackfillStatus } from '@prisma/client';
 import { BackfillService } from './backfill.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { FxBackfiller } from './fx-backfiller';
+import { StockBackfiller } from './stock-backfiller';
 
 const mockPrisma = {
   backfillState: {
@@ -18,6 +19,12 @@ const mockFxBackfiller = {
   backfillKey: jest.fn(),
 };
 
+const mockStockBackfiller = {
+  assetClass: BackfillAssetClass.STOCK,
+  discoverKeys: jest.fn(),
+  backfillKey: jest.fn(),
+};
+
 describe('BackfillService', () => {
   let service: BackfillService;
 
@@ -26,11 +33,13 @@ describe('BackfillService', () => {
     mockPrisma.backfillState.createMany.mockResolvedValue({ count: 0 });
     mockPrisma.backfillState.findMany.mockResolvedValue([]);
     mockPrisma.backfillState.update.mockResolvedValue({});
+    mockStockBackfiller.discoverKeys.mockResolvedValue([]);
     const moduleRef: TestingModule = await Test.createTestingModule({
       providers: [
         BackfillService,
         { provide: PrismaService, useValue: mockPrisma },
         { provide: FxBackfiller, useValue: mockFxBackfiller },
+        { provide: StockBackfiller, useValue: mockStockBackfiller },
       ],
     }).compile();
     service = moduleRef.get(BackfillService);
@@ -113,7 +122,7 @@ describe('BackfillService', () => {
   it('leaves keys with no registered backfiller untouched (no update)', async () => {
     mockFxBackfiller.discoverKeys.mockResolvedValue([]);
     mockPrisma.backfillState.findMany.mockResolvedValue([
-      { assetClass: BackfillAssetClass.STOCK, key: 'AAPL' },
+      { assetClass: BackfillAssetClass.CRYPTO, key: 'bitcoin' },
     ]);
 
     await service.tick();

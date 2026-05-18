@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { Prisma } from '@prisma/client';
 import { DailyFxPoint } from './frankfurter.provider';
 
 const FETCH_TIMEOUT_MS = 20_000;
@@ -73,9 +74,18 @@ export class AlphaVantageProvider {
     const out: DailyFxPoint[] = [];
     for (const [date, bar] of Object.entries(series)) {
       const close = bar['4. close'];
-      const rate = close != null ? Number(close) : NaN;
-      if (Number.isFinite(rate) && rate > 0) {
-        out.push({ date, rate });
+      if (close == null) continue;
+      // Alpha Vantage emits the close as a string — preserve it verbatim
+      // (never Number() it) to keep full precision. Validate via Decimal.
+      try {
+        const dec = new Prisma.Decimal(close);
+        if (dec.greaterThan(0)) {
+          out.push({ date, rate: dec.toFixed() });
+        }
+      } catch {
+        this.logger.warn(
+          `Alpha Vantage non-numeric close "${close}" for ${quote} on ${date} — skipped`,
+        );
       }
     }
     return out;

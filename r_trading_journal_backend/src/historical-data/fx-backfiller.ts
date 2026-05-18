@@ -182,11 +182,10 @@ export class FxBackfiller implements AssetBackfiller {
     quote: string,
     points: DailyFxPoint[],
   ): Promise<void> {
-    // Deliberate exception to the no-IEEE-754 decimal contract: ECB / Alpha
-    // Vantage reference rates are emitted as float-precision JSON at source,
-    // so there is no higher-precision truth to preserve and these are derived
-    // reference rates, not user money. Binding the JS number into numeric is
-    // correct here. (Stock/crypto price history must reassess this.)
+    // Decimal contract: `p.rate` is already a plain decimal string from the
+    // provider layer (string providers verbatim, number providers normalised
+    // via Prisma.Decimal) — bound as a string into numeric(65,30), never as
+    // an IEEE-754 number.
     for (let i = 0; i < points.length; i += UPSERT_CHUNK) {
       const chunk = points.slice(i, i + UPSERT_CHUNK);
       await this.prisma.$executeRaw`

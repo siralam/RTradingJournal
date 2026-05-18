@@ -1,0 +1,182 @@
+import { Test, TestingModule } from '@nestjs/testing';
+import { StockBackfiller } from './stock-backfiller';
+import { PrismaService } from '../prisma/prisma.service';
+import { YahooProvider } from '../market-data/providers/yahoo.provider';
+
+const mockPrisma = {
+  position: { findMany: jest.fn(), findFirst: jest.fn() },
+  $executeRaw: jest.fn(),
+};
+
+const mockYahoo = {
+  getDailyHistory: jest.fn(),
+};
+
+const FRESH = { earliestFilled: null, latestFilled: null };
+
+describe('StockBackfiller', () => {
+  let service: StockBackfiller;
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    const moduleRef: TestingModule = await Test.createTestingModule({
+      providers: [
+        StockBackfiller,
+        { provide: PrismaService, useValue: mockPrisma },
+        { provide: YahooProvider, useValue: mockYahoo },
+      ],
+    }).compile();
+    service = moduleRef.get(StockBackfiller);
+  });
+
+  describe('discoverKeys', () => {
+    it('prefers canonicalSymbol, falls back to ticker, dedupes', async () => {
+      mockPrisma.position.findMany.mockResolvedValue([
+        { ticker: 'AAPL', canonicalSymbol: 'AAPL' },
+        { ticker: 'AAPL', canonicalSymbol: 'AAPL' },
+        { ticker: 'TSMC', canonicalSymbol: '2330.TW' },
+        { ticker: 'LEGACY', canonicalSymbol: null },
+      ]);
+      const keys = await service.discoverKeys();
+      expect(keys.sort()).toEqual(['2330.TW', 'AAPL', 'LEGACY']);
+    });
+  });
+
+  describe('backfillKey', () => {
+    it('upserts bars + splits and reports the run range', async () => {
+      mockYahoo.getDailyHistory.mockResolvedValue({
+        currency: 'USD',
+        bars: [
+          { date: '2000-01-03', close: '1' },
+          { date: '2000-01-04', close: '2' },
+        ],
+        splits: [{ date: '2020-08-31', ratio: '4' }],
+      });
+
+      const res = await service.backfillKey('AAPL', FRESH);
+
+      // 1 bar-chunk upsert + 1 split upsert.
+      expect(mockPrisma.$executeRaw).toHaveBeenCalledTimes(2);
+      expect(res.earliestFilled?.toISOString()).toBe(
+        '2000-01-03T00:00:00.000Z',
+      );
+      expect(res.exhausted).toBe(false);
+    });
+
+    it('returns exhausted with null watermarks when Yahoo has no bars (fresh)', async () => {
+      mockYahoo.getDailyHistory.mockResolvedValue({
+        currency: null,
+        bars: [],
+        splits: [],
+      });
+      const res = await service.backfillKey('ZZZZ', FRESH);
+      expect(res).toEqual({
+        earliestFilled: null,
+        latestFilled: null,
+        exhausted: true,
+      });
+      expect(mockPrisma.$executeRaw).not.toHaveBeenCalled();
+    });
+
+    it('still upserts splits when there are no price bars', async () => {
+      mockYahoo.getDailyHistory.mockResolvedValue({
+        currency: null,
+        bars: [],
+        splits: [{ date: '2020-08-31', ratio: '4' }],
+      });
+      await service.backfillKey('AAPL', {
+        earliestFilled: new Date('2000-01-03T00:00:00.000Z'),
+        latestFilled: new Date('2024-01-01T00:00:00.000Z'),
+      });
+      expect(mockPrisma.$executeRaw).toHaveBeenCalledTimes(1); // split only
+    });
+
+    it('falls back to the position currency when Yahoo omits it', async () => {
+      mockYahoo.getDailyHistory.mockResolvedValue({
+        currency: null,
+        bars: [{ date: '2010-01-04', close: '5' }],
+        splits: [],
+      });
+      mockPrisma.position.findFirst.mockResolvedValue({ currency: 'HKD' });
+
+      await service.backfillKey('2828.HK', FRESH);
+
+      expect(mockPrisma.position.findFirst).toHaveBeenCalled();
+      expect(mockPrisma.$executeRaw).toHaveBeenCalledTimes(1);
+    });
+
+    it('throws (key returns to PENDING) when bars exist but no currency resolves', async () => {
+      mockYahoo.getDailyHistory.mockResolvedValue({
+        currency: null,
+        bars: [{ date: '2010-01-04', close: '5' }],
+        splits: [],
+      });
+      mockPrisma.position.findFirst.mockResolvedValue(null);
+
+      await expect(service.backfillKey('???', FRESH)).rejects.toThrow(
+        /no quote currency/i,
+      );
+      expect(mockPrisma.$executeRaw).not.toHaveBeenCalled();
+    });
+
+    it('preserves reverse-split ratio direction (<1) from the provider', async () => {
+      mockYahoo.getDailyHistory.mockResolvedValue({
+        currency: 'USD',
+        bars: [{ date: '2022-07-18', close: '10' }],
+        splits: [{ date: '2022-07-18', ratio: '0.125' }], // 1-for-8 reverse
+      });
+
+      await service.backfillKey('XYZ', FRESH);
+
+      const calls = mockPrisma.$executeRaw.mock.calls as Array<unknown[]>;
+      // The split upsert binds ratio 0.125 verbatim (no inversion).
+      const flat = JSON.stringify(calls);
+      expect(flat).toContain('0.125');
+    });
+
+    it('is re-runnable: identical input issues the same idempotent upserts', async () => {
+      const payload = {
+        currency: 'USD',
+        bars: [{ date: '2001-01-02', close: '3' }],
+        splits: [{ date: '2001-06-01', ratio: '2' }],
+      };
+      mockYahoo.getDailyHistory.mockResolvedValue(payload);
+
+      await service.backfillKey('AAA', FRESH);
+      await service.backfillKey('AAA', FRESH);
+
+      // 2 runs × (1 bar chunk + 1 split) = 4 calls, no throw — dedupe is the
+      // DB ON CONFLICT (asserted structurally in the SQL).
+      expect(mockPrisma.$executeRaw).toHaveBeenCalledTimes(4);
+    });
+
+    it('marks EXHAUSTED when bars start well after the 2000 horizon', async () => {
+      mockYahoo.getDailyHistory.mockResolvedValue({
+        currency: 'USD',
+        bars: [{ date: '2015-03-02', close: '1' }],
+        splits: [],
+      });
+      const res = await service.backfillKey('NEWCO', FRESH);
+      expect(res.exhausted).toBe(true);
+    });
+
+    it('resumes from the watermark (from = latest - 14d)', async () => {
+      mockYahoo.getDailyHistory.mockResolvedValue({
+        currency: 'USD',
+        bars: [{ date: '2024-06-01', close: '9' }],
+        splits: [],
+      });
+      const latest = new Date('2024-06-10T00:00:00.000Z');
+
+      await service.backfillKey('AAPL', {
+        earliestFilled: new Date('2000-01-03T00:00:00.000Z'),
+        latestFilled: latest,
+      });
+
+      const calls = mockYahoo.getDailyHistory.mock.calls as Array<
+        [string, Date, Date]
+      >;
+      expect(calls[0][1].getTime()).toBe(latest.getTime() - 14 * 86_400_000);
+    });
+  });
+});
