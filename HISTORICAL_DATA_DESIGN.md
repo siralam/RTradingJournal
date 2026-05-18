@@ -366,6 +366,18 @@ lands (project rule: document the "good-enough at target scale" choice):
    be incomplete until the worker reaches them; the fact-version (or TTL, §6.5)
    makes them self-correct. Acceptable: the recent window users care about most
    fills first.
+9. **Provider value ingestion honours the decimal contract (no float
+   binding).** All historical prices/rates/split ratios are carried as plain
+   decimal **strings** from the provider layer into the `numeric(65,30)`
+   columns — never bound as IEEE-754 numbers. String-emitting providers
+   (Alpha Vantage close, Binance klines) pass their value through *verbatim*
+   (no `Number()`), preserving full precision. Number-emitting providers
+   (Frankfurter, Yahoo, CryptoCompare) are normalised once via
+   `Prisma.Decimal(...).toFixed()` to a non-exponent string; the JSON double
+   is that provider's *own* fidelity ceiling (we cannot recover precision the
+   provider never sent — a provider limitation, not a contract violation on
+   our side). Split ratios use exact `Decimal(numerator).div(denominator)`.
+   Consistent across FX / stock / crypto.
 
 ---
 
