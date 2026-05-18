@@ -28,14 +28,20 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
    local server fails the shadow replay and blocks authoring any new migration.
    `prisma migrate deploy` (prod `api` boot) is unaffected — it runs against the
    real Timescale container. Use the compose Postgres service for local dev.
+7. **PAUSE BEFORE EVERY COMMIT — do not commit autonomously.** When a phase /
+   sub-commit reaches a commit-able state, STOP: write the user a summary and
+   run `/code-review` first. Only commit after the user has reviewed and
+   explicitly approves. This applies to every commit in this feature
+   (backend submodule, root pointer, docs — all of them).
 
 ## Current Status
 
-- **Phase in progress:** Phase 2 (Phases 0–1 done)
-- **Next action:** Phase 2 — backfill worker scaffold + `backfill_state` queue,
-  then FX (Frankfurter + Alpha Vantage), stock (Yahoo chart → prices + splits),
-  crypto (CryptoCompare + Binance) backfill into the Phase 1 tables. Not yet
-  consumed by any read path. See design §4.
+- **Phase in progress:** Phase 2 (Phases 0–1 done; Phase 2 scaffold + FX done)
+- **Next action:** Phase 2 cont. — stock backfill (Yahoo `v8/finance/chart`
+  `interval=1d&events=split` → `stock_price_history` raw close + currency AND
+  `corporate_actions`), then crypto backfill (CryptoCompare `histoday` primary,
+  Binance `klines` fallback → `crypto_price_history`). Register each new
+  backfiller in `BackfillService.backfillers`. See design §4.
 - **Blockers:** none (all design blockers resolved; decisions locked in design §2)
 
 ---
@@ -63,14 +69,23 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 - **Commit:** `feat(db): historical price/FX/corporate-action schema`
 
 ### Phase 2 — Backfill workers (populate only; not yet consumed)
-- [ ] `backfill_state` queue + durable, idempotent, resumable worker scaffold
-- [ ] FX backfill: Frankfurter primary + Alpha Vantage fallback → `fx_rate_history`
+- [x] `backfill_state` queue + durable, idempotent, resumable worker scaffold
+      (`historical-data/` module: `BackfillService` orchestrator +
+      `AssetBackfiller` interface; enqueue via `createMany skipDuplicates`,
+      claim PENDING batch, IN_PROGRESS→DONE/EXHAUSTED, errors → PENDING +
+      `lastError`. Bounded batch + low-freq tick; off-hours gating is Phase 3)
+- [x] FX backfill: Frankfurter primary + Alpha Vantage fallback → `fx_rate_history`
+      (USD-pivoted; `FxBackfiller` + `FrankfurterProvider` + `AlphaVantageProvider`;
+      graceful degrade when `ALPHA_VANTAGE_API_KEY` unset; chunked raw upsert)
 - [ ] Stock backfill: Yahoo chart → `stock_price_history` **and**
       `corporate_actions` (splits from the same call)
 - [ ] Crypto backfill: CryptoCompare primary + Binance fallback →
       `crypto_price_history`
-- [ ] Enqueue a `PENDING` row on new untracked ticker / crypto asset
-- [ ] Horizon `max(2000-01-01, provider earliest)`; mark `EXHAUSTED` correctly
+- [x] Enqueue a `PENDING` row on new untracked ticker / crypto asset
+      (FX keys done via `discoverKeys`; stock/crypto key discovery lands with
+      their backfillers)
+- [x] Horizon `max(2000-01-01, provider earliest)`; mark `EXHAUSTED` correctly
+      (`BACKFILL_HORIZON` + provider-horizon tolerance → EXHAUSTED vs DONE)
 - **Commits (one per source is fine):**
   `feat(backfill): worker scaffold + FX` ·
   `feat(backfill): stock prices + splits` ·
@@ -148,3 +163,4 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 | 2026-05-17 | Clarifications folded in: prod seeding = fact-table dump (decision 8 + new `backend/HISTORICAL_DATA_SEED.md`); cache §6.5 (per-day structure, slices, fact-version invalidation, no incremental splice); §9.8 backfill-window eventual consistency. Docs made resume-safe for post-compact. No code written. | — |
 | 2026-05-17 | Phase 0 done: `docker-compose.yml` Postgres → `timescale/timescaledb:2.17.2-pg16`; verified extension loads (TimescaleDB 2.17.2 / PG 16.6); `DEPLOY.md` image-swap + hypertable note added. Root-only change (no submodule touched). | Phase 0 |
 | 2026-05-17 | Phase 1 done: 5 Prisma models + 3 enums added; migration `20260517000000_historical_data_schema` creates the extension, tables, indexes, and 3 hypertables. Validated against fresh TimescaleDB (migrate deploy clean, hypertables registered, status up to date). Lint/format/build green. Backend submodule commit + root pointer bump. | Phase 1 |
+| 2026-05-18 | Phase 2 sub-commit 1: `historical-data/` module — `BackfillService` scaffold (queue/state machine, 6h tick, stale-`IN_PROGRESS` reclaim, single-instance-claim documented) + FX backfill (`FxBackfiller`, Frankfurter + Alpha Vantage, USD-pivoted, graceful degrade, watermark-resume with 14-day overlap). Code-reviewed (Opus sub-agent): H1 watermark-resume + H2 stale-reclaim fixed in place; M1/M2/H1-deep deferred to `TODO.md` (new P3 "Historical-data backfill hardening"); M3 decimal exception documented; L1 date-bind fixed. 17 unit tests; full suite 253 green; lint/format/build green. `ALPHA_VANTAGE_API_KEY` wired into `.env.example`/compose/CLAUDE.md. | Phase 2 |

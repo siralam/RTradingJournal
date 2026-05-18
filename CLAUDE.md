@@ -85,7 +85,7 @@ r_trading_journal/          ← you are here (parent workspace)
 
 ### Key Environment Variables
 
-`DATABASE_URL`, `JWT_SECRET`, `JWT_EXPIRATION`, `PORT` (default 3001), `FINNHUB_API_KEY`, `COINGECKO_API_KEY` (optional), `REDIS_URL`, `CORS_ORIGINS` (comma-separated allowed web origins; unset → local dev defaults `localhost:5173,localhost:3000`)
+`DATABASE_URL`, `JWT_SECRET`, `JWT_EXPIRATION`, `PORT` (default 3001), `FINNHUB_API_KEY`, `COINGECKO_API_KEY` (optional), `ALPHA_VANTAGE_API_KEY` (optional; historical-FX fallback for non-ECB currencies — backfill degrades gracefully if unset), `REDIS_URL`, `CORS_ORIGINS` (comma-separated allowed web origins; unset → local dev defaults `localhost:5173,localhost:3000`)
 
 ---
 
