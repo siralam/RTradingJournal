@@ -160,7 +160,10 @@ export class CryptoBackfiller implements AssetBackfiller {
   ): Promise<void> {
     // Decimal contract: priceUsd is already a plain decimal string from the
     // provider layer (Binance verbatim, CryptoCompare normalised) — bound as
-    // a string into numeric(65,30), never as an IEEE-754 number.
+    // a string and explicitly cast `::numeric` into numeric(65,30), never an
+    // IEEE-754 number. The cast is required: a bound string is a `text`
+    // parameter and Postgres will not implicitly coerce text → numeric in
+    // this INSERT context.
     for (let i = 0; i < points.length; i += UPSERT_CHUNK) {
       const chunk = points.slice(i, i + UPSERT_CHUNK);
       await this.prisma.$executeRaw`
@@ -168,7 +171,7 @@ export class CryptoBackfiller implements AssetBackfiller {
         VALUES ${Prisma.join(
           chunk.map(
             (p) =>
-              Prisma.sql`(${cryptoAssetId}, ${p.date}::date, ${p.priceUsd})`,
+              Prisma.sql`(${cryptoAssetId}, ${p.date}::date, ${p.priceUsd}::numeric)`,
           ),
         )}
         ON CONFLICT ("cryptoAssetId", "date")

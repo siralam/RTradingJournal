@@ -157,9 +157,11 @@ export class StockBackfiller implements AssetBackfiller {
     bars: DailyBar[],
   ): Promise<void> {
     // Decimal contract: `b.close` is already a plain decimal string from the
-    // provider layer — bound as a string into numeric(65,30), never as an
-    // IEEE-754 number. Splits are corrected on the quantity side (design §6),
-    // not by rewriting price.
+    // provider layer — bound as a string and explicitly cast `::numeric` into
+    // numeric(65,30), never an IEEE-754 number. The cast is required: a bound
+    // string is a `text` parameter and Postgres will not implicitly coerce
+    // text → numeric in this INSERT context. Splits are corrected on the
+    // quantity side (design §6), not by rewriting price.
     for (let i = 0; i < bars.length; i += UPSERT_CHUNK) {
       const chunk = bars.slice(i, i + UPSERT_CHUNK);
       await this.prisma.$executeRaw`
@@ -167,7 +169,7 @@ export class StockBackfiller implements AssetBackfiller {
         VALUES ${Prisma.join(
           chunk.map(
             (b) =>
-              Prisma.sql`(${ticker}, ${b.date}::date, ${b.close}, ${currency})`,
+              Prisma.sql`(${ticker}, ${b.date}::date, ${b.close}::numeric, ${currency})`,
           ),
         )}
         ON CONFLICT ("ticker", "date")
@@ -180,10 +182,13 @@ export class StockBackfiller implements AssetBackfiller {
     ticker: string,
     splits: SplitEvent[],
   ): Promise<void> {
+    // One round trip per split is intentional: splits are rare (typically 0–2
+    // per ticker per backfill window), so this is negligible versus the
+    // chunked price upserts — not worth batching.
     for (const s of splits) {
       await this.prisma.$executeRaw`
         INSERT INTO "corporate_actions" ("id", "ticker", "exDate", "type", "ratio", "source")
-        VALUES (${randomUUID()}, ${ticker}, ${s.date}::date, ${CorporateActionType.SPLIT}::"CorporateActionType", ${s.ratio}, ${SPLIT_SOURCE})
+        VALUES (${randomUUID()}, ${ticker}, ${s.date}::date, ${CorporateActionType.SPLIT}::"CorporateActionType", ${s.ratio}::numeric, ${SPLIT_SOURCE})
         ON CONFLICT ("ticker", "exDate", "type")
         DO UPDATE SET "ratio" = EXCLUDED."ratio", "source" = EXCLUDED."source"
       `;

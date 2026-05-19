@@ -177,14 +177,18 @@ export class FxBackfiller implements AssetBackfiller {
   ): Promise<void> {
     // Decimal contract: `p.rate` is already a plain decimal string from the
     // provider layer (string providers verbatim, number providers normalised
-    // via Prisma.Decimal) — bound as a string into numeric(65,30), never as
-    // an IEEE-754 number.
+    // via Prisma.Decimal) — bound as a string and explicitly cast `::numeric`
+    // into numeric(65,30), never an IEEE-754 number. The cast is required: a
+    // bound string is a `text` parameter and Postgres will not implicitly
+    // coerce text → numeric in this INSERT context.
     for (let i = 0; i < points.length; i += UPSERT_CHUNK) {
       const chunk = points.slice(i, i + UPSERT_CHUNK);
       await this.prisma.$executeRaw`
         INSERT INTO "fx_rate_history" ("quote", "date", "rate")
         VALUES ${Prisma.join(
-          chunk.map((p) => Prisma.sql`(${quote}, ${p.date}::date, ${p.rate})`),
+          chunk.map(
+            (p) => Prisma.sql`(${quote}, ${p.date}::date, ${p.rate}::numeric)`,
+          ),
         )}
         ON CONFLICT ("quote", "date")
         DO UPDATE SET "rate" = EXCLUDED."rate"

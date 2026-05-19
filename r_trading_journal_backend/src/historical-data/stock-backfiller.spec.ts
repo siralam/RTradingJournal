@@ -140,6 +140,23 @@ describe('StockBackfiller', () => {
       expect(flat).toContain('0.125');
     });
 
+    it('binds decimal values with an explicit ::numeric cast (guards against PG 42804)', async () => {
+      mockYahoo.getDailyHistory.mockResolvedValue({
+        currency: 'USD',
+        bars: [{ date: '2022-07-18', close: '10' }],
+        splits: [{ date: '2022-07-18', ratio: '0.125' }],
+      });
+
+      await service.backfillKey('XYZ', FRESH);
+
+      // A bound decimal string is a `text` param; Postgres will not implicitly
+      // coerce text → numeric in the INSERT row list. Removing either cast
+      // reintroduces the production 42804 failure, so lock both in.
+      const flat = JSON.stringify(mockPrisma.$executeRaw.mock.calls);
+      expect(flat).toContain('::numeric');
+      expect(flat).toContain('::date');
+    });
+
     it('is re-runnable: identical input issues the same idempotent upserts', async () => {
       const payload = {
         currency: 'USD',

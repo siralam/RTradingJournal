@@ -91,6 +91,23 @@ describe('FxBackfiller', () => {
       expect(res.exhausted).toBe(false);
     });
 
+    it('binds the rate with an explicit ::numeric cast (guards against PG 42804)', async () => {
+      mockFrankfurter.getSupportedCurrencies.mockResolvedValue(
+        new Set(['EUR']),
+      );
+      mockFrankfurter.getDailyRates.mockResolvedValue([
+        { date: '2000-01-03', rate: '0.98' },
+      ]);
+
+      await service.backfillKey('eur', FRESH);
+
+      // A bound decimal string is a `text` param; PG will not implicitly
+      // coerce text → numeric in the INSERT row list (production 42804).
+      const flat = JSON.stringify(mockPrisma.$executeRaw.mock.calls);
+      expect(flat).toContain('::numeric');
+      expect(flat).toContain('::date');
+    });
+
     it('falls back to Alpha Vantage when not covered and key is configured', async () => {
       mockFrankfurter.getSupportedCurrencies.mockResolvedValue(new Set());
       mockAlphaVantage.isConfigured = true;

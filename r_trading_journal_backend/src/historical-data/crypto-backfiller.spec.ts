@@ -68,6 +68,20 @@ describe('CryptoBackfiller', () => {
       expect(res.exhausted).toBe(true);
     });
 
+    it('binds priceUsd with an explicit ::numeric cast (guards against PG 42804)', async () => {
+      mockCc.getDailyPrices.mockResolvedValue([
+        { date: '2013-04-28', priceUsd: '135.3' },
+      ]);
+
+      await service.backfillKey('btc-id', FRESH);
+
+      // A bound decimal string is a `text` param; PG will not implicitly
+      // coerce text → numeric in the INSERT row list (production 42804).
+      const flat = JSON.stringify(mockPrisma.$executeRaw.mock.calls);
+      expect(flat).toContain('::numeric');
+      expect(flat).toContain('::date');
+    });
+
     it('falls back to Binance (<SYMBOL>USDT) when CryptoCompare is empty', async () => {
       mockCc.getDailyPrices.mockResolvedValue([]);
       mockBn.getDailyPrices.mockResolvedValue([
