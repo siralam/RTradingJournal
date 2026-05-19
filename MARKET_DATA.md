@@ -33,7 +33,12 @@ Read this file before changing market data refresh, provider routing, symbol loo
 
 ## Cache TTLs
 
-- Stock prices: 5 minutes.
+- Stock prices: 7 days, re-applied on every write (NOT a freshness gate —
+  freshness is the cached `updatedAt`, governed by the refresh interval). A
+  held ticker is rewritten every ~60s while its market is open, so it
+  effectively never expires; the long TTL only auto-reaps orphan keys for
+  tickers nobody holds anymore. Off-hours the last fetched price persists
+  instead of expiring and re-fetching the same unchanged value.
 - Crypto prices: 10 minutes.
 - Symbol info: 30 days.
 - FX rates: 15 minutes.
@@ -55,10 +60,24 @@ Read this file before changing market data refresh, provider routing, symbol loo
   OPEN** (never silently stop refreshing a market we did not map). Mapped
   markets are closed on UTC weekends. Windows that cross UTC midnight (JPY,
   KRW, AUD) are handled.
+- The window close carries a **2h grace** (`CLOSE_GRACE_MIN`): a market stays
+  "open" until 2h past the (already DST-padded, later-of-summer/winter) close,
+  so the rate-limited live refresh that is still draining the just-closed
+  market does not freeze the final post-close prices. `isStockMarketOpen` uses
+  a circular-clock arc test so the grace and midnight-wrapping windows
+  (JPY/KRW/AUD) are handled uniformly.
 - `StockRefreshService.rebuildQueue()` only enqueues tickers whose market is
   open at rebuild time; closed-market tickers are re-evaluated on the next
   rebuild (~each cycle) and resume automatically when the market opens. This
   is a load-reduction heuristic, not a trading calendar.
+- **Off-hours read self-heal:** `MarketDataService.getBatchPrices()` is still
+  Redis-first, but any **STOCK** entry absent from Redis now triggers an
+  on-demand `StockRefreshService.primeCacheIfMissing` (market-hours bypassed).
+  Because the price cache has a long (7d) TTL this only fires for a ticker
+  that was never primed — a brand-new position added during off-hours that the
+  gated background refresh will not touch until the market reopens, or after a
+  Redis restart/flush — without it the user would see `--` for hours. `primeCacheIfMissing` coalesces concurrent calls and respects the
+  Finnhub rate limiter, so the hot read path cannot stampede upstream.
 - `isForexActive(now)` — forex approximated as closed all UTC Sat/Sun.
 - Crypto refresh is unchanged: 24/7, no gating.
 
