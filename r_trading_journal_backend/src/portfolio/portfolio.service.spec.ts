@@ -321,11 +321,13 @@ describe('PortfolioService', () => {
         {
           ticker: 'BTC',
           assetType: 'CRYPTO',
+          canonicalSymbol: 'AAPL',
           cryptoAssetId: 'crypto-bitcoin',
         },
         {
           ticker: 'BTC',
           assetType: 'CRYPTO',
+          canonicalSymbol: 'AAPL',
           cryptoAssetId: 'crypto-btc-token',
         },
       ]);

@@ -9,6 +9,7 @@ import { FinnhubProvider } from './providers/finnhub.provider';
 import { CoinGeckoProvider } from './providers/coingecko.provider';
 import { PrismaService } from '../prisma/prisma.service';
 import { FinnhubRateLimiterService } from './finnhub-rate-limiter.service';
+import { StockRefreshService } from './stock-refresh.service';
 
 const mockRedis = {
   get: jest.fn(),
@@ -40,6 +41,10 @@ const mockPrisma = {
 
 const mockRateLimiter = {
   tryConsume: jest.fn(),
+};
+
+const mockStockRefresh = {
+  primeCacheIfMissing: jest.fn().mockResolvedValue('CACHED'),
 };
 
 function makeCachedEntry(price: number, assetType = 'STOCK', ticker = 'AAPL') {
@@ -81,6 +86,7 @@ describe('MarketDataService', () => {
         { provide: CoinGeckoProvider, useValue: mockCoingecko },
         { provide: PrismaService, useValue: mockPrisma },
         { provide: FinnhubRateLimiterService, useValue: mockRateLimiter },
+        { provide: StockRefreshService, useValue: mockStockRefresh },
       ],
     }).compile();
 
@@ -215,6 +221,65 @@ describe('MarketDataService', () => {
         await expect(
           service.getBatchPrices([{ assetType: 'STOCK', ticker: 'AAPL' }], 0),
         ).resolves.toEqual({});
+      });
+    });
+
+    describe('off-hours self-heal', () => {
+      it('triggers an on-demand prime for a STOCK missing from Redis', async () => {
+        mockRedis.get.mockResolvedValue(null);
+
+        await service.getBatchPrices([
+          { assetType: 'STOCK', ticker: '2828.HK' },
+        ]);
+
+        expect(mockStockRefresh.primeCacheIfMissing).toHaveBeenCalledWith(
+          '2828.HK',
+          '2828.HK',
+        );
+      });
+
+      it('routes the prime by canonicalSymbol, not the user-facing ticker', async () => {
+        mockRedis.get.mockResolvedValue(null);
+
+        // Non-US position: ticker has no dot ("VOD") but canonicalSymbol does
+        // ("VOD.L"). Passing ticker as the router would mis-route to Finnhub.
+        await service.getBatchPrices([
+          { assetType: 'STOCK', ticker: 'VOD', canonicalSymbol: 'VOD.L' },
+        ]);
+
+        expect(mockStockRefresh.primeCacheIfMissing).toHaveBeenCalledWith(
+          'VOD',
+          'VOD.L',
+        );
+      });
+
+      it('falls back to ticker as the router when canonicalSymbol is absent', async () => {
+        mockRedis.get.mockResolvedValue(null);
+
+        await service.getBatchPrices([{ assetType: 'STOCK', ticker: 'AAPL' }]);
+
+        expect(mockStockRefresh.primeCacheIfMissing).toHaveBeenCalledWith(
+          'AAPL',
+          'AAPL',
+        );
+      });
+
+      it('does not prime a STOCK already warm in Redis', async () => {
+        mockRedis.get.mockResolvedValue(makeCachedEntry(123));
+
+        await service.getBatchPrices([{ assetType: 'STOCK', ticker: 'AAPL' }]);
+
+        expect(mockStockRefresh.primeCacheIfMissing).not.toHaveBeenCalled();
+      });
+
+      it('does not prime CRYPTO misses', async () => {
+        mockRedis.get.mockResolvedValue(null);
+
+        await service.getBatchPrices([
+          { assetType: 'CRYPTO', ticker: 'BTC', cryptoAssetId: 'btc-id' },
+        ]);
+
+        expect(mockStockRefresh.primeCacheIfMissing).not.toHaveBeenCalled();
       });
     });
 

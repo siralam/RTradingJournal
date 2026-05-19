@@ -16,7 +16,14 @@ interface StockEntry {
 }
 
 const MAX_CONCURRENT_REFRESHES = 5;
-const REDIS_PRICE_TTL = 5 * 60; // 5 minutes
+// Long safety TTL, re-applied on every write. While a ticker is held the
+// background refresh rewrites it every ~60s during market open (and the
+// off-hours read self-heal primes it on demand), so it effectively never
+// expires — the longest market closure is far under 7 days. The TTL exists
+// only to auto-reap keys for tickers nobody holds anymore (orphan cleanup),
+// not as a freshness gate: freshness is the cached `updatedAt`, governed by
+// the refresh interval, not by expiry.
+const REDIS_PRICE_TTL = 7 * 24 * 60 * 60; // 7 days
 const REDIS_PREFIX = 'price:';
 
 export type PrimeCacheOutcome =

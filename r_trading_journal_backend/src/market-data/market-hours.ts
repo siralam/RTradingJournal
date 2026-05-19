@@ -10,6 +10,13 @@
  *
  * All windows are expressed in minutes from UTC midnight. A window whose
  * `openMin` > `closeMin` wraps past midnight (e.g. ASX).
+ *
+ * Defensive close: a market is treated as open until `CLOSE_GRACE_MIN` AFTER
+ * the (already DST-padded, i.e. later-of-summer/winter) close. Reason: the live
+ * refresh can still be draining the just-closed market for a while under the
+ * Finnhub rate limit, so cutting refresh off exactly at the close would freeze
+ * the final post-close prices. The window close is the generous/later edge, so
+ * "later close + grace" is automatic.
  */
 interface MarketWindow {
   openMin: number;
@@ -17,6 +24,9 @@ interface MarketWindow {
 }
 
 const H = (h: number, m = 0): number => h * 60 + m;
+
+// Keep refreshing this long past the padded close (see file header).
+const CLOSE_GRACE_MIN = H(2);
 
 // Generous windows (padded ±~1h around the real session to absorb DST and
 // pre/post auctions) keyed by quote currency.
@@ -56,11 +66,13 @@ export function isStockMarketOpen(
   if (isWeekendUtc(now)) return false;
 
   const minutes = now.getUTCHours() * 60 + now.getUTCMinutes();
-  if (win.openMin <= win.closeMin) {
-    return minutes >= win.openMin && minutes <= win.closeMin;
-  }
-  // Wraps past midnight UTC (e.g. ASX/TSE): open OR before close.
-  return minutes >= win.openMin || minutes <= win.closeMin;
+  // Circular-clock test: open iff `minutes` falls within the arc that starts
+  // at openMin and spans (close − open) + grace. Handles midnight-wrapping
+  // windows (JPY/KRW/AUD) and the post-close grace uniformly.
+  const span = ((win.closeMin - win.openMin + 1440) % 1440) + CLOSE_GRACE_MIN;
+  if (span >= 1440) return true;
+  const delta = (minutes - win.openMin + 1440) % 1440;
+  return delta <= span;
 }
 
 /**

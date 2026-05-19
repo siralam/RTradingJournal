@@ -168,7 +168,7 @@ describe('StockRefreshService', () => {
         expect(result).toBe<PrimeCacheOutcome>('CACHED');
       });
 
-      it('writes the fetched price to the correct Redis key with 5-minute TTL', async () => {
+      it('writes the fetched price to the correct Redis key with the 7-day safety TTL', async () => {
         mockRedis.get.mockResolvedValue(null);
         mockRateLimiter.tryConsume.mockReturnValue(true);
         mockFinnhub.getQuote.mockResolvedValue(
@@ -180,7 +180,7 @@ describe('StockRefreshService', () => {
         expect(mockRedis.set).toHaveBeenCalledWith(
           'price:STOCK:AAPL',
           expect.stringContaining('"price":185.5'),
-          300, // 5 * 60 seconds
+          604800, // 7 days — orphan-reap safety TTL, re-applied every write
         );
       });
 
@@ -285,7 +285,7 @@ describe('StockRefreshService', () => {
       expect(mockRedis.set).toHaveBeenCalledWith(
         'price:STOCK:2828',
         expect.stringContaining('"price":90.5'),
-        300,
+        604800,
       );
     });
 

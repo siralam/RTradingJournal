@@ -523,6 +523,7 @@ export class PortfolioService {
     const tickerEntries = positions.map((p) => ({
       ticker: p.ticker,
       assetType: p.assetType,
+      canonicalSymbol: p.canonicalSymbol,
       ...(p.cryptoAssetId ? { cryptoAssetId: p.cryptoAssetId } : {}),
     }));
     const [currentPrices, fxRates] = await Promise.all([

@@ -12,10 +12,11 @@ describe('isStockMarketOpen', () => {
     expect(isStockMarketOpen('', wedAt(2))).toBe(true);
   });
 
-  it('USD: open inside the NYSE window, closed outside, closed weekends', () => {
+  it('USD: open inside the NYSE window + 2h grace, closed outside, closed weekends', () => {
     expect(isStockMarketOpen('USD', wedAt(15))).toBe(true); // 15:00 UTC
     expect(isStockMarketOpen('USD', wedAt(2))).toBe(false); // overnight
-    expect(isStockMarketOpen('USD', wedAt(22))).toBe(false); // after close
+    expect(isStockMarketOpen('USD', wedAt(22))).toBe(true); // within 2h post-close grace (close 21:30)
+    expect(isStockMarketOpen('USD', wedAt(0))).toBe(false); // well after grace ends
     expect(isStockMarketOpen('usd', wedAt(15))).toBe(true); // case-insensitive
     expect(isStockMarketOpen('USD', satAt(15))).toBe(false); // weekend
   });

@@ -21,6 +21,7 @@ import {
   CryptoAssetListEntry,
 } from './providers/coingecko.provider';
 import { FinnhubRateLimiterService } from './finnhub-rate-limiter.service';
+import { StockRefreshService } from './stock-refresh.service';
 
 interface CacheEntry<T> {
   data: T;
@@ -82,6 +83,7 @@ export class MarketDataService {
     private readonly coingecko: CoinGeckoProvider,
     private readonly prisma: PrismaService,
     private readonly rateLimiter: FinnhubRateLimiterService,
+    private readonly stockRefresh: StockRefreshService,
   ) {}
 
   /**
@@ -218,6 +220,7 @@ export class MarketDataService {
       assetType: 'STOCK' | 'CRYPTO';
       ticker: string;
       cryptoAssetId?: string;
+      canonicalSymbol?: string | null;
     }>,
     timeoutMs = 0,
   ): Promise<Record<string, number>> {
@@ -274,6 +277,29 @@ export class MarketDataService {
       }
     }
     missingTickers = remaining;
+
+    // Self-heal: any STOCK missing from Redis is fetched on demand, bypassing
+    // market-hours gating. The price cache has a long (7d) TTL, so a stock is
+    // only ever absent here when it was never primed (brand-new ticker added
+    // during off-hours that the gated background refresh will not touch until
+    // the market reopens) or after a Redis restart/flush — without this it
+    // would show `--` for hours. primeCacheIfMissing already coalesces
+    // concurrent calls and respects the Finnhub rate limiter, so this cannot
+    // stampede upstream. The ticker itself is a reliable Finnhub/Yahoo routing
+    // proxy (a dot suffix ⇒ non-US ⇒ Yahoo). Errors are swallowed here — the
+    // polling/throw logic below remains the single source of truth for the
+    // response. canonicalSymbol is the authoritative Finnhub-vs-Yahoo router
+    // (a non-US position can have ticker "VOD" but canonicalSymbol "VOD.L");
+    // fall back to ticker only when the caller did not supply it.
+    for (const entry of missingTickers) {
+      if (entry.assetType !== 'STOCK') continue;
+      void this.stockRefresh
+        .primeCacheIfMissing(
+          entry.ticker,
+          entry.canonicalSymbol ?? entry.ticker,
+        )
+        .catch(() => undefined);
+    }
 
     // Fast path — all prices found
     if (missingTickers.length === 0) {
