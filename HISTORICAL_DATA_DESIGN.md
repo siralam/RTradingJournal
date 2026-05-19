@@ -308,12 +308,50 @@ type *because* they belong in P&L) and so flow into `pnl` via NAV. A per-day
 
 ### 6.4 True calendar-YTD
 
-`GET /portfolio/nav` gains `ytdReturn`: seed the XIRR flow series with
-**NAV @ 1 Jan (opening, as first inflow)** + intra-year cashflows + **NAV @ now
-(terminal)**, then reuse the existing `calculateXirr`. Same `"0"` / `"-100"`
-fallbacks as `xirr`. The `projectedAnnualReturn` card label limitation noted in
-`TODO.md` should be resolved when this ships (replace the card or soften the
-label).
+`GET /portfolio/nav` gains `ytdReturn`: seed the XIRR flow series with the
+**opening NAV (as first inflow, dated at the 1 Jan boundary)** + intra-year
+cashflows + **NAV @ now (terminal)**, then reuse the existing `calculateXirr`.
+Same `"0"` / `"-100"` fallbacks as `xirr`. The `projectedAnnualReturn` card
+label limitation noted in `TODO.md` should be resolved when this ships (replace
+the card or soften the label).
+
+#### Windowed-return baseline invariant (general rule)
+
+**A return measured *over* a window must baseline against the close of the day
+*immediately before* the window opens — never a day inside the window.** A
+`getNavOnDate(D)` sweep folds *every* event with day ≤ D (`nav-sweep.ts` day
+loop), so the window's own first day already contains that day's cashflows;
+using it as the opening baseline double-counts any flow landing on that day
+(e.g. a New-Year's-Day deposit) and corrupts the return. This is a general
+invariant for **every** period/windowed return — a 14-day return baselines on
+the close of day −15, a 30-day return on day −31, etc. YTD is the special case
+where the window is the calendar year, so the opening baseline is the **prior
+calendar year's 31 Dec close**. Any future windowed-return surface (the Phase-6
+equity-curve period selector, a delta-P&L metric, a benchmark comparison) must
+honour this same `from − 1 day` baseline rule.
+
+**Implemented (Phase 6 sub-commit 1):**
+
+- Opening NAV is `NavHistoryService.getNavOnDate(portfolioId,
+  '<year−1>-12-31')` — a single-day sweep at the **prior year's 31 Dec close**
+  (pure pre-year capital; zero current-year events), Redis-cached under the
+  same precise mutation+fact version key as the equity curve (auto-invalidates,
+  zero write-path edits). It is pushed as the first XIRR inflow dated 1 Jan so
+  the horizon is exactly 1 Jan → now. `null` (a §6.3 gap — a held position
+  lacked price/FX at prior year-end) ⇒ `ytdReturn = "0"` (never fabricate); a
+  real `0` opening (account younger than this year) is **skipped** so the
+  series reduces to intra-year flows + terminal (the honest YTD for a sub-
+  1-year account — exactly the projectedAnnualReturn mislabel case in
+  `TODO.md`).
+- Because the opening snapshot is the prior year-end, **every** current-year
+  external flow is a clean intra-year contribution taken with `date ≥ 1 Jan` —
+  no off-by-one, no special-casing: the baseline invariant above makes the
+  double-count structurally impossible rather than patching it after the fact.
+- **Latency trade-off (accepted at the ~100-concurrent target):** steady-state
+  `/portfolio/nav` is one extra Redis GET, but because *any* portfolio write
+  bumps the mutation version, the first `/portfolio/nav` after a write pays
+  one cold O(events + days×positions) sweep. This is the explicit price of not
+  maintaining a dedicated NAV-snapshot table; revisit only if profiled hot.
 
 ### 6.5 Cache & invalidation semantics
 
