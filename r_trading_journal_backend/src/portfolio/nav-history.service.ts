@@ -182,6 +182,50 @@ export class NavHistoryService {
     return serialized;
   }
 
+  /**
+   * NAV in base currency on a single calendar day (`YYYY-MM-DD`), or `null`
+   * when that day is a §6.3 gap (a held position with no price/FX yet, or an
+   * unconvertible past contribution) — the caller must treat `null` as
+   * "cannot honestly value", never as 0.
+   *
+   * Backs the true calendar-YTD metric (§6.4): the opening NAV @ 1 Jan is the
+   * first XIRR inflow. Cached in Redis under the same precise mutation+fact
+   * version key scheme as the equity curve. Trade-off (accepted at the
+   * ~100-concurrent target, CLAUDE.md scalability rule 11): a steady-state
+   * `/portfolio/nav` read is one extra Redis GET, but because *any* portfolio
+   * write bumps the mutation version, the first `/portfolio/nav` after a write
+   * pays one cold O(events + days×positions) sweep here. That post-write cold
+   * cost is the explicit price of not maintaining a dedicated NAV-snapshot
+   * table; revisit with a snapshot table only if profiling shows it hot.
+   */
+  async getNavOnDate(
+    portfolioId: string,
+    day: string,
+  ): Promise<Decimal | null> {
+    const [mv, fvKeys] = await Promise.all([
+      this.mutationVersion(portfolioId),
+      this.collectFactKeys(portfolioId),
+    ]);
+    const fv = await this.factVersion(fvKeys);
+
+    const cacheKey = `navday:${portfolioId}:${day}:${mv}:${fv}`;
+    const cached = await this.redis.get(cacheKey);
+    if (cached !== null) {
+      // Empty string is the cached sentinel for a §6.3 gap (distinct from a
+      // genuine "0" NAV, which serializes to a non-empty decimal string).
+      return cached === '' ? null : new Decimal(cached);
+    }
+
+    const points = await this.computeSeries(portfolioId, day, day);
+    const nav = points.length > 0 ? points[0].nav : null;
+    await this.redis.set(
+      cacheKey,
+      nav === null ? '' : serializeDecimal(nav),
+      CACHE_TTL_SECONDS,
+    );
+    return nav;
+  }
+
   // ─── version components ─────────────────────────────────────────────────
 
   private async mutationVersion(portfolioId: string): Promise<string> {

@@ -37,6 +37,14 @@ export class PortfolioNavResponseDto {
   projectedAnnualReturn: string;
 
   @ApiProperty({
+    description:
+      'True calendar-YTD money-weighted return, as a percent. XIRR seeded with the opening NAV at the prior calendar year’s 31 Dec close as the first inflow (dated at the 1 Jan boundary — the windowed-return baseline rule: baseline on the close of the day before the window, never a day inside it, to avoid double-counting that day’s flows), this year’s external cashflows, and the live terminal NAV. Unlike `projectedAnnualReturn` (terminal anchored at year-end), this measures the actual return since 1 Jan. Shares xirr’s "0" / "-100" fallbacks; also "0" when the prior-year-end NAV is a data gap (a held position lacked price/FX) — never a fabricated number.',
+    type: String,
+    example: '7.42',
+  })
+  ytdReturn: string;
+
+  @ApiProperty({
     description: 'Sum of open positions’ market value in base currency.',
     type: String,
     example: '95430.50',

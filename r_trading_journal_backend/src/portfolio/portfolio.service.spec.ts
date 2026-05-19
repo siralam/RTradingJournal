@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client';
 import { PortfolioService } from './portfolio.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { MarketDataService } from '../market-data/market-data.service';
+import { NavHistoryService } from './nav-history.service';
 
 const D = (s: string | number) => new Prisma.Decimal(s);
 
@@ -33,6 +34,10 @@ const mockPrisma = {
 const mockMarketData = {
   getBatchPrices: jest.fn(),
   getFXRates: jest.fn(),
+};
+
+const mockNavHistory = {
+  getNavOnDate: jest.fn(),
 };
 
 function makePortfolio(overrides: Record<string, unknown> = {}) {
@@ -103,12 +108,16 @@ describe('PortfolioService', () => {
     mockPrisma.cashflow.findMany.mockResolvedValue([]);
     mockMarketData.getBatchPrices.mockResolvedValue({});
     mockMarketData.getFXRates.mockResolvedValue({ rates: { USD: 1 } });
+    // Default: 1 Jan NAV is a §6.3 gap → ytdReturn falls back to "0" and no
+    // XIRR is computed, so it never perturbs unrelated metrics assertions.
+    mockNavHistory.getNavOnDate.mockResolvedValue(null);
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         PortfolioService,
         { provide: PrismaService, useValue: mockPrisma },
         { provide: MarketDataService, useValue: mockMarketData },
+        { provide: NavHistoryService, useValue: mockNavHistory },
       ],
     }).compile();
 
@@ -861,6 +870,157 @@ describe('PortfolioService', () => {
       const p = parseFloat(m.projectedAnnualReturn.toString());
       expect(p).toBeGreaterThan(8);
       expect(p).toBeLessThan(10);
+      jest.useRealTimers();
+    });
+
+    it('ytdReturn falls back to "0" when 1 Jan NAV is a §6.3 gap (never fabricated)', async () => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-06-01T00:00:00.000Z'));
+      mockPrisma.balance.findMany.mockResolvedValue([makeBalance('USD', 1500)]);
+      mockPrisma.cashflow.findMany.mockResolvedValue([
+        {
+          type: 'DEPOSIT',
+          currency: 'USD',
+          amount: D(1000),
+          date: new Date('2026-02-01T00:00:00.000Z'),
+        },
+      ]);
+      mockNavHistory.getNavOnDate.mockResolvedValue(null); // gap
+
+      const m = await service.getPortfolioMetrics('portfolio-1');
+
+      expect(m.ytdReturn.toString()).toBe('0');
+      // Opening snapshot is the *prior* year's 31 Dec close (windowed-return
+      // baseline invariant), not the current year's 1 Jan.
+      expect(mockNavHistory.getNavOnDate).toHaveBeenCalledWith(
+        'portfolio-1',
+        '2025-12-31',
+      );
+      jest.useRealTimers();
+    });
+
+    it('ytdReturn measures growth from the prior-year-end opening NAV (mature account)', async () => {
+      // Opening NAV 1000 @ prior 31 Dec close, no intra-year external flows,
+      // live NAV 1100 mid-year → annualised YTD ≈ (1100/1000)^(365/diff) − 1,
+      // the horizon dated 1 Jan → now.
+      jest.useFakeTimers().setSystemTime(new Date('2026-07-02T00:00:00.000Z'));
+      mockPrisma.balance.findMany.mockResolvedValue([makeBalance('USD', 1100)]);
+      mockNavHistory.getNavOnDate.mockResolvedValue(D(1000));
+
+      const m = await service.getPortfolioMetrics('portfolio-1');
+
+      const diff =
+        (Date.parse('2026-07-02T00:00:00Z') -
+          Date.parse('2026-01-01T00:00:00Z')) /
+        86_400_000;
+      const expected = (Math.pow(1.1, 365 / diff) - 1) * 100;
+      expect(parseFloat(m.ytdReturn.toString())).toBeCloseTo(expected, 2);
+      jest.useRealTimers();
+    });
+
+    it('ytdReturn skips a zero opening NAV (account younger than this year → flows + terminal only)', async () => {
+      // Opening NAV is a genuine real-0 (no holdings/cash at prior year-end).
+      // A single intra-year deposit + terminal NAV must still produce the
+      // correct YTD — identical to xirr for a sub-1-year account.
+      jest.useFakeTimers().setSystemTime(new Date('2026-07-02T00:00:00.000Z'));
+      mockPrisma.balance.findMany.mockResolvedValue([makeBalance('USD', 1100)]);
+      mockPrisma.cashflow.findMany.mockResolvedValue([
+        {
+          type: 'DEPOSIT',
+          currency: 'USD',
+          amount: D(1000),
+          date: new Date('2026-01-01T00:00:00.000Z'),
+        },
+      ]);
+      mockNavHistory.getNavOnDate.mockResolvedValue(D(0));
+
+      const m = await service.getPortfolioMetrics('portfolio-1');
+
+      const diff =
+        (Date.parse('2026-07-02T00:00:00Z') -
+          Date.parse('2026-01-01T00:00:00Z')) /
+        86_400_000;
+      const expected = (Math.pow(1.1, 365 / diff) - 1) * 100;
+      expect(parseFloat(m.ytdReturn.toString())).toBeCloseTo(expected, 2);
+      // Same series as xirr here (one deposit this year + terminal NAV).
+      expect(parseFloat(m.ytdReturn.toString())).toBeCloseTo(
+        parseFloat(m.xirr.toString()),
+        4,
+      );
+      jest.useRealTimers();
+    });
+
+    it('ytdReturn counts a 1-Jan deposit exactly once (prior-year opening holds no current-year events)', async () => {
+      // The opening snapshot is the prior 31 Dec close, which contains zero
+      // current-year events — so a New-Year's-Day deposit is a clean intra-
+      // year contribution counted exactly once, never absorbed into opening
+      // and never doubled. Series: −1000 opening + −500 deposit (both at the
+      // 1 Jan boundary) + 1100 terminal → r = (1100/1500)^(365/diff) − 1.
+      // A double-count would make it (1100/2000)^… and fail this assertion.
+      jest.useFakeTimers().setSystemTime(new Date('2026-07-02T00:00:00.000Z'));
+      mockPrisma.balance.findMany.mockResolvedValue([makeBalance('USD', 1100)]);
+      mockPrisma.cashflow.findMany.mockResolvedValue([
+        {
+          type: 'DEPOSIT',
+          currency: 'USD',
+          amount: D(500),
+          date: new Date('2026-01-01T00:00:00.000Z'), // on the 1 Jan boundary
+        },
+      ]);
+      mockNavHistory.getNavOnDate.mockResolvedValue(D(1000));
+
+      const m = await service.getPortfolioMetrics('portfolio-1');
+
+      const diff =
+        (Date.parse('2026-07-02T00:00:00Z') -
+          Date.parse('2026-01-01T00:00:00Z')) /
+        86_400_000;
+      const expected = (Math.pow(1100 / 1500, 365 / diff) - 1) * 100;
+      expect(parseFloat(m.ytdReturn.toString())).toBeCloseTo(expected, 2);
+      jest.useRealTimers();
+    });
+
+    it('ytdReturn is "-100" on a total loss (opening capital, live NAV 0)', async () => {
+      // Started the year with 1000 (prior-year-end opening), lost everything:
+      // live NAV 0 → terminal flow skipped, series = [{-1000 @ 1 Jan}] (all
+      // negative) → resolveXirr's total-loss branch surfaces -100, not a
+      // misleading "0". Locks the DTO/docs-promised "-100" YTD fallback and
+      // its (intended) coupling to the live NAV.
+      jest.useFakeTimers().setSystemTime(new Date('2026-07-02T00:00:00.000Z'));
+      mockPrisma.balance.findMany.mockResolvedValue([makeBalance('USD', 0)]);
+      mockNavHistory.getNavOnDate.mockResolvedValue(D(1000));
+
+      const m = await service.getPortfolioMetrics('portfolio-1');
+
+      expect(m.ytdReturn.toString()).toBe('-100');
+      jest.useRealTimers();
+    });
+
+    it('ytdReturn excludes external flows dated before this 1 Jan', async () => {
+      // A deposit from a prior year must NOT enter the YTD series — pre-year
+      // capital is represented solely by the prior-year-end opening NAV.
+      jest.useFakeTimers().setSystemTime(new Date('2026-07-02T00:00:00.000Z'));
+      mockPrisma.balance.findMany.mockResolvedValue([makeBalance('USD', 1100)]);
+      mockPrisma.cashflow.findMany.mockResolvedValue([
+        {
+          type: 'DEPOSIT',
+          currency: 'USD',
+          amount: D(5000),
+          date: new Date('2024-03-01T00:00:00.000Z'), // prior year
+        },
+      ]);
+      mockNavHistory.getNavOnDate.mockResolvedValue(D(1000));
+
+      const m = await service.getPortfolioMetrics('portfolio-1');
+
+      // If the 2024 deposit leaked in, the series would be dominated by -5000
+      // and the rate would swing sharply negative. Excluded → same as the
+      // opening-1000 → 1100 mature-account case.
+      const diff =
+        (Date.parse('2026-07-02T00:00:00Z') -
+          Date.parse('2026-01-01T00:00:00Z')) /
+        86_400_000;
+      const expected = (Math.pow(1.1, 365 / diff) - 1) * 100;
+      expect(parseFloat(m.ytdReturn.toString())).toBeCloseTo(expected, 2);
       jest.useRealTimers();
     });
 

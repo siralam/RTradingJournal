@@ -15,6 +15,7 @@ import {
 } from './calculators/r-calculator';
 import { CalcPosition, PortfolioMetrics } from './calculators/types';
 import { calculateXirr, XirrCashflow } from './calculators/xirr-calculator';
+import { NavHistoryService } from './nav-history.service';
 import { DEFAULT_PORTFOLIO_NAME } from './constants';
 
 const DEFAULT_PORTFOLIO_CACHE_MAX = 10_000;
@@ -70,6 +71,7 @@ export class PortfolioService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly marketData: MarketDataService,
+    private readonly navHistory: NavHistoryService,
   ) {}
 
   // ─── default portfolio resolver (cached) ────────────────────────────────────
@@ -430,11 +432,70 @@ export class PortfolioService {
       : xirrFlows;
     const projectedAnnualReturn = resolveXirr(flowsToYearEnd);
 
+    // True calendar-YTD money-weighted return (design §6.4): seed the XIRR
+    // series with the opening NAV @ 1 Jan as the first inflow, then this
+    // year's external cashflows, then the live terminal NAV @ now. Distinct
+    // from projectedAnnualReturn (which anchors the *terminal* at year-end and
+    // needs no opening snapshot).
+    const year = now.getUTCFullYear();
+    const jan1 = new Date(Date.UTC(year, 0, 1));
+    // Windowed-return baseline invariant (design §6.4): a return measured
+    // *over* a window must baseline against the close of the day *before* the
+    // window opens, never a day inside it. A getNavOnDate(D) sweep folds every
+    // event with day ≤ D, so the window's own first day already contains that
+    // day's flows — using it as the opening NAV would double-count any
+    // New-Year's-Day deposit. YTD's window is the calendar year, so the
+    // opening snapshot is the *prior* year's 31 Dec close (pure pre-year
+    // capital, zero current-year events); every current-year flow is then a
+    // clean intra-year contribution with no off-by-one.
+    const priorYearEnd = new Date(Date.UTC(year - 1, 11, 31));
+    // Constructed at exactly midnight UTC, so the ISO date-slice is exact and
+    // timezone-stable — keep it midnight if this is ever edited.
+    const openingIso = priorYearEnd.toISOString().slice(0, 10);
+    const openingNav = await this.navHistory.getNavOnDate(
+      portfolioId,
+      openingIso,
+    );
+    let ytdReturn: Decimal;
+    if (openingNav === null) {
+      // 1 Jan NAV is a §6.3 gap (a held position lacked price/FX, so the
+      // year's opening capital cannot be valued). Never fabricate a number —
+      // fall back to the same "0" sentinel as xirr so the metric story stays
+      // consistent.
+      ytdReturn = ZERO;
+    } else {
+      const ytdFlows: XirrCashflow[] = [];
+      // Opening NAV is the pre-year capital (prior 31 Dec close), dated at the
+      // year boundary (1 Jan) as the first inflow so the XIRR horizon is
+      // exactly 1 Jan → now (capital in = negative, mirroring the DEPOSIT
+      // convention; terminal NAV positive). A zero opening means the account
+      // is younger than this year: skip it so the series reduces to intra-year
+      // flows + terminal — the honest YTD for a sub-1-year account (exactly
+      // the case the projectedAnnualReturn TODO.md note flags as mislabelled).
+      if (!openingNav.isZero()) {
+        ytdFlows.push({ amount: openingNav.negated(), date: jan1 });
+      }
+      // Every current-year external flow is a clean intra-year contribution:
+      // openingNav (prior-year-end) contains zero current-year events, so
+      // `>= 1 Jan` is correct with no double-count.
+      for (const f of xirrFlows) {
+        if (f.date >= jan1) ytdFlows.push(f);
+      }
+      // Terminal = live NAV @ now; opening uses the historical sweep's
+      // last-known close. The small live-vs-historical basis is inherent to
+      // the metric and accepted (design §6.4).
+      const ytdSeries = nav.gt(0)
+        ? [...ytdFlows, { amount: nav, date: now }]
+        : ytdFlows;
+      ytdReturn = resolveXirr(ytdSeries);
+    }
+
     return {
       nav,
       totalPnl,
       xirr,
       projectedAnnualReturn,
+      ytdReturn,
       marketExposure,
       cashBalance,
     };

@@ -225,4 +225,70 @@ describe('NavHistoryService', () => {
     // contrib = 1000 deposit → pnl = 1100 − 1000 = 100.
     expect(res).toEqual([{ date: '2026-01-01', nav: '1100', pnl: '100' }]);
   });
+
+  describe('getNavOnDate', () => {
+    it('returns the day NAV and caches it under a version-keyed navday key', async () => {
+      // Empty portfolio → a genuinely empty day is a real 0 (§6.3), not a gap.
+      const nav = await service.getNavOnDate('pf1', '2026-01-01');
+
+      expect(nav).not.toBeNull();
+      expect(nav!.toString()).toBe('0');
+      const setCall = mockRedis.set.mock.calls[0] as [string, string, number];
+      expect(setCall[0]).toMatch(/^navday:pf1:2026-01-01:/);
+      expect(setCall[1]).toBe('0'); // serialized decimal, not the gap sentinel
+    });
+
+    it('returns null and caches the empty-string gap sentinel when the day is a §6.3 gap', async () => {
+      // Held STOCK position but no price history → the day cannot be valued
+      // → sweep omits it → null (never 0).
+      mockPrisma.position.findMany.mockResolvedValue([
+        {
+          id: 'p1',
+          ticker: 'AAA',
+          canonicalSymbol: 'AAA',
+          cryptoAssetId: null,
+          assetType: 'STOCK',
+          currency: 'USD',
+        },
+      ]);
+      mockPrisma.transaction.findMany.mockResolvedValue([
+        {
+          positionId: 'p1',
+          type: 'BUY',
+          date: new Date('2026-01-01T00:00:00Z'),
+          createdAt: new Date('2026-01-01T00:00:00Z'),
+          quantity: D(10),
+          price: D(100),
+          fees: D(0),
+          amount: D(1000),
+        },
+      ]);
+
+      const nav = await service.getNavOnDate('pf1', '2026-01-01');
+
+      expect(nav).toBeNull();
+      const setCall = mockRedis.set.mock.calls[0] as [string, string, number];
+      expect(setCall[1]).toBe(''); // gap sentinel, distinct from "0"
+    });
+
+    it('serves a cached decimal string without recomputing', async () => {
+      mockRedis.get.mockResolvedValue('1234.5');
+
+      const nav = await service.getNavOnDate('pf1', '2026-01-01');
+
+      expect(nav!.toString()).toBe('1234.5');
+      expect(mockPrisma.portfolio.findUniqueOrThrow).not.toHaveBeenCalled();
+      expect(mockRedis.set).not.toHaveBeenCalled();
+    });
+
+    it('serves a cached gap sentinel as null without recomputing', async () => {
+      mockRedis.get.mockResolvedValue('');
+
+      const nav = await service.getNavOnDate('pf1', '2026-01-01');
+
+      expect(nav).toBeNull();
+      expect(mockPrisma.portfolio.findUniqueOrThrow).not.toHaveBeenCalled();
+      expect(mockRedis.set).not.toHaveBeenCalled();
+    });
+  });
 });
