@@ -14,7 +14,7 @@ export class PortfolioNavResponseDto {
 
   @ApiProperty({
     description:
-      'Total P&L in base currency. Σ position.totalPnl (open + closed; includes DIVIDEND/OTHERS via the per-position accumulator) + Σ PROFIT cashflows − Σ COST cashflows. All FX-converted.',
+      'Total P&L since inception in base currency — NAV-identity form: live NAV minus the signed sum of lifetime DEPOSIT/WITHDRAWAL valued at each flow’s OWN-DATE FX (from `fx_rate_history`). Same shape and date-FX basis as `ytdPnl`, just over the lifetime window. Captures FX-revaluation P&L on foreign cash balances and on the cost basis of foreign positions held across time — which the older per-event form (Σ position.totalPnl + Σ (PROFIT − COST), all at today’s FX) structurally missed in multi-currency portfolios. PROFIT/COST cashflows are absorbed automatically through NAV. In a single-currency portfolio the two definitions agree. "0" when any lifetime flow lacks a backfilled historical FX rate (§6.3 gap) — never fabricated.',
     type: String,
     example: '12345.67',
   })

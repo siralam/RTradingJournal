@@ -300,97 +300,53 @@ export class PortfolioService {
   async getPortfolioMetrics(portfolioId: string): Promise<PortfolioMetrics> {
     const state = await this.loadPortfolioState(portfolioId);
     let { fxRates } = state;
-    const { baseCurrency, cashBalance, marketExposure, nav, openPositions } =
-      state;
+    const { baseCurrency, cashBalance, marketExposure, nav } = state;
 
-    // Single SUM-by-currency over closed positions — avoids loading every
-    // closed-position row just to add up realisedPnl.
-    // Single Cashflow query over both bucket types (PROFIT/COST and
-    // DEPOSIT/WITHDRAWAL) — half the round-trips of the original two
-    // separate findManys.
-    // DIVIDEND/OTHERS are NOT pulled here; they are already in
-    // Position.realisedPnl via the pnl-calculator. Pulling them again would
-    // double-count.
-    const [closedSums, cashflows] = await Promise.all([
-      this.prisma.position.groupBy({
-        by: ['currency'],
-        where: {
-          portfolioId,
-          deletedAt: null,
-          currentQuantity: 0,
-          lastTransactionDate: { not: null },
-        },
-        _sum: { realisedPnl: true },
-      }),
-      this.prisma.cashflow.findMany({
-        where: {
-          portfolioId,
-          deletedAt: null,
-          type: { in: ['PROFIT', 'COST', 'DEPOSIT', 'WITHDRAWAL'] },
-        },
-        select: { type: true, currency: true, amount: true, date: true },
-      }),
-    ]);
+    // DEPOSIT/WITHDRAWAL feed the live `xirr` / `projectedAnnualReturn` series
+    // (those remain *annualised* XIRR — API-only, no card). PROFIT/COST do not
+    // enter the XIRR series (they're internal NAV adjustments, not external
+    // capital). For the dashboard `totalPnl` / `ytdPnl` / `pnlSinceInception`
+    // metrics we no longer accumulate per-event P&L at today's FX — those are
+    // now NAV-identity (NAV − contributions at date-FX), so they correctly
+    // include FX-revaluation P&L on foreign cash balances and on the cost
+    // basis of foreign positions held across time. The pure per-event form
+    // structurally missed those effects in multi-currency portfolios.
+    const cashflows = await this.prisma.cashflow.findMany({
+      where: {
+        portfolioId,
+        deletedAt: null,
+        type: { in: ['DEPOSIT', 'WITHDRAWAL'] },
+      },
+      select: { type: true, currency: true, amount: true, date: true },
+    });
 
-    // The loader's FX scope only covered open positions + balances. Closed
-    // realisedPnl currencies and cashflow currencies may add new entries.
-    // If any of them are non-base AND missing from fxRates, refetch with
-    // the wider scope. Cheap (provider's own short-TTL cache absorbs a
-    // double-call within one request).
-    const wider = new Set<string>();
-    for (const c of closedSums) wider.add(c.currency);
-    for (const c of cashflows) wider.add(c.currency);
-    const missing = [...wider].filter(
-      (c) => c !== baseCurrency && fxRates[c] === undefined,
+    // The loader's FX scope only covered open positions + balances. Cashflow
+    // currencies may add new entries for the live `xirrFlows` series below.
+    // If any are non-base AND missing from `fxRates`, refetch with the wider
+    // scope. Cheap (provider's own short-TTL cache absorbs the double-call).
+    const widerMissing = cashflows.filter(
+      (c) => c.currency !== baseCurrency && fxRates[c.currency] === undefined,
     );
-    if (missing.length > 0) {
+    if (widerMissing.length > 0) {
       fxRates = (await this.fetchFXRates(baseCurrency)).rates;
     }
-
-    const closedPnlInBase = closedSums.reduce(
-      (sum, row) =>
-        sum.plus(
-          (row._sum.realisedPnl ?? ZERO).times(
-            requireFxRate(fxRates, row.currency, baseCurrency),
-          ),
-        ),
-      ZERO,
-    );
-    const openPnlInBase = openPositions.reduce(
-      (sum, p) =>
-        sum.plus(
-          p.totalPnl.times(requireFxRate(fxRates, p.currency, baseCurrency)),
-        ),
-      ZERO,
-    );
 
     const now = new Date();
     const year = now.getUTCFullYear();
     const jan1 = new Date(Date.UTC(year, 0, 1));
 
-    let profitCostAdjustment = ZERO;
-    // External cashflows for XIRR (kept at current FX for the existing live
-    // `xirr` / `projectedAnnualReturn` series — those remain *annualised* XIRR
-    // figures and are API-only, not surfaced on a card). PROFIT/COST are
-    // internal NAV adjustments and never enter the XIRR series.
+    // External cashflows for live XIRR (annualised, today's FX — drives the
+    // API-only `xirr` and `projectedAnnualReturn`).
     const xirrFlows: XirrCashflow[] = [];
     for (const cf of cashflows) {
       const inBase = cf.amount.times(
         requireFxRate(fxRates, cf.currency, baseCurrency),
       );
-      if (cf.type === 'PROFIT')
-        profitCostAdjustment = profitCostAdjustment.plus(inBase);
-      else if (cf.type === 'COST')
-        profitCostAdjustment = profitCostAdjustment.minus(inBase);
-      else if (cf.type === 'DEPOSIT')
+      if (cf.type === 'DEPOSIT')
         xirrFlows.push({ amount: inBase.negated(), date: cf.date });
       else if (cf.type === 'WITHDRAWAL')
         xirrFlows.push({ amount: inBase, date: cf.date });
     }
-
-    const totalPnl = openPnlInBase
-      .plus(closedPnlInBase)
-      .plus(profitCostAdjustment);
 
     // Resolve the same undefined / total-loss fallbacks the XIRR series can
     // hit, so `xirr` and `projectedAnnualReturn` always tell a consistent
@@ -474,6 +430,8 @@ export class PortfolioService {
     // converted to base at OWN-DATE FX (fx_rate_history) by NavHistoryService
     // — consistent with the date-FX opening NAV. A missing historical FX in
     // either scope gaps that scope only (the other can still be honest).
+    // Defensive filter (the query above already restricts to DEPOSIT /
+    // WITHDRAWAL — this also keeps the map type-safe).
     const lifetimeExternalFlows = cashflows
       .filter((cf) => cf.type === 'DEPOSIT' || cf.type === 'WITHDRAWAL')
       .map((cf) => ({
@@ -584,6 +542,28 @@ export class PortfolioService {
         nav,
       );
     }
+    // Total P&L since inception (base ccy) — NAV-identity form: live NAV
+    // minus the signed sum of lifetime DEPOSIT/WITHDRAWAL valued at each
+    // flow's **own-date** FX (same machinery and date-FX basis as `ytdPnl`).
+    //
+    // This intentionally replaces the older per-event accumulation
+    // (`Σ position.totalPnl × FX_today + Σ (PROFIT − COST) × FX_today`) which
+    // was structurally incomplete in multi-currency portfolios: it ignored
+    // FX-revaluation P&L on foreign cash balances and on the cost basis of
+    // foreign positions held across time. The NAV-identity form captures all
+    // of those because NAV is the actual base-currency mark-to-market of every
+    // holding. In single-currency portfolios the two formulas are identical.
+    //
+    // PROFIT/COST cashflows are absorbed automatically through NAV (the cash
+    // hooks already credited/debited Balance for them), so they do not need
+    // an explicit term here.
+    //
+    // Fallback: `lifetimeFlows === null` means at least one lifetime flow's
+    // own-date historical FX is a §6.3 gap. Surface "0" rather than fabricate
+    // a number from today's FX (per the "never display incorrect data" rule).
+    const totalPnl =
+      lifetimeFlows === null ? ZERO : nav.minus(lifetimeFlows.total);
+
     // Market exposure as a percent of NAV (the headline figure; the exposure
     // and cash values are supplementary). NAV ≤ 0 → "0".
     const exposurePercent = nav.gt(0)

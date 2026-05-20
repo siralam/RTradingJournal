@@ -321,6 +321,180 @@ describe('sweepNavSeries', () => {
     expect(res[2].pnl.toString()).toBe('0');
   });
 
+  it('BUY then SELL: cash effects + position quantity feed back into NAV correctly', () => {
+    // Day 1: deposit 2000 USD.
+    // Day 2: BUY 10 shares @ $100 — cash −1000, position +10 (close $100).
+    // Day 3: price up to $150 — unrealised P&L 500.
+    // Day 4: SELL 5 shares @ $150 — cash +750, position 5 (close $150).
+    // Day 5: price flat at $150.
+    //
+    // Each day's NAV = cash + qty × close. Contributions = 2000 throughout.
+    // pnl = NAV − contributions.
+    const res = run({
+      fromDate: '2026-01-01',
+      toDate: '2026-01-05',
+      baseCurrency: 'USD',
+      positions: [
+        {
+          positionId: 'p1',
+          priceKey: 'AAA',
+          assetType: 'STOCK',
+          currency: 'USD',
+        },
+      ],
+      events: [
+        // Day 1: deposit.
+        {
+          kind: 'CASH',
+          date: '2026-01-01T00:00:00Z',
+          currency: 'USD',
+          delta: D(2000),
+          external: 'IN',
+        },
+        // Day 2: BUY 10 @ 100.
+        {
+          kind: 'POSQTY',
+          date: '2026-01-02T10:00:00Z',
+          createdAt: '2026-01-02T10:00:00Z',
+          positionId: 'p1',
+          qtyDelta: D(10),
+        },
+        {
+          kind: 'CASH',
+          date: '2026-01-02T10:00:00Z',
+          currency: 'USD',
+          delta: D(-1000),
+          external: null,
+        },
+        // Day 4: SELL 5 @ 150.
+        {
+          kind: 'POSQTY',
+          date: '2026-01-04T10:00:00Z',
+          createdAt: '2026-01-04T10:00:00Z',
+          positionId: 'p1',
+          qtyDelta: D(-5),
+        },
+        {
+          kind: 'CASH',
+          date: '2026-01-04T10:00:00Z',
+          currency: 'USD',
+          delta: D(750),
+          external: null,
+        },
+      ],
+      // Close prices: $100 from d2 (purchase day), $150 from d3 onward.
+      priceAt: (_k, day) => {
+        if (day < '2026-01-02') return null;
+        if (day < '2026-01-03') return D(100);
+        return D(150);
+      },
+    });
+    // d1: cash 2000, no position yet → NAV 2000, pnl 0.
+    expect(res[0].nav.toString()).toBe('2000');
+    expect(res[0].pnl.toString()).toBe('0');
+    // d2: cash 1000, position 10 × 100 = 1000 → NAV 2000, pnl 0.
+    expect(res[1].nav.toString()).toBe('2000');
+    expect(res[1].pnl.toString()).toBe('0');
+    // d3: cash 1000, position 10 × 150 = 1500 → NAV 2500, pnl 500.
+    expect(res[2].nav.toString()).toBe('2500');
+    expect(res[2].pnl.toString()).toBe('500');
+    // d4: cash 1750 (post-SELL), position 5 × 150 = 750 → NAV 2500, pnl 500.
+    // Realised half the gain, unrealised the other half — NAV unchanged.
+    expect(res[3].nav.toString()).toBe('2500');
+    expect(res[3].pnl.toString()).toBe('500');
+    // d5: price flat → NAV unchanged.
+    expect(res[4].nav.toString()).toBe('2500');
+    expect(res[4].pnl.toString()).toBe('500');
+  });
+
+  it('FX conversion: HKD-base → convert HKD to USD → BUY USD stock — NAV in base survives the chain', () => {
+    // HKD-base portfolio. Day 1: deposit 8000 HKD. Day 2: FX-convert 8000
+    // HKD → 1000 USD (rate USD/HKD = 8 — i.e. 8 HKD per 1 USD). Day 3: BUY
+    // 5 shares of USD stock @ $200 (cash −1000 USD, position +5). Day 4:
+    // close $210.
+    //
+    // FX is constant at 8 HKD/USD for all days.
+    //
+    // NAV in HKD-base each day:
+    //   d1: cash 8000 HKD → 8000.
+    //   d2: cash 0 HKD + 1000 USD × 8 = 8000 HKD → 8000 (FX conversion is
+    //       NAV-neutral at a fair rate, with no transaction cost in this fixture).
+    //   d3: cash 0 HKD + 0 USD + position 5×200=1000 USD × 8 = 8000 HKD → 8000.
+    //   d4: position 5 × 210 = 1050 USD × 8 = 8400 HKD → NAV 8400, pnl 400.
+    const res = run({
+      fromDate: '2026-01-01',
+      toDate: '2026-01-04',
+      baseCurrency: 'HKD',
+      positions: [
+        {
+          positionId: 'p1',
+          priceKey: 'AAA',
+          assetType: 'STOCK',
+          currency: 'USD',
+        },
+      ],
+      events: [
+        // d1: deposit 8000 HKD.
+        {
+          kind: 'CASH',
+          date: '2026-01-01T00:00:00Z',
+          currency: 'HKD',
+          delta: D(8000),
+          external: 'IN',
+        },
+        // d2: FX-convert — both legs are internal (external: null).
+        {
+          kind: 'CASH',
+          date: '2026-01-02T00:00:00Z',
+          currency: 'HKD',
+          delta: D(-8000),
+          external: null,
+        },
+        {
+          kind: 'CASH',
+          date: '2026-01-02T00:00:00Z',
+          currency: 'USD',
+          delta: D(1000),
+          external: null,
+        },
+        // d3: BUY 5 USD shares @ 200.
+        {
+          kind: 'POSQTY',
+          date: '2026-01-03T10:00:00Z',
+          createdAt: '2026-01-03T10:00:00Z',
+          positionId: 'p1',
+          qtyDelta: D(5),
+        },
+        {
+          kind: 'CASH',
+          date: '2026-01-03T10:00:00Z',
+          currency: 'USD',
+          delta: D(-1000),
+          external: null,
+        },
+      ],
+      // d3: $200 (purchase day), d4: $210.
+      priceAt: (_k, day) => {
+        if (day < '2026-01-03') return null;
+        if (day < '2026-01-04') return D(200);
+        return D(210);
+      },
+      // 1 USD = 8 HKD on every day in this fixture.
+      fxUsdAt: (currency) => (currency === 'HKD' ? D(8) : null),
+    });
+    // d1, d2, d3: NAV stable at 8000 (deposit → convert → buy are all
+    // NAV-neutral at a fair rate / cost basis). d4: price up 5% → NAV 8400.
+    expect(res.map((p) => p.nav.toString())).toEqual([
+      '8000',
+      '8000',
+      '8000',
+      '8400',
+    ]);
+    // Contribution baseline is the original 8000 HKD deposit — never disturbed
+    // by FX conversion or BUY.
+    expect(res.map((p) => p.pnl.toString())).toEqual(['0', '0', '0', '400']);
+  });
+
   it('excludes PROFIT/COST from the contribution baseline (internal NAV growth)', () => {
     const res = run({
       fromDate: '2026-01-01',

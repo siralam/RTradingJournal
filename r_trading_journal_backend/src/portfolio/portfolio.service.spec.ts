@@ -724,11 +724,14 @@ describe('PortfolioService', () => {
       expect(m.nav.toString()).toBe('1700');
     });
 
-    it('totalPnl folds open totalPnl + closed realisedPnl + PROFIT − COST (FX-converted)', async () => {
-      // Open: AAPL × 10 @ avg 100, price 120 → totalPnl 200 USD.
-      // Closed sums: USD 50, HKD 1000 (FX 0.13) → 50 + 130 = 180.
-      // PROFIT 25 USD + COST 5 USD → +20.
-      // totalPnl = 200 + 180 + 20 = 400.
+    it('totalPnl = NAV − Σ lifetime flows at date-FX (NAV-identity)', async () => {
+      // Open: AAPL × 10 @ avg 100, price 120 → marketValue 1200 USD.
+      // Cash: 300 USD → NAV = 1500 USD.
+      // Lifetime flow: DEPOSIT 1000 USD on 2025-01-01 → lifetimeFlows.total
+      // = +1000 (signed, DEPOSIT positive).
+      // totalPnl_new = 1500 − 1000 = 500 USD.
+      // (PROFIT/COST cashflows already moved cash via the hooks → folded into
+      // NAV — no explicit term needed in the new formula.)
       mockPrisma.position.findMany.mockResolvedValue([
         makePositionRow({
           id: 'pos-1',
@@ -737,26 +740,50 @@ describe('PortfolioService', () => {
         }),
       ]);
       mockMarketData.getBatchPrices.mockResolvedValue({ AAPL: 120 });
-      mockPrisma.position.groupBy.mockResolvedValue([
-        { currency: 'USD', _sum: { realisedPnl: D(50) } },
-        { currency: 'HKD', _sum: { realisedPnl: D(1000) } },
-      ]);
+      mockPrisma.balance.findMany.mockResolvedValue([makeBalance('USD', 300)]);
       mockPrisma.cashflow.findMany.mockResolvedValue([
-        { type: 'PROFIT', currency: 'USD', amount: D(25) },
-        { type: 'COST', currency: 'USD', amount: D(5) },
+        {
+          type: 'DEPOSIT',
+          currency: 'USD',
+          amount: D(1000),
+          date: new Date('2025-01-01T00:00:00.000Z'),
+        },
       ]);
-      mockMarketData.getFXRates.mockResolvedValue({
-        rates: { USD: 1, HKD: 0.13 },
-      });
 
       const m = await service.getPortfolioMetrics('portfolio-1');
-      expect(m.totalPnl.toString()).toBe('400');
+      expect(m.nav.toString()).toBe('1500');
+      expect(m.totalPnl.toString()).toBe('500');
     });
 
-    it('does NOT pull DIVIDEND/OTHERS cashflows into totalPnl (already in Position.realisedPnl)', async () => {
-      // Even if the cashflow table somehow contains DIVIDEND/OTHERS rows
-      // (it shouldn't — those belong on Transaction), the metrics query must
-      // only filter PROFIT/COST/DEPOSIT/WITHDRAWAL.
+    it('totalPnl falls back to "0" on a §6.3 lifetime-flow FX gap (never fabricated)', async () => {
+      // A lifetime DEPOSIT's own-date historical FX has not been backfilled
+      // yet → externalFlowsInBaseAtDateFx returns null → totalPnl surfaces
+      // "0" rather than fabricate a value from today's FX. Same gap policy
+      // as ytdPnl / pnlSinceInceptionReturn. The flow currency is USD here
+      // simply to keep the live `xirrFlows` series (which still uses today's
+      // FX) from also exploding on a missing rate — the gap-fallback is
+      // about the historical-FX resolver, not today's FX provider.
+      mockPrisma.balance.findMany.mockResolvedValue([makeBalance('USD', 1500)]);
+      mockPrisma.cashflow.findMany.mockResolvedValue([
+        {
+          type: 'DEPOSIT',
+          currency: 'USD',
+          amount: D(1000),
+          date: new Date('2018-01-01T00:00:00.000Z'),
+        },
+      ]);
+      mockNavHistory.externalFlowsInBaseAtDateFx.mockResolvedValue(null);
+
+      const m = await service.getPortfolioMetrics('portfolio-1');
+      expect(m.totalPnl.toString()).toBe('0');
+    });
+
+    it('only DEPOSIT/WITHDRAWAL cashflows are pulled for the metrics computation', async () => {
+      // PROFIT/COST hit Balance via the cash-effect hooks and are absorbed by
+      // NAV in the new NAV-identity formula — they must not appear in the
+      // cashflows query that feeds the lifetime / YTD external flow series.
+      // DIVIDEND/OTHERS belong on Transaction (already in Position.realisedPnl
+      // via the pnl-calculator) and must never be pulled here.
       await service.getPortfolioMetrics('portfolio-1');
 
       const cashflowQueryWhere = (
@@ -764,14 +791,154 @@ describe('PortfolioService', () => {
           { where: { type: { in: string[] } } },
         ][]
       )[0][0].where;
-      expect(cashflowQueryWhere.type.in).toEqual([
-        'PROFIT',
-        'COST',
-        'DEPOSIT',
-        'WITHDRAWAL',
+      expect(cashflowQueryWhere.type.in).toEqual(['DEPOSIT', 'WITHDRAWAL']);
+    });
+
+    it('totalPnl ≡ ytdPnl when every event is inside the YTD window (consistency identity)', async () => {
+      // Locks the invariant that motivated the NAV-identity rewrite: with no
+      // pre-Jan-1 events, both formulas reduce to NAV − Σ same-set-of-flows
+      // and MUST agree to the cent. If a future change drifts the two
+      // definitions (or a boundary-day event leaks into openingNav while
+      // bypassing ytdFlows — the exact timezone-bug pattern), this test
+      // fails loudly. Scenario: USD base, one mid-year DEPOSIT, NAV up to
+      // 1500. openingNav = 0 (clean prior-year-end). lifetimeFlows.total =
+      // ytdFlows.total = +1000. totalPnl = ytdPnl = 1500 − 1000 = 500.
+      jest.useFakeTimers().setSystemTime(new Date('2026-08-01T00:00:00.000Z'));
+      mockPrisma.balance.findMany.mockResolvedValue([makeBalance('USD', 1500)]);
+      mockPrisma.cashflow.findMany.mockResolvedValue([
+        {
+          type: 'DEPOSIT',
+          currency: 'USD',
+          amount: D(1000),
+          date: new Date('2026-03-15T00:00:00.000Z'),
+        },
       ]);
-      expect(cashflowQueryWhere.type.in).not.toContain('DIVIDEND');
-      expect(cashflowQueryWhere.type.in).not.toContain('OTHERS');
+      mockNavHistory.getNavOnDate.mockResolvedValue(D(0));
+
+      const m = await service.getPortfolioMetrics('portfolio-1');
+
+      expect(m.nav.toString()).toBe('1500');
+      expect(m.totalPnl.toString()).toBe('500');
+      expect(m.ytdPnl.toString()).toBe('500');
+      expect(m.totalPnl.toString()).toBe(m.ytdPnl.toString());
+      jest.useRealTimers();
+    });
+
+    it('totalPnl correctly absorbs PROFIT/COST cashflows through NAV (no explicit term)', async () => {
+      // The new NAV-identity formula deliberately omits an explicit
+      // PROFIT/COST adjustment — those cashflows are moved into Balance by
+      // the cash-effect write-hooks, so NAV already reflects them. This test
+      // proves the absorption: lifetimeFlows.total counts only the 1000 USD
+      // DEPOSIT, but the user's cash balance includes the cumulative +60
+      // PROFIT − 10 COST = +50 the hooks applied. So NAV = 1050, totalPnl =
+      // 1050 − 1000 = 50 — exactly the net PROFIT − COST.
+      //
+      // Note: the cashflow.findMany mock returns PROFIT/COST rows so the
+      // test exercises the defensive filter in lifetimeExternalFlows. In
+      // production the query's WHERE clause filters them out at the DB.
+      mockPrisma.balance.findMany.mockResolvedValue([makeBalance('USD', 1050)]);
+      mockPrisma.cashflow.findMany.mockResolvedValue([
+        {
+          type: 'DEPOSIT',
+          currency: 'USD',
+          amount: D(1000),
+          date: new Date('2025-06-01T00:00:00.000Z'),
+        },
+        {
+          type: 'PROFIT',
+          currency: 'USD',
+          amount: D(60),
+          date: new Date('2025-09-01T00:00:00.000Z'),
+        },
+        {
+          type: 'COST',
+          currency: 'USD',
+          amount: D(10),
+          date: new Date('2025-10-01T00:00:00.000Z'),
+        },
+      ]);
+
+      const m = await service.getPortfolioMetrics('portfolio-1');
+
+      expect(m.nav.toString()).toBe('1050');
+      expect(m.totalPnl.toString()).toBe('50');
+
+      // Witness the filter as a tested contract (not incidental): the
+      // helper must have been called with ONLY the DEPOSIT row — PROFIT and
+      // COST must not leak into the external-flow series.
+      const lifetimeCallArgs = (
+        mockNavHistory.externalFlowsInBaseAtDateFx.mock.calls as [
+          string,
+          { type: string }[],
+        ][]
+      )[0][1];
+      expect(lifetimeCallArgs).toHaveLength(1);
+      expect(lifetimeCallArgs[0].type).toBe('DEPOSIT');
+    });
+
+    it('totalPnl with ONLY PROFIT/COST and no deposits ever → totalPnl = NAV', async () => {
+      // Locks the empty-flows fast path: `externalFlowsInBaseAtDateFx`
+      // short-circuits to `{items:[], total:ZERO}` when the input array is
+      // empty (no DB hit), so `lifetimeFlows.total = 0` and `totalPnl =
+      // nav − 0 = nav`. All NAV in this scenario came from PROFIT − COST
+      // moved into Balance by the cash-effect hooks → it IS all P&L.
+      mockPrisma.balance.findMany.mockResolvedValue([makeBalance('USD', 40)]);
+      mockPrisma.cashflow.findMany.mockResolvedValue([
+        {
+          type: 'PROFIT',
+          currency: 'USD',
+          amount: D(50),
+          date: new Date('2025-09-01T00:00:00.000Z'),
+        },
+        {
+          type: 'COST',
+          currency: 'USD',
+          amount: D(10),
+          date: new Date('2025-10-01T00:00:00.000Z'),
+        },
+      ]);
+
+      const m = await service.getPortfolioMetrics('portfolio-1');
+
+      expect(m.nav.toString()).toBe('40');
+      expect(m.totalPnl.toString()).toBe('40');
+    });
+
+    it('totalPnl ≡ ytdPnl identity also holds under date-FX (multi-currency variant)', async () => {
+      // Extends the consistency identity to the date-FX code path: HKD-base
+      // portfolio, one mid-year USD DEPOSIT. The default mock for
+      // `externalFlowsInBaseAtDateFx` returns `signedBase = amount` (DEPOSIT
+      // +), so the date-FX numeric conversion is 1:1 here, but the helper
+      // is still being driven — proving the identity isn't an artefact of a
+      // pass-through-only path. NAV is set to 1500 (the live FX × current
+      // balance is mocked out separately via getFXRates).
+      jest.useFakeTimers().setSystemTime(new Date('2026-08-01T00:00:00.000Z'));
+      mockPrisma.portfolio.findUnique.mockResolvedValue(
+        makePortfolio({ currency: 'HKD' }),
+      );
+      mockPrisma.portfolio.findUniqueOrThrow.mockResolvedValue(
+        makePortfolio({ currency: 'HKD' }),
+      );
+      mockPrisma.balance.findMany.mockResolvedValue([makeBalance('HKD', 1500)]);
+      mockMarketData.getFXRates.mockResolvedValue({
+        rates: { HKD: 1, USD: 1 },
+      });
+      mockPrisma.cashflow.findMany.mockResolvedValue([
+        {
+          type: 'DEPOSIT',
+          currency: 'USD',
+          amount: D(1000),
+          date: new Date('2026-03-15T00:00:00.000Z'),
+        },
+      ]);
+      mockNavHistory.getNavOnDate.mockResolvedValue(D(0));
+
+      const m = await service.getPortfolioMetrics('portfolio-1');
+
+      expect(m.nav.toString()).toBe('1500');
+      expect(m.totalPnl.toString()).toBe(m.ytdPnl.toString());
+      expect(m.totalPnl.toString()).toBe('500');
+      jest.useRealTimers();
     });
 
     it('XIRR ≈ 0 when NAV equals deposited capital with no time decay', async () => {
@@ -1519,7 +1686,13 @@ describe('PortfolioService', () => {
       //   Cash balances: USD 500, HKD 200 → 500 + 26 = 526.
       //   PROFIT 10 USD − COST 4 USD → +6.
       //   marketExposure = 1200; NAV = 526 + 1200 = 1726.
-      //   totalPnl = 250 + 43 + 6 = 299.
+      //   totalPnl (NAV-identity, base USD) = NAV − Σ lifetime DEPOSIT/
+      //     WITHDRAWAL at date-FX = 1726 − (+600 − 100) = 1226. The fixture's
+      //     NAV is intentionally NOT tied back to deposits + per-event P&L
+      //     (e.g. the 200 HKD cash balance has no matching deposit) — that
+      //     mismatch is exactly the kind of multi-currency / off-the-books
+      //     cash situation the NAV-identity form is designed to surface and
+      //     the older per-event sum (250 + 43 + 6 = 299) silently swallowed.
       //   XIRR series (pinned "now" = 2026-01-01):
       //     -600 on 2025-01-01 (deposit), +100 on 2025-07-01 (withdrawal),
       //     +1726 today. We don't hard-code the rate — we re-solve NPV at
@@ -1577,7 +1750,7 @@ describe('PortfolioService', () => {
       expect(m.cashBalance.toString()).toBe('526');
       expect(m.marketExposure.toString()).toBe('1200');
       expect(m.nav.toString()).toBe('1726');
-      expect(m.totalPnl.toString()).toBe('299');
+      expect(m.totalPnl.toString()).toBe('1226');
       // Independently re-solve XIRR NPV at the returned rate; assert ≈ 0.
       // Canonical form: PV at d_min = Σ Cf_i / (1+r)^((d_i − d_min)/365).
       const r = parseFloat(m.xirr.toString()) / 100;
