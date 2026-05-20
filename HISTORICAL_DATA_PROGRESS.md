@@ -36,26 +36,55 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 
 ## Current Status
 
-- **Phase in progress:** Phase 6 (Phases 0–5 committed; Phase 6 sub-commit 1
-  — backend `ytdReturn` — staged, awaiting review/commit)
-- **Next action:** PAUSE — Phase 6 backend `ytdReturn` complete (design §6.4):
-  `NavHistoryService.getNavOnDate` (version-cached single-day sweep, empty-
-  string gap sentinel) + `getPortfolioMetrics` seeds XIRR with opening NAV
-  @ 1 Jan → intra-year flows → live terminal NAV; null opening → "0" fallback
-  (never fabricated); zero opening (sub-1-year account) skipped. DTO/controller/
-  CLAUDE.md updated. Code-reviewed (Opus): Should-fix (1-Jan deposit
-  double-count). Initial patch was a `≥ 2 Jan` cutoff; per user feedback
-  replaced with the correct model — opening snapshot is the **prior year's
-  31 Dec close** (windowed-return baseline invariant: baseline on the close
-  of the day *before* the window; the window's first day already folds its
-  own flows). Flows now `≥ 1 Jan`, no special-case; invariant written into
-  design §6.4 + CLAUDE.md as a general rule binding all future period
-  returns. Hot-path latency caveat documented (#2). All gates green (353
-  tests / 27 suites, lint 0, prettier, build). Awaiting explicit approval
-  before commit (resume-rule 7). Phase 5 was committed (`9e35a63`); two standalone bug
-  fixes followed it (`a7956bf` off-hours prices, `ca10919` backfill 42804).
-  Remaining Phase 6: equity-curve chart, projectedAnnualReturn card relabel,
-  fresh-symbol priming/pending UX (§6.6), i18n.
+- **Phase in progress:** Phase 6 (Phases 0–5 committed; sub-commit 1
+  `ytdReturn` committed `4add191`/`52aeae0`; sub-commit 2 — dashboard return
+  metrics + KPI-card rework + stub-chart removal — **staged, awaiting
+  review/commit**; sub-commit 3 — YTD date-FX bug fix + de-annualised-XIRR
+  redefinition (Method A; Modified Dietz Method B was implemented
+  transiently then replaced per user preference) — also **staged, awaiting
+  review/commit**, see below)
+- **Next action:** PAUSE — sub-commits 2 + 3 staged together. Sub-commit 2
+  adds the 3 supplementary metrics + the 4-card layout (no `ytdSimpleReturn`).
+  **Sub-commit 3 fixes a real bug the user spotted in production data** —
+  `ytdPnl` was 219K vs an expected ~250K because YTD external flows were
+  valued at TODAY's FX rate while the prior-year-end opening NAV uses
+  date-FX; that mismatch was stripping real FX P&L on deposited capital out
+  of the metric. Fix: new `NavHistoryService.ytdExternalFlowsInBase` resolves
+  each flow against `fx_rate_history` via the same `convertToBaseUsdPivot`
+  helper the daily sweep uses (single source of truth). Missing historical
+  FX ⇒ "0" fallback (never fabricated). In the same sub-commit, the user
+  also flagged that `ytdReturn` of 18.77% (annualised) made no sense for a
+  ~5-month account with a true ~7.6% gain — annualised XIRR was the wrong
+  metric. After a further user note ("absolute portfolio return, money-
+  weighted, no annualisation distortion, no late-cash-flow dilution; Method
+  A — de-annualised XIRR — preferred over Method B — Modified Dietz") both
+  YTD and lifetime metrics were settled on **Method A**: standard
+  `calculateXirr` on the period series, then return
+  `(1 + r)^(daysPassed / 365) − 1` × 100. Single `deannualise` helper used
+  by both `ytdReturn` (period = 1 Jan → now; series prepends opening NAV
+  capital-in) and `pnlSinceInceptionReturn` (period = earliest external
+  flow → now; series = lifetime D/W + terminal NAV). XIRR's exponential
+  discounting handles non-late-flow-dilution natively. Solver-null + total-
+  loss branches mirror the existing `resolveXirr`; one extra
+  `1 + r ≤ 0` guard prevents `pow` NaN on severe solver overshoot. Method
+  `ytdExternalFlowsInBase` was renamed `externalFlowsInBaseAtDateFx` (works
+  for any flow list — YTD and lifetime both call it). Frontend unchanged
+  (Dashboard renders the same fields; meaning corrected server-side).
+  CLAUDE.md / design §6.4 / DTO all updated.
+  Two Opus code-review passes during the Method B run cleaned doc stragglers
+  and added edge tests (same-day-only series → "0", same-date ties combine,
+  late-deposit non-dilution); the tests survived the switch to Method A
+  with expectations updated where the XIRR formulation diverges
+  (mid-period deposit 20% → 21% as compounding within the period is now
+  captured; same-day-only inception 5% → "0" because undefined IRR is
+  the honest answer when no period has elapsed). All gates green: backend
+  lint0/prettier/build/jest **375**/27; web lint (0 errors, pre-existing
+  warnings only)/prettier/build/vitest **153**. Awaiting explicit approval
+  before commit (resume-rule 7).
+  Phase 5 committed `9e35a63`; standalone fixes `a7956bf`/`ca10919` and
+  sub-commit 1 `4add191`/`52aeae0` precede this. Remaining Phase 6:
+  fresh-symbol priming/pending UX (§6.6); the real equity-curve chart is
+  owner-led, out of this tracker.
 - **Env follow-up (post-commit, non-blocking):** dev DB now runs on a
   *standalone* `timescale/timescaledb:2.17.2-pg17` container with an
   **anonymous** volume (fragile). Move dev onto the compose stack with a
@@ -217,9 +246,26 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
       a midnight-UTC hardening comment. +10 tests (6 service ytd incl.
       single-count + total-loss guards, 4 getNavOnDate); 354 / 27 suites.
       **Committed (see session log).**
-- [ ] Equity-curve chart on dashboard (parse-on-ingress; `.toNumber()` only at
-      Recharts boundary)
+- [x] **Dashboard KPI cards reworked (replaces the equity-curve chart task —
+      owner redesigning the real chart separately; old stub chart deleted).**
+      New `GET /portfolio/nav` metrics (all base-ccy, "0" fallbacks, never
+      fabricated): `ytdPnl` = (NAV − priorYearEndNAV) − net YTD deposits/
+      withdrawals (only complete period-P&L form; the − flows term removes
+      capital — never P&L); `pnlSinceInceptionReturn` = totalPnl ÷ net
+      lifetime contributions (simple); `exposurePercent` = marketExposure ÷
+      NAV. The drafted `ytdSimpleReturn` (P&L ÷ capital) was **rejected by
+      the user and removed** — meaningless with mid-year contributions; the
+      money-weighted `ytdReturn` (sub-commit 1) is the YTD %. Frontend
+      types/parsers updated; Dashboard 4 cards **NAV · P&L-since-inception
+      (totalPnl + pnlSinceInceptionReturn) · YTD (ytdPnl + ytdReturn) ·
+      Exposure (exposurePercent + value/cash)**; stub LineChart + fake data
+      removed; Exposure-by-Tag pie kept; i18n en+zh-TW (unused
+      `annualised`/`xirr` keys removed); responsive preserved.
+- [ ] ~~Equity-curve chart~~ — **dropped from scope** (owner redesigning the
+      real chart later; do not re-add a stub).
 - [ ] Fix / re-label `projectedAnnualReturn` card per `TODO.md` note
+      (superseded — the projectedAnnualReturn card was removed; the TODO.md
+      label-limitation note can be closed when the user confirms)
 - [ ] Fresh-symbol priming & pending UX (design **§6.6**, user-locked):
       (a) prioritized queue-jumping async backfill of the displayed window on a
       new key, bypassing the STOCK off-hours gate (needs a queue priority
@@ -232,7 +278,8 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 - [ ] i18n `en` + `zh-TW`; responsive / mobile
 - **Commits:**
   `feat(portfolio): true calendar-YTD return` ·
-  `feat(web): equity curve + YTD card`
+  `feat(portfolio): dashboard return metrics (ytdPnl, inception %, exposure %)` ·
+  `feat(web): rework dashboard KPI cards; remove stub chart`
 
 ### Phase 7 — Docs & cleanup
 - [ ] `CLAUDE.md`: modules, env vars (Alpha Vantage / optional CryptoCompare

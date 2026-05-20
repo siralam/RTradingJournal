@@ -308,12 +308,14 @@ type *because* they belong in P&L) and so flow into `pnl` via NAV. A per-day
 
 ### 6.4 True calendar-YTD
 
-`GET /portfolio/nav` gains `ytdReturn`: seed the XIRR flow series with the
-**opening NAV (as first inflow, dated at the 1 Jan boundary)** + intra-year
-cashflows + **NAV @ now (terminal)**, then reuse the existing `calculateXirr`.
-Same `"0"` / `"-100"` fallbacks as `xirr`. The `projectedAnnualReturn` card
-label limitation noted in `TODO.md` should be resolved when this ships (replace
-the card or soften the label).
+`GET /portfolio/nav` gains **`ytdReturn`** — a money-weighted, **non-annualised**
+calendar-YTD return — and **`ytdPnl`** — the matching YTD P&L value in base
+currency. The non-annualisation is deliberate: `xirr` / `projectedAnnualReturn`
+already exist for the annualised XIRR figures; this metric reports the *actual*
+fraction earned this year (e.g. a 5-month account up ~7.6% reads 7.6%, not the
+annualised ~19% an XIRR would project). Same intent the user described as
+"fair performance considering the timing of deposits/withdrawals — equal to a
+YTD% without any deposit and withdrawal."
 
 #### Windowed-return baseline invariant (general rule)
 
@@ -330,28 +332,76 @@ calendar year's 31 Dec close**. Any future windowed-return surface (the Phase-6
 equity-curve period selector, a delta-P&L metric, a benchmark comparison) must
 honour this same `from − 1 day` baseline rule.
 
-**Implemented (Phase 6 sub-commit 1):**
+**Implemented (Phase 6 sub-commits 1–3):**
 
-- Opening NAV is `NavHistoryService.getNavOnDate(portfolioId,
+- **Opening NAV** = `NavHistoryService.getNavOnDate(portfolioId,
   '<year−1>-12-31')` — a single-day sweep at the **prior year's 31 Dec close**
   (pure pre-year capital; zero current-year events), Redis-cached under the
-  same precise mutation+fact version key as the equity curve (auto-invalidates,
-  zero write-path edits). It is pushed as the first XIRR inflow dated 1 Jan so
-  the horizon is exactly 1 Jan → now. `null` (a §6.3 gap — a held position
-  lacked price/FX at prior year-end) ⇒ `ytdReturn = "0"` (never fabricate); a
-  real `0` opening (account younger than this year) is **skipped** so the
-  series reduces to intra-year flows + terminal (the honest YTD for a sub-
-  1-year account — exactly the projectedAnnualReturn mislabel case in
-  `TODO.md`).
+  same precise mutation+fact version key as the equity curve. `null` (a §6.3
+  gap — a held position lacked price/FX at prior year-end) ⇒ both YTD figures
+  surface "0" (never fabricate).
+- **YTD external flows are valued at each flow's own-date FX** via
+  `NavHistoryService.externalFlowsInBaseAtDateFx` → `convertToBaseUsdPivot`
+  (exported from `nav-sweep`, the same USD-pivot resolver the daily sweep
+  uses). This is mandatory for consistency with the date-FX opening NAV — an
+  earlier draft used today's FX on these flows, which wrongly stripped real
+  FX P&L on deposited capital out of `ytdPnl`. If any required historical FX
+  rate is missing, both YTD figures fall back to "0" (the sweep itself goes
+  one step further and *gaps* the day; here a request-time fallback is
+  sufficient and self-heals when the backfill arrives).
+- **`ytdPnl` = live NAV − opening NAV − net YTD flows (date-FX).** A
+  *period* P&L cannot be summed component-wise (realised P&L is stored
+  lifetime-per-position; unrealised needs a year-start price baseline), so
+  this NAV-delta form is the only complete definition. The `− net YTD flows`
+  term is precisely what removes deposits/withdrawals (they are never P&L).
+- **`ytdReturn` = de-annualised XIRR (Method A), NON-annualised.** XIRR
+  series: opening NAV at 1 Jan (capital-in, negative), each YTD flow at its
+  own date in XIRR convention (DEPOSIT negative, WITHDRAWAL positive,
+  date-FX values), live terminal NAV at now (positive). Solve standard
+  XIRR (`calculateXirr`) → annualised rate `r` → return
+  `(1 + r)^(daysPassed / 365) − 1` × 100. XIRR's exponential discounting is
+  what makes the figure money-weighted *and* non-late-flow-dilutive: a flow
+  near the terminal date contributes essentially nothing to the implied
+  rate. Collapses to (NAV_now − NAV_open) / NAV_open when there are no
+  flows. Fallbacks (never fabricated): solver-null (no sign change in the
+  series) → "0"; nav ≤ 0 with all-negative-flow series → −100; solver
+  returns `r ≤ −1` (so `1 + r ≤ 0` would make `pow` NaN) → −100.
+- **`pnlSinceInceptionReturn` also uses de-annualised XIRR, lifetime-scoped.**
+  Same `deannualise` helper in `portfolio.service.ts` and the same
+  `externalFlowsInBaseAtDateFx` method on `NavHistoryService` — just a
+  different period: series = every lifetime DEPOSIT/WITHDRAWAL in XIRR
+  convention + live terminal NAV; `daysPassed = earliest external flow →
+  now`. A late large deposit naturally fails to inflate the rate (its
+  discount factor at the terminal date is ≈ 1). Same fallbacks as
+  `ytdReturn`. Standard annualised XIRR remains available as the API-only
+  `xirr` for callers wanting an annualised rate.
 - Because the opening snapshot is the prior year-end, **every** current-year
   external flow is a clean intra-year contribution taken with `date ≥ 1 Jan` —
-  no off-by-one, no special-casing: the baseline invariant above makes the
+  no off-by-one, no special-casing; the baseline invariant above makes the
   double-count structurally impossible rather than patching it after the fact.
 - **Latency trade-off (accepted at the ~100-concurrent target):** steady-state
-  `/portfolio/nav` is one extra Redis GET, but because *any* portfolio write
-  bumps the mutation version, the first `/portfolio/nav` after a write pays
-  one cold O(events + days×positions) sweep. This is the explicit price of not
-  maintaining a dedicated NAV-snapshot table; revisit only if profiled hot.
+  `/portfolio/nav` is one extra Redis GET for the opening NAV plus, when any
+  YTD flow is in a non-base currency, one bounded `fx_rate_history` query —
+  but because *any* portfolio write bumps the mutation version, the first
+  `/portfolio/nav` after a write pays one cold sweep too. Explicit price of
+  not maintaining a dedicated NAV-snapshot table; revisit only if profiled hot.
+- **Why we did NOT pick alternative metric forms:**
+  - Annualised XIRR (the original sub-commit 1 form): inflates a few-months
+    return to a full-year rate (~7.6% over 5 months → ~19%). The user's
+    intent was the *actual* this-year fraction, not a projection — exactly
+    what Excel/Sheets XIRR is *not*. Annualised XIRR remains correct as
+    `xirr` (lifetime) and `projectedAnnualReturn` (terminal at year-end).
+  - Simple `P&L ÷ (capital incl. deposits/withdrawals)`: meaningless when
+    contributions land mid-year — that's exactly why we money-weight via
+    XIRR's date-aware discounting instead.
+  - Modified Dietz (the linear-time-weighting alternative, considered as
+    Method B): also satisfies the user's constraints and was implemented
+    transiently, but the user preferred Method A (de-annualised XIRR)
+    because it is the *exact* IRR over the period rather than a linear
+    approximation — captures intra-period compounding correctly. Numerical
+    differences are within a few bp for "normal" portfolios; A and B can
+    diverge meaningfully with very large mid-period contributions plus
+    large gains/losses.
 
 ### 6.5 Cache & invalidation semantics
 
@@ -462,14 +512,26 @@ missing-data policy (§6.3) is unchanged (gap, never 0).
 
 ## 8. Frontend
 
-- Equity-curve chart on the dashboard fed by `GET /portfolio/nav/history`
-  (`.toNumber()` only at the Recharts boundary, per the Decimal contract).
-  Unknown days are gaps (not 0) — render as a line discontinuity, not a drop
-  to zero. When `pending` is non-empty (§6.6) show an explicit
-  "building price history for X…" state instead of a blank/zero chart.
-- YTD card: surface real `ytdReturn`; fix / re-label the
-  `projectedAnnualReturn` card per the `TODO.md` note.
-- Parse-on-ingress for the new numeric fields via `src/utils/parsers.ts`.
+- **Equity-curve chart: descoped (decision 2026-05-19).** The original
+  dashboard line chart fed by `GET /portfolio/nav/history` was a fake-data
+  stub; the owner is redesigning the real chart separately, so the stub +
+  task were removed and the chart is **out of this design's scope**. The
+  `GET /portfolio/nav/history` endpoint (Phase 5) still stands and is the
+  intended data source whenever the real chart lands. Do not re-add a stub.
+- **Dashboard KPI cards (shipped Phase 6 sub-commit 2).** Four cards, all
+  pure presentation of server-computed `GET /portfolio/nav` fields (no
+  client aggregation), left→right: **NAV** (`nav`); **P&L since inception**
+  (`totalPnl` value — already excludes deposits/withdrawals — + simple
+  `pnlSinceInceptionReturn` = totalPnl ÷ net lifetime contributions); **YTD**
+  (`ytdPnl` = ΔNAV − net YTD flows, + money-weighted `ytdReturn`); **Exposure**
+  (`exposurePercent` headline + `marketExposure`/`cashBalance`). The
+  `projectedAnnualReturn` card was removed (retires the `TODO.md`
+  label-limitation note). A simple YTD `P&L ÷ capital` ratio was explicitly
+  rejected (meaningless with mid-year contributions; the money-weighted
+  `ytdReturn` is the "fair performance considering timing" figure) — no
+  `ytdSimpleReturn` field exists. Unknown/gap inputs surface "0" from the
+  server, never a fabricated client value.
+- Parse-on-ingress for the new numeric fields via `src/utils/api/parsers.ts`.
 - All new strings in `en` **and** `zh-TW`. Responsive / mobile layout included.
 
 ---
