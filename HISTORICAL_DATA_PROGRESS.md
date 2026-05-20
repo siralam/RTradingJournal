@@ -36,55 +36,78 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 
 ## Current Status
 
-- **Phase in progress:** Phase 6 (Phases 0–5 committed; sub-commit 1
-  `ytdReturn` committed `4add191`/`52aeae0`; sub-commit 2 — dashboard return
-  metrics + KPI-card rework + stub-chart removal — **staged, awaiting
-  review/commit**; sub-commit 3 — YTD date-FX bug fix + de-annualised-XIRR
-  redefinition (Method A; Modified Dietz Method B was implemented
-  transiently then replaced per user preference) — also **staged, awaiting
-  review/commit**, see below)
-- **Next action:** PAUSE — sub-commits 2 + 3 staged together. Sub-commit 2
-  adds the 3 supplementary metrics + the 4-card layout (no `ytdSimpleReturn`).
-  **Sub-commit 3 fixes a real bug the user spotted in production data** —
-  `ytdPnl` was 219K vs an expected ~250K because YTD external flows were
-  valued at TODAY's FX rate while the prior-year-end opening NAV uses
-  date-FX; that mismatch was stripping real FX P&L on deposited capital out
-  of the metric. Fix: new `NavHistoryService.ytdExternalFlowsInBase` resolves
-  each flow against `fx_rate_history` via the same `convertToBaseUsdPivot`
-  helper the daily sweep uses (single source of truth). Missing historical
-  FX ⇒ "0" fallback (never fabricated). In the same sub-commit, the user
-  also flagged that `ytdReturn` of 18.77% (annualised) made no sense for a
-  ~5-month account with a true ~7.6% gain — annualised XIRR was the wrong
-  metric. After a further user note ("absolute portfolio return, money-
-  weighted, no annualisation distortion, no late-cash-flow dilution; Method
-  A — de-annualised XIRR — preferred over Method B — Modified Dietz") both
-  YTD and lifetime metrics were settled on **Method A**: standard
-  `calculateXirr` on the period series, then return
-  `(1 + r)^(daysPassed / 365) − 1` × 100. Single `deannualise` helper used
-  by both `ytdReturn` (period = 1 Jan → now; series prepends opening NAV
-  capital-in) and `pnlSinceInceptionReturn` (period = earliest external
-  flow → now; series = lifetime D/W + terminal NAV). XIRR's exponential
-  discounting handles non-late-flow-dilution natively. Solver-null + total-
-  loss branches mirror the existing `resolveXirr`; one extra
-  `1 + r ≤ 0` guard prevents `pow` NaN on severe solver overshoot. Method
-  `ytdExternalFlowsInBase` was renamed `externalFlowsInBaseAtDateFx` (works
-  for any flow list — YTD and lifetime both call it). Frontend unchanged
-  (Dashboard renders the same fields; meaning corrected server-side).
-  CLAUDE.md / design §6.4 / DTO all updated.
-  Two Opus code-review passes during the Method B run cleaned doc stragglers
-  and added edge tests (same-day-only series → "0", same-date ties combine,
-  late-deposit non-dilution); the tests survived the switch to Method A
-  with expectations updated where the XIRR formulation diverges
-  (mid-period deposit 20% → 21% as compounding within the period is now
-  captured; same-day-only inception 5% → "0" because undefined IRR is
-  the honest answer when no period has elapsed). All gates green: backend
-  lint0/prettier/build/jest **375**/27; web lint (0 errors, pre-existing
-  warnings only)/prettier/build/vitest **153**. Awaiting explicit approval
-  before commit (resume-rule 7).
-  Phase 5 committed `9e35a63`; standalone fixes `a7956bf`/`ca10919` and
-  sub-commit 1 `4add191`/`52aeae0` precede this. Remaining Phase 6:
-  fresh-symbol priming/pending UX (§6.6); the real equity-curve chart is
-  owner-led, out of this tracker.
+- **Phase in progress:** Phase 6 (Phases 0–5 committed; sub-commits 1–4
+  committed — see below; remaining: §6.6 fresh-symbol priming / pending UX)
+- **Next action:** resume Phase 6 with §6.6 (fresh-symbol priming + pending
+  UX), OR shift to the P1 timezone fix newly added to `TODO.md` — pause for
+  user direction before proceeding.
+- **Sub-commit history:**
+  - Sub-commit 1 `4add191` + root `52aeae0` — true calendar-YTD `ytdReturn`
+    (opening NAV @ prior-year 31 Dec close, windowed-return baseline
+    invariant documented in design §6.4 + CLAUDE.md).
+  - Sub-commits 2+3 (bundled) `4f556e9` (backend) + `8d10c9f` (web) + root
+    `10f0a9e` — dashboard 4-card rework (NAV · P&L since inception · YTD ·
+    Exposure; stub equity-curve chart deleted); the YTD date-FX production
+    bug fix (`NavHistoryService.externalFlowsInBaseAtDateFx` over
+    `fx_rate_history` via the shared `convertToBaseUsdPivot` helper, gap → "0");
+    de-annualised-XIRR Method A redefinition of `ytdReturn` AND
+    `pnlSinceInceptionReturn` (standard XIRR → `(1+r)^(daysPassed/365)−1` × 100;
+    XIRR's exponential discounting handles late-flow non-dilution natively).
+  - Sub-commit 4 (this commit): `totalPnl` NAV-identity rewrite. Triggered
+    by user debugging: even with all transactions nominally in 2026,
+    `totalPnl` and `ytdPnl` still differed (294K vs 263K HKD). Root cause:
+    the old per-event `totalPnl` = `Σ position.totalPnl × FX_today + Σ
+    (PROFIT − COST) × FX_today` structurally missed FX-revaluation P&L on
+    foreign cash balances (e.g. holding negative USD balance against an HKD
+    base while USD/HKD drifts — a real economic loss/gain reflected in NAV
+    but invisible to per-event accumulation). Replaced with the same
+    NAV-identity form `ytdPnl` already uses, just over the lifetime window:
+    `nav − lifetimeFlows.total` (where `lifetimeFlows.total` is the signed
+    sum of every lifetime DEPOSIT/WITHDRAWAL at each flow's own-date FX).
+    PROFIT/COST need no explicit term — the cash-effect write-hooks already
+    moved them into Balance → NAV. In single-currency portfolios the two
+    formulas agree; in multi-currency the new form captures real FX
+    revaluation. Removed `closedSums` Prisma query, `closedPnlInBase`,
+    `openPnlInBase`, `profitCostAdjustment` accumulator; narrowed the
+    `cashflow.findMany` WHERE to `['DEPOSIT','WITHDRAWAL']`. DTO description
+    + CLAUDE.md + this tracker + design §6.4 dashboard-cards bullet
+    rewritten for consistency.
+  - Sub-commit 4 also documents a P1 in `TODO.md`: **per-user timezone
+    + tz-aware date-window metrics**. Picker creates `Date` at local
+    midnight → `toISOString()` shifts to UTC, so a HK "1 Jan 2026" entry
+    stores as `2025-12-31T16:00:00Z` and fails the `f.date >= jan1_UTC`
+    test even though the user thinks of it as YTD. The 31K residual gap
+    after this commit comes from price moves on the boundary day — a real
+    bug, deliberately deferred to its own P1 work item (industry-standard
+    fix: `UserSettings.timezone` IANA name + `zonedTimeToUtc` for window
+    boundaries + tz-aware sweep `isoDay` formatter). Not addressed in
+    sub-commit 4 — flagged for the next focused effort.
+  - Sub-commit 4 tests (+7): `totalPnl` NAV-identity happy path; `totalPnl`
+    gap fallback; defensive filter on `lifetimeExternalFlows`; `totalPnl ≡
+    ytdPnl` consistency identity (locks the invariant that motivated the
+    rewrite and would have failed-loudly on the timezone bug as soon as a
+    boundary-day flow appeared); `totalPnl ≡ ytdPnl` multi-currency variant
+    (proves the identity also holds through the date-FX code path);
+    PROFIT/COST absorption (with `expect(externalFlowsInBaseAtDateFx)
+    .toHaveBeenCalledWith(..., [only-the-DEPOSIT])` so the filter is a
+    tested contract); PROFIT/COST-only-no-deposits (locks the empty-flows
+    fast path → `totalPnl = nav`); BUY+SELL cash-effect-and-NAV sweep test
+    (5-day fixture: deposit → BUY 10@$100 → price up to $150 → SELL 5@$150
+    → flat, verifies NAV-neutral SELL); FX-conversion sweep test (HKD-base:
+    deposit HKD → FX-convert HKD→USD → BUY USD stock → price tick).
+  - Opus code review (sub-commit 4): no Critical/Should-fix; 4 cheap
+    nice-to-haves all addressed in the same commit (stale `pnlSince
+    InceptionReturn = totalPnl ÷ contributions` text in design §8 + this
+    tracker; PROFIT-only-no-deposits test; tightened PROFIT/COST absorption
+    assertion; multi-currency consistency-identity variant). Verified-good
+    list confirmed the signed-flow convention, FX-scope coverage, no stale
+    `profitCostAdjustment` references anywhere, DTO description
+    completeness, and the end-to-end fixture's 1226 derivation.
+  - All gates green: backend lint 0 / prettier / build / jest **382**/27.
+    Frontend untouched (the metric is server-side; client already renders
+    the same fields verbatim).
+- **Remaining Phase 6:** §6.6 fresh-symbol priming / pending UX. The real
+  equity-curve chart is owner-led, out of this tracker.
 - **Env follow-up (post-commit, non-blocking):** dev DB now runs on a
   *standalone* `timescale/timescaledb:2.17.2-pg17` container with an
   **anonymous** volume (fragile). Move dev onto the compose stack with a
@@ -250,9 +273,10 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
       owner redesigning the real chart separately; old stub chart deleted).**
       New `GET /portfolio/nav` metrics (all base-ccy, "0" fallbacks, never
       fabricated): `ytdPnl` = (NAV − priorYearEndNAV) − net YTD deposits/
-      withdrawals (only complete period-P&L form; the − flows term removes
-      capital — never P&L); `pnlSinceInceptionReturn` = totalPnl ÷ net
-      lifetime contributions (simple); `exposurePercent` = marketExposure ÷
+      withdrawals at date-FX (only complete period-P&L form; the − flows
+      term removes capital — never P&L); `pnlSinceInceptionReturn` = lifetime
+      de-annualised XIRR (Method A, §6.4 — money-weighted, non-annualised);
+      `exposurePercent` = marketExposure ÷
       NAV. The drafted `ytdSimpleReturn` (P&L ÷ capital) was **rejected by
       the user and removed** — meaningless with mid-year contributions; the
       money-weighted `ytdReturn` (sub-commit 1) is the YTD %. Frontend
@@ -311,3 +335,6 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 | 2026-05-18 | Phase 4 (committed backend 7967f7b / root 0783b60): split-aware replay. `pnl-calculator` `applySplitToPnl` (qty ×ratio, totalCost unchanged → avg ÷ratio, realised P&L untouched) + `applyEventToPnl` dispatch; `CalcSplit`/`CalcEvent` types; adapter `toCalcSplit` + `mergeEvents` (date asc, SPLIT before same-day txns, createdAt tiebreak). `position-hooks.recomputePositionDenormalized` now folds the merged txn+split stream (splits queried only for STOCK, matched on `canonicalSymbol ?? ticker`). New trigger: `StockBackfiller.recomputeAffectedPositions` recomputes open positions after a split upsert (per-position `$transaction`, best-effort, logged). Code-reviewed (Opus, no blockers): split math + canonicalSymbol key-parity verified correct. Added before commit: same-day split+SELL regression test (realised 350, design §6.1 same-day-ordering note added), commutativity comment on the same-day-split tiebreak, recompute-trigger tests; plus a SELL-then-later-split test and a §6.1 doc note clarifying split-first is the market mechanic, not a tie-break assumption. Then per user layering concern: **decoupled the split→recompute trigger via `@nestjs/event-emitter`** — `historical-data` emits `historical.split.ingested`, new `portfolio/SplitIngestionListener` consumes; `historical-data` no longer imports `portfolio` (dependency now points the correct way). New `historical-data/events.ts` contract; `EventEmitterModule.forRoot()` in AppModule; recompute-trigger tests moved to a listener spec. Re-reviewed (Opus): decoupling verified correct (zero historical-data→portfolio imports, no cycle, self-heal claim verified true); HIGH fixed — listener body fully wrapped (emitter does not await async `@OnEvent`, so an unguarded pre-loop `findMany` rejection would be an unhandled rejection) + rejection test added. 23 new unit tests; full suite 313 green; lint/format/build green. | Phase 4 |
 | 2026-05-19 | Phase 6 sub-commit 1 (staged, awaiting review/commit): backend true calendar-YTD. `NavHistoryService.getNavOnDate(portfolioId, day)` — version-cached (`navday:` key reusing the Phase-5 mutation+fact version scheme so it auto-invalidates with zero write-path edits) single-day sweep; returns `Decimal | null`, Redis empty-string sentinel encodes a §6.3 gap (distinct from a real "0" which serializes non-empty). `getPortfolioMetrics` adds `ytdReturn`: opening NAV @ **prior year's 31 Dec close** (negated, capital-in, dated at the 1 Jan boundary) → this-year external flows (`date ≥ 1 Jan`) → live terminal NAV @ now, via the existing `resolveXirr` (shares "0"/"-100" fallbacks); `null` opening → "0" (never fabricated, per never-display-incorrect-data); zero opening (sub-1-year account) skipped → series = intra-year flows + terminal. `PortfolioMetrics` type + controller + `PortfolioNavResponseDto` + CLAUDE.md (domain concept + read-path line) updated. Code-reviewed (Opus, one Should-fix — 1-Jan double-count): initial fix was a `≥ 2 Jan` cutoff; per user feedback this was replaced with the structurally-correct model — opening snapshot = the prior year's 31 Dec close, which holds zero current-year events, so flows are `≥ 1 Jan` with no special-case and the double-count is impossible by construction. The general **windowed-return baseline invariant** (baseline on the close of the day *before* any window — a `getNavOnDate(D)` sweep folds all events ≤ D, so the window's first day double-counts its own flows; binds every future period return, e.g. 14-day → day −15) was written into design §6.4 + CLAUDE.md. #2 hot-path post-write cold-sweep latency caveat documented in code + design §6.4. Second Opus code review (post-rework): no Critical; one Should-fix — DTO/docs promised a `-100` YTD fallback with no test — addressed with a total-loss test; #1 midnight-UTC ISO-slice hardening comment added. +10 tests (6 service: gap-fallback, mature-account growth, zero-opening-skip == xirr, pre-year-flow-excluded, 1-Jan single-count guard, total-loss `-100`; 4 getNavOnDate: real-0 cache, gap sentinel, cached-decimal no-recompute, cached-gap no-recompute) → 354 / 27 suites; lint 0 / prettier / build green. Context: Phase 5 was committed `9e35a63`; two standalone bug fixes followed (`a7956bf` off-hours price disappearance, `ca10919` backfill PG 42804 numeric cast). | Phase 6 |
 | 2026-05-18 | Phase 5 (committed backend `9e35a63` / root pointer): historical NAV sweep + endpoint. **Env unblock first:** local DB was bare `postgres:17` (couldn't author the migration — Timescale shadow-replay fails on bare PG, resume-note 6). Recovered after an accidental container drop (data was safe in anon volume `848f7e0c`), then dumped pg17 → restored into `timescale/timescaledb:2.17.2-pg17` (same major, no downgrade) → `migrate deploy` applied the pending hypertable migration; dev is now on Timescale (resume-note 6 satisfied), data intact (67 pos/114 txn), backups kept (container `postgres_pg17_backup`, volume `848f7e0c`, `.db_backup/` git-ignored). **Code:** pure `calculators/nav-sweep.ts` + `nav-history.service.ts` + `GET /portfolio/nav/history` + `NavHistory*Dto`; `@updatedAt` migration on Transaction/Cashflow/FXConversion/Position (DB-derived precise mutation version, user-locked full-precise); fact version from backfill_state + corporate_actions. Fixed: Prisma↔Timescale drift (declared `@@index([date(sort: Desc)])` on the 3 history models so `migrate dev` stops drift-dropping Timescale's auto `*_date_idx`); latent Phase-4 clean-build TS1272 in `split-ingestion.listener.ts` (`import type`). +19 tests → 332 / 27 suites; lint 0 / prettier / build green. PAUSED for `/code-review` + approval before commit. | Phase 5 |
+| 2026-05-19 | Phase 6 sub-commit 1 (committed backend `4add191` / root `52aeae0`): true calendar-YTD `ytdReturn`. See prior session log row for full detail — re-tagged here to reflect committed status (the original "staged, awaiting review/commit" wording was stale once the commit landed). | Phase 6 |
+| 2026-05-19 | Phase 6 sub-commits 2 + 3 (bundled, committed backend `4f556e9` / web `8d10c9f` / root `10f0a9e`): dashboard 4-card rework (NAV · P&L since inception · YTD · Exposure; stub equity-curve chart deleted; `ytdSimpleReturn` draft rejected by user and removed) + the YTD date-FX production bug fix the user spotted (`ytdPnl` 219K vs ~250K expected: external flows were valued at TODAYs FX while opening NAV used date-FX → real FX P&L on deposited capital was being stripped out) via new `NavHistoryService.externalFlowsInBaseAtDateFx` over `fx_rate_history` (same `convertToBaseUsdPivot` helper the daily sweep uses, single source of truth, gap → "0") + de-annualised-XIRR **Method A** redefinition of `ytdReturn` AND `pnlSinceInceptionReturn` (`(1+r)^(daysPassed/365) − 1` × 100; Modified Dietz Method B was implemented transiently then replaced per user preference). Method `ytdExternalFlowsInBase` renamed `externalFlowsInBaseAtDateFx` (used by both YTD and lifetime callers). Per-scope gap independence: a missing 2018 EUR rate gaps only inception, not YTD. Code review (Opus, two passes): no Critical; doc stragglers + a same-day-only-series → "0" edge test + mid-period 20→21% expectation adjustment after the Method A switch (Method A captures intra-period compounding). 375/27. | Phase 6 |
+| 2026-05-20 | Phase 6 sub-commit 4 (committed backend `b8342b1` / root pointer follows): `totalPnl` NAV-identity rewrite. **User-driven debugging session**: even after every transaction was nominally in 2026, `totalPnl` and `ytdPnl` still differed (294K vs 263K HKD). Two issues uncovered: (1) **structural** — the old per-event `totalPnl` was incomplete in multi-currency portfolios (worked case: holding a negative USD balance against an HKD base while USD/HKD drifts; real economic P&L lives in NAV but the per-event sum missed it). Replaced with `nav − lifetimeFlows.total` — same NAV-identity shape as `ytdPnl`, just over the lifetime window. PROFIT/COST need no explicit term (cash-effect hooks already moved them into Balance → NAV). Removed dead `closedSums` query + `closedPnlInBase` + `openPnlInBase` + `profitCostAdjustment`; narrowed `cashflow.findMany` to `[DEPOSIT,WITHDRAWAL]`. DTO + CLAUDE.md + design §8 + this tracker rewritten. (2) **timezone bug** (deliberately deferred to a new P1 in `TODO.md`): picker creates `Date` at local midnight → `toISOString()` shifts to UTC; HK "1 Jan 2026" stores as `2025-12-31T16:00:00Z`. The 31K residual after this commit is the price action on the boundary day getting bucketed into `openingNav` (pre-YTD) instead of YTD. Industry-standard fix: `UserSettings.timezone` IANA + `zonedTimeToUtc` for window boundaries + tz-aware sweep `isoDay`. Code review (Opus, no Critical / Should-fix; 4 nice-to-haves all batched into the same commit): stale `pnlSinceInceptionReturn = totalPnl ÷ contributions` text fixed in design §8 + this tracker; PROFIT/COST-only-no-deposits test added; PROFIT/COST absorption test tightened with `toHaveBeenCalledWith` assertion on the filter; `totalPnl ≡ ytdPnl` consistency-identity test added in single-ccy AND multi-currency variant (locks the invariant that motivated the rewrite — would have failed-loudly on the timezone bug as soon as a boundary-day flow appeared); BUY+SELL cash-effect-and-NAV sweep test; FX-conversion (HKD→USD → BUY USD stock) sweep test. +7 tests → **382**/27; backend lint 0 / prettier / build green. Frontend untouched. | Phase 6 |

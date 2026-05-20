@@ -521,9 +521,12 @@ missing-data policy (§6.3) is unchanged (gap, never 0).
 - **Dashboard KPI cards (shipped Phase 6 sub-commit 2).** Four cards, all
   pure presentation of server-computed `GET /portfolio/nav` fields (no
   client aggregation), left→right: **NAV** (`nav`); **P&L since inception**
-  (`totalPnl` value — already excludes deposits/withdrawals — + simple
-  `pnlSinceInceptionReturn` = totalPnl ÷ net lifetime contributions); **YTD**
-  (`ytdPnl` = ΔNAV − net YTD flows, + money-weighted `ytdReturn`); **Exposure**
+  (`totalPnl` value — NAV-identity: `NAV − Σ lifetime DEPOSIT/WITHDRAWAL at
+  each flow's own-date FX`, same shape as `ytdPnl` over the lifetime window
+  — + money-weighted, non-annualised `pnlSinceInceptionReturn` = lifetime
+  de-annualised XIRR per §6.4 Method A); **YTD**
+  (`ytdPnl` = ΔNAV − net YTD flows at date-FX, + money-weighted non-annualised
+  de-annualised-XIRR `ytdReturn`); **Exposure**
   (`exposurePercent` headline + `marketExposure`/`cashBalance`). The
   `projectedAnnualReturn` card was removed (retires the `TODO.md`
   label-limitation note). A simple YTD `P&L ÷ capital` ratio was explicitly
