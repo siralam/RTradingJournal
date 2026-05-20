@@ -117,7 +117,11 @@ export const parsePortfolioMetrics = (
   totalPnl: parseDecimalOrZero(w.totalPnl),
   xirr: parseDecimalOrZero(w.xirr),
   projectedAnnualReturn: parseDecimalOrZero(w.projectedAnnualReturn),
+  ytdReturn: parseDecimalOrZero(w.ytdReturn),
+  ytdPnl: parseDecimalOrZero(w.ytdPnl),
+  pnlSinceInceptionReturn: parseDecimalOrZero(w.pnlSinceInceptionReturn),
   marketExposure: parseDecimalOrZero(w.marketExposure),
+  exposurePercent: parseDecimalOrZero(w.exposurePercent),
   cashBalance: parseDecimalOrZero(w.cashBalance),
 });
 

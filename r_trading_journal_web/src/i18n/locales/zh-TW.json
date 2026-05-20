@@ -125,23 +125,16 @@
     "description": "全面檢視您的投資績效",
     "nav": "淨值",
     "totalValue": "總價值",
-    "pnl": "損益",
-    "totalGainLoss": "總損益",
-    "projectedAnnualReturn": "本年度年化報酬率",
-    "projectedAnnualReturnHint": "依目前進度推算",
+    "ytdPnl": "本年度損益",
+    "ytdReturn": "本年度報酬率",
+    "pnlSinceInception": "成立以來損益",
+    "returnOnCapital": "資本報酬率",
     "exposure": "曝險",
     "cash": "現金",
-    "performanceVsBenchmark": "績效 vs 基準指數",
     "exposureByTag": "依標籤分類的曝險",
     "ofNav": "佔淨值",
     "noPositions": "目前沒有持倉",
-    "addTransactionsToSeeExposure": "新增交易後即可查看依標籤及類別的曝險分佈",
-    "portfolio": "投資組合"
-  },
-  "benchmark": {
-    "sp500": "S&P 500 (SPY)",
-    "nasdaq": "NASDAQ (QQQ)",
-    "dowJones": "道瓊指數 (DIA)"
+    "addTransactionsToSeeExposure": "新增交易後即可查看依標籤及類別的曝險分佈"
   },
   "positions": {
     "title": "持倉",

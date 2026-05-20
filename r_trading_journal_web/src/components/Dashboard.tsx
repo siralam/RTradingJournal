@@ -1,16 +1,8 @@
-import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Position, PortfolioMetrics, Tag } from '../types';
 import { formatCurrency, formatPercent } from '../utils/calculations';
 import { Decimal } from '../utils/decimal';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from './ui/select';
 import {
   TrendingUp,
   TrendingDown,
@@ -19,13 +11,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import {
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  CartesianGrid,
   Tooltip,
-  Legend,
   ResponsiveContainer,
   PieChart as RechartsPieChart,
   Pie,
@@ -48,12 +34,6 @@ interface DashboardProps {
   fxRatesMissing?: boolean;
 }
 
-const BENCHMARK_OPTIONS = [
-  { value: 'SPY', labelKey: 'benchmark.sp500' },
-  { value: 'QQQ', labelKey: 'benchmark.nasdaq' },
-  { value: 'DIA', labelKey: 'benchmark.dowJones' },
-];
-
 export function Dashboard({
   metrics,
   positions,
@@ -67,21 +47,11 @@ export function Dashboard({
   fxRatesMissing = false,
 }: DashboardProps) {
   const { t } = useTranslation();
-  const [selectedBenchmark, setSelectedBenchmark] = useState('SPY');
 
   // Show shimmer while loading
   if (isLoading) {
     return <DashboardShimmer />;
   }
-
-  // Mock performance data (in production, this would be calculated from historical data)
-  const performanceData = [
-    { date: '2024-10', portfolio: 0, benchmark: 0 },
-    { date: '2024-11', portfolio: 2.5, benchmark: 1.8 },
-    { date: '2024-12', portfolio: 5.2, benchmark: 3.5 },
-    { date: '2025-01', portfolio: 7.8, benchmark: 5.2 },
-    { date: '2025-02', portfolio: metrics.xirr.toNumber(), benchmark: 6.8 },
-  ];
 
   // Calculate exposure by tag (using base-currency values for correct cross-currency aggregation)
   const exposureByTag = tags
@@ -156,6 +126,7 @@ export function Dashboard({
 
       {/* KPI Cards - More compact on mobile */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
+        {/* NAV */}
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
             <CardTitle className="text-xs md:text-sm text-gray-600">
@@ -173,10 +144,12 @@ export function Dashboard({
           </CardContent>
         </Card>
 
+        {/* P&L since inception: value (excludes deposits/withdrawals) +
+            simple return on net contributed capital */}
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
             <CardTitle className="text-xs md:text-sm text-gray-600">
-              {t('dashboard.pnl')}
+              {t('dashboard.pnlSinceInception')}
             </CardTitle>
             {metrics.totalPnl.gte(0) ? (
               <TrendingUp className="w-3 h-3 md:w-4 md:h-4 text-green-600" />
@@ -192,18 +165,30 @@ export function Dashboard({
                 ? '--'
                 : formatCurrency(metrics.totalPnl, currency)}
             </div>
-            <p className="text-xs text-gray-500 mt-0.5 md:mt-1 hidden sm:block">
-              {t('dashboard.totalGainLoss')}
+            <p className="text-xs text-gray-500 mt-0.5 md:mt-1">
+              {t('dashboard.returnOnCapital')}:{' '}
+              <span
+                className={
+                  metrics.pnlSinceInceptionReturn.gte(0)
+                    ? 'text-green-600'
+                    : 'text-red-600'
+                }
+              >
+                {fxRatesMissing
+                  ? '--'
+                  : formatPercent(metrics.pnlSinceInceptionReturn)}
+              </span>
             </p>
           </CardContent>
         </Card>
 
+        {/* YTD: P&L value (ΔNAV − net YTD flows) + money-weighted YTD return */}
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
             <CardTitle className="text-xs md:text-sm text-gray-600">
-              {t('dashboard.projectedAnnualReturn')}
+              {t('dashboard.ytdPnl')}
             </CardTitle>
-            {metrics.projectedAnnualReturn.gte(0) ? (
+            {metrics.ytdPnl.gte(0) ? (
               <TrendingUp className="w-3 h-3 md:w-4 md:h-4 text-green-600" />
             ) : (
               <TrendingDown className="w-3 h-3 md:w-4 md:h-4 text-red-600" />
@@ -211,18 +196,24 @@ export function Dashboard({
           </CardHeader>
           <CardContent>
             <div
-              className={`text-base md:text-2xl ${metrics.projectedAnnualReturn.gte(0) ? 'text-green-600' : 'text-red-600'}`}
+              className={`text-base md:text-2xl ${metrics.ytdPnl.gte(0) ? 'text-green-600' : 'text-red-600'}`}
             >
-              {fxRatesMissing
-                ? '--'
-                : formatPercent(metrics.projectedAnnualReturn)}
+              {fxRatesMissing ? '--' : formatCurrency(metrics.ytdPnl, currency)}
             </div>
-            <p className="text-xs text-gray-500 mt-0.5 md:mt-1 hidden sm:block">
-              {t('dashboard.projectedAnnualReturnHint')}
+            <p className="text-xs text-gray-500 mt-0.5 md:mt-1">
+              {t('dashboard.ytdReturn')}:{' '}
+              <span
+                className={
+                  metrics.ytdReturn.gte(0) ? 'text-green-600' : 'text-red-600'
+                }
+              >
+                {fxRatesMissing ? '--' : formatPercent(metrics.ytdReturn)}
+              </span>
             </p>
           </CardContent>
         </Card>
 
+        {/* Exposure: % of NAV is the headline; value + cash supplementary */}
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
             <CardTitle className="text-xs md:text-sm text-gray-600">
@@ -234,68 +225,16 @@ export function Dashboard({
             <div className="text-base md:text-2xl text-gray-900">
               {fxRatesMissing
                 ? '--'
-                : formatCurrency(metrics.marketExposure, currency)}
+                : `${formatPercent(metrics.exposurePercent)} ${t('dashboard.ofNav')}`}
             </div>
             <p className="text-xs text-gray-500 mt-0.5 md:mt-1">
-              {t('dashboard.cash')}:{' '}
               {fxRatesMissing
                 ? '--'
-                : formatCurrency(metrics.cashBalance, currency)}
+                : `${formatCurrency(metrics.marketExposure, currency)} · ${t('dashboard.cash')}: ${formatCurrency(metrics.cashBalance, currency)}`}
             </p>
           </CardContent>
         </Card>
       </div>
-
-      {/* Performance Chart */}
-      <Card>
-        <CardHeader>
-          <div className="flex justify-between items-center">
-            <CardTitle>{t('dashboard.performanceVsBenchmark')}</CardTitle>
-            <Select
-              value={selectedBenchmark}
-              onValueChange={setSelectedBenchmark}
-            >
-              <SelectTrigger className="w-40">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {BENCHMARK_OPTIONS.map((opt) => (
-                  <SelectItem key={opt.value} value={opt.value}>
-                    {t(opt.labelKey)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        </CardHeader>
-        <CardContent>
-          <ResponsiveContainer width="100%" height={300}>
-            <LineChart data={performanceData}>
-              <CartesianGrid strokeDasharray="3 3" />
-              <XAxis dataKey="date" />
-              <YAxis tickFormatter={(value) => `${value}%`} />
-              <Tooltip formatter={(value: number) => `${value.toFixed(2)}%`} />
-              <Legend />
-              <Line
-                type="monotone"
-                dataKey="portfolio"
-                stroke="#3b82f6"
-                strokeWidth={2}
-                name={t('dashboard.portfolio')}
-                dot={{ r: 4 }}
-              />
-              <Line
-                type="monotone"
-                dataKey="benchmark"
-                stroke="#94a3b8"
-                strokeWidth={2}
-                name={selectedBenchmark}
-                dot={{ r: 4 }}
-              />
-            </LineChart>
-          </ResponsiveContainer>
-        </CardContent>
-      </Card>
 
       {/* Exposure by Tag */}
       <Card>

@@ -125,23 +125,16 @@
     "description": "Comprehensive view of your investment performance",
     "nav": "NAV",
     "totalValue": "Total value",
-    "pnl": "P&L",
-    "totalGainLoss": "Total gain/loss",
-    "projectedAnnualReturn": "Annualised return (this year)",
-    "projectedAnnualReturnHint": "On track for this year",
+    "ytdPnl": "YTD P&L",
+    "ytdReturn": "YTD return",
+    "pnlSinceInception": "P&L since inception",
+    "returnOnCapital": "Return on capital",
     "exposure": "Exposure",
     "cash": "Cash",
-    "performanceVsBenchmark": "Performance vs benchmark",
     "exposureByTag": "Exposure by tag",
     "ofNav": "of NAV",
     "noPositions": "No positions to display",
-    "addTransactionsToSeeExposure": "Add transactions to see exposure breakdown by tags and categories",
-    "portfolio": "Portfolio"
-  },
-  "benchmark": {
-    "sp500": "S&P 500 (SPY)",
-    "nasdaq": "NASDAQ (QQQ)",
-    "dowJones": "Dow Jones (DIA)"
+    "addTransactionsToSeeExposure": "Add transactions to see exposure breakdown by tags and categories"
   },
   "positions": {
     "title": "Positions",

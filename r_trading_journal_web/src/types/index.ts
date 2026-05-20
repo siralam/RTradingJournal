@@ -198,6 +198,10 @@ export interface PortfolioMetrics {
   totalPnl: Decimal;
   xirr: Decimal;
   projectedAnnualReturn: Decimal;
+  ytdReturn: Decimal;
+  ytdPnl: Decimal;
+  pnlSinceInceptionReturn: Decimal;
   marketExposure: Decimal;
+  exposurePercent: Decimal;
   cashBalance: Decimal;
 }
