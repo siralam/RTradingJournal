@@ -364,11 +364,15 @@ export class PortfolioService {
       ZERO,
     );
 
+    const now = new Date();
+    const year = now.getUTCFullYear();
+    const jan1 = new Date(Date.UTC(year, 0, 1));
+
     let profitCostAdjustment = ZERO;
-    // External cashflows for XIRR: deposits = capital in (negative from
-    // investor's POV), withdrawals = capital out (positive). PROFIT/COST are
-    // internal NAV adjustments — already reflected in NAV's growth, so they
-    // are NOT external XIRR flows.
+    // External cashflows for XIRR (kept at current FX for the existing live
+    // `xirr` / `projectedAnnualReturn` series — those remain *annualised* XIRR
+    // figures and are API-only, not surfaced on a card). PROFIT/COST are
+    // internal NAV adjustments and never enter the XIRR series.
     const xirrFlows: XirrCashflow[] = [];
     for (const cf of cashflows) {
       const inBase = cf.amount.times(
@@ -409,7 +413,40 @@ export class PortfolioService {
       return ZERO;
     };
 
-    const now = new Date();
+    // Method A — de-annualised XIRR: solve the *annualised* IRR `r` for an
+    // arbitrary XIRR series, then return the absolute fraction earned over
+    // the actual period via `(1 + r)^(periodYears) − 1` (×100 for percent).
+    // This is the form the user prefers for the absolute-portfolio-return
+    // metrics: money-weighted (XIRR uses each flow's own date), NON-annualised
+    // (the *actual* period gain instead of an extrapolated yearly rate), and
+    // naturally non-diluting (a flow near the terminal date discounts by a
+    // factor ≈ 1, so it contributes essentially nothing to the implied rate).
+    // Fallbacks mirror `resolveXirr`: solver-null + total-loss conditions →
+    // −100; otherwise "0". Extra guard: if `1 + r ≤ 0` (annualised ≤ −100%,
+    // possible solver overshoot on severe losses), surface −100 directly
+    // because `pow` of a non-positive base on a non-integer exponent is NaN.
+    const deannualise = (
+      flows: XirrCashflow[],
+      periodMs: number,
+      terminalNav: Decimal,
+    ): Decimal => {
+      const annualised = calculateXirr(flows);
+      if (annualised !== null) {
+        const onePlusR = new Decimal(1).plus(annualised);
+        if (onePlusR.lte(0)) return new Decimal(-100);
+        const periodYears = new Decimal(periodMs).div(86_400_000).div(365);
+        return onePlusR.pow(periodYears).minus(1).times(HUNDRED);
+      }
+      if (
+        terminalNav.lte(0) &&
+        flows.length > 0 &&
+        flows.every((f) => f.amount.lt(0))
+      ) {
+        return new Decimal(-100);
+      }
+      return ZERO;
+    };
+
     // Standard XIRR: current NAV treated as if liquidated today (positive sign
     // matches WITHDRAWAL convention). Skip when NAV is zero — a zero terminal
     // flow doesn't change the root.
@@ -432,63 +469,126 @@ export class PortfolioService {
       : xirrFlows;
     const projectedAnnualReturn = resolveXirr(flowsToYearEnd);
 
-    // True calendar-YTD money-weighted return (design §6.4): seed the XIRR
-    // series with the opening NAV @ 1 Jan as the first inflow, then this
-    // year's external cashflows, then the live terminal NAV @ now. Distinct
-    // from projectedAnnualReturn (which anchors the *terminal* at year-end and
-    // needs no opening snapshot).
-    const year = now.getUTCFullYear();
-    const jan1 = new Date(Date.UTC(year, 0, 1));
-    // Windowed-return baseline invariant (design §6.4): a return measured
-    // *over* a window must baseline against the close of the day *before* the
-    // window opens, never a day inside it. A getNavOnDate(D) sweep folds every
-    // event with day ≤ D, so the window's own first day already contains that
-    // day's flows — using it as the opening NAV would double-count any
-    // New-Year's-Day deposit. YTD's window is the calendar year, so the
-    // opening snapshot is the *prior* year's 31 Dec close (pure pre-year
-    // capital, zero current-year events); every current-year flow is then a
-    // clean intra-year contribution with no off-by-one.
+    // External flows by scope. Lifetime feeds the since-inception XIRR;
+    // the YTD slice (date ≥ 1 Jan) feeds the YTD XIRR + ytdPnl. Each is
+    // converted to base at OWN-DATE FX (fx_rate_history) by NavHistoryService
+    // — consistent with the date-FX opening NAV. A missing historical FX in
+    // either scope gaps that scope only (the other can still be honest).
+    const lifetimeExternalFlows = cashflows
+      .filter((cf) => cf.type === 'DEPOSIT' || cf.type === 'WITHDRAWAL')
+      .map((cf) => ({
+        currency: cf.currency,
+        amount: cf.amount,
+        date: cf.date,
+        type: cf.type as 'DEPOSIT' | 'WITHDRAWAL',
+      }));
+    const ytdExternalFlows = lifetimeExternalFlows.filter(
+      (f) => f.date >= jan1,
+    );
+
+    const [lifetimeFlows, ytdFlows] = await Promise.all([
+      this.navHistory.externalFlowsInBaseAtDateFx(
+        portfolioId,
+        lifetimeExternalFlows,
+      ),
+      this.navHistory.externalFlowsInBaseAtDateFx(
+        portfolioId,
+        ytdExternalFlows,
+      ),
+    ]);
+
+    // ── True calendar-YTD: P&L value + non-annualised money-weighted return ──
+    //
+    // Windowed-return baseline invariant (design §6.4): a return over a window
+    // baselines on the close of the day *before* the window opens — never a
+    // day inside it (a getNavOnDate(D) sweep folds every event with day ≤ D,
+    // so the window's own first day would double-count that day's flows).
+    // YTD's window is the calendar year ⇒ opening = the *prior* year's 31 Dec
+    // close (pure pre-year capital, zero current-year events).
     const priorYearEnd = new Date(Date.UTC(year - 1, 11, 31));
-    // Constructed at exactly midnight UTC, so the ISO date-slice is exact and
-    // timezone-stable — keep it midnight if this is ever edited.
+    // Midnight-UTC construction → the ISO date-slice is exact/timezone-stable.
     const openingIso = priorYearEnd.toISOString().slice(0, 10);
     const openingNav = await this.navHistory.getNavOnDate(
       portfolioId,
       openingIso,
     );
+
+    // Translate a signed-base flow (DEPOSIT +, WITHDRAWAL −) into XIRR's
+    // investor-POV convention (DEPOSIT = capital out of investor's pocket =
+    // negative; WITHDRAWAL = capital back = positive).
+    const toXirr = (it: { signedBase: Decimal; date: Date }): XirrCashflow => ({
+      amount: it.signedBase.negated(),
+      date: it.date,
+    });
+
     let ytdReturn: Decimal;
-    if (openingNav === null) {
-      // 1 Jan NAV is a §6.3 gap (a held position lacked price/FX, so the
-      // year's opening capital cannot be valued). Never fabricate a number —
-      // fall back to the same "0" sentinel as xirr so the metric story stays
-      // consistent.
+    let ytdPnl: Decimal;
+    if (openingNav === null || ytdFlows === null) {
+      // Prior-year-end NAV is a §6.3 gap, or a YTD flow's own-date FX is not
+      // backfilled yet — the YTD figures cannot be computed honestly. Surface
+      // "0", never a fabricated number (self-heals once the backfill fact
+      // arrives and the version/cache shifts).
       ytdReturn = ZERO;
+      ytdPnl = ZERO;
     } else {
-      const ytdFlows: XirrCashflow[] = [];
-      // Opening NAV is the pre-year capital (prior 31 Dec close), dated at the
-      // year boundary (1 Jan) as the first inflow so the XIRR horizon is
-      // exactly 1 Jan → now (capital in = negative, mirroring the DEPOSIT
-      // convention; terminal NAV positive). A zero opening means the account
-      // is younger than this year: skip it so the series reduces to intra-year
-      // flows + terminal — the honest YTD for a sub-1-year account (exactly
-      // the case the projectedAnnualReturn TODO.md note flags as mislabelled).
-      if (!openingNav.isZero()) {
-        ytdFlows.push({ amount: openingNav.negated(), date: jan1 });
+      // YTD P&L value (base ccy): live-NAV growth over the year, net of the
+      // external capital moved in/out this year (DEPOSIT/WITHDRAWAL are the
+      // contribution baseline, never P&L). The − net YTD flows term removes
+      // them from the NAV delta; openingNav is the prior-year-end close.
+      ytdPnl = nav.minus(openingNav).minus(ytdFlows.total);
+
+      // Method A — de-annualised XIRR over [1 Jan, now]. Series: opening NAV
+      // at jan1 as a capital-in inflow (negative, mirroring DEPOSIT), each
+      // YTD flow at its own date in XIRR convention, terminal NAV at now
+      // when positive. Opening 0 (sub-1-year account) is omitted; the
+      // remaining series still has a sign change as long as nav > 0.
+      const ytdSeries: XirrCashflow[] = [];
+      if (openingNav.gt(0)) {
+        ytdSeries.push({ amount: openingNav.negated(), date: jan1 });
       }
-      // Every current-year external flow is a clean intra-year contribution:
-      // openingNav (prior-year-end) contains zero current-year events, so
-      // `>= 1 Jan` is correct with no double-count.
-      for (const f of xirrFlows) {
-        if (f.date >= jan1) ytdFlows.push(f);
-      }
-      // Terminal = live NAV @ now; opening uses the historical sweep's
-      // last-known close. The small live-vs-historical basis is inherent to
-      // the metric and accepted (design §6.4).
-      const ytdSeries = nav.gt(0)
-        ? [...ytdFlows, { amount: nav, date: now }]
-        : ytdFlows;
-      ytdReturn = resolveXirr(ytdSeries);
+      for (const it of ytdFlows.items) ytdSeries.push(toXirr(it));
+      const ytdSeriesWithTerminal = nav.gt(0)
+        ? [...ytdSeries, { amount: nav, date: now }]
+        : ytdSeries;
+      ytdReturn = deannualise(
+        ytdSeriesWithTerminal,
+        now.getTime() - jan1.getTime(),
+        nav,
+      );
     }
+
+    // P&L since inception — Method A lifetime: de-annualised XIRR over
+    // [earliest external flow, now]. Series: every lifetime DEPOSIT/WITHDRAWAL
+    // in XIRR convention (date-FX values from `externalFlowsInBaseAtDateFx`)
+    // + terminal NAV at now when positive. **Late cash flows do not dilute
+    // the return**: a flow near `now` discounts by ≈ 1, contributing
+    // essentially nothing to the implied rate. Fallbacks (all → "0", never
+    // fabricated): no lifetime flows; any lifetime flow with a missing
+    // historical FX; the standard solver/total-loss conditions inside
+    // `deannualise`.
+    let pnlSinceInceptionReturn: Decimal;
+    if (lifetimeFlows === null || lifetimeFlows.items.length === 0) {
+      pnlSinceInceptionReturn = ZERO;
+    } else {
+      const earliest = lifetimeFlows.items.reduce(
+        (m, it) => (it.date < m ? it.date : m),
+        lifetimeFlows.items[0].date,
+      );
+      const inceptionSeries: XirrCashflow[] = lifetimeFlows.items.map(toXirr);
+      const inceptionSeriesWithTerminal = nav.gt(0)
+        ? [...inceptionSeries, { amount: nav, date: now }]
+        : inceptionSeries;
+      pnlSinceInceptionReturn = deannualise(
+        inceptionSeriesWithTerminal,
+        now.getTime() - earliest.getTime(),
+        nav,
+      );
+    }
+    // Market exposure as a percent of NAV (the headline figure; the exposure
+    // and cash values are supplementary). NAV ≤ 0 → "0".
+    const exposurePercent = nav.gt(0)
+      ? marketExposure.div(nav).times(HUNDRED)
+      : ZERO;
 
     return {
       nav,
@@ -496,7 +596,10 @@ export class PortfolioService {
       xirr,
       projectedAnnualReturn,
       ytdReturn,
+      ytdPnl,
+      pnlSinceInceptionReturn,
       marketExposure,
+      exposurePercent,
       cashBalance,
     };
   }

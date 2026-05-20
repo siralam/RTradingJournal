@@ -2,12 +2,13 @@ import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { serializeDecimal } from '../common/decimal';
-import { Decimal } from './calculators/decimal';
+import { Decimal, ZERO } from './calculators/decimal';
 import {
   NavHistoryPoint,
   SweepEvent,
   SweepPositionMeta,
   sweepNavSeries,
+  convertToBaseUsdPivot,
 } from './calculators/nav-sweep';
 import {
   transactionCashEffect,
@@ -224,6 +225,90 @@ export class NavHistoryService {
       CACHE_TTL_SECONDS,
     );
     return nav;
+  }
+
+  /**
+   * Value a set of external cashflows (DEPOSIT / WITHDRAWAL) in base currency
+   * at **each flow's own-date FX** (from `fx_rate_history`, via the same
+   * USD-pivot resolver + `convertToBaseUsdPivot` the historical sweep uses —
+   * so they cannot drift). Returns each flow's *signed* base value
+   * (DEPOSIT +, WITHDRAWAL −) and their sum.
+   *
+   * Used by both the YTD metrics (`ytdPnl` / `ytdReturn` de-annualised XIRR)
+   * and the since-inception lifetime de-annualised XIRR; the caller filters
+   * which flows to pass. Returns `null` if **any** flow needs a historical
+   * FX rate
+   * that is missing (a §6.3 gap): the caller surfaces "0" — never fabricate
+   * a number from a wrong (e.g. today's) rate.
+   *
+   * Base-currency flows need no history (fast path, no DB hit).
+   */
+  async externalFlowsInBaseAtDateFx(
+    portfolioId: string,
+    flows: {
+      currency: string;
+      amount: Decimal;
+      date: Date;
+      type: 'DEPOSIT' | 'WITHDRAWAL';
+    }[],
+  ): Promise<{
+    items: { signedBase: Decimal; date: Date }[];
+    total: Decimal;
+  } | null> {
+    if (flows.length === 0) return { items: [], total: ZERO };
+
+    const portfolio = await this.prisma.portfolio.findUniqueOrThrow({
+      where: { id: portfolioId },
+      select: { currency: true },
+    });
+    const baseCurrency = portfolio.currency;
+
+    // USD-pivot needs fxUsdAt(flowCurrency) and fxUsdAt(baseCurrency); USD and
+    // base-currency legs are implicit (handled by convertToBaseUsdPivot).
+    const need = new Set<string>();
+    if (baseCurrency !== 'USD') need.add(baseCurrency);
+    for (const f of flows) {
+      if (f.currency !== 'USD' && f.currency !== baseCurrency) {
+        need.add(f.currency);
+      }
+    }
+
+    let fxResolver: (key: string, day: string) => Decimal | null = () => null;
+    if (need.size > 0) {
+      const maxFlow = flows.reduce(
+        (m, f) => (f.date > m ? f.date : m),
+        flows[0].date,
+      );
+      const toBound = new Date(`${isoDay(maxFlow)}T23:59:59.999Z`);
+      const rows = await this.prisma.fxRateHistory.findMany({
+        where: { quote: { in: [...need] }, date: { lte: toBound } },
+        select: { quote: true, date: true, rate: true },
+      });
+      fxResolver = buildResolver(
+        rows.map((r) => ({
+          key: r.quote,
+          day: isoDay(r.date),
+          value: r.rate,
+        })),
+      );
+    }
+
+    const items: { signedBase: Decimal; date: Date }[] = [];
+    let total = ZERO;
+    for (const f of flows) {
+      const signed = f.type === 'DEPOSIT' ? f.amount : f.amount.negated();
+      const base = convertToBaseUsdPivot(
+        signed,
+        f.currency,
+        baseCurrency,
+        isoDay(f.date),
+        fxResolver,
+      );
+      if (base === null) return null; // §6.3 gap — caller surfaces "0"
+      items.push({ signedBase: base, date: f.date });
+      total = total.plus(base);
+    }
+    return { items, total };
   }
 
   // ─── version components ─────────────────────────────────────────────────

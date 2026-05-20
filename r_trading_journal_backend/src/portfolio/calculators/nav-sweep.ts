@@ -107,6 +107,35 @@ export type NavHistoryPoint = {
 
 const dayOf = (iso: string): string => iso.slice(0, 10);
 
+/**
+ * Convert `amount` of `currency` to `baseCurrency` at `day` via a USD pivot,
+ * using a last-known-on/before `fxUsdAt` resolver (units of `currency` per
+ * 1 USD; USD ⇒ 1). Returns `null` when either leg's rate is unknown or the
+ * from-rate is zero — callers must treat `null` as "unconvertible", never 0.
+ *
+ * Single source of truth for date-FX base conversion: the sweep's per-day
+ * valuation and the YTD external-flow valuation (NavHistoryService) both use
+ * it so they cannot drift apart.
+ */
+export function convertToBaseUsdPivot(
+  amount: Decimal,
+  currency: string,
+  baseCurrency: string,
+  day: string,
+  fxUsdAt: (currency: string, day: string) => Decimal | null,
+): Decimal | null {
+  if (currency === baseCurrency) return amount;
+  const rFrom = currency === 'USD' ? new Decimal(1) : fxUsdAt(currency, day);
+  const rBase =
+    baseCurrency === 'USD' ? new Decimal(1) : fxUsdAt(baseCurrency, day);
+  // Symmetric zero-guard: a 0 from-rate breaks the division; a 0 base-rate
+  // would silently swallow the value to 0. Either is a corrupt row — refuse.
+  if (rFrom === null || rBase === null || rFrom.isZero() || rBase.isZero()) {
+    return null;
+  }
+  return amount.times(rBase).div(rFrom);
+}
+
 /** SPLIT before same-day txns (§6.1); among txns, createdAt order. */
 function eventRank(e: SweepEvent): number {
   return e.kind === 'SPLIT' ? 0 : 1;
@@ -168,14 +197,8 @@ export function sweepNavSeries(input: SweepInputs): NavHistoryPoint[] {
     amount: Decimal,
     currency: string,
     day: string,
-  ): Decimal | null => {
-    if (currency === baseCurrency) return amount;
-    const rFrom = currency === 'USD' ? new Decimal(1) : fxUsdAt(currency, day);
-    const rBase =
-      baseCurrency === 'USD' ? new Decimal(1) : fxUsdAt(baseCurrency, day);
-    if (rFrom === null || rBase === null || rFrom.isZero()) return null;
-    return amount.times(rBase).div(rFrom);
-  };
+  ): Decimal | null =>
+    convertToBaseUsdPivot(amount, currency, baseCurrency, day, fxUsdAt);
 
   const applyEvent = (e: SweepEvent): void => {
     if (e.kind === 'SPLIT') {

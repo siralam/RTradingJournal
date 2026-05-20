@@ -291,4 +291,124 @@ describe('NavHistoryService', () => {
       expect(mockRedis.set).not.toHaveBeenCalled();
     });
   });
+
+  describe('externalFlowsInBaseAtDateFx', () => {
+    it('returns the empty result for no flows (no DB hit)', async () => {
+      const res = await service.externalFlowsInBaseAtDateFx('pf1', []);
+      expect(res).not.toBeNull();
+      expect(res!.items).toEqual([]);
+      expect(res!.total.toString()).toBe('0');
+      expect(mockPrisma.portfolio.findUniqueOrThrow).not.toHaveBeenCalled();
+      expect(mockPrisma.fxRateHistory.findMany).not.toHaveBeenCalled();
+    });
+
+    it('signs flows (DEPOSIT +, WITHDRAWAL −) and sums in base; no FX hit for base-currency', async () => {
+      // Base USD, all flows USD → no fx_rate_history needed (fast path).
+      const res = await service.externalFlowsInBaseAtDateFx('pf1', [
+        {
+          currency: 'USD',
+          amount: D(1000),
+          date: new Date('2026-02-01T00:00:00Z'),
+          type: 'DEPOSIT',
+        },
+        {
+          currency: 'USD',
+          amount: D(300),
+          date: new Date('2026-04-01T00:00:00Z'),
+          type: 'WITHDRAWAL',
+        },
+      ]);
+
+      expect(res).not.toBeNull();
+      expect(res!.total.toString()).toBe('700'); // +1000 − 300
+      expect(res!.items.map((i) => i.signedBase.toString())).toEqual([
+        '1000',
+        '-300',
+      ]);
+      expect(mockPrisma.fxRateHistory.findMany).not.toHaveBeenCalled();
+    });
+
+    it('converts non-base flows at their own-date historical FX via USD pivot', async () => {
+      // Base HKD. EUR deposit on 2026-03-01: USD/EUR = 0.9 (i.e. 0.9 EUR per
+      // USD), USD/HKD = 7.8 → 100 EUR × 7.8 / 0.9 = 866.6666… HKD.
+      mockPrisma.portfolio.findUniqueOrThrow.mockResolvedValue({
+        currency: 'HKD',
+      });
+      mockPrisma.fxRateHistory.findMany.mockResolvedValue([
+        {
+          quote: 'EUR',
+          date: new Date('2026-03-01T00:00:00Z'),
+          rate: D('0.9'),
+        },
+        {
+          quote: 'HKD',
+          date: new Date('2026-03-01T00:00:00Z'),
+          rate: D('7.8'),
+        },
+      ]);
+
+      const res = await service.externalFlowsInBaseAtDateFx('pf1', [
+        {
+          currency: 'EUR',
+          amount: D(100),
+          date: new Date('2026-03-01T00:00:00Z'),
+          type: 'DEPOSIT',
+        },
+      ]);
+
+      expect(res).not.toBeNull();
+      // 100 × 7.8 ÷ 0.9
+      expect(parseFloat(res!.total.toString())).toBeCloseTo(866.6666667, 4);
+    });
+
+    it('returns null when any flow needs a historical FX that is missing (gap)', async () => {
+      // Base USD, EUR deposit but fx_rate_history has no EUR row → unconvertible.
+      mockPrisma.portfolio.findUniqueOrThrow.mockResolvedValue({
+        currency: 'USD',
+      });
+      mockPrisma.fxRateHistory.findMany.mockResolvedValue([]);
+
+      const res = await service.externalFlowsInBaseAtDateFx('pf1', [
+        {
+          currency: 'EUR',
+          amount: D(100),
+          date: new Date('2026-03-01T00:00:00Z'),
+          type: 'DEPOSIT',
+        },
+      ]);
+
+      expect(res).toBeNull();
+    });
+
+    it('carry-forward: uses the most recent rate on/before the flow date', async () => {
+      // Base USD; EUR flow on 2026-03-15, history has 2026-03-10 (latest ≤ flow).
+      mockPrisma.portfolio.findUniqueOrThrow.mockResolvedValue({
+        currency: 'USD',
+      });
+      mockPrisma.fxRateHistory.findMany.mockResolvedValue([
+        {
+          quote: 'EUR',
+          date: new Date('2026-02-01T00:00:00Z'),
+          rate: D('0.8'),
+        },
+        {
+          quote: 'EUR',
+          date: new Date('2026-03-10T00:00:00Z'),
+          rate: D('0.9'),
+        },
+      ]);
+
+      const res = await service.externalFlowsInBaseAtDateFx('pf1', [
+        {
+          currency: 'EUR',
+          amount: D(90),
+          date: new Date('2026-03-15T00:00:00Z'),
+          type: 'DEPOSIT',
+        },
+      ]);
+
+      // 90 EUR ÷ 0.9 = 100 USD (carry-forward picks the 2026-03-10 rate).
+      expect(res!.total.toString()).toBe('100');
+    });
+  });
 });
