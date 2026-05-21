@@ -86,11 +86,10 @@ export class PortfolioController {
     const portfolioId = await this.portfolioService.getDefaultPortfolioId(
       req.user.id,
     );
-    const data = await this.navHistoryService.getNavHistory(
-      portfolioId,
-      fromDate,
-      toDate,
-    );
-    return { data };
+    const [data, pending] = await Promise.all([
+      this.navHistoryService.getNavHistory(portfolioId, fromDate, toDate),
+      this.navHistoryService.getPendingBackfills(portfolioId),
+    ]);
+    return { data, pending };
   }
 }

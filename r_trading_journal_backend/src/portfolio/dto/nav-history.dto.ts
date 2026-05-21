@@ -27,6 +27,29 @@ export class NavHistoryPointDto {
   pnl: string;
 }
 
+/**
+ * One backfill key the portfolio depends on whose historical data isn't yet
+ * fully available. The dashboard/chart can show "building price history for
+ * X…" instead of a blank/zero curve. Honest: still gaps for unknown days
+ * (never fabricated 0), but the UI now distinguishes "backfill pending" from
+ * "no activity" (design §6.6 part 2).
+ */
+export class PendingBackfillDto {
+  @ApiProperty({
+    description:
+      'Backfill key — a stock canonicalSymbol/ticker, an internal `cryptoAssetId`, or an ISO 4217 currency code (FX). Same string the `backfill_state` row stores.',
+    example: 'TSLA',
+  })
+  key: string;
+
+  @ApiProperty({
+    description:
+      'ISO 8601 timestamp of the latest `backfill_state.updatedAt` — i.e. when this key entered or was last touched in its current PENDING / IN_PROGRESS state. The UI can derive "loading for N seconds" from it.',
+    example: '2026-05-22T07:14:08.000Z',
+  })
+  since: string;
+}
+
 export class NavHistoryResponseDto {
   @ApiProperty({
     description:
@@ -34,4 +57,11 @@ export class NavHistoryResponseDto {
     type: [NavHistoryPointDto],
   })
   data: NavHistoryPointDto[];
+
+  @ApiProperty({
+    description:
+      'Keys this portfolio depends on whose backfill is not yet complete (status PENDING or IN_PROGRESS). Empty when everything the portfolio needs is DONE / EXHAUSTED. The list is purely informational — gapped days are still gapped (never 0); this field only tells the UI that some of those gaps are expected to fill shortly. Additive, non-breaking (design §6.6 part 2).',
+    type: [PendingBackfillDto],
+  })
+  pending: PendingBackfillDto[];
 }

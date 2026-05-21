@@ -17,7 +17,7 @@ const mockPrisma = {
   cashflow: { aggregate: jest.fn(), findMany: jest.fn() },
   fXConversion: { aggregate: jest.fn(), findMany: jest.fn() },
   position: { aggregate: jest.fn(), findMany: jest.fn() },
-  backfillState: { aggregate: jest.fn() },
+  backfillState: { aggregate: jest.fn(), findMany: jest.fn() },
   corporateAction: { count: jest.fn(), findMany: jest.fn() },
   portfolio: { findUniqueOrThrow: jest.fn() },
   stockPriceHistory: { findMany: jest.fn() },
@@ -53,6 +53,7 @@ describe('NavHistoryService', () => {
     mockPrisma.stockPriceHistory.findMany.mockResolvedValue([]);
     mockPrisma.cryptoPriceHistory.findMany.mockResolvedValue([]);
     mockPrisma.fxRateHistory.findMany.mockResolvedValue([]);
+    mockPrisma.backfillState.findMany.mockResolvedValue([]);
     mockRedis.get.mockResolvedValue(null);
     mockRedis.set.mockResolvedValue(undefined);
 
@@ -409,6 +410,133 @@ describe('NavHistoryService', () => {
 
       // 90 EUR ÷ 0.9 = 100 USD (carry-forward picks the 2026-03-10 rate).
       expect(res!.total.toString()).toBe('100');
+    });
+  });
+
+  describe('getPendingBackfills', () => {
+    it('returns [] when the portfolio has no positions and a USD base (no FX history needed)', async () => {
+      mockPrisma.portfolio.findUniqueOrThrow.mockResolvedValue({
+        currency: 'USD',
+      });
+      mockPrisma.position.findMany.mockResolvedValue([]);
+
+      const pending = await service.getPendingBackfills('portfolio-1');
+
+      expect(pending).toEqual([]);
+      // No keys to look up → no DB hit on backfillState.
+      expect(mockPrisma.backfillState.findMany).not.toHaveBeenCalled();
+    });
+
+    it('returns [] when every dependent key is DONE / EXHAUSTED', async () => {
+      mockPrisma.portfolio.findUniqueOrThrow.mockResolvedValue({
+        currency: 'USD',
+      });
+      mockPrisma.position.findMany.mockResolvedValue([
+        {
+          ticker: 'AAPL',
+          canonicalSymbol: null,
+          assetType: 'STOCK',
+          currency: 'USD',
+        },
+      ]);
+      // Backfill query only ever returns PENDING/IN_PROGRESS rows because the
+      // service filters with `status IN [...]`. A DONE world ⇒ empty result.
+      mockPrisma.backfillState.findMany.mockResolvedValue([]);
+
+      const pending = await service.getPendingBackfills('portfolio-1');
+
+      expect(pending).toEqual([]);
+      const whereArg = (
+        mockPrisma.backfillState.findMany.mock.calls as [
+          { where: { status: { in: string[] } } },
+        ][]
+      )[0][0].where;
+      expect(whereArg.status.in).toEqual(['PENDING', 'IN_PROGRESS']);
+    });
+
+    it('returns PENDING + IN_PROGRESS keys with `since = backfill_state.updatedAt`', async () => {
+      mockPrisma.portfolio.findUniqueOrThrow.mockResolvedValue({
+        currency: 'USD',
+      });
+      mockPrisma.position.findMany.mockResolvedValue([
+        {
+          ticker: 'TSLA',
+          canonicalSymbol: null,
+          assetType: 'STOCK',
+          currency: 'USD',
+        },
+        {
+          ticker: 'BTC',
+          canonicalSymbol: null,
+          cryptoAssetId: 'btc-id',
+          assetType: 'CRYPTO',
+          currency: 'USD',
+        },
+        {
+          ticker: '2828',
+          canonicalSymbol: null,
+          assetType: 'STOCK',
+          currency: 'HKD',
+        },
+      ]);
+      const tslaSince = new Date('2026-05-22T07:00:00.000Z');
+      const hkdSince = new Date('2026-05-22T07:14:08.000Z');
+      mockPrisma.backfillState.findMany.mockResolvedValue([
+        { key: 'TSLA', updatedAt: tslaSince },
+        { key: 'HKD', updatedAt: hkdSince },
+      ]);
+
+      const pending = await service.getPendingBackfills('portfolio-1');
+
+      // ISO strings; preserves DB-side ordering (updatedAt asc).
+      expect(pending).toEqual([
+        { key: 'TSLA', since: '2026-05-22T07:00:00.000Z' },
+        { key: 'HKD', since: '2026-05-22T07:14:08.000Z' },
+      ]);
+      // The lookup includes every backfill key the portfolio depends on
+      // via `collectFactKeys`: positions' canonicalSymbol/ticker, crypto-id,
+      // and every position currency.
+      const findManyCall = (
+        mockPrisma.backfillState.findMany.mock.calls as [
+          {
+            where: { key: { in: string[] } };
+            orderBy: { updatedAt: 'asc' | 'desc' };
+          },
+        ][]
+      )[0][0];
+      expect(new Set(findManyCall.where.key.in)).toEqual(
+        new Set(['TSLA', 'btc-id', '2828', 'USD', 'HKD']),
+      );
+      // Lock `orderBy: { updatedAt: 'asc' }` — the DTO contract documents
+      // `since` as "when this key entered or was last touched in its
+      // current state", so oldest-first is the natural UI ordering and a
+      // refactor must not silently drop it.
+      expect(findManyCall.orderBy).toEqual({ updatedAt: 'asc' });
+    });
+
+    it('includes the portfolio base currency in the dependent-keys set when non-USD', async () => {
+      // Even with no positions, an HKD-base portfolio needs HKD's FX
+      // history for every base-conversion in the sweep. So an unfilled
+      // HKD backfill must surface as pending.
+      mockPrisma.portfolio.findUniqueOrThrow.mockResolvedValue({
+        currency: 'HKD',
+      });
+      mockPrisma.position.findMany.mockResolvedValue([]);
+      mockPrisma.backfillState.findMany.mockResolvedValue([
+        { key: 'HKD', updatedAt: new Date('2026-05-22T07:00:00.000Z') },
+      ]);
+
+      const pending = await service.getPendingBackfills('portfolio-1');
+
+      expect(pending).toEqual([
+        { key: 'HKD', since: '2026-05-22T07:00:00.000Z' },
+      ]);
+      const whereArg = (
+        mockPrisma.backfillState.findMany.mock.calls as [
+          { where: { key: { in: string[] } } },
+        ][]
+      )[0][0].where;
+      expect(whereArg.key.in).toContain('HKD');
     });
   });
 });

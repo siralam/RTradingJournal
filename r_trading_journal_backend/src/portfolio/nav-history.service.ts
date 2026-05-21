@@ -378,6 +378,58 @@ export class NavHistoryService {
     };
   }
 
+  /**
+   * Keys this portfolio depends on whose backfill is not yet complete
+   * (status PENDING or IN_PROGRESS). Drives the `pending: [...]` field on
+   * `GET /portfolio/nav/history` (design §6.6 part 2) — purely
+   * informational: the UI can show "building price history for X…" instead
+   * of a blank/zero curve, but the underlying gap policy is unchanged
+   * (unknown days are still gapped, never fabricated as 0).
+   *
+   * Re-uses the same per-portfolio key enumeration the sweep / fact-version
+   * already does, so the "what's tracked" definition stays in one place. If
+   * a key appears in `backfill_state` under multiple `assetClass` values
+   * with the same `key` string (essentially impossible in practice — USD
+   * the currency and "USD" the stock ticker do not coexist — but allowed by
+   * the (assetClass, key) PK), every still-unresolved row is returned;
+   * duplicates in the UI list are tolerated by design.
+   *
+   * Empty when every dependent key is DONE / EXHAUSTED, or when the
+   * portfolio has no positions / non-USD currencies yet.
+   */
+  async getPendingBackfills(
+    portfolioId: string,
+  ): Promise<{ key: string; since: string }[]> {
+    // We need the same dependent-keys set the sweep/version cares about,
+    // *plus* the portfolio base currency. A non-USD base requires its FX
+    // history for every base-conversion, but `collectFactKeys` doesn't
+    // currently track it (`factVersion` doesn't either — a separate, low-
+    // impact latent gap left out of this commit's scope on purpose so the
+    // cache-hit fast path on `getNavHistory` / `getNavOnDate` keeps its
+    // "no extra DB call" invariant).
+    const [{ backfillKeys }, portfolio] = await Promise.all([
+      this.collectFactKeys(portfolioId),
+      this.prisma.portfolio.findUniqueOrThrow({
+        where: { id: portfolioId },
+        select: { currency: true },
+      }),
+    ]);
+    const allKeys = new Set(backfillKeys);
+    if (portfolio.currency !== 'USD') allKeys.add(portfolio.currency);
+    // A pure USD-base USD-only portfolio (no FX history needed at all) and
+    // no positions yet → no dependent keys → no DB hit.
+    if (allKeys.size === 0) return [];
+    const rows = await this.prisma.backfillState.findMany({
+      where: {
+        key: { in: [...allKeys] },
+        status: { in: ['PENDING', 'IN_PROGRESS'] },
+      },
+      select: { key: true, updatedAt: true },
+      orderBy: { updatedAt: 'asc' },
+    });
+    return rows.map((r) => ({ key: r.key, since: r.updatedAt.toISOString() }));
+  }
+
   private async factVersion(keys: {
     backfillKeys: string[];
     stockTickers: string[];
