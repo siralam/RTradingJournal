@@ -36,11 +36,15 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 
 ## Current Status
 
-- **Phase in progress:** Phase 6 (Phases 0–5 committed; sub-commits 1–4
-  committed — see below; remaining: §6.6 fresh-symbol priming / pending UX)
-- **Next action:** resume Phase 6 with §6.6 (fresh-symbol priming + pending
-  UX), OR shift to the P1 timezone fix newly added to `TODO.md` — pause for
-  user direction before proceeding.
+- **Phase in progress:** Phase 6 (Phases 0–5 committed; sub-commits 1–5a
+  committed; remaining: 5b prime-on-create, 5c best-effort sync warm-up)
+- **Next action:** proceed to sub-commit 5b (prime-on-create: new
+  `BackfillService.primeKey` that enqueues + immediately runs a recent-window
+  fill bypassing the STOCK off-hours gate; invoked from position-create /
+  cashflow-create-with-new-currency / fx-conversion-create; the enqueue write
+  is on the critical path of the mutation so the `pending` field from 5a
+  observes it immediately, but the fetch work is fire-and-forget). Then 5c
+  (best-effort short-timeout synchronous warm-up).
 - **Sub-commit history:**
   - Sub-commit 1 `4add191` + root `52aeae0` — true calendar-YTD `ytdReturn`
     (opening NAV @ prior-year 31 Dec close, windowed-return baseline
@@ -106,8 +110,19 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
   - All gates green: backend lint 0 / prettier / build / jest **382**/27.
     Frontend untouched (the metric is server-side; client already renders
     the same fields verbatim).
-- **Remaining Phase 6:** §6.6 fresh-symbol priming / pending UX. The real
-  equity-curve chart is owner-led, out of this tracker.
+  - Sub-commit 5a `c8b2776` (backend) — §6.6 part 2: additive
+    `pending: [{ key, since }]` field on `GET /portfolio/nav/history`. New
+    `NavHistoryService.getPendingBackfills(portfolioId)` aggregates
+    `backfill_state` rows for the portfolio's dependent keys whose status
+    is PENDING or IN_PROGRESS. Controller `Promise.all`'s it alongside
+    `getNavHistory`. +4 tests → 386/27. Two latent gaps documented as
+    follow-ups in `TODO.md` (`factVersion` doesn't include base currency;
+    stale `IN_PROGRESS` rows surface with hour-old `since`). Frontend
+    untouched — API field is ready for the chart whenever it lands.
+- **Remaining Phase 6:** §6.6 parts (a) and (d) — sub-commit 5b
+  (prime-on-create with BackfillOptions arg + STOCK off-hours bypass for
+  new keys) and 5c (best-effort sync warm-up). The real equity-curve chart
+  is owner-led, out of this tracker.
 - **Env follow-up (post-commit, non-blocking):** dev DB now runs on a
   *standalone* `timescale/timescaledb:2.17.2-pg17` container with an
   **anonymous** volume (fragile). Move dev onto the compose stack with a
@@ -293,11 +308,26 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 - [ ] Fresh-symbol priming & pending UX (design **§6.6**, user-locked):
       (a) prioritized queue-jumping async backfill of the displayed window on a
       new key, bypassing the STOCK off-hours gate (needs a queue priority
-      concept); (b) `GET /portfolio/nav/history` returns additive
-      `pending: [{ key, since }]`; (c) frontend shows "building history…" for
-      pending keys instead of a blank curve; (d) best-effort short-timeout
-      synchronous warm-up on create that NEVER fails the request / surfaces
-      provider errors. Invariant: write path never hard-depends on a provider;
+      concept) — **sub-commit 5b**. Note from 5a review: 5b's create-path
+      hook MUST write the `backfill_state` PENDING row **before** the
+      mutation response returns, so that an immediately-following
+      `GET /portfolio/nav/history` call observes the new key in `pending`
+      and renders "building history…" instead of a blank curve. The
+      *fetching* work can still be fire-and-forget (queue-jumping tick);
+      only the enqueue is on the critical path. (b) **DONE (sub-commit 5a, staged)**
+      `GET /portfolio/nav/history` returns additive `pending: [{ key, since }]`
+      — `NavHistoryService.getPendingBackfills(portfolioId)` aggregates
+      `backfill_state` rows for the portfolio's dependent keys (positions'
+      canonicalSymbol/ticker, crypto-id, every position currency, plus the
+      portfolio base currency when non-USD) whose status is PENDING or
+      IN_PROGRESS; controller `Promise.all`'s it next to `getNavHistory`,
+      response shape additive (non-breaking). +4 tests; 386/27.
+      (c) frontend shows "building history…" for pending keys instead of a
+      blank curve — **deferred** with the equity-curve chart (owner is
+      designing the real chart; the API field is shipped ready for the
+      consumer); (d) best-effort short-timeout synchronous warm-up on create
+      that NEVER fails the request / surfaces provider errors — **sub-commit
+      5c**. Invariant: write path never hard-depends on a provider;
       missing-data still gaps, never 0.
 - [ ] i18n `en` + `zh-TW`; responsive / mobile
 - **Commits:**
@@ -338,3 +368,4 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 | 2026-05-19 | Phase 6 sub-commit 1 (committed backend `4add191` / root `52aeae0`): true calendar-YTD `ytdReturn`. See prior session log row for full detail — re-tagged here to reflect committed status (the original "staged, awaiting review/commit" wording was stale once the commit landed). | Phase 6 |
 | 2026-05-19 | Phase 6 sub-commits 2 + 3 (bundled, committed backend `4f556e9` / web `8d10c9f` / root `10f0a9e`): dashboard 4-card rework (NAV · P&L since inception · YTD · Exposure; stub equity-curve chart deleted; `ytdSimpleReturn` draft rejected by user and removed) + the YTD date-FX production bug fix the user spotted (`ytdPnl` 219K vs ~250K expected: external flows were valued at TODAYs FX while opening NAV used date-FX → real FX P&L on deposited capital was being stripped out) via new `NavHistoryService.externalFlowsInBaseAtDateFx` over `fx_rate_history` (same `convertToBaseUsdPivot` helper the daily sweep uses, single source of truth, gap → "0") + de-annualised-XIRR **Method A** redefinition of `ytdReturn` AND `pnlSinceInceptionReturn` (`(1+r)^(daysPassed/365) − 1` × 100; Modified Dietz Method B was implemented transiently then replaced per user preference). Method `ytdExternalFlowsInBase` renamed `externalFlowsInBaseAtDateFx` (used by both YTD and lifetime callers). Per-scope gap independence: a missing 2018 EUR rate gaps only inception, not YTD. Code review (Opus, two passes): no Critical; doc stragglers + a same-day-only-series → "0" edge test + mid-period 20→21% expectation adjustment after the Method A switch (Method A captures intra-period compounding). 375/27. | Phase 6 |
 | 2026-05-20 | Phase 6 sub-commit 4 (committed backend `b8342b1` / root pointer follows): `totalPnl` NAV-identity rewrite. **User-driven debugging session**: even after every transaction was nominally in 2026, `totalPnl` and `ytdPnl` still differed (294K vs 263K HKD). Two issues uncovered: (1) **structural** — the old per-event `totalPnl` was incomplete in multi-currency portfolios (worked case: holding a negative USD balance against an HKD base while USD/HKD drifts; real economic P&L lives in NAV but the per-event sum missed it). Replaced with `nav − lifetimeFlows.total` — same NAV-identity shape as `ytdPnl`, just over the lifetime window. PROFIT/COST need no explicit term (cash-effect hooks already moved them into Balance → NAV). Removed dead `closedSums` query + `closedPnlInBase` + `openPnlInBase` + `profitCostAdjustment`; narrowed `cashflow.findMany` to `[DEPOSIT,WITHDRAWAL]`. DTO + CLAUDE.md + design §8 + this tracker rewritten. (2) **timezone bug** (deliberately deferred to a new P1 in `TODO.md`): picker creates `Date` at local midnight → `toISOString()` shifts to UTC; HK "1 Jan 2026" stores as `2025-12-31T16:00:00Z`. The 31K residual after this commit is the price action on the boundary day getting bucketed into `openingNav` (pre-YTD) instead of YTD. Industry-standard fix: `UserSettings.timezone` IANA + `zonedTimeToUtc` for window boundaries + tz-aware sweep `isoDay`. Code review (Opus, no Critical / Should-fix; 4 nice-to-haves all batched into the same commit): stale `pnlSinceInceptionReturn = totalPnl ÷ contributions` text fixed in design §8 + this tracker; PROFIT/COST-only-no-deposits test added; PROFIT/COST absorption test tightened with `toHaveBeenCalledWith` assertion on the filter; `totalPnl ≡ ytdPnl` consistency-identity test added in single-ccy AND multi-currency variant (locks the invariant that motivated the rewrite — would have failed-loudly on the timezone bug as soon as a boundary-day flow appeared); BUY+SELL cash-effect-and-NAV sweep test; FX-conversion (HKD→USD → BUY USD stock) sweep test. +7 tests → **382**/27; backend lint 0 / prettier / build green. Frontend untouched. | Phase 6 |
+| 2026-05-22 | Phase 6 sub-commit 5a (committed backend `c8b2776` / root pointer follows): §6.6 part 2 — additive `pending: [{ key, since }]` field on `GET /portfolio/nav/history`. New `NavHistoryService.getPendingBackfills(portfolioId)` aggregates `backfill_state` rows for the portfolio's dependent keys (via existing `collectFactKeys` — positions' canonicalSymbol/ticker, crypto-id, position currencies — plus portfolio base currency when non-USD; the base-currency add is intentionally kept out of `collectFactKeys` to preserve the cache-hit-no-extra-DB invariant on `getNavHistory` / `getNavOnDate` fast paths) whose status is PENDING or IN_PROGRESS, returns `{ key, since: updatedAt.toISOString() }` ordered `updatedAt asc`. Controller `Promise.all`'s `getNavHistory` + `getPendingBackfills`; response additive, non-breaking. New `PendingBackfillDto` + `pending: PendingBackfillDto[]` on `NavHistoryResponseDto`. CLAUDE.md read-path line updated. Frontend untouched (no consumer yet — chart owner-led). Code review (Opus, no Critical/Should-fix): 2 nice-to-haves batched in (orderBy `{ updatedAt: 'asc' }` contract assertion in test; editorializing comment removed); 1 nice-to-have skipped (controller spec — no precedent in codebase, reviewer marked optional); 2 followups added to TODO.md (latent `factVersion` base-currency cache-key gap; stale `IN_PROGRESS` rows surfacing with hour-old `since`); 5b checklist note added (create-path hook must write the PENDING `backfill_state` row before the response returns so the next `nav/history` observes it). +4 tests → **386**/27; backend lint 0 / prettier / build green. | Phase 6 |
