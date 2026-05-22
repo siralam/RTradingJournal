@@ -171,6 +171,83 @@ export class BackfillService implements OnModuleInit {
     );
   }
 
+  /**
+   * Prime backfill for a newly-introduced key (design §6.6 part 1). Called
+   * from a domain create path (e.g. `PositionsService.create`) the moment a
+   * new ticker/asset is added so its history is fetched within seconds
+   * instead of waiting up to one 6-hour tick — and, for STOCK during US
+   * market hours, instead of waiting *days* behind the off-hours gate.
+   *
+   * Two-phase by design (the 5a review note):
+   *   1. **Synchronous enqueue.** `backfill_state` row is written PENDING
+   *      and awaited; the caller's mutation can safely return knowing that
+   *      the next `GET /portfolio/nav/history` call (§6.6 part 2) will see
+   *      the key in `pending: [...]`.
+   *   2. **Fire-and-forget fetch.** The actual provider call is dispatched
+   *      asynchronously via the same `processKey` path the regular tick
+   *      uses, with **no off-hours gate** (the gate only exists in the
+   *      `processBatch` claim query). Errors are logged but never thrown
+   *      back to the caller — the caller's mutation must not fail because
+   *      a third-party provider hiccupped.
+   *
+   * Idempotent: if `(assetClass, key)` already exists in `backfill_state`,
+   * the createMany inserts 0 rows and primeKey returns immediately. The
+   * existing row's progress (whatever PENDING / IN_PROGRESS / DONE /
+   * EXHAUSTED state it's in) is left to the regular tick.
+   *
+   * Race with the regular tick on a freshly-primed row: both could call
+   * `processKey` for the same key, both would set IN_PROGRESS, both would
+   * fetch — wasted provider calls but no corruption (the upserts inside
+   * each backfiller are idempotent). Same single-instance assumption as
+   * `processBatch` (TODO P3 — atomic claim before any multi-instance
+   * scaling).
+   */
+  async primeKey(
+    assetClass: BackfillAssetClass,
+    key: string,
+  ): Promise<{ enqueued: boolean }> {
+    const result = await this.prisma.backfillState.createMany({
+      data: [{ assetClass, key, status: BackfillStatus.PENDING }],
+      skipDuplicates: true,
+    });
+    if (result.count === 0) {
+      // Already tracked — the regular tick will keep it moving. Do not
+      // re-dispatch (would race with the tick + waste a provider call).
+      return { enqueued: false };
+    }
+    void this.dispatchPrime(assetClass, key);
+    return { enqueued: true };
+  }
+
+  private async dispatchPrime(
+    assetClass: BackfillAssetClass,
+    key: string,
+  ): Promise<void> {
+    try {
+      const backfiller = this.backfillers.find(
+        (b) => b.assetClass === assetClass,
+      );
+      if (!backfiller) {
+        this.logger.warn(
+          `primeKey: no backfiller registered for ${assetClass}`,
+        );
+        return;
+      }
+      const row = await this.prisma.backfillState.findUnique({
+        where: { assetClass_key: { assetClass, key } },
+      });
+      if (!row) return; // race: row deleted between enqueue and dispatch
+      await this.processKey(backfiller, row);
+    } catch (err) {
+      // Fire-and-forget — never let an unhandled rejection escape into the
+      // event loop. The row stays as whatever state `processKey`'s own
+      // error handler left it in (typically PENDING + lastError).
+      this.logger.error(
+        `primeKey dispatch ${assetClass}:${key} failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+
   private async processKey(
     backfiller: AssetBackfiller,
     row: BackfillState,

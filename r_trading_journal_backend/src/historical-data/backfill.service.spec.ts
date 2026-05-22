@@ -10,6 +10,7 @@ const mockPrisma = {
   backfillState: {
     createMany: jest.fn(),
     findMany: jest.fn(),
+    findUnique: jest.fn(),
     update: jest.fn(),
   },
 };
@@ -39,6 +40,7 @@ describe('BackfillService', () => {
     jest.clearAllMocks();
     mockPrisma.backfillState.createMany.mockResolvedValue({ count: 0 });
     mockPrisma.backfillState.findMany.mockResolvedValue([]);
+    mockPrisma.backfillState.findUnique.mockResolvedValue(null);
     mockPrisma.backfillState.update.mockResolvedValue({});
     mockStockBackfiller.discoverKeys.mockResolvedValue([]);
     mockCryptoBackfiller.discoverKeys.mockResolvedValue([]);
@@ -287,6 +289,160 @@ describe('BackfillService', () => {
         earliestFilled: null,
         latestFilled: null,
       });
+    });
+  });
+
+  // §6.6 part 1 — prime-on-create. The orchestrator's `primeKey` is the
+  // public entry point a domain create path calls to short-circuit the 6 h
+  // tick + STOCK off-hours gate for a freshly-introduced key.
+  describe('primeKey (§6.6 part 1)', () => {
+    // Resolve `void this.dispatchPrime(...)` fire-and-forget promises so
+    // assertions on the downstream calls are deterministic.
+    const flushMicrotasks = () =>
+      new Promise<void>((resolve) => setImmediate(resolve));
+
+    it('enqueues a brand-new key and dispatches it (bypasses the off-hours gate)', async () => {
+      mockPrisma.backfillState.createMany.mockResolvedValue({ count: 1 });
+      const stockRow = {
+        assetClass: BackfillAssetClass.STOCK,
+        key: 'TSLA',
+        earliestFilled: null,
+        latestFilled: null,
+        status: BackfillStatus.PENDING,
+        updatedAt: new Date(),
+      };
+      mockPrisma.backfillState.findUnique.mockResolvedValue(stockRow);
+      mockStockBackfiller.backfillKey.mockResolvedValue({
+        earliestFilled: new Date('2000-01-03T00:00:00.000Z'),
+        latestFilled: new Date('2026-05-22T00:00:00.000Z'),
+        exhausted: false,
+      });
+
+      const result = await service.primeKey(BackfillAssetClass.STOCK, 'TSLA');
+
+      // Enqueue happens synchronously, idempotently.
+      expect(result.enqueued).toBe(true);
+      expect(mockPrisma.backfillState.createMany).toHaveBeenCalledWith({
+        data: [
+          {
+            assetClass: BackfillAssetClass.STOCK,
+            key: 'TSLA',
+            status: BackfillStatus.PENDING,
+          },
+        ],
+        skipDuplicates: true,
+      });
+
+      // Dispatch is fire-and-forget; let microtasks settle.
+      await flushMicrotasks();
+
+      // The dispatch path NEVER calls the `processBatch` claim query
+      // (which is where the off-hours gate lives). It directly fetches
+      // the row by PK and invokes the backfiller — so a STOCK key primed
+      // during US market hours is still fetched.
+      expect(mockPrisma.backfillState.findMany).not.toHaveBeenCalled();
+      expect(mockPrisma.backfillState.findUnique).toHaveBeenCalledWith({
+        where: { assetClass_key: { assetClass: 'STOCK', key: 'TSLA' } },
+      });
+      expect(mockStockBackfiller.backfillKey).toHaveBeenCalledWith('TSLA', {
+        earliestFilled: null,
+        latestFilled: null,
+      });
+    });
+
+    it('does not dispatch when the key is already tracked (count = 0)', async () => {
+      mockPrisma.backfillState.createMany.mockResolvedValue({ count: 0 });
+
+      const result = await service.primeKey(BackfillAssetClass.STOCK, 'TSLA');
+
+      expect(result.enqueued).toBe(false);
+      // No findUnique, no backfillKey — the regular tick owns it from here.
+      expect(mockPrisma.backfillState.findUnique).not.toHaveBeenCalled();
+      expect(mockStockBackfiller.backfillKey).not.toHaveBeenCalled();
+    });
+
+    it('routes CRYPTO/FX to the correct backfiller', async () => {
+      mockPrisma.backfillState.createMany.mockResolvedValue({ count: 1 });
+      mockPrisma.backfillState.findUnique.mockResolvedValue({
+        assetClass: BackfillAssetClass.FX,
+        key: 'HKD',
+        earliestFilled: null,
+        latestFilled: null,
+        status: BackfillStatus.PENDING,
+        updatedAt: new Date(),
+      });
+      mockFxBackfiller.backfillKey.mockResolvedValue({
+        earliestFilled: null,
+        latestFilled: null,
+        exhausted: false,
+      });
+
+      await service.primeKey(BackfillAssetClass.FX, 'HKD');
+      await flushMicrotasks();
+
+      expect(mockFxBackfiller.backfillKey).toHaveBeenCalled();
+      expect(mockStockBackfiller.backfillKey).not.toHaveBeenCalled();
+      expect(mockCryptoBackfiller.backfillKey).not.toHaveBeenCalled();
+    });
+
+    it('dispatch errors are swallowed (fire-and-forget) — primeKey resolves cleanly', async () => {
+      mockPrisma.backfillState.createMany.mockResolvedValue({ count: 1 });
+      mockPrisma.backfillState.findUnique.mockResolvedValue({
+        assetClass: BackfillAssetClass.STOCK,
+        key: 'TSLA',
+        earliestFilled: null,
+        latestFilled: null,
+        status: BackfillStatus.PENDING,
+        updatedAt: new Date(),
+      });
+      mockStockBackfiller.backfillKey.mockRejectedValue(new Error('Yahoo 503'));
+
+      // primeKey itself MUST resolve cleanly even when the dispatched
+      // fetch rejects — the failure is handled by processKey's existing
+      // error path (status → PENDING + lastError) and additionally by the
+      // outer try/catch in dispatchPrime so an unhandled rejection cannot
+      // leak into the event loop.
+      await expect(
+        service.primeKey(BackfillAssetClass.STOCK, 'TSLA'),
+      ).resolves.toEqual({ enqueued: true });
+      await flushMicrotasks();
+      // processKey caught the error and reset the row to PENDING.
+      const updateCalls = mockPrisma.backfillState.update.mock.calls as Array<
+        [{ data: { status: BackfillStatus } }]
+      >;
+      const lastUpdate = updateCalls[updateCalls.length - 1][0];
+      expect(lastUpdate.data.status).toBe(BackfillStatus.PENDING);
+    });
+
+    it("dispatchPrime catches even when processKey's own error-path update also throws", async () => {
+      // Defence in depth: processKey catches the backfiller throw and
+      // attempts a status-reset update. If THAT update also rejects (DB
+      // connection lost mid-recovery), `processKey` itself would throw —
+      // and only `dispatchPrime`'s outer try/catch keeps the unhandled
+      // rejection from leaking into the event loop. This pins that outer
+      // catch as the real safety net the §6.6 invariant relies on.
+      mockPrisma.backfillState.createMany.mockResolvedValue({ count: 1 });
+      mockPrisma.backfillState.findUnique.mockResolvedValue({
+        assetClass: BackfillAssetClass.STOCK,
+        key: 'TSLA',
+        earliestFilled: null,
+        latestFilled: null,
+        status: BackfillStatus.PENDING,
+        updatedAt: new Date(),
+      });
+      mockStockBackfiller.backfillKey.mockRejectedValue(new Error('Yahoo 503'));
+      // First update (set IN_PROGRESS) succeeds; second update (the
+      // catch-path PENDING reset) rejects.
+      mockPrisma.backfillState.update
+        .mockResolvedValueOnce({})
+        .mockRejectedValueOnce(new Error('DB connection lost'));
+
+      await expect(
+        service.primeKey(BackfillAssetClass.STOCK, 'TSLA'),
+      ).resolves.toEqual({ enqueued: true });
+      await flushMicrotasks();
+      // No unhandled rejection thrown; both update attempts happened.
+      expect(mockPrisma.backfillState.update).toHaveBeenCalledTimes(2);
     });
   });
 });

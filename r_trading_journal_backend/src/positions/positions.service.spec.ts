@@ -14,6 +14,7 @@ import {
 } from '../market-data/stock-refresh.service';
 import { CryptoRefreshService } from '../market-data/crypto-refresh.service';
 import { InvalidStockSymbolError } from '../market-data/errors/invalid-stock-symbol.error';
+import { BackfillService } from '../historical-data/backfill.service';
 import { AssetType, CreatePositionDto } from './dto/create-position.dto';
 import { UpdatePositionDto } from './dto/update-position.dto';
 
@@ -64,6 +65,10 @@ const mockCryptoRefresh = {
 
 const mockPortfolio = {
   getDefaultPortfolioId: jest.fn().mockResolvedValue('portfolio-1'),
+};
+
+const mockBackfillService = {
+  primeKey: jest.fn(),
 };
 
 function makeCreateDto(
@@ -142,6 +147,8 @@ describe('PositionsService', () => {
       id: 'mapping-btc',
     });
 
+    mockBackfillService.primeKey.mockResolvedValue({ enqueued: true });
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         PositionsService,
@@ -149,6 +156,7 @@ describe('PositionsService', () => {
         { provide: StockRefreshService, useValue: mockStockRefresh },
         { provide: CryptoRefreshService, useValue: mockCryptoRefresh },
         { provide: PortfolioService, useValue: mockPortfolio },
+        { provide: BackfillService, useValue: mockBackfillService },
       ],
     }).compile();
 
@@ -495,6 +503,127 @@ describe('PositionsService', () => {
       );
       expect(mockPrisma.position.create).not.toHaveBeenCalled();
       expect(mockCryptoRefresh.primeCacheForAsset).not.toHaveBeenCalled();
+    });
+  });
+
+  // §6.6 part 1 — historical backfill priming on position-create. The
+  // `BackfillService.primeKey` call is the user-facing fix for "new ticker
+  // shows blank for hours behind the 6h tick / STOCK off-hours gate". These
+  // tests pin the per-asset-type prime calls; the actual fire-and-forget
+  // dispatch is covered in `backfill.service.spec.ts`.
+  describe('create — primes historical backfill', () => {
+    it('STOCK position primes (STOCK, canonicalSymbol) on create', async () => {
+      mockStockRefresh.primeCacheIfMissing.mockResolvedValue(
+        'CACHED' as PrimeCacheOutcome,
+      );
+      mockPrisma.position.create.mockResolvedValue(
+        makePositionRecord({ canonicalSymbol: 'AAPL', currency: 'USD' }),
+      );
+
+      await service.create('user-1', makeCreateDto());
+
+      expect(mockBackfillService.primeKey).toHaveBeenCalledWith(
+        'STOCK',
+        'AAPL',
+      );
+      // USD position currency → no FX prime (USD is the pivot).
+      expect(mockBackfillService.primeKey).not.toHaveBeenCalledWith(
+        'FX',
+        'USD',
+      );
+    });
+
+    it('STOCK position falls back to ticker when canonicalSymbol is null', async () => {
+      // Defence: nothing in the create path stores a STOCK position with a
+      // null canonicalSymbol (it's required by validation), but the prime
+      // key must still match the sweep / pending-list / fact-version
+      // convention (`canonicalSymbol ?? ticker`).
+      mockStockRefresh.primeCacheIfMissing.mockResolvedValue(
+        'CACHED' as PrimeCacheOutcome,
+      );
+      mockPrisma.position.create.mockResolvedValue(
+        makePositionRecord({ canonicalSymbol: null, ticker: 'GE' }),
+      );
+
+      await service.create('user-1', makeCreateDto());
+
+      expect(mockBackfillService.primeKey).toHaveBeenCalledWith('STOCK', 'GE');
+    });
+
+    it('STOCK position with non-USD currency also primes (FX, currency)', async () => {
+      mockStockRefresh.primeCacheIfMissing.mockResolvedValue(
+        'CACHED' as PrimeCacheOutcome,
+      );
+      mockPrisma.position.create.mockResolvedValue(
+        makePositionRecord({ canonicalSymbol: '2828', currency: 'HKD' }),
+      );
+
+      await service.create('user-1', makeCreateDto());
+
+      expect(mockBackfillService.primeKey).toHaveBeenCalledWith(
+        'STOCK',
+        '2828',
+      );
+      expect(mockBackfillService.primeKey).toHaveBeenCalledWith('FX', 'HKD');
+    });
+
+    it('CRYPTO position primes (CRYPTO, cryptoAssetId) — never STOCK', async () => {
+      mockPrisma.position.create.mockResolvedValue(
+        makePositionRecord({
+          assetType: 'CRYPTO',
+          exchange: '',
+          exchangeId: null,
+          canonicalSymbol: null,
+          cryptoAssetId: 'crypto-btc',
+          ticker: 'BTC',
+        }),
+      );
+
+      await service.create(
+        'user-1',
+        makeCreateDto({
+          assetType: AssetType.CRYPTO,
+          ticker: 'BTC',
+          cryptoAssetId: 'crypto-btc',
+          exchangeId: undefined,
+          canonicalSymbol: undefined,
+        }),
+      );
+
+      expect(mockBackfillService.primeKey).toHaveBeenCalledWith(
+        'CRYPTO',
+        'crypto-btc',
+      );
+      expect(mockBackfillService.primeKey).not.toHaveBeenCalledWith(
+        'STOCK',
+        expect.anything(),
+      );
+      // CRYPTO positions are USD-denominated → no FX prime.
+      expect(mockBackfillService.primeKey).not.toHaveBeenCalledWith(
+        'FX',
+        'USD',
+      );
+    });
+
+    it('primeKey errors must NOT fail the position-create request (§6.6 invariant)', async () => {
+      // The write path must not hard-depend on a provider (or even on the
+      // backfill_state enqueue working): the position is already persisted
+      // by the time we get here, so a prime failure must NEVER bubble up
+      // and misleadingly look like create-failed. The unprimed key drops
+      // back to the regular 6h tick — degraded UX, not data loss.
+      mockStockRefresh.primeCacheIfMissing.mockResolvedValue(
+        'CACHED' as PrimeCacheOutcome,
+      );
+      mockPrisma.position.create.mockResolvedValue(makePositionRecord());
+      mockBackfillService.primeKey.mockRejectedValue(
+        new Error('downstream provider blew up'),
+      );
+
+      const result = await service.create('user-1', makeCreateDto());
+
+      expect(result.ticker).toBe('AAPL');
+      // Prime was attempted; failure was swallowed.
+      expect(mockBackfillService.primeKey).toHaveBeenCalled();
     });
   });
 });

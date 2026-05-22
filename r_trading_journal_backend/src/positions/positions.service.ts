@@ -19,6 +19,7 @@ import { CryptoRefreshService } from '../market-data/crypto-refresh.service';
 import { InvalidStockSymbolError } from '../market-data/errors/invalid-stock-symbol.error';
 import { PortfolioService } from '../portfolio/portfolio.service';
 import { archiveTransactionsForPosition } from '../portfolio/write-hooks';
+import { BackfillService } from '../historical-data/backfill.service';
 
 @Injectable()
 export class PositionsService {
@@ -29,6 +30,7 @@ export class PositionsService {
     private readonly stockRefresh: StockRefreshService,
     private readonly cryptoRefresh: CryptoRefreshService,
     private readonly portfolio: PortfolioService,
+    private readonly backfillService: BackfillService,
   ) {}
 
   async create(
@@ -192,7 +194,73 @@ export class PositionsService {
       );
     }
 
+    // Prime historical backfill (design §6.6 part 1) so the dashboard does
+    // not show "0" / blank for up to 6 h (regular tick interval) — or days,
+    // for STOCK during US market hours behind the off-hours gate. The
+    // enqueue write inside `primeKey` is awaited so the next
+    // `GET /portfolio/nav/history` call observes the new key in
+    // `pending: [...]` (§6.6 part 2); the provider fetch is fire-and-forget.
+    // Idempotent for already-tracked keys.
+    //
+    // **Never fail the create on prime errors** (§6.6 invariant: the write
+    // path must not hard-depend on a provider — and by extension, must not
+    // hard-depend on any prime-step DB hiccup either): the position is
+    // already persisted at this point, so surfacing a prime error to the
+    // user would misleadingly imply create failed. Any unreached key drops
+    // back to the regular 6 h tick.
+    await this.primeBackfillForPosition(position).catch((err) => {
+      // `error` (not `warn`): primeKey's only awaited step is a local DB
+      // write — if that surfaces here it usually means a real Postgres /
+      // schema problem, not a transient provider hiccup. Worth a loud
+      // signal so a recurring issue gets attention.
+      this.logger.error(
+        `Backfill prime failed for position ${position.id}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    });
+
     return toResponseDto(position);
+  }
+
+  private async primeBackfillForPosition(position: Position): Promise<void> {
+    const primes: Promise<unknown>[] = [];
+    if (position.assetType === 'CRYPTO' && position.cryptoAssetId) {
+      // CRYPTO positions are USD-denominated by convention (the price
+      // provider returns priceUsd; `Position.currency` is conventionally
+      // USD). No FX prime needed for the CRYPTO branch.
+      primes.push(
+        this.backfillService.primeKey('CRYPTO', position.cryptoAssetId),
+      );
+    } else if (position.assetType === 'STOCK') {
+      // Stock backfill key = canonicalSymbol ?? ticker (same key the sweep,
+      // the fact-version, and the §6.6 part-2 pending list all use).
+      primes.push(
+        this.backfillService.primeKey(
+          'STOCK',
+          position.canonicalSymbol ?? position.ticker,
+        ),
+      );
+    }
+    // FX history: only meaningful for non-USD position currencies (USD is
+    // the pivot). Same skip rule the sweep / `discoverKeys` use.
+    if (position.currency !== 'USD') {
+      primes.push(this.backfillService.primeKey('FX', position.currency));
+    }
+    // Independent branches: a STOCK-side reject must NOT block the FX
+    // prime for a non-USD-listed stock. The outer caller's `.catch`
+    // already swallows aggregated failures into a log; allSettled here
+    // just ensures both prime attempts actually run.
+    const results = await Promise.allSettled(primes);
+    const failures = results.filter(
+      (r): r is PromiseRejectedResult => r.status === 'rejected',
+    );
+    if (failures.length > 0) {
+      // Surface the first failure as the throw the outer .catch logs;
+      // the others would have been independently logged inside
+      // BackfillService.dispatchPrime if they reached that path.
+      throw failures[0].reason instanceof Error
+        ? failures[0].reason
+        : new Error(String(failures[0].reason));
+    }
   }
 
   async update(
