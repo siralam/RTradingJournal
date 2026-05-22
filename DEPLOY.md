@@ -36,6 +36,9 @@ Edit `.env`:
   `DATABASE_URL`, so it **must be URL-safe** (no `@ : / # ? + =`).
   Generate with `openssl rand -hex 32` — do **not** use `base64`, whose
   output contains `/` and `+` and will corrupt the connection string.
+  Once set on a Droplet, **do not change it** without also recreating the
+  `pgdata` volume — the password baked into the volume on first boot
+  must match what `api` connects with.
 - `JWT_SECRET` — generate with `openssl rand -base64 48` (not embedded
   in a URL, so base64 is fine here).
 - **No domain yet (current state):** find the Droplet's public IP, then set
@@ -60,13 +63,21 @@ hypertables via a raw-SQL step, so the Postgres service must run the
 `timescale/timescaledb` image (already set in `docker-compose.yml`) — a plain
 `postgres` image will fail the migration. Restoring a backup of those
 hypertables requires the TimescaleDB pre/post-restore bracketing; see
-`r_trading_journal_backend/HISTORICAL_DATA_SEED.md`. Check health:
+`r_trading_journal_backend/HISTORICAL_DATA_SEED.md`.
+
+**Production-mode caveat.** The `api` image sets `NODE_ENV=production`,
+which **disables Swagger** (`/api` returns 404) and makes `GET /` the only
+liveness route. Both the Docker `HEALTHCHECK` and the parent
+integration-test workflow probe `/`, not `/api`. If you change either,
+keep them aligned.
+
+Check health:
 
 ```sh
 docker compose ps
 docker compose logs -f api      # expect "Nest application successfully started"
-curl -so /dev/null -w '%{http_code}\n' http://localhost/        # web -> 200
-curl -so /dev/null -w '%{http_code}\n' http://localhost:3001/api # API  -> 200
+curl -so /dev/null -w '%{http_code}\n' http://localhost/         # web -> 200
+curl -so /dev/null -w '%{http_code}\n' http://localhost:3001/    # API  -> 200 (NOT /api — that 404s in production, see caveat above)
 ```
 
 Open `http://<droplet-ip>/` in a browser.
@@ -106,6 +117,14 @@ DigitalOcean Droplet snapshots. Better, a scheduled logical dump:
 docker compose exec -T postgres \
   pg_dump -U postgres r_trading_journal | gzip > backup-$(date +%F).sql.gz
 ```
+
+**Hypertable restore.** A plain `pg_restore` of this dump back into a fresh
+TimescaleDB instance is **wrong** unless you bracket it with
+`SELECT timescaledb_pre_restore();` before and `SELECT
+timescaledb_post_restore();` after — Timescale's hypertables need the helpers
+to rebuild their internal chunk catalog. The full procedure is in
+`r_trading_journal_backend/HISTORICAL_DATA_SEED.md` (it documents seeding
+the fact tables from dev to prod, same mechanics).
 
 Wire that into a host `cron` job and copy the dumps off the Droplet (e.g. to
 DigitalOcean Spaces). Automating this is intentionally deferred — see `TODO.md`.

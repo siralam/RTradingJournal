@@ -83,20 +83,57 @@ Read this file before changing market data refresh, provider routing, symbol loo
 
 ## Historical backfill worker
 
-- `src/historical-data/` (`HistoricalDataModule`) backfills daily price/FX
-  history + corporate-action splits into the TimescaleDB hypertables. It is
-  **populate-only** — no read path consumes it yet (see
-  `HISTORICAL_DATA_DESIGN.md`).
-- `BackfillService` runs a low-frequency tick: discover needed keys → enqueue
-  in `backfill_state` → claim a bounded batch (PENDING + crash-stale
-  `IN_PROGRESS`) → per-key watermark-resumed fetch → `DONE`/`EXHAUSTED`,
-  failures back to `PENDING`. Idempotent PK upserts.
-- Providers: **FX** Frankfurter (primary) + Alpha Vantage (`ALPHA_VANTAGE_API_KEY`,
-  optional fallback); **stock** Yahoo `chart` (`interval=1d&events=split`,
-  reuses the live Yahoo concurrency limiter); **crypto** CryptoCompare
-  `histoday` (`CRYPTOCOMPARE_API_KEY` optional) + Binance `klines` fallback
-  (USDT≈USD). Provider values are carried as decimal strings (decimal
-  contract — no IEEE-754).
-- **Off-hours placement:** STOCK backfill keys are deferred while the US
-  market is open (the dominant live-refresh load); FX and crypto are not
-  gated. Full per-market scheduling is a future refinement.
+- `src/historical-data/` (`HistoricalDataModule`) backfills daily price /
+  FX history + corporate-action splits into the TimescaleDB hypertables.
+  Consumed by `GET /portfolio/nav/history` (equity-curve endpoint), the
+  prior-year-end opening NAV used by `ytdReturn`, and the date-FX flow
+  conversion used by `ytdPnl` / `totalPnl`. The approved design lives in
+  `HISTORICAL_DATA_DESIGN.md`.
+- `BackfillService` runs a low-frequency tick (6 h): discover needed keys
+  → enqueue in `backfill_state` → claim a bounded batch (PENDING +
+  crash-stale `IN_PROGRESS`) → per-key watermark-resumed fetch →
+  `DONE` / `EXHAUSTED`, failures back to `PENDING`. Idempotent PK upserts.
+- **Providers.** **FX** Frankfurter (primary, no key) + Alpha Vantage
+  (`ALPHA_VANTAGE_API_KEY`, optional fallback for non-ECB currencies —
+  currently dormant because every `SUPPORTED_CURRENCIES` entry is
+  ECB-covered, see `DECISIONS.md` ADR-05). **Stock** Yahoo `chart`
+  (`interval=1d&events=split` — one call returns bars, splits, and
+  exchange tz; see `DECISIONS.md` ADR-13; reuses the live Yahoo
+  concurrency limiter). **Crypto** CryptoCompare `histoday`
+  (`CRYPTOCOMPARE_API_KEY` optional, raises rate limit) + Binance
+  `klines` fallback (USDT≈USD).
+- **Decimal contract.** Provider values are carried as plain decimal
+  **strings** end-to-end and cast `::numeric` at the raw-SQL boundary —
+  no IEEE-754 anywhere on the path. See `DECISIONS.md` ADR-15.
+- **FX scope: preemptive.** `FxBackfiller.discoverKeys` returns the full
+  `SUPPORTED_CURRENCIES \ {USD}` set unconditionally, so every supported
+  currency's FX history is populated from the first deploy tick — no
+  demand-driven scan, no "first cashflow in a never-used currency"
+  gap. New currencies added to `SUPPORTED_CURRENCIES` must be
+  Frankfurter-supported (see `DECISIONS.md` ADR-05).
+- **Off-hours placement.** STOCK backfill keys are deferred while the US
+  market is open (the dominant live-refresh load), via an exclusion on
+  the claim query — never via an in-loop skip (the latter would let
+  oldest-`updatedAt` STOCK rows starve FX / CRYPTO of the bounded batch).
+  FX and crypto are never gated.
+- **Prime-on-create (design §6.6).** When a position introduces a new
+  STOCK ticker or crypto-id, `PositionsService.create` calls
+  `BackfillService.primeKey` to enqueue + dispatch the fetch immediately,
+  bypassing the off-hours gate. The create path waits up to 3 s
+  (`PRIME_SYNC_TIMEOUT_MS`) for a best-effort synchronous warm-up — wins
+  render the curve immediately, losses fall back silently to the async
+  dispatch. The write path never hard-depends on a provider. See
+  `DECISIONS.md` ADR-11.
+- **Pending indicator.** `GET /portfolio/nav/history` returns
+  `pending: [{ key, since }]` for in-flight backfills so the UI can
+  render "building price history for X…" instead of a fabricated 0
+  (gap policy is unchanged — never fabricate, see `DECISIONS.md` ADR-06).
+- **Single-instance claim.** `processBatch` claims via `findMany` +
+  separate `IN_PROGRESS` write — not atomic. Safe at single-Droplet
+  scale; the atomic-claim upgrade path is documented in `TODO.md` and
+  required before any horizontal scaling. See `DECISIONS.md` ADR-10.
+- **Split-aware position recompute.** Split ingestion fires an
+  event-emitter event consumed by `portfolio/SplitIngestionListener`,
+  which recomputes affected open positions' denormalized columns.
+  Dependency direction is `portfolio → historical-data` (correct).
+  See `DECISIONS.md` ADR-14.

@@ -1,0 +1,384 @@
+# Architecture Decision Records
+
+Short, indexed log of non-obvious, hard-to-reverse technical decisions taken
+in this project. Each entry captures **what was chosen, why, and what was
+rejected** so a future maintainer (or AI session) can find the reasoning in
+one hop instead of re-reading hundreds of lines of design narrative.
+
+**Format per entry:** Status · Context · Decision · Consequences · Alternatives rejected.
+**Status values:** *Accepted* (current), *Superseded by ADR-N* (no longer in
+force, kept for history).
+
+Entries are roughly chronological. When a decision is reversed, do **not**
+delete the old entry — mark it `Superseded by ADR-N` and add the new ADR.
+
+---
+
+## ADR-01 — Windowed-return baseline is prior-day close, never the window's first day
+
+- **Status:** Accepted (2026-05-19, Phase 6 sub-commit 1).
+- **Context:** `ytdReturn` (and any future period return: 14-day, MTD, daily)
+  needs an opening NAV to anchor the XIRR series. First attempt used a
+  `≥ 2 Jan` cutoff to avoid double-counting 1-Jan flows — a "dirty workaround".
+- **Decision:** The baseline NAV for any window `[D, now]` is the close of
+  day `D − 1`, not a snapshot of day `D` with adjustments. A `getNavOnDate(D)`
+  sweep already folds every event with `day ≤ D`, so using day `D` itself
+  double-counts that day's flows.
+- **Consequences:** No special-case logic at window boundaries; the invariant
+  binds every future period return uniformly. Documented in `CLAUDE.md`
+  (`ytdReturn` bullet) and `HISTORICAL_DATA_DESIGN.md` §6.4.
+- **Rejected:** `≥ 2 Jan` cutoff (band-aid that does not generalise to other
+  windows).
+
+## ADR-02 — De-annualised XIRR (Method A) for non-annualised period returns
+
+- **Status:** Accepted (2026-05-19, Phase 6 sub-commits 2+3).
+- **Context:** `ytdReturn` and `pnlSinceInceptionReturn` are
+  **non-annualised** (the actual fraction earned over the window), but the
+  underlying solver (`calculateXirr`) returns an **annualised** rate. Two
+  approaches: (A) solve standard XIRR, then `(1 + r)^(days/365) − 1`; (B)
+  Modified Dietz weighting.
+- **Decision:** Method A. Both produce the same number at full-year windows;
+  Method A captures intra-period compounding more accurately for short
+  windows and reuses the existing solver verbatim.
+- **Consequences:** Late flows are non-dilutive natively (XIRR's exponential
+  discounting handles it — no Modified-Dietz weighting needed). Same
+  fallbacks as `xirr` apply (gap → "0", total loss → −100).
+- **Rejected:** Modified Dietz (Method B) — implemented transiently then
+  replaced per user preference. Would have required a parallel weighting
+  pipeline.
+
+## ADR-03 — `totalPnl` is NAV-identity, not per-event accumulation
+
+- **Status:** Accepted (2026-05-20, Phase 6 sub-commit 4). Replaces ADR-03-old
+  (the per-event form, never numbered).
+- **Context:** Original `totalPnl = Σ position.totalPnl × FX_today + Σ
+  (PROFIT − COST) × FX_today` was structurally incomplete in multi-currency
+  portfolios. Worked case: holding a negative USD balance against an HKD
+  base while USD/HKD drifts — a real economic FX P&L is reflected in NAV
+  but invisible to per-event accumulation.
+- **Decision:** `totalPnl = live NAV − Σ lifetime DEPOSIT/WITHDRAWAL at each
+  flow's own-date FX`. Same NAV-identity shape `ytdPnl` already uses, just
+  over the lifetime window. PROFIT/COST need no explicit term — the
+  cash-effect write-hooks already move them into Balance → NAV.
+- **Consequences:** Single-currency portfolios are unchanged
+  (formulas agree). Multi-currency portfolios now correctly include FX
+  revaluation P&L. `totalPnl ≡ ytdPnl` **when every lifetime flow falls
+  inside the YTD window** (consistency identity, pinned by tests). The
+  identity catches future regressions that would re-introduce per-event
+  drift on either side.
+- **Rejected:** Keeping the per-event form (loses real economic P&L in
+  multi-currency).
+
+## ADR-04 — External flows valued at date-FX, never today's FX
+
+- **Status:** Accepted (2026-05-19, Phase 6 sub-commits 2+3).
+- **Context:** `ytdPnl` originally valued YTD external flows at today's FX
+  while opening NAV used date-FX. The mismatch stripped real FX P&L on
+  deposited capital out of `ytdPnl` and contradicted the date-FX opening
+  NAV — visible as a ~30K residual gap.
+- **Decision:** Every external flow (DEPOSIT/WITHDRAWAL) is converted to
+  base currency at the **historical FX rate on its own date**, sourced from
+  `fx_rate_history` via the shared `convertToBaseUsdPivot` helper (the same
+  resolver the daily sweep uses). Single source of truth.
+- **Consequences:** Per-scope FX gap independence: a missing 2018 EUR rate
+  gaps only inception, not YTD. New method `externalFlowsInBaseAtDateFx`
+  used by both YTD and lifetime callers.
+- **Rejected:** Today's FX (silently dropped real economic P&L); per-window
+  separate resolvers (would have drifted out of sync).
+
+## ADR-05 — FX backfill is preemptive over `SUPPORTED_CURRENCIES \ {USD}`
+
+- **Status:** Accepted (2026-05-22, Phase 6 sub-commit 5b').
+- **Context:** First attempt was demand-driven: `FxBackfiller.discoverKeys`
+  ran 5 `DISTINCT` scans across Position / Balance / Cashflow / FXConversion
+  / RecurringCashflow to find currencies actually in use. Worked for
+  established users but left a UX hole: "first cashflow in a never-used
+  currency waits up to 6 h before the dashboard un-gaps", and required
+  prime-on-create hooks on every cashflow / FX-conversion path to close it.
+- **Decision:** Return the full `SUPPORTED_CURRENCIES \ {USD}` set
+  unconditionally. Storage cost is trivial (~200 KB compressed per deploy
+  for all 7 non-USD currencies × 25 yr); provider load is 7 Frankfurter
+  calls (no API key, no rate limit, all 8 supported currencies are
+  ECB-published).
+- **Consequences:** A brand-new portfolio gets full FX history populated
+  after the first `BackfillService` tick. No cashflow-introduced "new
+  currency" gap ever exists. Only STOCK tickers and crypto-ids are
+  genuinely new-symbol-introducing entities that need per-create priming.
+  `SUPPORTED_CURRENCIES` additions must be Frankfurter-supported
+  (ECB-published) — else the rate-limited Alpha Vantage fallback fires
+  for every history fetch.
+- **Rejected:** Demand-driven priming (required hooks on every
+  cashflow/FX-conversion path; brittle).
+
+## ADR-06 — Gap-never-fabricate-0 policy for missing facts
+
+- **Status:** Accepted (2026-05-18, Phase 5 / `HISTORICAL_DATA_DESIGN.md` §6.3).
+- **Context:** When a held position has no price/FX yet (backfill still
+  catching up), or when a past contribution cannot be converted to base
+  currency for lack of historical FX, the daily NAV/pnl cannot be
+  computed honestly.
+- **Decision:** Such days are **omitted** from the history response
+  (a "gap") rather than reported as 0. Live point metrics that depend on
+  unfillable past data fall back to "0" only when documented (e.g.
+  `ytdReturn`'s opening-NAV gap) — never silently. A fabricated number
+  must never be shown.
+- **Consequences:** Front-end renders gaps as discontinuities or empty
+  data; the `pending: [...]` field tells users "building price history
+  for X…". Self-corrects via the fact-version once backfill fills the
+  gap (Redis cache key embeds backfill watermarks).
+- **Rejected:** Reporting 0 for unknown values (misleads users into
+  thinking the portfolio was flat); interpolation (invents data).
+
+## ADR-07 — Cashflow P&L semantics: PROFIT/COST included, DEPOSIT/WITHDRAWAL excluded
+
+- **Status:** Accepted (2026-05-20, codified in Phase 6 sub-commit 4 docs).
+- **Context:** Four cashflow types exist (DEPOSIT, WITHDRAWAL, COST,
+  PROFIT). The earlier per-event `totalPnl` formula treated them
+  inconsistently across scopes.
+- **Decision:** `DEPOSIT` / `WITHDRAWAL` are **external capital** (investor
+  money in/out) — they change NAV but are **excluded from P&L** (they are
+  the contribution baseline). `PROFIT` / `COST` are **realised P&L events**
+  — they move NAV and are **included in P&L** (not netted out). This
+  is consistent across `totalPnl`, `ytdPnl`, the historical `pnl` curve,
+  and the live `xirr` series.
+- **Consequences:** PROFIT/COST are absorbed into NAV via the cash-effect
+  write-hooks; the P&L formulas don't need an explicit PROFIT/COST term.
+  The split is exactly why PROFIT/COST is a distinct cashflow type from
+  DEPOSIT/WITHDRAWAL.
+
+## ADR-08 — Decimal end-to-end, no IEEE-754 floats
+
+- **Status:** Accepted (early in project history; cross-cutting convention #9).
+- **Context:** Financial calculations on `number` lose precision (0.1 + 0.2
+  ≠ 0.3). Every monetary or quantity field must survive arithmetic
+  without rounding drift.
+- **Decision:** Postgres columns are `numeric(65,30)`; wire format is JSON
+  **string**; backend operates on Prisma `Decimal`; frontend operates on
+  `decimal.js` `Decimal` (precision 50, ROUND_HALF_UP). Parse-on-ingress at
+  the TanStack Query boundary; serialise-on-egress via `.toFixed()`.
+  Backend DTOs validate via `@IsDecimalString()`. Form inputs use
+  `<DecimalInput>` (type="text", inputMode="decimal"), never
+  `<Input type="number">`. `.toNumber()` only at Recharts boundaries.
+- **Consequences:** No silent rounding drift anywhere. Slightly more
+  verbose at the form layer.
+
+## ADR-09 — Soft-delete only for user-initiated removes
+
+- **Status:** Accepted (early in project history; cross-cutting convention #12).
+- **Context:** Audit needs and "restore deleted record" affordances require
+  rows survive deletion.
+- **Decision:** Every user-facing delete sets `deletedAt = NOW()` instead
+  of issuing `DELETE`. Cascading deletes (e.g. Position → Transactions)
+  follow the same rule and **must be implemented in app code** — Prisma's
+  `onDelete: Cascade` does not fire on soft-delete. Every read filters
+  `deletedAt: null` **explicitly** (no Prisma middleware magic — the filter
+  must be greppable so AI edits stay correct).
+- **Consequences:** Write hooks still run on soft-delete (Balance reversal,
+  denormalized-column recompute). Hard `DELETE` is reserved for schema
+  migrations, test fixtures, and internal cleanup — anything not initiated
+  by an authenticated user.
+
+## ADR-10 — Single-instance backfill claim, atomic-claim deferred
+
+- **Status:** Accepted (2026-05-18, Phase 2 sub-commit 1).
+- **Context:** `BackfillService.processBatch` claims via `findMany` then a
+  separate `IN_PROGRESS` write — not atomic. Two app instances could
+  double-process a key.
+- **Decision:** Accept the race at current scale. The deploy is a single
+  Droplet (DEPLOY.md), same-instance overlap is blocked by `isProcessing`,
+  and all fact writes are idempotent upserts — worst case is wasted
+  provider calls, never corruption. The atomic `UPDATE ... WHERE
+  status=PENDING RETURNING` upgrade path is documented and deferred to
+  the moment we run >1 API instance.
+- **Consequences:** Cannot scale horizontally without the atomic-claim
+  refactor. TODO.md tracks the upgrade path.
+- **Rejected:** Implementing atomic claim now (premature for
+  single-instance scale).
+
+## ADR-11 — Best-effort sync warm-up on position-create, never hard-fail
+
+- **Status:** Accepted (2026-05-22, Phase 6 sub-commit 5c).
+- **Context:** A new ticker / crypto-id introduces a key whose history
+  takes up to one 6-hour `BackfillService` tick to fetch (and *days* for
+  STOCK during US market hours behind the off-hours gate). The dashboard
+  would render "building history" for hours after a perfectly normal
+  position create.
+- **Decision:** Three-part design (§6.6 of `HISTORICAL_DATA_DESIGN.md`):
+  (1) `BackfillService.primeKey` enqueues + dispatches the fetch
+  immediately, bypassing the off-hours gate; (2) `GET /portfolio/nav/history`
+  returns `pending: [...]` so the UI can show "building history for X…";
+  (3) the create path passes `{ syncTimeoutMs: 3000 }` to await the
+  dispatch for up to 3 s — wins render the curve immediately, losses fall
+  back silently to the async-in-background path. **Never extends caller
+  latency past the budget; never surfaces provider errors on the write
+  path; position is already persisted before priming runs.**
+- **Consequences:** Healthy provider → instant curve. Degraded provider →
+  brief "building history" badge instead of multi-hour wait. The write
+  path remains hard-fail-free regardless of provider state.
+- **Rejected:** Synchronous hard-fetch on create (provider outage would
+  block position-create); pure async only (multi-hour first-curve UX).
+
+## ADR-12 — TimescaleDB extension on the existing Postgres vs a separate TSDB
+
+- **Status:** Accepted (2026-05-17, Phase 0 of historical-data work).
+- **Context:** Time-series price/FX history needs partitioning, fast range
+  scans, and (eventually) continuous aggregates. Options: TimescaleDB
+  extension on the existing Postgres; a dedicated TSDB (InfluxDB /
+  QuestDB / ClickHouse); plain Postgres partitioning.
+- **Decision:** TimescaleDB on the existing Postgres. Hypertables and
+  continuous aggregates handle partitioning and rollups natively; no new
+  operational store; same connection pool / migration tooling.
+- **Consequences:** Docker image becomes `timescale/timescaledb` (already
+  set in `docker-compose.yml`). Local dev DB **must also** be a Timescale
+  image — bare `postgres` fails `migrate dev`'s shadow-DB replay of the
+  hypertable migration. See ADR-16 for the Prisma↔hypertable index caveat.
+- **Rejected:** Separate TSDB (operational overhead, dual-write
+  consistency); plain Postgres partitioning (manual, no continuous
+  aggregates).
+
+## ADR-13a — Single-pass NAV sweep over a merged event timeline
+
+- **Status:** Accepted (2026-05-18, Phase 5).
+- **Context:** The equity curve (`GET /portfolio/nav/history`) and the
+  prior-year-end opening NAV used by `ytdReturn` both need the portfolio's
+  NAV on a chosen date. Two read paths could each have their own
+  implementation, but that risks drift between "today's NAV" and "NAV at
+  day D" producing inconsistent numbers across endpoints.
+- **Decision:** A single pure function (`calculators/nav-sweep.ts`) walks
+  every transaction / cashflow / FX-conversion / split for the portfolio
+  in chronological order, applying each event's NAV effect in turn. The
+  daily-curve caller emits a point per day; the `getNavOnDate(D)` caller
+  stops at day `D`. Same code, same event ordering, same gap rules — by
+  construction the two read paths cannot disagree.
+- **Consequences:** All windowed-return baselines (ADR-01), date-FX flow
+  valuation (ADR-04), gap-never-fabricate-0 (ADR-06), and the
+  PROFIT/COST P&L semantics (ADR-07) live in one calculator, not
+  duplicated across endpoints. Adding a future window (MTD, 14-day,
+  daily delta P&L) is a new caller, not new sweep logic.
+- **Rejected:** Per-endpoint NAV computations (drift risk); materialising
+  a daily NAV snapshot table (extra write path; cache invalidation is
+  harder than per-request recomputation at current scale).
+
+## ADR-13b — Redis cache key embeds mutation + per-key fact watermarks
+
+- **Status:** Accepted (2026-05-18, Phase 5).
+- **Context:** The NAV sweep is the most expensive read path in the app
+  (full event timeline per request). Caching it in Redis is necessary at
+  the 100-concurrent-user target. But the result depends on **both** the
+  portfolio's mutations (a new transaction must invalidate) **and** the
+  fact tables (a backfill completing for a held ticker must invalidate
+  so the previously-gapped day re-renders correctly).
+- **Decision:** Cache keys (`navhist:…` / `navday:…`) embed two version
+  components: (1) the portfolio's most recent `updatedAt` across all
+  mutating tables (`Transaction`, `Cashflow`, `FXConversion`, `Position`
+  — `@updatedAt` columns ensure precision); (2) a fact watermark
+  composed from `backfill_state` rows for every key the portfolio
+  depends on (positions' canonicalSymbol/ticker, crypto-ids, FX
+  currencies). When either component shifts, the key changes, so the
+  next read recomputes — no explicit invalidation API needed.
+- **Consequences:** §6.3 gap policy is **self-correcting**: a day that
+  rendered as a gap (because price/FX was missing) automatically
+  re-renders correctly once the backfill watermark advances. No "remember
+  what was gapped" state to maintain. Cache hits skip the Postgres
+  portfolio read entirely; cache misses pay one sweep. Trade-off: on a
+  hot write path the cache turns over fast — acceptable, the sweep is
+  fast enough at current scale. The latent gap that `factVersion` does
+  not yet include the portfolio's base currency is documented in TODO.md.
+- **Rejected:** Write-time invalidation via pub-sub (cache stays in sync
+  with one source of truth — `updatedAt` + `backfill_state` — instead of
+  fanning invalidation events to every cache shard).
+
+## ADR-13 — Yahoo `chart` API for stock history (bars + splits + tz in one call)
+
+- **Status:** Accepted (2026-05-18, Phase 2 sub-commit 2).
+- **Context:** Stock-history backfill needs daily closes, corporate-action
+  splits, and exchange-local dates. Multiple providers and endpoints could
+  supply these separately.
+- **Decision:** `YahooProvider.getDailyHistory` uses a single
+  `v8/finance/chart?interval=1d&events=split` call that returns bars,
+  splits, and `meta.gmtoffset` (exchange tz) in one response. Reuses the
+  same Yahoo concurrency limiter as the live refresh.
+- **Consequences:** One provider, one round trip per ticker per backfill
+  run. Exchange-local dates via `gmtoffset` (no separate tz lookup).
+  Yahoo is keyless — no rate-limit budget to manage.
+- **Rejected:** Splitting bars / splits / tz across separate provider
+  calls (3× round trips, harder to keep aligned).
+
+## ADR-14 — `@nestjs/event-emitter` decoupling for split→position recompute
+
+- **Status:** Accepted (2026-05-18, Phase 4).
+- **Context:** After ingesting a corporate-action split,
+  `StockBackfiller` had to trigger `PortfolioService.recomputePositionDenormalized`
+  on every affected position. A direct call would force
+  `historical-data` to import `portfolio` — the lower-level data layer
+  reaching up into a higher-level domain module, the wrong direction.
+- **Decision:** `historical-data` emits `historical.split.ingested` via
+  `@nestjs/event-emitter`. A new `portfolio/SplitIngestionListener`
+  consumes via `@OnEvent`. Event contract lives in
+  `historical-data/events.ts`; the listener imports the contract, not the
+  reverse.
+- **Consequences:** No `historical-data → portfolio` import — the
+  module graph stays acyclic. `EventEmitterModule.forRoot()` is now in
+  `AppModule`. Listeners must wrap their bodies in try/catch — the
+  emitter does not await async `@OnEvent` handlers, so an unguarded
+  rejection becomes unhandled. Listener tests pin this.
+- **Rejected:** Direct service call (wrong dependency direction);
+  injected callback pattern (more boilerplate than events).
+
+## ADR-15 — Provider values carried as decimal strings end-to-end
+
+- **Status:** Accepted (2026-05-18, Phase 2 sub-commit 2).
+- **Context:** Upstream price/FX providers return values as JSON numbers
+  or strings. Naive ingest would bind them as JS `number` → lose
+  precision → break the decimal contract (ADR-08).
+- **Decision:** Every provider's price / rate / split-ratio is normalised
+  to a **plain decimal string** at the provider boundary (string
+  providers pass through verbatim; number providers normalise via
+  `Prisma.Decimal.toFixed()`; split ratios via exact `Decimal.div`).
+  Raw-SQL upserts cast the bound string `::numeric` (Postgres will not
+  implicitly coerce `text → numeric` in `INSERT` context).
+- **Consequences:** Zero IEEE-754 in the provider → DB pipeline. The
+  cast is **required** — a missing `::numeric` would either fail the
+  insert or silently store text. Documented in `MARKET_DATA.md`.
+
+## ADR-16 — Prisma must declare hypertable date indexes to prevent drift-drop
+
+- **Status:** Accepted (2026-05-18, Phase 5).
+- **Context:** TimescaleDB's `create_hypertable()` auto-creates a `(date
+  DESC)` index on each time-series table. Prisma's introspection does not
+  see this index — so `prisma migrate dev` generates a `DROP INDEX` for
+  every hypertable on the next schema change, and production
+  `migrate deploy` would drop the index Timescale relies on for
+  range scans.
+- **Decision:** The three `*_history` Prisma models declare
+  `@@index([date(sort: Desc)])` explicitly, matching the index Timescale
+  creates. This stops the drift-drop.
+- **Consequences:** Do **not** remove this `@@index` declaration. Local
+  dev DB must be a `timescale/timescaledb` image (e.g. `2.17.2-pg17`) —
+  bare `postgres` fails `migrate dev`'s shadow replay of the hypertable
+  migration. See ADR-12 for the broader TimescaleDB rationale.
+- **Rejected:** Hand-written migration patching after each `migrate dev`
+  (brittle, easy to forget).
+
+## ADR-17 — Production-build determinism: drop `tsbuildinfo`, fix `dist/main.js` path
+
+- **Status:** Accepted (2026-05-12; codified in DEPLOY.md).
+- **Context:** Docker image builds were intermittently shipping with a
+  stale or missing `dist/main.js`, causing the container to crash on boot
+  with `Cannot find module dist/main`. Two root causes interacted:
+  (1) a developer's local incremental `tsbuildinfo` poisoned the image
+  build (Docker layer cached the stale entry); (2) `nest build` /
+  `nest start --watch` `deleteOutDir`'s `dist/` first, so any retained
+  `tsbuildinfo` made `tsc` emit nothing afterwards.
+- **Decision:** (a) `*.tsbuildinfo` is in `.dockerignore` so the image
+  build always starts with a clean incremental cache; (b) backend
+  `tsconfig.json` **drops `incremental`** entirely so `tsc` always
+  re-emits; (c) build output is deterministically `dist/main.js` via
+  `tsconfig.build.json` `rootDir` / `include`; (d) `start:prod`, the
+  entrypoint, and that config are kept in agreement.
+- **Consequences:** Slightly slower incremental dev builds (no
+  `tsbuildinfo` reuse — acceptable, full build is ~5 s). The image build
+  is now reproducible regardless of host state.
+- **Rejected:** Relying on developer hygiene to clean `tsbuildinfo`
+  (failed in practice).
