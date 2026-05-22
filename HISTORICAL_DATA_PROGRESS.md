@@ -36,13 +36,16 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 
 ## Current Status
 
-- **Phase in progress:** Phase 7 (Phases 0–6 committed; Phase 7 staged —
-  awaiting review).
-- **Next action:** PAUSE — Phase 7 staged. Single root commit (no
-  submodule changes). Awaiting `/code-review` and explicit commit
-  approval. After commit, the historical-data feature work is complete;
-  remaining follow-ups (per-user timezone P1, backfill hardening P3 list,
-  SPY-YTD card) stay in TODO.md as independent work items.
+- **Phase in progress:** ✅ **Feature COMPLETE** — Phases 0–7 all
+  committed. Backend on `9b3369c` (sub-commit 5c); root on `b14241f`
+  (Phase 7 docs). Final test count: backend **403** / 27 suites, lint 0,
+  prettier, build all green.
+- **Next action:** Nothing required for this feature. Push when ready
+  (10 unpushed root commits, 9 backend, 0 web — web's last commit
+  `8d10c9f` was already pushed during sub-commit 2+3 / Phase 6).
+  Remaining follow-ups in `TODO.md` (per-user timezone P1, backfill-
+  hardening P3 list, SPY-YTD card) are independent work items, NOT
+  blockers on closing this feature.
 - **Sub-commit history:**
   - Sub-commit 1 `4add191` + root `52aeae0` — true calendar-YTD `ytdReturn`
     (opening NAV @ prior-year 31 Dec close, windowed-return baseline
