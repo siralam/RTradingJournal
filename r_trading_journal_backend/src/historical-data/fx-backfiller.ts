@@ -16,6 +16,7 @@ import {
   DailyFxPoint,
 } from './providers/frankfurter.provider';
 import { AlphaVantageProvider } from './providers/alpha-vantage.provider';
+import { SUPPORTED_CURRENCIES } from '../portfolio/constants';
 
 @Injectable()
 export class FxBackfiller implements AssetBackfiller {
@@ -28,45 +29,33 @@ export class FxBackfiller implements AssetBackfiller {
     private readonly alphaVantage: AlphaVantageProvider,
   ) {}
 
-  async discoverKeys(): Promise<string[]> {
-    const [portfolios, balances, positions, cashflows, fx] = await Promise.all([
-      this.prisma.portfolio.findMany({
-        distinct: ['currency'],
-        select: { currency: true },
-      }),
-      this.prisma.balance.findMany({
-        distinct: ['currency'],
-        select: { currency: true },
-      }),
-      this.prisma.position.findMany({
-        where: { deletedAt: null },
-        distinct: ['currency'],
-        select: { currency: true },
-      }),
-      this.prisma.cashflow.findMany({
-        where: { deletedAt: null },
-        distinct: ['currency'],
-        select: { currency: true },
-      }),
-      this.prisma.fXConversion.findMany({
-        where: { deletedAt: null },
-        distinct: ['fromCurrency', 'toCurrency'],
-        select: { fromCurrency: true, toCurrency: true },
-      }),
-    ]);
-
-    const set = new Set<string>();
-    for (const r of portfolios) set.add(r.currency.toUpperCase());
-    for (const r of balances) set.add(r.currency.toUpperCase());
-    for (const r of positions) set.add(r.currency.toUpperCase());
-    for (const r of cashflows) set.add(r.currency.toUpperCase());
-    for (const r of fx) {
-      set.add(r.fromCurrency.toUpperCase());
-      set.add(r.toCurrency.toUpperCase());
-    }
-    // USD is the pivot — implicitly 1, never stored or fetched.
-    set.delete('USD');
-    return [...set];
+  /**
+   * Preemptive FX coverage (decision 2026-05-22): return the full
+   * `SUPPORTED_CURRENCIES` set (minus USD, which is the pivot — implicitly
+   * 1, never stored or fetched) regardless of whether any portfolio
+   * currently holds a position/balance/cashflow/FX-conversion in that
+   * currency.
+   *
+   * Rationale: an earlier demand-driven design queried distinct currencies
+   * across the live tables. That worked for established users but left a
+   * "first cashflow in a never-used currency waits up to 6h before the
+   * dashboard un-gaps" UX hole — and required prime-on-create hooks on
+   * every cashflow / FX-conversion path to close it. Because the
+   * `SUPPORTED_CURRENCIES` list is small (8 majors, all ECB-published →
+   * all Frankfurter-supported, no rate-limited Alpha Vantage fallback
+   * needed), preemptively keeping every non-USD pair populated is cheaper
+   * than maintaining demand-driven priming everywhere. Storage cost is
+   * trivial (~30 KB per currency per 25 yr in TimescaleDB-compressed
+   * hypertable; ~200 KB total).
+   *
+   * Consequence: a brand-new portfolio gets the full FX history populated
+   * after the first BackfillService tick (one-time bounded fetch). No
+   * cashflow-introduced "new currency" gap ever exists.
+   */
+  discoverKeys(): Promise<string[]> {
+    // SUPPORTED_CURRENCIES is already canonical uppercase (const tuple); no
+    // further normalisation needed.
+    return Promise.resolve(SUPPORTED_CURRENCIES.filter((c) => c !== 'USD'));
   }
 
   async backfillKey(

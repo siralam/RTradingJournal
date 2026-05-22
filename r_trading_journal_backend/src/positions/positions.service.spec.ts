@@ -550,7 +550,12 @@ describe('PositionsService', () => {
       expect(mockBackfillService.primeKey).toHaveBeenCalledWith('STOCK', 'GE');
     });
 
-    it('STOCK position with non-USD currency also primes (FX, currency)', async () => {
+    it('STOCK position with non-USD currency primes ONLY the stock key (FX is preemptive)', async () => {
+      // Preemptive FX coverage (decision 2026-05-22): the FX backfiller's
+      // `discoverKeys` returns every SUPPORTED_CURRENCIES non-USD entry
+      // unconditionally, so HKD's FX history is already populated by the
+      // regular tick — no demand-driven FX prime needed on
+      // position-create.
       mockStockRefresh.primeCacheIfMissing.mockResolvedValue(
         'CACHED' as PrimeCacheOutcome,
       );
@@ -564,7 +569,12 @@ describe('PositionsService', () => {
         'STOCK',
         '2828',
       );
-      expect(mockBackfillService.primeKey).toHaveBeenCalledWith('FX', 'HKD');
+      expect(mockBackfillService.primeKey).not.toHaveBeenCalledWith(
+        'FX',
+        'HKD',
+      );
+      // Exactly one prime call (the STOCK one).
+      expect(mockBackfillService.primeKey).toHaveBeenCalledTimes(1);
     });
 
     it('CRYPTO position primes (CRYPTO, cryptoAssetId) — never STOCK', async () => {

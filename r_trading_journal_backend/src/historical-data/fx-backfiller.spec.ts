@@ -43,19 +43,35 @@ describe('FxBackfiller', () => {
   });
 
   describe('discoverKeys', () => {
-    it('dedupes, uppercases, and excludes the USD pivot', async () => {
-      mockPrisma.portfolio.findMany.mockResolvedValue([{ currency: 'usd' }]);
-      mockPrisma.balance.findMany.mockResolvedValue([{ currency: 'EUR' }]);
-      mockPrisma.position.findMany.mockResolvedValue([{ currency: 'eur' }]);
-      mockPrisma.cashflow.findMany.mockResolvedValue([{ currency: 'GBP' }]);
-      mockPrisma.fXConversion.findMany.mockResolvedValue([
-        { fromCurrency: 'USD', toCurrency: 'jpy' },
-      ]);
-
+    it('returns the full SUPPORTED_CURRENCIES set (preemptive) minus USD', async () => {
+      // Preemptive FX coverage (decision 2026-05-22): discoverKeys is no
+      // longer demand-driven against the live tables. Every non-USD
+      // currency in `SUPPORTED_CURRENCIES` is returned every tick so the
+      // backfill orchestrator keeps them all populated regardless of
+      // whether any portfolio currently holds that currency. Removes the
+      // "first cashflow in a new currency waits 6h" UX hole entirely.
       const keys = await service.discoverKeys();
 
-      expect(keys.sort()).toEqual(['EUR', 'GBP', 'JPY']);
+      expect(keys.sort()).toEqual([
+        'AUD',
+        'CAD',
+        'CHF',
+        'EUR',
+        'GBP',
+        'HKD',
+        'JPY',
+      ]);
       expect(keys).not.toContain('USD');
+    });
+
+    it('does not query the live tables (no portfolio/balance/position/cashflow/fx scan)', async () => {
+      await service.discoverKeys();
+
+      expect(mockPrisma.portfolio.findMany).not.toHaveBeenCalled();
+      expect(mockPrisma.balance.findMany).not.toHaveBeenCalled();
+      expect(mockPrisma.position.findMany).not.toHaveBeenCalled();
+      expect(mockPrisma.cashflow.findMany).not.toHaveBeenCalled();
+      expect(mockPrisma.fXConversion.findMany).not.toHaveBeenCalled();
     });
   });
 

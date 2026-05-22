@@ -2,6 +2,14 @@
 // in `src/components/ui/currency-select.tsx`. On portfolio creation, one
 // zero-amount Balance row is eagerly inserted per currency so write hooks
 // never need a getOrCreate in the hot path.
+//
+// IMPORTANT: This list is also the **preemptive FX backfill set** —
+// `FxBackfiller.discoverKeys` returns every non-USD entry unconditionally,
+// so any currency added here is auto-backfilled by the regular tick on the
+// next deploy. New entries MUST be Frankfurter-supported (ECB-published),
+// else the rate-limited Alpha Vantage fallback fires for every history
+// fetch and the deploy-tick gets throttled. Today every entry is
+// ECB-covered, so Alpha Vantage is dormant — keep it that way.
 export const SUPPORTED_CURRENCIES = [
   'AUD',
   'CAD',

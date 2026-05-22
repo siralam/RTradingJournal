@@ -222,44 +222,29 @@ export class PositionsService {
   }
 
   private async primeBackfillForPosition(position: Position): Promise<void> {
-    const primes: Promise<unknown>[] = [];
+    // FX is intentionally NOT primed here: `FxBackfiller.discoverKeys`
+    // returns the full SUPPORTED_CURRENCIES set unconditionally, so every
+    // non-USD currency's FX history is populated by the regular tick from
+    // first deploy — no demand-driven catch-up needed. Only stock tickers
+    // and crypto-ids are genuinely new-symbol-introducing entities that
+    // require priming.
+    //
+    // Edge case acknowledged: a non-USD STOCK position created in the
+    // ~30 s window between app boot and the first `BackfillService` tick
+    // (FIRST_RUN_DELAY_MS) would see its FX `backfill_state` row not yet
+    // enqueued. The sweep correctly gaps that day until the FX row lands,
+    // and the §6.6-part-2 `pending` field surfaces the in-flight backfill,
+    // so the worst-case UX is "building history" for <1 minute — accepted.
+    // Do NOT reintroduce a defensive FX prime here on that grounds.
     if (position.assetType === 'CRYPTO' && position.cryptoAssetId) {
-      // CRYPTO positions are USD-denominated by convention (the price
-      // provider returns priceUsd; `Position.currency` is conventionally
-      // USD). No FX prime needed for the CRYPTO branch.
-      primes.push(
-        this.backfillService.primeKey('CRYPTO', position.cryptoAssetId),
-      );
+      await this.backfillService.primeKey('CRYPTO', position.cryptoAssetId);
     } else if (position.assetType === 'STOCK') {
       // Stock backfill key = canonicalSymbol ?? ticker (same key the sweep,
       // the fact-version, and the §6.6 part-2 pending list all use).
-      primes.push(
-        this.backfillService.primeKey(
-          'STOCK',
-          position.canonicalSymbol ?? position.ticker,
-        ),
+      await this.backfillService.primeKey(
+        'STOCK',
+        position.canonicalSymbol ?? position.ticker,
       );
-    }
-    // FX history: only meaningful for non-USD position currencies (USD is
-    // the pivot). Same skip rule the sweep / `discoverKeys` use.
-    if (position.currency !== 'USD') {
-      primes.push(this.backfillService.primeKey('FX', position.currency));
-    }
-    // Independent branches: a STOCK-side reject must NOT block the FX
-    // prime for a non-USD-listed stock. The outer caller's `.catch`
-    // already swallows aggregated failures into a log; allSettled here
-    // just ensures both prime attempts actually run.
-    const results = await Promise.allSettled(primes);
-    const failures = results.filter(
-      (r): r is PromiseRejectedResult => r.status === 'rejected',
-    );
-    if (failures.length > 0) {
-      // Surface the first failure as the throw the outer .catch logs;
-      // the others would have been independently logged inside
-      // BackfillService.dispatchPrime if they reached that path.
-      throw failures[0].reason instanceof Error
-        ? failures[0].reason
-        : new Error(String(failures[0].reason));
     }
   }
 
