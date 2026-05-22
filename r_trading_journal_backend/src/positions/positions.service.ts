@@ -19,7 +19,10 @@ import { CryptoRefreshService } from '../market-data/crypto-refresh.service';
 import { InvalidStockSymbolError } from '../market-data/errors/invalid-stock-symbol.error';
 import { PortfolioService } from '../portfolio/portfolio.service';
 import { archiveTransactionsForPosition } from '../portfolio/write-hooks';
-import { BackfillService } from '../historical-data/backfill.service';
+import {
+  BackfillService,
+  PRIME_SYNC_TIMEOUT_MS,
+} from '../historical-data/backfill.service';
 
 @Injectable()
 export class PositionsService {
@@ -194,13 +197,15 @@ export class PositionsService {
       );
     }
 
-    // Prime historical backfill (design §6.6 part 1) so the dashboard does
-    // not show "0" / blank for up to 6 h (regular tick interval) — or days,
-    // for STOCK during US market hours behind the off-hours gate. The
+    // Prime historical backfill (design §6.6 parts 1 + 3) so the dashboard
+    // does not show "0" / blank for up to 6 h (regular tick interval) — or
+    // days, for STOCK during US market hours behind the off-hours gate. The
     // enqueue write inside `primeKey` is awaited so the next
     // `GET /portfolio/nav/history` call observes the new key in
-    // `pending: [...]` (§6.6 part 2); the provider fetch is fire-and-forget.
-    // Idempotent for already-tracked keys.
+    // `pending: [...]` (§6.6 part 2); the provider fetch is best-effort
+    // synchronous (waited for up to `PRIME_SYNC_TIMEOUT_MS` so a healthy
+    // provider populates the curve immediately) and falls back to
+    // fire-and-forget on timeout. Idempotent for already-tracked keys.
     //
     // **Never fail the create on prime errors** (§6.6 invariant: the write
     // path must not hard-depend on a provider — and by extension, must not
@@ -236,14 +241,20 @@ export class PositionsService {
     // and the §6.6-part-2 `pending` field surfaces the in-flight backfill,
     // so the worst-case UX is "building history" for <1 minute — accepted.
     // Do NOT reintroduce a defensive FX prime here on that grounds.
+    const warmupOptions = { syncTimeoutMs: PRIME_SYNC_TIMEOUT_MS };
     if (position.assetType === 'CRYPTO' && position.cryptoAssetId) {
-      await this.backfillService.primeKey('CRYPTO', position.cryptoAssetId);
+      await this.backfillService.primeKey(
+        'CRYPTO',
+        position.cryptoAssetId,
+        warmupOptions,
+      );
     } else if (position.assetType === 'STOCK') {
       // Stock backfill key = canonicalSymbol ?? ticker (same key the sweep,
       // the fact-version, and the §6.6 part-2 pending list all use).
       await this.backfillService.primeKey(
         'STOCK',
         position.canonicalSymbol ?? position.ticker,
+        warmupOptions,
       );
     }
   }

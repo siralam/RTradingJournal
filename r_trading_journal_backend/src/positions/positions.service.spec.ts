@@ -147,7 +147,10 @@ describe('PositionsService', () => {
       id: 'mapping-btc',
     });
 
-    mockBackfillService.primeKey.mockResolvedValue({ enqueued: true });
+    mockBackfillService.primeKey.mockResolvedValue({
+      enqueued: true,
+      warmedSync: false,
+    });
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -525,11 +528,13 @@ describe('PositionsService', () => {
       expect(mockBackfillService.primeKey).toHaveBeenCalledWith(
         'STOCK',
         'AAPL',
+        { syncTimeoutMs: expect.any(Number) as number },
       );
       // USD position currency → no FX prime (USD is the pivot).
       expect(mockBackfillService.primeKey).not.toHaveBeenCalledWith(
         'FX',
         'USD',
+        expect.anything(),
       );
     });
 
@@ -547,7 +552,9 @@ describe('PositionsService', () => {
 
       await service.create('user-1', makeCreateDto());
 
-      expect(mockBackfillService.primeKey).toHaveBeenCalledWith('STOCK', 'GE');
+      expect(mockBackfillService.primeKey).toHaveBeenCalledWith('STOCK', 'GE', {
+        syncTimeoutMs: expect.any(Number) as number,
+      });
     });
 
     it('STOCK position with non-USD currency primes ONLY the stock key (FX is preemptive)', async () => {
@@ -568,10 +575,12 @@ describe('PositionsService', () => {
       expect(mockBackfillService.primeKey).toHaveBeenCalledWith(
         'STOCK',
         '2828',
+        { syncTimeoutMs: expect.any(Number) as number },
       );
       expect(mockBackfillService.primeKey).not.toHaveBeenCalledWith(
         'FX',
         'HKD',
+        expect.anything(),
       );
       // Exactly one prime call (the STOCK one).
       expect(mockBackfillService.primeKey).toHaveBeenCalledTimes(1);
@@ -603,15 +612,18 @@ describe('PositionsService', () => {
       expect(mockBackfillService.primeKey).toHaveBeenCalledWith(
         'CRYPTO',
         'crypto-btc',
+        { syncTimeoutMs: expect.any(Number) as number },
       );
       expect(mockBackfillService.primeKey).not.toHaveBeenCalledWith(
         'STOCK',
+        expect.anything(),
         expect.anything(),
       );
       // CRYPTO positions are USD-denominated → no FX prime.
       expect(mockBackfillService.primeKey).not.toHaveBeenCalledWith(
         'FX',
         'USD',
+        expect.anything(),
       );
     });
 
@@ -634,6 +646,52 @@ describe('PositionsService', () => {
       expect(result.ticker).toBe('AAPL');
       // Prime was attempted; failure was swallowed.
       expect(mockBackfillService.primeKey).toHaveBeenCalled();
+    });
+
+    // §6.6 part 3 / 5c — best-effort sync warm-up. The create path must
+    // pass a strictly-positive `syncTimeoutMs` so a healthy provider
+    // populates the equity curve before the user sees the dashboard.
+    // Every prime call (STOCK or CRYPTO) must carry the option; an
+    // accidental missing-arg in either branch would silently regress
+    // back to pure 5b fire-and-forget on that asset type.
+    it('every primeKey call on the create path carries a strictly-positive syncTimeoutMs (5c)', async () => {
+      // Two creates: one STOCK, one CRYPTO — both branches exercised.
+      mockStockRefresh.primeCacheIfMissing.mockResolvedValue(
+        'CACHED' as PrimeCacheOutcome,
+      );
+      mockPrisma.position.create
+        .mockResolvedValueOnce(makePositionRecord())
+        .mockResolvedValueOnce(
+          makePositionRecord({
+            assetType: 'CRYPTO',
+            exchange: '',
+            exchangeId: null,
+            canonicalSymbol: null,
+            cryptoAssetId: 'crypto-btc',
+            ticker: 'BTC',
+          }),
+        );
+
+      await service.create('user-1', makeCreateDto());
+      await service.create(
+        'user-1',
+        makeCreateDto({
+          assetType: AssetType.CRYPTO,
+          ticker: 'BTC',
+          cryptoAssetId: 'crypto-btc',
+          exchangeId: undefined,
+          canonicalSymbol: undefined,
+        }),
+      );
+
+      const calls = mockBackfillService.primeKey.mock.calls as Array<
+        [unknown, unknown, { syncTimeoutMs: number } | undefined]
+      >;
+      expect(calls.length).toBe(2);
+      for (const [, , options] of calls) {
+        expect(options).toBeDefined();
+        expect(options?.syncTimeoutMs).toBeGreaterThan(0);
+      }
     });
   });
 });

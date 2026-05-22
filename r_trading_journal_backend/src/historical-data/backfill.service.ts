@@ -25,6 +25,16 @@ const KEY_CONCURRENCY = 3;
 // than any single key's backfill.
 const STALE_IN_PROGRESS_MS = 60 * 60 * 1000; // 1h
 
+// Best-effort synchronous warm-up budget for `primeKey` (design §6.6 part 3).
+// Default the create path uses to wait for the dispatched provider fetch
+// before falling back to async-in-background. Picked to keep the create
+// latency budget bounded even when the provider is slow: 3 s is long enough
+// for a healthy Finnhub/CoinGecko/Frankfurter round-trip to return the recent
+// window, short enough that a degraded provider does not visibly slow down
+// the user's "Add position" click. Callers may override (or pass 0 / omit
+// to disable warm-up and keep pure 5b behaviour).
+export const PRIME_SYNC_TIMEOUT_MS = 3_000;
+
 @Injectable()
 export class BackfillService implements OnModuleInit {
   private readonly logger = new Logger(BackfillService.name);
@@ -190,6 +200,16 @@ export class BackfillService implements OnModuleInit {
    *      back to the caller — the caller's mutation must not fail because
    *      a third-party provider hiccupped.
    *
+   * Optional best-effort synchronous warm-up (design §6.6 part 3 / 5c):
+   * pass `{ syncTimeoutMs }` to await the dispatched fetch for up to the
+   * given budget before returning. If the fetch completes in time the
+   * caller's next history read sees a populated curve immediately;
+   * otherwise primeKey returns with `warmedSync: false` and the dispatch
+   * keeps running in the background (the existing `dispatchPrime`
+   * try/catch guards the unhandled-rejection path). Never extends the
+   * caller's latency beyond `syncTimeoutMs`. Pass `0` / omit to keep the
+   * pure 5b fire-and-forget behaviour.
+   *
    * Idempotent: if `(assetClass, key)` already exists in `backfill_state`,
    * the createMany inserts 0 rows and primeKey returns immediately. The
    * existing row's progress (whatever PENDING / IN_PROGRESS / DONE /
@@ -205,7 +225,8 @@ export class BackfillService implements OnModuleInit {
   async primeKey(
     assetClass: BackfillAssetClass,
     key: string,
-  ): Promise<{ enqueued: boolean }> {
+    options: { syncTimeoutMs?: number } = {},
+  ): Promise<{ enqueued: boolean; warmedSync: boolean }> {
     const result = await this.prisma.backfillState.createMany({
       data: [{ assetClass, key, status: BackfillStatus.PENDING }],
       skipDuplicates: true,
@@ -213,10 +234,44 @@ export class BackfillService implements OnModuleInit {
     if (result.count === 0) {
       // Already tracked — the regular tick will keep it moving. Do not
       // re-dispatch (would race with the tick + waste a provider call).
-      return { enqueued: false };
+      return { enqueued: false, warmedSync: false };
     }
-    void this.dispatchPrime(assetClass, key);
-    return { enqueued: true };
+
+    // `dispatchPrime` swallows its own errors today, so this Promise<void>
+    // does not reject. The `.catch(() => {})` is defence-in-depth: if a
+    // future refactor of `dispatchPrime` ever lets a throw escape AND the
+    // timeout wins the race, the lingering background promise would become
+    // an unhandled rejection. The no-op catch removes that regression class
+    // permanently without affecting today's behaviour.
+    const dispatch = this.dispatchPrime(assetClass, key).catch(() => {});
+
+    // Treat non-finite (NaN / +Infinity) and non-positive budgets as
+    // "warm-up disabled" — pure 5b fire-and-forget. `setTimeout(NaN)` in
+    // Node coerces to 1 ms and silently skips the warm-up; this explicit
+    // guard makes the boundary semantics clear in code.
+    const rawTimeout = options.syncTimeoutMs ?? 0;
+    const syncTimeoutMs =
+      Number.isFinite(rawTimeout) && rawTimeout > 0 ? rawTimeout : 0;
+    if (syncTimeoutMs === 0) {
+      return { enqueued: true, warmedSync: false };
+    }
+
+    // Explicit value-flow race: the winner's resolved tag drives
+    // `warmedSync`, so no shared-mutable closure carries the result. The
+    // dispatch promise keeps running in the background on a timeout loss
+    // (already safe — see `.catch` above + `dispatchPrime` internals).
+    let timeoutHandle: NodeJS.Timeout | undefined;
+    try {
+      const winner = await Promise.race([
+        dispatch.then(() => 'warmed' as const),
+        new Promise<'timeout'>((resolve) => {
+          timeoutHandle = setTimeout(() => resolve('timeout'), syncTimeoutMs);
+        }),
+      ]);
+      return { enqueued: true, warmedSync: winner === 'warmed' };
+    } finally {
+      if (timeoutHandle) clearTimeout(timeoutHandle);
+    }
   }
 
   private async dispatchPrime(

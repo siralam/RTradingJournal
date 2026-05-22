@@ -322,6 +322,7 @@ describe('BackfillService', () => {
 
       // Enqueue happens synchronously, idempotently.
       expect(result.enqueued).toBe(true);
+      expect(result.warmedSync).toBe(false);
       expect(mockPrisma.backfillState.createMany).toHaveBeenCalledWith({
         data: [
           {
@@ -356,6 +357,7 @@ describe('BackfillService', () => {
       const result = await service.primeKey(BackfillAssetClass.STOCK, 'TSLA');
 
       expect(result.enqueued).toBe(false);
+      expect(result.warmedSync).toBe(false);
       // No findUnique, no backfillKey — the regular tick owns it from here.
       expect(mockPrisma.backfillState.findUnique).not.toHaveBeenCalled();
       expect(mockStockBackfiller.backfillKey).not.toHaveBeenCalled();
@@ -404,7 +406,7 @@ describe('BackfillService', () => {
       // leak into the event loop.
       await expect(
         service.primeKey(BackfillAssetClass.STOCK, 'TSLA'),
-      ).resolves.toEqual({ enqueued: true });
+      ).resolves.toEqual({ enqueued: true, warmedSync: false });
       await flushMicrotasks();
       // processKey caught the error and reset the row to PENDING.
       const updateCalls = mockPrisma.backfillState.update.mock.calls as Array<
@@ -439,10 +441,179 @@ describe('BackfillService', () => {
 
       await expect(
         service.primeKey(BackfillAssetClass.STOCK, 'TSLA'),
-      ).resolves.toEqual({ enqueued: true });
+      ).resolves.toEqual({ enqueued: true, warmedSync: false });
       await flushMicrotasks();
       // No unhandled rejection thrown; both update attempts happened.
       expect(mockPrisma.backfillState.update).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  // §6.6 part 3 / 5c — best-effort synchronous warm-up. The caller passes
+  // `syncTimeoutMs` to await the dispatched fetch for a bounded window so
+  // the equity curve renders immediately on a healthy provider; a slow
+  // provider falls back to the existing async-in-background path without
+  // ever extending the caller's latency beyond the budget.
+  describe('primeKey — sync warm-up (§6.6 part 3)', () => {
+    it('warmedSync=true when the dispatch resolves before the timeout', async () => {
+      mockPrisma.backfillState.createMany.mockResolvedValue({ count: 1 });
+      mockPrisma.backfillState.findUnique.mockResolvedValue({
+        assetClass: BackfillAssetClass.STOCK,
+        key: 'TSLA',
+        earliestFilled: null,
+        latestFilled: null,
+        status: BackfillStatus.PENDING,
+        updatedAt: new Date(),
+      });
+      // Resolve immediately — dispatch finishes on the next microtask.
+      mockStockBackfiller.backfillKey.mockResolvedValue({
+        earliestFilled: new Date('2000-01-03T00:00:00.000Z'),
+        latestFilled: new Date('2026-05-22T00:00:00.000Z'),
+        exhausted: false,
+      });
+
+      const result = await service.primeKey(BackfillAssetClass.STOCK, 'TSLA', {
+        syncTimeoutMs: 1000,
+      });
+
+      expect(result).toEqual({ enqueued: true, warmedSync: true });
+      // Dispatch completed in-band: the final DONE update already landed.
+      const updateCalls = mockPrisma.backfillState.update.mock.calls as Array<
+        [{ data: { status: BackfillStatus } }]
+      >;
+      const lastUpdate = updateCalls[updateCalls.length - 1][0];
+      expect(lastUpdate.data.status).toBe(BackfillStatus.DONE);
+    });
+
+    it('warmedSync=false when the dispatch outlasts the timeout — returns inside the budget without throwing', async () => {
+      mockPrisma.backfillState.createMany.mockResolvedValue({ count: 1 });
+      mockPrisma.backfillState.findUnique.mockResolvedValue({
+        assetClass: BackfillAssetClass.STOCK,
+        key: 'TSLA',
+        earliestFilled: null,
+        latestFilled: null,
+        status: BackfillStatus.PENDING,
+        updatedAt: new Date(),
+      });
+      // Never resolves — the timeout MUST win.
+      let resolveDispatch: (() => void) | undefined;
+      mockStockBackfiller.backfillKey.mockReturnValue(
+        new Promise((resolve) => {
+          resolveDispatch = () =>
+            resolve({
+              earliestFilled: null,
+              latestFilled: null,
+              exhausted: false,
+            });
+        }),
+      );
+
+      const t0 = Date.now();
+      const result = await service.primeKey(BackfillAssetClass.STOCK, 'TSLA', {
+        syncTimeoutMs: 25,
+      });
+      const elapsed = Date.now() - t0;
+
+      expect(result.enqueued).toBe(true);
+      expect(result.warmedSync).toBe(false);
+      // The await must return inside the budget (allow a small scheduler
+      // slack). Hard upper bound: 10x the budget catches a runaway wait
+      // without being flaky on a slow CI runner.
+      expect(elapsed).toBeLessThan(250);
+
+      // Resolve the lingering background dispatch so jest does not see
+      // open handles — and confirm the dispatch keeps running after the
+      // race ends (no unhandled rejection thrown by either side).
+      resolveDispatch?.();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    });
+
+    it('idempotent-skip path returns immediately even with a large syncTimeoutMs', async () => {
+      // Already-tracked key (createMany count = 0). primeKey must
+      // short-circuit BEFORE entering the race — passing an absurdly
+      // large warm-up budget must not block the caller; the regular tick
+      // owns the in-flight backfill from here.
+      mockPrisma.backfillState.createMany.mockResolvedValue({ count: 0 });
+
+      const t0 = Date.now();
+      const result = await service.primeKey(BackfillAssetClass.STOCK, 'TSLA', {
+        syncTimeoutMs: 10_000,
+      });
+      const elapsed = Date.now() - t0;
+
+      expect(result).toEqual({ enqueued: false, warmedSync: false });
+      // 250 ms is the same generous slack used elsewhere — catches a real
+      // hang without flaking on a slow CI runner.
+      expect(elapsed).toBeLessThan(250);
+      expect(mockStockBackfiller.backfillKey).not.toHaveBeenCalled();
+    });
+
+    it('non-finite syncTimeoutMs (NaN / +Infinity) is treated as warm-up disabled', async () => {
+      // Defensive guard against accidental NaN propagation from a future
+      // caller doing `Number(env.PRIME_SYNC_TIMEOUT_MS)` on an unset env
+      // var. `setTimeout(NaN)` in Node coerces to 1 ms and would silently
+      // skip the warm-up; the explicit guard makes the boundary
+      // documented and tested. Behaviour MUST match `syncTimeoutMs: 0`.
+      mockPrisma.backfillState.createMany.mockResolvedValue({ count: 1 });
+      mockPrisma.backfillState.findUnique.mockResolvedValue({
+        assetClass: BackfillAssetClass.STOCK,
+        key: 'TSLA',
+        earliestFilled: null,
+        latestFilled: null,
+        status: BackfillStatus.PENDING,
+        updatedAt: new Date(),
+      });
+      let resolveDispatch: (() => void) | undefined;
+      mockStockBackfiller.backfillKey.mockReturnValue(
+        new Promise((resolve) => {
+          resolveDispatch = () =>
+            resolve({
+              earliestFilled: null,
+              latestFilled: null,
+              exhausted: false,
+            });
+        }),
+      );
+
+      const result = await service.primeKey(BackfillAssetClass.STOCK, 'TSLA', {
+        syncTimeoutMs: Number.NaN,
+      });
+
+      expect(result).toEqual({ enqueued: true, warmedSync: false });
+      resolveDispatch?.();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    });
+
+    it('omitted syncTimeoutMs keeps pure 5b fire-and-forget behaviour', async () => {
+      mockPrisma.backfillState.createMany.mockResolvedValue({ count: 1 });
+      mockPrisma.backfillState.findUnique.mockResolvedValue({
+        assetClass: BackfillAssetClass.STOCK,
+        key: 'TSLA',
+        earliestFilled: null,
+        latestFilled: null,
+        status: BackfillStatus.PENDING,
+        updatedAt: new Date(),
+      });
+      // Pending dispatch promise — without warm-up, primeKey must NOT
+      // wait for it to settle before returning.
+      let resolveDispatch: (() => void) | undefined;
+      mockStockBackfiller.backfillKey.mockReturnValue(
+        new Promise((resolve) => {
+          resolveDispatch = () =>
+            resolve({
+              earliestFilled: null,
+              latestFilled: null,
+              exhausted: false,
+            });
+        }),
+      );
+
+      const result = await service.primeKey(BackfillAssetClass.STOCK, 'TSLA');
+
+      expect(result).toEqual({ enqueued: true, warmedSync: false });
+      // Background dispatch is still in flight; resolve it to keep jest
+      // tidy.
+      resolveDispatch?.();
+      await new Promise<void>((resolve) => setImmediate(resolve));
     });
   });
 });
