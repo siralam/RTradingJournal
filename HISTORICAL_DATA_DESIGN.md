@@ -122,7 +122,14 @@ PK `(ticker, date)`. Hypertable on `date`.
 | `priceUsd` | numeric(65,30) | consolidated USD price |
 PK `(cryptoAssetId, date)`. Hypertable on `date`.
 
-**`fx_rate_history`** — stored **USD-pivoted**.
+**`fx_rate_history`** — stored **USD-pivoted**. Backfill coverage is
+**preemptive** across `SUPPORTED_CURRENCIES \ {USD}` (decision 2026-05-22):
+`FxBackfiller.discoverKeys` returns the full supported set every tick,
+regardless of which currencies are currently held by any portfolio. Trade-
+off vs the earlier demand-driven approach: ~200 KB of compressed storage
+per fresh deploy, eliminates the "first cashflow in a never-used currency
+waits 6 h before the dashboard un-gaps" hole entirely, and removes the
+need for cashflow / FX-conversion create-path prime hooks.
 | column | type | note |
 |---|---|---|
 | `quote` | text | currency code; row means `1 USD = rate quote` |
@@ -481,6 +488,14 @@ outage ⇒ cannot add a position) and fights the durable async queue.
    behind it. A new key must **bypass the STOCK off-hours gate** (§5) —
    otherwise a ticker added during US market hours stays blank for hours.
    Needs a small priority concept on the queue.
+
+   **FX scope narrowed (decision 2026-05-22 / sub-commit 5b'):** FX backfill
+   is **preemptive** over `SUPPORTED_CURRENCIES \ {USD}` (see §3 `fx_rate_
+   history`), so per-create FX priming is **not needed** for cashflows /
+   FX-conversions / non-USD positions — every supported currency is already
+   covered by the regular tick from first deploy. Only STOCK tickers and
+   crypto-ids are genuinely new-symbol-introducing entities that need the
+   per-create prime path.
 2. **`pending` indicator on the endpoint.** `GET /portfolio/nav/history`
    returns `{ data, pending: [{ key, since }] }` so the frontend can show
    "building price history for X…" instead of a blank/zero curve. Honest (no

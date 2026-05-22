@@ -89,7 +89,7 @@ r_trading_journal/          ← you are here (parent workspace)
 
 ### Key Environment Variables
 
-`DATABASE_URL`, `JWT_SECRET`, `JWT_EXPIRATION`, `PORT` (default 3001), `FINNHUB_API_KEY`, `COINGECKO_API_KEY` (optional), `ALPHA_VANTAGE_API_KEY` (optional; historical-FX fallback for non-ECB currencies — backfill degrades gracefully if unset), `CRYPTOCOMPARE_API_KEY` (optional; raises CryptoCompare crypto-history rate limits — Binance is the keyless fallback), `REDIS_URL`, `CORS_ORIGINS` (comma-separated allowed web origins; unset → local dev defaults `localhost:5173,localhost:3000`)
+`DATABASE_URL`, `JWT_SECRET`, `JWT_EXPIRATION`, `PORT` (default 3001), `FINNHUB_API_KEY`, `COINGECKO_API_KEY` (optional), `ALPHA_VANTAGE_API_KEY` (optional; historical-FX fallback for non-ECB currencies — backfill degrades gracefully if unset; currently dormant because every `SUPPORTED_CURRENCIES` entry is ECB-published / Frankfurter-covered, reserved for future non-ECB additions), `CRYPTOCOMPARE_API_KEY` (optional; raises CryptoCompare crypto-history rate limits — Binance is the keyless fallback), `REDIS_URL`, `CORS_ORIGINS` (comma-separated allowed web origins; unset → local dev defaults `localhost:5173,localhost:3000`)
 
 ---
 
