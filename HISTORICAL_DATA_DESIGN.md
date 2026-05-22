@@ -507,6 +507,19 @@ outage ⇒ cannot add a position) and fights the durable async queue.
    latency budget beyond the timeout and must not surface provider errors on
    the write path.
 
+   **Implemented (sub-commit 5c).** `BackfillService.primeKey` accepts
+   `{ syncTimeoutMs }`; when provided, it awaits the existing
+   `dispatchPrime` fire-and-forget promise via `Promise.race` against a
+   `setTimeout` for the given budget (default `PRIME_SYNC_TIMEOUT_MS =
+   3000` ms in `backfill.service.ts`). Wins (dispatch resolves first) →
+   `warmedSync: true`, curve is populated before the caller returns.
+   Losses (timeout fires first) → `warmedSync: false`, dispatch keeps
+   running in the background — covered by the existing `dispatchPrime`
+   try/catch that already guarantees no unhandled rejection escapes.
+   `PositionsService.create` passes the option for STOCK and CRYPTO
+   primes (FX needs no prime — see part 1 above). The race adds **at
+   most `syncTimeoutMs`** to the create latency budget, never more.
+
 Invariant preserved: the write path never hard-depends on a provider; the
 missing-data policy (§6.3) is unchanged (gap, never 0).
 
