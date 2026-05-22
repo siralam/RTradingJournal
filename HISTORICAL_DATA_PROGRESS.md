@@ -36,15 +36,17 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 
 ## Current Status
 
-- **Phase in progress:** Phase 6 (Phases 0–5 committed; sub-commits 1–5a
-  committed; remaining: 5b prime-on-create, 5c best-effort sync warm-up)
-- **Next action:** proceed to sub-commit 5b (prime-on-create: new
-  `BackfillService.primeKey` that enqueues + immediately runs a recent-window
-  fill bypassing the STOCK off-hours gate; invoked from position-create /
-  cashflow-create-with-new-currency / fx-conversion-create; the enqueue write
-  is on the critical path of the mutation so the `pending` field from 5a
-  observes it immediately, but the fetch work is fire-and-forget). Then 5c
-  (best-effort short-timeout synchronous warm-up).
+- **Phase in progress:** Phase 6 (Phases 0–5 committed; sub-commits 1–5b
+  committed; remaining: 5c best-effort sync warm-up)
+- **Next action:** PAUSE — sub-commit 5b committed (backend `112e0c6`).
+  Proceed to sub-commit 5c (best-effort short-timeout synchronous warm-up
+  on the create path: tightly-bounded sync provider fetch; never extends
+  create latency beyond the timeout; never surfaces provider errors —
+  silently falls back to the async dispatched by 5b's primeKey).
+  Cashflow / FX-conversion prime hooks are deferred to a follow-up TODO
+  (the §6.6 design only explicitly calls out positions; the regular 6 h
+  tick + 5c sync warm-up cover the cashflow-introduced-new-currency case
+  at acceptable UX).
 - **Sub-commit history:**
   - Sub-commit 1 `4add191` + root `52aeae0` — true calendar-YTD `ytdReturn`
     (opening NAV @ prior-year 31 Dec close, windowed-return baseline
@@ -306,15 +308,33 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
       (superseded — the projectedAnnualReturn card was removed; the TODO.md
       label-limitation note can be closed when the user confirms)
 - [ ] Fresh-symbol priming & pending UX (design **§6.6**, user-locked):
-      (a) prioritized queue-jumping async backfill of the displayed window on a
-      new key, bypassing the STOCK off-hours gate (needs a queue priority
-      concept) — **sub-commit 5b**. Note from 5a review: 5b's create-path
-      hook MUST write the `backfill_state` PENDING row **before** the
-      mutation response returns, so that an immediately-following
-      `GET /portfolio/nav/history` call observes the new key in `pending`
-      and renders "building history…" instead of a blank curve. The
-      *fetching* work can still be fire-and-forget (queue-jumping tick);
-      only the enqueue is on the critical path. (b) **DONE (sub-commit 5a, staged)**
+      (a) prioritized queue-jumping async backfill on a new key, bypassing
+      the STOCK off-hours gate — **DONE (sub-commit 5b, staged)**. New
+      `BackfillService.primeKey(assetClass, key)`: idempotent enqueue (one
+      `createMany skipDuplicates`) on the critical path of the mutation;
+      provider fetch fire-and-forget via private `dispatchPrime` which
+      reuses the existing `processKey` path. **Off-hours gate is bypassed
+      by construction**: the gate lives in `processBatch`'s claim query
+      (which `processKey` never sees), so a STOCK key primed during US
+      market hours is fetched immediately. Hooked into
+      `PositionsService.create` for STOCK (`canonicalSymbol ?? ticker`),
+      CRYPTO (`cryptoAssetId`), and FX (position currency when non-USD).
+      Prime errors are **swallowed** by `PositionsService` so the create
+      response NEVER fails on a backfill hiccup (§6.6 invariant — the
+      unprimed key drops back to the regular 6 h tick). +9 tests
+      (BackfillService primeKey × 4: enqueue-then-dispatch with off-hours
+      bypass / already-tracked skip / asset-class routing / dispatch error
+      swallowed; PositionsService × 5: STOCK prime by canonicalSymbol /
+      canonicalSymbol fallback / STOCK + non-USD FX prime / CRYPTO prime
+      no STOCK / primeKey error swallowed). Cashflow / FX-conversion
+      prime hooks deferred to follow-up TODO (only positions are in scope
+      per §6.6; cashflow-introduced new currency falls back to 6 h tick).
+      Window-hint approach (BackfillOptions `recentWindowDays`) was
+      considered but **deferred along with backward-resume** — the
+      existing backfillers do a full-range fetch on first call, and
+      windowing without backward-resume would regress vs current behaviour;
+      tracked under the existing P3 "Backwards pagination resume" TODO.
+      (b) **DONE (sub-commit 5a, staged)**
       `GET /portfolio/nav/history` returns additive `pending: [{ key, since }]`
       — `NavHistoryService.getPendingBackfills(portfolioId)` aggregates
       `backfill_state` rows for the portfolio's dependent keys (positions'
@@ -369,3 +389,4 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 | 2026-05-19 | Phase 6 sub-commits 2 + 3 (bundled, committed backend `4f556e9` / web `8d10c9f` / root `10f0a9e`): dashboard 4-card rework (NAV · P&L since inception · YTD · Exposure; stub equity-curve chart deleted; `ytdSimpleReturn` draft rejected by user and removed) + the YTD date-FX production bug fix the user spotted (`ytdPnl` 219K vs ~250K expected: external flows were valued at TODAYs FX while opening NAV used date-FX → real FX P&L on deposited capital was being stripped out) via new `NavHistoryService.externalFlowsInBaseAtDateFx` over `fx_rate_history` (same `convertToBaseUsdPivot` helper the daily sweep uses, single source of truth, gap → "0") + de-annualised-XIRR **Method A** redefinition of `ytdReturn` AND `pnlSinceInceptionReturn` (`(1+r)^(daysPassed/365) − 1` × 100; Modified Dietz Method B was implemented transiently then replaced per user preference). Method `ytdExternalFlowsInBase` renamed `externalFlowsInBaseAtDateFx` (used by both YTD and lifetime callers). Per-scope gap independence: a missing 2018 EUR rate gaps only inception, not YTD. Code review (Opus, two passes): no Critical; doc stragglers + a same-day-only-series → "0" edge test + mid-period 20→21% expectation adjustment after the Method A switch (Method A captures intra-period compounding). 375/27. | Phase 6 |
 | 2026-05-20 | Phase 6 sub-commit 4 (committed backend `b8342b1` / root pointer follows): `totalPnl` NAV-identity rewrite. **User-driven debugging session**: even after every transaction was nominally in 2026, `totalPnl` and `ytdPnl` still differed (294K vs 263K HKD). Two issues uncovered: (1) **structural** — the old per-event `totalPnl` was incomplete in multi-currency portfolios (worked case: holding a negative USD balance against an HKD base while USD/HKD drifts; real economic P&L lives in NAV but the per-event sum missed it). Replaced with `nav − lifetimeFlows.total` — same NAV-identity shape as `ytdPnl`, just over the lifetime window. PROFIT/COST need no explicit term (cash-effect hooks already moved them into Balance → NAV). Removed dead `closedSums` query + `closedPnlInBase` + `openPnlInBase` + `profitCostAdjustment`; narrowed `cashflow.findMany` to `[DEPOSIT,WITHDRAWAL]`. DTO + CLAUDE.md + design §8 + this tracker rewritten. (2) **timezone bug** (deliberately deferred to a new P1 in `TODO.md`): picker creates `Date` at local midnight → `toISOString()` shifts to UTC; HK "1 Jan 2026" stores as `2025-12-31T16:00:00Z`. The 31K residual after this commit is the price action on the boundary day getting bucketed into `openingNav` (pre-YTD) instead of YTD. Industry-standard fix: `UserSettings.timezone` IANA + `zonedTimeToUtc` for window boundaries + tz-aware sweep `isoDay`. Code review (Opus, no Critical / Should-fix; 4 nice-to-haves all batched into the same commit): stale `pnlSinceInceptionReturn = totalPnl ÷ contributions` text fixed in design §8 + this tracker; PROFIT/COST-only-no-deposits test added; PROFIT/COST absorption test tightened with `toHaveBeenCalledWith` assertion on the filter; `totalPnl ≡ ytdPnl` consistency-identity test added in single-ccy AND multi-currency variant (locks the invariant that motivated the rewrite — would have failed-loudly on the timezone bug as soon as a boundary-day flow appeared); BUY+SELL cash-effect-and-NAV sweep test; FX-conversion (HKD→USD → BUY USD stock) sweep test. +7 tests → **382**/27; backend lint 0 / prettier / build green. Frontend untouched. | Phase 6 |
 | 2026-05-22 | Phase 6 sub-commit 5a (committed backend `c8b2776` / root pointer follows): §6.6 part 2 — additive `pending: [{ key, since }]` field on `GET /portfolio/nav/history`. New `NavHistoryService.getPendingBackfills(portfolioId)` aggregates `backfill_state` rows for the portfolio's dependent keys (via existing `collectFactKeys` — positions' canonicalSymbol/ticker, crypto-id, position currencies — plus portfolio base currency when non-USD; the base-currency add is intentionally kept out of `collectFactKeys` to preserve the cache-hit-no-extra-DB invariant on `getNavHistory` / `getNavOnDate` fast paths) whose status is PENDING or IN_PROGRESS, returns `{ key, since: updatedAt.toISOString() }` ordered `updatedAt asc`. Controller `Promise.all`'s `getNavHistory` + `getPendingBackfills`; response additive, non-breaking. New `PendingBackfillDto` + `pending: PendingBackfillDto[]` on `NavHistoryResponseDto`. CLAUDE.md read-path line updated. Frontend untouched (no consumer yet — chart owner-led). Code review (Opus, no Critical/Should-fix): 2 nice-to-haves batched in (orderBy `{ updatedAt: 'asc' }` contract assertion in test; editorializing comment removed); 1 nice-to-have skipped (controller spec — no precedent in codebase, reviewer marked optional); 2 followups added to TODO.md (latent `factVersion` base-currency cache-key gap; stale `IN_PROGRESS` rows surfacing with hour-old `since`); 5b checklist note added (create-path hook must write the PENDING `backfill_state` row before the response returns so the next `nav/history` observes it). +4 tests → **386**/27; backend lint 0 / prettier / build green. | Phase 6 |
+| 2026-05-22 | Phase 6 sub-commit 5b (committed backend `112e0c6` / root pointer follows): §6.6 part 1 — `BackfillService.primeKey(assetClass, key)` (idempotent `createMany skipDuplicates` enqueue on the critical path; fire-and-forget dispatch via private `dispatchPrime` reusing existing `processKey`; off-hours STOCK gate bypassed by construction since the gate lives only in `processBatch`'s claim query). `PositionsService.create` hooks via `Promise.allSettled([primeKey for STOCK/CRYPTO, primeKey for FX when non-USD])`; errors swallowed at `logger.error` (§6.6 invariant — position already persisted, must never fail the create). Defence in depth: 3 layers of unhandled-rejection guards (caller `.catch`, `dispatchPrime` outer try/catch, `processKey`'s own try/catch); pinned by a new test where even processKey's catch-path update rejects. Scope reductions (both documented as P3 follow-ups in TODO.md): (1) BackfillOptions `recentWindowDays` window-hint deferred along with the existing P3 backward-resume TODO — without backward-resume, windowing regresses deep history; (2) cashflow/FX-conversion create-path hooks deferred — §6.6 explicitly lists positions; deposit-only-then-FX-convert workflow falls back to 6 h tick + the upcoming 5c sync warm-up. Code review (Opus, no Critical/Should-fix): all 5 nice-to-haves applied (Promise.allSettled for independent branches, error log level upgrade, USD-by-convention crypto comment, off-hours-bypass test proxy verified, defence-in-depth update-also-rejects test). +10 tests (5 BackfillService + 5 PositionsService) → **396**/27; backend lint 0 / prettier / build green. Frontend untouched. | Phase 6 |
