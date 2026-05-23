@@ -461,10 +461,24 @@
   --color-price-down-soft: var(--color-price-down-soft);
   --color-price-down-fg: var(--color-price-down-fg);
 
-  /* Legacy shadcn aliases — many shadcn primitives reference these
-   * generic names (Tailwind classes like bg-background, text-foreground,
-   * bg-card, bg-popover, bg-muted, ring, etc.). Point them at semantic
-   * tokens so the primitives keep working. */
+  /* Generic Tailwind-name aliases.
+   *
+   * Some primitives in src/components/ui/ reference generic token names
+   * (bg-background, bg-card, bg-popover, bg-muted, ring-ring,
+   * border-input, sidebar-*, *-foreground). Those names predate the
+   * design system; we map them to DS tokens here so the utilities
+   * resolve correctly. The aliases are temporary scaffolding — every
+   * primitive that survives will eventually be rewritten to reference
+   * DS tokens directly (or be replaced by a primitive from
+   * src/components/ds/). When the last consumer of an alias is gone,
+   * delete the alias.
+   *
+   * --color-accent and --color-secondary are intentionally NOT
+   * redeclared here. They already map to the DS purple / indigo roles
+   * via the preceding @theme block. Anywhere a primitive uses
+   * `bg-accent` / `hover:bg-secondary` it now renders DS purple / DS
+   * indigo — that's the DS speaking through the primitive.
+   */
   --color-background: var(--color-bg-page);
   --color-foreground: var(--color-fg);
   --color-card: var(--color-surface);
@@ -475,7 +489,7 @@
   --color-secondary-foreground: var(--color-secondary-fg);
   --color-muted: var(--color-surface-sunken);
   --color-muted-foreground: var(--color-fg-muted);
-  --color-accent-foreground: var(--color-fg);
+  --color-accent-foreground: var(--color-accent-fg);
   --color-destructive-foreground: var(--color-destructive-fg);
   --color-input: transparent;
   --color-input-background: var(--color-surface-muted);
@@ -866,6 +880,297 @@ body {
 }
 .ds-filter-chip[data-active='true'] .ds-tag-dot {
   background: color-mix(in srgb, var(--tag-solid-fg) 85%, transparent);
+}
+
+/* ---- Button: variants from DesignSystem.html `.btn` ------------------ */
+.ds-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: var(--control-h-xl);
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  font-family: var(--font-ui);
+  font-size: var(--text-label-lg-size);
+  font-weight: var(--text-label-lg-weight);
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background var(--motion-base),
+    color var(--motion-base),
+    border-color var(--motion-base),
+    box-shadow var(--motion-base);
+}
+.ds-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus-ring);
+}
+.ds-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.ds-btn [data-slot='icon'],
+.ds-btn svg:not([class*='size-']) {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+.ds-btn--sm {
+  height: var(--control-h-md);
+  padding: 0 12px;
+  font-size: var(--text-label-md-size);
+}
+
+.ds-btn--primary {
+  background: var(--color-primary);
+  color: var(--color-primary-fg);
+}
+.ds-btn--primary:hover:not(:disabled) {
+  background: var(--color-primary-hover);
+}
+.ds-btn--primary:active:not(:disabled) {
+  background: var(--color-primary-active);
+}
+
+.ds-btn--ghost {
+  background: transparent;
+  color: var(--color-fg);
+  border-color: var(--color-border-strong);
+}
+.ds-btn--ghost:hover:not(:disabled) {
+  background: var(--color-surface-sunken);
+}
+
+.ds-btn--quiet {
+  background: transparent;
+  color: var(--color-fg-subtle);
+}
+.ds-btn--quiet:hover:not(:disabled) {
+  background: var(--color-surface-sunken);
+  color: var(--color-fg);
+}
+
+.ds-btn--destructive {
+  background: var(--color-destructive);
+  color: var(--color-destructive-fg);
+}
+.ds-btn--destructive:hover:not(:disabled) {
+  filter: brightness(0.95);
+}
+
+.ds-btn--icon {
+  width: var(--control-h-md);
+  height: var(--control-h-md);
+  padding: 0;
+  background: transparent;
+  color: var(--color-fg-muted);
+  border-color: var(--color-border);
+}
+.ds-btn--icon:hover:not(:disabled) {
+  background: var(--color-surface-sunken);
+  border-color: var(--color-border-strong);
+  color: var(--color-fg);
+}
+
+/* ---- Input: text-like form fields (input, select) -------------------- */
+.ds-input {
+  width: 100%;
+  height: var(--control-h-xl);
+  padding: 0 12px;
+  background: var(--color-surface);
+  color: var(--color-fg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  font-family: var(--font-ui);
+  font-size: var(--text-body-md-size);
+  outline: none;
+  transition:
+    border-color var(--motion-base),
+    box-shadow var(--motion-base);
+}
+.ds-input::placeholder {
+  color: var(--color-fg-muted);
+}
+.ds-input:hover:not(:disabled):not(:focus) {
+  border-color: var(--color-border-strong);
+}
+.ds-input:focus,
+.ds-input:focus-visible {
+  border-color: var(--color-primary);
+  box-shadow: var(--shadow-focus-ring);
+}
+.ds-input:disabled {
+  background: var(--color-surface-muted);
+  color: var(--color-fg-muted);
+  cursor: not-allowed;
+}
+.ds-input[aria-invalid='true'] {
+  border-color: var(--color-destructive);
+}
+.ds-input[aria-invalid='true']:focus {
+  box-shadow: 0 0 0 3px var(--color-destructive-soft);
+}
+
+/* ---- Textarea: multi-line variant of .ds-input ----------------------- */
+.ds-textarea {
+  width: 100%;
+  min-height: 80px;
+  padding: 8px 12px;
+  background: var(--color-surface);
+  color: var(--color-fg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  font-family: var(--font-ui);
+  font-size: var(--text-body-md-size);
+  line-height: var(--text-body-md-lh);
+  resize: vertical;
+  outline: none;
+  transition:
+    border-color var(--motion-base),
+    box-shadow var(--motion-base);
+}
+.ds-textarea::placeholder {
+  color: var(--color-fg-muted);
+}
+.ds-textarea:hover:not(:disabled):not(:focus) {
+  border-color: var(--color-border-strong);
+}
+.ds-textarea:focus,
+.ds-textarea:focus-visible {
+  border-color: var(--color-primary);
+  box-shadow: var(--shadow-focus-ring);
+}
+.ds-textarea:disabled {
+  background: var(--color-surface-muted);
+  color: var(--color-fg-muted);
+  cursor: not-allowed;
+}
+.ds-textarea[aria-invalid='true'] {
+  border-color: var(--color-destructive);
+}
+.ds-textarea[aria-invalid='true']:focus {
+  box-shadow: 0 0 0 3px var(--color-destructive-soft);
+}
+
+/* ---- Label: small form-field caption --------------------------------- */
+.ds-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-ui);
+  font-size: var(--text-label-md-size);
+  font-weight: var(--text-label-md-weight);
+  color: var(--color-fg);
+  user-select: none;
+}
+.ds-label[data-disabled='true'] {
+  color: var(--color-fg-disabled);
+  cursor: not-allowed;
+}
+
+/* ---- Dialog: scrim + content surface --------------------------------- */
+/* Animation utilities (.animate-in / .data-[state=open]:fade-in-0 etc.)
+ * are provided by Tailwind v4's tw-animate. We only own the static
+ * background / border / shadow / radius / padding here.            */
+.ds-dialog-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-overlay);
+  background: var(--color-overlay-scrim);
+}
+.ds-dialog-content {
+  /* `position: fixed` is the containing block for the absolutely
+   * positioned `.ds-dialog-close` child — don't break this without
+   * also re-anchoring the close button. */
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: var(--z-modal);
+  transform: translate(-50%, -50%);
+  width: 100%;
+  max-width: calc(100% - 32px);
+  max-height: calc(100vh - 32px);
+  padding: 20px;
+  background: var(--color-surface);
+  color: var(--color-fg);
+  border-radius: var(--radius-3xl);
+  box-shadow: var(--shadow-dialog);
+  overflow-y: auto;
+  /* Consumers own internal layout & spacing (form fields, sections,
+   * footers). The dialog surface only provides the chrome. */
+}
+@media (min-width: 640px) {
+  .ds-dialog-content {
+    max-width: 32rem;
+  }
+}
+.ds-dialog-title {
+  font-family: var(--font-ui);
+  font-size: var(--text-title-3-size);
+  font-weight: var(--text-title-3-weight);
+  letter-spacing: var(--text-title-3-track);
+  line-height: var(--text-title-3-lh);
+  color: var(--color-fg);
+  margin: 0;
+}
+.ds-dialog-description {
+  font-family: var(--font-ui);
+  font-size: var(--text-body-md-size);
+  line-height: var(--text-body-md-lh);
+  color: var(--color-fg-muted);
+  margin: 0;
+}
+.ds-dialog-close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  background: transparent;
+  color: var(--color-fg-muted);
+  border: 0;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition:
+    background var(--motion-fast),
+    color var(--motion-fast);
+}
+.ds-dialog-close:hover {
+  background: var(--color-surface-sunken);
+  color: var(--color-fg);
+}
+.ds-dialog-close:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus-ring);
+}
+.ds-dialog-close svg {
+  width: 16px;
+  height: 16px;
+}
+.ds-dialog-header {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ds-dialog-footer {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 8px;
+  margin-top: 4px;
+}
+@media (min-width: 640px) {
+  .ds-dialog-footer {
+    flex-direction: row;
+    justify-content: flex-end;
+  }
 }
 
 /* =====================================================================

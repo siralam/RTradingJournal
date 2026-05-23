@@ -4,35 +4,53 @@ import { cva, type VariantProps } from 'class-variance-authority';
 
 import { cn } from './utils';
 
-const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-all disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 shrink-0 [&_svg]:shrink-0 outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive",
-  {
-    variants: {
-      variant: {
-        default: 'bg-primary text-primary-foreground hover:bg-primary/90',
-        destructive:
-          'bg-destructive text-white hover:bg-destructive/90 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40 dark:bg-destructive/60',
-        outline:
-          'border bg-background text-foreground hover:bg-accent hover:text-accent-foreground dark:bg-input/30 dark:border-input dark:hover:bg-input/50',
-        secondary:
-          'bg-secondary text-secondary-foreground hover:bg-secondary/80',
-        ghost:
-          'hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50',
-        link: 'text-primary underline-offset-4 hover:underline',
-      },
-      size: {
-        default: 'h-9 px-4 py-2 has-[>svg]:px-3',
-        sm: 'h-8 rounded-md gap-1.5 px-3 has-[>svg]:px-2.5',
-        lg: 'h-10 rounded-md px-6 has-[>svg]:px-4',
-        icon: 'size-9 rounded-md',
-      },
+/**
+ * Button. Applies `.ds-btn` plus a variant/size modifier from globals.css.
+ *
+ * Variant map
+ * -----------
+ * DS canonical names: primary | destructive | ghost | quiet | icon
+ *   - primary      filled (brand)
+ *   - destructive  filled (red)
+ *   - ghost        outlined, hover surface-sunken
+ *   - quiet        no border / no bg, hover surface-sunken
+ *   - icon         square, neutral icon button
+ *
+ * Legacy names kept compiling so existing call sites don't break:
+ *   default     → primary
+ *   outline     → ghost     (both bordered)
+ *   secondary   → ghost     (both bordered + neutral)
+ *   ghost       → quiet     (legacy "ghost" = no border = DS quiet)
+ *   link        → quiet     (no underline yet — TODO when first caller cares)
+ *
+ * TODO(post-Phase-7): sweep call sites onto DS canonical names and remove
+ * the legacy aliases. ~63 call sites today (grep -rn 'variant="ghost"'
+ * etc.). Each rename is mechanical.
+ */
+const buttonVariants = cva('ds-btn', {
+  variants: {
+    variant: {
+      primary: 'ds-btn--primary',
+      destructive: 'ds-btn--destructive',
+      ghost: 'ds-btn--quiet',
+      quiet: 'ds-btn--quiet',
+      // Legacy aliases — see TODO above.
+      default: 'ds-btn--primary',
+      outline: 'ds-btn--ghost',
+      secondary: 'ds-btn--ghost',
+      link: 'ds-btn--quiet',
     },
-    defaultVariants: {
-      variant: 'default',
-      size: 'default',
+    size: {
+      default: '',
+      sm: 'ds-btn--sm',
+      icon: 'ds-btn--icon',
     },
   },
-);
+  defaultVariants: {
+    variant: 'primary',
+    size: 'default',
+  },
+});
 
 function Button({
   className,
@@ -46,11 +64,18 @@ function Button({
     asChild?: boolean;
   }) {
   const Comp = asChild ? Slot : 'button';
-
+  // The icon size carries its own background / color / border (square
+  // neutral chrome). Combining it with primary/destructive/etc. would
+  // emit two conflicting classes that only resolve through CSS source
+  // order. Pass `variant: null` so cva skips the variant entirely AND
+  // bypasses defaultVariants — output becomes `ds-btn ds-btn--icon`.
+  const variantArg = size === 'icon' ? null : variant;
   return (
     <Comp
       data-slot="button"
-      className={cn(buttonVariants({ variant, size, className }))}
+      className={cn(
+        buttonVariants({ variant: variantArg, size, className }),
+      )}
       ref={ref}
       {...props}
     />
