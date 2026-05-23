@@ -192,7 +192,23 @@
   --motion-slow: 220ms;
   --motion-ease: cubic-bezier(0.2, 0.6, 0.2, 1);
 
-  /* ---- Z-index ---- */
+  /* ---- Z-index ----
+   * Three semantic tiers for portal-based overlays. Each tier has a single
+   * z-index; nesting within a tier is resolved by DOM insertion order (the
+   * most recently mounted portal is the last sibling and renders on top).
+   * This is the same pattern used by Material UI / Mantine / Floating UI —
+   * we never need an ever-incrementing counter.
+   *
+   *   modal   (1000) — Dialog, AlertDialog, Sheet, Drawer
+   *   popover (1050) — Popover, Select, DropdownMenu, ContextMenu, Menubar,
+   *                    HoverCard (anything that pops out of a control)
+   *   tooltip (1100) — Tooltip (must beat every other overlay)
+   *
+   * Rule of thumb when adding a new overlay primitive: pick the tier from
+   * the list above, NEVER an ad-hoc z-50 / z-[9999]. If the new overlay is
+   * not portaled to body (e.g. a positioned absolute inside an `isolate`
+   * stacking context), a local z-50 is fine — the isolation keeps it from
+   * conflicting with the tiers above. */
   --z-base: 1;
   --z-sticky: 50;
   --z-dropdown: 100;
@@ -534,8 +550,13 @@
   --color-muted: var(--color-surface-sunken);
   --color-muted-foreground: var(--color-fg-muted);
   --color-destructive-foreground: var(--color-destructive-fg);
-  --color-input: transparent;
-  --color-input-background: var(--color-surface-muted);
+  /* shadcn ships `--color-input: transparent` + `--color-input-background:
+   * surface-muted`, which on our near-white surface-muted leaves Select
+   * triggers, Inputs, etc. with no visible boundary at all. Redirect both
+   * to DS field tokens so any shadcn primitive using `border-input` /
+   * `bg-input-background` reads as a real bordered field by default. */
+  --color-input: var(--color-border-strong);
+  --color-input-background: var(--color-surface);
   --color-switch-background: var(--neutral-300);
   --color-ring: var(--color-primary);
   --color-sidebar: var(--color-surface);
@@ -1213,7 +1234,10 @@ body {
   padding: 0 12px;
   background: var(--color-surface);
   color: var(--color-fg);
-  border: 1px solid var(--color-border);
+  /* border-strong (14%) not border (8%) — see §9b note: the 8% token is for
+   * dividers between filled regions and reads as invisible on a bordered
+   * white-on-white field. */
+  border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-md);
   font-family: var(--font-ui);
   font-size: var(--text-body-md-size);
@@ -1226,7 +1250,7 @@ body {
   color: var(--color-fg-muted);
 }
 .ds-input:hover:not(:disabled):not(:focus) {
-  border-color: var(--color-border-strong);
+  border-color: var(--color-border-stronger);
 }
 .ds-input:focus,
 .ds-input:focus-visible {
@@ -1246,7 +1270,7 @@ body {
 }
 .ds-input:read-only:not(:disabled):hover,
 .ds-input:read-only:not(:disabled):focus {
-  border-color: var(--color-border);
+  border-color: var(--color-border-strong);
   box-shadow: none;
 }
 .ds-input[aria-invalid='true'] {
@@ -1272,7 +1296,7 @@ body {
   padding: 8px 12px;
   background: var(--color-surface);
   color: var(--color-fg);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-md);
   font-family: var(--font-ui);
   font-size: var(--text-body-md-size);
@@ -1287,7 +1311,7 @@ body {
   color: var(--color-fg-muted);
 }
 .ds-textarea:hover:not(:disabled):not(:focus) {
-  border-color: var(--color-border-strong);
+  border-color: var(--color-border-stronger);
 }
 .ds-textarea:focus,
 .ds-textarea:focus-visible {
@@ -1443,12 +1467,15 @@ body {
   opacity: 1;
   background: var(--color-surface);
   color: var(--color-fg);
-  border-color: var(--color-border);
+  /* Use border-strong (14%) not border (8%) — the 8% token is intended for
+   * dividers between filled regions, and reads as invisible on the bordered
+   * white-on-white pattern that readonly fields rely on for affordance. */
+  border-color: var(--color-border-strong);
 }
 [data-readonly='true']:hover,
 [data-readonly='true']:focus,
 [data-readonly='true']:focus-visible {
-  border-color: var(--color-border);
+  border-color: var(--color-border-strong);
   box-shadow: none;
 }
 [data-readonly='true'] [data-slot='select-value'] {
