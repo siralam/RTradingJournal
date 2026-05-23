@@ -36,7 +36,7 @@ border-input  ring-ring
 hover:bg-accent  hover:bg-secondary  hover:bg-muted  hover:text-foreground
 ```
 
-The `--color-background`, `--color-card`, `--color-muted`, `--color-accent`, `--color-secondary`, `--color-foreground`, `--color-*-foreground`, `--color-input`, `--color-ring` aliases in `globals.css` §5 exist **only as scaffolding** so untouched shadcn primitives outside our scope still render. They are not for use inside in-scope dialogs.
+As of Phase 8 the shadcn alias block is GONE — these names are no longer valid Tailwind utilities at all. If a class like `bg-card` reappears in a diff, Tailwind silently drops it and the element renders unstyled. The grep gate above is the only line of defence; run it before committing any retheme.
 
 ### Allowed DS-vocabulary replacements
 
@@ -150,6 +150,60 @@ Each phase ends in a single commit. Pause for owner review **before** every comm
   - **No display-scale typography utilities for "hero" prices.** The total-P&L value in the header uses `text-[28px] font-bold leading-none tabular-nums tracking-tight` — no DS utility matches. `.t-display` is 24px. The ticker H2 uses `text-[26px] font-bold tracking-tight leading-none`. Both kept as arbitrary Tailwind values (intentional micro-scale tuning), but a `.t-display-xl` / `.t-display-2xl` would cover them cleanly when more "hero numbers" appear.
   - **No `text-[12.5px]` / `text-[13.5px]` / `text-[15px]` matches in the type scale at regular weight.** The DS scale has `.t-label-md` (12.5px, weight 600), `.t-title-5` (13.5px, weight 700), `.t-title-4` (15px, weight 700) — but they all bake font-weight into the utility. Sites in this dialog need 12.5px regular (TxRow qty × price) or 13.5px regular (TxRow total amount) where the weight is locally applied. Kept as arbitrary Tailwind. A weight-free `.t-size-12_5` / `.t-size-13_5` would close this gap.
   - **Naming-clarity rule formalised (no DS gap, just a convention):** owner clarified during Phase 7 review that foreground colour must always go through `.fg-*` and never through the Tailwind `text-{color}` form (e.g. `text-dividends`). The latter is genuinely ambiguous — `text-dividends` looks like it could be a font-style. The strict rule + cheatsheet were updated to document this; all `text-{DS-color}` usages in `PositionDetailDialog.tsx` (~12 sites including the StatCard / TxRow colour pairs) were swept to `.fg-*`. State modifiers (`hover:text-fg`, `focus:text-primary`) remain on the Tailwind form because `.fg-*` cannot compose with them.
+
+- [x] **Phase 8 — Single-source-of-truth sweep (Layer B primitives + alias deletion):** retire the parallel shadcn vocabulary so the codebase has exactly one design system. ✅
+  - 22 unused primitives deleted; 16 call-site files and 21 surviving primitives DS-swept; alias block (22 tokens) + the `--color-accent`/`--color-secondary` Tailwind exposures deleted; folder renamed `src/components/ui/` → `src/components/ds-primitives/`. All acceptance grepd green; 186/186 tests pass; build green.
+  - Side effect of the cleanup: `bg-accent`, `bg-secondary` and their `*-soft`/`*-fg` variants are no longer Tailwind utilities. The DS-internal CSS rules (`.ds-pill--asset`, etc.) still consume `--color-accent` / `--color-secondary` via raw `var()` reads — those tokens live at `:root` and continue to drive the pill colours. For app-level "accent purple" intent, the semantic alias `--color-dividends` (with its `bg-dividends`/`fg-dividends` utilities) is the only path.
+
+  **Original phase plan (kept for reference):**
+
+  **Motivation.** Phases 4–7 left the codebase in a clean-call-site / dirty-primitive state. The four target dialogs were 100% DS at Layer A, but the `src/components/ui/` primitives they consume still ship shadcn class names (`bg-input-background`, `border-input`, `bg-popover`, `text-muted-foreground`, `bg-accent`, `z-50`, `ring-ring`, `dark:bg-input/30`, …). Those names are resolved through a 22-token alias block in `globals.css` (currently lines 539–569). Every Layer-B bug surfaced during user testing (white-on-white field borders, dropdown buried behind dialog, disabled `opacity:50` for readonly fields, etc.) traced back to that alias layer. Owner directive: "I absolutely don't want 2 sets of design system in my codebase. There should only be 1 `bg-surface`, 1 `text-primary`, etc."
+
+  **Approach (B from the A/B audit):** delete what isn't used, DS-ify what is, delete the alias block, rename the folder. No parallel `src/components/design-system/` folder — single source of truth.
+
+  **Step 1 — Delete unused primitives (24 files).** Confirmed zero external importers via `grep -rl "from .*/ui/<name>'" src` for each:
+
+  ```
+  accordion · alert · aspect-ratio · avatar · breadcrumb · carousel · chart ·
+  collapsible · context-menu · drawer · dropdown-menu · form · hover-card ·
+  input-otp · menubar · navigation-menu · progress · resizable · sidebar ·
+  slider · sonner · toggle-group
+  ```
+
+  If any of these primitives are needed later, regenerate via the shadcn-ui CLI and DS-ify before merging — they are not lost, just one command away.
+
+  **Step 2 — DS-ify the surviving primitives (32 files).** For every file under `src/components/ui/`, every banned class fragment (see strict-rule list above) and every `dark:*` shadcn override is replaced with an explicit DS token. Key swaps:
+
+  | shadcn alias | DS replacement |
+  |---|---|
+  | `bg-background` | `bg-bg-page` |
+  | `bg-card`, `bg-popover` | `bg-surface` |
+  | `bg-muted` | `bg-surface-sunken` |
+  | `bg-accent` (neutral hover) | `bg-surface-sunken` |
+  | `bg-input-background` | `bg-surface` |
+  | `text-foreground`, `text-card-foreground`, `text-popover-foreground` | `fg` |
+  | `text-muted-foreground` | `fg-muted` |
+  | `text-primary-foreground` | `text-primary-fg` |
+  | `border-input` | `border-border-strong` |
+  | `ring-ring`, `focus-visible:ring-ring` | `ring-primary`, `focus-visible:ring-primary` |
+  | `dark:bg-input/30`, `dark:hover:bg-input/50` etc. | dropped (DS tokens already handle theme via `[data-theme="dark"]`) |
+
+  **Step 3 — Delete the alias block.** Once Step 2 grep passes (see acceptance criterion), delete `globals.css:539–569` (the 22 shadcn aliases) and any sibling that no remaining primitive references. From this point forward, `bg-card` / `border-input` / `text-muted-foreground` / etc. are *not Tailwind classes*; any future regression is a build-time absence rather than a runtime visual bug.
+
+  **Step 4 — Rename `src/components/ui/` → `src/components/ds-primitives/`.** Mechanical sweep of every import path across `src/`. Bundled into one commit at the end of the phase so the import-churn diff is self-contained.
+
+  **Acceptance criteria (un-fudgeable, runnable before commit):**
+
+  1. `grep -rnE "bg-background|bg-card|bg-popover|bg-muted|bg-accent|bg-secondary|bg-input-background|text-background|text-foreground|text-muted-foreground|text-card-foreground|text-popover-foreground|text-primary-foreground|text-secondary-foreground|text-accent-foreground|border-input|ring-ring|bg-input|hover:bg-accent|hover:bg-secondary|hover:bg-muted|hover:text-foreground|dark:bg-input|dark:hover:bg-input" src/` returns **zero** hits.
+  2. The shadcn alias block in `globals.css` is gone — `grep -nE "color-(background|card|popover|muted|accent|secondary|input|input-background|ring|sidebar)" src/styles/globals.css` returns only the DS-canonical names (`--color-primary`, `--color-surface`, etc.), not the shadcn aliases.
+  3. `src/components/ui/` no longer exists; every import resolves to `src/components/ds-primitives/`.
+  4. `npm run lint && npm run typecheck && npm run build && npm test` all pass.
+  5. The four target dialogs (Phases 4–7) render visually identical to pre-Phase-8 (spot-check; the changes are *pure renames* of identically-resolving classes, so any visual diff is a regression).
+
+  **Risks acknowledged:**
+  - `--color-input` deletion is silent-regression-prone: if any `border-input` is left over, Tailwind drops the class and the field renders with browser-default `currentColor` border (looks fine in light mode, breaks in dark). Acceptance grep #1 catches this.
+  - `--color-ring` deletion affects keyboard-only focus rings (accessibility). The replacement (`ring-primary`) is the same colour, but every site must rename — acceptance grep #1 catches this too.
+  - Folder rename touches ~250 import lines. Done last so it's a self-contained mechanical diff with no semantic changes.
 
 ## Resuming-session checklist (for future Claude)
 
