@@ -52,7 +52,14 @@ Each phase ends in a single commit. Pause for owner review **before** every comm
   - **Leaf primitives rewritten in place** (still under `src/components/ui/`, since they're heavily imported and rewriting in place avoids cross-file churn): `button.tsx`, `input.tsx`, `textarea.tsx`, `label.tsx`, `dialog.tsx`. Each now applies a single `.ds-*` class from `globals.css` section 9 and lets the DS token / spec drive height, padding, radius, type, focus ring, colors. Button keeps the legacy variant API surface (`default | destructive | outline | secondary | ghost | link` × `default | sm | lg | icon`) but each value maps to the closest DS variant (`primary | destructive | ghost | quiet` × `default | sm | icon`) so existing call sites keep compiling.
   - `decimal-input.tsx` wraps `Input` and inherits the new visual — no edit needed.
   - **Composite primitives** (`date-time-picker`, `dialog-time-picker`, `time-picker`, `slide-tab-selector`, `currency-select`, `crypto-coin-search`, `type-badge`) **stay deferred into Phases 4–7** because their structural shape depends on the dialog context that consumes them (form rows, segmented controls inside transaction-type pickers, etc.). Each composite is rewritten alongside the dialog that needs it.
-- [ ] **Phase 4 — TagSelector:** rewrite per `TagSelector.html`.
+- [x] **Phase 4 — TagSelector:** rewrite per `TagSelector.html` + DS canonical chip from `DesignSystem.html`. ✅
+  - `src/components/TagSelector.tsx` now consumes `ds/TagChip` (variant `solid` for selected row, `soft` for unselected popover grid; `leading` prop for the Check icon on selected grid chips), `ds/SectionLabel` for "New tag" header, `Button` (variants `primary` / `quiet` size `sm`) for the create-form actions, and `Input` for both the search box and the new-tag name field.
+  - Three small CSS classes added to `globals.css`: `.ds-tag-add` (dashed `+ Tag` button), `.ds-tag-more` (`+N more` button), `.ds-tag-popover` (320 px floating panel, shadow-pop, radius-xl).
+  - Two new modifiers on `.ds-input`: `--sm` (32 px) and `--leading` (left-padded 30 px for an overlaid search icon). These are reused by AddPositionDialog / PositionDetailDialog popovers in later phases.
+  - Color swatches use new `.ds-swatch` + `.ds-swatch--custom` classes; user color passed via inline `--_swatch-color` custom property.
+  - `TagChip` gained a `leading?: ReactNode` prop that overrides the default dot.
+  - i18n: added `tags.moreCount` (`+{{count}} more`) and `tags.manageTags` (aria-label) in both `en` and `zh-TW`.
+  - Behaviour preserved: outside-click + Esc close, Enter toggles exact match or opens create form, delete confirmation suppresses outside-click via `dialogActiveRef`, custom color via overlaid `<input type="color">`.
 - [ ] **Phase 5 — AddPositionDialog:** rewrite per `CreatePositionDialog.html`.
 - [ ] **Phase 6 — TransactionFormDialog:** rewrite per `AddTransactionDialog.html`.
 - [ ] **Phase 7 — PositionDetailDialog:** rewrite per `PositionDetailDialog.html`.
