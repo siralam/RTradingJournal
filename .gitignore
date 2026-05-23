@@ -10,3 +10,8 @@ github.properties
 
 # Local DB dumps (real user data — never commit)
 .db_backup/
+
+# Dependencies + dev caches
+node_modules/
+dist/
+.vite/
