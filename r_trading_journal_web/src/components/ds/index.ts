@@ -1,0 +1,17 @@
+/**
+ * Design-system primitives.
+ *
+ * Thin React wrappers around the component CSS in `src/styles/globals.css`.
+ * Each primitive consumes semantic tokens from tokens.css — never reach
+ * into primitives directly.
+ *
+ * Add new primitives here as they are needed by the in-scope dialogs.
+ * See `DESIGN_SYSTEM_PROGRESS.md` for the rollout plan.
+ */
+
+export { Pill, type PillProps, type PillVariant } from './Pill';
+export { TagChip, type TagChipProps } from './TagChip';
+export { SectionLabel } from './SectionLabel';
+export { Card, type CardProps } from './Card';
+export { FilterChip, type FilterChipProps } from './FilterChip';
+export { resolveTagHue, tagHueStyle } from './tag-hue';

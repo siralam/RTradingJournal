@@ -710,7 +710,166 @@ body {
 }
 
 /* =====================================================================
- * 9. ANIMATIONS
+ * 9. COMPONENT CSS — design-system primitives
+ *
+ * Component classes that the React wrappers in src/components/ds/
+ * compose. Documented per primitive in the DesignSystem.html spec.
+ * Always consume semantic tokens — never primitives directly.
+ * ===================================================================== */
+
+/* ---- Pill: small status / category badges ----------------------------- */
+.ds-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-overline-sm-size);
+  font-weight: var(--text-overline-sm-weight);
+  letter-spacing: var(--text-overline-sm-track);
+  text-transform: uppercase;
+  white-space: nowrap;
+  background: var(--color-neutral-accent-soft);
+  color: var(--color-neutral-accent);
+}
+.ds-pill--asset {
+  background: var(--color-secondary-soft);
+  color: var(--color-secondary);
+}
+.ds-pill--currency {
+  background: var(--color-neutral-accent-soft);
+  color: var(--color-neutral-accent);
+}
+.ds-pill--success {
+  background: var(--color-success-soft);
+  color: var(--color-success);
+}
+.ds-pill--destructive {
+  background: var(--color-destructive-soft);
+  color: var(--color-destructive);
+}
+.ds-pill--warning {
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+.ds-pill--accent {
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+}
+.ds-pill--info {
+  background: var(--color-info-soft);
+  color: var(--color-info);
+}
+
+/* ---- Tag chip: data-driven hue via inline --tag-hue ------------------ */
+/* Two variants:
+ *   .ds-tag         — soft fill (default; lists, table cells).
+ *   .ds-tag--solid  — solid fill (active filter, selected state).
+ * Consumer supplies `style={{ '--tag-hue': N }}` (0–360). */
+.ds-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  background: var(--tag-soft-bg);
+  color: var(--tag-soft-fg);
+  border: 1px solid transparent;
+  transition:
+    background var(--motion-fast),
+    color var(--motion-fast),
+    border-color var(--motion-fast);
+}
+.ds-tag--solid {
+  background: var(--tag-solid-bg);
+  color: var(--tag-solid-fg);
+}
+.ds-tag--interactive {
+  cursor: pointer;
+}
+.ds-tag--interactive:hover {
+  border-color: color-mix(in oklch, var(--tag-dot) 32%, transparent);
+}
+.ds-tag-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--tag-dot);
+  display: inline-block;
+  flex-shrink: 0;
+}
+.ds-tag--solid .ds-tag-dot {
+  /* Dot reads as a translucent overlay on the solid tint. */
+  background: color-mix(in srgb, var(--tag-solid-fg) 85%, transparent);
+}
+
+/* ---- Section label: overline-style heading inside dialogs/cards ------ */
+.ds-section-label {
+  font-family: var(--font-ui);
+  font-size: var(--text-overline-size);
+  font-weight: var(--text-overline-weight);
+  letter-spacing: var(--text-overline-track);
+  text-transform: uppercase;
+  color: var(--color-fg-muted);
+}
+
+/* ---- Card surfaces --------------------------------------------------- */
+.ds-card {
+  background: var(--color-surface);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card-inset);
+  padding: 16px;
+}
+.ds-card--raised {
+  box-shadow: var(--shadow-card-raised);
+}
+.ds-card--dialog {
+  border-radius: var(--radius-3xl);
+  box-shadow: var(--shadow-dialog);
+  padding: 20px;
+}
+.ds-card--flush {
+  padding: 0;
+}
+
+/* ---- Filter chip: toggleable pill used in filter rows --------------- */
+.ds-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-fg-subtle);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background var(--motion-fast),
+    color var(--motion-fast),
+    border-color var(--motion-fast);
+}
+.ds-filter-chip:hover {
+  border-color: var(--color-border-strong);
+  color: var(--color-fg);
+}
+.ds-filter-chip[data-active='true'] {
+  background: var(--tag-solid-bg);
+  color: var(--tag-solid-fg);
+  border-color: transparent;
+}
+.ds-filter-chip[data-active='true'] .ds-tag-dot {
+  background: color-mix(in srgb, var(--tag-solid-fg) 85%, transparent);
+}
+
+/* =====================================================================
+ * 10. ANIMATIONS
  * ===================================================================== */
 @keyframes shimmer {
   0% {
