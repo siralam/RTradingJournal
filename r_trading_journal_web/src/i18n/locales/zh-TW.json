@@ -189,7 +189,7 @@
     "addNewDescription": "輸入持倉詳情及首筆交易",
     "positionDetails": "持倉詳情",
     "symbol": "代號",
-    "symbolPlaceholder": "例如：QQQ、AAPL、BTC",
+    "symbolPlaceholder": "例如：QQQ、NVDA",
     "assetType": "資產類別",
     "stock": "股票",
     "crypto": "加密貨幣",

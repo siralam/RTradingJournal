@@ -25,6 +25,11 @@ interface CurrencySelectProps {
   onValueChange: (value: string) => void;
   id?: string;
   disabled?: boolean;
+  /** Informative-but-locked: looks like an editable field at rest, but the
+   *  value cannot be changed. Use this (not `disabled`) when the value is
+   *  still meaningful — e.g. currency derived from a chosen exchange. */
+  readOnly?: boolean;
+  triggerClassName?: string;
 }
 
 export function CurrencySelect({
@@ -32,12 +37,21 @@ export function CurrencySelect({
   onValueChange,
   id,
   disabled,
+  readOnly,
+  triggerClassName,
 }: CurrencySelectProps) {
   const { t } = useTranslation();
+  // Radix Select has no `readonly` — we lock interaction with `disabled` and
+  // apply the DS read-only styling via `data-readonly` (see globals.css §9b).
+  const isInert = disabled || readOnly;
 
   return (
-    <Select value={value} onValueChange={onValueChange} disabled={disabled}>
-      <SelectTrigger id={id}>
+    <Select value={value} onValueChange={onValueChange} disabled={isInert}>
+      <SelectTrigger
+        id={id}
+        className={triggerClassName}
+        data-readonly={readOnly ? 'true' : undefined}
+      >
         <SelectValue />
       </SelectTrigger>
       <SelectContent>

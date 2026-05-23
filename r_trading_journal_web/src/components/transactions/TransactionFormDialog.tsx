@@ -318,7 +318,8 @@ export function TransactionFormDialog({
               // without the picker needing to fetch closed positions.
               <div
                 id="position"
-                className="rounded-md border bg-surface-sunken/40 px-3 py-2 t-body-md fg"
+                data-readonly="true"
+                className="flex h-9 items-center rounded-md border px-3 t-body-md"
               >
                 {editingTransaction.ticker} · {editingTransaction.assetType}
               </div>

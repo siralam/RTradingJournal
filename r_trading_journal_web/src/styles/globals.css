@@ -1238,6 +1238,17 @@ body {
   color: var(--color-fg-muted);
   cursor: not-allowed;
 }
+/* Read-only support for native inputs/textareas — see global rules after
+ * the components layer for `[data-readonly]` (which targets composite
+ * primitives like Radix Select). */
+.ds-input:read-only:not(:disabled) {
+  cursor: not-allowed;
+}
+.ds-input:read-only:not(:disabled):hover,
+.ds-input:read-only:not(:disabled):focus {
+  border-color: var(--color-border);
+  box-shadow: none;
+}
 .ds-input[aria-invalid='true'] {
   border-color: var(--color-destructive);
 }
@@ -1412,6 +1423,37 @@ body {
 }
 
 } /* end @layer components */
+
+/* =====================================================================
+ * 9b. READ-ONLY (informative-but-locked) — DS pattern
+ *
+ * For form controls whose value is meaningful and must stay legible, but
+ * the user cannot change it (e.g. currency derived from exchange match).
+ * Distinct from `:disabled`, which signals "not applicable / not ready".
+ *
+ * Apply via `data-readonly="true"` on the affected element. For composite
+ * primitives where the underlying control only exposes `disabled` (Radix
+ * Select etc.), set BOTH `disabled` and `data-readonly` — these rules
+ * neutralise the disabled-faded look so the field reads as normal at rest.
+ * Unlayered (outside @layer components) so they override Tailwind utilities
+ * such as the shadcn `disabled:opacity-50` on `<SelectTrigger>`.
+ * ===================================================================== */
+[data-readonly='true'] {
+  cursor: not-allowed;
+  opacity: 1;
+  background: var(--color-surface);
+  color: var(--color-fg);
+  border-color: var(--color-border);
+}
+[data-readonly='true']:hover,
+[data-readonly='true']:focus,
+[data-readonly='true']:focus-visible {
+  border-color: var(--color-border);
+  box-shadow: none;
+}
+[data-readonly='true'] [data-slot='select-value'] {
+  color: var(--color-fg);
+}
 
 /* =====================================================================
  * 10. ANIMATIONS

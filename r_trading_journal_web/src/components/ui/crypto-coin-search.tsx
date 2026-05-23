@@ -88,7 +88,7 @@ export function CryptoCoinSearch({
           role="combobox"
           aria-expanded={open}
           disabled={disabled}
-          className="w-full justify-between font-normal"
+          className="w-full justify-between font-normal bg-surface"
         >
           <span className={value ? '' : 'text-muted-foreground'}>
             {value || t('positions.selectCoin')}

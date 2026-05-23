@@ -33,7 +33,7 @@ function Calendar({
     <DayPicker
       showOutsideDays={showOutsideDays}
       className={cn(
-        'group/calendar bg-background p-3 [--cell-size:--spacing(8)]',
+        'group/calendar bg-surface p-3 [--cell-size:--spacing(8)]',
         className,
       )}
       captionLayout={captionLayout}

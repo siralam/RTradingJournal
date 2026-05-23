@@ -190,8 +190,10 @@ export function AddPositionDialog({
   const handleTickerBlur = () => {
     const trimmed = ticker.trim();
     if (assetType !== 'STOCK' || !trimmed) return;
-    if (trimmed.toUpperCase() === lastSearchedSymbol.current) return;
-    void runSymbolSearch(trimmed);
+    const upper = trimmed.toUpperCase();
+    if (upper !== ticker) setTicker(upper);
+    if (upper === lastSearchedSymbol.current) return;
+    void runSymbolSearch(upper);
   };
 
   const handleAssetTypeChange = (newAssetType: 'STOCK' | 'CRYPTO') => {
@@ -441,7 +443,7 @@ export function AddPositionDialog({
                 value={ticker}
                 onChange={(e) => handleTickerChange(e.target.value)}
                 onBlur={handleTickerBlur}
-                className="h-9 ds-input--leading uppercase"
+                className="h-9 ds-input--leading"
               />
             </div>
             <p className="mt-1.5 t-caption fg-muted">
@@ -589,7 +591,7 @@ export function AddPositionDialog({
                 id="positionCurrency"
                 value={positionCurrency}
                 onValueChange={setPositionCurrency}
-                disabled={
+                readOnly={
                   assetType === 'CRYPTO' ||
                   (assetType === 'STOCK' && !!selectedMatch)
                 }
@@ -650,7 +652,7 @@ export function AddPositionDialog({
   );
 
   const transactionColumn = (
-    <section className="relative min-w-0 bg-surface-sunken/30 p-5 md:min-h-0 md:overflow-y-auto">
+    <section className="relative min-w-0 p-5 md:min-h-0 md:overflow-y-auto">
       <div
         className={cn(
           'transition-opacity',
@@ -817,7 +819,7 @@ export function AddPositionDialog({
           <DialogOverlay />
           <DialogPrimitive.Content
             data-slot="dialog-content"
-            className="bg-bg-page fixed top-[5vh] left-3 right-3 z-[var(--z-modal)] flex flex-col rounded-lg border shadow-lg max-h-[90vh] overflow-hidden data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0"
+            className="bg-surface fixed top-[5vh] left-3 right-3 z-[var(--z-modal)] flex flex-col rounded-lg border shadow-lg max-h-[90vh] overflow-hidden data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0"
           >
             {body}
             <DialogPrimitive.Close
@@ -833,7 +835,7 @@ export function AddPositionDialog({
           <DialogOverlay />
           <DialogPrimitive.Content
             data-slot="dialog-content"
-            className="bg-bg-page fixed top-[50%] left-[50%] z-[var(--z-modal)] w-[min(60rem,95vw)] max-h-[90vh] translate-x-[-50%] translate-y-[-50%] overflow-hidden rounded-lg border shadow-lg duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95"
+            className="bg-surface fixed top-[50%] left-[50%] z-[var(--z-modal)] w-[min(60rem,95vw)] max-h-[90vh] translate-x-[-50%] translate-y-[-50%] overflow-hidden rounded-lg border shadow-lg duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95"
           >
             {body}
             <DialogPrimitive.Close

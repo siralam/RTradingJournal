@@ -189,7 +189,7 @@
     "addNewDescription": "Enter position details and first transaction",
     "positionDetails": "Position details",
     "symbol": "Symbol",
-    "symbolPlaceholder": "e.g. QQQ, AAPL, BTC",
+    "symbolPlaceholder": "e.g. QQQ, NVDA",
     "assetType": "Asset type",
     "stock": "Stock",
     "crypto": "Cryptocurrency",

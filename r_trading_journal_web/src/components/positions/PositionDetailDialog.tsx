@@ -1053,7 +1053,7 @@ export function PositionDetailDialog({
         <DialogContent
           className={cn(
             'sm:max-w-[960px] w-full p-0 gap-0 overflow-hidden flex flex-col',
-            'max-h-[92dvh] bg-bg-page',
+            'max-h-[92dvh] bg-surface',
           )}
         >
           <DialogTitle className="sr-only">
