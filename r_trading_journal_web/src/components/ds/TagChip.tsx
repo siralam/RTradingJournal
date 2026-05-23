@@ -5,7 +5,7 @@ import type {
   ReactNode,
 } from 'react';
 import { cn } from '@/components/ds-primitives/utils';
-import { resolveTagHue } from './tag-hue';
+import { resolveTagColors } from './tag-hue';
 
 interface BaseProps {
   /** Label rendered inside the chip. */
@@ -33,9 +33,11 @@ export type TagChipProps = BaseProps &
   );
 
 /**
- * Tag chip with data-driven hue. See DesignSystem.html `tag` section.
- * The chip sets `--tag-hue` inline; tokens.css derives the fill/text
- * lightness from a single OKLCH formula so dark/light theming "just works".
+ * Tag chip — renders the stored RGB exactly.
+ *   soft  → transparent body, border + dot in the tag's color.
+ *   solid → filled with the tag's color, no dot/border, auto-contrasted text.
+ *
+ * Sets `--tag-color` (fill) and `--tag-contrast-fg` (text-on-solid) inline.
  *
  * Renders a real `<button>` when an `onClick` handler is supplied (so
  * Space/Enter activation + focus styles come from the browser); otherwise
@@ -53,19 +55,23 @@ export function TagChip(props: TagChipProps) {
     onClick,
     ...rest
   } = props;
-  const hue = resolveTagHue(color, label);
+  const { fill, contrastFg } = resolveTagColors(color, label);
+  const isSolid = variant === 'solid';
   const chipClass = cn(
     'ds-tag',
-    variant === 'solid' && 'ds-tag--solid',
+    isSolid && 'ds-tag--solid',
     onClick && 'ds-tag--interactive',
     className,
   );
   const chipStyle = {
     ...(style ?? {}),
-    ['--tag-hue' as string]: String(hue),
+    ['--tag-color' as string]: fill,
+    ['--tag-contrast-fg' as string]: contrastFg,
   };
-  const leadingNode =
-    leading ?? (showDot ? <span className="ds-tag-dot" aria-hidden /> : null);
+  // Solid variant intentionally hides the dot per design spec.
+  const leadingNode = isSolid
+    ? leading ?? null
+    : leading ?? (showDot ? <span className="ds-tag-dot" aria-hidden /> : null);
 
   if (onClick) {
     return (

@@ -1,6 +1,6 @@
 import type { ButtonHTMLAttributes } from 'react';
 import { cn } from '@/components/ds-primitives/utils';
-import { resolveTagHue } from './tag-hue';
+import { resolveTagColors } from './tag-hue';
 
 export interface FilterChipProps extends Omit<
   ButtonHTMLAttributes<HTMLButtonElement>,
@@ -8,14 +8,15 @@ export interface FilterChipProps extends Omit<
 > {
   label: string;
   active?: boolean;
-  /** Optional color — drives the dot + active fill hue. */
+  /** Optional color — exact RGB used for the dot + active fill. */
   color?: string | null;
   showDot?: boolean;
 }
 
 /**
  * Toggleable chip used in filter rows (e.g. dashboard tag filter).
- * See DesignSystem.html — `.chip` / `.filter-chip` patterns.
+ * Inactive → dot in the tag's color. Active → solid fill in the tag's color,
+ * auto-contrasted text, no dot. Mirrors `TagChip`.
  */
 export function FilterChip({
   label,
@@ -26,17 +27,21 @@ export function FilterChip({
   style,
   ...rest
 }: FilterChipProps) {
-  const hue = resolveTagHue(color, label);
+  const { fill, contrastFg } = resolveTagColors(color, label);
   return (
     <button
       type="button"
       data-active={active ? 'true' : 'false'}
       aria-pressed={!!active}
       className={cn('ds-filter-chip', className)}
-      style={{ ...(style ?? {}), ['--tag-hue' as string]: String(hue) }}
+      style={{
+        ...(style ?? {}),
+        ['--tag-color' as string]: fill,
+        ['--tag-contrast-fg' as string]: contrastFg,
+      }}
       {...rest}
     >
-      {showDot ? <span className="ds-tag-dot" aria-hidden /> : null}
+      {!active && showDot ? <span className="ds-tag-dot" aria-hidden /> : null}
       {label}
     </button>
   );

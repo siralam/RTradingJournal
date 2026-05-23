@@ -309,26 +309,9 @@
   --color-dividends-soft: var(--color-accent-soft);
   --color-dividends-fg: var(--color-accent-fg);
 
-  /* ---- Tag palette parameters (hashed hue per chip) ----
-   * The chip sets `--tag-hue` inline. To make sure that inline value
-   * actually feeds into the OKLCH formula, the formula is applied
-   * DIRECTLY on `.ds-tag` (see section 9), not through an intermediate
-   * `--tag-*-bg` var. The two-level `var()` indirection in the prior
-   * design didn't always re-evaluate `--tag-hue` at the chip element,
-   * so every chip rendered with the 230 fallback hue.
-   *
-   * Only the per-mode L/C numbers live here so light / dark can
-   * differ without duplicating the OKLCH formula. */
-  --tag-hue-default: 230;
-  --tag-soft-L: 94%;
-  --tag-soft-C: 0.075;
-  --tag-soft-fg-L: 34%;
-  --tag-soft-fg-C: 0.1;
-  --tag-dot-L: 58%;
-  --tag-dot-C: 0.14;
-  --tag-solid-L: 58%;
-  --tag-solid-C: 0.14;
-  --tag-solid-fg: #ffffff;
+  /* Tag chips render the user's stored RGB exactly — the dot/border (soft)
+   * and the fill (solid) read `--tag-color` set inline by `<TagChip>` /
+   * `<FilterChip>` via `resolveTagColors()`. No palette tokens needed here. */
 
   /* ---- Elevation ---- */
   --shadow-card-inset: 0 0 0 1px var(--color-border) inset;
@@ -399,18 +382,8 @@
   --color-info: #4a8eff;
   --color-info-soft: rgba(74, 142, 255, 0.14);
 
-  /* Dark-mode tag overrides — only the per-mode L/C numbers. The
-   * OKLCH formula itself lives on `.ds-tag` so the chip's inline
-   * `--tag-hue` actually applies. */
-  --tag-soft-L: 26%;
-  --tag-soft-C: 0.08;
-  --tag-soft-fg-L: 86%;
-  --tag-soft-fg-C: 0.1;
-  --tag-dot-L: 68%;
-  --tag-dot-C: 0.14;
-  --tag-solid-L: 58%;
-  --tag-solid-C: 0.14;
-  --tag-solid-fg: #ffffff;
+  /* Tag chips read `--tag-color` / `--tag-contrast-fg` set inline —
+   * no per-mode token overrides are needed (the user's RGB is used as-is). */
 
   --shadow-card-inset: 0 0 0 1px var(--color-border) inset;
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.3);
@@ -793,11 +766,12 @@ body {
   color: var(--color-info);
 }
 
-/* ---- Tag chip: data-driven hue via inline --tag-hue ------------------ */
+/* ---- Tag chip: stored RGB rendered exactly ---------------------------- */
 /* Two variants:
- *   .ds-tag         — soft fill (default; lists, table cells).
- *   .ds-tag--solid  — solid fill (active filter, selected state).
- * Consumer supplies `style={{ '--tag-hue': N }}` (0–360). */
+ *   .ds-tag         — transparent body, border + dot in the tag's color.
+ *   .ds-tag--solid  — body filled with the tag's color, auto-contrasted text.
+ * Consumer supplies `style={{ '--tag-color': '...', '--tag-contrast-fg': '...' }}`
+ * via `resolveTagColors()` / `tagColorStyle()`. */
 .ds-tag {
   display: inline-flex;
   align-items: center;
@@ -807,49 +781,36 @@ body {
   font-size: 11.5px;
   font-weight: 500;
   white-space: nowrap;
-  /* OKLCH formula applied directly so the chip's inline `--tag-hue`
-   * is evaluated at this element — see the comment on `--tag-soft-L`
-   * in section 2 for why the prior indirection through
-   * `var(--tag-soft-bg)` collapsed every chip to the fallback hue. */
-  background: oklch(
-    var(--tag-soft-L) var(--tag-soft-C) var(--tag-hue, var(--tag-hue-default))
-  );
-  color: oklch(
-    var(--tag-soft-fg-L) var(--tag-soft-fg-C) var(--tag-hue, var(--tag-hue-default))
-  );
-  border: 1px solid transparent;
+  background: transparent;
+  color: var(--color-fg);
+  border: 1px solid var(--tag-color, var(--color-border-strong));
   transition:
     background var(--motion-fast),
     color var(--motion-fast),
     border-color var(--motion-fast);
 }
 .ds-tag--solid {
-  background: oklch(
-    var(--tag-solid-L) var(--tag-solid-C) var(--tag-hue, var(--tag-hue-default))
-  );
-  color: var(--tag-solid-fg);
+  background: var(--tag-color, var(--color-surface-sunken));
+  color: var(--tag-contrast-fg, var(--color-fg));
+  border-color: transparent;
 }
 .ds-tag--interactive {
   cursor: pointer;
 }
 .ds-tag--interactive:hover {
-  border-color: oklch(
-    var(--tag-dot-L) var(--tag-dot-C) var(--tag-hue, var(--tag-hue-default)) / 32%
-  );
+  background: color-mix(in srgb, var(--tag-color, transparent) 10%, transparent);
+}
+.ds-tag--solid.ds-tag--interactive:hover {
+  /* Solid hover: darken the fill slightly so click affordance is visible. */
+  background: color-mix(in srgb, var(--tag-color, transparent) 90%, black);
 }
 .ds-tag-dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: oklch(
-    var(--tag-dot-L) var(--tag-dot-C) var(--tag-hue, var(--tag-hue-default))
-  );
+  background: var(--tag-color, var(--color-fg-subtle));
   display: inline-block;
   flex-shrink: 0;
-}
-.ds-tag--solid .ds-tag-dot {
-  /* Dot reads as a translucent overlay on the solid tint. */
-  background: color-mix(in srgb, var(--tag-solid-fg) 85%, transparent);
 }
 
 /* ---- Tag-selector chrome: +Tag, +N more, popover panel ------------- */
@@ -1036,14 +997,9 @@ body {
   color: var(--color-fg);
 }
 .ds-filter-chip[data-active='true'] {
-  background: oklch(
-    var(--tag-solid-L) var(--tag-solid-C) var(--tag-hue, var(--tag-hue-default))
-  );
-  color: var(--tag-solid-fg);
+  background: var(--tag-color, var(--color-surface-sunken));
+  color: var(--tag-contrast-fg, var(--color-fg));
   border-color: transparent;
-}
-.ds-filter-chip[data-active='true'] .ds-tag-dot {
-  background: color-mix(in srgb, var(--tag-solid-fg) 85%, transparent);
 }
 
 /* ---- Button: variants from DesignSystem.html `.btn` ------------------ */

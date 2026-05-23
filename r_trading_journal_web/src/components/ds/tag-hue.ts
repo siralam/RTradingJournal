@@ -1,14 +1,18 @@
 /**
- * Tag hue helpers.
+ * Tag color helpers.
  *
- * Tags in the design system carry a stored color (any CSS-acceptable string —
- * hex, rgb, name). The chip renders with an OKLCH lightness/chroma fixed by
- * the design tokens and only the HUE varies. This file derives a 0–360 hue
- * value either from a parsed RGB color or, as a fallback, from a hash of the
- * tag's label so chips look stable across renders.
+ * Tags carry a stored color (hex / rgb()). The chip renders that exact color
+ * for the dot (soft) and the fill (solid). For solid fills we also compute a
+ * contrasting text color (white on dark, original fg on light) so the label
+ * stays readable across the full RGB space.
+ *
+ * If a tag has no stored color we fall back to a hash-derived OKLCH so chips
+ * still look stable across renders.
  */
 
 const HUE_DEFAULT = 230;
+const FALLBACK_L = 0.65;
+const FALLBACK_C = 0.15;
 
 function hashStringToHue(s: string): number {
   if (s.length === 0) return HUE_DEFAULT;
@@ -41,46 +45,69 @@ function parseRgbFn(s: string): [number, number, number] | null {
   return [Number(m[1]), Number(m[2]), Number(m[3])];
 }
 
-/** RGB (0-255) → hue (0-360) using the standard HSL formula. */
-function rgbToHue(r: number, g: number, b: number): number {
-  const rn = r / 255;
-  const gn = g / 255;
-  const bn = b / 255;
-  const max = Math.max(rn, gn, bn);
-  const min = Math.min(rn, gn, bn);
-  const d = max - min;
-  if (d === 0) return 0;
-  let h: number;
-  if (max === rn) h = ((gn - bn) / d) % 6;
-  else if (max === gn) h = (bn - rn) / d + 2;
-  else h = (rn - gn) / d + 4;
-  h *= 60;
-  if (h < 0) h += 360;
-  return Math.round(h);
+function parseColor(color: string): [number, number, number] | null {
+  return parseHex(color) ?? parseRgbFn(color);
+}
+
+/** sRGB → relative luminance (WCAG). */
+function relativeLuminance(r: number, g: number, b: number): number {
+  const t = (v: number) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * t(r) + 0.7152 * t(g) + 0.0722 * t(b);
 }
 
 /**
- * Resolve a hue (0–360) to use as `--tag-hue`.
- * Priority: parse `color` as RGB/hex → hash `fallbackLabel` → default 230.
+ * Foreground color to use on top of a solid `rgb(r,g,b)` background.
+ * Dark backgrounds → white; light backgrounds → page foreground.
  */
-export function resolveTagHue(
+function contrastFor(r: number, g: number, b: number): string {
+  return relativeLuminance(r, g, b) < 0.5 ? '#ffffff' : 'var(--color-fg)';
+}
+
+export interface TagColors {
+  /** CSS color string for the dot / border / solid fill. */
+  fill: string;
+  /** CSS color string for text rendered on top of the solid fill. */
+  contrastFg: string;
+}
+
+/**
+ * Resolve a tag's stored color into the two CSS values the chip needs.
+ * - If `color` parses → exact RGB is preserved (no hue-only remapping).
+ * - Otherwise → hashed-hue OKLCH fallback so chips stay stable per label.
+ */
+export function resolveTagColors(
   color: string | null | undefined,
   fallbackLabel?: string,
-): number {
+): TagColors {
   if (color) {
-    const rgb = parseHex(color) ?? parseRgbFn(color);
-    if (rgb) return rgbToHue(rgb[0], rgb[1], rgb[2]);
+    const rgb = parseColor(color);
+    if (rgb) {
+      const [r, g, b] = rgb;
+      return {
+        fill: `rgb(${r}, ${g}, ${b})`,
+        contrastFg: contrastFor(r, g, b),
+      };
+    }
   }
-  if (fallbackLabel) return hashStringToHue(fallbackLabel);
-  return HUE_DEFAULT;
+  const hue = fallbackLabel ? hashStringToHue(fallbackLabel) : HUE_DEFAULT;
+  // Mid-luminance OKLCH → white reads well as contrast text.
+  return {
+    fill: `oklch(${FALLBACK_L} ${FALLBACK_C} ${hue})`,
+    contrastFg: '#ffffff',
+  };
 }
 
 /** Convenience: returns a style object ready to spread on a TagChip. */
-export function tagHueStyle(
+export function tagColorStyle(
   color: string | null | undefined,
   fallbackLabel?: string,
 ): React.CSSProperties {
+  const { fill, contrastFg } = resolveTagColors(color, fallbackLabel);
   return {
-    ['--tag-hue' as string]: String(resolveTagHue(color, fallbackLabel)),
+    ['--tag-color' as string]: fill,
+    ['--tag-contrast-fg' as string]: contrastFg,
   };
 }

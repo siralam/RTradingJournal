@@ -14,4 +14,4 @@ export { TagChip, type TagChipProps } from './TagChip';
 export { SectionLabel } from './SectionLabel';
 export { Card, type CardProps } from './Card';
 export { FilterChip, type FilterChipProps } from './FilterChip';
-export { resolveTagHue, tagHueStyle } from './tag-hue';
+export { resolveTagColors, tagColorStyle, type TagColors } from './tag-hue';
