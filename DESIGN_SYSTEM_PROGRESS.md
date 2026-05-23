@@ -113,6 +113,7 @@ Each phase ends in a single commit. Pause for owner review **before** every comm
   - `.fg*` utility usage convention (confirmed in this pass): use `.fg`, `.fg-muted`, `.fg-destructive`, `.fg-primary`, `.fg-price-up/down` for **static** color. When a `:hover` / `:focus` modifier is needed, fall back to the Tailwind alias (`text-foreground`, `text-muted-foreground`) — the custom `.fg*` classes are not Tailwind utilities and don't compose with state modifiers.
 - [ ] **Phase 6 — TransactionFormDialog:** rewrite per `AddTransactionDialog.html`.
 - [ ] **Phase 7 — PositionDetailDialog:** rewrite per `PositionDetailDialog.html`.
+  - **Known regression to fix on entry:** owner reports the dialog width was fixed to a small value sometime around Phase 2/3 and the inner layout is broken (overflows / truncation). First task of Phase 7 is to restore a scalable width (likely `w-[min(<n>rem, 95vw)]` like AddPositionDialog) BEFORE applying DS tokens, then verify the layout reads correctly at all breakpoints.
 
 ## Resuming-session checklist (for future Claude)
 
