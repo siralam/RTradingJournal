@@ -111,7 +111,26 @@ Each phase ends in a single commit. Pause for owner review **before** every comm
   - Step-badge "1"/"2" chips intentionally keep `text-[11px] font-bold` — micro-typography inside a 22 px chip, no closer DS scale entry.
   - Lock-overlay icon container `text-muted-foreground` → `.fg-muted` (static usage).
   - `.fg*` utility usage convention (confirmed in this pass): use `.fg`, `.fg-muted`, `.fg-destructive`, `.fg-primary`, `.fg-price-up/down` for **static** color. When a `:hover` / `:focus` modifier is needed, fall back to the Tailwind alias (`text-foreground`, `text-muted-foreground`) — the custom `.fg*` classes are not Tailwind utilities and don't compose with state modifiers.
-- [ ] **Phase 6 — TransactionFormDialog:** rewrite per `AddTransactionDialog.html`.
+- [x] **Phase 6 — TransactionFormDialog:** retheming-only pass (structure unchanged; spec variant in the zip not adopted, same reason as Phase 5). ✅
+  - Hardcoded Tailwind colour literals removed: `text-{red,green,purple,gray}-{500,600}` and `bg-{red,green,purple,gray}-{600,700}` for type-coloured labels and per-type submit buttons → DS roles (`fg-price-up` / `fg-price-down` / `fg-dividends` / `fg-muted` for labels; new DS button variants for fills — see DS gap below). `text-red-500` asterisks → `fg-destructive`.
+  - Read-only position label (when editing): `bg-muted/40 text-foreground` → `bg-surface-sunken/40 fg`.
+  - "No positions available" empty state: `text-gray-500` → `fg-muted`; `text-sm` → `t-body-md`.
+  - Currency hints (`text-xs font-normal text-muted-foreground`) → `t-caption fg-muted` (4 sites).
+  - OTHERS-type hint: `text-xs text-gray-500` → `t-caption fg-muted`.
+  - Cancel button: `variant="outline"` → `variant="ghost"` (DS vocab). Submit button: per-type `className=cn('flex-1', SUBMIT_COLORS[type])` chain → `variant={SUBMIT_VARIANT[type]}` with explicit DS variants. The dynamic `cn` import was removed (no longer used in this file).
+  - **DS extension landed alongside:**
+    - New semantic role `--color-dividends` (and `-soft`, `-fg`) in `globals.css` §2, aliasing `--color-accent`. Dark-mode inherits automatically because `--color-dividends: var(--color-accent)` resolves through whichever `--color-accent` is in scope.
+    - New `.fg-dividends` text utility in §8 (`color: var(--color-dividends)`).
+    - New filled button variants in §9: `.ds-btn--price-up`, `.ds-btn--price-down` (both flip automatically under `[data-price-direction="up-red"]` because they read `--color-price-up`/`down`), and `.ds-btn--dividends`. These bypass the Tailwind `bg-accent` alias (now neutral) and read the per-mode tokens directly.
+    - New React variants in `button.tsx`: `variant="priceUp"`, `"priceDown"`, `"dividends"`. Three button-test cases pin the new variants.
+
+  **Gaps in the DS uncovered this phase:**
+  - No price-direction-aware filled button variants existed (DS had `success`/`destructive` semantic colour roles but no price-up / price-down filled buttons). Fixed in this phase. Important because BUY/SELL fills now correctly flip under `[data-price-direction="up-red"]` (CN/JP-style markets) — a hardcoded `bg-green-600` would have stayed green even after the flip.
+  - No semantic `dividends` token. Fixed in this phase (`--color-dividends` aliases `--color-accent`). Call sites now read as intent (`fg-dividends`, `variant="dividends"`) rather than visual (`fg-accent`, `variant="accent"`).
+  - No `neutral` filled button variant — for OTHERS, the original was `bg-gray-600` (neutral fill); we fell back to `primary` (DS blue) which slightly changes the action semantics. Acceptable for a small "OTHERS" CTA; consider adding `.ds-btn--neutral` if a future surface needs it.
+  - `variant="ghost"` on the React Button API maps to DS `--quiet` (no border, no bg). For cancel buttons we got a borderless affordance that some users may want bordered. Did not block; will sweep API renaming in the existing post-Phase-7 TODO (`button.tsx` already documents this).
+  - **No hover tokens for non-primary filled button roles.** `.ds-btn--primary:hover` reads `var(--color-primary-hover)` — a proper hover token. The filled variants `--destructive` (pre-existing), `--price-up`, `--price-down`, `--dividends` (Phase 6) all fall back to `filter: brightness(0.95)` because the DS does not ship `--color-*-hover` tokens for those roles. Works visually but is inconsistent with how `--primary` expresses hover, and bypasses the token system for those four variants. Cheap to extend if it ever becomes a problem (add `--color-destructive-hover`, `--color-price-up-hover`, etc., wire each `:hover` to its token); not blocking.
+  - **No dialog-width sizing tokens.** Both AddPositionDialog (Phase 5) and TransactionFormDialog (Phase 6) use raw Tailwind size utilities for the modal max-width (`w-[min(60rem,95vw)]` and `max-w-md` respectively). The DS has `--control-h-{sm,md,lg,xl}` for control heights but no `--dialog-w-{sm,md,lg,xl}` family. Each new dialog re-derives an ad-hoc width. Consider adding a small token family when a third dialog has to make the same call.
 - [ ] **Phase 7 — PositionDetailDialog:** rewrite per `PositionDetailDialog.html`.
   - **Known regression to fix on entry:** owner reports the dialog width was fixed to a small value sometime around Phase 2/3 and the inner layout is broken (overflows / truncation). First task of Phase 7 is to restore a scalable width (likely `w-[min(<n>rem, 95vw)]` like AddPositionDialog) BEFORE applying DS tokens, then verify the layout reads correctly at all breakpoints.
 
