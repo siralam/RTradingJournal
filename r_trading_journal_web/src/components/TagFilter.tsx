@@ -146,8 +146,8 @@ export function TagFilter({
                         <button
                           key={tag.id}
                           onClick={() => onToggleTagFilter(tag.id)}
-                          className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg transition-all hover:bg-accent ${
-                            isSelected ? 'bg-accent' : ''
+                          className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg transition-all hover:bg-surface-sunken ${
+                            isSelected ? 'bg-primary-soft' : ''
                           }`}
                         >
                           <div className="flex items-center gap-2.5">
@@ -246,8 +246,8 @@ export function TagFilter({
                           <button
                             key={tag.id}
                             onClick={() => onToggleTagFilter(tag.id)}
-                            className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg transition-all hover:bg-accent ${
-                              isSelected ? 'bg-accent' : ''
+                            className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg transition-all hover:bg-surface-sunken ${
+                              isSelected ? 'bg-primary-soft' : ''
                             }`}
                           >
                             <div className="flex items-center gap-2.5">
