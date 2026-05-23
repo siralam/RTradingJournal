@@ -4,7 +4,7 @@ import type {
   MouseEventHandler,
   ReactNode,
 } from 'react';
-import { cn } from '@/components/ui/utils';
+import { cn } from '@/components/ds-primitives/utils';
 import { resolveTagHue } from './tag-hue';
 
 interface BaseProps {

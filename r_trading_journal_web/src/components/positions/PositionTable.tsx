@@ -8,9 +8,9 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from '../ui/table';
-import { Checkbox } from '../ui/checkbox';
-import { Button } from '../ui/button';
+} from '../ds-primitives/table';
+import { Checkbox } from '../ds-primitives/checkbox';
+import { Button } from '../ds-primitives/button';
 import {
   formatNumberClean,
   formatPriceCompact,
@@ -88,7 +88,7 @@ export function PositionTable({
     <button
       type="button"
       onClick={() => onSortChange(column)}
-      className={`inline-flex items-center gap-1 hover:text-foreground transition-colors ${align === 'right' ? 'justify-end w-full' : ''}`}
+      className={`inline-flex items-center gap-1 hover:text-fg transition-colors ${align === 'right' ? 'justify-end w-full' : ''}`}
     >
       {label}
       {renderSortIcon(column)}
@@ -149,7 +149,7 @@ export function PositionTable({
             return (
               <TableRow
                 key={position.id}
-                className={`cursor-pointer transition-colors ${isSelected ? 'bg-blue-50' : 'hover:bg-muted/50'}`}
+                className={`cursor-pointer transition-colors ${isSelected ? 'bg-blue-50' : 'hover:bg-surface-sunken/50'}`}
                 onClick={() => onView(position)}
               >
                 <TableCell
@@ -169,7 +169,7 @@ export function PositionTable({
                 <TableCell>
                   <div>
                     <div className="font-medium">{position.ticker}</div>
-                    <div className="text-xs text-muted-foreground">
+                    <div className="text-xs text-fg-muted">
                       {position.assetType}
                       {metadata?.currency && <> &middot; {metadata.currency}</>}
                     </div>
@@ -217,7 +217,7 @@ export function PositionTable({
                           {formatPriceCompact(displayPnl)} {displayCurrency}
                         </span>
                         {showSecondary && pnlInBase !== null && (
-                          <div className="text-xs text-muted-foreground">
+                          <div className="text-xs text-fg-muted">
                             {formatPriceCompact(position.totalPnl)}{' '}
                             {position.currency}
                           </div>
@@ -249,7 +249,7 @@ export function PositionTable({
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                    className="h-8 w-8 text-fg-muted hover:text-fg"
                     onClick={() => onAddTransaction(position.id)}
                     title={t('actions.addTransaction')}
                     aria-label={t('actions.addTransaction')}

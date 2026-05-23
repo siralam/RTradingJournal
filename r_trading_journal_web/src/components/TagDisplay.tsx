@@ -1,6 +1,6 @@
 import { memo, useState } from 'react';
 import type { Tag } from '../types';
-import { Popover, PopoverContent, PopoverTrigger } from './ui/popover';
+import { Popover, PopoverContent, PopoverTrigger } from './ds-primitives/popover';
 
 interface TagDisplayProps {
   tags: Tag[];
@@ -41,7 +41,7 @@ export const TagDisplay = memo(function TagDisplay({
         <Popover open={isOpen} onOpenChange={setIsOpen}>
           <PopoverTrigger asChild>
             <button
-              className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium border border-[rgba(0,0,0,0.08)] text-muted-foreground bg-white hover:text-primary hover:border-primary cursor-pointer transition-colors"
+              className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium border border-[rgba(0,0,0,0.08)] text-fg-muted bg-white hover:text-primary hover:border-primary cursor-pointer transition-colors"
               onClick={(e) => {
                 e.stopPropagation();
                 setIsOpen(!isOpen);
@@ -56,7 +56,7 @@ export const TagDisplay = memo(function TagDisplay({
             side="bottom"
           >
             <div className="space-y-1">
-              <div className="text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground mb-2">
+              <div className="text-[10.5px] font-semibold uppercase tracking-wider text-fg-muted mb-2">
                 More tags
               </div>
               <div className="flex flex-wrap gap-1">

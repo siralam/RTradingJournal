@@ -474,13 +474,10 @@
   --color-primary-soft: var(--color-primary-soft);
   --color-primary-fg: var(--color-primary-fg);
 
-  --color-secondary: var(--color-secondary);
-  --color-secondary-soft: var(--color-secondary-soft);
-  --color-secondary-fg: var(--color-secondary-fg);
-
-  --color-accent: var(--color-accent);
-  --color-accent-soft: var(--color-accent-soft);
-  --color-accent-fg: var(--color-accent-fg);
+  /* --color-secondary (indigo) and --color-accent (purple) deliberately NOT
+   * exposed as Tailwind utilities. The DS uses them only inside .ds-pill-*
+   * etc. via raw `var()` reads. For app-level "accent purple" intent, use
+   * the semantic alias --color-dividends (and its bg-dividends utilities). */
 
   --color-neutral-accent: var(--color-neutral-accent);
   --color-neutral-accent-soft: var(--color-neutral-accent-soft);
@@ -511,62 +508,6 @@
   --color-dividends: var(--color-dividends);
   --color-dividends-soft: var(--color-dividends-soft);
   --color-dividends-fg: var(--color-dividends-fg);
-
-  /* Generic Tailwind-name aliases.
-   *
-   * Some primitives in src/components/ui/ reference generic token names
-   * (bg-background, bg-card, bg-popover, bg-muted, ring-ring,
-   * border-input, sidebar-*, *-foreground). Those names predate the
-   * design system; we map them to DS tokens here so the utilities
-   * resolve correctly. The aliases are temporary scaffolding — every
-   * primitive that survives will eventually be rewritten to reference
-   * DS tokens directly (or be replaced by a primitive from
-   * src/components/ds/). When the last consumer of an alias is gone,
-   * delete the alias.
-   *
-   * IMPORTANT: --color-accent and --color-secondary are intentionally
-   * OVERRIDDEN here to point at a NEUTRAL hover surface, not the DS
-   * purple / indigo accent roles. shadcn primitives use `bg-accent` /
-   * `hover:bg-accent` as a generic "hover background" (think menu-item
-   * highlight, button ghost hover). Letting that resolve to DS purple
-   * flashed purple on every hover in the app — incorrect. The DS
-   * accent / secondary roles for purple / indigo are still available
-   * via the `:root` values in section 2 (consumed by `.ds-pill--asset`,
-   * etc.) — `@theme inline` substitutes the value into the generated
-   * utility CSS, so this override does NOT affect the :root tokens
-   * that `.ds-*` component classes read.
-   */
-  --color-background: var(--color-bg-page);
-  --color-foreground: var(--color-fg);
-  --color-card: var(--color-surface);
-  --color-card-foreground: var(--color-fg);
-  --color-popover: var(--color-surface);
-  --color-popover-foreground: var(--color-fg);
-  --color-primary-foreground: var(--color-primary-fg);
-  --color-accent: var(--color-surface-sunken);
-  --color-accent-foreground: var(--color-fg);
-  --color-secondary: var(--color-surface-sunken);
-  --color-secondary-foreground: var(--color-fg);
-  --color-muted: var(--color-surface-sunken);
-  --color-muted-foreground: var(--color-fg-muted);
-  --color-destructive-foreground: var(--color-destructive-fg);
-  /* shadcn ships `--color-input: transparent` + `--color-input-background:
-   * surface-muted`, which on our near-white surface-muted leaves Select
-   * triggers, Inputs, etc. with no visible boundary at all. Redirect both
-   * to DS field tokens so any shadcn primitive using `border-input` /
-   * `bg-input-background` reads as a real bordered field by default. */
-  --color-input: var(--color-border-strong);
-  --color-input-background: var(--color-surface);
-  --color-switch-background: var(--neutral-300);
-  --color-ring: var(--color-primary);
-  --color-sidebar: var(--color-surface);
-  --color-sidebar-foreground: var(--color-fg);
-  --color-sidebar-primary: var(--color-primary);
-  --color-sidebar-primary-foreground: var(--color-primary-fg);
-  --color-sidebar-accent: var(--color-surface-sunken);
-  --color-sidebar-accent-foreground: var(--color-fg);
-  --color-sidebar-border: var(--color-border);
-  --color-sidebar-ring: var(--color-primary);
 
   /* ----- Radius utilities ----- */
   --radius-xs: var(--radius-xs);
@@ -609,7 +550,7 @@ body {
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border outline-primary/50;
   }
 
   /* Hide scrollbars globally while keeping scroll functionality */

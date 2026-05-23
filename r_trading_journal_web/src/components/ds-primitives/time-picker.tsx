@@ -164,7 +164,7 @@ function TimePicker({
               tabIndex={-1}
               disabled={disabled}
               onClick={() => setOpen((v) => !v)}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-fg-muted hover:text-fg transition-colors"
             >
               <ClockIcon className="size-4" />
             </button>
@@ -197,8 +197,8 @@ function TimePicker({
                   className={cn(
                     'mx-1 flex shrink-0 items-center justify-center rounded-md h-8 text-sm font-medium transition-colors',
                     h === selectedHour
-                      ? 'bg-primary text-primary-foreground'
-                      : 'hover:bg-accent hover:text-accent-foreground text-foreground',
+                      ? 'bg-primary text-primary-fg'
+                      : 'hover:bg-surface-sunken hover:text-fg text-fg',
                   )}
                 >
                   {h}
@@ -219,8 +219,8 @@ function TimePicker({
                   className={cn(
                     'mx-1 flex shrink-0 items-center justify-center rounded-md h-8 text-sm font-medium transition-colors',
                     m === selectedMinute
-                      ? 'bg-primary text-primary-foreground'
-                      : 'hover:bg-accent hover:text-accent-foreground text-foreground',
+                      ? 'bg-primary text-primary-fg'
+                      : 'hover:bg-surface-sunken hover:text-fg text-fg',
                   )}
                 >
                   {m}

@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { Position, PortfolioMetrics, Tag } from '../types';
 import { formatCurrency, formatPercent } from '../utils/calculations';
 import { Decimal } from '../utils/decimal';
-import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from './ds-primitives/card';
 import {
   TrendingUp,
   TrendingDown,

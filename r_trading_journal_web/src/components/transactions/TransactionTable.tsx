@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { Transaction, Tag, Position } from '../../types';
-import { Button } from '../ui/button';
+import { Button } from '../ds-primitives/button';
 import {
   Table,
   TableBody,
@@ -8,8 +8,8 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from '../ui/table';
-import { Checkbox } from '../ui/checkbox';
+} from '../ds-primitives/table';
+import { Checkbox } from '../ds-primitives/checkbox';
 import { TagDisplay } from '../TagDisplay';
 import { Pencil, Trash2 } from 'lucide-react';
 import { formatNumberClean } from '../../utils/calculations';
@@ -75,7 +75,7 @@ export function TransactionTable({
           const position = positions.find((p) => p.ticker === txn.ticker);
           const hasTags = txn.tags && txn.tags.length > 0;
           const isSelected = selectedIds.has(txn.id);
-          const rowBg = isSelected ? 'bg-blue-50' : 'group-hover:bg-muted/50';
+          const rowBg = isSelected ? 'bg-blue-50' : 'group-hover:bg-surface-sunken/50';
 
           return (
             <TableBody key={txn.id} className="group border-b [&_tr]:border-0">

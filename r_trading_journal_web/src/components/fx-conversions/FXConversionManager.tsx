@@ -7,14 +7,14 @@ import {
   useBulkDeleteFXConversions,
 } from '../../hooks';
 import { useDialog } from '../DialogProvider';
-import { Button } from '../ui/button';
+import { Button } from '../ds-primitives/button';
 import {
   Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
-} from '../ui/card';
+} from '../ds-primitives/card';
 import { Plus, Repeat } from 'lucide-react';
 import { EmptyState } from '../EmptyState';
 import { DataPagination } from '../DataPagination';

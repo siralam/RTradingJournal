@@ -1,9 +1,9 @@
 import { useTranslation } from 'react-i18next';
 import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react';
-import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
-import { Button } from '../ui/button';
-import { RadioGroup, RadioGroupItem } from '../ui/radio-group';
-import { Label } from '../ui/label';
+import { Popover, PopoverContent, PopoverTrigger } from '../ds-primitives/popover';
+import { Button } from '../ds-primitives/button';
+import { RadioGroup, RadioGroupItem } from '../ds-primitives/radio-group';
+import { Label } from '../ds-primitives/label';
 import type { OpenPositionSortBy, OpenPositionSortDir } from './PositionTable';
 
 interface OpenPositionSortControlProps {
@@ -53,7 +53,7 @@ export function OpenPositionSortControl({
       <PopoverContent align="end" className="w-56">
         <div className="space-y-4">
           <div>
-            <div className="text-xs font-medium text-muted-foreground mb-2">
+            <div className="text-xs font-medium text-fg-muted mb-2">
               {t('positions.sortBy')}
             </div>
             <RadioGroup

@@ -1,5 +1,5 @@
-import { Card, CardContent, CardHeader } from './ui/card';
-import { Skeleton } from './ui/skeleton';
+import { Card, CardContent, CardHeader } from './ds-primitives/card';
+import { Skeleton } from './ds-primitives/skeleton';
 
 export function DashboardShimmer() {
   return (

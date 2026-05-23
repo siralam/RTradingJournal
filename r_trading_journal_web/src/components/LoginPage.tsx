@@ -5,17 +5,17 @@ import {
   signup as apiSignup,
   login as apiLogin,
 } from '../utils/api';
-import { Button } from './ui/button';
-import { Input } from './ui/input';
-import { Label } from './ui/label';
+import { Button } from './ds-primitives/button';
+import { Input } from './ds-primitives/input';
+import { Label } from './ds-primitives/label';
 import {
   Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
-} from './ui/card';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from './ui/tabs';
+} from './ds-primitives/card';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from './ds-primitives/tabs';
 import { TrendingUp } from 'lucide-react';
 
 interface LoginPageProps {

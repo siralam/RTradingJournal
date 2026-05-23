@@ -7,14 +7,14 @@ import {
   useBulkDeleteCashflows,
 } from '../../hooks';
 import { useDialog } from '../DialogProvider';
-import { Button } from '../ui/button';
+import { Button } from '../ds-primitives/button';
 import {
   Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
-} from '../ui/card';
+} from '../ds-primitives/card';
 import { Plus, DollarSign } from 'lucide-react';
 import { CashflowCard } from '../CashflowCard';
 import { CashflowListShimmer } from '../LoadingShimmers';

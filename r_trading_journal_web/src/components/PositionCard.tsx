@@ -1,9 +1,9 @@
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Position, Tag } from '../types';
-import { Card, CardContent } from './ui/card';
-import { Badge } from './ui/badge';
-import { Button } from './ui/button';
+import { Card, CardContent } from './ds-primitives/card';
+import { Badge } from './ds-primitives/badge';
+import { Button } from './ds-primitives/button';
 import { TrendingUp, TrendingDown, ArrowLeftRight } from 'lucide-react';
 import {
   formatNumberClean,
@@ -52,7 +52,7 @@ export const PositionCard = memo(function PositionCard({
                 {position.assetType}
               </Badge>
             </div>
-            <div className="text-xs text-muted-foreground mt-0.5">
+            <div className="text-xs text-fg-muted mt-0.5">
               {positionCurrency && <>{positionCurrency} &middot; </>}
               {entryDate ? entryDate.toLocaleDateString() : ''}
             </div>
@@ -84,14 +84,14 @@ export const PositionCard = memo(function PositionCard({
                       {formatPriceCompact(displayPnl)} {displayCurrency}
                     </div>
                     {showSecondary && pnlInBase !== null && (
-                      <div className="text-xs text-muted-foreground text-right">
+                      <div className="text-xs text-fg-muted text-right">
                         {formatPriceCompact(position.totalPnl)} {posCurrency}
                       </div>
                     )}
                   </>
                 );
               })()}
-              <div className="text-xs text-muted-foreground">
+              <div className="text-xs text-fg-muted">
                 {formatDecimal(position.percentOfNav, {
                   minDp: 2,
                   maxDp: 2,
@@ -103,7 +103,7 @@ export const PositionCard = memo(function PositionCard({
             <Button
               variant="ghost"
               size="icon"
-              className="h-8 w-8 -mr-1 text-muted-foreground hover:text-foreground"
+              className="h-8 w-8 -mr-1 text-fg-muted hover:text-fg"
               onClick={(e) => {
                 e.stopPropagation();
                 onAddTransaction();
@@ -118,7 +118,7 @@ export const PositionCard = memo(function PositionCard({
 
         <div className="grid grid-cols-3 gap-3 text-sm">
           <div>
-            <div className="text-muted-foreground text-xs">
+            <div className="text-fg-muted text-xs">
               {t('positions.qty')}
             </div>
             <div className="font-medium">
@@ -126,7 +126,7 @@ export const PositionCard = memo(function PositionCard({
             </div>
           </div>
           <div>
-            <div className="text-muted-foreground text-xs">
+            <div className="text-fg-muted text-xs">
               {t('positions.avgEntry')}
             </div>
             <div className="font-medium">
@@ -134,7 +134,7 @@ export const PositionCard = memo(function PositionCard({
             </div>
           </div>
           <div>
-            <div className="text-muted-foreground text-xs">
+            <div className="text-fg-muted text-xs">
               {t('positions.current')}
             </div>
             <div className="font-medium">

@@ -17,27 +17,27 @@ export type PositionForTxnForm = Pick<
 import { Decimal, ZERO } from '../../utils/decimal';
 import { useAddTransaction, useUpdateTransaction } from '../../hooks';
 import { useDialog } from '../DialogProvider';
-import { Button } from '../ui/button';
-import { DecimalInput } from '../ui/decimal-input';
-import { Label } from '../ui/label';
+import { Button } from '../ds-primitives/button';
+import { DecimalInput } from '../ds-primitives/decimal-input';
+import { Label } from '../ds-primitives/label';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '../ui/select';
+} from '../ds-primitives/select';
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
-} from '../ui/dialog';
-import { DateTimePicker } from '../ui/date-time-picker';
-import { TimePicker } from '../ui/time-picker';
-import { SlideTabSelector } from '../ui/slide-tab-selector';
-import { Textarea } from '../ui/textarea';
+} from '../ds-primitives/dialog';
+import { DateTimePicker } from '../ds-primitives/date-time-picker';
+import { TimePicker } from '../ds-primitives/time-picker';
+import { SlideTabSelector } from '../ds-primitives/slide-tab-selector';
+import { Textarea } from '../ds-primitives/textarea';
 import { TagSelector } from '../TagSelector';
 
 type TxnType = 'BUY' | 'SELL' | 'DIVIDEND' | 'OTHERS';

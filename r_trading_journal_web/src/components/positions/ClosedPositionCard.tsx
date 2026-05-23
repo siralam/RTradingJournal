@@ -2,10 +2,10 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeftRight, TrendingDown, TrendingUp } from 'lucide-react';
 import { ClosedPosition, Tag } from '../../types';
-import { Card, CardContent } from '../ui/card';
-import { Badge } from '../ui/badge';
-import { Button } from '../ui/button';
-import { Checkbox } from '../ui/checkbox';
+import { Card, CardContent } from '../ds-primitives/card';
+import { Badge } from '../ds-primitives/badge';
+import { Button } from '../ds-primitives/button';
+import { Checkbox } from '../ds-primitives/checkbox';
 import { formatPriceCompact, toBaseCurrency } from '../../utils/calculations';
 import { TagDisplay } from '../TagDisplay';
 
@@ -70,7 +70,7 @@ export const ClosedPositionCard = memo(function ClosedPositionCard({
                 {position.assetType}
               </Badge>
             </div>
-            <div className="text-xs text-muted-foreground mt-0.5">
+            <div className="text-xs text-fg-muted mt-0.5">
               {position.currency && <>{position.currency} &middot; </>}
               {entryDate.toLocaleDateString()}
             </div>
@@ -90,18 +90,18 @@ export const ClosedPositionCard = memo(function ClosedPositionCard({
                 {formatPriceCompact(displayPnl)} {displayCurrency}
               </div>
               {showSecondary && pnlInBase !== null && (
-                <div className="text-xs text-muted-foreground text-right">
+                <div className="text-xs text-fg-muted text-right">
                   {formatPriceCompact(position.realisedPnl)} {position.currency}
                 </div>
               )}
-              <div className="text-xs text-muted-foreground">
+              <div className="text-xs text-fg-muted">
                 {t('positions.realisedPnl')}
               </div>
             </div>
             <Button
               variant="ghost"
               size="icon"
-              className="h-8 w-8 -mr-1 text-muted-foreground hover:text-foreground"
+              className="h-8 w-8 -mr-1 text-fg-muted hover:text-fg"
               onClick={(e) => {
                 e.stopPropagation();
                 onAddTransaction();
@@ -116,13 +116,13 @@ export const ClosedPositionCard = memo(function ClosedPositionCard({
 
         <div className="grid grid-cols-2 gap-3 text-sm">
           <div>
-            <div className="text-muted-foreground text-xs">
+            <div className="text-fg-muted text-xs">
               {t('positions.entryDate')}
             </div>
             <div className="font-medium">{entryDate.toLocaleDateString()}</div>
           </div>
           <div>
-            <div className="text-muted-foreground text-xs">
+            <div className="text-fg-muted text-xs">
               {t('positions.lastTransactionDate')}
             </div>
             <div className="font-medium">

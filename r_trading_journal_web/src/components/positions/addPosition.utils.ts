@@ -1,5 +1,5 @@
 import { StockSymbolSearchMatch } from '../../types';
-import { CURRENCY_CODES } from '../ui/currency-select';
+import { CURRENCY_CODES } from '../ds-primitives/currency-select';
 
 const SUPPORTED_CURRENCIES: ReadonlySet<string> = new Set(
   CURRENCY_CODES as readonly string[],

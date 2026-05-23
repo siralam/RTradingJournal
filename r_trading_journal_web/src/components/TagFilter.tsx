@@ -1,18 +1,18 @@
 import { useState, useRef, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Tag } from '../types';
-import { Badge } from './ui/badge';
-import { Button } from './ui/button';
+import { Badge } from './ds-primitives/badge';
+import { Button } from './ds-primitives/button';
 import {
   Sheet,
   SheetContent,
   SheetHeader,
   SheetTitle,
   SheetTrigger,
-} from './ui/sheet';
+} from './ds-primitives/sheet';
 import { Filter, X, Check } from 'lucide-react';
-import { Input } from './ui/input';
-import { ScrollArea } from './ui/scroll-area';
+import { Input } from './ds-primitives/input';
+import { ScrollArea } from './ds-primitives/scroll-area';
 
 interface TagFilterProps {
   tags: Tag[];
@@ -86,7 +86,7 @@ export function TagFilter({
           {activeCount > 0 && (
             <Badge
               variant="secondary"
-              className="ml-1 h-5 px-1.5 text-xs bg-primary text-primary-foreground"
+              className="ml-1 h-5 px-1.5 text-xs bg-primary text-primary-fg"
             >
               {activeCount}
             </Badge>
@@ -107,7 +107,7 @@ export function TagFilter({
           >
             <div className="space-y-2 mb-3">
               <h4 className="text-sm font-medium">{t('tags.filterByTags')}</h4>
-              <p className="text-xs text-muted-foreground">
+              <p className="text-xs text-fg-muted">
                 {t('tags.filterByTagsDescription')}
               </p>
             </div>
@@ -155,7 +155,7 @@ export function TagFilter({
                               className="w-3 h-3 rounded-full flex-shrink-0"
                               style={{ backgroundColor: tag.color }}
                             />
-                            <span className="text-sm text-foreground">
+                            <span className="text-sm text-fg">
                               {tag.name}
                             </span>
                           </div>
@@ -166,7 +166,7 @@ export function TagFilter({
                       );
                     })
                   ) : (
-                    <div className="text-center py-8 text-muted-foreground text-sm">
+                    <div className="text-center py-8 text-fg-muted text-sm">
                       {t('tags.noTagsFound')}
                     </div>
                   )}
@@ -175,7 +175,7 @@ export function TagFilter({
 
               {/* Summary */}
               {tags.length > 0 && (
-                <div className="pt-2 border-t text-xs text-muted-foreground">
+                <div className="pt-2 border-t text-xs text-fg-muted">
                   {activeCount === 0
                     ? t('tags.showingAll')
                     : t('tags.filteringByCount', { count: activeCount })}
@@ -199,7 +199,7 @@ export function TagFilter({
               {activeCount > 0 && (
                 <Badge
                   variant="secondary"
-                  className="h-4 px-1 text-xs bg-primary text-primary-foreground"
+                  className="h-4 px-1 text-xs bg-primary text-primary-fg"
                 >
                   {activeCount}
                 </Badge>
@@ -255,7 +255,7 @@ export function TagFilter({
                                 className="w-3 h-3 rounded-full flex-shrink-0"
                                 style={{ backgroundColor: tag.color }}
                               />
-                              <span className="text-sm text-foreground">
+                              <span className="text-sm text-fg">
                                 {tag.name}
                               </span>
                             </div>
@@ -266,7 +266,7 @@ export function TagFilter({
                         );
                       })
                     ) : (
-                      <div className="text-center py-8 text-muted-foreground text-sm">
+                      <div className="text-center py-8 text-fg-muted text-sm">
                         {t('tags.noTagsFound')}
                       </div>
                     )}
@@ -275,7 +275,7 @@ export function TagFilter({
 
                 {/* Summary */}
                 {tags.length > 0 && (
-                  <div className="pt-2 border-t text-xs text-muted-foreground">
+                  <div className="pt-2 border-t text-xs text-fg-muted">
                     {activeCount === 0
                       ? t('tags.showingAll')
                       : t('tags.filteringByCount', { count: activeCount })}

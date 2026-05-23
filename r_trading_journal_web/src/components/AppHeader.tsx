@@ -1,9 +1,9 @@
 import { useTranslation } from 'react-i18next';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Button } from './ui/button';
-import { Badge } from './ui/badge';
-import { Sheet, SheetContent, SheetTrigger } from './ui/sheet';
+import { Button } from './ds-primitives/button';
+import { Badge } from './ds-primitives/badge';
+import { Sheet, SheetContent, SheetTrigger } from './ds-primitives/sheet';
 import {
   TrendingUp,
   LayoutDashboard,
@@ -67,7 +67,7 @@ function ExpandableActionButton({
         <motion.span
           variants={labelVariants}
           transition={labelTransition}
-          className="pr-3 whitespace-nowrap text-sm text-foreground"
+          className="pr-3 whitespace-nowrap text-sm text-fg"
         >
           {label}
         </motion.span>
@@ -100,7 +100,7 @@ function MobileNavLink({
         `w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors ${
           isActive
             ? 'bg-primary/10 text-primary'
-            : 'text-foreground hover:bg-accent'
+            : 'text-fg hover:bg-surface-sunken'
         }`
       }
     >
@@ -111,10 +111,10 @@ function MobileNavLink({
 }
 
 const NAV_LINK_CLASS =
-  'inline-flex items-center justify-center whitespace-nowrap rounded-none px-4 py-1.5 text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 border-b-2';
+  'inline-flex items-center justify-center whitespace-nowrap rounded-none px-4 py-1.5 text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 border-b-2';
 
 function navLinkClassName({ isActive }: { isActive: boolean }) {
-  return `${NAV_LINK_CLASS} ${isActive ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`;
+  return `${NAV_LINK_CLASS} ${isActive ? 'border-primary text-fg' : 'border-transparent text-fg-muted hover:text-fg'}`;
 }
 
 export function AppHeader({
@@ -146,11 +146,11 @@ export function AppHeader({
                 <div className="p-6 border-b">
                   <div className="flex items-center gap-2">
                     <TrendingUp className="w-6 h-6 text-primary" />
-                    <h2 className="text-lg text-foreground">
+                    <h2 className="text-lg text-fg">
                       {t('app.portfolioName')}
                     </h2>
                   </div>
-                  <p className="text-sm text-muted-foreground mt-1">
+                  <p className="text-sm text-fg-muted mt-1">
                     {t('common.currency')}: {currency}
                   </p>
                 </div>
@@ -201,7 +201,7 @@ export function AppHeader({
                           onShowImport();
                           closeMobileMenu();
                         }}
-                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-foreground hover:bg-accent transition-colors"
+                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-fg hover:bg-surface-sunken transition-colors"
                       >
                         <Upload className="w-5 h-5" />
                         <span>{t('nav.importData')}</span>
@@ -216,14 +216,14 @@ export function AppHeader({
                       onLogout();
                       closeMobileMenu();
                     }}
-                    className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-foreground hover:bg-accent transition-colors"
+                    className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-fg hover:bg-surface-sunken transition-colors"
                   >
                     <LogOut className="w-5 h-5" />
                     <span>{t('auth.signOut')}</span>
                   </button>
 
                   <div className="pt-2 border-t space-y-2">
-                    <div className="flex items-center justify-center gap-4 text-xs text-muted-foreground">
+                    <div className="flex items-center justify-center gap-4 text-xs text-fg-muted">
                       <a
                         href="#"
                         className="hover:text-primary transition-colors"
@@ -245,7 +245,7 @@ export function AppHeader({
                         {t('nav.terms')}
                       </a>
                     </div>
-                    <div className="text-center text-xs text-muted-foreground">
+                    <div className="text-center text-xs text-fg-muted">
                       {t('app.version')} • {t('app.copyright')}
                     </div>
                   </div>
@@ -306,7 +306,7 @@ export function AppHeader({
               variant="ghost"
               onClick={onLogout}
               size="sm"
-              className="text-muted-foreground hover:text-foreground"
+              className="text-fg-muted hover:text-fg"
             >
               <LogOut className="w-4 h-4 mr-2" />
               {t('auth.signOut')}

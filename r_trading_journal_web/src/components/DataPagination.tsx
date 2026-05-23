@@ -8,9 +8,9 @@ import {
   PaginationLink,
   PaginationNext,
   PaginationPrevious,
-} from './ui/pagination';
-import { Input } from './ui/input';
-import { Button } from './ui/button';
+} from './ds-primitives/pagination';
+import { Input } from './ds-primitives/input';
+import { Button } from './ds-primitives/button';
 import { ChevronRight } from 'lucide-react';
 
 interface DataPaginationProps {

@@ -16,27 +16,27 @@ import { Tag, StockSymbolSearchMatch } from '../../types';
 import { Decimal, ZERO } from '../../utils/decimal';
 import { useCreatePosition, useAddTransaction } from '../../hooks';
 import { useDialog } from '../DialogProvider';
-import { cn } from '../ui/utils';
-import { Button } from '../ui/button';
-import { Input } from '../ui/input';
-import { DecimalInput } from '../ui/decimal-input';
-import { CurrencySelect, CURRENCY_CODES } from '../ui/currency-select';
+import { cn } from '../ds-primitives/utils';
+import { Button } from '../ds-primitives/button';
+import { Input } from '../ds-primitives/input';
+import { DecimalInput } from '../ds-primitives/decimal-input';
+import { CurrencySelect, CURRENCY_CODES } from '../ds-primitives/currency-select';
 import {
   Dialog,
   DialogDescription,
   DialogOverlay,
   DialogPortal,
   DialogTitle,
-} from '../ui/dialog';
-import { DateTimePicker } from '../ui/date-time-picker';
-import { DialogTimePicker } from '../ui/dialog-time-picker';
-import { SlideTabSelector } from '../ui/slide-tab-selector';
-import { Textarea } from '../ui/textarea';
+} from '../ds-primitives/dialog';
+import { DateTimePicker } from '../ds-primitives/date-time-picker';
+import { DialogTimePicker } from '../ds-primitives/dialog-time-picker';
+import { SlideTabSelector } from '../ds-primitives/slide-tab-selector';
+import { Textarea } from '../ds-primitives/textarea';
 import { TagSelector } from '../TagSelector';
-import { CryptoCoinSearch } from '../ui/crypto-coin-search';
+import { CryptoCoinSearch } from '../ds-primitives/crypto-coin-search';
 import { searchStockSymbols } from '../../utils/marketData';
 import { CoinListEntry } from '../../utils/marketData';
-import { useIsMobile } from '../ui/use-mobile';
+import { useIsMobile } from '../ds-primitives/use-mobile';
 import {
   combineDateAndTime,
   filterSupportedExchanges,

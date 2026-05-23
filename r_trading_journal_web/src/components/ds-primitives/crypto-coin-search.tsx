@@ -90,7 +90,7 @@ export function CryptoCoinSearch({
           disabled={disabled}
           className="w-full justify-between font-normal bg-surface"
         >
-          <span className={value ? '' : 'text-muted-foreground'}>
+          <span className={value ? '' : 'text-fg-muted'}>
             {value || t('positions.selectCoin')}
           </span>
           <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
@@ -112,7 +112,7 @@ export function CryptoCoinSearch({
             onTouchMoveCapture={(event) => event.stopPropagation()}
           >
             {isLoading ? (
-              <div className="py-6 text-center text-sm text-muted-foreground">
+              <div className="py-6 text-center text-sm text-fg-muted">
                 {t('common.loading')}
               </div>
             ) : filtered.length === 0 ? (

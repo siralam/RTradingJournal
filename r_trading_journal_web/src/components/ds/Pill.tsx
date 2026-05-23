@@ -1,5 +1,5 @@
 import type { HTMLAttributes } from 'react';
-import { cn } from '@/components/ui/utils';
+import { cn } from '@/components/ds-primitives/utils';
 
 export type PillVariant =
   | 'neutral'

@@ -22,8 +22,8 @@ export function FilterChip({
       className={cn(
         'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition-all',
         active
-          ? 'bg-foreground text-background border-foreground'
-          : 'bg-white text-muted-foreground border-border hover:border-foreground/30',
+          ? 'bg-fg text-fg-inverted border-fg'
+          : 'bg-white text-fg-muted border-border hover:border-fg/30',
         className,
       )}
     >
@@ -34,7 +34,7 @@ export function FilterChip({
             'text-[10.5px] font-semibold px-1.5 min-w-[18px] text-center rounded-full',
             active
               ? 'bg-white/20 text-white'
-              : 'bg-black/[0.06] text-foreground',
+              : 'bg-black/[0.06] text-fg',
           )}
         >
           {count}

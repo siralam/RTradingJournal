@@ -17,18 +17,18 @@ import {
   usePortfolioMetrics,
 } from '../../hooks';
 import { useDialog } from '../DialogProvider';
-import { Button } from '../ui/button';
-import { Input } from '../ui/input';
+import { Button } from '../ds-primitives/button';
+import { Input } from '../ds-primitives/input';
 import {
   Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
-} from '../ui/card';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs';
+} from '../ds-primitives/card';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ds-primitives/tabs';
 import { Plus, TrendingUp, TrendingDown, Search, X, Clock } from 'lucide-react';
-import { Badge } from '../ui/badge';
+import { Badge } from '../ds-primitives/badge';
 import { PositionCard } from '../PositionCard';
 import { PositionListShimmer } from '../LoadingShimmers';
 import { EmptyState } from '../EmptyState';
@@ -55,7 +55,7 @@ import {
 } from '../transactions/TransactionFormDialog';
 
 const MATERIAL_TAB_TRIGGER =
-  'rounded-none border-0 border-b-2 border-transparent bg-transparent shadow-none px-4 py-2 h-auto text-muted-foreground hover:text-foreground data-[state=active]:bg-transparent data-[state=active]:border-primary data-[state=active]:text-foreground data-[state=active]:shadow-none dark:data-[state=active]:bg-transparent dark:data-[state=active]:border-primary';
+  'rounded-none border-0 border-b-2 border-transparent bg-transparent shadow-none px-4 py-2 h-auto text-fg-muted hover:text-fg data-[state=active]:bg-transparent data-[state=active]:border-primary data-[state=active]:text-fg data-[state=active]:shadow-none dark:data-[state=active]:bg-transparent dark:data-[state=active]:border-primary';
 
 const DEFAULT_SETTINGS = {
   currency: 'USD',

@@ -35,15 +35,15 @@ import {
   TransactionFormDialog,
   type PositionForTxnForm,
 } from '../transactions/TransactionFormDialog';
-import { Dialog, DialogClose, DialogContent, DialogTitle } from '../ui/dialog';
-import { DateTimePicker } from '../ui/date-time-picker';
-import { DecimalInput } from '../ui/decimal-input';
-import { Button } from '../ui/button';
-import { Textarea } from '../ui/textarea';
+import { Dialog, DialogClose, DialogContent, DialogTitle } from '../ds-primitives/dialog';
+import { DateTimePicker } from '../ds-primitives/date-time-picker';
+import { DecimalInput } from '../ds-primitives/decimal-input';
+import { Button } from '../ds-primitives/button';
+import { Textarea } from '../ds-primitives/textarea';
 import { TagSelector } from '../TagSelector';
-import { TypeBadge } from '../ui/type-badge';
-import { FilterChip } from '../ui/filter-chip';
-import { cn } from '../ui/utils';
+import { TypeBadge } from '../ds-primitives/type-badge';
+import { FilterChip } from '../ds-primitives/filter-chip';
+import { cn } from '../ds-primitives/utils';
 
 interface PositionDetailDialogProps {
   isOpen: boolean;

@@ -3,18 +3,18 @@ import { useTranslation } from 'react-i18next';
 import { RecurringCashflow, Tag } from '../../types';
 import { useRecurringCashflows, useDeleteRecurringCashflow } from '../../hooks';
 import { useDialog } from '../DialogProvider';
-import { Button } from '../ui/button';
+import { Button } from '../ds-primitives/button';
 import {
   Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
-} from '../ui/card';
+} from '../ds-primitives/card';
 import { Plus, Pencil, Trash2, Repeat, Clock } from 'lucide-react';
 import { formatNumberClean } from '../../utils/calculations';
 import { format } from 'date-fns';
-import { Badge } from '../ui/badge';
+import { Badge } from '../ds-primitives/badge';
 import { RecurringListShimmer } from '../LoadingShimmers';
 import { RecurringCashflowFormDialog } from './RecurringCashflowFormDialog';
 
@@ -129,7 +129,7 @@ export function RecurringCashflowManager({
               {recurringCashflows.map((rec) => (
                 <div
                   key={rec.id}
-                  className="border rounded-lg p-4 hover:bg-accent/50 transition-colors"
+                  className="border rounded-lg p-4 hover:bg-surface-sunken/50 transition-colors"
                 >
                   <div className="flex items-start justify-between">
                     <div className="flex-1">
@@ -155,7 +155,7 @@ export function RecurringCashflowManager({
                         )}
                       </div>
 
-                      <div className="space-y-1 text-sm text-muted-foreground">
+                      <div className="space-y-1 text-sm text-fg-muted">
                         <div className="flex items-center gap-1.5">
                           <Clock className="w-3.5 h-3.5" />
                           <span>{getFrequencyText(rec)}</span>
@@ -218,7 +218,7 @@ export function RecurringCashflowManager({
               ))}
             </div>
           ) : (
-            <div className="text-center py-8 text-muted-foreground">
+            <div className="text-center py-8 text-fg-muted">
               <Repeat className="w-12 h-12 mx-auto mb-3 opacity-50" />
               <p>{t('cashflows.noRecurring')}</p>
               <p className="text-sm mt-1">

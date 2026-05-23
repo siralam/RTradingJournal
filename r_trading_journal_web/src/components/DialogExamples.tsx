@@ -6,7 +6,7 @@
  */
 
 import { useDialog } from './DialogProvider';
-import { Button } from './ui/button';
+import { Button } from './ds-primitives/button';
 
 export function DialogExamples() {
   const dialog = useDialog();

@@ -7,20 +7,20 @@ import {
   useDeleteRecurringFXConversion,
 } from '../../hooks';
 import { useDialog } from '../DialogProvider';
-import { Button } from '../ui/button';
+import { Button } from '../ds-primitives/button';
 import {
   Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
-} from '../ui/card';
+} from '../ds-primitives/card';
 import { Plus, Pencil, Trash2, Repeat, ArrowRightLeft } from 'lucide-react';
 import { formatNumberClean } from '../../utils/calculations';
 import { format } from 'date-fns';
-import { Badge } from '../ui/badge';
-import { Switch } from '../ui/switch';
-import { Skeleton } from '../ui/skeleton';
+import { Badge } from '../ds-primitives/badge';
+import { Switch } from '../ds-primitives/switch';
+import { Skeleton } from '../ds-primitives/skeleton';
 import { RecurringFXConversionFormDialog } from './RecurringFXConversionFormDialog';
 
 interface RecurringFXConversionManagerProps {

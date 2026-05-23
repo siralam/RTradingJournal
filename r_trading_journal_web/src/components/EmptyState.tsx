@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { Button } from './ui/button';
+import { Button } from './ds-primitives/button';
 import { LucideIcon } from 'lucide-react';
 
 interface EmptyStateProps {
@@ -23,8 +23,8 @@ export const EmptyState = memo(function EmptyState({
 }: EmptyStateProps) {
   return (
     <div className="flex flex-col items-center justify-center py-12 px-4 text-center">
-      <div className="rounded-full bg-muted/50 p-6 mb-4">
-        <Icon className="w-12 h-12 text-muted-foreground/40" />
+      <div className="rounded-full bg-surface-sunken/50 p-6 mb-4">
+        <Icon className="w-12 h-12 text-fg-muted/40" />
       </div>
       <h3 className="text-gray-900 mb-2">{title}</h3>
       <p className="text-gray-600 text-sm max-w-md mb-6">{description}</p>

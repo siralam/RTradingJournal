@@ -5,8 +5,8 @@ import type { Tag } from '../types';
 import { useCreateTag, useDeleteTag } from '../hooks';
 import { useDialog } from './DialogProvider';
 import { SectionLabel, TagChip } from './ds';
-import { Button } from './ui/button';
-import { Input } from './ui/input';
+import { Button } from './ds-primitives/button';
+import { Input } from './ds-primitives/input';
 
 const PRESET_COLORS = [
   { name: 'blue', hex: '#2563eb' },

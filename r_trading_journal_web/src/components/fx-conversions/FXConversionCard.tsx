@@ -1,9 +1,9 @@
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FXConversion, Tag } from '../../types';
-import { Card, CardContent } from '../ui/card';
-import { Badge } from '../ui/badge';
-import { Button } from '../ui/button';
+import { Card, CardContent } from '../ds-primitives/card';
+import { Badge } from '../ds-primitives/badge';
+import { Button } from '../ds-primitives/button';
 import { Pencil, Trash2, ArrowRightLeft, Repeat } from 'lucide-react';
 import { formatNumberClean } from '../../utils/calculations';
 import { format } from 'date-fns';

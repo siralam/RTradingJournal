@@ -5,7 +5,7 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
-} from './ui/dialog';
+} from './ds-primitives/dialog';
 import { FileSpreadsheet, Sparkles } from 'lucide-react';
 
 interface ImportDataDialogProps {
@@ -40,8 +40,8 @@ export function ImportDataDialog({
               <FileSpreadsheet className="w-6 h-6 text-primary" />
             </div>
             <div className="flex-1">
-              <h3 className="text-foreground mb-1">{t('import.uploadCSV')}</h3>
-              <p className="text-sm text-muted-foreground">
+              <h3 className="text-fg mb-1">{t('import.uploadCSV')}</h3>
+              <p className="text-sm text-fg-muted">
                 {t('import.uploadCSVDescription')}
               </p>
             </div>
@@ -59,8 +59,8 @@ export function ImportDataDialog({
               <Sparkles className="w-6 h-6 text-primary" />
             </div>
             <div className="flex-1">
-              <h3 className="text-foreground mb-1">{t('import.useAI')}</h3>
-              <p className="text-sm text-muted-foreground">
+              <h3 className="text-fg mb-1">{t('import.useAI')}</h3>
+              <p className="text-sm text-fg-muted">
                 {t('import.useAIDescription')}
               </p>
             </div>

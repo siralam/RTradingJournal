@@ -1,5 +1,5 @@
 import type { ButtonHTMLAttributes } from 'react';
-import { cn } from '@/components/ui/utils';
+import { cn } from '@/components/ds-primitives/utils';
 import { resolveTagHue } from './tag-hue';
 
 export interface FilterChipProps extends Omit<

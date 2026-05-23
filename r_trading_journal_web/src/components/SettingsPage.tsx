@@ -22,20 +22,20 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
-} from './ui/card';
-import { Button } from './ui/button';
-import { DecimalInput } from './ui/decimal-input';
-import { Label } from './ui/label';
-import { CurrencySelect } from './ui/currency-select';
-import { Switch } from './ui/switch';
-import { Separator } from './ui/separator';
+} from './ds-primitives/card';
+import { Button } from './ds-primitives/button';
+import { DecimalInput } from './ds-primitives/decimal-input';
+import { Label } from './ds-primitives/label';
+import { CurrencySelect } from './ds-primitives/currency-select';
+import { Switch } from './ds-primitives/switch';
+import { Separator } from './ds-primitives/separator';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from './ui/select';
+} from './ds-primitives/select';
 import { TagSelector } from './TagSelector';
 import { useTags } from '../hooks';
 import {
@@ -347,13 +347,13 @@ export function SettingsPage({
 
             {nav.gt(0) && settingsQuery.data && (
               <div className="p-3 bg-primary/5 rounded-lg border border-primary/20">
-                <div className="text-sm text-foreground">
+                <div className="text-sm text-fg">
                   {t('settings.currentRValue')}:{' '}
                   <span>
                     {formatCurrency(rValue, settingsQuery.data.currency)}
                   </span>
                 </div>
-                <div className="text-xs text-muted-foreground mt-1">
+                <div className="text-xs text-fg-muted mt-1">
                   {t('settings.basedOnNav', {
                     nav: formatCurrency(nav, settingsQuery.data.currency),
                     percentage: rPercentage,

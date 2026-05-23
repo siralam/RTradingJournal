@@ -7,27 +7,27 @@ import {
   useUpdateRecurringFXConversion,
 } from '../../hooks';
 import { useDialog } from '../DialogProvider';
-import { Button } from '../ui/button';
-import { Input } from '../ui/input';
-import { DecimalInput } from '../ui/decimal-input';
-import { Label } from '../ui/label';
+import { Button } from '../ds-primitives/button';
+import { Input } from '../ds-primitives/input';
+import { DecimalInput } from '../ds-primitives/decimal-input';
+import { Label } from '../ds-primitives/label';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '../ui/select';
-import { CurrencySelect } from '../ui/currency-select';
+} from '../ds-primitives/select';
+import { CurrencySelect } from '../ds-primitives/currency-select';
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
-} from '../ui/dialog';
-import { DateTimePicker } from '../ui/date-time-picker';
-import { Textarea } from '../ui/textarea';
+} from '../ds-primitives/dialog';
+import { DateTimePicker } from '../ds-primitives/date-time-picker';
+import { Textarea } from '../ds-primitives/textarea';
 import { TagSelector } from '../TagSelector';
 import { ArrowRightLeft } from 'lucide-react';
 

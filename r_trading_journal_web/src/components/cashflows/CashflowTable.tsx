@@ -8,10 +8,10 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from '../ui/table';
-import { Button } from '../ui/button';
-import { Badge } from '../ui/badge';
-import { Checkbox } from '../ui/checkbox';
+} from '../ds-primitives/table';
+import { Button } from '../ds-primitives/button';
+import { Badge } from '../ds-primitives/badge';
+import { Checkbox } from '../ds-primitives/checkbox';
 import {
   Pencil,
   Trash2,

@@ -7,9 +7,9 @@ import {
   useBulkDeleteTransactions,
 } from '../../hooks';
 import { useDialog } from '../DialogProvider';
-import { Button } from '../ui/button';
-import { Input } from '../ui/input';
-import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
+import { Button } from '../ds-primitives/button';
+import { Input } from '../ds-primitives/input';
+import { Card, CardContent, CardHeader, CardTitle } from '../ds-primitives/card';
 import { Plus, ArrowLeftRight, Search, X } from 'lucide-react';
 import { TransactionCard } from '../TransactionCard';
 import { TransactionListShimmer } from '../LoadingShimmers';

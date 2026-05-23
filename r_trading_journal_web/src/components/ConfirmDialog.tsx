@@ -8,7 +8,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from './ui/alert-dialog';
+} from './ds-primitives/alert-dialog';
 import { ImageWithFallback } from './figma/ImageWithFallback';
 
 interface ConfirmDialogProps {

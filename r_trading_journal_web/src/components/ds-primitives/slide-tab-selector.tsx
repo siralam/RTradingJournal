@@ -41,7 +41,7 @@ function SlideTabSelector<T extends string>({
     <div
       ref={containerRef}
       className={cn(
-        'relative grid p-1 bg-muted/60 rounded-[10px] border border-border',
+        'relative grid p-1 bg-surface-sunken/60 rounded-[10px] border border-border',
         className,
       )}
       style={{ gridTemplateColumns: `repeat(${options.length}, 1fr)` }}
@@ -71,8 +71,8 @@ function SlideTabSelector<T extends string>({
             'relative z-10 flex items-center justify-center h-9 rounded-[7px]',
             'text-[12.5px] font-semibold transition-colors duration-150',
             value === opt.value
-              ? (opt.activeColor ?? 'text-foreground')
-              : 'text-muted-foreground hover:text-foreground',
+              ? (opt.activeColor ?? 'text-fg')
+              : 'text-fg-muted hover:text-fg',
           )}
         >
           {opt.label}

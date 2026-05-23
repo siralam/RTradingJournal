@@ -4,19 +4,19 @@ import { FXConversion, Tag } from '../../types';
 import { Decimal, ZERO } from '../../utils/decimal';
 import { useAddFXConversion, useUpdateFXConversion } from '../../hooks';
 import { useDialog } from '../DialogProvider';
-import { Button } from '../ui/button';
-import { DecimalInput } from '../ui/decimal-input';
-import { Label } from '../ui/label';
-import { CurrencySelect } from '../ui/currency-select';
+import { Button } from '../ds-primitives/button';
+import { DecimalInput } from '../ds-primitives/decimal-input';
+import { Label } from '../ds-primitives/label';
+import { CurrencySelect } from '../ds-primitives/currency-select';
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
-} from '../ui/dialog';
-import { DateTimePicker } from '../ui/date-time-picker';
-import { Textarea } from '../ui/textarea';
+} from '../ds-primitives/dialog';
+import { DateTimePicker } from '../ds-primitives/date-time-picker';
+import { Textarea } from '../ds-primitives/textarea';
 import { TagSelector } from '../TagSelector';
 import { ArrowRightLeft } from 'lucide-react';
 
