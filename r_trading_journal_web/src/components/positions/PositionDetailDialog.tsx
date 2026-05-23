@@ -64,10 +64,9 @@ type TxFilter = 'ALL' | 'BUY' | 'SELL' | 'DIVIDEND' | 'OTHERS';
 
 const ZERO = new Decimal(0);
 
-const SECTION_LABEL =
-  'text-[11px] font-semibold uppercase tracking-wider text-muted-foreground';
-
 // ── Stat card shell ──────────────────────────────────────────────────────────
+type StatHighlight = 'priceUp' | 'priceDown' | 'dividends';
+
 function StatCard({
   label,
   children,
@@ -77,25 +76,33 @@ function StatCard({
 }: {
   label: string;
   children: React.ReactNode;
-  highlight?: 'green' | 'red' | 'purple';
+  highlight?: StatHighlight;
   editable?: boolean;
   className?: string;
 }) {
   const bg =
-    highlight === 'green'
-      ? 'bg-green-50 ring-green-200/60'
-      : highlight === 'red'
-        ? 'bg-red-50 ring-red-200/60'
-        : highlight === 'purple'
-          ? 'bg-purple-50 ring-purple-200/60'
-          : 'bg-white ring-black/[0.08]';
+    highlight === 'priceUp'
+      ? 'bg-price-up-soft ring-price-up/30'
+      : highlight === 'priceDown'
+        ? 'bg-price-down-soft ring-price-down/30'
+        : highlight === 'dividends'
+          ? 'bg-dividends-soft ring-dividends/30'
+          : 'bg-surface ring-border';
+  const labelColor =
+    highlight === 'priceUp'
+      ? 'fg-price-up'
+      : highlight === 'priceDown'
+        ? 'fg-price-down'
+        : highlight === 'dividends'
+          ? 'fg-dividends'
+          : 'fg-muted';
   return (
     <div
       className={cn(
         'rounded-[10px] p-3 ring-1 transition-all',
         bg,
         editable &&
-          'group cursor-text hover:bg-primary/[0.04] hover:ring-primary/40 has-[:focus-within]:!bg-white has-[:focus-within]:ring-primary/70 has-[:focus-within]:ring-[1.5px]',
+          'group cursor-text hover:bg-primary/[0.04] hover:ring-primary/40 has-[:focus-within]:!bg-surface has-[:focus-within]:ring-primary/70 has-[:focus-within]:ring-[1.5px]',
         className,
       )}
       onClick={
@@ -111,19 +118,13 @@ function StatCard({
     >
       <div
         className={cn(
-          'text-[11px] mb-0.5 flex items-center justify-between',
-          highlight === 'green'
-            ? 'text-green-700'
-            : highlight === 'red'
-              ? 'text-red-700'
-              : highlight === 'purple'
-                ? 'text-purple-700'
-                : 'text-muted-foreground',
+          't-caption mb-0.5 flex items-center justify-between',
+          labelColor,
         )}
       >
         <span>{label}</span>
         {editable && (
-          <Pencil className="w-3 h-3 text-primary opacity-0 group-hover:opacity-70 group-focus-within:!opacity-0 transition-opacity shrink-0" />
+          <Pencil className="w-3 h-3 fg-primary opacity-0 group-hover:opacity-70 group-focus-within:!opacity-0 transition-opacity shrink-0" />
         )}
       </div>
       {children}
@@ -143,10 +144,7 @@ function StatVal({ value, className }: { value: string; className?: string }) {
 function StatSub({ value, className }: { value: string; className?: string }) {
   return (
     <div
-      className={cn(
-        'text-[10.5px] tabular-nums mt-0.5',
-        className ?? 'text-muted-foreground',
-      )}
+      className={cn('text-[10.5px] tabular-nums mt-0.5', className ?? 'fg-muted')}
     >
       {value}
     </div>
@@ -182,24 +180,24 @@ function TxRow({
 
   const colorCls =
     tx.type === 'BUY'
-      ? 'bg-green-50 text-green-700'
+      ? 'bg-price-up-soft fg-price-up'
       : tx.type === 'SELL'
-        ? 'bg-red-50 text-red-700'
+        ? 'bg-price-down-soft fg-price-down'
         : tx.type === 'DIVIDEND'
-          ? 'bg-purple-50 text-purple-700'
-          : 'bg-gray-100 text-gray-600';
+          ? 'bg-dividends-soft fg-dividends'
+          : 'bg-surface-sunken fg-muted';
 
   const barColor =
     tx.type === 'BUY'
-      ? 'bg-green-500'
+      ? 'bg-price-up'
       : tx.type === 'SELL'
-        ? 'bg-red-500'
+        ? 'bg-price-down'
         : tx.type === 'DIVIDEND'
-          ? 'bg-purple-500'
-          : 'bg-gray-400';
+          ? 'bg-dividends'
+          : 'bg-fg-muted';
 
   return (
-    <div className="group relative rounded-lg px-3 py-2.5 min-h-[80px] hover:bg-black/[0.02]">
+    <div className="group relative rounded-lg px-3 py-2.5 min-h-[80px] hover:bg-surface-sunken/40">
       <div
         className={cn(
           'absolute left-0 top-2 bottom-2 w-[3px] rounded-r-sm',
@@ -257,20 +255,20 @@ function TxRow({
                 <span className="font-semibold">
                   {formatNumberClean(tx.quantity)}
                 </span>
-                <span className="text-muted-foreground"> × </span>
+                <span className="fg-muted"> × </span>
                 <span className="font-semibold">
                   {formatNumberClean(tx.price)}
                 </span>
               </div>
             ) : (
               tx.remarks && (
-                <div className="mt-1 text-[12.5px] text-muted-foreground truncate max-w-[160px]">
+                <div className="mt-1 text-[12.5px] fg-muted truncate max-w-[160px]">
                   {tx.remarks}
                 </div>
               )
             )}
             {tx.fees.gt(0) && (
-              <div className="text-[11px] text-muted-foreground mt-0.5">
+              <div className="t-caption fg-muted mt-0.5">
                 {t('common.fees')} {formatNumberClean(tx.fees)}
               </div>
             )}
@@ -283,7 +281,7 @@ function TxRow({
               : `${formatPriceCompact(totalAmount)} ${positionCurrency}`}
           </div>
           {totalAmountBase && (
-            <div className="text-[11px] text-muted-foreground tabular-nums mt-0.5">
+            <div className="t-caption fg-muted tabular-nums mt-0.5">
               {formatPriceCompact(totalAmount)} {positionCurrency}
             </div>
           )}
@@ -298,7 +296,7 @@ function TxRow({
             e.stopPropagation();
             onEdit(tx);
           }}
-          className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-black/[0.06] transition-colors"
+          className="p-1 rounded fg-muted hover:text-fg hover:bg-surface-sunken transition-colors"
           title={t('actions.editTransaction')}
         >
           <Pencil className="w-3 h-3" />
@@ -309,7 +307,7 @@ function TxRow({
             e.stopPropagation();
             onDelete(tx);
           }}
-          className="p-1 rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
+          className="p-1 rounded fg-muted hover:text-destructive hover:bg-destructive/10 transition-colors"
           title={t('common.delete')}
         >
           <Trash2 className="w-3 h-3" />
@@ -663,11 +661,11 @@ export function PositionDetailDialog({
       {/* Position Summary */}
       <section>
         <div className="flex items-center justify-between mb-3">
-          <div className={SECTION_LABEL}>{t('positions.positionSummary')}</div>
-          <div className="text-[10.5px] text-muted-foreground inline-flex items-center gap-1.5">
+          <div className={'ds-section-label'}>{t('positions.positionSummary')}</div>
+          <div className="text-[10.5px] fg-muted inline-flex items-center gap-1.5">
             {isPositionOpen && (
               <>
-                <span className="font-semibold text-foreground tabular-nums">
+                <span className="font-semibold fg tabular-nums">
                   {formatDecimal(position.percentOfNav, {
                     minDp: 2,
                     maxDp: 2,
@@ -679,7 +677,7 @@ export function PositionDetailDialog({
                 <span className="w-px h-3 bg-border" />
               </>
             )}
-            <span className="text-[9.5px] font-semibold tracking-wider px-1.5 py-0.5 rounded bg-black/5 text-muted-foreground uppercase">
+            <span className="t-overline-xs px-1.5 py-0.5 rounded bg-surface-sunken fg-muted uppercase">
               {positionCurrency}
             </span>
           </div>
@@ -744,7 +742,7 @@ export function PositionDetailDialog({
 
       {/* Performance */}
       <section>
-        <div className={cn(SECTION_LABEL, 'mb-3')}>
+        <div className={cn('ds-section-label', 'mb-3')}>
           {t('positions.performance')}
         </div>
         <div className="grid grid-cols-3 gap-2">
@@ -754,8 +752,8 @@ export function PositionDetailDialog({
             highlight={
               isPositionOpen
                 ? position.unrealisedPnl.gte(0)
-                  ? 'green'
-                  : 'red'
+                  ? 'priceUp'
+                  : 'priceDown'
                 : undefined
             }
           >
@@ -765,8 +763,8 @@ export function PositionDetailDialog({
                   value={`${pnlSign(position.unrealisedPnl)}${fmtPrimary(position.unrealisedPnl)}`}
                   className={
                     position.unrealisedPnl.gte(0)
-                      ? 'text-green-600'
-                      : 'text-red-600'
+                      ? 'fg-price-up'
+                      : 'fg-price-down'
                   }
                 />
                 <StatSub
@@ -782,8 +780,8 @@ export function PositionDetailDialog({
                     .join(' · ')}
                   className={
                     position.unrealisedPnl.gte(0)
-                      ? 'text-green-600'
-                      : 'text-red-600'
+                      ? 'fg-price-up'
+                      : 'fg-price-down'
                   }
                 />
               </>
@@ -797,9 +795,9 @@ export function PositionDetailDialog({
             label={t('positions.realised')}
             highlight={
               position.realisedPnl.gt(0)
-                ? 'green'
+                ? 'priceUp'
                 : position.realisedPnl.lt(0)
-                  ? 'red'
+                  ? 'priceDown'
                   : undefined
             }
           >
@@ -807,9 +805,9 @@ export function PositionDetailDialog({
               value={`${pnlSign(position.realisedPnl)}${fmtPrimary(position.realisedPnl)}`}
               className={
                 position.realisedPnl.gt(0)
-                  ? 'text-green-600'
+                  ? 'fg-price-up'
                   : position.realisedPnl.lt(0)
-                    ? 'text-red-600'
+                    ? 'fg-price-down'
                     : ''
               }
             />
@@ -818,10 +816,10 @@ export function PositionDetailDialog({
                 value={`${pnlSign(position.realisedPnl)}${fmtSecondary(position.realisedPnl) ?? ''}`}
                 className={
                   position.realisedPnl.gt(0)
-                    ? 'text-green-600'
+                    ? 'fg-price-up'
                     : position.realisedPnl.lt(0)
-                      ? 'text-red-600'
-                      : 'text-muted-foreground'
+                      ? 'fg-price-down'
+                      : 'fg-muted'
                 }
               />
             )}
@@ -830,13 +828,13 @@ export function PositionDetailDialog({
           {/* Dividends */}
           <StatCard
             label={t('positions.dividends')}
-            highlight={dividendTotal.gt(0) ? 'purple' : undefined}
+            highlight={dividendTotal.gt(0) ? 'dividends' : undefined}
           >
             {dividendTotal.gt(0) ? (
               <>
                 <StatVal
                   value={`+${fmtPrimary(dividendTotal)}`}
-                  className="text-purple-700"
+                  className="fg-dividends"
                 />
                 {hasDualCurrency && (
                   <StatSub
@@ -861,7 +859,7 @@ export function PositionDetailDialog({
 
       {/* Risk */}
       <section>
-        <div className={cn(SECTION_LABEL, 'mb-3')}>{t('positions.risk')}</div>
+        <div className={cn('ds-section-label', 'mb-3')}>{t('positions.risk')}</div>
         <div className="grid grid-cols-2 gap-2">
           <StatCard label={t('positions.initialStopLoss')} editable>
             <DecimalInput
@@ -889,7 +887,7 @@ export function PositionDetailDialog({
                 }
               />
               {livePositionSizeInR !== null && (
-                <span className="text-[11px] text-muted-foreground font-medium">
+                <span className="text-[11px] fg-muted font-medium">
                   R
                 </span>
               )}
@@ -905,21 +903,21 @@ export function PositionDetailDialog({
                 }
               />
               {isPositionOpen && liveCurrentRiskInR !== null && (
-                <span className="text-[11px] text-muted-foreground font-medium">
+                <span className="text-[11px] fg-muted font-medium">
                   R
                 </span>
               )}
             </div>
           </StatCard>
         </div>
-        <p className="text-[11px] text-muted-foreground mt-2">
+        <p className="t-caption fg-muted mt-2">
           {t('positions.stopLossEditHint', { percentage: rPercentage })}
         </p>
       </section>
 
       {/* Remarks */}
       <section>
-        <div className={cn(SECTION_LABEL, 'mb-2')}>
+        <div className={cn('ds-section-label', 'mb-2')}>
           {t('positions.remarks')}
         </div>
         <Textarea
@@ -927,7 +925,7 @@ export function PositionDetailDialog({
           onChange={(e) => setEditRemarks(e.target.value)}
           placeholder={t('positions.remarksPlaceholder')}
           rows={3}
-          className="resize-none text-[13px] leading-relaxed"
+          className="resize-none t-body-md leading-relaxed"
         />
       </section>
     </div>
@@ -937,7 +935,7 @@ export function PositionDetailDialog({
   const TransactionsContent = (
     <div className="flex flex-col h-full min-h-0">
       {/* Sticky header */}
-      <div className="px-5 pt-5 pb-3 border-b bg-[#fcfcfd] shrink-0">
+      <div className="px-5 pt-5 pb-3 border-b shrink-0">
         <div className="flex items-center justify-between mb-0.5">
           <div className="text-[15px] font-semibold">
             {t('positions.transactionsTab')}
@@ -946,7 +944,7 @@ export function PositionDetailDialog({
             <button
               type="button"
               onClick={onAddTransaction}
-              className="flex items-center gap-1 text-[12px] font-medium text-primary hover:text-primary/80 transition-colors"
+              className="flex items-center gap-1 text-[12px] font-medium fg-primary hover:text-primary/80 transition-colors"
             >
               <Plus className="w-3.5 h-3.5" />
               {t('actions.addTransaction')}
@@ -954,7 +952,7 @@ export function PositionDetailDialog({
           )}
         </div>
         {txQuery.isSuccess && (
-          <div className="text-[11.5px] text-muted-foreground mb-3">
+          <div className="text-[11.5px] fg-muted mb-3">
             {transactions.length} {t('positions.records')}
           </div>
         )}
@@ -984,18 +982,18 @@ export function PositionDetailDialog({
       {/* Scrollable list */}
       <div className="flex-1 overflow-y-auto px-2 pb-3 min-h-0">
         {txQuery.isLoading && (
-          <div className="py-8 text-center text-sm text-muted-foreground">
+          <div className="py-8 text-center t-body-lg fg-muted">
             {t('common.loading')}
           </div>
         )}
         {txQuery.isSuccess && groupedTransactions.length === 0 && (
-          <div className="py-8 text-center text-sm text-muted-foreground">
+          <div className="py-8 text-center t-body-lg fg-muted">
             {t('positions.noTransactions')}
           </div>
         )}
         {groupedTransactions.map((group) => (
           <div key={group.date}>
-            <div className="px-3 pt-3 pb-1.5 text-[11px] font-semibold tracking-wider uppercase text-muted-foreground">
+            <div className="px-3 pt-3 pb-1.5 ds-section-label">
               {group.date}
             </div>
             {group.txs.map((tx) => (
@@ -1025,8 +1023,8 @@ export function PositionDetailDialog({
           className={cn(
             'flex-1 py-2.5 text-sm font-medium transition-colors border-b-2',
             mobileTab === tab
-              ? 'border-primary text-foreground'
-              : 'border-transparent text-muted-foreground hover:text-foreground',
+              ? 'border-primary fg'
+              : 'border-transparent fg-muted hover:text-fg',
           )}
         >
           {tab === 'details'
@@ -1039,8 +1037,8 @@ export function PositionDetailDialog({
 
   // Total P&L display values
   const totalPnlColor = position.totalPnl.gte(0)
-    ? 'text-green-600'
-    : 'text-red-600';
+    ? 'fg-price-up'
+    : 'fg-price-down';
   const totalPnlPrimary =
     hasDualCurrency && impliedFxRate
       ? `${pnlSign(position.totalPnl)}${formatPriceCompact(position.totalPnl.mul(impliedFxRate))} ${baseCurrency}`
@@ -1055,7 +1053,7 @@ export function PositionDetailDialog({
         <DialogContent
           className={cn(
             'sm:max-w-[960px] w-full p-0 gap-0 overflow-hidden flex flex-col',
-            'max-h-[92dvh]',
+            'max-h-[92dvh] bg-bg-page',
           )}
         >
           <DialogTitle className="sr-only">
@@ -1063,7 +1061,7 @@ export function PositionDetailDialog({
           </DialogTitle>
 
           {/* ── HEADER ── */}
-          <header className="relative px-6 md:px-7 pt-5 pb-5 border-b shrink-0 bg-background">
+          <header className="relative px-6 md:px-7 pt-5 pb-5 border-b shrink-0">
             {/* pr-12 reserves space for the built-in close button (absolute top-4 right-4) */}
             <div className="flex items-start justify-between gap-6 pr-12">
               {/* Left: ticker + meta + tags */}
@@ -1077,7 +1075,7 @@ export function PositionDetailDialog({
                 </div>
 
                 {/* Meta row: exchange + entry date (no currency — shown next to %NAV below) */}
-                <div className="mt-2 flex items-center gap-x-4 gap-y-1 flex-wrap text-[13px] text-muted-foreground">
+                <div className="mt-2 flex items-center gap-x-4 gap-y-1 flex-wrap t-body-md fg-muted">
                   {exchange && (
                     <span className="flex items-center gap-1.5">
                       <Building2 className="w-3.5 h-3.5" />
@@ -1098,7 +1096,7 @@ export function PositionDetailDialog({
                       />
                       <button
                         type="button"
-                        className="text-[12px] text-muted-foreground hover:text-foreground transition-colors"
+                        className="t-body-sm fg-muted hover:text-fg transition-colors"
                         onClick={() => setIsDateEditing(false)}
                       >
                         {t('common.cancel')}
@@ -1111,13 +1109,13 @@ export function PositionDetailDialog({
                         'flex items-center gap-1.5 px-1.5 py-0.5 -mx-1.5 rounded-md transition-colors group',
                         editEntryDateTime?.getTime() !==
                           entryDateTime?.getTime()
-                          ? 'text-primary bg-primary/5'
+                          ? 'fg-primary bg-primary/5'
                           : 'hover:bg-primary/5 hover:text-primary',
                       )}
                       onClick={() => setIsDateEditing(true)}
                     >
                       <Calendar className="w-3.5 h-3.5" />
-                      <span className="font-medium text-foreground">
+                      <span className="font-medium fg">
                         {editEntryDateTime
                           ? format(editEntryDateTime, 'MMM d, yyyy')
                           : '--'}
@@ -1143,7 +1141,7 @@ export function PositionDetailDialog({
 
               {/* Right: Total P&L */}
               <div className="text-right shrink-0 self-start pt-0.5">
-                <div className={cn(SECTION_LABEL, 'mb-1 text-right')}>
+                <div className={cn('ds-section-label', 'mb-1 text-right')}>
                   {t('positions.totalPnl')}
                 </div>
                 <div
@@ -1171,7 +1169,7 @@ export function PositionDetailDialog({
                   </div>
                 )}
                 {totalPnlSecondary && (
-                  <div className="mt-1 text-[11.5px] text-muted-foreground tabular-nums">
+                  <div className="mt-1 text-[11.5px] fg-muted tabular-nums">
                     {totalPnlSecondary}
                   </div>
                 )}
@@ -1196,19 +1194,19 @@ export function PositionDetailDialog({
             <div className="col-span-7 overflow-y-auto min-h-0 px-7 py-6 border-r">
               {DetailsContent}
             </div>
-            <div className="col-span-5 flex flex-col overflow-hidden min-h-0 bg-[#fcfcfd]">
+            <div className="col-span-5 flex flex-col overflow-hidden min-h-0">
               {TransactionsContent}
             </div>
           </div>
 
           {/* ── FOOTER ── */}
-          <footer className="px-6 md:px-7 py-4 border-t shrink-0 flex items-center justify-between gap-4 bg-background">
+          <footer className="px-6 md:px-7 py-4 border-t shrink-0 flex items-center justify-between gap-4">
             <Button
               variant="ghost"
               size="sm"
               onClick={() => void handleDelete()}
               disabled={isSubmitting}
-              className="text-destructive hover:text-destructive hover:bg-destructive/10"
+              className="fg-destructive hover:text-destructive hover:bg-destructive/10"
             >
               <Trash2 className="w-4 h-4 mr-1.5" />
               {deletePositionMutation.isPending
@@ -1218,12 +1216,12 @@ export function PositionDetailDialog({
 
             <div className="flex items-center gap-2">
               {isDirty && (
-                <span className="text-[12px] text-primary font-medium hidden sm:block">
+                <span className="text-[12px] fg-primary font-medium hidden sm:block">
                   {t('positions.unsavedChanges')}
                 </span>
               )}
               <Button
-                variant="outline"
+                variant="ghost"
                 size="sm"
                 onClick={handleDiscard}
                 disabled={!isDirty || isSubmitting}
@@ -1242,7 +1240,7 @@ export function PositionDetailDialog({
               {/* Divider + close */}
               <span className="w-px h-5 bg-border mx-0.5 hidden sm:block" />
               <DialogClose asChild>
-                <Button variant="outline" size="sm" className="hidden sm:flex">
+                <Button variant="ghost" size="sm" className="hidden sm:flex">
                   <X className="w-3.5 h-3.5 mr-1" />
                   {t('common.close')}
                 </Button>

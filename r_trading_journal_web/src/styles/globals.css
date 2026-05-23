@@ -290,6 +290,7 @@
    * "accent". Components should reference --color-dividends rather
    * than --color-accent so the intent is clear at the call site. */
   --color-dividends: var(--color-accent);
+  --color-dividends-soft: var(--color-accent-soft);
   --color-dividends-fg: var(--color-accent-fg);
 
   /* ---- Tag palette parameters (hashed hue per chip) ----
@@ -490,6 +491,10 @@
   --color-price-down: var(--color-price-down);
   --color-price-down-soft: var(--color-price-down-soft);
   --color-price-down-fg: var(--color-price-down-fg);
+
+  --color-dividends: var(--color-dividends);
+  --color-dividends-soft: var(--color-dividends-soft);
+  --color-dividends-fg: var(--color-dividends-fg);
 
   /* Generic Tailwind-name aliases.
    *
