@@ -40,7 +40,11 @@ Each phase ends in a single commit. Pause for owner review **before** every comm
   - `@fontsource/inter` + `@fontsource/jetbrains-mono` installed; weights 400/500/600/700 imported in `main.tsx`.
   - `globals.css` rewritten: primitive palette → semantic tokens (light + `[data-theme="dark"]`) → Tailwind `@theme inline` map. Includes legacy shadcn aliases (`--color-background`, `--color-card`, etc.) so existing primitives still resolve.
   - `next-themes` ThemeProvider was never actually mounted in the app — only Sonner reads `useTheme()` (defaults to `'system'`). No code change needed there; dark token block is keyed `[data-theme="dark"]`.
-- [ ] **Phase 2 — Shared primitives:** add `src/components/ds/` with `Pill`, `SectionLabel`, `TagChip`, `FilterChip`, typography helpers.
+- [x] **Phase 2 — Shared primitives:** added `src/components/ds/`. ✅
+  - Component CSS appended to `globals.css` section 9: `.ds-pill[--variant]`, `.ds-tag[--solid]`, `.ds-section-label`, `.ds-card[--raised|--dialog|--flush]`, `.ds-banner[--success|--warning|--destructive]`, `.ds-filter-chip`.
+  - React wrappers: `Pill`, `TagChip`, `SectionLabel`, `Card`, `Banner`, `FilterChip` + `tag-hue.ts` (hex/rgb → OKLCH hue, with hash fallback by label).
+  - Barrel: `src/components/ds/index.ts`.
+  - Consumers import from `@/components/ds` (the `@/*` path alias is configured in tsconfig and works in Vite).
 - [ ] **Phase 3 — Shadcn re-theme:** update shadcn primitives consumed by the 4 dialogs to read new semantic tokens.
 - [ ] **Phase 4 — TagSelector:** rewrite per `TagSelector.html`.
 - [ ] **Phase 5 — AddPositionDialog:** rewrite per `CreatePositionDialog.html`.

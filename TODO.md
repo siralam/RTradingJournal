@@ -32,6 +32,8 @@ When an item is done, remove it from this file.
 
 - **Per-day delta P&L metric** (distinct from the cumulative `pnl` already on `GET /portfolio/nav/history`). The history endpoint returns *cumulative* P&L (NAV − net external contribution to date). A separate "daily P&L" = the day-over-day change attributable to market moves (excluding that day's deposits/withdrawals) is a different, future metric the user expects to need. Build on the existing `nav-sweep` series (the sweep already has everything needed; daily delta = `pnl[D] − pnl[D-1]` is *not* correct on contribution days, so it must subtract that day's external flows explicitly). Not scoped in Phase 5/6.
 
+- **Re-introduce a design-system `Banner` primitive when first needed.** Phase 2 of the design-system rollout drafted a `Banner` component (info / success / warning / destructive) but removed it before commit because none of the four in-scope dialogs use one. The CSS shape lives in the spec at `/tmp/design_system/rportfolio/project/DesignSystem.html` (`.banner`) — `color-mix(in oklch, var(--color-*) 24%, transparent)` border + `var(--color-*-soft)` fill. Likely first consumer: the dashboard FX-unavailable indicator. When restoring, add `src/components/ds/Banner.tsx`, port the `.ds-banner` CSS, and make `role` tone-dependent (`alert` for destructive, `status` for the rest).
+
 ## P3
 
 ### Blocked on prerequisites
