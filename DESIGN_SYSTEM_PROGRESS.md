@@ -45,7 +45,13 @@ Each phase ends in a single commit. Pause for owner review **before** every comm
   - React wrappers: `Pill`, `TagChip`, `SectionLabel`, `Card`, `Banner`, `FilterChip` + `tag-hue.ts` (hex/rgb → OKLCH hue, with hash fallback by label).
   - Barrel: `src/components/ds/index.ts`.
   - Consumers import from `@/components/ds` (the `@/*` path alias is configured in tsconfig and works in Vite).
-- [ ] **Phase 3 — Shadcn re-theme:** update shadcn primitives consumed by the 4 dialogs to read new semantic tokens.
+- [x] **Phase 3 — DS is the only source of truth for tokens:** ✅
+  - `bg-accent` resolves to **DS purple** and `bg-secondary` resolves to **DS indigo** everywhere — inside our existing primitives in `src/components/ui/` too. The DS speaks through every component.
+  - Generic Tailwind names that don't conflict (`background`, `foreground`, `card`, `popover`, `muted`, `ring`, `input*`, `sidebar-*`, `*-foreground`) are aliased to DS tokens so legacy class references render correctly. These aliases are temporary scaffolding — when the last consumer of an alias is gone, delete the alias.
+  - **Vocabulary note:** "shadcn" describes the *origin* of files in `src/components/ui/`, not a category we maintain. Every file there is ours; either modify it to fit the DS (option B) or replace it with a `ds/` primitive (option A) when a target dialog needs the change.
+  - **Leaf primitives rewritten in place** (still under `src/components/ui/`, since they're heavily imported and rewriting in place avoids cross-file churn): `button.tsx`, `input.tsx`, `textarea.tsx`, `label.tsx`, `dialog.tsx`. Each now applies a single `.ds-*` class from `globals.css` section 9 and lets the DS token / spec drive height, padding, radius, type, focus ring, colors. Button keeps the legacy variant API surface (`default | destructive | outline | secondary | ghost | link` × `default | sm | lg | icon`) but each value maps to the closest DS variant (`primary | destructive | ghost | quiet` × `default | sm | icon`) so existing call sites keep compiling.
+  - `decimal-input.tsx` wraps `Input` and inherits the new visual — no edit needed.
+  - **Composite primitives** (`date-time-picker`, `dialog-time-picker`, `time-picker`, `slide-tab-selector`, `currency-select`, `crypto-coin-search`, `type-badge`) **stay deferred into Phases 4–7** because their structural shape depends on the dialog context that consumes them (form rows, segmented controls inside transaction-type pickers, etc.). Each composite is rewritten alongside the dialog that needs it.
 - [ ] **Phase 4 — TagSelector:** rewrite per `TagSelector.html`.
 - [ ] **Phase 5 — AddPositionDialog:** rewrite per `CreatePositionDialog.html`.
 - [ ] **Phase 6 — TransactionFormDialog:** rewrite per `AddTransactionDialog.html`.
