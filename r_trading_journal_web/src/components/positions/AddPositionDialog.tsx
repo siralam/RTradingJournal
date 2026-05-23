@@ -371,10 +371,10 @@ export function AddPositionDialog({
       onClick={() => handleAssetTypeChange(value)}
       aria-selected={assetType === value}
       className={cn(
-        'flex h-10 items-center justify-center gap-2 rounded-md border text-sm font-semibold transition-colors',
+        'flex h-10 items-center justify-center gap-2 rounded-md border t-label-lg transition-colors',
         assetType === value
-          ? 'border-border bg-background text-foreground shadow-sm'
-          : 'border-transparent bg-muted text-muted-foreground hover:bg-accent hover:text-foreground',
+          ? 'border-border bg-surface text-fg shadow-sm'
+          : 'border-transparent bg-surface-sunken text-fg-muted hover:bg-surface-sunken/60 hover:text-fg',
       )}
     >
       <span className={assetType === value ? 'text-primary' : ''}>{icon}</span>
@@ -383,28 +383,24 @@ export function AddPositionDialog({
   );
 
   const fieldLabel = (text: string, required?: boolean, hint?: string) => (
-    <div className="mb-1.5 flex items-center gap-1 text-xs font-semibold">
+    <div className="mb-1.5 flex items-center gap-1 t-label-sm">
       <span>{text}</span>
-      {required && <span className="text-red-600">*</span>}
-      {hint && (
-        <span className="ml-auto text-[11px] font-normal text-muted-foreground">
-          {hint}
-        </span>
-      )}
+      {required && <span className="fg-destructive">*</span>}
+      {hint && <span className="ml-auto t-caption fg-muted">{hint}</span>}
     </div>
   );
 
   const positionColumn = (
     <section className="min-w-0 p-5 md:min-h-0 md:overflow-y-auto">
       <div className="mb-4 flex items-center gap-2.5">
-        <div className="flex size-[22px] shrink-0 items-center justify-center rounded-md bg-foreground text-[11px] font-bold text-background">
+        <div className="flex size-[22px] shrink-0 items-center justify-center rounded-md bg-fg text-[11px] font-bold text-fg-inverted">
           1
         </div>
         <div>
-          <div className="text-sm font-bold leading-none">
+          <div className="t-title-5 leading-none">
             {t('positions.positionDetails')}
           </div>
-          <div className="mt-0.5 text-[11px] text-muted-foreground">
+          <div className="mt-0.5 t-caption fg-muted">
             {t('positions.positionColSub')}
           </div>
         </div>
@@ -428,7 +424,7 @@ export function AddPositionDialog({
         </div>
 
         {!hasAssetType && (
-          <div className="flex items-start gap-2.5 rounded-lg border border-dashed border-border bg-muted/40 px-3.5 py-3 text-xs leading-relaxed text-muted-foreground">
+          <div className="flex items-start gap-2.5 rounded-lg border border-dashed border-border bg-surface-sunken/40 px-3.5 py-3 t-body-sm fg-muted">
             <InfoIcon className="mt-0.5 size-3.5 shrink-0" />
             <div>{t('positions.chooseAssetTypeHint')}</div>
           </div>
@@ -438,17 +434,17 @@ export function AddPositionDialog({
           <div>
             {fieldLabel(t('positions.symbol'), true)}
             <div className="relative">
-              <SearchIcon className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+              <SearchIcon className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 fg-muted" />
               <Input
                 id="ticker"
                 placeholder={t('positions.symbolPlaceholder')}
                 value={ticker}
                 onChange={(e) => handleTickerChange(e.target.value)}
                 onBlur={handleTickerBlur}
-                className="h-9 pl-9 uppercase"
+                className="h-9 ds-input--leading uppercase"
               />
             </div>
-            <p className="mt-1.5 text-[11px] text-muted-foreground">
+            <p className="mt-1.5 t-caption fg-muted">
               {t('positions.symbolSearchHint')}
             </p>
           </div>
@@ -469,38 +465,38 @@ export function AddPositionDialog({
             {fieldLabel(t('positions.exchange'), true)}
 
             {searchStatus === 'idle' && (
-              <p className="text-xs text-muted-foreground">
+              <p className="t-body-sm fg-muted">
                 {t('positions.exchangeAwaitingSymbol')}
               </p>
             )}
 
             {searchStatus === 'searching' && (
-              <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <span className="size-3 animate-spin rounded-full border-2 border-muted-foreground/30 border-t-primary" />
+              <div className="flex items-center gap-2 t-body-sm fg-muted">
+                <span className="size-3 animate-spin rounded-full border-2 border-fg-muted/30 border-t-primary" />
                 {t('positions.searchingSymbol')}
               </div>
             )}
 
             {searchStatus === 'no-matches' && (
-              <p className="text-xs text-red-600">
+              <p className="t-body-sm fg-destructive">
                 {t('positions.noMatchesFound')}
               </p>
             )}
 
             {searchStatus === 'unsupported-currency' && (
-              <p className="text-xs text-red-600">
+              <p className="t-body-sm fg-destructive">
                 {t('positions.unsupportedCurrencyOnly')}
               </p>
             )}
 
             {searchStatus === 'error' && (
               <div className="flex items-center justify-between gap-2">
-                <p className="text-xs text-red-600">
+                <p className="t-body-sm fg-destructive">
                   {t('positions.searchError')}
                 </p>
                 <Button
                   type="button"
-                  variant="outline"
+                  variant="ghost"
                   size="sm"
                   onClick={() => {
                     const trimmed = ticker.trim();
@@ -524,10 +520,10 @@ export function AddPositionDialog({
                       onClick={() => applyMatch(m)}
                       aria-selected={isSel}
                       className={cn(
-                        'flex items-center gap-2.5 rounded-lg border px-3 py-2.5 text-left transition-colors',
+                        'flex items-center gap-2.5 rounded-lg border bg-surface px-3 py-2.5 text-left transition-colors',
                         isSel
                           ? 'border-primary bg-primary/5 ring-2 ring-primary/10'
-                          : 'border-border bg-background hover:border-foreground/20 hover:bg-accent/40',
+                          : 'border-border hover:border-fg/20 hover:bg-surface-sunken/40',
                       )}
                     >
                       <span
@@ -535,19 +531,19 @@ export function AddPositionDialog({
                           'relative size-4 shrink-0 rounded-full border-[1.5px]',
                           isSel
                             ? 'border-primary after:absolute after:inset-[3px] after:rounded-full after:bg-primary'
-                            : 'border-muted-foreground/40',
+                            : 'border-fg-muted/40',
                         )}
                       />
                       <span className="min-w-0 flex-1">
-                        <span className="block text-sm font-semibold">
+                        <span className="block t-label-lg">
                           {m.exchange.name}
                         </span>
-                        <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
+                        <span className="mt-0.5 block truncate t-caption fg-muted">
                           {m.description}
                         </span>
                       </span>
                       {m.exchange.currency && (
-                        <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] font-semibold tracking-wide text-muted-foreground">
+                        <span className="rounded bg-surface-sunken px-1.5 py-0.5 t-label-xs fg-muted tracking-wide">
                           {m.exchange.currency.toUpperCase()}
                         </span>
                       )}
@@ -558,7 +554,7 @@ export function AddPositionDialog({
                   <button
                     type="button"
                     onClick={() => setShowAllExchanges((v) => !v)}
-                    className="mt-0.5 flex items-center justify-center gap-1 rounded-md py-1.5 text-[11px] font-semibold text-primary transition-colors hover:bg-primary/5"
+                    className="mt-0.5 flex items-center justify-center gap-1 rounded-md py-1.5 t-label-xs fg-primary transition-colors hover:bg-primary/5"
                   >
                     <ChevronDownIcon
                       className={cn(
@@ -583,9 +579,7 @@ export function AddPositionDialog({
             {derivedName && (
               <div>
                 {fieldLabel(t('positions.name'))}
-                <p className="text-sm font-medium text-foreground">
-                  {derivedName}
-                </p>
+                <p className="t-body-lg font-medium fg">{derivedName}</p>
               </div>
             )}
 
@@ -600,7 +594,7 @@ export function AddPositionDialog({
                   (assetType === 'STOCK' && !!selectedMatch)
                 }
               />
-              <p className="mt-1.5 text-[11px] text-muted-foreground">
+              <p className="mt-1.5 t-caption fg-muted">
                 {assetType === 'CRYPTO'
                   ? t('positions.cryptoCurrencyNote')
                   : assetType === 'STOCK' && selectedMatch
@@ -626,7 +620,7 @@ export function AddPositionDialog({
                 onChange={(v) => setStopLossPrice(v)}
                 className="h-9"
               />
-              <p className="mt-1.5 text-[11px] text-muted-foreground">
+              <p className="mt-1.5 t-caption fg-muted">
                 {t('positions.stopLossHint', { percentage: rPercentage })}
               </p>
             </div>
@@ -656,7 +650,7 @@ export function AddPositionDialog({
   );
 
   const transactionColumn = (
-    <section className="relative min-w-0 bg-muted/30 p-5 md:min-h-0 md:overflow-y-auto">
+    <section className="relative min-w-0 bg-surface-sunken/30 p-5 md:min-h-0 md:overflow-y-auto">
       <div
         className={cn(
           'transition-opacity',
@@ -665,14 +659,14 @@ export function AddPositionDialog({
         )}
       >
         <div className="mb-4 flex items-center gap-2.5">
-          <div className="flex size-[22px] shrink-0 items-center justify-center rounded-md bg-foreground text-[11px] font-bold text-background">
+          <div className="flex size-[22px] shrink-0 items-center justify-center rounded-md bg-fg text-[11px] font-bold text-fg-inverted">
             2
           </div>
           <div>
-            <div className="text-sm font-bold leading-none">
+            <div className="t-title-5 leading-none">
               {t('positions.firstTransaction')}
             </div>
-            <div className="mt-0.5 text-[11px] text-muted-foreground">
+            <div className="mt-0.5 t-caption fg-muted">
               {t('positions.txColSub')}
             </div>
           </div>
@@ -688,12 +682,12 @@ export function AddPositionDialog({
                 {
                   value: 'BUY',
                   label: t('transactions.buy'),
-                  activeColor: 'text-green-600',
+                  activeColor: 'fg-price-up',
                 },
                 {
                   value: 'SELL',
                   label: t('transactions.sell'),
-                  activeColor: 'text-red-600',
+                  activeColor: 'fg-price-down',
                 },
               ]}
             />
@@ -739,7 +733,7 @@ export function AddPositionDialog({
               onChange={(v) => setTransactionCost(v)}
               className="h-9 tabular-nums"
             />
-            <p className="mt-1.5 text-[11px] text-muted-foreground">
+            <p className="mt-1.5 t-caption fg-muted">
               {t('positions.transactionCostHint')}
             </p>
           </div>
@@ -758,16 +752,12 @@ export function AddPositionDialog({
       </div>
 
       {!revealRest && (
-        <div className="absolute inset-0 z-[2] flex flex-col items-center justify-center gap-2 bg-muted/60 p-6 text-center backdrop-blur-[1px]">
-          <div className="flex size-9 items-center justify-center rounded-full border border-border bg-background text-muted-foreground shadow-sm">
+        <div className="absolute inset-0 z-[2] flex flex-col items-center justify-center gap-2 bg-surface-sunken/60 p-6 text-center backdrop-blur-[1px]">
+          <div className="flex size-9 items-center justify-center rounded-full border border-border bg-surface fg-muted shadow-sm">
             <LockIcon className="size-4" />
           </div>
-          <div className="text-sm font-semibold">
-            {t('positions.txLockedTitle')}
-          </div>
-          <div className="max-w-[220px] text-[11px] leading-relaxed text-muted-foreground">
-            {lockSub}
-          </div>
+          <div className="t-label-lg">{t('positions.txLockedTitle')}</div>
+          <div className="max-w-[220px] t-caption fg-muted">{lockSub}</div>
         </div>
       )}
     </section>
@@ -781,10 +771,10 @@ export function AddPositionDialog({
             <LineChartIcon className="size-[18px]" />
           </div>
           <div>
-            <DialogTitle className="text-xl font-bold tracking-tight">
+            <DialogTitle className="t-title-2">
               {t('positions.addNewTitle')}
             </DialogTitle>
-            <DialogDescription className="mt-0.5 text-xs">
+            <DialogDescription className="mt-0.5 t-body-sm">
               {t('positions.addNewDescription')}
             </DialogDescription>
           </div>
@@ -797,14 +787,14 @@ export function AddPositionDialog({
         {transactionColumn}
       </div>
 
-      <div className="flex items-center justify-between gap-4 border-t border-border bg-muted/30 px-6 py-3.5">
-        <div className="hidden items-center gap-1.5 text-[11px] text-muted-foreground sm:flex">
+      <div className="flex items-center justify-between gap-4 border-t border-border bg-surface-sunken/30 px-6 py-3.5">
+        <div className="hidden items-center gap-1.5 t-caption fg-muted sm:flex">
           <InfoIcon className="size-3" />
           {t('positions.footerHint')}
         </div>
         <div className="flex shrink-0 gap-2">
           <Button
-            variant="outline"
+            variant="ghost"
             onClick={() => {
               onOpenChange(false);
               resetForm();
@@ -812,11 +802,7 @@ export function AddPositionDialog({
           >
             {t('common.cancel')}
           </Button>
-          <Button
-            onClick={handleAddPosition}
-            className="bg-primary hover:bg-primary/90"
-            disabled={isSubmitting}
-          >
+          <Button onClick={handleAddPosition} disabled={isSubmitting}>
             {isSubmitting ? t('positions.adding') : t('actions.addPosition')}
           </Button>
         </div>
@@ -831,12 +817,14 @@ export function AddPositionDialog({
           <DialogOverlay />
           <DialogPrimitive.Content
             data-slot="dialog-content"
-            className="bg-background fixed top-[5vh] left-3 right-3 z-50 flex flex-col rounded-lg border shadow-lg max-h-[90vh] overflow-hidden data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0"
+            className="bg-bg-page fixed top-[5vh] left-3 right-3 z-[var(--z-modal)] flex flex-col rounded-lg border shadow-lg max-h-[90vh] overflow-hidden data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0"
           >
             {body}
-            <DialogPrimitive.Close className="ring-offset-background focus:ring-ring absolute top-4 right-4 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4">
+            <DialogPrimitive.Close
+              className="ds-dialog-close"
+              aria-label={t('common.close')}
+            >
               <XIcon />
-              <span className="sr-only">Close</span>
             </DialogPrimitive.Close>
           </DialogPrimitive.Content>
         </DialogPortal>
@@ -845,12 +833,14 @@ export function AddPositionDialog({
           <DialogOverlay />
           <DialogPrimitive.Content
             data-slot="dialog-content"
-            className="bg-background fixed top-[50%] left-[50%] z-50 w-[min(60rem,95vw)] translate-x-[-50%] translate-y-[-50%] overflow-hidden rounded-lg border shadow-lg duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95"
+            className="bg-bg-page fixed top-[50%] left-[50%] z-[var(--z-modal)] w-[min(60rem,95vw)] max-h-[90vh] translate-x-[-50%] translate-y-[-50%] overflow-hidden rounded-lg border shadow-lg duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95"
           >
             {body}
-            <DialogPrimitive.Close className="ring-offset-background focus:ring-ring absolute top-5 right-5 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4">
+            <DialogPrimitive.Close
+              className="ds-dialog-close"
+              aria-label={t('common.close')}
+            >
               <XIcon />
-              <span className="sr-only">Close</span>
             </DialogPrimitive.Close>
           </DialogPrimitive.Content>
         </DialogPortal>

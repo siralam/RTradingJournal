@@ -51,7 +51,7 @@ function SlideTabSelector<T extends string>({
       <div
         aria-hidden
         className={cn(
-          'absolute top-1 bottom-1 rounded-[7px] bg-background shadow-sm',
+          'absolute top-1 bottom-1 rounded-[7px] bg-surface shadow-sm',
           ready ? 'transition-all duration-200 ease-in-out' : 'transition-none',
         )}
         style={{ left: sliderStyle.left, width: sliderStyle.width }}

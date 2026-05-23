@@ -198,6 +198,7 @@
   --z-dropdown: 100;
   --z-overlay: 500;
   --z-modal: 1000;
+  --z-popover: 1050;
   --z-tooltip: 1100;
 
   /* ---- Layout ---- */
@@ -283,11 +284,25 @@
   --color-price-down-soft: var(--color-destructive-soft);
   --color-price-down-fg: var(--color-destructive-fg);
 
-  /* ---- Tag (hashed hue per chip — chip sets --tag-hue inline) ---- */
-  --tag-soft-bg: oklch(94% 0.045 var(--tag-hue, 230));
-  --tag-soft-fg: oklch(34% 0.08 var(--tag-hue, 230));
-  --tag-dot: oklch(58% 0.14 var(--tag-hue, 230));
-  --tag-solid-bg: oklch(58% 0.14 var(--tag-hue, 230));
+  /* ---- Tag palette parameters (hashed hue per chip) ----
+   * The chip sets `--tag-hue` inline. To make sure that inline value
+   * actually feeds into the OKLCH formula, the formula is applied
+   * DIRECTLY on `.ds-tag` (see section 9), not through an intermediate
+   * `--tag-*-bg` var. The two-level `var()` indirection in the prior
+   * design didn't always re-evaluate `--tag-hue` at the chip element,
+   * so every chip rendered with the 230 fallback hue.
+   *
+   * Only the per-mode L/C numbers live here so light / dark can
+   * differ without duplicating the OKLCH formula. */
+  --tag-hue-default: 230;
+  --tag-soft-L: 94%;
+  --tag-soft-C: 0.075;
+  --tag-soft-fg-L: 34%;
+  --tag-soft-fg-C: 0.1;
+  --tag-dot-L: 58%;
+  --tag-dot-C: 0.14;
+  --tag-solid-L: 58%;
+  --tag-solid-C: 0.14;
   --tag-solid-fg: #ffffff;
 
   /* ---- Elevation ---- */
@@ -359,10 +374,17 @@
   --color-info: #4a8eff;
   --color-info-soft: rgba(74, 142, 255, 0.14);
 
-  --tag-soft-bg: oklch(26% 0.05 var(--tag-hue, 230));
-  --tag-soft-fg: oklch(86% 0.08 var(--tag-hue, 230));
-  --tag-dot: oklch(68% 0.14 var(--tag-hue, 230));
-  --tag-solid-bg: oklch(58% 0.14 var(--tag-hue, 230));
+  /* Dark-mode tag overrides — only the per-mode L/C numbers. The
+   * OKLCH formula itself lives on `.ds-tag` so the chip's inline
+   * `--tag-hue` actually applies. */
+  --tag-soft-L: 26%;
+  --tag-soft-C: 0.08;
+  --tag-soft-fg-L: 86%;
+  --tag-soft-fg-C: 0.1;
+  --tag-dot-L: 68%;
+  --tag-dot-C: 0.14;
+  --tag-solid-L: 58%;
+  --tag-solid-C: 0.14;
   --tag-solid-fg: #ffffff;
 
   --shadow-card-inset: 0 0 0 1px var(--color-border) inset;
@@ -473,11 +495,17 @@
    * src/components/ds/). When the last consumer of an alias is gone,
    * delete the alias.
    *
-   * --color-accent and --color-secondary are intentionally NOT
-   * redeclared here. They already map to the DS purple / indigo roles
-   * via the preceding @theme block. Anywhere a primitive uses
-   * `bg-accent` / `hover:bg-secondary` it now renders DS purple / DS
-   * indigo — that's the DS speaking through the primitive.
+   * IMPORTANT: --color-accent and --color-secondary are intentionally
+   * OVERRIDDEN here to point at a NEUTRAL hover surface, not the DS
+   * purple / indigo accent roles. shadcn primitives use `bg-accent` /
+   * `hover:bg-accent` as a generic "hover background" (think menu-item
+   * highlight, button ghost hover). Letting that resolve to DS purple
+   * flashed purple on every hover in the app — incorrect. The DS
+   * accent / secondary roles for purple / indigo are still available
+   * via the `:root` values in section 2 (consumed by `.ds-pill--asset`,
+   * etc.) — `@theme inline` substitutes the value into the generated
+   * utility CSS, so this override does NOT affect the :root tokens
+   * that `.ds-*` component classes read.
    */
   --color-background: var(--color-bg-page);
   --color-foreground: var(--color-fg);
@@ -486,10 +514,12 @@
   --color-popover: var(--color-surface);
   --color-popover-foreground: var(--color-fg);
   --color-primary-foreground: var(--color-primary-fg);
-  --color-secondary-foreground: var(--color-secondary-fg);
+  --color-accent: var(--color-surface-sunken);
+  --color-accent-foreground: var(--color-fg);
+  --color-secondary: var(--color-surface-sunken);
+  --color-secondary-foreground: var(--color-fg);
   --color-muted: var(--color-surface-sunken);
   --color-muted-foreground: var(--color-fg-muted);
-  --color-accent-foreground: var(--color-accent-fg);
   --color-destructive-foreground: var(--color-destructive-fg);
   --color-input: transparent;
   --color-input-background: var(--color-surface-muted);
@@ -729,7 +759,13 @@ body {
  * Component classes that the React wrappers in src/components/ds/
  * compose. Documented per primitive in the DesignSystem.html spec.
  * Always consume semantic tokens — never primitives directly.
+ *
+ * Wrapped in `@layer components` so Tailwind utilities (in
+ * `@layer utilities`) reliably override these rules. Without the
+ * layer, unlayered styles win the cascade and `pl-9` cannot defeat
+ * `.ds-input { padding: 0 12px }`.
  * ===================================================================== */
+@layer components {
 
 /* ---- Pill: small status / category badges ----------------------------- */
 .ds-pill {
@@ -790,8 +826,16 @@ body {
   font-size: 11.5px;
   font-weight: 500;
   white-space: nowrap;
-  background: var(--tag-soft-bg);
-  color: var(--tag-soft-fg);
+  /* OKLCH formula applied directly so the chip's inline `--tag-hue`
+   * is evaluated at this element — see the comment on `--tag-soft-L`
+   * in section 2 for why the prior indirection through
+   * `var(--tag-soft-bg)` collapsed every chip to the fallback hue. */
+  background: oklch(
+    var(--tag-soft-L) var(--tag-soft-C) var(--tag-hue, var(--tag-hue-default))
+  );
+  color: oklch(
+    var(--tag-soft-fg-L) var(--tag-soft-fg-C) var(--tag-hue, var(--tag-hue-default))
+  );
   border: 1px solid transparent;
   transition:
     background var(--motion-fast),
@@ -799,20 +843,26 @@ body {
     border-color var(--motion-fast);
 }
 .ds-tag--solid {
-  background: var(--tag-solid-bg);
+  background: oklch(
+    var(--tag-solid-L) var(--tag-solid-C) var(--tag-hue, var(--tag-hue-default))
+  );
   color: var(--tag-solid-fg);
 }
 .ds-tag--interactive {
   cursor: pointer;
 }
 .ds-tag--interactive:hover {
-  border-color: color-mix(in oklch, var(--tag-dot) 32%, transparent);
+  border-color: oklch(
+    var(--tag-dot-L) var(--tag-dot-C) var(--tag-hue, var(--tag-hue-default)) / 32%
+  );
 }
 .ds-tag-dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--tag-dot);
+  background: oklch(
+    var(--tag-dot-L) var(--tag-dot-C) var(--tag-hue, var(--tag-hue-default))
+  );
   display: inline-block;
   flex-shrink: 0;
 }
@@ -1005,7 +1055,9 @@ body {
   color: var(--color-fg);
 }
 .ds-filter-chip[data-active='true'] {
-  background: var(--tag-solid-bg);
+  background: oklch(
+    var(--tag-solid-L) var(--tag-solid-C) var(--tag-hue, var(--tag-hue-default))
+  );
   color: var(--tag-solid-fg);
   border-color: transparent;
 }
@@ -1312,6 +1364,8 @@ body {
     justify-content: flex-end;
   }
 }
+
+} /* end @layer components */
 
 /* =====================================================================
  * 10. ANIMATIONS
