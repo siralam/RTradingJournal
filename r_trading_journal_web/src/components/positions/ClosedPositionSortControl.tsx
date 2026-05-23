@@ -38,7 +38,7 @@ export function ClosedPositionSortControl({
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button variant="outline" size="sm" className="gap-2 md:hidden">
+        <Button variant="ghost" size="sm" className="gap-2 md:hidden">
           {sortBy === null ? (
             <ArrowUpDown className="h-3.5 w-3.5 opacity-60" />
           ) : sortDir === 'asc' ? (

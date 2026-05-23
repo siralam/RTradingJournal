@@ -101,7 +101,7 @@ export const PositionCard = memo(function PositionCard({
               </div>
             </div>
             <Button
-              variant="ghost"
+              variant="quiet"
               size="icon"
               className="h-8 w-8 -mr-1 text-fg-muted hover:text-fg"
               onClick={(e) => {

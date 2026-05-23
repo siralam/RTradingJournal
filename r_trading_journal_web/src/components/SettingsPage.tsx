@@ -458,7 +458,7 @@ export function SettingsPage({
             <Button
               onClick={handleGenerateMockTransactions}
               disabled={isGeneratingMockData}
-              variant="outline"
+              variant="ghost"
               className="w-full border-yellow-400 hover:bg-yellow-100"
             >
               <Database className="w-4 h-4 mr-2" />
@@ -469,7 +469,7 @@ export function SettingsPage({
             <Button
               onClick={handleGenerateMockCashflows}
               disabled={isGeneratingMockData}
-              variant="outline"
+              variant="ghost"
               className="w-full border-yellow-400 hover:bg-yellow-100"
             >
               <Database className="w-4 h-4 mr-2" />
@@ -480,7 +480,7 @@ export function SettingsPage({
             <Button
               onClick={handleGenerateMockFXConversions}
               disabled={isGeneratingMockData}
-              variant="outline"
+              variant="ghost"
               className="w-full border-yellow-400 hover:bg-yellow-100"
             >
               <Database className="w-4 h-4 mr-2" />
@@ -491,7 +491,7 @@ export function SettingsPage({
             <Button
               onClick={handleGenerateMockPositions}
               disabled={isGeneratingMockData}
-              variant="outline"
+              variant="ghost"
               className="w-full border-yellow-400 hover:bg-yellow-100"
             >
               <Database className="w-4 h-4 mr-2" />

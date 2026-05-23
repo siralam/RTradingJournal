@@ -135,13 +135,13 @@ export function FXConversionTable({
                   <TableCell className="text-right pr-6">
                     <div className="flex justify-end gap-2">
                       <Button
-                        variant="ghost"
+                        variant="quiet"
                         onClick={() => onEdit(fxConversion)}
                       >
                         <Pencil className="w-4 h-4" />
                       </Button>
                       <Button
-                        variant="ghost"
+                        variant="quiet"
                         onClick={() => onDelete(fxConversion.id)}
                       >
                         <Trash2 className="w-4 h-4 text-red-600" />

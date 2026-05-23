@@ -265,7 +265,7 @@ export function FXConversionFormDialog({
             </Button>
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               onClick={() => onOpenChange(false)}
             >
               {t('common.cancel')}

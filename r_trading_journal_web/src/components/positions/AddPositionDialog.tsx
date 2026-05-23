@@ -498,7 +498,7 @@ export function AddPositionDialog({
                 </p>
                 <Button
                   type="button"
-                  variant="ghost"
+                  variant="quiet"
                   size="sm"
                   onClick={() => {
                     const trimmed = ticker.trim();

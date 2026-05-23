@@ -153,10 +153,10 @@ export function TransactionTable({
                 </TableCell>
                 <TableCell className="text-right pr-6">
                   <div className="flex gap-1 justify-end">
-                    <Button variant="ghost" onClick={() => onEdit(txn)}>
+                    <Button variant="quiet" onClick={() => onEdit(txn)}>
                       <Pencil className="w-4 h-4" />
                     </Button>
-                    <Button variant="ghost" onClick={() => onDelete(txn.id)}>
+                    <Button variant="quiet" onClick={() => onDelete(txn.id)}>
                       <Trash2 className="w-4 h-4 text-red-600" />
                     </Button>
                   </div>

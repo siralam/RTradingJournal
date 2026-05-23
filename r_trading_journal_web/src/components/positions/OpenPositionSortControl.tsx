@@ -40,7 +40,7 @@ export function OpenPositionSortControl({
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button variant="outline" size="sm" className="gap-2 md:hidden">
+        <Button variant="ghost" size="sm" className="gap-2 md:hidden">
           {sortDir === 'asc' ? (
             <ArrowUp className="h-3.5 w-3.5" />
           ) : (

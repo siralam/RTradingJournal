@@ -76,7 +76,7 @@ export function TagFilter({
       <div className="hidden md:block relative">
         <Button
           ref={buttonRef}
-          variant="outline"
+          variant="ghost"
           size="sm"
           onClick={handleButtonClick}
           className={`h-9 gap-2 ${activeCount > 0 ? 'border-primary' : ''}`}
@@ -126,7 +126,7 @@ export function TagFilter({
               {/* Clear All Button */}
               {activeCount > 0 && (
                 <Button
-                  variant="outline"
+                  variant="ghost"
                   size="sm"
                   onClick={onClearFilters}
                   className="w-full h-8 text-xs"
@@ -191,7 +191,7 @@ export function TagFilter({
         <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
           <SheetTrigger asChild>
             <Button
-              variant="outline"
+              variant="ghost"
               size="sm"
               className={`h-8 gap-1.5 ${activeCount > 0 ? 'border-primary' : ''}`}
             >
@@ -226,7 +226,7 @@ export function TagFilter({
                 {/* Clear All Button */}
                 {activeCount > 0 && (
                   <Button
-                    variant="outline"
+                    variant="ghost"
                     size="sm"
                     onClick={onClearFilters}
                     className="w-full h-8 text-xs"

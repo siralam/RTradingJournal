@@ -25,6 +25,12 @@ describe('Button', () => {
       expect(classes()).toContain('ds-btn--quiet');
     });
 
+    it('renders ghost (bordered)', () => {
+      render(<Button variant="ghost">Cancel</Button>);
+      expect(classes()).toContain('ds-btn--ghost');
+      expect(classes()).not.toContain('ds-btn--quiet');
+    });
+
     it('renders priceUp (BUY)', () => {
       render(<Button variant="priceUp">Buy</Button>);
       expect(classes()).toContain('ds-btn--price-up');
@@ -41,31 +47,6 @@ describe('Button', () => {
       render(<Button variant="dividends">Add</Button>);
       expect(classes()).toContain('ds-btn--dividends');
       expect(classes()).not.toContain('ds-btn--primary');
-    });
-  });
-
-  describe('legacy variant aliases', () => {
-    it('default → primary', () => {
-      render(<Button variant="default">A</Button>);
-      expect(classes()).toContain('ds-btn--primary');
-    });
-    it('outline → ghost (bordered)', () => {
-      render(<Button variant="outline">A</Button>);
-      expect(classes()).toContain('ds-btn--ghost');
-    });
-    it('secondary → ghost', () => {
-      render(<Button variant="secondary">A</Button>);
-      expect(classes()).toContain('ds-btn--ghost');
-    });
-    it('ghost → quiet (legacy "ghost" = no border = DS quiet)', () => {
-      render(<Button variant="ghost">A</Button>);
-      expect(classes()).toContain('ds-btn--quiet');
-      // Critical: shouldn't accidentally pick up the bordered DS ghost.
-      expect(classes()).not.toContain('ds-btn--ghost');
-    });
-    it('link → quiet', () => {
-      render(<Button variant="link">A</Button>);
-      expect(classes()).toContain('ds-btn--quiet');
     });
   });
 

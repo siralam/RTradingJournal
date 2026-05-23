@@ -137,7 +137,7 @@ export function AppHeader({
           {/* Mobile Navigation Menu */}
           <Sheet open={mobileMenuOpen} onOpenChange={onMobileMenuOpenChange}>
             <SheetTrigger asChild className="md:hidden">
-              <Button variant="ghost" size="icon">
+              <Button variant="quiet" size="icon">
                 <Menu className="w-5 h-5" />
               </Button>
             </SheetTrigger>
@@ -303,7 +303,7 @@ export function AppHeader({
             <div className="w-px h-6 bg-gray-300" />
 
             <Button
-              variant="ghost"
+              variant="quiet"
               onClick={onLogout}
               size="sm"
               className="text-fg-muted hover:text-fg"

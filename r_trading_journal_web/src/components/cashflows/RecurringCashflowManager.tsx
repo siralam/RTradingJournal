@@ -199,14 +199,14 @@ export function RecurringCashflowManager({
 
                     <div className="flex gap-1">
                       <Button
-                        variant="ghost"
+                        variant="quiet"
                         size="icon"
                         onClick={() => handleOpenDialog(rec)}
                       >
                         <Pencil className="w-4 h-4" />
                       </Button>
                       <Button
-                        variant="ghost"
+                        variant="quiet"
                         size="icon"
                         onClick={() => handleDelete(rec.id)}
                       >

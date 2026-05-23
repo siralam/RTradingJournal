@@ -218,14 +218,14 @@ export function RecurringFXConversionManager({
                           onCheckedChange={() => handleToggleActive(recurring)}
                         />
                         <Button
-                          variant="ghost"
+                          variant="quiet"
                           size="sm"
                           onClick={() => handleOpenDialog(recurring)}
                         >
                           <Pencil className="w-4 h-4" />
                         </Button>
                         <Button
-                          variant="ghost"
+                          variant="quiet"
                           size="sm"
                           onClick={() => handleDelete(recurring.id)}
                         >

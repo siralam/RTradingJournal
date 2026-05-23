@@ -32,7 +32,7 @@ export function BulkActionBar({
           <div className="bg-white border border-gray-200 rounded-lg shadow-lg px-6 py-4 flex items-center gap-4">
             <span className="text-sm text-gray-700">{selectionText}</span>
             <div className="flex gap-2">
-              <Button variant="outline" size="sm" onClick={onClear}>
+              <Button variant="ghost" size="sm" onClick={onClear}>
                 {t('common.cancel')}
               </Button>
               <Button

@@ -36,7 +36,7 @@ export function TransactionBulkActions({
 
             <div className="flex items-center gap-2">
               <Button
-                variant="secondary"
+                variant="ghost"
                 size="sm"
                 onClick={onClear}
                 className="bg-white/10 hover:bg-white/20 text-white border-0"

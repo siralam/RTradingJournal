@@ -226,7 +226,7 @@ export function ClosedPositionTable({
                   onClick={(e) => e.stopPropagation()}
                 >
                   <Button
-                    variant="ghost"
+                    variant="quiet"
                     size="icon"
                     className="h-8 w-8 text-fg-muted hover:text-fg"
                     onClick={() => onAddTransaction(position.id)}

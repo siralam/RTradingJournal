@@ -7,28 +7,15 @@ import { cn } from './utils';
 /**
  * Button. Applies `.ds-btn` plus a variant/size modifier from globals.css.
  *
- * Variant map
- * -----------
  * DS canonical names: primary | destructive | priceUp | priceDown | dividends | ghost | quiet | icon
  *   - primary      filled (brand blue)
  *   - destructive  filled (red — delete / dangerous)
- *   - priceUp      filled (price-direction-aware green — BUY)  [Phase 6]
- *   - priceDown    filled (price-direction-aware red — SELL)   [Phase 6]
- *   - dividends    filled (purple — DIVIDEND, semantic alias of accent) [Phase 6]
+ *   - priceUp      filled (price-direction-aware green — BUY)
+ *   - priceDown    filled (price-direction-aware red — SELL)
+ *   - dividends    filled (purple — DIVIDEND, semantic alias of accent)
  *   - ghost        outlined, hover surface-sunken
  *   - quiet        no border / no bg, hover surface-sunken
  *   - icon         square, neutral icon button
- *
- * Legacy names kept compiling so existing call sites don't break:
- *   default     → primary
- *   outline     → ghost     (both bordered)
- *   secondary   → ghost     (both bordered + neutral)
- *   ghost       → quiet     (legacy "ghost" = no border = DS quiet)
- *   link        → quiet     (no underline yet — TODO when first caller cares)
- *
- * TODO(post-Phase-7): sweep call sites onto DS canonical names and remove
- * the legacy aliases. ~63 call sites today (grep -rn 'variant="ghost"'
- * etc.). Each rename is mechanical.
  */
 const buttonVariants = cva('ds-btn', {
   variants: {
@@ -38,13 +25,8 @@ const buttonVariants = cva('ds-btn', {
       priceUp: 'ds-btn--price-up',
       priceDown: 'ds-btn--price-down',
       dividends: 'ds-btn--dividends',
-      ghost: 'ds-btn--quiet',
+      ghost: 'ds-btn--ghost',
       quiet: 'ds-btn--quiet',
-      // Legacy aliases — see TODO above.
-      default: 'ds-btn--primary',
-      outline: 'ds-btn--ghost',
-      secondary: 'ds-btn--ghost',
-      link: 'ds-btn--quiet',
     },
     size: {
       default: '',

@@ -1202,7 +1202,7 @@ export function PositionDetailDialog({
           {/* ── FOOTER ── */}
           <footer className="px-6 md:px-7 py-4 border-t shrink-0 flex items-center justify-between gap-4">
             <Button
-              variant="ghost"
+              variant="quiet"
               size="sm"
               onClick={() => void handleDelete()}
               disabled={isSubmitting}

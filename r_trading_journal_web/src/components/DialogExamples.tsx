@@ -119,7 +119,7 @@ export function DialogExamples() {
         <Button onClick={handleWarningDialog}>Warning Dialog</Button>
         <Button onClick={handleInfoDialog}>Info Dialog</Button>
         <Button onClick={handleMultipleActions}>Multiple Actions</Button>
-        <Button onClick={handleValidationError} variant="outline">
+        <Button onClick={handleValidationError} variant="ghost">
           Validation Error
         </Button>
       </div>

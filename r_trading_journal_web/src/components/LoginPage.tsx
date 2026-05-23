@@ -207,7 +207,7 @@ export function LoginPage({ onLogin }: LoginPageProps) {
                   </div>
                   <Button
                     type="button"
-                    variant="outline"
+                    variant="ghost"
                     className="w-full mt-4"
                     onClick={handleGoogleSignIn}
                     disabled={isLoading}

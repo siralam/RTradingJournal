@@ -40,7 +40,7 @@ export const EmptyState = memo(function EmptyState({
             </Button>
           )}
           {secondaryActionLabel && onSecondaryAction && (
-            <Button onClick={onSecondaryAction} variant="outline">
+            <Button onClick={onSecondaryAction} variant="ghost">
               {secondaryActionLabel}
             </Button>
           )}
