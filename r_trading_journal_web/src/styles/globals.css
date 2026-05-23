@@ -821,6 +821,137 @@ body {
   background: color-mix(in srgb, var(--tag-solid-fg) 85%, transparent);
 }
 
+/* ---- Tag-selector chrome: +Tag, +N more, popover panel ------------- */
+/* These three classes live in the tag family because they only appear in
+ * tag pickers / filter rows. Per DesignSystem.html `TagSelector` spec. */
+.ds-tag-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  border: 1px dashed var(--color-border-strong);
+  background: transparent;
+  color: var(--color-fg-muted);
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background var(--motion-fast),
+    color var(--motion-fast),
+    border-color var(--motion-fast);
+}
+.ds-tag-add:hover {
+  color: var(--color-primary);
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+}
+
+.ds-tag-more {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-fg-muted);
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color var(--motion-fast),
+    border-color var(--motion-fast);
+}
+.ds-tag-more:hover {
+  color: var(--color-primary);
+  border-color: var(--color-primary);
+}
+
+.ds-tag-popover {
+  position: absolute;
+  z-index: var(--z-dropdown);
+  width: 320px;
+  background: var(--color-surface);
+  color: var(--color-fg);
+  border-radius: var(--radius-xl);
+  padding: 10px;
+  box-shadow: var(--shadow-pop);
+}
+
+/* Sub-section inside the tag popover, separated from the grid above. */
+.ds-tag-popover-section {
+  border-top: 1px solid var(--color-border);
+}
+
+/* Small floating remove-button overlaid on tag chips in the picker grid. */
+.ds-tag-delete {
+  width: 14px;
+  height: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--color-fg-muted);
+  color: var(--color-fg-inverted);
+  cursor: pointer;
+  transition: background var(--motion-fast);
+}
+.ds-tag-delete:hover {
+  background: var(--color-destructive);
+}
+.ds-tag-delete:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ---- Color swatch (small round picker) ------------------------------- */
+.ds-swatch {
+  width: 18px;
+  height: 18px;
+  border-radius: var(--radius-pill);
+  border: 2px solid transparent;
+  background: var(--_swatch-color, transparent);
+  cursor: pointer;
+  flex-shrink: 0;
+  padding: 0;
+  transition: transform var(--motion-fast);
+}
+.ds-swatch:hover {
+  transform: scale(1.12);
+}
+.ds-swatch[data-selected='true'] {
+  border-color: var(--color-fg);
+  transform: scale(1.05);
+}
+.ds-swatch--custom {
+  border-style: dashed;
+  border-width: 1.5px;
+  border-color: var(--color-border-stronger);
+  color: var(--color-fg-muted);
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.ds-swatch--custom:hover {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+.ds-swatch--custom[data-selected='true'] {
+  border-style: solid;
+  border-width: 2px;
+  border-color: var(--color-fg);
+  /* `color` rule intentionally omitted — when this swatch is selected
+   * the consumer hides the inner "+" glyph, so no foreground needs to
+   * contrast against the user-picked fill. */
+}
+
 /* ---- Section label: overline-style heading inside dialogs/cards ------ */
 .ds-section-label {
   font-family: var(--font-ui);
@@ -1014,6 +1145,15 @@ body {
 }
 .ds-input[aria-invalid='true']:focus {
   box-shadow: 0 0 0 3px var(--color-destructive-soft);
+}
+/* Compact variant — 32px instead of 38px (search boxes, in-popover inputs). */
+.ds-input--sm {
+  height: var(--control-h-md);
+  font-size: var(--text-body-sm-size);
+}
+/* Reserves space for a leading icon overlay (e.g. <Search>). */
+.ds-input--leading {
+  padding-left: 30px;
 }
 
 /* ---- Textarea: multi-line variant of .ds-input ----------------------- */

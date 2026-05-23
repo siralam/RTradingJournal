@@ -2,6 +2,7 @@ import type {
   ButtonHTMLAttributes,
   HTMLAttributes,
   MouseEventHandler,
+  ReactNode,
 } from 'react';
 import { cn } from '@/components/ui/utils';
 import { resolveTagHue } from './tag-hue';
@@ -13,8 +14,10 @@ interface BaseProps {
   color?: string | null;
   /** Visual variant: soft (default) or solid (filled). */
   variant?: 'soft' | 'solid';
-  /** Show the leading color dot. Defaults to true. */
+  /** Show the leading color dot. Defaults to true. Ignored if `leading` is set. */
   showDot?: boolean;
+  /** Optional custom leading element (e.g. a Check icon). Replaces the dot. */
+  leading?: ReactNode;
 }
 
 export type TagChipProps = BaseProps &
@@ -44,6 +47,7 @@ export function TagChip(props: TagChipProps) {
     color,
     variant = 'soft',
     showDot = true,
+    leading,
     className,
     style,
     onClick,
@@ -60,7 +64,8 @@ export function TagChip(props: TagChipProps) {
     ...(style ?? {}),
     ['--tag-hue' as string]: String(hue),
   };
-  const dot = showDot ? <span className="ds-tag-dot" aria-hidden /> : null;
+  const leadingNode =
+    leading ?? (showDot ? <span className="ds-tag-dot" aria-hidden /> : null);
 
   if (onClick) {
     return (
@@ -71,7 +76,7 @@ export function TagChip(props: TagChipProps) {
         onClick={onClick as MouseEventHandler<HTMLButtonElement>}
         {...(rest as ButtonHTMLAttributes<HTMLButtonElement>)}
       >
-        {dot}
+        {leadingNode}
         {label}
       </button>
     );
@@ -82,7 +87,7 @@ export function TagChip(props: TagChipProps) {
       style={chipStyle}
       {...(rest as HTMLAttributes<HTMLSpanElement>)}
     >
-      {dot}
+      {leadingNode}
       {label}
     </span>
   );

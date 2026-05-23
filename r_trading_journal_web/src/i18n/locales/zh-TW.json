@@ -504,6 +504,8 @@
     "deleteTagMessage": "確定要刪除此標籤嗎？它將從所有持倉和交易中移除。",
     "deleteTagFailed": "刪除標籤失敗，請重試。",
     "createTagFailed": "建立標籤失敗，請重試。",
+    "moreCount": "+{{count}} 項",
+    "manageTags": "管理標籤",
     "playground": "TagSelector 測試台",
     "playgroundDescription": "探索並測試新的標籤選擇器元件。在此新增、選擇及刪除標籤。",
     "playgroundLive": "即時預覽",
