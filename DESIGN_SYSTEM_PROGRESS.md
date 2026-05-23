@@ -21,6 +21,50 @@ Source of truth for the multi-session design-system migration. Update this file 
 3. **Fonts:** self-host Inter + JetBrains Mono via `@fontsource/inter` and `@fontsource/jetbrains-mono` npm packages. Imported once in `main.tsx`.
 4. **Primitives scope:** The 4 target dialogs must be 100% on the new design system. Shadcn primitives they consume (Dialog, Button, Input, Label, Select, Popover, Tabs, Checkbox, DecimalInput, etc.) get re-themed in place. Bespoke pieces (Pill, SectionLabel, TagChip, FilterChip) live under `src/components/ds/`.
 
+## STRICT RULE — zero shadcn / legacy tokens in an updated component
+
+After a phase finishes retheming a component, that component **must contain zero shadcn-vocabulary class names**. This is non-negotiable for the four in-scope dialogs.
+
+### Banned class fragments (search before declaring a phase done)
+
+```
+bg-background  bg-card  bg-popover  bg-muted  bg-accent  bg-secondary  bg-input
+text-background  text-foreground  text-muted-foreground  text-card-foreground
+text-popover-foreground  text-primary-foreground  text-secondary-foreground
+text-accent-foreground
+border-input  ring-ring
+hover:bg-accent  hover:bg-secondary  hover:bg-muted  hover:text-foreground
+```
+
+The `--color-background`, `--color-card`, `--color-muted`, `--color-accent`, `--color-secondary`, `--color-foreground`, `--color-*-foreground`, `--color-input`, `--color-ring` aliases in `globals.css` §5 exist **only as scaffolding** so untouched shadcn primitives outside our scope still render. They are not for use inside in-scope dialogs.
+
+### Allowed DS-vocabulary replacements
+
+| Use case | DS Tailwind utility |
+|---|---|
+| Page / canvas bg (dialog content surface in our pattern) | `bg-bg-page`, `bg-bg-canvas` |
+| Card / elevated surface inside the dialog (asset tabs, exchange rows, slider indicator) | `bg-surface` |
+| Muted / sunken surface (left-vs-right column tint, lock-overlay scrim, footer strip, neutral hover) | `bg-surface-sunken` (use `/30`–`/60` alpha for tints) |
+| Primary text | `text-fg` (or shorthand `.fg`) |
+| Subtle text | `text-fg-subtle` (or `.fg-subtle`) |
+| Muted text (captions, hints, placeholders, secondary labels) | `text-fg-muted` (or `.fg-muted`) |
+| Inverted text on dark fills (e.g. step-number badge text on `bg-fg`) | `text-fg-inverted` |
+| Dark fill (e.g. step-number badge) | `bg-fg` |
+| Brand fills | `bg-primary`, `text-primary` (or `.fg-primary`) |
+| Brand soft / tint | `bg-primary/5`, `bg-primary-soft` |
+| Destructive / success / warning text | `.fg-destructive`, `.fg-success`, `.fg-warning` |
+| Price direction (auto-flippable via `[data-price-direction]`) | `.fg-price-up`, `.fg-price-down` |
+| Border | `border-border`, `border-border-strong`, `border-border-stronger`, `border-primary` |
+| Hover background (neutral) | `hover:bg-surface-sunken` (or `/40`–`/60` alpha). **This is the DS-canonical neutral hover colour** — same one used by `.ds-btn--ghost:hover`, `--quiet:hover`, `--icon:hover`, and `.ds-filter-chip:hover`. |
+| Hover background (brand) | `hover:bg-primary-soft`, `hover:bg-primary-hover` |
+| Typography | `.t-display`, `.t-title-1..5`, `.t-body-lg/md/sm`, `.t-label-lg/md/sm/xs`, `.t-overline[-sm/-xs]`, `.t-caption`, `.t-mono` |
+
+### Pre-commit checklist for any retheming phase
+
+1. Run `grep -nE "bg-background\|bg-card\|bg-popover\|bg-muted\|bg-accent\|bg-secondary\|text-background\|text-foreground\|text-muted-foreground\|text-card-foreground\|text-popover-foreground\|text-primary-foreground\|text-secondary-foreground\|text-accent-foreground\|border-input\|ring-ring\|hover:bg-accent\|hover:bg-secondary\|hover:bg-muted\|hover:text-foreground" <touched-file>` — must return **zero** matches.
+2. Any colour, spacing, radius, shadow, or typography value that the DS does NOT provide a token for: **flag it in the work summary** (under a "Gaps in the DS" heading) so the owner can decide whether to extend the DS or accept the ad-hoc value. Do not silently introduce a hardcoded Tailwind utility or `[arbitrary-value]` for something the DS should own.
+3. Static colour use → `.fg*` / `.bg-*` classes. When a `:hover` / `:focus` modifier is needed, the DS-mapped Tailwind utility (`hover:bg-surface-sunken`, `focus:border-primary`, etc.) is required because `.fg*` are not Tailwind utilities and don't compose with state modifiers.
+
 ## Target components (in-scope dialogs)
 
 | # | Component file | HTML spec |
@@ -60,7 +104,13 @@ Each phase ends in a single commit. Pause for owner review **before** every comm
   - `TagChip` gained a `leading?: ReactNode` prop that overrides the default dot.
   - i18n: added `tags.moreCount` (`+{{count}} more`) and `tags.manageTags` (aria-label) in both `en` and `zh-TW`.
   - Behaviour preserved: outside-click + Esc close, Enter toggles exact match or opens create form, delete confirmation suppresses outside-click via `dialogActiveRef`, custom color via overlaid `<input type="color">`.
-- [ ] **Phase 5 — AddPositionDialog:** rewrite per `CreatePositionDialog.html`.
+- [x] **Phase 5 — AddPositionDialog:** retheming-only pass (structure & UX unchanged; owner clarified the dialog was already designed in-house and the spec variant in the zip is **not** to be adopted). ✅
+  - Hardcoded color literals removed: `text-red-600` → `.fg-destructive` (asterisks + search-error / no-match / unsupported-currency messages); `SlideTabSelector` active colors `text-green-600` / `text-red-600` → `fg-price-up` / `fg-price-down` (so the price-direction flip applies). 
+  - Legacy primitive vocabulary: cancel & retry buttons swapped from `variant="outline"` to `variant="ghost"`; the redundant `className="bg-primary hover:bg-primary/90"` on the submit button was removed (default `variant="default"` already maps to `.ds-btn--primary`).
+  - Typography swapped from ad-hoc Tailwind to DS utilities: field labels → `.t-label-sm`; column titles → `.t-title-5`; column subtitles, all `.text-[11px] .text-muted-foreground` hints/captions → `.t-caption .fg-muted`; status messages → `.t-body-sm`; exchange-row name → `.t-label-lg`; exchange-row currency badge & "show more" link → `.t-label-xs`; derived name → `.t-body-lg font-medium .fg`; lock-overlay title → `.t-label-lg`, sub → `.t-caption .fg-muted`; `DialogTitle` → `.t-title-2`; `DialogDescription` → `.t-body-sm`; asset-type pill text → `.t-label-lg`.
+  - Step-badge "1"/"2" chips intentionally keep `text-[11px] font-bold` — micro-typography inside a 22 px chip, no closer DS scale entry.
+  - Lock-overlay icon container `text-muted-foreground` → `.fg-muted` (static usage).
+  - `.fg*` utility usage convention (confirmed in this pass): use `.fg`, `.fg-muted`, `.fg-destructive`, `.fg-primary`, `.fg-price-up/down` for **static** color. When a `:hover` / `:focus` modifier is needed, fall back to the Tailwind alias (`text-foreground`, `text-muted-foreground`) — the custom `.fg*` classes are not Tailwind utilities and don't compose with state modifiers.
 - [ ] **Phase 6 — TransactionFormDialog:** rewrite per `AddTransactionDialog.html`.
 - [ ] **Phase 7 — PositionDetailDialog:** rewrite per `PositionDetailDialog.html`.
 
@@ -74,6 +124,7 @@ Each phase ends in a single commit. Pause for owner review **before** every comm
 
 ## Notes / gotchas
 
+- **Dialog z-index trap:** the DS scrim sits at `--z-overlay: 500` while the content uses `--z-modal: 1000`. Any dialog that bypasses the `DialogContent` wrapper and renders raw `DialogPrimitive.Content` (e.g. AddPositionDialog, TransactionFormDialog, PositionDetailDialog — they need custom mobile/desktop positioning) MUST set `z-[1000]` on the content, not the Tailwind default `z-50`. With `z-50` the content renders behind the scrim and every click dismisses the dialog. Phase 5 fix landed in `AddPositionDialog`; check the same pattern in Phases 6 & 7.
 - The bundle uses `--font-mono: var(--font-ui)` inside `tokens.css` (one family, tabular-nums utility). But `styles.css` references `'JetBrains Mono'`. Owner intent (per HTML mockups) is JetBrains Mono for ticker/price/qty. We honor the HTML mockups: `--font-mono` points at JetBrains Mono.
 - Tag chip uses inline `--tag-hue` CSS variable per chip; hue derives from the tag's stored color via a small hash helper.
 - Price-direction flip (`[data-price-direction="up-red"]`) is included but no UI control yet — out of scope for this rollout.
