@@ -284,6 +284,14 @@
   --color-price-down-soft: var(--color-destructive-soft);
   --color-price-down-fg: var(--color-destructive-fg);
 
+  /* ---- Dividends (semantic alias of accent / purple) ----
+   * Dividends are a recurring domain concept that should always read
+   * as the DS purple role regardless of future visual tweaks to
+   * "accent". Components should reference --color-dividends rather
+   * than --color-accent so the intent is clear at the call site. */
+  --color-dividends: var(--color-accent);
+  --color-dividends-fg: var(--color-accent-fg);
+
   /* ---- Tag palette parameters (hashed hue per chip) ----
    * The chip sets `--tag-hue` inline. To make sure that inline value
    * actually feeds into the OKLCH formula, the formula is applied
@@ -752,6 +760,12 @@ body {
 .fg-primary {
   color: var(--color-primary);
 }
+/* Semantic colour for dividend-related text (aliases the DS purple
+ * accent role). Reads --color-dividends from :root so dark mode
+ * automatically inherits the dark accent value. */
+.fg-dividends {
+  color: var(--color-dividends);
+}
 
 /* =====================================================================
  * 9. COMPONENT CSS — design-system primitives
@@ -1143,6 +1157,33 @@ body {
   color: var(--color-destructive-fg);
 }
 .ds-btn--destructive:hover:not(:disabled) {
+  filter: brightness(0.95);
+}
+
+/* Price-direction-aware filled variants: BUY uses price-up (green
+ * by default, red when [data-price-direction="up-red"] is set on
+ * the root for CN/JP-style markets); SELL uses price-down. */
+.ds-btn--price-up {
+  background: var(--color-price-up);
+  color: var(--color-price-up-fg);
+}
+.ds-btn--price-up:hover:not(:disabled) {
+  filter: brightness(0.95);
+}
+
+.ds-btn--price-down {
+  background: var(--color-price-down);
+  color: var(--color-price-down-fg);
+}
+.ds-btn--price-down:hover:not(:disabled) {
+  filter: brightness(0.95);
+}
+
+.ds-btn--dividends {
+  background: var(--color-dividends);
+  color: var(--color-dividends-fg);
+}
+.ds-btn--dividends:hover:not(:disabled) {
   filter: brightness(0.95);
 }
 

@@ -27,7 +27,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../ui/select';
-import { cn } from '../ui/utils';
 import {
   Dialog,
   DialogContent,
@@ -54,17 +53,18 @@ interface TransactionFormDialogProps {
 }
 
 const TYPE_COLORS: Record<TxnType, string> = {
-  BUY: 'text-green-600',
-  SELL: 'text-red-600',
-  DIVIDEND: 'text-purple-600',
-  OTHERS: 'text-gray-600',
+  BUY: 'fg-price-up',
+  SELL: 'fg-price-down',
+  DIVIDEND: 'fg-dividends',
+  OTHERS: 'fg-muted',
 };
 
-const SUBMIT_COLORS: Record<TxnType, string> = {
-  BUY: 'bg-green-600 hover:bg-green-700 focus-visible:ring-green-600',
-  SELL: 'bg-red-600 hover:bg-red-700 focus-visible:ring-red-600',
-  DIVIDEND: 'bg-purple-600 hover:bg-purple-700 focus-visible:ring-purple-600',
-  OTHERS: 'bg-gray-600 hover:bg-gray-700 focus-visible:ring-gray-600',
+type SubmitVariant = 'priceUp' | 'priceDown' | 'dividends' | 'primary';
+const SUBMIT_VARIANT: Record<TxnType, SubmitVariant> = {
+  BUY: 'priceUp',
+  SELL: 'priceDown',
+  DIVIDEND: 'dividends',
+  OTHERS: 'primary',
 };
 
 function formatTime(date: Date): string {
@@ -296,7 +296,7 @@ export function TransactionFormDialog({
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
             <Label>
-              {t('common.type')} <span className="text-red-500">*</span>
+              {t('common.type')} <span className="fg-destructive">*</span>
             </Label>
             <SlideTabSelector
               options={typeOptions}
@@ -308,7 +308,7 @@ export function TransactionFormDialog({
           <div className="space-y-2">
             <Label htmlFor="position">
               {t('transactions.existingPosition')}{' '}
-              <span className="text-red-500">*</span>
+              <span className="fg-destructive">*</span>
             </Label>
             {editingTransaction ? (
               // A transaction's positionId is immutable on the backend
@@ -318,7 +318,7 @@ export function TransactionFormDialog({
               // without the picker needing to fetch closed positions.
               <div
                 id="position"
-                className="rounded-md border bg-muted/40 px-3 py-2 text-sm text-foreground"
+                className="rounded-md border bg-surface-sunken/40 px-3 py-2 t-body-md fg"
               >
                 {editingTransaction.ticker} · {editingTransaction.assetType}
               </div>
@@ -332,7 +332,7 @@ export function TransactionFormDialog({
                 </SelectTrigger>
                 <SelectContent>
                   {positions.length === 0 ? (
-                    <div className="px-2 py-6 text-center text-sm text-gray-500">
+                    <div className="px-2 py-6 text-center t-body-md fg-muted">
                       {t('transactions.noPositionsAvailable')}
                     </div>
                   ) : (
@@ -367,7 +367,7 @@ export function TransactionFormDialog({
               <div className="space-y-2">
                 <Label htmlFor="quantity">
                   {t('transactions.quantity')}{' '}
-                  <span className="text-red-500">*</span>
+                  <span className="fg-destructive">*</span>
                 </Label>
                 <DecimalInput
                   id="quantity"
@@ -380,12 +380,10 @@ export function TransactionFormDialog({
                 <div className="flex items-center justify-between">
                   <Label htmlFor="price">
                     {t('transactions.price')}{' '}
-                    <span className="text-red-500">*</span>
+                    <span className="fg-destructive">*</span>
                   </Label>
                   {selectedCurrency && (
-                    <span className="text-xs font-normal text-muted-foreground">
-                      {selectedCurrency}
-                    </span>
+                    <span className="t-caption fg-muted">{selectedCurrency}</span>
                   )}
                 </div>
                 <DecimalInput
@@ -402,10 +400,10 @@ export function TransactionFormDialog({
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <Label htmlFor="dividendAmount">
-                  {t('common.amount')} <span className="text-red-500">*</span>
+                  {t('common.amount')} <span className="fg-destructive">*</span>
                 </Label>
                 {selectedCurrency && (
-                  <span className="text-xs font-normal text-muted-foreground">
+                  <span className="t-caption fg-muted">
                     {selectedCurrency}
                   </span>
                 )}
@@ -423,10 +421,10 @@ export function TransactionFormDialog({
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <Label htmlFor="othersAmount">
-                  {t('common.amount')} <span className="text-red-500">*</span>
+                  {t('common.amount')} <span className="fg-destructive">*</span>
                 </Label>
                 {selectedCurrency && (
-                  <span className="text-xs font-normal text-muted-foreground">
+                  <span className="t-caption fg-muted">
                     {selectedCurrency}
                   </span>
                 )}
@@ -438,7 +436,7 @@ export function TransactionFormDialog({
                 onChange={(v) => setPrice(v)}
                 allowNegative
               />
-              <p className="text-xs text-gray-500">
+              <p className="t-caption fg-muted">
                 {t('transactions.othersHint')}
               </p>
             </div>
@@ -447,7 +445,7 @@ export function TransactionFormDialog({
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label>
-                {t('common.date')} <span className="text-red-500">*</span>
+                {t('common.date')} <span className="fg-destructive">*</span>
               </Label>
               <DateTimePicker
                 value={transactionDate}
@@ -456,7 +454,7 @@ export function TransactionFormDialog({
             </div>
             <div className="space-y-2">
               <Label>
-                {t('common.time')} <span className="text-red-500">*</span>
+                {t('common.time')} <span className="fg-destructive">*</span>
               </Label>
               <TimePicker
                 value={transactionTime}
@@ -470,7 +468,7 @@ export function TransactionFormDialog({
             <div className="flex items-center justify-between">
               <Label htmlFor="fees">{t('transactions.fees')}</Label>
               {selectedCurrency && (
-                <span className="text-xs font-normal text-muted-foreground">
+                <span className="t-caption fg-muted">
                   {selectedCurrency}
                 </span>
               )}
@@ -503,7 +501,8 @@ export function TransactionFormDialog({
           <div className="flex gap-2 pt-4">
             <Button
               type="submit"
-              className={cn('flex-1', SUBMIT_COLORS[type])}
+              variant={SUBMIT_VARIANT[type]}
+              className="flex-1"
               disabled={isSubmitting || !isFormValid()}
             >
               {isSubmitting
@@ -514,7 +513,7 @@ export function TransactionFormDialog({
             </Button>
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               onClick={() => onOpenChange(false)}
             >
               {t('common.cancel')}

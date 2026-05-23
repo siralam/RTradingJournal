@@ -24,6 +24,24 @@ describe('Button', () => {
       render(<Button variant="quiet">Cancel</Button>);
       expect(classes()).toContain('ds-btn--quiet');
     });
+
+    it('renders priceUp (BUY)', () => {
+      render(<Button variant="priceUp">Buy</Button>);
+      expect(classes()).toContain('ds-btn--price-up');
+      expect(classes()).not.toContain('ds-btn--primary');
+    });
+
+    it('renders priceDown (SELL)', () => {
+      render(<Button variant="priceDown">Sell</Button>);
+      expect(classes()).toContain('ds-btn--price-down');
+      expect(classes()).not.toContain('ds-btn--primary');
+    });
+
+    it('renders dividends (DIVIDEND)', () => {
+      render(<Button variant="dividends">Add</Button>);
+      expect(classes()).toContain('ds-btn--dividends');
+      expect(classes()).not.toContain('ds-btn--primary');
+    });
   });
 
   describe('legacy variant aliases', () => {
