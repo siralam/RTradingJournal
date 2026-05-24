@@ -96,6 +96,7 @@
     "cashflows": "現金流",
     "fxConversions": "外匯兌換",
     "settings": "設定",
+    "developerTools": "開發者工具",
     "help": "說明",
     "privacy": "隱私權",
     "terms": "服務條款",
@@ -107,6 +108,7 @@
     "profile": "個人資料",
     "changePassword": "變更密碼",
     "appSettings": "應用程式設定",
+    "developerTools": "開發者工具",
     "moreActions": "更多動作",
     "openMenu": "開啟選單",
     "closeMenu": "關閉選單",
@@ -490,6 +492,10 @@
     "mockPositionsConfirmMessage": "這將在您的資料庫中建立 20 筆模擬持倉（每筆含 1-5 筆交易），用於測試。繼續？",
     "mockPositionsSuccess": "成功產生 20 筆模擬持倉！",
     "mockPositionsFailed": "產生模擬持倉失敗，請再試一次。"
+  },
+  "developerTools": {
+    "title": "開發者工具",
+    "description": "供測試與開發使用的內部工具，僅在除錯版本中顯示。"
   },
   "tags": {
     "title": "標籤",

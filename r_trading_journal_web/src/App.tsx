@@ -16,6 +16,7 @@ import { CashflowManager } from './components/cashflows/CashflowManager';
 import { FXConversionManager } from './components/fx-conversions/FXConversionManager';
 import { PositionList } from './components/positions/PositionList';
 import { SettingsPage } from './components/SettingsPage';
+import { DeveloperToolsPage } from './components/DeveloperToolsPage';
 import { DialogProvider } from './components/DialogProvider';
 import { ImportDataDialog } from './components/ImportDataDialog';
 import { AppHeader } from './components/AppHeader';
@@ -29,7 +30,10 @@ import {
   Repeat,
   Settings,
   AlertTriangle,
+  Code,
 } from 'lucide-react';
+
+const IS_DEV = import.meta.env.DEV;
 import {
   useAuth,
   useOpenPositions,
@@ -90,6 +94,10 @@ const ROUTE_META: Record<string, { icon: React.ReactNode; labelKey: string }> =
     '/settings': {
       icon: <Settings className="w-5 h-5" />,
       labelKey: 'nav.settings',
+    },
+    '/developer-tools': {
+      icon: <Code className="w-5 h-5" />,
+      labelKey: 'nav.developerTools',
     },
   };
 
@@ -359,6 +367,9 @@ const router = createBrowserRouter([
       { path: 'cashflows', element: <CashflowsPage /> },
       { path: 'fx-conversions', element: <FXConversionsPage /> },
       { path: 'settings', element: <SettingsRoute /> },
+      ...(IS_DEV
+        ? [{ path: 'developer-tools', element: <DeveloperToolsPage /> }]
+        : []),
     ],
   },
   { path: '*', element: <Navigate to="/" replace /> },

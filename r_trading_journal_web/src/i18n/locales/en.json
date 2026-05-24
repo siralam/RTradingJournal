@@ -96,6 +96,7 @@
     "cashflows": "Cashflows",
     "fxConversions": "FX conversions",
     "settings": "Settings",
+    "developerTools": "Developer tools",
     "help": "Help",
     "privacy": "Privacy",
     "terms": "Terms",
@@ -107,6 +108,7 @@
     "profile": "Profile",
     "changePassword": "Change password",
     "appSettings": "App settings",
+    "developerTools": "Developer tools",
     "moreActions": "More actions",
     "openMenu": "Open menu",
     "closeMenu": "Close menu",
@@ -491,6 +493,10 @@
     "mockPositionsConfirmMessage": "This will create 20 mock positions (each with 1-5 transactions) in your database. This is for testing. Continue?",
     "mockPositionsSuccess": "Successfully generated 20 mock positions!",
     "mockPositionsFailed": "Failed to generate mock positions. Please try again."
+  },
+  "developerTools": {
+    "title": "Developer tools",
+    "description": "Internal utilities for testing and development. Visible only in debug builds."
   },
   "tags": {
     "title": "Tags",

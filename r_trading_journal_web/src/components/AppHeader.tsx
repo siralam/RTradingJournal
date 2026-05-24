@@ -22,7 +22,10 @@ import {
   LogOut,
   Menu,
   X,
+  Code,
 } from 'lucide-react';
+
+const IS_DEV = import.meta.env.DEV;
 
 interface AppHeaderProps {
   mobileMenuOpen: boolean;
@@ -160,11 +163,7 @@ function NewMenu({ onShowImport }: NewMenuProps) {
   ];
 
   return (
-    <div
-      role="group"
-      aria-labelledby={groupLabelId}
-      className="inline-flex"
-    >
+    <div role="group" aria-labelledby={groupLabelId} className="inline-flex">
       <span id={groupLabelId} className="sr-only">
         {t('actions.addPosition')}
       </span>
@@ -188,11 +187,7 @@ function NewMenu({ onShowImport }: NewMenuProps) {
             />
           </button>
         </PopoverTrigger>
-        <PopoverContent
-          align="end"
-          sideOffset={6}
-          className="w-56 p-1"
-        >
+        <PopoverContent align="end" sideOffset={6} className="w-56 p-1">
           {items.map((it) => (
             <button
               key={it.id}
@@ -251,6 +246,20 @@ function MemberMenu({ onLogout }: MemberMenuProps) {
       },
       disabled: false,
     },
+    ...(IS_DEV
+      ? [
+          {
+            id: 'developer-tools',
+            label: t('header.developerTools'),
+            icon: Code,
+            onClick: () => {
+              close();
+              navigate('/developer-tools');
+            },
+            disabled: false,
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -354,9 +363,12 @@ function drawerItemClass({
   danger?: boolean;
   disabled?: boolean;
 }) {
-  if (disabled) return `${DRAWER_ITEM_BASE} text-fg opacity-50 cursor-not-allowed`;
-  if (danger) return `${DRAWER_ITEM_BASE} text-destructive hover:bg-destructive-soft`;
-  if (active) return `${DRAWER_ITEM_BASE} bg-primary-soft text-primary font-semibold`;
+  if (disabled)
+    return `${DRAWER_ITEM_BASE} text-fg opacity-50 cursor-not-allowed`;
+  if (danger)
+    return `${DRAWER_ITEM_BASE} text-destructive hover:bg-destructive-soft`;
+  if (active)
+    return `${DRAWER_ITEM_BASE} bg-primary-soft text-primary font-semibold`;
   return `${DRAWER_ITEM_BASE} text-fg hover:bg-surface-sunken`;
 }
 
@@ -534,6 +546,13 @@ function MobileDrawer({
               label={t('header.appSettings')}
               onClick={() => go('/settings')}
             />
+            {IS_DEV && (
+              <DrawerItem
+                icon={Code}
+                label={t('header.developerTools')}
+                onClick={() => go('/developer-tools')}
+              />
+            )}
             <DrawerItem
               icon={LogOut}
               label={t('auth.signOut')}
@@ -569,7 +588,9 @@ export function AppHeader({
           <Brand />
           <button
             type="button"
-            aria-label={mobileMenuOpen ? t('header.closeMenu') : t('header.openMenu')}
+            aria-label={
+              mobileMenuOpen ? t('header.closeMenu') : t('header.openMenu')
+            }
             aria-expanded={mobileMenuOpen}
             aria-controls={drawerId}
             onClick={() => onMobileMenuOpenChange(!mobileMenuOpen)}
