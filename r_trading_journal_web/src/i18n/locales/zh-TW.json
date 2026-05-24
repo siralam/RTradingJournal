@@ -59,11 +59,11 @@
     "percentOfNav": "% 淨值"
   },
   "app": {
-    "name": "R 交易日誌",
+    "name": "R Trading Journal",
     "tagline": "追蹤、分析並優化您的交易表現",
-    "portfolioName": "R 投資組合",
+    "portfolioName": "R Trading Journal",
     "version": "v1.0.0",
-    "copyright": "© 2025 R Portfolio"
+    "copyright": "© 2025 R Trading Journal"
   },
   "auth": {
     "welcome": "歡迎",

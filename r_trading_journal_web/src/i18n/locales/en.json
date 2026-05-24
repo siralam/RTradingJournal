@@ -61,9 +61,9 @@
   "app": {
     "name": "R Trading Journal",
     "tagline": "Track, Analyze, and Improve Your Trading",
-    "portfolioName": "R Portfolio",
+    "portfolioName": "R Trading Journal",
     "version": "v1.0.0",
-    "copyright": "© 2025 R Portfolio"
+    "copyright": "© 2025 R Trading Journal"
   },
   "auth": {
     "welcome": "Welcome",
