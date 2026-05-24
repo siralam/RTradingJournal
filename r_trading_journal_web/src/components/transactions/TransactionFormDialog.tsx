@@ -59,12 +59,12 @@ const TYPE_COLORS: Record<TxnType, string> = {
   OTHERS: 'fg-muted',
 };
 
-type SubmitVariant = 'priceUp' | 'priceDown' | 'dividends' | 'primary';
+type SubmitVariant = 'priceUp' | 'priceDown' | 'dividends' | 'neutral';
 const SUBMIT_VARIANT: Record<TxnType, SubmitVariant> = {
   BUY: 'priceUp',
   SELL: 'priceDown',
   DIVIDEND: 'dividends',
-  OTHERS: 'primary',
+  OTHERS: 'neutral',
 };
 
 function formatTime(date: Date): string {

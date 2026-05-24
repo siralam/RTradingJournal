@@ -48,6 +48,12 @@ describe('Button', () => {
       expect(classes()).toContain('ds-btn--dividends');
       expect(classes()).not.toContain('ds-btn--primary');
     });
+
+    it('renders neutral (typeless submit)', () => {
+      render(<Button variant="neutral">Save</Button>);
+      expect(classes()).toContain('ds-btn--neutral');
+      expect(classes()).not.toContain('ds-btn--primary');
+    });
   });
 
   describe('size', () => {

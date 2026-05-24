@@ -7,12 +7,13 @@ import { cn } from './utils';
 /**
  * Button. Applies `.ds-btn` plus a variant/size modifier from globals.css.
  *
- * DS canonical names: primary | destructive | priceUp | priceDown | dividends | ghost | quiet | icon
+ * DS canonical names: primary | destructive | priceUp | priceDown | dividends | neutral | ghost | quiet | icon
  *   - primary      filled (brand blue)
  *   - destructive  filled (red — delete / dangerous)
  *   - priceUp      filled (price-direction-aware green — BUY)
  *   - priceDown    filled (price-direction-aware red — SELL)
  *   - dividends    filled (purple — DIVIDEND, semantic alias of accent)
+ *   - neutral      filled (neutral grey — typeless submit, e.g. OTHERS txn)
  *   - ghost        outlined, hover surface-sunken
  *   - quiet        no border / no bg, hover surface-sunken
  *   - icon         square, neutral icon button
@@ -25,6 +26,7 @@ const buttonVariants = cva('ds-btn', {
       priceUp: 'ds-btn--price-up',
       priceDown: 'ds-btn--price-down',
       dividends: 'ds-btn--dividends',
+      neutral: 'ds-btn--neutral',
       ghost: 'ds-btn--ghost',
       quiet: 'ds-btn--quiet',
     },
