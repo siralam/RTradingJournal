@@ -28,13 +28,17 @@ describe('JwtStrategy', () => {
     strategy = moduleRef.get(JwtStrategy);
   });
 
-  const fakeUser = (passwordChangedAt: Date): User =>
+  const fakeUser = (
+    passwordChangedAt: Date,
+    sessionsRevokedAt: Date | null = null,
+  ): User =>
     ({
       id: 'u1',
       email: 'a@b.c',
       name: 'A',
       password: 'h',
       passwordChangedAt,
+      sessionsRevokedAt,
       createdAt: new Date(0),
       updatedAt: new Date(0),
     }) as User;
@@ -107,5 +111,53 @@ describe('JwtStrategy', () => {
     mockUsers.findById.mockResolvedValue(fakeUser(new Date()));
     const user = await strategy.validate({ sub: 'u1', email: 'a@b.c' });
     expect(user.id).toBe('u1');
+  });
+
+  describe('sessionsRevokedAt watermark', () => {
+    it('rejects a token issued before sessionsRevokedAt (passwordChangedAt is older)', async () => {
+      const oldPwdChange = new Date('2026-01-01T00:00:00Z');
+      const revokedAt = new Date('2026-05-25T12:00:00Z');
+      mockUsers.findById.mockResolvedValue(fakeUser(oldPwdChange, revokedAt));
+      const iat = Math.floor(revokedAt.getTime() / 1000) - 60; // 1 min earlier
+      await expect(
+        strategy.validate({ sub: 'u1', email: 'a@b.c', iat }),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+    });
+
+    it('accepts a token issued AFTER sessionsRevokedAt', async () => {
+      const oldPwdChange = new Date('2026-01-01T00:00:00Z');
+      const revokedAt = new Date('2026-05-25T12:00:00Z');
+      mockUsers.findById.mockResolvedValue(fakeUser(oldPwdChange, revokedAt));
+      const iat = Math.floor(revokedAt.getTime() / 1000) + 5;
+      const user = await strategy.validate({
+        sub: 'u1',
+        email: 'a@b.c',
+        iat,
+      });
+      expect(user.id).toBe('u1');
+    });
+
+    it('uses the MAX of the two watermarks (passwordChangedAt later than sessionsRevokedAt)', async () => {
+      const revokedAt = new Date('2026-01-01T00:00:00Z');
+      const pwdChange = new Date('2026-05-25T12:00:00Z'); // later
+      mockUsers.findById.mockResolvedValue(fakeUser(pwdChange, revokedAt));
+      // Token issued AFTER the older watermark but BEFORE the newer one → reject.
+      const iat = Math.floor(revokedAt.getTime() / 1000) + 60;
+      await expect(
+        strategy.validate({ sub: 'u1', email: 'a@b.c', iat }),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+    });
+
+    it('null sessionsRevokedAt does not affect validation (uses passwordChangedAt only)', async () => {
+      const pwdChange = new Date('2026-05-01T00:00:00Z');
+      mockUsers.findById.mockResolvedValue(fakeUser(pwdChange, null));
+      const iat = Math.floor(pwdChange.getTime() / 1000) + 10;
+      const user = await strategy.validate({
+        sub: 'u1',
+        email: 'a@b.c',
+        iat,
+      });
+      expect(user.id).toBe('u1');
+    });
   });
 });

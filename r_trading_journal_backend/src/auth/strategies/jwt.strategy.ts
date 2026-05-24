@@ -30,18 +30,28 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       throw new UnauthorizedException();
     }
 
-    // Session-invalidation-on-password-change: reject any token issued before
-    // the user's most recent password change. `iat` is in seconds; the DB
-    // column is millisecond DateTime — compare in ms. Tolerate 1s of clock
-    // skew so a token issued in the same second as a password change still
-    // works (jsonwebtoken truncates iat to seconds, DateTime is finer-grained).
+    // Session-invalidation: reject any token issued before the latest of the
+    // two session-revoking watermarks on the user:
+    //   - passwordChangedAt — bumped by signup / change-password / reset-password
+    //   - sessionsRevokedAt — bumped by "sign out other sessions"
+    // `iat` is in seconds; the DB columns are millisecond DateTime — compare
+    // in ms. Tolerate 1s of clock skew so a token issued in the same second
+    // as a revoke still works (jsonwebtoken truncates iat to seconds, DateTime
+    // is finer-grained). This is what lets the "sign out other sessions"
+    // endpoint re-issue a JWT for the calling session in the same response.
     if (payload.iat !== undefined) {
       const issuedAtMs = payload.iat * 1000;
-      const changedAtMs = user.passwordChangedAt.getTime();
-      if (issuedAtMs + 1000 < changedAtMs) {
-        throw new UnauthorizedException(
-          'Session expired due to password change',
-        );
+      const pwdChangedMs = user.passwordChangedAt.getTime();
+      const sessionsRevokedMs = user.sessionsRevokedAt?.getTime() ?? 0;
+      const thresholdMs = Math.max(pwdChangedMs, sessionsRevokedMs);
+      if (issuedAtMs + 1000 < thresholdMs) {
+        // Preserve diagnostic signal: tell support which watermark dominated
+        // when the same user reports being unexpectedly logged out.
+        const reason =
+          sessionsRevokedMs > pwdChangedMs
+            ? 'sessions revoked'
+            : 'password change';
+        throw new UnauthorizedException(`Session expired due to ${reason}`);
       }
     }
 

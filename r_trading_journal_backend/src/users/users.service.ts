@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
+import type { User } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UserResponseDto } from './dto/user-response.dto';
@@ -93,5 +94,23 @@ export class UsersService {
     }
 
     return user;
+  }
+
+  /**
+   * Bump the user's `sessionsRevokedAt` watermark. `JwtStrategy.validate`
+   * rejects any JWT issued before this timestamp, so every other live session
+   * is invalidated on its next request. The caller is responsible for
+   * re-issuing a fresh JWT to the acting session (see
+   * `AuthService.signOutOtherSessions`).
+   *
+   * `at` is required (not defaulted to `new Date()`) so the caller can pin
+   * the watermark to the same instant it uses for the new JWT's `iat` —
+   * eliminates a wall-clock-drift race between the DB write and the sign().
+   */
+  async revokeOtherSessions(id: string, at: Date): Promise<User> {
+    return this.prisma.user.update({
+      where: { id },
+      data: { sessionsRevokedAt: at },
+    });
   }
 }

@@ -23,6 +23,7 @@ import { AuthResponseDto } from './dto/auth-response.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
+import { SignOutOtherSessionsDto } from './dto/sign-out-other-sessions.dto';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import type { AuthenticatedRequest } from '../common/types/authenticated-request';
 import type { FastifyRequest } from 'fastify';
@@ -117,6 +118,43 @@ export class AuthController {
       req.user.id,
       dto.currentPassword,
       dto.newPassword,
+      req.ip,
+    );
+  }
+
+  @Post('sign-out-other-sessions')
+  @UseGuards(JwtAuthGuard, ThrottlerGuard)
+  // Low cap: this is a deliberate user action and should never be invoked in
+  // a loop. 5/min and 20/15min per IP protects against an accidental retry
+  // storm without getting in the way of legitimate use.
+  @Throttle({
+    short: { ttl: seconds(60), limit: 5 },
+    sustained: { ttl: seconds(15 * 60), limit: 20 },
+  })
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({
+    summary: 'Sign out all other sessions',
+    description:
+      'Revokes every JWT issued before "now" for the acting user (other live sessions are invalidated on their next request) and returns a fresh JWT for the calling session so it stays signed in. Requires the current password as a sensitive-action gate. ' +
+      'The endpoint is NOT idempotent: each successful call bumps the watermark again and mints a new JWT — a second call within seconds invalidates the token returned by the first. ' +
+      'The web client MUST atomically replace its stored token with the one returned in the response and MUST NOT auto-retry on a network blip.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Other sessions revoked; fresh token returned',
+    type: AuthResponseDto,
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Invalid token or current password incorrect',
+  })
+  async signOutOtherSessions(
+    @Request() req: AuthenticatedRequest,
+    @Body() dto: SignOutOtherSessionsDto,
+  ): Promise<AuthResponseDto> {
+    return this.authService.signOutOtherSessions(
+      req.user.id,
+      dto.currentPassword,
       req.ip,
     );
   }

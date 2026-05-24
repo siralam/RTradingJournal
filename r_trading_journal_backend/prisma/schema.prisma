@@ -47,9 +47,14 @@ model User {
   // Set whenever the password changes (signup, change-password, reset-password).
   // JwtStrategy rejects tokens whose `iat` is older than this timestamp, so a
   // password change immediately invalidates all previously-issued sessions.
-  passwordChangedAt  DateTime @default(now())
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
+  passwordChangedAt  DateTime  @default(now())
+  // Set when the user explicitly revokes other sessions (settings → "sign out
+  // other sessions"). JwtStrategy treats this the same way as passwordChangedAt
+  // — tokens older than this are rejected. The acting session is kept alive
+  // by re-issuing a fresh JWT in the same response. Null until first use.
+  sessionsRevokedAt  DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
 
   settings            UserSettings?
   portfolios          Portfolio[]
