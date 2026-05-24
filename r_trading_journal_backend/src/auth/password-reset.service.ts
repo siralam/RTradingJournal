@@ -1,0 +1,225 @@
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import * as bcrypt from 'bcrypt';
+import { randomBytes, createHash } from 'crypto';
+import { PrismaService } from '../prisma/prisma.service';
+import { MailService } from '../mail/mail.service';
+import { resolveLocale } from '../mail/templates/locale';
+import { renderPasswordResetEmail } from '../mail/templates/password-reset.template';
+
+const BCRYPT_SALT_ROUNDS = 10;
+const TOKEN_BYTES = 32;
+const TOKEN_TTL_MS = 30 * 60 * 1000; // 30 minutes
+
+@Injectable()
+export class PasswordResetService {
+  private readonly logger = new Logger(PasswordResetService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly config: ConfigService,
+    private readonly mail: MailService,
+  ) {}
+
+  /**
+   * Issue a password-reset token for the given email. Always succeeds from the
+   * caller's perspective (no enumeration leak); only logs/emails the token when
+   * a matching user exists. `requesterIp` is recorded for audit only.
+   */
+  async requestReset(email: string, requesterIp?: string): Promise<void> {
+    const user = await this.prisma.user.findUnique({
+      where: { email },
+      include: { settings: { select: { preferredLanguage: true } } },
+    });
+    if (!user) {
+      // Intentional no-op: do not reveal whether the email is registered.
+      this.logger.log(
+        `Password reset requested for unknown email from ip=${requesterIp ?? 'unknown'}`,
+      );
+      return;
+    }
+
+    const rawToken = randomBytes(TOKEN_BYTES).toString('base64url');
+    const tokenHash = this.hashToken(rawToken);
+    const expiresAt = new Date(Date.now() + TOKEN_TTL_MS);
+
+    // Invalidate prior outstanding tokens AND issue the new one in a single
+    // transaction: avoids the partial-failure window (process dies between
+    // the two writes → user has no usable token) and the concurrent-request
+    // race (two simultaneous requestReset calls each leaving the other's
+    // token alive). Sibling-invalidation in resetPassword is the final
+    // safety net.
+    await this.prisma.$transaction([
+      this.prisma.passwordResetToken.updateMany({
+        where: { userId: user.id, usedAt: null, expiresAt: { gt: new Date() } },
+        data: { usedAt: new Date() },
+      }),
+      this.prisma.passwordResetToken.create({
+        data: { userId: user.id, tokenHash, expiresAt },
+      }),
+    ]);
+
+    const baseUrl = (this.config.get<string>('WEB_BASE_URL') ?? '').replace(
+      /\/$/,
+      '',
+    );
+    const resetUrl = baseUrl
+      ? `${baseUrl}/reset-password?token=${rawToken}`
+      : `(set WEB_BASE_URL) token=${rawToken}`;
+
+    const ttlMinutes = Math.round(TOKEN_TTL_MS / 60_000);
+    const locale = resolveLocale(user.settings?.preferredLanguage);
+    const { subject, text } = renderPasswordResetEmail({
+      locale,
+      recipientName: user.name,
+      resetUrl,
+      ttlMinutes,
+    });
+
+    // Fire-and-forget: do NOT await mail dispatch. Awaiting it would make the
+    // known-vs-unknown email branches differ by Resend's network round-trip
+    // (~200ms+), an easily-measurable anti-enumeration leak. MailService
+    // swallows all errors internally and logs them, so dropping the promise
+    // is safe. We still log the issuance synchronously below for audit.
+    void this.mail.send({ to: email, subject, text });
+
+    this.logger.log(
+      `Password reset token issued for userId=${user.id} from ip=${requesterIp ?? 'unknown'}`,
+    );
+  }
+
+  /**
+   * Consume a token + set a new password. Atomically:
+   *   - locates the token by sha256 hash (constant-time compare)
+   *   - rejects if missing, used, or expired
+   *   - rejects if new password equals the current one
+   *   - hashes the new password and updates the user
+   *   - bumps passwordChangedAt so all existing JWTs become invalid
+   *   - marks the token used and invalidates all other outstanding tokens
+   */
+  async resetPassword(
+    rawToken: string,
+    newPassword: string,
+    requesterIp?: string,
+  ): Promise<void> {
+    const tokenHash = this.hashToken(rawToken);
+
+    const userId = await this.prisma.$transaction(async (tx) => {
+      // Lookup is by unique index on the sha256(token) — Postgres index probes
+      // are constant-ish time regardless of value, so a timing-safe compare
+      // here adds no protection beyond what the index lookup itself provides.
+      // The raw token never leaves this process; only its hash hits the DB.
+      const record = await tx.passwordResetToken.findUnique({
+        where: { tokenHash },
+      });
+
+      if (!record || record.usedAt || record.expiresAt <= new Date()) {
+        throw new UnauthorizedException('Invalid or expired reset token');
+      }
+
+      const user = await tx.user.findUnique({ where: { id: record.userId } });
+      if (!user) {
+        // Token referenced a now-deleted user; treat as invalid.
+        throw new UnauthorizedException('Invalid or expired reset token');
+      }
+
+      // Reject reuse of the current password. Same check as change-password so
+      // both code paths enforce the same policy.
+      const reuse = await bcrypt.compare(newPassword, user.password);
+      if (reuse) {
+        throw new BadRequestException(
+          'New password must be different from current password',
+        );
+      }
+
+      const hashedPassword = await bcrypt.hash(newPassword, BCRYPT_SALT_ROUNDS);
+
+      await tx.user.update({
+        where: { id: record.userId },
+        data: { password: hashedPassword, passwordChangedAt: new Date() },
+      });
+
+      await tx.passwordResetToken.update({
+        where: { id: record.id },
+        data: { usedAt: new Date() },
+      });
+
+      // Invalidate any sibling outstanding tokens so a leaked older link
+      // cannot be reused after the password has changed.
+      await tx.passwordResetToken.updateMany({
+        where: {
+          userId: record.userId,
+          id: { not: record.id },
+          usedAt: null,
+        },
+        data: { usedAt: new Date() },
+      });
+
+      return record.userId;
+    });
+
+    this.logger.log(
+      `Password reset completed for userId=${userId} from ip=${requesterIp ?? 'unknown'}`,
+    );
+  }
+
+  /**
+   * Authenticated password change. Verifies current password and updates to the
+   * new one. Bumps passwordChangedAt so all existing JWTs (including the one
+   * used for this request) stop working. Also invalidates any outstanding reset
+   * tokens so unused links issued before the change become inert.
+   */
+  async changePassword(
+    userId: string,
+    currentPassword: string,
+    newPassword: string,
+    requesterIp?: string,
+  ): Promise<void> {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) {
+      throw new UnauthorizedException('Invalid credentials');
+    }
+
+    const ok = await bcrypt.compare(currentPassword, user.password);
+    if (!ok) {
+      throw new UnauthorizedException('Current password is incorrect');
+    }
+
+    // Compare against the stored hash, not the raw `currentPassword` input.
+    // Symmetric with resetPassword so both code paths enforce reuse the same
+    // way and stay correct if validateUser ever changes shape.
+    const reuse = await bcrypt.compare(newPassword, user.password);
+    if (reuse) {
+      throw new BadRequestException(
+        'New password must be different from current password',
+      );
+    }
+
+    const hashedPassword = await bcrypt.hash(newPassword, BCRYPT_SALT_ROUNDS);
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: userId },
+        data: { password: hashedPassword, passwordChangedAt: new Date() },
+      });
+
+      await tx.passwordResetToken.updateMany({
+        where: { userId, usedAt: null },
+        data: { usedAt: new Date() },
+      });
+    });
+
+    this.logger.log(
+      `Password changed for userId=${userId} from ip=${requesterIp ?? 'unknown'}`,
+    );
+  }
+
+  private hashToken(rawToken: string): string {
+    return createHash('sha256').update(rawToken).digest('hex');
+  }
+}

@@ -40,16 +40,35 @@ enum RecurrenceFrequency {
 }
 
 model User {
-  id        String   @id @default(uuid())
-  email     String   @unique
-  password  String
-  name      String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id                 String   @id @default(uuid())
+  email              String   @unique
+  password           String
+  name               String
+  // Set whenever the password changes (signup, change-password, reset-password).
+  // JwtStrategy rejects tokens whose `iat` is older than this timestamp, so a
+  // password change immediately invalidates all previously-issued sessions.
+  passwordChangedAt  DateTime @default(now())
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
 
-  settings   UserSettings?
-  portfolios Portfolio[]
-  tags       Tag[]
+  settings            UserSettings?
+  portfolios          Portfolio[]
+  tags                Tag[]
+  passwordResetTokens PasswordResetToken[]
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
 }
 
 model UserSettings {

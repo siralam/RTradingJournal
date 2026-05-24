@@ -1,0 +1,324 @@
+import { Test, TestingModule } from '@nestjs/testing';
+import { BadRequestException, UnauthorizedException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import * as bcrypt from 'bcrypt';
+import { createHash } from 'crypto';
+import { PasswordResetService } from './password-reset.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { MailService } from '../mail/mail.service';
+
+const sha256 = (s: string): string =>
+  createHash('sha256').update(s).digest('hex');
+
+interface MockTx {
+  passwordResetToken: {
+    findUnique: jest.Mock;
+    update: jest.Mock;
+    updateMany: jest.Mock;
+  };
+  user: {
+    findUnique: jest.Mock;
+    update: jest.Mock;
+  };
+}
+
+describe('PasswordResetService', () => {
+  let service: PasswordResetService;
+
+  const mockTx: MockTx = {
+    passwordResetToken: {
+      findUnique: jest.fn(),
+      update: jest.fn(),
+      updateMany: jest.fn(),
+    },
+    user: {
+      findUnique: jest.fn(),
+      update: jest.fn(),
+    },
+  };
+
+  const mockPrisma = {
+    user: { findUnique: jest.fn() },
+    passwordResetToken: {
+      updateMany: jest.fn(),
+      create: jest.fn(),
+    },
+    // Supports both Prisma transaction shapes:
+    //   - $transaction(cb) → cb(tx) used by resetPassword
+    //   - $transaction([op1, op2, ...]) → resolves all promises used by requestReset
+    $transaction: jest.fn(
+      async (arg: ((tx: MockTx) => Promise<unknown>) | Promise<unknown>[]) =>
+        typeof arg === 'function' ? arg(mockTx) : Promise.all(arg),
+    ),
+  };
+
+  const mockMail = { send: jest.fn() };
+  const mockConfig = {
+    get: jest.fn((key: string) =>
+      key === 'WEB_BASE_URL' ? 'https://app.example.com' : undefined,
+    ),
+  };
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+
+    const moduleRef: TestingModule = await Test.createTestingModule({
+      providers: [
+        PasswordResetService,
+        { provide: PrismaService, useValue: mockPrisma },
+        { provide: ConfigService, useValue: mockConfig },
+        { provide: MailService, useValue: mockMail },
+      ],
+    }).compile();
+
+    service = moduleRef.get(PasswordResetService);
+  });
+
+  describe('requestReset', () => {
+    it('is a silent no-op for unknown emails (no token, no email)', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue(null);
+
+      await service.requestReset('nobody@example.com', '1.2.3.4');
+
+      expect(mockPrisma.passwordResetToken.create).not.toHaveBeenCalled();
+      expect(mockMail.send).not.toHaveBeenCalled();
+    });
+
+    it('invalidates prior outstanding tokens, creates a new hashed one, and sends a localized email', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue({
+        id: 'user-1',
+        name: 'Alice',
+        email: 'alice@example.com',
+        settings: { preferredLanguage: 'zh-TW' },
+      });
+      mockPrisma.passwordResetToken.updateMany.mockResolvedValue({ count: 1 });
+      mockPrisma.passwordResetToken.create.mockResolvedValue({});
+
+      await service.requestReset('alice@example.com');
+
+      expect(mockPrisma.passwordResetToken.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            userId: 'user-1',
+            usedAt: null,
+          }) as Record<string, unknown>,
+          data: { usedAt: expect.any(Date) as Date },
+        }),
+      );
+
+      // The persisted token is the SHA-256 hash, never the raw value.
+      const createCalls = mockPrisma.passwordResetToken.create.mock.calls as [
+        { data: { tokenHash: string; userId: string } },
+      ][];
+      const createArg = createCalls[0][0];
+      expect(createArg.data.userId).toBe('user-1');
+      expect(createArg.data.tokenHash).toMatch(/^[a-f0-9]{64}$/);
+
+      // Email goes out in the user's preferred locale.
+      const mailCalls = mockMail.send.mock.calls as [
+        { to: string; subject: string; text: string },
+      ][];
+      const mailArg = mailCalls[0][0];
+      expect(mailArg.to).toBe('alice@example.com');
+      expect(mailArg.subject).toContain('重設');
+      expect(mailArg.text).toContain(
+        'https://app.example.com/reset-password?token=',
+      );
+    });
+
+    it('defaults to English when the user has no preferred language', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue({
+        id: 'user-1',
+        name: null,
+        email: 'bob@example.com',
+        settings: null,
+      });
+
+      await service.requestReset('bob@example.com');
+
+      const mailCalls = mockMail.send.mock.calls as [{ subject: string }][];
+      expect(mailCalls[0][0].subject).toBe(
+        'Reset your R Trading Journal password',
+      );
+    });
+  });
+
+  describe('resetPassword', () => {
+    const rawToken = 'raw-token-abc';
+    const tokenHash = sha256(rawToken);
+
+    it('rejects an unknown token', async () => {
+      mockTx.passwordResetToken.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.resetPassword(rawToken, 'NewPassw0rd!'),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+    });
+
+    it('rejects an already-used token', async () => {
+      mockTx.passwordResetToken.findUnique.mockResolvedValue({
+        id: 't1',
+        userId: 'u1',
+        tokenHash,
+        expiresAt: new Date(Date.now() + 60_000),
+        usedAt: new Date(),
+      });
+
+      await expect(
+        service.resetPassword(rawToken, 'NewPassw0rd!'),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+    });
+
+    it('rejects an expired token', async () => {
+      mockTx.passwordResetToken.findUnique.mockResolvedValue({
+        id: 't1',
+        userId: 'u1',
+        tokenHash,
+        expiresAt: new Date(Date.now() - 1000),
+        usedAt: null,
+      });
+
+      await expect(
+        service.resetPassword(rawToken, 'NewPassw0rd!'),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+    });
+
+    it('rejects when the new password equals the current one', async () => {
+      const currentHash = await bcrypt.hash('SamePassw0rd!', 4);
+      mockTx.passwordResetToken.findUnique.mockResolvedValue({
+        id: 't1',
+        userId: 'u1',
+        tokenHash,
+        expiresAt: new Date(Date.now() + 60_000),
+        usedAt: null,
+      });
+      mockTx.user.findUnique.mockResolvedValue({
+        id: 'u1',
+        password: currentHash,
+      });
+
+      await expect(
+        service.resetPassword(rawToken, 'SamePassw0rd!'),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(mockTx.user.update).not.toHaveBeenCalled();
+    });
+
+    it('updates password, bumps passwordChangedAt, marks the token used, and invalidates siblings', async () => {
+      const currentHash = await bcrypt.hash('OldPassw0rd!', 4);
+      mockTx.passwordResetToken.findUnique.mockResolvedValue({
+        id: 't1',
+        userId: 'u1',
+        tokenHash,
+        expiresAt: new Date(Date.now() + 60_000),
+        usedAt: null,
+      });
+      mockTx.user.findUnique.mockResolvedValue({
+        id: 'u1',
+        password: currentHash,
+      });
+
+      await service.resetPassword(rawToken, 'NewPassw0rd!');
+
+      // Password is updated AND passwordChangedAt is bumped (session invalidation).
+      const userUpdateCalls = mockTx.user.update.mock.calls as [
+        {
+          where: { id: string };
+          data: { password: string; passwordChangedAt: Date };
+        },
+      ][];
+      const userUpdateArg = userUpdateCalls[0][0];
+      expect(userUpdateArg.where.id).toBe('u1');
+      expect(userUpdateArg.data.passwordChangedAt).toBeInstanceOf(Date);
+      // Stored value is a bcrypt hash, not the plaintext.
+      expect(userUpdateArg.data.password).not.toBe('NewPassw0rd!');
+      expect(
+        await bcrypt.compare('NewPassw0rd!', userUpdateArg.data.password),
+      ).toBe(true);
+
+      // The consumed token is marked used.
+      expect(mockTx.passwordResetToken.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 't1' },
+          data: { usedAt: expect.any(Date) as Date },
+        }),
+      );
+
+      // Siblings (other outstanding tokens for the same user) are invalidated.
+      expect(mockTx.passwordResetToken.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            userId: 'u1',
+            id: { not: 't1' },
+            usedAt: null,
+          }) as Record<string, unknown>,
+        }),
+      );
+    });
+  });
+
+  describe('changePassword', () => {
+    it('rejects when the user does not exist', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.changePassword('missing', 'OldPassw0rd!', 'NewPassw0rd!'),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+    });
+
+    it('rejects when the current password is wrong', async () => {
+      const currentHash = await bcrypt.hash('OldPassw0rd!', 4);
+      mockPrisma.user.findUnique.mockResolvedValue({
+        id: 'u1',
+        password: currentHash,
+      });
+
+      await expect(
+        service.changePassword('u1', 'WrongPassw0rd!', 'NewPassw0rd!'),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+    });
+
+    it('rejects when the new password equals the current one', async () => {
+      const currentHash = await bcrypt.hash('SamePassw0rd!', 4);
+      mockPrisma.user.findUnique.mockResolvedValue({
+        id: 'u1',
+        password: currentHash,
+      });
+
+      await expect(
+        service.changePassword('u1', 'SamePassw0rd!', 'SamePassw0rd!'),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('updates password, bumps passwordChangedAt, and invalidates outstanding reset tokens', async () => {
+      const currentHash = await bcrypt.hash('OldPassw0rd!', 4);
+      mockPrisma.user.findUnique.mockResolvedValue({
+        id: 'u1',
+        password: currentHash,
+      });
+
+      await service.changePassword('u1', 'OldPassw0rd!', 'NewPassw0rd!');
+
+      const userUpdateCalls = mockTx.user.update.mock.calls as [
+        {
+          where: { id: string };
+          data: { password: string; passwordChangedAt: Date };
+        },
+      ][];
+      const userUpdateArg = userUpdateCalls[0][0];
+      expect(userUpdateArg.data.passwordChangedAt).toBeInstanceOf(Date);
+      expect(
+        await bcrypt.compare('NewPassw0rd!', userUpdateArg.data.password),
+      ).toBe(true);
+
+      expect(mockTx.passwordResetToken.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            userId: 'u1',
+            usedAt: null,
+          }) as Record<string, unknown>,
+          data: { usedAt: expect.any(Date) as Date },
+        }),
+      );
+    });
+  });
+});

@@ -10,7 +10,13 @@ import { AppModule } from './app.module';
 async function bootstrap() {
   const app = await NestFactory.create<NestFastifyApplication>(
     AppModule,
-    new FastifyAdapter(),
+    // trustProxy: required so Fastify honours X-Forwarded-For from the Caddy
+    // reverse proxy in production (see DEPLOY.md). Without it, `req.ip`
+    // returns the proxy's container IP for every request — which collapses
+    // @nestjs/throttler's per-IP rate limits into a single global limit and
+    // makes audit logs useless. Safe in dev (no proxy → header absent → real
+    // remote address is used).
+    new FastifyAdapter({ trustProxy: true }),
   );
 
   // Enable CORS for frontend. Origins are env-driven so the deployed

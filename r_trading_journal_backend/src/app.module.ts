@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { ScheduleModule } from '@nestjs/schedule';
 import { EventEmitterModule } from '@nestjs/event-emitter';
+import { ThrottlerModule, seconds } from '@nestjs/throttler';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { PrismaModule } from './prisma/prisma.module';
@@ -19,6 +20,7 @@ import { MarketDataModule } from './market-data/market-data.module';
 import { HistoricalDataModule } from './historical-data/historical-data.module';
 import { PortfolioModule } from './portfolio/portfolio.module';
 import { RedisModule } from './redis/redis.module';
+import { MailModule } from './mail/mail.module';
 
 @Module({
   imports: [
@@ -27,8 +29,20 @@ import { RedisModule } from './redis/redis.module';
     }),
     ScheduleModule.forRoot(),
     EventEmitterModule.forRoot(),
+    // Rate-limit registry. The guard is opt-in per controller (see
+    // AuthController) — registering it here only makes the named
+    // throttlers available, it does NOT activate global throttling.
+    ThrottlerModule.forRoot({
+      throttlers: [
+        // Burst guard: short, tight window for hot endpoints.
+        { name: 'short', ttl: seconds(60), limit: 10 },
+        // Sustained guard: longer window for password-reset enumeration.
+        { name: 'sustained', ttl: seconds(15 * 60), limit: 5 },
+      ],
+    }),
     RedisModule,
     PrismaModule,
+    MailModule,
     UsersModule,
     AuthModule,
     PositionsModule,
