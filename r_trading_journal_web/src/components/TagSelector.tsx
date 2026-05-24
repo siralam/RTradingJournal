@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Check, Plus, Search, X } from 'lucide-react';
 import type { Tag } from '../types';
@@ -7,6 +7,11 @@ import { useDialog } from './DialogProvider';
 import { SectionLabel, TagChip } from './ds';
 import { Button } from './ds-primitives/button';
 import { Input } from './ds-primitives/input';
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from './ds-primitives/popover';
 
 const PRESET_COLORS = [
   { name: 'blue', hex: '#2563eb' },
@@ -43,12 +48,11 @@ export function TagSelector({
   const [createName, setCreateName] = useState('');
   const [createColor, setCreateColor] = useState(PRESET_COLORS[0].hex);
 
-  const containerRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const createNameRef = useRef<HTMLInputElement>(null);
-  // Confirm dialogs render in a portal outside containerRef. While one
-  // is up, suppress the outside-click handler so it doesn't dismiss the
-  // popover beneath.
+  // Confirm dialogs (e.g. delete-tag) render in a separate portal. While
+  // one is up, suppress Radix's interact-outside / escape dismissal so
+  // the confirm click doesn't dismiss the popover beneath.
   const dialogActiveRef = useRef(false);
 
   const selectedTags = options.filter((tag) => value.includes(tag.id));
@@ -59,54 +63,23 @@ export function TagSelector({
     (tag) => !search || tag.name.toLowerCase().includes(search.toLowerCase()),
   );
 
-  const closePopover = useCallback(() => {
+  function handleOpenChange(open: boolean) {
+    if (open) {
+      setPopoverOpen(true);
+      setSearch('');
+      setShowCreate(false);
+      return;
+    }
     setPopoverOpen(false);
     setSearch('');
     setShowCreate(false);
     setCreateName('');
     setCreateColor(PRESET_COLORS[0].hex);
-  }, []);
-
-  useEffect(() => {
-    if (!popoverOpen) return;
-    const onMouseDown = (e: MouseEvent) => {
-      if (dialogActiveRef.current) return;
-      if (
-        containerRef.current &&
-        !containerRef.current.contains(e.target as Node)
-      ) {
-        closePopover();
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (dialogActiveRef.current) return;
-      if (e.key === 'Escape') closePopover();
-    };
-    document.addEventListener('mousedown', onMouseDown);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', onMouseDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [popoverOpen, closePopover]);
-
-  // Auto-focus the search box when the popover opens, and the new-tag
-  // name field when the create form opens. useEffect runs after the
-  // commit so the element exists in the DOM — no setTimeout race.
-  useEffect(() => {
-    if (popoverOpen) searchRef.current?.focus();
-  }, [popoverOpen]);
+  }
 
   useEffect(() => {
     if (showCreate) createNameRef.current?.focus();
   }, [showCreate]);
-
-  function openPopover() {
-    if (popoverOpen) return;
-    setPopoverOpen(true);
-    setSearch('');
-    setShowCreate(false);
-  }
 
   function toggle(id: string) {
     if (value.includes(id)) {
@@ -161,10 +134,6 @@ export function TagSelector({
   }
 
   function handleSearchKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
-    if (e.key === 'Escape') {
-      closePopover();
-      return;
-    }
     if (e.key === 'Enter' && search.trim()) {
       const exact = options.find(
         (tag) => tag.name.toLowerCase() === search.toLowerCase(),
@@ -183,8 +152,7 @@ export function TagSelector({
   const isCustomColor = !PRESET_COLORS.some((p) => p.hex === createColor);
 
   return (
-    <div className="relative" ref={containerRef}>
-      {/* Selected row */}
+    <Popover open={popoverOpen} onOpenChange={handleOpenChange}>
       <div className="flex flex-wrap items-center gap-1.5 min-h-7">
         {visibleSelected.map((tag) => (
           <TagChip
@@ -197,24 +165,51 @@ export function TagSelector({
         ))}
 
         {hiddenCount > 0 && (
-          <button type="button" className="ds-tag-more" onClick={openPopover}>
+          <button
+            type="button"
+            className="ds-tag-more"
+            onClick={() => setPopoverOpen(true)}
+          >
             {t('tags.moreCount', { count: hiddenCount })}
           </button>
         )}
 
-        <button type="button" className="ds-tag-add" onClick={openPopover}>
-          <Plus className="w-2.5 h-2.5" aria-hidden />
-          {t('tags.tag')}
-        </button>
+        {/* (+ Tag) is the canonical trigger — also acts as the anchor so
+            the popover always aligns under it regardless of how many
+            chips are selected. The +N more button programmatically opens
+            the same popover (Radix happily attaches to the trigger). */}
+        <PopoverTrigger asChild>
+          <button type="button" className="ds-tag-add">
+            <Plus className="w-2.5 h-2.5" aria-hidden />
+            {t('tags.tag')}
+          </button>
+        </PopoverTrigger>
       </div>
 
-      {popoverOpen && (
-        <div
-          className="ds-tag-popover left-0 mt-1.5"
-          style={{ top: '100%' }}
-          role="dialog"
-          aria-label={t('tags.manageTags')}
-        >
+      <PopoverContent
+        align="start"
+        sideOffset={6}
+        collisionPadding={8}
+        // Override the primitive's default w-72/p-4/border/shadow with the
+        // tag-popover skin. Tailwind utilities win cascade-wise, so the
+        // CSS-var-backed rounded/shadow are expressed inline as utilities
+        // rather than via a separate class.
+        className="w-80 p-2.5 border-0 rounded-(--radius-xl) shadow-(--shadow-pop)"
+        aria-label={t('tags.manageTags')}
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          searchRef.current?.focus();
+        }}
+        onInteractOutside={(e) => {
+          if (dialogActiveRef.current) e.preventDefault();
+        }}
+        // Belt-and-braces: DialogProvider typically captures Esc itself
+        // and stops propagation, so Radix usually never sees it. Guard
+        // here in case a future dialog variant lets the event bubble.
+        onEscapeKeyDown={(e) => {
+          if (dialogActiveRef.current) e.preventDefault();
+        }}
+      >
           {/* Search */}
           <div className="relative mb-2">
             <Search
@@ -380,8 +375,7 @@ export function TagSelector({
               </button>
             </div>
           )}
-        </div>
-      )}
-    </div>
+      </PopoverContent>
+    </Popover>
   );
 }
