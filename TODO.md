@@ -40,6 +40,8 @@ When an item is done, remove it from this file.
 
 ## P3
 
+- **Consistent `focus-visible` rings on interactive controls**. Several buttons in `r_trading_journal_web/src/components/AppHeader.tsx` (split-button primary + chevron, avatar trigger, hamburger, drawer items) and likely other custom buttons in the codebase rely on the browser-default focus outline instead of the project's `--shadow-focus-ring` token convention. Sweep custom button components and apply a uniform `focus-visible:` ring (probably via a shared utility class or by extending `Button` variants). Out of scope for the header-redesign task because it's a project-wide consistency pass rather than a header-local fix.
+
 ### Blocked on prerequisites
 
 - **Closed-position detail dialog redesign**. `PositionList.bridgeClosedForDetailDialog` synthesizes `currentPrice=0`, `unrealisedPnl=0`, etc. so the legacy `PositionDetailDialog` can render a closed row. Those zero fields are then displayed verbatim in the dialog ("Current Price: 0", "Unrealised P&L: 0") with green/red coloring — visually misleading. Redesign the dialog to branch on `position.isOpen` and only show the fields that apply to closed positions (entry / exit dates, realised P&L, average entry, fees, transactions list). Then drop `bridgeClosedForDetailDialog` entirely.
