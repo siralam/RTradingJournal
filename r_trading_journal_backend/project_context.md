@@ -6,7 +6,7 @@ This is a Trading Journal backend built with NestJS.
 The frontend code is located under `frontend/` and will be moved to a separate repository.
 
 # About the app
-This is a Trading Journal App (R Portfolio) that helps users track their investment positions, transactions, cashflows, and FX conversions with portfolio analytics.
+This is a Trading Journal App (R Trading Journal) that helps users track their investment positions, transactions, cashflows, and FX conversions with portfolio analytics.
 
 ## Key features
 
