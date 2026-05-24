@@ -101,6 +101,19 @@
     "terms": "Terms",
     "importData": "Import data"
   },
+  "header": {
+    "account": "Account",
+    "accountMenu": "Account menu",
+    "profile": "Profile",
+    "changePassword": "Change password",
+    "appSettings": "App settings",
+    "moreActions": "More actions",
+    "openMenu": "Open menu",
+    "closeMenu": "Close menu",
+    "navigate": "Navigate",
+    "addMore": "Add more",
+    "soon": "Soon"
+  },
   "actions": {
     "addPosition": "Add position",
     "addTransaction": "Add transaction",

@@ -122,12 +122,10 @@ function AuthenticatedLayout() {
   }
 
   const meta = ROUTE_META[location.pathname] ?? ROUTE_META['/'];
-  const currency = settingsQuery.data?.currency ?? 'USD';
 
   return (
     <div className="min-h-screen bg-gray-50">
       <AppHeader
-        currency={currency}
         mobileMenuOpen={mobileMenuOpen}
         onMobileMenuOpenChange={setMobileMenuOpen}
         onShowImport={() => setShowImportDialog(true)}

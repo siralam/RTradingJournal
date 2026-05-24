@@ -101,6 +101,19 @@
     "terms": "服務條款",
     "importData": "匯入資料"
   },
+  "header": {
+    "account": "帳戶",
+    "accountMenu": "帳戶選單",
+    "profile": "個人資料",
+    "changePassword": "變更密碼",
+    "appSettings": "應用程式設定",
+    "moreActions": "更多動作",
+    "openMenu": "開啟選單",
+    "closeMenu": "關閉選單",
+    "navigate": "導覽",
+    "addMore": "新增其他",
+    "soon": "即將推出"
+  },
   "actions": {
     "addPosition": "新增持倉",
     "addTransaction": "新增交易",

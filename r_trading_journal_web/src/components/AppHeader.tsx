@@ -1,346 +1,600 @@
+import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { NavLink, useNavigate } from 'react-router-dom';
-import { motion } from 'framer-motion';
-import { Button } from './ds-primitives/button';
-import { Badge } from './ds-primitives/badge';
-import { Sheet, SheetContent, SheetTrigger } from './ds-primitives/sheet';
+import { Link, NavLink, useNavigate } from 'react-router-dom';
 import {
-  TrendingUp,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from './ds-primitives/popover';
+import { Sheet, SheetContent, SheetTitle } from './ds-primitives/sheet';
+import {
   LayoutDashboard,
-  ArrowLeftRight,
   Briefcase,
+  ArrowLeftRight,
+  DollarSign,
+  Repeat,
+  Plus,
+  ChevronDown,
+  Upload,
+  User,
+  KeyRound,
   Settings,
   LogOut,
-  DollarSign,
   Menu,
-  Repeat,
-  Upload,
+  X,
 } from 'lucide-react';
 
-const expandableVariants = {
-  collapsed: { width: 36 },
-  expanded: { width: 'auto' as const },
-};
-
-const labelVariants = {
-  collapsed: { opacity: 0, width: 0 },
-  expanded: { opacity: 1, width: 'auto' as const },
-};
-
-const transitionConfig = { duration: 0.2, ease: 'easeInOut' as const };
-const labelTransition = { duration: 0.2 };
-
 interface AppHeaderProps {
-  currency: string;
   mobileMenuOpen: boolean;
   onMobileMenuOpenChange: (open: boolean) => void;
   onShowImport: () => void;
   onLogout: () => void;
 }
 
-interface ExpandableActionButtonProps {
-  icon: React.ReactNode;
-  label: string;
-  onClick: () => void;
+interface TabDef {
+  to: string;
+  end?: boolean;
+  labelKey: string;
+  icon: React.ComponentType<{ className?: string }>;
 }
 
-function ExpandableActionButton({
-  icon,
-  label,
-  onClick,
-}: ExpandableActionButtonProps) {
+const TABS: TabDef[] = [
+  { to: '/', end: true, labelKey: 'nav.dashboard', icon: LayoutDashboard },
+  { to: '/positions', labelKey: 'nav.positions', icon: Briefcase },
+  {
+    to: '/transactions',
+    labelKey: 'nav.transactions',
+    icon: ArrowLeftRight,
+  },
+  { to: '/cashflows', labelKey: 'nav.cashflows', icon: DollarSign },
+  { to: '/fx-conversions', labelKey: 'nav.fxConversions', icon: Repeat },
+];
+
+function BrandMark({ size = 24 }: { size?: number }) {
   return (
-    <motion.button
-      whileHover="expanded"
-      initial="collapsed"
-      onClick={onClick}
-      className="flex items-center overflow-hidden rounded-md border border-gray-300 bg-white hover:border-primary hover:bg-primary/5 transition-colors"
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 32 32"
+      fill="none"
+      aria-hidden="true"
+      className="text-primary"
     >
-      <motion.div
-        variants={expandableVariants}
-        transition={transitionConfig}
-        className="flex items-center h-9"
-      >
-        <div className="flex items-center justify-center w-9 flex-shrink-0">
-          {icon}
-        </div>
-        <motion.span
-          variants={labelVariants}
-          transition={labelTransition}
-          className="pr-3 whitespace-nowrap text-sm text-fg"
-        >
-          {label}
-        </motion.span>
-      </motion.div>
-    </motion.button>
+      <path
+        d="M4 22 C 9 22, 11 6, 16 6 C 21 6, 23 22, 28 22"
+        stroke="currentColor"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+        fill="none"
+      />
+      <circle cx="16" cy="14" r="2.4" fill="currentColor" />
+    </svg>
   );
 }
 
-interface MobileNavLinkProps {
-  to: string;
-  end?: boolean;
-  icon: React.ReactNode;
-  label: string;
-  onNavigate: () => void;
+function Brand() {
+  const { t } = useTranslation();
+  const name = t('app.portfolioName');
+  return (
+    <Link
+      to="/"
+      aria-label={name || 'Home'}
+      className="flex items-center gap-2 hover:opacity-80 transition-opacity"
+    >
+      <BrandMark />
+      <span className="font-bold text-base tracking-tight text-fg whitespace-nowrap">
+        {name}
+      </span>
+    </Link>
+  );
 }
 
-function MobileNavLink({
+// ── Desktop tabs ────────────────────────────────────────────────────────────
+
+function DesktopTabs() {
+  const { t } = useTranslation();
+  return (
+    <nav className="flex items-center" role="tablist">
+      {TABS.map(({ to, end, labelKey, icon: Icon }) => (
+        <NavLink
+          key={to}
+          to={to}
+          end={end}
+          className={({ isActive }) =>
+            `relative inline-flex items-center gap-1.5 px-3 py-4 text-sm transition-colors ${
+              isActive
+                ? 'font-semibold text-fg'
+                : 'font-medium text-fg-muted hover:text-fg'
+            }`
+          }
+        >
+          {({ isActive }) => (
+            <>
+              <Icon className="w-[15px] h-[15px]" />
+              <span>{t(labelKey)}</span>
+              {isActive && (
+                <span
+                  aria-hidden="true"
+                  className="absolute left-3 right-3 -bottom-px h-0.5 bg-primary rounded-full"
+                />
+              )}
+            </>
+          )}
+        </NavLink>
+      ))}
+    </nav>
+  );
+}
+
+// ── "+ New" split button ────────────────────────────────────────────────────
+
+interface NewMenuProps {
+  onShowImport: () => void;
+}
+
+function NewMenu({ onShowImport }: NewMenuProps) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+  const groupLabelId = useId();
+
+  const items = [
+    {
+      id: 'cashflow',
+      label: t('actions.addCashflow'),
+      icon: DollarSign,
+      onClick: () => navigate('/cashflows?action=add'),
+    },
+    {
+      id: 'fx',
+      label: t('actions.addFXConversion'),
+      icon: Repeat,
+      onClick: () => navigate('/fx-conversions?action=add'),
+    },
+    {
+      id: 'import',
+      label: t('nav.importData'),
+      icon: Upload,
+      onClick: onShowImport,
+    },
+  ];
+
+  return (
+    <div
+      role="group"
+      aria-labelledby={groupLabelId}
+      className="inline-flex"
+    >
+      <span id={groupLabelId} className="sr-only">
+        {t('actions.addPosition')}
+      </span>
+      <button
+        type="button"
+        onClick={() => navigate('/positions?action=add')}
+        className="inline-flex items-center gap-1.5 h-9 pl-3 pr-3 rounded-l-lg bg-primary text-primary-fg text-sm font-semibold hover:bg-primary-hover transition-colors"
+      >
+        <Plus className="w-4 h-4" />
+        <span>{t('actions.addPosition')}</span>
+      </button>
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            aria-label={t('header.moreActions')}
+            className="inline-flex items-center justify-center h-9 w-8 rounded-r-lg bg-primary text-primary-fg hover:bg-primary-hover transition-colors border-l border-primary-hover"
+          >
+            <ChevronDown
+              className={`w-3.5 h-3.5 transition-transform ${open ? 'rotate-180' : ''}`}
+            />
+          </button>
+        </PopoverTrigger>
+        <PopoverContent
+          align="end"
+          sideOffset={6}
+          className="w-56 p-1"
+        >
+          {items.map((it) => (
+            <button
+              key={it.id}
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                it.onClick();
+              }}
+              className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-sm text-fg hover:bg-surface-sunken transition-colors"
+            >
+              <it.icon className="w-4 h-4 text-fg-muted" />
+              <span>{it.label}</span>
+            </button>
+          ))}
+        </PopoverContent>
+      </Popover>
+    </div>
+  );
+}
+
+// ── Avatar / member menu ────────────────────────────────────────────────────
+
+interface MemberMenuProps {
+  onLogout: () => void;
+}
+
+function MemberMenu({ onLogout }: MemberMenuProps) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+
+  const close = () => setOpen(false);
+
+  const items = [
+    {
+      id: 'profile',
+      label: t('header.profile'),
+      icon: User,
+      onClick: close,
+      disabled: true,
+    },
+    {
+      id: 'pw',
+      label: t('header.changePassword'),
+      icon: KeyRound,
+      onClick: close,
+      disabled: true,
+    },
+    {
+      id: 'settings',
+      label: t('header.appSettings'),
+      icon: Settings,
+      onClick: () => {
+        close();
+        navigate('/settings');
+      },
+      disabled: false,
+    },
+  ];
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          aria-label={t('header.accountMenu')}
+          className={`inline-flex items-center justify-center w-9 h-9 rounded-full border border-border bg-surface text-fg-muted hover:text-fg transition-shadow ${
+            open ? 'shadow-[0_0_0_3px_var(--color-primary-soft)]' : ''
+          }`}
+        >
+          <User className="w-[18px] h-[18px]" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="end" sideOffset={6} className="w-60 p-1">
+        <div className="px-2.5 py-2 flex items-center gap-2.5">
+          <div className="w-9 h-9 rounded-full border border-border flex items-center justify-center text-fg-muted shrink-0">
+            <User className="w-[18px] h-[18px]" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-sm font-medium text-fg truncate">
+              {t('header.account')}
+            </div>
+          </div>
+        </div>
+        <div className="h-px bg-border my-1" />
+        {items.map((it) => (
+          <button
+            key={it.id}
+            type="button"
+            onClick={it.onClick}
+            disabled={it.disabled}
+            aria-disabled={it.disabled || undefined}
+            className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-sm text-fg hover:bg-surface-sunken transition-colors disabled:opacity-50 disabled:hover:bg-transparent disabled:cursor-not-allowed"
+          >
+            <it.icon className="w-4 h-4 text-fg-muted" />
+            <span className="flex-1 text-left">{it.label}</span>
+            {it.disabled && (
+              <span className="text-[10px] font-medium uppercase tracking-wider text-fg-muted">
+                {t('header.soon')}
+              </span>
+            )}
+          </button>
+        ))}
+        <div className="h-px bg-border my-1" />
+        <button
+          type="button"
+          onClick={() => {
+            close();
+            onLogout();
+          }}
+          className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-sm text-destructive hover:bg-destructive-soft transition-colors"
+        >
+          <LogOut className="w-4 h-4" />
+          <span>{t('auth.signOut')}</span>
+        </button>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+// ── Mobile drawer ───────────────────────────────────────────────────────────
+
+interface MobileDrawerProps {
+  id?: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onShowImport: () => void;
+  onLogout: () => void;
+}
+
+function DrawerSection({
+  label,
+  children,
+}: {
+  label?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="border-b border-border px-4 py-4 last:border-b-0">
+      {label && (
+        <div className="text-[11px] font-semibold uppercase tracking-wider text-fg-muted mb-2">
+          {label}
+        </div>
+      )}
+      <div className="flex flex-col gap-0.5">{children}</div>
+    </div>
+  );
+}
+
+const DRAWER_ITEM_BASE =
+  'w-full flex items-center gap-3 px-2.5 py-2.5 rounded-md text-sm transition-colors';
+
+function drawerItemClass({
+  active,
+  danger,
+  disabled,
+}: {
+  active?: boolean;
+  danger?: boolean;
+  disabled?: boolean;
+}) {
+  if (disabled) return `${DRAWER_ITEM_BASE} text-fg opacity-50 cursor-not-allowed`;
+  if (danger) return `${DRAWER_ITEM_BASE} text-destructive hover:bg-destructive-soft`;
+  if (active) return `${DRAWER_ITEM_BASE} bg-primary-soft text-primary font-semibold`;
+  return `${DRAWER_ITEM_BASE} text-fg hover:bg-surface-sunken`;
+}
+
+function DrawerItem({
+  icon: Icon,
+  label,
+  onClick,
+  active,
+  danger,
+  disabled,
+  badge,
+}: {
+  icon: React.ComponentType<{ className?: string }>;
+  label: string;
+  onClick: () => void;
+  active?: boolean;
+  danger?: boolean;
+  disabled?: boolean;
+  badge?: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-disabled={disabled || undefined}
+      className={drawerItemClass({ active, danger, disabled })}
+    >
+      <Icon className="w-[17px] h-[17px] shrink-0" />
+      <span className="flex-1 text-left">{label}</span>
+      {badge && (
+        <span className="text-[10px] font-medium uppercase tracking-wider text-fg-muted">
+          {badge}
+        </span>
+      )}
+    </button>
+  );
+}
+
+function DrawerNavLink({
   to,
   end,
-  icon,
+  icon: Icon,
   label,
   onNavigate,
-}: MobileNavLinkProps) {
+}: {
+  to: string;
+  end?: boolean;
+  icon: React.ComponentType<{ className?: string }>;
+  label: string;
+  onNavigate: () => void;
+}) {
   return (
     <NavLink
       to={to}
       end={end}
       onClick={onNavigate}
-      className={({ isActive }) =>
-        `w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors ${
-          isActive
-            ? 'bg-primary/10 text-primary'
-            : 'text-fg hover:bg-surface-sunken'
-        }`
-      }
+      className={({ isActive }) => drawerItemClass({ active: isActive })}
     >
-      {icon}
-      <span>{label}</span>
+      <Icon className="w-[17px] h-[17px] shrink-0" />
+      <span className="flex-1 text-left">{label}</span>
     </NavLink>
   );
 }
 
-const NAV_LINK_CLASS =
-  'inline-flex items-center justify-center whitespace-nowrap rounded-none px-4 py-1.5 text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 border-b-2';
+function MobileDrawer({
+  id,
+  open,
+  onOpenChange,
+  onShowImport,
+  onLogout,
+}: MobileDrawerProps) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
 
-function navLinkClassName({ isActive }: { isActive: boolean }) {
-  return `${NAV_LINK_CLASS} ${isActive ? 'border-primary text-fg' : 'border-transparent text-fg-muted hover:text-fg'}`;
+  const close = () => onOpenChange(false);
+
+  const go = (path: string) => {
+    close();
+    navigate(path);
+  };
+
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent
+        id={id}
+        side="right"
+        className="w-[86%] max-w-[320px] p-0 flex flex-col gap-0 [&>button.absolute]:hidden"
+      >
+        <SheetTitle className="sr-only">{t('header.openMenu')}</SheetTitle>
+        <div className="flex items-center justify-between px-4 py-4 border-b border-border">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-full border border-border flex items-center justify-center text-fg-muted shrink-0">
+              <User className="w-[18px] h-[18px]" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-sm font-semibold text-fg">
+                {t('header.account')}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            aria-label={t('header.closeMenu')}
+            onClick={close}
+            className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-border bg-surface text-fg-muted hover:text-fg transition-colors"
+          >
+            <X className="w-[18px] h-[18px]" />
+          </button>
+        </div>
+
+        <div className="overflow-y-auto flex-1">
+          <DrawerSection>
+            <button
+              type="button"
+              onClick={() => go('/positions?action=add')}
+              className="w-full inline-flex items-center justify-center gap-2 h-10 rounded-lg bg-primary text-primary-fg text-sm font-semibold hover:bg-primary-hover transition-colors"
+            >
+              <Plus className="w-4 h-4" />
+              <span>{t('actions.addPosition')}</span>
+            </button>
+          </DrawerSection>
+
+          <DrawerSection label={t('header.navigate')}>
+            {TABS.map(({ to, end, labelKey, icon }) => (
+              <DrawerNavLink
+                key={to}
+                to={to}
+                end={end}
+                icon={icon}
+                label={t(labelKey)}
+                onNavigate={close}
+              />
+            ))}
+          </DrawerSection>
+
+          <DrawerSection label={t('header.addMore')}>
+            <DrawerItem
+              icon={DollarSign}
+              label={t('actions.addCashflow')}
+              onClick={() => go('/cashflows?action=add')}
+            />
+            <DrawerItem
+              icon={Repeat}
+              label={t('actions.addFXConversion')}
+              onClick={() => go('/fx-conversions?action=add')}
+            />
+            <DrawerItem
+              icon={Upload}
+              label={t('nav.importData')}
+              onClick={() => {
+                close();
+                onShowImport();
+              }}
+            />
+          </DrawerSection>
+
+          <DrawerSection label={t('header.account')}>
+            <DrawerItem
+              icon={User}
+              label={t('header.profile')}
+              onClick={close}
+              disabled
+              badge={t('header.soon')}
+            />
+            <DrawerItem
+              icon={KeyRound}
+              label={t('header.changePassword')}
+              onClick={close}
+              disabled
+              badge={t('header.soon')}
+            />
+            <DrawerItem
+              icon={Settings}
+              label={t('header.appSettings')}
+              onClick={() => go('/settings')}
+            />
+            <DrawerItem
+              icon={LogOut}
+              label={t('auth.signOut')}
+              danger
+              onClick={() => {
+                close();
+                onLogout();
+              }}
+            />
+          </DrawerSection>
+        </div>
+      </SheetContent>
+    </Sheet>
+  );
 }
 
+// ── Header ──────────────────────────────────────────────────────────────────
+
 export function AppHeader({
-  currency,
   mobileMenuOpen,
   onMobileMenuOpenChange,
   onShowImport,
   onLogout,
 }: AppHeaderProps) {
   const { t } = useTranslation();
-  const navigate = useNavigate();
-
-  const closeMobileMenu = () => onMobileMenuOpenChange(false);
+  const drawerId = useId();
 
   return (
-    <header className="bg-white border-b border-gray-200 sticky top-0 z-50">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Top Header Bar */}
-        <div className="flex justify-between items-center h-16">
-          {/* Mobile Navigation Menu */}
-          <Sheet open={mobileMenuOpen} onOpenChange={onMobileMenuOpenChange}>
-            <SheetTrigger asChild className="md:hidden">
-              <Button variant="quiet" size="icon">
-                <Menu className="w-5 h-5" />
-              </Button>
-            </SheetTrigger>
-            <SheetContent side="left" className="w-72 p-0">
-              <div className="flex flex-col h-full">
-                <div className="p-6 border-b">
-                  <div className="flex items-center gap-2">
-                    <TrendingUp className="w-6 h-6 text-primary" />
-                    <h2 className="text-lg text-fg">
-                      {t('app.portfolioName')}
-                    </h2>
-                  </div>
-                  <p className="text-sm text-fg-muted mt-1">
-                    {t('common.currency')}: {currency}
-                  </p>
-                </div>
-
-                <div className="flex-1 py-4 px-3">
-                  <nav className="space-y-1">
-                    <MobileNavLink
-                      to="/"
-                      end
-                      icon={<LayoutDashboard className="w-5 h-5" />}
-                      label={t('nav.dashboard')}
-                      onNavigate={closeMobileMenu}
-                    />
-                    <MobileNavLink
-                      to="/positions"
-                      icon={<Briefcase className="w-5 h-5" />}
-                      label={t('nav.positions')}
-                      onNavigate={closeMobileMenu}
-                    />
-                    <MobileNavLink
-                      to="/transactions"
-                      icon={<ArrowLeftRight className="w-5 h-5" />}
-                      label={t('nav.transactions')}
-                      onNavigate={closeMobileMenu}
-                    />
-                    <MobileNavLink
-                      to="/cashflows"
-                      icon={<DollarSign className="w-5 h-5" />}
-                      label={t('nav.cashflows')}
-                      onNavigate={closeMobileMenu}
-                    />
-                    <MobileNavLink
-                      to="/fx-conversions"
-                      icon={<Repeat className="w-5 h-5" />}
-                      label={t('nav.fxConversions')}
-                      onNavigate={closeMobileMenu}
-                    />
-                    <MobileNavLink
-                      to="/settings"
-                      icon={<Settings className="w-5 h-5" />}
-                      label={t('nav.settings')}
-                      onNavigate={closeMobileMenu}
-                    />
-
-                    <div className="pt-3 mt-1 border-t">
-                      <button
-                        onClick={() => {
-                          onShowImport();
-                          closeMobileMenu();
-                        }}
-                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-fg hover:bg-surface-sunken transition-colors"
-                      >
-                        <Upload className="w-5 h-5" />
-                        <span>{t('nav.importData')}</span>
-                      </button>
-                    </div>
-                  </nav>
-                </div>
-
-                <div className="p-4 border-t space-y-3">
-                  <button
-                    onClick={() => {
-                      onLogout();
-                      closeMobileMenu();
-                    }}
-                    className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-fg hover:bg-surface-sunken transition-colors"
-                  >
-                    <LogOut className="w-5 h-5" />
-                    <span>{t('auth.signOut')}</span>
-                  </button>
-
-                  <div className="pt-2 border-t space-y-2">
-                    <div className="flex items-center justify-center gap-4 text-xs text-fg-muted">
-                      <a
-                        href="#"
-                        className="hover:text-primary transition-colors"
-                      >
-                        {t('nav.help')}
-                      </a>
-                      <span>•</span>
-                      <a
-                        href="#"
-                        className="hover:text-primary transition-colors"
-                      >
-                        {t('nav.privacy')}
-                      </a>
-                      <span>•</span>
-                      <a
-                        href="#"
-                        className="hover:text-primary transition-colors"
-                      >
-                        {t('nav.terms')}
-                      </a>
-                    </div>
-                    <div className="text-center text-xs text-fg-muted">
-                      {t('app.version')} • {t('app.copyright')}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </SheetContent>
-          </Sheet>
-
+    <header className="sticky top-0 z-40 bg-surface border-b border-border">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between h-14 md:h-16 gap-3">
+        {/* Mobile: brand + hamburger */}
+        <div className="flex md:hidden items-center justify-between w-full">
+          <Brand />
           <button
-            onClick={() => navigate('/')}
-            className="flex items-center gap-2 md:gap-3 hover:opacity-80 transition-opacity"
+            type="button"
+            aria-label={mobileMenuOpen ? t('header.closeMenu') : t('header.openMenu')}
+            aria-expanded={mobileMenuOpen}
+            aria-controls={drawerId}
+            onClick={() => onMobileMenuOpenChange(!mobileMenuOpen)}
+            className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-border text-fg hover:bg-surface-sunken transition-colors"
           >
-            <TrendingUp className="w-6 h-6 md:w-8 md:h-8 text-primary" />
-            <div>
-              <h1 className="text-primary text-lg md:text-2xl">
-                {t('app.portfolioName')}
-              </h1>
-            </div>
-            <Badge variant="outline" className="text-xs hidden sm:inline-flex">
-              {currency}
-            </Badge>
+            <Menu className="w-5 h-5" />
           </button>
-
-          {/* Desktop Actions */}
-          <div className="hidden md:flex items-center gap-2">
-            <ExpandableActionButton
-              icon={<Briefcase className="w-4 h-4 text-primary" />}
-              label={t('actions.addPosition')}
-              onClick={() => navigate('/positions?action=add')}
-            />
-            <ExpandableActionButton
-              icon={<ArrowLeftRight className="w-4 h-4 text-primary" />}
-              label={t('actions.addTransaction')}
-              onClick={() => navigate('/transactions?action=add')}
-            />
-            <ExpandableActionButton
-              icon={<DollarSign className="w-4 h-4 text-primary" />}
-              label={t('actions.addCashflow')}
-              onClick={() => navigate('/cashflows?action=add')}
-            />
-            <ExpandableActionButton
-              icon={<Repeat className="w-4 h-4 text-primary" />}
-              label={t('actions.addFXConversion')}
-              onClick={() => navigate('/fx-conversions?action=add')}
-            />
-
-            <div className="w-px h-6 bg-gray-300" />
-
-            <ExpandableActionButton
-              icon={<Upload className="w-4 h-4 text-primary" />}
-              label={t('nav.importData')}
-              onClick={onShowImport}
-            />
-
-            <div className="w-px h-6 bg-gray-300" />
-
-            <Button
-              variant="quiet"
-              onClick={onLogout}
-              size="sm"
-              className="text-fg-muted hover:text-fg"
-            >
-              <LogOut className="w-4 h-4 mr-2" />
-              {t('auth.signOut')}
-            </Button>
-          </div>
+          <MobileDrawer
+            id={drawerId}
+            open={mobileMenuOpen}
+            onOpenChange={onMobileMenuOpenChange}
+            onShowImport={onShowImport}
+            onLogout={onLogout}
+          />
         </div>
 
-        {/* Desktop Navigation */}
-        <nav className="hidden md:flex h-12 items-center gap-0">
-          <NavLink to="/" end className={navLinkClassName}>
-            <LayoutDashboard className="w-4 h-4 mr-2" />
-            {t('nav.dashboard')}
-          </NavLink>
-          <NavLink to="/positions" className={navLinkClassName}>
-            <Briefcase className="w-4 h-4 mr-2" />
-            {t('nav.positions')}
-          </NavLink>
-          <NavLink to="/transactions" className={navLinkClassName}>
-            <ArrowLeftRight className="w-4 h-4 mr-2" />
-            {t('nav.transactions')}
-          </NavLink>
-          <NavLink to="/cashflows" className={navLinkClassName}>
-            <DollarSign className="w-4 h-4 mr-2" />
-            {t('nav.cashflows')}
-          </NavLink>
-          <NavLink to="/fx-conversions" className={navLinkClassName}>
-            <Repeat className="w-4 h-4 mr-2" />
-            {t('nav.fxConversions')}
-          </NavLink>
-          <NavLink to="/settings" className={navLinkClassName}>
-            <Settings className="w-4 h-4 mr-2" />
-            {t('nav.settings')}
-          </NavLink>
-        </nav>
+        {/* Desktop */}
+        <div className="hidden md:flex items-center gap-6 min-w-0">
+          <Brand />
+          <DesktopTabs />
+        </div>
+        <div className="hidden md:flex items-center gap-2">
+          <NewMenu onShowImport={onShowImport} />
+          <MemberMenu onLogout={onLogout} />
+        </div>
       </div>
     </header>
   );
