@@ -22,6 +22,32 @@ import { TrendingUp } from 'lucide-react';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import { isGoogleConfigured } from '../utils/google';
 
+function googleSignInErrorMessage(
+  err: unknown,
+  t: (key: string, options?: Record<string, string>) => string,
+): string {
+  if (err instanceof ApiError && err.details && typeof err.details === 'object') {
+    const details = err.details as {
+      code?: string;
+      linkedGoogleEmail?: string;
+    };
+    if (details.code === 'GOOGLE_ALREADY_LINKED_DIFFERENT') {
+      return details.linkedGoogleEmail
+        ? t('auth.googleAlreadyLinkedDifferent', {
+            email: details.linkedGoogleEmail,
+          })
+        : t('auth.googleAlreadyLinkedDifferentNoEmail');
+    }
+  }
+  if (err instanceof ApiError && err.message) {
+    return err.message;
+  }
+  if (err instanceof Error && err.message) {
+    return err.message;
+  }
+  return t('auth.failedToSignIn');
+}
+
 interface LoginPageProps {
   onLogin: (accessToken: string) => void;
 }
@@ -125,13 +151,7 @@ export function LoginPage({ onLogin }: LoginPageProps) {
       onLogin(data.accessToken);
     } catch (err) {
       console.error('Google sign in error:', err);
-      const message =
-        err instanceof ApiError && err.message
-          ? err.message
-          : err instanceof Error && err.message
-            ? err.message
-            : t('auth.failedToSignIn');
-      setError(message);
+      setError(googleSignInErrorMessage(err, t));
     } finally {
       setIsLoading(false);
     }

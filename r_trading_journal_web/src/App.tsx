@@ -219,7 +219,11 @@ const EMPTY_METRICS: PortfolioMetrics = {
   totalPnl: ZERO,
   xirr: ZERO,
   projectedAnnualReturn: ZERO,
+  ytdReturn: ZERO,
+  ytdPnl: ZERO,
+  pnlSinceInceptionReturn: ZERO,
   marketExposure: ZERO,
+  exposurePercent: ZERO,
   cashBalance: ZERO,
 };
 

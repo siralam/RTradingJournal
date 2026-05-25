@@ -46,6 +46,9 @@ export function useAuth() {
   };
 
   const handleLogin = (token: string) => {
+    // Drop the previous user's cached queries so a switch-account login
+    // does not briefly render stale metrics/positions from account A.
+    queryClient.clear();
     rotateToken(token);
   };
 
