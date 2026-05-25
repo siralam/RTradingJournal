@@ -289,6 +289,7 @@ describe('GoogleAuthService', () => {
       await expect(service.signInOrSignUp('tok')).rejects.toMatchObject({
         response: {
           code: 'GOOGLE_ALREADY_LINKED_DIFFERENT',
+          accountEmail: 'abc@b.c',
           linkedGoogleEmail: 'def@b.c',
         },
       });

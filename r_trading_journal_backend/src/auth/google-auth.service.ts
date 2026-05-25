@@ -171,7 +171,7 @@ export class GoogleAuthService {
           'An account with this email already exists. Sign in with your password first, then link Google from settings.',
         );
       }
-      await this.assertNoExistingGoogleLink(existingUser.id);
+      await this.assertNoExistingGoogleLink(existingUser.id, existingUser.email);
       try {
         await this.prisma.userIdentity.create({
           data: {
@@ -188,7 +188,10 @@ export class GoogleAuthService {
           err instanceof Prisma.PrismaClientKnownRequestError &&
           err.code === 'P2002'
         ) {
-          await this.assertNoExistingGoogleLink(existingUser.id);
+          await this.assertNoExistingGoogleLink(
+            existingUser.id,
+            existingUser.email,
+          );
         }
         throw err;
       }
@@ -261,7 +264,10 @@ export class GoogleAuthService {
    * tries "Sign in with Google" using abc@gmail.com — they likely own both
    * accounts and just picked the wrong one.
    */
-  private async assertNoExistingGoogleLink(userId: string): Promise<void> {
+  private async assertNoExistingGoogleLink(
+    userId: string,
+    accountEmail: string,
+  ): Promise<void> {
     const linked = await this.prisma.userIdentity.findUnique({
       where: {
         userId_provider: {
@@ -277,9 +283,10 @@ export class GoogleAuthService {
     throw new ConflictException({
       statusCode: 409,
       message: linkedEmail
-        ? `This account already has a Google account connected (${linkedEmail}). Sign in with that Google account, use your email and password, or change the connection in Settings → Connections.`
-        : 'This account already has a Google account connected. Sign in with that Google account, use your email and password, or change the connection in Settings → Connections.',
+        ? `${accountEmail} is already linked to another Google account (${linkedEmail}). Sign in with that Google account, use your email and password, or change the link in Settings → Connections.`
+        : `${accountEmail} is already linked to another Google account. Sign in with that Google account, use your email and password, or change the link in Settings → Connections.`,
       code: 'GOOGLE_ALREADY_LINKED_DIFFERENT',
+      accountEmail,
       linkedGoogleEmail: linkedEmail ?? undefined,
       error: 'Conflict',
     });
