@@ -132,7 +132,7 @@ r_trading_journal/          ← you are here (parent workspace)
 
 ### Key Environment Variables
 
-`VITE_API_BASE` (default `http://localhost:3001`)
+`VITE_API_BASE` (default `http://localhost:3001`), `VITE_GOOGLE_CLIENT_ID` (Google OAuth Web client ID; must match the backend's `GOOGLE_CLIENT_ID`. When unset the Google sign-in button on `LoginPage` and the "set initial password" branch of Settings → Password are hidden — email/password flows still work)
 
 ---
 
@@ -169,3 +169,4 @@ r_trading_journal/          ← you are here (parent workspace)
 - Communicate in a non-native-English-speaker-friendly style: prefer clear, accurate wording over compact phrasing; avoid rare vocabulary, idioms, and overly dense sentences.
 - All frontend changes should be applied to responsive mobile design as well.
 - All copy/wording updates should be applied to all available languages (`en`, `zh-TW`).
+- **Local DB is not auto-migrated.** Production runs `prisma migrate deploy` on api-container start (see `DEPLOY.md`), but local dev does not. After pulling backend changes that include a new migration — or whenever the user reports the web UI is stuck loading data right after a `git pull` — run `cd r_trading_journal_backend && npx prisma migrate deploy` before debugging further. Prisma `P2021` (table missing) and `P2022` (column missing) errors in the backend logs are the smoking gun.

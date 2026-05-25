@@ -18,6 +18,7 @@ Read `settings.jsx` first when resuming — it is the canonical spec for section
 6. **Connections panel keeps the "More providers — Coming soon" placeholder row** so the empty state is informative.
 7. **Profile-picture upload is OUT OF SCOPE.** Avatar in Profile panel renders a static initial-based circle. No upload/remove buttons.
 8. **Phases 1 and 2 of the original proposal are merged.** Shipping the new shell with stub panels would temporarily break the working currency / R-unit / performance / language settings. Phase 1 cuts over all four together. New panels (profile/password/connections) are stubbed until their phase.
+9. **Google web sign-in lands in Phase 3, not in a separate phase.** Originally TODO'd; expanded into Phase 3 when the Password panel's no-password branch made the dependency explicit. Layers shipped: `src/utils/google.ts` (singleton GIS script loader), `src/components/GoogleSignInButton.tsx` (reusable button), `src/auth-context.tsx` (extracted to break a circular import; adds `rotateToken` so token storage stays consistent across localStorage + api module + React state), `googleSignIn` / `googleLink` / `googleUnlink` API + hooks. `VITE_GOOGLE_CLIENT_ID` documented in `CLAUDE.md`.
 
 ## Phase plan
 
@@ -25,7 +26,7 @@ Read `settings.jsx` first when resuming — it is the canonical spec for section
 |-------|-------|--------|
 | 1 | Shell + side-nav + mobile section-picker + unsaved-guard + ported Currency/R-unit/Performance/Language panels + per-panel SaveBar pattern. New panels (Profile/Password/Connections) rendered as "Coming soon" stubs that link to their target phase. Old `SettingsPage.tsx` deleted. | DONE (awaiting review) |
 | 2 | Profile panel — `displayName` (PATCH `/user-settings`), email read-only. | DONE |
-| 3 | Password panel — change password (handles both has-password and Google-only initial-set with fresh GIS ID token), sign-out-other-sessions card. Reads `hasPassword` from `GET /auth/profile`. | TODO |
+| 3 | Password panel — change password (handles both has-password and Google-only initial-set with fresh GIS ID token), sign-out-other-sessions card. Reads `hasPassword` from `GET /auth/profile`. Also lands the first real Google web sign-in (LoginPage + reusable `GoogleSignInButton` + `auth-context.tsx` + `rotateToken` lifecycle). | DONE (awaiting review) |
 | 4 | Connections panel — Google link/unlink, "More providers — Coming soon" placeholder, refuses-to-strand-user logic. Reads `linkedProviders` from `GET /auth/profile`. | TODO |
 | 5 | `MemberMenu` rewiring — enable Profile (→ `/settings/profile`) and Change password (→ `/settings/password`), remove "soon" badges. Update CLAUDE.md if any new convention emerged. | TODO |
 
