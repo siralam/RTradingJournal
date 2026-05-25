@@ -382,3 +382,62 @@ delete the old entry — mark it `Superseded by ADR-N` and add the new ADR.
   is now reproducible regardless of host state.
 - **Rejected:** Relying on developer hygiene to clean `tsbuildinfo`
   (failed in practice).
+
+## ADR-18 — `UserIdentity` is hard-deleted on unlink (intentional exception to the soft-delete convention)
+
+- **Status:** Accepted (2026-05-25, Google sign-in feature).
+- **Context:** `CLAUDE.md` §12 mandates soft-delete for every
+  user-owned entity. `UserIdentity` rows (which bind a User to an
+  external identity provider such as Google) are hard-deleted via
+  `prisma.userIdentity.deleteMany` in
+  `GoogleAuthService.unlinkFromUser`. Without this ADR a future reader
+  would correctly notice the divergence and either "fix" it by adding
+  `deletedAt` (adding speculative complexity) or quietly start
+  hard-deleting other entities (silently eroding the convention).
+- **Decision:** `UserIdentity` is treated as a credential binding, not
+  user content. Hard-delete is the correct semantic — the same way a
+  session record would be — because (a) nothing in the schema
+  references `UserIdentity` rows historically (unlike Position →
+  Transaction where soft-delete preserves resolvability), and (b) the
+  recovery path for an accidental unlink is re-linking via
+  `POST /auth/google/link`, not "restore the deleted row".
+- **Consequences:** No `deletedAt` column on `UserIdentity`; reads do
+  not need a `deletedAt: null` filter. Re-link creates a fresh row.
+  An unlink leaves no audit trace in the DB; if audit history of
+  provider links ever becomes a product requirement, revisit by adding
+  `deletedAt` + history-aware reads rather than re-using this row.
+- **Rejected:** (a) Adding `deletedAt` to `UserIdentity` for convention
+  uniformity — speculative complexity that today serves no user, no
+  query, and no recovery path. (b) Silent hard-delete without an ADR —
+  the convention divergence has to be discoverable.
+
+## ADR-19 — `POST /auth/login` deliberately leaks "this account uses Google sign-in"
+
+- **Status:** Accepted (2026-05-25, Google sign-in feature).
+- **Context:** When the matched user has `password IS NULL` (i.e. they
+  signed up via Google and have not set a local password),
+  `POST /auth/login` returns 401 with a structured body
+  `{ code: 'USE_GOOGLE_LOGIN' }` so the web client can show "Sign in
+  with Google" instead of a misleading "wrong password" message. This
+  discloses two facts to a probing attacker: (1) the email is
+  registered, and (2) the account is federated-only. The asymmetry
+  matters because `POST /auth/forgot-password` was *specifically* built
+  to avoid enumeration (always returns 204).
+- **Decision:** Accept the leak. The UX requirement ("redirect Google
+  users to the right flow") is concrete and user-visible; the
+  enumeration risk is abstract and low-impact for this app's threat
+  model (personal trading-journal data, not money movement). Mitigation
+  is the existing throttle (10/min and 30/15min per IP on
+  `/auth/login`).
+- **Consequences:** Login is asymmetric with forgot-password by
+  design. Future endpoints touching the same surface (e.g. an SSO
+  discovery probe) should follow the same explicit decision —
+  document, don't drift. If the app ever holds higher-value data or
+  observes credential-stuffing in logs, revisit and consider
+  device-bound hint cookies (see "Rejected" below).
+- **Rejected:** (a) Returning generic 401 and surfacing the hint only
+  after a successful Google sign-in attempt — user gets stuck on the
+  login page with no path forward, much worse UX. (b) Device-bound
+  cookie that shows the hint only on browsers that have previously
+  succeeded with Google — medium implementation cost, breaks for users
+  on a new device, deferred until the threat model justifies it.
