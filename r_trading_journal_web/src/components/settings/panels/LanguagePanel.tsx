@@ -13,6 +13,7 @@ import { PanelCard, PanelLayout } from '../PanelLayout';
 import { Field } from '../Field';
 import { SettingsShimmer } from '../../LoadingShimmers';
 import { applyLanguagePreference } from '../../../utils/language';
+import i18n from '../../../i18n';
 
 const SYSTEM = 'system';
 
@@ -48,9 +49,16 @@ function LanguagePanelInner({ serverLang }: { serverLang: string }) {
           // The bundle-load can reject (network failure). Surface it as an
           // error toast so the user knows the save itself succeeded but the
           // UI didn't switch language yet — falling silent would be worse.
+          //
+          // Strings post-changeLanguage are looked up via `i18n.t` directly
+          // (not the panel-closure `t` from useTranslation). react-i18next's
+          // `t` can stay bound to the pre-change language until the next
+          // render flushes, which would otherwise land the toast body in the
+          // old language even though the title (computed by DialogProvider
+          // moments later) is already in the new one.
           applyLanguagePreference(nextLanguage)
-            .then(() => dialog.success(t('settings.settingsSavedSuccess')))
-            .catch(() => dialog.error(t('settings.settingsSaveFailed')));
+            .then(() => dialog.success(i18n.t('settings.settingsSavedSuccess')))
+            .catch(() => dialog.error(i18n.t('settings.settingsSaveFailed')));
         },
         onError: () => {
           void dialog.error(t('settings.settingsSaveFailed'));
