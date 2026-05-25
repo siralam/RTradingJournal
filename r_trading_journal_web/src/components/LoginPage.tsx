@@ -26,7 +26,11 @@ function googleSignInErrorMessage(
   err: unknown,
   t: (key: string, options?: Record<string, string>) => string,
 ): string {
-  if (err instanceof ApiError && err.details && typeof err.details === 'object') {
+  if (
+    err instanceof ApiError &&
+    err.details &&
+    typeof err.details === 'object'
+  ) {
     const details = err.details as {
       code?: string;
       accountEmail?: string;

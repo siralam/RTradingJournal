@@ -7,6 +7,7 @@ import {
   PopoverTrigger,
 } from './ds-primitives/popover';
 import { Sheet, SheetContent, SheetTitle } from './ds-primitives/sheet';
+import { useAuthProfile, useUserSettings } from '../hooks';
 import {
   LayoutDashboard,
   Briefcase,
@@ -19,6 +20,7 @@ import {
   User,
   KeyRound,
   Settings,
+  Globe,
   LogOut,
   Menu,
   X,
@@ -218,33 +220,50 @@ function MemberMenu({ onLogout }: MemberMenuProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
+  // useUserSettings is already populated by AuthenticatedLayout; useAuthProfile
+  // is fetched on first settings-panel visit, so the first menu open from a
+  // fresh session may trigger a request — the identity block hides until then.
+  const settingsQuery = useUserSettings();
+  const profileQuery = useAuthProfile();
 
   const close = () => setOpen(false);
+  const go = (to: string) => {
+    close();
+    navigate(to);
+  };
 
-  const items = [
-    {
-      id: 'profile',
-      label: t('header.profile'),
-      icon: User,
-      onClick: close,
-      disabled: true,
-    },
+  // Shortcuts surface the high-frequency settings panels directly. "Other
+  // settings" deep-links to /settings (which redirects to whichever panel is
+  // first in the sections registry) for everything else.
+  const items: Array<{
+    id: string;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    onClick: () => void;
+  }> = [
     {
       id: 'pw',
       label: t('header.changePassword'),
       icon: KeyRound,
-      onClick: close,
-      disabled: true,
+      onClick: () => go('/settings/password'),
+    },
+    {
+      id: 'currency',
+      label: t('settings.navCurrency'),
+      icon: DollarSign,
+      onClick: () => go('/settings/currency'),
+    },
+    {
+      id: 'language',
+      label: t('settings.navLanguage'),
+      icon: Globe,
+      onClick: () => go('/settings/language'),
     },
     {
       id: 'settings',
-      label: t('header.appSettings'),
+      label: t('header.otherSettings'),
       icon: Settings,
-      onClick: () => {
-        close();
-        navigate('/settings');
-      },
-      disabled: false,
+      onClick: () => go('/settings'),
     },
     ...(IS_DEV
       ? [
@@ -252,15 +271,14 @@ function MemberMenu({ onLogout }: MemberMenuProps) {
             id: 'developer-tools',
             label: t('header.developerTools'),
             icon: Code,
-            onClick: () => {
-              close();
-              navigate('/developer-tools');
-            },
-            disabled: false,
+            onClick: () => go('/developer-tools'),
           },
         ]
       : []),
   ];
+
+  const displayName = settingsQuery.data?.displayName;
+  const email = profileQuery.data?.email;
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -275,15 +293,24 @@ function MemberMenu({ onLogout }: MemberMenuProps) {
           <User className="w-[18px] h-[18px]" />
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" sideOffset={6} className="w-60 p-1">
+      <PopoverContent align="end" sideOffset={6} className="w-64 p-1">
         <div className="px-2.5 py-2 flex items-center gap-2.5">
           <div className="w-9 h-9 rounded-full border border-border flex items-center justify-center text-fg-muted shrink-0">
             <User className="w-[18px] h-[18px]" />
           </div>
-          <div className="min-w-0">
-            <div className="text-sm font-medium text-fg truncate">
-              {t('header.account')}
-            </div>
+          <div className="min-w-0 flex-1">
+            {displayName ? (
+              <div className="text-sm font-medium text-fg truncate">
+                {displayName}
+              </div>
+            ) : (
+              <div className="h-4 w-24 rounded bg-surface-sunken animate-pulse" />
+            )}
+            {email ? (
+              <div className="text-xs text-fg-muted truncate">{email}</div>
+            ) : (
+              <div className="mt-1 h-3 w-32 rounded bg-surface-sunken animate-pulse" />
+            )}
           </div>
         </div>
         <div className="h-px bg-border my-1" />
@@ -292,17 +319,10 @@ function MemberMenu({ onLogout }: MemberMenuProps) {
             key={it.id}
             type="button"
             onClick={it.onClick}
-            disabled={it.disabled}
-            aria-disabled={it.disabled || undefined}
-            className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-sm text-fg hover:bg-surface-sunken transition-colors disabled:opacity-50 disabled:hover:bg-transparent disabled:cursor-not-allowed"
+            className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-sm text-fg hover:bg-surface-sunken transition-colors"
           >
             <it.icon className="w-4 h-4 text-fg-muted" />
             <span className="flex-1 text-left">{it.label}</span>
-            {it.disabled && (
-              <span className="text-[10px] font-medium uppercase tracking-wider text-fg-muted">
-                {t('header.soon')}
-              </span>
-            )}
           </button>
         ))}
         <div className="h-px bg-border my-1" />
@@ -357,14 +377,10 @@ const DRAWER_ITEM_BASE =
 function drawerItemClass({
   active,
   danger,
-  disabled,
 }: {
   active?: boolean;
   danger?: boolean;
-  disabled?: boolean;
 }) {
-  if (disabled)
-    return `${DRAWER_ITEM_BASE} text-fg opacity-50 cursor-not-allowed`;
   if (danger)
     return `${DRAWER_ITEM_BASE} text-destructive hover:bg-destructive-soft`;
   if (active)
@@ -378,32 +394,21 @@ function DrawerItem({
   onClick,
   active,
   danger,
-  disabled,
-  badge,
 }: {
   icon: React.ComponentType<{ className?: string }>;
   label: string;
   onClick: () => void;
   active?: boolean;
   danger?: boolean;
-  disabled?: boolean;
-  badge?: string;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      disabled={disabled}
-      aria-disabled={disabled || undefined}
-      className={drawerItemClass({ active, danger, disabled })}
+      className={drawerItemClass({ active, danger })}
     >
       <Icon className="w-[17px] h-[17px] shrink-0" />
       <span className="flex-1 text-left">{label}</span>
-      {badge && (
-        <span className="text-[10px] font-medium uppercase tracking-wider text-fg-muted">
-          {badge}
-        </span>
-      )}
     </button>
   );
 }
@@ -528,22 +533,23 @@ function MobileDrawer({
 
           <DrawerSection label={t('header.account')}>
             <DrawerItem
-              icon={User}
-              label={t('header.profile')}
-              onClick={close}
-              disabled
-              badge={t('header.soon')}
-            />
-            <DrawerItem
               icon={KeyRound}
               label={t('header.changePassword')}
-              onClick={close}
-              disabled
-              badge={t('header.soon')}
+              onClick={() => go('/settings/password')}
+            />
+            <DrawerItem
+              icon={DollarSign}
+              label={t('settings.navCurrency')}
+              onClick={() => go('/settings/currency')}
+            />
+            <DrawerItem
+              icon={Globe}
+              label={t('settings.navLanguage')}
+              onClick={() => go('/settings/language')}
             />
             <DrawerItem
               icon={Settings}
-              label={t('header.appSettings')}
+              label={t('header.otherSettings')}
               onClick={() => go('/settings')}
             />
             {IS_DEV && (

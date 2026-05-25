@@ -108,16 +108,14 @@
   "header": {
     "account": "Account",
     "accountMenu": "Account menu",
-    "profile": "Profile",
     "changePassword": "Change password",
-    "appSettings": "App settings",
+    "otherSettings": "Other settings",
     "developerTools": "Developer tools",
     "moreActions": "More actions",
     "openMenu": "Open menu",
     "closeMenu": "Close menu",
     "navigate": "Navigate",
-    "addMore": "Add more",
-    "soon": "Soon"
+    "addMore": "Add more"
   },
   "actions": {
     "addPosition": "Add position",
