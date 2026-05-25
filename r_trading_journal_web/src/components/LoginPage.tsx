@@ -29,14 +29,17 @@ function googleSignInErrorMessage(
   if (err instanceof ApiError && err.details && typeof err.details === 'object') {
     const details = err.details as {
       code?: string;
+      accountEmail?: string;
       linkedGoogleEmail?: string;
     };
     if (details.code === 'GOOGLE_ALREADY_LINKED_DIFFERENT') {
+      const accountEmail = details.accountEmail ?? '';
       return details.linkedGoogleEmail
         ? t('auth.googleAlreadyLinkedDifferent', {
-            email: details.linkedGoogleEmail,
+            accountEmail,
+            linkedGoogleEmail: details.linkedGoogleEmail,
           })
-        : t('auth.googleAlreadyLinkedDifferentNoEmail');
+        : t('auth.googleAlreadyLinkedDifferentNoEmail', { accountEmail });
     }
   }
   if (err instanceof ApiError && err.message) {

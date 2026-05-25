@@ -89,8 +89,8 @@
     "accountCreatedSuccess": "🎉 帳號建立成功！請使用您的帳號密碼登入。",
     "googleSignInNotAvailable": "Google 登入功能尚未開放，請使用電子郵件／密碼進行登入。",
     "googleSignInNotConfigured": "此版本未設定 Google 登入（缺少 VITE_GOOGLE_CLIENT_ID）。",
-    "googleAlreadyLinkedDifferent": "此帳戶已連結另一個 Google 帳戶（{{email}}）。請改用該 Google 帳戶登入、使用電子郵件與密碼登入，或前往「設定 → 連結帳戶」變更連結。",
-    "googleAlreadyLinkedDifferentNoEmail": "此帳戶已連結另一個 Google 帳戶。請改用該 Google 帳戶登入、使用電子郵件與密碼登入，或前往「設定 → 連結帳戶」變更連結。"
+    "googleAlreadyLinkedDifferent": "{{accountEmail}} 已連結至另一個 Google 帳戶（{{linkedGoogleEmail}}）。請改用該 Google 帳戶登入、使用此電子郵件與密碼登入，或前往「設定 → 連結帳戶」變更連結。",
+    "googleAlreadyLinkedDifferentNoEmail": "{{accountEmail}} 已連結至另一個 Google 帳戶。請改用該 Google 帳戶登入、使用此電子郵件與密碼登入，或前往「設定 → 連結帳戶」變更連結。"
   },
   "nav": {
     "dashboard": "儀表板",

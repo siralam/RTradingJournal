@@ -89,8 +89,8 @@
     "accountCreatedSuccess": "🎉 Account created successfully! Please sign in with your credentials.",
     "googleSignInNotAvailable": "Google sign-in is not yet available. Please use email/password authentication.",
     "googleSignInNotConfigured": "Google sign-in is not configured in this build (VITE_GOOGLE_CLIENT_ID is missing).",
-    "googleAlreadyLinkedDifferent": "This account already has a different Google account connected ({{email}}). Sign in with that Google account, use your email and password, or open Settings → Connections to switch it.",
-    "googleAlreadyLinkedDifferentNoEmail": "This account already has a different Google account connected. Sign in with that Google account, use your email and password, or open Settings → Connections to switch it."
+    "googleAlreadyLinkedDifferent": "{{accountEmail}} is already linked to another Google account ({{linkedGoogleEmail}}). Sign in with that Google account, use your email and password, or open Settings → Connections to change the link.",
+    "googleAlreadyLinkedDifferentNoEmail": "{{accountEmail}} is already linked to another Google account. Sign in with that Google account, use your email and password, or open Settings → Connections to change the link."
   },
   "nav": {
     "dashboard": "Dashboard",
