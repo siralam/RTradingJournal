@@ -39,6 +39,7 @@ export {
 } from './useFXConversions';
 export { useTags, useCreateTag, useUpdateTag, useDeleteTag } from './useTags';
 export { useUserSettings, useUpdateUserSettings } from './useUserSettings';
+export { useAuthProfile } from './useAuthProfile';
 export {
   useRecurringCashflows,
   useAddRecurringCashflow,

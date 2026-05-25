@@ -44,6 +44,9 @@ export const queryKeys = {
   userSettings: {
     all: ['userSettings'] as const,
   },
+  auth: {
+    profile: ['auth', 'profile'] as const,
+  },
   recurringCashflows: {
     all: ['recurringCashflows'] as const,
   },

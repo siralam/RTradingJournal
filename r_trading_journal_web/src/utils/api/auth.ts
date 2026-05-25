@@ -1,3 +1,4 @@
+import type { AuthProfile } from '../../types';
 import { apiClient } from './client';
 
 interface LoginResponse {
@@ -8,6 +9,10 @@ interface SignupResponse {
   id: string;
   email: string;
   name: string;
+}
+
+export function getAuthProfile(): Promise<AuthProfile> {
+  return apiClient<AuthProfile>('/auth/profile');
 }
 
 export function signup(

@@ -217,8 +217,12 @@ export const serializeRecurringFXConversionInput = (
 };
 
 export const serializeUserSettingsInput = (
-  s: Partial<Omit<UserSettings, 'rPercentage'>> & {
+  // `displayName: null` resets the user's custom name back to the email-prefix
+  // fallback; the response type stays `string` because GET always returns a
+  // resolved value.
+  s: Partial<Omit<UserSettings, 'rPercentage' | 'displayName'>> & {
     rPercentage?: DecimalInput;
+    displayName?: string | null;
   },
 ): Record<string, unknown> => {
   const body: Record<string, unknown> = { ...s };

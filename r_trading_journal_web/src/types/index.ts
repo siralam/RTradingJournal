@@ -96,6 +96,28 @@ export interface UserSettings {
   includeFXInPerformance?: boolean;
   subscriptionTier?: 'FREE' | 'PREMIUM';
   preferredLanguage?: string | null;
+  /**
+   * Resolved display name shown across the UI. Backend falls back to the
+   * portion of the email before "@" when the user has not set one; we cannot
+   * distinguish a custom value from a fallback at this layer.
+   */
+  displayName: string;
+}
+
+export interface LinkedProvider {
+  provider: string;
+  email: string | null;
+  linkedAt: string;
+}
+
+export interface AuthProfile {
+  id: string;
+  email: string;
+  name: string;
+  createdAt: string;
+  updatedAt: string;
+  hasPassword: boolean;
+  linkedProviders: LinkedProvider[];
 }
 
 // Position database record (stored in backend). Returned by POST/PUT /positions
