@@ -27,7 +27,7 @@ Read `settings.jsx` first when resuming — it is the canonical spec for section
 | 1 | Shell + side-nav + mobile section-picker + unsaved-guard + ported Currency/R-unit/Performance/Language panels + per-panel SaveBar pattern. New panels (Profile/Password/Connections) rendered as "Coming soon" stubs that link to their target phase. Old `SettingsPage.tsx` deleted. | DONE (awaiting review) |
 | 2 | Profile panel — `displayName` (PATCH `/user-settings`), email read-only. | DONE |
 | 3 | Password panel — change password (handles both has-password and Google-only initial-set with fresh GIS ID token), sign-out-other-sessions card. Reads `hasPassword` from `GET /auth/profile`. Also lands the first real Google web sign-in (LoginPage + reusable `GoogleSignInButton` + `auth-context.tsx` + `rotateToken` lifecycle). | DONE (awaiting review) |
-| 4 | Connections panel — Google link/unlink, "More providers — Coming soon" placeholder, refuses-to-strand-user logic. Reads `linkedProviders` from `GET /auth/profile`. | TODO |
+| 4 | Connections panel — Google link/unlink, "More providers — Coming soon" placeholder, refuses-to-strand-user logic. Reads `linkedProviders` from `GET /auth/profile`. | DONE (awaiting review) |
 | 5 | `MemberMenu` rewiring — enable Profile (→ `/settings/profile`) and Change password (→ `/settings/password`), remove "soon" badges. Update CLAUDE.md if any new convention emerged. | TODO |
 
 Each phase = one review cycle, one commit per submodule + parent pointer bump, then move to the next.
