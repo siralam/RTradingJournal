@@ -15,8 +15,7 @@ const badgeVariants = cva(
           'border-transparent bg-surface-sunken text-fg [a&]:hover:bg-surface-sunken/70',
         destructive:
           'border-transparent bg-destructive text-destructive-fg [a&]:hover:bg-destructive/90 focus-visible:ring-destructive/20',
-        outline:
-          'text-fg [a&]:hover:bg-surface-sunken hover:text-fg',
+        outline: 'text-fg [a&]:hover:bg-surface-sunken hover:text-fg',
       },
     },
     defaultVariants: {

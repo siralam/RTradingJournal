@@ -70,8 +70,9 @@ export function TagChip(props: TagChipProps) {
   };
   // Solid variant intentionally hides the dot per design spec.
   const leadingNode = isSolid
-    ? leading ?? null
-    : leading ?? (showDot ? <span className="ds-tag-dot" aria-hidden /> : null);
+    ? (leading ?? null)
+    : (leading ??
+      (showDot ? <span className="ds-tag-dot" aria-hidden /> : null));
 
   if (onClick) {
     return (

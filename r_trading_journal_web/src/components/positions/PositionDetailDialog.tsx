@@ -35,7 +35,12 @@ import {
   TransactionFormDialog,
   type PositionForTxnForm,
 } from '../transactions/TransactionFormDialog';
-import { Dialog, DialogClose, DialogContent, DialogTitle } from '../ds-primitives/dialog';
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogTitle,
+} from '../ds-primitives/dialog';
 import { DateTimePicker } from '../ds-primitives/date-time-picker';
 import { DecimalInput } from '../ds-primitives/decimal-input';
 import { Button } from '../ds-primitives/button';
@@ -144,7 +149,10 @@ function StatVal({ value, className }: { value: string; className?: string }) {
 function StatSub({ value, className }: { value: string; className?: string }) {
   return (
     <div
-      className={cn('text-[10.5px] tabular-nums mt-0.5', className ?? 'fg-muted')}
+      className={cn(
+        'text-[10.5px] tabular-nums mt-0.5',
+        className ?? 'fg-muted',
+      )}
     >
       {value}
     </div>
@@ -661,7 +669,9 @@ export function PositionDetailDialog({
       {/* Position Summary */}
       <section>
         <div className="flex items-center justify-between mb-3">
-          <div className={'ds-section-label'}>{t('positions.positionSummary')}</div>
+          <div className={'ds-section-label'}>
+            {t('positions.positionSummary')}
+          </div>
           <div className="text-[10.5px] fg-muted inline-flex items-center gap-1.5">
             {isPositionOpen && (
               <>
@@ -859,7 +869,9 @@ export function PositionDetailDialog({
 
       {/* Risk */}
       <section>
-        <div className={cn('ds-section-label', 'mb-3')}>{t('positions.risk')}</div>
+        <div className={cn('ds-section-label', 'mb-3')}>
+          {t('positions.risk')}
+        </div>
         <div className="grid grid-cols-2 gap-2">
           <StatCard label={t('positions.initialStopLoss')} editable>
             <DecimalInput
@@ -887,9 +899,7 @@ export function PositionDetailDialog({
                 }
               />
               {livePositionSizeInR !== null && (
-                <span className="text-[11px] fg-muted font-medium">
-                  R
-                </span>
+                <span className="text-[11px] fg-muted font-medium">R</span>
               )}
             </div>
           </StatCard>
@@ -903,9 +913,7 @@ export function PositionDetailDialog({
                 }
               />
               {isPositionOpen && liveCurrentRiskInR !== null && (
-                <span className="text-[11px] fg-muted font-medium">
-                  R
-                </span>
+                <span className="text-[11px] fg-muted font-medium">R</span>
               )}
             </div>
           </StatCard>

@@ -384,7 +384,9 @@ export function TransactionFormDialog({
                     <span className="fg-destructive">*</span>
                   </Label>
                   {selectedCurrency && (
-                    <span className="t-caption fg-muted">{selectedCurrency}</span>
+                    <span className="t-caption fg-muted">
+                      {selectedCurrency}
+                    </span>
                   )}
                 </div>
                 <DecimalInput
@@ -404,9 +406,7 @@ export function TransactionFormDialog({
                   {t('common.amount')} <span className="fg-destructive">*</span>
                 </Label>
                 {selectedCurrency && (
-                  <span className="t-caption fg-muted">
-                    {selectedCurrency}
-                  </span>
+                  <span className="t-caption fg-muted">{selectedCurrency}</span>
                 )}
               </div>
               <DecimalInput
@@ -425,9 +425,7 @@ export function TransactionFormDialog({
                   {t('common.amount')} <span className="fg-destructive">*</span>
                 </Label>
                 {selectedCurrency && (
-                  <span className="t-caption fg-muted">
-                    {selectedCurrency}
-                  </span>
+                  <span className="t-caption fg-muted">{selectedCurrency}</span>
                 )}
               </div>
               <DecimalInput
@@ -469,9 +467,7 @@ export function TransactionFormDialog({
             <div className="flex items-center justify-between">
               <Label htmlFor="fees">{t('transactions.fees')}</Label>
               {selectedCurrency && (
-                <span className="t-caption fg-muted">
-                  {selectedCurrency}
-                </span>
+                <span className="t-caption fg-muted">{selectedCurrency}</span>
               )}
             </div>
             <DecimalInput

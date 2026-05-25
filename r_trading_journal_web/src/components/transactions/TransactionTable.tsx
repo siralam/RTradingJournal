@@ -75,7 +75,9 @@ export function TransactionTable({
           const position = positions.find((p) => p.ticker === txn.ticker);
           const hasTags = txn.tags && txn.tags.length > 0;
           const isSelected = selectedIds.has(txn.id);
-          const rowBg = isSelected ? 'bg-blue-50' : 'group-hover:bg-surface-sunken/50';
+          const rowBg = isSelected
+            ? 'bg-blue-50'
+            : 'group-hover:bg-surface-sunken/50';
 
           return (
             <TableBody key={txn.id} className="group border-b [&_tr]:border-0">

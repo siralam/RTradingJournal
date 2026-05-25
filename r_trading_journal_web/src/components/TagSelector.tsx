@@ -210,171 +210,168 @@ export function TagSelector({
           if (dialogActiveRef.current) e.preventDefault();
         }}
       >
-          {/* Search */}
-          <div className="relative mb-2">
-            <Search
-              className="absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none fg-muted"
-              size={13}
-              aria-hidden
-            />
-            <Input
-              ref={searchRef}
-              className="ds-input--sm ds-input--leading"
-              placeholder={t('tags.searchOrCreate')}
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              onKeyDown={handleSearchKeyDown}
-            />
-          </div>
+        {/* Search */}
+        <div className="relative mb-2">
+          <Search
+            className="absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none fg-muted"
+            size={13}
+            aria-hidden
+          />
+          <Input
+            ref={searchRef}
+            className="ds-input--sm ds-input--leading"
+            placeholder={t('tags.searchOrCreate')}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={handleSearchKeyDown}
+          />
+        </div>
 
-          {/* Grid */}
-          <div className="flex flex-wrap gap-1.5 max-h-52 overflow-y-auto py-1 px-0.5">
-            {filteredOptions.length === 0 ? (
-              <div className="w-full text-center py-3 t-body-sm fg-muted">
-                {t('tags.noMatches')}
-              </div>
-            ) : (
-              filteredOptions.map((tag) => {
-                const selected = value.includes(tag.id);
-                return (
-                  <div
-                    key={tag.id}
-                    className="relative group flex items-center"
-                  >
-                    <TagChip
-                      label={tag.name}
-                      color={tag.color}
-                      variant={selected ? 'solid' : 'soft'}
-                      leading={
-                        selected ? (
-                          <Check
-                            className="w-2.5 h-2.5 flex-shrink-0"
-                            aria-hidden
-                          />
-                        ) : undefined
-                      }
-                      onClick={() => toggle(tag.id)}
-                    />
-                    <button
-                      type="button"
-                      className="ds-tag-delete absolute -top-1 -right-1 hidden group-hover:inline-flex"
-                      onClick={(e) => void handleDelete(tag, e)}
-                      disabled={deleteTagMutation.isPending}
-                      title={t('common.delete')}
-                      aria-label={t('common.delete')}
-                    >
-                      <X size={8} aria-hidden />
-                    </button>
-                  </div>
-                );
-              })
-            )}
-          </div>
-
-          {/* Create section */}
-          {showCreate ? (
-            <div className="ds-tag-popover-section mt-2 pt-2.5 px-1">
-              <SectionLabel className="block mb-2">
-                {t('tags.newTag')}
-              </SectionLabel>
-              <Input
-                ref={createNameRef}
-                className="ds-input--sm mb-2"
-                placeholder={t('tags.tagNamePlaceholder')}
-                value={createName}
-                onChange={(e) => setCreateName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    void handleCreate();
-                  }
-                }}
-              />
-
-              {/* Swatch row */}
-              <div className="flex items-center gap-1.5 flex-wrap mb-2.5">
-                {PRESET_COLORS.map((p) => (
-                  <button
-                    key={p.name}
-                    type="button"
-                    className="ds-swatch"
-                    data-selected={createColor === p.hex}
-                    style={
-                      {
-                        ['--_swatch-color' as string]: p.hex,
-                      } as React.CSSProperties
-                    }
-                    title={p.name}
-                    onClick={() => setCreateColor(p.hex)}
-                    aria-label={p.name}
-                  />
-                ))}
-
-                {/* Custom color: overlaid <input type="color"> so the
-                 *  native picker opens near the swatch rather than at
-                 *  the screen origin. */}
-                <div
-                  className="relative flex-shrink-0"
-                  title={t('tags.customColor')}
-                >
-                  <div
-                    className="ds-swatch ds-swatch--custom"
-                    data-selected={isCustomColor}
-                    style={
-                      isCustomColor
-                        ? ({
-                            ['--_swatch-color' as string]: createColor,
-                          } as React.CSSProperties)
-                        : undefined
-                    }
-                  >
-                    {!isCustomColor && <Plus size={10} aria-hidden />}
-                  </div>
-                  <input
-                    type="color"
-                    className="absolute inset-0 opacity-0 w-full h-full cursor-pointer"
-                    value={isCustomColor ? createColor : PRESET_COLORS[0].hex}
-                    onChange={(e) => setCreateColor(e.target.value)}
-                    aria-label={t('tags.customColor')}
-                  />
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end gap-1.5">
-                <Button
-                  variant="quiet"
-                  size="sm"
-                  onClick={() => {
-                    setShowCreate(false);
-                    setCreateName('');
-                    setCreateColor(PRESET_COLORS[0].hex);
-                  }}
-                >
-                  {t('common.cancel')}
-                </Button>
-                <Button
-                  size="sm"
-                  onClick={() => void handleCreate()}
-                  disabled={!createName.trim() || createTagMutation.isPending}
-                >
-                  {createTagMutation.isPending
-                    ? t('common.saving')
-                    : t('tags.createAndAdd')}
-                </Button>
-              </div>
+        {/* Grid */}
+        <div className="flex flex-wrap gap-1.5 max-h-52 overflow-y-auto py-1 px-0.5">
+          {filteredOptions.length === 0 ? (
+            <div className="w-full text-center py-3 t-body-sm fg-muted">
+              {t('tags.noMatches')}
             </div>
           ) : (
-            <div className="ds-tag-popover-section flex items-center mt-2 pt-2 px-1">
-              <button
-                type="button"
-                className="inline-flex items-center gap-1 t-label-md fg-primary hover:underline"
-                onClick={() => setShowCreate(true)}
-              >
-                <Plus size={13} aria-hidden />
-                {t('tags.createTag')}
-              </button>
-            </div>
+            filteredOptions.map((tag) => {
+              const selected = value.includes(tag.id);
+              return (
+                <div key={tag.id} className="relative group flex items-center">
+                  <TagChip
+                    label={tag.name}
+                    color={tag.color}
+                    variant={selected ? 'solid' : 'soft'}
+                    leading={
+                      selected ? (
+                        <Check
+                          className="w-2.5 h-2.5 flex-shrink-0"
+                          aria-hidden
+                        />
+                      ) : undefined
+                    }
+                    onClick={() => toggle(tag.id)}
+                  />
+                  <button
+                    type="button"
+                    className="ds-tag-delete absolute -top-1 -right-1 hidden group-hover:inline-flex"
+                    onClick={(e) => void handleDelete(tag, e)}
+                    disabled={deleteTagMutation.isPending}
+                    title={t('common.delete')}
+                    aria-label={t('common.delete')}
+                  >
+                    <X size={8} aria-hidden />
+                  </button>
+                </div>
+              );
+            })
           )}
+        </div>
+
+        {/* Create section */}
+        {showCreate ? (
+          <div className="ds-tag-popover-section mt-2 pt-2.5 px-1">
+            <SectionLabel className="block mb-2">
+              {t('tags.newTag')}
+            </SectionLabel>
+            <Input
+              ref={createNameRef}
+              className="ds-input--sm mb-2"
+              placeholder={t('tags.tagNamePlaceholder')}
+              value={createName}
+              onChange={(e) => setCreateName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  void handleCreate();
+                }
+              }}
+            />
+
+            {/* Swatch row */}
+            <div className="flex items-center gap-1.5 flex-wrap mb-2.5">
+              {PRESET_COLORS.map((p) => (
+                <button
+                  key={p.name}
+                  type="button"
+                  className="ds-swatch"
+                  data-selected={createColor === p.hex}
+                  style={
+                    {
+                      ['--_swatch-color' as string]: p.hex,
+                    } as React.CSSProperties
+                  }
+                  title={p.name}
+                  onClick={() => setCreateColor(p.hex)}
+                  aria-label={p.name}
+                />
+              ))}
+
+              {/* Custom color: overlaid <input type="color"> so the
+               *  native picker opens near the swatch rather than at
+               *  the screen origin. */}
+              <div
+                className="relative flex-shrink-0"
+                title={t('tags.customColor')}
+              >
+                <div
+                  className="ds-swatch ds-swatch--custom"
+                  data-selected={isCustomColor}
+                  style={
+                    isCustomColor
+                      ? ({
+                          ['--_swatch-color' as string]: createColor,
+                        } as React.CSSProperties)
+                      : undefined
+                  }
+                >
+                  {!isCustomColor && <Plus size={10} aria-hidden />}
+                </div>
+                <input
+                  type="color"
+                  className="absolute inset-0 opacity-0 w-full h-full cursor-pointer"
+                  value={isCustomColor ? createColor : PRESET_COLORS[0].hex}
+                  onChange={(e) => setCreateColor(e.target.value)}
+                  aria-label={t('tags.customColor')}
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-1.5">
+              <Button
+                variant="quiet"
+                size="sm"
+                onClick={() => {
+                  setShowCreate(false);
+                  setCreateName('');
+                  setCreateColor(PRESET_COLORS[0].hex);
+                }}
+              >
+                {t('common.cancel')}
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => void handleCreate()}
+                disabled={!createName.trim() || createTagMutation.isPending}
+              >
+                {createTagMutation.isPending
+                  ? t('common.saving')
+                  : t('tags.createAndAdd')}
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="ds-tag-popover-section flex items-center mt-2 pt-2 px-1">
+            <button
+              type="button"
+              className="inline-flex items-center gap-1 t-label-md fg-primary hover:underline"
+              onClick={() => setShowCreate(true)}
+            >
+              <Plus size={13} aria-hidden />
+              {t('tags.createTag')}
+            </button>
+          </div>
+        )}
       </PopoverContent>
     </Popover>
   );

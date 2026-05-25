@@ -32,9 +32,7 @@ export function FilterChip({
         <span
           className={cn(
             'text-[10.5px] font-semibold px-1.5 min-w-[18px] text-center rounded-full',
-            active
-              ? 'bg-white/20 text-white'
-              : 'bg-black/[0.06] text-fg',
+            active ? 'bg-white/20 text-white' : 'bg-black/[0.06] text-fg',
           )}
         >
           {count}

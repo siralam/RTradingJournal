@@ -22,14 +22,20 @@ describe('TagChip inline --tag-color', () => {
       <TagChip label="Sand" color="#f5deb3" variant="solid" />,
     );
     const el = container.firstChild as HTMLElement;
-    expect(el.style.getPropertyValue('--tag-contrast-fg')).toBe('var(--color-fg)');
+    expect(el.style.getPropertyValue('--tag-contrast-fg')).toBe(
+      'var(--color-fg)',
+    );
   });
 
   it('different colors produce different fills', () => {
     const { container: c1 } = render(<TagChip label="Blue" color="#2563eb" />);
     const { container: c2 } = render(<TagChip label="Red" color="#dc2626" />);
-    const f1 = (c1.firstChild as HTMLElement).style.getPropertyValue('--tag-color');
-    const f2 = (c2.firstChild as HTMLElement).style.getPropertyValue('--tag-color');
+    const f1 = (c1.firstChild as HTMLElement).style.getPropertyValue(
+      '--tag-color',
+    );
+    const f2 = (c2.firstChild as HTMLElement).style.getPropertyValue(
+      '--tag-color',
+    );
     expect(f1).not.toBe('');
     expect(f1).not.toBe(f2);
   });

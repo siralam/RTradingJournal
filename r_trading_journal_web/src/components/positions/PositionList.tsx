@@ -26,7 +26,12 @@ import {
   CardHeader,
   CardTitle,
 } from '../ds-primitives/card';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ds-primitives/tabs';
+import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from '../ds-primitives/tabs';
 import { Plus, TrendingUp, TrendingDown, Search, X, Clock } from 'lucide-react';
 import { Badge } from '../ds-primitives/badge';
 import { PositionCard } from '../PositionCard';

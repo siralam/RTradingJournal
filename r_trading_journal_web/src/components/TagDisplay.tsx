@@ -1,6 +1,10 @@
 import { memo, useState } from 'react';
 import type { Tag } from '../types';
-import { Popover, PopoverContent, PopoverTrigger } from './ds-primitives/popover';
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from './ds-primitives/popover';
 
 interface TagDisplayProps {
   tags: Tag[];

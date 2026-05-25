@@ -155,9 +155,7 @@ export function TagFilter({
                               className="w-3 h-3 rounded-full flex-shrink-0"
                               style={{ backgroundColor: tag.color }}
                             />
-                            <span className="text-sm text-fg">
-                              {tag.name}
-                            </span>
+                            <span className="text-sm text-fg">{tag.name}</span>
                           </div>
                           {isSelected && (
                             <Check className="w-4 h-4 text-primary flex-shrink-0" />

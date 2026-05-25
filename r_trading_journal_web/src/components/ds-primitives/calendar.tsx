@@ -107,7 +107,10 @@ function Calendar({
           defaultClassNames.range_start,
         ),
         range_middle: cn('rounded-none', defaultClassNames.range_middle),
-        range_end: cn('rounded-r-md bg-surface-sunken', defaultClassNames.range_end),
+        range_end: cn(
+          'rounded-r-md bg-surface-sunken',
+          defaultClassNames.range_end,
+        ),
         today: cn(
           'rounded-md bg-surface-sunken text-fg data-[selected=true]:rounded-none',
           defaultClassNames.today,
@@ -116,10 +119,7 @@ function Calendar({
           'text-fg-muted aria-selected:text-fg-muted',
           defaultClassNames.outside,
         ),
-        disabled: cn(
-          'text-fg-muted opacity-50',
-          defaultClassNames.disabled,
-        ),
+        disabled: cn('text-fg-muted opacity-50', defaultClassNames.disabled),
         hidden: cn('invisible', defaultClassNames.hidden),
         ...classNames,
       }}

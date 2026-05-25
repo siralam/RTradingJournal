@@ -9,7 +9,12 @@ import {
 import { useDialog } from '../DialogProvider';
 import { Button } from '../ds-primitives/button';
 import { Input } from '../ds-primitives/input';
-import { Card, CardContent, CardHeader, CardTitle } from '../ds-primitives/card';
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from '../ds-primitives/card';
 import { Plus, ArrowLeftRight, Search, X } from 'lucide-react';
 import { TransactionCard } from '../TransactionCard';
 import { TransactionListShimmer } from '../LoadingShimmers';

@@ -28,7 +28,9 @@ describe('resolveTagColors — exact RGB preservation', () => {
       expect(resolveTagColors('rgb(255, 0, 0)').fill).toBe('rgb(255, 0, 0)');
     });
     it('parses rgba()', () => {
-      expect(resolveTagColors('rgba(0, 0, 255, 0.5)').fill).toBe('rgb(0, 0, 255)');
+      expect(resolveTagColors('rgba(0, 0, 255, 0.5)').fill).toBe(
+        'rgb(0, 0, 255)',
+      );
     });
   });
 

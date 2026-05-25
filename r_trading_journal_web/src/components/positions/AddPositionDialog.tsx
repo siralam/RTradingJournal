@@ -20,7 +20,10 @@ import { cn } from '../ds-primitives/utils';
 import { Button } from '../ds-primitives/button';
 import { Input } from '../ds-primitives/input';
 import { DecimalInput } from '../ds-primitives/decimal-input';
-import { CurrencySelect, CURRENCY_CODES } from '../ds-primitives/currency-select';
+import {
+  CurrencySelect,
+  CURRENCY_CODES,
+} from '../ds-primitives/currency-select';
 import {
   Dialog,
   DialogDescription,
