@@ -42,7 +42,10 @@ enum RecurrenceFrequency {
 model User {
   id                 String   @id @default(uuid())
   email              String   @unique
-  password           String
+  // Null when the account was created via a federated identity (e.g. Google)
+  // and the user has not yet set a local password. Login by email+password is
+  // blocked while this is null — see AuthService.validateUser.
+  password           String?
   name               String
   // Set whenever the password changes (signup, change-password, reset-password).
   // JwtStrategy rejects tokens whose `iat` is older than this timestamp, so a
@@ -60,6 +63,32 @@ model User {
   portfolios          Portfolio[]
   tags                Tag[]
   passwordResetTokens PasswordResetToken[]
+  identities          UserIdentity[]
+}
+
+// Link between a User and an external identity provider (Google today; the
+// model is provider-agnostic so GitHub / Apple / etc. would just add rows
+// without a schema change). One row per (provider, providerUserId) — the
+// unique index enforces that the same Google account cannot be linked to
+// two different users. `email` is captured at link time for display only;
+// the authoritative key is providerUserId.
+model UserIdentity {
+  id             String   @id @default(uuid())
+  userId         String
+  provider       String
+  providerUserId String
+  email          String?
+  createdAt      DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerUserId])
+  // One identity per (user, provider). Stops a single user from racing two
+  // concurrent link requests into two Google identities — the unique on
+  // (provider, providerUserId) alone allows that because the providerUserIds
+  // differ. Re-linking still requires explicit unlink first.
+  @@unique([userId, provider])
+  @@index([userId])
 }
 
 model PasswordResetToken {

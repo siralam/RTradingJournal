@@ -9,6 +9,7 @@ import * as bcrypt from 'bcrypt';
 import { randomBytes, createHash } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { MailService } from '../mail/mail.service';
+import { GoogleAuthService } from './google-auth.service';
 import { resolveLocale } from '../mail/templates/locale';
 import { renderPasswordResetEmail } from '../mail/templates/password-reset.template';
 
@@ -24,6 +25,7 @@ export class PasswordResetService {
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
     private readonly mail: MailService,
+    private readonly googleAuth: GoogleAuthService,
   ) {}
 
   /**
@@ -129,12 +131,16 @@ export class PasswordResetService {
       }
 
       // Reject reuse of the current password. Same check as change-password so
-      // both code paths enforce the same policy.
-      const reuse = await bcrypt.compare(newPassword, user.password);
-      if (reuse) {
-        throw new BadRequestException(
-          'New password must be different from current password',
-        );
+      // both code paths enforce the same policy. Skipped when the user has no
+      // existing password (federated-only account setting one for the first
+      // time via the reset flow).
+      if (user.password !== null) {
+        const reuse = await bcrypt.compare(newPassword, user.password);
+        if (reuse) {
+          throw new BadRequestException(
+            'New password must be different from current password',
+          );
+        }
       }
 
       const hashedPassword = await bcrypt.hash(newPassword, BCRYPT_SALT_ROUNDS);
@@ -176,8 +182,9 @@ export class PasswordResetService {
    */
   async changePassword(
     userId: string,
-    currentPassword: string,
+    currentPassword: string | undefined,
     newPassword: string,
+    idToken: string | undefined,
     requesterIp?: string,
   ): Promise<void> {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
@@ -185,19 +192,56 @@ export class PasswordResetService {
       throw new UnauthorizedException('Invalid credentials');
     }
 
-    const ok = await bcrypt.compare(currentPassword, user.password);
-    if (!ok) {
-      throw new UnauthorizedException('Current password is incorrect');
-    }
+    // `existingPassword` is the local typescript narrowing handle — assigning
+    // it lets the else-branch use a string-typed value instead of fighting
+    // TS through a derived `isInitialSet` boolean.
+    const existingPassword: string | null = user.password;
+    const isInitialSet = existingPassword === null;
+    if (existingPassword === null) {
+      // Setting the initial password (e.g. Google sign-up).
+      //
+      // Sensitive-action step-up: a JWT alone is too weak a credential for
+      // this action. If stolen, it would let an attacker convert it into a
+      // permanent email+password credential that survives even after the
+      // legit user signs out of Google everywhere. Require a fresh Google
+      // ID token that the backend re-verifies against the user's linked
+      // identity. See DECISIONS.md (informally tracked) and the H4 entry
+      // in TODO.md for the rationale.
+      if (!idToken) {
+        throw new BadRequestException(
+          'Google ID token is required to set the initial password',
+        );
+      }
+      await this.googleAuth.verifyAndMatchLinkedUser(userId, idToken);
 
-    // Compare against the stored hash, not the raw `currentPassword` input.
-    // Symmetric with resetPassword so both code paths enforce reuse the same
-    // way and stay correct if validateUser ever changes shape.
-    const reuse = await bcrypt.compare(newPassword, user.password);
-    if (reuse) {
-      throw new BadRequestException(
-        'New password must be different from current password',
-      );
+      // Skip the current-password verify (impossible to satisfy) and the
+      // reuse check (no prior password to compare against). We also do NOT
+      // bump passwordChangedAt below — bumping it would invalidate the JWT
+      // used for THIS request (because JwtStrategy.validate rejects tokens
+      // whose iat predates passwordChangedAt). Bumping is the correct
+      // behaviour for a *change* (it kills siblings of the password-tied
+      // session), but for an *initial* set there is no password-tied
+      // session yet — the caller is authenticated via Google, those
+      // sessions are not affected, and we want the calling session to
+      // stay alive.
+    } else {
+      if (!currentPassword) {
+        throw new UnauthorizedException('Current password is required');
+      }
+      const ok = await bcrypt.compare(currentPassword, existingPassword);
+      if (!ok) {
+        throw new UnauthorizedException('Current password is incorrect');
+      }
+
+      // Compare against the stored hash, not the raw `currentPassword` input.
+      // Symmetric with resetPassword so both code paths enforce reuse the same
+      // way and stay correct if validateUser ever changes shape.
+      const reuse = await bcrypt.compare(newPassword, existingPassword);
+      if (reuse) {
+        throw new BadRequestException(
+          'New password must be different from current password',
+        );
+      }
     }
 
     const hashedPassword = await bcrypt.hash(newPassword, BCRYPT_SALT_ROUNDS);
@@ -205,7 +249,9 @@ export class PasswordResetService {
     await this.prisma.$transaction(async (tx) => {
       await tx.user.update({
         where: { id: userId },
-        data: { password: hashedPassword, passwordChangedAt: new Date() },
+        data: isInitialSet
+          ? { password: hashedPassword }
+          : { password: hashedPassword, passwordChangedAt: new Date() },
       });
 
       await tx.passwordResetToken.updateMany({
@@ -215,7 +261,7 @@ export class PasswordResetService {
     });
 
     this.logger.log(
-      `Password changed for userId=${userId} from ip=${requesterIp ?? 'unknown'}`,
+      `Password ${isInitialSet ? 'initially set' : 'changed'} for userId=${userId} from ip=${requesterIp ?? 'unknown'}`,
     );
   }
 

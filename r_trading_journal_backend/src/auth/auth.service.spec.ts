@@ -1,5 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
@@ -7,6 +7,7 @@ import type { User } from '@prisma/client';
 import { AuthService } from './auth.service';
 import { UsersService } from '../users/users.service';
 import { JwtStrategy } from './strategies/jwt.strategy';
+import { PrismaService } from '../prisma/prisma.service';
 
 const makeUser = (overrides: Partial<User> = {}): User =>
   ({
@@ -28,6 +29,7 @@ describe('AuthService.signOutOtherSessions', () => {
     revokeOtherSessions: jest.fn(),
   };
   const mockJwt = { sign: jest.fn() };
+  const mockPrisma = { userIdentity: { findMany: jest.fn() } };
 
   beforeEach(async () => {
     jest.clearAllMocks();
@@ -36,6 +38,7 @@ describe('AuthService.signOutOtherSessions', () => {
         AuthService,
         { provide: UsersService, useValue: mockUsers },
         { provide: JwtService, useValue: mockJwt },
+        { provide: PrismaService, useValue: mockPrisma },
       ],
     }).compile();
     service = moduleRef.get(AuthService);
@@ -96,6 +99,116 @@ describe('AuthService.signOutOtherSessions', () => {
     ).rejects.toThrow('db down');
     expect(mockJwt.sign).not.toHaveBeenCalled();
   });
+
+  it('rejects federated-only accounts (no local password) with 400, not 401', async () => {
+    // 401 would tell the client "your token is bad" and trigger auto-logout
+    // in many SPAs. The caller IS authenticated; the operation just requires
+    // a password to be set first, so we surface 400 BadRequest.
+    mockUsers.findById.mockResolvedValue(makeUser({ password: null }));
+
+    await expect(
+      service.signOutOtherSessions('u1', 'whatever'),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(mockUsers.revokeOtherSessions).not.toHaveBeenCalled();
+    expect(mockJwt.sign).not.toHaveBeenCalled();
+  });
+});
+
+describe('AuthService.validateUser', () => {
+  let service: AuthService;
+  const mockUsers = { findByEmail: jest.fn() };
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    const moduleRef: TestingModule = await Test.createTestingModule({
+      providers: [
+        AuthService,
+        { provide: UsersService, useValue: mockUsers },
+        { provide: JwtService, useValue: { sign: jest.fn() } },
+        {
+          provide: PrismaService,
+          useValue: { userIdentity: { findMany: jest.fn() } },
+        },
+      ],
+    }).compile();
+    service = moduleRef.get(AuthService);
+  });
+
+  it('returns kind=invalid for an unknown email', async () => {
+    mockUsers.findByEmail.mockResolvedValue(null);
+    const r = await service.validateUser('nobody@b.c', 'x');
+    expect(r.kind).toBe('invalid');
+  });
+
+  it('returns kind=use_google when the matched user has no local password', async () => {
+    // Distinguishable response is a deliberate UX trade-off — the controller
+    // surfaces it as code:'USE_GOOGLE_LOGIN' so the web client can prompt.
+    mockUsers.findByEmail.mockResolvedValue(makeUser({ password: null }));
+    const r = await service.validateUser('a@b.c', 'anything');
+    expect(r.kind).toBe('use_google');
+  });
+
+  it('returns kind=invalid for a wrong password (does not leak existence)', async () => {
+    const stored = await bcrypt.hash('Right!Passw0rd', 4);
+    mockUsers.findByEmail.mockResolvedValue(makeUser({ password: stored }));
+    const r = await service.validateUser('a@b.c', 'wrong');
+    expect(r.kind).toBe('invalid');
+  });
+
+  it('returns kind=ok with the user on a correct password', async () => {
+    const stored = await bcrypt.hash('Right!Passw0rd', 4);
+    const u = makeUser({ password: stored });
+    mockUsers.findByEmail.mockResolvedValue(u);
+    const r = await service.validateUser('a@b.c', 'Right!Passw0rd');
+    expect(r.kind).toBe('ok');
+    if (r.kind === 'ok') expect(r.user.id).toBe(u.id);
+  });
+});
+
+describe('AuthService.getProfile', () => {
+  let service: AuthService;
+  const mockPrisma = { userIdentity: { findMany: jest.fn() } };
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    const moduleRef: TestingModule = await Test.createTestingModule({
+      providers: [
+        AuthService,
+        { provide: UsersService, useValue: {} },
+        { provide: JwtService, useValue: {} },
+        { provide: PrismaService, useValue: mockPrisma },
+      ],
+    }).compile();
+    service = moduleRef.get(AuthService);
+  });
+
+  it('reports hasPassword=true and the linked providers', async () => {
+    mockPrisma.userIdentity.findMany.mockResolvedValue([
+      {
+        provider: 'google',
+        email: 'a@b.c',
+        createdAt: new Date('2026-05-25T00:00:00Z'),
+      },
+    ]);
+    const profile = await service.getProfile(
+      makeUser({ password: 'hash', email: 'a@b.c' }),
+    );
+    expect(profile.hasPassword).toBe(true);
+    expect(profile.linkedProviders).toHaveLength(1);
+    expect(profile.linkedProviders[0].provider).toBe('google');
+  });
+
+  it('reports hasPassword=false for a federated-only account', async () => {
+    mockPrisma.userIdentity.findMany.mockResolvedValue([
+      {
+        provider: 'google',
+        email: 'a@b.c',
+        createdAt: new Date('2026-05-25T00:00:00Z'),
+      },
+    ]);
+    const profile = await service.getProfile(makeUser({ password: null }));
+    expect(profile.hasPassword).toBe(false);
+  });
 });
 
 describe('AuthService.signOutOtherSessions ↔ JwtStrategy contract', () => {
@@ -138,6 +251,10 @@ describe('AuthService.signOutOtherSessions ↔ JwtStrategy contract', () => {
         JwtStrategy,
         { provide: UsersService, useValue: mockUsers },
         { provide: JwtService, useValue: mockJwt },
+        {
+          provide: PrismaService,
+          useValue: { userIdentity: { findMany: jest.fn() } },
+        },
         {
           provide: ConfigService,
           useValue: { get: jest.fn().mockReturnValue('test-secret') },

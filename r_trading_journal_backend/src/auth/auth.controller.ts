@@ -1,6 +1,7 @@
 import {
   Controller,
   Post,
+  Delete,
   Body,
   UnauthorizedException,
   Get,
@@ -17,23 +18,26 @@ import {
 } from '@nestjs/swagger';
 import { Throttle, ThrottlerGuard, seconds } from '@nestjs/throttler';
 import { AuthService } from './auth.service';
+import { GoogleAuthService } from './google-auth.service';
 import { PasswordResetService } from './password-reset.service';
 import { LoginDto } from './dto/login.dto';
 import { AuthResponseDto } from './dto/auth-response.dto';
+import { GoogleLoginDto } from './dto/google-login.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
 import { SignOutOtherSessionsDto } from './dto/sign-out-other-sessions.dto';
+import { ProfileResponseDto } from './dto/profile-response.dto';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import type { AuthenticatedRequest } from '../common/types/authenticated-request';
 import type { FastifyRequest } from 'fastify';
-import { UserResponseDto } from '../users/dto/user-response.dto';
 
 @ApiTags('auth')
 @Controller('auth')
 export class AuthController {
   constructor(
     private authService: AuthService,
+    private googleAuthService: GoogleAuthService,
     private passwordResetService: PasswordResetService,
   ) {}
 
@@ -56,19 +60,111 @@ export class AuthController {
   })
   @ApiResponse({
     status: 401,
-    description: 'Invalid credentials',
+    description:
+      'Invalid credentials. When the matched account is federated-only ' +
+      '(no local password), the response body includes `code: "USE_GOOGLE_LOGIN"` ' +
+      'so the client can prompt the user to sign in with Google instead.',
   })
   async login(@Body() loginDto: LoginDto): Promise<AuthResponseDto> {
-    const user = await this.authService.validateUser(
+    const result = await this.authService.validateUser(
       loginDto.email,
       loginDto.password,
     );
 
-    if (!user) {
+    if (result.kind === 'use_google') {
+      // The 'message' becomes the human-readable error; 'code' is the stable
+      // machine-readable identifier the web client branches on.
+      throw new UnauthorizedException({
+        statusCode: 401,
+        message:
+          'This account uses Google sign-in. Click "Sign in with Google".',
+        code: 'USE_GOOGLE_LOGIN',
+        error: 'Unauthorized',
+      });
+    }
+
+    if (result.kind !== 'ok') {
       throw new UnauthorizedException('Invalid credentials');
     }
 
+    return this.authService.login(result.user);
+  }
+
+  @Post('google')
+  // Mirror /login throttle: same surface area for abuse (credential testing,
+  // automated signup spam) and a Google ID-token verification round-trip is
+  // still cheap enough that 10/min is permissive for humans.
+  @UseGuards(ThrottlerGuard)
+  @Throttle({
+    short: { ttl: seconds(60), limit: 10 },
+    sustained: { ttl: seconds(15 * 60), limit: 30 },
+  })
+  @ApiOperation({
+    summary: 'Sign in or sign up with a Google ID token',
+    description:
+      'Verifies the Google Identity Services ID token, then logs the user in. ' +
+      'Creates a new account if no matching user exists. Auto-links to an existing ' +
+      'account when the matched email is marked verified by Google.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Successfully authenticated',
+    type: AuthResponseDto,
+  })
+  @ApiResponse({ status: 401, description: 'Invalid Google ID token' })
+  @ApiResponse({
+    status: 503,
+    description: 'Google sign-in is not configured on this server',
+  })
+  async googleLogin(@Body() dto: GoogleLoginDto): Promise<AuthResponseDto> {
+    const user = await this.googleAuthService.signInOrSignUp(dto.idToken);
     return this.authService.login(user);
+  }
+
+  @Post('google/link')
+  @UseGuards(JwtAuthGuard, ThrottlerGuard)
+  @Throttle({ short: { ttl: seconds(60), limit: 5 } })
+  @ApiBearerAuth('JWT-auth')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary: 'Link a Google account to the current user',
+    description:
+      'Verifies the Google ID token and links the Google identity to the authenticated user. ' +
+      'Fails with 409 if the Google account is already linked to a different user, or if ' +
+      'this user already has a Google identity linked.',
+  })
+  @ApiResponse({ status: 204, description: 'Linked' })
+  @ApiResponse({ status: 401, description: 'Invalid Google ID token' })
+  @ApiResponse({
+    status: 409,
+    description: 'Conflict — already linked elsewhere',
+  })
+  async googleLink(
+    @Request() req: AuthenticatedRequest,
+    @Body() dto: GoogleLoginDto,
+  ): Promise<void> {
+    await this.googleAuthService.linkToUser(req.user.id, dto.idToken);
+  }
+
+  @Delete('google/link')
+  @UseGuards(JwtAuthGuard, ThrottlerGuard)
+  @Throttle({ short: { ttl: seconds(60), limit: 5 } })
+  @ApiBearerAuth('JWT-auth')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary: 'Unlink the Google account from the current user',
+    description:
+      'Removes the Google identity from the user. Refuses with 400 if the user has no ' +
+      'password and no other identity (would lock them out).',
+  })
+  @ApiResponse({ status: 204, description: 'Unlinked' })
+  @ApiResponse({
+    status: 400,
+    description:
+      'No Google identity linked, or unlinking would lock the user out',
+  })
+  async googleUnlink(@Request() req: AuthenticatedRequest): Promise<void> {
+    await this.googleAuthService.unlinkFromUser(req.user.id);
   }
 
   @Get('profile')
@@ -76,25 +172,23 @@ export class AuthController {
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({
     summary: 'Get user profile',
-    description: 'Get authenticated user profile information',
+    description:
+      'Get authenticated user profile information, including whether the user has a ' +
+      'local password set and the list of linked external identity providers.',
   })
   @ApiResponse({
     status: 200,
     description: 'User profile retrieved successfully',
-    type: UserResponseDto,
+    type: ProfileResponseDto,
   })
   @ApiResponse({
     status: 401,
     description: 'Unauthorized - Invalid or missing token',
   })
-  getProfile(@Request() req: AuthenticatedRequest) {
-    return {
-      id: req.user.id,
-      email: req.user.email,
-      name: req.user.name,
-      createdAt: req.user.createdAt,
-      updatedAt: req.user.updatedAt,
-    };
+  async getProfile(
+    @Request() req: AuthenticatedRequest,
+  ): Promise<ProfileResponseDto> {
+    return this.authService.getProfile(req.user);
   }
 
   @Post('change-password')
@@ -103,9 +197,12 @@ export class AuthController {
   @ApiBearerAuth('JWT-auth')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({
-    summary: 'Change password',
+    summary: 'Change or set password',
     description:
-      'Authenticated password change. Requires the current password and a new password matching the strength policy.',
+      'Authenticated password change. When the user already has a password, requires ' +
+      'the current password and a new one matching the strength policy. When the user ' +
+      'has no password yet (e.g. signed up via Google), sets the initial password and ' +
+      'does not require currentPassword.',
   })
   @ApiResponse({ status: 204, description: 'Password changed' })
   @ApiResponse({ status: 400, description: 'New password reused or invalid' })
@@ -118,6 +215,7 @@ export class AuthController {
       req.user.id,
       dto.currentPassword,
       dto.newPassword,
+      dto.idToken,
       req.ip,
     );
   }

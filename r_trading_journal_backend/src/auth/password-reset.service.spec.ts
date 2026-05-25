@@ -6,6 +6,7 @@ import { createHash } from 'crypto';
 import { PasswordResetService } from './password-reset.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { MailService } from '../mail/mail.service';
+import { GoogleAuthService } from './google-auth.service';
 
 const sha256 = (s: string): string =>
   createHash('sha256').update(s).digest('hex');
@@ -58,6 +59,7 @@ describe('PasswordResetService', () => {
       key === 'WEB_BASE_URL' ? 'https://app.example.com' : undefined,
     ),
   };
+  const mockGoogleAuth = { verifyAndMatchLinkedUser: jest.fn() };
 
   beforeEach(async () => {
     jest.clearAllMocks();
@@ -68,6 +70,7 @@ describe('PasswordResetService', () => {
         { provide: PrismaService, useValue: mockPrisma },
         { provide: ConfigService, useValue: mockConfig },
         { provide: MailService, useValue: mockMail },
+        { provide: GoogleAuthService, useValue: mockGoogleAuth },
       ],
     }).compile();
 
@@ -261,7 +264,12 @@ describe('PasswordResetService', () => {
       mockPrisma.user.findUnique.mockResolvedValue(null);
 
       await expect(
-        service.changePassword('missing', 'OldPassw0rd!', 'NewPassw0rd!'),
+        service.changePassword(
+          'missing',
+          'OldPassw0rd!',
+          'NewPassw0rd!',
+          undefined,
+        ),
       ).rejects.toBeInstanceOf(UnauthorizedException);
     });
 
@@ -273,7 +281,12 @@ describe('PasswordResetService', () => {
       });
 
       await expect(
-        service.changePassword('u1', 'WrongPassw0rd!', 'NewPassw0rd!'),
+        service.changePassword(
+          'u1',
+          'WrongPassw0rd!',
+          'NewPassw0rd!',
+          undefined,
+        ),
       ).rejects.toBeInstanceOf(UnauthorizedException);
     });
 
@@ -285,7 +298,12 @@ describe('PasswordResetService', () => {
       });
 
       await expect(
-        service.changePassword('u1', 'SamePassw0rd!', 'SamePassw0rd!'),
+        service.changePassword(
+          'u1',
+          'SamePassw0rd!',
+          'SamePassw0rd!',
+          undefined,
+        ),
       ).rejects.toBeInstanceOf(BadRequestException);
     });
 
@@ -296,7 +314,12 @@ describe('PasswordResetService', () => {
         password: currentHash,
       });
 
-      await service.changePassword('u1', 'OldPassw0rd!', 'NewPassw0rd!');
+      await service.changePassword(
+        'u1',
+        'OldPassw0rd!',
+        'NewPassw0rd!',
+        undefined,
+      );
 
       const userUpdateCalls = mockTx.user.update.mock.calls as [
         {
@@ -319,6 +342,87 @@ describe('PasswordResetService', () => {
           data: { usedAt: expect.any(Date) as Date },
         }),
       );
+    });
+
+    it('sets initial password for a federated-only user (no currentPassword required, no passwordChangedAt bump) when a fresh Google ID token is provided', async () => {
+      // Bumping passwordChangedAt would invalidate the JWT the caller used
+      // for THIS request — bad UX for a Google-only user setting their first
+      // password. There is no pre-existing password-tied session to kill, so
+      // skipping the bump is safe. The Google ID token re-verification acts
+      // as the sensitive-action gate in place of the missing currentPassword.
+      mockPrisma.user.findUnique.mockResolvedValue({
+        id: 'u1',
+        password: null,
+      });
+      mockGoogleAuth.verifyAndMatchLinkedUser.mockResolvedValueOnce(undefined);
+
+      await expect(
+        service.changePassword('u1', undefined, 'NewPassw0rd!', 'goog-tok'),
+      ).resolves.toBeUndefined();
+
+      expect(mockGoogleAuth.verifyAndMatchLinkedUser).toHaveBeenCalledWith(
+        'u1',
+        'goog-tok',
+      );
+
+      const userUpdateCalls = mockTx.user.update.mock.calls as [
+        {
+          where: { id: string };
+          data: { password: string; passwordChangedAt?: Date };
+        },
+      ][];
+      const arg = userUpdateCalls[0][0];
+      expect(arg.data.passwordChangedAt).toBeUndefined();
+      expect(await bcrypt.compare('NewPassw0rd!', arg.data.password)).toBe(
+        true,
+      );
+    });
+
+    it('rejects an initial-set request that omits the Google ID token (step-up missing)', async () => {
+      // The JWT alone is too weak to set an initial password — without the
+      // ID token re-verification, a stolen JWT could be turned into a
+      // permanent email+password credential.
+      mockPrisma.user.findUnique.mockResolvedValue({
+        id: 'u1',
+        password: null,
+      });
+
+      await expect(
+        service.changePassword('u1', undefined, 'NewPassw0rd!', undefined),
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      // Critically — no password write should have happened.
+      expect(mockTx.user.update).not.toHaveBeenCalled();
+    });
+
+    it('propagates verifier rejection (mismatched sub) and does not write the password', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue({
+        id: 'u1',
+        password: null,
+      });
+      mockGoogleAuth.verifyAndMatchLinkedUser.mockRejectedValueOnce(
+        new UnauthorizedException(
+          'Google account does not match the linked identity',
+        ),
+      );
+
+      await expect(
+        service.changePassword('u1', undefined, 'NewPassw0rd!', 'attacker-tok'),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+
+      expect(mockTx.user.update).not.toHaveBeenCalled();
+    });
+
+    it('rejects when user has a password but currentPassword is omitted', async () => {
+      const currentHash = await bcrypt.hash('OldPassw0rd!', 4);
+      mockPrisma.user.findUnique.mockResolvedValue({
+        id: 'u1',
+        password: currentHash,
+      });
+
+      await expect(
+        service.changePassword('u1', undefined, 'NewPassw0rd!', undefined),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
     });
   });
 });
