@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   createBrowserRouter,
   RouterProvider,
@@ -54,23 +54,13 @@ import { isFxRatesUnavailableError } from './utils/api';
 import { applyLanguagePreference } from './utils/language';
 
 // ---------------------------------------------------------------------------
-// Auth context — shared between layout and login route
+// Auth context — shared between layout and login route. The context value's
+// type and consumer hook live in `./auth-context` to avoid a circular import
+// between App.tsx and feature components that need to rotate the access
+// token (settings/Password panel re-login, sign-out-other-sessions).
 // ---------------------------------------------------------------------------
 
-interface AuthContextType {
-  isAuthenticated: boolean;
-  handleLogin: (token: string) => void;
-  handleLogout: () => void;
-}
-
-const AuthContext = createContext<AuthContextType | null>(null);
-
-function useAuthContext() {
-  const ctx = useContext(AuthContext);
-  if (!ctx)
-    throw new Error('useAuthContext must be used within AuthContext.Provider');
-  return ctx;
-}
+import { AuthContext, useAuthContext } from './auth-context';
 
 // ---------------------------------------------------------------------------
 // Route metadata for mobile page title

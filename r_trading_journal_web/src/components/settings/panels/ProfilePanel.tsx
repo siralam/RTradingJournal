@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   useUserSettings,
@@ -26,20 +26,8 @@ import { computeInitials } from './computeInitials';
 const DISPLAY_NAME_MAX_LENGTH = 50;
 
 export function ProfilePanel() {
-  const { t } = useTranslation();
-  const dialog = useDialog();
   const settingsQuery = useUserSettings();
   const profileQuery = useAuthProfile();
-  const updateSettings = useUpdateUserSettings();
-
-  const serverName = settingsQuery.data?.displayName ?? '';
-  const [name, setName] = useState<string>(serverName);
-
-  const dirty = !!settingsQuery.data && name !== serverName;
-  useEffect(() => {
-    if (!dirty) setName(serverName);
-  }, [serverName, dirty]);
-
   if (
     settingsQuery.isLoading ||
     profileQuery.isLoading ||
@@ -48,8 +36,27 @@ export function ProfilePanel() {
   ) {
     return <SettingsShimmer />;
   }
+  return (
+    <ProfilePanelInner
+      serverName={settingsQuery.data.displayName ?? ''}
+      email={profileQuery.data.email}
+    />
+  );
+}
 
-  const email = profileQuery.data.email;
+function ProfilePanelInner({
+  serverName,
+  email,
+}: {
+  serverName: string;
+  email: string;
+}) {
+  const { t } = useTranslation();
+  const dialog = useDialog();
+  const updateSettings = useUpdateUserSettings();
+  const [name, setName] = useState<string>(serverName);
+  const dirty = name !== serverName;
+
   // When the user has cleared the input but not yet saved, prefer the empty
   // state — showing the old server name would contradict their stated intent.
   const previewName = dirty ? name : serverName;
@@ -69,9 +76,6 @@ export function ProfilePanel() {
           void dialog.success(t('settings.settingsSavedSuccess'));
         },
         onError: (err) => {
-          // Surface the backend's validation message when available
-          // (e.g. control / zero-width / bidi character rejection) — falling
-          // back to the generic save-failed copy for transport errors.
           const message =
             err instanceof ApiError && err.message
               ? err.message

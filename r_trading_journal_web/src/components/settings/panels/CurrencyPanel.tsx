@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useUserSettings, useUpdateUserSettings } from '../../../hooks';
 import { useDialog } from '../../DialogProvider';
@@ -7,26 +7,29 @@ import { PanelCard, PanelLayout } from '../PanelLayout';
 import { Field } from '../Field';
 import { SettingsShimmer } from '../../LoadingShimmers';
 
+/**
+ * Outer / inner split: the outer component gates on `settingsQuery.data` so
+ * the inner only mounts once a real server value is known. Inside,
+ * `useState` initialises from the loaded value exactly once and is never
+ * re-synced from server data — so dirty stays a function of "what the user
+ * typed" vs "what the server said when we last loaded". A background refetch
+ * that returns a different value would surface as dirty, which is the
+ * correct signal that the server changed under the user.
+ */
 export function CurrencyPanel() {
-  const { t } = useTranslation();
-  const dialog = useDialog();
   const settingsQuery = useUserSettings();
-  const updateSettings = useUpdateUserSettings();
-
-  const serverCurrency = settingsQuery.data?.currency ?? null;
-  const [currency, setCurrency] = useState<string>(serverCurrency ?? 'USD');
-
-  // Re-sync only when there's no pending edit; otherwise a background refetch
-  // (window focus, mutation invalidation) would silently overwrite the user's
-  // typing.
-  const dirty = serverCurrency !== null && currency !== serverCurrency;
-  useEffect(() => {
-    if (serverCurrency && !dirty) setCurrency(serverCurrency);
-  }, [serverCurrency, dirty]);
-
   if (settingsQuery.isLoading || !settingsQuery.data) {
     return <SettingsShimmer />;
   }
+  return <CurrencyPanelInner serverCurrency={settingsQuery.data.currency} />;
+}
+
+function CurrencyPanelInner({ serverCurrency }: { serverCurrency: string }) {
+  const { t } = useTranslation();
+  const dialog = useDialog();
+  const updateSettings = useUpdateUserSettings();
+  const [currency, setCurrency] = useState<string>(serverCurrency);
+  const dirty = currency !== serverCurrency;
 
   const onSave = () => {
     updateSettings.mutate(
@@ -42,7 +45,7 @@ export function CurrencyPanel() {
     );
   };
 
-  const onDiscard = () => setCurrency(settingsQuery.data!.currency);
+  const onDiscard = () => setCurrency(serverCurrency);
 
   return (
     <PanelLayout

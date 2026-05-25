@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Decimal } from '../../../utils/decimal';
 import {
@@ -15,27 +15,35 @@ import { formatCurrency } from '../../../utils/calculations';
 import { ZERO } from '../../../utils/decimal';
 
 export function RUnitPanel() {
+  const settingsQuery = useUserSettings();
+  if (settingsQuery.isLoading || !settingsQuery.data) {
+    return <SettingsShimmer />;
+  }
+  return (
+    <RUnitPanelInner
+      serverPct={settingsQuery.data.rPercentage}
+      currency={settingsQuery.data.currency}
+    />
+  );
+}
+
+function RUnitPanelInner({
+  serverPct,
+  currency,
+}: {
+  serverPct: Decimal;
+  currency: string;
+}) {
   const { t } = useTranslation();
   const dialog = useDialog();
-  const settingsQuery = useUserSettings();
   const metricsQuery = usePortfolioMetrics();
   const updateSettings = useUpdateUserSettings();
-
-  const serverPct = settingsQuery.data?.rPercentage ?? null;
   const [rPct, setRPct] = useState<Decimal | null>(serverPct);
 
   // Empty input is treated as invalid (not a hidden fallback) — dirty is only
   // true when the user has entered a different valid value, and Save is
-  // disabled until then. This avoids the prior footgun where dirty used 0 as
-  // the empty placeholder while save silently wrote 1.0.
-  const dirty = rPct !== null && serverPct !== null && !rPct.equals(serverPct);
-  useEffect(() => {
-    if (serverPct && !dirty) setRPct(serverPct);
-  }, [serverPct, dirty]);
-
-  if (settingsQuery.isLoading || !settingsQuery.data) {
-    return <SettingsShimmer />;
-  }
+  // disabled until then.
+  const dirty = rPct !== null && !rPct.equals(serverPct);
 
   const nav = metricsQuery.data?.nav ?? ZERO;
   const rValue = nav.times(rPct ?? ZERO).div(100);
@@ -55,7 +63,7 @@ export function RUnitPanel() {
     );
   };
 
-  const onDiscard = () => setRPct(settingsQuery.data!.rPercentage);
+  const onDiscard = () => setRPct(serverPct);
 
   return (
     <PanelLayout
@@ -82,11 +90,11 @@ export function RUnitPanel() {
             {t('settings.currentRValue')}
           </div>
           <div className="mt-0.5 text-xl font-semibold tabular-nums text-fg">
-            {formatCurrency(rValue, settingsQuery.data.currency)}
+            {formatCurrency(rValue, currency)}
           </div>
           <div className="mt-1 text-xs text-fg-muted">
             {t('settings.basedOnNav', {
-              nav: formatCurrency(nav, settingsQuery.data.currency),
+              nav: formatCurrency(nav, currency),
               percentage: (rPct ?? ZERO).toString(),
             })}
           </div>

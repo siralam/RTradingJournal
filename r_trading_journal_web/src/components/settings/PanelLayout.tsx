@@ -27,7 +27,10 @@ export function PanelLayout({
   onDiscard,
   primaryLabel,
 }: PanelLayoutProps) {
-  useUnsavedGuard(!hideSaveBar && dirty);
+  // Unsaved-guard fires whenever the panel has dirty state — even when the
+  // save bar is hidden (e.g. the Password panel's initial-set flow submits
+  // via the Google button, but typed passwords still warrant a leave prompt).
+  useUnsavedGuard(dirty);
 
   return (
     <>

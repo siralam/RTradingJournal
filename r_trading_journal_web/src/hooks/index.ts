@@ -41,6 +41,13 @@ export { useTags, useCreateTag, useUpdateTag, useDeleteTag } from './useTags';
 export { useUserSettings, useUpdateUserSettings } from './useUserSettings';
 export { useAuthProfile } from './useAuthProfile';
 export {
+  useChangePassword,
+  useSignOutOtherSessions,
+  useGoogleSignIn,
+  useGoogleLink,
+  useGoogleUnlink,
+} from './useAuthMutations';
+export {
   useRecurringCashflows,
   useAddRecurringCashflow,
   useUpdateRecurringCashflow,

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useUserSettings, useUpdateUserSettings } from '../../../hooks';
 import { useDialog } from '../../DialogProvider';
@@ -21,22 +21,23 @@ function normalise(value: string | null | undefined): string {
 }
 
 export function LanguagePanel() {
-  const { t } = useTranslation();
-  const dialog = useDialog();
   const settingsQuery = useUserSettings();
-  const updateSettings = useUpdateUserSettings();
-
-  const serverLang = normalise(settingsQuery.data?.preferredLanguage);
-  const [lang, setLang] = useState<string>(serverLang);
-
-  const dirty = !!settingsQuery.data && lang !== serverLang;
-  useEffect(() => {
-    if (!dirty) setLang(serverLang);
-  }, [serverLang, dirty]);
-
   if (settingsQuery.isLoading || !settingsQuery.data) {
     return <SettingsShimmer />;
   }
+  return (
+    <LanguagePanelInner
+      serverLang={normalise(settingsQuery.data.preferredLanguage)}
+    />
+  );
+}
+
+function LanguagePanelInner({ serverLang }: { serverLang: string }) {
+  const { t } = useTranslation();
+  const dialog = useDialog();
+  const updateSettings = useUpdateUserSettings();
+  const [lang, setLang] = useState<string>(serverLang);
+  const dirty = lang !== serverLang;
 
   const onSave = () => {
     const nextLanguage = lang === SYSTEM ? null : lang;
@@ -58,8 +59,7 @@ export function LanguagePanel() {
     );
   };
 
-  const onDiscard = () =>
-    setLang(normalise(settingsQuery.data!.preferredLanguage));
+  const onDiscard = () => setLang(serverLang);
 
   return (
     <PanelLayout

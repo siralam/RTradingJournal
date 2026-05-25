@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useUserSettings, useUpdateUserSettings } from '../../../hooks';
 import { useDialog } from '../../DialogProvider';
@@ -7,22 +7,27 @@ import { PanelCard, PanelLayout } from '../PanelLayout';
 import { SettingsShimmer } from '../../LoadingShimmers';
 
 export function PerformancePanel() {
-  const { t } = useTranslation();
-  const dialog = useDialog();
   const settingsQuery = useUserSettings();
-  const updateSettings = useUpdateUserSettings();
-
-  const serverIncludeFx = settingsQuery.data?.includeFXInPerformance ?? false;
-  const [includeFx, setIncludeFx] = useState<boolean>(serverIncludeFx);
-
-  const dirty = !!settingsQuery.data && includeFx !== serverIncludeFx;
-  useEffect(() => {
-    if (!dirty) setIncludeFx(serverIncludeFx);
-  }, [serverIncludeFx, dirty]);
-
   if (settingsQuery.isLoading || !settingsQuery.data) {
     return <SettingsShimmer />;
   }
+  return (
+    <PerformancePanelInner
+      serverIncludeFx={settingsQuery.data.includeFXInPerformance ?? false}
+    />
+  );
+}
+
+function PerformancePanelInner({
+  serverIncludeFx,
+}: {
+  serverIncludeFx: boolean;
+}) {
+  const { t } = useTranslation();
+  const dialog = useDialog();
+  const updateSettings = useUpdateUserSettings();
+  const [includeFx, setIncludeFx] = useState<boolean>(serverIncludeFx);
+  const dirty = includeFx !== serverIncludeFx;
 
   const onSave = () => {
     updateSettings.mutate(
@@ -38,8 +43,7 @@ export function PerformancePanel() {
     );
   };
 
-  const onDiscard = () =>
-    setIncludeFx(settingsQuery.data!.includeFXInPerformance ?? false);
+  const onDiscard = () => setIncludeFx(serverIncludeFx);
 
   return (
     <PanelLayout

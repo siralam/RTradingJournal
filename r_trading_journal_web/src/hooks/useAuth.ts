@@ -32,9 +32,21 @@ export function useAuth() {
     };
   }, [queryClient]);
 
-  const handleLogin = (token: string) => {
+  /**
+   * Single source of truth for "the access token just changed". Updates the
+   * three places that hold the token — localStorage, the api-module's in-
+   * memory copy, and React state — so consumers reading any one of them see
+   * the fresh value. Used for both initial sign-in (`handleLogin`) and mid-
+   * session rotation (change-password re-login, sign-out-other-sessions).
+   */
+  const rotateToken = (token: string) => {
     localStorage.setItem('accessToken', token);
+    api.setAccessToken(token);
     setAccessToken(token);
+  };
+
+  const handleLogin = (token: string) => {
+    rotateToken(token);
   };
 
   const handleLogout = () => {
@@ -45,5 +57,11 @@ export function useAuth() {
     applyLanguagePreference(null);
   };
 
-  return { isAuthenticated, isCheckingSession, handleLogin, handleLogout };
+  return {
+    isAuthenticated,
+    isCheckingSession,
+    handleLogin,
+    handleLogout,
+    rotateToken,
+  };
 }

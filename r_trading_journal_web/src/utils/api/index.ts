@@ -9,7 +9,16 @@ export {
 export type { PaginatedResponse } from './client';
 
 // Auth
-export { signup, login, getAuthProfile } from './auth';
+export {
+  signup,
+  login,
+  getAuthProfile,
+  changePassword,
+  signOutOtherSessions,
+  googleSignIn,
+  googleLink,
+  googleUnlink,
+} from './auth';
 
 // User Settings
 export { getUserSettings, updateUserSettings } from './userSettings';
