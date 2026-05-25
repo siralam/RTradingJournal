@@ -35,4 +35,11 @@ export class UserSettingsResponseDto {
     nullable: true,
   })
   preferredLanguage: string | null;
+
+  @ApiProperty({
+    description:
+      'Resolved display name for the user. Falls back to the portion of the email before "@" when the user has not set one.',
+    example: 'alice',
+  })
+  displayName: string;
 }

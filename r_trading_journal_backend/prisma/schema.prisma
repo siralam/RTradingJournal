@@ -82,6 +82,7 @@ model UserSettings {
   includeFXInPerformance Boolean @default(true)
   subscriptionTier       String  @default("FREE")
   preferredLanguage      String?
+  displayName            String? @db.VarChar(50)
 
   user User @relation(fields: [userId], references: [id])
 }

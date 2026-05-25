@@ -35,8 +35,7 @@ export class UserSettingsController {
   async getSettings(
     @Request() req: AuthenticatedRequest,
   ): Promise<UserSettingsResponseDto> {
-    const userId = req.user.id;
-    return this.userSettingsService.getSettings(userId);
+    return this.userSettingsService.getSettings(req.user.id, req.user.email);
   }
 
   @Put()
@@ -62,7 +61,10 @@ export class UserSettingsController {
     @Request() req: AuthenticatedRequest,
     @Body() updateDto: UpdateUserSettingsDto,
   ): Promise<UserSettingsResponseDto> {
-    const userId = req.user.id;
-    return this.userSettingsService.updateSettings(userId, updateDto);
+    return this.userSettingsService.updateSettings(
+      req.user.id,
+      req.user.email,
+      updateDto,
+    );
   }
 }
