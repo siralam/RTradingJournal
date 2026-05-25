@@ -15,7 +15,14 @@ import { TransactionManager } from './components/transactions/TransactionManager
 import { CashflowManager } from './components/cashflows/CashflowManager';
 import { FXConversionManager } from './components/fx-conversions/FXConversionManager';
 import { PositionList } from './components/positions/PositionList';
-import { SettingsPage } from './components/SettingsPage';
+import { SettingsPage } from './components/settings/SettingsPage';
+import { CurrencyPanel } from './components/settings/panels/CurrencyPanel';
+import { RUnitPanel } from './components/settings/panels/RUnitPanel';
+import { PerformancePanel } from './components/settings/panels/PerformancePanel';
+import { LanguagePanel } from './components/settings/panels/LanguagePanel';
+import { ProfilePanel } from './components/settings/panels/ProfilePanel';
+import { PasswordPanel } from './components/settings/panels/PasswordPanel';
+import { ConnectionsPanel } from './components/settings/panels/ConnectionsPanel';
 import { DeveloperToolsPage } from './components/DeveloperToolsPage';
 import { DialogProvider } from './components/DialogProvider';
 import { ImportDataDialog } from './components/ImportDataDialog';
@@ -129,6 +136,9 @@ function AuthenticatedLayout() {
     return <Navigate to="/login" replace />;
   }
 
+  // Settings owns its own mobile heading (a section picker). Skip the generic
+  // page title there to avoid two stacked headers on mobile.
+  const showMobileHeading = !location.pathname.startsWith('/settings');
   const meta = ROUTE_META[location.pathname] ?? ROUTE_META['/'];
 
   return (
@@ -148,12 +158,14 @@ function AuthenticatedLayout() {
           </div>
         )}
 
-        <div className="md:hidden mb-4">
-          <h2 className="text-xl font-semibold text-gray-900 flex items-center gap-2">
-            {meta.icon}
-            {t(meta.labelKey)}
-          </h2>
-        </div>
+        {showMobileHeading && (
+          <div className="md:hidden mb-4">
+            <h2 className="text-xl font-semibold text-gray-900 flex items-center gap-2">
+              {meta.icon}
+              {t(meta.labelKey)}
+            </h2>
+          </div>
+        )}
 
         <Outlet />
       </main>
@@ -341,17 +353,6 @@ function FXConversionsPage() {
   );
 }
 
-function SettingsRoute() {
-  const metricsQuery = usePortfolioMetrics(true);
-
-  return (
-    <SettingsPage
-      nav={metricsQuery.data?.nav ?? ZERO}
-      isLoading={metricsQuery.isLoading}
-    />
-  );
-}
-
 // ---------------------------------------------------------------------------
 // Router (data router API — recommended in react-router v7)
 // ---------------------------------------------------------------------------
@@ -366,7 +367,20 @@ const router = createBrowserRouter([
       { path: 'transactions', element: <TransactionsPage /> },
       { path: 'cashflows', element: <CashflowsPage /> },
       { path: 'fx-conversions', element: <FXConversionsPage /> },
-      { path: 'settings', element: <SettingsRoute /> },
+      {
+        path: 'settings',
+        element: <SettingsPage />,
+        children: [
+          { index: true, element: <Navigate to="profile" replace /> },
+          { path: 'profile', element: <ProfilePanel /> },
+          { path: 'password', element: <PasswordPanel /> },
+          { path: 'connections', element: <ConnectionsPanel /> },
+          { path: 'currency', element: <CurrencyPanel /> },
+          { path: 'r-unit', element: <RUnitPanel /> },
+          { path: 'performance', element: <PerformancePanel /> },
+          { path: 'language', element: <LanguagePanel /> },
+        ],
+      },
       ...(IS_DEV
         ? [{ path: 'developer-tools', element: <DeveloperToolsPage /> }]
         : []),
