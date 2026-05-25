@@ -265,6 +265,36 @@ describe('GoogleAuthService', () => {
       );
     });
 
+    it('refuses to auto-link when the user already has a different Google account linked', async () => {
+      mockVerifyIdToken.mockResolvedValueOnce(
+        mockTicket({
+          sub: 'google-sub-other',
+          email: 'abc@b.c',
+          email_verified: true,
+        }),
+      );
+      prisma.userIdentity.findUnique
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({
+          userId: 'u-linked',
+          provider: GOOGLE_PROVIDER,
+          providerUserId: 'google-sub-linked',
+          email: 'def@b.c',
+        });
+      prisma.user.findUnique.mockResolvedValueOnce({
+        id: 'u-linked',
+        email: 'abc@b.c',
+      });
+
+      await expect(service.signInOrSignUp('tok')).rejects.toMatchObject({
+        response: {
+          code: 'GOOGLE_ALREADY_LINKED_DIFFERENT',
+          linkedGoogleEmail: 'def@b.c',
+        },
+      });
+      expect(prisma.userIdentity.create).not.toHaveBeenCalled();
+    });
+
     it('refuses to create a new account when email_verified is false', async () => {
       mockVerifyIdToken.mockResolvedValueOnce(
         mockTicket({

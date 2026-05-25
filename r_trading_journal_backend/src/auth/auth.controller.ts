@@ -113,6 +113,12 @@ export class AuthController {
   })
   @ApiResponse({ status: 401, description: 'Invalid Google ID token' })
   @ApiResponse({
+    status: 409,
+    description:
+      'Conflict — e.g. the matched account already has a different Google identity linked ' +
+      '(`code: "GOOGLE_ALREADY_LINKED_DIFFERENT"`)',
+  })
+  @ApiResponse({
     status: 503,
     description: 'Google sign-in is not configured on this server',
   })

@@ -171,14 +171,27 @@ export class GoogleAuthService {
           'An account with this email already exists. Sign in with your password first, then link Google from settings.',
         );
       }
-      await this.prisma.userIdentity.create({
-        data: {
-          userId: existingUser.id,
-          provider: GOOGLE_PROVIDER,
-          providerUserId,
-          email,
-        },
-      });
+      await this.assertNoExistingGoogleLink(existingUser.id);
+      try {
+        await this.prisma.userIdentity.create({
+          data: {
+            userId: existingUser.id,
+            provider: GOOGLE_PROVIDER,
+            providerUserId,
+            email,
+          },
+        });
+      } catch (err) {
+        // Lost a race against a concurrent link — surface the same hint as
+        // the pre-check instead of an opaque P2002 / 500.
+        if (
+          err instanceof Prisma.PrismaClientKnownRequestError &&
+          err.code === 'P2002'
+        ) {
+          await this.assertNoExistingGoogleLink(existingUser.id);
+        }
+        throw err;
+      }
       this.logger.log(
         `Auto-linked Google identity to existing user userId=${existingUser.id}`,
       );
@@ -240,6 +253,36 @@ export class GoogleAuthService {
 
     this.logger.log(`Created new user via Google sign-up userId=${created.id}`);
     return created;
+  }
+
+  /**
+   * Refuse a second Google identity on the same user. Typical case: the user
+   * registered with abc@gmail.com, linked def@gmail.com in Settings, then
+   * tries "Sign in with Google" using abc@gmail.com — they likely own both
+   * accounts and just picked the wrong one.
+   */
+  private async assertNoExistingGoogleLink(userId: string): Promise<void> {
+    const linked = await this.prisma.userIdentity.findUnique({
+      where: {
+        userId_provider: {
+          userId,
+          provider: GOOGLE_PROVIDER,
+        },
+      },
+    });
+    if (!linked) {
+      return;
+    }
+    const linkedEmail = linked.email;
+    throw new ConflictException({
+      statusCode: 409,
+      message: linkedEmail
+        ? `This account already has a Google account connected (${linkedEmail}). Sign in with that Google account, use your email and password, or change the connection in Settings → Connections.`
+        : 'This account already has a Google account connected. Sign in with that Google account, use your email and password, or change the connection in Settings → Connections.',
+      code: 'GOOGLE_ALREADY_LINKED_DIFFERENT',
+      linkedGoogleEmail: linkedEmail ?? undefined,
+      error: 'Conflict',
+    });
   }
 
   /**
