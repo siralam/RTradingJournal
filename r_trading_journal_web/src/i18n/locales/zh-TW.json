@@ -485,7 +485,6 @@
     "performancePanelSub": "已實現與未實現損益的計算方式。",
     "languagePanelSub": "選擇應用程式的顯示語言。",
     "profilePanelSub": "您在日誌中的顯示方式。",
-    "profileUnnamed": "未命名使用者",
     "displayName": "顯示名稱",
     "displayNamePlaceholder": "您希望被稱呼的名稱",
     "displayNameHint": "最多 50 個字元。留空則使用電子郵件「@」前的部分。",

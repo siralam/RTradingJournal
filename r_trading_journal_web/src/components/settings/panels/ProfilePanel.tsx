@@ -11,7 +11,6 @@ import { PanelCard, PanelLayout } from '../PanelLayout';
 import { Field, FieldDivider } from '../Field';
 import { SettingsShimmer } from '../../LoadingShimmers';
 import { ApiError } from '../../../utils/api';
-import { computeInitials } from './computeInitials';
 
 /**
  * Backend `displayName` constraints are mirrored in the UI:
@@ -57,11 +56,6 @@ function ProfilePanelInner({
   const [name, setName] = useState<string>(serverName);
   const dirty = name !== serverName;
 
-  // When the user has cleared the input but not yet saved, prefer the empty
-  // state — showing the old server name would contradict their stated intent.
-  const previewName = dirty ? name : serverName;
-  const initials = computeInitials(previewName);
-
   const onSave = () => {
     const trimmed = name.trim();
     updateSettings.mutate(
@@ -97,23 +91,6 @@ function ProfilePanelInner({
       onSave={onSave}
       onDiscard={onDiscard}
     >
-      <PanelCard>
-        <div className="flex items-center gap-4">
-          <div
-            aria-hidden
-            className="w-16 h-16 shrink-0 rounded-full bg-primary-soft text-primary inline-flex items-center justify-center text-xl font-semibold tracking-tight"
-          >
-            {initials}
-          </div>
-          <div className="min-w-0">
-            <div className="truncate text-base font-medium text-fg">
-              {previewName || t('settings.profileUnnamed')}
-            </div>
-            <div className="truncate text-xs text-fg-muted">{email}</div>
-          </div>
-        </div>
-      </PanelCard>
-
       <PanelCard>
         <Field
           label={t('settings.displayName')}

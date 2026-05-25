@@ -486,7 +486,6 @@
     "performancePanelSub": "How realised and unrealised P&L is computed.",
     "languagePanelSub": "Choose the display language for the app.",
     "profilePanelSub": "How you appear across the journal.",
-    "profileUnnamed": "Unnamed user",
     "displayName": "Display name",
     "displayNamePlaceholder": "How you want to be addressed",
     "displayNameHint": "Up to 50 characters. Leave empty to use the part of your email before \"@\".",
