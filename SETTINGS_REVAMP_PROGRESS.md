@@ -28,7 +28,7 @@ Read `settings.jsx` first when resuming — it is the canonical spec for section
 | 2 | Profile panel — `displayName` (PATCH `/user-settings`), email read-only. | DONE |
 | 3 | Password panel — change password (handles both has-password and Google-only initial-set with fresh GIS ID token), sign-out-other-sessions card. Reads `hasPassword` from `GET /auth/profile`. Also lands the first real Google web sign-in (LoginPage + reusable `GoogleSignInButton` + `auth-context.tsx` + `rotateToken` lifecycle). | DONE (awaiting review) |
 | 4 | Connections panel — Google link/unlink, "More providers — Coming soon" placeholder, refuses-to-strand-user logic. Reads `linkedProviders` from `GET /auth/profile`. | DONE (awaiting review) |
-| 5 | `MemberMenu` rewiring — enable Profile (→ `/settings/profile`) and Change password (→ `/settings/password`), remove "soon" badges. Update CLAUDE.md if any new convention emerged. | TODO |
+| 5 | `MemberMenu` rewiring — final shortcut set lands on Change password / Base currency / Language / Other settings (+ dev-only Developer tools). Profile / appSettings dropped. Popover header upgraded with displayName + email sourced from cached `useUserSettings` / `useAuthProfile`. `DrawerItem.disabled` + `.badge` props and `header.soon`/`header.profile`/`header.appSettings` i18n keys cleaned up. | DONE |
 
 Each phase = one review cycle, one commit per submodule + parent pointer bump, then move to the next.
 
