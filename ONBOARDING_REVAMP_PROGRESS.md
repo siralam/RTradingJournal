@@ -6,6 +6,35 @@ Source of truth for the multi-session onboarding/auth revamp. Update this file i
 
 Replace the existing tab-based LoginPage (`r_trading_journal_web/src/components/LoginPage.tsx`) with the unified, single-card onboarding flow from the design bundle. Tighten backend so every account has a verified email, add per-account login lockout, and introduce a trusted-device + CAPTCHA fast-path that eliminates account enumeration.
 
+## Phase 12 — autonomous-mode contract (added 2026-05-26)
+
+The user authorised autonomous execution of Phase 12 sub-phases. Per-sub-phase loop:
+
+1. Build the sub-phase scope (single concern per commit).
+2. Run lint + format + build + tests until all green.
+3. Update this tracker — mark the row DONE (no longer "awaiting review" — review is in-loop) and update Phase 12 status if all sub-phases are done.
+4. Run `/code-review-loop` (NOT `/code-review`). The loop self-terminates when no critical / important findings remain. Apply fixes inside the loop.
+5. Run `/commit` directly when the loop terminates. No pause for explicit approval.
+6. Continue to the next sub-phase.
+
+This OVERRIDES the global "pause before every commit" rule from auto-memory for Phase 12 specifically. Other workstreams still default to pause-before-commit.
+
+## Compaction guide — what MUST survive the next auto-compact
+
+If you (the next session) inherit a compacted summary, you need:
+
+- **This tracker** — the Phase table is the source of truth for what's shipped vs pending. Read `Phase plan` + `Decisions taken` + this autonomous-mode contract section.
+- **`CLAUDE.md`** — project-wide conventions (TanStack Query, semantic Tailwind tokens like `bg-destructive-soft` / `text-fg-muted`, no `any`, `??` not `||`, lint-format gates, mobile-responsive requirement, i18n parity en + zh-TW).
+- **Wire-format table** — endpoints, bodies, codes — defined in `Phase plan` row 12 below.
+- **Atoms inventory** — `src/components/auth/atoms/{ObBrand,ObBanner,ObHelp,ObStrengthMeter,ObOtpInput,ObPasswordInput}.tsx` + `index.ts`. Pure Tailwind + project semantic tokens. lucide-react icons. i18n keys under `auth.onboarding.*`. Tests live in `ObOtpInput.test.tsx` (18 cases). Password-policy + parity tests in `src/utils/password-policy.ts` + `.test.ts` (53 cases).
+- **Foundations** — `src/utils/turnstile.ts` (singleton loader + invisible widget mount, no-op when `VITE_TURNSTILE_SITE_KEY` unset), `src/utils/api/auth.ts` (8 onboarding wrappers all `credentials: 'include'`).
+- **Design bundle** — `https://api.anthropic.com/v1/design/h/jBbyKOchkl14AjZ5co8e5A?open_file=Onboarding.html`. WebFetch returns gzip — `tar -xzf` the binary at `/Users/sira/.claude/projects/-Users-sira-Documents-repos-r-trading-journal/.../tool-results/webfetch-*.bin` (or re-fetch). Canonical files: `Onboarding.html`, `onboarding-app.jsx`, `onboarding-card.jsx`, `onboarding.css`. Read `onboarding-card.jsx` first — has the full state machine + screen layouts.
+
+What can be dropped:
+- Round-by-round code-review findings (closed; tracker rows summarise outcomes).
+- Per-commit hash / message lists (git log + this tracker reconstruct them).
+- Discarded findings, debug dead-ends, and intermediate atom file revisions.
+
 ## Source design
 
 `Onboarding.html` + `onboarding-app.jsx` + `onboarding-card.jsx` + `onboarding.css` + `onboarding-page.css`, extracted from the design bundle at `https://api.anthropic.com/v1/design/h/apwlZKAitVTWyGtIWzF17Q?open_file=Onboarding.html`. Local extract path (ephemeral): `/tmp/design_extract/rportfolio/project/`.
@@ -64,7 +93,8 @@ Each phase = one PR cycle, one commit per submodule + parent pointer bump, then 
 | 11.5 | **Cross-phase final review fixes** (post-Phase-11 holistic audit). Critical: (a) revoke `TrustedDevice` rows on password-reset / change-password / sign-out-other-sessions (90-day device trust survived every remediation flow); (b) new `POST /auth/logout` clears the cookie + revokes the matched device row (HttpOnly means the SPA can't do it client-side); (c) `docker-compose.yml` now wires `COOKIE_SECRET`, `TURNSTILE_*`, `GOOGLE_CLIENT_ID`, `RESEND_*`, `WEB_BASE_URL`, `NODE_ENV=production` (without `TURNSTILE_SECRET`, CaptchaService silently accepted every token, disabling the whole anti-enumeration defence). Important: (d) `ForgotPasswordDto.email` `@Transform` normalisation (mixed-case users would silently lose reset emails); (e) `/auth/login` timing-pad — dummy bcrypt on unknown-email + locked branches eliminates the 60ms vs 1ms enumeration signal; (f) `signOutOtherSessions` now accepts a Google ID token for federated-only users (mirrors changePassword's pattern); (g) `signIn` now requires loginToken's `email` claim AND `sub` to match the user (defense-in-depth symmetric with the signup gate). 605 unit tests + 5 e2e tests. | DONE |
 | 11 | Backend acceptance — slim controller-only e2e harness through Fastify (`test/onboarding.acceptance.e2e-spec.ts`). 5 tests cover the framework-integration layer that unit tests can't reach: `@Transform` normalising email through ValidationPipe, DTO validation rejecting malformed OTP code, wire-format 401 body for OTP_LOCKED with `lockedUntil`, `Set-Cookie` header actually written on login success (HttpOnly / SameSite=Lax / Max-Age=7776000 attributes asserted), 401 + `attemptsLeft` on wrong password. **Scope reduction:** the full multi-call "5 onboarding paths" with real DB was deferred — bootstrapping AppModule pulls in scheduled stock-refresh / crypto-refresh services that prevent Jest from exiting cleanly. Full real-DB e2e harness is a separate infrastructure project covered by the existing "real-DB test harness" P3 TODO. The 599 unit tests cover the orchestrator branches exhaustively. | DONE (awaiting review) |
 | 12 | **Frontend rewrite of `LoginPage.tsx`** using the design's card structure. Broken into nine sub-phases (12.1–12.9) — see "Phase 12 sub-plan" below. | IN PROGRESS |
-| 12.1 | **Foundations** (no UI). `src/utils/turnstile.ts` (script loader + invisible-widget mount helper, no-op when `VITE_TURNSTILE_SITE_KEY` unset). `src/utils/password-policy.ts` (mirror of backend `is-strong-password.validator.ts` — exported `MIN/MAX`, `ALLOWED_SPECIAL_CHARS`, regex constants, `scorePassword` + `isStrongPassword`). `RequestOptions.credentials?: RequestCredentials` opt-in flag on `apiClient` for cookie-bearing endpoints. Eight new `api/auth.ts` wrappers all with `credentials: 'include'`: `emailStatus`, `verifyOtp`, `resendOtp`, `signupWithToken`, `loginWithOptionalToken`, `logout`, `forgotPassword`, `resetPassword`. Existing `signup`/`login` wrappers left in place (still imported by the dead tab-based LoginPage — they'll be deleted in 12.8 alongside the UI rewrite). | DONE (awaiting review) |
+| 12.1 | **Foundations** (no UI). `src/utils/turnstile.ts` (script loader + invisible-widget mount helper, no-op when `VITE_TURNSTILE_SITE_KEY` unset). `src/utils/password-policy.ts` (mirror of backend `is-strong-password.validator.ts` — exported `MIN/MAX`, `ALLOWED_SPECIAL_CHARS`, regex constants, `scorePassword` + `isStrongPassword`). `RequestOptions.credentials?: RequestCredentials` opt-in flag on `apiClient` for cookie-bearing endpoints. Eight new `api/auth.ts` wrappers all with `credentials: 'include'`: `emailStatus`, `verifyOtp`, `resendOtp`, `signupWithToken`, `loginWithOptionalToken`, `logout`, `forgotPassword`, `resetPassword`. Existing `signup`/`login` wrappers left in place (still imported by the dead tab-based LoginPage — they'll be deleted in 12.8 alongside the UI rewrite). | DONE |
+| 12.2 | **Composition atoms** in `src/components/auth/atoms/`. Six files, pure Tailwind + project semantic tokens — no custom CSS. `ObBrand`, `ObBanner` (info/error/lock variants — error/lock get `role="alert"`, info has no live region), `ObHelp` (neutral/error/success — error gets `role="alert"`), `ObStrengthMeter` (4-segment bar with explicit score-0 arm + opacity-differentiated score-3 vs score-4 + 4-item checklist, consumes `scorePassword`), `ObOtpInput` (6 segmented inputs; `prevLockedRef`-driven refocus on unlock independent of value; `lastFiredValueRef` dedupe for `onComplete`; paste-of-LENGTH fills from box 0; handles select-replace clear via `target.value === ''`; 18 unit tests), `ObPasswordInput` (input + keyboard-tabbable eye toggle with focus ring; caller MUST set `autoComplete`). i18n keys under `auth.onboarding.*` (strength meter copy, show/hide labels, OTP group + per-digit aria-labels) in both `en.json` + `zh-TW.json`. Atoms layer passed a 4-round `/code-review-loop` (13 fixes applied across the rounds). | DONE |
 
 ## Technical design — backend
 
