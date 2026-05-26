@@ -64,6 +64,44 @@ model User {
   tags                Tag[]
   passwordResetTokens PasswordResetToken[]
   identities          UserIdentity[]
+  trustedDevices      TrustedDevice[]
+}
+
+// A device the user has previously signed in from successfully. Surfaced
+// through an HTTP-only cookie (`r_tj_td`) so a returning visit can skip the
+// email-OTP step-up and go straight to the password screen. See
+// ONBOARDING_REVAMP_PROGRESS.md for the cookie format and validation rules.
+//
+// Cookie value format: `<TrustedDevice.id>.<rawToken>`. The id prefix is the
+// indexed lookup key; the raw token is SHA-256-hashed and constant-time-
+// compared against `tokenHash`. SHA-256 (not bcrypt) is sufficient because
+// the raw token is 32 bytes of CSPRNG — brute force is infeasible regardless
+// of hash cost, and bcrypt would add ~100ms to every fast-path validation.
+// Validation also requires `userId` to match the user that the submitted
+// email resolves to — so the cookie cannot grant a fast path for a different
+// account if a different email is typed on the same browser.
+model TrustedDevice {
+  id          String    @id @default(uuid())
+  userId      String
+  // SHA-256(rawToken) as 64-char hex. `@unique` is defense-in-depth: a CSPRNG
+  // bug or accidental token reuse surfaces as an insert error rather than a
+  // silently-shared device row. Mirrors PasswordResetToken.tokenHash.
+  tokenHash   String    @unique
+  // Free-form, untrusted snapshot of the User-Agent at mint time. Display
+  // hint only (future settings UI listing devices) — never used for auth.
+  userAgent   String?
+  lastUsedAt  DateTime  @default(now())
+  createdAt   DateTime  @default(now())
+  // Sliding 90-day TTL — bumped on every successful validation. A row past
+  // its expiry is treated as if it didn't exist; no background cleanup is
+  // required for correctness but a periodic purge is fine.
+  expiresAt   DateTime
+  revokedAt   DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
 }
 
 // Link between a User and an external identity provider (Google today; the

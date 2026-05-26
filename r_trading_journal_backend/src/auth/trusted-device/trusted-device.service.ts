@@ -1,0 +1,140 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { randomBytes, createHash, timingSafeEqual } from 'crypto';
+import type { TrustedDevice } from '@prisma/client';
+import { PrismaService } from '../../prisma/prisma.service';
+
+// 32 bytes of CSPRNG entropy is well past the brute-force horizon; SHA-256 of
+// it gives a 64-char hex hash. We pair it with the `TrustedDevice.id` (UUID)
+// in the cookie so validation can do an indexed lookup before any hashing.
+const TOKEN_BYTES = 32;
+const DEVICE_TTL_MS = 90 * 24 * 60 * 60 * 1000; // 90 days
+// `.` is safe as a separator because `TrustedDevice.id` is a UUID (no dots)
+// and `rawToken` is base64url (no dots either). If the id strategy ever
+// changes (e.g. cuid()), revisit this — `indexOf('.')` would still find the
+// first separator but a non-UUID id containing a dot would parse wrong.
+const COOKIE_SEPARATOR = '.';
+
+/**
+ * Manages the trusted-device cookie used by the onboarding fast-path.
+ *
+ * Cookie value format: `<TrustedDevice.id>.<rawToken>`. The id half is the
+ * indexed DB lookup; the raw token is hashed and constant-time-compared
+ * against the stored `tokenHash`. The validation flow additionally requires
+ * the row's `userId` to match the user that the submitted email resolves to —
+ * so typing a different email on the same browser cannot fast-path into a
+ * different account.
+ *
+ * Sliding TTL: every successful validation extends `expiresAt` 90 days from
+ * "now" and refreshes `lastUsedAt`. A device a user signs in from regularly
+ * stays trusted indefinitely; one that goes dormant gets re-challenged via
+ * email OTP after 90 days of no use.
+ *
+ * See ONBOARDING_REVAMP_PROGRESS.md for the full design and rationale.
+ */
+@Injectable()
+export class TrustedDeviceService {
+  private readonly logger = new Logger(TrustedDeviceService.name);
+
+  constructor(private readonly prisma: PrismaService) {}
+
+  /**
+   * Issue a new trusted-device row for `userId` and return the cookie value
+   * the controller should set on the response. Callers must hand the
+   * returned string to `reply.setCookie('r_tj_td', value, ...)` themselves
+   * — keeping the cookie wire format in the controller keeps this service
+   * framework-agnostic and easy to unit-test.
+   */
+  async mint(userId: string, userAgent?: string | null): Promise<string> {
+    const rawToken = randomBytes(TOKEN_BYTES).toString('base64url');
+    const tokenHash = this.hashToken(rawToken);
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + DEVICE_TTL_MS);
+
+    const device = await this.prisma.trustedDevice.create({
+      data: {
+        userId,
+        tokenHash,
+        userAgent: userAgent ?? null,
+        lastUsedAt: now,
+        expiresAt,
+      },
+    });
+
+    return `${device.id}${COOKIE_SEPARATOR}${rawToken}`;
+  }
+
+  /**
+   * Validate a cookie value against a specific user. On success returns the
+   * row AFTER the sliding-TTL update — i.e. with `lastUsedAt` set to now and
+   * `expiresAt` set to now + 90d. On every failure mode (malformed cookie,
+   * unknown id, revoked, expired, userId mismatch, hash mismatch) returns
+   * `null`. Failures are not thrown because "this cookie isn't valid" is
+   * normal control flow on the /auth/email-status orchestrator path, not an
+   * exceptional condition.
+   *
+   * Implementation note: the lookup + sliding update are two round-trips
+   * rather than one atomic statement. The hash comparison must run in
+   * application code (constant-time `timingSafeEqual`) so we can't push all
+   * gating predicates into a single `updateMany` where-clause without losing
+   * timing safety. The remaining race — two concurrent validations of the
+   * same cookie — produces identical writes, so the trade-off is benign.
+   *
+   * Important: when `device.userId !== userId` we DO NOT delete the row.
+   * The cookie may be a legitimate trust for a different account on a
+   * shared browser; deleting it would silently log that user out on their
+   * next visit.
+   */
+  async validate(
+    cookieValue: string | undefined | null,
+    userId: string,
+  ): Promise<TrustedDevice | null> {
+    if (!cookieValue) return null;
+    const sepIndex = cookieValue.indexOf(COOKIE_SEPARATOR);
+    if (sepIndex <= 0 || sepIndex === cookieValue.length - 1) return null;
+    const deviceId = cookieValue.slice(0, sepIndex);
+    const rawToken = cookieValue.slice(sepIndex + 1);
+
+    const device = await this.prisma.trustedDevice.findUnique({
+      where: { id: deviceId },
+    });
+    if (!device) return null;
+    if (device.revokedAt !== null) return null;
+    if (device.expiresAt.getTime() <= Date.now()) return null;
+    if (device.userId !== userId) return null;
+    if (!this.tokensMatch(rawToken, device.tokenHash)) return null;
+
+    const now = new Date();
+    const newExpiresAt = new Date(now.getTime() + DEVICE_TTL_MS);
+    return this.prisma.trustedDevice.update({
+      where: { id: device.id },
+      data: { lastUsedAt: now, expiresAt: newExpiresAt },
+    });
+  }
+
+  /**
+   * Mark a single device as revoked. Used by the future settings UI; not
+   * called by any onboarding endpoint yet but exposed so test scaffolding
+   * and admin scripts have a sanctioned API.
+   */
+  async revoke(deviceId: string): Promise<void> {
+    await this.prisma.trustedDevice.updateMany({
+      where: { id: deviceId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+  }
+
+  private hashToken(rawToken: string): string {
+    return createHash('sha256').update(rawToken).digest('hex');
+  }
+
+  /**
+   * Constant-time hash comparison. We hash both sides to fixed-length hex
+   * before comparing so length is always equal — timingSafeEqual throws on
+   * a length mismatch otherwise.
+   */
+  private tokensMatch(rawToken: string, expectedHash: string): boolean {
+    const computed = this.hashToken(rawToken);
+    if (computed.length !== expectedHash.length) return false;
+    return timingSafeEqual(Buffer.from(computed), Buffer.from(expectedHash));
+  }
+}

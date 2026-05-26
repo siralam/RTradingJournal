@@ -3,6 +3,7 @@ import {
   FastifyAdapter,
   NestFastifyApplication,
 } from '@nestjs/platform-fastify';
+import fastifyCookie from '@fastify/cookie';
 import { ValidationPipe } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
@@ -18,6 +19,18 @@ async function bootstrap() {
     // remote address is used).
     new FastifyAdapter({ trustProxy: true }),
   );
+
+  // Register cookie parser. Used by the onboarding flow's trusted-device
+  // cookie (`r_tj_td`) — see ONBOARDING_REVAMP_PROGRESS.md. `secret` enables
+  // signed cookies via reply.setCookie({ signed: true }) when callers need
+  // it; the trusted-device value carries its own SHA-256 verification token
+  // so it doesn't rely on the signed-cookie machinery, but other future
+  // cookies may. In production COOKIE_SECRET must be set to a strong random
+  // value; in dev we fall back to a constant placeholder so the server
+  // still boots without configuration.
+  const cookieSecret =
+    process.env.COOKIE_SECRET ?? 'dev-only-cookie-secret-change-in-production';
+  await app.register(fastifyCookie, { secret: cookieSecret });
 
   // Enable CORS for frontend. Origins are env-driven so the deployed
   // instance can allow its public domain without a code change; falls

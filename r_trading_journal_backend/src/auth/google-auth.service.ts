@@ -171,7 +171,10 @@ export class GoogleAuthService {
           'An account with this email already exists. Sign in with your password first, then link Google from settings.',
         );
       }
-      await this.assertNoExistingGoogleLink(existingUser.id, existingUser.email);
+      await this.assertNoExistingGoogleLink(
+        existingUser.id,
+        existingUser.email,
+      );
       try {
         await this.prisma.userIdentity.create({
           data: {

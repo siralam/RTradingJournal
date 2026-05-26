@@ -8,11 +8,13 @@ import { GoogleAuthService } from './google-auth.service';
 import { PasswordResetService } from './password-reset.service';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { UsersModule } from '../users/users.module';
+import { TrustedDeviceModule } from './trusted-device/trusted-device.module';
 
 @Module({
   imports: [
     UsersModule,
     PassportModule,
+    TrustedDeviceModule,
     JwtModule.registerAsync({
       imports: [ConfigModule],
       useFactory: (configService: ConfigService) => {
