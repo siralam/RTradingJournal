@@ -199,8 +199,36 @@ export class AuthService {
     };
   }
 
-  login(user: User): AuthResponseDto {
-    return this.buildAuthResponse(user, this.signToken(user));
+  /**
+   * Sign in via Google. The Google ID-token verification (already done
+   * by `GoogleAuthService.signInOrSignUp` before this method is called)
+   * IS the proof of email control, so there's no device-trust gate
+   * here — `signIn` rejects untrusted devices, but Google sign-in is
+   * itself a trusted channel. Always mints a fresh trusted-device row
+   * so the user walks away with 90d-fresh cookie trust, same as the
+   * password and signup paths.
+   *
+   * Per-account login lockout (Phase 9) does NOT apply here either:
+   * a Google ID token is server-verified and can't be brute-forced.
+   * `User.failedLoginAttempts` for Google-only accounts stays at 0
+   * forever, which is harmless — the federated-only branch in
+   * `validateUser` already returns `use_google` before touching it.
+   */
+  async loginViaGoogle(input: {
+    user: User;
+    userAgent?: string | null;
+  }): Promise<{
+    auth: AuthResponseDto;
+    trustedDeviceCookie: string;
+  }> {
+    const trustedDeviceCookie = await this.trustedDevices.mint(
+      input.user.id,
+      input.userAgent ?? null,
+    );
+    return {
+      auth: this.buildAuthResponse(input.user, this.signToken(input.user)),
+      trustedDeviceCookie,
+    };
   }
 
   /**

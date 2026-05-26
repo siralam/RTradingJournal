@@ -340,3 +340,104 @@ describe('AuthController.login — cookie-write wiring', () => {
     expect(setCookieMock).not.toHaveBeenCalled();
   });
 });
+
+// Phase 10: googleLogin now mints the trusted-device cookie too. Same
+// load-bearing wiring as signup/login — closing the same coverage gap
+// here.
+describe('AuthController.googleLogin — cookie-write wiring', () => {
+  it('writes the trusted-device cookie on Google sign-in success', async () => {
+    const setCookieMock = jest.fn();
+    const reply = {
+      setCookie: setCookieMock,
+    } as unknown as Parameters<AuthController['googleLogin']>[2];
+    const req = {
+      headers: { 'user-agent': 'Mozilla/5.0 (TestRunner)' },
+    } as unknown as Parameters<AuthController['googleLogin']>[1];
+    const mockGoogleAuth = {
+      signInOrSignUp: jest
+        .fn()
+        .mockResolvedValue({ id: 'g-user', email: 'g@example.com' }),
+    };
+    const mockAuthService = {
+      loginViaGoogle: jest.fn().mockResolvedValue({
+        auth: { accessToken: 'jwt', user: { id: 'g-user' } },
+        trustedDeviceCookie: 'google.device.token',
+      }),
+    };
+    const mockConfig = {
+      get: jest.fn((key: string) =>
+        key === 'NODE_ENV' ? 'production' : undefined,
+      ),
+    };
+    const controller = new AuthController(
+      mockAuthService as unknown as ConstructorParameters<
+        typeof AuthController
+      >[0],
+      mockGoogleAuth as unknown as ConstructorParameters<
+        typeof AuthController
+      >[1],
+      {} as ConstructorParameters<typeof AuthController>[2],
+      mockConfig as unknown as ConstructorParameters<typeof AuthController>[3],
+    );
+
+    await controller.googleLogin({ idToken: 'google.id.token' }, req, reply);
+
+    expect(mockGoogleAuth.signInOrSignUp).toHaveBeenCalledWith(
+      'google.id.token',
+    );
+    expect(mockAuthService.loginViaGoogle).toHaveBeenCalledWith({
+      user: { id: 'g-user', email: 'g@example.com' },
+      userAgent: 'Mozilla/5.0 (TestRunner)',
+    });
+    expect(setCookieMock).toHaveBeenCalledTimes(1);
+    const setCookieCalls = setCookieMock.mock.calls as [
+      string,
+      string,
+      { secure: boolean; signed: boolean },
+    ][];
+    const [name, value, options] = setCookieCalls[0];
+    expect(name).toBe('r_tj_td');
+    expect(value).toBe('google.device.token');
+    expect(options.secure).toBe(true);
+    expect(options.signed).toBe(false);
+  });
+
+  it('does NOT write a cookie when Google ID-token verification fails', async () => {
+    // signInOrSignUp throws on invalid / expired ID token → controller
+    // must propagate without ever reaching loginViaGoogle or
+    // writeTrustedDeviceCookie.
+    const setCookieMock = jest.fn();
+    const reply = {
+      setCookie: setCookieMock,
+    } as unknown as Parameters<AuthController['googleLogin']>[2];
+    const req = {
+      headers: { 'user-agent': 'Mozilla/5.0' },
+    } as unknown as Parameters<AuthController['googleLogin']>[1];
+    const mockGoogleAuth = {
+      signInOrSignUp: jest
+        .fn()
+        .mockRejectedValue(new Error('Invalid Google ID token')),
+    };
+    const mockAuthService = { loginViaGoogle: jest.fn() };
+    const mockConfig = {
+      get: jest.fn(() => 'production'),
+    };
+    const controller = new AuthController(
+      mockAuthService as unknown as ConstructorParameters<
+        typeof AuthController
+      >[0],
+      mockGoogleAuth as unknown as ConstructorParameters<
+        typeof AuthController
+      >[1],
+      {} as ConstructorParameters<typeof AuthController>[2],
+      mockConfig as unknown as ConstructorParameters<typeof AuthController>[3],
+    );
+
+    await expect(
+      controller.googleLogin({ idToken: 'bad.token' }, req, reply),
+    ).rejects.toThrow('Invalid Google ID token');
+
+    expect(mockAuthService.loginViaGoogle).not.toHaveBeenCalled();
+    expect(setCookieMock).not.toHaveBeenCalled();
+  });
+});

@@ -124,29 +124,13 @@ export class AuthController {
     }
 
     // result.kind === 'ok' — proceed to device-trust gate.
-    const cookie = req.cookies[TRUSTED_DEVICE_COOKIE];
-    // Same UA-capture + length-cap as /auth/signup. Hardened to defend
-    // against a malicious client minting trusted-device rows with multi-MB
-    // User-Agent values.
-    const uaHeader = req.headers['user-agent'] as string | string[] | undefined;
-    const rawUserAgent: string | null = Array.isArray(uaHeader)
-      ? (uaHeader[0] ?? null)
-      : (uaHeader ?? null);
-    const userAgent = rawUserAgent !== null ? rawUserAgent.slice(0, 512) : null;
-
     const { auth, trustedDeviceCookie } = await this.authService.signIn({
       user: result.user,
       loginToken: loginDto.loginToken,
-      cookie,
-      userAgent,
+      cookie: req.cookies[TRUSTED_DEVICE_COOKIE],
+      userAgent: this.extractCappedUserAgent(req),
     });
-
-    const isProd = this.config.get<string>('NODE_ENV') === 'production';
-    reply.setCookie(
-      TRUSTED_DEVICE_COOKIE,
-      trustedDeviceCookie,
-      trustedDeviceCookieOptions(isProd),
-    );
+    this.writeTrustedDeviceCookie(reply, trustedDeviceCookie);
     return auth;
   }
 
@@ -182,9 +166,20 @@ export class AuthController {
     status: 503,
     description: 'Google sign-in is not configured on this server',
   })
-  async googleLogin(@Body() dto: GoogleLoginDto): Promise<AuthResponseDto> {
+  async googleLogin(
+    @Body() dto: GoogleLoginDto,
+    @Request() req: FastifyRequest,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ): Promise<AuthResponseDto> {
     const user = await this.googleAuthService.signInOrSignUp(dto.idToken);
-    return this.authService.login(user);
+    const { auth, trustedDeviceCookie } = await this.authService.loginViaGoogle(
+      {
+        user,
+        userAgent: this.extractCappedUserAgent(req),
+      },
+    );
+    this.writeTrustedDeviceCookie(reply, trustedDeviceCookie);
+    return auth;
   }
 
   @Post('email-status')
@@ -366,35 +361,13 @@ export class AuthController {
     @Request() req: FastifyRequest,
     @Res({ passthrough: true }) reply: FastifyReply,
   ): Promise<AuthResponseDto> {
-    // User-Agent captured for display in the future settings-UI device
-    // list. Untrusted — never used in auth decisions. Per the Node
-    // IncomingHttpHeaders typings `user-agent` is `string | undefined`
-    // (NOT an array — single-value-only headers), but we widen the cast
-    // because `req.headers` types as `Record<string, unknown>` through
-    // Fastify's request narrowing.
-    //
-    // Length-capped to 512 chars before storage. The endpoint is
-    // reachable by anyone who completed OTP, and `TrustedDevice.userAgent`
-    // is Postgres `text` (no inherent cap) — without this slice, a
-    // malicious client could mint rows with multi-MB UAs and bloat the
-    // table. 512 is well past every legitimate browser UA's length.
-    const uaHeader = req.headers['user-agent'] as string | string[] | undefined;
-    const rawUserAgent: string | null = Array.isArray(uaHeader)
-      ? (uaHeader[0] ?? null)
-      : (uaHeader ?? null);
-    const userAgent = rawUserAgent !== null ? rawUserAgent.slice(0, 512) : null;
     const { auth, trustedDeviceCookie } = await this.authService.signup({
       email: dto.email,
       password: dto.password,
       signupToken: dto.signupToken,
-      userAgent,
+      userAgent: this.extractCappedUserAgent(req),
     });
-    const isProd = this.config.get<string>('NODE_ENV') === 'production';
-    reply.setCookie(
-      TRUSTED_DEVICE_COOKIE,
-      trustedDeviceCookie,
-      trustedDeviceCookieOptions(isProd),
-    );
+    this.writeTrustedDeviceCookie(reply, trustedDeviceCookie);
     return auth;
   }
 
@@ -579,6 +552,39 @@ export class AuthController {
       dto.token,
       dto.newPassword,
       req.ip,
+    );
+  }
+
+  /**
+   * Extract the User-Agent header from a Fastify request and cap its
+   * length at 512 chars. Used by every endpoint that mints a
+   * TrustedDevice row (signup / login / googleLogin) — the cap defends
+   * against malicious clients submitting multi-MB UAs to bloat the
+   * Postgres `text` column. 512 is well past every legitimate browser
+   * UA's length. Untrusted — never used in auth decisions, display
+   * hint only.
+   */
+  private extractCappedUserAgent(req: FastifyRequest): string | null {
+    const uaHeader = req.headers['user-agent'] as string | string[] | undefined;
+    const raw: string | null = Array.isArray(uaHeader)
+      ? (uaHeader[0] ?? null)
+      : (uaHeader ?? null);
+    return raw !== null ? raw.slice(0, 512) : null;
+  }
+
+  /**
+   * Write the trusted-device cookie on the response. Shared between
+   * signup / login / googleLogin so the cookie-options shape (Secure
+   * in prod, SameSite=Lax, signed:false, …) stays uniform — drift
+   * across these would make some sessions silently un-readable by the
+   * email-status reader.
+   */
+  private writeTrustedDeviceCookie(reply: FastifyReply, value: string): void {
+    const isProd = this.config.get<string>('NODE_ENV') === 'production';
+    reply.setCookie(
+      TRUSTED_DEVICE_COOKIE,
+      value,
+      trustedDeviceCookieOptions(isProd),
     );
   }
 }

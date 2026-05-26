@@ -1445,3 +1445,61 @@ describe('AuthService.signIn', () => {
     expect(mockJwt.verify).not.toHaveBeenCalled();
   });
 });
+
+// Phase 10 loginViaGoogle: mints a trusted-device cookie + signs a session
+// JWT without running any device-trust gate (the Google ID-token
+// verification at the controller's signInOrSignUp call is itself the
+// proof of email control).
+describe('AuthService.loginViaGoogle', () => {
+  let service: AuthService;
+  const mockJwt = { sign: jest.fn() };
+  const mockTrustedDevices = { mint: jest.fn(), validate: jest.fn() };
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    const moduleRef: TestingModule = await Test.createTestingModule({
+      providers: [
+        AuthService,
+        { provide: UsersService, useValue: {} },
+        { provide: JwtService, useValue: mockJwt },
+        { provide: PrismaService, useValue: {} },
+        { provide: CaptchaService, useValue: {} },
+        { provide: TrustedDeviceService, useValue: mockTrustedDevices },
+        { provide: EmailOtpService, useValue: {} },
+        { provide: MailService, useValue: {} },
+      ],
+    }).compile();
+    service = moduleRef.get(AuthService);
+  });
+
+  it('mints a fresh trusted-device cookie and returns an auth response', async () => {
+    mockTrustedDevices.mint.mockResolvedValue('google.device.token');
+    mockJwt.sign.mockReturnValue('google.session.jwt');
+    const user = makeUser({ id: 'g-user', email: 'g@example.com' });
+
+    const result = await service.loginViaGoogle({
+      user,
+      userAgent: 'Mozilla/5.0 (Chrome)',
+    });
+
+    // NO device-trust gate — validate is never called on this path.
+    expect(mockTrustedDevices.validate).not.toHaveBeenCalled();
+    expect(mockTrustedDevices.mint).toHaveBeenCalledWith(
+      'g-user',
+      'Mozilla/5.0 (Chrome)',
+    );
+    expect(result.auth.accessToken).toBe('google.session.jwt');
+    expect(result.auth.user.id).toBe('g-user');
+    expect(result.trustedDeviceCookie).toBe('google.device.token');
+  });
+
+  it('passes null userAgent through cleanly when the header was absent', async () => {
+    mockTrustedDevices.mint.mockResolvedValue('tok');
+    mockJwt.sign.mockReturnValue('jwt');
+    const user = makeUser({ id: 'g-user' });
+
+    await service.loginViaGoogle({ user, userAgent: null });
+
+    expect(mockTrustedDevices.mint).toHaveBeenCalledWith('g-user', null);
+  });
+});
