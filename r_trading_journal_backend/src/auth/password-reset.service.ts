@@ -10,6 +10,7 @@ import { randomBytes, createHash } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { MailService } from '../mail/mail.service';
 import { GoogleAuthService } from './google-auth.service';
+import { TrustedDeviceService } from './trusted-device/trusted-device.service';
 import { resolveLocale } from '../mail/templates/locale';
 
 const BCRYPT_SALT_ROUNDS = 10;
@@ -25,6 +26,7 @@ export class PasswordResetService {
     private readonly config: ConfigService,
     private readonly mail: MailService,
     private readonly googleAuth: GoogleAuthService,
+    private readonly trustedDevices: TrustedDeviceService,
   ) {}
 
   /**
@@ -172,6 +174,28 @@ export class PasswordResetService {
       return record.userId;
     });
 
+    // Critical (cross-phase review #1): the persistent trusted-device
+    // cookies are a 90-day device trust that survives every session-
+    // revocation watermark we bump above. After a password reset (the
+    // canonical "I lost control of my account" flow) every trusted
+    // browser must lose its trust. Without this, the stolen browser
+    // retains its r_tj_td cookie and gets the password-screen fast
+    // path on next visit. Fire-and-forget — a transient DB failure
+    // here shouldn't block the password update from succeeding (the
+    // user can re-trigger reset).
+    void this.trustedDevices.revokeAllForUser(userId).catch((err: Error) => {
+      // ERROR severity (not warn): this is the canonical "I lost
+      // control of my account" remediation. A surviving trusted-
+      // device row defeats every other watermark the flow bumps —
+      // ops alerting should fire on this so an operator can manually
+      // run `UPDATE "TrustedDevice" SET "revokedAt"=NOW() WHERE
+      // "userId"=...`. Tag `[audit:trusted-device-revoke-failed]`
+      // is greppable in log aggregators.
+      this.logger.error(
+        `[audit:trusted-device-revoke-failed] userId=${userId} flow=password-reset: ${err.message}`,
+      );
+    });
+
     this.logger.log(
       `Password reset completed for userId=${userId} from ip=${requesterIp ?? 'unknown'}`,
     );
@@ -262,6 +286,23 @@ export class PasswordResetService {
         data: { usedAt: new Date() },
       });
     });
+
+    // Revoke trusted devices on password CHANGE — see resetPassword
+    // for the rationale. Skipped on initial-set: there are no
+    // pre-existing trusted-device rows to revoke (the user just
+    // signed up via Google moments ago in the same session), AND
+    // we don't bump passwordChangedAt on initial-set, so any
+    // ambient trust state isn't dangerous yet.
+    if (!isInitialSet) {
+      void this.trustedDevices.revokeAllForUser(userId).catch((err: Error) => {
+        // ERROR severity — see the matching audit tag rationale in
+        // resetPassword above. Same security property: a surviving
+        // trust marker defeats the watermark bump.
+        this.logger.error(
+          `[audit:trusted-device-revoke-failed] userId=${userId} flow=change-password: ${err.message}`,
+        );
+      });
+    }
 
     this.logger.log(
       `Password ${isInitialSet ? 'initially set' : 'changed'} for userId=${userId} from ip=${requesterIp ?? 'unknown'}`,

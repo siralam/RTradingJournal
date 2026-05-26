@@ -28,8 +28,41 @@ async function bootstrap() {
   // cookies may. In production COOKIE_SECRET must be set to a strong random
   // value; in dev we fall back to a constant placeholder so the server
   // still boots without configuration.
+  //
+  // Defense-in-depth: docker-compose uses ${COOKIE_SECRET:?...} which
+  // catches UNSET, but an operator setting `COOKIE_SECRET=` (empty
+  // string) in .env would slip through. The fail-fast below catches
+  // both missing AND placeholder/empty values in production.
+  const rawCookieSecret = process.env.COOKIE_SECRET;
   const cookieSecret =
-    process.env.COOKIE_SECRET ?? 'dev-only-cookie-secret-change-in-production';
+    rawCookieSecret && rawCookieSecret.length > 0
+      ? rawCookieSecret
+      : 'dev-only-cookie-secret-change-in-production';
+  if (
+    process.env.NODE_ENV === 'production' &&
+    (rawCookieSecret === undefined ||
+      rawCookieSecret.length === 0 ||
+      rawCookieSecret === 'dev-only-cookie-secret-change-in-production')
+  ) {
+    throw new Error(
+      'COOKIE_SECRET must be set to a strong random value in production ' +
+        '(empty or unset → would use the dev placeholder). Generate with ' +
+        '`openssl rand -hex 32` and set in your environment.',
+    );
+  }
+  // Same gate for TURNSTILE_SECRET: empty would silently disable CAPTCHA
+  // and defeat the onboarding anti-enumeration design.
+  if (
+    process.env.NODE_ENV === 'production' &&
+    (process.env.TURNSTILE_SECRET === undefined ||
+      process.env.TURNSTILE_SECRET.length === 0)
+  ) {
+    throw new Error(
+      'TURNSTILE_SECRET must be set in production. An empty or unset ' +
+        'value makes CaptchaService accept every token and disables the ' +
+        'onboarding anti-enumeration defence. Set in your environment.',
+    );
+  }
   await app.register(fastifyCookie, { secret: cookieSecret });
 
   // Enable CORS for frontend. Origins are env-driven so the deployed

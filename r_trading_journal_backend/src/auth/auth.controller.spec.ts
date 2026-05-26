@@ -78,6 +78,13 @@ const expectations: Expectation[] = [
     path: 'signup',
     // No @HttpCode — framework default 201 for resource creation.
   },
+  {
+    handler: 'logout',
+    method: RequestMethod.POST,
+    path: 'logout',
+    // @HttpCode(204) — no body; cookie cleared as a side-effect.
+    status: 204,
+  },
 ];
 
 describe('AuthController route metadata', () => {

@@ -19,6 +19,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { type TrustedDevice, User } from '@prisma/client';
 import { CaptchaService } from './captcha/captcha.service';
+import { GoogleAuthService } from './google-auth.service';
 import { TrustedDeviceService } from './trusted-device/trusted-device.service';
 import {
   EmailOtpService,
@@ -61,6 +62,24 @@ const MAX_FAILED_LOGIN_ATTEMPTS = 5;
 const LOGIN_LOCK_DURATION_MS = 120 * 1000;
 
 /**
+ * Pre-baked bcrypt hash used to equalise login wall-clock between the
+ * "user exists" branch (real bcrypt compare, ~60ms at cost 10) and
+ * the "user not found / locked" branches (would otherwise return
+ * before any bcrypt cost). Without this pad, an attacker timing
+ * `/auth/login` against random emails can split "exists, not locked"
+ * (slow) from "doesn't exist OR locked" (fast). This closes the
+ * cross-phase review #5 timing side-channel.
+ *
+ * Generated once at module load via `bcrypt.hashSync` so the format
+ * is guaranteed canonical (a hand-built hash string might be
+ * format-fragile against future bcrypt library version tightening,
+ * silently re-opening the side-channel). The plaintext is irrelevant
+ * — we never check the result, only that the cost-10 work happens
+ * on every `bcrypt.compare`.
+ */
+const TIMING_PAD_HASH = bcrypt.hashSync('timing-pad-never-compared', 10);
+
+/**
  * Pseudo-userId used when the orchestrator runs `trustedDevices.validate`
  * for an email that resolves to no user. The all-zero UUID can never be
  * a real `TrustedDevice.userId` (every real one comes from `@default(uuid())`),
@@ -79,6 +98,7 @@ export class AuthService {
     private jwtService: JwtService,
     private prisma: PrismaService,
     private captcha: CaptchaService,
+    private googleAuth: GoogleAuthService,
     private trustedDevices: TrustedDeviceService,
     private emailOtp: EmailOtpService,
     private mail: MailService,
@@ -139,6 +159,12 @@ export class AuthService {
   async validateUser(email: string, password: string): Promise<LoginResult> {
     const user = await this.usersService.findByEmail(email);
     if (!user) {
+      // Timing-pad: equalise wall-clock with the wrong-password branch
+      // (which does a real bcrypt compare). Without this, an attacker
+      // can split "user exists" (~60ms) from "user doesn't exist"
+      // (~1ms) by request timing. Discard the result — we never want
+      // the dummy hash to authenticate anyone.
+      await bcrypt.compare(password, TIMING_PAD_HASH);
       return { kind: 'invalid' };
     }
     if (user.password === null) {
@@ -147,6 +173,10 @@ export class AuthService {
 
     const now = new Date();
     if (user.lockedUntil && user.lockedUntil > now) {
+      // Same pad on the locked branch — without this the lock-window
+      // 401s come back instantly, signalling existence-plus-locked
+      // versus existence-plus-correct-password.
+      await bcrypt.compare(password, TIMING_PAD_HASH);
       return { kind: 'locked', lockedUntil: user.lockedUntil };
     }
 
@@ -197,6 +227,26 @@ export class AuthService {
       kind: 'invalid',
       attemptsLeft: MAX_FAILED_LOGIN_ATTEMPTS - newAttempts,
     };
+  }
+
+  /**
+   * Per-device logout. Revokes the trusted-device row matched by the
+   * inbound cookie IF AND ONLY IF the row belongs to the calling user
+   * (the JWT proves user identity; the cookie supplies device id).
+   * Silent no-op when the cookie is absent / malformed / belongs to a
+   * different user — we never want logout to fail in a way the SPA
+   * needs to special-case.
+   *
+   * Note: the session JWT itself is NOT invalidated here. The SPA
+   * deletes its localStorage copy on logout. A user who wants to
+   * forcibly kill every session uses /auth/sign-out-other-sessions
+   * (which bumps the watermark + revokes ALL trusted devices).
+   */
+  async logout(
+    userId: string,
+    cookieValue: string | undefined | null,
+  ): Promise<void> {
+    await this.trustedDevices.revokeByCookie(cookieValue, userId);
   }
 
   /**
@@ -283,11 +333,19 @@ export class AuthService {
         }>(loginToken, {
           audience: ONBOARDING_AUDIENCE_LOGIN_STEP_UP,
         });
-        // `sub` carries the userId the OTP verification was issued
-        // for. It MUST match this user — otherwise an attacker who
-        // proved control of inbox A could submit credentials for
-        // account B using A's token.
-        if (payload.sub === user.id) trusted = true;
+        // BOTH `sub` AND `email` must match this user. Without the
+        // email check, defense-in-depth gap (symmetric to the
+        // signup-gate at `signup` which already checks email
+        // against the token claim). The `sub` check is the primary
+        // gate; the email match is the belt-and-braces against any
+        // future code path that resolves the user differently
+        // (admin user-merge, sub re-assignment, etc.).
+        if (
+          payload.sub === user.id &&
+          payload.email === user.email.toLowerCase()
+        ) {
+          trusted = true;
+        }
       } catch {
         // Invalid / expired / wrong audience → not trusted; fall
         // through. The catch-all is fine because validateUser has
@@ -321,10 +379,26 @@ export class AuthService {
    * Bump the user's `sessionsRevokedAt` watermark — JwtStrategy will reject
    * every JWT issued before that moment on its next use — and immediately
    * issue a fresh JWT for the acting session so it stays signed in.
+   * Additionally revokes every trusted-device row for the user (the
+   * persistent 90-day device trust would otherwise survive this "I lost
+   * control" remediation flow — see cross-phase review #1).
    *
-   * Sensitive-action gate: requires the user's current password. Without it,
-   * an attacker holding only a stolen JWT could lock out the real user AND
-   * rotate to a strictly newer token. Same pattern GitHub / Google use.
+   * **UX consequence:** the calling browser's own `r_tj_td` cookie now
+   * points to a revoked row. The browser stays signed in via the fresh
+   * JWT in the response, but the NEXT `/auth/email-status` call (on
+   * page reload after JWT expiry, or in a new tab) will route through
+   * OTP because the trusted-device fast-path no longer validates. The
+   * SPA should surface this in the confirmation copy — e.g. "You've
+   * been signed out everywhere. You'll be prompted for a one-time code
+   * the next time you sign in on this browser." Without that copy
+   * users will be surprised by the OTP challenge.
+   *
+   * Sensitive-action gate: requires EITHER the user's current password
+   * OR a freshly-verified Google ID token (for federated-only users
+   * who have no local password). Mirrors the changePassword pattern in
+   * password-reset.service.ts. Without a sensitive-action gate, an
+   * attacker holding only a stolen JWT could lock out the real user
+   * AND rotate to a strictly newer token.
    *
    * Clock-drift safety: `now` is sampled ONCE and used for both the DB write
    * and the JWT's `iat` claim. Without this, `jwtService.sign` would sample
@@ -334,26 +408,51 @@ export class AuthService {
    */
   async signOutOtherSessions(
     userId: string,
-    currentPassword: string,
+    currentPassword: string | undefined,
+    idToken: string | undefined,
     requesterIp?: string,
   ): Promise<AuthResponseDto> {
     const existing = await this.usersService.findById(userId);
-    // Federated-only accounts (no local password) cannot use this endpoint —
-    // the sensitive-action gate is impossible to satisfy. Surfaced as 400
-    // (not 401): the caller IS authenticated, the action just requires a
-    // prerequisite — and many clients auto-sign-out on 401.
+
     if (existing.password === null) {
-      throw new BadRequestException(
-        'Set a password before signing out other sessions',
-      );
-    }
-    const ok = await bcrypt.compare(currentPassword, existing.password);
-    if (!ok) {
-      throw new UnauthorizedException('Current password is incorrect');
+      // Federated-only user — password gate is impossible to satisfy.
+      // Accept a fresh Google ID token instead (verified against the
+      // user's linked identity). Without this branch a Google-only
+      // user with a hijacked Google account would have no panic
+      // button at all.
+      if (!idToken) {
+        throw new BadRequestException(
+          'Google ID token is required for federated-only accounts',
+        );
+      }
+      await this.googleAuth.verifyAndMatchLinkedUser(userId, idToken);
+    } else {
+      if (!currentPassword) {
+        throw new UnauthorizedException('Current password is required');
+      }
+      const ok = await bcrypt.compare(currentPassword, existing.password);
+      if (!ok) {
+        throw new UnauthorizedException('Current password is incorrect');
+      }
     }
 
     const now = new Date();
     const user = await this.usersService.revokeOtherSessions(userId, now);
+
+    // Revoke trusted-device trust alongside the JWT watermark bump.
+    // Fire-and-forget: a transient DB failure on the revoke
+    // shouldn't block the user's session-revocation from succeeding;
+    // the watermark bump above is the primary remediation.
+    void this.trustedDevices.revokeAllForUser(userId).catch((err: Error) => {
+      // ERROR severity — matches the audit-grade logging in
+      // PasswordResetService. A surviving TrustedDevice row defeats
+      // the watermark bump above; ops alerting should fire so an
+      // operator can manually clean up.
+      this.logger.error(
+        `[audit:trusted-device-revoke-failed] userId=${userId} flow=sign-out-other-sessions: ${err.message}`,
+      );
+    });
+
     const iatSec = Math.floor(now.getTime() / 1000);
     const token = this.signToken(user, iatSec);
 

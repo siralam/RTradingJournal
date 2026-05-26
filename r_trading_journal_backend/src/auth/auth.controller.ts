@@ -503,8 +503,38 @@ export class AuthController {
     return this.authService.signOutOtherSessions(
       req.user.id,
       dto.currentPassword,
+      dto.idToken,
       req.ip,
     );
+  }
+
+  @Post('logout')
+  @UseGuards(JwtAuthGuard, ThrottlerGuard)
+  @Throttle({ short: { ttl: seconds(60), limit: 30 } })
+  @ApiBearerAuth('JWT-auth')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary: 'Sign out of the current device',
+    description:
+      'Clears the `r_tj_td` trusted-device cookie on the response AND ' +
+      'revokes the matching DB row (so the device cannot fast-path back ' +
+      "to the password screen on next visit). The user's JWT must be " +
+      'discarded by the SPA — the backend cannot invalidate a single ' +
+      'session JWT without using the more aggressive ' +
+      '/sign-out-other-sessions watermark bump.',
+  })
+  @ApiResponse({ status: 204, description: 'Signed out' })
+  async logout(
+    @Request() req: AuthenticatedRequest,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ): Promise<void> {
+    // Revoke ONLY the row matched by the inbound cookie + JWT user.
+    // Mismatched cookie / unknown row / wrong user → silent no-op
+    // (the user's other devices stay trusted; this endpoint is a
+    // per-device sign-out, not a global "log me out of everything").
+    const cookie = req.cookies[TRUSTED_DEVICE_COOKIE];
+    await this.authService.logout(req.user.id, cookie);
+    this.clearTrustedDeviceCookie(reply);
   }
 
   @Post('forgot-password')
@@ -586,5 +616,24 @@ export class AuthController {
       value,
       trustedDeviceCookieOptions(isProd),
     );
+  }
+
+  /**
+   * Clear the trusted-device cookie on the response. Used by /auth/logout.
+   * The path + sameSite + secure attributes MUST match the original
+   * Set-Cookie attributes for browsers to honour the deletion — kept in
+   * sync with `writeTrustedDeviceCookie` by deriving from the same
+   * `trustedDeviceCookieOptions` helper (Fastify's `clearCookie` only
+   * needs the matching key-attributes; maxAge is irrelevant on delete).
+   */
+  private clearTrustedDeviceCookie(reply: FastifyReply): void {
+    const isProd = this.config.get<string>('NODE_ENV') === 'production';
+    const opts = trustedDeviceCookieOptions(isProd);
+    reply.clearCookie(TRUSTED_DEVICE_COOKIE, {
+      path: opts.path,
+      httpOnly: opts.httpOnly,
+      secure: opts.secure,
+      sameSite: opts.sameSite,
+    });
   }
 }

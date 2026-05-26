@@ -198,6 +198,48 @@ export class TrustedDeviceService {
     });
   }
 
+  /**
+   * Revoke every active trusted-device row for a user. Used by the
+   * "I lost control of my account" remediation flows: password reset,
+   * change-password, sign-out-other-sessions. Without this, a stolen
+   * browser keeps its `r_tj_td` cookie + the underlying DB row alive
+   * for the full 90-day TTL — defeating the JWT-revocation watermarks
+   * those flows bump.
+   */
+  async revokeAllForUser(userId: string): Promise<void> {
+    await this.prisma.trustedDevice.updateMany({
+      where: { userId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+  }
+
+  /**
+   * Revoke the trusted-device row that matches `cookieValue` IF AND ONLY
+   * IF it belongs to `userId`. Used by `/auth/logout`: the caller's JWT
+   * proves user identity, the cookie supplies the device id. Mismatched
+   * cookie / unknown row / wrong user → no-op (returns silently) — we
+   * never want logout to fail in a way the SPA needs to handle.
+   *
+   * Returns `true` if a row was actually revoked, `false` otherwise.
+   * Callers don't currently branch on the result; exposed for tests +
+   * future audit logging.
+   */
+  async revokeByCookie(
+    cookieValue: string | undefined | null,
+    userId: string,
+  ): Promise<boolean> {
+    if (!cookieValue) return false;
+    const sepIndex = cookieValue.indexOf(COOKIE_SEPARATOR);
+    if (sepIndex <= 0 || sepIndex === cookieValue.length - 1) return false;
+    const deviceId = cookieValue.slice(0, sepIndex);
+
+    const result = await this.prisma.trustedDevice.updateMany({
+      where: { id: deviceId, userId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+    return result.count > 0;
+  }
+
   private hashToken(rawToken: string): string {
     return createHash('sha256').update(rawToken).digest('hex');
   }

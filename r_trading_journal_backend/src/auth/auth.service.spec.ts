@@ -13,6 +13,7 @@ import { UsersService } from '../users/users.service';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { PrismaService } from '../prisma/prisma.service';
 import { CaptchaService } from './captcha/captcha.service';
+import { GoogleAuthService } from './google-auth.service';
 import { TrustedDeviceService } from './trusted-device/trusted-device.service';
 import { EmailOtpService } from './email-otp/email-otp.service';
 import { MailService } from '../mail/mail.service';
@@ -44,7 +45,12 @@ describe('AuthService.signOutOtherSessions', () => {
   // signOutOtherSessions doesn't touch any of these — empty mocks satisfy
   // the constructor signature added in Phase 5.
   const mockCaptcha = { verify: jest.fn() };
-  const mockTrustedDevices = { validate: jest.fn(), mint: jest.fn() };
+  const mockTrustedDevices = {
+    validate: jest.fn(),
+    mint: jest.fn(),
+    revokeAllForUser: jest.fn().mockResolvedValue(undefined),
+    revokeByCookie: jest.fn().mockResolvedValue(false),
+  };
   const mockEmailOtp = { start: jest.fn(), verify: jest.fn() };
   const mockMail = {
     sendEmailOtp: jest.fn(),
@@ -60,6 +66,7 @@ describe('AuthService.signOutOtherSessions', () => {
         { provide: JwtService, useValue: mockJwt },
         { provide: PrismaService, useValue: mockPrisma },
         { provide: CaptchaService, useValue: mockCaptcha },
+        { provide: GoogleAuthService, useValue: {} },
         { provide: TrustedDeviceService, useValue: mockTrustedDevices },
         { provide: EmailOtpService, useValue: mockEmailOtp },
         { provide: MailService, useValue: mockMail },
@@ -73,7 +80,7 @@ describe('AuthService.signOutOtherSessions', () => {
     mockUsers.findById.mockResolvedValue(makeUser({ password: stored }));
 
     await expect(
-      service.signOutOtherSessions('u1', 'WrongPassw0rd!'),
+      service.signOutOtherSessions('u1', 'WrongPassw0rd!', undefined),
     ).rejects.toBeInstanceOf(UnauthorizedException);
 
     // No watermark bump, no token issued — the gate must short-circuit.
@@ -89,7 +96,11 @@ describe('AuthService.signOutOtherSessions', () => {
     );
     mockJwt.sign.mockReturnValue('fresh.jwt.token');
 
-    const result = await service.signOutOtherSessions('u1', 'RealPassw0rd!');
+    const result = await service.signOutOtherSessions(
+      'u1',
+      'RealPassw0rd!',
+      undefined,
+    );
 
     // Watermark bump uses an explicit `at` Date passed from the service.
     const revokeCalls = mockUsers.revokeOtherSessions.mock.calls as [
@@ -119,22 +130,77 @@ describe('AuthService.signOutOtherSessions', () => {
     mockUsers.revokeOtherSessions.mockRejectedValue(new Error('db down'));
 
     await expect(
-      service.signOutOtherSessions('u1', 'RealPassw0rd!'),
+      service.signOutOtherSessions('u1', 'RealPassw0rd!', undefined),
     ).rejects.toThrow('db down');
     expect(mockJwt.sign).not.toHaveBeenCalled();
   });
 
-  it('rejects federated-only accounts (no local password) with 400, not 401', async () => {
+  it('rejects federated-only accounts (no local password) without an idToken with 400', async () => {
     // 401 would tell the client "your token is bad" and trigger auto-logout
     // in many SPAs. The caller IS authenticated; the operation just requires
-    // a password to be set first, so we surface 400 BadRequest.
+    // either a password or a fresh Google ID token, so we surface 400.
     mockUsers.findById.mockResolvedValue(makeUser({ password: null }));
 
     await expect(
-      service.signOutOtherSessions('u1', 'whatever'),
+      service.signOutOtherSessions('u1', 'whatever', undefined),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(mockUsers.revokeOtherSessions).not.toHaveBeenCalled();
     expect(mockJwt.sign).not.toHaveBeenCalled();
+  });
+
+  // Cross-phase fix #6: federated-only users can now sign-out-other-sessions
+  // by supplying a fresh Google ID token instead of a password.
+  it('accepts federated-only accounts with a valid Google ID token', async () => {
+    mockUsers.findById.mockResolvedValue(makeUser({ password: null }));
+    mockUsers.revokeOtherSessions.mockImplementation((_id: string, at: Date) =>
+      Promise.resolve(makeUser({ password: null, sessionsRevokedAt: at })),
+    );
+    mockJwt.sign.mockReturnValue('fresh.jwt.token');
+
+    // We need a real GoogleAuthService mock for this branch.
+    const moduleRef: TestingModule = await Test.createTestingModule({
+      providers: [
+        AuthService,
+        { provide: UsersService, useValue: mockUsers },
+        { provide: JwtService, useValue: mockJwt },
+        { provide: PrismaService, useValue: mockPrisma },
+        { provide: CaptchaService, useValue: mockCaptcha },
+        {
+          provide: GoogleAuthService,
+          useValue: {
+            verifyAndMatchLinkedUser: jest.fn().mockResolvedValue(undefined),
+          },
+        },
+        { provide: TrustedDeviceService, useValue: mockTrustedDevices },
+        { provide: EmailOtpService, useValue: mockEmailOtp },
+        { provide: MailService, useValue: mockMail },
+      ],
+    }).compile();
+    const svc = moduleRef.get(AuthService);
+
+    const result = await svc.signOutOtherSessions(
+      'u1',
+      undefined,
+      'google.id.token',
+    );
+
+    expect(result.accessToken).toBe('fresh.jwt.token');
+  });
+
+  // Cross-phase fix #1: revoke all trusted-device rows during sign-out-other.
+  it('revokes all trusted-device rows for the user', async () => {
+    const stored = await bcrypt.hash('RealPassw0rd!', 4);
+    mockUsers.findById.mockResolvedValue(makeUser({ password: stored }));
+    mockUsers.revokeOtherSessions.mockImplementation((_id: string, at: Date) =>
+      Promise.resolve(makeUser({ password: stored, sessionsRevokedAt: at })),
+    );
+    mockJwt.sign.mockReturnValue('fresh.jwt.token');
+
+    await service.signOutOtherSessions('u1', 'RealPassw0rd!', undefined);
+    // Allow the void-detached revoke to settle.
+    await new Promise<void>((r) => setImmediate(r));
+
+    expect(mockTrustedDevices.revokeAllForUser).toHaveBeenCalledWith('u1');
   });
 });
 
@@ -158,6 +224,7 @@ describe('AuthService.validateUser', () => {
         { provide: JwtService, useValue: { sign: jest.fn() } },
         { provide: PrismaService, useValue: mockPrisma },
         { provide: CaptchaService, useValue: {} },
+        { provide: GoogleAuthService, useValue: {} },
         { provide: TrustedDeviceService, useValue: {} },
         { provide: EmailOtpService, useValue: {} },
         { provide: MailService, useValue: {} },
@@ -341,6 +408,7 @@ describe('AuthService.getProfile', () => {
         { provide: JwtService, useValue: {} },
         { provide: PrismaService, useValue: mockPrisma },
         { provide: CaptchaService, useValue: {} },
+        { provide: GoogleAuthService, useValue: {} },
         { provide: TrustedDeviceService, useValue: {} },
         { provide: EmailOtpService, useValue: {} },
         { provide: MailService, useValue: {} },
@@ -427,7 +495,13 @@ describe('AuthService.signOutOtherSessions ↔ JwtStrategy contract', () => {
           useValue: { get: jest.fn().mockReturnValue('test-secret') },
         },
         { provide: CaptchaService, useValue: {} },
-        { provide: TrustedDeviceService, useValue: {} },
+        { provide: GoogleAuthService, useValue: {} },
+        {
+          provide: TrustedDeviceService,
+          useValue: {
+            revokeAllForUser: jest.fn().mockResolvedValue(undefined),
+          },
+        },
         { provide: EmailOtpService, useValue: {} },
         { provide: MailService, useValue: {} },
       ],
@@ -437,7 +511,7 @@ describe('AuthService.signOutOtherSessions ↔ JwtStrategy contract', () => {
   });
 
   it('the fresh token survives JwtStrategy.validate against the bumped user row', async () => {
-    await service.signOutOtherSessions('u1', 'RealPassw0rd!');
+    await service.signOutOtherSessions('u1', 'RealPassw0rd!', undefined);
 
     // Recover the iat we passed to jwtService.sign — this is what the client
     // would receive embedded in the JWT in production.
@@ -454,7 +528,7 @@ describe('AuthService.signOutOtherSessions ↔ JwtStrategy contract', () => {
   });
 
   it('a token issued 2 seconds BEFORE the revoke is rejected by JwtStrategy (regression guard)', async () => {
-    await service.signOutOtherSessions('u1', 'RealPassw0rd!');
+    await service.signOutOtherSessions('u1', 'RealPassw0rd!', undefined);
     const watermarkMs = currentUser.sessionsRevokedAt!.getTime();
     const staleIat = Math.floor(watermarkMs / 1000) - 2;
 
@@ -476,7 +550,12 @@ describe('AuthService.emailStatus', () => {
     userIdentity: { findMany: jest.fn() },
   };
   const mockCaptcha = { verify: jest.fn() };
-  const mockTrustedDevices = { validate: jest.fn() };
+  const mockTrustedDevices = {
+    validate: jest.fn(),
+    mint: jest.fn(),
+    revokeAllForUser: jest.fn().mockResolvedValue(undefined),
+    revokeByCookie: jest.fn().mockResolvedValue(false),
+  };
   const mockEmailOtp = { start: jest.fn() };
   const mockMail = {
     sendEmailOtp: jest.fn(),
@@ -492,6 +571,7 @@ describe('AuthService.emailStatus', () => {
         { provide: JwtService, useValue: {} },
         { provide: PrismaService, useValue: mockPrisma },
         { provide: CaptchaService, useValue: mockCaptcha },
+        { provide: GoogleAuthService, useValue: {} },
         { provide: TrustedDeviceService, useValue: mockTrustedDevices },
         { provide: EmailOtpService, useValue: mockEmailOtp },
         { provide: MailService, useValue: mockMail },
@@ -799,6 +879,7 @@ describe('AuthService.verifyEmailOtp', () => {
         { provide: JwtService, useValue: mockJwt },
         { provide: PrismaService, useValue: {} },
         { provide: CaptchaService, useValue: {} },
+        { provide: GoogleAuthService, useValue: {} },
         { provide: TrustedDeviceService, useValue: {} },
         { provide: EmailOtpService, useValue: mockEmailOtp },
         { provide: MailService, useValue: {} },
@@ -965,6 +1046,7 @@ describe('AuthService.resendEmailOtp', () => {
         { provide: JwtService, useValue: {} },
         { provide: PrismaService, useValue: mockPrisma },
         { provide: CaptchaService, useValue: mockCaptcha },
+        { provide: GoogleAuthService, useValue: {} },
         { provide: TrustedDeviceService, useValue: {} },
         { provide: EmailOtpService, useValue: mockEmailOtp },
         { provide: MailService, useValue: mockMail },
@@ -1139,7 +1221,12 @@ describe('AuthService.signup', () => {
   let service: AuthService;
   const mockUsers = { create: jest.fn() };
   const mockJwt = { sign: jest.fn(), verify: jest.fn() };
-  const mockTrustedDevices = { mint: jest.fn() };
+  const mockTrustedDevices = {
+    mint: jest.fn(),
+    validate: jest.fn(),
+    revokeAllForUser: jest.fn().mockResolvedValue(undefined),
+    revokeByCookie: jest.fn().mockResolvedValue(false),
+  };
 
   beforeEach(async () => {
     jest.clearAllMocks();
@@ -1150,6 +1237,7 @@ describe('AuthService.signup', () => {
         { provide: JwtService, useValue: mockJwt },
         { provide: PrismaService, useValue: {} },
         { provide: CaptchaService, useValue: {} },
+        { provide: GoogleAuthService, useValue: {} },
         { provide: TrustedDeviceService, useValue: mockTrustedDevices },
         { provide: EmailOtpService, useValue: {} },
         { provide: MailService, useValue: {} },
@@ -1290,7 +1378,12 @@ describe('AuthService.signIn', () => {
   let service: AuthService;
   const mockUsers = { findById: jest.fn() };
   const mockJwt = { sign: jest.fn(), verify: jest.fn() };
-  const mockTrustedDevices = { validate: jest.fn(), mint: jest.fn() };
+  const mockTrustedDevices = {
+    validate: jest.fn(),
+    mint: jest.fn(),
+    revokeAllForUser: jest.fn().mockResolvedValue(undefined),
+    revokeByCookie: jest.fn().mockResolvedValue(false),
+  };
 
   beforeEach(async () => {
     jest.clearAllMocks();
@@ -1301,6 +1394,7 @@ describe('AuthService.signIn', () => {
         { provide: JwtService, useValue: mockJwt },
         { provide: PrismaService, useValue: {} },
         { provide: CaptchaService, useValue: {} },
+        { provide: GoogleAuthService, useValue: {} },
         { provide: TrustedDeviceService, useValue: mockTrustedDevices },
         { provide: EmailOtpService, useValue: {} },
         { provide: MailService, useValue: {} },
@@ -1367,6 +1461,25 @@ describe('AuthService.signIn', () => {
         user,
         cookie: null,
         loginToken: 'wrong.sub.jwt',
+        userAgent: null,
+      }),
+    ).rejects.toMatchObject({
+      response: { code: 'NEW_DEVICE_OTP_REQUIRED' },
+    });
+    expect(mockTrustedDevices.mint).not.toHaveBeenCalled();
+  });
+
+  // Cross-phase fix #7: defense-in-depth — both sub AND email claims
+  // must match. Without the email check a future refactor that lets
+  // `sub` re-bind (admin merge, etc.) could allow cross-user reuse.
+  it('rejects loginToken when sub matches but email claim does not', async () => {
+    mockJwt.verify.mockReturnValue({ sub: 'u1', email: 'someone-else@b.c' });
+
+    await expect(
+      service.signIn({
+        user,
+        cookie: null,
+        loginToken: 'wrong.email.jwt',
         userAgent: null,
       }),
     ).rejects.toMatchObject({
@@ -1453,7 +1566,12 @@ describe('AuthService.signIn', () => {
 describe('AuthService.loginViaGoogle', () => {
   let service: AuthService;
   const mockJwt = { sign: jest.fn() };
-  const mockTrustedDevices = { mint: jest.fn(), validate: jest.fn() };
+  const mockTrustedDevices = {
+    mint: jest.fn(),
+    validate: jest.fn(),
+    revokeAllForUser: jest.fn().mockResolvedValue(undefined),
+    revokeByCookie: jest.fn().mockResolvedValue(false),
+  };
 
   beforeEach(async () => {
     jest.clearAllMocks();
@@ -1464,6 +1582,7 @@ describe('AuthService.loginViaGoogle', () => {
         { provide: JwtService, useValue: mockJwt },
         { provide: PrismaService, useValue: {} },
         { provide: CaptchaService, useValue: {} },
+        { provide: GoogleAuthService, useValue: {} },
         { provide: TrustedDeviceService, useValue: mockTrustedDevices },
         { provide: EmailOtpService, useValue: {} },
         { provide: MailService, useValue: {} },
@@ -1501,5 +1620,55 @@ describe('AuthService.loginViaGoogle', () => {
     await service.loginViaGoogle({ user, userAgent: null });
 
     expect(mockTrustedDevices.mint).toHaveBeenCalledWith('g-user', null);
+  });
+});
+
+// Cross-phase fix #2: per-device logout. Revokes the matching trusted-
+// device row + delegates cookie clearing to the controller. Service-
+// layer only touches the DB.
+describe('AuthService.logout', () => {
+  let service: AuthService;
+  const mockTrustedDevices = {
+    revokeByCookie: jest.fn().mockResolvedValue(false),
+  };
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    const moduleRef: TestingModule = await Test.createTestingModule({
+      providers: [
+        AuthService,
+        { provide: UsersService, useValue: {} },
+        { provide: JwtService, useValue: {} },
+        { provide: PrismaService, useValue: {} },
+        { provide: CaptchaService, useValue: {} },
+        { provide: GoogleAuthService, useValue: {} },
+        { provide: TrustedDeviceService, useValue: mockTrustedDevices },
+        { provide: EmailOtpService, useValue: {} },
+        { provide: MailService, useValue: {} },
+      ],
+    }).compile();
+    service = moduleRef.get(AuthService);
+  });
+
+  it('revokes the trusted-device row that matches the inbound cookie', async () => {
+    mockTrustedDevices.revokeByCookie.mockResolvedValue(true);
+
+    await service.logout('u1', 'device-1.rawtoken');
+
+    expect(mockTrustedDevices.revokeByCookie).toHaveBeenCalledWith(
+      'device-1.rawtoken',
+      'u1',
+    );
+  });
+
+  it('is a no-op when no cookie is supplied (logout from a fresh browser)', async () => {
+    await expect(service.logout('u1', undefined)).resolves.toBeUndefined();
+    // The service still calls revokeByCookie; the helper is the one
+    // that early-returns on undefined cookie. Verified by passing
+    // undefined through and asserting no throw.
+    expect(mockTrustedDevices.revokeByCookie).toHaveBeenCalledWith(
+      undefined,
+      'u1',
+    );
   });
 });

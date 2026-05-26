@@ -7,6 +7,7 @@ import { PasswordResetService } from './password-reset.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { MailService } from '../mail/mail.service';
 import { GoogleAuthService } from './google-auth.service';
+import { TrustedDeviceService } from './trusted-device/trusted-device.service';
 
 const sha256 = (s: string): string =>
   createHash('sha256').update(s).digest('hex');
@@ -60,6 +61,9 @@ describe('PasswordResetService', () => {
     ),
   };
   const mockGoogleAuth = { verifyAndMatchLinkedUser: jest.fn() };
+  const mockTrustedDevices = {
+    revokeAllForUser: jest.fn().mockResolvedValue(undefined),
+  };
 
   beforeEach(async () => {
     jest.clearAllMocks();
@@ -71,6 +75,7 @@ describe('PasswordResetService', () => {
         { provide: ConfigService, useValue: mockConfig },
         { provide: MailService, useValue: mockMail },
         { provide: GoogleAuthService, useValue: mockGoogleAuth },
+        { provide: TrustedDeviceService, useValue: mockTrustedDevices },
       ],
     }).compile();
 
@@ -265,6 +270,11 @@ describe('PasswordResetService', () => {
           }) as Record<string, unknown>,
         }),
       );
+
+      // Cross-phase fix #1: trusted-device rows revoked on password reset.
+      // Allow the void-detached call to settle.
+      await new Promise<void>((r) => setImmediate(r));
+      expect(mockTrustedDevices.revokeAllForUser).toHaveBeenCalledWith('u1');
     });
   });
 
