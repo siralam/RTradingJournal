@@ -111,6 +111,23 @@
       "otpDigitLabel": "Digit {{index}} of {{total}}",
       "successTitle": "You're in.",
       "successSub": "Loading your portfolio…",
+      "passwordSetup": {
+        "title": "Set a password",
+        "subtitle": "Pick something only you would know. We'll use it the next time you sign in to {{email}}.",
+        "passwordLabel": "Password",
+        "passwordPlaceholder": "At least 8 characters",
+        "confirmLabel": "Confirm password",
+        "confirmPlaceholder": "Re-enter to confirm",
+        "tooLong": "Password is too long (max {{max}} characters).",
+        "disallowedChar": "That character isn't allowed. Use letters, numbers, or one of: {{chars}}",
+        "confirmMismatch": "Passwords don't match. Try again.",
+        "confirmMatch": "Passwords match.",
+        "submit": "Create account & continue",
+        "creatingAccount": "Creating account…",
+        "invalidSignupToken": "Your verification has expired. Please enter your email again to receive a new code.",
+        "emailTaken": "An account with this email already exists. Please sign in instead.",
+        "networkError": "Something went wrong. Please try again."
+      },
       "otp": {
         "back": "Back",
         "title": "Verify your email",

@@ -111,6 +111,23 @@
       "otpDigitLabel": "第 {{index}} 位，共 {{total}} 位",
       "successTitle": "登入成功。",
       "successSub": "正在載入您的投資組合…",
+      "passwordSetup": {
+        "title": "設定密碼",
+        "subtitle": "請設定一組只有您知道的密碼。下次登入 {{email}} 時將使用此密碼。",
+        "passwordLabel": "密碼",
+        "passwordPlaceholder": "至少 8 個字元",
+        "confirmLabel": "確認密碼",
+        "confirmPlaceholder": "再次輸入以確認",
+        "tooLong": "密碼太長（上限 {{max}} 個字元）。",
+        "disallowedChar": "此字元不被允許。請使用英文字母、數字，或下列特殊字元之一：{{chars}}",
+        "confirmMismatch": "兩次輸入的密碼不一致，請再試一次。",
+        "confirmMatch": "密碼相符。",
+        "submit": "建立帳戶並繼續",
+        "creatingAccount": "正在建立帳戶…",
+        "invalidSignupToken": "驗證已過期，請重新輸入電子郵件以取得新驗證碼。",
+        "emailTaken": "此電子郵件已註冊，請改用登入方式。",
+        "networkError": "發生錯誤，請再試一次。"
+      },
       "otp": {
         "back": "返回",
         "title": "驗證電子郵件",
