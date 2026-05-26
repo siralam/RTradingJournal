@@ -256,9 +256,11 @@ export class AuthService {
   }
 
   /**
-   * Fire-and-forget OTP issuance. Wrapped in a separate method so the
+   * Fire-and-forget OTP issuance. Called from BOTH `emailStatus` (first
+   * email submission on the onboarding card) AND `resendEmailOtp`
+   * (resend button click). Wrapped in a separate method so the
    * try/catch lives in one place and a future refactor can swap the
-   * dispatch transport without touching the orchestrator.
+   * dispatch transport without touching either orchestrator.
    *
    * EmailOtpService.start() returns `cooldown` / `locked` when no new
    * code should be sent (within 30s of last send, or row is locked after
@@ -289,6 +291,49 @@ export class AuthService {
       this.logger.error(
         `dispatchOtpSend failed for ${emailLowercase}: ${(err as Error).message}`,
       );
+    }
+  }
+
+  /**
+   * Resend the OTP code for an email. Same anti-enumeration shape as
+   * `emailStatus`: CAPTCHA → user lookup → fire-and-forget send if the
+   * user exists. Returns void (controller maps to 204) so the response
+   * body shape is identical regardless of email existence, cooldown
+   * state, or row-lock state. The 30s resend cooldown is enforced
+   * inside `EmailOtpService.start()` — if it's still active, the
+   * dispatched send is silently a no-op. The 60s lock-after-5-fails is
+   * likewise enforced inside start(); a locked row means no new send,
+   * also silently.
+   *
+   * The frontend manages its OWN client-side 30s cooldown timer to
+   * disable the resend button; the server doesn't echo cooldown state
+   * back because doing so only on known emails would leak existence.
+   */
+  async resendEmailOtp(input: {
+    email: string;
+    captchaToken: string | null | undefined;
+    remoteIp: string | undefined;
+  }): Promise<void> {
+    const emailLowercase = input.email.trim().toLowerCase();
+
+    const captcha = await this.captcha.verify(
+      input.captchaToken ?? undefined,
+      input.remoteIp,
+    );
+    if (!captcha.ok) {
+      return;
+    }
+
+    // Same prisma-direct lookup as emailStatus — we need `settings.preferredLanguage`
+    // for the mail-locale, which `usersService.findByEmail` doesn't include.
+    const user = await this.prisma.user.findUnique({
+      where: { email: emailLowercase },
+      include: { settings: { select: { preferredLanguage: true } } },
+    });
+
+    if (user) {
+      const locale = resolveLocale(user.settings?.preferredLanguage);
+      void this.dispatchOtpSend(emailLowercase, locale);
     }
   }
 

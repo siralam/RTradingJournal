@@ -803,3 +803,189 @@ describe('AuthService.verifyEmailOtp', () => {
     expect(mockUsers.findByEmail).toHaveBeenCalledWith('user@example.com');
   });
 });
+
+// /auth/email-otp/resend orchestrator. Mirrors emailStatus minus the
+// trusted-device branch — same anti-enumeration shape (return is void,
+// regardless of email existence / cooldown / lock state).
+describe('AuthService.resendEmailOtp', () => {
+  let service: AuthService;
+  const mockPrisma = { user: { findUnique: jest.fn() } };
+  const mockCaptcha = { verify: jest.fn() };
+  const mockEmailOtp = { start: jest.fn() };
+  const mockMail = { sendEmailOtp: jest.fn() };
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    const moduleRef: TestingModule = await Test.createTestingModule({
+      providers: [
+        AuthService,
+        { provide: UsersService, useValue: {} },
+        { provide: JwtService, useValue: {} },
+        { provide: PrismaService, useValue: mockPrisma },
+        { provide: CaptchaService, useValue: mockCaptcha },
+        { provide: TrustedDeviceService, useValue: {} },
+        { provide: EmailOtpService, useValue: mockEmailOtp },
+        { provide: MailService, useValue: mockMail },
+      ],
+    }).compile();
+    service = moduleRef.get(AuthService);
+  });
+
+  // Same dual-setImmediate flush as the emailStatus tests — for the same
+  // reason: dispatchOtpSend has two awaits (start + sendEmailOtp).
+  const flushVoidChain = async (): Promise<void> => {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  };
+
+  const userRow = (overrides: Record<string, unknown> = {}): unknown => ({
+    id: 'user-1',
+    email: 'user@example.com',
+    settings: { preferredLanguage: 'en' },
+    ...overrides,
+  });
+
+  it('dispatches an OTP send for an existing user when captcha passes', async () => {
+    mockCaptcha.verify.mockResolvedValue({ ok: true });
+    mockPrisma.user.findUnique.mockResolvedValue(
+      userRow({ settings: { preferredLanguage: 'zh-TW' } }),
+    );
+    mockEmailOtp.start.mockResolvedValue({
+      status: 'sent',
+      code: '424242',
+      expiresAt: new Date(),
+    });
+    mockMail.sendEmailOtp.mockResolvedValue(undefined);
+
+    await service.resendEmailOtp({
+      email: 'user@example.com',
+      captchaToken: 'tk',
+      remoteIp: '1.2.3.4',
+    });
+
+    await flushVoidChain();
+    expect(mockEmailOtp.start).toHaveBeenCalledWith('user@example.com');
+    expect(mockMail.sendEmailOtp).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: 'user@example.com',
+        locale: 'zh-TW',
+        code: '424242',
+      }),
+    );
+  });
+
+  it('does NOT dispatch when the email is unknown — but still returns void (constant-time)', async () => {
+    mockCaptcha.verify.mockResolvedValue({ ok: true });
+    mockPrisma.user.findUnique.mockResolvedValue(null);
+
+    await expect(
+      service.resendEmailOtp({
+        email: 'nobody@example.com',
+        captchaToken: 'tk',
+        remoteIp: '1.2.3.4',
+      }),
+    ).resolves.toBeUndefined();
+
+    await flushVoidChain();
+    expect(mockEmailOtp.start).not.toHaveBeenCalled();
+    expect(mockMail.sendEmailOtp).not.toHaveBeenCalled();
+  });
+
+  it('short-circuits on captcha failure — no DB lookup, no dispatch', async () => {
+    mockCaptcha.verify.mockResolvedValue({ ok: false });
+
+    await service.resendEmailOtp({
+      email: 'user@example.com',
+      captchaToken: 'bad',
+      remoteIp: '1.2.3.4',
+    });
+
+    // Same denial-of-wallet mitigation as emailStatus — captcha cuts off
+    // ALL downstream work for bots.
+    expect(mockPrisma.user.findUnique).not.toHaveBeenCalled();
+    await flushVoidChain();
+    expect(mockEmailOtp.start).not.toHaveBeenCalled();
+    expect(mockMail.sendEmailOtp).not.toHaveBeenCalled();
+  });
+
+  it('silently absorbs the cooldown branch (no email send, no error)', async () => {
+    mockCaptcha.verify.mockResolvedValue({ ok: true });
+    mockPrisma.user.findUnique.mockResolvedValue(userRow());
+    // EmailOtpService.start returns cooldown when called within 30s of
+    // the prior send — orchestrator should NOT send mail. The user keeps
+    // using the prior code; the frontend's client-side timer prevents
+    // them from clicking resend again until the cooldown expires anyway.
+    mockEmailOtp.start.mockResolvedValue({
+      status: 'cooldown',
+      retryAfterMs: 25_000,
+    });
+
+    await service.resendEmailOtp({
+      email: 'user@example.com',
+      captchaToken: 'tk',
+      remoteIp: '1.2.3.4',
+    });
+
+    await flushVoidChain();
+    expect(mockEmailOtp.start).toHaveBeenCalledTimes(1);
+    expect(mockMail.sendEmailOtp).not.toHaveBeenCalled();
+  });
+
+  it('silently absorbs the locked branch (parity with emailStatus)', async () => {
+    mockCaptcha.verify.mockResolvedValue({ ok: true });
+    mockPrisma.user.findUnique.mockResolvedValue(userRow());
+    mockEmailOtp.start.mockResolvedValue({
+      status: 'locked',
+      lockedUntil: new Date(Date.now() + 60_000),
+    });
+
+    await service.resendEmailOtp({
+      email: 'user@example.com',
+      captchaToken: 'tk',
+      remoteIp: '1.2.3.4',
+    });
+
+    await flushVoidChain();
+    expect(mockEmailOtp.start).toHaveBeenCalledTimes(1);
+    expect(mockMail.sendEmailOtp).not.toHaveBeenCalled();
+  });
+
+  it('does not propagate dispatch-chain errors (fire-and-forget regression guard)', async () => {
+    mockCaptcha.verify.mockResolvedValue({ ok: true });
+    mockPrisma.user.findUnique.mockResolvedValue(userRow());
+    // Simulate a transient DB outage on the start() path. dispatchOtpSend
+    // wraps the whole chain in try/catch, but the void-detach happens
+    // BEFORE the try opens — verify the public method still resolves
+    // cleanly. Without this guard, a refactor that drops the try/catch
+    // would surface as a 500 to a user clicking resend.
+    mockEmailOtp.start.mockRejectedValue(new Error('db transient'));
+
+    await expect(
+      service.resendEmailOtp({
+        email: 'user@example.com',
+        captchaToken: 'tk',
+        remoteIp: '1.2.3.4',
+      }),
+    ).resolves.toBeUndefined();
+
+    await flushVoidChain();
+    expect(mockEmailOtp.start).toHaveBeenCalledTimes(1);
+    expect(mockMail.sendEmailOtp).not.toHaveBeenCalled();
+  });
+
+  it('lowercases + trims the email before the lookup', async () => {
+    mockCaptcha.verify.mockResolvedValue({ ok: true });
+    mockPrisma.user.findUnique.mockResolvedValue(null);
+
+    await service.resendEmailOtp({
+      email: '  USER@EXAMPLE.COM  ',
+      captchaToken: 'tk',
+      remoteIp: '1.2.3.4',
+    });
+
+    const findCalls = mockPrisma.user.findUnique.mock.calls as [
+      { where: { email: string } },
+    ][];
+    expect(findCalls[0][0].where.email).toBe('user@example.com');
+  });
+});

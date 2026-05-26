@@ -26,6 +26,7 @@ import {
   EmailOtpVerifyDto,
   EmailOtpVerifyResponseDto,
 } from './dto/email-otp-verify.dto';
+import { EmailOtpResendDto } from './dto/email-otp-resend.dto';
 import { AuthResponseDto } from './dto/auth-response.dto';
 import { GoogleLoginDto } from './dto/google-login.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
@@ -223,6 +224,51 @@ export class AuthController {
     return this.authService.verifyEmailOtp({
       email: dto.email,
       code: dto.code,
+    });
+  }
+
+  @Post('email-otp/resend')
+  // Same throttle as the rest of the onboarding card endpoints.
+  // EmailOtpService applies its own 30s per-email cooldown + 60s post-
+  // 5-failures lock as the inner gate, so this throttle is per-IP
+  // denial-of-wallet protection.
+  //
+  // Cross-email amplification analysis: a single IP rotating across 30
+  // distinct emails/min triggers ~30 bcrypt.hash calls/min (each new
+  // email skips the per-email cooldown because cooldown is keyed on
+  // email, not IP). At bcrypt cost 10 (~60ms/hash) that's ~1.8s of CPU
+  // per IP per minute. Bounded and acceptable at the project's
+  // ~100-concurrent scale target; revisit if a botnet-style attack ever
+  // shows up in logs.
+  @UseGuards(ThrottlerGuard)
+  @Throttle({
+    short: { ttl: seconds(60), limit: 30 },
+    sustained: { ttl: seconds(15 * 60), limit: 120 },
+  })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary: 'Resend a 6-digit email-OTP code',
+    description:
+      'Re-issues an OTP for the supplied email. Returns 204 regardless ' +
+      'of email existence, cooldown state, or row-lock state — this is ' +
+      'the constant-time anti-enumeration property; the frontend manages ' +
+      'its own 30s resend-button cooldown timer client-side. If the ' +
+      'EmailOtpService cooldown is still active or the row is locked, ' +
+      'no new email is sent (silently); the user keeps using the prior ' +
+      'code or sees the existing lock banner until the lock window passes.',
+  })
+  @ApiResponse({
+    status: 204,
+    description: 'Acknowledged — actual send (if any) happens fire-and-forget',
+  })
+  async resendEmailOtp(
+    @Body() dto: EmailOtpResendDto,
+    @Request() req: FastifyRequest,
+  ): Promise<void> {
+    await this.authService.resendEmailOtp({
+      email: dto.email,
+      captchaToken: dto.captchaToken,
+      remoteIp: req.ip,
     });
   }
 

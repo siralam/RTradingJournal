@@ -65,6 +65,13 @@ const expectations: Expectation[] = [
     // @HttpCode(200) — verification result, not resource creation.
     status: 200,
   },
+  {
+    handler: 'resendEmailOtp',
+    method: RequestMethod.POST,
+    path: 'email-otp/resend',
+    // @HttpCode(204) — fire-and-forget acknowledgment, no body.
+    status: 204,
+  },
 ];
 
 describe('AuthController route metadata', () => {
