@@ -68,9 +68,39 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-r_trading_journal}
       REDIS_URL: redis://redis:6379
       PORT: 3001
+      NODE_ENV: production
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
       JWT_EXPIRATION: ${JWT_EXPIRATION:-7d}
+      # Cookie signing key for @fastify/cookie. The trusted-device cookie
+      # is set with signed:false so its value isn't signed, but having a
+      # real secret here protects any future signed-cookie additions.
+      # Required in prod — generate with `openssl rand -hex 32`.
+      COOKIE_SECRET: ${COOKIE_SECRET:?set COOKIE_SECRET in .env}
       CORS_ORIGINS: ${CORS_ORIGINS}
+      # Cloudflare Turnstile (CAPTCHA). Required in prod — without
+      # TURNSTILE_SECRET the verifier returns ok:true for every token,
+      # silently disabling the entire anti-enumeration defence on the
+      # onboarding flow. Get keys from
+      # https://dash.cloudflare.com/?to=/:account/turnstile.
+      TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:?set TURNSTILE_SITE_KEY in .env}
+      TURNSTILE_SECRET: ${TURNSTILE_SECRET:?set TURNSTILE_SECRET in .env}
+      # Google Identity Services Web Client ID. Required for
+      # /auth/google* endpoints — unset → those endpoints return 503.
+      # Create at https://console.cloud.google.com → APIs & Services
+      # → Credentials → OAuth 2.0 Client ID (type: Web application).
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
+      # Transactional email (Resend). Used by password-reset + OTP
+      # delivery. Unset RESEND_API_KEY → MailService logs messages
+      # instead of sending; the onboarding flow appears to work but
+      # users never receive their codes. MAIL_FROM must be on a
+      # Resend-verified domain in prod.
+      RESEND_API_KEY: ${RESEND_API_KEY}
+      MAIL_FROM: ${MAIL_FROM}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME}
+      # Public web origin — used to build the password-reset link
+      # inside the email body. Unset → email contains the raw token
+      # only (no clickable URL).
+      WEB_BASE_URL: ${WEB_BASE_URL}
       FINNHUB_API_KEY: ${FINNHUB_API_KEY}
       COINGECKO_API_KEY: ${COINGECKO_API_KEY}
       ALPHA_VANTAGE_API_KEY: ${ALPHA_VANTAGE_API_KEY}
