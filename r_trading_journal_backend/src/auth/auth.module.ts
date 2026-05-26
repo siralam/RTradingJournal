@@ -10,6 +10,7 @@ import { JwtStrategy } from './strategies/jwt.strategy';
 import { UsersModule } from '../users/users.module';
 import { TrustedDeviceModule } from './trusted-device/trusted-device.module';
 import { CaptchaModule } from './captcha/captcha.module';
+import { EmailOtpModule } from './email-otp/email-otp.module';
 
 @Module({
   imports: [
@@ -17,6 +18,7 @@ import { CaptchaModule } from './captcha/captcha.module';
     PassportModule,
     TrustedDeviceModule,
     CaptchaModule,
+    EmailOtpModule,
     JwtModule.registerAsync({
       imports: [ConfigModule],
       useFactory: (configService: ConfigService) => {

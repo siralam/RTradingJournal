@@ -143,6 +143,59 @@ model PasswordResetToken {
   @@index([expiresAt])
 }
 
+// 6-digit email-OTP issued by the onboarding flow. Used for both signup
+// verification (no User row exists yet) and new-device step-up (User row
+// exists but the trusted-device cookie is missing/invalid). See
+// ONBOARDING_REVAMP_PROGRESS.md.
+//
+// Hashing: bcrypt — NOT SHA-256. The raw value is a 6-digit code (10^6
+// search space) so a SHA-256 hash dump could be precomputed in
+// milliseconds. bcrypt's tunable cost factor keeps an offline brute force
+// (after a DB compromise) outside the code's 10-minute TTL. Contrast with
+// TrustedDevice / PasswordResetToken which can use SHA-256 because their
+// raw values are 32 bytes of CSPRNG.
+//
+// `emailLowercase` (not a userId FK) is the verification target because
+// codes are issued for emails that may not yet correspond to a User row
+// — that is the entire signup path. Lowercased at write time so lookups
+// stay simple and case-insensitive.
+//
+// At most one ACTIVE code per email at a time, enforced at the DB level
+// by a partial unique index `EmailVerificationCode_one_active_per_email`
+// on `(emailLowercase) WHERE consumedAt IS NULL` (declared in raw SQL —
+// Prisma's schema language doesn't model partial unique indexes
+// natively, see migration 20260526060000). `start()` supersedes any
+// prior unconsumed row by setting its `consumedAt` in the same
+// transaction as the insert; concurrent starts collide on the partial
+// unique and the service catches P2002 and surfaces it as a cooldown.
+// The 30s resend cooldown is enforced by checking `lastSentAt` on the
+// latest row.
+//
+// `attempts` is incremented on every wrong `verify()`. At MAX_ATTEMPTS
+// (5) the row is locked: `lockedUntil = now + 60s` AND `consumedAt = now`
+// (so the user can't keep guessing; they must request a new code).
+// `start()` checks the latest row's `lockedUntil` regardless of
+// `consumedAt` and refuses while the lock window holds — without that
+// check the user could resend immediately and bypass the 60s lock.
+// After `lockedUntil` passes, `start()` issues a fresh code with
+// attempts back at 0.
+model EmailVerificationCode {
+  id             String    @id @default(uuid())
+  emailLowercase String
+  codeHash       String
+  expiresAt      DateTime
+  attempts       Int       @default(0)
+  lockedUntil    DateTime?
+  lastSentAt     DateTime  @default(now())
+  consumedAt     DateTime?
+  createdAt      DateTime  @default(now())
+
+  // Latest-active-code lookups filter (emailLowercase, consumedAt: null).
+  @@index([emailLowercase, consumedAt])
+  // Supports a future periodic purge of expired rows.
+  @@index([expiresAt])
+}
+
 model UserSettings {
   id                     String  @id @default(uuid())
   userId                 String  @unique
