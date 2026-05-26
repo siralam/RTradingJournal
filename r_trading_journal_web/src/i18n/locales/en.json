@@ -90,7 +90,26 @@
     "googleSignInNotAvailable": "Google sign-in is not yet available. Please use email/password authentication.",
     "googleSignInNotConfigured": "Google sign-in is not configured in this build (VITE_GOOGLE_CLIENT_ID is missing).",
     "googleAlreadyLinkedDifferent": "{{accountEmail}} is already linked to another Google account ({{linkedGoogleEmail}}). Sign in with that Google account, use your email and password, or open Settings → Connections to change the link.",
-    "googleAlreadyLinkedDifferentNoEmail": "{{accountEmail}} is already linked to another Google account. Sign in with that Google account, use your email and password, or open Settings → Connections to change the link."
+    "googleAlreadyLinkedDifferentNoEmail": "{{accountEmail}} is already linked to another Google account. Sign in with that Google account, use your email and password, or open Settings → Connections to change the link.",
+    "onboarding": {
+      "passwordStrength": "Password strength",
+      "passwordStrengthLabel": {
+        "weak": "Weak",
+        "fair": "Fair",
+        "good": "Good",
+        "strong": "Strong"
+      },
+      "passwordRule": {
+        "length": "8+ characters",
+        "letter": "A letter (a–z, A–Z)",
+        "digit": "A number (0–9)",
+        "special": "A special character"
+      },
+      "passwordShow": "Show password",
+      "passwordHide": "Hide password",
+      "otpGroupLabel": "One-time code",
+      "otpDigitLabel": "Digit {{index}} of {{total}}"
+    }
   },
   "nav": {
     "dashboard": "Dashboard",
