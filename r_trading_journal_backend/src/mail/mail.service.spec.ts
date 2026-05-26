@@ -104,3 +104,145 @@ describe('MailService — formatDisplayName / From header assembly', () => {
     expect(fromOf(svc)).toBe('R Trading Journal <no-reply@example.com>');
   });
 });
+
+// Domain-aware helpers (sendEmailOtp, sendPasswordResetEmail) own the
+// template-render → dispatch chain. We verify they route the rendered
+// {subject, text} through the underlying send() with the right recipient.
+// RESEND_API_KEY stays unset so send() takes the stub path and we can
+// observe the call via the logger.
+describe('MailService — domain-aware helpers', () => {
+  const buildStubService = async (): Promise<MailService> => {
+    const mockConfig = { get: jest.fn(() => undefined) };
+    const moduleRef: TestingModule = await Test.createTestingModule({
+      providers: [
+        MailService,
+        { provide: ConfigService, useValue: mockConfig },
+      ],
+    }).compile();
+    const service = moduleRef.get(MailService);
+    service.onModuleInit();
+    return service;
+  };
+
+  type SendArg = { to: string; subject: string; text: string };
+
+  it('sendEmailOtp renders the OTP template (zh-TW) and delegates to send()', async () => {
+    const svc = await buildStubService();
+    const sendSpy = jest.spyOn(svc, 'send').mockResolvedValue();
+
+    await svc.sendEmailOtp({
+      to: 'user@example.com',
+      locale: 'zh-TW',
+      code: '012345',
+      ttlMinutes: 10,
+    });
+
+    expect(sendSpy).toHaveBeenCalledTimes(1);
+    const sendCalls = sendSpy.mock.calls as [SendArg][];
+    const arg = sendCalls[0][0];
+    expect(arg.to).toBe('user@example.com');
+    // Subject leads with the code so the inbox preview shows it.
+    expect(arg.subject).toContain('012345');
+    // zh-TW locale routed through.
+    expect(arg.text).toContain('驗證碼');
+    expect(arg.text).toContain('012345');
+  });
+
+  it('sendPasswordResetEmail (en, named) renders and delegates to send()', async () => {
+    const svc = await buildStubService();
+    const sendSpy = jest.spyOn(svc, 'send').mockResolvedValue();
+
+    await svc.sendPasswordResetEmail({
+      to: 'alice@example.com',
+      locale: 'en',
+      recipientName: 'Alice',
+      resetUrl: 'https://app.example.com/reset?token=abc',
+      ttlMinutes: 30,
+    });
+
+    expect(sendSpy).toHaveBeenCalledTimes(1);
+    const sendCalls = sendSpy.mock.calls as [SendArg][];
+    const arg = sendCalls[0][0];
+    expect(arg.to).toBe('alice@example.com');
+    expect(arg.subject).toBe('Reset your R Trading Journal password');
+    expect(arg.text).toContain('Hi Alice,');
+    expect(arg.text).toContain('https://app.example.com/reset?token=abc');
+  });
+
+  // Restored from the password-reset.service.spec migration — previously
+  // asserted at the service spec layer, now at the helper layer where the
+  // template-render happens. Catches accidental swap of the locale switch.
+  it('sendPasswordResetEmail (zh-TW) renders the Chinese subject', async () => {
+    const svc = await buildStubService();
+    const sendSpy = jest.spyOn(svc, 'send').mockResolvedValue();
+
+    await svc.sendPasswordResetEmail({
+      to: 'alice@example.com',
+      locale: 'zh-TW',
+      recipientName: 'Alice',
+      resetUrl: 'https://app.example.com/reset?token=abc',
+      ttlMinutes: 30,
+    });
+
+    const sendCalls = sendSpy.mock.calls as [SendArg][];
+    const arg = sendCalls[0][0];
+    expect(arg.subject).toContain('重設');
+    expect(arg.text).toContain('Alice 您好，');
+  });
+
+  it('sendPasswordResetEmail handles null recipientName (anonymous greeting)', async () => {
+    const svc = await buildStubService();
+    const sendSpy = jest.spyOn(svc, 'send').mockResolvedValue();
+
+    await svc.sendPasswordResetEmail({
+      to: 'bob@example.com',
+      locale: 'en',
+      recipientName: null,
+      resetUrl: 'https://app.example.com/reset?token=xyz',
+      ttlMinutes: 30,
+    });
+
+    const sendCalls = sendSpy.mock.calls as [SendArg][];
+    const arg = sendCalls[0][0];
+    // No "Hi <name>," — just "Hi,"
+    expect(arg.text).toMatch(/^Hi,\n/);
+    expect(arg.text).not.toMatch(/Hi null/);
+  });
+
+  // The helpers run inside try/catch so callers can use `void` without
+  // creating unhandled rejections. Exercise the catch by making send()
+  // itself throw — render still completes, dispatch throws, helper
+  // returns cleanly and logs.
+  it('helpers swallow render/dispatch errors so void callers never see rejections', async () => {
+    const svc = await buildStubService();
+    jest
+      .spyOn(svc, 'send')
+      .mockRejectedValue(new Error('simulated dispatch failure'));
+    const errorSpy = jest
+      .spyOn(
+        (svc as unknown as { logger: { error: jest.Mock } }).logger,
+        'error',
+      )
+      .mockImplementation(() => undefined);
+
+    // Should NOT throw or reject.
+    await expect(
+      svc.sendEmailOtp({
+        to: 'user@example.com',
+        locale: 'en',
+        code: '123456',
+        ttlMinutes: 10,
+      }),
+    ).resolves.toBeUndefined();
+    await expect(
+      svc.sendPasswordResetEmail({
+        to: 'alice@example.com',
+        locale: 'en',
+        recipientName: 'Alice',
+        resetUrl: 'https://x.test',
+        ttlMinutes: 30,
+      }),
+    ).resolves.toBeUndefined();
+    expect(errorSpy).toHaveBeenCalledTimes(2);
+  });
+});

@@ -11,7 +11,6 @@ import { PrismaService } from '../prisma/prisma.service';
 import { MailService } from '../mail/mail.service';
 import { GoogleAuthService } from './google-auth.service';
 import { resolveLocale } from '../mail/templates/locale';
-import { renderPasswordResetEmail } from '../mail/templates/password-reset.template';
 
 const BCRYPT_SALT_ROUNDS = 10;
 const TOKEN_BYTES = 32;
@@ -76,19 +75,23 @@ export class PasswordResetService {
 
     const ttlMinutes = Math.round(TOKEN_TTL_MS / 60_000);
     const locale = resolveLocale(user.settings?.preferredLanguage);
-    const { subject, text } = renderPasswordResetEmail({
+
+    // Fire-and-forget: do NOT await mail dispatch. Awaiting it would make
+    // the known-vs-unknown email branches differ by Resend's network
+    // round-trip (~200ms+), an easily-measurable anti-enumeration leak.
+    // The MailService helper synchronously renders the template before the
+    // dispatch — that's microsecond-scale and not measurable, but worth
+    // noting if a future helper change adds an awaited DB lookup before
+    // dispatch. The helper catches both render and dispatch errors
+    // internally and logs them, so dropping the promise is safe.
+    // We still log the issuance synchronously below for audit.
+    void this.mail.sendPasswordResetEmail({
+      to: email,
       locale,
       recipientName: user.name,
       resetUrl,
       ttlMinutes,
     });
-
-    // Fire-and-forget: do NOT await mail dispatch. Awaiting it would make the
-    // known-vs-unknown email branches differ by Resend's network round-trip
-    // (~200ms+), an easily-measurable anti-enumeration leak. MailService
-    // swallows all errors internally and logs them, so dropping the promise
-    // is safe. We still log the issuance synchronously below for audit.
-    void this.mail.send({ to: email, subject, text });
 
     this.logger.log(
       `Password reset token issued for userId=${user.id} from ip=${requesterIp ?? 'unknown'}`,

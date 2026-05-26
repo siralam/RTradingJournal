@@ -53,7 +53,7 @@ describe('PasswordResetService', () => {
     ),
   };
 
-  const mockMail = { send: jest.fn() };
+  const mockMail = { sendPasswordResetEmail: jest.fn() };
   const mockConfig = {
     get: jest.fn((key: string) =>
       key === 'WEB_BASE_URL' ? 'https://app.example.com' : undefined,
@@ -84,7 +84,7 @@ describe('PasswordResetService', () => {
       await service.requestReset('nobody@example.com', '1.2.3.4');
 
       expect(mockPrisma.passwordResetToken.create).not.toHaveBeenCalled();
-      expect(mockMail.send).not.toHaveBeenCalled();
+      expect(mockMail.sendPasswordResetEmail).not.toHaveBeenCalled();
     });
 
     it('invalidates prior outstanding tokens, creates a new hashed one, and sends a localized email', async () => {
@@ -117,16 +117,25 @@ describe('PasswordResetService', () => {
       expect(createArg.data.userId).toBe('user-1');
       expect(createArg.data.tokenHash).toMatch(/^[a-f0-9]{64}$/);
 
-      // Email goes out in the user's preferred locale.
-      const mailCalls = mockMail.send.mock.calls as [
-        { to: string; subject: string; text: string },
+      // Email goes out in the user's preferred locale, with the rendered
+      // URL the caller assembled from WEB_BASE_URL + the raw token.
+      const mailCalls = mockMail.sendPasswordResetEmail.mock.calls as [
+        {
+          to: string;
+          locale: string;
+          recipientName: string | null;
+          resetUrl: string;
+          ttlMinutes: number;
+        },
       ][];
       const mailArg = mailCalls[0][0];
       expect(mailArg.to).toBe('alice@example.com');
-      expect(mailArg.subject).toContain('重設');
-      expect(mailArg.text).toContain(
-        'https://app.example.com/reset-password?token=',
+      expect(mailArg.locale).toBe('zh-TW');
+      expect(mailArg.recipientName).toBe('Alice');
+      expect(mailArg.resetUrl).toMatch(
+        /^https:\/\/app\.example\.com\/reset-password\?token=/,
       );
+      expect(mailArg.ttlMinutes).toBe(30);
     });
 
     it('defaults to English when the user has no preferred language', async () => {
@@ -139,10 +148,10 @@ describe('PasswordResetService', () => {
 
       await service.requestReset('bob@example.com');
 
-      const mailCalls = mockMail.send.mock.calls as [{ subject: string }][];
-      expect(mailCalls[0][0].subject).toBe(
-        'Reset your R Trading Journal password',
-      );
+      const mailCalls = mockMail.sendPasswordResetEmail.mock.calls as [
+        { locale: string },
+      ][];
+      expect(mailCalls[0][0].locale).toBe('en');
     });
   });
 

@@ -1,6 +1,9 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Resend } from 'resend';
+import type { Locale } from './templates/locale';
+import { renderPasswordResetEmail } from './templates/password-reset.template';
+import { renderEmailOtpEmail } from './templates/email-otp.template';
 
 export interface SendMailParams {
   to: string;
@@ -9,8 +12,38 @@ export interface SendMailParams {
   html?: string;
 }
 
+export interface SendPasswordResetEmailParams {
+  to: string;
+  locale: Locale;
+  recipientName: string | null;
+  resetUrl: string;
+  ttlMinutes: number;
+}
+
+export interface SendEmailOtpParams {
+  to: string;
+  locale: Locale;
+  code: string;
+  ttlMinutes: number;
+}
+
 /**
- * Thin Resend SDK wrapper. Configuration is env-driven:
+ * Mail orchestration on top of Resend. Two layers:
+ *
+ *   1. Domain-aware helpers (`sendPasswordResetEmail`, `sendEmailOtp`, …)
+ *      own the template-render → dispatch chain so callers don't import
+ *      `templates/*` directly. Add a new helper here whenever a new email
+ *      type is introduced rather than rendering inline at the call site
+ *      — this is the single chokepoint future transversal features
+ *      (queueing, audit log, preview) will hook into.
+ *   2. `send()` is the low-level Resend wrapper. Public as an escape
+ *      hatch but prefer a helper.
+ *
+ * Both layers swallow all errors internally and log them so callers can
+ * fire-and-forget with `void` — the anti-enumeration timing property the
+ * onboarding flow relies on depends on this.
+ *
+ * Configuration is env-driven:
  *
  *   RESEND_API_KEY   (required to enable real email; create at resend.com)
  *   MAIL_FROM        (sender address — must be on a domain you've verified
@@ -21,8 +54,8 @@ export interface SendMailParams {
  *                     e.g. "R Trading Journal". Optional; defaults to none.)
  *
  * If RESEND_API_KEY is unset (e.g. local dev), every send() is logged
- * instead of dispatched. This keeps the password-reset flow demoable
- * without requiring real credentials.
+ * instead of dispatched. This keeps the password-reset / OTP flows
+ * demoable without requiring real credentials.
  */
 @Injectable()
 export class MailService implements OnModuleInit {
@@ -79,6 +112,59 @@ export class MailService implements OnModuleInit {
     if (SAFE_RE.test(name)) return name;
     const escaped = name.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
     return `"${escaped}"`;
+  }
+
+  /**
+   * Send the onboarding email-OTP message. Caller resolves the recipient's
+   * locale (typically via `resolveLocale(user.settings?.preferredLanguage)`
+   * if the user exists, else `DEFAULT_LOCALE`).
+   *
+   * Fire-and-forget at call sites that need constant-time anti-enumeration
+   * (e.g. `/auth/email-status`) — wrap with `void` so the mail round-trip
+   * doesn't influence response wall-clock. Render errors (e.g. a future
+   * template-refactor regression) are caught here so the helper never
+   * rejects; `send()` already does the same for dispatch errors. The
+   * fire-and-forget contract holds end-to-end.
+   */
+  async sendEmailOtp(params: SendEmailOtpParams): Promise<void> {
+    try {
+      const { to, locale, code, ttlMinutes } = params;
+      const { subject, text } = renderEmailOtpEmail({
+        locale,
+        code,
+        ttlMinutes,
+      });
+      await this.send({ to, subject, text });
+    } catch (err) {
+      this.logger.error(
+        `sendEmailOtp render/dispatch failed for ${params.to}: ${(err as Error).message}`,
+      );
+    }
+  }
+
+  /**
+   * Send the password-reset email. Caller pre-builds `resetUrl` (we don't
+   * know the WEB_BASE_URL convention or token format here) and resolves
+   * the recipient's locale + name from the User row. Same swallow-and-log
+   * contract as `sendEmailOtp`.
+   */
+  async sendPasswordResetEmail(
+    params: SendPasswordResetEmailParams,
+  ): Promise<void> {
+    try {
+      const { to, locale, recipientName, resetUrl, ttlMinutes } = params;
+      const { subject, text } = renderPasswordResetEmail({
+        locale,
+        recipientName,
+        resetUrl,
+        ttlMinutes,
+      });
+      await this.send({ to, subject, text });
+    } catch (err) {
+      this.logger.error(
+        `sendPasswordResetEmail render/dispatch failed for ${params.to}: ${(err as Error).message}`,
+      );
+    }
   }
 
   async send(params: SendMailParams): Promise<void> {
