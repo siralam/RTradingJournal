@@ -3,6 +3,7 @@ import type { OnboardingDispatch, OnboardingState } from '../useOnboarding';
 interface PasswordSetupScreenProps {
   state: OnboardingState;
   dispatch: OnboardingDispatch;
+  onLogin: (accessToken: string) => void;
 }
 
 /**

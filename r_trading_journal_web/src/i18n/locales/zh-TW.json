@@ -110,7 +110,21 @@
       "otpGroupLabel": "一次性驗證碼",
       "otpDigitLabel": "第 {{index}} 位，共 {{total}} 位",
       "successTitle": "登入成功。",
-      "successSub": "正在載入您的投資組合…"
+      "successSub": "正在載入您的投資組合…",
+      "email": {
+        "title": "登入 R Portfolio",
+        "subtitle": "追蹤持倉、紀錄交易、掌握損益。輸入電子郵件繼續，若您尚未註冊，我們將為您建立帳戶。",
+        "label": "電子郵件",
+        "placeholder": "you@example.com",
+        "invalidFormat": "請輸入有效的電子郵件地址。",
+        "continueButton": "以電子郵件繼續",
+        "checking": "處理中…",
+        "or": "或",
+        "legal": "繼續即表示您同意我們的<terms>服務條款</terms>及<privacy>隱私政策</privacy>。",
+        "networkError": "發生錯誤，請再試一次。",
+        "googleNoToken": "Google 登入未回傳存取權杖。",
+        "googleFailed": "Google 登入失敗，請再試一次。"
+      }
     }
   },
   "nav": {

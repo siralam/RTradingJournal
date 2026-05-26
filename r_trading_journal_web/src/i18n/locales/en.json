@@ -110,7 +110,21 @@
       "otpGroupLabel": "One-time code",
       "otpDigitLabel": "Digit {{index}} of {{total}}",
       "successTitle": "You're in.",
-      "successSub": "Loading your portfolio…"
+      "successSub": "Loading your portfolio…",
+      "email": {
+        "title": "Sign in to R Portfolio",
+        "subtitle": "Track positions, log transactions, watch your P&L. Enter your email to continue — we'll create an account if you're new.",
+        "label": "Email",
+        "placeholder": "you@example.com",
+        "invalidFormat": "Enter a valid email address.",
+        "continueButton": "Continue with email",
+        "checking": "Checking…",
+        "or": "or",
+        "legal": "By continuing, you agree to our <terms>Terms</terms> and <privacy>Privacy Policy</privacy>.",
+        "networkError": "Something went wrong. Please try again.",
+        "googleNoToken": "Google sign-in returned no access token.",
+        "googleFailed": "Google sign-in failed. Please try again."
+      }
     }
   },
   "nav": {

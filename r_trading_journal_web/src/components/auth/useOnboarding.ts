@@ -196,6 +196,9 @@ export function onboardingReducer(
       return Object.keys(next).length ? { ...state, ...next } : state;
     }
     case 'goToOtp':
+      // Banner cleared on every screen transition so a stale "Google
+      // sign-in failed" or similar from the previous screen doesn't
+      // follow the user. Each screen owns its own contextual banners.
       return {
         ...state,
         screen: 'otp',
@@ -207,6 +210,7 @@ export function onboardingReducer(
         resendCooldownSec: action.cooldownSec,
         loading: false,
         mustUseGoogle: false,
+        banner: null,
       };
     case 'goToPasswordEntry':
       return {
@@ -217,6 +221,7 @@ export function onboardingReducer(
         pwAttemptsLeft: null,
         loading: false,
         mustUseGoogle: false,
+        banner: null,
       };
     case 'goToPasswordSetup':
       return {
@@ -228,6 +233,7 @@ export function onboardingReducer(
         loginToken: null,
         loading: false,
         mustUseGoogle: false,
+        banner: null,
       };
     case 'goToPasswordEntryWithLoginToken':
       return {
@@ -240,9 +246,10 @@ export function onboardingReducer(
         signupToken: null,
         loading: false,
         mustUseGoogle: false,
+        banner: null,
       };
     case 'goToSuccess':
-      return { ...state, screen: 'success', loading: false };
+      return { ...state, screen: 'success', loading: false, banner: null };
     case 'back':
       // Return to the email screen and clear every secondary field so
       // the user enters a fresh flow.

@@ -12,19 +12,47 @@ import {
   type OnboardingState,
 } from './useOnboarding';
 
-function renderScreen(state: OnboardingState, dispatch: OnboardingDispatch) {
+export interface OnboardingCardProps {
+  /**
+   * Called once with the freshly minted JWT when any sub-flow completes
+   * (signup, password login, Google sign-in). The caller hooks this up
+   * to `useAuth.handleLogin` so the rest of the app sees the session.
+   * Phase 12.8 wires the route-level integration.
+   */
+  onLogin: (accessToken: string) => void;
+}
+
+function renderScreen(
+  state: OnboardingState,
+  dispatch: OnboardingDispatch,
+  onLogin: (token: string) => void,
+) {
   // Exhaustive switch keeps the renderer honest: adding a new Screen
   // literal in `useOnboarding.ts` triggers a compile error here until a
   // case is wired up.
   switch (state.screen) {
     case 'email':
-      return <EmailScreen state={state} dispatch={dispatch} />;
+      return (
+        <EmailScreen state={state} dispatch={dispatch} onLogin={onLogin} />
+      );
     case 'otp':
       return <OtpScreen state={state} dispatch={dispatch} />;
     case 'password-setup':
-      return <PasswordSetupScreen state={state} dispatch={dispatch} />;
+      return (
+        <PasswordSetupScreen
+          state={state}
+          dispatch={dispatch}
+          onLogin={onLogin}
+        />
+      );
     case 'password-entry':
-      return <PasswordEntryScreen state={state} dispatch={dispatch} />;
+      return (
+        <PasswordEntryScreen
+          state={state}
+          dispatch={dispatch}
+          onLogin={onLogin}
+        />
+      );
     case 'success':
       return <SuccessScreen />;
     default: {
@@ -48,7 +76,7 @@ function renderScreen(state: OnboardingState, dispatch: OnboardingDispatch) {
  * Single `min-h-screen` on the outer wrapper avoids the 200vh inflation
  * that nested min-heights would cause.
  */
-export function OnboardingCard() {
+export function OnboardingCard({ onLogin }: OnboardingCardProps) {
   const { state, dispatch } = useOnboarding();
   return (
     <div className="bg-bg-page flex min-h-screen w-full flex-col overflow-y-auto px-5 py-8">
@@ -61,7 +89,7 @@ export function OnboardingCard() {
             </ObBanner>
           </div>
         )}
-        {renderScreen(state, dispatch)}
+        {renderScreen(state, dispatch, onLogin)}
       </div>
     </div>
   );

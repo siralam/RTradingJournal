@@ -154,6 +154,31 @@ describe('onboardingReducer — transitions', () => {
     expect(after.mustUseGoogle).toBe(false);
   });
 
+  it('every goTo transition clears the banner', () => {
+    const base = seed({ banner: { variant: 'error', msg: 'stale' } });
+    expect(
+      onboardingReducer(base, { type: 'goToOtp', cooldownSec: 30 }).banner,
+    ).toBeNull();
+    expect(
+      onboardingReducer(base, { type: 'goToPasswordEntry' }).banner,
+    ).toBeNull();
+    expect(
+      onboardingReducer(base, {
+        type: 'goToPasswordSetup',
+        signupToken: 's',
+      }).banner,
+    ).toBeNull();
+    expect(
+      onboardingReducer(base, {
+        type: 'goToPasswordEntryWithLoginToken',
+        loginToken: 'l',
+      }).banner,
+    ).toBeNull();
+    expect(
+      onboardingReducer(base, { type: 'goToSuccess' }).banner,
+    ).toBeNull();
+  });
+
   it('every goTo transition resets mustUseGoogle', () => {
     const base = seed({ mustUseGoogle: true });
     expect(
