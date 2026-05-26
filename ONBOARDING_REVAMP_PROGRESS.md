@@ -1,0 +1,266 @@
+# Onboarding Revamp — Progress Tracker
+
+Source of truth for the multi-session onboarding/auth revamp. Update this file in every commit that advances the rollout.
+
+## Goal
+
+Replace the existing tab-based LoginPage (`r_trading_journal_web/src/components/LoginPage.tsx`) with the unified, single-card onboarding flow from the design bundle. Tighten backend so every account has a verified email, add per-account login lockout, and introduce a trusted-device + CAPTCHA fast-path that eliminates account enumeration.
+
+## Source design
+
+`Onboarding.html` + `onboarding-app.jsx` + `onboarding-card.jsx` + `onboarding.css` + `onboarding-page.css`, extracted from the design bundle at `https://api.anthropic.com/v1/design/h/apwlZKAitVTWyGtIWzF17Q?open_file=Onboarding.html`. Local extract path (ephemeral): `/tmp/design_extract/rportfolio/project/`.
+
+Read `onboarding-card.jsx` first when resuming — it is the canonical spec for screen layout, copy, password strength meter, OTP input behaviour, and error/lockout banners.
+
+### Design at a glance — five screens, one card
+
+| Screen | Purpose | Key UI elements |
+|---|---|---|
+| `email` | Unified entry — single email field | Email input + Continue button + "or" + Continue with Google + Terms/Privacy legal line |
+| `otp` | 6-digit email verification | Six segmented inputs, auto-submit on fill, resend with visible cooldown, attempts-left error, locked banner |
+| `password-setup` | New user sets password after OTP | Password input + show/hide eye + 4-segment strength bar + 4-item checklist (8+, letter, digit, special) + confirm field with live match/mismatch |
+| `password-entry` | Returning user enters password | Password + inline Forgot-password link, attempts-left error, lock banner with reset suggestion |
+| `success` | Brief checkmark before redirect | Just the checkmark + "Loading your portfolio…" |
+
+Allowed password specials per design (subset of backend's wider allowed set): `!@#$%^&*()_+-=[]{};':"\`. The web component's validator must match the backend's `is-strong-password.validator.ts` exactly — currently the backend allows more specials (`|,.<>/?~``), so either the web meter mirrors the full set or the backend tightens. **Decision pending — see Open questions.**
+
+## Decisions taken (DO NOT re-litigate without owner)
+
+1. **Unified email-first flow.** Single email field decides path — no tabs.
+2. **Trusted-device + CAPTCHA + async-OTP routing.** Replaces a naive `/auth/email-exists` enumeration endpoint:
+   - Validate Cloudflare Turnstile token; bad score → identical generic response (no separate error). Don't hit DB.
+   - Trusted-device cookie present + matches a real user with a password → `{ path: 'password' }`.
+   - Otherwise → `{ path: 'otp' }`. Generic copy: "If an account exists, an OTP has been sent."
+   - When the user exists, OTP send is enqueued **after** the response is returned (fire-and-forget). User lookup runs in both branches so response wall-clock is constant.
+3. **Existing user, new device flow.** OTP only proves email control; user must still enter their password on the next screen. Trusted-device cookie is minted on **password success**, not on OTP success. Defends against an attacker who controls the inbox but not the password.
+4. **Per-account login lockout.** 5 failed `/auth/login` attempts → 120s lock on the account. Stored on `User`. Surfaced in 401 body so the UI can render attempts-left / lock countdown. IP throttle stays in addition.
+5. **Drop the name field at signup.** Display name defaults to the email local-part; user edits in Settings → Profile if they want.
+6. **OTP timings.** 6-digit code, 10-minute TTL, 30s resend cooldown, 5 wrong → 60s soft lock.
+7. **CAPTCHA provider: Cloudflare Turnstile.** Env: `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET`. No-op (allow) when unset, so local dev keeps working.
+8. **Trusted-device cookie.** Name `r_tj_td`, HTTP-only, Secure, SameSite=Lax, **90-day sliding TTL** (refresh on each successful use). One row per device per user in `TrustedDevice`. Revocation: settings page (future) or DB.
+9. **Cookie validation rule.** The cookie binds to a `userId`. On `/auth/email-status`, "valid cookie" means: cookie verifies AND the `userId` in the cookie matches the user looked up by the submitted email AND that user has a local password. If they don't match, the cookie is **ignored** (not deleted) and we fall through to the OTP path — so typing a different email on the same device doesn't unlock the wrong account.
+10. **OTP verify branches on existence, not on intent.** A single endpoint serves both signup and new-device step-up:
+    - User doesn't exist → return short-lived `signupToken` (≈10 min); frontend shows password-setup.
+    - User exists → return short-lived `loginToken` (≈10 min); frontend shows password-entry, then `/auth/login` consumes the token to authorise the device for this session. After password success the trusted-device cookie is minted.
+11. **`POST /auth/signup` replaces `POST /users/signup`.** Consumes a `signupToken`. No name field. Old endpoint deleted. Preserves the invariant: every account has a verified email. Existing pre-revamp accounts will go through the OTP path once on first login post-rollout (one-time re-verification — no migration script needed).
+12. **Confident OTP-screen copy stays.** Design's "We sent a 6-digit code to {email}" is shown even when no real code was sent (unknown email / bot rejection). Bots aren't reading the page; the constant-time response is the actual defence.
+
+## Phase plan
+
+Each phase = one PR cycle, one commit per submodule + parent pointer bump, then move to the next. Steps 1–11 are backend. Step 12 is the frontend rewrite. Each is independently shippable.
+
+| Phase | Scope | Status |
+|-------|-------|--------|
+| 1 | `@fastify/cookie` registration + `TrustedDevice` Prisma model + `TrustedDeviceService` (mint / validate-and-rotate / revoke). No endpoints yet — pure infra. | DONE (awaiting review) |
+| 2 | `CaptchaService` for Cloudflare Turnstile. Module, env vars, dev-mode no-op. Unit tests with fetch mock. | TODO |
+| 3 | `EmailVerificationCode` Prisma model + `EmailOtpService` (generate, bcrypt-hash, 10-min TTL, attempts tracking, 30s send cooldown, 5-fail soft lock). | TODO |
+| 4 | `email-otp.template.ts` mail template — `en` + `zh-TW`. Wire into `MailService` (mirror `sendPasswordResetEmail`). | TODO |
+| 5 | `POST /auth/email-status` — orchestrator: CAPTCHA → cookie validate → user lookup (both branches) → async OTP enqueue (user-exists only) → response. | TODO |
+| 6 | `POST /auth/email-otp/verify` — branches on existence: `signupToken` vs `loginToken`. Uses HS256 short-lived tokens signed with `JWT_SECRET` (audience `signup` / `login-step-up`). | TODO |
+| 7 | `POST /auth/email-otp/resend` — CAPTCHA + cooldown check. | TODO |
+| 8 | `POST /auth/signup` — consumes `signupToken`, creates User + UserSettings + Portfolio + Balances (existing `usersService.create` reused), returns auth response + mints trusted-device cookie. Delete `POST /users/signup`. | TODO |
+| 9 | Per-account login lockout — migration adds `User.failedLoginAttempts INT @default(0)` + `User.lockedUntil DateTime?`. `/auth/login` increments on fail, resets on success, returns lock info in 401 body. Consume `loginToken` when present (new-device path). On success, mint trusted-device cookie. | TODO |
+| 10 | Wire trusted-device cookie minting into `/auth/google` success path too. | TODO |
+| 11 | Backend acceptance: end-to-end Jest test covering all paths (new signup, returning trusted, returning new device, bot/CAPTCHA fail, locked account). | TODO |
+| 12 | **Frontend rewrite of `LoginPage.tsx`** using the design's card structure. Five sub-screens. Live password strength meter. Turnstile widget. i18n keys for `en` + `zh-TW`. Mobile-responsive (the design canvas frame is 440×620 — already roughly phone-sized; verify breakpoints). Delete the old tab-based UI. | TODO |
+
+## Technical design — backend
+
+### Prisma additions
+
+```prisma
+model User {
+  // ... existing fields ...
+  failedLoginAttempts Int       @default(0)
+  lockedUntil         DateTime?
+  trustedDevices      TrustedDevice[]
+  // Existing relations preserved.
+}
+
+model TrustedDevice {
+  id          String   @id @default(uuid())
+  userId      String
+  // SHA-256 hash of the opaque random token stored in the cookie.
+  // Never store the raw token. On validation we hash the cookie value
+  // and compare. Cookie format: `<deviceId>.<rawToken>` so we can look
+  // up by id first (indexed) then constant-time-compare the hash.
+  // SHA-256 (not bcrypt) because the raw token is 32 bytes of CSPRNG
+  // entropy — brute force is infeasible regardless of hash cost, and
+  // bcrypt would add ~100ms to every email-status request that ships a
+  // valid cookie. Mirrors PasswordResetToken's hashing strategy.
+  tokenHash   String
+  userAgent   String?
+  lastUsedAt  DateTime @default(now())
+  createdAt   DateTime @default(now())
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model EmailVerificationCode {
+  id              String    @id @default(uuid())
+  // Lowercased email — the verification target. Not a foreign key
+  // because we issue codes for emails that may not yet correspond to
+  // a User row (signup path).
+  emailLowercase  String
+  codeHash        String    // bcrypt hash of the 6-digit code
+  expiresAt       DateTime  // issuedAt + 10 minutes
+  attempts        Int       @default(0)
+  lastSentAt      DateTime  @default(now())
+  consumedAt      DateTime?
+  createdAt       DateTime  @default(now())
+
+  // At most one active (unconsumed, unexpired) code per email at a time;
+  // resend supersedes the prior row by marking it consumed.
+  @@index([emailLowercase, consumedAt])
+  @@index([expiresAt])
+}
+```
+
+Migration name suggestion: `add_onboarding_trusted_device_otp_lockout`. Run via `npx prisma migrate dev --name ...` locally; production runs `prisma migrate deploy` automatically per DEPLOY.md.
+
+### Cookie format and validation
+
+- Cookie name: `r_tj_td`
+- Cookie value: `<TrustedDevice.id>.<rawToken>` where `rawToken` is 32 bytes of CSPRNG hex (64 chars). The id prefix is a fast index lookup; the bcrypt comparison verifies the raw token.
+- Cookie attributes: `HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=7776000` (90 days). `Secure` is required in production; relaxed in dev when `NODE_ENV !== 'production'` so it works over `http://localhost`.
+- Validation flow (`TrustedDeviceService.validate(cookieValue, userId)`):
+  1. Split on `.` — reject if malformed.
+  2. Look up `TrustedDevice` by id, filtering `revokedAt IS NULL` and `expiresAt > now`.
+  3. If `device.userId !== userId` → reject (do not delete; the cookie may be valid for a different identity).
+  4. Compute `sha256(rawToken)` and constant-time-compare with `device.tokenHash` — reject on mismatch.
+  5. Touch `lastUsedAt = now`, extend `expiresAt = now + 90d` (sliding refresh), persist.
+- Minting flow (`TrustedDeviceService.mint(userId, userAgent)`):
+  1. Generate raw token (32 bytes CSPRNG, base64url-encoded), SHA-256-hash it, insert row with `expiresAt = now + 90d`.
+  2. Return cookie value `<id>.<rawToken>` for the controller to set as a cookie header.
+- Revocation: nullable `revokedAt`. Future settings UI will list and revoke. Not in scope for this phase.
+
+### `/auth/email-status` orchestrator (Phase 5)
+
+```ts
+// Pseudocode — actual TS lands in Phase 5.
+async emailStatus(body: { email; captchaToken }, cookie: string | null) {
+  // 1. CAPTCHA — generic fallback if it fails.
+  const captcha = await this.captcha.verify(body.captchaToken, requestIp);
+  // 2. Always look up user (constant-time DB hit).
+  const user = await this.users.findByEmail(body.email.toLowerCase());
+  // 3. Trusted-device fast path — only if captcha passed AND cookie valid AND user has password.
+  if (captcha.ok && cookie && user?.password) {
+    const trusted = await this.trustedDevices.validate(cookie, user.id);
+    if (trusted) return { path: 'password' };
+  }
+  // 4. Default: OTP path. Fire-and-forget OTP send if the user exists.
+  if (captcha.ok && user) {
+    void this.emailOtp.startForUser(user.email); // returns immediately
+  }
+  return { path: 'otp' };
+}
+```
+
+Notes:
+- The `void` ensures the OTP DB write + email send happens after the HTTP response is flushed. The fastify response cycle isn't blocked.
+- If captcha fails, we still return `{ path: 'otp' }` (generic). Frontend then renders the OTP screen; user can't make progress because no code was sent. Acceptable — bots are stuck either way.
+- The user-exists DB lookup is the same query in both branches. Hashing/bcrypt is NOT done here (no password is checked) so timing is dominated by a single indexed Postgres lookup.
+
+### OTP verify endpoint contract (Phase 6)
+
+```
+POST /auth/email-otp/verify
+Body: { email: string, code: string }
+Response 200:
+  - { kind: 'signup',  signupToken: string }     // when no User row exists
+  - { kind: 'login',   loginToken: string }      // when User exists
+Response 401: { code: 'INVALID_OTP' | 'OTP_EXPIRED' | 'OTP_LOCKED', attemptsLeft?: number, lockedUntil?: ISO8601 }
+```
+
+`signupToken` / `loginToken` are short-lived (10 min) HS256 JWTs signed with `JWT_SECRET`, distinguished by `aud`:
+- `aud: 'onboarding:signup'`, payload `{ email }` — consumed by `POST /auth/signup`.
+- `aud: 'onboarding:login-step-up'`, payload `{ sub: userId, email }` — consumed by `POST /auth/login` as an alternative to the trusted-device cookie. Validates the new-device sign-in.
+
+### `/auth/login` extensions (Phase 9)
+
+- Accepts optional `loginToken` in body. If present and valid (aud `onboarding:login-step-up`, matches `sub` → user-by-email), it allows the login to proceed even from an untrusted device. Without it AND without a valid trusted-device cookie, the login is rejected with `code: 'NEW_DEVICE_OTP_REQUIRED'` so the frontend can route back to the OTP screen.
+  - **Subtle:** This means `/auth/email-status` MUST always route untrusted devices through OTP, even if the user knows their password. Without that, the frontend would never collect the `loginToken` and would dead-end on the password screen. The frontend should never call `/auth/login` for an untrusted device without first obtaining a `loginToken` via `/auth/email-otp/verify`.
+- On failed credentials, increment `failedLoginAttempts`. If `>= 5`, set `lockedUntil = now + 120s` and reset the counter to 0 so a fresh 5-strike window starts after the lock expires.
+- On success: reset `failedLoginAttempts = 0`, clear `lockedUntil`, mint trusted-device cookie, return `AuthResponseDto` as today.
+- 401 response body extends to include `attemptsLeft?: number` and `lockedUntil?: ISO8601`.
+
+### Files we expect to add / modify (backend)
+
+```
+r_trading_journal_backend/
+├── prisma/
+│   ├── schema.prisma                                # User additions + TrustedDevice + EmailVerificationCode
+│   └── migrations/<ts>_add_onboarding_trusted_device_otp_lockout/
+├── src/
+│   ├── main.ts                                      # Register @fastify/cookie with COOKIE_SECRET
+│   ├── auth/
+│   │   ├── auth.controller.ts                       # New endpoints + extended /login
+│   │   ├── auth.service.ts                          # Lockout logic + loginToken consumption
+│   │   ├── trusted-device/
+│   │   │   ├── trusted-device.module.ts
+│   │   │   ├── trusted-device.service.ts            # mint / validate / revoke
+│   │   │   └── trusted-device.service.spec.ts
+│   │   ├── captcha/
+│   │   │   ├── captcha.module.ts
+│   │   │   ├── captcha.service.ts                   # Turnstile siteverify
+│   │   │   └── captcha.service.spec.ts
+│   │   ├── email-otp/
+│   │   │   ├── email-otp.module.ts
+│   │   │   ├── email-otp.service.ts                 # start / verify / resend / hashing
+│   │   │   └── email-otp.service.spec.ts
+│   │   └── dto/
+│   │       ├── email-status.dto.ts
+│   │       ├── email-otp-verify.dto.ts
+│   │       ├── email-otp-resend.dto.ts
+│   │       └── signup.dto.ts                        # new, replaces create-user.dto for the onboarding path
+│   ├── mail/
+│   │   └── templates/
+│   │       └── email-otp.template.ts                # en + zh-TW
+│   └── users/
+│       ├── users.controller.ts                      # Remove POST /users/signup
+│       └── (other files unchanged)
+└── .env.example                                    # Add TURNSTILE_*, COOKIE_SECRET
+```
+
+### Environment variables (additions)
+
+| Var | Purpose | Required? |
+|---|---|---|
+| `TURNSTILE_SITE_KEY` | Cloudflare Turnstile public site key (also exposed to frontend) | Optional in dev (CAPTCHA no-ops); required in prod |
+| `TURNSTILE_SECRET` | Cloudflare Turnstile server-side secret used in `siteverify` | Optional in dev; required in prod |
+| `COOKIE_SECRET` | Used by `@fastify/cookie` for signed cookies. Generate `openssl rand -hex 32` | Required everywhere |
+| `VITE_TURNSTILE_SITE_KEY` | Same as `TURNSTILE_SITE_KEY`, exposed to the web bundle | Same as above |
+
+`CORS_ORIGINS` and `app.enableCors({ credentials: true })` are already configured — cookies will flow.
+
+## Technical design — frontend (Phase 12)
+
+- Port `OnboardingCard` from the design bundle into `src/components/auth/`. Split into one file per screen for editor sanity: `EmailScreen.tsx`, `OtpScreen.tsx`, `PasswordSetupScreen.tsx`, `PasswordEntryScreen.tsx`, `SuccessScreen.tsx`, plus an `OnboardingCard.tsx` dispatcher and an `useOnboarding.ts` hook that owns the state machine.
+- Use the design's CSS (`onboarding.css` + `onboarding-page.css`) as the starting point; convert relevant tokens to Tailwind utilities where it doesn't fight the design — but accept that this card has a custom look and a small island of plain CSS is fine (mirror `DialogProvider.tsx`'s pattern of co-located CSS where used).
+- Turnstile integration: small singleton script loader in `src/utils/turnstile.ts` mirroring `src/utils/google.ts`. Invisible widget — mint a token on every Continue / Resend / Verify submit. Re-mint after expiry.
+- Password strength meter must match backend's `is-strong-password.validator.ts` exactly. Co-locate the JS regex constants in `src/utils/password-policy.ts` and have a backend↔frontend reconciliation test in CI later (out of scope for this phase, note in TODO).
+- i18n keys live under `auth.onboarding.*`. Add to both `en.json` and `zh-TW.json`.
+- Routes: `/login` continues to serve as the unified onboarding URL. No new routes needed — the state machine lives inside the page.
+
+## Open questions / deferred
+
+1. **Password special-char set parity.** Backend validator (`is-strong-password.validator.ts`) currently allows a wider set than the design (`|,.<>/?~`` extra). Decision: keep backend wider (don't regress existing accounts that may have those chars); web meter informs with the broader-allow regex from a shared `password-policy.ts`. To be confirmed before Phase 12 builds the meter.
+2. **Trusted device settings UI.** Listing + revoking sessions/devices is out of scope here. File a TODO once Phase 11 lands.
+3. **Backend↔frontend password rule reconciliation test.** Defer to a follow-up; not blocking.
+4. **Old `POST /users/signup` deletion timing.** Will land in Phase 8. Pre-Phase-8 frontend pointer bumps continue to work because the frontend rewrite is Phase 12.
+5. **Rate-limit envelope for `/auth/email-status`.** Will lean on `@nestjs/throttler` per IP at e.g. `30/min`, `120/15min` — re-evaluate after Phase 5 with real traffic.
+
+## Resume checklist
+
+When resuming cold, read in this order:
+
+1. This file — the Decisions taken section is canonical.
+2. `r_trading_journal_backend/src/auth/auth.controller.ts` + `auth.service.ts` — current state of auth surface.
+3. `r_trading_journal_backend/prisma/schema.prisma` — has Phase 1+3+9 schema landed?
+4. `r_trading_journal_web/src/components/LoginPage.tsx` — has Phase 12 replaced it?
+
+The phase table is the ground truth for what's done. Update it in the same commit as the code change.
