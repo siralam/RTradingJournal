@@ -108,7 +108,9 @@
       "passwordShow": "Show password",
       "passwordHide": "Hide password",
       "otpGroupLabel": "One-time code",
-      "otpDigitLabel": "Digit {{index}} of {{total}}"
+      "otpDigitLabel": "Digit {{index}} of {{total}}",
+      "successTitle": "You're in.",
+      "successSub": "Loading your portfolio…"
     }
   },
   "nav": {

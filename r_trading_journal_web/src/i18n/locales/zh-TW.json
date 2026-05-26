@@ -108,7 +108,9 @@
       "passwordShow": "顯示密碼",
       "passwordHide": "隱藏密碼",
       "otpGroupLabel": "一次性驗證碼",
-      "otpDigitLabel": "第 {{index}} 位，共 {{total}} 位"
+      "otpDigitLabel": "第 {{index}} 位，共 {{total}} 位",
+      "successTitle": "登入成功。",
+      "successSub": "正在載入您的投資組合…"
     }
   },
   "nav": {
