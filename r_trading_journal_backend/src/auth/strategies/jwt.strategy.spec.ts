@@ -9,6 +9,7 @@ interface JwtPayload {
   sub: string;
   email: string;
   iat?: number;
+  aud?: string;
 }
 
 describe('JwtStrategy', () => {
@@ -48,6 +49,41 @@ describe('JwtStrategy', () => {
     await expect(
       strategy.validate({ sub: 'missing', email: 'a@b.c' } as JwtPayload),
     ).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+
+  // Token-class confusion defence. Onboarding tokens (signup /
+  // login-step-up) are signed with the same JWT_SECRET but carry an
+  // `aud` claim. Without this gate, an onboarding token's real `sub`
+  // would elevate to a session — exactly the issue surfaced in the
+  // Phase 6 review.
+  it('rejects a token carrying any `aud` claim (token-class confusion guard)', async () => {
+    // Don't even reach the findById path — the aud check is the gate.
+    mockUsers.findById.mockResolvedValue(
+      fakeUser(new Date('2026-01-01T00:00:00Z')),
+    );
+    await expect(
+      strategy.validate({
+        sub: 'u1',
+        email: 'a@b.c',
+        aud: 'onboarding:login-step-up',
+        iat: Math.floor(Date.now() / 1000),
+      } as JwtPayload),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(mockUsers.findById).not.toHaveBeenCalled();
+  });
+
+  it('rejects a signup-audience token even though it has no `sub`', async () => {
+    // Defence-in-depth: a signup token's payload is `{ email }` only
+    // (no sub), so findById would already 401 — but the aud-gate must
+    // be the visible reason, not "missing user".
+    await expect(
+      strategy.validate({
+        sub: 'doesnt-matter',
+        email: 'newbie@example.com',
+        aud: 'onboarding:signup',
+      } as JwtPayload),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(mockUsers.findById).not.toHaveBeenCalled();
   });
 
   it('accepts a token issued AFTER the last password change', async () => {

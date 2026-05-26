@@ -637,3 +637,169 @@ describe('AuthService.emailStatus', () => {
     expect(mockMail.sendEmailOtp).toHaveBeenCalledTimes(1);
   });
 });
+
+// /auth/email-otp/verify orchestrator. Maps EmailOtpService.verify
+// outcomes onto wire-format codes and mints the appropriate short-lived
+// JWT on success. Doesn't repeat EmailOtpService's own tests — it
+// stubs the verify result and asserts the orchestrator's branching.
+describe('AuthService.verifyEmailOtp', () => {
+  let service: AuthService;
+  const mockUsers = { findByEmail: jest.fn() };
+  const mockJwt = { sign: jest.fn() };
+  const mockEmailOtp = { verify: jest.fn() };
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    const moduleRef: TestingModule = await Test.createTestingModule({
+      providers: [
+        AuthService,
+        { provide: UsersService, useValue: mockUsers },
+        { provide: JwtService, useValue: mockJwt },
+        { provide: PrismaService, useValue: {} },
+        { provide: CaptchaService, useValue: {} },
+        { provide: TrustedDeviceService, useValue: {} },
+        { provide: EmailOtpService, useValue: mockEmailOtp },
+        { provide: MailService, useValue: {} },
+      ],
+    }).compile();
+    service = moduleRef.get(AuthService);
+  });
+
+  it('returns kind=login with a step-up token when the email matches a user', async () => {
+    mockEmailOtp.verify.mockResolvedValue({ ok: true });
+    mockUsers.findByEmail.mockResolvedValue(
+      makeUser({ id: 'u1', email: 'user@example.com' }),
+    );
+    mockJwt.sign.mockReturnValue('step-up.jwt.token');
+
+    const result = await service.verifyEmailOtp({
+      email: 'user@example.com',
+      code: '123456',
+    });
+
+    expect(result).toEqual({ kind: 'login', loginToken: 'step-up.jwt.token' });
+
+    // Audience and TTL must match the consumed-side expectation in
+    // Phase 9's /auth/login. The token's payload carries `sub` so the
+    // login endpoint can resolve the user by id without re-looking-up.
+    const signCalls = mockJwt.sign.mock.calls as [
+      { sub: string; email: string },
+      { audience: string; expiresIn: string },
+    ][];
+    const [payload, options] = signCalls[0];
+    expect(payload).toEqual({ sub: 'u1', email: 'user@example.com' });
+    expect(options.audience).toBe('onboarding:login-step-up');
+    expect(options.expiresIn).toBe('10m');
+  });
+
+  it('returns kind=signup with a signup token when no user matches', async () => {
+    mockEmailOtp.verify.mockResolvedValue({ ok: true });
+    mockUsers.findByEmail.mockResolvedValue(null);
+    mockJwt.sign.mockReturnValue('signup.jwt.token');
+
+    const result = await service.verifyEmailOtp({
+      email: 'newbie@example.com',
+      code: '654321',
+    });
+
+    expect(result).toEqual({
+      kind: 'signup',
+      signupToken: 'signup.jwt.token',
+    });
+    const signCalls = mockJwt.sign.mock.calls as [
+      { email: string },
+      { audience: string; expiresIn: string },
+    ][];
+    const [payload, options] = signCalls[0];
+    expect(payload).toEqual({ email: 'newbie@example.com' });
+    // Distinct audience prevents a signup token from being substituted
+    // for a step-up token at the /auth/login consumer.
+    expect(options.audience).toBe('onboarding:signup');
+    expect(options.expiresIn).toBe('10m');
+  });
+
+  it('throws 401 INVALID_OTP with attemptsLeft when the code is wrong', async () => {
+    mockEmailOtp.verify.mockResolvedValue({
+      ok: false,
+      reason: 'INVALID',
+      attemptsLeft: 3,
+    });
+
+    await expect(
+      service.verifyEmailOtp({ email: 'user@example.com', code: '000000' }),
+    ).rejects.toMatchObject({
+      response: { code: 'INVALID_OTP', attemptsLeft: 3 },
+    });
+    expect(mockJwt.sign).not.toHaveBeenCalled();
+  });
+
+  it('collapses NOT_FOUND into INVALID_OTP (no enumeration via "did you start the OTP?")', async () => {
+    mockEmailOtp.verify.mockResolvedValue({
+      ok: false,
+      reason: 'NOT_FOUND',
+    });
+
+    let caught: unknown;
+    try {
+      await service.verifyEmailOtp({
+        email: 'user@example.com',
+        code: '123456',
+      });
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeDefined();
+    const body = (caught as { response: Record<string, unknown> }).response;
+    expect(body.code).toBe('INVALID_OTP');
+    // Anti-enumeration regression guard: the wire-format MUST NOT carry
+    // attemptsLeft on a NOT_FOUND outcome — that would tell the attacker
+    // "no OTP session exists for this email" which collapses the
+    // existence signal /email-status went to so much trouble to hide.
+    expect(body.attemptsLeft).toBeUndefined();
+  });
+
+  it('throws 401 OTP_EXPIRED when the code is past its TTL', async () => {
+    mockEmailOtp.verify.mockResolvedValue({ ok: false, reason: 'EXPIRED' });
+
+    await expect(
+      service.verifyEmailOtp({ email: 'user@example.com', code: '123456' }),
+    ).rejects.toMatchObject({
+      response: { code: 'OTP_EXPIRED' },
+    });
+  });
+
+  it('throws 401 OTP_LOCKED with the lockedUntil ISO string', async () => {
+    const lockedUntil = new Date('2026-05-26T10:00:00Z');
+    mockEmailOtp.verify.mockResolvedValue({
+      ok: false,
+      reason: 'LOCKED',
+      lockedUntil,
+    });
+
+    await expect(
+      service.verifyEmailOtp({ email: 'user@example.com', code: '000000' }),
+    ).rejects.toMatchObject({
+      response: {
+        code: 'OTP_LOCKED',
+        lockedUntil: lockedUntil.toISOString(),
+      },
+    });
+  });
+
+  it('lowercases + trims the email before calling EmailOtpService.verify', async () => {
+    mockEmailOtp.verify.mockResolvedValue({ ok: true });
+    mockUsers.findByEmail.mockResolvedValue(null);
+    mockJwt.sign.mockReturnValue('jwt');
+
+    await service.verifyEmailOtp({
+      email: '  USER@EXAMPLE.COM  ',
+      code: '123456',
+    });
+
+    expect(mockEmailOtp.verify).toHaveBeenCalledWith(
+      'user@example.com',
+      '123456',
+    );
+    expect(mockUsers.findByEmail).toHaveBeenCalledWith('user@example.com');
+  });
+});

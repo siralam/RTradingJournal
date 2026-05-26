@@ -22,6 +22,10 @@ import { GoogleAuthService } from './google-auth.service';
 import { PasswordResetService } from './password-reset.service';
 import { LoginDto } from './dto/login.dto';
 import { EmailStatusDto, EmailStatusResponseDto } from './dto/email-status.dto';
+import {
+  EmailOtpVerifyDto,
+  EmailOtpVerifyResponseDto,
+} from './dto/email-otp-verify.dto';
 import { AuthResponseDto } from './dto/auth-response.dto';
 import { GoogleLoginDto } from './dto/google-login.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
@@ -174,6 +178,51 @@ export class AuthController {
       // Pass it (not raw X-Forwarded-For) to Turnstile — see the design
       // doc's note about Turnstile silently rejecting comma-list IPs.
       remoteIp: req.ip,
+    });
+  }
+
+  @Post('email-otp/verify')
+  // Same throttle envelope as /email-status — both endpoints are part of
+  // the unauthenticated onboarding card flow. Each call does one bcrypt
+  // compare (~60ms at cost 10) so the per-IP limit caps CPU at ~2 s/min.
+  // EmailOtpService applies its OWN 5-attempt-per-row lock as the inner
+  // gate, so this throttle is denial-of-wallet protection, not the
+  // brute-force defence.
+  @UseGuards(ThrottlerGuard)
+  @Throttle({
+    short: { ttl: seconds(60), limit: 30 },
+    sustained: { ttl: seconds(15 * 60), limit: 120 },
+  })
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Verify a 6-digit email-OTP code',
+    description:
+      'Validates the code the user typed against the active ' +
+      'EmailVerificationCode row for the email. On success, returns a ' +
+      'short-lived JWT (`signupToken` if no account exists, `loginToken` ' +
+      'if one does) that the frontend hands to /auth/signup or ' +
+      '/auth/login respectively. The `kind` discriminator tells the SPA ' +
+      'which screen to route to next.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Code accepted; short-lived JWT returned',
+    type: EmailOtpVerifyResponseDto,
+  })
+  @ApiResponse({
+    status: 401,
+    description:
+      'Code rejected. Body: `{ code: "INVALID_OTP" | "OTP_EXPIRED" | ' +
+      '"OTP_LOCKED", attemptsLeft?: number, lockedUntil?: ISO8601 }`. ' +
+      '`INVALID_OTP` covers both wrong-code and no-active-code-found ' +
+      '(deliberately collapsed to preserve anti-enumeration).',
+  })
+  async verifyEmailOtp(
+    @Body() dto: EmailOtpVerifyDto,
+  ): Promise<EmailOtpVerifyResponseDto> {
+    return this.authService.verifyEmailOtp({
+      email: dto.email,
+      code: dto.code,
     });
   }
 

@@ -10,6 +10,12 @@ import * as bcrypt from 'bcrypt';
 import { AuthResponseDto } from './dto/auth-response.dto';
 import { ProfileResponseDto } from './dto/profile-response.dto';
 import { EmailStatusResponseDto } from './dto/email-status.dto';
+import { EmailOtpVerifyResponseDto } from './dto/email-otp-verify.dto';
+import {
+  ONBOARDING_AUDIENCE_LOGIN_STEP_UP,
+  ONBOARDING_AUDIENCE_SIGNUP,
+  ONBOARDING_TOKEN_EXPIRES_IN,
+} from './onboarding-tokens';
 import { PrismaService } from '../prisma/prisma.service';
 import { type TrustedDevice, User } from '@prisma/client';
 import { CaptchaService } from './captcha/captcha.service';
@@ -284,6 +290,90 @@ export class AuthService {
         `dispatchOtpSend failed for ${emailLowercase}: ${(err as Error).message}`,
       );
     }
+  }
+
+  /**
+   * Consume a 6-digit OTP and, on success, mint the short-lived JWT the
+   * frontend hands to the next step of the onboarding flow:
+   *
+   *   - User row exists  → `kind: 'login'`, `loginToken` — Phase 9's
+   *     `/auth/login` accepts it as proof of email control for sign-in
+   *     from an untrusted device.
+   *   - User row absent  → `kind: 'signup'`, `signupToken` — Phase 8's
+   *     `/auth/signup` accepts it as proof the new-account email was
+   *     verified.
+   *
+   * Failure modes (mapped from EmailOtpService.VerifyResult.reason to
+   * the wire-format `code` documented on the controller):
+   *
+   *   - `INVALID` / `NOT_FOUND` → `INVALID_OTP`. Both collapse into the
+   *     same code so the client can't distinguish "you typed wrong" from
+   *     "no code was ever issued" — preserves the constant-time
+   *     anti-enumeration property `/auth/email-status` set up.
+   *   - `EXPIRED`               → `OTP_EXPIRED`.
+   *   - `LOCKED`                → `OTP_LOCKED`.
+   *
+   * `attemptsLeft` and `lockedUntil` are surfaced verbatim from the
+   * verify result so the UI can render the design's "n attempts
+   * remaining" / lock-countdown banners.
+   */
+  async verifyEmailOtp(input: {
+    email: string;
+    code: string;
+  }): Promise<EmailOtpVerifyResponseDto> {
+    // DTO already trims+lowercases; defensive normalisation here covers
+    // direct service callers (specs, future internal callers).
+    const emailLowercase = input.email.trim().toLowerCase();
+    const verifyResult = await this.emailOtp.verify(emailLowercase, input.code);
+
+    if (!verifyResult.ok) {
+      const code =
+        verifyResult.reason === 'EXPIRED'
+          ? 'OTP_EXPIRED'
+          : verifyResult.reason === 'LOCKED'
+            ? 'OTP_LOCKED'
+            : 'INVALID_OTP';
+      // EmailOtpService routes the 5th wrong attempt directly to LOCKED
+      // (not INVALID with attemptsLeft: 0), so `attemptsLeft` here is
+      // always either undefined (on NOT_FOUND — collapsed into
+      // INVALID_OTP to avoid leaking "no OTP session for this email")
+      // or ≥ 1 (on INVALID). Don't fabricate a 0 here either — that
+      // would re-introduce the enumeration signal NOT_FOUND was
+      // collapsed to hide.
+      throw new UnauthorizedException({
+        statusCode: 401,
+        message: 'OTP verification failed',
+        code,
+        attemptsLeft: verifyResult.attemptsLeft,
+        lockedUntil: verifyResult.lockedUntil?.toISOString(),
+      });
+    }
+
+    // OTP proved control of `emailLowercase`. Branch on user existence
+    // to mint the appropriate audience-scoped token. Note: both branches
+    // pay roughly the same cost (one findByEmail + one JWT sign), but
+    // anti-enumeration is no longer a concern here — the user has
+    // already proved email control, so revealing existence is fine.
+    const user = await this.usersService.findByEmail(emailLowercase);
+    if (user) {
+      const loginToken = this.jwtService.sign(
+        { sub: user.id, email: emailLowercase },
+        {
+          audience: ONBOARDING_AUDIENCE_LOGIN_STEP_UP,
+          expiresIn: ONBOARDING_TOKEN_EXPIRES_IN,
+        },
+      );
+      return { kind: 'login', loginToken };
+    }
+
+    const signupToken = this.jwtService.sign(
+      { email: emailLowercase },
+      {
+        audience: ONBOARDING_AUDIENCE_SIGNUP,
+        expiresIn: ONBOARDING_TOKEN_EXPIRES_IN,
+      },
+    );
+    return { kind: 'signup', signupToken };
   }
 
   /**

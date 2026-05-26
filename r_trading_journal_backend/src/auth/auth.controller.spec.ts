@@ -58,6 +58,13 @@ const expectations: Expectation[] = [
     // onboarding card treats this as a "lookup" semantically.
     status: 200,
   },
+  {
+    handler: 'verifyEmailOtp',
+    method: RequestMethod.POST,
+    path: 'email-otp/verify',
+    // @HttpCode(200) — verification result, not resource creation.
+    status: 200,
+  },
 ];
 
 describe('AuthController route metadata', () => {

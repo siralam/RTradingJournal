@@ -9,6 +9,12 @@ interface JwtPayload {
   sub: string;
   email: string;
   iat?: number; // issued-at, seconds since epoch (set by jsonwebtoken automatically)
+  // Onboarding tokens (signup / login-step-up) are signed with the SAME
+  // JWT_SECRET as session tokens but carry an `aud` claim. We reject any
+  // token with an `aud` here so an onboarding token (which has a real
+  // `sub`) cannot be substituted for a session token via Authorization
+  // header. See onboarding-tokens.ts and ONBOARDING_REVAMP_PROGRESS.md.
+  aud?: string;
 }
 
 @Injectable()
@@ -25,6 +31,17 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   }
 
   async validate(payload: JwtPayload): Promise<User> {
+    // Reject any token carrying an `aud` claim — session tokens never
+    // set one, but every onboarding token (signupToken,
+    // loginToken) does. Without this gate, an onboarding token would
+    // pass validate() and elevate to a full session (it has a real
+    // `sub`, fresh `iat`, etc.). Classic JWT token-class confusion
+    // defence; keep the issuance side (auth.service.ts) and this
+    // rejection side in sync if a new token class ever lands.
+    if (payload.aud !== undefined) {
+      throw new UnauthorizedException();
+    }
+
     const user = await this.usersService.findById(payload.sub);
     if (!user) {
       throw new UnauthorizedException();
