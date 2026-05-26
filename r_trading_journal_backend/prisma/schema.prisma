@@ -56,6 +56,17 @@ model User {
   // — tokens older than this are rejected. The acting session is kept alive
   // by re-issuing a fresh JWT in the same response. Null until first use.
   sessionsRevokedAt  DateTime?
+  // Per-account login lockout. Incremented on every failed /auth/login
+  // attempt. Resets to 0 on (a) a successful login, (b) the 5th failed
+  // attempt — which also sets `lockedUntil = now + 120s`. After the lock
+  // window expires the counter is back at 0, giving the user a fresh
+  // 5-strike budget. See ONBOARDING_REVAMP_PROGRESS.md Decision §4.
+  failedLoginAttempts Int       @default(0)
+  // Set together with the 5th failure (120 s in the future). While
+  // `lockedUntil > now`, /auth/login refuses with `ACCOUNT_LOCKED` 401
+  // before bcrypt — defeats the per-account brute-force budget. Cleared
+  // on next successful login.
+  lockedUntil         DateTime?
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 

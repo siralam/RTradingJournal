@@ -25,6 +25,9 @@ const makeUser = (overrides: Partial<User> = {}): User =>
     password: 'will-be-overwritten',
     passwordChangedAt: new Date('2026-01-01T00:00:00Z'),
     sessionsRevokedAt: null,
+    // Phase 9 lockout fields — defaults match a fresh User row.
+    failedLoginAttempts: 0,
+    lockedUntil: null,
     createdAt: new Date('2026-01-01T00:00:00Z'),
     updatedAt: new Date('2026-01-01T00:00:00Z'),
     ...overrides,
@@ -138,6 +141,13 @@ describe('AuthService.signOutOtherSessions', () => {
 describe('AuthService.validateUser', () => {
   let service: AuthService;
   const mockUsers = { findByEmail: jest.fn() };
+  // Phase 9 validateUser writes to prisma.user.update on failure/success
+  // transitions (increment counter, set/clear lockedUntil). Wire the
+  // mock here.
+  const mockPrisma = {
+    userIdentity: { findMany: jest.fn() },
+    user: { update: jest.fn() },
+  };
 
   beforeEach(async () => {
     jest.clearAllMocks();
@@ -146,10 +156,7 @@ describe('AuthService.validateUser', () => {
         AuthService,
         { provide: UsersService, useValue: mockUsers },
         { provide: JwtService, useValue: { sign: jest.fn() } },
-        {
-          provide: PrismaService,
-          useValue: { userIdentity: { findMany: jest.fn() } },
-        },
+        { provide: PrismaService, useValue: mockPrisma },
         { provide: CaptchaService, useValue: {} },
         { provide: TrustedDeviceService, useValue: {} },
         { provide: EmailOtpService, useValue: {} },
@@ -187,6 +194,137 @@ describe('AuthService.validateUser', () => {
     const r = await service.validateUser('a@b.c', 'Right!Passw0rd');
     expect(r.kind).toBe('ok');
     if (r.kind === 'ok') expect(r.user.id).toBe(u.id);
+  });
+
+  // ── Phase 9 lockout state machine ────────────────────────────────────
+
+  it('increments failedLoginAttempts and reports attemptsLeft on wrong password', async () => {
+    const stored = await bcrypt.hash('Right!', 4);
+    mockUsers.findByEmail.mockResolvedValue(
+      makeUser({ password: stored, failedLoginAttempts: 2 }),
+    );
+
+    const r = await service.validateUser('a@b.c', 'WRONG');
+
+    expect(r.kind).toBe('invalid');
+    if (r.kind !== 'invalid') throw new Error('unreachable');
+    // After 3rd failure: 5 - 3 = 2 attempts left.
+    expect(r.attemptsLeft).toBe(2);
+
+    const updateCalls = mockPrisma.user.update.mock.calls as [
+      { where: { id: string }; data: { failedLoginAttempts: number } },
+    ][];
+    expect(updateCalls[0][0].data.failedLoginAttempts).toBe(3);
+  });
+
+  it('locks the account on the 5th wrong password and resets the counter', async () => {
+    const stored = await bcrypt.hash('Right!', 4);
+    mockUsers.findByEmail.mockResolvedValue(
+      makeUser({ password: stored, failedLoginAttempts: 4 }),
+    );
+
+    const before = Date.now();
+    const r = await service.validateUser('a@b.c', 'WRONG');
+    const after = Date.now();
+
+    expect(r.kind).toBe('locked');
+    if (r.kind !== 'locked') throw new Error('unreachable');
+    const lockedMs = r.lockedUntil.getTime();
+    expect(lockedMs).toBeGreaterThanOrEqual(before + 120_000 - 1000);
+    expect(lockedMs).toBeLessThanOrEqual(after + 120_000 + 1000);
+
+    // Counter reset to 0 (post-lock window starts fresh) AND
+    // lockedUntil set in one write.
+    const updateCalls = mockPrisma.user.update.mock.calls as [
+      {
+        where: { id: string };
+        data: { failedLoginAttempts: number; lockedUntil: Date };
+      },
+    ][];
+    const data = updateCalls[0][0].data;
+    expect(data.failedLoginAttempts).toBe(0);
+    expect(data.lockedUntil).toBeInstanceOf(Date);
+  });
+
+  it('rejects with kind=locked when the account is already locked (no bcrypt, no DB write)', async () => {
+    // bcrypt.compare can't be spied on directly (CommonJS export) —
+    // we assert the lock branch short-circuits by observing that
+    // (a) the result matches the existing lockedUntil verbatim
+    // (no new Date wrapper minted by the code path), and
+    // (b) prisma.user.update is NOT called (the branch returns
+    // before any state mutation). Together those prove bcrypt was
+    // skipped: the only way to reach update is past the bcrypt
+    // compare.
+    const stored = await bcrypt.hash('Right!', 4);
+    const lockedUntil = new Date(Date.now() + 60_000);
+    mockUsers.findByEmail.mockResolvedValue(
+      makeUser({ password: stored, lockedUntil }),
+    );
+
+    const r = await service.validateUser('a@b.c', 'Right!');
+
+    expect(r).toEqual({ kind: 'locked', lockedUntil });
+    expect(mockPrisma.user.update).not.toHaveBeenCalled();
+  });
+
+  it('lets a user back in after the lock window expires', async () => {
+    const stored = await bcrypt.hash('Right!', 4);
+    // lockedUntil in the past — gate doesn't trip.
+    const expiredLock = new Date(Date.now() - 5_000);
+    mockUsers.findByEmail.mockResolvedValue(
+      makeUser({
+        password: stored,
+        // After the lock-set the counter was reset to 0; preserve that.
+        failedLoginAttempts: 0,
+        lockedUntil: expiredLock,
+      }),
+    );
+
+    const r = await service.validateUser('a@b.c', 'Right!');
+
+    expect(r.kind).toBe('ok');
+    // Stale lockedUntil cleared on success.
+    const updateCalls = mockPrisma.user.update.mock.calls as [
+      { data: { failedLoginAttempts: number; lockedUntil: Date | null } },
+    ][];
+    expect(updateCalls[0][0].data.lockedUntil).toBeNull();
+  });
+
+  it('does not write to the DB on a clean success (no failures, no lock)', async () => {
+    // Common case: user types the right password on the first try with
+    // a clean account. We don't want an extra UPDATE per login.
+    const stored = await bcrypt.hash('Right!', 4);
+    mockUsers.findByEmail.mockResolvedValue(makeUser({ password: stored }));
+
+    const r = await service.validateUser('a@b.c', 'Right!');
+
+    expect(r.kind).toBe('ok');
+    expect(mockPrisma.user.update).not.toHaveBeenCalled();
+  });
+
+  it('clears a stale (past) lockedUntil on intermediate failures', async () => {
+    // After a lock-then-expiry, the row still carries the past
+    // lockedUntil until the next mutation. A wrong-password attempt
+    // (post-expiry) must clear it as a side-effect so the row
+    // doesn't carry dead state forever.
+    const stored = await bcrypt.hash('Right!', 4);
+    const pastLock = new Date(Date.now() - 60_000);
+    mockUsers.findByEmail.mockResolvedValue(
+      makeUser({
+        password: stored,
+        failedLoginAttempts: 0,
+        lockedUntil: pastLock,
+      }),
+    );
+
+    const r = await service.validateUser('a@b.c', 'WRONG');
+
+    expect(r.kind).toBe('invalid');
+    const updateCalls = mockPrisma.user.update.mock.calls as [
+      { data: { failedLoginAttempts: number; lockedUntil?: null } },
+    ][];
+    expect(updateCalls[0][0].data.failedLoginAttempts).toBe(1);
+    expect(updateCalls[0][0].data.lockedUntil).toBeNull();
   });
 });
 
@@ -1142,5 +1280,168 @@ describe('AuthService.signup', () => {
       email: 'user@example.com',
       password: 'Passw0rd!',
     });
+  });
+});
+
+// Phase 9 signIn orchestrator: device-trust gate (cookie OR loginToken)
+// + cookie mint + JWT sign. Tests cover the routing matrix between the
+// two trust paths plus the new-device rejection.
+describe('AuthService.signIn', () => {
+  let service: AuthService;
+  const mockUsers = { findById: jest.fn() };
+  const mockJwt = { sign: jest.fn(), verify: jest.fn() };
+  const mockTrustedDevices = { validate: jest.fn(), mint: jest.fn() };
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    const moduleRef: TestingModule = await Test.createTestingModule({
+      providers: [
+        AuthService,
+        { provide: UsersService, useValue: mockUsers },
+        { provide: JwtService, useValue: mockJwt },
+        { provide: PrismaService, useValue: {} },
+        { provide: CaptchaService, useValue: {} },
+        { provide: TrustedDeviceService, useValue: mockTrustedDevices },
+        { provide: EmailOtpService, useValue: {} },
+        { provide: MailService, useValue: {} },
+      ],
+    }).compile();
+    service = moduleRef.get(AuthService);
+  });
+
+  const user = makeUser({ id: 'u1', email: 'a@b.c' });
+
+  it('mints a fresh trusted-device cookie when the existing cookie validates', async () => {
+    mockTrustedDevices.validate.mockResolvedValue({ id: 'old-device' });
+    mockTrustedDevices.mint.mockResolvedValue('new-device.rawtoken');
+    mockJwt.sign.mockReturnValue('session.jwt');
+
+    const result = await service.signIn({
+      user,
+      cookie: 'old-device.rawtoken',
+      loginToken: null,
+      userAgent: 'Mozilla/5.0',
+    });
+
+    // Cookie path validates against THIS user — passing the user.id.
+    expect(mockTrustedDevices.validate).toHaveBeenCalledWith(
+      'old-device.rawtoken',
+      'u1',
+    );
+    // Always mint a fresh row — even when the cookie was already valid
+    // — so the user walks away with 90-day-fresh trust.
+    expect(mockTrustedDevices.mint).toHaveBeenCalledWith('u1', 'Mozilla/5.0');
+    expect(result.trustedDeviceCookie).toBe('new-device.rawtoken');
+    expect(result.auth.accessToken).toBe('session.jwt');
+  });
+
+  it('accepts loginToken (audience login-step-up, sub matches) when no cookie is present', async () => {
+    mockJwt.verify.mockReturnValue({ sub: 'u1', email: 'a@b.c' });
+    mockTrustedDevices.mint.mockResolvedValue('new-device.token');
+    mockJwt.sign.mockReturnValue('session.jwt');
+
+    const result = await service.signIn({
+      user,
+      cookie: null,
+      loginToken: 'step.up.jwt',
+      userAgent: null,
+    });
+
+    const verifyCalls = mockJwt.verify.mock.calls as [
+      string,
+      { audience: string },
+    ][];
+    expect(verifyCalls[0][0]).toBe('step.up.jwt');
+    expect(verifyCalls[0][1].audience).toBe('onboarding:login-step-up');
+    expect(mockTrustedDevices.mint).toHaveBeenCalledWith('u1', null);
+    expect(result.auth.accessToken).toBe('session.jwt');
+  });
+
+  it('rejects loginToken when the sub claim does not match this user', async () => {
+    // Attacker holds a token earned by proving control of inbox A,
+    // submits credentials for account B with that token. Must fail.
+    mockJwt.verify.mockReturnValue({ sub: 'OTHER-USER', email: 'a@b.c' });
+
+    await expect(
+      service.signIn({
+        user,
+        cookie: null,
+        loginToken: 'wrong.sub.jwt',
+        userAgent: null,
+      }),
+    ).rejects.toMatchObject({
+      response: { code: 'NEW_DEVICE_OTP_REQUIRED' },
+    });
+    expect(mockTrustedDevices.mint).not.toHaveBeenCalled();
+  });
+
+  it('rejects with NEW_DEVICE_OTP_REQUIRED when neither cookie nor loginToken is supplied', async () => {
+    await expect(
+      service.signIn({
+        user,
+        cookie: null,
+        loginToken: null,
+        userAgent: null,
+      }),
+    ).rejects.toMatchObject({
+      response: { code: 'NEW_DEVICE_OTP_REQUIRED' },
+    });
+    expect(mockTrustedDevices.mint).not.toHaveBeenCalled();
+  });
+
+  it('rejects when both cookie and loginToken are invalid', async () => {
+    mockTrustedDevices.validate.mockResolvedValue(null);
+    mockJwt.verify.mockImplementation(() => {
+      throw new Error('jwt expired');
+    });
+
+    await expect(
+      service.signIn({
+        user,
+        cookie: 'stale.cookie',
+        loginToken: 'expired.jwt',
+        userAgent: null,
+      }),
+    ).rejects.toMatchObject({
+      response: { code: 'NEW_DEVICE_OTP_REQUIRED' },
+    });
+  });
+
+  it('proceeds when cookie is invalid but loginToken is valid (fallback path)', async () => {
+    mockTrustedDevices.validate.mockResolvedValue(null); // cookie miss
+    mockJwt.verify.mockReturnValue({ sub: 'u1', email: 'a@b.c' });
+    mockTrustedDevices.mint.mockResolvedValue('fresh.token');
+    mockJwt.sign.mockReturnValue('session.jwt');
+
+    const result = await service.signIn({
+      user,
+      cookie: 'stale.cookie',
+      loginToken: 'step.up.jwt',
+      userAgent: null,
+    });
+
+    // Cookie path checked first but missed; loginToken path picked up.
+    expect(mockTrustedDevices.validate).toHaveBeenCalledTimes(1);
+    expect(mockJwt.verify).toHaveBeenCalledTimes(1);
+    expect(result.trustedDeviceCookie).toBe('fresh.token');
+  });
+
+  it('short-circuits on cookie success without verifying loginToken', async () => {
+    // Both supplied + cookie valid: no need to verify the loginToken.
+    // Saves a JWT verify on the hot path. Test guards against a future
+    // refactor that drops the `if (!trusted && loginToken)` gate and
+    // accidentally turns the verify into an unconditional call.
+    mockTrustedDevices.validate.mockResolvedValue({ id: 'device' });
+    mockTrustedDevices.mint.mockResolvedValue('fresh.token');
+    mockJwt.sign.mockReturnValue('session.jwt');
+
+    await service.signIn({
+      user,
+      cookie: 'good.cookie',
+      loginToken: 'also.supplied.jwt',
+      userAgent: null,
+    });
+
+    expect(mockJwt.verify).not.toHaveBeenCalled();
   });
 });

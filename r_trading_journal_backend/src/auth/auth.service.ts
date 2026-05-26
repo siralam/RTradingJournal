@@ -33,7 +33,13 @@ import { resolveLocale, type Locale } from '../mail/templates/locale';
  *   - 'ok'         : credentials valid, return the user.
  *   - 'invalid'    : email not found OR password mismatch (collapsed into one
  *                    outcome so the controller cannot accidentally leak which
- *                    of the two it was).
+ *                    of the two it was). `attemptsLeft` is set when the user
+ *                    is known and not locked — the frontend renders the
+ *                    "n attempts remaining" banner from it.
+ *   - 'locked'     : the account is currently in a 120s lockout window after
+ *                    5 consecutive wrong passwords. `lockedUntil` carries
+ *                    the wall-clock when the window ends; the frontend
+ *                    renders a countdown.
  *   - 'use_google' : the account exists but has no local password — the user
  *                    must sign in via Google. This deliberately discloses
  *                    account existence; the trade-off is required by the UX
@@ -42,8 +48,17 @@ import { resolveLocale, type Locale } from '../mail/templates/locale';
  */
 export type LoginResult =
   | { kind: 'ok'; user: User }
-  | { kind: 'invalid' }
+  | { kind: 'invalid'; attemptsLeft?: number }
+  | { kind: 'locked'; lockedUntil: Date }
   | { kind: 'use_google' };
+
+/**
+ * Per-account login lockout parameters (Decision §4). 5 failures →
+ * 120 s lock. After the lock window the counter is back at 0 so the
+ * user gets a fresh 5-strike budget.
+ */
+const MAX_FAILED_LOGIN_ATTEMPTS = 5;
+const LOGIN_LOCK_DURATION_MS = 120 * 1000;
 
 /**
  * Pseudo-userId used when the orchestrator runs `trustedDevices.validate`
@@ -94,6 +109,33 @@ export class AuthService {
     };
   }
 
+  /**
+   * Credentials check with per-account lockout. The state machine:
+   *
+   *   - Unknown email → `invalid` (no attemptsLeft — we don't know
+   *     which account to attribute the failure to).
+   *   - Google-only user → `use_google` (existing behaviour; the
+   *     lockout doesn't apply to a user who has no local password).
+   *   - User locked (lockedUntil > now) → `locked` with the timestamp.
+   *     bcrypt is NOT run — saves CPU and removes a side-channel.
+   *   - Correct password → reset `failedLoginAttempts` and clear
+   *     `lockedUntil` if either was set (a no-op DB write is fine
+   *     here, but the conditional saves the round-trip on the
+   *     common case). Returns `ok`.
+   *   - Wrong password, attempts now ≥ MAX → set `lockedUntil` AND
+   *     reset counter to 0 (so the post-lock window starts fresh).
+   *     Returns `locked`.
+   *   - Wrong password, attempts < MAX → increment, return `invalid`
+   *     with `attemptsLeft`.
+   *
+   * The counter increment + lock-set are non-atomic with the bcrypt
+   * compare. Under concurrent failed attempts the counter can clamp
+   * (both racers read N, both write N+1 → user gets effectively one
+   * extra attempt before the lock kicks in). Acceptable trade-off:
+   * the lock branch uses `>=` so all racers correctly trigger it once
+   * they cross the threshold, and the attack budget is bounded by
+   * the per-IP throttle on the controller anyway.
+   */
   async validateUser(email: string, password: string): Promise<LoginResult> {
     const user = await this.usersService.findByEmail(email);
     if (!user) {
@@ -102,15 +144,149 @@ export class AuthService {
     if (user.password === null) {
       return { kind: 'use_google' };
     }
-    const isPasswordValid = await bcrypt.compare(password, user.password);
-    if (!isPasswordValid) {
-      return { kind: 'invalid' };
+
+    const now = new Date();
+    if (user.lockedUntil && user.lockedUntil > now) {
+      return { kind: 'locked', lockedUntil: user.lockedUntil };
     }
-    return { kind: 'ok', user };
+
+    const isPasswordValid = await bcrypt.compare(password, user.password);
+    if (isPasswordValid) {
+      // Reset failure state only when something was set — the common
+      // case (zero failures, no lock) needs no DB write.
+      if (user.failedLoginAttempts > 0 || user.lockedUntil) {
+        await this.prisma.user.update({
+          where: { id: user.id },
+          data: { failedLoginAttempts: 0, lockedUntil: null },
+        });
+      }
+      return { kind: 'ok', user };
+    }
+
+    const newAttempts = user.failedLoginAttempts + 1;
+    if (newAttempts >= MAX_FAILED_LOGIN_ATTEMPTS) {
+      const lockedUntil = new Date(now.getTime() + LOGIN_LOCK_DURATION_MS);
+      await this.prisma.user.update({
+        where: { id: user.id },
+        // Reset to 0 — after the lock window the user gets a fresh
+        // 5-strike budget rather than instantly re-locking on the
+        // first further failure.
+        data: { failedLoginAttempts: 0, lockedUntil },
+      });
+      // Operator-visible signal: a lockout event almost always means
+      // either a forgotten password or a brute-force probe. Either way
+      // we want it greppable in logs alongside the password-reset
+      // issuance audit trail.
+      this.logger.warn(
+        `Account locked after ${MAX_FAILED_LOGIN_ATTEMPTS} failed login attempts: userId=${user.id} lockedUntil=${lockedUntil.toISOString()}`,
+      );
+      return { kind: 'locked', lockedUntil };
+    }
+    // Clear a stale (already-elapsed) `lockedUntil` while we're writing.
+    // Leaving it set is functionally harmless (the gate at line 149
+    // re-checks `> now`) but the row carries dead state until the next
+    // success/lock — cheap to clean up here.
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: {
+        failedLoginAttempts: newAttempts,
+        ...(user.lockedUntil !== null ? { lockedUntil: null } : {}),
+      },
+    });
+    return {
+      kind: 'invalid',
+      attemptsLeft: MAX_FAILED_LOGIN_ATTEMPTS - newAttempts,
+    };
   }
 
   login(user: User): AuthResponseDto {
     return this.buildAuthResponse(user, this.signToken(user));
+  }
+
+  /**
+   * Complete a sign-in once `validateUser` has returned `ok` and the
+   * caller has resolved the user. Enforces the device-trust gate
+   * (Decision §3): a successful credentials check is not enough to
+   * mint a session on an untrusted device — the caller MUST present
+   * EITHER a valid trusted-device cookie OR a `loginToken` from
+   * `/auth/email-otp/verify` (audience `onboarding:login-step-up`,
+   * `sub` matching this user).
+   *
+   * Without one of those proofs, throws `NEW_DEVICE_OTP_REQUIRED` so
+   * the SPA can route back to the OTP screen. The frontend must
+   * therefore never call `/auth/login` for an untrusted device
+   * without first obtaining a `loginToken` — `/auth/email-status`
+   * preserves this invariant by always routing untrusted devices
+   * through OTP, even when the user knows their password.
+   *
+   * On success: always mints a FRESH trusted-device row (the
+   * controller writes it on the response as `r_tj_td`) so the
+   * browser carries a 90-day-fresh cookie regardless of whether
+   * the prior one was about to expire. Signs a session JWT. Returns
+   * both — caller wires them onto the HTTP response.
+   */
+  async signIn(input: {
+    user: User;
+    loginToken: string | null | undefined;
+    cookie: string | null | undefined;
+    userAgent?: string | null;
+  }): Promise<{
+    auth: AuthResponseDto;
+    trustedDeviceCookie: string;
+  }> {
+    const { user, loginToken, cookie, userAgent } = input;
+
+    let trusted = false;
+
+    // Path A: trusted-device cookie validates against this user.
+    if (cookie) {
+      const device = await this.trustedDevices.validate(cookie, user.id);
+      if (device) trusted = true;
+    }
+
+    // Path B: short-lived loginToken from /auth/email-otp/verify.
+    // Verified separately from cookie because either alone is
+    // sufficient — we don't short-circuit when one fails.
+    if (!trusted && loginToken) {
+      try {
+        const payload = this.jwtService.verify<{
+          sub?: string;
+          email?: string;
+        }>(loginToken, {
+          audience: ONBOARDING_AUDIENCE_LOGIN_STEP_UP,
+        });
+        // `sub` carries the userId the OTP verification was issued
+        // for. It MUST match this user — otherwise an attacker who
+        // proved control of inbox A could submit credentials for
+        // account B using A's token.
+        if (payload.sub === user.id) trusted = true;
+      } catch {
+        // Invalid / expired / wrong audience → not trusted; fall
+        // through. The catch-all is fine because validateUser has
+        // already proven the password; the loginToken is only the
+        // device-trust gate.
+      }
+    }
+
+    if (!trusted) {
+      throw new UnauthorizedException({
+        statusCode: 401,
+        message: 'Email-OTP verification required to sign in from this device',
+        code: 'NEW_DEVICE_OTP_REQUIRED',
+      });
+    }
+
+    // Mint a fresh trusted-device row even if the user came in with
+    // a still-valid cookie — keeps each successful sign-in stamped
+    // with a fresh 90d TTL on both halves (cookie + DB row).
+    const trustedDeviceCookie = await this.trustedDevices.mint(
+      user.id,
+      userAgent ?? null,
+    );
+    return {
+      auth: this.buildAuthResponse(user, this.signToken(user)),
+      trustedDeviceCookie,
+    };
   }
 
   /**

@@ -236,3 +236,107 @@ describe('AuthController.signup — cookie-write wiring', () => {
     expect(setCookieCalls[0][2].secure).toBe(false);
   });
 });
+
+// Phase 9: the login handler now also reads the cookie, the User-Agent,
+// AND writes the trusted-device cookie on success. Same load-bearing
+// wiring as signup → same coverage shape. A regression that drops
+// reply.setCookie or the UA-length-cap would otherwise slip through.
+describe('AuthController.login — cookie-write wiring', () => {
+  const buildController = (
+    nodeEnv: string | undefined,
+    validateResult: unknown,
+    signInResult: { auth: unknown; trustedDeviceCookie: string },
+  ): {
+    controller: AuthController;
+    setCookieMock: jest.Mock;
+    _req: Parameters<AuthController['login']>[1];
+    _reply: Parameters<AuthController['login']>[2];
+  } => {
+    const setCookieMock = jest.fn();
+    const reply = {
+      setCookie: setCookieMock,
+    } as unknown as Parameters<AuthController['login']>[2];
+    const req = {
+      cookies: { r_tj_td: 'inbound.cookie' },
+      headers: { 'user-agent': 'Mozilla/5.0 (TestRunner)' },
+    } as unknown as Parameters<AuthController['login']>[1];
+    const mockAuthService = {
+      validateUser: jest.fn().mockResolvedValue(validateResult),
+      signIn: jest.fn().mockResolvedValue(signInResult),
+    };
+    const mockConfig = {
+      get: jest.fn((key: string) => (key === 'NODE_ENV' ? nodeEnv : undefined)),
+    };
+    const controller = new AuthController(
+      mockAuthService as unknown as ConstructorParameters<
+        typeof AuthController
+      >[0],
+      {} as ConstructorParameters<typeof AuthController>[1],
+      {} as ConstructorParameters<typeof AuthController>[2],
+      mockConfig as unknown as ConstructorParameters<typeof AuthController>[3],
+    );
+    return { controller, setCookieMock, _req: req, _reply: reply };
+  };
+
+  it('writes the trusted-device cookie on successful login (production)', async () => {
+    const { controller, setCookieMock, _req, _reply } = buildController(
+      'production',
+      {
+        kind: 'ok',
+        user: { id: 'u1', email: 'a@b.c' },
+      },
+      {
+        auth: { accessToken: 'jwt', user: { id: 'u1' } },
+        trustedDeviceCookie: 'fresh.device.token',
+      },
+    );
+
+    await controller.login(
+      { email: 'a@b.c', password: 'Right!' },
+      _req,
+      _reply,
+    );
+
+    expect(setCookieMock).toHaveBeenCalledTimes(1);
+    const setCookieCalls = setCookieMock.mock.calls as [
+      string,
+      string,
+      {
+        httpOnly: boolean;
+        secure: boolean;
+        sameSite: string;
+        path: string;
+        maxAge: number;
+        signed: boolean;
+      },
+    ][];
+    const [name, value, options] = setCookieCalls[0];
+    expect(name).toBe('r_tj_td');
+    expect(value).toBe('fresh.device.token');
+    expect(options.secure).toBe(true);
+    expect(options.signed).toBe(false);
+  });
+
+  it('does NOT write a cookie on validateUser failure (no signIn, no setCookie)', async () => {
+    // locked → 401 thrown before signIn ever runs.
+    const { controller, setCookieMock, _req, _reply } = buildController(
+      'production',
+      {
+        kind: 'locked',
+        lockedUntil: new Date(Date.now() + 60_000),
+      },
+      {
+        auth: { accessToken: 'jwt', user: { id: 'u1' } },
+        trustedDeviceCookie: 'should-never-be-set',
+      },
+    );
+
+    await expect(
+      controller.login({ email: 'a@b.c', password: 'WRONG' }, _req, _reply),
+    ).rejects.toMatchObject({
+      response: { code: 'ACCOUNT_LOCKED' },
+    });
+
+    expect(setCookieMock).not.toHaveBeenCalled();
+  });
+});

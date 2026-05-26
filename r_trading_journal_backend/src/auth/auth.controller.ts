@@ -75,11 +75,19 @@ export class AuthController {
   @ApiResponse({
     status: 401,
     description:
-      'Invalid credentials. When the matched account is federated-only ' +
-      '(no local password), the response body includes `code: "USE_GOOGLE_LOGIN"` ' +
-      'so the client can prompt the user to sign in with Google instead.',
+      'Invalid credentials, account locked, federated-only account, or ' +
+      'new-device OTP required. The body carries a stable `code` field ' +
+      'so the client can branch:\n' +
+      '  - `USE_GOOGLE_LOGIN` — account has no local password, sign in via Google.\n' +
+      '  - `ACCOUNT_LOCKED` — too many failed attempts; `lockedUntil` ISO 8601 is the countdown target.\n' +
+      '  - `NEW_DEVICE_OTP_REQUIRED` — credentials correct but the device is not trusted; route back to OTP.\n' +
+      '  - (no code) — generic invalid credentials; `attemptsLeft` may be present.',
   })
-  async login(@Body() loginDto: LoginDto): Promise<AuthResponseDto> {
+  async login(
+    @Body() loginDto: LoginDto,
+    @Request() req: FastifyRequest,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ): Promise<AuthResponseDto> {
     const result = await this.authService.validateUser(
       loginDto.email,
       loginDto.password,
@@ -97,11 +105,49 @@ export class AuthController {
       });
     }
 
-    if (result.kind !== 'ok') {
-      throw new UnauthorizedException('Invalid credentials');
+    if (result.kind === 'locked') {
+      throw new UnauthorizedException({
+        statusCode: 401,
+        message:
+          'Too many failed login attempts. Try again after the lockout window expires.',
+        code: 'ACCOUNT_LOCKED',
+        lockedUntil: result.lockedUntil.toISOString(),
+      });
     }
 
-    return this.authService.login(result.user);
+    if (result.kind === 'invalid') {
+      throw new UnauthorizedException({
+        statusCode: 401,
+        message: 'Invalid credentials',
+        attemptsLeft: result.attemptsLeft,
+      });
+    }
+
+    // result.kind === 'ok' — proceed to device-trust gate.
+    const cookie = req.cookies[TRUSTED_DEVICE_COOKIE];
+    // Same UA-capture + length-cap as /auth/signup. Hardened to defend
+    // against a malicious client minting trusted-device rows with multi-MB
+    // User-Agent values.
+    const uaHeader = req.headers['user-agent'] as string | string[] | undefined;
+    const rawUserAgent: string | null = Array.isArray(uaHeader)
+      ? (uaHeader[0] ?? null)
+      : (uaHeader ?? null);
+    const userAgent = rawUserAgent !== null ? rawUserAgent.slice(0, 512) : null;
+
+    const { auth, trustedDeviceCookie } = await this.authService.signIn({
+      user: result.user,
+      loginToken: loginDto.loginToken,
+      cookie,
+      userAgent,
+    });
+
+    const isProd = this.config.get<string>('NODE_ENV') === 'production';
+    reply.setCookie(
+      TRUSTED_DEVICE_COOKIE,
+      trustedDeviceCookie,
+      trustedDeviceCookieOptions(isProd),
+    );
+    return auth;
   }
 
   @Post('google')
