@@ -49,6 +49,14 @@ export interface RequestOptions {
   /** Set to false for unauthenticated endpoints (login, signup). Default true. */
   auth?: boolean;
   params?: Record<string, string | number | undefined>;
+  /**
+   * Forwarded to `fetch`'s `credentials` option. Default is fetch's own
+   * default (`same-origin`). Set to `'include'` for onboarding endpoints
+   * that need the trusted-device cookie (`r_tj_td`) to ride on cross-site
+   * dev requests. Opt-in per call so non-cookie endpoints don't broadcast
+   * cookies unnecessarily.
+   */
+  credentials?: RequestCredentials;
 }
 
 /**
@@ -62,7 +70,7 @@ export async function apiClient<T>(
   endpoint: string,
   options: RequestOptions = {},
 ): Promise<T> {
-  const { method = 'GET', body, auth = true, params } = options;
+  const { method = 'GET', body, auth = true, params, credentials } = options;
 
   const headers: Record<string, string> = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
@@ -83,6 +91,7 @@ export async function apiClient<T>(
 
   const init: RequestInit = { method, headers };
   if (body !== undefined) init.body = JSON.stringify(body);
+  if (credentials !== undefined) init.credentials = credentials;
 
   const response = await fetch(url, init);
 
