@@ -1,5 +1,9 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { BadRequestException, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
@@ -987,5 +991,156 @@ describe('AuthService.resendEmailOtp', () => {
       { where: { email: string } },
     ][];
     expect(findCalls[0][0].where.email).toBe('user@example.com');
+  });
+});
+
+// /auth/signup — consumes the short-lived signupToken from
+// /auth/email-otp/verify, creates the account, mints the trusted-device
+// cookie, returns an auth response.
+describe('AuthService.signup', () => {
+  let service: AuthService;
+  const mockUsers = { create: jest.fn() };
+  const mockJwt = { sign: jest.fn(), verify: jest.fn() };
+  const mockTrustedDevices = { mint: jest.fn() };
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    const moduleRef: TestingModule = await Test.createTestingModule({
+      providers: [
+        AuthService,
+        { provide: UsersService, useValue: mockUsers },
+        { provide: JwtService, useValue: mockJwt },
+        { provide: PrismaService, useValue: {} },
+        { provide: CaptchaService, useValue: {} },
+        { provide: TrustedDeviceService, useValue: mockTrustedDevices },
+        { provide: EmailOtpService, useValue: {} },
+        { provide: MailService, useValue: {} },
+      ],
+    }).compile();
+    service = moduleRef.get(AuthService);
+  });
+
+  it('verifies the signup token with the signup audience and creates the user', async () => {
+    mockJwt.verify.mockReturnValue({ email: 'newbie@example.com' });
+    const created = makeUser({
+      id: 'u-new',
+      email: 'newbie@example.com',
+      password: 'hash',
+    });
+    mockUsers.create.mockResolvedValue(created);
+    mockTrustedDevices.mint.mockResolvedValue('device-1.rawtoken');
+    mockJwt.sign.mockReturnValue('session.jwt.token');
+
+    const result = await service.signup({
+      email: 'newbie@example.com',
+      password: 'Passw0rd!',
+      signupToken: 'signup.jwt.token',
+      userAgent: 'Mozilla/5.0',
+    });
+
+    // Token verified with the right audience — without this, a session
+    // token (no aud) would slip through.
+    const verifyCalls = mockJwt.verify.mock.calls as [
+      string,
+      { audience: string },
+    ][];
+    expect(verifyCalls[0][0]).toBe('signup.jwt.token');
+    expect(verifyCalls[0][1].audience).toBe('onboarding:signup');
+
+    // User created with the email from the BODY (not the token) —
+    // they're verified equal at this point.
+    expect(mockUsers.create).toHaveBeenCalledWith({
+      email: 'newbie@example.com',
+      password: 'Passw0rd!',
+    });
+
+    // Trusted-device cookie minted for the new user.
+    expect(mockTrustedDevices.mint).toHaveBeenCalledWith(
+      'u-new',
+      'Mozilla/5.0',
+    );
+
+    // Auth response carries the freshly-signed session JWT + user.
+    expect(result.auth.accessToken).toBe('session.jwt.token');
+    expect(result.auth.user.id).toBe('u-new');
+    expect(result.trustedDeviceCookie).toBe('device-1.rawtoken');
+  });
+
+  it('throws INVALID_SIGNUP_TOKEN when verify throws (bad signature / expired / wrong audience)', async () => {
+    mockJwt.verify.mockImplementation(() => {
+      throw new Error('jwt expired');
+    });
+
+    await expect(
+      service.signup({
+        email: 'user@example.com',
+        password: 'Passw0rd!',
+        signupToken: 'bad.token',
+      }),
+    ).rejects.toMatchObject({
+      response: { code: 'INVALID_SIGNUP_TOKEN' },
+    });
+
+    // No user created, no cookie minted — short-circuit at the gate.
+    expect(mockUsers.create).not.toHaveBeenCalled();
+    expect(mockTrustedDevices.mint).not.toHaveBeenCalled();
+  });
+
+  it('throws SIGNUP_TOKEN_EMAIL_MISMATCH when the token email differs from the body email', async () => {
+    // Token says one email, body says another — attacker tried to
+    // redirect a proof-of-control token to a different identity.
+    mockJwt.verify.mockReturnValue({ email: 'alice@example.com' });
+
+    await expect(
+      service.signup({
+        email: 'attacker@example.com',
+        password: 'Passw0rd!',
+        signupToken: 'alice-token',
+      }),
+    ).rejects.toMatchObject({
+      response: { code: 'SIGNUP_TOKEN_EMAIL_MISMATCH' },
+    });
+    expect(mockUsers.create).not.toHaveBeenCalled();
+  });
+
+  it('propagates a 409 from UsersService.create on email-race', async () => {
+    mockJwt.verify.mockReturnValue({ email: 'race@example.com' });
+    mockUsers.create.mockRejectedValue(
+      new ConflictException('User with this email already exists'),
+    );
+
+    await expect(
+      service.signup({
+        email: 'race@example.com',
+        password: 'Passw0rd!',
+        signupToken: 'tok',
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
+    // Cookie should NOT be minted when create fails.
+    expect(mockTrustedDevices.mint).not.toHaveBeenCalled();
+  });
+
+  it('lowercases + trims the email before comparing with token email', async () => {
+    mockJwt.verify.mockReturnValue({ email: 'user@example.com' });
+    mockUsers.create.mockResolvedValue(
+      makeUser({ id: 'u1', email: 'user@example.com', password: 'h' }),
+    );
+    mockTrustedDevices.mint.mockResolvedValue('device.tok');
+    mockJwt.sign.mockReturnValue('jwt');
+
+    // Body has uppercase + whitespace; service normalises before the
+    // email-match check, so this should succeed.
+    await expect(
+      service.signup({
+        email: '  USER@EXAMPLE.COM  ',
+        password: 'Passw0rd!',
+        signupToken: 'tok',
+      }),
+    ).resolves.toBeDefined();
+
+    expect(mockUsers.create).toHaveBeenCalledWith({
+      email: 'user@example.com',
+      password: 'Passw0rd!',
+    });
   });
 });

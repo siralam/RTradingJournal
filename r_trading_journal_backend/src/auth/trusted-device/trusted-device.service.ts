@@ -10,6 +10,50 @@ import { PrismaService } from '../../prisma/prisma.service';
  */
 export const TRUSTED_DEVICE_COOKIE = 'r_tj_td';
 
+/**
+ * Build the `reply.setCookie` options for the trusted-device cookie.
+ * Shared so every mint-side call site (Phase 8 signup, Phase 9 login,
+ * Phase 10 Google) uses identical attributes — drift across these would
+ * make some sessions silently un-readable by the email-status reader.
+ *
+ *   - HttpOnly: JavaScript on the page can't read or set this cookie,
+ *     so an XSS bug can't steal the trust marker.
+ *   - Secure: HTTPS-only in production. Relaxed in dev so localhost
+ *     (http://localhost:5173) works without certificates.
+ *   - SameSite=Lax: sent on top-level navigations and same-site
+ *     requests; not sent on cross-site iframe/fetch. Per the design,
+ *     the onboarding flow is same-site so this is sufficient.
+ *   - Path=/: usable by every auth endpoint.
+ *   - Max-Age = 90 days: matches the sliding TTL in the DB row. The
+ *     server slides the row on each successful validate; the browser
+ *     refreshes the cookie's expiry when we re-emit it. If the user
+ *     stays signed in continuously the cookie stays alive indefinitely
+ *     (each visit bumps both halves of the TTL).
+ *   - signed: false — see `mint`'s docblock for the load-bearing
+ *     reason (the value contains a `.` separator that the cookie
+ *     signature would mangle).
+ */
+export const trustedDeviceCookieOptions = (
+  isProd: boolean,
+): {
+  httpOnly: true;
+  secure: boolean;
+  sameSite: 'lax';
+  path: '/';
+  maxAge: number;
+  signed: false;
+} => ({
+  httpOnly: true,
+  secure: isProd,
+  sameSite: 'lax',
+  path: '/',
+  // Max-Age is documented in RFC 6265 as seconds; @fastify/cookie writes
+  // the value verbatim into the `Max-Age=` attribute. 90 days expressed
+  // as seconds matches the 90-day sliding TTL on the DB row.
+  maxAge: 90 * 24 * 60 * 60,
+  signed: false,
+});
+
 // 32 bytes of CSPRNG entropy is well past the brute-force horizon; SHA-256 of
 // it gives a 64-char hex hash. We pair it with the `TrustedDevice.id` (UUID)
 // in the cookie so validation can do an indexed lookup before any hashing.

@@ -72,6 +72,12 @@ const expectations: Expectation[] = [
     // @HttpCode(204) — fire-and-forget acknowledgment, no body.
     status: 204,
   },
+  {
+    handler: 'signup',
+    method: RequestMethod.POST,
+    path: 'signup',
+    // No @HttpCode — framework default 201 for resource creation.
+  },
 ];
 
 describe('AuthController route metadata', () => {
@@ -93,4 +99,140 @@ describe('AuthController route metadata', () => {
       }
     });
   }
+});
+
+// Controller-layer wiring tests for handlers that do more than delegate
+// straight to the service. The signup handler is the load-bearing case:
+// it MUST write the trusted-device cookie to the reply on success, and
+// no test until now exercises that write. A refactor that drops the
+// `reply.setCookie(...)` call would pass every other test in this
+// suite — closing that gap here.
+describe('AuthController.signup — cookie-write wiring', () => {
+  const buildController = (
+    nodeEnv: string | undefined,
+    signupResult: { auth: unknown; trustedDeviceCookie: string },
+  ): {
+    controller: AuthController;
+    setCookieMock: jest.Mock;
+  } => {
+    const setCookieMock = jest.fn();
+    const reply = {
+      setCookie: setCookieMock,
+    } as unknown as Parameters<AuthController['signup']>[2];
+    const req = {
+      headers: { 'user-agent': 'Mozilla/5.0 (TestRunner)' },
+    } as unknown as Parameters<AuthController['signup']>[1];
+    const mockAuthService = {
+      signup: jest.fn().mockResolvedValue(signupResult),
+    };
+    const mockConfig = {
+      get: jest.fn((key: string) => (key === 'NODE_ENV' ? nodeEnv : undefined)),
+    };
+    const controller = new AuthController(
+      mockAuthService as unknown as ConstructorParameters<
+        typeof AuthController
+      >[0],
+      {} as ConstructorParameters<typeof AuthController>[1],
+      {} as ConstructorParameters<typeof AuthController>[2],
+      mockConfig as unknown as ConstructorParameters<typeof AuthController>[3],
+    );
+
+    return {
+      controller,
+      setCookieMock,
+      // Expose the captured req/reply to the test body.
+
+      _req: req,
+      _reply: reply,
+    } as unknown as {
+      controller: AuthController;
+      setCookieMock: jest.Mock;
+      _req: Parameters<AuthController['signup']>[1];
+      _reply: Parameters<AuthController['signup']>[2];
+    };
+  };
+
+  it('writes the trusted-device cookie with the documented options shape', async () => {
+    const { controller, setCookieMock, _req, _reply } = buildController(
+      'production',
+      {
+        auth: { accessToken: 'jwt', user: { id: 'u1' } },
+        trustedDeviceCookie: 'device-1.rawtoken',
+      },
+    ) as unknown as {
+      controller: AuthController;
+      setCookieMock: jest.Mock;
+      _req: Parameters<AuthController['signup']>[1];
+      _reply: Parameters<AuthController['signup']>[2];
+    };
+
+    const dto: Parameters<AuthController['signup']>[0] = {
+      email: 'newbie@example.com',
+      password: 'Passw0rd!',
+      signupToken: 'sig.token',
+    };
+
+    await controller.signup(dto, _req, _reply);
+
+    // The whole point of this test: a refactor that drops the
+    // reply.setCookie call would fall over here.
+    expect(setCookieMock).toHaveBeenCalledTimes(1);
+    const setCookieCalls = setCookieMock.mock.calls as [
+      string,
+      string,
+      {
+        httpOnly: boolean;
+        secure: boolean;
+        sameSite: string;
+        path: string;
+        maxAge: number;
+        signed: boolean;
+      },
+    ][];
+    const [name, value, options] = setCookieCalls[0];
+    expect(name).toBe('r_tj_td');
+    expect(value).toBe('device-1.rawtoken');
+    // Production env → Secure flag set.
+    expect(options.secure).toBe(true);
+    expect(options.httpOnly).toBe(true);
+    expect(options.sameSite).toBe('lax');
+    expect(options.path).toBe('/');
+    expect(options.maxAge).toBe(90 * 24 * 60 * 60);
+    // CRITICAL: signed must be false — the cookie value's `.` separator
+    // would break the trusted-device parser if Fastify wrapped it in a
+    // signature.
+    expect(options.signed).toBe(false);
+  });
+
+  it('relaxes Secure flag when NODE_ENV is not production (local dev over HTTP)', async () => {
+    const { controller, setCookieMock, _req, _reply } = buildController(
+      undefined, // NODE_ENV unset → not prod
+      {
+        auth: { accessToken: 'jwt', user: { id: 'u1' } },
+        trustedDeviceCookie: 'device-1.rawtoken',
+      },
+    ) as unknown as {
+      controller: AuthController;
+      setCookieMock: jest.Mock;
+      _req: Parameters<AuthController['signup']>[1];
+      _reply: Parameters<AuthController['signup']>[2];
+    };
+
+    await controller.signup(
+      {
+        email: 'newbie@example.com',
+        password: 'Passw0rd!',
+        signupToken: 'sig.token',
+      },
+      _req,
+      _reply,
+    );
+
+    const setCookieCalls = setCookieMock.mock.calls as [
+      string,
+      string,
+      { secure: boolean },
+    ][];
+    expect(setCookieCalls[0][2].secure).toBe(false);
+  });
 });

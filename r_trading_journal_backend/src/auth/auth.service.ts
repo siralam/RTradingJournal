@@ -422,6 +422,100 @@ export class AuthService {
   }
 
   /**
+   * Create a new account using a `signupToken` from /auth/email-otp/verify
+   * as proof of email control. The token's `email` claim MUST match the
+   * body's email so a user who proved control of `a@x.com` can't pivot to
+   * signing up `b@y.com` with the same token.
+   *
+   * On success the caller is immediately signed in — we mint a trusted-
+   * device cookie AND a session JWT in the same response, so the
+   * frontend can stash the JWT in localStorage and the browser carries
+   * the cookie for future onboarding fast-paths.
+   *
+   * The returned `trustedDeviceCookie` is the raw cookie VALUE. The
+   * controller is responsible for writing it via
+   * `reply.setCookie(TRUSTED_DEVICE_COOKIE, value, { httpOnly: true,
+   * secure, sameSite: 'lax', signed: false, ... })`. The signing contract
+   * is documented on `TrustedDeviceService.mint`.
+   */
+  async signup(input: {
+    email: string;
+    password: string;
+    signupToken: string;
+    userAgent?: string | null;
+  }): Promise<{
+    auth: AuthResponseDto;
+    trustedDeviceCookie: string;
+  }> {
+    const emailLowercase = input.email.trim().toLowerCase();
+
+    // 1. Verify the signup token. `@nestjs/jwt`'s verify with `audience`
+    // option enforces `aud === ONBOARDING_AUDIENCE_SIGNUP` and the
+    // module-level secret. Throws on bad signature / expired / wrong
+    // audience — all surfaced as a single INVALID_SIGNUP_TOKEN so we
+    // don't leak which check failed.
+    let payload: { email?: string };
+    try {
+      payload = this.jwtService.verify<{ email?: string }>(input.signupToken, {
+        audience: ONBOARDING_AUDIENCE_SIGNUP,
+      });
+    } catch {
+      throw new UnauthorizedException({
+        statusCode: 401,
+        message: 'Signup token invalid or expired',
+        code: 'INVALID_SIGNUP_TOKEN',
+      });
+    }
+
+    // 2. Email-match gate. Without this, a token earned by proving
+    // control of one inbox could be redirected to sign up under a
+    // different email. The token already has aud-scoping; the email
+    // check is the second factor that ties the token to a specific
+    // identity claim.
+    //
+    // Anti-enumeration note: the distinct SIGNUP_TOKEN_EMAIL_MISMATCH
+    // code (vs. INVALID_SIGNUP_TOKEN) is intentional and safe HERE
+    // even though Phase 6's verify endpoint collapses INVALID/NOT_FOUND.
+    // The precondition for reaching this gate is a *valid* signupToken,
+    // which means the caller already passed OTP for some email — they
+    // are no longer anonymous w.r.t. that email. Distinguishing
+    // bad-token from email-mismatch leaks no new existence signal.
+    if (payload.email !== emailLowercase) {
+      throw new UnauthorizedException({
+        statusCode: 401,
+        message: 'Signup token email mismatch',
+        code: 'SIGNUP_TOKEN_EMAIL_MISMATCH',
+      });
+    }
+
+    // 3. Create the account. UsersService.create wraps everything
+    // (User + UserSettings + Portfolio + Balance seed) in one
+    // $transaction and throws ConflictException if the email is
+    // already taken. We deliberately surface that 409 verbatim — a
+    // race between two open onboarding flows shouldn't silently
+    // upgrade to sign-in.
+    const user = await this.usersService.create({
+      email: emailLowercase,
+      password: input.password,
+    });
+
+    // 4. Mint the trusted-device cookie + session JWT. Both are
+    // bound to the freshly-created user. The cookie value is returned
+    // to the controller (which writes it on the response); the JWT
+    // goes inside AuthResponseDto.
+    const trustedDeviceCookie = await this.trustedDevices.mint(
+      user.id,
+      input.userAgent ?? null,
+    );
+    const accessToken = this.signToken(user);
+
+    return {
+      auth: this.buildAuthResponse(user, accessToken),
+      trustedDeviceCookie,
+    };
+  }
+
+  /**
    * Sign a JWT for the given user. Pass `iatSec` to pin the issued-at claim
    * to a specific second — required by signOutOtherSessions so the new
    * token's iat is deterministically aligned with the watermark we just

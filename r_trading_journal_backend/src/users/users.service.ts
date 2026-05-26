@@ -7,7 +7,6 @@ import * as bcrypt from 'bcrypt';
 import type { User } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateUserDto } from './dto/create-user.dto';
-import { UserResponseDto } from './dto/user-response.dto';
 import {
   DEFAULT_PORTFOLIO_CURRENCY,
   DEFAULT_PORTFOLIO_NAME,
@@ -19,7 +18,21 @@ import {
 export class UsersService {
   constructor(private prisma: PrismaService) {}
 
-  async create(createUserDto: CreateUserDto): Promise<UserResponseDto> {
+  /**
+   * Atomically seed a new account: User + UserSettings + default
+   * Portfolio + zero Balance rows per supported currency. The eager
+   * Balance rows let every later write hook update an existing row
+   * instead of needing a get-or-create.
+   *
+   * Returns the raw Prisma `User` so callers that need to sign a JWT
+   * (`AuthService.signup`) or build an auth response don't have to
+   * re-look-up. Callers that need the public-DTO shape wrap with
+   * `new UserResponseDto(...)` at the egress boundary.
+   *
+   * `name` defaults to the email local-part when omitted — Phase 8's
+   * `/auth/signup` deliberately doesn't collect a name field.
+   */
+  async create(createUserDto: CreateUserDto): Promise<User> {
     // Check if user already exists
     const existingUser = await this.prisma.user.findUnique({
       where: { email: createUserDto.email },
@@ -32,15 +45,21 @@ export class UsersService {
     // Hash password
     const hashedPassword = await bcrypt.hash(createUserDto.password, 10);
 
+    // Default display name from email local-part. `'user@example.com' →
+    // 'user'`. The email format is already validated by the caller's DTO
+    // (or by us downstream) so the indexOf('@') is guaranteed to be ≥ 1.
+    const name =
+      createUserDto.name ??
+      createUserDto.email.slice(0, createUserDto.email.indexOf('@'));
+
     // Create user, default UserSettings, default Portfolio, and zero Balance
-    // rows per supported currency atomically. Eager Balance creation means
-    // every later write hook can update an existing row instead of getOrCreate.
-    const user = await this.prisma.$transaction(async (tx) => {
+    // rows per supported currency atomically.
+    return this.prisma.$transaction(async (tx) => {
       const created = await tx.user.create({
         data: {
           email: createUserDto.email,
           password: hashedPassword,
-          name: createUserDto.name,
+          name,
         },
       });
 
@@ -67,14 +86,6 @@ export class UsersService {
       });
 
       return created;
-    });
-
-    return new UserResponseDto({
-      id: user.id,
-      email: user.email,
-      name: user.name,
-      createdAt: user.createdAt,
-      updatedAt: user.updatedAt,
     });
   }
 

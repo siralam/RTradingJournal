@@ -9,7 +9,9 @@ import {
   HttpStatus,
   UseGuards,
   Request,
+  Res,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import {
   ApiTags,
   ApiOperation,
@@ -27,6 +29,7 @@ import {
   EmailOtpVerifyResponseDto,
 } from './dto/email-otp-verify.dto';
 import { EmailOtpResendDto } from './dto/email-otp-resend.dto';
+import { SignupDto } from './dto/signup.dto';
 import { AuthResponseDto } from './dto/auth-response.dto';
 import { GoogleLoginDto } from './dto/google-login.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
@@ -35,9 +38,12 @@ import { ResetPasswordDto } from './dto/reset-password.dto';
 import { SignOutOtherSessionsDto } from './dto/sign-out-other-sessions.dto';
 import { ProfileResponseDto } from './dto/profile-response.dto';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
-import { TRUSTED_DEVICE_COOKIE } from './trusted-device/trusted-device.service';
+import {
+  TRUSTED_DEVICE_COOKIE,
+  trustedDeviceCookieOptions,
+} from './trusted-device/trusted-device.service';
 import type { AuthenticatedRequest } from '../common/types/authenticated-request';
-import type { FastifyRequest } from 'fastify';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 
 @ApiTags('auth')
 @Controller('auth')
@@ -46,6 +52,7 @@ export class AuthController {
     private authService: AuthService,
     private googleAuthService: GoogleAuthService,
     private passwordResetService: PasswordResetService,
+    private config: ConfigService,
   ) {}
 
   @Post('login')
@@ -270,6 +277,79 @@ export class AuthController {
       captchaToken: dto.captchaToken,
       remoteIp: req.ip,
     });
+  }
+
+  @Post('signup')
+  // Replaces the legacy POST /users/signup (deleted in Phase 8). The
+  // signup token (issued by /auth/email-otp/verify) is the proof of
+  // email control that makes the endpoint safe to expose publicly —
+  // without it, anyone could create accounts at arbitrary emails.
+  // Throttle is tighter than the /email-otp/* endpoints because a real
+  // human only signs up once: 5/min covers retry-on-mistyped-password
+  // without giving a bot a useful budget.
+  @UseGuards(ThrottlerGuard)
+  @Throttle({
+    short: { ttl: seconds(60), limit: 5 },
+    sustained: { ttl: seconds(15 * 60), limit: 20 },
+  })
+  @ApiOperation({
+    summary: 'Create a new user account (onboarding flow)',
+    description:
+      'Consumes the short-lived signupToken from /auth/email-otp/verify, ' +
+      'creates the User + default UserSettings + default Portfolio + ' +
+      'zero Balance rows, mints the trusted-device cookie, and returns ' +
+      'a session JWT. The caller is signed in immediately on success.',
+  })
+  @ApiResponse({
+    status: 201,
+    description: 'Account created and signed in',
+    type: AuthResponseDto,
+  })
+  @ApiResponse({
+    status: 401,
+    description:
+      'Signup token invalid / expired / wrong audience / email mismatch ' +
+      '(`code: "INVALID_SIGNUP_TOKEN" | "SIGNUP_TOKEN_EMAIL_MISMATCH"`).',
+  })
+  @ApiResponse({
+    status: 409,
+    description: 'An account with this email already exists',
+  })
+  async signup(
+    @Body() dto: SignupDto,
+    @Request() req: FastifyRequest,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ): Promise<AuthResponseDto> {
+    // User-Agent captured for display in the future settings-UI device
+    // list. Untrusted — never used in auth decisions. Per the Node
+    // IncomingHttpHeaders typings `user-agent` is `string | undefined`
+    // (NOT an array — single-value-only headers), but we widen the cast
+    // because `req.headers` types as `Record<string, unknown>` through
+    // Fastify's request narrowing.
+    //
+    // Length-capped to 512 chars before storage. The endpoint is
+    // reachable by anyone who completed OTP, and `TrustedDevice.userAgent`
+    // is Postgres `text` (no inherent cap) — without this slice, a
+    // malicious client could mint rows with multi-MB UAs and bloat the
+    // table. 512 is well past every legitimate browser UA's length.
+    const uaHeader = req.headers['user-agent'] as string | string[] | undefined;
+    const rawUserAgent: string | null = Array.isArray(uaHeader)
+      ? (uaHeader[0] ?? null)
+      : (uaHeader ?? null);
+    const userAgent = rawUserAgent !== null ? rawUserAgent.slice(0, 512) : null;
+    const { auth, trustedDeviceCookie } = await this.authService.signup({
+      email: dto.email,
+      password: dto.password,
+      signupToken: dto.signupToken,
+      userAgent,
+    });
+    const isProd = this.config.get<string>('NODE_ENV') === 'production';
+    reply.setCookie(
+      TRUSTED_DEVICE_COOKIE,
+      trustedDeviceCookie,
+      trustedDeviceCookieOptions(isProd),
+    );
+    return auth;
   }
 
   @Post('google/link')
