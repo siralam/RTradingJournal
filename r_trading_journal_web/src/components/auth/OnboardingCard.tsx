@@ -32,29 +32,20 @@ function renderScreen(
   // case is wired up.
   switch (state.screen) {
     case 'email':
-      return (
-        <EmailScreen state={state} dispatch={dispatch} onLogin={onLogin} />
-      );
+      return <EmailScreen state={state} dispatch={dispatch} />;
     case 'otp':
       return <OtpScreen state={state} dispatch={dispatch} />;
     case 'password-setup':
-      return (
-        <PasswordSetupScreen
-          state={state}
-          dispatch={dispatch}
-          onLogin={onLogin}
-        />
-      );
+      return <PasswordSetupScreen state={state} dispatch={dispatch} />;
     case 'password-entry':
-      return (
-        <PasswordEntryScreen
-          state={state}
-          dispatch={dispatch}
-          onLogin={onLogin}
-        />
-      );
+      return <PasswordEntryScreen state={state} dispatch={dispatch} />;
     case 'success':
-      return <SuccessScreen />;
+      // SuccessScreen owns the deferred onLogin call — it holds the
+      // checkmark for ~600ms, then triggers the auth flip so the
+      // parent's LoginRoute can `<Navigate />` away.
+      return (
+        <SuccessScreen state={state} dispatch={dispatch} onLogin={onLogin} />
+      );
     default: {
       const _exhaustive: never = state.screen;
       return _exhaustive;

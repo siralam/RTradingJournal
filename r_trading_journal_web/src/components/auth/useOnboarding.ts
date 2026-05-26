@@ -59,6 +59,14 @@ export interface OnboardingState {
    * to "Continue with Google" and disabling the password input.
    */
   mustUseGoogle: boolean;
+  /**
+   * JWT held briefly between the auth-completion screen (Email Google
+   * branch, PasswordSetup, PasswordEntry) and the SuccessScreen. The
+   * Success screen reads this and calls `onLogin` after a short delay
+   * so the user sees the checkmark instead of an instant redirect.
+   * Cleared on every other transition.
+   */
+  pendingAccessToken: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -102,7 +110,7 @@ export type OnboardingAction =
       type: 'goToPasswordEntryWithLoginToken';
       loginToken: string;
     }
-  | { type: 'goToSuccess' }
+  | { type: 'goToSuccess'; accessToken: string }
   | { type: 'back' };
 
 // ---------------------------------------------------------------------------
@@ -127,6 +135,7 @@ export const initialOnboardingState: OnboardingState = {
   pwAttemptsLeft: null,
   banner: null,
   mustUseGoogle: false,
+  pendingAccessToken: null,
 };
 
 export function onboardingReducer(
@@ -214,6 +223,7 @@ export function onboardingReducer(
         loading: false,
         mustUseGoogle: false,
         banner: null,
+        pendingAccessToken: null,
       };
     case 'goToPasswordEntry':
       return {
@@ -225,6 +235,7 @@ export function onboardingReducer(
         loading: false,
         mustUseGoogle: false,
         banner: null,
+        pendingAccessToken: null,
       };
     case 'goToPasswordSetup':
       return {
@@ -237,6 +248,7 @@ export function onboardingReducer(
         loading: false,
         mustUseGoogle: false,
         banner: null,
+        pendingAccessToken: null,
       };
     case 'goToPasswordEntryWithLoginToken':
       return {
@@ -250,9 +262,16 @@ export function onboardingReducer(
         loading: false,
         mustUseGoogle: false,
         banner: null,
+        pendingAccessToken: null,
       };
     case 'goToSuccess':
-      return { ...state, screen: 'success', loading: false, banner: null };
+      return {
+        ...state,
+        screen: 'success',
+        loading: false,
+        banner: null,
+        pendingAccessToken: action.accessToken,
+      };
     case 'back':
       // Return to the email screen and clear every secondary field so
       // the user enters a fresh flow.

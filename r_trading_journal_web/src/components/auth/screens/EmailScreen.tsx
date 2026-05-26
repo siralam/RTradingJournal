@@ -17,7 +17,6 @@ import type { OnboardingDispatch, OnboardingState } from '../useOnboarding';
 interface EmailScreenProps {
   state: OnboardingState;
   dispatch: OnboardingDispatch;
-  onLogin: (accessToken: string) => void;
 }
 
 // Lightweight RFC-ish email validation. Server is the real authority; the
@@ -37,7 +36,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
  * Turnstile widget mounts on first render in an invisible container and
  * is executed per Continue click to mint a fresh CAPTCHA token.
  */
-export function EmailScreen({ state, dispatch, onLogin }: EmailScreenProps) {
+export function EmailScreen({ state, dispatch }: EmailScreenProps) {
   const { t } = useTranslation();
   const captchaContainerRef = useRef<HTMLDivElement>(null);
   // Hold the mount-promise (not the resolved widget) so submit can
@@ -124,8 +123,9 @@ export function EmailScreen({ state, dispatch, onLogin }: EmailScreenProps) {
       if (!result.accessToken) {
         throw new Error(t('auth.onboarding.email.googleNoToken'));
       }
-      onLogin(result.accessToken);
-      dispatch({ type: 'goToSuccess' });
+      // `onLogin` is deferred to SuccessScreen so the user sees the
+      // checkmark before the route flips. Token rides through state.
+      dispatch({ type: 'goToSuccess', accessToken: result.accessToken });
     } catch (err) {
       dispatch({ type: 'loading', value: false });
       const msg =

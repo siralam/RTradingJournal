@@ -111,6 +111,7 @@
       "otpDigitLabel": "Digit {{index}} of {{total}}",
       "successTitle": "You're in.",
       "successSub": "Loading your portfolio…",
+      "successMissingToken": "Sign-in didn't complete. Please try again.",
       "passwordEntry": {
         "back": "Back",
         "title": "Welcome back",

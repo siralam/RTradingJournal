@@ -17,7 +17,6 @@ import type { OnboardingDispatch, OnboardingState } from '../useOnboarding';
 interface PasswordEntryScreenProps {
   state: OnboardingState;
   dispatch: OnboardingDispatch;
-  onLogin: (accessToken: string) => void;
 }
 
 /**
@@ -45,7 +44,6 @@ interface PasswordEntryScreenProps {
 export function PasswordEntryScreen({
   state,
   dispatch,
-  onLogin,
 }: PasswordEntryScreenProps) {
   const { t } = useTranslation();
   const [lockedSecondsLeft, setLockedSecondsLeft] = useState(0);
@@ -83,8 +81,8 @@ export function PasswordEntryScreen({
       if (!result.accessToken) {
         throw new Error(t('auth.onboarding.passwordEntry.networkError'));
       }
-      onLogin(result.accessToken);
-      dispatch({ type: 'goToSuccess' });
+      // `onLogin` deferred to SuccessScreen — token rides through state.
+      dispatch({ type: 'goToSuccess', accessToken: result.accessToken });
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         const details =
@@ -183,8 +181,8 @@ export function PasswordEntryScreen({
       if (!result.accessToken) {
         throw new Error(t('auth.onboarding.passwordEntry.networkError'));
       }
-      onLogin(result.accessToken);
-      dispatch({ type: 'goToSuccess' });
+      // `onLogin` deferred to SuccessScreen — token rides through state.
+      dispatch({ type: 'goToSuccess', accessToken: result.accessToken });
     } catch (err) {
       dispatch({ type: 'loading', value: false });
       const msg =

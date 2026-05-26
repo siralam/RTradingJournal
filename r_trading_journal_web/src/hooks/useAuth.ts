@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import * as api from '../utils/api';
 import { applyLanguagePreference } from '../utils/language';
@@ -38,27 +38,41 @@ export function useAuth() {
    * memory copy, and React state — so consumers reading any one of them see
    * the fresh value. Used for both initial sign-in (`handleLogin`) and mid-
    * session rotation (change-password re-login, sign-out-other-sessions).
+   *
+   * Wrapped in `useCallback` so consumers that depend on its identity
+   * (notably the OnboardingCard SuccessScreen's deferred-onLogin effect)
+   * don't re-fire on every parent re-render.
    */
-  const rotateToken = (token: string) => {
+  const rotateToken = useCallback((token: string) => {
     localStorage.setItem('accessToken', token);
     api.setAccessToken(token);
     setAccessToken(token);
-  };
+  }, []);
 
-  const handleLogin = (token: string) => {
-    // Drop the previous user's cached queries so a switch-account login
-    // does not briefly render stale metrics/positions from account A.
-    queryClient.clear();
-    rotateToken(token);
-  };
+  const handleLogin = useCallback(
+    (token: string) => {
+      // Drop the previous user's cached queries so a switch-account login
+      // does not briefly render stale metrics/positions from account A.
+      queryClient.clear();
+      rotateToken(token);
+    },
+    [queryClient, rotateToken],
+  );
 
-  const handleLogout = () => {
+  const handleLogout = useCallback(() => {
+    // Fire-and-forget the server-side revoke. apiClient reads the bearer
+    // token synchronously when building headers (verified — async function
+    // bodies run synchronously up to the first await), so the request
+    // carries the live token even though the local clear below runs in
+    // the same tick. Transient backend failures must not block local
+    // sign-out — that's why the promise is voided + caught.
+    void api.logout().catch(() => {});
     localStorage.removeItem('accessToken');
     api.setAccessToken(null);
     setAccessToken(null);
     queryClient.clear();
     applyLanguagePreference(null);
-  };
+  }, [queryClient]);
 
   return {
     isAuthenticated,

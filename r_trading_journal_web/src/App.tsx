@@ -9,7 +9,7 @@ import {
   useSearchParams,
 } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { LoginPage } from './components/LoginPage';
+import { OnboardingCard } from './components/auth/OnboardingCard';
 import { Dashboard } from './components/Dashboard';
 import { TransactionManager } from './components/transactions/TransactionManager';
 import { CashflowManager } from './components/cashflows/CashflowManager';
@@ -186,7 +186,7 @@ function LoginRoute() {
     return <Navigate to="/" replace />;
   }
 
-  return <LoginPage onLogin={handleLogin} />;
+  return <OnboardingCard onLogin={handleLogin} />;
 }
 
 // ---------------------------------------------------------------------------

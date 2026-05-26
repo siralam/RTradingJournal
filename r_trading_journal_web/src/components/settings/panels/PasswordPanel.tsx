@@ -19,7 +19,7 @@ import {
 import { PanelCard, PanelLayout } from '../PanelLayout';
 import { Field, FieldDivider } from '../Field';
 import { SettingsShimmer } from '../../LoadingShimmers';
-import { ApiError, login as apiLogin } from '../../../utils/api';
+import { ApiError, loginWithOptionalToken } from '../../../utils/api';
 import { GoogleSignInButton } from '../../GoogleSignInButton';
 import { isGoogleConfigured } from '../../../utils/google';
 import { useAuthContext } from '../../../auth-context';
@@ -230,7 +230,7 @@ function ChangePasswordPanel({ email }: { email: string }) {
           // new password to get a fresh JWT before any next request 401s
           // and triggers a forced logout via `useAuth.onUnauthorized`.
           setIsReauth(true);
-          apiLogin(email, newPassword)
+          loginWithOptionalToken({ email, password: newPassword })
             .then((res) => {
               rotateToken(res.accessToken);
               reset();

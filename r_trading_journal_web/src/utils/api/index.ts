@@ -10,14 +10,21 @@ export type { PaginatedResponse } from './client';
 
 // Auth
 export {
-  signup,
-  login,
   getAuthProfile,
   changePassword,
   signOutOtherSessions,
   googleSignIn,
   googleLink,
   googleUnlink,
+  // Onboarding card endpoints (Phase 12)
+  emailStatus,
+  verifyOtp,
+  resendOtp,
+  signupWithToken,
+  loginWithOptionalToken,
+  logout,
+  forgotPassword,
+  resetPassword,
 } from './auth';
 
 // User Settings

@@ -111,6 +111,7 @@
       "otpDigitLabel": "第 {{index}} 位，共 {{total}} 位",
       "successTitle": "登入成功。",
       "successSub": "正在載入您的投資組合…",
+      "successMissingToken": "登入未完成，請再試一次。",
       "passwordEntry": {
         "back": "返回",
         "title": "歡迎回來",

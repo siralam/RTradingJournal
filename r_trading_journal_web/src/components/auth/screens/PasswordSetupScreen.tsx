@@ -16,7 +16,6 @@ import type { OnboardingDispatch, OnboardingState } from '../useOnboarding';
 interface PasswordSetupScreenProps {
   state: OnboardingState;
   dispatch: OnboardingDispatch;
-  onLogin: (accessToken: string) => void;
 }
 
 /**
@@ -38,7 +37,6 @@ interface PasswordSetupScreenProps {
 export function PasswordSetupScreen({
   state,
   dispatch,
-  onLogin,
 }: PasswordSetupScreenProps) {
   const { t } = useTranslation();
 
@@ -96,8 +94,8 @@ export function PasswordSetupScreen({
       if (!result.accessToken) {
         throw new Error(t('auth.onboarding.passwordSetup.networkError'));
       }
-      onLogin(result.accessToken);
-      dispatch({ type: 'goToSuccess' });
+      // `onLogin` deferred to SuccessScreen — token rides through state.
+      dispatch({ type: 'goToSuccess', accessToken: result.accessToken });
     } catch (err) {
       // Token-expiry / email-mismatch / email-taken — these mean we
       // can't recover on this screen. Drop the user back to email so
