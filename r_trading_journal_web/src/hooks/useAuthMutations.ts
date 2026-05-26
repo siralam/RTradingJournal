@@ -40,7 +40,7 @@ export function useSignOutOtherSessions() {
 
 /**
  * Sign in / sign up via Google. Caller wires the returned token into the
- * auth context (LoginPage uses `onLogin`).
+ * auth context (the onboarding card uses `onLogin`).
  */
 export function useGoogleSignIn() {
   return useMutation({

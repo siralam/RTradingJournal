@@ -1,7 +1,7 @@
 /**
  * Google Identity Services (GIS) loader. Single source of truth for the
  * script load, the configured client ID, and a typed `google.accounts.id`
- * surface — every settings panel and LoginPage that needs an ID token reads
+ * surface — every settings panel and onboarding screen that needs an ID token reads
  * through here.
  */
 

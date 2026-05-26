@@ -174,7 +174,12 @@ describe('onboardingReducer — transitions', () => {
         loginToken: 'l',
       }).banner,
     ).toBeNull();
-    expect(onboardingReducer(base, { type: 'goToSuccess' }).banner).toBeNull();
+    expect(
+      onboardingReducer(base, {
+        type: 'goToSuccess',
+        accessToken: 'jwt',
+      }).banner,
+    ).toBeNull();
   });
 
   it('every goTo transition resets mustUseGoogle', () => {
@@ -200,6 +205,30 @@ describe('onboardingReducer — transitions', () => {
     ).toBe(false);
   });
 
+  it('backWithBanner resets to initial state AND attaches the banner atomically', () => {
+    const after = onboardingReducer(
+      seed({
+        screen: 'password-setup',
+        email: 'a@b.com',
+        otp: '12',
+        password: 'x',
+        signupToken: 't',
+        pendingAccessToken: 'jwt',
+      }),
+      {
+        type: 'backWithBanner',
+        banner: { variant: 'error', msg: 'token expired' },
+      },
+    );
+    expect(after.screen).toBe('email');
+    expect(after.email).toBe('a@b.com');
+    expect(after.banner).toEqual({ variant: 'error', msg: 'token expired' });
+    expect(after.signupToken).toBeNull();
+    expect(after.pendingAccessToken).toBeNull();
+    expect(after.otp).toBe('');
+    expect(after.password).toBe('');
+  });
+
   it('back resets to initial state but preserves email', () => {
     const after = onboardingReducer(
       seed({
@@ -223,6 +252,7 @@ describe('onboardingReducer — transitions', () => {
   it('goToSuccess flips loading off', () => {
     const after = onboardingReducer(seed({ loading: true }), {
       type: 'goToSuccess',
+      accessToken: 'jwt',
     });
     expect(after.screen).toBe('success');
     expect(after.loading).toBe(false);
@@ -292,6 +322,59 @@ describe('onboardingReducer — tick', () => {
     const before = seed({ lockedUntilMs: future });
     const after = onboardingReducer(before, { type: 'tickCooldown' });
     expect(after.lockedUntilMs).toBe(future);
+  });
+
+  it('setPwError with attemptsLeft:null explicitly clears stale count', () => {
+    const after = onboardingReducer(
+      seed({ pwAttemptsLeft: 3 }),
+      {
+        type: 'setPwError',
+        msg: '',
+        attemptsLeft: null,
+      },
+    );
+    expect(after.pwAttemptsLeft).toBeNull();
+  });
+
+  it('setPwError with attemptsLeft omitted preserves the prior count', () => {
+    const after = onboardingReducer(
+      seed({ pwAttemptsLeft: 3 }),
+      { type: 'setPwError', msg: 'incorrect' },
+    );
+    expect(after.pwAttemptsLeft).toBe(3);
+  });
+
+  it('every goTo transition clears pendingAccessToken', () => {
+    const base = seed({ pendingAccessToken: 'jwt' });
+    expect(
+      onboardingReducer(base, { type: 'goToOtp', cooldownSec: 30 })
+        .pendingAccessToken,
+    ).toBeNull();
+    expect(
+      onboardingReducer(base, { type: 'goToPasswordEntry' }).pendingAccessToken,
+    ).toBeNull();
+    expect(
+      onboardingReducer(base, {
+        type: 'goToPasswordSetup',
+        signupToken: 's',
+      }).pendingAccessToken,
+    ).toBeNull();
+    expect(
+      onboardingReducer(base, {
+        type: 'goToPasswordEntryWithLoginToken',
+        loginToken: 'l',
+      }).pendingAccessToken,
+    ).toBeNull();
+  });
+
+  it('goToSuccess stores pendingAccessToken from the action payload', () => {
+    const after = onboardingReducer(seed({ loading: true }), {
+      type: 'goToSuccess',
+      accessToken: 'jwt-xyz',
+    });
+    expect(after.screen).toBe('success');
+    expect(after.pendingAccessToken).toBe('jwt-xyz');
+    expect(after.loading).toBe(false);
   });
 
   it('tickCooldown decrements resendCooldownSec to exactly 0', () => {

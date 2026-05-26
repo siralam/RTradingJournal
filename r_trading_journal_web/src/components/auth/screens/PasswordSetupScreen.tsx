@@ -46,9 +46,8 @@ export function PasswordSetupScreen({
   // form and find an inert submit button.
   useEffect(() => {
     if (state.signupToken === null) {
-      dispatch({ type: 'back' });
       dispatch({
-        type: 'setBanner',
+        type: 'backWithBanner',
         banner: {
           variant: 'error',
           msg: t('auth.onboarding.passwordSetup.invalidSignupToken'),
@@ -99,13 +98,8 @@ export function PasswordSetupScreen({
     } catch (err) {
       // Token-expiry / email-mismatch / email-taken — these mean we
       // can't recover on this screen. Drop the user back to email so
-      // they restart the flow with a fresh OTP.
-      //
-      // Note on the two-dispatch pattern below: `back` resets to
-      // initialOnboardingState (preserving email), wiping
-      // `loading`, `signupToken`, `pwError`, AND any prior `banner`.
-      // The subsequent `setBanner` then sets the explanatory banner
-      // on the email screen. Order matters — banner must be last.
+      // they restart the flow with a fresh OTP. `backWithBanner` is
+      // atomic so the banner survives the state reset.
       if (err instanceof ApiError) {
         const details =
           err.details && typeof err.details === 'object'
@@ -116,9 +110,8 @@ export function PasswordSetupScreen({
           (details.code === 'INVALID_SIGNUP_TOKEN' ||
             details.code === 'SIGNUP_TOKEN_EMAIL_MISMATCH')
         ) {
-          dispatch({ type: 'back' });
           dispatch({
-            type: 'setBanner',
+            type: 'backWithBanner',
             banner: {
               variant: 'error',
               msg: t('auth.onboarding.passwordSetup.invalidSignupToken'),
@@ -127,9 +120,8 @@ export function PasswordSetupScreen({
           return;
         }
         if (err.status === 409) {
-          dispatch({ type: 'back' });
           dispatch({
-            type: 'setBanner',
+            type: 'backWithBanner',
             banner: {
               variant: 'error',
               msg: t('auth.onboarding.passwordSetup.emailTaken'),

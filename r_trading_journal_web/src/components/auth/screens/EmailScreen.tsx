@@ -97,14 +97,22 @@ export function EmailScreen({ state, dispatch }: EmailScreenProps) {
       const result = await emailStatus({ email, captchaToken });
       if (result.path === 'password') {
         dispatch({ type: 'goToPasswordEntry' });
-      } else {
+      } else if (result.path === 'otp') {
         // 'otp' path is the default for new emails AND for known emails
         // on untrusted devices — UI copy treats both identically per
         // anti-enumeration rule.
-        dispatch({
-          type: 'goToOtp',
-          cooldownSec: 30,
-        });
+        dispatch({ type: 'goToOtp', cooldownSec: 30 });
+      } else {
+        // Backend contract drift — log in dev so the new branch is
+        // surfaced. Default to the OTP path: constant-time, anti-
+        // enumeration-safe, and never silently authenticates.
+        if (import.meta.env.DEV) {
+          console.warn(
+            '[onboarding] Unknown email-status path:',
+            (result as { path?: unknown }).path,
+          );
+        }
+        dispatch({ type: 'goToOtp', cooldownSec: 30 });
       }
     } catch (err) {
       dispatch({ type: 'loading', value: false });

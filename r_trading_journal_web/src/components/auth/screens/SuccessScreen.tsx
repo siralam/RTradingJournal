@@ -1,5 +1,5 @@
 import { CheckCircle2 } from 'lucide-react';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type {
@@ -31,19 +31,23 @@ export function SuccessScreen({
   onLogin,
 }: SuccessScreenProps) {
   const { t } = useTranslation();
+  // Stable ref so the effect doesn't list `t` in its deps — i18next
+  // swaps function identity on language change.
+  const tRef = useRef(t);
+  tRef.current = t;
   const token = state.pendingAccessToken;
 
   useEffect(() => {
     if (!token) {
       // Defensive: if we land here without a token (hot-reload, manual
       // state poke, or a future flow bug), bounce back to email rather
-      // than freezing on the checkmark forever.
-      dispatch({ type: 'back' });
+      // than freezing on the checkmark forever. `backWithBanner` is
+      // atomic so the banner survives the state reset.
       dispatch({
-        type: 'setBanner',
+        type: 'backWithBanner',
         banner: {
           variant: 'error',
-          msg: t('auth.onboarding.successMissingToken'),
+          msg: tRef.current('auth.onboarding.successMissingToken'),
         },
       });
       return;
@@ -52,7 +56,11 @@ export function SuccessScreen({
       onLogin(token);
     }, SUCCESS_HOLD_MS);
     return () => window.clearTimeout(id);
-  }, [token, onLogin, dispatch, t]);
+    // `t` is read via a ref to avoid re-running the effect when
+    // i18next swaps the function identity on language change — a mid-
+    // hold language switch would otherwise reset the 600ms timer.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token, onLogin, dispatch]);
 
   return (
     <div

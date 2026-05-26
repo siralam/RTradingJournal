@@ -204,7 +204,10 @@ export function OtpScreen({ state, dispatch }: OtpScreenProps) {
         locked={isLocked}
       />
 
-      {state.otpError && (
+      {state.otpError && !isLocked && (
+        // When locked, the lock banner above is the canonical surface;
+        // suppress the inline row to avoid duplicating the "too many
+        // attempts" message.
         <ObHelp tone="error">
           {state.otpError}
           {typeof state.otpAttemptsLeft === 'number' &&

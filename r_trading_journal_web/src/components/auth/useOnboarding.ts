@@ -111,7 +111,15 @@ export type OnboardingAction =
       loginToken: string;
     }
   | { type: 'goToSuccess'; accessToken: string }
-  | { type: 'back' };
+  | { type: 'back' }
+  /**
+   * Atomically equivalent to `back` followed by `setBanner` — eliminates
+   * the fragile two-dispatch pattern where the order matters (`back`
+   * resets state to `initialOnboardingState`, which wipes the banner;
+   * the banner must come last). Used by error-recovery flows that drop
+   * the user back to the email screen with an explanatory message.
+   */
+  | { type: 'backWithBanner'; banner: OnboardingBanner };
 
 // ---------------------------------------------------------------------------
 // Reducer
@@ -278,6 +286,14 @@ export function onboardingReducer(
       return {
         ...initialOnboardingState,
         email: state.email,
+      };
+    case 'backWithBanner':
+      // Atomic equivalent of `back` + `setBanner` — single reducer
+      // step, no ordering dependency.
+      return {
+        ...initialOnboardingState,
+        email: state.email,
+        banner: action.banner,
       };
     default: {
       // Exhaustiveness check — TypeScript flags missing action types.

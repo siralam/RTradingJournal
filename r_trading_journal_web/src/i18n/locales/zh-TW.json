@@ -370,6 +370,7 @@
     "unsavedChanges": "有未儲存的變更",
     "noTransactions": "沒有交易記錄",
     "stopLossEditHint": "停損值可編輯，持倉大小與目前風險為衍生欄位。R = 淨值的 {{percentage}}%",
+    "deletePosition": "刪除持倉",
     "name": "名稱",
     "positionColSub": "你要追蹤的標的",
     "txColSub": "你如何開倉",

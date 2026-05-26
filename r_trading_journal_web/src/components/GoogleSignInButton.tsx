@@ -25,7 +25,7 @@ interface GoogleSignInButtonProps {
 
 /**
  * Renders the official Google Sign-In button via `google.accounts.id`.
- * Re-mounting (e.g. switching between LoginPage tabs or settings panels)
+ * Re-mounting (e.g. swapping between onboarding screens or settings panels)
  * re-initializes the SDK with the latest callback. When `VITE_GOOGLE_CLIENT_ID`
  * is not set, renders a fallback notice instead of a broken-looking button.
  */

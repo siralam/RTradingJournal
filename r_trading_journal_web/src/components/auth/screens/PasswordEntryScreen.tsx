@@ -96,11 +96,10 @@ export function PasswordEntryScreen({
 
         if (details.code === 'NEW_DEVICE_OTP_REQUIRED') {
           // Cookie/token race or expiry — restart the flow from email
-          // so the user picks up a fresh OTP. Banner-after-back order
-          // required (see PasswordSetupScreen for the rationale).
-          dispatch({ type: 'back' });
+          // so the user picks up a fresh OTP. `backWithBanner` is
+          // atomic so the banner survives the state reset.
           dispatch({
-            type: 'setBanner',
+            type: 'backWithBanner',
             banner: {
               variant: 'info',
               msg: t('auth.onboarding.passwordEntry.newDeviceBannerMsg'),
@@ -141,6 +140,13 @@ export function PasswordEntryScreen({
           attemptsLeft,
           lockedUntilMs,
         });
+        if (isLockedCode) {
+          // Wipe the wrong-password value so the user can't one-keystroke
+          // retry the same wrong credential when the lock elapses (and so
+          // it doesn't linger in autofill / SR caches behind a disabled
+          // field).
+          dispatch({ type: 'setPassword', value: '' });
+        }
         dispatch({ type: 'loading', value: false });
         return;
       }
