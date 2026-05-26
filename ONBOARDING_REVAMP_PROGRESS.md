@@ -52,7 +52,7 @@ Each phase = one PR cycle, one commit per submodule + parent pointer bump, then 
 | Phase | Scope | Status |
 |-------|-------|--------|
 | 1 | `@fastify/cookie` registration + `TrustedDevice` Prisma model + `TrustedDeviceService` (mint / validate-and-rotate / revoke). No endpoints yet — pure infra. | DONE (awaiting review) |
-| 2 | `CaptchaService` for Cloudflare Turnstile. Module, env vars, dev-mode no-op. Unit tests with fetch mock. | TODO |
+| 2 | `CaptchaService` for Cloudflare Turnstile. Module, env vars, dev-mode no-op. Unit tests with fetch mock. | DONE (awaiting review) |
 | 3 | `EmailVerificationCode` Prisma model + `EmailOtpService` (generate, bcrypt-hash, 10-min TTL, attempts tracking, 30s send cooldown, 5-fail soft lock). | TODO |
 | 4 | `email-otp.template.ts` mail template — `en` + `zh-TW`. Wire into `MailService` (mirror `sendPasswordResetEmail`). | TODO |
 | 5 | `POST /auth/email-status` — orchestrator: CAPTCHA → cookie validate → user lookup (both branches) → async OTP enqueue (user-exists only) → response. | TODO |
@@ -164,6 +164,7 @@ Notes:
 - The `void` ensures the OTP DB write + email send happens after the HTTP response is flushed. The fastify response cycle isn't blocked.
 - If captcha fails, we still return `{ path: 'otp' }` (generic). Frontend then renders the OTP screen; user can't make progress because no code was sent. Acceptable — bots are stuck either way.
 - The user-exists DB lookup is the same query in both branches. Hashing/bcrypt is NOT done here (no password is checked) so timing is dominated by a single indexed Postgres lookup.
+- **`remoteIp` source for `captcha.verify`:** pass `req.ip` (Fastify parses it correctly because `main.ts` registers `FastifyAdapter({ trustProxy: true })` — see `DEPLOY.md` for the Caddy proxy chain). Do NOT pass raw `X-Forwarded-For` header — that's often a comma-list and Turnstile will silently reject malformed `remoteip` values, surfacing as a fake captcha failure.
 
 ### OTP verify endpoint contract (Phase 6)
 
