@@ -87,6 +87,7 @@ export type OnboardingAction =
       lockedUntilMs?: number | null;
     }
   | { type: 'tickCooldown' }
+  | { type: 'setResendCooldown'; value: number }
   | {
       type: 'goToOtp';
       // Reset OTP state and start the resend cooldown.
@@ -184,6 +185,8 @@ export function onboardingReducer(
             ? action.lockedUntilMs
             : state.lockedUntilMs,
       };
+    case 'setResendCooldown':
+      return { ...state, resendCooldownSec: action.value };
     case 'tickCooldown': {
       const next: Partial<OnboardingState> = {};
       if (state.resendCooldownSec > 0) {

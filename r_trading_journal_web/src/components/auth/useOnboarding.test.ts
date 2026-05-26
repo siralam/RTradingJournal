@@ -174,9 +174,7 @@ describe('onboardingReducer — transitions', () => {
         loginToken: 'l',
       }).banner,
     ).toBeNull();
-    expect(
-      onboardingReducer(base, { type: 'goToSuccess' }).banner,
-    ).toBeNull();
+    expect(onboardingReducer(base, { type: 'goToSuccess' }).banner).toBeNull();
   });
 
   it('every goTo transition resets mustUseGoogle', () => {
