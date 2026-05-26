@@ -8,6 +8,10 @@ import { AuthService } from './auth.service';
 import { UsersService } from '../users/users.service';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { PrismaService } from '../prisma/prisma.service';
+import { CaptchaService } from './captcha/captcha.service';
+import { TrustedDeviceService } from './trusted-device/trusted-device.service';
+import { EmailOtpService } from './email-otp/email-otp.service';
+import { MailService } from '../mail/mail.service';
 
 const makeUser = (overrides: Partial<User> = {}): User =>
   ({
@@ -30,6 +34,15 @@ describe('AuthService.signOutOtherSessions', () => {
   };
   const mockJwt = { sign: jest.fn() };
   const mockPrisma = { userIdentity: { findMany: jest.fn() } };
+  // signOutOtherSessions doesn't touch any of these — empty mocks satisfy
+  // the constructor signature added in Phase 5.
+  const mockCaptcha = { verify: jest.fn() };
+  const mockTrustedDevices = { validate: jest.fn(), mint: jest.fn() };
+  const mockEmailOtp = { start: jest.fn(), verify: jest.fn() };
+  const mockMail = {
+    sendEmailOtp: jest.fn(),
+    sendPasswordResetEmail: jest.fn(),
+  };
 
   beforeEach(async () => {
     jest.clearAllMocks();
@@ -39,6 +52,10 @@ describe('AuthService.signOutOtherSessions', () => {
         { provide: UsersService, useValue: mockUsers },
         { provide: JwtService, useValue: mockJwt },
         { provide: PrismaService, useValue: mockPrisma },
+        { provide: CaptchaService, useValue: mockCaptcha },
+        { provide: TrustedDeviceService, useValue: mockTrustedDevices },
+        { provide: EmailOtpService, useValue: mockEmailOtp },
+        { provide: MailService, useValue: mockMail },
       ],
     }).compile();
     service = moduleRef.get(AuthService);
@@ -129,6 +146,10 @@ describe('AuthService.validateUser', () => {
           provide: PrismaService,
           useValue: { userIdentity: { findMany: jest.fn() } },
         },
+        { provide: CaptchaService, useValue: {} },
+        { provide: TrustedDeviceService, useValue: {} },
+        { provide: EmailOtpService, useValue: {} },
+        { provide: MailService, useValue: {} },
       ],
     }).compile();
     service = moduleRef.get(AuthService);
@@ -177,6 +198,10 @@ describe('AuthService.getProfile', () => {
         { provide: UsersService, useValue: {} },
         { provide: JwtService, useValue: {} },
         { provide: PrismaService, useValue: mockPrisma },
+        { provide: CaptchaService, useValue: {} },
+        { provide: TrustedDeviceService, useValue: {} },
+        { provide: EmailOtpService, useValue: {} },
+        { provide: MailService, useValue: {} },
       ],
     }).compile();
     service = moduleRef.get(AuthService);
@@ -259,6 +284,10 @@ describe('AuthService.signOutOtherSessions ↔ JwtStrategy contract', () => {
           provide: ConfigService,
           useValue: { get: jest.fn().mockReturnValue('test-secret') },
         },
+        { provide: CaptchaService, useValue: {} },
+        { provide: TrustedDeviceService, useValue: {} },
+        { provide: EmailOtpService, useValue: {} },
+        { provide: MailService, useValue: {} },
       ],
     }).compile();
     service = moduleRef.get(AuthService);
@@ -290,5 +319,321 @@ describe('AuthService.signOutOtherSessions ↔ JwtStrategy contract', () => {
     await expect(
       strategy.validate({ sub: 'u1', email: 'a@b.c', iat: staleIat }),
     ).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+});
+
+// Onboarding-flow orchestrator. Exercises the routing table: the path the
+// caller returns depends on captcha × cookie × user-existence × user has
+// local-password. The fire-and-forget OTP send is asserted by checking the
+// MailService mock was (or was not) eventually called.
+describe('AuthService.emailStatus', () => {
+  let service: AuthService;
+  const mockUsers = { findByEmail: jest.fn() };
+  const mockPrisma = {
+    user: { findUnique: jest.fn() },
+    userIdentity: { findMany: jest.fn() },
+  };
+  const mockCaptcha = { verify: jest.fn() };
+  const mockTrustedDevices = { validate: jest.fn() };
+  const mockEmailOtp = { start: jest.fn() };
+  const mockMail = {
+    sendEmailOtp: jest.fn(),
+    sendPasswordResetEmail: jest.fn(),
+  };
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    const moduleRef: TestingModule = await Test.createTestingModule({
+      providers: [
+        AuthService,
+        { provide: UsersService, useValue: mockUsers },
+        { provide: JwtService, useValue: {} },
+        { provide: PrismaService, useValue: mockPrisma },
+        { provide: CaptchaService, useValue: mockCaptcha },
+        { provide: TrustedDeviceService, useValue: mockTrustedDevices },
+        { provide: EmailOtpService, useValue: mockEmailOtp },
+        { provide: MailService, useValue: mockMail },
+      ],
+    }).compile();
+    service = moduleRef.get(AuthService);
+  });
+
+  // Drain the void-detached dispatchOtpSend chain so assertions on
+  // mockMail aren't racing it. Works in unit tests because every mocked
+  // dependency (emailOtp.start, mail.sendEmailOtp) resolves
+  // synchronously via Promise.resolve — a single setImmediate would be
+  // enough today; the second is belt-and-braces in case a mock is later
+  // changed to defer (e.g. mockImplementation that awaits). For
+  // integration tests with real bcrypt / Resend, this helper will NOT
+  // be sufficient: those calls hit the libuv thread-pool / network and
+  // need explicit awaits, not microtask flushing.
+  const flushVoidChain = async (): Promise<void> => {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  };
+
+  const userRow = (overrides: Record<string, unknown> = {}): unknown => ({
+    id: 'user-1',
+    email: 'user@example.com',
+    password: 'bcrypt-hash',
+    settings: { preferredLanguage: 'en' },
+    ...overrides,
+  });
+
+  it('returns path=password when captcha passes, cookie is valid, and user has a password', async () => {
+    mockCaptcha.verify.mockResolvedValue({ ok: true });
+    mockPrisma.user.findUnique.mockResolvedValue(userRow());
+    mockTrustedDevices.validate.mockResolvedValue({ id: 'device-1' });
+
+    const result = await service.emailStatus({
+      email: 'user@example.com',
+      captchaToken: 'tk',
+      cookie: 'device-1.rawtoken',
+      remoteIp: '1.2.3.4',
+    });
+
+    expect(result).toEqual({ path: 'password' });
+    // No OTP send on the fast path.
+    await flushVoidChain();
+    expect(mockEmailOtp.start).not.toHaveBeenCalled();
+    expect(mockMail.sendEmailOtp).not.toHaveBeenCalled();
+  });
+
+  it('falls through to otp when the cookie does not match the user', async () => {
+    mockCaptcha.verify.mockResolvedValue({ ok: true });
+    mockPrisma.user.findUnique.mockResolvedValue(userRow());
+    mockTrustedDevices.validate.mockResolvedValue(null); // userId mismatch
+    mockEmailOtp.start.mockResolvedValue({
+      status: 'sent',
+      code: '123456',
+      expiresAt: new Date(),
+    });
+    mockMail.sendEmailOtp.mockResolvedValue(undefined);
+
+    const result = await service.emailStatus({
+      email: 'user@example.com',
+      captchaToken: 'tk',
+      cookie: 'device-other.rawtoken',
+      remoteIp: '1.2.3.4',
+    });
+
+    expect(result).toEqual({ path: 'otp' });
+    await flushVoidChain();
+    expect(mockEmailOtp.start).toHaveBeenCalledWith('user@example.com');
+    expect(mockMail.sendEmailOtp).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls through to otp when the user has no local password (Google-only)', async () => {
+    mockCaptcha.verify.mockResolvedValue({ ok: true });
+    mockPrisma.user.findUnique.mockResolvedValue(userRow({ password: null }));
+    // validate IS called (constant-time guarantee), but its result does
+    // not open the password path because the user has no password.
+    mockTrustedDevices.validate.mockResolvedValue({ id: 'device-1' });
+    mockEmailOtp.start.mockResolvedValue({
+      status: 'sent',
+      code: '123456',
+      expiresAt: new Date(),
+    });
+    mockMail.sendEmailOtp.mockResolvedValue(undefined);
+
+    const result = await service.emailStatus({
+      email: 'user@example.com',
+      captchaToken: 'tk',
+      cookie: 'device-1.rawtoken',
+      remoteIp: '1.2.3.4',
+    });
+
+    expect(result).toEqual({ path: 'otp' });
+    expect(mockTrustedDevices.validate).toHaveBeenCalledTimes(1);
+    await flushVoidChain();
+    expect(mockMail.sendEmailOtp).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs validate even when the email does not exist (constant-time guarantee)', async () => {
+    mockCaptcha.verify.mockResolvedValue({ ok: true });
+    mockPrisma.user.findUnique.mockResolvedValue(null);
+    mockTrustedDevices.validate.mockResolvedValue(null);
+
+    const result = await service.emailStatus({
+      email: 'nobody@example.com',
+      captchaToken: 'tk',
+      cookie: 'device-1.rawtoken',
+      remoteIp: '1.2.3.4',
+    });
+
+    expect(result).toEqual({ path: 'otp' });
+    // The whole point of Phase 5's review fix: validate runs regardless
+    // of user existence so the response wall-clock doesn't leak it.
+    expect(mockTrustedDevices.validate).toHaveBeenCalledTimes(1);
+    // Sentinel UUID is passed as the expected userId — never a real id.
+    const validateCalls = mockTrustedDevices.validate.mock.calls as [
+      string,
+      string,
+    ][];
+    expect(validateCalls[0][1]).toBe('00000000-0000-0000-0000-000000000000');
+    await flushVoidChain();
+    expect(mockMail.sendEmailOtp).not.toHaveBeenCalled();
+  });
+
+  it('returns path=otp + enqueues an OTP send for an existing user with no cookie', async () => {
+    mockCaptcha.verify.mockResolvedValue({ ok: true });
+    mockPrisma.user.findUnique.mockResolvedValue(
+      userRow({ settings: { preferredLanguage: 'zh-TW' } }),
+    );
+    mockEmailOtp.start.mockResolvedValue({
+      status: 'sent',
+      code: '654321',
+      expiresAt: new Date(),
+    });
+    mockMail.sendEmailOtp.mockResolvedValue(undefined);
+
+    const result = await service.emailStatus({
+      email: 'user@example.com',
+      captchaToken: 'tk',
+      cookie: undefined,
+      remoteIp: '1.2.3.4',
+    });
+
+    expect(result).toEqual({ path: 'otp' });
+    await flushVoidChain();
+    expect(mockEmailOtp.start).toHaveBeenCalledWith('user@example.com');
+    // Locale propagated from UserSettings.preferredLanguage.
+    expect(mockMail.sendEmailOtp).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: 'user@example.com',
+        locale: 'zh-TW',
+        code: '654321',
+      }),
+    );
+  });
+
+  it('returns path=otp for an unknown email and does NOT dispatch an OTP', async () => {
+    mockCaptcha.verify.mockResolvedValue({ ok: true });
+    mockPrisma.user.findUnique.mockResolvedValue(null);
+
+    const result = await service.emailStatus({
+      email: 'nobody@example.com',
+      captchaToken: 'tk',
+      cookie: undefined,
+      remoteIp: '1.2.3.4',
+    });
+
+    expect(result).toEqual({ path: 'otp' });
+    await flushVoidChain();
+    expect(mockEmailOtp.start).not.toHaveBeenCalled();
+    expect(mockMail.sendEmailOtp).not.toHaveBeenCalled();
+  });
+
+  it('short-circuits on captcha failure — no DB lookup, no validate, no OTP dispatch', async () => {
+    mockCaptcha.verify.mockResolvedValue({ ok: false });
+    // Even if a row would be returned, we should never get there:
+    mockPrisma.user.findUnique.mockResolvedValue(userRow());
+
+    const result = await service.emailStatus({
+      email: 'user@example.com',
+      captchaToken: 'bad-token',
+      cookie: 'device-1.rawtoken',
+      remoteIp: '1.2.3.4',
+    });
+
+    expect(result).toEqual({ path: 'otp' });
+    // Captcha gate cuts off ALL downstream work — denial-of-wallet
+    // mitigation. A bot that fails captcha shouldn't trigger a DB hit.
+    expect(mockPrisma.user.findUnique).not.toHaveBeenCalled();
+    expect(mockTrustedDevices.validate).not.toHaveBeenCalled();
+    await flushVoidChain();
+    expect(mockEmailOtp.start).not.toHaveBeenCalled();
+    expect(mockMail.sendEmailOtp).not.toHaveBeenCalled();
+  });
+
+  it('lowercases the email + trims whitespace before the DB lookup', async () => {
+    mockCaptcha.verify.mockResolvedValue({ ok: true });
+    mockPrisma.user.findUnique.mockResolvedValue(null);
+
+    await service.emailStatus({
+      email: '  USER@EXAMPLE.COM  ',
+      captchaToken: 'tk',
+      cookie: undefined,
+      remoteIp: '1.2.3.4',
+    });
+
+    const findCalls = mockPrisma.user.findUnique.mock.calls as [
+      { where: { email: string } },
+    ][];
+    expect(findCalls[0][0].where.email).toBe('user@example.com');
+  });
+
+  it('skips the OTP send when EmailOtpService is in cooldown', async () => {
+    mockCaptcha.verify.mockResolvedValue({ ok: true });
+    mockPrisma.user.findUnique.mockResolvedValue(userRow());
+    mockEmailOtp.start.mockResolvedValue({
+      status: 'cooldown',
+      retryAfterMs: 25_000,
+    });
+
+    const result = await service.emailStatus({
+      email: 'user@example.com',
+      captchaToken: 'tk',
+      cookie: undefined,
+      remoteIp: '1.2.3.4',
+    });
+
+    expect(result).toEqual({ path: 'otp' });
+    await flushVoidChain();
+    // start() ran (the orchestrator can't know the cooldown state without
+    // asking), but no email goes out — the prior code is still valid.
+    expect(mockEmailOtp.start).toHaveBeenCalledTimes(1);
+    expect(mockMail.sendEmailOtp).not.toHaveBeenCalled();
+  });
+
+  it('skips the OTP send when EmailOtpService reports the row is locked', async () => {
+    mockCaptcha.verify.mockResolvedValue({ ok: true });
+    mockPrisma.user.findUnique.mockResolvedValue(userRow());
+    mockEmailOtp.start.mockResolvedValue({
+      status: 'locked',
+      lockedUntil: new Date(Date.now() + 60_000),
+    });
+
+    const result = await service.emailStatus({
+      email: 'user@example.com',
+      captchaToken: 'tk',
+      cookie: undefined,
+      remoteIp: '1.2.3.4',
+    });
+
+    expect(result).toEqual({ path: 'otp' });
+    await flushVoidChain();
+    expect(mockEmailOtp.start).toHaveBeenCalledTimes(1);
+    expect(mockMail.sendEmailOtp).not.toHaveBeenCalled();
+  });
+
+  it('handles a malformed cookie value gracefully (validate returns null, falls through to otp)', async () => {
+    mockCaptcha.verify.mockResolvedValue({ ok: true });
+    mockPrisma.user.findUnique.mockResolvedValue(userRow());
+    // TrustedDeviceService.validate handles malformed input (no `.`,
+    // empty halves, etc.) by returning null. The orchestrator must
+    // tolerate that — no exception, just fall through to OTP path.
+    mockTrustedDevices.validate.mockResolvedValue(null);
+    mockEmailOtp.start.mockResolvedValue({
+      status: 'sent',
+      code: '111111',
+      expiresAt: new Date(),
+    });
+    mockMail.sendEmailOtp.mockResolvedValue(undefined);
+
+    const result = await service.emailStatus({
+      email: 'user@example.com',
+      captchaToken: 'tk',
+      cookie: 'garbage-no-dot',
+      remoteIp: '1.2.3.4',
+    });
+
+    expect(result).toEqual({ path: 'otp' });
+    expect(mockTrustedDevices.validate).toHaveBeenCalledWith(
+      'garbage-no-dot',
+      'user-1',
+    );
+    await flushVoidChain();
+    expect(mockMail.sendEmailOtp).toHaveBeenCalledTimes(1);
   });
 });

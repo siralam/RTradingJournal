@@ -21,6 +21,7 @@ import { AuthService } from './auth.service';
 import { GoogleAuthService } from './google-auth.service';
 import { PasswordResetService } from './password-reset.service';
 import { LoginDto } from './dto/login.dto';
+import { EmailStatusDto, EmailStatusResponseDto } from './dto/email-status.dto';
 import { AuthResponseDto } from './dto/auth-response.dto';
 import { GoogleLoginDto } from './dto/google-login.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
@@ -29,6 +30,7 @@ import { ResetPasswordDto } from './dto/reset-password.dto';
 import { SignOutOtherSessionsDto } from './dto/sign-out-other-sessions.dto';
 import { ProfileResponseDto } from './dto/profile-response.dto';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
+import { TRUSTED_DEVICE_COOKIE } from './trusted-device/trusted-device.service';
 import type { AuthenticatedRequest } from '../common/types/authenticated-request';
 import type { FastifyRequest } from 'fastify';
 
@@ -125,6 +127,54 @@ export class AuthController {
   async googleLogin(@Body() dto: GoogleLoginDto): Promise<AuthResponseDto> {
     const user = await this.googleAuthService.signInOrSignUp(dto.idToken);
     return this.authService.login(user);
+  }
+
+  @Post('email-status')
+  // Onboarding card's entry point — high call volume on signup pages,
+  // also the first surface a bot would hammer. Tight per-IP throttle in
+  // addition to the Turnstile CAPTCHA: 30/min copes with humans (refresh,
+  // re-submit) and a 120/15min sustained limit caps the slow drip an
+  // attacker would use after a clean burst. Revisit after Phase 11 has
+  // real-traffic numbers.
+  @UseGuards(ThrottlerGuard)
+  @Throttle({
+    short: { ttl: seconds(60), limit: 30 },
+    sustained: { ttl: seconds(15 * 60), limit: 120 },
+  })
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Onboarding-flow routing decision',
+    description:
+      'Routes the typed email to one of two onboarding screens: ' +
+      '`password` when the browser presents a valid trusted-device cookie ' +
+      'for a user with a local password, or `otp` for every other case ' +
+      '(new device, unknown email, bot, Google-only account). When the email ' +
+      'belongs to a real user with no trusted cookie, a 6-digit OTP is ' +
+      'dispatched fire-and-forget so the response wall-clock is identical ' +
+      'whether the email exists or not.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Routing decision returned',
+    type: EmailStatusResponseDto,
+  })
+  async emailStatus(
+    @Body() dto: EmailStatusDto,
+    @Request() req: FastifyRequest,
+  ): Promise<EmailStatusResponseDto> {
+    // `req.cookies` is populated by @fastify/cookie (registered in
+    // main.ts). The cookie is HTTP-only, so the client cannot send it
+    // any other way — falling back to undefined when absent.
+    const cookie = req.cookies[TRUSTED_DEVICE_COOKIE];
+    return this.authService.emailStatus({
+      email: dto.email,
+      captchaToken: dto.captchaToken,
+      cookie,
+      // req.ip is the real client IP because main.ts enables trustProxy.
+      // Pass it (not raw X-Forwarded-For) to Turnstile — see the design
+      // doc's note about Turnstile silently rejecting comma-list IPs.
+      remoteIp: req.ip,
+    });
   }
 
   @Post('google/link')

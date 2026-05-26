@@ -50,6 +50,14 @@ const expectations: Expectation[] = [
     path: 'reset-password',
     status: 204,
   },
+  {
+    handler: 'emailStatus',
+    method: RequestMethod.POST,
+    path: 'email-status',
+    // @HttpCode(200) — defaults to 201 for POST otherwise, and the
+    // onboarding card treats this as a "lookup" semantically.
+    status: 200,
+  },
 ];
 
 describe('AuthController route metadata', () => {

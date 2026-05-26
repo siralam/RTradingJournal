@@ -9,8 +9,17 @@ import { UsersService } from '../users/users.service';
 import * as bcrypt from 'bcrypt';
 import { AuthResponseDto } from './dto/auth-response.dto';
 import { ProfileResponseDto } from './dto/profile-response.dto';
+import { EmailStatusResponseDto } from './dto/email-status.dto';
 import { PrismaService } from '../prisma/prisma.service';
-import { User } from '@prisma/client';
+import { type TrustedDevice, User } from '@prisma/client';
+import { CaptchaService } from './captcha/captcha.service';
+import { TrustedDeviceService } from './trusted-device/trusted-device.service';
+import {
+  EmailOtpService,
+  OTP_TTL_MINUTES,
+} from './email-otp/email-otp.service';
+import { MailService } from '../mail/mail.service';
+import { resolveLocale, type Locale } from '../mail/templates/locale';
 
 /**
  * Outcome of an email+password login attempt.
@@ -30,6 +39,16 @@ export type LoginResult =
   | { kind: 'invalid' }
   | { kind: 'use_google' };
 
+/**
+ * Pseudo-userId used when the orchestrator runs `trustedDevices.validate`
+ * for an email that resolves to no user. The all-zero UUID can never be
+ * a real `TrustedDevice.userId` (every real one comes from `@default(uuid())`),
+ * so the userId-match step always fails and validate returns null. The
+ * point is keeping the call's wall-clock identical to the user-exists
+ * branch (see emailStatus() for the threat model).
+ */
+const TRUSTED_DEVICE_NO_USER_SENTINEL = '00000000-0000-0000-0000-000000000000';
+
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
@@ -38,6 +57,10 @@ export class AuthService {
     private usersService: UsersService,
     private jwtService: JwtService,
     private prisma: PrismaService,
+    private captcha: CaptchaService,
+    private trustedDevices: TrustedDeviceService,
+    private emailOtp: EmailOtpService,
+    private mail: MailService,
   ) {}
 
   /**
@@ -129,6 +152,138 @@ export class AuthService {
     );
 
     return this.buildAuthResponse(user, token);
+  }
+
+  /**
+   * Onboarding-flow orchestrator. Decides whether a returning device with
+   * a still-valid trusted-device cookie can go straight to the password
+   * screen, or whether the user has to prove email control via an OTP.
+   *
+   * The constant-time / generic-fallback design is the actual
+   * anti-enumeration defence; this method's response shape and timing
+   * MUST be identical whether the email exists or not. See
+   * ONBOARDING_REVAMP_PROGRESS.md (Decisions Taken §2 + §9).
+   *
+   * Routing:
+   *   1. Verify Turnstile token (dev: TURNSTILE_SECRET unset → always ok).
+   *   2. Look up the user (always — same DB hit in both branches).
+   *   3. If captcha ok AND a trusted-device cookie was supplied AND the
+   *      matched user has a local password AND the cookie validates
+   *      against that user → return `{ path: 'password' }`.
+   *   4. Otherwise → return `{ path: 'otp' }`. If captcha ok AND the
+   *      user exists, fire-and-forget an OTP send so a real user actually
+   *      receives the code; unknown / bot branches return without
+   *      enqueuing anything. The `void` detaches the send promise from
+   *      the response cycle — render + dispatch happen after the
+   *      response is flushed, so the wall-clock cost of the send doesn't
+   *      leak email-existence.
+   */
+  async emailStatus(input: {
+    email: string;
+    captchaToken: string | null | undefined;
+    cookie: string | null | undefined;
+    remoteIp: string | undefined;
+  }): Promise<EmailStatusResponseDto> {
+    const emailLowercase = input.email.trim().toLowerCase();
+
+    // 1. CAPTCHA. Run first so a bot flood doesn't get a free user
+    // lookup. The early-return on failure is safe for anti-enumeration:
+    // both branches return `{ path: 'otp' }` so an attacker who passes
+    // CAPTCHA never observes the cheap-vs-expensive divergence (their
+    // requests always take the expensive branch). An attacker who fails
+    // CAPTCHA sees a fast response either way — no email-existence
+    // signal in the difference because the lookup is skipped uniformly.
+    const captcha = await this.captcha.verify(
+      input.captchaToken ?? undefined,
+      input.remoteIp,
+    );
+    if (!captcha.ok) {
+      return { path: 'otp' };
+    }
+
+    // 2. User lookup. Always runs from here so the response wall-clock
+    // doesn't depend on whether the email exists.
+    const user = await this.prisma.user.findUnique({
+      where: { email: emailLowercase },
+      include: { settings: { select: { preferredLanguage: true } } },
+    });
+
+    // 3. Trusted-device gate. Critical: validate ALWAYS runs when a
+    // cookie is supplied, regardless of user existence. Without this
+    // unconditional execution the response would be measurably slower
+    // for known emails (validate has cost) than for unknown emails
+    // (validate skipped) — a side-channel reveal of email existence.
+    // The validate function does an indexed `findUnique` by the
+    // cookie's deviceId; that same DB work happens whether or not the
+    // submitted email maps to a real user. The success-write path
+    // (sha256 + lastUsedAt slide) ONLY runs on a true hit, and a true
+    // hit IS the explicit `path: 'password'` response — so the extra
+    // cost on the success branch reveals nothing beyond what the
+    // response already says.
+    //
+    // The sentinel UUID is passed when no user exists so validate's
+    // userId-match check fails uniformly. It's never persisted or
+    // exfiltrated — just keeps the timing branch out of the trace.
+    let trusted: TrustedDevice | null = null;
+    if (input.cookie) {
+      trusted = await this.trustedDevices.validate(
+        input.cookie,
+        user?.id ?? TRUSTED_DEVICE_NO_USER_SENTINEL,
+      );
+    }
+    if (trusted && user?.password) {
+      return { path: 'password' };
+    }
+
+    // 4. OTP path. Fire-and-forget if the user exists. Unknown emails
+    // get the same generic response without enqueuing a send. `void`
+    // detaches the send chain so OTP DB write + email dispatch happens
+    // after the response is flushed. `dispatchOtpSend` catches its own
+    // errors so the discarded promise never produces an unhandled
+    // rejection.
+    if (user) {
+      const locale = resolveLocale(user.settings?.preferredLanguage);
+      void this.dispatchOtpSend(emailLowercase, locale);
+    }
+
+    return { path: 'otp' };
+  }
+
+  /**
+   * Fire-and-forget OTP issuance. Wrapped in a separate method so the
+   * try/catch lives in one place and a future refactor can swap the
+   * dispatch transport without touching the orchestrator.
+   *
+   * EmailOtpService.start() returns `cooldown` / `locked` when no new
+   * code should be sent (within 30s of last send, or row is locked after
+   * 5 wrong attempts). In those cases we deliberately do nothing — the
+   * earlier code is still valid (cooldown) or the user is rate-limited
+   * (locked); either way no email goes out, mirroring the design's
+   * "we sent a 6-digit code to {email}" UI that doesn't promise a new
+   * send every time.
+   */
+  private async dispatchOtpSend(
+    emailLowercase: string,
+    locale: Locale,
+  ): Promise<void> {
+    try {
+      const result = await this.emailOtp.start(emailLowercase);
+      if (result.status !== 'sent') return;
+      // sendEmailOtp already has its own try/catch — this await doesn't
+      // re-introduce a rejection path. The TTL minutes value is sourced
+      // from EmailOtpService's exported constant so the user-visible
+      // "expires in N minutes" copy stays in sync with the actual TTL.
+      await this.mail.sendEmailOtp({
+        to: emailLowercase,
+        locale,
+        code: result.code,
+        ttlMinutes: OTP_TTL_MINUTES,
+      });
+    } catch (err) {
+      this.logger.error(
+        `dispatchOtpSend failed for ${emailLowercase}: ${(err as Error).message}`,
+      );
+    }
   }
 
   /**

@@ -195,6 +195,37 @@ describe('TrustedDeviceService', () => {
       expect(lastUsedMs).toBeGreaterThanOrEqual(before - 1000);
       expect(lastUsedMs).toBeLessThanOrEqual(after + 1000);
     });
+
+    it('returns the device (un-slid) when the slide-update throws — slide is best-effort', async () => {
+      // A transient DB error on the slide should NOT kill a legitimate
+      // session. The hash already verified, so we know the cookie is
+      // valid; failing the slide just means the TTL doesn't get
+      // extended this time around. The caller proceeds as if the cookie
+      // were valid — exactly what a returning trusted user expects.
+      const persisted = {
+        id: 'device-uuid',
+        userId: 'user-1',
+        tokenHash: sha256('raw-token'),
+        revokedAt: null,
+        expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+        lastUsedAt: new Date(),
+        createdAt: new Date(),
+        userAgent: null,
+      };
+      mockPrisma.trustedDevice.findUnique.mockResolvedValue(persisted);
+      mockPrisma.trustedDevice.update.mockRejectedValue(
+        new Error('connection reset'),
+      );
+
+      const validated = await service.validate(
+        `device-uuid.raw-token`,
+        'user-1',
+      );
+
+      // Caller still gets a non-null device — the fast-path proceeds.
+      expect(validated).not.toBeNull();
+      expect(validated?.id).toBe('device-uuid');
+    });
   });
 
   describe('mint → validate round-trip', () => {

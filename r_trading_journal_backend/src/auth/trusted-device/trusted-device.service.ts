@@ -3,6 +3,13 @@ import { randomBytes, createHash, timingSafeEqual } from 'crypto';
 import type { TrustedDevice } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 
+/**
+ * Cookie name. Exported so the auth controller (mint on login, read on
+ * email-status, clear on revoke) can reuse it without each call site
+ * duplicating the string.
+ */
+export const TRUSTED_DEVICE_COOKIE = 'r_tj_td';
+
 // 32 bytes of CSPRNG entropy is well past the brute-force horizon; SHA-256 of
 // it gives a 64-char hex hash. We pair it with the `TrustedDevice.id` (UUID)
 // in the cookie so validation can do an indexed lookup before any hashing.
@@ -40,9 +47,17 @@ export class TrustedDeviceService {
   /**
    * Issue a new trusted-device row for `userId` and return the cookie value
    * the controller should set on the response. Callers must hand the
-   * returned string to `reply.setCookie('r_tj_td', value, ...)` themselves
-   * — keeping the cookie wire format in the controller keeps this service
-   * framework-agnostic and easy to unit-test.
+   * returned string to `reply.setCookie(TRUSTED_DEVICE_COOKIE, value, …)`
+   * themselves — keeping the cookie wire format in the controller keeps
+   * this service framework-agnostic and easy to unit-test.
+   *
+   * **Signing contract** (load-bearing — read before wiring Phase 9/10):
+   * the cookie MUST be set with `signed: false` (the default). The raw
+   * token is 32 bytes of CSPRNG SHA-256-hashed in DB, so signing adds no
+   * security AND would prepend a signature with its own `.` separator
+   * that breaks `validate()`'s `<deviceId>.<rawToken>` parser. The
+   * controller reading side uses `req.cookies[TRUSTED_DEVICE_COOKIE]`
+   * directly — NOT `req.unsignCookie(...)`.
    */
   async mint(userId: string, userAgent?: string | null): Promise<string> {
     const rawToken = randomBytes(TOKEN_BYTES).toString('base64url');
@@ -103,12 +118,28 @@ export class TrustedDeviceService {
     if (device.userId !== userId) return null;
     if (!this.tokensMatch(rawToken, device.tokenHash)) return null;
 
+    // Cookie is valid — slide the TTL. The slide is a maintenance
+    // operation, not a security gate, so we tolerate transient DB
+    // failures here: log and return the row as-is (without the slide
+    // applied) rather than killing the user's request with a 500. The
+    // user's session continues; the next successful validation re-
+    // attempts the slide. Without this, a transient DB hiccup during
+    // the slide would force a legitimate trusted-device user back
+    // through email OTP — exactly the case the fast-path is meant to
+    // avoid.
     const now = new Date();
     const newExpiresAt = new Date(now.getTime() + DEVICE_TTL_MS);
-    return this.prisma.trustedDevice.update({
-      where: { id: device.id },
-      data: { lastUsedAt: now, expiresAt: newExpiresAt },
-    });
+    try {
+      return await this.prisma.trustedDevice.update({
+        where: { id: device.id },
+        data: { lastUsedAt: now, expiresAt: newExpiresAt },
+      });
+    } catch (err) {
+      this.logger.warn(
+        `TrustedDevice slide-update failed for device=${device.id}: ${(err as Error).message} — returning row without slide applied`,
+      );
+      return device;
+    }
   }
 
   /**

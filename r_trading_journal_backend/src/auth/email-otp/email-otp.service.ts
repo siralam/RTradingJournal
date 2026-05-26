@@ -8,8 +8,11 @@ import { PrismaService } from '../../prisma/prisma.service';
  * 10-minute code TTL — matches the design's OTP screen which surfaces "code
  * expires in 10 minutes" copy to the user. Long enough to switch apps and
  * paste from email, short enough that a leaked code is rapidly worthless.
+ * Exported because the orchestrator (AuthService.emailStatus) passes the
+ * minutes value to the mail template; keeps the two layers in sync.
  */
-const OTP_TTL_MS = 10 * 60 * 1000;
+export const OTP_TTL_MINUTES = 10;
+const OTP_TTL_MS = OTP_TTL_MINUTES * 60 * 1000;
 
 /**
  * Anti-spam cooldown between OTP sends to the same email. Surfaced by both
