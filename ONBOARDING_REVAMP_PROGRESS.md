@@ -54,7 +54,7 @@ Each phase = one PR cycle, one commit per submodule + parent pointer bump, then 
 | 1 | `@fastify/cookie` registration + `TrustedDevice` Prisma model + `TrustedDeviceService` (mint / validate-and-rotate / revoke). No endpoints yet — pure infra. | DONE (awaiting review) |
 | 2 | `CaptchaService` for Cloudflare Turnstile. Module, env vars, dev-mode no-op. Unit tests with fetch mock. | DONE (awaiting review) |
 | 3 | `EmailVerificationCode` Prisma model + `EmailOtpService` (generate, bcrypt-hash, 10-min TTL, attempts tracking, 30s send cooldown, 5-fail soft lock). | DONE (awaiting review) |
-| 4 | `email-otp.template.ts` mail template — `en` + `zh-TW`. Wire into `MailService` (mirror `sendPasswordResetEmail`). | TODO |
+| 4 | `email-otp.template.ts` mail template — `en` + `zh-TW`. Added `MailService.sendEmailOtp` + `sendPasswordResetEmail` domain helpers (Pattern B — `MailService` now owns the render-and-dispatch chain so callers don't import `templates/*` directly; chosen over inline render to give future transversal features one chokepoint). Migrated `PasswordResetService` for symmetry. | DONE (awaiting review) |
 | 5 | `POST /auth/email-status` — orchestrator: CAPTCHA → cookie validate → user lookup (both branches) → async OTP enqueue (user-exists only) → response. | TODO |
 | 6 | `POST /auth/email-otp/verify` — branches on existence: `signupToken` vs `loginToken`. Uses HS256 short-lived tokens signed with `JWT_SECRET` (audience `signup` / `login-step-up`). | TODO |
 | 7 | `POST /auth/email-otp/resend` — CAPTCHA + cooldown check. | TODO |
