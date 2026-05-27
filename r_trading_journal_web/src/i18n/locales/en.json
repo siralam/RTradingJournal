@@ -91,6 +91,8 @@
     "googleSignInNotConfigured": "Google sign-in is not configured in this build (VITE_GOOGLE_CLIENT_ID is missing).",
     "googleAlreadyLinkedDifferent": "{{accountEmail}} is already linked to another Google account ({{linkedGoogleEmail}}). Sign in with that Google account, use your email and password, or open Settings → Connections to change the link.",
     "googleAlreadyLinkedDifferentNoEmail": "{{accountEmail}} is already linked to another Google account. Sign in with that Google account, use your email and password, or open Settings → Connections to change the link.",
+    "googleAlreadyLinkedOtherUser": "This Google account is already linked to a different user. Sign in with that user's email and password, or unlink it from there first.",
+    "googleAlreadyLinkedThisUser": "A Google account is already linked to this account. Unlink it first to switch.",
     "onboarding": {
       "passwordStrength": "Password strength",
       "passwordStrengthLabel": {

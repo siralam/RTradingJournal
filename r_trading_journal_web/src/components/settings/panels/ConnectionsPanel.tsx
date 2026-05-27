@@ -115,10 +115,23 @@ function GoogleConnectionRow({
         void dialog.success(t('settings.googleConnectedSuccess'));
       },
       onError: (err) => {
-        const message =
-          err instanceof ApiError && err.message
-            ? err.message
-            : t('settings.googleConnectFailed');
+        // Route by structured `code` first so we get localized copy.
+        // Falls back to the backend's English `message` (still 1000×
+        // better than a generic "failed" toast for unrecognised codes).
+        let message = t('settings.googleConnectFailed');
+        if (err instanceof ApiError) {
+          const details =
+            err.details && typeof err.details === 'object'
+              ? (err.details as { code?: string })
+              : {};
+          if (details.code === 'GOOGLE_ALREADY_LINKED_OTHER_USER') {
+            message = t('auth.googleAlreadyLinkedOtherUser');
+          } else if (details.code === 'GOOGLE_ALREADY_LINKED_THIS_USER') {
+            message = t('auth.googleAlreadyLinkedThisUser');
+          } else if (err.message) {
+            message = err.message;
+          }
+        }
         void dialog.error(message);
       },
     });
