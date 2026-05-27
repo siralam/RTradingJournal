@@ -42,4 +42,11 @@ export class UserSettingsResponseDto {
     example: 'alice',
   })
   displayName: string;
+
+  @ApiProperty({
+    description:
+      "User's IANA timezone (canonical form, e.g. 'Asia/Hong_Kong'). Defaults to 'UTC' for users who have not set one.",
+    example: 'Asia/Hong_Kong',
+  })
+  timezone: string;
 }

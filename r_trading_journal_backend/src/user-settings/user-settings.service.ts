@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { PortfolioService } from '../portfolio/portfolio.service';
 import { DEFAULT_PORTFOLIO_NAME } from '../portfolio/constants';
+import { normalizeIanaTimezone } from '../common/utils/timezone';
 import { UpdateUserSettingsDto, UserSettingsResponseDto } from './dto';
 
 /**
@@ -48,6 +49,7 @@ export class UserSettingsService {
       subscriptionTier: settings.subscriptionTier,
       preferredLanguage: settings.preferredLanguage,
       displayName: resolveDisplayName(settings.displayName, email),
+      timezone: settings.timezone,
     };
   }
 
@@ -68,7 +70,7 @@ export class UserSettingsService {
         throw new NotFoundException(`Settings not found for user ${userId}`);
       }
 
-      // UserSettings updates (FX flag, language, display name)
+      // UserSettings updates (FX flag, language, display name, timezone)
       const settingsUpdate: Prisma.UserSettingsUpdateInput = {};
       if (dto.includeFXInPerformance !== undefined) {
         settingsUpdate.includeFXInPerformance = dto.includeFXInPerformance;
@@ -78,6 +80,17 @@ export class UserSettingsService {
       }
       if (dto.displayName !== undefined) {
         settingsUpdate.displayName = dto.displayName;
+      }
+      if (dto.timezone !== undefined) {
+        // DTO has already validated (via @IsIanaTimezone) that this is
+        // a known IANA name; canonicalise here so storage is normalised
+        // (e.g. 'utc' → 'UTC', 'US/Eastern' → 'America/New_York').
+        // Validator + normaliser share the same Intl backend, so a value
+        // that passes validation must also normalise — but we fall back
+        // defensively to the raw input rather than crashing if it ever
+        // doesn't.
+        settingsUpdate.timezone =
+          normalizeIanaTimezone(dto.timezone) ?? dto.timezone;
       }
       const updatedSettings = Object.keys(settingsUpdate).length
         ? await tx.userSettings.update({
@@ -105,6 +118,7 @@ export class UserSettingsService {
         subscriptionTier: updatedSettings.subscriptionTier,
         preferredLanguage: updatedSettings.preferredLanguage,
         displayName: resolveDisplayName(updatedSettings.displayName, email),
+        timezone: updatedSettings.timezone,
       };
     });
   }

@@ -1,0 +1,48 @@
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
+import { UpdateUserSettingsDto } from './update-user-settings.dto';
+
+/**
+ * Targeted DTO-validation tests covering the timezone wiring through the
+ * full plainToInstance + class-validator pipeline (i.e. the same path
+ * NestJS's global ValidationPipe takes for incoming PUT bodies). Catches
+ * a regression in the decorator chain that the isolated validator spec
+ * would miss (e.g. someone drops `@IsIanaTimezone()` from the DTO).
+ *
+ * Behaviour-rich coverage of the IANA utility lives in
+ * `src/common/utils/timezone.spec.ts` and
+ * `src/common/validators/is-iana-timezone.validator.spec.ts`.
+ */
+describe('UpdateUserSettingsDto — timezone field', () => {
+  async function errors(payload: Record<string, unknown>) {
+    const instance = plainToInstance(UpdateUserSettingsDto, payload);
+    return validate(instance);
+  }
+
+  it('accepts a valid IANA timezone', async () => {
+    expect(await errors({ timezone: 'Asia/Hong_Kong' })).toEqual([]);
+    expect(await errors({ timezone: 'UTC' })).toEqual([]);
+  });
+
+  it('accepts an alias (canonicalisation happens at the service layer)', async () => {
+    expect(await errors({ timezone: 'US/Eastern' })).toEqual([]);
+    expect(await errors({ timezone: 'utc' })).toEqual([]);
+  });
+
+  it('rejects an unknown timezone with the IANA error', async () => {
+    const errs = await errors({ timezone: 'Foo/Bar' });
+    expect(errs).toHaveLength(1);
+    expect(errs[0].property).toBe('timezone');
+    expect(Object.keys(errs[0].constraints ?? {})).toContain('isIanaTimezone');
+  });
+
+  it('rejects an empty string', async () => {
+    const errs = await errors({ timezone: '' });
+    expect(errs).toHaveLength(1);
+    expect(errs[0].property).toBe('timezone');
+  });
+
+  it('treats missing timezone as optional (no error)', async () => {
+    expect(await errors({})).toEqual([]);
+  });
+});

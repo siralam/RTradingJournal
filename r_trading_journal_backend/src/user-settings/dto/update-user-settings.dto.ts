@@ -9,6 +9,7 @@ import {
 } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { IsDecimalString } from '../../common/validators/is-decimal-string.validator';
+import { IsIanaTimezone } from '../../common/validators/is-iana-timezone.validator';
 import { ApiProperty } from '@nestjs/swagger';
 import { DISPLAY_NAME_ALLOWED_RE, DISPLAY_NAME_MAX_LENGTH } from '../constants';
 
@@ -54,6 +55,16 @@ export class UpdateUserSettingsDto {
   @IsOptional()
   @IsIn(['en', 'zh-TW'])
   preferredLanguage?: string | null;
+
+  @ApiProperty({
+    description:
+      "User's IANA timezone (e.g. 'Asia/Hong_Kong'). Canonicalised on write: case-insensitive input and aliases (e.g. 'utc', 'US/Eastern') are accepted and stored in their canonical form. Affects recurring-schedule fire times, frontend display, and the year-label returned by /portfolio/nav. Does NOT affect historical NAV math.",
+    example: 'Asia/Hong_Kong',
+    required: false,
+  })
+  @IsOptional()
+  @IsIanaTimezone()
+  timezone?: string;
 
   @ApiProperty({
     description:

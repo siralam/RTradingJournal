@@ -214,6 +214,12 @@ model UserSettings {
   subscriptionTier       String  @default("FREE")
   preferredLanguage      String?
   displayName            String? @db.VarChar(50)
+  // IANA timezone name (e.g. "Asia/Hong_Kong"). Canonicalised on write
+  // via Intl.DateTimeFormat. Affects recurring-schedule fire times,
+  // frontend display/input, and the year-label returned by /portfolio/nav.
+  // Does NOT affect historical NAV math (which is universally UTC — see
+  // DECISIONS.md for the daily cutoff invariant once that ADR lands).
+  timezone               String  @default("UTC")
 
   user User @relation(fields: [userId], references: [id])
 }
