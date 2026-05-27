@@ -778,5 +778,10 @@
   },
   "marketData": {
     "delayedPrices": "價格延遲約 15 分鐘"
+  },
+  "timezoneCombobox": {
+    "placeholder": "選擇時區…",
+    "searchPlaceholder": "搜尋時區…",
+    "empty": "找不到時區。"
   }
 }

@@ -325,22 +325,19 @@ describe('onboardingReducer — tick', () => {
   });
 
   it('setPwError with attemptsLeft:null explicitly clears stale count', () => {
-    const after = onboardingReducer(
-      seed({ pwAttemptsLeft: 3 }),
-      {
-        type: 'setPwError',
-        msg: '',
-        attemptsLeft: null,
-      },
-    );
+    const after = onboardingReducer(seed({ pwAttemptsLeft: 3 }), {
+      type: 'setPwError',
+      msg: '',
+      attemptsLeft: null,
+    });
     expect(after.pwAttemptsLeft).toBeNull();
   });
 
   it('setPwError with attemptsLeft omitted preserves the prior count', () => {
-    const after = onboardingReducer(
-      seed({ pwAttemptsLeft: 3 }),
-      { type: 'setPwError', msg: 'incorrect' },
-    );
+    const after = onboardingReducer(seed({ pwAttemptsLeft: 3 }), {
+      type: 'setPwError',
+      msg: 'incorrect',
+    });
     expect(after.pwAttemptsLeft).toBe(3);
   });
 

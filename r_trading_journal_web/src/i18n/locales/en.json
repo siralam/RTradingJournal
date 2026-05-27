@@ -778,5 +778,10 @@
   },
   "marketData": {
     "delayedPrices": "Prices delayed ~15 min"
+  },
+  "timezoneCombobox": {
+    "placeholder": "Select a time zone…",
+    "searchPlaceholder": "Search time zones…",
+    "empty": "No time zone found."
   }
 }

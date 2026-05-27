@@ -2,10 +2,7 @@ import { CheckCircle2 } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import type {
-  OnboardingDispatch,
-  OnboardingState,
-} from '../useOnboarding';
+import type { OnboardingDispatch, OnboardingState } from '../useOnboarding';
 
 interface SuccessScreenProps {
   state: OnboardingState;
