@@ -228,14 +228,31 @@ export async function mountInvisibleTurnstile(
   });
 
   const ts = window.turnstile;
+  // Tracks whether the widget has produced a token at least once.
+  // Turnstile tokens are single-use — calling execute() a second time
+  // on the same widget returns the cached (already-spent) token and
+  // logs a warning. Resetting between executes mints a fresh token.
+  let hasExecuted = false;
   return {
     execute: () => {
       if (inflight) return inflight.promise;
+      // Reset before any subsequent execute so we get a fresh token.
+      // First call doesn't need a reset (no prior token to invalidate
+      // and Turnstile may log a benign "nothing to reset" otherwise).
+      if (hasExecuted) {
+        ts.reset(widgetId);
+      }
       let settle!: (token: string | null) => void;
       const promise = new Promise<string | null>((resolve) => {
         settle = resolve;
       });
-      inflight = { promise, settle };
+      inflight = {
+        promise,
+        settle: (token) => {
+          hasExecuted = true;
+          settle(token);
+        },
+      };
       ts.execute(widgetId);
       return promise;
     },
