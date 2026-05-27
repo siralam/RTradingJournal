@@ -23,6 +23,7 @@ import { LanguagePanel } from './components/settings/panels/LanguagePanel';
 import { ProfilePanel } from './components/settings/panels/ProfilePanel';
 import { PasswordPanel } from './components/settings/panels/PasswordPanel';
 import { ConnectionsPanel } from './components/settings/panels/ConnectionsPanel';
+import { TimezonePanel } from './components/settings/panels/TimezonePanel';
 import { DeveloperToolsPage } from './components/DeveloperToolsPage';
 import { DialogProvider } from './components/DialogProvider';
 import { ImportDataDialog } from './components/ImportDataDialog';
@@ -373,6 +374,7 @@ const router = createBrowserRouter([
           { path: 'r-unit', element: <RUnitPanel /> },
           { path: 'performance', element: <PerformancePanel /> },
           { path: 'language', element: <LanguagePanel /> },
+          { path: 'timezone', element: <TimezonePanel /> },
         ],
       },
       ...(IS_DEV

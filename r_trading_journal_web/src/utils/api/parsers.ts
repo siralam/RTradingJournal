@@ -123,6 +123,11 @@ export const parsePortfolioMetrics = (
   marketExposure: parseDecimalOrZero(w.marketExposure),
   exposurePercent: parseDecimalOrZero(w.exposurePercent),
   cashBalance: parseDecimalOrZero(w.cashBalance),
+  // `currentYear` is a plain number from the server, not a Decimal string.
+  currentYear:
+    typeof w.currentYear === 'number'
+      ? w.currentYear
+      : new Date().getUTCFullYear(),
 });
 
 // ---------- Serializers (domain → wire) ----------
@@ -220,9 +225,12 @@ export const serializeUserSettingsInput = (
   // `displayName: null` resets the user's custom name back to the email-prefix
   // fallback; the response type stays `string` because GET always returns a
   // resolved value.
+  // `shiftRecurringSchedules` is a write-only flag — not part of UserSettings
+  // but accepted by PATCH /user/settings alongside a timezone change.
   s: Partial<Omit<UserSettings, 'rPercentage' | 'displayName'>> & {
     rPercentage?: DecimalInput;
     displayName?: string | null;
+    shiftRecurringSchedules?: boolean;
   },
 ): Record<string, unknown> => {
   const body: Record<string, unknown> = { ...s };

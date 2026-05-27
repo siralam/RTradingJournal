@@ -40,10 +40,7 @@ function formatLiveOffset(zoneName: string): string {
   }
 }
 
-function buildLabel(
-  zone: TimeZone,
-  localisedCountry: string,
-): string {
+function buildLabel(zone: TimeZone, localisedCountry: string): string {
   const city = zone.mainCities[0] ?? '';
   const offset = formatLiveOffset(zone.name);
   // Suppress the city segment when it duplicates the country label (e.g.
@@ -80,6 +77,8 @@ export interface TimezoneComboboxProps {
   value: string | null;
   onChange: (tz: string) => void;
   disabled?: boolean;
+  /** HTML id forwarded to the trigger button so a <label htmlFor> can target it. */
+  id?: string;
 }
 
 /**
@@ -97,6 +96,7 @@ export function TimezoneCombobox({
   value,
   onChange,
   disabled,
+  id,
 }: TimezoneComboboxProps) {
   const { t, i18n } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -116,8 +116,7 @@ export function TimezoneCombobox({
     const list: EnrichedZone[] = ALL_ZONES.map((z) => {
       let localisedCountry = z.countryName;
       try {
-        localisedCountry =
-          displayNames?.of(z.countryCode) ?? z.countryName;
+        localisedCountry = displayNames?.of(z.countryCode) ?? z.countryName;
       } catch {
         // countryCode that Intl doesn't recognise — keep English fallback.
       }
@@ -128,7 +127,9 @@ export function TimezoneCombobox({
       };
     });
 
-    const map = new Map<string, EnrichedZone>(list.map((e) => [e.zone.name, e]));
+    const map = new Map<string, EnrichedZone>(
+      list.map((e) => [e.zone.name, e]),
+    );
     return { enriched: list, zoneByName: map };
   }, [locale]);
 
@@ -178,6 +179,7 @@ export function TimezoneCombobox({
         <Button
           variant="ghost"
           role="combobox"
+          id={id}
           aria-expanded={open}
           disabled={disabled}
           className="w-full justify-between font-normal bg-surface"

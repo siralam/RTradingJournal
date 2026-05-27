@@ -8,7 +8,13 @@ import { TimezoneCombobox } from './timezone-combobox';
 // Helpers
 // ---------------------------------------------------------------------------
 
-function Wrapper({ value, onChange }: { value: string | null; onChange?: (tz: string) => void }) {
+function Wrapper({
+  value,
+  onChange,
+}: {
+  value: string | null;
+  onChange?: (tz: string) => void;
+}) {
   return (
     <I18nextProvider i18n={i18n}>
       <TimezoneCombobox value={value} onChange={onChange ?? vi.fn()} />

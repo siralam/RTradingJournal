@@ -656,7 +656,13 @@
     "mockPositionsConfirmTitle": "產生模擬持倉",
     "mockPositionsConfirmMessage": "這將在您的資料庫中建立 20 筆模擬持倉（每筆含 1-5 筆交易），用於測試。繼續？",
     "mockPositionsSuccess": "成功產生 20 筆模擬持倉！",
-    "mockPositionsFailed": "產生模擬持倉失敗，請再試一次。"
+    "mockPositionsFailed": "產生模擬持倉失敗，請再試一次。",
+    "navTimezone": "時區",
+    "timezonePanelSub": "應用程式中所有時間戳記的顯示方式。",
+    "timezoneFieldLabel": "您的時區",
+    "timezoneFieldHint": "現有交易記錄保留其原始記錄時刻，不受此設定影響。只有未來的新記錄會採用新時區。",
+    "timezoneMigrateTitle": "同步更新定期現金流和外匯交易的時區",
+    "timezoneMigrateDesc": "將所有定期現金流和待執行外匯交易重新錨定，使其在 {{newCity}} 的當地時間繼續執行。否則將維持原 {{savedCity}} 時間執行。"
   },
   "developerTools": {
     "title": "開發者工具",

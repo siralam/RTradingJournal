@@ -656,7 +656,13 @@
     "mockPositionsConfirmTitle": "Generate mock positions",
     "mockPositionsConfirmMessage": "This will create 20 mock positions (each with 1-5 transactions) in your database. This is for testing. Continue?",
     "mockPositionsSuccess": "Successfully generated 20 mock positions!",
-    "mockPositionsFailed": "Failed to generate mock positions. Please try again."
+    "mockPositionsFailed": "Failed to generate mock positions. Please try again.",
+    "navTimezone": "Time zone",
+    "timezonePanelSub": "How time stamps are displayed on the application.",
+    "timezoneFieldLabel": "Your time zone",
+    "timezoneFieldHint": "Existing transactions stay at the instant they were recorded in. Only future entries are affected by this setting.",
+    "timezoneMigrateTitle": "Update recurring cashflows and FX transactions to the new time zone",
+    "timezoneMigrateDesc": "Re-anchors every scheduled cashflow and pending FX transaction so they continue to fire at the same wall-clock time in {{newCity}}. Otherwise they keep firing at their original {{savedCity}} time."
   },
   "developerTools": {
     "title": "Developer tools",

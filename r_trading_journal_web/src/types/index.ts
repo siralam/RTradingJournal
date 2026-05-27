@@ -96,6 +96,8 @@ export interface UserSettings {
   includeFXInPerformance?: boolean;
   subscriptionTier?: 'FREE' | 'PREMIUM';
   preferredLanguage?: string | null;
+  /** IANA timezone name (e.g. "Asia/Hong_Kong"). Defaults to "UTC" on the backend. */
+  timezone?: string | null;
   /**
    * Resolved display name shown across the UI. Backend falls back to the
    * portion of the email before "@" when the user has not set one; we cannot
@@ -226,4 +228,10 @@ export interface PortfolioMetrics {
   marketExposure: Decimal;
   exposurePercent: Decimal;
   cashBalance: Decimal;
+  /**
+   * The calendar year the server's YTD math is accumulating into.
+   * Derived from UTC time on the backend — use this for the "YTD <year>" label
+   * so the client always matches the server's year boundary.
+   */
+  currentYear: number;
 }

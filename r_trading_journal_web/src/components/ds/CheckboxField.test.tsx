@@ -39,9 +39,9 @@ describe('CheckboxField', () => {
       />,
     );
     const label = screen.getByText('Link test');
-    expect(label.getAttribute('for') ?? label.closest('label')?.getAttribute('for')).toBe(
-      'link-test',
-    );
+    expect(
+      label.getAttribute('for') ?? label.closest('label')?.getAttribute('for'),
+    ).toBe('link-test');
   });
 
   it('calls onCheckedChange when clicked', () => {

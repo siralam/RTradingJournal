@@ -6,6 +6,7 @@ import {
   Flag,
   TrendingUp,
   Globe,
+  Clock,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -16,7 +17,8 @@ export type SettingsSectionId =
   | 'currency'
   | 'r-unit'
   | 'performance'
-  | 'language';
+  | 'language'
+  | 'timezone';
 
 export interface SettingsSection {
   id: SettingsSectionId;
@@ -88,6 +90,12 @@ export const SETTINGS_SECTIONS: SettingsSectionGroup[] = [
         labelKey: 'settings.navLanguage',
         icon: Globe,
         path: 'language',
+      },
+      {
+        id: 'timezone',
+        labelKey: 'settings.navTimezone',
+        icon: Clock,
+        path: 'timezone',
       },
     ],
   },
