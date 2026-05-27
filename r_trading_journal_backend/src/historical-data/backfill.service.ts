@@ -1,5 +1,5 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
-import { Interval } from '@nestjs/schedule';
+import { Cron, Interval } from '@nestjs/schedule';
 import {
   BackfillAssetClass,
   BackfillState,
@@ -58,6 +58,35 @@ export class BackfillService implements OnModuleInit {
 
   @Interval(TICK_INTERVAL_MS)
   async handleInterval() {
+    await this.tick();
+  }
+
+  /**
+   * Daily wake-up shortly after UTC midnight. By UTC 00:00 the prior day's
+   * NY close (UTC 21:00 in winter / 20:00 in summer), HKX close (UTC 08:00),
+   * LSE close (UTC 16:30), ECB FX rates (UTC 15:00 publish), and the
+   * crypto-daily candle (UTC 00:00, ≤60s aggregation lag for CryptoCompare;
+   * instant for Binance) are all available upstream — so this tick is
+   * guaranteed to land yesterday's daily-aligned closes in `price_history` /
+   * `crypto_price_history` / `fx_rate_history` within ~minutes of midnight.
+   *
+   * Without this dedicated wake-up the 6h `@Interval` runs phase-shifted
+   * from container boot, leaving an unbounded window where the equity
+   * curve's most-recent bucket can fall back to the prior trading day's
+   * data even though the upstream close has already happened (see
+   * DECISIONS.md ADR-20 — the daily UTC cutoff is the boundary the equity
+   * curve depends on; this cron makes the data side of that contract
+   * deterministic). The 2-minute offset is the documented buffer for
+   * CryptoCompare's aggregation lag.
+   *
+   * The `isProcessing` guard inside `tick()` makes this idempotent against
+   * an overlapping `@Interval` run.
+   */
+  @Cron('2 0 * * *', { timeZone: 'UTC' })
+  async handleDailyMidnightCron() {
+    this.logger.log(
+      "Daily midnight backfill cron firing — settling yesterday's closes",
+    );
     await this.tick();
   }
 
