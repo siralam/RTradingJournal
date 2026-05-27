@@ -186,7 +186,7 @@ export function Dashboard({
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
             <CardTitle className="text-xs md:text-sm text-gray-600">
-              {t('dashboard.ytdPnl')}
+              {t('dashboard.ytdPnl', { year: metrics.currentYear })}
             </CardTitle>
             {metrics.ytdPnl.gte(0) ? (
               <TrendingUp className="w-3 h-3 md:w-4 md:h-4 text-green-600" />

@@ -237,7 +237,7 @@
     "description": "Comprehensive view of your investment performance",
     "nav": "NAV",
     "totalValue": "Total value",
-    "ytdPnl": "YTD P&L",
+    "ytdPnl": "YTD {{year}} P&L",
     "ytdReturn": "YTD return",
     "pnlSinceInception": "P&L since inception",
     "returnOnCapital": "Return on capital",

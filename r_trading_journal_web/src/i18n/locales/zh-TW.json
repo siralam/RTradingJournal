@@ -237,7 +237,7 @@
     "description": "全面檢視您的投資績效",
     "nav": "淨值",
     "totalValue": "總價值",
-    "ytdPnl": "本年度損益",
+    "ytdPnl": "{{year}} 年度損益",
     "ytdReturn": "本年度報酬率",
     "pnlSinceInception": "成立以來損益",
     "returnOnCapital": "資本報酬率",
