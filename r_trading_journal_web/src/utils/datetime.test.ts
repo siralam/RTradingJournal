@@ -70,4 +70,33 @@ describe('defaultEntryTime', () => {
     expect(d.getUTCHours()).toBe(9);
     expect(d.getUTCMinutes()).toBe(0);
   });
+
+  it('handles a negative-offset zone (America/New_York, UTC-5 standard / UTC-4 DST)', () => {
+    const d = defaultEntryTime('America/New_York');
+    // Verify the result represents 09:00 in New York by formatting it back.
+    const h = new Intl.DateTimeFormat('en', {
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: false,
+      timeZone: 'America/New_York',
+    }).format(d);
+    // formatToParts doesn't give a reliable single string, so check via Intl.
+    expect(h).toMatch(/^09:00$/);
+  });
+
+  it('handles a half-hour offset zone (Asia/Kolkata, UTC+5:30)', () => {
+    const d = defaultEntryTime('Asia/Kolkata');
+    // 09:00 IST = 03:30 UTC
+    expect(d.getUTCHours()).toBe(3);
+    expect(d.getUTCMinutes()).toBe(30);
+  });
+
+  it('handles a large positive offset that causes UTC rollback to the previous day (Pacific/Kiritimati, UTC+14)', () => {
+    const d = defaultEntryTime('Pacific/Kiritimati');
+    // 09:00 LINT (UTC+14) = 09:00 - 14h = -5h UTC = 19:00 previous UTC day.
+    // Date.UTC must roll back the day — result is valid (no NaN, no hour > 23).
+    expect(d.getUTCHours()).toBe(19);
+    expect(d.getUTCMinutes()).toBe(0);
+    expect(isNaN(d.getTime())).toBe(false);
+  });
 });

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
-import { getTimeZones } from '@vvo/tzdb';
+import { getTimeZones, type TimeZone } from '@vvo/tzdb';
 import { useUserSettings, useUpdateUserSettings } from '../../../hooks';
 import { queryKeys } from '../../../hooks/queryKeys';
 import { useDialog } from '../../DialogProvider';
@@ -11,10 +11,13 @@ import { PanelCard, PanelLayout } from '../PanelLayout';
 import { Field, FieldDivider } from '../Field';
 import { SettingsShimmer } from '../../LoadingShimmers';
 
+// Pre-loaded once at module level — identical pattern to timezone-combobox.tsx.
+const ALL_ZONES: TimeZone[] = getTimeZones();
+
 // Resolves an IANA zone name to a human-readable city label (English).
 // Used in the checkbox description to name the old and new zones.
 function cityLabel(ianaName: string): string {
-  const zone = getTimeZones().find((z) => z.name === ianaName);
+  const zone = ALL_ZONES.find((z) => z.name === ianaName);
   return zone?.mainCities[0] ?? ianaName;
 }
 
@@ -115,7 +118,12 @@ function TimezonePanelInner({
           <TimezoneCombobox
             id="settings-timezone"
             value={tz}
-            onChange={setTz}
+            onChange={(newTz) => {
+              setTz(newTz);
+              // Reset the shift option whenever a new TZ is selected so a
+              // previously checked state never carries over to a new selection.
+              setShiftSchedules(false);
+            }}
             disabled={updateSettings.isPending}
           />
         </Field>

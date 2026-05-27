@@ -28,7 +28,8 @@ function getOffsetMinutes(timeZone: string, at: Date): number {
     timeZoneName: 'shortOffset',
   }).formatToParts(at);
   const raw = parts.find((p) => p.type === 'timeZoneName')?.value ?? 'GMT';
-  const match = raw.match(/^GMT([+-])(\d+)(?::(\d+))?$/);
+  // U+2212 (−) is the Unicode minus sign emitted by some ICU builds.
+  const match = raw.match(/^GMT([+\-−])(\d+)(?::(\d+))?$/);
   if (!match) return 0; // plain "GMT" = UTC
   const sign = match[1] === '+' ? 1 : -1;
   const h = parseInt(match[2], 10);

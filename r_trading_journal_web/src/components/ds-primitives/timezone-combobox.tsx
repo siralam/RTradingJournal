@@ -30,7 +30,8 @@ function formatLiveOffset(zoneName: string): string {
       timeZone: zoneName,
     }).formatToParts(new Date());
     const raw = parts.find((p) => p.type === 'timeZoneName')?.value ?? 'GMT';
-    const match = raw.match(/^GMT([+-])(\d+)(?::(\d+))?$/);
+    // U+2212 (−) is the Unicode minus sign emitted by some ICU builds.
+    const match = raw.match(/^GMT([+\-−])(\d+)(?::(\d+))?$/);
     if (!match) return '+00:00'; // "GMT" → UTC
     const h = match[2].padStart(2, '0');
     const m = (match[3] ?? '00').padStart(2, '0');
