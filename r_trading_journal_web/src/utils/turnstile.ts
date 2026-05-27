@@ -167,6 +167,18 @@ export async function mountInvisibleTurnstile(
 ): Promise<TurnstileWidget> {
   const sitekey = getTurnstileSiteKey();
   if (!sitekey) {
+    if (import.meta.env.DEV) {
+      // Easy-to-miss footgun: if VITE_TURNSTILE_SITE_KEY isn't picked up
+      // by Vite, this no-op widget returns null tokens. The backend then
+      // rejects with "captcha-present=false" — without this warning the
+      // failure is silent on the frontend side. Common causes: forgot
+      // the VITE_ prefix in .env, didn't restart `npm run dev` after
+      // editing .env, or .env file is at the wrong path.
+      console.warn(
+        '[turnstile] VITE_TURNSTILE_SITE_KEY is empty/undefined — mounting a no-op widget. ' +
+          'Tokens will be null and any backend with TURNSTILE_SECRET set will reject all requests.',
+      );
+    }
     return {
       execute: () => Promise.resolve(null),
       reset: () => {},
