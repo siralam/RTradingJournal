@@ -228,19 +228,22 @@ export async function mountInvisibleTurnstile(
   });
 
   const ts = window.turnstile;
-  // Tracks whether the widget has produced a token at least once.
-  // Turnstile tokens are single-use — calling execute() a second time
-  // on the same widget returns the cached (already-spent) token and
-  // logs a warning. Resetting between executes mints a fresh token.
-  let hasExecuted = false;
+  // Tracks "a real token was produced by Turnstile and is now
+  // outstanding (single-use → spent on first submission)". Used to
+  // decide whether the next execute() needs a pre-reset. Crucially
+  // this is NOT just "settle was called" — error / expired / timeout
+  // / external-reset paths all settle with `null` without producing a
+  // token, and we don't want the next execute to do a redundant
+  // reset in those cases.
+  let hasOutstandingToken = false;
   return {
     execute: () => {
       if (inflight) return inflight.promise;
       // Reset before any subsequent execute so we get a fresh token.
-      // First call doesn't need a reset (no prior token to invalidate
-      // and Turnstile may log a benign "nothing to reset" otherwise).
-      if (hasExecuted) {
+      // First call doesn't need a reset (no prior token to invalidate).
+      if (hasOutstandingToken) {
         ts.reset(widgetId);
+        hasOutstandingToken = false;
       }
       let settle!: (token: string | null) => void;
       const promise = new Promise<string | null>((resolve) => {
@@ -249,7 +252,7 @@ export async function mountInvisibleTurnstile(
       inflight = {
         promise,
         settle: (token) => {
-          hasExecuted = true;
+          if (token !== null) hasOutstandingToken = true;
           settle(token);
         },
       };
@@ -261,6 +264,10 @@ export async function mountInvisibleTurnstile(
       // null so awaiters don't hang forever.
       settleInflight(null);
       ts.reset(widgetId);
+      // Widget is clean again — next execute() can skip the auto-reset
+      // and avoid the "reset twice in quick succession" edge case the
+      // Turnstile lib warns about on some builds.
+      hasOutstandingToken = false;
     },
     cleanup: () => {
       settleInflight(null);
