@@ -675,6 +675,7 @@ describe('AuthService.emailStatus', () => {
     mockCaptcha.verify.mockResolvedValue({ ok: true });
     mockPrisma.user.findUnique.mockResolvedValue(null);
     mockTrustedDevices.validate.mockResolvedValue(null);
+    mockEmailOtp.start.mockResolvedValue({ status: 'sent', code: '123456' });
 
     const result = await service.emailStatus({
       email: 'nobody@example.com',
@@ -693,8 +694,15 @@ describe('AuthService.emailStatus', () => {
       string,
     ][];
     expect(validateCalls[0][1]).toBe('00000000-0000-0000-0000-000000000000');
+    // OTP IS dispatched for unknown emails too (signup flow); anti-
+    // enumeration is preserved by identical response body + timing.
     await flushVoidChain();
-    expect(mockMail.sendEmailOtp).not.toHaveBeenCalled();
+    expect(mockMail.sendEmailOtp).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: 'nobody@example.com',
+        locale: 'en',
+      }),
+    );
   });
 
   it('returns path=otp + enqueues an OTP send for an existing user with no cookie', async () => {
@@ -729,9 +737,14 @@ describe('AuthService.emailStatus', () => {
     );
   });
 
-  it('returns path=otp for an unknown email and does NOT dispatch an OTP', async () => {
+  it('returns path=otp for an unknown email and DISPATCHES an OTP with default locale (signup flow)', async () => {
+    // Anti-enumeration argument doesn't justify withholding the OTP:
+    // the attacker doesn't own the probed inbox and can't observe the
+    // code, while a legitimate new user needs the OTP to complete
+    // signup. See `emailStatus` for the full rationale.
     mockCaptcha.verify.mockResolvedValue({ ok: true });
     mockPrisma.user.findUnique.mockResolvedValue(null);
+    mockEmailOtp.start.mockResolvedValue({ status: 'sent', code: '111111' });
 
     const result = await service.emailStatus({
       email: 'nobody@example.com',
@@ -742,7 +755,37 @@ describe('AuthService.emailStatus', () => {
 
     expect(result).toEqual({ path: 'otp' });
     await flushVoidChain();
-    expect(mockEmailOtp.start).not.toHaveBeenCalled();
+    expect(mockEmailOtp.start).toHaveBeenCalledWith('nobody@example.com');
+    expect(mockMail.sendEmailOtp).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: 'nobody@example.com',
+        // Defaults to 'en' when no User row exists (no settings to read).
+        locale: 'en',
+        code: '111111',
+      }),
+    );
+  });
+
+  it('swallows dispatch errors for unknown emails (constant-time parity)', async () => {
+    // Critical: any unhandled rejection on the unknown-email path would
+    // be a regression — the fire-and-forget swallow at
+    // `dispatchOtpSend` is what keeps response timing identical to the
+    // known-email path. A transient DB outage in `start()` for an
+    // attacker-supplied unknown email must NOT bubble.
+    mockCaptcha.verify.mockResolvedValue({ ok: true });
+    mockPrisma.user.findUnique.mockResolvedValue(null);
+    mockEmailOtp.start.mockRejectedValue(new Error('db is down'));
+
+    const result = await service.emailStatus({
+      email: 'nobody@example.com',
+      captchaToken: 'tk',
+      cookie: undefined,
+      remoteIp: '1.2.3.4',
+    });
+
+    expect(result).toEqual({ path: 'otp' });
+    await flushVoidChain();
+    expect(mockEmailOtp.start).toHaveBeenCalledTimes(1);
     expect(mockMail.sendEmailOtp).not.toHaveBeenCalled();
   });
 
@@ -1098,9 +1141,14 @@ describe('AuthService.resendEmailOtp', () => {
     );
   });
 
-  it('does NOT dispatch when the email is unknown — but still returns void (constant-time)', async () => {
+  it('dispatches with default locale when the email is unknown (in-flight signup resend)', async () => {
+    // Same rationale as emailStatus' unknown-email branch: anti-
+    // enumeration is preserved by identical response shape + timing;
+    // withholding the OTP would block signup-resend (the user is
+    // mid-signup, has no User row yet, and needs the new code).
     mockCaptcha.verify.mockResolvedValue({ ok: true });
     mockPrisma.user.findUnique.mockResolvedValue(null);
+    mockEmailOtp.start.mockResolvedValue({ status: 'sent', code: '222222' });
 
     await expect(
       service.resendEmailOtp({
@@ -1111,8 +1159,14 @@ describe('AuthService.resendEmailOtp', () => {
     ).resolves.toBeUndefined();
 
     await flushVoidChain();
-    expect(mockEmailOtp.start).not.toHaveBeenCalled();
-    expect(mockMail.sendEmailOtp).not.toHaveBeenCalled();
+    expect(mockEmailOtp.start).toHaveBeenCalledWith('nobody@example.com');
+    expect(mockMail.sendEmailOtp).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: 'nobody@example.com',
+        locale: 'en',
+        code: '222222',
+      }),
+    );
   });
 
   it('short-circuits on captcha failure — no DB lookup, no dispatch', async () => {

@@ -544,16 +544,29 @@ export class AuthService {
       return { path: 'password' };
     }
 
-    // 4. OTP path. Fire-and-forget if the user exists. Unknown emails
-    // get the same generic response without enqueuing a send. `void`
-    // detaches the send chain so OTP DB write + email dispatch happens
-    // after the response is flushed. `dispatchOtpSend` catches its own
-    // errors so the discarded promise never produces an unhandled
-    // rejection.
-    if (user) {
-      const locale = resolveLocale(user.settings?.preferredLanguage);
-      void this.dispatchOtpSend(emailLowercase, locale);
-    }
+    // 4. OTP path. Fire-and-forget for ANY email — known or unknown.
+    //
+    // Earlier design gated this on `if (user)` for anti-enumeration:
+    // attacker probing random emails can't tell if they're registered.
+    // BUT that gate is over-correction — it makes signup impossible
+    // (new users can never receive a code), and the actual anti-
+    // enumeration defences (identical response body, constant-time
+    // response, identical UI copy) hold regardless of whether we send.
+    // An attacker probing unknown emails STILL can't tell registration
+    // state because they don't own the probed inbox and never see the
+    // OTP. Same threat model as Google / Auth0 / Microsoft signup.
+    //
+    // Email-bombing risk on unknown addresses is mitigated by: CAPTCHA
+    // gate above, per-email 30s resend cooldown inside
+    // EmailOtpService.start(), and the per-IP throttle on the endpoint.
+    //
+    // `void` detaches the send chain so OTP DB write + email dispatch
+    // happens after the response is flushed. `dispatchOtpSend` catches
+    // its own errors so the discarded promise never produces an
+    // unhandled rejection. Locale defaults to 'en' for unknown emails
+    // via `resolveLocale(undefined)`.
+    const locale = resolveLocale(user?.settings?.preferredLanguage);
+    void this.dispatchOtpSend(emailLowercase, locale);
 
     return { path: 'otp' };
   }
@@ -629,15 +642,20 @@ export class AuthService {
 
     // Same prisma-direct lookup as emailStatus — we need `settings.preferredLanguage`
     // for the mail-locale, which `usersService.findByEmail` doesn't include.
+    // The lookup runs regardless of resend success so wall-clock parity
+    // with emailStatus is preserved (no side-channel reveal of email
+    // existence).
     const user = await this.prisma.user.findUnique({
       where: { email: emailLowercase },
       include: { settings: { select: { preferredLanguage: true } } },
     });
 
-    if (user) {
-      const locale = resolveLocale(user.settings?.preferredLanguage);
-      void this.dispatchOtpSend(emailLowercase, locale);
-    }
+    // Dispatch for ANY email — known or unknown. See `emailStatus` for
+    // the anti-enumeration rationale; same applies here. Resend during
+    // an in-flight signup is the most common reason to hit this endpoint
+    // for an unknown email.
+    const locale = resolveLocale(user?.settings?.preferredLanguage);
+    void this.dispatchOtpSend(emailLowercase, locale);
   }
 
   /**
