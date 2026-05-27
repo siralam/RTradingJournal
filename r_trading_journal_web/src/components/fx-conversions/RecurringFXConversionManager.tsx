@@ -17,7 +17,8 @@ import {
 } from '../ds-primitives/card';
 import { Plus, Pencil, Trash2, Repeat, ArrowRightLeft } from 'lucide-react';
 import { formatNumberClean } from '../../utils/calculations';
-import { format } from 'date-fns';
+import { formatDate } from '../../utils/datetime';
+import { useUserTimezone } from '../../hooks';
 import { Badge } from '../ds-primitives/badge';
 import { Switch } from '../ds-primitives/switch';
 import { Skeleton } from '../ds-primitives/skeleton';
@@ -33,6 +34,7 @@ export function RecurringFXConversionManager({
   currency,
 }: RecurringFXConversionManagerProps) {
   const { t } = useTranslation();
+  const tz = useUserTimezone() ?? 'UTC';
   const dialog = useDialog();
   const recurringQuery = useRecurringFXConversions();
   const updateMutation = useUpdateRecurringFXConversion();
@@ -96,7 +98,7 @@ export function RecurringFXConversionManager({
       return t('recurring.afterCount', { count: recurring.endCount });
     if (recurring.endType === 'ON_DATE')
       return t('recurring.untilDate', {
-        date: format(new Date(recurring.endDate!), 'MMM dd, yyyy'),
+        date: formatDate(recurring.endDate!, tz),
       });
     return '';
   };
@@ -181,10 +183,7 @@ export function RecurringFXConversionManager({
                         <div className="text-sm text-gray-600">
                           {getFrequencyText(recurring)} &bull;{' '}
                           {t('recurring.startsOn', {
-                            date: format(
-                              new Date(recurring.startDate),
-                              'MMM dd, yyyy',
-                            ),
+                            date: formatDate(recurring.startDate, tz),
                           })}
                         </div>
                         <div className="text-sm text-gray-600">

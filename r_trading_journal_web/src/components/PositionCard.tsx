@@ -11,6 +11,8 @@ import {
   toBaseCurrency,
 } from '../utils/calculations';
 import { formatDecimal } from '../utils/decimal';
+import { formatDate } from '../utils/datetime';
+import { useUserTimezone } from '../hooks';
 import { TagDisplay } from './TagDisplay';
 
 interface PositionCardProps {
@@ -37,6 +39,7 @@ export const PositionCard = memo(function PositionCard({
   onAddTransaction,
 }: PositionCardProps) {
   const { t } = useTranslation();
+  const tz = useUserTimezone() ?? 'UTC';
 
   return (
     <Card
@@ -54,7 +57,7 @@ export const PositionCard = memo(function PositionCard({
             </div>
             <div className="text-xs text-fg-muted mt-0.5">
               {positionCurrency && <>{positionCurrency} &middot; </>}
-              {entryDate ? entryDate.toLocaleDateString() : ''}
+              {entryDate ? formatDate(entryDate, tz) : ''}
             </div>
           </div>
           <div className="flex items-center gap-1">

@@ -17,6 +17,8 @@ import {
   toBaseCurrency,
 } from '../../utils/calculations';
 import { formatDecimal } from '../../utils/decimal';
+import { formatDate } from '../../utils/datetime';
+import { useUserTimezone } from '../../hooks';
 import { TagDisplay } from '../TagDisplay';
 
 export type OpenPositionSortBy =
@@ -68,6 +70,7 @@ export function PositionTable({
   onSortChange,
 }: PositionTableProps) {
   const { t } = useTranslation();
+  const tz = useUserTimezone() ?? 'UTC';
 
   const renderSortIcon = (column: OpenPositionSortBy) => {
     if (column !== sortBy) {
@@ -164,7 +167,7 @@ export function PositionTable({
                   />
                 </TableCell>
                 <TableCell className="whitespace-nowrap">
-                  {entryDate.toLocaleDateString()}
+                  {formatDate(entryDate, tz)}
                 </TableCell>
                 <TableCell>
                   <div>

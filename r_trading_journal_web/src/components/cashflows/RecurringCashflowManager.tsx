@@ -13,7 +13,8 @@ import {
 } from '../ds-primitives/card';
 import { Plus, Pencil, Trash2, Repeat, Clock } from 'lucide-react';
 import { formatNumberClean } from '../../utils/calculations';
-import { format } from 'date-fns';
+import { formatDate } from '../../utils/datetime';
+import { useUserTimezone } from '../../hooks';
 import { Badge } from '../ds-primitives/badge';
 import { RecurringListShimmer } from '../LoadingShimmers';
 import { RecurringCashflowFormDialog } from './RecurringCashflowFormDialog';
@@ -28,6 +29,7 @@ export function RecurringCashflowManager({
   currency,
 }: RecurringCashflowManagerProps) {
   const { t } = useTranslation();
+  const tz = useUserTimezone() ?? 'UTC';
   const dialog = useDialog();
   const recurringQuery = useRecurringCashflows();
   const deleteMutation = useDeleteRecurringCashflow();
@@ -95,7 +97,7 @@ export function RecurringCashflowManager({
     }
     if (rec.endType === 'ON_DATE')
       return t('recurring.endsOnDate', {
-        date: format(new Date(rec.endDate!), 'MMM d, yyyy'),
+        date: formatDate(rec.endDate!, tz),
       });
     return '';
   };
@@ -162,10 +164,7 @@ export function RecurringCashflowManager({
                         </div>
                         <div>
                           {t('recurring.startsOn', {
-                            date: format(
-                              new Date(rec.startDate),
-                              'MMM d, yyyy',
-                            ),
+                            date: formatDate(rec.startDate, tz),
                           })}
                         </div>
                         <div>{getEndText(rec)}</div>

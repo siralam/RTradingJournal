@@ -1,6 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { format } from 'date-fns';
 import { Transaction, Tag, Position } from '../../types';
 
 /**
@@ -15,7 +14,12 @@ export type PositionForTxnForm = Pick<
   'id' | 'ticker' | 'assetType' | 'tags' | 'entryDate' | 'currency'
 > & { isOpen: boolean; exitDate?: string | null };
 import { Decimal, ZERO } from '../../utils/decimal';
-import { useAddTransaction, useUpdateTransaction } from '../../hooks';
+import {
+  useAddTransaction,
+  useUpdateTransaction,
+  useUserTimezone,
+} from '../../hooks';
+import { formatDate } from '../../utils/datetime';
 import { useDialog } from '../DialogProvider';
 import { Button } from '../ds-primitives/button';
 import { DecimalInput } from '../ds-primitives/decimal-input';
@@ -88,6 +92,7 @@ export function TransactionFormDialog({
   onAddSuccess,
 }: TransactionFormDialogProps) {
   const { t } = useTranslation();
+  const tz = useUserTimezone() ?? 'UTC';
   const dialog = useDialog();
   const addMutation = useAddTransaction();
   const updateMutation = useUpdateTransaction();
@@ -340,16 +345,10 @@ export function TransactionFormDialog({
                     positions.map((pos) => {
                       const dateLabel = pos.isOpen
                         ? t('transactions.openedAt', {
-                            date: format(
-                              new Date(pos.entryDate),
-                              'MMM dd, yyyy',
-                            ),
+                            date: formatDate(pos.entryDate, tz),
                           })
                         : t('transactions.closedAt', {
-                            date: format(
-                              new Date(pos.exitDate ?? pos.entryDate),
-                              'MMM dd, yyyy',
-                            ),
+                            date: formatDate(pos.exitDate ?? pos.entryDate, tz),
                           });
                       return (
                         <SelectItem key={pos.id} value={pos.id}>

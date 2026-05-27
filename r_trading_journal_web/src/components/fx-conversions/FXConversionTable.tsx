@@ -14,7 +14,8 @@ import { Badge } from '../ds-primitives/badge';
 import { Checkbox } from '../ds-primitives/checkbox';
 import { Pencil, Trash2, ArrowRightLeft, Repeat } from 'lucide-react';
 import { formatNumberClean } from '../../utils/calculations';
-import { format } from 'date-fns';
+import { formatDate, formatTime } from '../../utils/datetime';
+import { useUserTimezone } from '../../hooks';
 import { TagDisplay } from '../TagDisplay';
 
 interface FXConversionTableProps {
@@ -41,6 +42,7 @@ export function FXConversionTable({
   onDelete,
 }: FXConversionTableProps) {
   const { t } = useTranslation();
+  const tz = useUserTimezone() ?? 'UTC';
 
   return (
     <div className="overflow-x-auto hidden md:block -mx-6">
@@ -86,11 +88,9 @@ export function FXConversionTable({
                   </TableCell>
                   <TableCell>
                     <div>
-                      <div>
-                        {format(new Date(fxConversion.date), 'MMM dd, yyyy')}
-                      </div>
+                      <div>{formatDate(fxConversion.date, tz)}</div>
                       <div className="text-xs text-gray-500">
-                        {format(new Date(fxConversion.date), 'hh:mm a')}
+                        {formatTime(fxConversion.date, tz)}
                       </div>
                       {fxConversion.recurringFXConversionId && (
                         <Badge variant="outline" className="text-xs mt-1">

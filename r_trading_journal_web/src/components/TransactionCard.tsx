@@ -7,6 +7,8 @@ import { Button } from './ds-primitives/button';
 import { Pencil, Trash2 } from 'lucide-react';
 import { formatNumberClean } from '../utils/calculations';
 import { ZERO } from '../utils/decimal';
+import { formatDate, formatTime } from '../utils/datetime';
+import { useUserTimezone } from '../hooks';
 import { TagDisplay } from './TagDisplay';
 
 interface TransactionCardProps {
@@ -27,6 +29,7 @@ export const TransactionCard = memo(function TransactionCard({
   onDelete,
 }: TransactionCardProps) {
   const { t } = useTranslation();
+  const tz = useUserTimezone() ?? 'UTC';
   const isProfit =
     transaction.type === 'DIVIDEND' ||
     (transaction.type === 'OTHERS' && transaction.amount.gt(0));
@@ -37,14 +40,9 @@ export const TransactionCard = memo(function TransactionCard({
       <CardContent className="pt-4 space-y-3">
         <div className="flex justify-between items-start">
           <div>
-            <div className="text-sm">
-              {new Date(transaction.date).toLocaleDateString()}
-            </div>
+            <div className="text-sm">{formatDate(transaction.date, tz)}</div>
             <div className="text-xs text-gray-500">
-              {new Date(transaction.date).toLocaleTimeString([], {
-                hour: '2-digit',
-                minute: '2-digit',
-              })}
+              {formatTime(transaction.date, tz)}
             </div>
           </div>
           <div className="flex gap-2">

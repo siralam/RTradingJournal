@@ -12,6 +12,8 @@ import {
 import { Checkbox } from '../ds-primitives/checkbox';
 import { Button } from '../ds-primitives/button';
 import { formatPriceCompact, toBaseCurrency } from '../../utils/calculations';
+import { formatDate } from '../../utils/datetime';
+import { useUserTimezone } from '../../hooks';
 import { TagDisplay } from '../TagDisplay';
 
 export type ClosedPositionSortBy =
@@ -56,6 +58,7 @@ export function ClosedPositionTable({
   onSortChange,
 }: ClosedPositionTableProps) {
   const { t } = useTranslation();
+  const tz = useUserTimezone() ?? 'UTC';
 
   const renderSortIcon = (column: ClosedPositionSortBy) => {
     if (column !== sortBy) {
@@ -166,7 +169,7 @@ export function ClosedPositionTable({
                     }
                   />
                 </TableCell>
-                <TableCell>{entryDate.toLocaleDateString()}</TableCell>
+                <TableCell>{formatDate(entryDate, tz)}</TableCell>
                 <TableCell>
                   <div>
                     <div className="font-medium">{position.ticker}</div>
@@ -185,9 +188,7 @@ export function ClosedPositionTable({
                     )}
                   </div>
                 </TableCell>
-                <TableCell>
-                  {lastTxn ? lastTxn.toLocaleDateString() : '-'}
-                </TableCell>
+                <TableCell>{lastTxn ? formatDate(lastTxn, tz) : '-'}</TableCell>
                 <TableCell className="text-right">
                   {(() => {
                     const pnlInBase = toBaseCurrency(

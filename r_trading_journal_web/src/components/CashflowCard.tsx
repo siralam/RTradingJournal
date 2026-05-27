@@ -12,7 +12,8 @@ import {
   Repeat,
 } from 'lucide-react';
 import { formatNumberClean } from '../utils/calculations';
-import { format } from 'date-fns';
+import { formatDate, formatTime } from '../utils/datetime';
+import { useUserTimezone } from '../hooks';
 import { TagDisplay } from './TagDisplay';
 
 interface CashflowCardProps {
@@ -31,6 +32,7 @@ export const CashflowCard = memo(function CashflowCard({
   onDelete,
 }: CashflowCardProps) {
   const { t } = useTranslation();
+  const tz = useUserTimezone() ?? 'UTC';
   const isInflow = cashflow.type === 'DEPOSIT' || cashflow.type === 'PROFIT';
   const IconComponent = isInflow ? ArrowDownCircle : ArrowUpCircle;
   const colorClass = isInflow ? 'text-green-600' : 'text-red-600';
@@ -40,11 +42,9 @@ export const CashflowCard = memo(function CashflowCard({
       <CardContent className="pt-4 space-y-3">
         <div className="flex justify-between items-start">
           <div>
-            <div className="text-sm">
-              {format(new Date(cashflow.date), 'MMM dd, yyyy')}
-            </div>
+            <div className="text-sm">{formatDate(cashflow.date, tz)}</div>
             <div className="text-xs text-gray-500">
-              {format(new Date(cashflow.date), 'hh:mm a')}
+              {formatTime(cashflow.date, tz)}
             </div>
           </div>
           <div className="flex gap-2">

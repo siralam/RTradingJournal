@@ -14,6 +14,8 @@ import { TagDisplay } from '../TagDisplay';
 import { Pencil, Trash2 } from 'lucide-react';
 import { formatNumberClean } from '../../utils/calculations';
 import { ZERO } from '../../utils/decimal';
+import { formatDate, formatTime } from '../../utils/datetime';
+import { useUserTimezone } from '../../hooks';
 
 interface TransactionTableProps {
   transactions: Transaction[];
@@ -41,6 +43,7 @@ export function TransactionTable({
   onDelete,
 }: TransactionTableProps) {
   const { t } = useTranslation();
+  const tz = useUserTimezone() ?? 'UTC';
 
   return (
     <div className="overflow-x-auto hidden md:block -mx-6">
@@ -94,12 +97,9 @@ export function TransactionTable({
                 </TableCell>
                 <TableCell>
                   <div>
-                    <div>{new Date(txn.date).toLocaleDateString()}</div>
+                    <div>{formatDate(txn.date, tz)}</div>
                     <div className="text-xs text-gray-500">
-                      {new Date(txn.date).toLocaleTimeString([], {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
+                      {formatTime(txn.date, tz)}
                     </div>
                   </div>
                 </TableCell>

@@ -1,6 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { format } from 'date-fns';
 import {
   ArrowDown,
   ArrowUp,
@@ -29,7 +28,9 @@ import {
   useDeleteTransaction,
   useUpdatePosition,
   useTransactionsByPosition,
+  useUserTimezone,
 } from '../../hooks';
+import { formatDate } from '../../utils/datetime';
 import { useDialog } from '../DialogProvider';
 import {
   TransactionFormDialog,
@@ -341,6 +342,7 @@ export function PositionDetailDialog({
   onAddTransaction,
 }: PositionDetailDialogProps) {
   const { t } = useTranslation();
+  const tz = useUserTimezone() ?? 'UTC';
   const dialog = useDialog();
   const updatePositionMutation = useUpdatePosition();
   const deletePositionMutation = useDeletePosition();
@@ -470,7 +472,7 @@ export function PositionDetailDialog({
     const groups: { date: string; txs: Transaction[] }[] = [];
     const seen = new Map<string, Transaction[]>();
     for (const tx of filteredTransactions) {
-      const key = format(new Date(tx.date), 'MMM dd, yyyy');
+      const key = formatDate(tx.date, tz);
       if (!seen.has(key)) {
         seen.set(key, []);
         groups.push({ date: key, txs: seen.get(key)! });
@@ -478,7 +480,7 @@ export function PositionDetailDialog({
       seen.get(key)!.push(tx);
     }
     return groups;
-  }, [filteredTransactions]);
+  }, [filteredTransactions, tz]);
 
   // Back-calculate the effective R unit from the server-computed positionSizeInR
   // and the original stop loss, so we can show live-updating R values while editing.
@@ -1125,7 +1127,7 @@ export function PositionDetailDialog({
                       <Calendar className="w-3.5 h-3.5" />
                       <span className="font-medium fg">
                         {editEntryDateTime
-                          ? format(editEntryDateTime, 'MMM d, yyyy')
+                          ? formatDate(editEntryDateTime, tz)
                           : '--'}
                       </span>
                       {editEntryDateTime?.getTime() !==

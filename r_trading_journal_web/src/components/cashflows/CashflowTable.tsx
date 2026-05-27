@@ -20,7 +20,8 @@ import {
   Repeat,
 } from 'lucide-react';
 import { formatNumberClean } from '../../utils/calculations';
-import { format } from 'date-fns';
+import { formatDate, formatTime } from '../../utils/datetime';
+import { useUserTimezone } from '../../hooks';
 import { TagDisplay } from '../TagDisplay';
 
 interface CashflowTableProps {
@@ -47,6 +48,7 @@ export function CashflowTable({
   onDelete,
 }: CashflowTableProps) {
   const { t } = useTranslation();
+  const tz = useUserTimezone() ?? 'UTC';
 
   return (
     <div className="overflow-x-auto hidden md:block -mx-6">
@@ -94,11 +96,9 @@ export function CashflowTable({
                   </TableCell>
                   <TableCell>
                     <div>
-                      <div>
-                        {format(new Date(cashflow.date), 'MMM dd, yyyy')}
-                      </div>
+                      <div>{formatDate(cashflow.date, tz)}</div>
                       <div className="text-xs text-gray-500">
-                        {format(new Date(cashflow.date), 'hh:mm a')}
+                        {formatTime(cashflow.date, tz)}
                       </div>
                       {cashflow.recurringCashflowId && (
                         <Badge variant="outline" className="text-xs mt-1">

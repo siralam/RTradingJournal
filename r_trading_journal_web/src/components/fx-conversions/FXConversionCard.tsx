@@ -6,7 +6,8 @@ import { Badge } from '../ds-primitives/badge';
 import { Button } from '../ds-primitives/button';
 import { Pencil, Trash2, ArrowRightLeft, Repeat } from 'lucide-react';
 import { formatNumberClean } from '../../utils/calculations';
-import { format } from 'date-fns';
+import { formatDate, formatTime } from '../../utils/datetime';
+import { useUserTimezone } from '../../hooks';
 import { TagDisplay } from '../TagDisplay';
 
 interface FXConversionCardProps {
@@ -23,17 +24,16 @@ export const FXConversionCard = memo(function FXConversionCard({
   onDelete,
 }: FXConversionCardProps) {
   const { t } = useTranslation();
+  const tz = useUserTimezone() ?? 'UTC';
 
   return (
     <Card className="border">
       <CardContent className="pt-4 space-y-3">
         <div className="flex justify-between items-start">
           <div>
-            <div className="text-sm">
-              {format(new Date(fxConversion.date), 'MMM dd, yyyy')}
-            </div>
+            <div className="text-sm">{formatDate(fxConversion.date, tz)}</div>
             <div className="text-xs text-gray-500">
-              {format(new Date(fxConversion.date), 'hh:mm a')}
+              {formatTime(fxConversion.date, tz)}
             </div>
           </div>
           <div className="flex gap-2">

@@ -7,6 +7,8 @@ import { Badge } from '../ds-primitives/badge';
 import { Button } from '../ds-primitives/button';
 import { Checkbox } from '../ds-primitives/checkbox';
 import { formatPriceCompact, toBaseCurrency } from '../../utils/calculations';
+import { formatDate } from '../../utils/datetime';
+import { useUserTimezone } from '../../hooks';
 import { TagDisplay } from '../TagDisplay';
 
 interface ClosedPositionCardProps {
@@ -31,6 +33,7 @@ export const ClosedPositionCard = memo(function ClosedPositionCard({
   onAddTransaction,
 }: ClosedPositionCardProps) {
   const { t } = useTranslation();
+  const tz = useUserTimezone() ?? 'UTC';
 
   const entryDate = new Date(position.entryDate);
   const lastTxn = position.lastTransactionDate
@@ -72,7 +75,7 @@ export const ClosedPositionCard = memo(function ClosedPositionCard({
             </div>
             <div className="text-xs text-fg-muted mt-0.5">
               {position.currency && <>{position.currency} &middot; </>}
-              {entryDate.toLocaleDateString()}
+              {formatDate(entryDate, tz)}
             </div>
           </div>
           <div className="flex items-center gap-1">
@@ -119,14 +122,14 @@ export const ClosedPositionCard = memo(function ClosedPositionCard({
             <div className="text-fg-muted text-xs">
               {t('positions.entryDate')}
             </div>
-            <div className="font-medium">{entryDate.toLocaleDateString()}</div>
+            <div className="font-medium">{formatDate(entryDate, tz)}</div>
           </div>
           <div>
             <div className="text-fg-muted text-xs">
               {t('positions.lastTransactionDate')}
             </div>
             <div className="font-medium">
-              {lastTxn ? lastTxn.toLocaleDateString() : '-'}
+              {lastTxn ? formatDate(lastTxn, tz) : '-'}
             </div>
           </div>
         </div>
