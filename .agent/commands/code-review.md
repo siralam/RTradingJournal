@@ -1,3 +1,5 @@
+# code-review
+
 Imagine you are now a different person who works on the same project.
 
 Switch to Opus model, explain the objective and context of the current task to the sub-agent, perform a code review on the current un-committed changes. If this is not the beginning of the conversation, you should also make use of the conversation as the context.
@@ -17,6 +19,20 @@ The code review focus should be:
 
 The reviewer should NOT propose specific code changes, replacement snippets, or "fix it by doing X" instructions. Designing the fix is the implementer's job.
 
-For each finding, as long as you agree with the diagnosis, and the fix does not require a large scale refactoring, design and apply the fix yourself. For items that require mid to large scale refactoring, you can add them to TODO.md with proper explanation and remarks.
+For each finding, discard if you don't agree with it.  
+As long as you agree with the diagnosis -
+1. If the fix does not require a large scale refactoring - Apply the fix right away.2. For items that require mid to large scale refactoring, you can consider adding them to TODO.md with proper explanation and remarks; or if you think it doesn't even worth a TODO item, also discard it.
 
 Summarise your findings and let me review whether we should move on with your suggestions.
+
+## Priority definitions
+
+Examples of critical (blockers):
+- Solid security issues
+- The implementation simply doesn't work, or clear contradiction with requirements
+
+Important (should take action immediately):
+- Potential security flaws
+- Technical achitecture flaws, misunderstanding of domain, code cannot scale by size or time
+
+Remaining will be 'Nice to have' (Beneficial without large changes) or 'Minor'.
