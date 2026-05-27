@@ -494,6 +494,9 @@ export class AuthService {
     remoteIp: string | undefined;
   }): Promise<EmailStatusResponseDto> {
     const emailLowercase = input.email.trim().toLowerCase();
+    this.logger.log(
+      `[email-status] email=${emailLowercase} captcha-present=${!!input.captchaToken} cookie-present=${!!input.cookie}`,
+    );
 
     // 1. CAPTCHA. Run first so a bot flood doesn't get a free user
     // lookup. The early-return on failure is safe for anti-enumeration:
@@ -507,6 +510,13 @@ export class AuthService {
       input.remoteIp,
     );
     if (!captcha.ok) {
+      // Logged at warn so operators can spot misconfigured frontends
+      // (e.g. VITE_TURNSTILE_SITE_KEY unset while backend has
+      // TURNSTILE_SECRET set) — the response is constant-time to
+      // attackers either way, this log is only visible to operators.
+      this.logger.warn(
+        `[email-status] CAPTCHA rejected token for ${emailLowercase} — no OTP dispatched. Check VITE_TURNSTILE_SITE_KEY / TURNSTILE_SECRET parity.`,
+      );
       return { path: 'otp' };
     }
 
@@ -541,6 +551,9 @@ export class AuthService {
       );
     }
     if (trusted && user?.password) {
+      this.logger.log(
+        `[email-status] trusted-device fast path for ${emailLowercase}`,
+      );
       return { path: 'password' };
     }
 
@@ -566,6 +579,9 @@ export class AuthService {
     // unhandled rejection. Locale defaults to 'en' for unknown emails
     // via `resolveLocale(undefined)`.
     const locale = resolveLocale(user?.settings?.preferredLanguage);
+    this.logger.log(
+      `[email-status] dispatching OTP to ${emailLowercase} (user-exists=${!!user}, locale=${locale})`,
+    );
     void this.dispatchOtpSend(emailLowercase, locale);
 
     return { path: 'otp' };
@@ -592,7 +608,15 @@ export class AuthService {
   ): Promise<void> {
     try {
       const result = await this.emailOtp.start(emailLowercase);
-      if (result.status !== 'sent') return;
+      if (result.status !== 'sent') {
+        this.logger.log(
+          `[dispatch-otp] ${emailLowercase} — start() returned ${result.status}, skipping mail send`,
+        );
+        return;
+      }
+      this.logger.log(
+        `[dispatch-otp] ${emailLowercase} — start() returned sent, handing off to MailService`,
+      );
       // sendEmailOtp already has its own try/catch — this await doesn't
       // re-introduce a rejection path. The TTL minutes value is sourced
       // from EmailOtpService's exported constant so the user-visible
