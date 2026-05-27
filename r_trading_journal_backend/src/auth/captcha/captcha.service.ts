@@ -100,7 +100,16 @@ export class CaptchaService {
         const codes = (data['error-codes'] ?? []).join(',') || 'no error codes';
         const safeCodes =
           codes.length > 200 ? `${codes.slice(0, 200)}…` : codes;
-        this.logger.debug(`Turnstile rejected token: ${safeCodes}`);
+        // Warn (not debug) so operators see WHY tokens are rejected
+        // without flipping the global log level. Common codes:
+        //   `invalid-input-secret`     wrong/typo'd TURNSTILE_SECRET
+        //   `invalid-input-response`   token rejected (hostname not in
+        //                              widget's allow-list, token already
+        //                              used, or site key + secret are
+        //                              from different widgets)
+        //   `timeout-or-duplicate`     token reused or expired (>5min)
+        //   `missing-input-response`   frontend forgot to send the token
+        this.logger.warn(`Turnstile rejected token: ${safeCodes}`);
         return { ok: false };
       }
       return { ok: true };
