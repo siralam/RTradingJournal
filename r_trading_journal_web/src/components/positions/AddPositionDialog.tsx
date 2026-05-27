@@ -13,7 +13,11 @@ import {
 } from 'lucide-react';
 import { Tag, StockSymbolSearchMatch } from '../../types';
 import { Decimal, ZERO } from '../../utils/decimal';
-import { useCreatePosition, useAddTransaction } from '../../hooks';
+import {
+  useCreatePosition,
+  useAddTransaction,
+  useUserTimezone,
+} from '../../hooks';
 import { useDialog } from '../DialogProvider';
 import { cn } from '../ds-primitives/utils';
 import { Button } from '../ds-primitives/button';
@@ -43,6 +47,7 @@ import {
   combineDateAndTime,
   filterSupportedExchanges,
 } from './addPosition.utils';
+import { defaultEntryTime, localDateForDisplay } from '../../utils/datetime';
 
 interface AddPositionDialogProps {
   isOpen: boolean;
@@ -69,6 +74,7 @@ export function AddPositionDialog({
 }: AddPositionDialogProps) {
   const { t } = useTranslation();
   const dialog = useDialog();
+  const tz = useUserTimezone() ?? 'UTC';
   const createPositionMutation = useCreatePosition();
   const addTransactionMutation = useAddTransaction();
   const isSubmitting =
@@ -121,7 +127,7 @@ export function AddPositionDialog({
     setShowAllExchanges(false);
     lastSearchedSymbol.current = '';
     searchGeneration.current++;
-    setEntryDate(new Date());
+    setEntryDate(localDateForDisplay(defaultEntryTime(tz), tz));
     setTransactionTime('09:00');
     setTransactionType('BUY');
     setQuantity(null);
@@ -219,7 +225,7 @@ export function AddPositionDialog({
   };
 
   const buildEntryTimestamp = (): Date | null =>
-    entryDate ? combineDateAndTime(entryDate, transactionTime) : null;
+    entryDate ? combineDateAndTime(entryDate, transactionTime, tz) : null;
 
   const handleAddPosition = async () => {
     if (!assetType) {

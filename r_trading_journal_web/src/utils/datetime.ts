@@ -1,15 +1,14 @@
 /**
- * Timezone-aware date/time formatting helpers.
+ * Timezone-aware date/time formatting and construction helpers.
  *
  * All functions accept a `timeZone` string (IANA) and use `Intl.DateTimeFormat`
  * so DST is always handled correctly.  Never use `date-fns/format` for user-
  * facing dates — that function is TZ-unaware and will display UTC wall-clock.
  *
- * Typical usage in components:
- *   const tz = useUserTimezone() ?? 'UTC';
- *   formatDate(row.date, tz)         // "May 27, 2026"
- *   formatDateTime(row.date, tz)     // "May 27, 2026, 09:30 AM"
- *   formatTime(row.date, tz)         // "09:30 AM"
+ * Output formats (consistent across all locales):
+ *   formatDate(row.date, tz)         // "2026-05-27"
+ *   formatDateTime(row.date, tz)     // "2026-05-27 14:30"
+ *   formatTime(row.date, tz)         // "14:30"
  */
 
 type DateInput = Date | string;
@@ -38,42 +37,104 @@ function getOffsetMinutes(timeZone: string, at: Date): number {
 }
 
 /**
- * "May 27, 2026" — month name, day, full year.
+ * "2026-05-27" — ISO date (YYYY-MM-DD) in the given timezone.
  */
 export function formatDate(input: DateInput, timeZone: string): string {
-  return new Intl.DateTimeFormat('en', {
+  return new Intl.DateTimeFormat('en-CA', {
     year: 'numeric',
-    month: 'short',
-    day: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
     timeZone,
   }).format(toDate(input));
 }
 
 /**
- * "May 27, 2026, 09:30 AM"
+ * "2026-05-27 14:30" — ISO date + 24-hour time in the given timezone.
  */
 export function formatDateTime(input: DateInput, timeZone: string): string {
-  return new Intl.DateTimeFormat('en', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-    hour12: true,
-    timeZone,
-  }).format(toDate(input));
+  return `${formatDate(input, timeZone)} ${formatTime(input, timeZone)}`;
 }
 
 /**
- * "09:30 AM"
+ * "14:30" — 24-hour HH:MM in the given timezone.
  */
 export function formatTime(input: DateInput, timeZone: string): string {
-  return new Intl.DateTimeFormat('en', {
-    hour: 'numeric',
+  const d = toDate(input);
+  const parts = new Intl.DateTimeFormat('en', {
+    hour: '2-digit',
     minute: '2-digit',
-    hour12: true,
+    hourCycle: 'h23',
     timeZone,
-  }).format(toDate(input));
+  }).formatToParts(d);
+  const h = parts.find((p) => p.type === 'hour')?.value ?? '00';
+  const m = parts.find((p) => p.type === 'minute')?.value ?? '00';
+  return `${h}:${m}`;
+}
+
+// Regex for a valid 24-hour HH:MM string.
+const HHMM_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
+
+/**
+ * Combines a browser-local `Date` from a calendar picker with an "HH:MM"
+ * wall-clock time string treated as being in `timeZone`, returning the
+ * correct UTC instant.
+ *
+ * The `localDate` is expected to come from a date-picker that operates in
+ * browser local time — we extract its calendar date (year/month/day) in
+ * browser-local coordinates, then construct the UTC instant for HH:MM in
+ * the journal timezone.
+ *
+ * Falls back to 00:00 in `timeZone` when `timeHHMM` is malformed.
+ */
+export function combineLocalDateWithTime(
+  localDate: Date,
+  timeHHMM: string,
+  timeZone: string,
+): Date {
+  // Extract calendar date from the browser-local Date (same as date picker).
+  const year = localDate.getFullYear();
+  const month = localDate.getMonth() + 1;
+  const day = localDate.getDate();
+
+  // Parse HH:MM; fall back to 00:00 if malformed.
+  const match = HHMM_RE.exec(timeHHMM);
+  const h = match ? Number(match[1]) : 0;
+  const min = match ? Number(match[2]) : 0;
+
+  // Offset at noon UTC on this calendar day — stable across DST.
+  const noonUTC = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
+  const offsetMin = getOffsetMinutes(timeZone, noonUTC);
+
+  // HH:MM in journal TZ → UTC: total = h*60 + min - offsetMin.
+  // Date.UTC rolls correctly when totalMin is negative (e.g. UTC+14).
+  const totalMin = h * 60 + min - offsetMin;
+  return new Date(
+    Date.UTC(year, month - 1, day, Math.floor(totalMin / 60), totalMin % 60, 0),
+  );
+}
+
+/**
+ * Given a UTC instant and a journal timezone, returns a `Date` whose
+ * browser-local calendar date (year/month/day) matches the calendar date of
+ * the instant in that timezone.
+ *
+ * Use this when loading a stored UTC datetime into a date-picker so the picker
+ * displays the correct journal-TZ calendar date regardless of the browser's
+ * system timezone.
+ *
+ * Example: 2026-05-27T01:00:00Z in Asia/Hong_Kong (+08:00) is 09:00 on May 27.
+ * `localDateForDisplay` returns a Date whose local getDate() === 27.
+ */
+export function localDateForDisplay(utcDate: Date, timeZone: string): Date {
+  const ymd = new Intl.DateTimeFormat('en-CA', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    timeZone,
+  })
+    .format(utcDate)
+    .split('-');
+  return new Date(parseInt(ymd[0]), parseInt(ymd[1]) - 1, parseInt(ymd[2]));
 }
 
 /**

@@ -18,36 +18,46 @@ const match = (currency: string): StockSymbolSearchMatch => ({
 });
 
 describe('combineDateAndTime', () => {
-  it('applies HH:mm onto the date and zeroes seconds/ms', () => {
-    const date = new Date(2026, 4, 16, 8, 45, 30, 123);
-    const result = combineDateAndTime(date, '14:05');
-    expect(result.getFullYear()).toBe(2026);
-    expect(result.getMonth()).toBe(4);
-    expect(result.getDate()).toBe(16);
-    expect(result.getHours()).toBe(14);
-    expect(result.getMinutes()).toBe(5);
-    expect(result.getSeconds()).toBe(0);
-    expect(result.getMilliseconds()).toBe(0);
+  // Tests use 'UTC' so browser-local == UTC (test-environment invariant).
+
+  it('applies HH:MM onto the date in the given TZ and zeroes seconds/ms', () => {
+    const date = new Date(2026, 4, 16); // May 16, 2026 (browser-local)
+    const result = combineDateAndTime(date, '14:05', 'UTC');
+    expect(result.getUTCFullYear()).toBe(2026);
+    expect(result.getUTCMonth()).toBe(4);
+    expect(result.getUTCDate()).toBe(16);
+    expect(result.getUTCHours()).toBe(14);
+    expect(result.getUTCMinutes()).toBe(5);
+    expect(result.getUTCSeconds()).toBe(0);
+    expect(result.getUTCMilliseconds()).toBe(0);
   });
 
-  it('keeps the original time when the time string is malformed', () => {
-    const date = new Date(2026, 4, 16, 8, 45, 0, 0);
-    expect(combineDateAndTime(date, '9:5').getHours()).toBe(8);
-    expect(combineDateAndTime(date, '99:99').getMinutes()).toBe(45);
-    expect(combineDateAndTime(date, '').getHours()).toBe(8);
+  it('falls back to 00:00 in the given TZ when the time string is malformed', () => {
+    const date = new Date(2026, 4, 16);
+    expect(combineDateAndTime(date, '9:5', 'UTC').getUTCHours()).toBe(0);
+    expect(combineDateAndTime(date, '99:99', 'UTC').getUTCMinutes()).toBe(0);
+    expect(combineDateAndTime(date, '', 'UTC').getUTCHours()).toBe(0);
   });
 
   it('rejects out-of-range times (24:00, 12:60)', () => {
-    const date = new Date(2026, 4, 16, 7, 30, 0, 0);
-    expect(combineDateAndTime(date, '24:00').getHours()).toBe(7);
-    expect(combineDateAndTime(date, '12:60').getMinutes()).toBe(30);
+    const date = new Date(2026, 4, 16);
+    expect(combineDateAndTime(date, '24:00', 'UTC').getUTCHours()).toBe(0);
+    expect(combineDateAndTime(date, '12:60', 'UTC').getUTCMinutes()).toBe(0);
   });
 
   it('does not mutate the input date', () => {
     const date = new Date(2026, 4, 16, 8, 45, 0, 0);
-    combineDateAndTime(date, '14:05');
+    combineDateAndTime(date, '14:05', 'UTC');
     expect(date.getHours()).toBe(8);
     expect(date.getMinutes()).toBe(45);
+  });
+
+  it('applies a positive TZ offset correctly (Asia/Hong_Kong +08:00)', () => {
+    // 09:00 HKT on May 16 = 01:00 UTC
+    const date = new Date(2026, 4, 16);
+    const result = combineDateAndTime(date, '09:00', 'Asia/Hong_Kong');
+    expect(result.getUTCHours()).toBe(1);
+    expect(result.getUTCMinutes()).toBe(0);
   });
 });
 

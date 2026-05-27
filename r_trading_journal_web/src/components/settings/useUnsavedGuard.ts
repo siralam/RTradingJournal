@@ -25,11 +25,18 @@ export function useUnsavedGuard(dirty: boolean): void {
       dirty && currentLocation.pathname !== nextLocation.pathname,
   );
 
-  // Track whether a confirm dialog is already in flight for the current
-  // blocked transition. Without this, the effect can stack a second dialog if
-  // it re-runs (dialog open/close changes elsewhere, dep churn) before the
-  // user answers — leaving two confirms over the same transition.
+  // Always hold a ref to the latest blocker so the async dialog callback
+  // always calls proceed/reset on the current blocker, not a stale closure.
+  // DialogProvider creates new function references on every re-render
+  // (isOpen state changes), which would cause the effect to clean up and
+  // re-run mid-dialog if we used a plain closure. A ref is immune to this.
+  const blockerRef = useRef(blocker);
+  blockerRef.current = blocker;
+
+  // Track whether a confirm dialog is already in flight so we never stack
+  // two dialogs over the same blocked transition.
   const promptingRef = useRef(false);
+
   useEffect(() => {
     if (blocker.state !== 'blocked') {
       promptingRef.current = false;
@@ -37,21 +44,26 @@ export function useUnsavedGuard(dirty: boolean): void {
     }
     if (promptingRef.current) return;
     promptingRef.current = true;
-    let cancelled = false;
+
     void dialog
       .confirm(
         t('settings.unsavedConfirmMessage'),
         t('settings.unsavedConfirmTitle'),
       )
       .then((ok) => {
-        if (cancelled) return;
+        // Always reset the gate — the dialog has resolved, regardless of
+        // whether the deps changed in the interim.  Without this reset the
+        // ref would stay true after the promise resolves, silently swallowing
+        // all future navigation attempts.
         promptingRef.current = false;
-        if (ok) blocker.proceed?.();
-        else blocker.reset?.();
+        // Use blockerRef.current so we act on the latest blocker, not the
+        // one captured by the closure when the effect first ran.
+        if (ok) blockerRef.current.proceed?.();
+        else blockerRef.current.reset?.();
       });
-    return () => {
-      cancelled = true;
-    };
+
+    // No cleanup / cancelled-flag: promptingRef prevents stacking,
+    // and blockerRef.current always points to the live blocker.
   }, [blocker, dialog, t]);
 
   useEffect(() => {

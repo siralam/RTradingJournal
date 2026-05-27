@@ -62,8 +62,10 @@ function buildHaystack(zone: TimeZone, localisedCountry: string): string {
   ].join(' ');
 }
 
-const DEFAULT_LIMIT = 80;
-const SEARCH_LIMIT = 200;
+// @vvo/tzdb contains ~315 zones — small enough to render all without a
+// default limit. A cap still applies during active search to avoid re-ranking
+// an already-exhaustive 315-entry list on every keystroke.
+const SEARCH_LIMIT = 315;
 
 interface EnrichedZone {
   zone: TimeZone;
@@ -136,7 +138,7 @@ export function TimezoneCombobox({
 
   const filtered = useMemo<EnrichedZone[]>(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return enriched.slice(0, DEFAULT_LIMIT);
+    if (!q) return enriched;
 
     const exact: EnrichedZone[] = [];
     const wordStarts: EnrichedZone[] = [];

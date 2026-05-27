@@ -19,7 +19,13 @@ import {
   useUpdateTransaction,
   useUserTimezone,
 } from '../../hooks';
-import { formatDate } from '../../utils/datetime';
+import {
+  formatDate,
+  formatTime,
+  combineLocalDateWithTime,
+  localDateForDisplay,
+  defaultEntryTime,
+} from '../../utils/datetime';
 import { useDialog } from '../DialogProvider';
 import { Button } from '../ds-primitives/button';
 import { DecimalInput } from '../ds-primitives/decimal-input';
@@ -71,17 +77,6 @@ const SUBMIT_VARIANT: Record<TxnType, SubmitVariant> = {
   OTHERS: 'neutral',
 };
 
-function formatTime(date: Date): string {
-  return `${date.getHours().toString().padStart(2, '0')}:${date.getMinutes().toString().padStart(2, '0')}`;
-}
-
-function combineDateTime(date: Date, time: string): Date {
-  const [h, m] = time.split(':').map(Number);
-  const d = new Date(date);
-  d.setHours(h, m, 0, 0);
-  return d;
-}
-
 export function TransactionFormDialog({
   isOpen,
   onOpenChange,
@@ -120,10 +115,13 @@ export function TransactionFormDialog({
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
 
   const resetForm = () => {
-    const now = new Date();
     setSelectedPosition('');
     setType('BUY');
-    setTransactionDate(now);
+    // Default to today at 09:00 in the user's journal timezone so the date
+    // picker and time input are consistent with the journal TZ, not the
+    // browser's system timezone.
+    const defaultDate = defaultEntryTime(tz);
+    setTransactionDate(localDateForDisplay(defaultDate, tz));
     setTransactionTime('09:00');
     setQuantity(null);
     setPrice(null);
@@ -138,8 +136,11 @@ export function TransactionFormDialog({
         const txnDate = new Date(editingTransaction.date);
         setSelectedPosition(editingTransaction.positionId || '');
         setType(editingTransaction.type as TxnType);
-        setTransactionDate(txnDate);
-        setTransactionTime(formatTime(txnDate));
+        // Show the calendar date and wall-clock time in the user's journal TZ,
+        // not the browser system TZ, so the picker and input match what was
+        // originally entered.
+        setTransactionDate(localDateForDisplay(txnDate, tz));
+        setTransactionTime(formatTime(txnDate, tz));
         setQuantity(editingTransaction.quantity ?? null);
         setPrice(editingTransaction.price ?? editingTransaction.amount ?? null);
         setFees(editingTransaction.fees ?? ZERO);
@@ -154,7 +155,7 @@ export function TransactionFormDialog({
         }
       }
     }
-  }, [isOpen, editingTransaction, defaultPositionId, positions]);
+  }, [isOpen, editingTransaction, defaultPositionId, positions, tz]);
 
   const handlePositionChange = (positionId: string) => {
     setSelectedPosition(positionId);
@@ -186,9 +187,10 @@ export function TransactionFormDialog({
     }
 
     try {
-      const transactionDateTime = combineDateTime(
+      const transactionDateTime = combineLocalDateWithTime(
         transactionDate,
         transactionTime,
+        tz,
       );
 
       // On edit, the txn's position is immutable — source ticker /
