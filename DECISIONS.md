@@ -165,7 +165,7 @@ delete the old entry — mark it `Superseded by ADR-N` and add the new ADR.
 
 ## ADR-09 — Soft-delete only for user-initiated removes
 
-- **Status:** Accepted (early in project history; cross-cutting convention #12).
+- **Status:** Accepted (early in project history; cross-cutting convention #13).
 - **Context:** Audit needs and "restore deleted record" affordances require
   rows survive deletion.
 - **Decision:** Every user-facing delete sets `deletedAt = NOW()` instead
@@ -441,3 +441,74 @@ delete the old entry — mark it `Superseded by ADR-N` and add the new ADR.
   cookie that shows the hint only on browsers that have previously
   succeeded with Google — medium implementation cost, breaks for users
   on a new device, deferred until the threat model justifies it.
+
+## ADR-20 — Historical NAV math is universally UTC; `UserSettings.timezone` only affects schedulers + display
+
+- **Status:** Accepted (2026-05-27, user-timezone feature).
+- **Context:** Adding a per-user timezone setting was prompted by a
+  concrete pain — a HK user's deposit at HKT 2026-01-01 00:00 falls on
+  UTC 2025-12-31 16:00 and gets classified as 2025 P&L, not 2026 P&L.
+  Two distinct designs were considered: (a) thread `userTz` into
+  `nav-sweep`, `getNavOnDate`, YTD anchors, equity-curve buckets, etc.
+  so the calendar boundary is per-user; (b) keep all backend math at
+  UTC and recommend users default form inputs to a wall-clock far
+  enough from local midnight to avoid the boundary case. Option (a) is
+  architecturally consistent but at a real UX cost — cache keys must
+  fragment per-TZ, year-end "your Dec 31" can use stale market closes
+  (a HK Dec 31 23:59 = UTC 15:59 misses the Dec 31 NY close at UTC
+  21:00), and three concerns (flow classification, opening-NAV pricing
+  cutoff, recurring scheduler) end up in tension that no single
+  instant can resolve.
+- **Decision:** All historical NAV math (`nav-sweep`, `getNavOnDate`,
+  YTD opening anchor, equity-curve daily bucketing, date-FX flow
+  classification) uses a **single universal `UTC 00:00` cutoff**.
+  `UserSettings.timezone` affects only (a) the recurring-cashflow /
+  recurring-FX-conversion schedulers — so "monthly at 09:00 local"
+  honours wall-clock across DST; (b) the `currentYear` value returned
+  by `GET /portfolio/nav` so the web UI labels YTD cards in lock-step
+  with the boundary the math uses; (c) frontend display / form-input
+  rendering (handled in the web bundle). The form picker defaults to a
+  local time comfortably after UTC midnight (09:00 local for most TZs,
+  and a tooltip on year-end inputs) so the boundary case rarely fires.
+- **Invariant:** Should this cutoff ever become user-configurable (a
+  future "use NY close as my day cutoff" setting), **chart cutoff +
+  YTD year boundary + 'today' boundary all move together** — a single
+  parameter, no per-aggregation knob. Diverging them creates an
+  irreconcilable UX (the chart's "Dec 31" point would disagree with
+  the YTD opening anchor). The seam is isolated to `nav-sweep` and
+  `getNavOnDate`; a future refactor is local.
+- **Consequences:** No per-user cache fragmentation on
+  `GET /portfolio/nav/history`. The dashboard NAV card stays live via
+  Redis while the chart is a settled-historical view. A HK user
+  inputting "Jan 1 00:00 HKT" still mis-classifies as 2025; the
+  documented mitigation is the form default + tooltip ("year/day
+  boundaries follow UTC; use the default time or later").
+- **Rejected:** Two-axis design (separate flow-classification cutoff
+  and price-valuation cutoff) — internally consistent but more code
+  for marginal gain that only matters at year-end for asymmetric
+  users. Plumbing a `dailyCutoffMinutes` parameter through
+  `nav-sweep` / `getNavOnDate` "for future use" — speculative
+  abstraction with no consumer or test bite; the future refactor is
+  small enough to do at the point of need.
+
+## ADR-21 — Date-FX rule clarification: "flow's own date" = UTC calendar date
+
+- **Status:** Accepted (2026-05-27, clarification of ADR-04 under
+  ADR-20).
+- **Context:** ADR-04 established that external flows are valued at
+  their own-date FX. With `UserSettings.timezone` in the picture, the
+  phrase "own date" needed an explicit anchor.
+- **Decision:** "Flow's own date" = the **UTC calendar date** of the
+  flow's `occurredAt` instant. The FX lookup is `fxRateHistoryAt(USD,
+  asOf=<UTC date of flow>)`. This is consistent with ADR-20's "all
+  historical math is UTC" invariant.
+- **Consequences:** A HK user's HKT 2026-01-01 00:00 deposit (= UTC
+  2025-12-31 16:00) is valued at the Dec 31 USD/HKD rate, not the
+  Jan 1 rate. For a `09:00 local` form default the flow lands at UTC
+  ~01:00 of the local-picked date and uses that local-date's FX —
+  matching user intent. The boundary mismatch is the same one ADR-20
+  documents for year classification; the mitigation is identical.
+- **Rejected:** "Own date" = user-TZ calendar date — would have
+  required per-user FX lookups and a divergence between flow
+  classification (always user-TZ) and FX rate (which IANA-tz-day
+  doesn't even map cleanly to ECB's UTC trading-day FX rates anyway).
