@@ -549,6 +549,26 @@ export class AuthService {
         input.cookie,
         user?.id ?? TRUSTED_DEVICE_NO_USER_SENTINEL,
       );
+      // Granular log: tells the operator which gate failed when the
+      // user is expecting the password fast path but gets OTP instead.
+      // Three failure modes: cookie sent but invalid (wrong device id,
+      // expired, revoked, OR user-id mismatch — usually the case when a
+      // different email is typed on the same browser); cookie valid but
+      // user has no local password (Google-only account); or user
+      // doesn't exist at all (treated as no-fast-path).
+      if (!user) {
+        this.logger.log(
+          `[email-status] cookie present but no User row for ${emailLowercase} — falling through to OTP`,
+        );
+      } else if (!trusted) {
+        this.logger.log(
+          `[email-status] cookie present but validate() rejected (wrong device, expired, revoked, or userId mismatch) for ${emailLowercase} — falling through to OTP`,
+        );
+      } else if (!user.password) {
+        this.logger.log(
+          `[email-status] cookie + user OK but no local password (Google-only account) for ${emailLowercase} — falling through to OTP`,
+        );
+      }
     }
     if (trusted && user?.password) {
       this.logger.log(
