@@ -1,6 +1,5 @@
 import { useState, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { format } from 'date-fns';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import {
   XIcon,
@@ -96,9 +95,7 @@ export function AddPositionDialog({
   const searchGeneration = useRef(0);
 
   const [entryDate, setEntryDate] = useState<Date | null>(new Date());
-  const [transactionTime, setTransactionTime] = useState(() =>
-    format(new Date(), 'HH:mm'),
-  );
+  const [transactionTime, setTransactionTime] = useState('09:00');
   const [transactionType, setTransactionType] = useState<'BUY' | 'SELL'>('BUY');
   const [quantity, setQuantity] = useState<Decimal | null>(null);
   const [price, setPrice] = useState<Decimal | null>(null);
@@ -125,7 +122,7 @@ export function AddPositionDialog({
     lastSearchedSymbol.current = '';
     searchGeneration.current++;
     setEntryDate(new Date());
-    setTransactionTime(format(new Date(), 'HH:mm'));
+    setTransactionTime('09:00');
     setTransactionType('BUY');
     setQuantity(null);
     setPrice(null);

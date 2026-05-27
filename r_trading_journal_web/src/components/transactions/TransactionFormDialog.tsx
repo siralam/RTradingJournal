@@ -112,9 +112,7 @@ export function TransactionFormDialog({
   const [transactionDate, setTransactionDate] = useState<Date | null>(
     new Date(),
   );
-  const [transactionTime, setTransactionTime] = useState<string>(
-    formatTime(new Date()),
-  );
+  const [transactionTime, setTransactionTime] = useState<string>('09:00');
   const [quantity, setQuantity] = useState<Decimal | null>(null);
   const [price, setPrice] = useState<Decimal | null>(null);
   const [fees, setFees] = useState<Decimal | null>(ZERO);
@@ -126,7 +124,7 @@ export function TransactionFormDialog({
     setSelectedPosition('');
     setType('BUY');
     setTransactionDate(now);
-    setTransactionTime(formatTime(now));
+    setTransactionTime('09:00');
     setQuantity(null);
     setPrice(null);
     setFees(ZERO);

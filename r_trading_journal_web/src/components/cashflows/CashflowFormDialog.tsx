@@ -2,7 +2,12 @@ import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Cashflow, Tag } from '../../types';
 import { Decimal } from '../../utils/decimal';
-import { useAddCashflow, useUpdateCashflow } from '../../hooks';
+import {
+  useAddCashflow,
+  useUpdateCashflow,
+  useUserTimezone,
+} from '../../hooks';
+import { defaultEntryTime } from '../../utils/datetime';
 import { useDialog } from '../DialogProvider';
 import { Button } from '../ds-primitives/button';
 import { DecimalInput } from '../ds-primitives/decimal-input';
@@ -44,14 +49,13 @@ export function CashflowFormDialog({
   onAddSuccess,
 }: CashflowFormDialogProps) {
   const { t } = useTranslation();
+  const tz = useUserTimezone() ?? 'UTC';
   const dialog = useDialog();
   const addMutation = useAddCashflow();
   const updateMutation = useUpdateCashflow();
   const isSubmitting = addMutation.isPending || updateMutation.isPending;
 
-  const [cashflowDateTime, setCashflowDateTime] = useState<Date | null>(
-    new Date(),
-  );
+  const [cashflowDateTime, setCashflowDateTime] = useState<Date | null>(null);
   const [type, setType] = useState<
     'DEPOSIT' | 'WITHDRAWAL' | 'COST' | 'PROFIT'
   >('DEPOSIT');
@@ -70,14 +74,14 @@ export function CashflowFormDialog({
       setRemarks(editingCashflow.remarks || '');
       setSelectedTags(editingCashflow.tags || []);
     } else {
-      setCashflowDateTime(new Date());
+      setCashflowDateTime(defaultEntryTime(tz));
       setType('DEPOSIT');
       setAmount(null);
       setCashflowCurrency(currency);
       setRemarks('');
       setSelectedTags([]);
     }
-  }, [isOpen, editingCashflow, currency]);
+  }, [isOpen, editingCashflow, currency, tz]);
 
   const isFormValid = () => {
     return (

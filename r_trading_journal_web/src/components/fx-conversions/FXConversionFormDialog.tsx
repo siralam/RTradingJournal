@@ -2,7 +2,12 @@ import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FXConversion, Tag } from '../../types';
 import { Decimal, ZERO } from '../../utils/decimal';
-import { useAddFXConversion, useUpdateFXConversion } from '../../hooks';
+import {
+  useAddFXConversion,
+  useUpdateFXConversion,
+  useUserTimezone,
+} from '../../hooks';
+import { defaultEntryTime } from '../../utils/datetime';
 import { useDialog } from '../DialogProvider';
 import { Button } from '../ds-primitives/button';
 import { DecimalInput } from '../ds-primitives/decimal-input';
@@ -38,12 +43,13 @@ export function FXConversionFormDialog({
   onAddSuccess,
 }: FXConversionFormDialogProps) {
   const { t } = useTranslation();
+  const tz = useUserTimezone() ?? 'UTC';
   const dialog = useDialog();
   const addMutation = useAddFXConversion();
   const updateMutation = useUpdateFXConversion();
   const isSubmitting = addMutation.isPending || updateMutation.isPending;
 
-  const [fxDateTime, setFXDateTime] = useState<Date | null>(new Date());
+  const [fxDateTime, setFXDateTime] = useState<Date | null>(null);
   const [fromCurrency, setFromCurrency] = useState(currency);
   const [fromAmount, setFromAmount] = useState<Decimal | null>(null);
   const [toCurrency, setToCurrency] = useState('');
@@ -67,7 +73,7 @@ export function FXConversionFormDialog({
       setRemarks(editingFXConversion.remarks || '');
       setSelectedTags(editingFXConversion.tags || []);
     } else {
-      setFXDateTime(new Date());
+      setFXDateTime(defaultEntryTime(tz));
       setFromCurrency(currency);
       setFromAmount(null);
       setToCurrency('');
@@ -77,7 +83,7 @@ export function FXConversionFormDialog({
       setRemarks('');
       setSelectedTags([]);
     }
-  }, [isOpen, editingFXConversion, currency]);
+  }, [isOpen, editingFXConversion, currency, tz]);
 
   const isFormValid = () => {
     return (
