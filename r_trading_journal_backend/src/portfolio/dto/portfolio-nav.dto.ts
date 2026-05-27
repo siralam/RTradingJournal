@@ -82,4 +82,12 @@ export class PortfolioNavResponseDto {
     example: '30000.00',
   })
   cashBalance: string;
+
+  @ApiProperty({
+    description:
+      "Server-computed UTC calendar year of the YTD window — `new Date().getUTCFullYear()`. Returned so the web UI can label cards like 'YTD 2026' with the same year boundary the math uses, instead of inferring from a browser clock that may roll over a few hours before/after the server. Crosses to the next year at exactly UTC 00:00 on 1 Jan, consistent with the locked-in UTC daily cutoff invariant.",
+    type: Number,
+    example: 2026,
+  })
+  currentYear: number;
 }

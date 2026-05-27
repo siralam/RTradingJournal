@@ -53,6 +53,12 @@ export class PortfolioController {
       marketExposure: serializeDecimal(metrics.marketExposure),
       exposurePercent: serializeDecimal(metrics.exposurePercent),
       cashBalance: serializeDecimal(metrics.cashBalance),
+      // Read on every call rather than caching, since the YTD year
+      // boundary advances at UTC 00:00 1 Jan and we want the response
+      // to reflect that crossing immediately. `getUTCFullYear` is the
+      // same boundary the YTD math uses, so the client label always
+      // matches the values.
+      currentYear: new Date().getUTCFullYear(),
     };
   }
 
