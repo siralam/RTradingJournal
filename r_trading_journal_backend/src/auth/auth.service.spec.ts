@@ -1677,7 +1677,8 @@ describe('AuthService.loginViaGoogle', () => {
   });
 });
 
-// Cross-phase fix #2: per-device logout. Revokes the matching trusted-
+// Cross-phase fix #2: per-device logout. **Updated 2026-05-27** —
+// industry-norm behaviour: logout does NOT revoke the matching trusted-
 // device row + delegates cookie clearing to the controller. Service-
 // layer only touches the DB.
 describe('AuthService.logout', () => {
@@ -1704,25 +1705,30 @@ describe('AuthService.logout', () => {
     service = moduleRef.get(AuthService);
   });
 
-  it('revokes the trusted-device row that matches the inbound cookie', async () => {
-    mockTrustedDevices.revokeByCookie.mockResolvedValue(true);
+  it('does NOT revoke the trusted-device row (industry-norm: keep trust across sign-in/sign-out)', async () => {
+    // Regression guard for the 2026-05-27 design change. Earlier
+    // behaviour revoked the row on every logout, which forced re-OTP
+    // on the next sign-in even on the same device. The current
+    // contract keeps device trust intact; only sign-out-other-sessions
+    // / password-reset / change-password revoke trust.
+    await service.logout('u1');
 
-    await service.logout('u1', 'device-1.rawtoken');
-
-    expect(mockTrustedDevices.revokeByCookie).toHaveBeenCalledWith(
-      'device-1.rawtoken',
-      'u1',
-    );
+    expect(mockTrustedDevices.revokeByCookie).not.toHaveBeenCalled();
   });
 
-  it('is a no-op when no cookie is supplied (logout from a fresh browser)', async () => {
-    await expect(service.logout('u1', undefined)).resolves.toBeUndefined();
-    // The service still calls revokeByCookie; the helper is the one
-    // that early-returns on undefined cookie. Verified by passing
-    // undefined through and asserting no throw.
-    expect(mockTrustedDevices.revokeByCookie).toHaveBeenCalledWith(
-      undefined,
-      'u1',
-    );
+  it('resolves cleanly with just a userId (no cookie / response params)', async () => {
+    await expect(service.logout('u1')).resolves.toBeUndefined();
+    expect(mockTrustedDevices.revokeByCookie).not.toHaveBeenCalled();
+  });
+
+  it('repeated logouts never revoke — guards against future regression', async () => {
+    // Defence-in-depth: explicit assertion that no implementation
+    // detail in the logout path accidentally reaches into TrustedDevice
+    // revocation. If someone reintroduces `revokeByCookie` here, this
+    // test fails immediately.
+    await service.logout('u1');
+    await service.logout('u2');
+    await service.logout('u3');
+    expect(mockTrustedDevices.revokeByCookie).not.toHaveBeenCalled();
   });
 });

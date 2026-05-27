@@ -514,27 +514,23 @@ export class AuthController {
   @ApiBearerAuth('JWT-auth')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({
-    summary: 'Sign out of the current device',
+    summary: 'Sign out of the current session',
     description:
-      'Clears the `r_tj_td` trusted-device cookie on the response AND ' +
-      'revokes the matching DB row (so the device cannot fast-path back ' +
-      "to the password screen on next visit). The user's JWT must be " +
-      'discarded by the SPA — the backend cannot invalidate a single ' +
-      'session JWT without using the more aggressive ' +
-      '/sign-out-other-sessions watermark bump.',
+      'Ends the SPA-side session (caller drops its JWT). **Does NOT** ' +
+      'clear the `r_tj_td` cookie or revoke the trusted-device DB row — ' +
+      'matches industry-norm behaviour (Google, Microsoft, Apple, GitHub) ' +
+      "where logging out doesn't un-trust the device. Next sign-in on " +
+      'this browser goes straight to the password screen. For the ' +
+      '"forget this device" / "I lost my laptop" UX, use ' +
+      '`/auth/sign-out-other-sessions` (revokes all trust) or password ' +
+      'reset (also revokes all trust).',
   })
   @ApiResponse({ status: 204, description: 'Signed out' })
-  async logout(
-    @Request() req: AuthenticatedRequest,
-    @Res({ passthrough: true }) reply: FastifyReply,
-  ): Promise<void> {
-    // Revoke ONLY the row matched by the inbound cookie + JWT user.
-    // Mismatched cookie / unknown row / wrong user → silent no-op
-    // (the user's other devices stay trusted; this endpoint is a
-    // per-device sign-out, not a global "log me out of everything").
-    const cookie = req.cookies[TRUSTED_DEVICE_COOKIE];
-    await this.authService.logout(req.user.id, cookie);
-    this.clearTrustedDeviceCookie(reply);
+  async logout(@Request() req: AuthenticatedRequest): Promise<void> {
+    // No cookie clear, no DB revoke. The service method exists for
+    // the audit-log entry and as a hook for future extension (e.g.
+    // session-ended event for analytics).
+    await this.authService.logout(req.user.id);
   }
 
   @Post('forgot-password')

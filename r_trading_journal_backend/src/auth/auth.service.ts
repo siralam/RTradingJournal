@@ -230,23 +230,27 @@ export class AuthService {
   }
 
   /**
-   * Per-device logout. Revokes the trusted-device row matched by the
-   * inbound cookie IF AND ONLY IF the row belongs to the calling user
-   * (the JWT proves user identity; the cookie supplies device id).
-   * Silent no-op when the cookie is absent / malformed / belongs to a
-   * different user — we never want logout to fail in a way the SPA
-   * needs to special-case.
+   * Per-device logout. **Does NOT revoke the trusted-device row** —
+   * industry-norm behaviour (Google, Microsoft, Apple, GitHub): logout
+   * clears the session but keeps the device trusted across sign-in /
+   * sign-out cycles. The next sign-in on this same browser goes
+   * straight to the password screen (no OTP re-verification).
    *
-   * Note: the session JWT itself is NOT invalidated here. The SPA
-   * deletes its localStorage copy on logout. A user who wants to
-   * forcibly kill every session uses /auth/sign-out-other-sessions
-   * (which bumps the watermark + revokes ALL trusted devices).
+   * The session JWT itself is NOT invalidated by this method either.
+   * The SPA deletes its localStorage copy. The contract is:
+   *   - This endpoint: end the current session UI-side, leave device
+   *     trust intact.
+   *   - `/auth/sign-out-other-sessions`: revoke EVERY trusted device
+   *     plus bump the JWT watermark. The "I lost my laptop" flow.
+   *   - Password reset / change-password: revoke EVERY trusted device.
+   *
+   * Logged at info-level for an audit trail. No-op otherwise.
    */
-  async logout(
-    userId: string,
-    cookieValue: string | undefined | null,
-  ): Promise<void> {
-    await this.trustedDevices.revokeByCookie(cookieValue, userId);
+  logout(userId: string): Promise<void> {
+    this.logger.log(
+      `Logout for userId=${userId} — trusted device left intact (industry-norm).`,
+    );
+    return Promise.resolve();
   }
 
   /**

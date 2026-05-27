@@ -82,7 +82,9 @@ const expectations: Expectation[] = [
     handler: 'logout',
     method: RequestMethod.POST,
     path: 'logout',
-    // @HttpCode(204) — no body; cookie cleared as a side-effect.
+    // @HttpCode(204) — no body. Does NOT clear the trusted-device
+    // cookie or revoke the DB row (industry-norm: keep device trust
+    // across sign-in/sign-out cycles).
     status: 204,
   },
 ];
