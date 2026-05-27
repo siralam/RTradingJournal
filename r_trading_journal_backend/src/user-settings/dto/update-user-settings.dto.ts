@@ -68,6 +68,17 @@ export class UpdateUserSettingsDto {
 
   @ApiProperty({
     description:
+      "Optional. When `true` and `timezone` is also being changed in this request, the user's active recurring cashflows and FX conversions have their startDate / endDate / lastGeneratedDate rebased so each one fires at the same wall-clock time in the new timezone (e.g. a 'daily at 09:00' schedule in HK becomes 'daily at 09:00' in the new TZ). When `false` (default) or omitted, existing schedules keep their previously-stored UTC instants — their wall-clock in the new timezone may differ. Ignored when `timezone` is not present in the body or when the canonicalised new timezone equals the current one.",
+    example: false,
+    required: false,
+    default: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  shiftRecurringSchedules?: boolean;
+
+  @ApiProperty({
+    description:
       'User display name shown in the UI. After Unicode NFC normalisation and trim, must be 1–50 characters and contain no control, zero-width, or bidi-override characters. An empty / whitespace-only string, or an explicit null, clears the field and the API falls back to the local part of the email.',
     example: 'Alice',
     required: false,

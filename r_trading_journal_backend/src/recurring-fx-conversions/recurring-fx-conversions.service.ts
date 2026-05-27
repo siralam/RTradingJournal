@@ -8,6 +8,11 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { PortfolioService } from '../portfolio/portfolio.service';
 import { fxConversionEffects } from '../portfolio/write-hooks';
+import {
+  advanceInZone,
+  frequencyToCalendarUnit,
+} from '../common/utils/timezone';
+import { getUserTimezone } from '../common/utils/user-timezone';
 import { CreateRecurringFXConversionDto } from './dto/create-recurring-fx-conversion.dto';
 import { UpdateRecurringFXConversionDto } from './dto/update-recurring-fx-conversion.dto';
 
@@ -166,6 +171,9 @@ export class RecurringFxConversionsService {
     const portfolioId = await this.portfolio.getDefaultPortfolioId(userId);
 
     return this.prisma.$transaction(async (tx) => {
+      // TZ read inside the tx joins the same snapshot as the template
+      // reads — guards against a settings-PATCH commit landing between.
+      const timezone = await getUserTimezone(tx, userId);
       const recurring = await tx.recurringFXConversion.findMany({
         where: { portfolioId, isActive: true, deletedAt: null },
       });
@@ -177,6 +185,7 @@ export class RecurringFxConversionsService {
           tx,
           rfc,
           now,
+          timezone,
         );
       }
       return { generated: totalGenerated };
@@ -187,6 +196,7 @@ export class RecurringFxConversionsService {
     tx: Tx,
     rfc: RecurringFXConversion,
     upToDate: Date,
+    timezone: string,
   ): Promise<number> {
     const startDate = rfc.lastGeneratedDate
       ? new Date(rfc.lastGeneratedDate)
@@ -203,7 +213,7 @@ export class RecurringFxConversionsService {
     }
 
     const rows: Prisma.FXConversionCreateManyInput[] = [];
-    let currentDate = this.getNextOccurrence(startDate, rfc);
+    let currentDate = this.getNextOccurrence(startDate, rfc, timezone);
 
     while (currentDate <= upToDate) {
       if (this.shouldStopGenerating(rfc, currentDate, count)) break;
@@ -221,7 +231,7 @@ export class RecurringFxConversionsService {
         recurringFXConversionId: rfc.id,
       });
       count++;
-      currentDate = this.getNextOccurrence(currentDate, rfc);
+      currentDate = this.getNextOccurrence(currentDate, rfc, timezone);
     }
 
     if (rows.length === 0) return 0;
@@ -253,23 +263,14 @@ export class RecurringFxConversionsService {
   private getNextOccurrence(
     currentDate: Date,
     rfc: RecurringFXConversion,
+    timezone: string,
   ): Date {
-    const next = new Date(currentDate);
-    switch (rfc.frequency) {
-      case 'DAILY':
-        next.setDate(next.getDate() + rfc.interval);
-        break;
-      case 'WEEKLY':
-        next.setDate(next.getDate() + 7 * rfc.interval);
-        break;
-      case 'MONTHLY':
-        next.setMonth(next.getMonth() + rfc.interval);
-        break;
-      case 'YEARLY':
-        next.setFullYear(next.getFullYear() + rfc.interval);
-        break;
-    }
-    return next;
+    return advanceInZone(
+      currentDate,
+      rfc.interval,
+      frequencyToCalendarUnit(rfc.frequency),
+      timezone,
+    );
   }
 
   private shouldStopGenerating(

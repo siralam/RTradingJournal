@@ -3,7 +3,10 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { PortfolioService } from '../portfolio/portfolio.service';
 import { DEFAULT_PORTFOLIO_NAME } from '../portfolio/constants';
-import { normalizeIanaTimezone } from '../common/utils/timezone';
+import {
+  normalizeIanaTimezone,
+  rebaseInstantBetweenZones,
+} from '../common/utils/timezone';
 import { UpdateUserSettingsDto, UserSettingsResponseDto } from './dto';
 
 /**
@@ -81,6 +84,8 @@ export class UserSettingsService {
       if (dto.displayName !== undefined) {
         settingsUpdate.displayName = dto.displayName;
       }
+      const oldTimezone = settings.timezone;
+      let newTimezone: string | null = null;
       if (dto.timezone !== undefined) {
         // DTO has already validated (via @IsIanaTimezone) that this is
         // a known IANA name; canonicalise here so storage is normalised
@@ -89,8 +94,8 @@ export class UserSettingsService {
         // that passes validation must also normalise — but we fall back
         // defensively to the raw input rather than crashing if it ever
         // doesn't.
-        settingsUpdate.timezone =
-          normalizeIanaTimezone(dto.timezone) ?? dto.timezone;
+        newTimezone = normalizeIanaTimezone(dto.timezone) ?? dto.timezone;
+        settingsUpdate.timezone = newTimezone;
       }
       const updatedSettings = Object.keys(settingsUpdate).length
         ? await tx.userSettings.update({
@@ -111,6 +116,26 @@ export class UserSettingsService {
           })
         : defaultPortfolio;
 
+      // Shift recurring schedules: rebase startDate / endDate /
+      // lastGeneratedDate on all the user's active recurring entries so
+      // each row fires at the same wall-clock in the new TZ. Only runs
+      // when the caller opts in AND the timezone actually changed (a no-op
+      // request shouldn't trigger a write). Scoped to the user's own
+      // portfolios via the joined `portfolio.userId` filter — multi-tenant
+      // safe even if the user owns more than one portfolio.
+      if (
+        dto.shiftRecurringSchedules === true &&
+        newTimezone !== null &&
+        newTimezone !== oldTimezone
+      ) {
+        await shiftRecurringSchedulesForUser(
+          tx,
+          userId,
+          oldTimezone,
+          newTimezone,
+        );
+      }
+
       return {
         currency: updatedPortfolio.currency,
         rPercentage: updatedPortfolio.rPercentage.toString(),
@@ -120,6 +145,78 @@ export class UserSettingsService {
         displayName: resolveDisplayName(updatedSettings.displayName, email),
         timezone: updatedSettings.timezone,
       };
+    });
+  }
+}
+
+/**
+ * Rebase every active recurring cashflow / FX conversion the user owns
+ * so its stored UTC instants (startDate, endDate, lastGeneratedDate)
+ * land at the same wall-clock components in `newTz` as they currently do
+ * in `oldTz`. Runs inside the caller's transaction.
+ *
+ * Skips soft-deleted templates (`deletedAt: null` filter) since shifting
+ * a logically-removed schedule is meaningless. Already-generated
+ * Cashflow / FXConversion rows are NOT rewritten — they are historical
+ * facts at their original UTC instants. Only the templates' next-fire
+ * scaffolding moves.
+ *
+ * Exported for unit testing.
+ */
+export async function shiftRecurringSchedulesForUser(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  oldTz: string,
+  newTz: string,
+): Promise<void> {
+  // Walk through portfolios → recurring rows. We scope by portfolio.userId
+  // rather than collecting portfolioIds first so the filter can't drift
+  // out of sync with the multi-portfolio data model.
+  const cashflows = await tx.recurringCashflow.findMany({
+    where: { portfolio: { userId }, deletedAt: null },
+    select: {
+      id: true,
+      startDate: true,
+      endDate: true,
+      lastGeneratedDate: true,
+    },
+  });
+  for (const rc of cashflows) {
+    await tx.recurringCashflow.update({
+      where: { id: rc.id },
+      data: {
+        startDate: rebaseInstantBetweenZones(rc.startDate, oldTz, newTz),
+        endDate: rc.endDate
+          ? rebaseInstantBetweenZones(rc.endDate, oldTz, newTz)
+          : null,
+        lastGeneratedDate: rc.lastGeneratedDate
+          ? rebaseInstantBetweenZones(rc.lastGeneratedDate, oldTz, newTz)
+          : null,
+      },
+    });
+  }
+
+  const fxs = await tx.recurringFXConversion.findMany({
+    where: { portfolio: { userId }, deletedAt: null },
+    select: {
+      id: true,
+      startDate: true,
+      endDate: true,
+      lastGeneratedDate: true,
+    },
+  });
+  for (const rfc of fxs) {
+    await tx.recurringFXConversion.update({
+      where: { id: rfc.id },
+      data: {
+        startDate: rebaseInstantBetweenZones(rfc.startDate, oldTz, newTz),
+        endDate: rfc.endDate
+          ? rebaseInstantBetweenZones(rfc.endDate, oldTz, newTz)
+          : null,
+        lastGeneratedDate: rfc.lastGeneratedDate
+          ? rebaseInstantBetweenZones(rfc.lastGeneratedDate, oldTz, newTz)
+          : null,
+      },
     });
   }
 }

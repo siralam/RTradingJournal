@@ -32,6 +32,13 @@ const tx = {
   balance: {
     update: jest.fn(),
   },
+  // getUserTimezone now reads inside the $transaction callback (so a
+  // concurrent settings-update PATCH can't sneak a TZ change between
+  // template reads). Mock returns UTC by default — individual cases
+  // override with `mockResolvedValue` (sticky, not `Once`) for clarity.
+  userSettings: {
+    findUnique: jest.fn().mockResolvedValue({ timezone: 'UTC' }),
+  },
 };
 
 const mockPrisma = {
@@ -50,6 +57,7 @@ interface RecurringCashflowsServiceInternals {
     tx: typeof mockPrisma,
     rc: RecurringCashflow,
     upToDate: Date,
+    timezone: string,
   ) => Promise<number>;
 }
 
@@ -87,6 +95,9 @@ describe('RecurringCashflowsService', () => {
     tx.recurringCashflow.update.mockResolvedValue({});
     tx.cashflow.count.mockResolvedValue(0);
     tx.balance.update.mockResolvedValue({});
+    // Default to UTC for all tests (re-applied after clearAllMocks so
+    // individual tests can override with mockResolvedValue safely).
+    tx.userSettings.findUnique.mockResolvedValue({ timezone: 'UTC' });
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -229,6 +240,7 @@ describe('RecurringCashflowsService', () => {
         mockPrisma,
         rc,
         new Date('2026-05-15T00:00:00.000Z'),
+        'UTC',
       );
 
       const created = (
@@ -255,6 +267,7 @@ describe('RecurringCashflowsService', () => {
         mockPrisma,
         rc,
         new Date('2026-05-15T00:00:00.000Z'),
+        'UTC',
       );
 
       expect(tx.cashflow.createMany).not.toHaveBeenCalled();
@@ -274,6 +287,7 @@ describe('RecurringCashflowsService', () => {
         mockPrisma,
         rc1,
         new Date('2026-05-15T00:00:00.000Z'),
+        'UTC',
       );
       expect(gen1).toBe(1);
 
@@ -288,6 +302,7 @@ describe('RecurringCashflowsService', () => {
         mockPrisma,
         rc2,
         new Date('2026-06-15T00:00:00.000Z'),
+        'UTC',
       );
       expect(gen2).toBe(1);
 
@@ -302,6 +317,7 @@ describe('RecurringCashflowsService', () => {
         mockPrisma,
         rc3,
         new Date('2026-07-15T00:00:00.000Z'),
+        'UTC',
       );
       expect(gen3).toBe(0);
     });
@@ -320,6 +336,7 @@ describe('RecurringCashflowsService', () => {
         mockPrisma,
         rc,
         new Date('2026-04-15T00:00:00.000Z'),
+        'UTC',
       );
 
       expect(generated).toBe(3);
@@ -338,9 +355,82 @@ describe('RecurringCashflowsService', () => {
         mockPrisma,
         rc,
         new Date('2026-06-01T00:00:00.000Z'),
+        'UTC',
       );
 
       expect(generated).toBe(2);
+    });
+  });
+
+  describe('timezone-aware occurrence advancement', () => {
+    it('uses the user timezone for monthly advance, crossing Europe/London DST', async () => {
+      // User's TZ is Europe/London. Monthly schedule starts on
+      // 2026-02-15 09:00 GMT (= UTC 09:00) and `regenerate` runs at
+      // 2026-04-30 (past Apr 15, past the DST transition on Mar 29).
+      // Expected occurrences:
+      //   Mar 15 09:00 GMT  = UTC 09:00 (before DST start)
+      //   Apr 15 09:00 BST  = UTC 08:00 (after DST start)
+      tx.userSettings.findUnique.mockResolvedValue({
+        timezone: 'Europe/London',
+      });
+
+      const rc = makeRc({
+        frequency: 'MONTHLY',
+        interval: 1,
+        endType: 'NEVER',
+        startDate: new Date('2026-02-15T09:00:00.000Z'),
+        lastGeneratedDate: new Date('2026-02-15T09:00:00.000Z'),
+      });
+      tx.recurringCashflow.findMany.mockResolvedValue([rc]);
+
+      jest.useFakeTimers({ now: new Date('2026-04-30T00:00:00.000Z') });
+      await service.regenerate('user-1');
+      jest.useRealTimers();
+
+      const created = (
+        tx.cashflow.createMany.mock.calls as [
+          { data: Prisma.CashflowCreateManyInput[] },
+        ][]
+      )[0][0].data;
+      expect(created.map((c) => (c.date as Date).toISOString())).toEqual([
+        '2026-03-15T09:00:00.000Z',
+        '2026-04-15T08:00:00.000Z',
+      ]);
+    });
+
+    it('UTC timezone gives byte-identical results to the pre-TZ behaviour', async () => {
+      // Sanity check: the existing tests in this file all rely on the
+      // default UTC mock, so this case just locks the contract — UTC is
+      // the no-op identity for occurrence advancement.
+      tx.userSettings.findUnique.mockResolvedValue({
+        timezone: 'UTC',
+      });
+      const rc = makeRc({
+        frequency: 'MONTHLY',
+        interval: 1,
+        endType: 'NEVER',
+        startDate: new Date('2026-01-31T00:00:00.000Z'),
+        lastGeneratedDate: new Date('2026-01-31T00:00:00.000Z'),
+      });
+      tx.recurringCashflow.findMany.mockResolvedValue([rc]);
+
+      jest.useFakeTimers({ now: new Date('2026-04-15T00:00:00.000Z') });
+      await service.regenerate('user-1');
+      jest.useRealTimers();
+
+      const created = (
+        tx.cashflow.createMany.mock.calls as [
+          { data: Prisma.CashflowCreateManyInput[] },
+        ][]
+      )[0][0].data;
+      // Jan 31 + 1 month → Feb 28 (2026 is non-leap); + 1 month → Mar 28.
+      // Note advanceInZone clamps to last-day-of-month rather than
+      // rolling forward into the next month, which matches the legacy
+      // JS Date.setMonth behaviour on a UTC-server.
+      expect(created.map((c) => (c.date as Date).toISOString())).toEqual([
+        '2026-02-28T00:00:00.000Z',
+        '2026-03-28T00:00:00.000Z',
+      ]);
     });
   });
 

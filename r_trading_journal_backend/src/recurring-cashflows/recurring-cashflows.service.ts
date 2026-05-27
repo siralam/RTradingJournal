@@ -4,6 +4,11 @@ import { PrismaService } from '../prisma/prisma.service';
 import { PortfolioService } from '../portfolio/portfolio.service';
 import { cashflowEffect } from '../portfolio/write-hooks';
 import {
+  advanceInZone,
+  frequencyToCalendarUnit,
+} from '../common/utils/timezone';
+import { getUserTimezone } from '../common/utils/user-timezone';
+import {
   CreateRecurringCashflowDto,
   UpdateRecurringCashflowDto,
   RecurringCashflowResponseDto,
@@ -60,6 +65,10 @@ export class RecurringCashflowsService {
 
     const { template, generatedCount } = await this.prisma.$transaction(
       async (tx) => {
+        // Read TZ inside the tx so a concurrent settings PATCH (which
+        // may rebase template UTC instants) cannot commit between the
+        // TZ read and the template read.
+        const timezone = await getUserTimezone(tx, userId);
         const created = await tx.recurringCashflow.create({
           data: {
             portfolioId,
@@ -81,7 +90,7 @@ export class RecurringCashflowsService {
 
         let generated = 0;
         if (dto.backfillFromStartDate) {
-          generated = await this.backfillCashflows(tx, created);
+          generated = await this.backfillCashflows(tx, created, timezone);
         }
 
         const totalGenerated =
@@ -171,6 +180,8 @@ export class RecurringCashflowsService {
     const portfolioId = await this.portfolio.getDefaultPortfolioId(userId);
 
     return this.prisma.$transaction(async (tx) => {
+      // See comment in `create` — TZ read joins the tx snapshot.
+      const timezone = await getUserTimezone(tx, userId);
       const recurring = await tx.recurringCashflow.findMany({
         where: { portfolioId, isActive: true, deletedAt: null },
       });
@@ -178,7 +189,12 @@ export class RecurringCashflowsService {
       let totalGenerated = 0;
       const now = new Date();
       for (const rc of recurring) {
-        totalGenerated += await this.generateCashflowsForRecurring(tx, rc, now);
+        totalGenerated += await this.generateCashflowsForRecurring(
+          tx,
+          rc,
+          now,
+          timezone,
+        );
       }
       return { generated: totalGenerated };
     });
@@ -196,9 +212,16 @@ export class RecurringCashflowsService {
   private async backfillCashflows(
     tx: Tx,
     rc: RecurringCashflow,
+    timezone: string,
   ): Promise<number> {
     const now = new Date();
-    const rows = this.buildOccurrences(rc, new Date(rc.startDate), now, 0);
+    const rows = this.buildOccurrences(
+      rc,
+      new Date(rc.startDate),
+      now,
+      0,
+      timezone,
+    );
     if (rows.length === 0) return 0;
     await this.persistGeneratedCashflows(tx, rc, rows);
     return rows.length;
@@ -212,6 +235,7 @@ export class RecurringCashflowsService {
     tx: Tx,
     rc: RecurringCashflow,
     upToDate: Date,
+    timezone: string,
   ): Promise<number> {
     const startDate = rc.lastGeneratedDate
       ? new Date(rc.lastGeneratedDate)
@@ -227,12 +251,13 @@ export class RecurringCashflowsService {
       });
     }
 
-    const firstDate = this.getNextOccurrence(startDate, rc);
+    const firstDate = this.getNextOccurrence(startDate, rc, timezone);
     const rows = this.buildOccurrences(
       rc,
       firstDate,
       upToDate,
       alreadyGenerated,
+      timezone,
     );
     if (rows.length === 0) return 0;
     await this.persistGeneratedCashflows(tx, rc, rows);
@@ -244,6 +269,7 @@ export class RecurringCashflowsService {
     startInclusive: Date,
     endInclusive: Date,
     seedCount: number,
+    timezone: string,
   ): Prisma.CashflowCreateManyInput[] {
     const rows: Prisma.CashflowCreateManyInput[] = [];
     let currentDate = new Date(startInclusive);
@@ -262,7 +288,7 @@ export class RecurringCashflowsService {
         recurringCashflowId: rc.id,
       });
       count++;
-      currentDate = this.getNextOccurrence(currentDate, rc);
+      currentDate = this.getNextOccurrence(currentDate, rc, timezone);
     }
     return rows;
   }
@@ -299,23 +325,17 @@ export class RecurringCashflowsService {
     }
   }
 
-  private getNextOccurrence(currentDate: Date, rc: RecurringCashflow): Date {
-    const next = new Date(currentDate);
-    switch (rc.frequency) {
-      case 'DAILY':
-        next.setDate(next.getDate() + rc.interval);
-        break;
-      case 'WEEKLY':
-        next.setDate(next.getDate() + 7 * rc.interval);
-        break;
-      case 'MONTHLY':
-        next.setMonth(next.getMonth() + rc.interval);
-        break;
-      case 'YEARLY':
-        next.setFullYear(next.getFullYear() + rc.interval);
-        break;
-    }
-    return next;
+  private getNextOccurrence(
+    currentDate: Date,
+    rc: RecurringCashflow,
+    timezone: string,
+  ): Date {
+    return advanceInZone(
+      currentDate,
+      rc.interval,
+      frequencyToCalendarUnit(rc.frequency),
+      timezone,
+    );
   }
 
   private shouldStopGenerating(
