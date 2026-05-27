@@ -376,9 +376,12 @@ export class GoogleAuthService {
       if (existing.userId === userId) {
         return;
       }
-      throw new ConflictException(
-        'This Google account is already linked to a different user',
-      );
+      // Structured payload so the SPA can localize. The English `message`
+      // is the fallback for clients that don't recognize the code.
+      throw new ConflictException({
+        code: 'GOOGLE_ALREADY_LINKED_OTHER_USER',
+        message: 'This Google account is already linked to a different user',
+      });
     }
 
     try {
@@ -397,9 +400,11 @@ export class GoogleAuthService {
         err instanceof Prisma.PrismaClientKnownRequestError &&
         err.code === 'P2002'
       ) {
-        throw new ConflictException(
-          'A Google account is already linked to this user. Unlink it first.',
-        );
+        throw new ConflictException({
+          code: 'GOOGLE_ALREADY_LINKED_THIS_USER',
+          message:
+            'A Google account is already linked to this user. Unlink it first.',
+        });
       }
       throw err;
     }
