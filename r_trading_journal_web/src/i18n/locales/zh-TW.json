@@ -171,7 +171,7 @@
         "changeEmail": "修改"
       },
       "email": {
-        "title": "登入 R Portfolio",
+        "title": "登入 R Trading Journal",
         "subtitle": "追蹤持倉、紀錄交易、掌握損益。輸入電子郵件繼續，若您尚未註冊，我們將為您建立帳戶。",
         "label": "電子郵件",
         "placeholder": "you@example.com",

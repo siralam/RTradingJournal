@@ -23,7 +23,9 @@ export function ObBrand() {
           <circle cx="16" cy="14" r="2.4" fill="currentColor" />
         </svg>
       </span>
-      <span className="text-base font-bold tracking-tight">R Portfolio</span>
+      <span className="text-base font-bold tracking-tight">
+        R Trading Journal
+      </span>
     </div>
   );
 }
