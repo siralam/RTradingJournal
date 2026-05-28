@@ -3,6 +3,7 @@ import { CryptoBackfiller } from './crypto-backfiller';
 import { PrismaService } from '../prisma/prisma.service';
 import { CryptoCompareProvider } from './providers/cryptocompare.provider';
 import { BinanceProvider } from './providers/binance.provider';
+import { BENCHMARK_CRYPTO_ASSET_IDS } from '../common/benchmarks';
 
 const mockPrisma = {
   position: { findMany: jest.fn() },
@@ -35,13 +36,36 @@ describe('CryptoBackfiller', () => {
   });
 
   describe('discoverKeys', () => {
-    it('returns distinct non-null cryptoAssetIds', async () => {
+    it('returns distinct non-null cryptoAssetIds, plus benchmark asset ids', async () => {
       mockPrisma.position.findMany.mockResolvedValue([
         { cryptoAssetId: 'a' },
         { cryptoAssetId: 'b' },
         { cryptoAssetId: null },
       ]);
-      expect((await service.discoverKeys()).sort()).toEqual(['a', 'b']);
+      const benchmarks = Object.values(BENCHMARK_CRYPTO_ASSET_IDS);
+      expect(new Set(await service.discoverKeys())).toEqual(
+        new Set(['a', 'b', ...benchmarks]),
+      );
+    });
+
+    it('returns the benchmark crypto asset ids even when no user holds any crypto', async () => {
+      mockPrisma.position.findMany.mockResolvedValue([]);
+      const benchmarks = Object.values(BENCHMARK_CRYPTO_ASSET_IDS);
+      expect(new Set(await service.discoverKeys())).toEqual(
+        new Set(benchmarks),
+      );
+      expect(benchmarks.length).toBeGreaterThan(0);
+    });
+
+    it('does not duplicate a benchmark id if a user happens to hold it', async () => {
+      mockPrisma.position.findMany.mockResolvedValue([
+        { cryptoAssetId: BENCHMARK_CRYPTO_ASSET_IDS.BTC },
+      ]);
+      const keys = await service.discoverKeys();
+      const btcCount = keys.filter(
+        (k) => k === BENCHMARK_CRYPTO_ASSET_IDS.BTC,
+      ).length;
+      expect(btcCount).toBe(1);
     });
   });
 

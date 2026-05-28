@@ -14,6 +14,7 @@ import {
 import { CryptoCompareProvider } from './providers/cryptocompare.provider';
 import { BinanceProvider } from './providers/binance.provider';
 import { DailyCryptoPoint } from './providers/crypto-history.types';
+import { BENCHMARK_CRYPTO_ASSET_IDS } from '../common/benchmarks';
 
 @Injectable()
 export class CryptoBackfiller implements AssetBackfiller {
@@ -32,9 +33,17 @@ export class CryptoBackfiller implements AssetBackfiller {
       distinct: ['cryptoAssetId'],
       select: { cryptoAssetId: true },
     });
-    return positions
-      .map((p) => p.cryptoAssetId)
-      .filter((id): id is string => !!id);
+    const keys = new Set<string>(
+      positions.map((p) => p.cryptoAssetId).filter((id): id is string => !!id),
+    );
+    // Always include benchmark crypto assets so the position-vs-benchmark
+    // comparison has prices ready regardless of whether anyone holds the
+    // symbol. The deterministic ids are seeded by the
+    // `20260528000100_seed_benchmark_crypto_assets` migration.
+    for (const id of Object.values(BENCHMARK_CRYPTO_ASSET_IDS)) {
+      keys.add(id);
+    }
+    return [...keys];
   }
 
   async backfillKey(
@@ -53,8 +62,14 @@ export class CryptoBackfiller implements AssetBackfiller {
 
     const { fsym, pair } = await this.resolveSymbols(key);
     if (!fsym && !pair) {
+      const isBenchmark = Object.values(BENCHMARK_CRYPTO_ASSET_IDS).includes(
+        key,
+      );
+      const hint = isBenchmark
+        ? ' (benchmark id — the 20260528000100_seed_benchmark_crypto_assets migration may not have applied)'
+        : '';
       this.logger.warn(
-        `No CryptoCompare/Binance symbol resolvable for cryptoAsset ${key}`,
+        `No CryptoCompare/Binance symbol resolvable for cryptoAsset ${key}${hint}`,
       );
       return { earliestFilled: null, latestFilled: null, exhausted: true };
     }

@@ -23,6 +23,7 @@ import {
   SplitEvent,
 } from '../market-data/providers/yahoo.provider';
 import { SPLIT_INGESTED_EVENT, SplitIngestedEvent } from './events';
+import { getStockBenchmarks } from '../common/benchmarks';
 
 const SPLIT_SOURCE = 'yahoo';
 
@@ -54,6 +55,12 @@ export class StockBackfiller implements AssetBackfiller {
     const keys = new Set<string>();
     for (const p of positions) {
       keys.add(p.canonicalSymbol ?? p.ticker);
+    }
+    // Always include benchmark ETFs so the equity-curve / position-vs-benchmark
+    // comparison has prices ready regardless of whether anyone holds the
+    // symbol. Yahoo accepts these bare US tickers (no exchange suffix).
+    for (const b of getStockBenchmarks()) {
+      keys.add(b);
     }
     return [...keys];
   }

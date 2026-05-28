@@ -9,7 +9,7 @@ import {
 import { IsDecimalString } from '../../common/validators/is-decimal-string.validator';
 import { ApiProperty } from '@nestjs/swagger';
 import { SUPPORTED_CURRENCIES } from '../../portfolio/constants';
-import { SUPPORTED_BENCHMARKS } from '../benchmarks';
+import { SUPPORTED_BENCHMARKS } from '../../common/benchmarks';
 import { AssetType } from '@prisma/client';
 
 export { AssetType };

@@ -2,7 +2,7 @@ import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { CreatePositionDto } from './create-position.dto';
 import { UpdatePositionDto } from './update-position.dto';
-import { SUPPORTED_BENCHMARKS } from '../benchmarks';
+import { SUPPORTED_BENCHMARKS } from '../../common/benchmarks';
 import { AssetType } from '@prisma/client';
 
 /**

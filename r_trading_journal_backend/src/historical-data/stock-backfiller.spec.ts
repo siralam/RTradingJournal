@@ -4,6 +4,7 @@ import { StockBackfiller } from './stock-backfiller';
 import { PrismaService } from '../prisma/prisma.service';
 import { YahooProvider } from '../market-data/providers/yahoo.provider';
 import { SPLIT_INGESTED_EVENT } from './events';
+import { getStockBenchmarks } from '../common/benchmarks';
 
 const mockPrisma = {
   position: { findMany: jest.fn(), findFirst: jest.fn() },
@@ -36,7 +37,7 @@ describe('StockBackfiller', () => {
   });
 
   describe('discoverKeys', () => {
-    it('prefers canonicalSymbol, falls back to ticker, dedupes', async () => {
+    it('prefers canonicalSymbol, falls back to ticker, dedupes, includes stock benchmarks', async () => {
       mockPrisma.position.findMany.mockResolvedValue([
         { ticker: 'AAPL', canonicalSymbol: 'AAPL' },
         { ticker: 'AAPL', canonicalSymbol: 'AAPL' },
@@ -44,7 +45,28 @@ describe('StockBackfiller', () => {
         { ticker: 'LEGACY', canonicalSymbol: null },
       ]);
       const keys = await service.discoverKeys();
-      expect(keys.sort()).toEqual(['2330.TW', 'AAPL', 'LEGACY']);
+      const benchmarks = getStockBenchmarks();
+      expect(new Set(keys)).toEqual(
+        new Set(['2330.TW', 'AAPL', 'LEGACY', ...benchmarks]),
+      );
+    });
+
+    it('returns the benchmark symbols even when no user holds any stock', async () => {
+      mockPrisma.position.findMany.mockResolvedValue([]);
+      const keys = await service.discoverKeys();
+      const benchmarks = getStockBenchmarks();
+      expect(new Set(keys)).toEqual(new Set(benchmarks));
+      // Sanity: the set is non-empty (catches an empty SUPPORTED_BENCHMARKS regression).
+      expect(keys.length).toBeGreaterThan(0);
+    });
+
+    it('does not duplicate a benchmark symbol if a user happens to hold it', async () => {
+      mockPrisma.position.findMany.mockResolvedValue([
+        { ticker: 'SPY', canonicalSymbol: 'SPY' },
+      ]);
+      const keys = await service.discoverKeys();
+      const spyCount = keys.filter((k) => k === 'SPY').length;
+      expect(spyCount).toBe(1);
     });
   });
 
