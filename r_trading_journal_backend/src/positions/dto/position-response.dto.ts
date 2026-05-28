@@ -106,6 +106,14 @@ export class PositionResponseDto {
   canonicalSymbol: string | null;
 
   @ApiProperty({
+    description:
+      'Optional comparison-benchmark ticker (one of the supported benchmarks). Null when not set.',
+    example: 'SPY',
+    nullable: true,
+  })
+  benchmark: string | null;
+
+  @ApiProperty({
     description: 'Position creation timestamp',
     example: '2024-01-15T10:30:00.000Z',
   })

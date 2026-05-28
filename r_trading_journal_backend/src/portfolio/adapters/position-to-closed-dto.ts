@@ -23,6 +23,7 @@ export function toClosedPositionDto(p: Position): ClosedPositionResponseDto {
     cryptoAssetId: p.cryptoAssetId,
     exchangeId: p.exchangeId,
     canonicalSymbol: p.canonicalSymbol,
+    benchmark: p.benchmark,
     createdAt: p.createdAt.toISOString(),
     lastTransactionDate: p.lastTransactionDate?.toISOString() ?? null,
     realisedPnl: serializeDecimal(p.realisedPnl),

@@ -68,6 +68,7 @@ function makePositionRow(overrides: Record<string, unknown> = {}) {
     currentStopLoss: null,
     tags: [] as string[],
     remarks: null as string | null,
+    benchmark: null as string | null,
     cryptoAssetId: null,
     exchangeId: 'ex-us',
     canonicalSymbol: 'AAPL',

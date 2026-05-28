@@ -787,6 +787,7 @@ export class PortfolioService {
           cryptoAssetId: position.cryptoAssetId,
           exchangeId: position.exchangeId,
           canonicalSymbol: position.canonicalSymbol,
+          benchmark: position.benchmark,
           createdAt: position.createdAt.toISOString(),
           tags: position.tags,
 

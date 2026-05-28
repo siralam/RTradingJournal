@@ -9,6 +9,7 @@ import {
 import { IsDecimalString } from '../../common/validators/is-decimal-string.validator';
 import { ApiProperty } from '@nestjs/swagger';
 import { SUPPORTED_CURRENCIES } from '../../portfolio/constants';
+import { SUPPORTED_BENCHMARKS } from '../benchmarks';
 import { AssetType } from '@prisma/client';
 
 export { AssetType };
@@ -125,4 +126,17 @@ export class CreatePositionDto {
   @IsOptional()
   @IsString()
   cryptoAssetId?: string;
+
+  @ApiProperty({
+    description:
+      'Optional comparison-benchmark ticker. Must be one of the supported benchmarks.',
+    example: 'SPY',
+    enum: SUPPORTED_BENCHMARKS,
+    required: false,
+    nullable: true,
+  })
+  @IsOptional()
+  @IsString()
+  @IsIn(SUPPORTED_BENCHMARKS)
+  benchmark?: string | null;
 }

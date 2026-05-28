@@ -32,6 +32,7 @@ function makePosition(overrides: Partial<Record<string, unknown>> = {}) {
     currentStopLoss: null,
     tags: [],
     remarks: null,
+    benchmark: null,
     cryptoAssetId: null,
     exchangeId: 'ex-us',
     canonicalSymbol: 'AAPL',

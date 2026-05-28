@@ -1,6 +1,13 @@
-import { IsString, IsDateString, IsOptional, IsArray } from 'class-validator';
+import {
+  IsString,
+  IsDateString,
+  IsOptional,
+  IsArray,
+  IsIn,
+} from 'class-validator';
 import { IsDecimalString } from '../../common/validators/is-decimal-string.validator';
 import { ApiProperty } from '@nestjs/swagger';
+import { SUPPORTED_BENCHMARKS } from '../benchmarks';
 
 export class UpdatePositionDto {
   @ApiProperty({
@@ -51,4 +58,20 @@ export class UpdatePositionDto {
   @IsOptional()
   @IsString()
   remarks?: string;
+
+  // `@IsOptional` short-circuits on BOTH undefined (omit benchmark) and null
+  // (explicit clear), so neither needs its own decorator. A string value runs
+  // the @IsString + @IsIn chain.
+  @ApiProperty({
+    description:
+      'Optional comparison-benchmark ticker. Must be one of the supported benchmarks. Pass null to clear.',
+    example: 'SPY',
+    enum: SUPPORTED_BENCHMARKS,
+    required: false,
+    nullable: true,
+  })
+  @IsOptional()
+  @IsString()
+  @IsIn(SUPPORTED_BENCHMARKS)
+  benchmark?: string | null;
 }

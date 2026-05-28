@@ -65,6 +65,7 @@ export interface CalcPosition {
   cryptoAssetId: string | null;
   exchangeId: string | null;
   canonicalSymbol: string | null;
+  benchmark: string | null;
   createdAt: string;
   tags: string[];
 

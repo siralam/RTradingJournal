@@ -103,6 +103,7 @@ function makePositionRecord(overrides: Record<string, unknown> = {}) {
     currentStopLoss: null,
     tags: [],
     remarks: null,
+    benchmark: null,
     cryptoAssetId: null,
     exchangeId: 'ex-us',
     canonicalSymbol: 'AAPL',
@@ -204,6 +205,35 @@ describe('PositionsService', () => {
       ).rejects.toThrow(BadRequestException);
 
       expect(mockPrisma.position.update).not.toHaveBeenCalled();
+    });
+
+    it('persists benchmark on update (set + clear)', async () => {
+      mockPrisma.position.findUnique.mockResolvedValue(makePositionRecord());
+      mockPrisma.position.update.mockResolvedValue(
+        makePositionRecord({ benchmark: 'SPY' }),
+      );
+
+      const setResult = await service.update('pos-1', 'user-1', {
+        benchmark: 'SPY',
+      });
+      const setArg = (
+        mockPrisma.position.update.mock.calls as [Prisma.PositionUpdateArgs][]
+      )[0][0];
+      expect(setArg.data).toMatchObject({ benchmark: 'SPY' });
+      expect(setResult.benchmark).toBe('SPY');
+
+      mockPrisma.position.update.mockClear();
+      mockPrisma.position.update.mockResolvedValue(
+        makePositionRecord({ benchmark: null }),
+      );
+      const clearResult = await service.update('pos-1', 'user-1', {
+        benchmark: null,
+      });
+      const clearArg = (
+        mockPrisma.position.update.mock.calls as [Prisma.PositionUpdateArgs][]
+      )[0][0];
+      expect(clearArg.data).toMatchObject({ benchmark: null });
+      expect(clearResult.benchmark).toBeNull();
     });
   });
 

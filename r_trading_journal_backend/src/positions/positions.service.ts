@@ -184,6 +184,7 @@ export class PositionsService {
         currentStopLoss: dto.currentStopLoss ?? null,
         tags: dto.tags,
         remarks: dto.remarks ?? null,
+        benchmark: dto.benchmark ?? null,
         cryptoAssetId: resolvedCryptoAsset?.id ?? null,
         canonicalSymbol: dto.canonicalSymbol ?? null,
         exchangeId: dto.exchangeId ?? null,
@@ -292,6 +293,7 @@ export class PositionsService {
       updateData.currentStopLoss = dto.currentStopLoss;
     if (dto.tags !== undefined) updateData.tags = dto.tags;
     if (dto.remarks !== undefined) updateData.remarks = dto.remarks;
+    if (dto.benchmark !== undefined) updateData.benchmark = dto.benchmark;
 
     const updated = await this.prisma.position.update({
       where: { id },
@@ -386,6 +388,7 @@ function toResponseDto(p: Position): PositionResponseDto {
     cryptoAssetId: p.cryptoAssetId,
     exchangeId: p.exchangeId,
     canonicalSymbol: p.canonicalSymbol,
+    benchmark: p.benchmark,
     createdAt: p.createdAt.toISOString(),
   };
 }
