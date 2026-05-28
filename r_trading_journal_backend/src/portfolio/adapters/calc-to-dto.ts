@@ -47,5 +47,6 @@ export function toEnrichedPositionDto(
     positionSizeInR: serializeDecimal(p.positionSizeInR),
     riskInR: serializeDecimal(p.riskInR),
     isOpen: p.isOpen,
+    lastTransactionDate: p.lastTransactionDate,
   };
 }

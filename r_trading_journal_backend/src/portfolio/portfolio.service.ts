@@ -133,7 +133,13 @@ export class PortfolioService {
 
   async getOpenPositions(portfolioId: string): Promise<CalcPosition[]> {
     const state = await this.loadPortfolioState(portfolioId);
-    return state.openPositions;
+    // Default ordering for the open-positions list: most recently transacted
+    // first. The list is loaded fully into memory and is O(few dozen) per
+    // user, so an in-process sort is trivial vs adding query-level ORDER BY
+    // (which would also conflict with the entry-date ordering used by the
+    // upstream loader for other internal callers). Nulls last so positions
+    // with no transactions don't shadow recently active ones.
+    return [...state.openPositions].sort(byLastTransactionDateDesc);
   }
 
   // ─── closed positions ───────────────────────────────────────────────────────
@@ -790,6 +796,8 @@ export class PortfolioService {
           benchmark: position.benchmark,
           createdAt: position.createdAt.toISOString(),
           tags: position.tags,
+          lastTransactionDate:
+            position.lastTransactionDate?.toISOString() ?? null,
 
           quantity: position.currentQuantity,
           initialEntry,
@@ -833,4 +841,27 @@ export class PortfolioService {
       });
     }
   }
+}
+
+/**
+ * Open-positions default-sort comparator: most recently transacted first,
+ * nulls last (positions with no live transactions trail). Tiebreaks on the
+ * id so the order is deterministic across requests.
+ *
+ * Date comparison is lexicographic on the ISO 8601 strings produced by
+ * `Date.prototype.toISOString()`. That format is fixed-width
+ * (`YYYY-MM-DDTHH:mm:ss.sssZ`, always zero-padded UTC), so lexicographic
+ * order equals chronological order. The `lastTransactionDate` field on
+ * `CalcPosition` is populated exclusively from `Date.toISOString()` in
+ * `loadPortfolioState`, so this guarantee holds end-to-end.
+ */
+function byLastTransactionDateDesc(a: CalcPosition, b: CalcPosition): number {
+  const aDate = a.lastTransactionDate;
+  const bDate = b.lastTransactionDate;
+  if (aDate === bDate) return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  if (aDate === null) return 1;
+  if (bDate === null) return -1;
+  if (aDate > bDate) return -1;
+  if (aDate < bDate) return 1;
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }

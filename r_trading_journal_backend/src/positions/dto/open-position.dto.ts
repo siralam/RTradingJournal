@@ -116,4 +116,12 @@ export class OpenPositionResponseDto extends PositionResponseDto {
     example: true,
   })
   isOpen: boolean;
+
+  @ApiProperty({
+    description:
+      'Most recent transaction date for this position (ISO 8601). Null when the position has no live transactions yet. The list is server-sorted by this field descending, nulls last.',
+    example: '2024-08-10T15:45:00.000Z',
+    nullable: true,
+  })
+  lastTransactionDate: string | null;
 }

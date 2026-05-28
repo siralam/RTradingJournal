@@ -317,6 +317,114 @@ describe('PortfolioService', () => {
       ]);
     });
 
+    it('sorts by lastTransactionDate desc with nulls last (server-side default)', async () => {
+      mockPrisma.position.findMany.mockResolvedValue([
+        makePositionRow({
+          id: 'pos-mid',
+          currentQuantity: D(1),
+          averageEntryPrice: D(100),
+          lastTransactionDate: new Date('2026-02-10T00:00:00.000Z'),
+        }),
+        makePositionRow({
+          id: 'pos-null',
+          currentQuantity: D(1),
+          averageEntryPrice: D(100),
+          lastTransactionDate: null,
+        }),
+        makePositionRow({
+          id: 'pos-newest',
+          currentQuantity: D(1),
+          averageEntryPrice: D(100),
+          lastTransactionDate: new Date('2026-03-01T00:00:00.000Z'),
+        }),
+        makePositionRow({
+          id: 'pos-oldest',
+          currentQuantity: D(1),
+          averageEntryPrice: D(100),
+          lastTransactionDate: new Date('2026-01-01T00:00:00.000Z'),
+        }),
+      ]);
+      mockMarketData.getBatchPrices.mockResolvedValue({ AAPL: 100 });
+
+      const result = await service.getOpenPositions('portfolio-1');
+      expect(result.map((p) => p.id)).toEqual([
+        'pos-newest',
+        'pos-mid',
+        'pos-oldest',
+        'pos-null',
+      ]);
+    });
+
+    it('breaks ties deterministically on id (ascending) when lastTransactionDate matches', async () => {
+      const sameDate = new Date('2026-02-10T00:00:00.000Z');
+      mockPrisma.position.findMany.mockResolvedValue([
+        makePositionRow({
+          id: 'pos-b',
+          currentQuantity: D(1),
+          averageEntryPrice: D(100),
+          lastTransactionDate: sameDate,
+        }),
+        makePositionRow({
+          id: 'pos-a',
+          currentQuantity: D(1),
+          averageEntryPrice: D(100),
+          lastTransactionDate: sameDate,
+        }),
+      ]);
+      mockMarketData.getBatchPrices.mockResolvedValue({ AAPL: 100 });
+
+      const result = await service.getOpenPositions('portfolio-1');
+      expect(result.map((p) => p.id)).toEqual(['pos-a', 'pos-b']);
+    });
+
+    it('falls through to id tiebreak when both lastTransactionDate values are null', async () => {
+      mockPrisma.position.findMany.mockResolvedValue([
+        makePositionRow({
+          id: 'pos-b',
+          currentQuantity: D(1),
+          averageEntryPrice: D(100),
+          lastTransactionDate: null,
+        }),
+        makePositionRow({
+          id: 'pos-a',
+          currentQuantity: D(1),
+          averageEntryPrice: D(100),
+          lastTransactionDate: null,
+        }),
+      ]);
+      mockMarketData.getBatchPrices.mockResolvedValue({ AAPL: 100 });
+
+      const result = await service.getOpenPositions('portfolio-1');
+      expect(result.map((p) => p.id)).toEqual(['pos-a', 'pos-b']);
+    });
+
+    it('does not mutate the underlying loader array (guards against shared-state corruption)', async () => {
+      const rows = [
+        makePositionRow({
+          id: 'pos-1',
+          currentQuantity: D(1),
+          averageEntryPrice: D(100),
+          lastTransactionDate: new Date('2026-01-01T00:00:00.000Z'),
+        }),
+        makePositionRow({
+          id: 'pos-2',
+          currentQuantity: D(1),
+          averageEntryPrice: D(100),
+          lastTransactionDate: new Date('2026-03-01T00:00:00.000Z'),
+        }),
+      ];
+      const originalIdOrder = rows.map((r) => r.id);
+      mockPrisma.position.findMany.mockResolvedValue(rows);
+      mockMarketData.getBatchPrices.mockResolvedValue({ AAPL: 100 });
+
+      await service.getOpenPositions('portfolio-1');
+
+      // Loader rows must remain in their original order — getOpenPositions
+      // sorts a *copy* so other callers reading state.openPositions
+      // (e.g. getPortfolioMetrics) see the unsorted snapshot.
+      expect(rows.map((r) => r.id)).toEqual(originalIdOrder);
+    });
+
     it('uses cryptoAssetId price keys so same-symbol crypto assets do not share prices', async () => {
       mockPrisma.position.findMany.mockResolvedValue([
         makePositionRow({

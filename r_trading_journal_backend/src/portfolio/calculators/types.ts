@@ -68,6 +68,8 @@ export interface CalcPosition {
   benchmark: string | null;
   createdAt: string;
   tags: string[];
+  /** ISO 8601 string. Null when the position has no live transactions. */
+  lastTransactionDate: string | null;
 
   quantity: Decimal;
   initialEntry: Decimal | null;
