@@ -512,3 +512,53 @@ delete the old entry — mark it `Superseded by ADR-N` and add the new ADR.
   required per-user FX lookups and a divergence between flow
   classification (always user-TZ) and FX rate (which IANA-tz-day
   doesn't even map cleanly to ECB's UTC trading-day FX rates anyway).
+
+## ADR-22 — Benchmark % comparison is currency-agnostic; benchmark prices may lag live by one trading day
+
+- **Status:** Accepted (2026-05-28).
+- **Context:** Each position can carry an optional `benchmark` (one of
+  the whitelisted tickers in `src/common/benchmarks.ts`). The frontend
+  renders a "your position vs benchmark" comparison from
+  `benchmarkPriceAtEntry` and `benchmarkPriceAtWindowEnd` returned on
+  `GET /positions/open` and `GET /positions/closed`. Two cross-cutting
+  questions had to be settled before wiring: how to handle
+  benchmark-vs-position currency mismatch, and how fresh the
+  "window-end = now" benchmark price needs to be.
+- **Decision:**
+  1. **Currency invariance.** The frontend always compares as a
+     **unit-less % return** — `(priceAtWindowEnd − priceAtEntry) ÷
+     priceAtEntry`. That ratio is dimensionless, so a USD-denominated
+     SPY benchmark price is directly comparable to an HKD-denominated
+     `2828.HK` position price; no FX conversion of benchmark prices
+     happens server-side. Benchmark prices are returned in the
+     benchmark's native currency (typically USD).
+  2. **Window-end staleness.** For open positions the window end is
+     "now", but the benchmark price comes from the latest available
+     row in `*_price_history` (populated by the daily UTC 00:02
+     backfill cron — see ADR-20 for the universal-UTC math
+     invariant). The benchmark can therefore lag the user's own live
+     position price by up to one trading day. Accepted as a
+     reference-data trade-off.
+  3. **Backfill is unconditional.** The benchmark whitelist is folded
+     into `StockBackfiller.discoverKeys()` and
+     `CryptoBackfiller.discoverKeys()` so the daily cron seeds full
+     history regardless of holdings. BTC/ETH are keyed by
+     deterministic seeded `CryptoAsset` ids
+     (`crypto_benchmark_btc`, `crypto_benchmark_eth`).
+- **Consequences:** One simple frontend formula; no FX dependency on
+  the position-vs-benchmark code path; benchmark price-history grows
+  by the per-symbol cost of the daily cron whether or not anyone
+  holds the benchmark. The window-end staleness is invisible for
+  weekend / off-hours sessions and is at most one trading day
+  intra-session.
+- **Rejected:** Server-side FX conversion of the benchmark price into
+  the position's currency — adds an FX hop and a failure mode
+  (`FX_RATES_UNAVAILABLE` on a metric that is intrinsically dimensionless).
+  Hitting the live `MarketDataService` Redis cache for benchmark
+  current prices — would tie the position-vs-benchmark feature to the
+  Finnhub watchlist refresh path, which today only tracks user
+  holdings; the daily-close lag is acceptable for a reference
+  indicator. Per-user backfill only on the symbols held by that user
+  — would force a backfill window every time someone *first* opted a
+  position into a benchmark, producing a "building history" gap right
+  when the user wants to see the comparison.

@@ -13,9 +13,14 @@ When an item is done, remove it from this file.
 
 ## P1
 
-## P2
+- **Open-positions list redesign (frontend) to consume new backend fields.** The backend now returns `lastTransactionDate`, `benchmark`, `benchmarkPriceAtEntry`, and `benchmarkPriceAtWindowEnd` on `GET /positions/open` (same fields on `/positions/closed` for the closed view), and the open list is server-default-sorted by `lastTransactionDate` desc, nulls last. Current `r_trading_journal_web/src/components/positions/PositionList.tsx` re-sorts client-side by `entryDate desc` and ignores the benchmark fields — both behaviours need to change in the redesign:
+  - Honour the server sort by default (don't override when `openSortBy === null`).
+  - Surface a per-row "vs benchmark" % column / chip computed as `(benchmarkPriceAtWindowEnd − benchmarkPriceAtEntry) / benchmarkPriceAtEntry × 100` when both values are present (gap → "—", never 0 per ADR-06).
+  - Benchmark selector control on the Add/Edit dialogs using the whitelist (`SUPPORTED_BENCHMARKS`); copy in both `en` + `zh-TW`.
+  - Mobile responsive variant.
+  - Pairs with the deferred dashboard "SPY YTD vs `ytdReturn`" card (separate P3 entry below) — same data source, different presentation.
 
-- **Per-day delta P&L metric** (distinct from the cumulative `pnl` already on `GET /portfolio/nav/history`). The history endpoint returns *cumulative* P&L (NAV − net external contribution to date). A separate "daily P&L" = the day-over-day change attributable to market moves (excluding that day's deposits/withdrawals) is a different, future metric the user expects to need. Build on the existing `nav-sweep` series (the sweep already has everything needed; daily delta = `pnl[D] − pnl[D-1]` is *not* correct on contribution days, so it must subtract that day's external flows explicitly). Not scoped in Phase 5/6.
+## P2
 
 - **Add `unstyled` (or `variant="bare"`) option to `ds-primitives/popover.tsx`.** The primitive currently hardcodes `w-72 ... rounded-md border p-4 shadow-md` in its default `className`. Feature popovers that want their own skin (`.ds-tag-popover` is the first; future date-range filter will be the second) have to pass `w-auto p-0 rounded-none border-0 shadow-none` just to nullify those defaults — fragile specificity wars. An opt-out prop would let consumers pass a clean className. Trigger: when a second feature popover bumps into the same override pattern.
 
@@ -28,6 +33,8 @@ When an item is done, remove it from this file.
 - **Re-introduce a design-system `Banner` primitive when first needed.** Phase 2 of the design-system rollout drafted a `Banner` component (info / success / warning / destructive) but removed it before commit because none of the four in-scope dialogs use one. The CSS shape lives in the spec at `/tmp/design_system/rportfolio/project/DesignSystem.html` (`.banner`) — `color-mix(in oklch, var(--color-*) 24%, transparent)` border + `var(--color-*-soft)` fill. Likely first consumer: the dashboard FX-unavailable indicator. When restoring, add `src/components/ds/Banner.tsx`, port the `.ds-banner` CSS, and make `role` tone-dependent (`alert` for destructive, `status` for the rest).
 
 ## P3
+
+- **`TimePicker` invalid-state not propagated to form validity gate.** When a user types an invalid time (e.g. `25:99`) directly into the `TimePicker` input, the component correctly shows a red error and withholds the `onChange` call — but the parent form's `isFormValid()` checks the parent-held last-good time string, not the picker's internal error state. The Submit button therefore stays enabled and the form submits the stale last-good time while the user sees the invalid value. Affects all four forms with a time picker: `TransactionFormDialog`, `AddPositionDialog`, `CashflowFormDialog`, `FXConversionFormDialog`. Fix requires either (a) `TimePicker` propagating an `isInvalid` / `hasError` prop back to the parent, or (b) the parent treating a mismatch between its time state and the picker's display as form-invalid. Neither path is large but both require a small `TimePicker` API change.
 
 - **Lazy-load settings routes to reduce main-bundle size.** All settings panel components (including `TimezonePanel` which pulls in `@vvo/tzdb`, ~30 KB gzip) are currently imported statically in `App.tsx`. Wrapping the `settings` route subtree in `React.lazy(() => import(...))` + a `<Suspense>` boundary would code-split the entire settings chunk and keep `@vvo/tzdb` out of the initial page load. Wait until at least one more large settings dep lands before incurring the routing plumbing cost.
 
