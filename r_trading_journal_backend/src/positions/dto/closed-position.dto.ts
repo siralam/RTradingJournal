@@ -30,4 +30,22 @@ export class ClosedPositionResponseDto extends PositionResponseDto {
     example: '372.55',
   })
   realisedPnl: string;
+
+  @ApiProperty({
+    description:
+      "Benchmark close price on the position's entry date, in the benchmark's native currency (decimal string). Nearest-prior close. Null when no benchmark is set OR the benchmark series does not reach back to the entry date.",
+    type: String,
+    example: '450.12',
+    nullable: true,
+  })
+  benchmarkPriceAtEntry: string | null;
+
+  @ApiProperty({
+    description:
+      "Benchmark close price on the position's `lastTransactionDate` (the day the position closed). Nearest-prior close. Null when no benchmark is set OR the benchmark series does not reach back to the window end.",
+    type: String,
+    example: '478.20',
+    nullable: true,
+  })
+  benchmarkPriceAtWindowEnd: string | null;
 }

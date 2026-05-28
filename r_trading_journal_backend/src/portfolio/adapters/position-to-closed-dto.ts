@@ -1,12 +1,18 @@
 import { Position } from '@prisma/client';
 import { serializeDecimal } from '../../common/decimal';
 import { ClosedPositionResponseDto } from '../../positions/dto/closed-position.dto';
+import { BenchmarkPrices } from '../benchmark-prices';
 
 /**
  * Map a raw Prisma Position row (closed-state expected) to the closed-
  * position response shape. No live data — reads denormalized columns only.
+ * `benchmarkPrices`, when provided, supplies the entry / window-end prices
+ * for the per-position benchmark comparison; absent → both fields are null.
  */
-export function toClosedPositionDto(p: Position): ClosedPositionResponseDto {
+export function toClosedPositionDto(
+  p: Position,
+  benchmarkPrices?: BenchmarkPrices,
+): ClosedPositionResponseDto {
   return {
     id: p.id,
     portfolioId: p.portfolioId,
@@ -27,5 +33,9 @@ export function toClosedPositionDto(p: Position): ClosedPositionResponseDto {
     createdAt: p.createdAt.toISOString(),
     lastTransactionDate: p.lastTransactionDate?.toISOString() ?? null,
     realisedPnl: serializeDecimal(p.realisedPnl),
+    benchmarkPriceAtEntry: serializeDecimal(benchmarkPrices?.atEntry ?? null),
+    benchmarkPriceAtWindowEnd: serializeDecimal(
+      benchmarkPrices?.atWindowEnd ?? null,
+    ),
   };
 }

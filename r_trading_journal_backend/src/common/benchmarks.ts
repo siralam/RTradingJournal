@@ -42,7 +42,7 @@ const CRYPTO_BENCHMARKS = new Set<SupportedBenchmark>(['BTC', 'ETH']);
 
 export type CryptoBenchmark = Extract<SupportedBenchmark, 'BTC' | 'ETH'>;
 
-export function isCryptoBenchmark(symbol: string): boolean {
+export function isCryptoBenchmark(symbol: string): symbol is CryptoBenchmark {
   return CRYPTO_BENCHMARKS.has(symbol as SupportedBenchmark);
 }
 

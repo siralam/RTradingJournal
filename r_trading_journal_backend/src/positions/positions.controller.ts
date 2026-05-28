@@ -93,7 +93,9 @@ export class PositionsController {
       query.search,
     );
     return {
-      data: result.positions.map(toClosedPositionDto),
+      data: result.positions.map((p) =>
+        toClosedPositionDto(p, result.benchmarkPrices.get(p.id)),
+      ),
       pagination: result.pagination,
     };
   }

@@ -4,6 +4,10 @@ import { RedisService } from '../redis/redis.service';
 import { serializeDecimal } from '../common/decimal';
 import { Decimal, ZERO } from './calculators/decimal';
 import {
+  buildNearestPriorResolver as buildResolver,
+  isoDay,
+} from '../common/nearest-prior-resolver';
+import {
   NavHistoryPoint,
   SweepEvent,
   SweepPositionMeta,
@@ -23,43 +27,6 @@ const MAX_RANGE_DAYS = 100 * 366;
 const DEFAULT_WINDOW_DAYS = 365;
 
 type SerializedPoint = { date: string; nav: string; pnl: string };
-
-/**
- * Last-known-on/before-day resolver over a sparse daily series. Markets are
- * closed on weekends/holidays and backfill fills gaps over time, so a lookup
- * for day D must return the most recent value with day ≤ D (carry-forward).
- */
-function buildResolver(
-  rows: { key: string; day: string; value: Decimal }[],
-): (key: string, day: string) => Decimal | null {
-  const byKey = new Map<string, { day: string; value: Decimal }[]>();
-  for (const r of rows) {
-    const list = byKey.get(r.key) ?? [];
-    list.push({ day: r.day, value: r.value });
-    byKey.set(r.key, list);
-  }
-  for (const list of byKey.values())
-    list.sort((a, b) => (a.day < b.day ? -1 : 1));
-  return (key, day) => {
-    const list = byKey.get(key);
-    if (!list || list.length === 0) return null;
-    let lo = 0;
-    let hi = list.length - 1;
-    let ans: Decimal | null = null;
-    while (lo <= hi) {
-      const mid = (lo + hi) >> 1;
-      if (list[mid].day <= day) {
-        ans = list[mid].value;
-        lo = mid + 1;
-      } else {
-        hi = mid - 1;
-      }
-    }
-    return ans;
-  };
-}
-
-const isoDay = (d: Date): string => d.toISOString().slice(0, 10);
 
 /**
  * Strictly parse a `YYYY-MM-DD` query param. Rejects not only bad shape but

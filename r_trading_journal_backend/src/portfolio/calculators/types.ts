@@ -84,6 +84,18 @@ export interface CalcPosition {
   riskInR: Decimal | null;
   positionSizeInR: Decimal | null;
   isOpen: boolean;
+
+  /**
+   * Benchmark close price on the position's entry date (in the benchmark's
+   * native currency). Nearest-prior close. Null when no benchmark is set
+   * OR the benchmark series doesn't reach back to entry date.
+   */
+  benchmarkPriceAtEntry: Decimal | null;
+  /**
+   * Benchmark close price at the window end. For open positions the window
+   * end is "now" (latest daily close — lags live by up to one trading day).
+   */
+  benchmarkPriceAtWindowEnd: Decimal | null;
 }
 
 export interface PortfolioMetrics {

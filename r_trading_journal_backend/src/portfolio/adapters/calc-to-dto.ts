@@ -48,5 +48,7 @@ export function toEnrichedPositionDto(
     riskInR: serializeDecimal(p.riskInR),
     isOpen: p.isOpen,
     lastTransactionDate: p.lastTransactionDate,
+    benchmarkPriceAtEntry: serializeDecimal(p.benchmarkPriceAtEntry),
+    benchmarkPriceAtWindowEnd: serializeDecimal(p.benchmarkPriceAtWindowEnd),
   };
 }

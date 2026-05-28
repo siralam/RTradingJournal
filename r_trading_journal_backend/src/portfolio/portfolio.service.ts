@@ -17,6 +17,7 @@ import { CalcPosition, PortfolioMetrics } from './calculators/types';
 import { calculateXirr, XirrCashflow } from './calculators/xirr-calculator';
 import { NavHistoryService } from './nav-history.service';
 import { DEFAULT_PORTFOLIO_NAME } from './constants';
+import { fetchBenchmarkPrices, BenchmarkPrices } from './benchmark-prices';
 
 const DEFAULT_PORTFOLIO_CACHE_MAX = 10_000;
 const DEFAULT_PORTFOLIO_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
@@ -133,13 +134,35 @@ export class PortfolioService {
 
   async getOpenPositions(portfolioId: string): Promise<CalcPosition[]> {
     const state = await this.loadPortfolioState(portfolioId);
+    // Benchmark window end for open positions = "now". The price comes from
+    // the daily-backfilled `*_price_history` tables (latest available close
+    // ≤ today), so up to one trading day stale vs the user's live position
+    // price — see `benchmark-prices.ts` for the freshness rationale.
+    const nowIso = new Date().toISOString();
+    const benchmarkPrices = await fetchBenchmarkPrices(
+      this.prisma,
+      state.openPositions.map((p) => ({
+        id: p.id,
+        benchmark: p.benchmark,
+        entryDate: p.entryDate,
+        windowEndDate: nowIso,
+      })),
+    );
+    const enriched: CalcPosition[] = state.openPositions.map((p) => {
+      const prices = benchmarkPrices.get(p.id);
+      return {
+        ...p,
+        benchmarkPriceAtEntry: prices?.atEntry ?? null,
+        benchmarkPriceAtWindowEnd: prices?.atWindowEnd ?? null,
+      };
+    });
     // Default ordering for the open-positions list: most recently transacted
     // first. The list is loaded fully into memory and is O(few dozen) per
     // user, so an in-process sort is trivial vs adding query-level ORDER BY
     // (which would also conflict with the entry-date ordering used by the
     // upstream loader for other internal callers). Nulls last so positions
     // with no transactions don't shadow recently active ones.
-    return [...state.openPositions].sort(byLastTransactionDateDesc);
+    return enriched.sort(byLastTransactionDateDesc);
   }
 
   // ─── closed positions ───────────────────────────────────────────────────────
@@ -171,6 +194,7 @@ export class PortfolioService {
     search?: string,
   ): Promise<{
     positions: Position[];
+    benchmarkPrices: Map<string, BenchmarkPrices>;
     pagination: {
       page: number;
       pageSize: number;
@@ -262,6 +286,7 @@ export class PortfolioService {
       if (pageIds.length === 0) {
         return {
           positions: [],
+          benchmarkPrices: new Map(),
           pagination: { page, pageSize, totalItems, totalPages },
         };
       }
@@ -275,8 +300,12 @@ export class PortfolioService {
         .map((id) => byId.get(id))
         .filter((p): p is Position => p !== undefined);
 
+      const benchmarkPrices =
+        await this.benchmarkPricesForClosedPage(positions);
+
       return {
         positions,
+        benchmarkPrices,
         pagination: { page, pageSize, totalItems, totalPages },
       };
     }
@@ -295,10 +324,34 @@ export class PortfolioService {
       take: pageSize,
     });
 
+    const benchmarkPrices = await this.benchmarkPricesForClosedPage(positions);
+
     return {
       positions,
+      benchmarkPrices,
       pagination: { page, pageSize, totalItems, totalPages },
     };
+  }
+
+  /**
+   * Closed-page benchmark prices: window end = `lastTransactionDate` (the day
+   * the position closed). The closed-list query already filters
+   * `lastTransactionDate IS NOT NULL`, so the `?? p.entryDate` branch is
+   * defensive / unreachable — kept so a future change to the upstream filter
+   * still produces a sane (entry == window-end) result instead of a crash.
+   */
+  private async benchmarkPricesForClosedPage(
+    positions: Position[],
+  ): Promise<Map<string, BenchmarkPrices>> {
+    return fetchBenchmarkPrices(
+      this.prisma,
+      positions.map((p) => ({
+        id: p.id,
+        benchmark: p.benchmark,
+        entryDate: p.entryDate.toISOString(),
+        windowEndDate: (p.lastTransactionDate ?? p.entryDate).toISOString(),
+      })),
+    );
   }
 
   // ─── portfolio metrics (NAV / cash / exposure / totalPnl / XIRR) ────────────
@@ -812,6 +865,11 @@ export class PortfolioService {
           riskInR,
           positionSizeInR,
           isOpen: pnl.isOpen,
+          // Filled by `getOpenPositions` (the only caller that returns
+          // CalcPositions to the API). Stays null when CalcPositions are
+          // consumed internally (e.g. NAV-only metrics path).
+          benchmarkPriceAtEntry: null,
+          benchmarkPriceAtWindowEnd: null,
         };
       },
     );

@@ -124,4 +124,22 @@ export class OpenPositionResponseDto extends PositionResponseDto {
     nullable: true,
   })
   lastTransactionDate: string | null;
+
+  @ApiProperty({
+    description:
+      "Benchmark close price on the position's entry date, in the benchmark's native currency (decimal string). Nearest-prior close — a weekend / holiday entry resolves to the most recent available close. Null when no benchmark is set OR the benchmark series does not reach back to the entry date.",
+    type: String,
+    example: '450.12',
+    nullable: true,
+  })
+  benchmarkPriceAtEntry: string | null;
+
+  @ApiProperty({
+    description:
+      'Benchmark close price at the window end (decimal string). For open positions the window end is "now" — the latest daily close from the benchmark price-history table, which lags live by up to one trading day. The frontend computes the position-vs-benchmark % return from this and `benchmarkPriceAtEntry`; both prices share a currency, so the resulting % is currency-agnostic.',
+    type: String,
+    example: '478.20',
+    nullable: true,
+  })
+  benchmarkPriceAtWindowEnd: string | null;
 }

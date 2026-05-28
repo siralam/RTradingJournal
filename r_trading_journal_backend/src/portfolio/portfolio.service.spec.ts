@@ -29,6 +29,12 @@ const mockPrisma = {
   cashflow: {
     findMany: jest.fn(),
   },
+  stockPriceHistory: {
+    findMany: jest.fn(),
+  },
+  cryptoPriceHistory: {
+    findMany: jest.fn(),
+  },
 };
 
 const mockMarketData = {
@@ -108,6 +114,8 @@ describe('PortfolioService', () => {
     mockPrisma.position.count.mockResolvedValue(0);
     mockPrisma.position.groupBy.mockResolvedValue([]);
     mockPrisma.cashflow.findMany.mockResolvedValue([]);
+    mockPrisma.stockPriceHistory.findMany.mockResolvedValue([]);
+    mockPrisma.cryptoPriceHistory.findMany.mockResolvedValue([]);
     mockMarketData.getBatchPrices.mockResolvedValue({});
     mockMarketData.getFXRates.mockResolvedValue({ rates: { USD: 1 } });
     // Default: prior-year-end NAV is a §6.3 gap → ytdReturn / ytdPnl fall
@@ -396,6 +404,60 @@ describe('PortfolioService', () => {
 
       const result = await service.getOpenPositions('portfolio-1');
       expect(result.map((p) => p.id)).toEqual(['pos-a', 'pos-b']);
+    });
+
+    it('attaches benchmark prices (entry + window-end=now) when Position.benchmark is set', async () => {
+      // Pin "now" so the assertion against the 2026-02-15 close is
+      // deterministic regardless of system clock.
+      jest.useFakeTimers();
+      jest.setSystemTime(new Date('2026-03-01T12:00:00.000Z'));
+
+      mockPrisma.position.findMany.mockResolvedValue([
+        makePositionRow({
+          id: 'pos-1',
+          benchmark: 'SPY',
+          entryDate: new Date('2026-01-05T00:00:00.000Z'),
+          currentQuantity: D(1),
+          averageEntryPrice: D(100),
+          lastTransactionDate: new Date('2026-02-01T00:00:00.000Z'),
+        }),
+        makePositionRow({
+          id: 'pos-2',
+          benchmark: null,
+          entryDate: new Date('2026-01-05T00:00:00.000Z'),
+          currentQuantity: D(1),
+          averageEntryPrice: D(100),
+          lastTransactionDate: new Date('2026-02-02T00:00:00.000Z'),
+        }),
+      ]);
+      mockMarketData.getBatchPrices.mockResolvedValue({ AAPL: 100 });
+      mockPrisma.stockPriceHistory.findMany.mockResolvedValue([
+        {
+          ticker: 'SPY',
+          date: new Date('2026-01-05T00:00:00.000Z'),
+          close: D('470'),
+        },
+        {
+          ticker: 'SPY',
+          date: new Date('2026-02-15T00:00:00.000Z'),
+          close: D('480'),
+        },
+      ]);
+
+      try {
+        const result = await service.getOpenPositions('portfolio-1');
+        const benched = result.find((p) => p.id === 'pos-1');
+        const unbenched = result.find((p) => p.id === 'pos-2');
+
+        expect(benched?.benchmarkPriceAtEntry?.toString()).toBe('470');
+        // Window end = pinned "now" = 2026-03-01; nearest-prior close in the
+        // fixture is 2026-02-15.
+        expect(benched?.benchmarkPriceAtWindowEnd?.toString()).toBe('480');
+        expect(unbenched?.benchmarkPriceAtEntry).toBeNull();
+        expect(unbenched?.benchmarkPriceAtWindowEnd).toBeNull();
+      } finally {
+        jest.useRealTimers();
+      }
     });
 
     it('does not mutate the underlying loader array (guards against shared-state corruption)', async () => {
@@ -782,6 +844,44 @@ describe('PortfolioService', () => {
         50,
       );
       expect(result.pagination.totalPages).toBe(1);
+    });
+
+    it('returns benchmark prices keyed by position id (window end = lastTransactionDate)', async () => {
+      mockPrisma.position.count.mockResolvedValue(1);
+      mockPrisma.position.findMany.mockResolvedValue([
+        makePositionRow({
+          id: 'closed-1',
+          benchmark: 'SPY',
+          entryDate: new Date('2026-01-05T00:00:00.000Z'),
+          lastTransactionDate: new Date('2026-02-20T00:00:00.000Z'),
+          currentQuantity: D(0),
+          realisedPnl: D(150),
+        }),
+      ]);
+      mockPrisma.stockPriceHistory.findMany.mockResolvedValue([
+        {
+          ticker: 'SPY',
+          date: new Date('2026-01-05T00:00:00.000Z'),
+          close: D('470'),
+        },
+        {
+          ticker: 'SPY',
+          date: new Date('2026-02-20T00:00:00.000Z'),
+          close: D('490'),
+        },
+      ]);
+
+      const result = await service.getClosedPositions(
+        'portfolio-1',
+        'lastTransactionDate',
+        'desc',
+        1,
+        50,
+      );
+
+      const prices = result.benchmarkPrices.get('closed-1');
+      expect(prices?.atEntry?.toString()).toBe('470');
+      expect(prices?.atWindowEnd?.toString()).toBe('490');
     });
   });
 
