@@ -515,7 +515,13 @@ delete the old entry — mark it `Superseded by ADR-N` and add the new ADR.
 
 ## ADR-22 — Benchmark % comparison is currency-agnostic; benchmark prices may lag live by one trading day
 
-- **Status:** Accepted (2026-05-28).
+- **Status:** Accepted (2026-05-28). **Amended 2026-05-29 by ADR-23:**
+  decision point 3 below originally keyed BTC/ETH benchmark history to
+  deterministic seeded `CryptoAsset` ids
+  (`crypto_benchmark_btc`/`_eth`). Those seeded rows are GONE — crypto
+  benchmarks now resolve to the canonical symbol row's UUID at runtime
+  (`CryptoAsset.symbol` is unique). Read point 3 as "resolved by symbol,"
+  not "seeded id."
 - **Context:** Each position can carry an optional `benchmark` (one of
   the whitelisted tickers in `src/common/benchmarks.ts`). The frontend
   renders a "your position vs benchmark" comparison from
@@ -562,3 +568,80 @@ delete the old entry — mark it `Superseded by ADR-N` and add the new ADR.
   — would force a backfill window every time someone *first* opted a
   position into a benchmark, producing a "building history" gap right
   when the user wants to see the comparison.
+
+## ADR-23 — CryptoAsset identity is the symbol (highest market-cap rank wins)
+
+- **Status:** Accepted (2026-05-29). Supersedes the
+  `(network, contractAddress)` uniqueness intent of ADR-12-era schema.
+- **Context:** `CryptoAsset` had `@@unique([network, contractAddress])`,
+  but the CoinGecko refresh writes both columns NULL for every coin, and
+  Postgres treats `(NULL, NULL)` as distinct from another `(NULL, NULL)`
+  — so the constraint never fired and nothing enforced one-row-per-asset.
+  This let the benchmark feature seed a SECOND "Bitcoin" row
+  (`crypto_benchmark_btc`) alongside any user-held BTC, producing two
+  parallel BTC price-history series for the same underlying asset. The
+  field consultant's framing: what we price is "the agreed market price
+  for a token," not a specific chain deployment — tokens can migrate
+  contracts while remaining the same tradeable asset. So the natural
+  identity is the **symbol**, disambiguated to the single meaningful
+  (highest market-cap-rank) asset.
+- **Decision:** `CryptoAsset.symbol` is `@unique` — exactly one row per
+  symbol, the highest-market-cap-rank coin for that symbol. The daily
+  CoinGecko ranked-feed upsert: (a) dedupes the batch by symbol keeping
+  the best rank; (b) `ON CONFLICT (symbol) DO UPDATE ... WHERE` only
+  overwrites when the stored rank is NULL or the incoming rank is
+  `<=` the stored rank — a lower-rank impostor sharing a symbol can never
+  clobber the canonical row. `<=` (not `<`) lets the SAME canonical coin
+  refresh its data on a steady-state re-sync; a different coin can only
+  reach an equal/better rank via a genuine market reshuffle (CoinGecko
+  ranks are globally unique within one feed). Benchmarks resolve to the
+  canonical symbol row's id at runtime (no seeded ids).
+- **Consequences:** One price-history series per symbol. Benchmarks and
+  user positions on the same symbol share the canonical row. A user
+  cannot track a low-rank token whose symbol collides with a high-rank
+  one — they get the canonical; acceptable for a ranked-picker journal.
+- **Accepted edge case (rank-flip):** if coin B genuinely overtakes coin
+  A in market-cap rank for a shared symbol across syncs, the canonical
+  row for that symbol switches from A to B — silently changing what a
+  position holding that symbol tracks. Vanishingly rare for the symbols a
+  trading journal cares about; the documented mitigation is "rename /
+  replacement → user closes and reopens the position." The upsert's
+  keep-one-CoinGecko-mapping DELETE reconciles the provider mapping on
+  the same sync the flip happens.
+- **Rejected:** `(network, symbol)` or `(network, publicKey)` — still
+  leaves L1 natives at NULL on the second column (same Postgres
+  NULL-distinct problem) and conflates "which chain" with "what price,"
+  which contradicts the one-price-per-token model. `UNIQUE NULLS NOT
+  DISTINCT` / partial unique index on a network column — solves the NULL
+  problem but keeps network in the identity, same conflation. Migrating
+  the asset-map source to CoinMarketCap (whose per-(platform,symbol)
+  model maps cleanly) — rejected because CMC's 15k-credit/month free cap
+  is a launch blocker and its free tier forbids commercial use; CoinGecko's
+  one-coin-one-aggregated-price model actually fits the one-price-per-token
+  assumption better anyway.
+
+## ADR-24 — Provider ids live only in CryptoProviderMapping.providerAssetId, never in our PKs
+
+- **Status:** Accepted (2026-05-29).
+- **Context:** `CryptoAsset.id` was `crypto_${md5(coinGeckoId)}` and
+  `CryptoProviderMapping.id` was `coingecko_${md5(coinGeckoId)}`. Both
+  baked a CoinGecko slug into our primary keys, so "leave CoinGecko" or
+  "add a second provider as the asset-map source" would strand the id
+  scheme's meaning, and the PK silently encoded a third-party namespace.
+- **Decision:** `CryptoAsset.id` and `CryptoProviderMapping.id` are
+  neutral DB-generated UUIDs (`gen_random_uuid()` in the migration,
+  `randomUUID()` in the upsert). A provider's own identifier is stored
+  ONLY in `CryptoProviderMapping.providerAssetId` (with `@@unique([provider,
+  providerAssetId])`). Internal code routes by `CryptoAsset.id`
+  (FK from `Position.cryptoAssetId`) and resolves provider calls through
+  the mapping table.
+- **Consequences:** Swapping or adding a market-data provider is a
+  mapping-table change, never a PK/data migration. The one-time migration
+  regenerated all existing ids and repointed every FK
+  (insert-new-uuid → repoint Position/mappings/price-history/backfill_state
+  → delete-old) — verified FK-safe and atomic (single migration
+  transaction).
+- **Rejected:** Keeping the deterministic `md5(coinGeckoId)` ids "because
+  they're stable" — stability isn't the issue; provenance is. A neutral
+  surrogate with the provider id confined to the mapping table is the
+  textbook surrogate-PK + natural-key-in-its-own-table split.

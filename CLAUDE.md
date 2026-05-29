@@ -15,7 +15,7 @@ R Trading Journal is a personal portfolio and trading journal application. It he
 - **Recurring entries** — cashflows and FX conversions can be scheduled (daily/weekly/monthly/yearly)
 - **Tags** — user-defined color-coded labels for categorising positions, transactions, cashflows, and FX conversions
 - **Market data** — live stock/crypto prices and benchmark comparisons (e.g. SPY, QQQ)
-- **Position benchmark** — optional per-position comparison ticker (whitelist in `src/common/benchmarks.ts`: SPY, QQQ, IWM, SPMO, VTI, VXUS, ARKK, BTC, ETH). The daily UTC 00:02 backfill cron always populates each benchmark's price history regardless of holdings (BTC/ETH via deterministic seeded `CryptoAsset` ids: `crypto_benchmark_btc`, `crypto_benchmark_eth`). `GET /positions/open` and `GET /positions/closed` return `benchmarkPriceAtEntry` and `benchmarkPriceAtWindowEnd` alongside `benchmark`; the frontend renders a unit-less % return so benchmark-currency vs position-currency mismatch is benign. Window end: open = "now" (latest daily close, ≤ 1 trading day stale); closed = `lastTransactionDate`. Nearest-prior-close semantics; null when the benchmark series starts after the target date. See `DECISIONS.md` ADR-22 (benchmark % currency invariance)
+- **Position benchmark** — optional per-position comparison ticker (whitelist in `src/common/benchmarks.ts`: SPY, QQQ, IWM, SPMO, VTI, VXUS, ARKK, BTC, ETH). The daily UTC 00:02 backfill cron always populates each benchmark's price history regardless of holdings; BTC/ETH resolve to the canonical `CryptoAsset` row **by symbol** at runtime (no seeded ids — see ADR-23), so a benchmark whose row isn't synced yet on a fresh DB simply yields null prices until it appears. `GET /positions/open` and `GET /positions/closed` return `benchmarkPriceAtEntry` and `benchmarkPriceAtWindowEnd` alongside `benchmark`; the frontend renders a unit-less % return so benchmark-currency vs position-currency mismatch is benign. Window end: open = "now" (latest daily close, ≤ 1 trading day stale); closed = `lastTransactionDate`. Nearest-prior-close semantics; null when the benchmark series starts after the target date. See `DECISIONS.md` ADR-22 (benchmark % currency invariance) + ADR-23 (symbol-canonical CryptoAsset identity)
 
 ## Repository Layout
 
@@ -43,8 +43,8 @@ r_trading_journal/          ← you are here (parent workspace)
 | RecurringCashflow | Template that auto-generates cashflows on schedule |
 | FXConversion | Currency conversion record with transaction cost |
 | RecurringFXConversion | Template that auto-generates FX conversions on schedule |
-| CryptoAsset | Provider-agnostic crypto asset master row used by CRYPTO positions |
-| CryptoProviderMapping | Translation from internal CryptoAsset IDs to provider-specific IDs such as CoinGecko coin IDs |
+| CryptoAsset | Provider-agnostic crypto asset master row used by CRYPTO positions. **Identity = `symbol` (UNIQUE): exactly one row per symbol, the highest market-cap-rank coin for it** (see `DECISIONS.md` ADR-23). `id` is a neutral DB UUID — never a provider-derived value (ADR-24). `contractAddresses` is optional `network→address` metadata (population deferred), not identity |
+| CryptoProviderMapping | Translation from internal `CryptoAsset.id` to provider-specific IDs (CoinGecko coin id, CryptoCompare symbol, Binance pair). **The ONLY place a third-party id is stored** — `providerAssetId`, unique on `(provider, providerAssetId)`. `id` is a neutral DB UUID (ADR-24) |
 | Tag | User-scoped label with a colour |
 | FxRate | Latest FX rates keyed by `(base, currency)`. Written by `MarketDataService.syncFxRatesToDb` (fire-and-forget after every Redis cache miss in `getFXRates`). Used by `getClosedPositions` to `ORDER BY realisedPnl * COALESCE(fx.rate, 1)` so closed-position P&L sorting is in base currency |
 
