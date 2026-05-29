@@ -102,3 +102,60 @@ describe('YahooProvider.getDailyHistory date handling', () => {
     expect(hist.splits).toEqual([{ date: '2020-08-31', ratio: '4' }]);
   });
 });
+
+/**
+ * getQuote change/changePercent honesty: a missing or zero prior close must
+ * yield null change figures, never a fabricated 0. Guards the never-0 rule
+ * (CLAUDE.md convention #14) at the provider boundary.
+ */
+describe('YahooProvider.getQuote change figures', () => {
+  let provider: YahooProvider;
+
+  beforeEach(() => {
+    provider = new YahooProvider();
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  function mockQuote(meta: Record<string, unknown>) {
+    jest.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({ chart: { result: [{ meta }] } }),
+    } as Response);
+  }
+
+  it('computes absolute and percent change from a genuine previous close', async () => {
+    mockQuote({ regularMarketPrice: 110, previousClose: 100 });
+
+    const quote = await provider.getQuote('AAPL');
+
+    expect(quote.change).toBe(10);
+    expect(quote.changePercent).toBe(10); // percent figure (10%), not a fraction
+    expect(quote.previousClose).toBe(100);
+  });
+
+  it('returns null change figures when no prior close is present', async () => {
+    mockQuote({ regularMarketPrice: 110 });
+
+    const quote = await provider.getQuote('AAPL');
+
+    expect(quote.change).toBeNull();
+    expect(quote.changePercent).toBeNull();
+    // The numeric previousClose field keeps its legacy fallback-to-price.
+    expect(quote.previousClose).toBe(110);
+  });
+
+  it('returns null change figures (not price) when the prior close is exactly 0', async () => {
+    mockQuote({ regularMarketPrice: 110, previousClose: 0 });
+
+    const quote = await provider.getQuote('AAPL');
+
+    // A zero baseline is not meaningful — change must not be the full price,
+    // and the two fields must agree (both null), avoiding divide-by-zero.
+    expect(quote.change).toBeNull();
+    expect(quote.changePercent).toBeNull();
+  });
+});

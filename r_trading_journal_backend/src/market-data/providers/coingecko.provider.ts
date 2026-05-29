@@ -76,7 +76,7 @@ export class CoinGeckoProvider {
       cryptoAssetId: string;
       providerAssetId: string;
     }>,
-  ): Promise<Record<string, number>> {
+  ): Promise<Record<string, { price: number; change24h: number | null }>> {
     if (coins.length === 0) return {};
 
     const providerIdToAssetId = new Map(
@@ -95,12 +95,16 @@ export class CoinGeckoProvider {
     }
 
     const data = (await response.json()) as SimplePriceResponse;
-    const prices: Record<string, number> = {};
+    const prices: Record<string, { price: number; change24h: number | null }> =
+      {};
 
     for (const [coinId, priceData] of Object.entries(data)) {
       const cryptoAssetId = providerIdToAssetId.get(coinId);
       if (cryptoAssetId && priceData.usd != null) {
-        prices[cryptoAssetId] = priceData.usd;
+        prices[cryptoAssetId] = {
+          price: priceData.usd,
+          change24h: priceData.usd_24h_change ?? null,
+        };
       } else if (!cryptoAssetId) {
         this.logger.debug(`Unmatched CoinGecko response entry: ${coinId}`);
       }

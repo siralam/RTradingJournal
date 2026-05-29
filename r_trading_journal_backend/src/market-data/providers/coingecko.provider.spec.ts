@@ -192,3 +192,71 @@ describe('CoinGeckoProvider.upsertMarketEntries', () => {
     expect(mappingInsertVals).not.toContain('fake-eth');
   });
 });
+
+/**
+ * getBatchPrices maps the CoinGecko response (keyed by provider coin id) to the
+ * internal cryptoAssetId, carrying both the USD price and the trailing-24h
+ * percent change. The 24h change must be null (never 0) when the provider
+ * omits it — never-0 rule (CLAUDE.md convention #14).
+ */
+describe('CoinGeckoProvider.getBatchPrices', () => {
+  let provider: CoinGeckoProvider;
+
+  beforeEach(async () => {
+    const moduleRef: TestingModule = await Test.createTestingModule({
+      providers: [
+        CoinGeckoProvider,
+        { provide: ConfigService, useValue: { get: jest.fn() } },
+        { provide: RedisService, useValue: { get: jest.fn(), set: jest.fn() } },
+        { provide: PrismaService, useValue: {} },
+      ],
+    }).compile();
+    provider = moduleRef.get(CoinGeckoProvider);
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  function mockSimplePrice(body: unknown) {
+    jest.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve(body),
+    } as Response);
+  }
+
+  it('maps price + 24h percent change to the internal cryptoAssetId', async () => {
+    mockSimplePrice({ bitcoin: { usd: 95000, usd_24h_change: 2.53 } });
+
+    const result = await provider.getBatchPrices([
+      { cryptoAssetId: 'crypto-btc', providerAssetId: 'bitcoin' },
+    ]);
+
+    expect(result).toEqual({
+      'crypto-btc': { price: 95000, change24h: 2.53 },
+    });
+  });
+
+  it('returns change24h null (not 0) when usd_24h_change is omitted', async () => {
+    mockSimplePrice({ bitcoin: { usd: 95000 } });
+
+    const result = await provider.getBatchPrices([
+      { cryptoAssetId: 'crypto-btc', providerAssetId: 'bitcoin' },
+    ]);
+
+    expect(result).toEqual({
+      'crypto-btc': { price: 95000, change24h: null },
+    });
+  });
+
+  it('preserves a genuine 0 24h change as 0, distinct from unavailable', async () => {
+    mockSimplePrice({ bitcoin: { usd: 95000, usd_24h_change: 0 } });
+
+    const result = await provider.getBatchPrices([
+      { cryptoAssetId: 'crypto-btc', providerAssetId: 'bitcoin' },
+    ]);
+
+    expect(result).toEqual({
+      'crypto-btc': { price: 95000, change24h: 0 },
+    });
+  });
+});

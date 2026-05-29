@@ -147,14 +147,26 @@ export class YahooProvider implements MarketDataProvider {
         : null;
 
     const price = meta.regularMarketPrice;
-    const previousClose =
+    // The genuine prior close from Yahoo, or null when neither field is present.
+    const priorClose =
       typeof meta.previousClose === 'number'
         ? meta.previousClose
         : typeof meta.chartPreviousClose === 'number'
           ? meta.chartPreviousClose
-          : price;
-    const change = price - previousClose;
-    const changePercent = previousClose ? (change / previousClose) * 100 : 0;
+          : null;
+    // `previousClose` (numeric field) keeps its legacy fallback-to-price
+    // behaviour for the single-ticker DTO. `change` / `changePercent` are
+    // honest: null when there is no genuine prior close (or it is 0), never a
+    // fabricated flat 0.
+    const previousClose = priorClose ?? price;
+    // A null OR zero prior close is not a meaningful baseline, so both the
+    // absolute and percent change are null (not a fabricated figure). Guarding
+    // both on the same condition also keeps them consistent with each other.
+    const hasBaseline = priorClose != null && priorClose !== 0;
+    const change = hasBaseline ? price - priorClose : null;
+    const changePercent = hasBaseline
+      ? ((price - priorClose) / priorClose) * 100
+      : null;
 
     return {
       ticker,

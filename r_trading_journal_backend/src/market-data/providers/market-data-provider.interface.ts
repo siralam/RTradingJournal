@@ -5,8 +5,12 @@ export interface QuoteData {
   high: number;
   low: number;
   previousClose: number;
-  change: number;
-  changePercent: number;
+  // Absolute and percent change. Both null when the provider did not supply a
+  // usable previous close — never fabricated as 0 (0 is a real, meaningful
+  // change). `changePercent` is the percent figure (e.g. 0.95 = 0.95%); the
+  // egress boundary converts it to a decimal-string fraction.
+  change: number | null;
+  changePercent: number | null;
   timestamp: number;
 }
 

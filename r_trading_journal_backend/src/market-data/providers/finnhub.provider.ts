@@ -94,8 +94,10 @@ export class FinnhubProvider implements MarketDataProvider {
       high: data.h,
       low: data.l,
       previousClose: data.pc,
-      change: data.d ?? 0,
-      changePercent: data.dp ?? 0,
+      // null (not 0) when Finnhub omits the change figures — e.g. when previous
+      // close is 0 for a brand-new listing. Honest gap, not a fake flat day.
+      change: data.d ?? null,
+      changePercent: data.dp ?? null,
       timestamp: data.t,
     };
   }

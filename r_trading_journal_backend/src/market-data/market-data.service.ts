@@ -22,6 +22,7 @@ import {
 } from './providers/coingecko.provider';
 import { FinnhubRateLimiterService } from './finnhub-rate-limiter.service';
 import { StockRefreshService } from './stock-refresh.service';
+import { serializeDecimal } from '../common/decimal';
 
 interface CacheEntry<T> {
   data: T;
@@ -37,18 +38,66 @@ interface CachedStockPrice {
   volume?: number;
   latestTradingDay?: string;
   previousClose?: number;
-  change?: number;
-  changePercent?: number;
+  // Raw provider numbers (absolute change, percent change). Null when the
+  // provider did not supply them — never 0. `changePercent` is the percent
+  // figure (e.g. 0.95 = 0.95%); the egress converts it to a fraction string.
+  change?: number | null;
+  changePercent?: number | null;
 }
 
 interface CachedCryptoPrice {
   ticker: string;
   price?: number;
+  // Trailing-24h percent change (CoinGecko usd_24h_change, e.g. 2.53 = 2.53%).
+  // Null when omitted. Crypto has no absolute-change figure from the provider.
+  changePercent?: number | null;
   updatedAt?: string;
 }
 
 interface CachedBatchPrice {
   price?: number;
+  change?: number | null;
+  changePercent?: number | null;
+}
+
+/**
+ * Raw per-ticker snapshot read from the Redis cache: provider numbers, not yet
+ * serialized for the wire. `change` / `changePercent` are null when the
+ * provider did not supply them — never 0. `changePercent` is the percent figure
+ * (e.g. 0.95 = 0.95%), converted to a fraction at the egress boundary.
+ */
+interface RawPriceDetail {
+  price: number;
+  change: number | null;
+  changePercent: number | null;
+}
+
+/**
+ * Per-ticker market snapshot returned by the batch price API.
+ *
+ * Wire contract (project decimal rule, convention #9): `change` and
+ * `changePercent` cross as decimal STRINGS (re-hydrated to Decimal on the
+ * client), never display-formatted. `changePercent` is a FRACTION, not a
+ * percent — a 0.95% move serializes as "0.0095", a −1.2% move as "-0.012".
+ * `change` is the absolute price move in the asset's own currency.
+ *
+ * Both are null when the provider did not supply them — never fabricated as 0
+ * (0 is a real, meaningful change). `change` is always null for CRYPTO because
+ * CoinGecko exposes only the percent; it is never derived from the percent.
+ *
+ * Change-window semantics differ by asset type — STOCK is "current price vs
+ * previous official close" (today's session move), CRYPTO is a rolling
+ * trailing-24h change — so callers must label it per asset type rather than
+ * assume one shared window. price/change/changePercent all come from the same
+ * cached snapshot (one Redis write), so they can never be mismatched.
+ *
+ * `price` stays a JSON number here (pre-existing batch-endpoint shape); only the
+ * newly-added change fields follow the decimal-string contract.
+ */
+export interface PriceDetail {
+  price: number;
+  change: string | null;
+  changePercent: string | null;
 }
 
 interface CachedSymbolInfo {
@@ -107,9 +156,10 @@ export class MarketDataService {
         volume: data.volume ?? 0,
         latestTradingDay: data.latestTradingDay ?? '',
         previousClose: data.previousClose ?? 0,
-        change: data.change ?? 0,
-        changePercent:
-          data.changePercent != null ? `${data.changePercent}%` : '0%',
+        // Decimal-string change fields; null (not 0) when the provider gave no
+        // figure. changePercent is a fraction ("0.0095" = 0.95%).
+        change: this.toDecimalString(data.change ?? null),
+        changePercent: this.toFractionString(data.changePercent ?? null),
       };
     }
 
@@ -136,8 +186,8 @@ export class MarketDataService {
         volume: 0,
         latestTradingDay: '',
         previousClose: quote.previousClose,
-        change: quote.change,
-        changePercent: `${quote.changePercent}%`,
+        change: this.toDecimalString(quote.change),
+        changePercent: this.toFractionString(quote.changePercent),
       };
     } catch (error) {
       this.logger.error(`Error fetching stock ${ticker}:`, error);
@@ -174,6 +224,9 @@ export class MarketDataService {
         bidPrice: 0,
         askPrice: 0,
         lastRefreshed: data.updatedAt ?? '',
+        // Trailing-24h change as a decimal-string fraction ("0.0253" = 2.53%);
+        // null when CoinGecko did not supply it — never fabricated as 0.
+        changePercent: this.toFractionString(data.changePercent ?? null),
       };
     }
 
@@ -224,7 +277,88 @@ export class MarketDataService {
     }>,
     timeoutMs = 0,
   ): Promise<Record<string, number>> {
+    // Numeric projection for internal consumers (NAV / open-position market
+    // value) that only need the price. The change figures are carried by the
+    // detail variant below — both share the same Redis-resolution core.
+    const details = await this.resolveBatchPriceDetails(tickers, timeoutMs);
     const prices: Record<string, number> = {};
+    for (const [key, detail] of Object.entries(details)) {
+      prices[key] = detail.price;
+    }
+    return prices;
+  }
+
+  /**
+   * Batch price lookup that also returns each ticker's absolute + percent
+   * change. Backs the public `POST /market/batch` endpoint. See `PriceDetail`
+   * for the wire contract (decimal-string change fields, fraction percent,
+   * null-not-0 policy, per-asset-type change-window semantics).
+   */
+  async getBatchPriceDetails(
+    tickers: Array<{
+      assetType: 'STOCK' | 'CRYPTO';
+      ticker: string;
+      cryptoAssetId?: string;
+      canonicalSymbol?: string | null;
+    }>,
+    timeoutMs = 0,
+  ): Promise<Record<string, PriceDetail>> {
+    const raw = await this.resolveBatchPriceDetails(tickers, timeoutMs);
+    const details: Record<string, PriceDetail> = {};
+    for (const [key, r] of Object.entries(raw)) {
+      details[key] = {
+        price: r.price,
+        change: this.toDecimalString(r.change),
+        changePercent: this.toFractionString(r.changePercent),
+      };
+    }
+    return details;
+  }
+
+  /**
+   * Serialize an absolute provider number as a decimal string (wire contract).
+   * Null stays null — never coerced to 0.
+   */
+  private toDecimalString(value: number | null): string | null {
+    return value != null ? serializeDecimal(new Prisma.Decimal(value)) : null;
+  }
+
+  /**
+   * Convert a provider percent figure (e.g. 0.95 = 0.95%) to a decimal-string
+   * fraction (→ "0.0095"). Null stays null — never coerced to 0.
+   */
+  private toFractionString(percent: number | null): string | null {
+    return percent != null
+      ? serializeDecimal(new Prisma.Decimal(percent).div(100))
+      : null;
+  }
+
+  /**
+   * Parse a cached price payload into a RawPriceDetail (provider numbers, not
+   * yet wire-serialized). Returns null when the payload has no usable price so
+   * the caller treats the ticker as still missing (preserving the existing
+   * "omit / poll / throw" semantics).
+   */
+  private parsePriceDetail(cached: string): RawPriceDetail | null {
+    const data = JSON.parse(cached) as CachedBatchPrice;
+    if (data.price == null) return null;
+    return {
+      price: data.price,
+      change: data.change ?? null,
+      changePercent: data.changePercent ?? null,
+    };
+  }
+
+  private async resolveBatchPriceDetails(
+    tickers: Array<{
+      assetType: 'STOCK' | 'CRYPTO';
+      ticker: string;
+      cryptoAssetId?: string;
+      canonicalSymbol?: string | null;
+    }>,
+    timeoutMs = 0,
+  ): Promise<Record<string, RawPriceDetail>> {
+    const prices: Record<string, RawPriceDetail> = {};
     let missingTickers = [...tickers];
 
     for (const entry of tickers) {
@@ -261,13 +395,9 @@ export class MarketDataService {
       const redisKey = redisKeyFor(entry);
       try {
         const cached = await this.redisService.get(redisKey);
-        if (cached) {
-          const data = JSON.parse(cached) as CachedBatchPrice;
-          if (data.price != null) {
-            prices[resultKeyFor(entry)] = data.price;
-          } else {
-            remaining.push(entry);
-          }
+        const detail = cached ? this.parsePriceDetail(cached) : null;
+        if (detail) {
+          prices[resultKeyFor(entry)] = detail;
         } else {
           remaining.push(entry);
         }
@@ -318,13 +448,9 @@ export class MarketDataService {
           const redisKey = redisKeyFor(entry);
           try {
             const cached = await this.redisService.get(redisKey);
-            if (cached) {
-              const data = JSON.parse(cached) as CachedBatchPrice;
-              if (data.price != null) {
-                prices[resultKeyFor(entry)] = data.price;
-              } else {
-                stillMissing.push(entry);
-              }
+            const detail = cached ? this.parsePriceDetail(cached) : null;
+            if (detail) {
+              prices[resultKeyFor(entry)] = detail;
             } else {
               stillMissing.push(entry);
             }

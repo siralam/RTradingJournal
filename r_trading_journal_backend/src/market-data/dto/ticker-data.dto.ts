@@ -32,16 +32,20 @@ export class StockTickerData {
   previousClose: number;
 
   @ApiProperty({
-    example: 1.75,
-    description: 'Price change from previous close',
+    example: '1.75',
+    nullable: true,
+    description:
+      'Absolute price change from previous close, as a decimal string in the position currency. Null when the provider gave no usable previous close — never fabricated as 0.',
   })
-  change: number;
+  change: string | null;
 
   @ApiProperty({
-    example: '0.95%',
-    description: 'Percentage change from previous close',
+    example: '0.0095',
+    nullable: true,
+    description:
+      'Change vs previous close as a decimal-string FRACTION (0.0095 = 0.95%), not a display-formatted percent. Null when unavailable — never 0.',
   })
-  changePercent: string;
+  changePercent: string | null;
 }
 
 /**
@@ -71,6 +75,14 @@ export class CryptoTickerData {
     description: 'Last refreshed time',
   })
   lastRefreshed: string;
+
+  @ApiProperty({
+    example: '0.0253',
+    nullable: true,
+    description:
+      'Trailing-24h change as a decimal-string FRACTION (0.0253 = 2.53%; CoinGecko usd_24h_change ÷ 100), not a display-formatted percent. Null when the provider did not supply it — never fabricated as 0. CoinGecko exposes no absolute-change figure, so crypto has no `change` field.',
+  })
+  changePercent: string | null;
 }
 
 /**

@@ -56,13 +56,15 @@ export class CryptoRefreshService implements OnModuleInit {
       if (withMapping.length > 0) {
         const prices = await this.coingecko.getBatchPrices(withMapping);
         for (const asset of withMapping) {
-          const price = prices[asset.cryptoAssetId];
-          if (price != null) {
+          const quote = prices[asset.cryptoAssetId];
+          if (quote != null) {
             const redisKey = `${REDIS_PREFIX}CRYPTO:${asset.cryptoAssetId}`;
             const value = {
               ticker: asset.ticker,
               assetType: 'CRYPTO',
-              price,
+              price: quote.price,
+              // Trailing-24h change percent; null when CoinGecko omits it.
+              changePercent: quote.change24h,
               updatedAt: new Date().toISOString(),
             };
             await this.redis.set(
@@ -122,12 +124,14 @@ export class CryptoRefreshService implements OnModuleInit {
           providerAssetId: providerMapping.providerAssetId,
         },
       ]);
-      const price = prices[cryptoAssetId];
-      if (price != null) {
+      const quote = prices[cryptoAssetId];
+      if (quote != null) {
         const value = {
           ticker,
           assetType: 'CRYPTO',
-          price,
+          price: quote.price,
+          // Trailing-24h change percent; null when CoinGecko omits it.
+          changePercent: quote.change24h,
           updatedAt: new Date().toISOString(),
         };
         await this.redis.set(redisKey, JSON.stringify(value), REDIS_PRICE_TTL);

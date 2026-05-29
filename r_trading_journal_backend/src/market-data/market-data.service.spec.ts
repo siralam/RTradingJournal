@@ -46,11 +46,19 @@ const mockStockRefresh = {
   primeCacheIfMissing: jest.fn().mockResolvedValue('CACHED'),
 };
 
-function makeCachedEntry(price: number, assetType = 'STOCK', ticker = 'AAPL') {
+function makeCachedEntry(
+  price: number,
+  assetType = 'STOCK',
+  ticker = 'AAPL',
+  changePercent?: number,
+  change?: number,
+) {
   return JSON.stringify({
     ticker,
     assetType,
     price,
+    ...(changePercent !== undefined ? { changePercent } : {}),
+    ...(change !== undefined ? { change } : {}),
     updatedAt: new Date().toISOString(),
   });
 }
@@ -113,6 +121,112 @@ describe('MarketDataService', () => {
         assetType: 'CRYPTO',
         price: 95000,
       });
+    });
+
+    it('surfaces the cached trailing-24h changePercent as a decimal-string fraction', async () => {
+      mockRedis.get.mockResolvedValueOnce(
+        makeCachedEntry(95000, 'CRYPTO', 'BTC', 2.53),
+      );
+
+      const result = await service.getTickerData('CRYPTO', 'BTC', 'crypto-btc');
+
+      // 2.53% provider figure → fraction "0.0253" on the wire.
+      expect(result).toMatchObject({ changePercent: '0.0253' });
+    });
+
+    it('returns null changePercent for crypto when the provider omitted it', async () => {
+      mockRedis.get.mockResolvedValueOnce(
+        makeCachedEntry(95000, 'CRYPTO', 'BTC'),
+      );
+
+      const result = await service.getTickerData('CRYPTO', 'BTC', 'crypto-btc');
+
+      expect((result as { changePercent: string | null }).changePercent).toBe(
+        null,
+      );
+    });
+  });
+
+  // ─── getBatchPriceDetails ────────────────────────────────────────────────────
+
+  describe('getBatchPriceDetails', () => {
+    it('returns price + decimal-string change/changePercent (fraction) per ticker', async () => {
+      mockRedis.get
+        .mockResolvedValueOnce(
+          makeCachedEntry(185.5, 'STOCK', 'AAPL', 0.95, 1.75),
+        )
+        .mockResolvedValueOnce(
+          makeCachedEntry(420.3, 'STOCK', 'MSFT', -1.2, -5.1),
+        );
+
+      const result = await service.getBatchPriceDetails([
+        { assetType: 'STOCK', ticker: 'AAPL' },
+        { assetType: 'STOCK', ticker: 'MSFT' },
+      ]);
+
+      // changePercent is a fraction: 0.95% → "0.0095". change is the raw
+      // absolute move as a decimal string. price stays a number.
+      expect(result).toEqual({
+        AAPL: { price: 185.5, change: '1.75', changePercent: '0.0095' },
+        MSFT: { price: 420.3, change: '-5.1', changePercent: '-0.012' },
+      });
+    });
+
+    it('returns null change/changePercent when the cached payload has none', async () => {
+      mockRedis.get.mockResolvedValueOnce(
+        makeCachedEntry(185.5, 'STOCK', 'AAPL'),
+      );
+
+      const result = await service.getBatchPriceDetails([
+        { assetType: 'STOCK', ticker: 'AAPL' },
+      ]);
+
+      expect(result).toEqual({
+        AAPL: { price: 185.5, change: null, changePercent: null },
+      });
+    });
+
+    it('does not fabricate 0 — a genuine 0% change stays "0", not null', async () => {
+      mockRedis.get.mockResolvedValueOnce(
+        makeCachedEntry(185.5, 'STOCK', 'AAPL', 0, 0),
+      );
+
+      const result = await service.getBatchPriceDetails([
+        { assetType: 'STOCK', ticker: 'AAPL' },
+      ]);
+
+      // 0 is a real, meaningful change — it must survive as "0", distinct from
+      // the null "unavailable" case above.
+      expect(result).toEqual({
+        AAPL: { price: 185.5, change: '0', changePercent: '0' },
+      });
+    });
+
+    it('keys CRYPTO details by cryptoAssetId with null absolute change', async () => {
+      mockRedis.get.mockResolvedValueOnce(
+        makeCachedEntry(95000, 'CRYPTO', 'BTC', 2.53),
+      );
+
+      const result = await service.getBatchPriceDetails([
+        { assetType: 'CRYPTO', ticker: 'BTC', cryptoAssetId: 'crypto-btc' },
+      ]);
+
+      // CoinGecko gives only the percent → change is null, never derived.
+      expect(result).toEqual({
+        'crypto-btc': { price: 95000, change: null, changePercent: '0.0253' },
+      });
+    });
+
+    it('omits tickers whose cached payload has a null price', async () => {
+      mockRedis.get.mockResolvedValueOnce(
+        JSON.stringify({ ticker: 'AAPL', price: null, changePercent: 0.95 }),
+      );
+
+      const result = await service.getBatchPriceDetails([
+        { assetType: 'STOCK', ticker: 'AAPL' },
+      ]);
+
+      expect(result).toEqual({});
     });
   });
 
