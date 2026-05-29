@@ -13,6 +13,10 @@ The code review focus should be:
 - Missing unit tests for critical use cases or input validation
 - Security issues
 
+Also some previous, common mistakes recorded here so that we can avoid again:
+- Do not model the API response by how data is displayed on frontend. Backend endpoints should provide accurate data only. Leave the formatting to frontend.
+- Never use 0 as the fallback for error or unavailable of number fields, because 0 is a real, meaningful number that can confuse user. Always use nil or null for data unavailability.
+
 **Instruct the reviewer to report diagnosis + underlying cause only — no prescribed fix.** The reviewer has cold context and is well-suited to spotting issues, but designing the right fix needs warm context (recent changes, project conventions, framework cascade behaviour, etc.) that you hold and they don't. A confidently-stated wrong fix anchors the implementer and produces regressions. The reviewer's findings should each include:
 1. **Where** — file:line.
 2. **What** — the concrete observable risk.
