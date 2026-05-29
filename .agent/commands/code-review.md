@@ -8,6 +8,7 @@ The code review focus should be:
 - Potential bugs
 - Code scalability, alignment with best practices
 - False abstraction
+- Bad duplication especially in upstream, i.e. Giving up single source of truth
 - Inappropriate hardcodes
 - Missing unit tests for critical use cases or input validation
 - Security issues
