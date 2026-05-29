@@ -51,13 +51,14 @@ export function useUnsavedGuard(dirty: boolean): void {
         t('settings.unsavedConfirmTitle'),
       )
       .then((ok) => {
-        // Always reset the gate — the dialog has resolved, regardless of
-        // whether the deps changed in the interim.  Without this reset the
-        // ref would stay true after the promise resolves, silently swallowing
-        // all future navigation attempts.
-        promptingRef.current = false;
-        // Use blockerRef.current so we act on the latest blocker, not the
-        // one captured by the closure when the effect first ran.
+        // Do NOT reset promptingRef here. Resetting early (before the blocker
+        // state transitions to idle) causes a double-dialog: DialogProvider's
+        // setIsOpen(false) re-renders and emits new dialog function refs,
+        // which triggers this effect again with blocker.state still 'blocked'
+        // and promptingRef.current already false — opening a second dialog.
+        //
+        // The reset happens safely in the blocker.state !== 'blocked' branch
+        // above, which fires once React Router commits the blocker to idle.
         if (ok) blockerRef.current.proceed?.();
         else blockerRef.current.reset?.();
       });
