@@ -29,8 +29,7 @@ const mockFinnhub = {
 const mockCoingecko = {
   getPrice: jest.fn(),
   getBatchPrices: jest.fn(),
-  ensureIdToSymbolMap: jest.fn(),
-  getCoinList: jest.fn(),
+  getCryptoAssetList: jest.fn(),
 };
 
 const mockPrisma = {

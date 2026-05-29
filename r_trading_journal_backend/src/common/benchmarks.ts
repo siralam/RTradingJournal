@@ -1,7 +1,7 @@
 /**
  * Whitelist of allowed benchmark tickers for `Position.benchmark`.
  *
- * Each entry is also seeded into the daily backfill discovery so that
+ * Each entry is also folded into the daily backfill discovery so that
  * historical prices are present regardless of whether any user currently
  * holds the symbol (see `historical-data/stock-backfiller.ts` and
  * `historical-data/crypto-backfiller.ts`).
@@ -12,10 +12,10 @@
  * `positions/`).
  *
  * Extension: add the symbol here and ensure it is reachable by either the
- * stock or crypto backfiller. For new crypto benchmarks: add to the
- * whitelist, extend `BENCHMARK_CRYPTO_ASSET_IDS` (TypeScript will require
- * the new key), and add a SQL seed migration mirroring
- * `prisma/migrations/20260528000100_seed_benchmark_crypto_assets/`.
+ * stock or crypto backfiller. Crypto benchmarks resolve to the canonical
+ * `CryptoAsset` row by **symbol** at runtime (the symbol-identity model —
+ * DECISIONS.md ADR-23), so a new crypto benchmark needs no seeded id; it just
+ * has to appear in CoinGecko's ranked sync so its `CryptoAsset` row exists.
  *
  * **Yahoo / provider symbol assumption (stock benchmarks)** — Yahoo's
  * `v8/finance/chart` API accepts these bare US tickers without an exchange
@@ -38,9 +38,9 @@ export const SUPPORTED_BENCHMARKS = [
 
 export type SupportedBenchmark = (typeof SUPPORTED_BENCHMARKS)[number];
 
-const CRYPTO_BENCHMARKS = new Set<SupportedBenchmark>(['BTC', 'ETH']);
-
 export type CryptoBenchmark = Extract<SupportedBenchmark, 'BTC' | 'ETH'>;
+
+const CRYPTO_BENCHMARKS = new Set<SupportedBenchmark>(['BTC', 'ETH']);
 
 export function isCryptoBenchmark(symbol: string): symbol is CryptoBenchmark {
   return CRYPTO_BENCHMARKS.has(symbol as SupportedBenchmark);
@@ -53,21 +53,3 @@ export function getStockBenchmarks(): readonly SupportedBenchmark[] {
 export function getCryptoBenchmarks(): readonly SupportedBenchmark[] {
   return SUPPORTED_BENCHMARKS.filter((s) => isCryptoBenchmark(s));
 }
-
-/**
- * Deterministic `CryptoAsset.id` values seeded by the
- * `20260528000100_seed_benchmark_crypto_assets` migration. Used by the
- * crypto backfiller to enqueue benchmark price history regardless of whether
- * any user holds the asset. Note that a user-held BTC/ETH position may
- * reference a *different* `CryptoAsset.id` (created via the symbol-search
- * flow). The two id streams coexist intentionally — benchmark history is its
- * own series, independent of any user's holdings.
- *
- * The `Record<CryptoBenchmark, string>` typing means TypeScript will fail
- * to compile if a new crypto symbol is added to `CRYPTO_BENCHMARKS` without
- * a matching seeded id here.
- */
-export const BENCHMARK_CRYPTO_ASSET_IDS: Record<CryptoBenchmark, string> = {
-  BTC: 'crypto_benchmark_btc',
-  ETH: 'crypto_benchmark_eth',
-};

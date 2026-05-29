@@ -3,11 +3,11 @@ import { CryptoBackfiller } from './crypto-backfiller';
 import { PrismaService } from '../prisma/prisma.service';
 import { CryptoCompareProvider } from './providers/cryptocompare.provider';
 import { BinanceProvider } from './providers/binance.provider';
-import { BENCHMARK_CRYPTO_ASSET_IDS } from '../common/benchmarks';
+import { getCryptoBenchmarks } from '../common/benchmarks';
 
 const mockPrisma = {
   position: { findMany: jest.fn() },
-  cryptoAsset: { findUnique: jest.fn() },
+  cryptoAsset: { findUnique: jest.fn(), findMany: jest.fn() },
   cryptoProviderMapping: { findMany: jest.fn() },
   $executeRaw: jest.fn(),
 };
@@ -23,6 +23,7 @@ describe('CryptoBackfiller', () => {
   beforeEach(async () => {
     jest.clearAllMocks();
     mockPrisma.cryptoAsset.findUnique.mockResolvedValue({ symbol: 'btc' });
+    mockPrisma.cryptoAsset.findMany.mockResolvedValue([]);
     mockPrisma.cryptoProviderMapping.findMany.mockResolvedValue([]);
     const moduleRef: TestingModule = await Test.createTestingModule({
       providers: [
@@ -36,36 +37,55 @@ describe('CryptoBackfiller', () => {
   });
 
   describe('discoverKeys', () => {
-    it('returns distinct non-null cryptoAssetIds, plus benchmark asset ids', async () => {
+    it('returns distinct non-null cryptoAssetIds, plus benchmark asset ids resolved by symbol', async () => {
       mockPrisma.position.findMany.mockResolvedValue([
         { cryptoAssetId: 'a' },
         { cryptoAssetId: 'b' },
         { cryptoAssetId: null },
       ]);
-      const benchmarks = Object.values(BENCHMARK_CRYPTO_ASSET_IDS);
+      mockPrisma.cryptoAsset.findMany.mockResolvedValue([
+        { id: 'asset-btc' },
+        { id: 'asset-eth' },
+      ]);
       expect(new Set(await service.discoverKeys())).toEqual(
-        new Set(['a', 'b', ...benchmarks]),
+        new Set(['a', 'b', 'asset-btc', 'asset-eth']),
+      );
+      const findManyArg = (
+        mockPrisma.cryptoAsset.findMany.mock.calls as [
+          { where: { symbol: { in: string[] } } },
+        ][]
+      )[0][0];
+      expect(new Set(findManyArg.where.symbol.in)).toEqual(
+        new Set(getCryptoBenchmarks()),
       );
     });
 
-    it('returns the benchmark crypto asset ids even when no user holds any crypto', async () => {
+    it('returns the resolved benchmark asset ids even when no user holds any crypto', async () => {
       mockPrisma.position.findMany.mockResolvedValue([]);
-      const benchmarks = Object.values(BENCHMARK_CRYPTO_ASSET_IDS);
+      mockPrisma.cryptoAsset.findMany.mockResolvedValue([
+        { id: 'asset-btc' },
+        { id: 'asset-eth' },
+      ]);
       expect(new Set(await service.discoverKeys())).toEqual(
-        new Set(benchmarks),
+        new Set(['asset-btc', 'asset-eth']),
       );
-      expect(benchmarks.length).toBeGreaterThan(0);
+    });
+
+    it('skips a benchmark whose CryptoAsset row does not exist yet (fresh DB)', async () => {
+      mockPrisma.position.findMany.mockResolvedValue([{ cryptoAssetId: 'a' }]);
+      mockPrisma.cryptoAsset.findMany.mockResolvedValue([{ id: 'asset-btc' }]);
+      expect(new Set(await service.discoverKeys())).toEqual(
+        new Set(['a', 'asset-btc']),
+      );
     });
 
     it('does not duplicate a benchmark id if a user happens to hold it', async () => {
       mockPrisma.position.findMany.mockResolvedValue([
-        { cryptoAssetId: BENCHMARK_CRYPTO_ASSET_IDS.BTC },
+        { cryptoAssetId: 'asset-btc' },
       ]);
+      mockPrisma.cryptoAsset.findMany.mockResolvedValue([{ id: 'asset-btc' }]);
       const keys = await service.discoverKeys();
-      const btcCount = keys.filter(
-        (k) => k === BENCHMARK_CRYPTO_ASSET_IDS.BTC,
-      ).length;
-      expect(btcCount).toBe(1);
+      expect(keys.filter((k) => k === 'asset-btc').length).toBe(1);
     });
   });
 

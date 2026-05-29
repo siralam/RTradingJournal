@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { createHash } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { RedisService } from '../../redis/redis.service';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -9,12 +9,6 @@ export interface CryptoPrice {
   ticker: string;
   price: number;
   change24h: number | null;
-}
-
-export interface CoinListEntry {
-  id: string;
-  symbol: string;
-  name: string;
 }
 
 export interface CryptoAssetListEntry {
@@ -45,9 +39,6 @@ interface CoinMarketEntry {
 
 const FETCH_TIMEOUT_MS = 10_000;
 const BASE_URL = 'https://api.coingecko.com/api/v3';
-const COIN_DATA_REDIS_KEY = 'coingecko:coin_data';
-const COIN_DATA_TTL_SEC = 60 * 60; // 1 hour
-const COIN_DATA_TTL_MS = COIN_DATA_TTL_SEC * 1000;
 const COINGECKO_PROVIDER = 'coingecko';
 const RANKED_ASSET_REDIS_KEY = 'coingecko:ranked_crypto_assets';
 const MARKET_ASSET_PAGE_SIZE = 250;
@@ -62,12 +53,6 @@ const MARKET_FETCH_TIMEOUT_MS = 60_000;
 export class CoinGeckoProvider {
   private readonly logger = new Logger(CoinGeckoProvider.name);
   private readonly apiKey: string | undefined;
-  // coinId → uppercase symbol, e.g. "bitcoin" → "BTC". Unique 1:1 mapping.
-  private idToSymbol = new Map<string, string>();
-  // Full CoinGecko ID map for legacy symbol-based price fallbacks.
-  private coinList: CoinListEntry[] = [];
-  private mapLoadedAt = 0; // epoch ms; 0 = not loaded
-  private dbSyncedAt = 0; // epoch ms; 0 = not synced
 
   constructor(
     private readonly configService: ConfigService,
@@ -118,58 +103,6 @@ export class CoinGeckoProvider {
         prices[cryptoAssetId] = priceData.usd;
       } else if (!cryptoAssetId) {
         this.logger.debug(`Unmatched CoinGecko response entry: ${coinId}`);
-      }
-    }
-
-    return prices;
-  }
-
-  /**
-   * Fetch prices for coins by symbol (legacy fallback for symbol-only lookups).
-   * Uses `?symbols=btc,eth` — CoinGecko picks the highest-market-cap coin per symbol.
-   * Returns prices keyed by original ticker (uppercase).
-   */
-  async getBatchPricesBySymbols(
-    tickers: string[],
-  ): Promise<Record<string, number>> {
-    if (tickers.length === 0) return {};
-
-    await this.ensureIdToSymbolMap();
-
-    const lowerToTicker = new Map<string, string>();
-    for (const ticker of tickers) {
-      lowerToTicker.set(ticker.toLowerCase(), ticker);
-    }
-
-    const symbols = tickers.map((t) => t.toLowerCase()).join(',');
-    const url = `${BASE_URL}/simple/price?symbols=${symbols}&vs_currencies=usd&include_24hr_change=true`;
-
-    const response = await fetch(url, {
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-      headers: this.buildHeaders(),
-    });
-
-    if (!response.ok) {
-      throw new Error(`CoinGecko API error: ${response.status}`);
-    }
-
-    const data = (await response.json()) as SimplePriceResponse;
-    const prices: Record<string, number> = {};
-
-    for (const [responseKey, priceData] of Object.entries(data)) {
-      const symbolFromId = this.idToSymbol.get(responseKey);
-      const originalTicker =
-        lowerToTicker.get(responseKey.toLowerCase()) ??
-        (symbolFromId != null
-          ? lowerToTicker.get(symbolFromId.toLowerCase())
-          : undefined);
-
-      if (originalTicker && priceData.usd != null) {
-        prices[originalTicker] = priceData.usd;
-      } else if (originalTicker == null) {
-        this.logger.debug(
-          `Unmatched CoinGecko simple/price entry: ${responseKey}`,
-        );
       }
     }
 
@@ -314,16 +247,34 @@ export class CoinGeckoProvider {
   ): Promise<void> {
     if (entries.length === 0) return;
 
-    for (let i = 0; i < entries.length; i += 250) {
-      const chunk = entries.slice(i, i + 250);
+    // CryptoAsset identity is the symbol (DECISIONS.md ADR-23): exactly one row
+    // per symbol = the highest market-cap-rank asset for that symbol. CoinGecko's
+    // ranked feed can carry several coins sharing a symbol, so dedupe the whole
+    // batch keeping the best (lowest) rank. This guarantees a chunk never hits
+    // ON CONFLICT ("symbol") twice for one key, and ensures a lower-rank impostor
+    // is never even attempted as a write.
+    const bestBySymbol = new Map<string, CoinMarketEntry>();
+    for (const entry of entries) {
+      const symbol = entry.symbol.toUpperCase();
+      const existing = bestBySymbol.get(symbol);
+      if (
+        existing === undefined ||
+        rankIsBetter(entry.market_cap_rank, existing.market_cap_rank)
+      ) {
+        bestBySymbol.set(symbol, entry);
+      }
+    }
+    const deduped = [...bestBySymbol.values()];
+
+    for (let i = 0; i < deduped.length; i += 250) {
+      const chunk = deduped.slice(i, i + 250);
       const assetRows = Prisma.join(
         chunk.map((entry) => {
-          const assetId = this.cryptoAssetIdForCoinGeckoId(entry.id);
           const updatedAt =
             entry.last_updated != null ? new Date(entry.last_updated) : null;
 
           return Prisma.sql`(
-            ${assetId},
+            ${randomUUID()},
             ${entry.symbol.toUpperCase()},
             ${entry.name},
             ${entry.market_cap_rank},
@@ -338,7 +289,26 @@ export class CoinGeckoProvider {
         }),
       );
 
-      await this.prisma.$executeRaw`
+      // Rank guard: overwrite an existing symbol row only when the stored rank is
+      // NULL, or the incoming rank is non-null and at least as good (`<=`).
+      //
+      // **Do NOT change `<=` to `<`.** `<=` is required so the SAME canonical
+      // coin can refresh its name / logo / market data on a steady-state re-sync
+      // where its rank is unchanged; `<` would freeze the canonical row's data
+      // forever after the first write. The apparent risk of `<=` — "a *different*
+      // coin sharing the stored rank value silently flips identity" — cannot
+      // happen here: (a) `bestBySymbol` above already collapses the batch to one
+      // coin per symbol before this INSERT, and (b) CoinGecko's `market_cap_rank`
+      // is globally unique within a single feed, so two distinct coins never
+      // arrive with the same rank in one sync. A distinct coin only reaches an
+      // equal-or-better rank when a genuine reshuffle has occurred, in which case
+      // it *should* take over the symbol — the accepted rank-flip edge case
+      // (ADR-23). RETURNING yields the inserted + actually-updated rows
+      // (guard-skipped rows are NOT returned), giving the canonical asset id per
+      // symbol for the mapping writes below.
+      const upserted = await this.prisma.$queryRaw<
+        { id: string; symbol: string }[]
+      >`
         INSERT INTO "crypto_assets" (
           "id",
           "symbol",
@@ -353,8 +323,7 @@ export class CoinGeckoProvider {
           "updatedAt"
         )
         VALUES ${assetRows}
-        ON CONFLICT ("id") DO UPDATE SET
-          "symbol" = EXCLUDED."symbol",
+        ON CONFLICT ("symbol") DO UPDATE SET
           "name" = EXCLUDED."name",
           "marketCapRank" = EXCLUDED."marketCapRank",
           "marketCap" = EXCLUDED."marketCap",
@@ -363,15 +332,28 @@ export class CoinGeckoProvider {
           "marketDataUpdatedAt" = EXCLUDED."marketDataUpdatedAt",
           "marketDataSyncedAt" = EXCLUDED."marketDataSyncedAt",
           "updatedAt" = EXCLUDED."updatedAt"
+        WHERE "crypto_assets"."marketCapRank" IS NULL
+           OR (EXCLUDED."marketCapRank" IS NOT NULL
+               AND EXCLUDED."marketCapRank" <= "crypto_assets"."marketCapRank")
+        RETURNING "id", "symbol"
       `;
 
-      const mappingRows = Prisma.join(
-        chunk.map((entry) => {
-          const assetId = this.cryptoAssetIdForCoinGeckoId(entry.id);
-          const mappingId = `coingecko_${this.nonSecurityHash(entry.id)}`;
+      const assetIdBySymbol = new Map(upserted.map((r) => [r.symbol, r.id]));
 
+      // Only write mappings for symbols whose canonical asset row we just
+      // inserted/updated. A guard-skipped impostor must NOT get its CoinGecko id
+      // mapped onto the canonical asset (that would let live-price refresh pull
+      // the wrong coin's price).
+      const mappableEntries = chunk.filter((e) =>
+        assetIdBySymbol.has(e.symbol.toUpperCase()),
+      );
+      if (mappableEntries.length === 0) continue;
+
+      const mappingRows = Prisma.join(
+        mappableEntries.map((entry) => {
+          const assetId = assetIdBySymbol.get(entry.symbol.toUpperCase())!;
           return Prisma.sql`(
-            ${mappingId},
+            ${randomUUID()},
             ${assetId},
             ${COINGECKO_PROVIDER},
             ${entry.id},
@@ -397,6 +379,25 @@ export class CoinGeckoProvider {
           "cryptoAssetId" = EXCLUDED."cryptoAssetId",
           "providerSymbol" = EXCLUDED."providerSymbol",
           "updatedAt" = EXCLUDED."updatedAt"
+      `;
+
+      // Keep exactly one CoinGecko mapping per canonical asset. After a rank-flip
+      // (a different coin took over a symbol) the previous coin's mapping would
+      // otherwise linger pointing at the same asset, making live-price lookup
+      // ambiguous. Delete any CoinGecko mapping for these assets whose
+      // providerAssetId isn't the canonical coin. No-op in the normal case.
+      const keepPairs = Prisma.join(
+        mappableEntries.map(
+          (entry) =>
+            Prisma.sql`(${assetIdBySymbol.get(entry.symbol.toUpperCase())!}, ${entry.id})`,
+        ),
+      );
+      await this.prisma.$executeRaw`
+        DELETE FROM "crypto_provider_mappings" pm
+        USING (VALUES ${keepPairs}) AS keep("cryptoAssetId", "providerAssetId")
+        WHERE pm."provider" = ${COINGECKO_PROVIDER}
+          AND pm."cryptoAssetId" = keep."cryptoAssetId"
+          AND pm."providerAssetId" <> keep."providerAssetId"
       `;
     }
   }
@@ -437,154 +438,6 @@ export class CoinGeckoProvider {
     await this.redis.set(RANKED_ASSET_REDIS_KEY, JSON.stringify(assets));
   }
 
-  /**
-   * Ensure the coinId → symbol map and full coin list are loaded.
-   * Built from /coins/list and cached in Redis for one hour.
-   * Stored as 3-tuples [id, UPPERCASE_symbol, name] to rebuild both structures on load.
-   */
-  async ensureIdToSymbolMap(): Promise<void> {
-    if (
-      this.mapLoadedAt > 0 &&
-      Date.now() - this.mapLoadedAt < COIN_DATA_TTL_MS
-    )
-      return;
-
-    const cached = await this.redis.get(COIN_DATA_REDIS_KEY);
-    if (cached) {
-      const tuples = JSON.parse(cached) as [string, string, string][];
-      this.idToSymbol = new Map(tuples.map(([id, symbol]) => [id, symbol]));
-      this.coinList = tuples.map(([id, symbol, name]) => ({
-        id,
-        symbol,
-        name,
-      }));
-      this.mapLoadedAt = Date.now();
-      this.logger.debug(
-        `Loaded CoinGecko coin data from Redis (${this.idToSymbol.size} entries)`,
-      );
-      return;
-    }
-
-    await this.fetchAndCacheCoinData();
-  }
-
-  private async fetchAndCacheCoinData(): Promise<void> {
-    this.logger.log('Fetching CoinGecko /coins/list...');
-
-    const response = await fetch(`${BASE_URL}/coins/list`, {
-      signal: AbortSignal.timeout(30_000),
-      headers: this.buildHeaders(),
-    });
-
-    if (!response.ok) {
-      throw new Error(`CoinGecko /coins/list error: ${response.status}`);
-    }
-
-    const coins = (await response.json()) as CoinListEntry[];
-
-    const map = new Map<string, string>();
-    for (const coin of coins) {
-      map.set(coin.id, coin.symbol.toUpperCase());
-    }
-
-    this.idToSymbol = map;
-    this.coinList = coins;
-    this.mapLoadedAt = Date.now();
-
-    // Store as 3-tuples [id, UPPERCASE_symbol, name]
-    const tuples: [string, string, string][] = coins.map((c) => [
-      c.id,
-      c.symbol.toUpperCase(),
-      c.name,
-    ]);
-    await this.redis.set(
-      COIN_DATA_REDIS_KEY,
-      JSON.stringify(tuples),
-      COIN_DATA_TTL_SEC,
-    );
-
-    this.logger.log(
-      `CoinGecko coin data built and cached (${coins.length} entries)`,
-    );
-  }
-
-  private async syncCoinListToDatabase(): Promise<void> {
-    if (this.dbSyncedAt >= this.mapLoadedAt) return;
-    if (this.coinList.length === 0) return;
-
-    const now = new Date();
-    const assets = this.coinList.map((coin) => ({
-      id: this.cryptoAssetIdForCoinGeckoId(coin.id),
-      symbol: coin.symbol.toUpperCase(),
-      name: coin.name,
-      createdAt: now,
-      updatedAt: now,
-    }));
-    const mappings = this.coinList.map((coin) => ({
-      id: `coingecko_${this.nonSecurityHash(coin.id)}`,
-      cryptoAssetId: this.cryptoAssetIdForCoinGeckoId(coin.id),
-      provider: COINGECKO_PROVIDER,
-      providerAssetId: coin.id,
-      providerSymbol: coin.symbol.toUpperCase(),
-      createdAt: now,
-      updatedAt: now,
-    }));
-
-    for (let i = 0; i < assets.length; i += 1000) {
-      const assetChunk = assets.slice(i, i + 1000);
-      const mappingChunk = mappings.slice(i, i + 1000);
-
-      const assetRows = Prisma.join(
-        assetChunk.map(
-          (asset) =>
-            Prisma.sql`(${asset.id}, ${asset.symbol}, ${asset.name}, ${asset.createdAt}, ${asset.updatedAt})`,
-        ),
-      );
-      await this.prisma.$executeRaw`
-        INSERT INTO "crypto_assets" ("id", "symbol", "name", "createdAt", "updatedAt")
-        VALUES ${assetRows}
-        ON CONFLICT ("id") DO UPDATE SET
-          "symbol" = EXCLUDED."symbol",
-          "name" = EXCLUDED."name",
-          "updatedAt" = EXCLUDED."updatedAt"
-      `;
-
-      const mappingRows = Prisma.join(
-        mappingChunk.map(
-          (mapping) =>
-            Prisma.sql`(${mapping.id}, ${mapping.cryptoAssetId}, ${mapping.provider}, ${mapping.providerAssetId}, ${mapping.providerSymbol}, ${mapping.createdAt}, ${mapping.updatedAt})`,
-        ),
-      );
-      await this.prisma.$executeRaw`
-        INSERT INTO "crypto_provider_mappings" (
-          "id",
-          "cryptoAssetId",
-          "provider",
-          "providerAssetId",
-          "providerSymbol",
-          "createdAt",
-          "updatedAt"
-        )
-        VALUES ${mappingRows}
-        ON CONFLICT ("provider", "providerAssetId") DO UPDATE SET
-          "cryptoAssetId" = EXCLUDED."cryptoAssetId",
-          "providerSymbol" = EXCLUDED."providerSymbol",
-          "updatedAt" = EXCLUDED."updatedAt"
-      `;
-    }
-
-    this.dbSyncedAt = Date.now();
-  }
-
-  private cryptoAssetIdForCoinGeckoId(coinGeckoId: string): string {
-    return `crypto_${this.nonSecurityHash(coinGeckoId)}`;
-  }
-
-  private nonSecurityHash(value: string): string {
-    // Deterministic ID helper only; not used for cryptographic security.
-    return createHash('md5').update(value).digest('hex');
-  }
-
   private buildHeaders(): Record<string, string> {
     const headers: Record<string, string> = {
       Accept: 'application/json',
@@ -598,4 +451,14 @@ export class CoinGeckoProvider {
   private sleep(ms: number): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
+}
+
+/**
+ * True when `a` is a strictly better (lower, non-null) market-cap rank than `b`.
+ * Unranked (null) never beats anything; any rank beats unranked.
+ */
+function rankIsBetter(a: number | null, b: number | null): boolean {
+  if (a === null) return false;
+  if (b === null) return true;
+  return a < b;
 }

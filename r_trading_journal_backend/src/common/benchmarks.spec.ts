@@ -1,6 +1,5 @@
 import {
   SUPPORTED_BENCHMARKS,
-  BENCHMARK_CRYPTO_ASSET_IDS,
   getStockBenchmarks,
   getCryptoBenchmarks,
   isCryptoBenchmark,
@@ -46,11 +45,17 @@ describe('benchmarks (public surface)', () => {
     expect(isCryptoBenchmark('NVDA')).toBe(false);
   });
 
-  it('seeds a deterministic CryptoAsset id for every crypto benchmark', () => {
+  it('treats the benchmark symbol whitelist as the only crypto identity (no seeded ids)', () => {
+    // Symbol-identity model (DECISIONS.md ADR-23): crypto benchmarks resolve to
+    // their canonical CryptoAsset row by symbol at runtime — there is no longer
+    // a hard-coded id map. This guards against re-introducing provider-coupled
+    // seeded ids.
+    expect(getCryptoBenchmarks()).toEqual(
+      expect.arrayContaining(['BTC', 'ETH']),
+    );
     for (const sym of getCryptoBenchmarks()) {
-      const id = (BENCHMARK_CRYPTO_ASSET_IDS as Record<string, string>)[sym];
-      expect(id).toBeDefined();
-      expect(id).toMatch(/^crypto_benchmark_/);
+      expect(typeof sym).toBe('string');
+      expect(sym).not.toMatch(/^crypto_/); // it's a ticker, not an asset id
     }
   });
 });

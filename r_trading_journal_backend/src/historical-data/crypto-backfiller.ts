@@ -14,7 +14,7 @@ import {
 import { CryptoCompareProvider } from './providers/cryptocompare.provider';
 import { BinanceProvider } from './providers/binance.provider';
 import { DailyCryptoPoint } from './providers/crypto-history.types';
-import { BENCHMARK_CRYPTO_ASSET_IDS } from '../common/benchmarks';
+import { getCryptoBenchmarks } from '../common/benchmarks';
 
 @Injectable()
 export class CryptoBackfiller implements AssetBackfiller {
@@ -38,10 +38,18 @@ export class CryptoBackfiller implements AssetBackfiller {
     );
     // Always include benchmark crypto assets so the position-vs-benchmark
     // comparison has prices ready regardless of whether anyone holds the
-    // symbol. The deterministic ids are seeded by the
-    // `20260528000100_seed_benchmark_crypto_assets` migration.
-    for (const id of Object.values(BENCHMARK_CRYPTO_ASSET_IDS)) {
-      keys.add(id);
+    // symbol. Under the symbol-identity model (DECISIONS.md ADR-23) the
+    // canonical CryptoAsset id is a neutral UUID, so resolve each benchmark
+    // symbol to its row id at runtime. A benchmark whose CryptoAsset row does
+    // not exist yet (CoinGecko ranked sync hasn't populated it on a fresh DB)
+    // is simply skipped this tick — it gets picked up once the row appears.
+    const benchmarkSymbols = getCryptoBenchmarks();
+    if (benchmarkSymbols.length > 0) {
+      const benchmarkAssets = await this.prisma.cryptoAsset.findMany({
+        where: { symbol: { in: [...benchmarkSymbols] } },
+        select: { id: true },
+      });
+      for (const asset of benchmarkAssets) keys.add(asset.id);
     }
     return [...keys];
   }
@@ -62,14 +70,8 @@ export class CryptoBackfiller implements AssetBackfiller {
 
     const { fsym, pair } = await this.resolveSymbols(key);
     if (!fsym && !pair) {
-      const isBenchmark = Object.values(BENCHMARK_CRYPTO_ASSET_IDS).includes(
-        key,
-      );
-      const hint = isBenchmark
-        ? ' (benchmark id — the 20260528000100_seed_benchmark_crypto_assets migration may not have applied)'
-        : '';
       this.logger.warn(
-        `No CryptoCompare/Binance symbol resolvable for cryptoAsset ${key}${hint}`,
+        `No CryptoCompare/Binance symbol resolvable for cryptoAsset ${key}`,
       );
       return { earliestFilled: null, latestFilled: null, exhausted: true };
     }

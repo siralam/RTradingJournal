@@ -40,22 +40,22 @@ enum RecurrenceFrequency {
 }
 
 model User {
-  id                 String   @id @default(uuid())
-  email              String   @unique
+  id                  String    @id @default(uuid())
+  email               String    @unique
   // Null when the account was created via a federated identity (e.g. Google)
   // and the user has not yet set a local password. Login by email+password is
   // blocked while this is null — see AuthService.validateUser.
-  password           String?
-  name               String
+  password            String?
+  name                String
   // Set whenever the password changes (signup, change-password, reset-password).
   // JwtStrategy rejects tokens whose `iat` is older than this timestamp, so a
   // password change immediately invalidates all previously-issued sessions.
-  passwordChangedAt  DateTime  @default(now())
+  passwordChangedAt   DateTime  @default(now())
   // Set when the user explicitly revokes other sessions (settings → "sign out
   // other sessions"). JwtStrategy treats this the same way as passwordChangedAt
   // — tokens older than this are rejected. The acting session is kept alive
   // by re-issuing a fresh JWT in the same response. Null until first use.
-  sessionsRevokedAt  DateTime?
+  sessionsRevokedAt   DateTime?
   // Per-account login lockout. Incremented on every failed /auth/login
   // attempt. Resets to 0 on (a) a successful login, (b) the 5th failed
   // attempt — which also sets `lockedUntil = now + 120s`. After the lock
@@ -67,8 +67,8 @@ model User {
   // before bcrypt — defeats the per-account brute-force budget. Cleared
   // on next successful login.
   lockedUntil         DateTime?
-  createdAt          DateTime  @default(now())
-  updatedAt          DateTime  @updatedAt
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
 
   settings            UserSettings?
   portfolios          Portfolio[]
@@ -92,22 +92,22 @@ model User {
 // email resolves to — so the cookie cannot grant a fast path for a different
 // account if a different email is typed on the same browser.
 model TrustedDevice {
-  id          String    @id @default(uuid())
-  userId      String
+  id         String    @id @default(uuid())
+  userId     String
   // SHA-256(rawToken) as 64-char hex. `@unique` is defense-in-depth: a CSPRNG
   // bug or accidental token reuse surfaces as an insert error rather than a
   // silently-shared device row. Mirrors PasswordResetToken.tokenHash.
-  tokenHash   String    @unique
+  tokenHash  String    @unique
   // Free-form, untrusted snapshot of the User-Agent at mint time. Display
   // hint only (future settings UI listing devices) — never used for auth.
-  userAgent   String?
-  lastUsedAt  DateTime  @default(now())
-  createdAt   DateTime  @default(now())
+  userAgent  String?
+  lastUsedAt DateTime  @default(now())
+  createdAt  DateTime  @default(now())
   // Sliding 90-day TTL — bumped on every successful validation. A row past
   // its expiry is treated as if it didn't exist; no background cleanup is
   // required for correctness but a periodic purge is fine.
-  expiresAt   DateTime
-  revokedAt   DateTime?
+  expiresAt  DateTime
+  revokedAt  DateTime?
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -296,12 +296,15 @@ model Position {
 }
 
 model CryptoAsset {
-  id                  String    @id @default(uuid())
-  symbol              String
+  id                  String    @id @default(uuid()) // Neutral DB-generated surrogate. NEVER derived from a provider id.
+  // `symbol` is the canonical identity: exactly one row per symbol — the highest market-cap-rank
+  // asset for that symbol (DECISIONS.md ADR-23). Provider ids live only in CryptoProviderMapping.
+  symbol              String    @unique
   name                String
   kind                String?
-  network             String?
-  contractAddress     String?
+  // Optional descriptive metadata: a `network -> contract address` map (CoinGecko `platforms`
+  // shape). Not identity, not constrained. Population deferred (see TODO.md).
+  contractAddresses   Json?
   marketCapRank       Int?
   marketCap           Decimal?
   totalVolume         Decimal?
@@ -314,18 +317,16 @@ model CryptoAsset {
   positions        Position[]
   providerMappings CryptoProviderMapping[]
 
-  @@unique([network, contractAddress])
   @@index([marketCapRank])
   @@index([marketDataSyncedAt])
-  @@index([symbol])
   @@map("crypto_assets")
 }
 
 model CryptoProviderMapping {
-  id              String   @id @default(uuid())
+  id              String   @id @default(uuid()) // Neutral DB-generated surrogate. NEVER derived from a provider id.
   cryptoAssetId   String
   provider        String
-  providerAssetId String
+  providerAssetId String // The provider's own id (e.g. CoinGecko coin id). The ONLY place a provider id is stored.
   providerSymbol  String?
   providerPair    String?
   createdAt       DateTime @default(now())
@@ -353,7 +354,7 @@ model Exchange {
 }
 
 model Transaction {
-  id          String    @id @default(uuid())
+  id          String          @id @default(uuid())
   portfolioId String
   positionId  String
   type        TransactionType
@@ -367,8 +368,8 @@ model Transaction {
   remarks     String?
   tags        String[]
   deletedAt   DateTime? // Soft-delete: set on user-initiated delete, otherwise NULL.
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @default(now()) @updatedAt // Bumped on every write incl. soft-delete; drives the NAV-history cache mutation version.
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @default(now()) @updatedAt // Bumped on every write incl. soft-delete; drives the NAV-history cache mutation version.
 
   portfolio Portfolio @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
   position  Position  @relation(fields: [positionId], references: [id], onDelete: Cascade)
@@ -393,7 +394,7 @@ model Tag {
 }
 
 model Cashflow {
-  id                  String    @id @default(uuid())
+  id                  String       @id @default(uuid())
   portfolioId         String
   type                CashflowType
   date                DateTime
@@ -403,8 +404,8 @@ model Cashflow {
   tags                String[]
   recurringCashflowId String?
   deletedAt           DateTime? // Soft-delete: set on user-initiated delete, otherwise NULL.
-  createdAt           DateTime  @default(now())
-  updatedAt           DateTime  @default(now()) @updatedAt // Bumped on every write incl. soft-delete; drives the NAV-history cache mutation version.
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @default(now()) @updatedAt // Bumped on every write incl. soft-delete; drives the NAV-history cache mutation version.
 
   portfolio Portfolio @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
 
@@ -414,7 +415,7 @@ model Cashflow {
 }
 
 model RecurringCashflow {
-  id                String    @id @default(uuid())
+  id                String              @id @default(uuid())
   portfolioId       String
   type              CashflowType
   currency          String
@@ -427,11 +428,11 @@ model RecurringCashflow {
   endType           RecurrenceEndType
   endCount          Int?
   endDate           DateTime?
-  isActive          Boolean   @default(true)
+  isActive          Boolean             @default(true)
   lastGeneratedDate DateTime?
   deletedAt         DateTime? // Soft-delete: set on user-initiated delete, otherwise NULL.
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
 
   portfolio Portfolio @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
 
@@ -474,7 +475,7 @@ model FxRate {
 }
 
 model RecurringFXConversion {
-  id                      String    @id @default(uuid())
+  id                      String              @id @default(uuid())
   portfolioId             String
   fromCurrency            String
   fromAmount              Decimal
@@ -490,11 +491,11 @@ model RecurringFXConversion {
   endType                 RecurrenceEndType
   endCount                Int?
   endDate                 DateTime?
-  isActive                Boolean   @default(true)
+  isActive                Boolean             @default(true)
   lastGeneratedDate       DateTime?
   deletedAt               DateTime? // Soft-delete: set on user-initiated delete, otherwise NULL.
-  createdAt               DateTime  @default(now())
-  updatedAt               DateTime  @updatedAt
+  createdAt               DateTime            @default(now())
+  updatedAt               DateTime            @updatedAt
 
   portfolio Portfolio @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
 

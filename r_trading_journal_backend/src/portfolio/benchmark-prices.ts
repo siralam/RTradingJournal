@@ -1,10 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
 import { PrismaService } from '../prisma/prisma.service';
-import {
-  BENCHMARK_CRYPTO_ASSET_IDS,
-  isCryptoBenchmark,
-} from '../common/benchmarks';
+import { isCryptoBenchmark } from '../common/benchmarks';
 import {
   buildNearestPriorResolver,
   isoDay,
@@ -64,12 +61,12 @@ export async function fetchBenchmarkPrices(
   const result = new Map<string, BenchmarkPrices>();
 
   const stockSymbols = new Set<string>();
-  const cryptoIds = new Set<string>();
+  const cryptoSymbols = new Set<string>();
   let maxDay: string | null = null;
   for (const p of positions) {
     if (!p.benchmark) continue;
     if (isCryptoBenchmark(p.benchmark)) {
-      cryptoIds.add(BENCHMARK_CRYPTO_ASSET_IDS[p.benchmark]);
+      cryptoSymbols.add(p.benchmark);
     } else {
       stockSymbols.add(p.benchmark);
     }
@@ -79,10 +76,25 @@ export async function fetchBenchmarkPrices(
     if (maxDay === null || wDay > maxDay) maxDay = wDay;
   }
 
-  if (stockSymbols.size === 0 && cryptoIds.size === 0) {
+  if (stockSymbols.size === 0 && cryptoSymbols.size === 0) {
     for (const p of positions) result.set(p.id, EMPTY);
     return result;
   }
+
+  // Resolve crypto benchmark symbols → canonical CryptoAsset id (symbol-identity
+  // model, DECISIONS.md ADR-23). A symbol with no CryptoAsset row yet (CoinGecko
+  // ranked sync hasn't populated it on a fresh DB) resolves to null, and its
+  // positions get null benchmark prices — never a fabricated value (ADR-06).
+  // crypto_price_history is keyed by this id.
+  const cryptoAssetIdBySymbol = new Map<string, string>();
+  if (cryptoSymbols.size > 0) {
+    const assets = await prisma.cryptoAsset.findMany({
+      where: { symbol: { in: [...cryptoSymbols] } },
+      select: { id: true, symbol: true },
+    });
+    for (const a of assets) cryptoAssetIdBySymbol.set(a.symbol, a.id);
+  }
+  const cryptoIds = new Set(cryptoAssetIdBySymbol.values());
 
   // Pull rows ≤ the latest target day across the entire input set, then let
   // the in-memory resolver do per-position nearest-prior lookups. This is
@@ -138,8 +150,13 @@ export async function fetchBenchmarkPrices(
       continue;
     }
     const key = isCryptoBenchmark(p.benchmark)
-      ? BENCHMARK_CRYPTO_ASSET_IDS[p.benchmark]
+      ? cryptoAssetIdBySymbol.get(p.benchmark)
       : p.benchmark;
+    if (key === undefined) {
+      // Crypto benchmark symbol with no CryptoAsset row yet → no prices.
+      result.set(p.id, EMPTY);
+      continue;
+    }
     result.set(p.id, {
       atEntry: resolve(key, isoDay(new Date(p.entryDate))),
       atWindowEnd: resolve(key, isoDay(new Date(p.windowEndDate))),
