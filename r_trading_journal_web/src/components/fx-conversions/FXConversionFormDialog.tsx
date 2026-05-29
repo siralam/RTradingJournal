@@ -7,7 +7,12 @@ import {
   useUpdateFXConversion,
   useUserTimezone,
 } from '../../hooks';
-import { defaultEntryTime } from '../../utils/datetime';
+import {
+  defaultEntryTime,
+  formatTime,
+  combineLocalDateWithTime,
+  localDateForDisplay,
+} from '../../utils/datetime';
 import { useDialog } from '../DialogProvider';
 import { Button } from '../ds-primitives/button';
 import { DecimalInput } from '../ds-primitives/decimal-input';
@@ -21,6 +26,7 @@ import {
   DialogTitle,
 } from '../ds-primitives/dialog';
 import { DateTimePicker } from '../ds-primitives/date-time-picker';
+import { TimePicker } from '../ds-primitives/time-picker';
 import { Textarea } from '../ds-primitives/textarea';
 import { TagSelector } from '../TagSelector';
 import { ArrowRightLeft } from 'lucide-react';
@@ -49,7 +55,10 @@ export function FXConversionFormDialog({
   const updateMutation = useUpdateFXConversion();
   const isSubmitting = addMutation.isPending || updateMutation.isPending;
 
-  const [fxDateTime, setFXDateTime] = useState<Date | null>(null);
+  const [dialogEl, setDialogEl] = useState<HTMLElement | null>(null);
+
+  const [fxDate, setFXDate] = useState<Date | null>(null);
+  const [fxTime, setFXTime] = useState<string>('09:00');
   const [fromCurrency, setFromCurrency] = useState(currency);
   const [fromAmount, setFromAmount] = useState<Decimal | null>(null);
   const [toCurrency, setToCurrency] = useState('');
@@ -63,7 +72,11 @@ export function FXConversionFormDialog({
   useEffect(() => {
     if (!isOpen) return;
     if (editingFXConversion) {
-      setFXDateTime(new Date(editingFXConversion.date));
+      const fxDt = new Date(editingFXConversion.date);
+      // Show calendar date and wall-clock time in the user's journal TZ,
+      // not the browser system TZ, so picker and input match what was entered.
+      setFXDate(localDateForDisplay(fxDt, tz));
+      setFXTime(formatTime(fxDt, tz));
       setFromCurrency(editingFXConversion.fromCurrency);
       setFromAmount(editingFXConversion.fromAmount);
       setToCurrency(editingFXConversion.toCurrency);
@@ -73,7 +86,10 @@ export function FXConversionFormDialog({
       setRemarks(editingFXConversion.remarks || '');
       setSelectedTags(editingFXConversion.tags || []);
     } else {
-      setFXDateTime(defaultEntryTime(tz));
+      // Default to today at 09:00 in the user's journal timezone.
+      const defaultDate = defaultEntryTime(tz);
+      setFXDate(localDateForDisplay(defaultDate, tz));
+      setFXTime(formatTime(defaultDate, tz));
       setFromCurrency(currency);
       setFromAmount(null);
       setToCurrency('');
@@ -87,7 +103,8 @@ export function FXConversionFormDialog({
 
   const isFormValid = () => {
     return (
-      fxDateTime &&
+      fxDate &&
+      fxTime &&
       fromCurrency &&
       fromAmount !== null &&
       fromAmount.gt(0) &&
@@ -104,12 +121,14 @@ export function FXConversionFormDialog({
     e.preventDefault();
     if (!isFormValid()) return;
 
-    if (!fxDateTime) {
+    if (!fxDate) {
       dialog.error(t('fxConversions.selectStartDateError'), t('common.error'));
       return;
     }
 
     try {
+      const fxDateTime = combineLocalDateWithTime(fxDate, fxTime, tz);
+
       const fxConversionData = {
         date: fxDateTime.toISOString(),
         fromCurrency: fromCurrency.toUpperCase(),
@@ -141,7 +160,7 @@ export function FXConversionFormDialog({
 
   return (
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
+      <DialogContent ref={setDialogEl} className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {editingFXConversion
@@ -155,12 +174,22 @@ export function FXConversionFormDialog({
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-6">
-          <div className="space-y-2">
-            <Label>{t('common.dateTime')}</Label>
-            <DateTimePicker
-              value={fxDateTime}
-              onChange={(newValue) => setFXDateTime(newValue)}
-            />
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label>{t('common.date')}</Label>
+              <DateTimePicker
+                value={fxDate}
+                onChange={(newValue) => setFXDate(newValue)}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>{t('common.time')}</Label>
+              <TimePicker
+                value={fxTime}
+                onChange={setFXTime}
+                portalContainer={dialogEl}
+              />
+            </div>
           </div>
 
           <div className="space-y-4 p-4 border rounded-lg">

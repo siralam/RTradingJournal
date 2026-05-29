@@ -122,7 +122,7 @@ export function TransactionFormDialog({
     // browser's system timezone.
     const defaultDate = defaultEntryTime(tz);
     setTransactionDate(localDateForDisplay(defaultDate, tz));
-    setTransactionTime('09:00');
+    setTransactionTime(formatTime(defaultDate, tz));
     setQuantity(null);
     setPrice(null);
     setFees(ZERO);

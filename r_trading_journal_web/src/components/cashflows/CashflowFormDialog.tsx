@@ -7,7 +7,12 @@ import {
   useUpdateCashflow,
   useUserTimezone,
 } from '../../hooks';
-import { defaultEntryTime } from '../../utils/datetime';
+import {
+  defaultEntryTime,
+  formatTime,
+  combineLocalDateWithTime,
+  localDateForDisplay,
+} from '../../utils/datetime';
 import { useDialog } from '../DialogProvider';
 import { Button } from '../ds-primitives/button';
 import { DecimalInput } from '../ds-primitives/decimal-input';
@@ -28,6 +33,7 @@ import {
   DialogTitle,
 } from '../ds-primitives/dialog';
 import { DateTimePicker } from '../ds-primitives/date-time-picker';
+import { TimePicker } from '../ds-primitives/time-picker';
 import { Textarea } from '../ds-primitives/textarea';
 import { TagSelector } from '../TagSelector';
 
@@ -55,7 +61,10 @@ export function CashflowFormDialog({
   const updateMutation = useUpdateCashflow();
   const isSubmitting = addMutation.isPending || updateMutation.isPending;
 
-  const [cashflowDateTime, setCashflowDateTime] = useState<Date | null>(null);
+  const [dialogEl, setDialogEl] = useState<HTMLElement | null>(null);
+
+  const [cashflowDate, setCashflowDate] = useState<Date | null>(null);
+  const [cashflowTime, setCashflowTime] = useState<string>('09:00');
   const [type, setType] = useState<
     'DEPOSIT' | 'WITHDRAWAL' | 'COST' | 'PROFIT'
   >('DEPOSIT');
@@ -67,14 +76,21 @@ export function CashflowFormDialog({
   useEffect(() => {
     if (!isOpen) return;
     if (editingCashflow) {
-      setCashflowDateTime(new Date(editingCashflow.date));
+      const cfDate = new Date(editingCashflow.date);
+      // Show calendar date and wall-clock time in the user's journal TZ,
+      // not the browser system TZ, so picker and input match what was entered.
+      setCashflowDate(localDateForDisplay(cfDate, tz));
+      setCashflowTime(formatTime(cfDate, tz));
       setType(editingCashflow.type);
       setAmount(editingCashflow.amount);
       setCashflowCurrency(editingCashflow.currency);
       setRemarks(editingCashflow.remarks || '');
       setSelectedTags(editingCashflow.tags || []);
     } else {
-      setCashflowDateTime(defaultEntryTime(tz));
+      // Default to today at 09:00 in the user's journal timezone.
+      const defaultDate = defaultEntryTime(tz);
+      setCashflowDate(localDateForDisplay(defaultDate, tz));
+      setCashflowTime(formatTime(defaultDate, tz));
       setType('DEPOSIT');
       setAmount(null);
       setCashflowCurrency(currency);
@@ -85,7 +101,8 @@ export function CashflowFormDialog({
 
   const isFormValid = () => {
     return (
-      cashflowDateTime &&
+      cashflowDate &&
+      cashflowTime &&
       type &&
       amount !== null &&
       amount.gt(0) &&
@@ -97,12 +114,18 @@ export function CashflowFormDialog({
     e.preventDefault();
     if (!isFormValid()) return;
 
-    if (!cashflowDateTime) {
+    if (!cashflowDate) {
       dialog.error(t('cashflows.selectStartDateError'), t('common.error'));
       return;
     }
 
     try {
+      const cashflowDateTime = combineLocalDateWithTime(
+        cashflowDate,
+        cashflowTime,
+        tz,
+      );
+
       const cashflowData = {
         type,
         amount: amount!,
@@ -131,7 +154,7 @@ export function CashflowFormDialog({
 
   return (
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
+      <DialogContent ref={setDialogEl} className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {editingCashflow
@@ -171,14 +194,26 @@ export function CashflowFormDialog({
             </Select>
           </div>
 
-          <div className="space-y-2">
-            <Label>
-              {t('common.dateTime')} <span className="text-red-500">*</span>
-            </Label>
-            <DateTimePicker
-              value={cashflowDateTime}
-              onChange={(newValue) => setCashflowDateTime(newValue)}
-            />
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label>
+                {t('common.date')} <span className="text-red-500">*</span>
+              </Label>
+              <DateTimePicker
+                value={cashflowDate}
+                onChange={(newValue) => setCashflowDate(newValue)}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>
+                {t('common.time')} <span className="text-red-500">*</span>
+              </Label>
+              <TimePicker
+                value={cashflowTime}
+                onChange={setCashflowTime}
+                portalContainer={dialogEl}
+              />
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-4">

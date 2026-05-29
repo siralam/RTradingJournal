@@ -47,7 +47,11 @@ import {
   combineDateAndTime,
   filterSupportedExchanges,
 } from './addPosition.utils';
-import { defaultEntryTime, localDateForDisplay } from '../../utils/datetime';
+import {
+  defaultEntryTime,
+  formatTime,
+  localDateForDisplay,
+} from '../../utils/datetime';
 
 interface AddPositionDialogProps {
   isOpen: boolean;
@@ -127,8 +131,9 @@ export function AddPositionDialog({
     setShowAllExchanges(false);
     lastSearchedSymbol.current = '';
     searchGeneration.current++;
-    setEntryDate(localDateForDisplay(defaultEntryTime(tz), tz));
-    setTransactionTime('09:00');
+    const defaultDate = defaultEntryTime(tz);
+    setEntryDate(localDateForDisplay(defaultDate, tz));
+    setTransactionTime(formatTime(defaultDate, tz));
     setTransactionType('BUY');
     setQuantity(null);
     setPrice(null);
