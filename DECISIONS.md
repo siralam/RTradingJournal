@@ -521,7 +521,12 @@ delete the old entry — mark it `Superseded by ADR-N` and add the new ADR.
   (`crypto_benchmark_btc`/`_eth`). Those seeded rows are GONE — crypto
   benchmarks now resolve to the canonical symbol row's UUID at runtime
   (`CryptoAsset.symbol` is unique). Read point 3 as "resolved by symbol,"
-  not "seeded id."
+  not "seeded id." **Superseded in part 2026-05-30 by ADR-25:** decision
+  point 2 ("window-end lags by one trading day") and the matching
+  "Rejected: hitting the live Redis cache" no longer hold — the open
+  window-end now reads the live benchmark price (historical fallback on
+  miss). Point 1 (currency invariance) and point 3 (unconditional
+  backfill) stand.
 - **Context:** Each position can carry an optional `benchmark` (one of
   the whitelisted tickers in `src/common/benchmarks.ts`). The frontend
   renders a "your position vs benchmark" comparison from
@@ -645,3 +650,75 @@ delete the old entry — mark it `Superseded by ADR-N` and add the new ADR.
   they're stable" — stability isn't the issue; provenance is. A neutral
   surrogate with the provider id confined to the mapping table is the
   textbook surrogate-PK + natural-key-in-its-own-table split.
+
+## ADR-25 — Benchmark resolution overhaul: live open window-end, compute-time split adjustment, shared raw-close cache
+
+- **Status:** Accepted (2026-05-30). Supersedes ADR-22 decision point 2
+  (window-end staleness) and its "hitting the live Redis cache" rejection.
+- **Context:** The position-benchmark % return (`(atWindowEnd − atEntry)
+  ÷ atEntry`) had three latent correctness/efficiency gaps. (a) For OPEN
+  positions the window-end benchmark price came from the daily-close
+  history table while the position's OWN price is live — an asymmetric
+  window that systematically mis-stated the comparison during market
+  hours (benchmark frozen at yesterday's close, position moving). (b) The
+  raw entry close was compared directly to a later close across any
+  corporate split in between, so a benchmark that split N-for-1 showed a
+  spurious ≈(1−1/N) "return". (c) The benchmark lookup issued its own
+  ad-hoc range query with no caching, and the same immutable closes are
+  wanted by other historical-price readers (nav-on-date).
+- **Decision:**
+  1. **Live open window-end.** For OPEN positions the benchmark
+     window-end is the LIVE Redis price (`MarketDataService.getBatchPriceDetails`,
+     `timeoutMs=0` so a miss is graceful, never a 503), matching the
+     position's own live `currentPrice`. On a live miss it falls back to
+     the nearest-prior historical close at "now" — a real value, never a
+     fabricated 0. CLOSED positions keep the historical close at
+     `lastTransactionDate` (the window genuinely ended in the past). This
+     requires the benchmark whitelist to be ALWAYS live-refreshed
+     regardless of holdings, so the union is folded into
+     `StockRefreshService.rebuildQueue` (bare US tickers, USD, Finnhub)
+     and `CryptoRefreshService.getUniqueCryptoAssets` (BTC/ETH resolved to
+     the canonical `CryptoAsset` id by symbol, ADR-23; unresolved → null,
+     graceful).
+  2. **Compute-time split adjustment.** `atEntry` is split-adjusted at
+     read time (stocks only): `adjustedAtEntry = rawAtEntry ÷
+     cumulativeSplitRatio(benchmark, (entryDay, windowEndDay])`, the ratio
+     being the product of `CorporateAction.ratio` (type SPLIT; forward>1,
+     reverse<1) whose `exDate` lies strictly after the entry day and on or
+     before the window-end day. Half-open interval: a split on the entry
+     day is already in the entry close (excluded); a split on the
+     window-end day is in the window-end close (included). Window-end is
+     NOT adjusted — adjusting the older price onto the newer post-split
+     basis is the single correction needed. Crypto is never adjusted (no
+     splits).
+  3. **Shared raw-close cache, never mutated.** A new
+     `HistoricalPriceCache` (`historical-data/`) does point lookups of RAW
+     immutable closes (nearest-prior ≤ a UTC day), Redis-keyed
+     `histpx:{STOCK|CRYPTO}:{key}:{day}`, one batched `MGET` per call +
+     one range query per asset class on miss. The RAW close is the cached
+     fact; the split adjustment in (2) is applied ONLY when computing the
+     %, so the cache stays a pure immutable-fact store (this is the
+     load-bearing invariant — never bake the adjustment into the cache).
+     TTL is age-tiered: settled days (older than `SETTLE_DAYS=4`, sized to
+     the 4×/day backfill cron) 30d, recent days 1h, genuine gaps 5min
+     (null sentinel `'__GAP__'`, self-healing). `BenchmarkPriceService`
+     (`portfolio/`) replaces the old free `fetchBenchmarkPrices` and is
+     the cache's first consumer; nav-on-date is the intended next one.
+- **Consequences:** The open-position benchmark now moves intraday in
+  lock-step with the position; split-affected benchmarks read correctly
+  across the event; immutable closes are cached once and reused. The live
+  read is a reference indicator, so a momentary cold-cache miss degrades
+  to the historical close rather than failing. Operational caveat: a
+  multi-day backfill stall for one key can pin a (still-real) older close
+  for up to the 30d settled TTL — recovery is a `histpx:*` Redis flush;
+  we deliberately do NOT read `BackfillState` per lookup (that DB hit on
+  the hot path would defeat the cache).
+- **Rejected:** Baking the split adjustment into the stored/cached close
+  (breaks immutability — a later-ingested split would force rewriting
+  history, and any reader caching the pre-split value would be wrong).
+  Reading `BackfillState.latestFilled` per lookup to bound the stale-pin
+  window (defeats the cache's purpose). Adjusting the window-end instead
+  of the entry (equivalent math but couples the "current" reference to a
+  historical event set). Keeping the open window-end on the daily-close
+  table for symmetry with closed (the asymmetry vs the position's live
+  price is exactly the bug being fixed).
