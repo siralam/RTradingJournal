@@ -33,6 +33,24 @@ export class OpenPositionResponseDto extends PositionResponseDto {
 
   @ApiProperty({
     description:
+      'Absolute live price change in the position currency, as a decimal string. STOCK = vs previous close; CRYPTO = always null (no absolute change from the provider). Null when unavailable — never fabricated as 0.',
+    type: String,
+    example: '1.75',
+    nullable: true,
+  })
+  change: string | null;
+
+  @ApiProperty({
+    description:
+      'Live change as a decimal-string FRACTION (0.0095 = 0.95%), not a display percent. STOCK = vs previous close, CRYPTO = trailing-24h. Null when unavailable — never 0.',
+    type: String,
+    example: '0.0095',
+    nullable: true,
+  })
+  changePercent: string | null;
+
+  @ApiProperty({
+    description:
       'Average entry price (cost basis) in the position currency. Zero for fully-closed positions.',
     type: String,
     example: '152.30',

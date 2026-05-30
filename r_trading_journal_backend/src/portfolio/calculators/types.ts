@@ -75,6 +75,18 @@ export interface CalcPosition {
   initialEntry: Decimal | null;
   avgEntry: Decimal;
   currentPrice: Decimal | null;
+  /**
+   * Live absolute price change for the current session / trailing-24h window
+   * (asset-type dependent — see market-data `PriceDetail`). Null when the
+   * provider gave no figure, and always null for CRYPTO (no absolute change
+   * source). Never fabricated as 0.
+   */
+  priceChange: Decimal | null;
+  /**
+   * Live change as a FRACTION (0.0095 = 0.95%), not a percent figure. Null
+   * when unavailable — never 0.
+   */
+  priceChangePercent: Decimal | null;
   marketValue: Decimal;
   marketValueInBase: Decimal;
   totalPnl: Decimal;

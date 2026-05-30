@@ -38,9 +38,30 @@ const mockPrisma = {
 };
 
 const mockMarketData = {
-  getBatchPrices: jest.fn(),
+  getBatchPriceDetailsRaw: jest.fn(),
   getFXRates: jest.fn(),
 };
+
+/**
+ * Wrap a `{ key: price }` map into the RawPriceDetail shape returned by
+ * `getBatchPriceDetailsRaw`. These NAV-focused tests only care about price, so
+ * change / changePercent default to null.
+ */
+function rawPrices(
+  prices: Record<string, number>,
+): Record<
+  string,
+  { price: number; change: number | null; changePercent: number | null }
+> {
+  const out: Record<
+    string,
+    { price: number; change: number | null; changePercent: number | null }
+  > = {};
+  for (const [key, price] of Object.entries(prices)) {
+    out[key] = { price, change: null, changePercent: null };
+  }
+  return out;
+}
 
 const mockNavHistory = {
   getNavOnDate: jest.fn(),
@@ -116,7 +137,7 @@ describe('PortfolioService', () => {
     mockPrisma.cashflow.findMany.mockResolvedValue([]);
     mockPrisma.stockPriceHistory.findMany.mockResolvedValue([]);
     mockPrisma.cryptoPriceHistory.findMany.mockResolvedValue([]);
-    mockMarketData.getBatchPrices.mockResolvedValue({});
+    mockMarketData.getBatchPriceDetailsRaw.mockResolvedValue(rawPrices({}));
     mockMarketData.getFXRates.mockResolvedValue({ rates: { USD: 1 } });
     // Default: prior-year-end NAV is a §6.3 gap → ytdReturn / ytdPnl fall
     // back to "0", never perturbing unrelated metrics assertions.
@@ -211,7 +232,7 @@ describe('PortfolioService', () => {
       const result = await service.getOpenPositions('portfolio-1');
       expect(result).toEqual([]);
       // Defensive: should not call market-data when there are no tickers.
-      expect(mockMarketData.getBatchPrices).not.toHaveBeenCalled();
+      expect(mockMarketData.getBatchPriceDetailsRaw).not.toHaveBeenCalled();
     });
 
     it('builds an enriched view with NAV-aware percentOfNav', async () => {
@@ -227,7 +248,9 @@ describe('PortfolioService', () => {
         }),
       ]);
       mockPrisma.balance.findMany.mockResolvedValue([makeBalance('USD', 800)]);
-      mockMarketData.getBatchPrices.mockResolvedValue({ AAPL: 120 });
+      mockMarketData.getBatchPriceDetailsRaw.mockResolvedValue(
+        rawPrices({ AAPL: 120 }),
+      );
 
       const result = await service.getOpenPositions('portfolio-1');
       expect(result).toHaveLength(1);
@@ -241,6 +264,48 @@ describe('PortfolioService', () => {
       // 1200 / 2000 × 100 = 60
       expect(aapl.percentOfNav.toString()).toBe('60');
       expect(aapl.isOpen).toBe(true);
+    });
+
+    it('carries the live absolute + fraction change from the price detail', async () => {
+      mockPrisma.position.findMany.mockResolvedValue([
+        makePositionRow({
+          id: 'pos-1',
+          ticker: 'AAPL',
+          currentQuantity: D(10),
+          averageEntryPrice: D(100),
+          realisedPnl: D(0),
+        }),
+      ]);
+      mockPrisma.balance.findMany.mockResolvedValue([makeBalance('USD', 800)]);
+      // Provider gives a 0.95% move (+1.5 absolute). changePercent crosses as a
+      // fraction (0.95 ÷ 100 = 0.0095); change passes through unchanged.
+      mockMarketData.getBatchPriceDetailsRaw.mockResolvedValue({
+        AAPL: { price: 120, change: 1.5, changePercent: 0.95 },
+      });
+
+      const [aapl] = await service.getOpenPositions('portfolio-1');
+      expect(aapl.priceChange?.toString()).toBe('1.5');
+      expect(aapl.priceChangePercent?.toString()).toBe('0.0095');
+    });
+
+    it('leaves change figures null when the price detail omits them (never 0)', async () => {
+      mockPrisma.position.findMany.mockResolvedValue([
+        makePositionRow({
+          id: 'pos-1',
+          ticker: 'AAPL',
+          currentQuantity: D(10),
+          averageEntryPrice: D(100),
+          realisedPnl: D(0),
+        }),
+      ]);
+      mockPrisma.balance.findMany.mockResolvedValue([makeBalance('USD', 800)]);
+      mockMarketData.getBatchPriceDetailsRaw.mockResolvedValue(
+        rawPrices({ AAPL: 120 }),
+      );
+
+      const [aapl] = await service.getOpenPositions('portfolio-1');
+      expect(aapl.priceChange).toBeNull();
+      expect(aapl.priceChangePercent).toBeNull();
     });
 
     it('filters out archived positions (deletedAt) and closed positions (currentQuantity = 0)', async () => {
@@ -270,7 +335,9 @@ describe('PortfolioService', () => {
           averageEntryPrice: D(50),
         }),
       ]);
-      mockMarketData.getBatchPrices.mockResolvedValue({ '2828': 60 });
+      mockMarketData.getBatchPriceDetailsRaw.mockResolvedValue(
+        rawPrices({ '2828': 60 }),
+      );
       mockMarketData.getFXRates.mockResolvedValue({
         rates: { USD: 1, HKD: 0.13 },
       });
@@ -289,7 +356,7 @@ describe('PortfolioService', () => {
         }),
       ]);
       // No price returned for AAPL.
-      mockMarketData.getBatchPrices.mockResolvedValue({});
+      mockMarketData.getBatchPriceDetailsRaw.mockResolvedValue(rawPrices({}));
 
       const [pos] = await service.getOpenPositions('portfolio-1');
       expect(pos.currentPrice).toBeNull();
@@ -316,7 +383,9 @@ describe('PortfolioService', () => {
           averageEntryPrice: D(140),
         }),
       ]);
-      mockMarketData.getBatchPrices.mockResolvedValue({ AAPL: 150 });
+      mockMarketData.getBatchPriceDetailsRaw.mockResolvedValue(
+        rawPrices({ AAPL: 150 }),
+      );
 
       const result = await service.getOpenPositions('portfolio-1');
       expect(result.map((p) => p.id).sort()).toEqual([
@@ -352,7 +421,9 @@ describe('PortfolioService', () => {
           lastTransactionDate: new Date('2026-01-01T00:00:00.000Z'),
         }),
       ]);
-      mockMarketData.getBatchPrices.mockResolvedValue({ AAPL: 100 });
+      mockMarketData.getBatchPriceDetailsRaw.mockResolvedValue(
+        rawPrices({ AAPL: 100 }),
+      );
 
       const result = await service.getOpenPositions('portfolio-1');
       expect(result.map((p) => p.id)).toEqual([
@@ -379,7 +450,9 @@ describe('PortfolioService', () => {
           lastTransactionDate: sameDate,
         }),
       ]);
-      mockMarketData.getBatchPrices.mockResolvedValue({ AAPL: 100 });
+      mockMarketData.getBatchPriceDetailsRaw.mockResolvedValue(
+        rawPrices({ AAPL: 100 }),
+      );
 
       const result = await service.getOpenPositions('portfolio-1');
       expect(result.map((p) => p.id)).toEqual(['pos-a', 'pos-b']);
@@ -400,7 +473,9 @@ describe('PortfolioService', () => {
           lastTransactionDate: null,
         }),
       ]);
-      mockMarketData.getBatchPrices.mockResolvedValue({ AAPL: 100 });
+      mockMarketData.getBatchPriceDetailsRaw.mockResolvedValue(
+        rawPrices({ AAPL: 100 }),
+      );
 
       const result = await service.getOpenPositions('portfolio-1');
       expect(result.map((p) => p.id)).toEqual(['pos-a', 'pos-b']);
@@ -430,7 +505,9 @@ describe('PortfolioService', () => {
           lastTransactionDate: new Date('2026-02-02T00:00:00.000Z'),
         }),
       ]);
-      mockMarketData.getBatchPrices.mockResolvedValue({ AAPL: 100 });
+      mockMarketData.getBatchPriceDetailsRaw.mockResolvedValue(
+        rawPrices({ AAPL: 100 }),
+      );
       mockPrisma.stockPriceHistory.findMany.mockResolvedValue([
         {
           ticker: 'SPY',
@@ -477,7 +554,9 @@ describe('PortfolioService', () => {
       ];
       const originalIdOrder = rows.map((r) => r.id);
       mockPrisma.position.findMany.mockResolvedValue(rows);
-      mockMarketData.getBatchPrices.mockResolvedValue({ AAPL: 100 });
+      mockMarketData.getBatchPriceDetailsRaw.mockResolvedValue(
+        rawPrices({ AAPL: 100 }),
+      );
 
       await service.getOpenPositions('portfolio-1');
 
@@ -506,10 +585,12 @@ describe('PortfolioService', () => {
           averageEntryPrice: D('0.005'),
         }),
       ]);
-      mockMarketData.getBatchPrices.mockResolvedValue({
-        'crypto-bitcoin': 95000,
-        'crypto-btc-token': 0.01,
-      });
+      mockMarketData.getBatchPriceDetailsRaw.mockResolvedValue(
+        rawPrices({
+          'crypto-bitcoin': 95000,
+          'crypto-btc-token': 0.01,
+        }),
+      );
 
       const result = await service.getOpenPositions('portfolio-1');
       const native = result.find((p) => p.id === 'pos-native-btc');
@@ -519,7 +600,7 @@ describe('PortfolioService', () => {
       expect(native?.marketValue.toString()).toBe('95000');
       expect(token?.currentPrice?.toString()).toBe('0.01');
       expect(token?.marketValue.toString()).toBe('10');
-      expect(mockMarketData.getBatchPrices).toHaveBeenCalledWith([
+      expect(mockMarketData.getBatchPriceDetailsRaw).toHaveBeenCalledWith([
         {
           ticker: 'BTC',
           assetType: 'CRYPTO',
@@ -572,7 +653,9 @@ describe('PortfolioService', () => {
         }),
       ]);
       mockPrisma.balance.findMany.mockResolvedValue([makeBalance('USD', 500)]);
-      mockMarketData.getBatchPrices.mockResolvedValue({ AAPL: 110 });
+      mockMarketData.getBatchPriceDetailsRaw.mockResolvedValue(
+        rawPrices({ AAPL: 110 }),
+      );
       // Even if the FX provider is down…
       mockMarketData.getFXRates.mockRejectedValue(new Error('FX down'));
 
@@ -596,7 +679,9 @@ describe('PortfolioService', () => {
           realisedPnl: D(0),
         }),
       ]);
-      mockMarketData.getBatchPrices.mockResolvedValue({ AAPL: 90 });
+      mockMarketData.getBatchPriceDetailsRaw.mockResolvedValue(
+        rawPrices({ AAPL: 90 }),
+      );
 
       const [pos] = await service.getOpenPositions('portfolio-1');
       expect(pos.quantity.toString()).toBe('-10');
@@ -638,7 +723,9 @@ describe('PortfolioService', () => {
           portfolioId: 'portfolio-1',
         },
       ]);
-      mockMarketData.getBatchPrices.mockResolvedValue({ AAPL: 105 });
+      mockMarketData.getBatchPriceDetailsRaw.mockResolvedValue(
+        rawPrices({ AAPL: 105 }),
+      );
 
       const [pos] = await service.getOpenPositions('portfolio-1');
       // computeRValue(nav, 0) = 0 → both R-derived fields short-circuit to null.
@@ -678,7 +765,9 @@ describe('PortfolioService', () => {
         },
       ]);
       mockPrisma.balance.findMany.mockResolvedValue([makeBalance('USD', 1000)]);
-      mockMarketData.getBatchPrices.mockResolvedValue({ AAPL: 110 });
+      mockMarketData.getBatchPriceDetailsRaw.mockResolvedValue(
+        rawPrices({ AAPL: 110 }),
+      );
 
       const [pos] = await service.getOpenPositions('portfolio-1');
       // initialEntry should be 100 (from t1), not 110 (avgEntry)
@@ -923,7 +1012,9 @@ describe('PortfolioService', () => {
           averageEntryPrice: D(100),
         }),
       ]);
-      mockMarketData.getBatchPrices.mockResolvedValue({ AAPL: 120 });
+      mockMarketData.getBatchPriceDetailsRaw.mockResolvedValue(
+        rawPrices({ AAPL: 120 }),
+      );
       mockPrisma.balance.findMany.mockResolvedValue([makeBalance('USD', 500)]);
 
       const m = await service.getPortfolioMetrics('portfolio-1');
@@ -948,7 +1039,9 @@ describe('PortfolioService', () => {
           averageEntryPrice: D(100),
         }),
       ]);
-      mockMarketData.getBatchPrices.mockResolvedValue({ AAPL: 120 });
+      mockMarketData.getBatchPriceDetailsRaw.mockResolvedValue(
+        rawPrices({ AAPL: 120 }),
+      );
       mockPrisma.balance.findMany.mockResolvedValue([makeBalance('USD', 300)]);
       mockPrisma.cashflow.findMany.mockResolvedValue([
         {
@@ -1730,7 +1823,9 @@ describe('PortfolioService', () => {
           averageEntryPrice: D(100),
         }),
       ]);
-      mockMarketData.getBatchPrices.mockResolvedValue({ AAPL: 120 });
+      mockMarketData.getBatchPriceDetailsRaw.mockResolvedValue(
+        rawPrices({ AAPL: 120 }),
+      );
       mockPrisma.balance.findMany.mockResolvedValue([makeBalance('USD', 800)]);
 
       const m = await service.getPortfolioMetrics('portfolio-1');
@@ -1916,7 +2011,9 @@ describe('PortfolioService', () => {
           realisedPnl: D(50),
         }),
       ]);
-      mockMarketData.getBatchPrices.mockResolvedValue({ AAPL: 120 });
+      mockMarketData.getBatchPriceDetailsRaw.mockResolvedValue(
+        rawPrices({ AAPL: 120 }),
+      );
       mockMarketData.getFXRates.mockResolvedValue({
         rates: { USD: 1, HKD: 0.13 },
       });

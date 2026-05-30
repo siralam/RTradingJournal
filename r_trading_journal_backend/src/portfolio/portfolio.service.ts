@@ -5,8 +5,12 @@ import {
 } from '@nestjs/common';
 import { AssetType, Position, Prisma, Transaction } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { MarketDataService } from '../market-data/market-data.service';
+import {
+  MarketDataService,
+  RawPriceDetail,
+} from '../market-data/market-data.service';
 import { Decimal, HUNDRED, ZERO } from './calculators/decimal';
+import { percentToFraction } from '../common/decimal';
 import { derivePnl } from './calculators/pnl-calculator';
 import {
   computePositionSizeInR,
@@ -731,17 +735,22 @@ export class PortfolioService {
     }));
     const [currentPrices, fxRates] = await Promise.all([
       tickerEntries.length > 0
-        ? this.marketData.getBatchPrices(tickerEntries)
-        : Promise.resolve({} as Record<string, number>),
+        ? this.marketData.getBatchPriceDetailsRaw(tickerEntries)
+        : Promise.resolve({} as Record<string, RawPriceDetail>),
       needsFx
         ? this.fetchFXRates(baseCurrency).then((r) => r.rates)
         : Promise.resolve<Record<string, number>>({ [baseCurrency]: 1 }),
     ]);
 
     // First pass: marketValueInBase per position → marketExposure → NAV.
+    // Also carry each position's live change figures (absolute + fraction
+    // percent) for the open-positions DTO. `change` is null for crypto and
+    // whenever the provider gave no figure — never fabricated as 0.
     type PositionPartial = {
       position: Position;
       currentPrice: Decimal | null;
+      priceChange: Decimal | null;
+      priceChangePercent: Decimal | null;
       fxRate: Decimal;
       marketValue: Decimal;
       marketValueInBase: Decimal;
@@ -752,9 +761,16 @@ export class PortfolioService {
         position.assetType === 'CRYPTO' && position.cryptoAssetId
           ? position.cryptoAssetId
           : position.ticker;
-      const rawPrice = currentPrices[priceKey];
+      const detail = currentPrices[priceKey];
       const currentPrice =
-        rawPrice !== undefined ? new Decimal(rawPrice) : null;
+        detail !== undefined ? new Decimal(detail.price) : null;
+      const priceChange =
+        detail?.change != null ? new Decimal(detail.change) : null;
+      // changePercent crosses the wire as a fraction (0.0095 = 0.95%).
+      const priceChangePercent =
+        detail?.changePercent != null
+          ? percentToFraction(new Decimal(detail.changePercent))
+          : null;
       const marketValue =
         currentPrice !== null
           ? position.currentQuantity.times(currentPrice)
@@ -762,6 +778,8 @@ export class PortfolioService {
       return {
         position,
         currentPrice,
+        priceChange,
+        priceChangePercent,
         fxRate,
         marketValue,
         marketValueInBase: marketValue.times(fxRate),
@@ -784,7 +802,15 @@ export class PortfolioService {
 
     // Second pass: derive NAV-dependent fields per position.
     const openPositions: CalcPosition[] = partials.map(
-      ({ position, currentPrice, fxRate, marketValue, marketValueInBase }) => {
+      ({
+        position,
+        currentPrice,
+        priceChange,
+        priceChangePercent,
+        fxRate,
+        marketValue,
+        marketValueInBase,
+      }) => {
         // Reconstruct accumulator state from denormalized columns so the
         // shared `derivePnl` math owns the unrealisedPnl / totalPnl rules.
         // totalCost is signed (positive for longs, negative for shorts);
@@ -856,6 +882,8 @@ export class PortfolioService {
           initialEntry,
           avgEntry: pnl.avgEntry,
           currentPrice,
+          priceChange,
+          priceChangePercent,
           marketValue,
           marketValueInBase,
           totalPnl: pnl.totalPnl,

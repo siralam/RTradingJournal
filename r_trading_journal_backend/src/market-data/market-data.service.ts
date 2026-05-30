@@ -22,7 +22,7 @@ import {
 } from './providers/coingecko.provider';
 import { FinnhubRateLimiterService } from './finnhub-rate-limiter.service';
 import { StockRefreshService } from './stock-refresh.service';
-import { serializeDecimal } from '../common/decimal';
+import { serializeDecimal, percentToFraction } from '../common/decimal';
 
 interface CacheEntry<T> {
   data: T;
@@ -66,7 +66,7 @@ interface CachedBatchPrice {
  * provider did not supply them — never 0. `changePercent` is the percent figure
  * (e.g. 0.95 = 0.95%), converted to a fraction at the egress boundary.
  */
-interface RawPriceDetail {
+export interface RawPriceDetail {
   price: number;
   change: number | null;
   changePercent: number | null;
@@ -263,8 +263,9 @@ export class MarketDataService {
   }
 
   /**
-   * Get prices for multiple tickers — reads exclusively from Redis.
-   * StockRefreshService and CryptoRefreshService keep Redis warm in the background.
+   * Get prices + raw (numeric) change figures for multiple tickers — reads
+   * exclusively from Redis. StockRefreshService and CryptoRefreshService keep
+   * Redis warm in the background.
    *
    * For CRYPTO entries, `cryptoAssetId` is required and the Redis key is
    * `price:CRYPTO:{cryptoAssetId}`.
@@ -273,7 +274,7 @@ export class MarketDataService {
    * If tickers are still missing after the timeout, throws ServiceUnavailableException
    * with errorCode 'PRICE_DATA_UNAVAILABLE' so callers never silently receive 0 prices.
    */
-  async getBatchPrices(
+  async getBatchPriceDetailsRaw(
     tickers: Array<{
       assetType: 'STOCK' | 'CRYPTO';
       ticker: string;
@@ -281,16 +282,12 @@ export class MarketDataService {
       canonicalSymbol?: string | null;
     }>,
     timeoutMs = 0,
-  ): Promise<Record<string, number>> {
-    // Numeric projection for internal consumers (NAV / open-position market
-    // value) that only need the price. The change figures are carried by the
-    // detail variant below — both share the same Redis-resolution core.
-    const details = await this.resolveBatchPriceDetails(tickers, timeoutMs);
-    const prices: Record<string, number> = {};
-    for (const [key, detail] of Object.entries(details)) {
-      prices[key] = detail.price;
-    }
-    return prices;
+  ): Promise<Record<string, RawPriceDetail>> {
+    // Raw (numeric) variant for internal consumers that do their own Decimal
+    // math — e.g. the open-positions / NAV pass, which needs `price` as a
+    // number and carries `change` / `changePercent` onto each position. The
+    // wire-serialized variant below shares the same Redis-resolution core.
+    return this.resolveBatchPriceDetails(tickers, timeoutMs);
   }
 
   /**
@@ -336,7 +333,7 @@ export class MarketDataService {
    */
   private toFractionString(percent: number | null): string | null {
     return percent != null
-      ? serializeDecimal(new Prisma.Decimal(percent).div(100))
+      ? serializeDecimal(percentToFraction(new Prisma.Decimal(percent)))
       : null;
   }
 

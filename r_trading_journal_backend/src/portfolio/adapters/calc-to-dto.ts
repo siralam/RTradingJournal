@@ -36,6 +36,11 @@ export function toEnrichedPositionDto(
     // Enriched fields.
     quantity: serializeDecimal(p.quantity),
     currentPrice: serializeDecimal(p.currentPrice),
+    // Live change figures (decimal strings; changePercent is a fraction,
+    // 0.0095 = 0.95%). Null when unavailable — never 0. Same contract as
+    // POST /market/batch.
+    change: serializeDecimal(p.priceChange),
+    changePercent: serializeDecimal(p.priceChangePercent),
     avgEntry: serializeDecimal(p.avgEntry),
     initialEntry: serializeDecimal(p.initialEntry),
     marketValue: serializeDecimal(p.marketValue),
