@@ -61,43 +61,24 @@ interface CachedBatchPrice {
 }
 
 /**
- * Raw per-ticker snapshot read from the Redis cache: provider numbers, not yet
- * serialized for the wire. `change` / `changePercent` are null when the
- * provider did not supply them — never 0. `changePercent` is the percent figure
- * (e.g. 0.95 = 0.95%), converted to a fraction at the egress boundary.
+ * Per-ticker market snapshot read from the Redis price cache: the live price
+ * plus the provider's absolute + percent change, as raw numbers for internal
+ * Decimal math (the open-positions / NAV pass).
+ *
+ * `change` / `changePercent` are null when the provider did not supply them —
+ * never 0 (0 is a real, meaningful change). `change` is always null for CRYPTO
+ * (CoinGecko exposes only the percent; never derived). `changePercent` is the
+ * percent figure (e.g. 0.95 = 0.95%); the consumer converts it to a fraction.
+ *
+ * Change-window semantics differ by asset type — STOCK is "current price vs
+ * previous official close", CRYPTO is a rolling trailing-24h change — so callers
+ * must label it per asset type. price/change/changePercent come from the same
+ * cached snapshot (one Redis write), so they can never be mismatched.
  */
-export interface RawPriceDetail {
+export interface PriceDetail {
   price: number;
   change: number | null;
   changePercent: number | null;
-}
-
-/**
- * Per-ticker market snapshot returned by the batch price API.
- *
- * Wire contract (project decimal rule, convention #9): `change` and
- * `changePercent` cross as decimal STRINGS (re-hydrated to Decimal on the
- * client), never display-formatted. `changePercent` is a FRACTION, not a
- * percent — a 0.95% move serializes as "0.0095", a −1.2% move as "-0.012".
- * `change` is the absolute price move in the asset's own currency.
- *
- * Both are null when the provider did not supply them — never fabricated as 0
- * (0 is a real, meaningful change). `change` is always null for CRYPTO because
- * CoinGecko exposes only the percent; it is never derived from the percent.
- *
- * Change-window semantics differ by asset type — STOCK is "current price vs
- * previous official close" (today's session move), CRYPTO is a rolling
- * trailing-24h change — so callers must label it per asset type rather than
- * assume one shared window. price/change/changePercent all come from the same
- * cached snapshot (one Redis write), so they can never be mismatched.
- *
- * All three fields cross as decimal strings (convention #9); `price` is always
- * present (missing-price tickers are omitted), so it is non-null.
- */
-export interface PriceDetail {
-  price: string;
-  change: string | null;
-  changePercent: string | null;
 }
 
 interface CachedSymbolInfo {
@@ -263,7 +244,7 @@ export class MarketDataService {
   }
 
   /**
-   * Get prices + raw (numeric) change figures for multiple tickers — reads
+   * Get prices + numeric change figures for multiple tickers — reads
    * exclusively from Redis. StockRefreshService and CryptoRefreshService keep
    * Redis warm in the background.
    *
@@ -273,28 +254,10 @@ export class MarketDataService {
    * When timeoutMs > 0, polls Redis for missing tickers up to that duration.
    * If tickers are still missing after the timeout, throws ServiceUnavailableException
    * with errorCode 'PRICE_DATA_UNAVAILABLE' so callers never silently receive 0 prices.
-   */
-  async getBatchPriceDetailsRaw(
-    tickers: Array<{
-      assetType: 'STOCK' | 'CRYPTO';
-      ticker: string;
-      cryptoAssetId?: string;
-      canonicalSymbol?: string | null;
-    }>,
-    timeoutMs = 0,
-  ): Promise<Record<string, RawPriceDetail>> {
-    // Raw (numeric) variant for internal consumers that do their own Decimal
-    // math — e.g. the open-positions / NAV pass, which needs `price` as a
-    // number and carries `change` / `changePercent` onto each position. The
-    // wire-serialized variant below shares the same Redis-resolution core.
-    return this.resolveBatchPriceDetails(tickers, timeoutMs);
-  }
-
-  /**
-   * Batch price lookup that also returns each ticker's absolute + percent
-   * change. Backs the public `POST /market/batch` endpoint. See `PriceDetail`
-   * for the wire contract (decimal-string change fields, fraction percent,
-   * null-not-0 policy, per-asset-type change-window semantics).
+   *
+   * Returns raw numbers (`PriceDetail`); the only consumer (the open-positions /
+   * NAV pass) does its own Decimal math and wire-serialization. The percent is
+   * the raw figure (0.95 = 0.95%), converted to a fraction by the consumer.
    */
   async getBatchPriceDetails(
     tickers: Array<{
@@ -305,23 +268,12 @@ export class MarketDataService {
     }>,
     timeoutMs = 0,
   ): Promise<Record<string, PriceDetail>> {
-    const raw = await this.resolveBatchPriceDetails(tickers, timeoutMs);
-    const details: Record<string, PriceDetail> = {};
-    for (const [key, r] of Object.entries(raw)) {
-      details[key] = {
-        // price is always present here (missing-price tickers are omitted by
-        // parsePriceDetail), so it serializes to a non-null decimal string.
-        price: serializeDecimal(new Prisma.Decimal(r.price)),
-        change: this.toDecimalString(r.change),
-        changePercent: this.toFractionString(r.changePercent),
-      };
-    }
-    return details;
+    return this.resolveBatchPriceDetails(tickers, timeoutMs);
   }
 
   /**
    * Serialize an absolute provider number as a decimal string (wire contract).
-   * Null stays null — never coerced to 0.
+   * Null stays null — never coerced to 0. Used by the single-ticker DTO egress.
    */
   private toDecimalString(value: number | null): string | null {
     return value != null ? serializeDecimal(new Prisma.Decimal(value)) : null;
@@ -338,12 +290,11 @@ export class MarketDataService {
   }
 
   /**
-   * Parse a cached price payload into a RawPriceDetail (provider numbers, not
-   * yet wire-serialized). Returns null when the payload has no usable price so
-   * the caller treats the ticker as still missing (preserving the existing
-   * "omit / poll / throw" semantics).
+   * Parse a cached price payload into a PriceDetail (provider numbers). Returns
+   * null when the payload has no usable price so the caller treats the ticker as
+   * still missing (preserving the existing "omit / poll / throw" semantics).
    */
-  private parsePriceDetail(cached: string): RawPriceDetail | null {
+  private parsePriceDetail(cached: string): PriceDetail | null {
     const data = JSON.parse(cached) as CachedBatchPrice;
     if (data.price == null) return null;
     return {
@@ -361,8 +312,8 @@ export class MarketDataService {
       canonicalSymbol?: string | null;
     }>,
     timeoutMs = 0,
-  ): Promise<Record<string, RawPriceDetail>> {
-    const prices: Record<string, RawPriceDetail> = {};
+  ): Promise<Record<string, PriceDetail>> {
+    const prices: Record<string, PriceDetail> = {};
     let missingTickers = [...tickers];
 
     for (const entry of tickers) {

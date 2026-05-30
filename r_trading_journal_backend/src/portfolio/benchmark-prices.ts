@@ -26,7 +26,7 @@ import {
  * UTC 00:02 backfill cron. The "now" benchmark price therefore lags by up
  * to one trading day vs the user's own live position price — acceptable for
  * a reference indicator. If "intra-day benchmark" becomes a requirement
- * later, wire `MarketDataService.getBatchPriceDetailsRaw` as a preferred source and
+ * later, wire `MarketDataService.getBatchPriceDetails` as a preferred source and
  * fall back to this resolver on Redis miss.
  */
 export interface BenchmarkPriceInputPosition {

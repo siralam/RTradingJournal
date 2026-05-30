@@ -64,8 +64,8 @@ function makeCachedEntry(
 }
 
 /**
- * Wrap a `{ key: price }` map into the RawPriceDetail shape that
- * getBatchPriceDetailsRaw returns (change / changePercent default to null when
+ * Wrap a `{ key: price }` map into the PriceDetail shape that
+ * getBatchPriceDetails returns (change / changePercent default to null when
  * the cached entry carried none).
  */
 function rawMap(
@@ -192,99 +192,16 @@ describe('MarketDataService', () => {
     });
   });
 
-  // ─── getBatchPriceDetails ────────────────────────────────────────────────────
+  // ─── getBatchPriceDetails ─────────────────────────────────────────────────
 
   describe('getBatchPriceDetails', () => {
-    it('returns price + decimal-string change/changePercent (fraction) per ticker', async () => {
-      mockRedis.get
-        .mockResolvedValueOnce(
-          makeCachedEntry(185.5, 'STOCK', 'AAPL', 0.95, 1.75),
-        )
-        .mockResolvedValueOnce(
-          makeCachedEntry(420.3, 'STOCK', 'MSFT', -1.2, -5.1),
-        );
-
-      const result = await service.getBatchPriceDetails([
-        { assetType: 'STOCK', ticker: 'AAPL' },
-        { assetType: 'STOCK', ticker: 'MSFT' },
-      ]);
-
-      // All fields are decimal strings. changePercent is a fraction:
-      // 0.95% → "0.0095". change is the raw absolute move.
-      expect(result).toEqual({
-        AAPL: { price: '185.5', change: '1.75', changePercent: '0.0095' },
-        MSFT: { price: '420.3', change: '-5.1', changePercent: '-0.012' },
-      });
-    });
-
-    it('returns null change/changePercent when the cached payload has none', async () => {
-      mockRedis.get.mockResolvedValueOnce(
-        makeCachedEntry(185.5, 'STOCK', 'AAPL'),
-      );
-
-      const result = await service.getBatchPriceDetails([
-        { assetType: 'STOCK', ticker: 'AAPL' },
-      ]);
-
-      expect(result).toEqual({
-        AAPL: { price: '185.5', change: null, changePercent: null },
-      });
-    });
-
-    it('does not fabricate 0 — a genuine 0% change stays "0", not null', async () => {
-      mockRedis.get.mockResolvedValueOnce(
-        makeCachedEntry(185.5, 'STOCK', 'AAPL', 0, 0),
-      );
-
-      const result = await service.getBatchPriceDetails([
-        { assetType: 'STOCK', ticker: 'AAPL' },
-      ]);
-
-      // 0 is a real, meaningful change — it must survive as "0", distinct from
-      // the null "unavailable" case above.
-      expect(result).toEqual({
-        AAPL: { price: '185.5', change: '0', changePercent: '0' },
-      });
-    });
-
-    it('keys CRYPTO details by cryptoAssetId with null absolute change', async () => {
-      mockRedis.get.mockResolvedValueOnce(
-        makeCachedEntry(95000, 'CRYPTO', 'BTC', 2.53),
-      );
-
-      const result = await service.getBatchPriceDetails([
-        { assetType: 'CRYPTO', ticker: 'BTC', cryptoAssetId: 'crypto-btc' },
-      ]);
-
-      // CoinGecko gives only the percent → change is null, never derived.
-      expect(result).toEqual({
-        'crypto-btc': { price: '95000', change: null, changePercent: '0.0253' },
-      });
-    });
-
-    it('omits tickers whose cached payload has a null price', async () => {
-      mockRedis.get.mockResolvedValueOnce(
-        JSON.stringify({ ticker: 'AAPL', price: null, changePercent: 0.95 }),
-      );
-
-      const result = await service.getBatchPriceDetails([
-        { assetType: 'STOCK', ticker: 'AAPL' },
-      ]);
-
-      expect(result).toEqual({});
-    });
-  });
-
-  // ─── getBatchPriceDetailsRaw ─────────────────────────────────────────────────
-
-  describe('getBatchPriceDetailsRaw', () => {
     describe('fast path — all prices in Redis', () => {
       it('returns prices for all tickers when all are cached', async () => {
         mockRedis.get
           .mockResolvedValueOnce(makeCachedEntry(185.5, 'STOCK', 'AAPL'))
           .mockResolvedValueOnce(makeCachedEntry(420.3, 'STOCK', 'MSFT'));
 
-        const result = await service.getBatchPriceDetailsRaw([
+        const result = await service.getBatchPriceDetails([
           { assetType: 'STOCK', ticker: 'AAPL' },
           { assetType: 'STOCK', ticker: 'MSFT' },
         ]);
@@ -297,7 +214,7 @@ describe('MarketDataService', () => {
           .mockResolvedValueOnce(makeCachedEntry(185.5, 'STOCK', 'AAPL'))
           .mockResolvedValueOnce(makeCachedEntry(95000, 'CRYPTO', 'BTC'));
 
-        await service.getBatchPriceDetailsRaw([
+        await service.getBatchPriceDetails([
           { assetType: 'STOCK', ticker: 'AAPL' },
           {
             assetType: 'CRYPTO',
@@ -315,7 +232,7 @@ describe('MarketDataService', () => {
           .mockResolvedValueOnce(makeCachedEntry(95000, 'CRYPTO', 'BTC'))
           .mockResolvedValueOnce(makeCachedEntry(0.01, 'CRYPTO', 'BTC'));
 
-        const result = await service.getBatchPriceDetailsRaw([
+        const result = await service.getBatchPriceDetails([
           {
             assetType: 'CRYPTO',
             ticker: 'BTC',
@@ -339,7 +256,7 @@ describe('MarketDataService', () => {
       it('throws MISSING_CRYPTO_ASSET_ID when a CRYPTO batch request omits cryptoAssetId', async () => {
         await expectBadRequestErrorCode(
           () =>
-            service.getBatchPriceDetailsRaw([
+            service.getBatchPriceDetails([
               { assetType: 'CRYPTO', ticker: 'BTC' },
             ]),
           'MISSING_CRYPTO_ASSET_ID',
@@ -348,7 +265,7 @@ describe('MarketDataService', () => {
       });
 
       it('returns empty object when tickers array is empty', async () => {
-        const result = await service.getBatchPriceDetailsRaw([]);
+        const result = await service.getBatchPriceDetails([]);
         expect(result).toEqual({});
         expect(mockRedis.get).not.toHaveBeenCalled();
       });
@@ -358,7 +275,7 @@ describe('MarketDataService', () => {
           JSON.stringify({ ticker: 'AAPL', price: null }),
         );
 
-        const result = await service.getBatchPriceDetailsRaw([
+        const result = await service.getBatchPriceDetails([
           { assetType: 'STOCK', ticker: 'AAPL' },
         ]);
 
@@ -370,7 +287,7 @@ describe('MarketDataService', () => {
       it('silently omits tickers missing from Redis when no timeout is set', async () => {
         mockRedis.get.mockResolvedValue(null);
 
-        const result = await service.getBatchPriceDetailsRaw([
+        const result = await service.getBatchPriceDetails([
           { assetType: 'STOCK', ticker: 'AAPL' },
         ]);
 
@@ -381,7 +298,7 @@ describe('MarketDataService', () => {
         mockRedis.get.mockResolvedValue(null);
 
         await expect(
-          service.getBatchPriceDetailsRaw(
+          service.getBatchPriceDetails(
             [{ assetType: 'STOCK', ticker: 'AAPL' }],
             0,
           ),
@@ -393,7 +310,7 @@ describe('MarketDataService', () => {
       it('triggers an on-demand prime for a STOCK missing from Redis', async () => {
         mockRedis.get.mockResolvedValue(null);
 
-        await service.getBatchPriceDetailsRaw([
+        await service.getBatchPriceDetails([
           { assetType: 'STOCK', ticker: '2828.HK' },
         ]);
 
@@ -408,7 +325,7 @@ describe('MarketDataService', () => {
 
         // Non-US position: ticker has no dot ("VOD") but canonicalSymbol does
         // ("VOD.L"). Passing ticker as the router would mis-route to Finnhub.
-        await service.getBatchPriceDetailsRaw([
+        await service.getBatchPriceDetails([
           { assetType: 'STOCK', ticker: 'VOD', canonicalSymbol: 'VOD.L' },
         ]);
 
@@ -421,7 +338,7 @@ describe('MarketDataService', () => {
       it('falls back to ticker as the router when canonicalSymbol is absent', async () => {
         mockRedis.get.mockResolvedValue(null);
 
-        await service.getBatchPriceDetailsRaw([
+        await service.getBatchPriceDetails([
           { assetType: 'STOCK', ticker: 'AAPL' },
         ]);
 
@@ -434,7 +351,7 @@ describe('MarketDataService', () => {
       it('does not prime a STOCK already warm in Redis', async () => {
         mockRedis.get.mockResolvedValue(makeCachedEntry(123));
 
-        await service.getBatchPriceDetailsRaw([
+        await service.getBatchPriceDetails([
           { assetType: 'STOCK', ticker: 'AAPL' },
         ]);
 
@@ -444,7 +361,7 @@ describe('MarketDataService', () => {
       it('does not prime CRYPTO misses', async () => {
         mockRedis.get.mockResolvedValue(null);
 
-        await service.getBatchPriceDetailsRaw([
+        await service.getBatchPriceDetails([
           { assetType: 'CRYPTO', ticker: 'BTC', cryptoAssetId: 'btc-id' },
         ]);
 
@@ -461,7 +378,7 @@ describe('MarketDataService', () => {
           .mockResolvedValueOnce(null) // first pass
           .mockResolvedValueOnce(makeCachedEntry(185.5, 'STOCK', 'AAPL')); // poll hit
 
-        const resultPromise = service.getBatchPriceDetailsRaw(
+        const resultPromise = service.getBatchPriceDetails(
           [{ assetType: 'STOCK', ticker: 'AAPL' }],
           5_000,
         );
@@ -483,7 +400,7 @@ describe('MarketDataService', () => {
           .mockResolvedValueOnce(null) // MSFT: first pass miss
           .mockResolvedValueOnce(makeCachedEntry(420.3, 'STOCK', 'MSFT')); // MSFT: poll hit
 
-        const resultPromise = service.getBatchPriceDetailsRaw(
+        const resultPromise = service.getBatchPriceDetails(
           [
             { assetType: 'STOCK', ticker: 'AAPL' },
             { assetType: 'STOCK', ticker: 'MSFT' },
@@ -508,7 +425,7 @@ describe('MarketDataService', () => {
 
         // Attach the rejection handler BEFORE advancing timers to prevent unhandled rejection
         const assertion = expect(
-          service.getBatchPriceDetailsRaw(
+          service.getBatchPriceDetails(
             [{ assetType: 'STOCK', ticker: 'AAPL' }],
             1_000,
           ),
@@ -526,7 +443,7 @@ describe('MarketDataService', () => {
         mockRedis.get.mockResolvedValue(null);
 
         let caughtError: unknown;
-        const callPromise = service.getBatchPriceDetailsRaw(
+        const callPromise = service.getBatchPriceDetails(
           [
             { assetType: 'STOCK', ticker: 'AAPL' },
             {
@@ -563,7 +480,7 @@ describe('MarketDataService', () => {
         mockRedis.get.mockResolvedValue(null);
 
         const assertion = expect(
-          service.getBatchPriceDetailsRaw(
+          service.getBatchPriceDetails(
             [
               {
                 assetType: 'CRYPTO',

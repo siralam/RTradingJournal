@@ -7,7 +7,7 @@ import { AssetType, Position, Prisma, Transaction } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   MarketDataService,
-  RawPriceDetail,
+  PriceDetail,
 } from '../market-data/market-data.service';
 import { Decimal, HUNDRED, ZERO } from './calculators/decimal';
 import { percentToFraction } from '../common/decimal';
@@ -735,8 +735,8 @@ export class PortfolioService {
     }));
     const [currentPrices, fxRates] = await Promise.all([
       tickerEntries.length > 0
-        ? this.marketData.getBatchPriceDetailsRaw(tickerEntries)
-        : Promise.resolve({} as Record<string, RawPriceDetail>),
+        ? this.marketData.getBatchPriceDetails(tickerEntries)
+        : Promise.resolve({} as Record<string, PriceDetail>),
       needsFx
         ? this.fetchFXRates(baseCurrency).then((r) => r.rates)
         : Promise.resolve<Record<string, number>>({ [baseCurrency]: 1 }),
