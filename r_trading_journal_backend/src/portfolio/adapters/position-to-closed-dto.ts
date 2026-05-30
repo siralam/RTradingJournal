@@ -1,7 +1,7 @@
 import { Position } from '@prisma/client';
 import { serializeDecimal } from '../../common/decimal';
 import { ClosedPositionResponseDto } from '../../positions/dto/closed-position.dto';
-import { BenchmarkPrices } from '../benchmark-prices';
+import { BenchmarkPrices } from '../benchmark-price.service';
 
 /**
  * Map a raw Prisma Position row (closed-state expected) to the closed-

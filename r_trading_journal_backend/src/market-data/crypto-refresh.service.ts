@@ -3,6 +3,7 @@ import { Interval } from '@nestjs/schedule';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { CoinGeckoProvider } from './providers/coingecko.provider';
+import { getCryptoBenchmarks } from '../common/benchmarks';
 
 const REDIS_PRICE_TTL = 15 * 60; // 15 minutes (3× the refresh interval for resilience)
 const REDIS_PREFIX = 'price:';
@@ -162,6 +163,24 @@ export class CryptoRefreshService implements OnModuleInit {
     for (const pos of positions) {
       if (pos.cryptoAssetId && !uniqueAssets.has(pos.cryptoAssetId)) {
         uniqueAssets.set(pos.cryptoAssetId, pos.ticker);
+      }
+    }
+
+    // Always refresh the crypto benchmarks (BTC/ETH), regardless of holdings —
+    // the open-positions benchmark window-end reads the live price. Resolve the
+    // symbol to its canonical CryptoAsset id (ADR-23); a symbol with no row yet
+    // (CoinGecko ranked sync hasn't populated it) is simply skipped → null
+    // prices downstream, never fabricated.
+    const benchmarkSymbols = getCryptoBenchmarks();
+    if (benchmarkSymbols.length > 0) {
+      const benchmarkAssets = await this.prisma.cryptoAsset.findMany({
+        where: { symbol: { in: [...benchmarkSymbols] } },
+        select: { id: true, symbol: true },
+      });
+      for (const asset of benchmarkAssets) {
+        if (!uniqueAssets.has(asset.id)) {
+          uniqueAssets.set(asset.id, asset.symbol);
+        }
       }
     }
 

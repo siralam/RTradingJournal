@@ -6,8 +6,9 @@ import { Decimal } from '@prisma/client/runtime/library';
  * for day D must return the most recent value with day ≤ D (carry-forward).
  *
  * Pure helper, shared by the NAV sweep (`nav-history.service`) and the
- * benchmark-price lookup (`benchmark-prices`). Both need identical
- * sparse-series semantics over the same hypertables.
+ * shared historical-price cache (`historical-data/historical-price-cache.service`,
+ * which backs the benchmark-price lookup). Both need identical sparse-series
+ * semantics over the same hypertables.
  */
 export function buildNearestPriorResolver(
   rows: { key: string; day: string; value: Decimal }[],

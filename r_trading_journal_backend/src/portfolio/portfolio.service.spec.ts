@@ -5,6 +5,9 @@ import { PortfolioService } from './portfolio.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { MarketDataService } from '../market-data/market-data.service';
 import { NavHistoryService } from './nav-history.service';
+import { BenchmarkPriceService } from './benchmark-price.service';
+import { HistoricalPriceCache } from '../historical-data/historical-price-cache.service';
+import { RedisService } from '../redis/redis.service';
 
 const D = (s: string | number) => new Prisma.Decimal(s);
 
@@ -35,11 +38,24 @@ const mockPrisma = {
   cryptoPriceHistory: {
     findMany: jest.fn(),
   },
+  cryptoAsset: {
+    findMany: jest.fn(),
+  },
+  corporateAction: {
+    findMany: jest.fn(),
+  },
 };
 
 const mockMarketData = {
   getBatchPriceDetails: jest.fn(),
   getFXRates: jest.fn(),
+};
+
+// Redis mock for the shared HistoricalPriceCache: always a miss on read so the
+// benchmark resolution falls through to the (mocked) Postgres history query.
+const mockRedis = {
+  mget: jest.fn((keys: string[]) => Promise.resolve(keys.map(() => null))),
+  set: jest.fn().mockResolvedValue(undefined),
 };
 
 /**
@@ -137,6 +153,11 @@ describe('PortfolioService', () => {
     mockPrisma.cashflow.findMany.mockResolvedValue([]);
     mockPrisma.stockPriceHistory.findMany.mockResolvedValue([]);
     mockPrisma.cryptoPriceHistory.findMany.mockResolvedValue([]);
+    mockPrisma.cryptoAsset.findMany.mockResolvedValue([]);
+    mockPrisma.corporateAction.findMany.mockResolvedValue([]);
+    mockRedis.mget.mockImplementation((keys: string[]) =>
+      Promise.resolve(keys.map(() => null)),
+    );
     mockMarketData.getBatchPriceDetails.mockResolvedValue(rawPrices({}));
     mockMarketData.getFXRates.mockResolvedValue({ rates: { USD: 1 } });
     // Default: prior-year-end NAV is a §6.3 gap → ytdReturn / ytdPnl fall
@@ -167,9 +188,12 @@ describe('PortfolioService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         PortfolioService,
+        BenchmarkPriceService,
+        HistoricalPriceCache,
         { provide: PrismaService, useValue: mockPrisma },
         { provide: MarketDataService, useValue: mockMarketData },
         { provide: NavHistoryService, useValue: mockNavHistory },
+        { provide: RedisService, useValue: mockRedis },
       ],
     }).compile();
 
@@ -481,8 +505,10 @@ describe('PortfolioService', () => {
       expect(result.map((p) => p.id)).toEqual(['pos-a', 'pos-b']);
     });
 
-    it('attaches benchmark prices (entry + window-end=now) when Position.benchmark is set', async () => {
-      // Pin "now" so the assertion against the 2026-02-15 close is
+    it('attaches benchmark prices; open window-end falls back to the nearest-prior historical close when no live benchmark price is cached', async () => {
+      // The live benchmark price is preferred for the open window-end, but the
+      // default market-data mock returns no SPY price → live miss → historical
+      // fallback. Pin "now" so the assertion against the 2026-02-15 close is
       // deterministic regardless of system clock.
       jest.useFakeTimers();
       jest.setSystemTime(new Date('2026-03-01T12:00:00.000Z'));
@@ -532,6 +558,91 @@ describe('PortfolioService', () => {
         expect(benched?.benchmarkPriceAtWindowEnd?.toString()).toBe('480');
         expect(unbenched?.benchmarkPriceAtEntry).toBeNull();
         expect(unbenched?.benchmarkPriceAtWindowEnd).toBeNull();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('prefers the live benchmark price for the open window-end (matched live window)', async () => {
+      jest.useFakeTimers();
+      jest.setSystemTime(new Date('2026-03-01T12:00:00.000Z'));
+
+      mockPrisma.position.findMany.mockResolvedValue([
+        makePositionRow({
+          id: 'pos-1',
+          benchmark: 'SPY',
+          entryDate: new Date('2026-01-05T00:00:00.000Z'),
+          currentQuantity: D(1),
+          averageEntryPrice: D(100),
+          lastTransactionDate: new Date('2026-02-01T00:00:00.000Z'),
+        }),
+      ]);
+      // SPY has a live price now → it wins over the stale 2026-02-15 close.
+      mockMarketData.getBatchPriceDetails.mockResolvedValue(
+        rawPrices({ AAPL: 100, SPY: 505 }),
+      );
+      mockPrisma.stockPriceHistory.findMany.mockResolvedValue([
+        {
+          ticker: 'SPY',
+          date: new Date('2026-01-05T00:00:00.000Z'),
+          close: D('470'),
+        },
+        {
+          ticker: 'SPY',
+          date: new Date('2026-02-15T00:00:00.000Z'),
+          close: D('480'),
+        },
+      ]);
+
+      try {
+        const result = await service.getOpenPositions('portfolio-1');
+        const benched = result.find((p) => p.id === 'pos-1');
+        expect(benched?.benchmarkPriceAtEntry?.toString()).toBe('470');
+        expect(benched?.benchmarkPriceAtWindowEnd?.toString()).toBe('505');
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('split-adjusts the open benchmark entry close onto the window-end basis', async () => {
+      jest.useFakeTimers();
+      jest.setSystemTime(new Date('2026-03-01T12:00:00.000Z'));
+
+      mockPrisma.position.findMany.mockResolvedValue([
+        makePositionRow({
+          id: 'pos-1',
+          benchmark: 'SPY',
+          entryDate: new Date('2026-01-05T00:00:00.000Z'),
+          currentQuantity: D(1),
+          averageEntryPrice: D(100),
+          lastTransactionDate: new Date('2026-02-01T00:00:00.000Z'),
+        }),
+      ]);
+      mockMarketData.getBatchPriceDetails.mockResolvedValue(
+        rawPrices({ AAPL: 100, SPY: 120 }),
+      );
+      mockPrisma.stockPriceHistory.findMany.mockResolvedValue([
+        {
+          ticker: 'SPY',
+          date: new Date('2026-01-05T00:00:00.000Z'),
+          close: D('480'),
+        },
+      ]);
+      // 4-for-1 forward split after entry → raw 480 entry close ÷ 4 = 120,
+      // comparable to the post-split live price of 120 (0% return).
+      mockPrisma.corporateAction.findMany.mockResolvedValue([
+        {
+          ticker: 'SPY',
+          exDate: new Date('2026-02-10T00:00:00.000Z'),
+          ratio: D('4'),
+        },
+      ]);
+
+      try {
+        const result = await service.getOpenPositions('portfolio-1');
+        const benched = result.find((p) => p.id === 'pos-1');
+        expect(benched?.benchmarkPriceAtEntry?.toString()).toBe('120');
+        expect(benched?.benchmarkPriceAtWindowEnd?.toString()).toBe('120');
       } finally {
         jest.useRealTimers();
       }

@@ -4,12 +4,19 @@ import { PortfolioService } from './portfolio.service';
 import { NavHistoryService } from './nav-history.service';
 import { PrismaModule } from '../prisma/prisma.module';
 import { MarketDataModule } from '../market-data/market-data.module';
+import { HistoricalDataModule } from '../historical-data/historical-data.module';
+import { BenchmarkPriceService } from './benchmark-price.service';
 import { SplitIngestionListener } from './split-ingestion.listener';
 
 @Module({
-  imports: [PrismaModule, MarketDataModule],
+  imports: [PrismaModule, MarketDataModule, HistoricalDataModule],
   controllers: [PortfolioController],
-  providers: [PortfolioService, NavHistoryService, SplitIngestionListener],
+  providers: [
+    PortfolioService,
+    NavHistoryService,
+    BenchmarkPriceService,
+    SplitIngestionListener,
+  ],
   exports: [PortfolioService],
 })
 export class PortfolioModule {}

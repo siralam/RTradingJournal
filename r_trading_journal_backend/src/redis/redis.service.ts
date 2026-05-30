@@ -61,6 +61,21 @@ export class RedisService implements OnModuleDestroy {
     }
   }
 
+  /**
+   * Batched GET. Returns one entry per input key (null for a miss or any
+   * error), preserving order. One round-trip instead of N — use this when
+   * resolving many keys in a hot read path. Unavailable Redis → all-null.
+   */
+  async mget(keys: string[]): Promise<(string | null)[]> {
+    if (!this.isAvailable || keys.length === 0) return keys.map(() => null);
+    try {
+      return await this.client!.mget(keys);
+    } catch (err) {
+      this.logger.error(`Redis MGET error for ${keys.length} keys:`, err);
+      return keys.map(() => null);
+    }
+  }
+
   async set(key: string, value: string, ttlSeconds?: number): Promise<void> {
     if (!this.isAvailable) return;
     try {

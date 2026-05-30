@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { PrismaModule } from '../prisma/prisma.module';
 import { MarketDataModule } from '../market-data/market-data.module';
 import { BackfillService } from './backfill.service';
+import { HistoricalPriceCache } from './historical-price-cache.service';
 import { FxBackfiller } from './fx-backfiller';
 import { StockBackfiller } from './stock-backfiller';
 import { CryptoBackfiller } from './crypto-backfiller';
@@ -20,6 +21,7 @@ import { BinanceProvider } from './providers/binance.provider';
   imports: [PrismaModule, MarketDataModule],
   providers: [
     BackfillService,
+    HistoricalPriceCache,
     FxBackfiller,
     StockBackfiller,
     CryptoBackfiller,
@@ -28,6 +30,6 @@ import { BinanceProvider } from './providers/binance.provider';
     CryptoCompareProvider,
     BinanceProvider,
   ],
-  exports: [BackfillService],
+  exports: [BackfillService, HistoricalPriceCache],
 })
 export class HistoricalDataModule {}

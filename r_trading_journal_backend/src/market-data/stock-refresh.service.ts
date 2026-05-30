@@ -8,6 +8,7 @@ import { FinnhubRateLimiterService } from './finnhub-rate-limiter.service';
 import { InvalidStockSymbolError } from './errors/invalid-stock-symbol.error';
 import type { MarketDataProvider } from './providers/market-data-provider.interface';
 import { isStockMarketOpen } from './market-hours';
+import { getStockBenchmarks } from '../common/benchmarks';
 
 interface StockEntry {
   ticker: string;
@@ -251,6 +252,20 @@ export class StockRefreshService implements OnModuleInit {
           ticker: pos.ticker,
           canonicalSymbol: pos.canonicalSymbol,
           currency: pos.currency,
+        });
+      }
+    }
+
+    // Always refresh the stock benchmarks, regardless of whether any user holds
+    // them — the open-positions benchmark window-end reads the live price. They
+    // are bare US tickers (USD, no dot → Finnhub). Don't override a real
+    // held-position row if a user happens to hold the same ticker.
+    for (const symbol of getStockBenchmarks()) {
+      if (!byTicker.has(symbol)) {
+        byTicker.set(symbol, {
+          ticker: symbol,
+          canonicalSymbol: symbol,
+          currency: 'USD',
         });
       }
     }

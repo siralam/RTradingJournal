@@ -21,7 +21,10 @@ import { CalcPosition, PortfolioMetrics } from './calculators/types';
 import { calculateXirr, XirrCashflow } from './calculators/xirr-calculator';
 import { NavHistoryService } from './nav-history.service';
 import { DEFAULT_PORTFOLIO_NAME } from './constants';
-import { fetchBenchmarkPrices, BenchmarkPrices } from './benchmark-prices';
+import {
+  BenchmarkPriceService,
+  BenchmarkPrices,
+} from './benchmark-price.service';
 
 const DEFAULT_PORTFOLIO_CACHE_MAX = 10_000;
 const DEFAULT_PORTFOLIO_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
@@ -77,6 +80,7 @@ export class PortfolioService {
     private readonly prisma: PrismaService,
     private readonly marketData: MarketDataService,
     private readonly navHistory: NavHistoryService,
+    private readonly benchmarkPriceService: BenchmarkPriceService,
   ) {}
 
   // ─── default portfolio resolver (cached) ────────────────────────────────────
@@ -138,20 +142,21 @@ export class PortfolioService {
 
   async getOpenPositions(portfolioId: string): Promise<CalcPosition[]> {
     const state = await this.loadPortfolioState(portfolioId);
-    // Benchmark window end for open positions = "now". The price comes from
-    // the daily-backfilled `*_price_history` tables (latest available close
-    // ≤ today), so up to one trading day stale vs the user's live position
-    // price — see `benchmark-prices.ts` for the freshness rationale.
+    // Benchmark window end for open positions = "now", read from the live
+    // Redis price so the benchmark window matches the position's own live
+    // `currentPrice` (with a historical nearest-prior-close fallback on a
+    // momentary live miss). See `benchmark-price.service.ts`.
     const nowIso = new Date().toISOString();
-    const benchmarkPrices = await fetchBenchmarkPrices(
-      this.prisma,
-      state.openPositions.map((p) => ({
-        id: p.id,
-        benchmark: p.benchmark,
-        entryDate: p.entryDate,
-        windowEndDate: nowIso,
-      })),
-    );
+    const benchmarkPrices =
+      await this.benchmarkPriceService.fetchBenchmarkPrices(
+        state.openPositions.map((p) => ({
+          id: p.id,
+          benchmark: p.benchmark,
+          entryDate: p.entryDate,
+          windowEndDate: nowIso,
+        })),
+        { liveWindowEnd: true },
+      );
     const enriched: CalcPosition[] = state.openPositions.map((p) => {
       const prices = benchmarkPrices.get(p.id);
       return {
@@ -347,14 +352,14 @@ export class PortfolioService {
   private async benchmarkPricesForClosedPage(
     positions: Position[],
   ): Promise<Map<string, BenchmarkPrices>> {
-    return fetchBenchmarkPrices(
-      this.prisma,
+    return this.benchmarkPriceService.fetchBenchmarkPrices(
       positions.map((p) => ({
         id: p.id,
         benchmark: p.benchmark,
         entryDate: p.entryDate.toISOString(),
         windowEndDate: (p.lastTransactionDate ?? p.entryDate).toISOString(),
       })),
+      { liveWindowEnd: false },
     );
   }
 
