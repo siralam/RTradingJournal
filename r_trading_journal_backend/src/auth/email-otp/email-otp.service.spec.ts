@@ -328,7 +328,11 @@ describe('EmailOtpService', () => {
         ({
           data,
         }: {
-          data: Omit<EmailVerificationCode, 'id' | 'createdAt'>;
+          // The service passes only the write-time fields; attempts /
+          // lockedUntil / consumedAt come from Prisma schema defaults, so the
+          // mock supplies them below. Typed Partial (not the full row) so the
+          // explicit defaults are not seen as overwritten by the spread.
+          data: Partial<EmailVerificationCode>;
         }) => {
           persisted = {
             id: 'code-1',
