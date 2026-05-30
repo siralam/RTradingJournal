@@ -82,3 +82,7 @@ out
 # GitHub credentials (for agent-assisted git operations)
 github.properties
 
+
+# Agent scratch progress files (git-ignored content)
+.agents/temp/*
+!.agents/temp/.gitkeep

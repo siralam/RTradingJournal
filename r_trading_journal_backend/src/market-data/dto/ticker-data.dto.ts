@@ -10,26 +10,59 @@ export class StockTickerData {
   @ApiProperty({ example: 'STOCK', enum: ['STOCK'] })
   assetType: 'STOCK';
 
-  @ApiProperty({ example: 185.5, description: 'Opening price' })
-  open: number;
+  @ApiProperty({
+    example: '185.5',
+    nullable: true,
+    description: 'Opening price (decimal string). Null when unavailable.',
+  })
+  open: string | null;
 
-  @ApiProperty({ example: 187.2, description: 'Highest price of the day' })
-  high: number;
+  @ApiProperty({
+    example: '187.2',
+    nullable: true,
+    description:
+      'Highest price of the day (decimal string). Null when unavailable.',
+  })
+  high: string | null;
 
-  @ApiProperty({ example: 184.1, description: 'Lowest price of the day' })
-  low: number;
+  @ApiProperty({
+    example: '184.1',
+    nullable: true,
+    description:
+      'Lowest price of the day (decimal string). Null when unavailable.',
+  })
+  low: string | null;
 
-  @ApiProperty({ example: 186.75, description: 'Current/last traded price' })
-  price: number;
+  @ApiProperty({
+    example: '186.75',
+    nullable: true,
+    description:
+      'Current/last traded price (decimal string). Null when unavailable.',
+  })
+  price: string | null;
 
-  @ApiProperty({ example: 52340000, description: 'Trading volume' })
-  volume: number;
+  @ApiProperty({
+    example: 52340000,
+    nullable: true,
+    description:
+      'Trading volume. Null when the source did not provide it — never 0.',
+  })
+  volume: number | null;
 
-  @ApiProperty({ example: '2026-01-10', description: 'Latest trading day' })
-  latestTradingDay: string;
+  @ApiProperty({
+    example: '2026-01-10',
+    nullable: true,
+    description: 'Latest trading day. Null when the source did not provide it.',
+  })
+  latestTradingDay: string | null;
 
-  @ApiProperty({ example: 185.0, description: 'Previous close price' })
-  previousClose: number;
+  @ApiProperty({
+    example: '185.0',
+    nullable: true,
+    description:
+      'Previous close price (decimal string). Null when unavailable.',
+  })
+  previousClose: string | null;
 
   @ApiProperty({
     example: '1.75',
@@ -58,23 +91,43 @@ export class CryptoTickerData {
   @ApiProperty({ example: 'CRYPTO', enum: ['CRYPTO'] })
   assetType: 'CRYPTO';
 
-  @ApiProperty({ example: 'Bitcoin', description: 'Currency name' })
-  name: string;
+  @ApiProperty({
+    example: 'Bitcoin',
+    nullable: true,
+    description:
+      'Currency name. Not carried in the price cache — currently always null here; never a fabricated empty string.',
+  })
+  name: string | null;
 
-  @ApiProperty({ example: 95000.5, description: 'Exchange rate to USD' })
-  price: number;
+  @ApiProperty({
+    example: '95000.5',
+    nullable: true,
+    description: 'Price in USD (decimal string). Null when unavailable.',
+  })
+  price: string | null;
 
-  @ApiProperty({ example: 94950.0, description: 'Bid price' })
-  bidPrice: number;
+  @ApiProperty({
+    example: null,
+    nullable: true,
+    description:
+      'Bid price (decimal string). Not provided by the current source — always null here, never a fabricated 0.',
+  })
+  bidPrice: string | null;
 
-  @ApiProperty({ example: 95050.0, description: 'Ask price' })
-  askPrice: number;
+  @ApiProperty({
+    example: null,
+    nullable: true,
+    description:
+      'Ask price (decimal string). Not provided by the current source — always null here, never a fabricated 0.',
+  })
+  askPrice: string | null;
 
   @ApiProperty({
     example: '2026-01-11 12:30:00',
-    description: 'Last refreshed time',
+    nullable: true,
+    description: 'Last refreshed time. Null when unavailable.',
   })
-  lastRefreshed: string;
+  lastRefreshed: string | null;
 
   @ApiProperty({
     example: '0.0253',

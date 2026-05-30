@@ -91,11 +91,11 @@ interface RawPriceDetail {
  * assume one shared window. price/change/changePercent all come from the same
  * cached snapshot (one Redis write), so they can never be mismatched.
  *
- * `price` stays a JSON number here (pre-existing batch-endpoint shape); only the
- * newly-added change fields follow the decimal-string contract.
+ * All three fields cross as decimal strings (convention #9); `price` is always
+ * present (missing-price tickers are omitted), so it is non-null.
  */
 export interface PriceDetail {
-  price: number;
+  price: string;
   change: string | null;
   changePercent: string | null;
 }
@@ -149,15 +149,16 @@ export class MarketDataService {
       return {
         ticker: data.ticker,
         assetType: 'STOCK',
-        open: data.open ?? 0,
-        high: data.high ?? 0,
-        low: data.low ?? 0,
-        price: data.price ?? 0,
-        volume: data.volume ?? 0,
-        latestTradingDay: data.latestTradingDay ?? '',
-        previousClose: data.previousClose ?? 0,
-        // Decimal-string change fields; null (not 0) when the provider gave no
-        // figure. changePercent is a fraction ("0.0095" = 0.95%).
+        // Money fields as decimal strings (convention #9); null (not 0) when
+        // the field is genuinely absent — 0 is a real price, not "unknown".
+        open: this.toDecimalString(data.open ?? null),
+        high: this.toDecimalString(data.high ?? null),
+        low: this.toDecimalString(data.low ?? null),
+        price: this.toDecimalString(data.price ?? null),
+        volume: data.volume ?? null,
+        latestTradingDay: data.latestTradingDay ?? null,
+        previousClose: this.toDecimalString(data.previousClose ?? null),
+        // changePercent is a fraction ("0.0095" = 0.95%).
         change: this.toDecimalString(data.change ?? null),
         changePercent: this.toFractionString(data.changePercent ?? null),
       };
@@ -179,13 +180,14 @@ export class MarketDataService {
       return {
         ticker,
         assetType: 'STOCK',
-        open: quote.open,
-        high: quote.high,
-        low: quote.low,
-        price: quote.price,
-        volume: 0,
-        latestTradingDay: '',
-        previousClose: quote.previousClose,
+        open: this.toDecimalString(quote.open),
+        high: this.toDecimalString(quote.high),
+        low: this.toDecimalString(quote.low),
+        price: this.toDecimalString(quote.price),
+        // The live quote carries no volume / trading-day — null, not 0 / "".
+        volume: null,
+        latestTradingDay: null,
+        previousClose: this.toDecimalString(quote.previousClose),
         change: this.toDecimalString(quote.change),
         changePercent: this.toFractionString(quote.changePercent),
       };
@@ -219,11 +221,14 @@ export class MarketDataService {
       return {
         ticker: data.ticker,
         assetType: 'CRYPTO',
-        name: '',
-        price: data.price ?? 0,
-        bidPrice: 0,
-        askPrice: 0,
-        lastRefreshed: data.updatedAt ?? '',
+        // name / bidPrice / askPrice are not in the crypto price cache — null,
+        // never a fabricated '' or 0. (Structurally always null here; candidate
+        // for removal once no client depends on the keys.)
+        name: null,
+        price: this.toDecimalString(data.price ?? null),
+        bidPrice: null,
+        askPrice: null,
+        lastRefreshed: data.updatedAt ?? null,
         // Trailing-24h change as a decimal-string fraction ("0.0253" = 2.53%);
         // null when CoinGecko did not supply it — never fabricated as 0.
         changePercent: this.toFractionString(data.changePercent ?? null),
@@ -307,7 +312,9 @@ export class MarketDataService {
     const details: Record<string, PriceDetail> = {};
     for (const [key, r] of Object.entries(raw)) {
       details[key] = {
-        price: r.price,
+        // price is always present here (missing-price tickers are omitted by
+        // parsePriceDetail), so it serializes to a non-null decimal string.
+        price: serializeDecimal(new Prisma.Decimal(r.price)),
         change: this.toDecimalString(r.change),
         changePercent: this.toFractionString(r.changePercent),
       };

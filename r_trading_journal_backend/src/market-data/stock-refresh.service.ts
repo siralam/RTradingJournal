@@ -291,8 +291,8 @@ export class StockRefreshService implements OnModuleInit {
       previousClose: data.previousClose,
       change: data.change,
       changePercent: data.changePercent,
-      volume: 0,
-      latestTradingDay: '',
+      // The live quote source carries no volume / trading-day; omit them rather
+      // than fabricate 0 / '' (never-0 rule). The egress maps absent → null.
       updatedAt: new Date().toISOString(),
     };
     await this.redis.set(redisKey, JSON.stringify(cached), REDIS_PRICE_TTL);

@@ -81,22 +81,22 @@ export class MarketDataController {
   @ApiResponse({
     status: 200,
     description:
-      'Returns price + change per ticker. `change` (absolute) and `changePercent` are decimal STRINGS (decimal contract); `changePercent` is a FRACTION (0.0095 = 0.95%), not a display percent. The change window is "vs previous close" for STOCK and rolling-24h for CRYPTO. Both change fields are null when the provider did not supply them — never fabricated as 0. CRYPTO has no absolute `change` (CoinGecko exposes only the percent).',
+      'Returns price + change per ticker, all as decimal STRINGS (decimal contract). `changePercent` is a FRACTION (0.0095 = 0.95%), not a display percent. The change window is "vs previous close" for STOCK and rolling-24h for CRYPTO. The change fields are null when the provider did not supply them — never fabricated as 0. CRYPTO has no absolute `change` (CoinGecko exposes only the percent).',
     schema: {
       type: 'object',
       additionalProperties: {
         type: 'object',
         properties: {
-          price: { type: 'number', example: 185.5 },
+          price: { type: 'string', example: '185.5' },
           change: { type: 'string', nullable: true, example: '1.75' },
           changePercent: { type: 'string', nullable: true, example: '0.0095' },
         },
       },
       example: {
-        AAPL: { price: 185.5, change: '1.75', changePercent: '0.0095' },
-        MSFT: { price: 420.3, change: '-5.1', changePercent: '-0.012' },
+        AAPL: { price: '185.5', change: '1.75', changePercent: '0.0095' },
+        MSFT: { price: '420.3', change: '-5.1', changePercent: '-0.012' },
         crypto_5bd9e24dd56f254b30c61e4692b8a77d: {
-          price: 95000,
+          price: '95000',
           change: null,
           changePercent: '0.0253',
         },

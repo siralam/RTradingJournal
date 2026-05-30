@@ -119,7 +119,7 @@ describe('MarketDataService', () => {
       expect(result).toMatchObject({
         ticker: 'BTC',
         assetType: 'CRYPTO',
-        price: 95000,
+        price: '95000',
       });
     });
 
@@ -147,6 +147,30 @@ describe('MarketDataService', () => {
     });
   });
 
+  // ─── getStockTickerData ──────────────────────────────────────────────────────
+
+  describe('getStockTickerData (cached egress)', () => {
+    it('returns decimal-string price and null (not 0/"") for fields absent from the cache', async () => {
+      // The cache producer no longer writes volume / latestTradingDay, so they
+      // must surface as null, not the old fabricated 0 / '' (never-0 rule).
+      mockRedis.get.mockResolvedValueOnce(
+        makeCachedEntry(185.5, 'STOCK', 'AAPL', 0.95, 1.75),
+      );
+
+      const result = await service.getStockTickerData('AAPL');
+
+      expect(result).toMatchObject({
+        ticker: 'AAPL',
+        assetType: 'STOCK',
+        price: '185.5',
+        volume: null,
+        latestTradingDay: null,
+        change: '1.75',
+        changePercent: '0.0095',
+      });
+    });
+  });
+
   // ─── getBatchPriceDetails ────────────────────────────────────────────────────
 
   describe('getBatchPriceDetails', () => {
@@ -164,11 +188,11 @@ describe('MarketDataService', () => {
         { assetType: 'STOCK', ticker: 'MSFT' },
       ]);
 
-      // changePercent is a fraction: 0.95% → "0.0095". change is the raw
-      // absolute move as a decimal string. price stays a number.
+      // All fields are decimal strings. changePercent is a fraction:
+      // 0.95% → "0.0095". change is the raw absolute move.
       expect(result).toEqual({
-        AAPL: { price: 185.5, change: '1.75', changePercent: '0.0095' },
-        MSFT: { price: 420.3, change: '-5.1', changePercent: '-0.012' },
+        AAPL: { price: '185.5', change: '1.75', changePercent: '0.0095' },
+        MSFT: { price: '420.3', change: '-5.1', changePercent: '-0.012' },
       });
     });
 
@@ -182,7 +206,7 @@ describe('MarketDataService', () => {
       ]);
 
       expect(result).toEqual({
-        AAPL: { price: 185.5, change: null, changePercent: null },
+        AAPL: { price: '185.5', change: null, changePercent: null },
       });
     });
 
@@ -198,7 +222,7 @@ describe('MarketDataService', () => {
       // 0 is a real, meaningful change — it must survive as "0", distinct from
       // the null "unavailable" case above.
       expect(result).toEqual({
-        AAPL: { price: 185.5, change: '0', changePercent: '0' },
+        AAPL: { price: '185.5', change: '0', changePercent: '0' },
       });
     });
 
@@ -213,7 +237,7 @@ describe('MarketDataService', () => {
 
       // CoinGecko gives only the percent → change is null, never derived.
       expect(result).toEqual({
-        'crypto-btc': { price: 95000, change: null, changePercent: '0.0253' },
+        'crypto-btc': { price: '95000', change: null, changePercent: '0.0253' },
       });
     });
 
