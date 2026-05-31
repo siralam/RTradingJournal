@@ -11,7 +11,7 @@ import {
   ArrowUpCircle,
   Repeat,
 } from 'lucide-react';
-import { formatNumberClean } from '../utils/calculations';
+import { formatCurrency } from '../utils/calculations';
 import { formatDate, formatTime } from '../utils/datetime';
 import { useUserTimezone } from '../hooks';
 import { TagDisplay } from './TagDisplay';
@@ -80,7 +80,7 @@ export const CashflowCard = memo(function CashflowCard({
 
         <div className={`text-2xl font-semibold ${colorClass}`}>
           {!isInflow && '-'}
-          {formatNumberClean(cashflow.amount)} {cashflow.currency}
+          {formatCurrency(cashflow.amount, cashflow.currency)}
         </div>
 
         {cashflow.recurringCashflowId && (

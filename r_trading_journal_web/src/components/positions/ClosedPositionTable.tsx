@@ -11,7 +11,7 @@ import {
 } from '../ds-primitives/table';
 import { Checkbox } from '../ds-primitives/checkbox';
 import { Button } from '../ds-primitives/button';
-import { formatPriceCompact, toBaseCurrency } from '../../utils/calculations';
+import { formatCurrency, toBaseCurrency } from '../../utils/calculations';
 import { formatDate } from '../../utils/datetime';
 import { useUserTimezone } from '../../hooks';
 import { TagDisplay } from '../TagDisplay';
@@ -210,12 +210,14 @@ export function ClosedPositionTable({
                               : 'text-red-600'
                           }
                         >
-                          {formatPriceCompact(displayPnl)} {displayCurrency}
+                          {formatCurrency(displayPnl, displayCurrency)}
                         </span>
                         {showSecondary && pnlInBase !== null && (
                           <div className="text-xs text-fg-muted">
-                            {formatPriceCompact(position.realisedPnl)}{' '}
-                            {position.currency}
+                            {formatCurrency(
+                              position.realisedPnl,
+                              position.currency,
+                            )}
                           </div>
                         )}
                       </>

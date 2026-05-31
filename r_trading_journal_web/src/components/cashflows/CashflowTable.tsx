@@ -19,7 +19,7 @@ import {
   ArrowUpCircle,
   Repeat,
 } from 'lucide-react';
-import { formatNumberClean } from '../../utils/calculations';
+import { formatCurrency } from '../../utils/calculations';
 import { formatDate, formatTime } from '../../utils/datetime';
 import { useUserTimezone } from '../../hooks';
 import { TagDisplay } from '../TagDisplay';
@@ -116,7 +116,7 @@ export function CashflowTable({
                   </TableCell>
                   <TableCell className={`text-right ${colorClass}`}>
                     {!isInflow && '-'}
-                    {formatNumberClean(cashflow.amount)} {cashflow.currency}
+                    {formatCurrency(cashflow.amount, cashflow.currency)}
                   </TableCell>
                   <TableCell>
                     <div className="max-w-xs truncate text-sm text-gray-600">

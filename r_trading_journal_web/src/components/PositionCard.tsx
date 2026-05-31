@@ -6,6 +6,7 @@ import { Badge } from './ds-primitives/badge';
 import { Button } from './ds-primitives/button';
 import { TrendingUp, TrendingDown, ArrowLeftRight } from 'lucide-react';
 import {
+  formatCurrency,
   formatNumberClean,
   formatPriceCompact,
   toBaseCurrency,
@@ -84,11 +85,11 @@ export const PositionCard = memo(function PositionCard({
                       ) : (
                         <TrendingDown className="w-3 h-3" />
                       )}
-                      {formatPriceCompact(displayPnl)} {displayCurrency}
+                      {formatCurrency(displayPnl, displayCurrency)}
                     </div>
                     {showSecondary && pnlInBase !== null && (
                       <div className="text-xs text-fg-muted text-right">
-                        {formatPriceCompact(position.totalPnl)} {posCurrency}
+                        {formatCurrency(position.totalPnl, posCurrency)}
                       </div>
                     )}
                   </>

@@ -5,7 +5,7 @@ import { Card, CardContent } from '../ds-primitives/card';
 import { Badge } from '../ds-primitives/badge';
 import { Button } from '../ds-primitives/button';
 import { Pencil, Trash2, ArrowRightLeft, Repeat } from 'lucide-react';
-import { formatNumberClean } from '../../utils/calculations';
+import { formatCurrency } from '../../utils/calculations';
 import { formatDate, formatTime } from '../../utils/datetime';
 import { useUserTimezone } from '../../hooks';
 import { TagDisplay } from '../TagDisplay';
@@ -59,21 +59,25 @@ export const FXConversionCard = memo(function FXConversionCard({
         <div className="space-y-2">
           <div className="flex items-center justify-between">
             <div className="text-red-600">
-              -{formatNumberClean(fxConversion.fromAmount)}{' '}
-              {fxConversion.fromCurrency}
+              -
+              {formatCurrency(
+                fxConversion.fromAmount,
+                fxConversion.fromCurrency,
+              )}
             </div>
             <ArrowRightLeft className="w-4 h-4 text-gray-400" />
             <div className="text-green-600">
-              +{formatNumberClean(fxConversion.toAmount)}{' '}
-              {fxConversion.toCurrency}
+              +{formatCurrency(fxConversion.toAmount, fxConversion.toCurrency)}
             </div>
           </div>
 
           {fxConversion.transactionCost.gt(0) && (
             <div className="text-sm text-gray-600">
               {t('fxConversions.costLabel', {
-                amount: formatNumberClean(fxConversion.transactionCost),
-                currency: fxConversion.transactionCostCurrency,
+                amount: formatCurrency(
+                  fxConversion.transactionCost,
+                  fxConversion.transactionCostCurrency,
+                ),
               })}
             </div>
           )}

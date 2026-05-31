@@ -511,7 +511,7 @@
     "deleteRecurringFailed": "Failed to delete recurring FX conversion. Please try again.",
     "toggleFailed": "Failed to update recurring FX conversion. Please try again.",
     "savingRecurringFailed": "Failed to save recurring FX conversion. Please try again.",
-    "costLabel": "Cost: {{amount}} {{currency}}",
+    "costLabel": "Cost: {{amount}}",
     "selectStartDateError": "Please select a start date"
   },
   "settings": {

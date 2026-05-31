@@ -297,13 +297,32 @@ describe('formatCurrency', () => {
     expect(formatCurrency(undefined)).toBe('--');
   });
 
-  it('defaults to minDp=2 / maxDp=2', () => {
+  it('defaults to the ISO 4217 minor unit (USD/HKD = 2 dp)', () => {
     expect(formatCurrency('1234.5')).toBe('$1,234.50');
     expect(formatCurrency('1234.567')).toBe('$1,234.57');
+    // HKD is also a 2-dp currency.
+    expect(formatCurrency('1234.5', 'HKD')).toMatch(/^HK\$1,234\.50$/);
+  });
+
+  it('uses 0 dp for a zero-minor-unit currency (JPY)', () => {
+    // 1234.5 rounds HALF_UP to 1235; no decimal point at all, ¥ symbol.
+    expect(formatCurrency('1234.5', 'JPY')).toMatch(/^¥1,235$/);
+  });
+
+  it('honours an explicit dp override (e.g. a precise price)', () => {
+    expect(formatCurrency('0.00001234', 'USD', { maxDp: 8 })).toBe(
+      '$0.00001234',
+    );
   });
 
   it('places the minus sign before the symbol for negatives', () => {
     expect(formatCurrency('-1234.56')).toBe('-$1,234.56');
+  });
+
+  it('places a positive sign before the symbol when requested', () => {
+    expect(formatCurrency('1234.56', 'USD', { showPositiveSign: true })).toBe(
+      '+$1,234.56',
+    );
   });
 
   it('handles non-USD currencies (uses Intl for the symbol)', () => {

@@ -13,7 +13,7 @@ import { Button } from '../ds-primitives/button';
 import { Badge } from '../ds-primitives/badge';
 import { Checkbox } from '../ds-primitives/checkbox';
 import { Pencil, Trash2, ArrowRightLeft, Repeat } from 'lucide-react';
-import { formatNumberClean } from '../../utils/calculations';
+import { formatCurrency } from '../../utils/calculations';
 import { formatDate, formatTime } from '../../utils/datetime';
 import { useUserTimezone } from '../../hooks';
 import { TagDisplay } from '../TagDisplay';
@@ -102,8 +102,11 @@ export function FXConversionTable({
                   </TableCell>
                   <TableCell>
                     <div className="text-red-600">
-                      -{formatNumberClean(fxConversion.fromAmount)}{' '}
-                      {fxConversion.fromCurrency}
+                      -
+                      {formatCurrency(
+                        fxConversion.fromAmount,
+                        fxConversion.fromCurrency,
+                      )}
                     </div>
                   </TableCell>
                   <TableCell className="text-center">
@@ -111,16 +114,22 @@ export function FXConversionTable({
                   </TableCell>
                   <TableCell>
                     <div className="text-green-600">
-                      +{formatNumberClean(fxConversion.toAmount)}{' '}
-                      {fxConversion.toCurrency}
+                      +
+                      {formatCurrency(
+                        fxConversion.toAmount,
+                        fxConversion.toCurrency,
+                      )}
                     </div>
                   </TableCell>
                   <TableCell>
                     <div className="text-gray-600">
                       {fxConversion.transactionCost.gt(0) ? (
                         <>
-                          -{formatNumberClean(fxConversion.transactionCost)}{' '}
-                          {fxConversion.transactionCostCurrency}
+                          -
+                          {formatCurrency(
+                            fxConversion.transactionCost,
+                            fxConversion.transactionCostCurrency,
+                          )}
                         </>
                       ) : (
                         '-'

@@ -12,7 +12,7 @@ import {
   CardTitle,
 } from '../ds-primitives/card';
 import { Plus, Pencil, Trash2, Repeat, Clock } from 'lucide-react';
-import { formatNumberClean } from '../../utils/calculations';
+import { formatCurrency } from '../../utils/calculations';
 import { formatDate } from '../../utils/datetime';
 import { useUserTimezone } from '../../hooks';
 import { Badge } from '../ds-primitives/badge';
@@ -148,7 +148,7 @@ export function RecurringCashflowManager({
                           {rec.type}
                         </Badge>
                         <span className="text-lg">
-                          {formatNumberClean(rec.amount)} {rec.currency}
+                          {formatCurrency(rec.amount, rec.currency)}
                         </span>
                         {!rec.isActive && (
                           <Badge variant="outline" className="text-xs">

@@ -16,7 +16,7 @@ import {
   CardTitle,
 } from '../ds-primitives/card';
 import { Plus, Pencil, Trash2, Repeat, ArrowRightLeft } from 'lucide-react';
-import { formatNumberClean } from '../../utils/calculations';
+import { formatCurrency } from '../../utils/calculations';
 import { formatDate } from '../../utils/datetime';
 import { useUserTimezone } from '../../hooks';
 import { Badge } from '../ds-primitives/badge';
@@ -160,23 +160,29 @@ export function RecurringFXConversionManager({
                           <Repeat className="w-4 h-4 text-primary" />
                           <div className="flex items-center gap-2">
                             <span className="text-red-600">
-                              -{formatNumberClean(recurring.fromAmount)}{' '}
-                              {recurring.fromCurrency}
+                              -
+                              {formatCurrency(
+                                recurring.fromAmount,
+                                recurring.fromCurrency,
+                              )}
                             </span>
                             <ArrowRightLeft className="w-3 h-3 text-gray-400" />
                             <span className="text-green-600">
-                              +{formatNumberClean(recurring.toAmount)}{' '}
-                              {recurring.toCurrency}
+                              +
+                              {formatCurrency(
+                                recurring.toAmount,
+                                recurring.toCurrency,
+                              )}
                             </span>
                           </div>
                         </div>
                         {recurring.transactionCost.gt(0) && (
                           <div className="text-sm text-gray-600">
                             {t('fxConversions.costLabel', {
-                              amount: formatNumberClean(
+                              amount: formatCurrency(
                                 recurring.transactionCost,
+                                recurring.transactionCostCurrency,
                               ),
-                              currency: recurring.transactionCostCurrency,
                             })}
                           </div>
                         )}

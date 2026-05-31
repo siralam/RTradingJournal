@@ -20,6 +20,7 @@ import {
 } from '../../types';
 import { Decimal, formatDecimal } from '../../utils/decimal';
 import {
+  formatCurrency,
   formatNumberClean,
   formatPriceCompact,
 } from '../../utils/calculations';
@@ -286,12 +287,12 @@ function TxRow({
         <div className="text-right shrink-0">
           <div className="text-[13.5px] font-semibold tabular-nums">
             {totalAmountBase
-              ? `${formatPriceCompact(totalAmountBase)} ${baseCurrency}`
-              : `${formatPriceCompact(totalAmount)} ${positionCurrency}`}
+              ? formatCurrency(totalAmountBase, baseCurrency)
+              : formatCurrency(totalAmount, positionCurrency)}
           </div>
           {totalAmountBase && (
             <div className="t-caption fg-muted tabular-nums mt-0.5">
-              {formatPriceCompact(totalAmount)} {positionCurrency}
+              {formatCurrency(totalAmount, positionCurrency)}
             </div>
           )}
         </div>
@@ -651,14 +652,14 @@ export function PositionDetailDialog({
   // Helpers to format a monetary value in one or two currencies
   function fmtPrimary(posVal: Decimal): string {
     if (hasDualCurrency && impliedFxRate) {
-      return `${formatPriceCompact(posVal.mul(impliedFxRate))} ${baseCurrency}`;
+      return formatCurrency(posVal.mul(impliedFxRate), baseCurrency);
     }
-    return `${formatPriceCompact(posVal)} ${positionCurrency}`;
+    return formatCurrency(posVal, positionCurrency);
   }
 
   function fmtSecondary(posVal: Decimal): string | null {
     if (!hasDualCurrency) return null;
-    return `${formatPriceCompact(posVal)} ${positionCurrency}`;
+    return formatCurrency(posVal, positionCurrency);
   }
 
   function pnlSign(val: Decimal): string {
@@ -1051,10 +1052,10 @@ export function PositionDetailDialog({
     : 'fg-price-down';
   const totalPnlPrimary =
     hasDualCurrency && impliedFxRate
-      ? `${pnlSign(position.totalPnl)}${formatPriceCompact(position.totalPnl.mul(impliedFxRate))} ${baseCurrency}`
-      : `${pnlSign(position.totalPnl)}${formatPriceCompact(position.totalPnl)} ${positionCurrency}`;
+      ? `${pnlSign(position.totalPnl)}${formatCurrency(position.totalPnl.mul(impliedFxRate), baseCurrency)}`
+      : `${pnlSign(position.totalPnl)}${formatCurrency(position.totalPnl, positionCurrency)}`;
   const totalPnlSecondary = hasDualCurrency
-    ? `${pnlSign(position.totalPnl)}${formatPriceCompact(position.totalPnl)} ${positionCurrency}`
+    ? `${pnlSign(position.totalPnl)}${formatCurrency(position.totalPnl, positionCurrency)}`
     : null;
 
   return (

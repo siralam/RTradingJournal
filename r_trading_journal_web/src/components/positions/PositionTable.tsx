@@ -12,6 +12,7 @@ import {
 import { Checkbox } from '../ds-primitives/checkbox';
 import { Button } from '../ds-primitives/button';
 import {
+  formatCurrency,
   formatNumberClean,
   formatPriceCompact,
   toBaseCurrency,
@@ -217,12 +218,14 @@ export function PositionTable({
                               : 'text-red-600'
                           }
                         >
-                          {formatPriceCompact(displayPnl)} {displayCurrency}
+                          {formatCurrency(displayPnl, displayCurrency)}
                         </span>
                         {showSecondary && pnlInBase !== null && (
                           <div className="text-xs text-fg-muted">
-                            {formatPriceCompact(position.totalPnl)}{' '}
-                            {position.currency}
+                            {formatCurrency(
+                              position.totalPnl,
+                              position.currency,
+                            )}
                           </div>
                         )}
                       </>

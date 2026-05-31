@@ -6,7 +6,7 @@ import { Card, CardContent } from '../ds-primitives/card';
 import { Badge } from '../ds-primitives/badge';
 import { Button } from '../ds-primitives/button';
 import { Checkbox } from '../ds-primitives/checkbox';
-import { formatPriceCompact, toBaseCurrency } from '../../utils/calculations';
+import { formatCurrency, toBaseCurrency } from '../../utils/calculations';
 import { formatDate } from '../../utils/datetime';
 import { useUserTimezone } from '../../hooks';
 import { TagDisplay } from '../TagDisplay';
@@ -90,11 +90,11 @@ export const ClosedPositionCard = memo(function ClosedPositionCard({
                 ) : (
                   <TrendingDown className="w-3 h-3" />
                 )}
-                {formatPriceCompact(displayPnl)} {displayCurrency}
+                {formatCurrency(displayPnl, displayCurrency)}
               </div>
               {showSecondary && pnlInBase !== null && (
                 <div className="text-xs text-fg-muted text-right">
-                  {formatPriceCompact(position.realisedPnl)} {position.currency}
+                  {formatCurrency(position.realisedPnl, position.currency)}
                 </div>
               )}
               <div className="text-xs text-fg-muted">

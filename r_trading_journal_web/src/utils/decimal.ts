@@ -168,32 +168,64 @@ export function formatDecimal(
   return formatted;
 }
 
+// Memoized per-currency presentation, derived once from Intl.
+const currencyPresentationCache = new Map<
+  string,
+  { symbol: string; fractionDigits: number }
+>();
+
+function getCurrencyPresentation(currency: string): {
+  symbol: string;
+  fractionDigits: number;
+} {
+  let cached = currencyPresentationCache.get(currency);
+  if (!cached) {
+    // ISO 4217 minor unit (USD/EUR/GBP/CHF/AUD/CAD/HKD = 2, JPY = 0).
+    let fractionDigits = 2;
+    let symbol = currency;
+    try {
+      const nf = new Intl.NumberFormat('en-US', {
+        style: 'currency',
+        currency,
+      });
+      fractionDigits = nf.resolvedOptions().maximumFractionDigits ?? 2;
+      // Extract the symbol without letting Intl format the digits for us.
+      const part = nf.formatToParts(0).find((p) => p.type === 'currency');
+      if (part) symbol = part.value;
+    } catch {
+      // Unknown/invalid code — fall back to the bare code with 2 dp.
+    }
+    cached = { symbol, fractionDigits };
+    currencyPresentationCache.set(currency, cached);
+  }
+  return cached;
+}
+
 /**
- * Format as currency — uses Intl for symbol, formats digits via formatDecimal.
+ * Format a derived monetary value as currency — e.g. `$1,234.50`, `HK$1,234.50`,
+ * `¥1,234`. The number of decimal places defaults to the currency's ISO 4217
+ * minor unit (JPY → 0, most others → 2); pass `minDp`/`maxDp` to override (e.g.
+ * for an asset price that needs more precision). The Intl symbol sits after any
+ * leading sign so negatives/positives read as `-$1,234` / `+$1,234`.
+ *
+ * Intended for derived values (NAV, market value, P&L, cashflow/FX amounts) —
+ * not raw asset prices, which keep their significant-digit formatters.
  */
 export function formatCurrency(
   value: DecimalLike | null | undefined,
   currency: string = 'USD',
   options: FormatDecimalOptions = {},
 ): string {
-  const { minDp = 2, maxDp = 2, ...rest } = options;
+  const { symbol, fractionDigits } = getCurrencyPresentation(currency);
+  const { minDp = fractionDigits, maxDp = fractionDigits, ...rest } = options;
   const digits = formatDecimal(value, { minDp, maxDp, ...rest });
   if (digits === '--') return '--';
 
-  // Get the currency symbol via Intl without formatting the number ourselves.
-  const parts = new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency,
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  }).formatToParts(0);
-  const symbol = parts.find((p) => p.type === 'currency')?.value ?? currency;
-
-  // Handle negative sign placement.
-  if (digits.startsWith('-')) {
-    return `-${symbol}${digits.slice(1)}`;
-  }
-  return `${symbol}${digits}`;
+  // Keep any leading +/- sign in front of the symbol: -$1,234 / +$1,234.
+  const sign =
+    digits.startsWith('-') || digits.startsWith('+') ? digits[0] : '';
+  const magnitude = sign ? digits.slice(1) : digits;
+  return `${sign}${symbol}${magnitude}`;
 }
 
 /**
