@@ -704,15 +704,13 @@ export function PositionDetailDialog({
             />
           </StatCard>
           <StatCard label={t('positions.avgEntry')}>
-            <StatVal
-              value={`${formatPriceCompact(position.avgEntry)} ${positionCurrency}`}
-            />
+            <StatVal value={formatPriceCompact(position.avgEntry)} />
           </StatCard>
           <StatCard label={t('positions.currentPrice')}>
             <StatVal
               value={
                 isPositionOpen && position.currentPrice !== null
-                  ? `${formatPriceCompact(position.currentPrice)} ${positionCurrency}`
+                  ? formatPriceCompact(position.currentPrice)
                   : '--'
               }
             />
@@ -721,7 +719,7 @@ export function PositionDetailDialog({
             <StatVal
               value={
                 position.initialEntry
-                  ? `${formatPriceCompact(position.initialEntry)} ${positionCurrency}`
+                  ? formatPriceCompact(position.initialEntry)
                   : '--'
               }
             />
