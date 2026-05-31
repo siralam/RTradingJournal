@@ -27,6 +27,7 @@ import {
   CurrencySelect,
   CURRENCY_CODES,
 } from '../ds-primitives/currency-select';
+import { BenchmarkSelect } from '../ds-primitives/benchmark-select';
 import {
   Dialog,
   DialogDescription,
@@ -111,6 +112,7 @@ export function AddPositionDialog({
   const [price, setPrice] = useState<Decimal | null>(null);
   const [transactionCost, setTransactionCost] = useState<Decimal | null>(ZERO);
   const [stopLossPrice, setStopLossPrice] = useState<Decimal | null>(null);
+  const [benchmark, setBenchmark] = useState<string | null>(null);
   const [positionCurrency, setPositionCurrency] = useState(() =>
     localStorage.getItem('lastAssetType') === 'CRYPTO' ? 'USD' : currency,
   );
@@ -139,6 +141,7 @@ export function AddPositionDialog({
     setPrice(null);
     setTransactionCost(ZERO);
     setStopLossPrice(null);
+    setBenchmark(null);
     setPositionCurrency(savedType === 'CRYPTO' ? 'USD' : currency);
     setNewPositionTags([]);
     setPositionRemarks('');
@@ -323,6 +326,10 @@ export function AddPositionDialog({
 
       if (stopLossPrice && stopLossPrice.gt(0)) {
         positionData.initialStopLoss = stopLossPrice;
+      }
+
+      if (benchmark) {
+        positionData.benchmark = benchmark;
       }
 
       const newPosition =
@@ -635,6 +642,19 @@ export function AddPositionDialog({
               />
               <p className="mt-1.5 t-caption fg-muted">
                 {t('positions.stopLossHint', { percentage: rPercentage })}
+              </p>
+            </div>
+
+            <div>
+              {fieldLabel(t('positions.benchmark'))}
+              <BenchmarkSelect
+                id="benchmark"
+                value={benchmark}
+                onValueChange={setBenchmark}
+                triggerClassName="h-9 w-full"
+              />
+              <p className="mt-1.5 t-caption fg-muted">
+                {t('positions.benchmarkHint')}
               </p>
             </div>
 

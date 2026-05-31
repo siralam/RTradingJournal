@@ -48,6 +48,7 @@ import { DecimalInput } from '../ds-primitives/decimal-input';
 import { Button } from '../ds-primitives/button';
 import { Textarea } from '../ds-primitives/textarea';
 import { TagSelector } from '../TagSelector';
+import { BenchmarkSelect } from '../ds-primitives/benchmark-select';
 import { TypeBadge } from '../ds-primitives/type-badge';
 import { FilterChip } from '../ds-primitives/filter-chip';
 import { cn } from '../ds-primitives/utils';
@@ -391,6 +392,7 @@ export function PositionDetailDialog({
     useState<Decimal | null>(null);
   const [editCurrentStopLoss, setEditCurrentStopLoss] =
     useState<Decimal | null>(null);
+  const [editBenchmark, setEditBenchmark] = useState<string | null>(null);
   const [editRemarks, setEditRemarks] = useState('');
   const [isDateEditing, setIsDateEditing] = useState(false);
   const [txFilter, setTxFilter] = useState<TxFilter>('ALL');
@@ -409,6 +411,7 @@ export function PositionDetailDialog({
       setEditTags(positionRecord.tags);
       setEditInitialStopLoss(metadata?.initialStopLoss ?? null);
       setEditCurrentStopLoss(metadata?.currentStopLoss ?? null);
+      setEditBenchmark(positionRecord.benchmark ?? null);
       setEditRemarks(metadata?.remarks ?? '');
       setIsDateEditing(false);
       setTxFilter('ALL');
@@ -428,11 +431,14 @@ export function PositionDetailDialog({
     const origInitial = (metadata?.initialStopLoss ?? null)?.toString() ?? '';
     const origCurrent = (metadata?.currentStopLoss ?? null)?.toString() ?? '';
     const remarksChanged = editRemarks !== (metadata?.remarks ?? '');
+    const benchmarkChanged =
+      editBenchmark !== (positionRecord.benchmark ?? null);
     return (
       dateChanged ||
       tagsChanged ||
       (editInitialStopLoss?.toString() ?? '') !== origInitial ||
       (editCurrentStopLoss?.toString() ?? '') !== origCurrent ||
+      benchmarkChanged ||
       remarksChanged
     );
   }, [
@@ -440,6 +446,7 @@ export function PositionDetailDialog({
     editTags,
     editInitialStopLoss,
     editCurrentStopLoss,
+    editBenchmark,
     editRemarks,
     entryDateTime,
     positionRecord,
@@ -555,6 +562,7 @@ export function PositionDetailDialog({
     setEditTags(positionRecord.tags);
     setEditInitialStopLoss(metadata?.initialStopLoss ?? null);
     setEditCurrentStopLoss(metadata?.currentStopLoss ?? null);
+    setEditBenchmark(positionRecord.benchmark ?? null);
     setEditRemarks(metadata?.remarks ?? '');
     setIsDateEditing(false);
   };
@@ -568,6 +576,7 @@ export function PositionDetailDialog({
         tags: editTags,
         initialStopLoss: editInitialStopLoss ?? null,
         currentStopLoss: editCurrentStopLoss ?? null,
+        benchmark: editBenchmark,
         remarks: editRemarks,
       };
       if (editEntryDateTime) {
@@ -927,6 +936,21 @@ export function PositionDetailDialog({
         </div>
         <p className="t-caption fg-muted mt-2">
           {t('positions.stopLossEditHint', { percentage: rPercentage })}
+        </p>
+      </section>
+
+      {/* Benchmark */}
+      <section>
+        <div className={cn('ds-section-label', 'mb-2')}>
+          {t('positions.benchmark')}
+        </div>
+        <BenchmarkSelect
+          value={editBenchmark}
+          onValueChange={setEditBenchmark}
+          triggerClassName="h-9 w-full"
+        />
+        <p className="t-caption fg-muted mt-2">
+          {t('positions.benchmarkHint')}
         </p>
       </section>
 
