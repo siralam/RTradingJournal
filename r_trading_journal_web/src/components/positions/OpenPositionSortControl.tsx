@@ -32,14 +32,16 @@ export function OpenPositionSortControl({
 
   const sortByLabel: Record<OpenPositionSortBy, string> = {
     entryDate: t('positions.sortEntryDate'),
-    totalPnl: t('positions.totalPnl'),
+    lastTransactionDate: t('positions.lastTxn'),
+    unrealisedPnl: t('positions.unrealizedPnl'),
+    alpha: t('positions.vsBenchmark'),
     percentOfNav: t('positions.percentNAV'),
     positionSizeInR: t('positions.sizeR'),
   };
   // When the parent is in default-order mode (`sortBy === null`), surface
-  // entryDate as the visually-selected option in the popover — that's the
-  // primary key in the default ordering.
-  const displayedSortBy: OpenPositionSortBy = sortBy ?? 'entryDate';
+  // lastTransactionDate as the visually-selected option in the popover — that's
+  // the default sort key.
+  const displayedSortBy: OpenPositionSortBy = sortBy ?? 'lastTransactionDate';
 
   return (
     <Popover>
@@ -70,7 +72,9 @@ export function OpenPositionSortControl({
               {(
                 [
                   'entryDate',
-                  'totalPnl',
+                  'lastTransactionDate',
+                  'unrealisedPnl',
+                  'alpha',
                   'percentOfNav',
                   'positionSizeInR',
                 ] as OpenPositionSortBy[]

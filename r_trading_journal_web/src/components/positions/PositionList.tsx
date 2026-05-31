@@ -42,7 +42,12 @@ import {
   PositionTable,
   type OpenPositionSortBy,
   type OpenPositionSortDir,
+  type DeltaMode,
 } from './PositionTable';
+import {
+  positionAlphaFraction,
+  toBaseCurrency,
+} from '../../utils/calculations';
 import {
   ClosedPositionTable,
   type ClosedPositionSortBy,
@@ -92,11 +97,18 @@ export function PositionList({
   );
   const metricsQuery = usePortfolioMetrics(settingsQuery.isSuccess);
 
-  // Start at entryDate desc. Click cycle: desc → asc → none (ArrowUpDown) → desc.
+  // Start at lastTransactionDate desc — what the user most recently touched
+  // bubbles to the top (matches the server's default open ordering). Click
+  // cycle on a header: desc → asc → none (default order) → desc.
   const [openSortBy, setOpenSortBy] = useState<OpenPositionSortBy | null>(
-    'entryDate',
+    'lastTransactionDate',
   );
   const [openSortDir, setOpenSortDir] = useState<OpenPositionSortDir>('desc');
+
+  // Global %/amount toggle for the "Last" price delta column (whole list).
+  const [deltaMode, setDeltaMode] = useState<DeltaMode>('pct');
+  const toggleDeltaMode = () =>
+    setDeltaMode((m) => (m === 'pct' ? 'abs' : 'pct'));
 
   const [closedSortBy, setClosedSortBy] = useState<ClosedPositionSortBy | null>(
     'entryDate',
@@ -232,49 +244,64 @@ export function PositionList({
     }
 
     const dir = openSortDir === 'asc' ? 1 : -1;
-    const primary = (p: OpenPosition): number => {
+    // `null` → value unavailable for this key; such rows always sort LAST,
+    // regardless of direction (a missing benchmark/last-txn/size shouldn't
+    // masquerade as a 0 in the middle of the list).
+    const valueOf = (p: OpenPosition): number | null => {
       switch (openSortBy) {
         case 'entryDate':
           return new Date(p.entryDate).getTime();
-        case 'totalPnl': {
-          if (
-            fxRates &&
-            p.currency !== settings.currency &&
-            fxRates[p.currency] !== undefined
-          ) {
-            return p.totalPnl.times(fxRates[p.currency]).toNumber();
-          }
-          return p.totalPnl.toNumber();
+        case 'lastTransactionDate':
+          return p.lastTransactionDate
+            ? new Date(p.lastTransactionDate).getTime()
+            : null;
+        case 'unrealisedPnl': {
+          const base = toBaseCurrency(
+            p.unrealisedPnl,
+            p.currency,
+            settings.currency,
+            fxRates,
+          );
+          return (base ?? p.unrealisedPnl).toNumber();
+        }
+        case 'alpha': {
+          const a = positionAlphaFraction(p);
+          return a === null ? null : a.toNumber();
         }
         case 'percentOfNav':
           return p.percentOfNav.toNumber();
         case 'positionSizeInR':
-          return p.positionSizeInR === null ? 0 : p.positionSizeInR.toNumber();
+          return p.positionSizeInR === null
+            ? null
+            : p.positionSizeInR.toNumber();
       }
     };
 
     return [...list].sort((a, b) => {
-      const cmp = (primary(a) - primary(b)) * dir;
+      const av = valueOf(a);
+      const bv = valueOf(b);
+      if (av === null && bv === null) return defaultOpenCompare(a, b);
+      if (av === null) return 1;
+      if (bv === null) return -1;
+      const cmp = (av - bv) * dir;
       if (cmp !== 0) return cmp;
       return defaultOpenCompare(a, b);
     });
   };
 
-  // Click cycle on a column header: none → desc → asc → none.
-  // Clicking a different column starts a fresh cycle at desc.
+  // The open table is ALWAYS sorted by exactly one key (no "none" state — the
+  // redesign keeps a column active at all times, defaulting to
+  // lastTransactionDate desc). Clicking the active column flips direction;
+  // clicking a different column starts that column at desc. Keeping a single
+  // active key avoids a three-way drift between the table, the mobile sort
+  // popover, and which date the first column renders.
   const handleOpenSortByChange = (next: OpenPositionSortBy) => {
     if (next !== openSortBy) {
       setOpenSortBy(next);
       setOpenSortDir('desc');
       return;
     }
-    if (openSortDir === 'desc') {
-      setOpenSortDir('asc');
-      return;
-    }
-    // openSortDir === 'asc' on the active column → reset to default.
-    setOpenSortBy(null);
-    setOpenSortDir('desc');
+    setOpenSortDir((d) => (d === 'desc' ? 'asc' : 'desc'));
   };
 
   const handleOpenSearch = () => {
@@ -512,6 +539,8 @@ export function PositionList({
                     sortBy={openSortBy}
                     sortDir={openSortDir}
                     onSortChange={handleOpenSortByChange}
+                    deltaMode={deltaMode}
+                    onToggleDeltaMode={toggleDeltaMode}
                   />
 
                   <div className="md:hidden space-y-3">
