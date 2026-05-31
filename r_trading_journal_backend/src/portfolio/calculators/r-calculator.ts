@@ -12,10 +12,16 @@ export function computeRValue(nav: Decimal, rPercentage: Decimal): Decimal {
  * Formula: (currentPrice − stopLoss) × quantity × fxRate / rValue.
  * The sign is preserved: a negative result indicates the position has moved past the stop.
  *
+ * Works for both directions via the signed-quantity model. For a SHORT
+ * (quantity < 0) the stop sits *above* entry, so (currentPrice − stopLoss) is
+ * negative and the negative quantity flips it back positive — the R distance
+ * to the stop comes out positive, going negative once price breaches the stop,
+ * exactly mirroring the long case.
+ *
  * Returns null when a required input is missing / non-positive:
  *   - stopLoss is null
  *   - currentPrice is null or ≤ 0
- *   - quantity ≤ 0 (closed or empty position)
+ *   - quantity = 0 (flat / closed position)
  *   - rValue ≤ 0 (NAV or rPercentage is zero)
  */
 export function computeRiskInR(
@@ -27,7 +33,7 @@ export function computeRiskInR(
 ): Decimal | null {
   if (!stopLoss) return null;
   if (!currentPrice || !currentPrice.gt(0)) return null;
-  if (!quantity.gt(0)) return null;
+  if (quantity.isZero()) return null;
   if (!rValue.gt(0)) return null;
   return currentPrice.minus(stopLoss).times(quantity).times(fxRate).div(rValue);
 }
@@ -40,10 +46,15 @@ export function computeRiskInR(
  * the position) rather than a running weighted average, so that taking partial
  * profit or scaling in does not retroactively shift the position-size measure.
  *
+ * Works for both directions via the signed-quantity model. For a SHORT
+ * (quantity < 0) the stop sits *above* entry, so (initialEntry − initialStopLoss)
+ * is negative and the negative quantity flips it back positive — the intended
+ * risk comes out as a positive number of R, same as a long.
+ *
  * Returns null when a required input is missing / non-positive:
  *   - initialStopLoss is null
  *   - initialEntry is null or ≤ 0
- *   - quantity ≤ 0
+ *   - quantity = 0 (flat / closed position)
  *   - rValue ≤ 0
  */
 export function computePositionSizeInR(
@@ -55,7 +66,7 @@ export function computePositionSizeInR(
 ): Decimal | null {
   if (!initialStopLoss) return null;
   if (!initialEntry || !initialEntry.gt(0)) return null;
-  if (!quantity.gt(0)) return null;
+  if (quantity.isZero()) return null;
   if (!rValue.gt(0)) return null;
   return initialEntry
     .minus(initialStopLoss)

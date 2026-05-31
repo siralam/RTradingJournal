@@ -53,8 +53,23 @@ describe('computeRiskInR', () => {
     expect(computeRiskInR(ZERO, D(90), D(10), fx, rValue)).toBeNull();
   });
 
-  it('returns null when quantity ≤ 0', () => {
+  it('returns null when quantity = 0 (flat)', () => {
     expect(computeRiskInR(D(100), D(90), ZERO, fx, rValue)).toBeNull();
+  });
+
+  it('short risk: signed quantity keeps R positive (stop above entry)', () => {
+    // Short 10 @ ~100, now 80, stop 110: (80 - 110) * -10 * 1 / 1000 = 0.3
+    // 30 of risk-distance per share still on the table → +0.3R.
+    expect(computeRiskInR(D(80), D(110), D(-10), fx, rValue)!.toFixed()).toBe(
+      '0.3',
+    );
+  });
+
+  it('short risk goes negative once price breaches the stop', () => {
+    // Now 120, stop 110: (120 - 110) * -10 * 1 / 1000 = -0.1 (past stop).
+    expect(computeRiskInR(D(120), D(110), D(-10), fx, rValue)!.toFixed()).toBe(
+      '-0.1',
+    );
   });
 
   it('returns null when rValue ≤ 0', () => {
@@ -81,7 +96,15 @@ describe('computePositionSizeInR', () => {
     expect(computePositionSizeInR(ZERO, D(90), D(10), fx, rValue)).toBeNull();
   });
 
-  it('returns null when quantity ≤ 0 or rValue ≤ 0', () => {
+  it('short size: signed quantity keeps R positive (stop above entry)', () => {
+    // Short 10 @ 100, initial stop 110: (100 - 110) * -10 * 1 / 1000 = 0.1
+    // Intended risk = 1R below NAV×rPct, same magnitude as the long case.
+    expect(
+      computePositionSizeInR(D(100), D(110), D(-10), fx, rValue)!.toFixed(),
+    ).toBe('0.1');
+  });
+
+  it('returns null when quantity = 0 (flat) or rValue ≤ 0', () => {
     expect(computePositionSizeInR(D(100), D(90), ZERO, fx, rValue)).toBeNull();
     expect(computePositionSizeInR(D(100), D(90), D(10), fx, ZERO)).toBeNull();
   });
