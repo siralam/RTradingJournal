@@ -735,6 +735,12 @@ export class MarketDataService {
       matches: [],
     };
 
+    // Finnhub can return the same canonical symbol more than once (e.g. "META"
+    // appears as both "META PLATFORMS INC-CLASS A" and "Meta Platforms Inc").
+    // Since the exchange is derived purely from the symbol's suffix, equal
+    // canonical symbols are the same selectable listing — keep the first only,
+    // so the picker doesn't show co-selecting duplicate rows.
+    const seenSymbols = new Set<string>();
     for (const m of commonStocks) {
       const suffix = this.parseSuffix(m.symbol);
       const exchange = exchangeBySuffix.get(suffix);
@@ -742,6 +748,10 @@ export class MarketDataService {
         // No matching exchange in our table — drop silently.
         continue;
       }
+      if (seenSymbols.has(m.symbol)) {
+        continue;
+      }
+      seenSymbols.add(m.symbol);
       result.matches.push({
         canonicalSymbol: m.symbol,
         displaySymbol: m.displaySymbol,

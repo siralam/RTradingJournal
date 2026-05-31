@@ -602,6 +602,32 @@ describe('MarketDataService', () => {
       expect(result.matches[0].canonicalSymbol).toBe('AAPL');
     });
 
+    it('deduplicates repeated canonical symbols, keeping the first occurrence', async () => {
+      mockRedis.get.mockResolvedValueOnce(null);
+      mockRateLimiter.tryConsume.mockReturnValueOnce(true);
+      mockFinnhub.searchSymbols.mockResolvedValueOnce([
+        {
+          symbol: 'META',
+          displaySymbol: 'META',
+          description: 'META PLATFORMS INC-CLASS A',
+          type: 'Common Stock',
+        },
+        {
+          symbol: 'META',
+          displaySymbol: 'META',
+          description: 'Meta Platforms Inc',
+          type: 'Common Stock',
+        },
+      ]);
+      mockPrisma.exchange.findMany.mockResolvedValueOnce([US_EXCHANGE]);
+
+      const result = await service.searchStockSymbols('META');
+
+      expect(result.matches).toHaveLength(1);
+      expect(result.matches[0].canonicalSymbol).toBe('META');
+      expect(result.matches[0].description).toBe('META PLATFORMS INC-CLASS A');
+    });
+
     it('accepts ETP, ADR, Canadian DR, REIT, Preferred Stock, Equity, GDR as stock-like', async () => {
       mockRedis.get.mockResolvedValueOnce(null);
       mockRateLimiter.tryConsume.mockReturnValueOnce(true);
