@@ -364,6 +364,10 @@ export function PositionDetailDialog({
       initialEntry: null,
       avgEntry: ZERO,
       currentPrice: null,
+      // Live / window fields are meaningless for a closed position → null gaps,
+      // never fabricated 0 (convention 14).
+      change: null,
+      changePercent: null,
       marketValue: ZERO,
       marketValueInBase: ZERO,
       totalPnl: c.realisedPnl,
@@ -373,6 +377,8 @@ export function PositionDetailDialog({
       riskInR: null,
       positionSizeInR: null,
       isOpen: false,
+      benchmarkPriceAtEntry: null,
+      benchmarkPriceAtWindowEnd: null,
     };
   }, [positionProp]);
 

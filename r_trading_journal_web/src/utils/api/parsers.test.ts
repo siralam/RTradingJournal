@@ -56,6 +56,7 @@ const baseWirePosition: WirePositionRecord = {
   cryptoAssetId: null,
   exchangeId: null,
   canonicalSymbol: null,
+  benchmark: null,
   createdAt: '2026-04-01T00:00:00.000Z',
 };
 
@@ -206,6 +207,8 @@ const baseWireOpen: WireOpenPosition = {
   initialEntry: '150',
   avgEntry: '150',
   currentPrice: '189.45',
+  change: '1.75',
+  changePercent: '0.0095',
   marketValue: '1894.5',
   marketValueInBase: '1894.5',
   totalPnl: '394.5',
@@ -215,6 +218,9 @@ const baseWireOpen: WireOpenPosition = {
   riskInR: '0.85',
   positionSizeInR: '1.25',
   isOpen: true,
+  lastTransactionDate: '2026-08-01T00:00:00.000Z',
+  benchmarkPriceAtEntry: '450.12',
+  benchmarkPriceAtWindowEnd: '478.2',
 };
 
 describe('parseOpenPosition', () => {
@@ -233,6 +239,10 @@ describe('parseOpenPosition', () => {
     expect(open.positionSizeInR?.toFixed()).toBe('1.25');
     expect(open.initialEntry?.toFixed()).toBe('150');
     expect(open.initialStopLoss?.toFixed()).toBe('140');
+    expect(open.change?.toFixed()).toBe('1.75');
+    expect(open.changePercent?.toFixed()).toBe('0.0095');
+    expect(open.benchmarkPriceAtEntry?.toFixed()).toBe('450.12');
+    expect(open.benchmarkPriceAtWindowEnd?.toFixed()).toBe('478.2');
   });
 
   it('preserves null on nullable decimals (currentPrice, riskInR, sizeR, initialEntry)', () => {
@@ -249,6 +259,51 @@ describe('parseOpenPosition', () => {
     expect(open.positionSizeInR).toBeNull();
     expect(open.initialEntry).toBeNull();
     expect(open.currentStopLoss).toBeNull();
+  });
+
+  it('preserves null on change / changePercent / benchmark prices (gap-never-0)', () => {
+    const open = parseOpenPosition({
+      ...baseWireOpen,
+      change: null,
+      changePercent: null,
+      benchmarkPriceAtEntry: null,
+      benchmarkPriceAtWindowEnd: null,
+      benchmark: null,
+      lastTransactionDate: null,
+    });
+    expect(open.change).toBeNull();
+    expect(open.changePercent).toBeNull();
+    expect(open.benchmarkPriceAtEntry).toBeNull();
+    expect(open.benchmarkPriceAtWindowEnd).toBeNull();
+    expect(open.benchmark).toBeNull();
+    expect(open.lastTransactionDate).toBeNull();
+  });
+
+  // CRYPTO backend shape: no absolute `change` from the provider, but the
+  // trailing-24h `changePercent` fraction is still present. The two must NOT be
+  // conflated (e.g. fabricating change=0 for crypto).
+  it('preserves the CRYPTO shape (change null, changePercent present)', () => {
+    const open = parseOpenPosition({
+      ...baseWireOpen,
+      assetType: 'CRYPTO',
+      change: null,
+      changePercent: '-0.0123',
+    });
+    expect(open.change).toBeNull();
+    expect(open.changePercent?.toFixed()).toBe('-0.0123');
+  });
+
+  // Convention 14: a genuine "0" (flat price change) is a meaningful value and
+  // must round-trip to a 0 Decimal, NOT collapse to null.
+  it('keeps a genuine "0" change distinct from unavailable null', () => {
+    const open = parseOpenPosition({
+      ...baseWireOpen,
+      change: '0',
+      changePercent: '0',
+    });
+    expect(open.change).not.toBeNull();
+    expect(open.change?.toFixed()).toBe('0');
+    expect(open.changePercent?.toFixed()).toBe('0');
   });
 
   it('passes scalar fields through verbatim (id, portfolioId, ticker, isOpen, tags)', () => {

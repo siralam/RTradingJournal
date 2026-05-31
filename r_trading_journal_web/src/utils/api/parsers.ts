@@ -93,6 +93,10 @@ export const parseOpenPosition = (w: WireOpenPosition): OpenPosition => ({
   initialEntry: parseDecimal(w.initialEntry),
   avgEntry: parseDecimalOrZero(w.avgEntry),
   currentPrice: parseDecimal(w.currentPrice),
+  // null-not-0 daily change fields — parseDecimal preserves null so a genuine
+  // gap (provider miss, crypto absolute) never collapses to a fabricated 0.
+  change: parseDecimal(w.change),
+  changePercent: parseDecimal(w.changePercent),
   marketValue: parseDecimalOrZero(w.marketValue),
   marketValueInBase: parseDecimalOrZero(w.marketValueInBase),
   totalPnl: parseDecimalOrZero(w.totalPnl),
@@ -101,6 +105,8 @@ export const parseOpenPosition = (w: WireOpenPosition): OpenPosition => ({
   percentOfNav: parseDecimalOrZero(w.percentOfNav),
   riskInR: parseDecimal(w.riskInR),
   positionSizeInR: parseDecimal(w.positionSizeInR),
+  benchmarkPriceAtEntry: parseDecimal(w.benchmarkPriceAtEntry),
+  benchmarkPriceAtWindowEnd: parseDecimal(w.benchmarkPriceAtWindowEnd),
 });
 
 export const parseClosedPosition = (w: WireClosedPosition): ClosedPosition => ({

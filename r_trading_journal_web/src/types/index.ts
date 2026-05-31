@@ -140,6 +140,11 @@ export interface PositionRecord {
   cryptoAssetId: string | null;
   exchangeId: string | null;
   canonicalSymbol: string | null;
+  /**
+   * Optional comparison-benchmark ticker (one of `SUPPORTED_BENCHMARKS`).
+   * Null when not set. Settable from the create / edit position dialogs.
+   */
+  benchmark: string | null;
   createdAt: string;
 }
 
@@ -181,6 +186,17 @@ export interface OpenPosition extends PositionRecord {
   initialEntry: Decimal | null;
   avgEntry: Decimal;
   currentPrice: Decimal | null;
+  /**
+   * Absolute live price change in the position currency. STOCK = vs previous
+   * close; CRYPTO = always null (provider gives no absolute change). Null when
+   * unavailable — never fabricated as 0.
+   */
+  change: Decimal | null;
+  /**
+   * Live change as a decimal FRACTION (0.0095 = 0.95%), not a display percent.
+   * STOCK = vs previous close, CRYPTO = trailing-24h. Null when unavailable.
+   */
+  changePercent: Decimal | null;
   marketValue: Decimal;
   marketValueInBase: Decimal;
   totalPnl: Decimal;
@@ -190,6 +206,23 @@ export interface OpenPosition extends PositionRecord {
   riskInR: Decimal | null;
   positionSizeInR: Decimal | null;
   isOpen: boolean;
+  /**
+   * Most recent transaction date (ISO 8601). Null when the position has no
+   * live transactions yet.
+   */
+  lastTransactionDate: string | null;
+  /**
+   * Benchmark close on the position's entry date, in the benchmark's native
+   * currency. Nearest-prior close. Null when no benchmark is set or the
+   * benchmark series does not reach back to the entry date.
+   */
+  benchmarkPriceAtEntry: Decimal | null;
+  /**
+   * Benchmark close at the window end ("now" for open positions — latest daily
+   * close, lags live by up to one trading day). Paired with
+   * `benchmarkPriceAtEntry` to derive a currency-agnostic benchmark % return.
+   */
+  benchmarkPriceAtWindowEnd: Decimal | null;
 }
 
 /**
