@@ -90,7 +90,7 @@ export function OpenPositionsSnapshot({
 
       <Stat label={t('positions.snapshotOpenPositions')}>
         <span className="flex items-baseline gap-2">
-          <span className="text-[19px] font-bold tracking-[-0.012em] tabular-nums">
+          <span className="text-[19px] font-semibold tracking-[-0.012em] tabular-nums">
             {openCount}
           </span>
           <span className="text-[11.5px] font-medium tabular-nums">
@@ -129,7 +129,7 @@ function Value({
   return (
     <span
       className={cn(
-        'whitespace-nowrap text-[19px] font-bold tracking-[-0.012em] tabular-nums',
+        'whitespace-nowrap text-[19px] font-semibold tracking-[-0.012em] tabular-nums',
         tone === 'up' && 'fg-price-up',
         tone === 'down' && 'fg-price-down',
       )}

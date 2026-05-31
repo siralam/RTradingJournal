@@ -1280,7 +1280,13 @@ body {
     top: 50%;
     left: 50%;
     z-index: var(--z-modal);
-    transform: translate(-50%, -50%);
+    /* Centre via the `translate` property (not `transform`) so the open-zoom
+     * animation — which animates `transform: scale()` — composes with the
+     * centring instead of overriding it (otherwise the dialog appears to grow
+     * out of a corner). The `position: fixed` above is what anchors the
+     * absolutely-positioned `.ds-dialog-close` child; this `translate` does not
+     * affect that. */
+    translate: -50% -50%;
     width: 100%;
     max-width: calc(100% - 32px);
     max-height: calc(100vh - 32px);

@@ -49,6 +49,7 @@ import { Button } from '../ds-primitives/button';
 import { Textarea } from '../ds-primitives/textarea';
 import { TagSelector } from '../TagSelector';
 import { BenchmarkSelect } from '../ds-primitives/benchmark-select';
+import { positionEditSignature } from './positionEditSignature';
 import { TypeBadge } from '../ds-primitives/type-badge';
 import { FilterChip } from '../ds-primitives/filter-chip';
 import { cn } from '../ds-primitives/utils';
@@ -394,6 +395,12 @@ export function PositionDetailDialog({
     useState<Decimal | null>(null);
   const [editBenchmark, setEditBenchmark] = useState<string | null>(null);
   const [editRemarks, setEditRemarks] = useState('');
+  // Signature of the edit fields at the moment of the last successful save (or
+  // the value we optimistically committed). While the live edits still match
+  // it, the form is treated as clean — this bridges the window between the save
+  // resolving and the position query refetching, so the action buttons don't
+  // flicker back to an "unsaved" state. Reset to null on open / discard.
+  const [savedSignature, setSavedSignature] = useState<string | null>(null);
   const [isDateEditing, setIsDateEditing] = useState(false);
   const [txFilter, setTxFilter] = useState<TxFilter>('ALL');
   const [mobileTab, setMobileTab] = useState<'details' | 'transactions'>(
@@ -413,6 +420,7 @@ export function PositionDetailDialog({
       setEditCurrentStopLoss(metadata?.currentStopLoss ?? null);
       setEditBenchmark(positionRecord.benchmark ?? null);
       setEditRemarks(metadata?.remarks ?? '');
+      setSavedSignature(null);
       setIsDateEditing(false);
       setTxFilter('ALL');
       setMobileTab('details');
@@ -421,37 +429,50 @@ export function PositionDetailDialog({
     }
   }, [positionRecord?.id, isOpen]);
 
+  // Signatures of the live edit values and the saved record baseline — a single
+  // source of truth for what makes the form dirty (see positionEditSignature).
+  const editSignature = useMemo(
+    () =>
+      positionEditSignature({
+        entryDateTime: editEntryDateTime,
+        tags: editTags,
+        initialStopLoss: editInitialStopLoss,
+        currentStopLoss: editCurrentStopLoss,
+        benchmark: editBenchmark,
+        remarks: editRemarks,
+      }),
+    [
+      editEntryDateTime,
+      editTags,
+      editInitialStopLoss,
+      editCurrentStopLoss,
+      editBenchmark,
+      editRemarks,
+    ],
+  );
+
+  const recordSignature = useMemo(
+    () =>
+      positionRecord
+        ? positionEditSignature({
+            entryDateTime,
+            tags: positionRecord.tags,
+            initialStopLoss: metadata?.initialStopLoss ?? null,
+            currentStopLoss: metadata?.currentStopLoss ?? null,
+            benchmark: positionRecord.benchmark ?? null,
+            remarks: metadata?.remarks ?? '',
+          })
+        : null,
+    [entryDateTime, positionRecord, metadata],
+  );
+
   const isDirty = useMemo(() => {
-    if (!positionRecord) return false;
-    const dateChanged =
-      editEntryDateTime?.getTime() !== entryDateTime?.getTime();
-    const tagsChanged =
-      [...positionRecord.tags].sort().join(',') !==
-      [...editTags].sort().join(',');
-    const origInitial = (metadata?.initialStopLoss ?? null)?.toString() ?? '';
-    const origCurrent = (metadata?.currentStopLoss ?? null)?.toString() ?? '';
-    const remarksChanged = editRemarks !== (metadata?.remarks ?? '');
-    const benchmarkChanged =
-      editBenchmark !== (positionRecord.benchmark ?? null);
-    return (
-      dateChanged ||
-      tagsChanged ||
-      (editInitialStopLoss?.toString() ?? '') !== origInitial ||
-      (editCurrentStopLoss?.toString() ?? '') !== origCurrent ||
-      benchmarkChanged ||
-      remarksChanged
-    );
-  }, [
-    editEntryDateTime,
-    editTags,
-    editInitialStopLoss,
-    editCurrentStopLoss,
-    editBenchmark,
-    editRemarks,
-    entryDateTime,
-    positionRecord,
-    metadata,
-  ]);
+    if (recordSignature === null) return false;
+    // Just saved (and the edits are unchanged since) → clean, even if the
+    // position query hasn't refetched the new record yet.
+    if (editSignature === savedSignature) return false;
+    return editSignature !== recordSignature;
+  }, [editSignature, recordSignature, savedSignature]);
 
   const transactions: Transaction[] = txQuery.data ?? [];
 
@@ -569,6 +590,11 @@ export function PositionDetailDialog({
 
   const handleSave = async () => {
     if (!positionRecord) return;
+    // Mark the form clean immediately (the edits won't change while the button
+    // is disabled). The button shows a spinner via `isPending`; once the save
+    // resolves the form stays clean instead of flashing "unsaved" while the
+    // position query refetches. Restored on failure so the user can retry.
+    setSavedSignature(editSignature);
     try {
       const updateData: Parameters<
         typeof updatePositionMutation.mutateAsync
@@ -587,6 +613,7 @@ export function PositionDetailDialog({
         data: updateData,
       });
     } catch {
+      setSavedSignature(null);
       dialog.error(t('positions.updateFailed'));
     }
   };
@@ -1272,9 +1299,14 @@ export function PositionDetailDialog({
                 onClick={() => void handleSave()}
                 disabled={!isDirty || isSubmitting}
               >
-                {updatePositionMutation.isPending
-                  ? t('common.saving')
-                  : t('common.saveChanges')}
+                {updatePositionMutation.isPending ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="size-3 animate-spin rounded-full border-2 border-current/30 border-t-current" />
+                    {t('common.saving')}
+                  </span>
+                ) : (
+                  t('common.saveChanges')
+                )}
               </Button>
               {/* Divider + close */}
               <span className="w-px h-5 bg-border mx-0.5 hidden sm:block" />

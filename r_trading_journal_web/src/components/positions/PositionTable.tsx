@@ -239,10 +239,12 @@ export function PositionTable({
                 {formatPriceCompact(position.avgEntry)}
               </td>
               <td className="text-right">
-                <span className="block font-medium tabular-nums">
-                  {formatPriceCompact(position.currentPrice)}
-                </span>
-                {renderDelta(position, currency)}
+                <div className="flex flex-col items-end leading-tight">
+                  <span className="font-medium tabular-nums">
+                    {formatPriceCompact(position.currentPrice)}
+                  </span>
+                  {renderDelta(position, currency)}
+                </div>
               </td>
               <td className="text-right">
                 {renderPnl(position.totalPnl, currency)}
@@ -291,9 +293,7 @@ export function PositionTable({
   function renderDelta(position: Position, currency: string) {
     const cp = position.changePercent;
     if (cp === null) {
-      return (
-        <span className="block text-[11px] text-fg-muted tabular-nums">--</span>
-      );
+      return <span className="text-[11px] text-fg-muted tabular-nums">--</span>;
     }
     let text: string;
     let hasValue: boolean;
@@ -325,7 +325,10 @@ export function PositionTable({
         }}
         title={t('positions.toggleDelta')}
         className={cn(
-          'mt-0.5 block w-full select-none rounded px-1 text-right text-[11px] font-medium tabular-nums hover:bg-surface-sunken',
+          // Shrink-to-fit inside the `items-end` cell; `-mr-1` pulls the `px-1`
+          // hover padding into the cell gutter so the delta text aligns
+          // flush-right with the price above it.
+          'mt-0.5 -mr-1 select-none rounded px-1 text-[11px] font-medium tabular-nums hover:bg-surface-sunken',
           tone,
         )}
       >
