@@ -51,7 +51,13 @@ export function computeRiskInR(
  * is negative and the negative quantity flips it back positive — the intended
  * risk comes out as a positive number of R, same as a long.
  *
- * Returns null when a required input is missing / non-positive:
+ * A stop on the WRONG side of entry (long: stop above entry; short: stop below)
+ * yields a negative result. That value is surfaced as-is (not suppressed): the
+ * sign tells the caller the stop defines no downside risk, and the open-positions
+ * table / detail dialog render it verbatim so the user can spot the misconfigured
+ * stop. The only null cases are the missing/degenerate inputs below.
+ *
+ * Returns null when a required input is missing / degenerate:
  *   - initialStopLoss is null
  *   - initialEntry is null or ≤ 0
  *   - quantity = 0 (flat / closed position)

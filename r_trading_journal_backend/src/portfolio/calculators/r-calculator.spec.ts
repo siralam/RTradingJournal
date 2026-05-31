@@ -104,6 +104,17 @@ describe('computePositionSizeInR', () => {
     ).toBe('0.1');
   });
 
+  it('wrong-side stop yields a signed negative (surfaced, not suppressed)', () => {
+    // Long with stop ABOVE entry: (100 - 110) * 10 * 1 / 1000 = -0.1
+    expect(
+      computePositionSizeInR(D(100), D(110), D(10), fx, rValue)!.toFixed(),
+    ).toBe('-0.1');
+    // Short with stop BELOW entry: (100 - 90) * -10 * 1 / 1000 = -0.1
+    expect(
+      computePositionSizeInR(D(100), D(90), D(-10), fx, rValue)!.toFixed(),
+    ).toBe('-0.1');
+  });
+
   it('returns null when quantity = 0 (flat) or rValue ≤ 0', () => {
     expect(computePositionSizeInR(D(100), D(90), ZERO, fx, rValue)).toBeNull();
     expect(computePositionSizeInR(D(100), D(90), D(10), fx, ZERO)).toBeNull();
