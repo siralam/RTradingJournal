@@ -517,16 +517,23 @@ export function PositionDetailDialog({
     return groups;
   }, [filteredTransactions, tz]);
 
-  // Back-calculate the effective R unit from the server-computed positionSizeInR
-  // and the original stop loss, so we can show live-updating R values while editing.
-  // Falls back to NAV * rPercentage% for positions where no stop loss has ever
-  // been set (positionSizeInR is null), so setting a stop loss for the first time
+  // Back-calculate the effective R unit (money per 1R, in the position's
+  // currency) from the server-computed positionSizeInR and the original stop
+  // loss, so we can show live-updating R values while editing. Falls back to
+  // NAV * rPercentage% for positions where no stop loss has ever been set
+  // (positionSizeInR is null), so setting a stop loss for the first time
   // immediately shows meaningful R values.
   //
-  // Works for shorts via the signed-quantity model: a short has quantity < 0 and
-  // its stop above entry, so (avgEntry − stop) × quantity is (neg × neg) =
-  // positive risk — same magnitude as a long. The `riskAmount.lte(0)` guards
-  // below then reject a stop placed on the wrong side for either direction.
+  // A money-per-1R is intrinsically positive, hence the `unit.gt(0)` result
+  // guard (a non-positive unit is meaningless and yields null → previews blank).
+  // NOTE this back-calc is APPROXIMATE after scaling: positionSizeInR is computed
+  // server-side from initialEntry (first-trade price) while we divide by
+  // (avgEntry − stop), so derivedRUnit = (avgEntry − stop)/(initialEntry − stop)
+  // × rValue/fx — it equals the true rValue/fx only while avgEntry == initialEntry.
+  // Once the position is scaled the magnitude drifts; and if avgEntry crosses to
+  // the far side of the initial stop the unit goes non-positive and the previews
+  // blank. Reconciling this onto a single shared R helper is tracked in TODO.md
+  // ("Consolidate R-unit computation").
   const derivedRUnit = useMemo((): Decimal | null => {
     if (position?.positionSizeInR && metadata?.initialStopLoss) {
       const qty = position.quantity;
@@ -534,8 +541,8 @@ export function PositionDetailDialog({
       const riskAmount = position.avgEntry
         .minus(metadata.initialStopLoss)
         .times(qty);
-      if (riskAmount.lte(0)) return null;
-      return riskAmount.div(position.positionSizeInR);
+      const unit = riskAmount.div(position.positionSizeInR);
+      return unit.gt(0) ? unit : null;
     }
     if (nav && nav.gt(0) && rPercentage.gt(0)) {
       return nav.times(rPercentage).div(100);
@@ -543,12 +550,17 @@ export function PositionDetailDialog({
     return null;
   }, [position, metadata, nav, rPercentage]);
 
+  // Live R previews are shown signed, matching the SIGN convention of the
+  // server positionSizeInR in the open-positions table: a negative
+  // livePositionSizeInR means the stop is on the wrong side of entry (no defined
+  // downside risk at that stop), and a negative liveCurrentRiskInR means the
+  // price has already moved past the stop. (Magnitude can drift from the table
+  // value after scaling — see the derivedRUnit approximation note above.)
   const livePositionSizeInR = useMemo((): Decimal | null => {
     if (!derivedRUnit || !editInitialStopLoss || !position) return null;
     const qty = position.quantity;
     if (qty.isZero()) return null;
     const riskAmount = position.avgEntry.minus(editInitialStopLoss).times(qty);
-    if (riskAmount.lte(0)) return null;
     return riskAmount.div(derivedRUnit);
   }, [derivedRUnit, editInitialStopLoss, position]);
 
@@ -560,7 +572,6 @@ export function PositionDetailDialog({
     const riskAmount = position.currentPrice
       .minus(editCurrentStopLoss)
       .times(qty);
-    if (riskAmount.lte(0)) return null;
     return riskAmount.div(derivedRUnit);
   }, [derivedRUnit, editCurrentStopLoss, position]);
 
