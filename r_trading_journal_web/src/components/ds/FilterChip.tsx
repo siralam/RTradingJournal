@@ -4,7 +4,9 @@ import { resolveTagColors } from './tag-hue';
 
 export interface FilterChipProps extends Omit<
   ButtonHTMLAttributes<HTMLButtonElement>,
-  'children'
+  // `color` is omitted: the native HTML attribute is `string | undefined`,
+  // which clashes with our `string | null` (a tag can have no stored colour).
+  'children' | 'color'
 > {
   label: string;
   active?: boolean;

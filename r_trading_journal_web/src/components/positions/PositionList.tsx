@@ -59,6 +59,8 @@ import { OpenPositionSortControl } from './OpenPositionSortControl';
 import { PositionDetailDialog } from './PositionDetailDialog';
 import { AddPositionDialog } from './AddPositionDialog';
 import { PositionBulkActions } from './PositionBulkActions';
+import { OpenPositionsSnapshot } from './OpenPositionsSnapshot';
+import { OpenPositionsTagFilter } from './OpenPositionsTagFilter';
 import {
   TransactionFormDialog,
   type PositionForTxnForm,
@@ -98,8 +100,9 @@ export function PositionList({
   const metricsQuery = usePortfolioMetrics(settingsQuery.isSuccess);
 
   // Start at lastTransactionDate desc — what the user most recently touched
-  // bubbles to the top (matches the server's default open ordering). Click
-  // cycle on a header: desc → asc → none (default order) → desc.
+  // bubbles to the top (matches the server's default open ordering). The open
+  // table is always sorted by exactly one key; a header click toggles its
+  // direction (see handleOpenSortByChange).
   const [openSortBy, setOpenSortBy] = useState<OpenPositionSortBy | null>(
     'lastTransactionDate',
   );
@@ -117,8 +120,13 @@ export function PositionList({
     useState<ClosedPositionSortDir>('desc');
   const [closedPage, setClosedPage] = useState(1);
 
+  // Open search is live (filters client-side as you type — the full open list
+  // is already loaded). `openSearchQuery` is the trimmed value used for
+  // matching; the input binds to `openSearchInput`.
   const [openSearchInput, setOpenSearchInput] = useState('');
-  const [openSearchQuery, setOpenSearchQuery] = useState('');
+  const openSearchQuery = openSearchInput.trim().toLowerCase();
+  // Multi-select tag filter (AND semantics) for the open table only.
+  const [activeTagIds, setActiveTagIds] = useState<string[]>([]);
 
   const [closedSearchInput, setClosedSearchInput] = useState('');
   const [closedSearchQuery, setClosedSearchQuery] = useState('');
@@ -217,15 +225,41 @@ export function PositionList({
 
   const getPositionRecordById = (id: string) => positionRecordsById[id];
 
+  // Tag id → name, for searching by tag and labelling the filter chips.
+  const tagNameById = useMemo(() => {
+    const out: Record<string, string> = {};
+    for (const tag of tags) out[tag.id] = tag.name;
+    return out;
+  }, [tags]);
+
+  // Tags actually present on the open positions — the only ones worth offering
+  // as filter chips (in the tags' configured order).
+  const openTagOptions = useMemo(() => {
+    const present = new Set<string>();
+    for (const p of openPositionsRaw) for (const id of p.tags) present.add(id);
+    return tags.filter((tag) => present.has(tag.id));
+  }, [openPositionsRaw, tags]);
+
+  const matchesSearch = (p: OpenPosition, query: string): boolean => {
+    if (p.ticker.toLowerCase().includes(query)) return true;
+    if (p.assetType.toLowerCase().includes(query)) return true;
+    if ((p.remarks ?? '').toLowerCase().includes(query)) return true;
+    // Match the tag's display name, not its opaque id.
+    return p.tags.some((id) =>
+      (tagNameById[id] ?? '').toLowerCase().includes(query),
+    );
+  };
+
   const filterOpen = (list: OpenPosition[]) => {
-    if (!openSearchQuery) return list;
-    const query = openSearchQuery.toLowerCase();
     return list.filter((p) => {
-      if (p.ticker.toLowerCase().includes(query)) return true;
-      if (p.assetType.toLowerCase().includes(query)) return true;
-      const remarks = p.remarks ?? '';
-      if (remarks.toLowerCase().includes(query)) return true;
-      return false;
+      if (openSearchQuery && !matchesSearch(p, openSearchQuery)) return false;
+      // AND semantics: a position must carry EVERY active tag.
+      if (
+        activeTagIds.length &&
+        !activeTagIds.every((id) => p.tags.includes(id))
+      )
+        return false;
+      return true;
     });
   };
 
@@ -304,14 +338,30 @@ export function PositionList({
     setOpenSortDir((d) => (d === 'desc' ? 'asc' : 'desc'));
   };
 
-  const handleOpenSearch = () => {
-    setOpenSearchQuery(openSearchInput.trim());
+  // Open search + tag filter are live. Clearing selection on every change
+  // prevents a bulk action from silently targeting rows the current filter
+  // has hidden.
+  const handleOpenSearchChange = (value: string) => {
+    setOpenSearchInput(value);
     setSelectedIds(new Set());
   };
 
   const handleOpenClearSearch = () => {
     setOpenSearchInput('');
-    setOpenSearchQuery('');
+    setSelectedIds(new Set());
+  };
+
+  const handleToggleTagFilter = (tagId: string) => {
+    setActiveTagIds((prev) =>
+      prev.includes(tagId)
+        ? prev.filter((id) => id !== tagId)
+        : [...prev, tagId],
+    );
+    setSelectedIds(new Set());
+  };
+
+  const handleClearTagFilters = () => {
+    setActiveTagIds([]);
     setSelectedIds(new Set());
   };
 
@@ -330,6 +380,36 @@ export function PositionList({
 
   const openPositions = sortOpenPositions(filterOpen(openPositionsRaw));
   const closedPositions = closedPositionsRaw;
+
+  // Whole-portfolio snapshot — ALWAYS over every open position, never the
+  // filtered subset (a portfolio summary, not a view summary). Winners/losers
+  // read the position-currency P&L sign (currency-invariant). The unrealised
+  // total needs FX; if any leg can't be converted it stays null → "--" rather
+  // than a partial/fabricated figure.
+  const openSnapshot = useMemo(() => {
+    let unrealizedPnl: Decimal | null = new Decimal(0);
+    let winners = 0;
+    let losers = 0;
+    for (const p of openPositionsRaw) {
+      if (p.unrealisedPnl.gt(0)) winners += 1;
+      else if (p.unrealisedPnl.lt(0)) losers += 1;
+      if (unrealizedPnl !== null) {
+        const base = toBaseCurrency(
+          p.unrealisedPnl,
+          p.currency,
+          settings.currency,
+          fxRates,
+        );
+        unrealizedPnl = base === null ? null : unrealizedPnl.add(base);
+      }
+    }
+    return {
+      unrealizedPnl,
+      winners,
+      losers,
+      openCount: openPositionsRaw.length,
+    };
+  }, [openPositionsRaw, settings.currency, fxRates]);
 
   const handleViewOpen = (position: OpenPosition) => {
     setViewingPosition(position);
@@ -431,7 +511,7 @@ export function PositionList({
         <TabsList className="bg-transparent p-0 h-auto rounded-none w-fit justify-start gap-0 border-0">
           <TabsTrigger value="open" className={MATERIAL_TAB_TRIGGER}>
             {openQuery.isSuccess
-              ? t('positions.openCount', { count: openPositions.length })
+              ? t('positions.openCount', { count: openPositionsRaw.length })
               : t('positions.openLabel')}
           </TabsTrigger>
           <TabsTrigger value="closed" className={MATERIAL_TAB_TRIGGER}>
@@ -467,15 +547,27 @@ export function PositionList({
               </div>
             </CardHeader>
             <CardContent>
-              <div className="flex gap-2 mb-4">
+              {!isOpenLoading && openPositionsRaw.length > 0 && (
+                <div className="mb-4">
+                  <OpenPositionsSnapshot
+                    marketExposure={metricsQuery.data?.marketExposure ?? null}
+                    unrealizedPnl={openSnapshot.unrealizedPnl}
+                    openCount={openSnapshot.openCount}
+                    winners={openSnapshot.winners}
+                    losers={openSnapshot.losers}
+                    baseCurrency={settings.currency}
+                  />
+                </div>
+              )}
+
+              <div className="flex items-center gap-3 mb-4">
                 <div className="relative flex-1">
                   <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
                   <Input
                     type="text"
                     placeholder={t('positions.searchPlaceholder')}
                     value={openSearchInput}
-                    onChange={(e) => setOpenSearchInput(e.target.value)}
-                    onKeyPress={(e) => e.key === 'Enter' && handleOpenSearch()}
+                    onChange={(e) => handleOpenSearchChange(e.target.value)}
                     className="pl-10 pr-10"
                   />
                   {openSearchInput && (
@@ -487,13 +579,24 @@ export function PositionList({
                     </button>
                   )}
                 </div>
-                <Button onClick={handleOpenSearch}>{t('common.search')}</Button>
+                {!isOpenLoading && openPositionsRaw.length > 0 && (
+                  <div className="shrink-0 text-xs text-fg-muted whitespace-nowrap tabular-nums">
+                    {t('positions.countMeta', {
+                      shown: openPositions.length,
+                      total: openPositionsRaw.length,
+                    })}
+                  </div>
+                )}
               </div>
 
-              {openSearchQuery && (
-                <div className="mb-4 text-sm text-gray-600">
-                  {t('common.showingResultsFor')}{' '}
-                  <span className="font-medium">"{openSearchQuery}"</span>
+              {openTagOptions.length > 0 && (
+                <div className="mb-4">
+                  <OpenPositionsTagFilter
+                    tags={openTagOptions}
+                    activeTagIds={activeTagIds}
+                    onToggle={handleToggleTagFilter}
+                    onClear={handleClearTagFilters}
+                  />
                 </div>
               )}
 
@@ -564,6 +667,14 @@ export function PositionList({
                     ))}
                   </div>
                 </>
+              ) : openPositionsRaw.length > 0 ? (
+                // Positions exist, but the active search / tag filter hides
+                // them all — distinct from having no open positions at all.
+                <EmptyState
+                  icon={Search}
+                  title={t('positions.noFilterMatches')}
+                  description={t('positions.noFilterMatchesDescription')}
+                />
               ) : (
                 <EmptyState
                   icon={TrendingUp}
