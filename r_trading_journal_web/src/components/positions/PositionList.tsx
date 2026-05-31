@@ -20,7 +20,7 @@ import { useDialog } from '../DialogProvider';
 import { Button } from '../ds-primitives/button';
 import { Input } from '../ds-primitives/input';
 import { Card, Segmented } from '../ds';
-import { Plus, TrendingUp, TrendingDown, Search, X, Clock } from 'lucide-react';
+import { TrendingUp, TrendingDown, Search, X, Clock } from 'lucide-react';
 import { Badge } from '../ds-primitives/badge';
 import { PositionCard } from '../PositionCard';
 import { PositionListShimmer } from '../LoadingShimmers';
@@ -33,7 +33,7 @@ import {
   type DeltaMode,
 } from './PositionTable';
 import {
-  positionAlphaFraction,
+  positionReturnFraction,
   toBaseCurrency,
 } from '../../utils/calculations';
 import {
@@ -286,9 +286,9 @@ export function PositionList({
           );
           return (base ?? p.totalPnl).toNumber();
         }
-        case 'alpha': {
-          const a = positionAlphaFraction(p);
-          return a === null ? null : a.toNumber();
+        case 'positionReturn': {
+          const r = positionReturnFraction(p);
+          return r === null ? null : r.toNumber();
         }
         case 'percentOfNav':
           return p.percentOfNav.toNumber();
@@ -501,30 +501,22 @@ export function PositionList({
 
   return (
     <div className="space-y-5">
-      {/* Open / Closed segmented sub-tabs + primary action. The page title is
-          intentionally omitted — the active nav tab already names the page. */}
-      <div className="flex items-center justify-between gap-4">
-        <Segmented
-          aria-label={t('nav.positions')}
-          value={subtab}
-          onChange={handleSubtabChange}
-          options={[
-            {
-              value: 'open',
-              label: t('positions.openLabel'),
-              count: openQuery.isSuccess ? openPositionsRaw.length : undefined,
-            },
-            { value: 'closed', label: t('positions.closedLabel') },
-          ]}
-        />
-        <Button
-          onClick={() => setIsAddDialogOpen(true)}
-          className="shrink-0 bg-primary hover:bg-primary/90"
-        >
-          <Plus className="w-4 h-4 mr-1 md:mr-2" />
-          {t('actions.addPosition')}
-        </Button>
-      </div>
+      {/* Open / Closed segmented sub-tabs. No page title (the active nav tab
+          already names the page) and no Add button (the header's "+ New"
+          already covers it). */}
+      <Segmented
+        aria-label={t('nav.positions')}
+        value={subtab}
+        onChange={handleSubtabChange}
+        options={[
+          {
+            value: 'open',
+            label: t('positions.openLabel'),
+            count: openQuery.isSuccess ? openPositionsRaw.length : undefined,
+          },
+          { value: 'closed', label: t('positions.closedLabel') },
+        ]}
+      />
 
       {subtab === 'open' && (
         <div className="space-y-4">

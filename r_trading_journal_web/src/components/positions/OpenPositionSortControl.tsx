@@ -34,7 +34,7 @@ export function OpenPositionSortControl({
     entryDate: t('positions.sortEntryDate'),
     lastTransactionDate: t('positions.lastTxn'),
     totalPnl: t('positions.totalPnl'),
-    alpha: t('positions.vsBenchmark'),
+    positionReturn: t('positions.vsBenchmark'),
     percentOfNav: t('positions.percentNAV'),
     positionSizeInR: t('positions.sizeR'),
   };
@@ -74,7 +74,7 @@ export function OpenPositionSortControl({
                   'entryDate',
                   'lastTransactionDate',
                   'totalPnl',
-                  'alpha',
+                  'positionReturn',
                   'percentOfNav',
                   'positionSizeInR',
                 ] as OpenPositionSortBy[]

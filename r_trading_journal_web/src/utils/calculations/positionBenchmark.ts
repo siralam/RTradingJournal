@@ -25,23 +25,12 @@ export function benchmarkReturnFraction(p: OpenPosition): Decimal | null {
 }
 
 /**
- * The position's unrealised return on cost: (currentPrice − avgEntry) /
- * avgEntry. Ties to the unrealised P&L shown on the same row. Null when the
- * live price is unavailable or there is no cost basis yet.
+ * The position's own return on cost: (currentPrice − avgEntry) / avgEntry.
+ * Shown as the headline of the "vs Benchmark" column (the benchmark's own
+ * return sits beside it for comparison — no diff). Null when the live price is
+ * unavailable or there is no cost basis yet.
  */
 export function positionReturnFraction(p: OpenPosition): Decimal | null {
   if (p.currentPrice === null || p.avgEntry.isZero()) return null;
   return p.currentPrice.minus(p.avgEntry).div(p.avgEntry);
-}
-
-/**
- * Alpha = positionReturn − benchmarkReturn (both fractions). Null when either
- * leg is unavailable (no benchmark set, benchmark series too short, or live
- * price missing).
- */
-export function positionAlphaFraction(p: OpenPosition): Decimal | null {
-  const bench = benchmarkReturnFraction(p);
-  const pos = positionReturnFraction(p);
-  if (bench === null || pos === null) return null;
-  return pos.minus(bench);
 }

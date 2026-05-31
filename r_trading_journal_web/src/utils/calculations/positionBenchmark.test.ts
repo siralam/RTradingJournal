@@ -4,7 +4,6 @@ import type { OpenPosition } from '../../types';
 import {
   benchmarkReturnFraction,
   positionReturnFraction,
-  positionAlphaFraction,
 } from './positionBenchmark';
 
 // Minimal OpenPosition factory — only the fields these helpers read matter.
@@ -57,29 +56,5 @@ describe('positionReturnFraction', () => {
     expect(
       positionReturnFraction(pos({ avgEntry: new Decimal('0') })),
     ).toBeNull();
-  });
-});
-
-describe('positionAlphaFraction', () => {
-  it('is positionReturn − benchmarkReturn', () => {
-    // 0.2 − 0.1 = 0.1
-    expect(positionAlphaFraction(pos({}))?.toFixed()).toBe('0.1');
-  });
-
-  it('can be negative when the position trails its benchmark', () => {
-    // posReturn 0.2, benchReturn (200-100)/100 = 1.0 → alpha = -0.8
-    expect(
-      positionAlphaFraction(
-        pos({ benchmarkPriceAtWindowEnd: new Decimal('200') }),
-      )?.toFixed(),
-    ).toBe('-0.8');
-  });
-
-  it('is null when the benchmark leg is unavailable', () => {
-    expect(positionAlphaFraction(pos({ benchmark: null }))).toBeNull();
-  });
-
-  it('is null when the position leg is unavailable', () => {
-    expect(positionAlphaFraction(pos({ currentPrice: null }))).toBeNull();
   });
 });

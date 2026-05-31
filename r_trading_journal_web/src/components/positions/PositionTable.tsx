@@ -10,7 +10,7 @@ import {
   formatNumberClean,
   formatPercent,
   formatPriceCompact,
-  positionAlphaFraction,
+  positionReturnFraction,
   toBaseCurrency,
 } from '../../utils/calculations';
 import { formatDecimal } from '../../utils/decimal';
@@ -23,7 +23,7 @@ export type OpenPositionSortBy =
   | 'entryDate'
   | 'lastTransactionDate'
   | 'totalPnl'
-  | 'alpha'
+  | 'positionReturn'
   | 'percentOfNav'
   | 'positionSizeInR';
 export type OpenPositionSortDir = 'asc' | 'desc';
@@ -168,7 +168,7 @@ export function PositionTable({
             {sortableHeader('totalPnl', t('positions.totalPnl'))}
           </th>
           <th className="text-right" style={{ width: 116 }}>
-            {sortableHeader('alpha', t('positions.vsBenchmark'))}
+            {sortableHeader('positionReturn', t('positions.vsBenchmark'))}
           </th>
           <th className="text-right" style={{ width: 92 }}>
             {sortableHeader('percentOfNav', t('positions.percentNAV'))}
@@ -358,27 +358,29 @@ export function PositionTable({
     );
   }
 
-  // "vs Benchmark" alpha: position return − benchmark return (both fractions),
-  // with the benchmark ticker + its window return on the sub line. Muted gap
-  // when no benchmark is set or prices are unavailable.
+  // "vs Benchmark": the position's OWN return % (last vs entry) on top, with the
+  // benchmark ticker + its window return beneath for comparison — no diff/alpha.
+  // Muted gap when the live price (hence position return) is unavailable.
   function renderBenchmark(position: Position) {
-    const alpha = positionAlphaFraction(position);
-    if (alpha === null) {
+    const posRet = positionReturnFraction(position);
+    if (posRet === null) {
       return <span className="text-fg-muted tabular-nums">--</span>;
     }
     const benchRet = benchmarkReturnFraction(position);
-    const tone = alpha.gte(0) ? 'fg-price-up' : 'fg-price-down';
+    const tone = posRet.gte(0) ? 'fg-price-up' : 'fg-price-down';
     return (
       <div className="flex flex-col items-end gap-0.5 leading-tight tabular-nums">
         <span className={cn('font-semibold', tone)}>
-          {formatPercent(alpha.times(100), { showPositiveSign: true })}
+          {formatPercent(posRet.times(100), { showPositiveSign: true })}
         </span>
-        <span className="text-[11px] text-fg-muted">
-          <span className="font-semibold">{position.benchmark}</span>{' '}
-          {benchRet !== null
-            ? formatPercent(benchRet.times(100), { showPositiveSign: true })
-            : ''}
-        </span>
+        {position.benchmark ? (
+          <span className="text-[11px] text-fg-muted">
+            <span className="font-semibold">{position.benchmark}</span>{' '}
+            {benchRet !== null
+              ? formatPercent(benchRet.times(100), { showPositiveSign: true })
+              : '--'}
+          </span>
+        ) : null}
       </div>
     );
   }
