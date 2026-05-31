@@ -16,3 +16,4 @@ export { Card, type CardProps } from './Card';
 export { FilterChip, type FilterChipProps } from './FilterChip';
 export { resolveTagColors, tagColorStyle, type TagColors } from './tag-hue';
 export { CheckboxField, type CheckboxFieldProps } from './CheckboxField';
+export { Segmented, type SegmentedOption } from './Segmented';

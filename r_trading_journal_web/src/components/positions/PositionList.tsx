@@ -19,19 +19,7 @@ import {
 import { useDialog } from '../DialogProvider';
 import { Button } from '../ds-primitives/button';
 import { Input } from '../ds-primitives/input';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '../ds-primitives/card';
-import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from '../ds-primitives/tabs';
+import { Card, Segmented } from '../ds';
 import { Plus, TrendingUp, TrendingDown, Search, X, Clock } from 'lucide-react';
 import { Badge } from '../ds-primitives/badge';
 import { PositionCard } from '../PositionCard';
@@ -65,9 +53,6 @@ import {
   TransactionFormDialog,
   type PositionForTxnForm,
 } from '../transactions/TransactionFormDialog';
-
-const MATERIAL_TAB_TRIGGER =
-  'rounded-none border-0 border-b-2 border-transparent bg-transparent shadow-none px-4 py-2 h-auto text-fg-muted hover:text-fg data-[state=active]:bg-transparent data-[state=active]:border-primary data-[state=active]:text-fg data-[state=active]:shadow-none dark:data-[state=active]:bg-transparent dark:data-[state=active]:border-primary';
 
 const DEFAULT_SETTINGS = {
   currency: 'USD',
@@ -112,6 +97,9 @@ export function PositionList({
   const [deltaMode, setDeltaMode] = useState<DeltaMode>('pct');
   const toggleDeltaMode = () =>
     setDeltaMode((m) => (m === 'pct' ? 'abs' : 'pct'));
+
+  // Open / Closed sub-tab (segmented control).
+  const [subtab, setSubtab] = useState<'open' | 'closed'>('open');
 
   const [closedSortBy, setClosedSortBy] = useState<ClosedPositionSortBy | null>(
     'entryDate',
@@ -289,14 +277,14 @@ export function PositionList({
           return p.lastTransactionDate
             ? new Date(p.lastTransactionDate).getTime()
             : null;
-        case 'unrealisedPnl': {
+        case 'totalPnl': {
           const base = toBaseCurrency(
-            p.unrealisedPnl,
+            p.totalPnl,
             p.currency,
             settings.currency,
             fxRates,
           );
-          return (base ?? p.unrealisedPnl).toNumber();
+          return (base ?? p.totalPnl).toNumber();
         }
         case 'alpha': {
           const a = positionAlphaFraction(p);
@@ -383,28 +371,33 @@ export function PositionList({
 
   // Whole-portfolio snapshot — ALWAYS over every open position, never the
   // filtered subset (a portfolio summary, not a view summary). Winners/losers
-  // read the position-currency P&L sign (currency-invariant). The unrealised
-  // total needs FX; if any leg can't be converted it stays null → "--" rather
-  // than a partial/fabricated figure.
+  // read the position-currency P&L sign (currency-invariant). The P&L total
+  // needs FX; if any leg can't be converted it stays null → "--" rather than a
+  // partial/fabricated figure. Single-value summaries use TOTAL P&L (the detail
+  // dialog breaks it into unrealised / realised).
   const openSnapshot = useMemo(() => {
-    let unrealizedPnl: Decimal | null = new Decimal(0);
+    let totalPnl: Decimal | null = new Decimal(0);
+    let unrealisedPnl: Decimal | null = new Decimal(0);
     let winners = 0;
     let losers = 0;
+    const addInBase = (
+      acc: Decimal | null,
+      value: Decimal,
+      currency: string,
+    ) => {
+      if (acc === null) return null;
+      const base = toBaseCurrency(value, currency, settings.currency, fxRates);
+      return base === null ? null : acc.add(base);
+    };
     for (const p of openPositionsRaw) {
-      if (p.unrealisedPnl.gt(0)) winners += 1;
-      else if (p.unrealisedPnl.lt(0)) losers += 1;
-      if (unrealizedPnl !== null) {
-        const base = toBaseCurrency(
-          p.unrealisedPnl,
-          p.currency,
-          settings.currency,
-          fxRates,
-        );
-        unrealizedPnl = base === null ? null : unrealizedPnl.add(base);
-      }
+      if (p.totalPnl.gt(0)) winners += 1;
+      else if (p.totalPnl.lt(0)) losers += 1;
+      totalPnl = addInBase(totalPnl, p.totalPnl, p.currency);
+      unrealisedPnl = addInBase(unrealisedPnl, p.unrealisedPnl, p.currency);
     }
     return {
-      unrealizedPnl,
+      totalPnl,
+      unrealisedPnl,
       winners,
       losers,
       openCount: openPositionsRaw.length,
@@ -433,7 +426,8 @@ export function PositionList({
   // switch, sort, and page change prevents a footgun where bulk-delete
   // would target rows the user can no longer see (or rows that belong to
   // a different list entirely).
-  const handleTabChange = () => {
+  const handleSubtabChange = (next: 'open' | 'closed') => {
+    setSubtab(next);
     setSelectedIds(new Set());
   };
 
@@ -506,104 +500,96 @@ export function PositionList({
   const closedTotalItems = closedQuery.data?.pagination.totalItems ?? 0;
 
   return (
-    <div className="space-y-4 md:space-y-6">
-      <Tabs defaultValue="open" onValueChange={handleTabChange}>
-        <TabsList className="bg-transparent p-0 h-auto rounded-none w-fit justify-start gap-0 border-0">
-          <TabsTrigger value="open" className={MATERIAL_TAB_TRIGGER}>
-            {openQuery.isSuccess
-              ? t('positions.openCount', { count: openPositionsRaw.length })
-              : t('positions.openLabel')}
-          </TabsTrigger>
-          <TabsTrigger value="closed" className={MATERIAL_TAB_TRIGGER}>
-            {t('positions.closedLabel')}
-          </TabsTrigger>
-        </TabsList>
+    <div className="space-y-5">
+      {/* Open / Closed segmented sub-tabs + primary action. The page title is
+          intentionally omitted — the active nav tab already names the page. */}
+      <div className="flex items-center justify-between gap-4">
+        <Segmented
+          aria-label={t('nav.positions')}
+          value={subtab}
+          onChange={handleSubtabChange}
+          options={[
+            {
+              value: 'open',
+              label: t('positions.openLabel'),
+              count: openQuery.isSuccess ? openPositionsRaw.length : undefined,
+            },
+            { value: 'closed', label: t('positions.closedLabel') },
+          ]}
+        />
+        <Button
+          onClick={() => setIsAddDialogOpen(true)}
+          className="shrink-0 bg-primary hover:bg-primary/90"
+        >
+          <Plus className="w-4 h-4 mr-1 md:mr-2" />
+          {t('actions.addPosition')}
+        </Button>
+      </div>
 
-        <TabsContent value="open">
-          <Card>
-            <CardHeader>
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <CardTitle>{t('positions.openTitle')}</CardTitle>
-                  <CardDescription className="hidden md:block">
-                    {t('positions.openDescription')}
-                  </CardDescription>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <OpenPositionSortControl
-                    sortBy={openSortBy}
-                    sortDir={openSortDir}
-                    onSortByChange={setOpenSortBy}
-                    onSortDirChange={setOpenSortDir}
-                  />
-                  <Button
-                    onClick={() => setIsAddDialogOpen(true)}
-                    className="bg-primary hover:bg-primary/90"
-                  >
-                    <Plus className="w-4 h-4 mr-1 md:mr-2" />
-                    {t('actions.addPosition')}
-                  </Button>
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent>
-              {!isOpenLoading && openPositionsRaw.length > 0 && (
-                <div className="mb-4">
-                  <OpenPositionsSnapshot
-                    marketExposure={metricsQuery.data?.marketExposure ?? null}
-                    unrealizedPnl={openSnapshot.unrealizedPnl}
-                    openCount={openSnapshot.openCount}
-                    winners={openSnapshot.winners}
-                    losers={openSnapshot.losers}
-                    baseCurrency={settings.currency}
-                  />
-                </div>
+      {subtab === 'open' && (
+        <div className="space-y-4">
+          {!isOpenLoading && openPositionsRaw.length > 0 && (
+            <OpenPositionsSnapshot
+              marketExposure={metricsQuery.data?.marketExposure ?? null}
+              totalPnl={openSnapshot.totalPnl}
+              unrealisedPnl={openSnapshot.unrealisedPnl}
+              openCount={openSnapshot.openCount}
+              winners={openSnapshot.winners}
+              losers={openSnapshot.losers}
+              baseCurrency={settings.currency}
+            />
+          )}
+
+          <div className="flex items-center gap-3">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-fg-muted" />
+              <Input
+                type="text"
+                placeholder={t('positions.searchPlaceholder')}
+                value={openSearchInput}
+                onChange={(e) => handleOpenSearchChange(e.target.value)}
+                className="pl-10 pr-10"
+              />
+              {openSearchInput && (
+                <button
+                  onClick={handleOpenClearSearch}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-fg-muted hover:text-fg"
+                >
+                  <X className="h-4 w-4" />
+                </button>
               )}
-
-              <div className="flex items-center gap-3 mb-4">
-                <div className="relative flex-1">
-                  <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
-                  <Input
-                    type="text"
-                    placeholder={t('positions.searchPlaceholder')}
-                    value={openSearchInput}
-                    onChange={(e) => handleOpenSearchChange(e.target.value)}
-                    className="pl-10 pr-10"
-                  />
-                  {openSearchInput && (
-                    <button
-                      onClick={handleOpenClearSearch}
-                      className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600"
-                    >
-                      <X className="h-4 w-4" />
-                    </button>
-                  )}
-                </div>
-                {!isOpenLoading && openPositionsRaw.length > 0 && (
-                  <div className="shrink-0 text-xs text-fg-muted whitespace-nowrap tabular-nums">
-                    {t('positions.countMeta', {
-                      shown: openPositions.length,
-                      total: openPositionsRaw.length,
-                    })}
-                  </div>
-                )}
+            </div>
+            <OpenPositionSortControl
+              sortBy={openSortBy}
+              sortDir={openSortDir}
+              onSortByChange={setOpenSortBy}
+              onSortDirChange={setOpenSortDir}
+            />
+            {!isOpenLoading && openPositionsRaw.length > 0 && (
+              <div className="hidden shrink-0 whitespace-nowrap text-xs text-fg-muted tabular-nums sm:block">
+                {t('positions.countMeta', {
+                  shown: openPositions.length,
+                  total: openPositionsRaw.length,
+                })}
               </div>
+            )}
+          </div>
 
-              {openTagOptions.length > 0 && (
-                <div className="mb-4">
-                  <OpenPositionsTagFilter
-                    tags={openTagOptions}
-                    activeTagIds={activeTagIds}
-                    onToggle={handleToggleTagFilter}
-                    onClear={handleClearTagFilters}
-                  />
-                </div>
-              )}
+          {openTagOptions.length > 0 && (
+            <OpenPositionsTagFilter
+              tags={openTagOptions}
+              activeTagIds={activeTagIds}
+              onToggle={handleToggleTagFilter}
+              onClear={handleClearTagFilters}
+            />
+          )}
 
-              {isOpenLoading ? (
-                <PositionListShimmer />
-              ) : openPositions.length > 0 ? (
-                <>
+          {isOpenLoading ? (
+            <PositionListShimmer />
+          ) : openPositions.length > 0 ? (
+            <>
+              <Card flush className="hidden overflow-hidden md:block">
+                <div className="overflow-x-auto">
                   <PositionTable
                     positions={openPositions}
                     tags={tags}
@@ -645,115 +631,92 @@ export function PositionList({
                     deltaMode={deltaMode}
                     onToggleDeltaMode={toggleDeltaMode}
                   />
-
-                  <div className="md:hidden space-y-3">
-                    {openPositions.map((position) => (
-                      <PositionCard
-                        key={position.id}
-                        position={position}
-                        tags={tags}
-                        currency={settings.currency}
-                        positionCurrency={
-                          positionMetadataByTicker[position.ticker]?.currency
-                        }
-                        baseCurrency={settings.currency}
-                        fxRates={fxRates}
-                        entryDate={new Date(position.entryDate)}
-                        onView={() => handleViewOpen(position)}
-                        onAddTransaction={() =>
-                          handleAddTransaction(position.id)
-                        }
-                      />
-                    ))}
-                  </div>
-                </>
-              ) : openPositionsRaw.length > 0 ? (
-                // Positions exist, but the active search / tag filter hides
-                // them all — distinct from having no open positions at all.
-                <EmptyState
-                  icon={Search}
-                  title={t('positions.noFilterMatches')}
-                  description={t('positions.noFilterMatchesDescription')}
-                />
-              ) : (
-                <EmptyState
-                  icon={TrendingUp}
-                  title={t('positions.noOpenPositions')}
-                  description={t('positions.noOpenDescription')}
-                />
-              )}
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="closed">
-          <Card>
-            <CardHeader>
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <CardTitle>{t('positions.closedTitle')}</CardTitle>
-                  <CardDescription className="hidden md:block">
-                    {t('positions.closedDescription')}
-                  </CardDescription>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <ClosedPositionSortControl
-                    sortBy={closedSortBy}
-                    sortDir={closedSortDir}
-                    onSortByChange={(value) => {
-                      handleSortByChange(value);
-                    }}
-                    onSortDirChange={handleSortDirChange}
-                  />
-                  <Button
-                    onClick={() => setIsAddDialogOpen(true)}
-                    className="bg-primary hover:bg-primary/90"
-                  >
-                    <Plus className="w-4 h-4 mr-1 md:mr-2" />
-                    {t('actions.addPosition')}
-                  </Button>
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent>
-              <div className="flex gap-2 mb-4">
-                <div className="relative flex-1">
-                  <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
-                  <Input
-                    type="text"
-                    placeholder={t('positions.searchPlaceholder')}
-                    value={closedSearchInput}
-                    onChange={(e) => setClosedSearchInput(e.target.value)}
-                    onKeyPress={(e) =>
-                      e.key === 'Enter' && handleClosedSearch()
+              </Card>
+
+              <div className="md:hidden space-y-3">
+                {openPositions.map((position) => (
+                  <PositionCard
+                    key={position.id}
+                    position={position}
+                    tags={tags}
+                    currency={settings.currency}
+                    positionCurrency={
+                      positionMetadataByTicker[position.ticker]?.currency
                     }
-                    className="pl-10 pr-10"
+                    baseCurrency={settings.currency}
+                    fxRates={fxRates}
+                    entryDate={new Date(position.entryDate)}
+                    onView={() => handleViewOpen(position)}
+                    onAddTransaction={() => handleAddTransaction(position.id)}
                   />
-                  {closedSearchInput && (
-                    <button
-                      onClick={handleClosedClearSearch}
-                      className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600"
-                    >
-                      <X className="h-4 w-4" />
-                    </button>
-                  )}
-                </div>
-                <Button onClick={handleClosedSearch}>
-                  {t('common.search')}
-                </Button>
+                ))}
               </div>
+            </>
+          ) : openPositionsRaw.length > 0 ? (
+            // Positions exist, but the active search / tag filter hides them
+            // all — distinct from having no open positions at all.
+            <EmptyState
+              icon={Search}
+              title={t('positions.noFilterMatches')}
+              description={t('positions.noFilterMatchesDescription')}
+            />
+          ) : (
+            <EmptyState
+              icon={TrendingUp}
+              title={t('positions.noOpenPositions')}
+              description={t('positions.noOpenDescription')}
+            />
+          )}
+        </div>
+      )}
 
-              {closedSearchQuery && (
-                <div className="mb-4 text-sm text-gray-600">
-                  {t('common.showingResultsFor')}{' '}
-                  <span className="font-medium">"{closedSearchQuery}"</span>
-                </div>
+      {subtab === 'closed' && (
+        <div className="space-y-4">
+          <div className="flex items-center gap-3">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-fg-muted" />
+              <Input
+                type="text"
+                placeholder={t('positions.searchPlaceholder')}
+                value={closedSearchInput}
+                onChange={(e) => setClosedSearchInput(e.target.value)}
+                onKeyPress={(e) => e.key === 'Enter' && handleClosedSearch()}
+                className="pl-10 pr-10"
+              />
+              {closedSearchInput && (
+                <button
+                  onClick={handleClosedClearSearch}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-fg-muted hover:text-fg"
+                >
+                  <X className="h-4 w-4" />
+                </button>
               )}
+            </div>
+            <Button onClick={handleClosedSearch}>{t('common.search')}</Button>
+            <ClosedPositionSortControl
+              sortBy={closedSortBy}
+              sortDir={closedSortDir}
+              onSortByChange={(value) => {
+                handleSortByChange(value);
+              }}
+              onSortDirChange={handleSortDirChange}
+            />
+          </div>
 
-              {isClosedLoading ? (
-                <PositionListShimmer />
-              ) : closedPositions.length > 0 ? (
-                <>
+          {closedSearchQuery && (
+            <div className="text-sm text-fg-muted">
+              {t('common.showingResultsFor')}{' '}
+              <span className="font-medium text-fg">"{closedSearchQuery}"</span>
+            </div>
+          )}
+
+          {isClosedLoading ? (
+            <PositionListShimmer />
+          ) : closedPositions.length > 0 ? (
+            <>
+              <Card flush className="hidden overflow-hidden md:block">
+                <div className="overflow-x-auto">
                   <ClosedPositionTable
                     positions={closedPositions}
                     tags={tags}
@@ -796,49 +759,47 @@ export function PositionList({
                     sortDir={closedSortDir}
                     onSortChange={handleSortByChange}
                   />
+                </div>
+              </Card>
 
-                  <div className="md:hidden space-y-3">
-                    {closedPositions.map((position) => (
-                      <ClosedPositionCard
-                        key={position.id}
-                        position={position}
-                        tags={tags}
-                        baseCurrency={settings.currency}
-                        fxRates={fxRates}
-                        isSelected={selectedIds.has(position.id)}
-                        onToggleSelect={(checked) =>
-                          handleToggleSelect(position.id, checked)
-                        }
-                        onView={() => handleViewClosed(position)}
-                        onAddTransaction={() =>
-                          handleAddTransaction(position.id)
-                        }
-                      />
-                    ))}
-                  </div>
-                </>
-              ) : (
-                <EmptyState
-                  icon={TrendingDown}
-                  title={t('positions.noClosedPositions')}
-                  description={t('positions.noClosedDescription')}
-                />
-              )}
+              <div className="md:hidden space-y-3">
+                {closedPositions.map((position) => (
+                  <ClosedPositionCard
+                    key={position.id}
+                    position={position}
+                    tags={tags}
+                    baseCurrency={settings.currency}
+                    fxRates={fxRates}
+                    isSelected={selectedIds.has(position.id)}
+                    onToggleSelect={(checked) =>
+                      handleToggleSelect(position.id, checked)
+                    }
+                    onView={() => handleViewClosed(position)}
+                    onAddTransaction={() => handleAddTransaction(position.id)}
+                  />
+                ))}
+              </div>
+            </>
+          ) : (
+            <EmptyState
+              icon={TrendingDown}
+              title={t('positions.noClosedPositions')}
+              description={t('positions.noClosedDescription')}
+            />
+          )}
 
-              {closedTotalPages > 1 && (
-                <DataPagination
-                  currentPage={closedPage}
-                  totalPages={closedTotalPages}
-                  totalItems={closedTotalItems}
-                  pageSize={CLOSED_PAGE_SIZE}
-                  onPageChange={handleClosedPageChange}
-                  isLoading={closedQuery.isFetching}
-                />
-              )}
-            </CardContent>
-          </Card>
-        </TabsContent>
-      </Tabs>
+          {closedTotalPages > 1 && (
+            <DataPagination
+              currentPage={closedPage}
+              totalPages={closedTotalPages}
+              totalItems={closedTotalItems}
+              pageSize={CLOSED_PAGE_SIZE}
+              onPageChange={handleClosedPageChange}
+              isLoading={closedQuery.isFetching}
+            />
+          )}
+        </div>
+      )}
 
       {settings.subscriptionTier === 'FREE' && (
         <div className="flex justify-end">

@@ -273,7 +273,6 @@
     "filterByTag": "依標籤篩選",
     "countMeta": "{{total}} 筆中的 {{shown}} 筆",
     "snapshotMarketValue": "市值",
-    "snapshotUnrealizedPnl": "未實現損益",
     "snapshotOpenPositions": "未平倉持倉",
     "noClosedPositions": "沒有已平倉的持倉",
     "openCount": "未平倉 ({{count}})",

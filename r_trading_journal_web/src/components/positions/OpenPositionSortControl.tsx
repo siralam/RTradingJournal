@@ -33,7 +33,7 @@ export function OpenPositionSortControl({
   const sortByLabel: Record<OpenPositionSortBy, string> = {
     entryDate: t('positions.sortEntryDate'),
     lastTransactionDate: t('positions.lastTxn'),
-    unrealisedPnl: t('positions.unrealizedPnl'),
+    totalPnl: t('positions.totalPnl'),
     alpha: t('positions.vsBenchmark'),
     percentOfNav: t('positions.percentNAV'),
     positionSizeInR: t('positions.sizeR'),
@@ -73,7 +73,7 @@ export function OpenPositionSortControl({
                 [
                   'entryDate',
                   'lastTransactionDate',
-                  'unrealisedPnl',
+                  'totalPnl',
                   'alpha',
                   'percentOfNav',
                   'positionSizeInR',

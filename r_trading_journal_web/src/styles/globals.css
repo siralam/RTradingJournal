@@ -1361,6 +1361,154 @@ body {
       justify-content: flex-end;
     }
   }
+
+  /* ---- Segmented control (DesignSystem.html #segmented) ---------------- */
+  /* Sunken track + light surface for the active chip. Used for Open/Closed
+   * sub-tabs and any preset window picker. */
+  .ds-segmented {
+    display: inline-flex;
+    gap: 2px;
+    padding: 3px;
+    background: var(--color-surface-sunken);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+  }
+  .ds-segmented-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 14px;
+    background: transparent;
+    border: 0;
+    border-radius: 7px;
+    font-family: var(--font-ui);
+    font-size: var(--text-label-md-size);
+    font-weight: 500;
+    color: var(--color-fg-muted);
+    cursor: pointer;
+    white-space: nowrap;
+    transition:
+      background var(--motion-base),
+      color var(--motion-base);
+  }
+  .ds-segmented-btn:hover {
+    color: var(--color-fg);
+  }
+  .ds-segmented-btn[aria-selected='true'] {
+    background: var(--color-surface);
+    color: var(--color-fg);
+    font-weight: 600;
+    box-shadow:
+      0 0 0 1px var(--color-border),
+      0 1px 2px rgba(15, 23, 42, 0.06);
+  }
+  .ds-segmented-count {
+    /* Inter + tabular-nums (the design's "mono" role is the UI font, not a
+     * separate monospace face). */
+    font-family: var(--font-ui);
+    font-variant-numeric: tabular-nums slashed-zero;
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 1px 6px;
+    min-width: 18px;
+    text-align: center;
+    color: var(--color-fg-muted);
+    background: var(--color-surface-sunken);
+    border-radius: var(--radius-pill);
+  }
+  .ds-segmented-btn[aria-selected='true'] .ds-segmented-count {
+    background: var(--color-primary-soft);
+    color: var(--color-primary);
+  }
+
+  /* ---- Data table (positions / transactions list view) ---------------- */
+  /* Lives edge-to-edge inside a flush .ds-card. Canvas-tinted header,
+   * hairline row separators, generous leading-edge padding. */
+  .ds-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+  .ds-table thead th {
+    padding: 10px 12px;
+    text-align: left;
+    /* Sunken tint (not bg-canvas, which is ~white and blends into the card)
+     * so the header reads as a distinct band; same hairline border as rows. */
+    background: var(--color-surface-sunken);
+    border-bottom: 1px solid var(--color-border);
+    font-family: var(--font-ui);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--color-fg-muted);
+    white-space: nowrap;
+  }
+  .ds-table tbody td {
+    padding: 14px 12px;
+    border-bottom: 1px solid var(--color-border);
+    vertical-align: middle;
+  }
+  .ds-table thead th:first-child,
+  .ds-table tbody td:first-child {
+    padding-left: 20px;
+  }
+  .ds-table thead th:last-child,
+  .ds-table tbody td:last-child {
+    padding-right: 20px;
+  }
+  .ds-table tbody tr {
+    transition: background var(--motion-fast);
+  }
+  .ds-table tbody tr:hover {
+    background: var(--color-bg-canvas);
+  }
+  .ds-table tbody tr:last-child td {
+    border-bottom: 0;
+  }
+  /* Sortable header button — inherits the uppercase th styling. */
+  .ds-th-sort {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    font: inherit;
+    color: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
+    cursor: pointer;
+  }
+  .ds-th-sort--right {
+    width: 100%;
+    justify-content: flex-end;
+  }
+  .ds-th-sort:hover,
+  .ds-th-sort[data-active='true'] {
+    color: var(--color-fg);
+  }
+  /* Quick row action (e.g. "add transaction") — hover lifts to brand. */
+  .ds-row-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    color: var(--color-fg-muted);
+    transition:
+      background var(--motion-fast),
+      color var(--motion-fast),
+      border-color var(--motion-fast);
+  }
+  .ds-row-action:hover {
+    background: var(--color-primary-soft);
+    color: var(--color-primary);
+    border-color: var(--color-primary);
+  }
 } /* end @layer components */
 
 /* =====================================================================

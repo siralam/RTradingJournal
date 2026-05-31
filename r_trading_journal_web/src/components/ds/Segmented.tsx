@@ -1,0 +1,56 @@
+import { cn } from '@/components/ds-primitives/utils';
+
+export interface SegmentedOption<T extends string> {
+  value: T;
+  label: string;
+  /** Optional count badge (e.g. the Open tab's position count). */
+  count?: number;
+}
+
+interface SegmentedProps<T extends string> {
+  options: SegmentedOption<T>[];
+  value: T;
+  onChange: (value: T) => void;
+  className?: string;
+  'aria-label'?: string;
+}
+
+/**
+ * Segmented control — sunken track with a light active chip. See
+ * DesignSystem.html `#segmented`. Used for the Open / Closed sub-tabs and any
+ * preset-window picker.
+ */
+export function Segmented<T extends string>({
+  options,
+  value,
+  onChange,
+  className,
+  'aria-label': ariaLabel,
+}: SegmentedProps<T>) {
+  return (
+    <div
+      className={cn('ds-segmented', className)}
+      role="tablist"
+      aria-label={ariaLabel}
+    >
+      {options.map((opt) => {
+        const selected = opt.value === value;
+        return (
+          <button
+            key={opt.value}
+            type="button"
+            role="tab"
+            aria-selected={selected}
+            className="ds-segmented-btn"
+            onClick={() => onChange(opt.value)}
+          >
+            <span>{opt.label}</span>
+            {opt.count !== undefined && (
+              <span className="ds-segmented-count">{opt.count}</span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}

@@ -273,7 +273,6 @@
     "filterByTag": "Filter by tag",
     "countMeta": "{{shown}} of {{total}} positions",
     "snapshotMarketValue": "Market value",
-    "snapshotUnrealizedPnl": "Unrealized P&L",
     "snapshotOpenPositions": "Open positions",
     "noClosedPositions": "No closed positions",
     "openCount": "Open Positions ({{count}})",

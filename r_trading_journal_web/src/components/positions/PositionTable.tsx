@@ -1,17 +1,9 @@
 import { useTranslation } from 'react-i18next';
-import { ArrowDown, ArrowLeftRight, ArrowUp, ArrowUpDown } from 'lucide-react';
+import { ArrowDown, ArrowDownUp, ArrowUp, ArrowUpDown } from 'lucide-react';
 import { Position, PositionMetadata, Tag } from '../../types';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '../ds-primitives/table';
+import { Decimal } from '../../utils/decimal';
 import { Checkbox } from '../ds-primitives/checkbox';
-import { Button } from '../ds-primitives/button';
-import { TypeBadge } from '../ds-primitives/type-badge';
+import { Pill } from '../ds';
 import {
   benchmarkReturnFraction,
   formatCurrency,
@@ -30,7 +22,7 @@ import { cn } from '../ds-primitives/utils';
 export type OpenPositionSortBy =
   | 'entryDate'
   | 'lastTransactionDate'
-  | 'unrealisedPnl'
+  | 'totalPnl'
   | 'alpha'
   | 'percentOfNav'
   | 'positionSizeInR';
@@ -88,18 +80,18 @@ export function PositionTable({
   const { t } = useTranslation();
   const tz = useUserTimezone() ?? 'UTC';
 
-  const renderSortIcon = (column: OpenPositionSortBy) => {
+  const sortArrow = (column: OpenPositionSortBy) => {
     if (column !== sortBy) {
-      return <ArrowUpDown className="h-3.5 w-3.5 opacity-40" />;
+      return <ArrowUpDown className="h-3 w-3 opacity-40" />;
     }
     return sortDir === 'asc' ? (
-      <ArrowUp className="h-3.5 w-3.5" />
+      <ArrowUp className="h-3 w-3 text-primary" />
     ) : (
-      <ArrowDown className="h-3.5 w-3.5" />
+      <ArrowDown className="h-3 w-3 text-primary" />
     );
   };
 
-  const renderSortableHeader = (
+  const sortableHeader = (
     column: OpenPositionSortBy,
     label: string,
     align: 'left' | 'right' = 'right',
@@ -107,46 +99,42 @@ export function PositionTable({
     <button
       type="button"
       onClick={() => onSortChange(column)}
-      className={`inline-flex items-center gap-1 hover:text-fg transition-colors ${align === 'right' ? 'justify-end w-full' : ''}`}
+      data-active={sortBy === column ? 'true' : 'false'}
+      className={cn('ds-th-sort', align === 'right' && 'ds-th-sort--right')}
     >
       {label}
-      {renderSortIcon(column)}
+      {sortArrow(column)}
     </button>
   );
 
-  // Date column header — two clickable options (Entry · Last txn). The active
-  // one shows the sort arrow; clicking it cycles direction, clicking the other
-  // swaps which date is the sort key (and which date each row renders).
-  const renderDateHeader = () => {
+  // Split date header — Entry · Last txn. Active option shows the arrow;
+  // clicking it flips direction, clicking the other swaps which date is the
+  // sort key (and which date each row renders).
+  const dateHeader = () => {
     const Opt = ({
       column,
       label,
     }: {
       column: OpenPositionSortBy;
       label: string;
-    }) => {
-      const active = sortBy === column;
-      return (
-        <button
-          type="button"
-          onClick={() => onSortChange(column)}
-          className={cn(
-            'inline-flex items-center gap-0.5 hover:text-fg transition-colors',
-            active && 'text-fg font-medium',
-          )}
-        >
-          {label}
-          {active &&
-            (sortDir === 'asc' ? (
-              <ArrowUp className="h-3 w-3" />
-            ) : (
-              <ArrowDown className="h-3 w-3" />
-            ))}
-        </button>
-      );
-    };
+    }) => (
+      <button
+        type="button"
+        onClick={() => onSortChange(column)}
+        data-active={sortBy === column ? 'true' : 'false'}
+        className="ds-th-sort"
+      >
+        {label}
+        {sortBy === column &&
+          (sortDir === 'asc' ? (
+            <ArrowUp className="h-3 w-3 text-primary" />
+          ) : (
+            <ArrowDown className="h-3 w-3 text-primary" />
+          ))}
+      </button>
+    );
     return (
-      <span className="inline-flex items-center gap-1">
+      <span className="inline-flex items-center gap-1.5">
         <Opt column="entryDate" label={t('positions.entry')} />
         <span className="text-fg-muted/40">·</span>
         <Opt column="lastTransactionDate" label={t('positions.lastTxn')} />
@@ -160,173 +148,152 @@ export function PositionTable({
     sortBy === 'lastTransactionDate' ? 'lastTransactionDate' : 'entryDate';
 
   return (
-    <div className="overflow-x-auto hidden md:block -mx-6">
-      <Table>
-        <TableHeader>
-          <TableRow className="hover:bg-transparent">
-            <TableHead className="w-10 pl-6">
-              <Checkbox
-                checked={
-                  selectAllIndeterminate ? 'indeterminate' : selectAllChecked
-                }
-                onCheckedChange={(checked) => onSelectAllChange(!!checked)}
-              />
-            </TableHead>
-            <TableHead className="w-[130px]">{renderDateHeader()}</TableHead>
-            <TableHead>{t('positions.ticker')}</TableHead>
-            <TableHead className="text-right">{t('positions.qty')}</TableHead>
-            <TableHead className="text-right w-[96px]">
-              {t('positions.cost')}
-            </TableHead>
-            <TableHead className="text-right w-[110px]">
-              {t('positions.last')}
-            </TableHead>
-            <TableHead className="text-right w-[150px]">
-              {renderSortableHeader(
-                'unrealisedPnl',
-                t('positions.unrealizedPnl'),
+    <table className="ds-table">
+      <thead>
+        <tr>
+          <th style={{ width: 36 }}>
+            <Checkbox
+              checked={
+                selectAllIndeterminate ? 'indeterminate' : selectAllChecked
+              }
+              onCheckedChange={(checked) => onSelectAllChange(!!checked)}
+            />
+          </th>
+          <th style={{ width: 132 }}>{dateHeader()}</th>
+          <th>{t('positions.ticker')}</th>
+          <th className="text-right">{t('positions.qty')}</th>
+          <th className="text-right">{t('positions.cost')}</th>
+          <th className="text-right">{t('positions.last')}</th>
+          <th className="text-right" style={{ width: 150 }}>
+            {sortableHeader('totalPnl', t('positions.totalPnl'))}
+          </th>
+          <th className="text-right" style={{ width: 116 }}>
+            {sortableHeader('alpha', t('positions.vsBenchmark'))}
+          </th>
+          <th className="text-right" style={{ width: 92 }}>
+            {sortableHeader('percentOfNav', t('positions.percentNAV'))}
+          </th>
+          <th className="text-right" style={{ width: 88 }}>
+            {sortableHeader('positionSizeInR', t('positions.sizeR'))}
+          </th>
+          <th className="text-right" style={{ width: 84 }}>
+            {t('positions.currStop')}
+          </th>
+          <th style={{ width: 52 }}></th>
+        </tr>
+      </thead>
+      <tbody>
+        {positions.map((position) => {
+          const isSelected = selectedIds.has(position.id);
+          const metadata = positionMetadata[position.ticker];
+          const currentStop =
+            metadata?.currentStopLoss ?? metadata?.initialStopLoss;
+          const currency = position.currency;
+          const rawDate =
+            dateField === 'lastTransactionDate'
+              ? position.lastTransactionDate
+              : position.entryDate;
+
+          return (
+            <tr
+              key={position.id}
+              className={cn(
+                'cursor-pointer',
+                isSelected && 'bg-primary/[0.05]',
               )}
-            </TableHead>
-            <TableHead className="text-right w-[110px]">
-              {renderSortableHeader('alpha', t('positions.vsBenchmark'))}
-            </TableHead>
-            <TableHead className="text-right w-[92px]">
-              {renderSortableHeader('percentOfNav', t('positions.percentNAV'))}
-            </TableHead>
-            <TableHead className="text-right w-[88px]">
-              {renderSortableHeader('positionSizeInR', t('positions.sizeR'))}
-            </TableHead>
-            <TableHead className="text-right w-[84px]">
-              {t('positions.currStop')}
-            </TableHead>
-            <TableHead className="w-12 pr-6"></TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {positions.map((position) => {
-            const isSelected = selectedIds.has(position.id);
-            const metadata = positionMetadata[position.ticker];
-            const currentStop =
-              metadata?.currentStopLoss ?? metadata?.initialStopLoss;
-            const currency = position.currency;
-
-            const rawDate =
-              dateField === 'lastTransactionDate'
-                ? position.lastTransactionDate
-                : position.entryDate;
-
-            return (
-              <TableRow
-                key={position.id}
-                className={cn(
-                  'cursor-pointer transition-colors',
-                  isSelected
-                    ? 'bg-primary/[0.06]'
-                    : 'hover:bg-surface-sunken/50',
-                )}
-                onClick={() => onView(position)}
-              >
-                <TableCell
-                  className="w-10 pl-6"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <Checkbox
-                    checked={isSelected}
-                    onCheckedChange={(checked) =>
-                      onToggleSelect(position.id, !!checked)
-                    }
-                  />
-                </TableCell>
-                <TableCell className="whitespace-nowrap tabular-nums text-fg-muted">
-                  {rawDate ? formatDate(new Date(rawDate), tz) : '--'}
-                </TableCell>
-                <TableCell>
-                  <div className="flex items-center gap-1.5">
-                    <span className="font-medium">{position.ticker}</span>
-                    <TypeBadge variant={position.assetType} />
-                    <span className="text-[10.5px] font-medium text-fg-muted">
-                      {currency}
+              onClick={() => onView(position)}
+            >
+              <td onClick={(e) => e.stopPropagation()}>
+                <Checkbox
+                  checked={isSelected}
+                  onCheckedChange={(checked) =>
+                    onToggleSelect(position.id, !!checked)
+                  }
+                />
+              </td>
+              <td className="whitespace-nowrap text-fg-muted tabular-nums">
+                {rawDate ? formatDate(new Date(rawDate), tz) : '--'}
+              </td>
+              <td>
+                <div className="flex flex-col gap-1.5">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[13.5px] font-bold tracking-[0.01em] tabular-nums">
+                      {position.ticker}
                     </span>
+                    <Pill variant="asset">{position.assetType}</Pill>
+                    <Pill variant="currency">{currency}</Pill>
                   </div>
                   {position.tags.length > 0 && (
-                    <div className="mt-1.5">
-                      <TagDisplay
-                        tags={tags}
-                        selectedTagIds={position.tags}
-                        maxVisible={3}
-                      />
-                    </div>
+                    <TagDisplay
+                      tags={tags}
+                      selectedTagIds={position.tags}
+                      maxVisible={3}
+                    />
                   )}
-                </TableCell>
-                <TableCell className="text-right tabular-nums">
-                  {formatNumberClean(position.quantity)}
-                </TableCell>
-                <TableCell className="text-right tabular-nums">
-                  {formatPriceCompact(position.avgEntry)}
-                </TableCell>
-                <TableCell className="text-right">
-                  <div className="flex flex-col items-end leading-tight">
-                    <span className="tabular-nums">
-                      {formatPriceCompact(position.currentPrice)}
-                    </span>
-                    {renderDelta(position, currency)}
-                  </div>
-                </TableCell>
-                <TableCell className="text-right">
-                  {renderPnl(position, currency)}
-                </TableCell>
-                <TableCell className="text-right">
-                  {renderBenchmark(position)}
-                </TableCell>
-                <TableCell className="text-right tabular-nums">
-                  {formatDecimal(position.percentOfNav, {
-                    minDp: 2,
-                    maxDp: 2,
-                    grouping: false,
-                  })}
-                  %
-                </TableCell>
-                <TableCell className="text-right tabular-nums">
-                  {position.positionSizeInR !== null
-                    ? `${formatNumberClean(position.positionSizeInR, 2)}R`
-                    : '--'}
-                </TableCell>
-                <TableCell className="text-right tabular-nums">
-                  {currentStop ? formatPriceCompact(currentStop) : '--'}
-                </TableCell>
-                <TableCell
-                  className="w-12 pr-6"
-                  onClick={(e) => e.stopPropagation()}
+                </div>
+              </td>
+              <td className="text-right tabular-nums">
+                {formatNumberClean(position.quantity)}
+              </td>
+              <td className="text-right tabular-nums">
+                {formatPriceCompact(position.avgEntry)}
+              </td>
+              <td className="text-right">
+                <span className="block font-medium tabular-nums">
+                  {formatPriceCompact(position.currentPrice)}
+                </span>
+                {renderDelta(position, currency)}
+              </td>
+              <td className="text-right">
+                {renderPnl(position.totalPnl, currency)}
+              </td>
+              <td className="text-right">{renderBenchmark(position)}</td>
+              <td className="text-right tabular-nums">
+                {formatDecimal(position.percentOfNav, {
+                  minDp: 2,
+                  maxDp: 2,
+                  grouping: false,
+                })}
+                %
+              </td>
+              <td className="text-right tabular-nums">
+                {position.positionSizeInR !== null
+                  ? `${formatNumberClean(position.positionSizeInR, 2)}R`
+                  : '--'}
+              </td>
+              <td className="text-right tabular-nums">
+                {currentStop ? formatPriceCompact(currentStop) : '--'}
+              </td>
+              <td onClick={(e) => e.stopPropagation()}>
+                <button
+                  type="button"
+                  className="ds-row-action"
+                  onClick={() => onAddTransaction(position.id)}
+                  title={t('actions.addTransaction')}
+                  aria-label={t('actions.addTransaction')}
                 >
-                  <Button
-                    variant="quiet"
-                    size="icon"
-                    className="h-8 w-8 text-fg-muted hover:text-fg"
-                    onClick={() => onAddTransaction(position.id)}
-                    title={t('actions.addTransaction')}
-                    aria-label={t('actions.addTransaction')}
-                  >
-                    <ArrowLeftRight className="h-4 w-4" />
-                  </Button>
-                </TableCell>
-              </TableRow>
-            );
-          })}
-        </TableBody>
-      </Table>
-    </div>
+                  <ArrowDownUp className="h-4 w-4" />
+                </button>
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
   );
 
   // ── Per-row cell renderers ────────────────────────────────────────────────
 
   // "Last" price delta: today's change. % mode → changePercent (a fraction),
-  // amount mode → change (absolute, position currency; null for CRYPTO). Null
-  // change/changePercent renders a muted gap, never a fabricated 0. Clicking
-  // flips the mode for the whole list (global toggle).
+  // amount mode → change (absolute, position currency; null for CRYPTO). A null
+  // change renders a muted gap, never a fabricated 0. Clicking flips the mode
+  // for the whole list (global toggle).
   function renderDelta(position: Position, currency: string) {
     const cp = position.changePercent;
     if (cp === null) {
-      return <span className="text-[11px] text-fg-muted tabular-nums">--</span>;
+      return (
+        <span className="block text-[11px] text-fg-muted tabular-nums">--</span>
+      );
     }
     let text: string;
     let hasValue: boolean;
@@ -339,13 +306,9 @@ export function PositionTable({
       });
       hasValue = true;
     } else {
-      // CRYPTO has no absolute change from the provider — show a muted gap, and
-      // keep the button clickable so the user can toggle back to %.
       text = '--';
       hasValue = false;
     }
-    // Colour reflects the *displayed* value: a valueless "--" stays muted
-    // rather than borrowing an up/down colour from the percent it isn't showing.
     const tone = !hasValue
       ? 'text-fg-muted'
       : cp.gt(0)
@@ -362,7 +325,7 @@ export function PositionTable({
         }}
         title={t('positions.toggleDelta')}
         className={cn(
-          'text-[11px] tabular-nums hover:underline underline-offset-2',
+          'mt-0.5 block w-full select-none rounded px-1 text-right text-[11px] font-medium tabular-nums hover:bg-surface-sunken',
           tone,
         )}
       >
@@ -371,47 +334,47 @@ export function PositionTable({
     );
   }
 
-  // Unrealized P&L: base-currency main line + position-currency sub line.
-  // When FX is unavailable, the local value becomes the main line (no sub) so
-  // we never drop the number or fabricate a converted value.
-  function renderPnl(position: Position, currency: string) {
-    const pnl = position.unrealisedPnl;
-    const pnlBase = toBaseCurrency(pnl, currency, baseCurrency, fxRates);
-    const showSub = currency !== baseCurrency && pnlBase !== null;
-    const mainVal = pnlBase ?? pnl;
-    const mainCcy = pnlBase !== null ? baseCurrency : currency;
-    const tone = pnl.gte(0) ? 'fg-price-up' : 'fg-price-down';
+  // A P&L value rendered as base-currency main line + position-currency sub
+  // line. FX-missing falls back to the local value as the main line (never
+  // dropped, never a fabricated conversion). Used for both Total and
+  // Unrealised P&L columns.
+  function renderPnl(value: Decimal, currency: string) {
+    const base = toBaseCurrency(value, currency, baseCurrency, fxRates);
+    const showSub = currency !== baseCurrency && base !== null;
+    const mainVal = base ?? value;
+    const mainCcy = base !== null ? baseCurrency : currency;
+    const tone = value.gte(0) ? 'fg-price-up' : 'fg-price-down';
     return (
-      <div className="flex flex-col items-end leading-tight">
-        <span className={cn('tabular-nums', tone)}>
+      <div className="flex flex-col items-end gap-0.5 leading-tight tabular-nums">
+        <span className={cn('font-semibold', tone)}>
           {formatCurrency(mainVal, mainCcy, { showPositiveSign: true })}
         </span>
         {showSub && (
-          <span className="text-[11px] text-fg-muted tabular-nums">
-            {formatCurrency(pnl, currency, { showPositiveSign: true })}
+          <span className="text-[11px] text-fg-muted opacity-80">
+            {formatCurrency(value, currency, { showPositiveSign: true })}
           </span>
         )}
       </div>
     );
   }
 
-  // "vs Benchmark" alpha: position return − benchmark return (both fractions).
-  // Sub line shows the benchmark ticker + its own window return. Renders a
-  // muted gap when no benchmark is set or prices are unavailable.
+  // "vs Benchmark" alpha: position return − benchmark return (both fractions),
+  // with the benchmark ticker + its window return on the sub line. Muted gap
+  // when no benchmark is set or prices are unavailable.
   function renderBenchmark(position: Position) {
     const alpha = positionAlphaFraction(position);
     if (alpha === null) {
-      return <span className="tabular-nums text-fg-muted">--</span>;
+      return <span className="text-fg-muted tabular-nums">--</span>;
     }
     const benchRet = benchmarkReturnFraction(position);
     const tone = alpha.gte(0) ? 'fg-price-up' : 'fg-price-down';
     return (
-      <div className="flex flex-col items-end leading-tight">
-        <span className={cn('tabular-nums', tone)}>
+      <div className="flex flex-col items-end gap-0.5 leading-tight tabular-nums">
+        <span className={cn('font-semibold', tone)}>
           {formatPercent(alpha.times(100), { showPositiveSign: true })}
         </span>
-        <span className="text-[11px] text-fg-muted tabular-nums">
-          <span className="font-medium">{position.benchmark}</span>{' '}
+        <span className="text-[11px] text-fg-muted">
+          <span className="font-semibold">{position.benchmark}</span>{' '}
           {benchRet !== null
             ? formatPercent(benchRet.times(100), { showPositiveSign: true })
             : ''}
