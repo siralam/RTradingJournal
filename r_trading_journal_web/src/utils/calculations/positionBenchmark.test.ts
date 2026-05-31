@@ -14,6 +14,7 @@ function pos(overrides: Partial<OpenPosition>): OpenPosition {
     benchmarkPriceAtWindowEnd: new Decimal('110'),
     avgEntry: new Decimal('50'),
     currentPrice: new Decimal('60'),
+    quantity: new Decimal('10'),
     ...overrides,
   } as OpenPosition;
 }
@@ -44,8 +45,23 @@ describe('benchmarkReturnFraction', () => {
 });
 
 describe('positionReturnFraction', () => {
-  it('computes (current − avgEntry) / avgEntry', () => {
+  it('computes (current − avgEntry) / avgEntry for a long', () => {
     expect(positionReturnFraction(pos({}))?.toFixed()).toBe('0.2');
+  });
+
+  it('negates the ratio for a short (price fall = positive return)', () => {
+    // Short: avgEntry 50, price fell to 40 → +20% return on the short.
+    expect(
+      positionReturnFraction(
+        pos({ quantity: new Decimal('-10'), currentPrice: new Decimal('40') }),
+      )?.toFixed(),
+    ).toBe('0.2');
+    // Short losing: price rose to 60 → −20%.
+    expect(
+      positionReturnFraction(
+        pos({ quantity: new Decimal('-10'), currentPrice: new Decimal('60') }),
+      )?.toFixed(),
+    ).toBe('-0.2');
   });
 
   it('is null when the live price is unavailable', () => {

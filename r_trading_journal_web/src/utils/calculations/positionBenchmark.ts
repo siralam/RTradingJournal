@@ -29,8 +29,13 @@ export function benchmarkReturnFraction(p: OpenPosition): Decimal | null {
  * Shown as the headline of the "vs Benchmark" column (the benchmark's own
  * return sits beside it for comparison — no diff). Null when the live price is
  * unavailable or there is no cost basis yet.
+ *
+ * Direction-aware: a SHORT (quantity < 0) gains when the price falls, so the
+ * raw ratio is negated. This keeps the displayed return sign-consistent with
+ * the server-computed (signed) unrealised P&L — a winning short reads positive.
  */
 export function positionReturnFraction(p: OpenPosition): Decimal | null {
   if (p.currentPrice === null || p.avgEntry.isZero()) return null;
-  return p.currentPrice.minus(p.avgEntry).div(p.avgEntry);
+  const raw = p.currentPrice.minus(p.avgEntry).div(p.avgEntry);
+  return p.quantity.isNegative() ? raw.negated() : raw;
 }

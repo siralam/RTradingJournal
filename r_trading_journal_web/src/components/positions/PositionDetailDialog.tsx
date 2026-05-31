@@ -522,10 +522,15 @@ export function PositionDetailDialog({
   // Falls back to NAV * rPercentage% for positions where no stop loss has ever
   // been set (positionSizeInR is null), so setting a stop loss for the first time
   // immediately shows meaningful R values.
+  //
+  // Works for shorts via the signed-quantity model: a short has quantity < 0 and
+  // its stop above entry, so (avgEntry − stop) × quantity is (neg × neg) =
+  // positive risk — same magnitude as a long. The `riskAmount.lte(0)` guards
+  // below then reject a stop placed on the wrong side for either direction.
   const derivedRUnit = useMemo((): Decimal | null => {
     if (position?.positionSizeInR && metadata?.initialStopLoss) {
       const qty = position.quantity;
-      if (!qty.gt(0)) return null;
+      if (qty.isZero()) return null;
       const riskAmount = position.avgEntry
         .minus(metadata.initialStopLoss)
         .times(qty);
@@ -541,7 +546,7 @@ export function PositionDetailDialog({
   const livePositionSizeInR = useMemo((): Decimal | null => {
     if (!derivedRUnit || !editInitialStopLoss || !position) return null;
     const qty = position.quantity;
-    if (!qty.gt(0)) return null;
+    if (qty.isZero()) return null;
     const riskAmount = position.avgEntry.minus(editInitialStopLoss).times(qty);
     if (riskAmount.lte(0)) return null;
     return riskAmount.div(derivedRUnit);
@@ -551,7 +556,7 @@ export function PositionDetailDialog({
     if (!derivedRUnit || !editCurrentStopLoss || !position) return null;
     if (!position.isOpen || !position.currentPrice) return null;
     const qty = position.quantity;
-    if (!qty.gt(0)) return null;
+    if (qty.isZero()) return null;
     const riskAmount = position.currentPrice
       .minus(editCurrentStopLoss)
       .times(qty);
