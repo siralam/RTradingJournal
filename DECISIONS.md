@@ -778,9 +778,14 @@ delete the old entry — mark it `Superseded by ADR-N` and add the new ADR.
     path-dependent signed-quantity calculator; display direction is the
     sign of `openedQuantity`. Avoids a user-facing config that could drift
     out of sync with the actual trades.
-  - **Flip positions** (long↔short within one Position) blend both
-    directions in the open VWAP and keep the first direction in
-    `openedQuantity` — rare; realisedPnl stays correct.
+  - **Flip / multi-episode positions** (long↔short, or close-then-reopen on
+    the same Position row) blend both legs in the lifetime VWAPs and keep the
+    first direction in `openedQuantity` — rare; realisedPnl stays correct.
+    NOTE: this can't be "fixed" by resetting the aggregates on each close —
+    realisedPnl is the lifetime total, so the aggregates must span the same
+    episodes or Return % (= realisedPnl ÷ open-notional) would divide lifetime
+    P&L by a one-episode cost basis. The blend is the price of keeping a single
+    Return % per row.
   - **Splits ARE applied to the aggregate quantities** (`openQty` /
     `closeQty` scale by the ratio in `applySplitToPnl`, like `quantity`),
     so avgEntry / avgExit come out **split-adjusted** to the final share
@@ -792,7 +797,16 @@ delete the old entry — mark it `Superseded by ADR-N` and add the new ADR.
     that split-affected positions are not rare; the earlier "don't scale,
     show raw prices" choice produced a misleading non-comparable per-share
     display. Backfill must be re-run after the change to recompute existing
-    rows.
+    rows. The aggregate scaling is **gated on holding shares**
+    (`!quantity.isZero()`): the replay fetches EVERY split for the ticker (no
+    date bound — an open position must apply splits it holds through even with
+    no surrounding trade, so date-bounding the query is wrong), so without the
+    gate a split ingested AFTER a position closed would retro-scale that closed
+    row's prices on the next backfill. Reachable via the backfill / a late
+    transaction (the split-ingestion listener itself only touches open rows).
+    The one residual: a split held through a RE-OPENED second episode scales the
+    blended total incl. the first episode's closed legs — folded into the
+    multi-episode caveat above; %/P&L stay correct.
   - **Return (R) uses CURRENT NAV**, so a trade closed long ago is
     measured against today's 1R, not the 1R at the time of the trade —
     consistent with how open positions already report R.
