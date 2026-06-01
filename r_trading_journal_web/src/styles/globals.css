@@ -1504,35 +1504,9 @@ body {
     color: var(--color-fg-muted);
     margin-bottom: 10px;
   }
+  /* Each field wraps a shared DateTimePicker (own input + calendar popover). */
   .ds-rangepop-field {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
     margin-bottom: 10px;
-  }
-  .ds-rangepop-field label {
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--color-fg);
-  }
-  .ds-rangepop-field input[type='date'] {
-    height: 34px;
-    padding: 0 10px;
-    background: var(--color-bg-canvas);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-md);
-    font-family: var(--font-ui);
-    font-size: 12.5px;
-    font-variant-numeric: tabular-nums;
-    color: var(--color-fg);
-    transition:
-      border-color var(--motion-base),
-      box-shadow var(--motion-base);
-  }
-  .ds-rangepop-field input[type='date']:focus {
-    outline: 0;
-    border-color: var(--color-primary);
-    box-shadow: var(--shadow-focus-ring);
   }
   .ds-rangepop-actions {
     display: flex;

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Calendar } from 'lucide-react';
+import { format, parse } from 'date-fns';
 import { cn } from '@/components/ds-primitives/utils';
+import { DateTimePicker } from '@/components/ds-primitives/date-time-picker';
 import { Segmented } from './Segmented';
 
 export type DateRangePreset = 'all' | 'ytd' | '7d' | '30d' | '1y' | 'custom';
@@ -27,8 +29,9 @@ interface DateRangeFilterProps {
     rangeLabel?: string;
     custom: string;
     customTitle: string;
-    from: string;
-    to: string;
+    /** Empty-field hints for the from / to date pickers. */
+    fromPlaceholder: string;
+    toPlaceholder: string;
     clear: string;
     apply: string;
   };
@@ -37,20 +40,20 @@ interface DateRangeFilterProps {
   className?: string;
 }
 
-function fmtShort(iso: string): string {
-  return new Date(iso).toLocaleDateString(undefined, {
-    month: 'short',
-    day: 'numeric',
-  });
-}
+const ISO = 'yyyy-MM-dd';
+const toDate = (iso: string): Date | null =>
+  iso ? parse(iso, ISO, new Date()) : null;
+const fmtShort = (iso: string): string =>
+  iso ? format(parse(iso, ISO, new Date()), 'MMM d') : '';
 
 /**
  * Date-range filter: a preset window picker (reusing the compact Segmented)
  * plus a "Custom" trigger that opens a from/to popover. A single segmented
- * control can't host a free range, so Custom lives alongside the presets.
+ * control can't host a free range, so Custom lives alongside the presets. The
+ * from/to fields are the shared DateTimePicker (same calendar the dialogs use).
  *
- * Presentation-only: it emits the chosen preset / custom span; the consumer
- * owns what each window means (e.g. anchoring presets to the latest exit).
+ * Presentation-only: it emits the chosen preset / custom span (ISO yyyy-mm-dd);
+ * the consumer owns what each window means.
  */
 export function DateRangeFilter({
   value,
@@ -61,16 +64,20 @@ export function DateRangeFilter({
   className,
 }: DateRangeFilterProps) {
   const [open, setOpen] = useState(false);
-  const [draftFrom, setDraftFrom] = useState(value.custom.from);
-  const [draftTo, setDraftTo] = useState(value.custom.to);
+  const [draftFrom, setDraftFrom] = useState<Date | null>(
+    toDate(value.custom.from),
+  );
+  const [draftTo, setDraftTo] = useState<Date | null>(toDate(value.custom.to));
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
     const onDoc = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
+      const target = e.target as Element | null;
+      // The DateTimePicker calendars are portalled out of `ref`; a click on a
+      // calendar day must NOT close this popover.
+      if (target?.closest('[data-slot="popover-content"]')) return;
+      if (ref.current && !ref.current.contains(target as Node)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false);
@@ -88,15 +95,20 @@ export function DateRangeFilter({
 
   const apply = () => {
     if (!draftFrom || !draftTo) return;
-    const from = draftFrom <= draftTo ? draftFrom : draftTo;
-    const to = draftFrom <= draftTo ? draftTo : draftFrom;
-    onChange({ preset: 'custom', custom: { from, to } });
+    const inOrder = draftFrom.getTime() <= draftTo.getTime();
+    onChange({
+      preset: 'custom',
+      custom: {
+        from: format(inOrder ? draftFrom : draftTo, ISO),
+        to: format(inOrder ? draftTo : draftFrom, ISO),
+      },
+    });
     setOpen(false);
   };
 
   const clear = () => {
-    setDraftFrom('');
-    setDraftTo('');
+    setDraftFrom(null);
+    setDraftTo(null);
     onChange({ preset: 'all', custom: { from: '', to: '' } });
     setOpen(false);
   };
@@ -119,8 +131,8 @@ export function DateRangeFilter({
         className="ds-custom-btn"
         data-active={customActive ? 'true' : 'false'}
         onClick={() => {
-          setDraftFrom(value.custom.from);
-          setDraftTo(value.custom.to);
+          setDraftFrom(toDate(value.custom.from));
+          setDraftTo(toDate(value.custom.to));
           setOpen((v) => !v);
         }}
       >
@@ -133,23 +145,17 @@ export function DateRangeFilter({
         <div className="ds-rangepop">
           <div className="ds-rangepop-title">{labels.customTitle}</div>
           <div className="ds-rangepop-field">
-            <label htmlFor="ds-range-from">{labels.from}</label>
-            <input
-              id="ds-range-from"
-              type="date"
+            <DateTimePicker
               value={draftFrom}
-              max={draftTo || undefined}
-              onChange={(e) => setDraftFrom(e.target.value)}
+              onChange={setDraftFrom}
+              placeholder={labels.fromPlaceholder}
             />
           </div>
           <div className="ds-rangepop-field">
-            <label htmlFor="ds-range-to">{labels.to}</label>
-            <input
-              id="ds-range-to"
-              type="date"
+            <DateTimePicker
               value={draftTo}
-              min={draftFrom || undefined}
-              onChange={(e) => setDraftTo(e.target.value)}
+              onChange={setDraftTo}
+              placeholder={labels.toPlaceholder}
             />
           </div>
           <div className="ds-rangepop-actions">

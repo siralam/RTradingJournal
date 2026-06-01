@@ -783,8 +783,8 @@ export function PositionList({
               labels={{
                 custom: t('positions.rangeCustom'),
                 customTitle: t('positions.rangeCustomTitle'),
-                from: t('common.from'),
-                to: t('common.to'),
+                fromPlaceholder: t('common.startDate'),
+                toPlaceholder: t('common.endDate'),
                 clear: t('common.clear'),
                 apply: t('common.apply'),
               }}
