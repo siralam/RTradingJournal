@@ -737,11 +737,12 @@ delete the old entry — mark it `Superseded by ADR-N` and add the new ADR.
   1. **Three denormalized lifetime columns on `Position`**, maintained by
      the SAME write-hook replay that keeps the other denormalized columns
      (`recomputePositionDenormalized` → `deriveLifetimeAggregates`):
-     `lifetimeAvgEntryPrice` / `lifetimeAvgExitPrice` = raw
+     `lifetimeAvgEntryPrice` / `lifetimeAvgExitPrice` = **split-adjusted**
      volume-weighted average price of the opening / closing legs (**fees
-     excluded** — the price the user actually traded at), and
-     `openedQuantity` = signed total opened (magnitude = cost-basis
-     shares, sign = first opening direction). All nullable; null is a real
+     excluded** — the per-share price expressed in the final post-split
+     basis so entry vs exit are comparable across a mid-position split),
+     and `openedQuantity` = signed total opened, post-split basis (magnitude
+     = cost-basis shares, sign = first opening direction). All nullable; null is a real
      "no legs yet" gap, **never 0**. Surfaced on `GET /positions/closed`
      as `avgEntryPrice` / `avgExitPrice` / `openedQuantity` (decimal
      strings). A one-off idempotent backfill (`npm run
@@ -780,11 +781,18 @@ delete the old entry — mark it `Superseded by ADR-N` and add the new ADR.
   - **Flip positions** (long↔short within one Position) blend both
     directions in the open VWAP and keep the first direction in
     `openedQuantity` — rare; realisedPnl stays correct.
-  - **Splits do NOT scale the aggregates** (unlike `quantity`), keeping
-    Return % = realisedPnl ÷ open-notional split-invariant (dollars are
-    dollars). The trade-off: a per-share avgEntry vs avgExit display is
-    non-comparable across a mid-position split — rare; P&L / Return % /
-    Return (R) all stay correct.
+  - **Splits ARE applied to the aggregate quantities** (`openQty` /
+    `closeQty` scale by the ratio in `applySplitToPnl`, like `quantity`),
+    so avgEntry / avgExit come out **split-adjusted** to the final share
+    basis (entry $100 before a 2:1 split displays as $50, comparable to a
+    $52 exit → a clean +4% matching P&L). The dollar notionals are NOT
+    scaled, so Return % = realisedPnl ÷ open-notional is **unchanged** by
+    the scaling (the quantity cancels: avgEntry × |openedQuantity| =
+    openNotional regardless). Updated 2026-06-01 after the owner flagged
+    that split-affected positions are not rare; the earlier "don't scale,
+    show raw prices" choice produced a misleading non-comparable per-share
+    display. Backfill must be re-run after the change to recompute existing
+    rows.
   - **Return (R) uses CURRENT NAV**, so a trade closed long ago is
     measured against today's 1R, not the 1R at the time of the trade —
     consistent with how open positions already report R.
