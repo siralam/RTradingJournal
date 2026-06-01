@@ -11,7 +11,7 @@ import {
 } from '../market-data/market-data.service';
 import { Decimal, HUNDRED, ZERO } from './calculators/decimal';
 import { percentToFraction } from '../common/decimal';
-import { derivePnl } from './calculators/pnl-calculator';
+import { derivePnl, emptyAccumulator } from './calculators/pnl-calculator';
 import {
   computePositionSizeInR,
   computeRiskInR,
@@ -824,10 +824,12 @@ export class PortfolioService {
         const totalCost = position.currentQuantity.times(
           position.averageEntryPrice,
         );
+        // Only quantity/totalCost/realisedPnl drive derivePnl; the lifetime
+        // aggregate fields aren't reconstructable from denormalized columns and
+        // derivePnl never reads them, so the empty-accumulator zeros stand in.
         const pnl = derivePnl(
           {
-            ticker: position.ticker,
-            assetType: position.assetType,
+            ...emptyAccumulator(position.ticker, position.assetType),
             quantity: position.currentQuantity,
             totalCost,
             realisedPnl: position.realisedPnl,

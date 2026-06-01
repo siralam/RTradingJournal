@@ -278,9 +278,16 @@ model Position {
   canonicalSymbol     String? // Canonical exchange-qualified symbol (e.g. "AAPL", "AAPL.MX", "2330.TW"). Sent to providers as-is; per-provider translation, if needed, is owned by the provider class.
   // Denormalized columns — maintained by Transaction write hooks. See spec.
   currentQuantity     Decimal   @default(0)
-  averageEntryPrice   Decimal   @default(0)
+  averageEntryPrice   Decimal   @default(0) // Running avg cost of the CURRENT open lot — resets to 0 when flat. NOT the lifetime VWAP below.
   realisedPnl         Decimal   @default(0)
   lastTransactionDate DateTime?
+  // Lifetime trade aggregates for the closed-position view (raw VWAPs, fees
+  // excluded; NOT scaled by splits). Null until the corresponding legs occur —
+  // null is meaningful (never 0). Feed the Entry/Exit price cells; Return % =
+  // realisedPnl / (lifetimeAvgEntryPrice * |openedQuantity|).
+  lifetimeAvgEntryPrice Decimal? // VWAP of all opening legs.
+  lifetimeAvgExitPrice  Decimal? // VWAP of all closing legs.
+  openedQuantity        Decimal? // Signed total opened: magnitude = cost-basis shares (Σ all opening legs), sign = FIRST opening direction. Flip positions blend both directions — see deriveLifetimeAggregates.
   deletedAt           DateTime? // Soft-delete: set on user-initiated delete, otherwise NULL.
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @default(now()) @updatedAt // Bumped on every write incl. soft-delete; drives the NAV-history cache mutation version.

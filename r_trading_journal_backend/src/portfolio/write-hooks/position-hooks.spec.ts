@@ -118,6 +118,10 @@ describe('recomputePositionDenormalized', () => {
     expect((data.averageEntryPrice as Prisma.Decimal).toString()).toBe('0');
     expect((data.realisedPnl as Prisma.Decimal).toString()).toBe('0');
     expect(data.lastTransactionDate).toBeNull();
+    // Lifetime aggregates: null (never 0) when no legs occurred.
+    expect(data.lifetimeAvgEntryPrice).toBeNull();
+    expect(data.lifetimeAvgExitPrice).toBeNull();
+    expect(data.openedQuantity).toBeNull();
   });
 
   it('DIVIDEND-only: quantity stays 0, lastTransactionDate set, realisedPnl = Σ amount', async () => {
@@ -290,6 +294,48 @@ describe('recomputePositionDenormalized', () => {
     expect((data.currentQuantity as Prisma.Decimal).toString()).toBe('0');
     expect((data.averageEntryPrice as Prisma.Decimal).toString()).toBe('0');
     expect((data.realisedPnl as Prisma.Decimal).toString()).toBe('100');
+  });
+
+  it('persists lifetime aggregates: VWAP entry/exit + signed opened quantity', async () => {
+    // BUY 6 @ 100, BUY 4 @ 150 (avg entry 120), SELL 10 @ 130 (exit 130).
+    const txns = [
+      makeTxn({
+        id: 't1',
+        type: 'BUY',
+        date: new Date('2026-01-10T00:00:00.000Z'),
+        quantity: D(6),
+        price: D(100),
+      }),
+      makeTxn({
+        id: 't2',
+        type: 'BUY',
+        date: new Date('2026-01-12T00:00:00.000Z'),
+        quantity: D(4),
+        price: D(150),
+      }),
+      makeTxn({
+        id: 't3',
+        type: 'SELL',
+        date: new Date('2026-02-10T00:00:00.000Z'),
+        quantity: D(10),
+        price: D(130),
+      }),
+    ];
+    const tx = makeTx(makePosition(), txns);
+
+    await recomputePositionDenormalized(tx, 'pos-1');
+
+    const data = (
+      (tx as unknown as { position: { update: jest.Mock } }).position.update
+        .mock.calls as [{ data: Record<string, unknown> }][]
+    )[0][0].data;
+    expect((data.lifetimeAvgEntryPrice as Prisma.Decimal).toString()).toBe(
+      '120',
+    ); // (600 + 600) / 10
+    expect((data.lifetimeAvgExitPrice as Prisma.Decimal).toString()).toBe(
+      '130',
+    );
+    expect((data.openedQuantity as Prisma.Decimal).toString()).toBe('10');
   });
 
   it('replay query filters deletedAt: null (archived txns must not feed the accumulator)', async () => {

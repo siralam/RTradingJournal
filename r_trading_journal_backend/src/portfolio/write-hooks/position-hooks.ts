@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import {
   applyEventToPnl,
+  deriveLifetimeAggregates,
   emptyAccumulator,
 } from '../calculators/pnl-calculator';
 import {
@@ -73,6 +74,10 @@ export async function recomputePositionDenormalized(
   const averageEntryPrice = isOpen ? acc.totalCost.div(acc.quantity) : ZERO;
   const lastTransactionDate =
     txns.length > 0 ? txns[txns.length - 1].date : null;
+  // Lifetime VWAP aggregates for the closed-position view. Null (never 0) when
+  // the corresponding legs never occurred.
+  const { avgEntryPrice, avgExitPrice, openedQuantity } =
+    deriveLifetimeAggregates(acc);
 
   await tx.position.update({
     where: { id: positionId },
@@ -81,6 +86,9 @@ export async function recomputePositionDenormalized(
       averageEntryPrice,
       realisedPnl: acc.realisedPnl,
       lastTransactionDate,
+      lifetimeAvgEntryPrice: avgEntryPrice,
+      lifetimeAvgExitPrice: avgExitPrice,
+      openedQuantity,
     },
   });
 }
