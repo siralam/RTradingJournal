@@ -9,21 +9,18 @@ export interface PositionAccumulator {
   realisedPnl: Decimal;
   /**
    * Lifetime aggregates for the closed-position summary (Entry/Exit price,
-   * Return %). These accumulate the RAW execution notionals/quantities of the
-   * opening and closing legs — fees excluded — so `avgEntry/avgExit` read as
-   * the prices the user actually traded at, and cost basis (`openNotional`)
-   * stays dollar-denominated.
-   *
-   * Deliberately NOT scaled by splits (unlike `quantity`): keeping them in raw
-   * traded-dollar terms makes Return % = realisedPnl ÷ openNotional split-
-   * invariant (dollars are dollars). The trade-off is that the *per-share*
-   * avgEntry vs avgExit display is non-comparable across a mid-position split
-   * — a rare case; realisedPnl / Return % / Return (R) all stay correct.
+   * Return %). The notionals accumulate the RAW execution amounts (fees
+   * excluded) and stay dollar-denominated; the quantities are kept in the
+   * CURRENT post-split share basis (`applySplitToPnl` scales them like
+   * `quantity`). So `avgEntry/avgExit = notional / qty` are **split-adjusted**
+   * prices — comparable across a mid-position split — while cost basis
+   * (`openNotional`) and Return % = realisedPnl ÷ openNotional are
+   * split-invariant (the quantity scaling cancels out).
    */
-  openNotional: Decimal; // Σ (q × price) over opening legs
-  openQty: Decimal; // Σ q over opening legs (positive magnitude)
-  closeNotional: Decimal; // Σ (q × price) over closing legs
-  closeQty: Decimal; // Σ q over closing legs (positive magnitude)
+  openNotional: Decimal; // Σ (q × price) over opening legs (raw dollars)
+  openQty: Decimal; // Σ q over opening legs, in the current post-split basis
+  closeNotional: Decimal; // Σ (q × price) over closing legs (raw dollars)
+  closeQty: Decimal; // Σ q over closing legs, in the current post-split basis
   /** Sign of the first opening leg: +1 long, −1 short, 0 while still flat. */
   openDirection: Decimal;
 }
@@ -201,6 +198,15 @@ function closePart(
  * `r`. `realisedPnl` is **untouched** — already-closed lots are historical
  * cash facts and user-entered transaction prices are never rewritten.
  *
+ * The lifetime aggregate QUANTITIES (`openQty`, `closeQty`) scale by `r` too,
+ * so every leg accumulated so far is re-expressed in the post-split share
+ * basis. Their NOTIONALS (`openNotional`, `closeNotional`) are unchanged
+ * (split-invariant dollars), so `avgEntry`/`avgExit = notional / qty` become
+ * **split-adjusted** prices comparable across the split — while
+ * Return % = realisedPnl ÷ openNotional is unaffected (it never used the
+ * quantity). A leg traded AFTER this split is recorded at its post-split price
+ * and is only scaled by any LATER split, which composes correctly.
+ *
  * A reverse split (e.g. 1-for-8 → r = 0.125) is the same formula: quantity
  * shrinks, avg cost rises. A split while flat (quantity 0) is a no-op.
  * Shorts (negative quantity) scale correctly by sign.
@@ -212,6 +218,8 @@ export function applySplitToPnl(
   return {
     ...acc,
     quantity: acc.quantity.times(ratio),
+    openQty: acc.openQty.times(ratio),
+    closeQty: acc.closeQty.times(ratio),
   };
 }
 
@@ -257,9 +265,9 @@ export function derivePnl(
 /**
  * Derive the closed-position lifetime aggregates from an accumulator.
  *
- * - `avgEntryPrice` = openNotional / openQty (raw VWAP of opening legs).
- * - `avgExitPrice`  = closeNotional / closeQty (raw VWAP of closing legs).
- * - `openedQuantity` = openQty signed by the first opening leg's direction.
+ * - `avgEntryPrice` = openNotional / openQty (split-adjusted VWAP of opens).
+ * - `avgExitPrice`  = closeNotional / closeQty (split-adjusted VWAP of closes).
+ * - `openedQuantity` = openQty (post-split) signed by the first leg's direction.
  *
  * Each is null when its legs never occurred (e.g. avgExit before any close).
  * The frontend reads these for the Entry/Exit price cells and derives

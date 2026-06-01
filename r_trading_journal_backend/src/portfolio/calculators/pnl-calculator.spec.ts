@@ -337,13 +337,38 @@ describe('deriveLifetimeAggregates', () => {
     expect(agg.openedQuantity!.toFixed()).toBe('20'); // first direction (+) wins
   });
 
-  it('splits do NOT scale the aggregates (notional stays raw-dollar)', () => {
+  it('splits scale aggregate quantities → split-adjusted entry/exit; Return % basis unchanged', () => {
     let acc = emptyAccumulator('AAPL', 'STOCK');
-    acc = applyTransactionToPnl(acc, buy('10', '100')); // openNotional 1000
-    acc = applySplitToPnl(acc, D(2)); // quantity 10→20, aggregates untouched
+    acc = applyTransactionToPnl(acc, buy('100', '100')); // openNotional 10000, openQty 100
+    acc = applySplitToPnl(acc, D(2)); // 2:1 → openQty 200
+    acc = applyTransactionToPnl(acc, sell('200', '52')); // post-split exit
     const agg = deriveLifetimeAggregates(acc);
-    expect(agg.avgEntryPrice!.toFixed()).toBe('100'); // 1000/10, not 1000/20
+    expect(agg.avgEntryPrice!.toFixed()).toBe('50'); // 10000/200 — adjusted (raw was 100)
+    expect(agg.avgExitPrice!.toFixed()).toBe('52'); // entry 50 → exit 52 = +4%, matches P&L
+    expect(agg.openedQuantity!.toFixed()).toBe('200');
+    // cost basis = avgEntry × |openedQty| = 50 × 200 = 10000 = openNotional (unchanged).
+    expect(acc.realisedPnl.toFixed()).toBe('400'); // 200*52 − 10000
+  });
+
+  it('reverse split raises the split-adjusted entry price', () => {
+    let acc = emptyAccumulator('X', 'STOCK');
+    acc = applyTransactionToPnl(acc, buy('80', '2')); // openNotional 160, openQty 80
+    acc = applySplitToPnl(acc, D('0.125')); // 1-for-8 → openQty 10
+    const agg = deriveLifetimeAggregates(acc);
+    expect(agg.avgEntryPrice!.toFixed()).toBe('16'); // 160/10
     expect(agg.openedQuantity!.toFixed()).toBe('10');
+  });
+
+  it('split between exit legs: avg exit is the split-adjusted VWAP of both', () => {
+    let acc = emptyAccumulator('AAPL', 'STOCK');
+    acc = applyTransactionToPnl(acc, buy('100', '100')); // openQty 100
+    acc = applyTransactionToPnl(acc, sell('40', '110')); // closeQty 40, pre-split exit
+    acc = applySplitToPnl(acc, D(2)); // openQty 200, closeQty 80
+    acc = applyTransactionToPnl(acc, sell('120', '52')); // closeQty 200
+    const agg = deriveLifetimeAggregates(acc);
+    // exits adjusted: 40@110 → 80@55, plus 120@52 → (80*55 + 120*52)/200 = 53.2
+    expect(agg.avgExitPrice!.toFixed(1)).toBe('53.2');
+    expect(agg.avgEntryPrice!.toFixed()).toBe('50'); // 10000/200
   });
 });
 
