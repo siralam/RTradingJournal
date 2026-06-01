@@ -37,5 +37,10 @@ export function toClosedPositionDto(
     benchmarkPriceAtWindowEnd: serializeDecimal(
       benchmarkPrices?.atWindowEnd ?? null,
     ),
+    // Lifetime trade aggregates (closed-position Entry/Exit price + Return %).
+    // Null (never 0) until the corresponding legs occur.
+    avgEntryPrice: serializeDecimal(p.lifetimeAvgEntryPrice),
+    avgExitPrice: serializeDecimal(p.lifetimeAvgExitPrice),
+    openedQuantity: serializeDecimal(p.openedQuantity),
   };
 }

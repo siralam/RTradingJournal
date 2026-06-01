@@ -48,4 +48,31 @@ export class ClosedPositionResponseDto extends PositionResponseDto {
     nullable: true,
   })
   benchmarkPriceAtWindowEnd: string | null;
+
+  @ApiProperty({
+    description:
+      'Lifetime volume-weighted average price of the OPENING trades, in the position currency (decimal string, fees excluded). Null until the position has an opening leg.',
+    type: String,
+    example: '419.99',
+    nullable: true,
+  })
+  avgEntryPrice: string | null;
+
+  @ApiProperty({
+    description:
+      'Lifetime volume-weighted average price of the CLOSING trades, in the position currency (decimal string, fees excluded). Null until the position has a closing leg.',
+    type: String,
+    example: '435.79',
+    nullable: true,
+  })
+  avgExitPrice: string | null;
+
+  @ApiProperty({
+    description:
+      'Signed total opened quantity (decimal string): magnitude = cost-basis shares, sign = first opening direction (+ long, − short). Null when nothing has been opened. The client derives Return % = realisedPnl ÷ (avgEntryPrice × |openedQuantity|).',
+    type: String,
+    example: '36',
+    nullable: true,
+  })
+  openedQuantity: string | null;
 }
