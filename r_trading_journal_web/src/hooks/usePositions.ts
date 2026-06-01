@@ -7,6 +7,7 @@ import {
 import {
   getOpenPositions,
   getClosedPositions,
+  getAllClosedPositions,
   getPositions,
   getPositionsPaginated,
   createPosition,
@@ -48,6 +49,20 @@ export function useClosedPositions(
       search,
     ),
     queryFn: () => getClosedPositions(sortBy, sortDir, page, pageSize, search),
+    enabled,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/**
+ * The ENTIRE closed-position set (paged through server-side at the max page
+ * size). The redesigned closed tab filters and sorts client-side, so it needs
+ * every row up front rather than a server-sorted page.
+ */
+export function useAllClosedPositions(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.positions.closedAll,
+    queryFn: getAllClosedPositions,
     enabled,
     placeholderData: keepPreviousData,
   });

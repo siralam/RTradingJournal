@@ -1,27 +1,34 @@
 import { useTranslation } from 'react-i18next';
-import { ArrowDown, ArrowUp, ArrowUpDown, ArrowLeftRight } from 'lucide-react';
+import { ArrowDown, ArrowDownUp, ArrowUp, ArrowUpDown } from 'lucide-react';
 import { ClosedPosition, Tag } from '../../types';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '../ds-primitives/table';
+import { Decimal } from '../../utils/decimal';
 import { Checkbox } from '../ds-primitives/checkbox';
-import { Button } from '../ds-primitives/button';
-import { formatCurrency, toBaseCurrency } from '../../utils/calculations';
+import { Pill } from '../ds';
+import {
+  closedReturnPercentFraction,
+  closedReturnR,
+  formatCurrency,
+  formatPercent,
+  formatPriceCompact,
+  formatReturnR,
+  holdingDays,
+  toBaseCurrency,
+} from '../../utils/calculations';
 import { formatDate } from '../../utils/datetime';
 import { useUserTimezone } from '../../hooks';
 import { TagDisplay } from '../TagDisplay';
+import { cn } from '../ds-primitives/utils';
 
+// Return (R) is shown but not sortable (matches the design — its denominator
+// is a portfolio-level constant, so sorting by it equals sorting by P&L).
 export type ClosedPositionSortBy =
   | 'entryDate'
-  | 'lastTransactionDate'
-  | 'realisedPnl';
+  | 'exitDate'
+  | 'days'
+  | 'realisedPnl'
+  | 'returnPercent';
 export type ClosedPositionSortDir = 'asc' | 'desc';
-/** null = no explicit sort; backend uses default (entryDate desc, createdAt desc). */
+/** null = no explicit sort. */
 export type ClosedPositionSortByOrNull = ClosedPositionSortBy | null;
 
 interface ClosedPositionTableProps {
@@ -29,6 +36,8 @@ interface ClosedPositionTableProps {
   tags: Tag[];
   baseCurrency: string;
   fxRates: Record<string, number> | null;
+  /** Portfolio 1R size (base currency) for Return (R). Null → Return (R) "--". */
+  rValue: Decimal | null;
   selectedIds: Set<string>;
   onToggleSelect: (id: string, checked: boolean) => void;
   selectAllChecked: boolean;
@@ -46,6 +55,7 @@ export function ClosedPositionTable({
   tags,
   baseCurrency,
   fxRates,
+  rValue,
   selectedIds,
   onToggleSelect,
   selectAllChecked,
@@ -60,32 +70,18 @@ export function ClosedPositionTable({
   const { t } = useTranslation();
   const tz = useUserTimezone() ?? 'UTC';
 
-  const renderSortIcon = (column: ClosedPositionSortBy) => {
+  const sortArrow = (column: ClosedPositionSortBy) => {
     if (column !== sortBy) {
-      return <ArrowUpDown className="h-3.5 w-3.5 opacity-40" />;
+      return <ArrowUpDown className="h-3 w-3 opacity-40" />;
     }
     return sortDir === 'asc' ? (
-      <ArrowUp className="h-3.5 w-3.5" />
+      <ArrowUp className="h-3 w-3 text-primary" />
     ) : (
-      <ArrowDown className="h-3.5 w-3.5" />
+      <ArrowDown className="h-3 w-3 text-primary" />
     );
   };
 
-  const ariaSortFor = (
-    column: ClosedPositionSortBy,
-  ): 'ascending' | 'descending' | 'none' => {
-    if (sortBy === null || column !== sortBy) return 'none';
-    return sortDir === 'asc' ? 'ascending' : 'descending';
-  };
-
-  const sortLabelFor = (column: ClosedPositionSortBy, label: string) => {
-    const state = ariaSortFor(column);
-    if (state === 'ascending') return t('a11y.sortByAscending', { label });
-    if (state === 'descending') return t('a11y.sortByDescending', { label });
-    return t('a11y.sortByNone', { label });
-  };
-
-  const renderSortableHeader = (
+  const sortableHeader = (
     column: ClosedPositionSortBy,
     label: string,
     align: 'left' | 'right' = 'left',
@@ -93,157 +89,189 @@ export function ClosedPositionTable({
     <button
       type="button"
       onClick={() => onSortChange(column)}
-      aria-label={sortLabelFor(column, label)}
-      className={`inline-flex items-center gap-1 hover:text-fg transition-colors ${
-        align === 'right' ? 'justify-end w-full' : ''
-      }`}
+      data-active={sortBy === column ? 'true' : 'false'}
+      className={cn('ds-th-sort', align === 'right' && 'ds-th-sort--right')}
     >
       {label}
-      {renderSortIcon(column)}
+      {sortArrow(column)}
     </button>
   );
 
   return (
-    <div className="overflow-x-auto hidden md:block -mx-6">
-      <Table>
-        <TableHeader>
-          <TableRow className="hover:bg-transparent">
-            <TableHead className="w-10 pl-6">
-              <Checkbox
-                checked={
-                  selectAllIndeterminate ? 'indeterminate' : selectAllChecked
-                }
-                onCheckedChange={(checked) => onSelectAllChange(!!checked)}
-              />
-            </TableHead>
-            <TableHead
-              className="w-[90px]"
-              aria-sort={ariaSortFor('entryDate')}
-            >
-              {renderSortableHeader('entryDate', t('positions.entryDate'))}
-            </TableHead>
-            <TableHead>{t('positions.ticker')}</TableHead>
-            <TableHead aria-sort={ariaSortFor('lastTransactionDate')}>
-              {renderSortableHeader(
-                'lastTransactionDate',
-                t('positions.lastTransactionDate'),
-              )}
-            </TableHead>
-            <TableHead
-              aria-sort={ariaSortFor('realisedPnl')}
-              className="text-right w-[140px]"
-            >
-              {renderSortableHeader(
-                'realisedPnl',
-                t('positions.realisedPnl'),
-                'right',
-              )}
-            </TableHead>
-            <TableHead className="w-12 pr-6"></TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {positions.map((position) => {
-            const isSelected = selectedIds.has(position.id);
-            const entryDate = new Date(position.entryDate);
-            const lastTxn = position.lastTransactionDate
-              ? new Date(position.lastTransactionDate)
-              : null;
+    <table className="ds-table">
+      <thead>
+        <tr>
+          <th style={{ width: 36 }}>
+            <Checkbox
+              checked={
+                selectAllIndeterminate ? 'indeterminate' : selectAllChecked
+              }
+              onCheckedChange={(checked) => onSelectAllChange(!!checked)}
+            />
+          </th>
+          <th>{t('positions.position')}</th>
+          <th style={{ width: 124 }}>
+            {sortableHeader('entryDate', t('positions.entry'))}
+          </th>
+          <th style={{ width: 124 }}>
+            {sortableHeader('exitDate', t('positions.exit'))}
+          </th>
+          <th style={{ width: 76 }}>
+            {sortableHeader('days', t('positions.days'))}
+          </th>
+          <th className="text-right" style={{ width: 160 }}>
+            {sortableHeader('realisedPnl', t('positions.realisedPnl'), 'right')}
+          </th>
+          <th className="text-right" style={{ width: 100 }}>
+            {sortableHeader('returnPercent', t('positions.return'), 'right')}
+          </th>
+          <th className="text-right" style={{ width: 100 }}>
+            {t('positions.returnR')}
+          </th>
+          <th style={{ width: 52 }}></th>
+        </tr>
+      </thead>
+      <tbody>
+        {positions.map((position) => {
+          const isSelected = selectedIds.has(position.id);
+          const days = holdingDays(position);
 
-            return (
-              <TableRow
-                key={position.id}
-                className={`cursor-pointer transition-colors ${
-                  isSelected ? 'bg-blue-50' : 'hover:bg-surface-sunken/50'
-                }`}
-                onClick={() => onView(position)}
-              >
-                <TableCell
-                  className="w-10 pl-6"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <Checkbox
-                    checked={isSelected}
-                    onCheckedChange={(checked) =>
-                      onToggleSelect(position.id, !!checked)
-                    }
-                  />
-                </TableCell>
-                <TableCell>{formatDate(entryDate, tz)}</TableCell>
-                <TableCell>
-                  <div>
-                    <div className="font-medium">{position.ticker}</div>
-                    <div className="text-xs text-fg-muted">
-                      {position.assetType}
-                      {position.currency && <> &middot; {position.currency}</>}
-                    </div>
-                    {position.tags.length > 0 && (
-                      <div className="mt-1.5">
-                        <TagDisplay
-                          tags={tags}
-                          selectedTagIds={position.tags}
-                          maxVisible={3}
-                        />
-                      </div>
-                    )}
+          return (
+            <tr
+              key={position.id}
+              className={cn(
+                'cursor-pointer',
+                isSelected && 'bg-primary/[0.05]',
+              )}
+              onClick={() => onView(position)}
+            >
+              <td onClick={(e) => e.stopPropagation()}>
+                <Checkbox
+                  checked={isSelected}
+                  onCheckedChange={(checked) =>
+                    onToggleSelect(position.id, !!checked)
+                  }
+                />
+              </td>
+              <td>
+                <div className="flex flex-col gap-1.5">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[13.5px] font-bold tracking-[0.01em] tabular-nums">
+                      {position.ticker}
+                    </span>
+                    <Pill variant="asset">{position.assetType}</Pill>
+                    <Pill variant="currency">{position.currency}</Pill>
                   </div>
-                </TableCell>
-                <TableCell>{lastTxn ? formatDate(lastTxn, tz) : '-'}</TableCell>
-                <TableCell className="text-right">
-                  {(() => {
-                    const pnlInBase = toBaseCurrency(
-                      position.realisedPnl,
-                      position.currency,
-                      baseCurrency,
-                      fxRates,
-                    );
-                    const showSecondary = position.currency !== baseCurrency;
-                    const displayPnl = pnlInBase ?? position.realisedPnl;
-                    const displayCurrency =
-                      pnlInBase !== null ? baseCurrency : position.currency;
-                    return (
-                      <>
-                        <span
-                          className={
-                            position.realisedPnl.gte(0)
-                              ? 'text-green-600'
-                              : 'text-red-600'
-                          }
-                        >
-                          {formatCurrency(displayPnl, displayCurrency)}
-                        </span>
-                        {showSecondary && pnlInBase !== null && (
-                          <div className="text-xs text-fg-muted">
-                            {formatCurrency(
-                              position.realisedPnl,
-                              position.currency,
-                            )}
-                          </div>
-                        )}
-                      </>
-                    );
-                  })()}
-                </TableCell>
-                <TableCell
-                  className="w-12 pr-6"
-                  onClick={(e) => e.stopPropagation()}
+                  {position.tags.length > 0 && (
+                    <TagDisplay
+                      tags={tags}
+                      selectedTagIds={position.tags}
+                      maxVisible={3}
+                    />
+                  )}
+                </div>
+              </td>
+              <td>{dateStack(position.avgEntryPrice, position.entryDate)}</td>
+              <td>
+                {dateStack(position.avgExitPrice, position.lastTransactionDate)}
+              </td>
+              <td>
+                {days !== null ? (
+                  <span className="inline-flex items-center rounded-full bg-surface-sunken px-2 py-px text-[11px] font-semibold tabular-nums text-fg-muted">
+                    {t('positions.daysShort', { days })}
+                  </span>
+                ) : (
+                  <span className="text-fg-muted">--</span>
+                )}
+              </td>
+              <td className="text-right">
+                {renderPnl(position.realisedPnl, position.currency)}
+              </td>
+              <td className="text-right">{renderReturn(position)}</td>
+              <td className="text-right">{renderReturnR(position)}</td>
+              <td onClick={(e) => e.stopPropagation()}>
+                <button
+                  type="button"
+                  className="ds-row-action"
+                  onClick={() => onAddTransaction(position.id)}
+                  title={t('actions.addTransaction')}
+                  aria-label={t('actions.addTransaction')}
                 >
-                  <Button
-                    variant="quiet"
-                    size="icon"
-                    className="h-8 w-8 text-fg-muted hover:text-fg"
-                    onClick={() => onAddTransaction(position.id)}
-                    title={t('actions.addTransaction')}
-                    aria-label={t('actions.addTransaction')}
-                  >
-                    <ArrowLeftRight className="h-4 w-4" />
-                  </Button>
-                </TableCell>
-              </TableRow>
-            );
-          })}
-        </TableBody>
-      </Table>
-    </div>
+                  <ArrowDownUp className="h-4 w-4" />
+                </button>
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
   );
+
+  // ── Per-row cell renderers ────────────────────────────────────────────────
+
+  // Price over date, left-aligned (the design's cp-date-stack). Price falls to
+  // "--" when the lifetime aggregate is unavailable; date to "--" when missing.
+  function dateStack(price: Decimal | null, isoDate: string | null) {
+    return (
+      <div className="flex flex-col gap-px leading-tight">
+        <span className="text-[12.5px] font-medium tabular-nums text-fg">
+          {formatPriceCompact(price)}
+        </span>
+        <span className="text-[11px] tabular-nums text-fg-muted">
+          {isoDate ? formatDate(new Date(isoDate), tz) : '--'}
+        </span>
+      </div>
+    );
+  }
+
+  // Realized P&L: base-currency main line + position-currency sub line. FX
+  // missing → local value as the main line (never dropped/fabricated).
+  function renderPnl(value: Decimal, currency: string) {
+    const base = toBaseCurrency(value, currency, baseCurrency, fxRates);
+    const showSub = currency !== baseCurrency && base !== null;
+    const mainVal = base ?? value;
+    const mainCcy = base !== null ? baseCurrency : currency;
+    const tone = value.gte(0) ? 'fg-price-up' : 'fg-price-down';
+    return (
+      <div className="flex flex-col items-end gap-0.5 leading-tight tabular-nums">
+        <span className={cn('font-semibold', tone)}>
+          {formatCurrency(mainVal, mainCcy, { showPositiveSign: true })}
+        </span>
+        {showSub && (
+          <span className="text-[11px] text-fg-muted opacity-80">
+            {formatCurrency(value, currency, { showPositiveSign: true })}
+          </span>
+        )}
+      </div>
+    );
+  }
+
+  // Return %: realisedPnl ÷ cost basis. Muted "--" when the aggregates are
+  // missing (never a fabricated 0).
+  function renderReturn(position: ClosedPosition) {
+    const frac = closedReturnPercentFraction(position);
+    if (frac === null) {
+      return <span className="text-fg-muted tabular-nums">--</span>;
+    }
+    const tone = frac.gte(0) ? 'fg-price-up' : 'fg-price-down';
+    return (
+      <span className={cn('font-semibold tabular-nums', tone)}>
+        {formatPercent(frac.times(100), { showPositiveSign: true })}
+      </span>
+    );
+  }
+
+  // Return (R): realisedPnl(→base) ÷ rValue. Muted "--" when FX or R missing.
+  function renderReturnR(position: ClosedPosition) {
+    const r = closedReturnR(position, baseCurrency, fxRates, rValue);
+    if (r === null) {
+      return <span className="text-fg-muted tabular-nums">--</span>;
+    }
+    const tone = r.gte(0) ? 'fg-price-up' : 'fg-price-down';
+    return (
+      <span className={cn('font-semibold tabular-nums', tone)}>
+        {formatReturnR(r)}
+      </span>
+    );
+  }
 }

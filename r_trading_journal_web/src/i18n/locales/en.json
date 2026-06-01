@@ -56,7 +56,8 @@
     "quantity": "Quantity",
     "saveChanges": "Save changes",
     "adding": "Adding...",
-    "percentOfNav": "% of NAV"
+    "percentOfNav": "% of NAV",
+    "apply": "Apply"
   },
   "app": {
     "name": "R Trading Journal",
@@ -398,7 +399,27 @@
     "showMoreExchanges": "Show {{count}} more exchange(s)",
     "showFewerExchanges": "Show fewer exchanges",
     "direction": "Direction",
-    "transactionRemarksPlaceholder": "Notes about this transaction (optional)..."
+    "transactionRemarksPlaceholder": "Notes about this transaction (optional)...",
+    "position": "Position",
+    "exit": "Exit",
+    "days": "Days",
+    "daysShort": "{{days}}d",
+    "return": "Return",
+    "returnR": "Return (R)",
+    "sortExitDate": "Exit date",
+    "sortDays": "Holding days",
+    "sortReturn": "Return %",
+    "searchClosedPlaceholder": "Search closed trades by ticker, tag, or reason...",
+    "filterAll": "All",
+    "filterWins": "Wins",
+    "filterLosses": "Losses",
+    "rangeAll": "All",
+    "rangeYtd": "YTD",
+    "range7d": "7D",
+    "range30d": "30D",
+    "range1y": "1Y",
+    "rangeCustom": "Custom",
+    "rangeCustomTitle": "Custom date range"
   },
   "transactions": {
     "title": "Transactions",

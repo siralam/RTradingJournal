@@ -56,7 +56,8 @@
     "quantity": "數量",
     "saveChanges": "儲存變更",
     "adding": "新增中...",
-    "percentOfNav": "% 淨值"
+    "percentOfNav": "% 淨值",
+    "apply": "套用"
   },
   "app": {
     "name": "R Trading Journal",
@@ -398,7 +399,27 @@
     "showMoreExchanges": "顯示其他 {{count}} 個交易所",
     "showFewerExchanges": "收起交易所列表",
     "direction": "方向",
-    "transactionRemarksPlaceholder": "關於此交易的備註（選填）..."
+    "transactionRemarksPlaceholder": "關於此交易的備註（選填）...",
+    "position": "持倉",
+    "exit": "出場",
+    "days": "日數",
+    "daysShort": "{{days}}日",
+    "return": "回報",
+    "returnR": "回報 (R)",
+    "sortExitDate": "出場日期",
+    "sortDays": "持有日數",
+    "sortReturn": "回報率",
+    "searchClosedPlaceholder": "以代號、標籤或原因搜尋已平倉交易…",
+    "filterAll": "全部",
+    "filterWins": "獲利",
+    "filterLosses": "虧損",
+    "rangeAll": "全部",
+    "rangeYtd": "今年",
+    "range7d": "7日",
+    "range30d": "30日",
+    "range1y": "1年",
+    "rangeCustom": "自訂",
+    "rangeCustomTitle": "自訂日期範圍"
   },
   "transactions": {
     "title": "交易紀錄",

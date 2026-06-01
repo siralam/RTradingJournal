@@ -36,6 +36,21 @@ export function computeRValue(nav: Decimal, rPercentage: Decimal): Decimal {
   return nav.times(rPercentage).div(HUNDRED);
 }
 
+const MS_PER_DAY = 86_400_000;
+
+/**
+ * Holding period in whole days, from entry to the close (lastTransactionDate).
+ * Rounded to the nearest day so intraday entry/exit times don't skew the count.
+ * Null when there is no close date yet (shared by the Days cell and the
+ * "sort by days" comparator so the two never drift).
+ */
+export function holdingDays(p: ClosedPosition): number | null {
+  if (p.lastTransactionDate === null) return null;
+  const entry = new Date(p.entryDate).getTime();
+  const close = new Date(p.lastTransactionDate).getTime();
+  return Math.max(0, Math.round((close - entry) / MS_PER_DAY));
+}
+
 /**
  * Return in R units: `realisedPnl(→base) ÷ rValue`. realisedPnl is converted to
  * the base currency (same FX path as the P&L column) and divided by the

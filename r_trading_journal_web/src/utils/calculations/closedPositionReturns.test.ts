@@ -5,6 +5,7 @@ import {
   closedReturnPercentFraction,
   closedReturnR,
   computeRValue,
+  holdingDays,
 } from './closedPositionReturns';
 
 // Minimal ClosedPosition factory — only the fields these helpers read matter.
@@ -15,6 +16,8 @@ function closed(overrides: Partial<ClosedPosition>): ClosedPosition {
     avgEntryPrice: new Decimal('100'),
     avgExitPrice: new Decimal('130'),
     openedQuantity: new Decimal('10'),
+    entryDate: '2026-01-01T00:00:00.000Z',
+    lastTransactionDate: '2026-01-11T00:00:00.000Z',
     ...overrides,
   } as ClosedPosition;
 }
@@ -63,6 +66,32 @@ describe('computeRValue', () => {
     expect(
       computeRValue(new Decimal('100000'), new Decimal('1')).toFixed(),
     ).toBe('1000');
+  });
+});
+
+describe('holdingDays', () => {
+  it('counts whole days from entry to close (rounded)', () => {
+    expect(holdingDays(closed({}))).toBe(10); // Jan 1 → Jan 11
+  });
+
+  it('rounds intraday times to the nearest day', () => {
+    const p = closed({
+      entryDate: '2026-01-01T09:00:00.000Z',
+      lastTransactionDate: '2026-01-05T15:00:00.000Z', // 4.25d → 4
+    });
+    expect(holdingDays(p)).toBe(4);
+  });
+
+  it('is 0 for a same-day round-trip, never negative', () => {
+    const p = closed({
+      entryDate: '2026-01-01T15:00:00.000Z',
+      lastTransactionDate: '2026-01-01T09:00:00.000Z',
+    });
+    expect(holdingDays(p)).toBe(0);
+  });
+
+  it('is null when there is no close date', () => {
+    expect(holdingDays(closed({ lastTransactionDate: null }))).toBeNull();
   });
 });
 

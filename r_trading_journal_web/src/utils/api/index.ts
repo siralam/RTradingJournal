@@ -48,6 +48,7 @@ export { getTags, createTag, updateTag, deleteTag } from './tags';
 export {
   getOpenPositions,
   getClosedPositions,
+  getAllClosedPositions,
   getPositions,
   getPositionsPaginated,
   createPosition,

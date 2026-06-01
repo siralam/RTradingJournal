@@ -323,6 +323,9 @@ const baseWireClosed: WireClosedPosition = {
   ...baseWirePosition,
   lastTransactionDate: '2026-08-01T00:00:00.000Z',
   realisedPnl: '372.55',
+  avgEntryPrice: '419.994',
+  avgExitPrice: '435.79',
+  openedQuantity: '36',
 };
 
 describe('parseClosedPosition', () => {
@@ -331,6 +334,23 @@ describe('parseClosedPosition', () => {
     expect(closed.realisedPnl.toFixed()).toBe('372.55');
     expect(closed.initialStopLoss?.toFixed()).toBe('140');
     expect(closed.lastTransactionDate).toBe('2026-08-01T00:00:00.000Z');
+  });
+
+  it('inflates the lifetime aggregates; null stays null (gap, not 0)', () => {
+    const closed = parseClosedPosition(baseWireClosed);
+    expect(closed.avgEntryPrice?.toFixed()).toBe('419.994');
+    expect(closed.avgExitPrice?.toFixed()).toBe('435.79');
+    expect(closed.openedQuantity?.toFixed()).toBe('36');
+
+    const gap = parseClosedPosition({
+      ...baseWireClosed,
+      avgEntryPrice: null,
+      avgExitPrice: null,
+      openedQuantity: null,
+    });
+    expect(gap.avgEntryPrice).toBeNull();
+    expect(gap.avgExitPrice).toBeNull();
+    expect(gap.openedQuantity).toBeNull();
   });
 
   it('preserves null lastTransactionDate', () => {

@@ -35,8 +35,10 @@ export function ClosedPositionSortControl({
 
   const sortByLabel: Record<ClosedPositionSortBy, string> = {
     entryDate: t('positions.sortEntryDate'),
-    lastTransactionDate: t('positions.sortLastTransactionDate'),
+    exitDate: t('positions.sortExitDate'),
+    days: t('positions.sortDays'),
     realisedPnl: t('positions.sortRealisedPnl'),
+    returnPercent: t('positions.sortReturn'),
   };
 
   return (
@@ -71,9 +73,11 @@ export function ClosedPositionSortControl({
             >
               {(
                 [
+                  'exitDate',
                   'entryDate',
-                  'lastTransactionDate',
+                  'days',
                   'realisedPnl',
+                  'returnPercent',
                 ] as ClosedPositionSortBy[]
               ).map((key) => (
                 <div key={key} className="flex items-center gap-2">

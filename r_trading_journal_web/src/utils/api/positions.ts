@@ -44,6 +44,35 @@ export async function getClosedPositions(
   return { ...result, data: result.data.map(parseClosedPosition) };
 }
 
+// Mirrors the backend's MAX_CLOSED_POSITION_PAGE_SIZE — the server REJECTS
+// (400) a larger pageSize, so we page at the cap rather than asking for "all".
+const CLOSED_PAGE_FETCH_SIZE = 200;
+
+/**
+ * Fetch the ENTIRE closed-position set (the redesigned closed tab filters and
+ * sorts everything client-side). Pages through at the server's max page size so
+ * nothing is silently truncated. Unsorted / unsearched — the client owns both.
+ */
+export async function getAllClosedPositions(): Promise<ClosedPosition[]> {
+  const first = await getClosedPositions(
+    null,
+    'desc',
+    1,
+    CLOSED_PAGE_FETCH_SIZE,
+  );
+  const all = [...first.data];
+  for (let page = 2; page <= first.pagination.totalPages; page++) {
+    const next = await getClosedPositions(
+      null,
+      'desc',
+      page,
+      CLOSED_PAGE_FETCH_SIZE,
+    );
+    all.push(...next.data);
+  }
+  return all;
+}
+
 // ─── Legacy (kept until Step D5 deletes consumers) ──────────────────────────
 
 export async function getPositions(): Promise<PositionRecord[]> {

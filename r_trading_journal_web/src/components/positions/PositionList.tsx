@@ -10,22 +10,20 @@ import { Decimal } from '../../utils/decimal';
 import {
   useBulkDeletePositions,
   useOpenPositions,
-  useClosedPositions,
+  useAllClosedPositions,
   useTags,
   useUserSettings,
   useFxRates,
   usePortfolioMetrics,
 } from '../../hooks';
 import { useDialog } from '../DialogProvider';
-import { Button } from '../ds-primitives/button';
 import { Input } from '../ds-primitives/input';
-import { Card, Segmented } from '../ds';
+import { Card, Segmented, DateRangeFilter, type DateRangeValue } from '../ds';
 import { TrendingUp, TrendingDown, Search, X, Clock } from 'lucide-react';
 import { Badge } from '../ds-primitives/badge';
 import { PositionCard } from '../PositionCard';
 import { PositionListShimmer } from '../LoadingShimmers';
 import { EmptyState } from '../EmptyState';
-import { DataPagination } from '../DataPagination';
 import {
   PositionTable,
   type OpenPositionSortBy,
@@ -33,9 +31,14 @@ import {
   type DeltaMode,
 } from './PositionTable';
 import {
+  computeRValue,
   positionReturnFraction,
   toBaseCurrency,
 } from '../../utils/calculations';
+import {
+  filterClosedPositions,
+  sortClosedPositions,
+} from './closedPositionFilters';
 import {
   ClosedPositionTable,
   type ClosedPositionSortBy,
@@ -59,8 +62,6 @@ const DEFAULT_SETTINGS = {
   rPercentage: new Decimal('1.0'),
   subscriptionTier: 'FREE' as const,
 };
-
-const CLOSED_PAGE_SIZE = 50;
 
 interface PositionListProps {
   openAddDialog?: boolean;
@@ -101,12 +102,19 @@ export function PositionList({
   // Open / Closed sub-tab (segmented control).
   const [subtab, setSubtab] = useState<'open' | 'closed'>('open');
 
-  const [closedSortBy, setClosedSortBy] = useState<ClosedPositionSortBy | null>(
-    'entryDate',
-  );
+  // The closed tab keeps exactly one sort key active (default exit date desc —
+  // most recently closed first). Header clicks toggle direction / swap key.
+  const [closedSortBy, setClosedSortBy] =
+    useState<ClosedPositionSortBy>('exitDate');
   const [closedSortDir, setClosedSortDir] =
     useState<ClosedPositionSortDir>('desc');
-  const [closedPage, setClosedPage] = useState(1);
+  const [closedFilter, setClosedFilter] = useState<'all' | 'wins' | 'losses'>(
+    'all',
+  );
+  const [closedRange, setClosedRange] = useState<DateRangeValue>({
+    preset: 'all',
+    custom: { from: '', to: '' },
+  });
 
   // Open search is live (filters client-side as you type — the full open list
   // is already loaded). `openSearchQuery` is the trimmed value used for
@@ -116,22 +124,18 @@ export function PositionList({
   // Multi-select tag filter (AND semantics) for the open table only.
   const [activeTagIds, setActiveTagIds] = useState<string[]>([]);
 
+  // Closed search is also live now (the whole closed set is loaded client-side).
   const [closedSearchInput, setClosedSearchInput] = useState('');
-  const [closedSearchQuery, setClosedSearchQuery] = useState('');
+  const closedSearchQuery = closedSearchInput.trim().toLowerCase();
 
-  const closedQuery = useClosedPositions(
-    closedSortBy,
-    closedSortDir,
-    closedPage,
-    CLOSED_PAGE_SIZE,
-    closedSearchQuery || undefined,
-    true,
-  );
+  // Fetch the full closed set once (no server sort/search/pagination); all
+  // filtering and sorting happens client-side below.
+  const closedQuery = useAllClosedPositions(true);
 
   const tags = tagsQuery.data ?? [];
   const settings = settingsQuery.data ?? DEFAULT_SETTINGS;
   const openPositionsRaw = openQuery.data ?? [];
-  const closedPositionsRaw = closedQuery.data?.data ?? [];
+  const closedPositionsRaw = closedQuery.data ?? [];
   const fxRates = fxRatesQuery.data?.rates ?? null;
 
   const isOpenLoading = openQuery.isLoading || tagsQuery.isLoading;
@@ -199,17 +203,6 @@ export function PositionList({
   useEffect(() => {
     if (!isAddDialogOpen && onAddDialogClose) onAddDialogClose();
   }, [isAddDialogOpen, onAddDialogClose]);
-
-  // Clamp the closed-tab page if the total drops below the current cursor
-  // (e.g. user deletes the last row on the last page, refetch shrinks the
-  // total). Without this the user lands on an empty page with the
-  // pagination control hidden (totalPages <= 1) — no way back.
-  useEffect(() => {
-    const totalPages = closedQuery.data?.pagination.totalPages;
-    if (totalPages !== undefined && closedPage > Math.max(1, totalPages)) {
-      setClosedPage(Math.max(1, totalPages));
-    }
-  }, [closedQuery.data?.pagination.totalPages, closedPage]);
 
   const getPositionRecordById = (id: string) => positionRecordsById[id];
 
@@ -353,21 +346,57 @@ export function PositionList({
     setSelectedIds(new Set());
   };
 
-  const handleClosedSearch = () => {
-    setClosedSearchQuery(closedSearchInput.trim());
-    setClosedPage(1);
+  const handleClosedSearchChange = (value: string) => {
+    setClosedSearchInput(value);
     setSelectedIds(new Set());
   };
 
   const handleClosedClearSearch = () => {
     setClosedSearchInput('');
-    setClosedSearchQuery('');
-    setClosedPage(1);
+    setSelectedIds(new Set());
+  };
+
+  const handleClosedFilterChange = (next: 'all' | 'wins' | 'losses') => {
+    setClosedFilter(next);
+    setSelectedIds(new Set());
+  };
+
+  const handleClosedRangeChange = (next: DateRangeValue) => {
+    setClosedRange(next);
     setSelectedIds(new Set());
   };
 
   const openPositions = sortOpenPositions(filterOpen(openPositionsRaw));
-  const closedPositions = closedPositionsRaw;
+
+  // ── Closed-tab client-side pipeline (search · wins/losses · date-range · sort)
+  // 1R size for Return (R); null when NAV is unavailable → the column shows "--".
+  const closedNav = metricsQuery.data?.nav ?? null;
+  const closedRValue =
+    closedNav !== null ? computeRValue(closedNav, settings.rPercentage) : null;
+
+  // Wins/losses counts are over the WHOLE closed set (not the filtered subset).
+  const closedWins = closedPositionsRaw.filter((p) =>
+    p.realisedPnl.gt(0),
+  ).length;
+  const closedLosses = closedPositionsRaw.filter((p) =>
+    p.realisedPnl.lt(0),
+  ).length;
+
+  const closedPositions = sortClosedPositions(
+    filterClosedPositions(closedPositionsRaw, {
+      search: closedSearchQuery,
+      filter: closedFilter,
+      range: closedRange,
+      now: new Date(),
+      tagNameById,
+    }),
+    {
+      sortBy: closedSortBy,
+      sortDir: closedSortDir,
+      baseCurrency: settings.currency,
+      fxRates,
+    },
+  );
 
   // Whole-portfolio snapshot — ALWAYS over every open position, never the
   // filtered subset (a portfolio summary, not a view summary). Winners/losers
@@ -431,31 +460,26 @@ export function PositionList({
     setSelectedIds(new Set());
   };
 
-  // Click cycle: none → desc → asc → none. Clicking a different column
-  // starts fresh at desc.
-  const handleSortByChange = (next: ClosedPositionSortBy) => {
+  // Desktop header: one key always active. Click the active column to flip
+  // direction; click another to start it at desc.
+  const handleClosedSortToggle = (next: ClosedPositionSortBy) => {
     if (next !== closedSortBy) {
       setClosedSortBy(next);
       setClosedSortDir('desc');
-    } else if (closedSortDir === 'desc') {
-      setClosedSortDir('asc');
     } else {
-      // asc on the active column → reset to default (no explicit sort)
-      setClosedSortBy(null);
-      setClosedSortDir('desc');
+      setClosedSortDir((d) => (d === 'desc' ? 'asc' : 'desc'));
     }
-    setClosedPage(1);
     setSelectedIds(new Set());
   };
 
-  const handleSortDirChange = (next: ClosedPositionSortDir) => {
+  // Mobile sort popover sets key / direction directly.
+  const handleClosedSortByChange = (next: ClosedPositionSortBy) => {
+    setClosedSortBy(next);
+    setSelectedIds(new Set());
+  };
+
+  const handleClosedSortDirChange = (next: ClosedPositionSortDir) => {
     setClosedSortDir(next);
-    setClosedPage(1);
-    setSelectedIds(new Set());
-  };
-
-  const handleClosedPageChange = (page: number) => {
-    setClosedPage(page);
     setSelectedIds(new Set());
   };
 
@@ -495,9 +519,6 @@ export function PositionList({
     ? (getPositionRecordById(viewingPosition.id) ?? null)
     : null;
   const viewEntryDateTime = viewRecord ? new Date(viewRecord.entryDate) : null;
-
-  const closedTotalPages = closedQuery.data?.pagination.totalPages ?? 0;
-  const closedTotalItems = closedQuery.data?.pagination.totalItems ?? 0;
 
   return (
     <div className="space-y-5">
@@ -665,15 +686,14 @@ export function PositionList({
 
       {subtab === 'closed' && (
         <div className="space-y-4">
-          <div className="flex items-center gap-3">
-            <div className="relative flex-1">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="relative min-w-[220px] flex-1">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-fg-muted" />
               <Input
                 type="text"
-                placeholder={t('positions.searchPlaceholder')}
+                placeholder={t('positions.searchClosedPlaceholder')}
                 value={closedSearchInput}
-                onChange={(e) => setClosedSearchInput(e.target.value)}
-                onKeyPress={(e) => e.key === 'Enter' && handleClosedSearch()}
+                onChange={(e) => handleClosedSearchChange(e.target.value)}
                 className="pl-10 pr-10"
               />
               {closedSearchInput && (
@@ -685,23 +705,58 @@ export function PositionList({
                 </button>
               )}
             </div>
-            <Button onClick={handleClosedSearch}>{t('common.search')}</Button>
+
+            <Segmented
+              className="hidden md:inline-flex"
+              value={closedFilter}
+              onChange={handleClosedFilterChange}
+              options={[
+                {
+                  value: 'all',
+                  label: t('positions.filterAll'),
+                  count: closedPositionsRaw.length,
+                },
+                {
+                  value: 'wins',
+                  label: t('positions.filterWins'),
+                  count: closedWins,
+                },
+                {
+                  value: 'losses',
+                  label: t('positions.filterLosses'),
+                  count: closedLosses,
+                },
+              ]}
+            />
+
             <ClosedPositionSortControl
               sortBy={closedSortBy}
               sortDir={closedSortDir}
-              onSortByChange={(value) => {
-                handleSortByChange(value);
+              onSortByChange={handleClosedSortByChange}
+              onSortDirChange={handleClosedSortDirChange}
+            />
+
+            <DateRangeFilter
+              className="md:ml-auto"
+              value={closedRange}
+              onChange={handleClosedRangeChange}
+              presets={[
+                { value: 'all', label: t('positions.rangeAll') },
+                { value: 'ytd', label: t('positions.rangeYtd') },
+                { value: '7d', label: t('positions.range7d') },
+                { value: '30d', label: t('positions.range30d') },
+                { value: '1y', label: t('positions.range1y') },
+              ]}
+              labels={{
+                custom: t('positions.rangeCustom'),
+                customTitle: t('positions.rangeCustomTitle'),
+                from: t('common.from'),
+                to: t('common.to'),
+                clear: t('common.clear'),
+                apply: t('common.apply'),
               }}
-              onSortDirChange={handleSortDirChange}
             />
           </div>
-
-          {closedSearchQuery && (
-            <div className="text-sm text-fg-muted">
-              {t('common.showingResultsFor')}{' '}
-              <span className="font-medium text-fg">"{closedSearchQuery}"</span>
-            </div>
-          )}
 
           {isClosedLoading ? (
             <PositionListShimmer />
@@ -714,6 +769,7 @@ export function PositionList({
                     tags={tags}
                     baseCurrency={settings.currency}
                     fxRates={fxRates}
+                    rValue={closedRValue}
                     selectedIds={selectedIds}
                     onToggleSelect={handleToggleSelect}
                     selectAllChecked={
@@ -749,7 +805,7 @@ export function PositionList({
                     onAddTransaction={handleAddTransaction}
                     sortBy={closedSortBy}
                     sortDir={closedSortDir}
-                    onSortChange={handleSortByChange}
+                    onSortChange={handleClosedSortToggle}
                   />
                 </div>
               </Card>
@@ -772,22 +828,19 @@ export function PositionList({
                 ))}
               </div>
             </>
+          ) : closedPositionsRaw.length > 0 ? (
+            // Closed positions exist, but the active search / filter / range
+            // hides them all — distinct from having none.
+            <EmptyState
+              icon={Search}
+              title={t('positions.noFilterMatches')}
+              description={t('positions.noFilterMatchesDescription')}
+            />
           ) : (
             <EmptyState
               icon={TrendingDown}
               title={t('positions.noClosedPositions')}
               description={t('positions.noClosedDescription')}
-            />
-          )}
-
-          {closedTotalPages > 1 && (
-            <DataPagination
-              currentPage={closedPage}
-              totalPages={closedTotalPages}
-              totalItems={closedTotalItems}
-              pageSize={CLOSED_PAGE_SIZE}
-              onPageChange={handleClosedPageChange}
-              isLoading={closedQuery.isFetching}
             />
           )}
         </div>
