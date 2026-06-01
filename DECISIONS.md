@@ -762,17 +762,23 @@ delete the old entry — mark it `Superseded by ADR-N` and add the new ADR.
      `rValue = NAV × R%/100` (the app's existing 1R definition, current
      live NAV) — "P&L ÷ size-of-R," both in base currency. Both render
      `--` (never 0) when an input is missing.
-  3. **The web closed tab loads the FULL set and filters/sorts
-     client-side** (`getAllClosedPositions` pages at the server's `@Max`
-     cap of 200 — a larger `pageSize` is REJECTED by the ValidationPipe,
-     not clamped). The design's wins/losses + date-range + sort-by-days /
-     sort-by-return windows cannot all be expressed server-side, and the
-     new sort keys (`days`, `returnPercent`) are client-derived. The
-     filter/sort logic lives in a pure, unit-tested `closedPositionFilters`
-     module (nulls-last in both directions, FX-to-base before comparing
-     realisedPnl, deterministic tiebreak; YTD anchored to the **UTC** year
-     boundary per convention 12). The benchmark column is dropped from the
-     closed view, so no per-page benchmark lookup is needed there.
+  3. **The closed tab filters/sorts/paginates SERVER-side.** `GET
+     /positions/closed` gained `filter` (all/wins/losses → `realisedPnl`
+     >0/<0), `dateFrom`/`dateTo` (inclusive UTC-day bounds on
+     `lastTransactionDate`), alongside the existing `search` + `sortBy`
+     (`entryDate | lastTransactionDate | realisedPnl`) + pagination. The web
+     tab sends all of these as query params (search debounced; the picker
+     preset resolved to dates client-side via `presetToDateRange`) and
+     renders one page. **Days + Return % are NOT sortable** (client-derived,
+     would need the full set). The benchmark column is dropped, so the closed
+     query no longer computes per-page benchmark prices.
+     **Superseded the original client-side approach (2026-06-01):** the first
+     cut loaded the FULL set and filtered/sorted client-side
+     (`getAllClosedPositions` paging at the 200 `@Max`). The owner flagged
+     this doesn't scale — a heavy user can have >100k closed positions — so
+     it moved server-side. A wins/losses **count** was deliberately NOT added
+     (low value vs. a count query over a huge set); empty-vs-no-match is
+     distinguished by whether any filter is active, needing no extra query.
 - **Consequences / accepted caveats:**
   - **No `direction` field.** P&L is already unambiguous via the
     path-dependent signed-quantity calculator; display direction is the
@@ -810,11 +816,10 @@ delete the old entry — mark it `Superseded by ADR-N` and add the new ADR.
   - **Return (R) uses CURRENT NAV**, so a trade closed long ago is
     measured against today's 1R, not the 1R at the time of the trade —
     consistent with how open positions already report R.
-  - **Client-side fetch-all is a scalability deferral** (convention 11):
-    fine at the ~100-concurrent target for a personal journal's bounded
-    per-user closed count; revisit with server-side support for the
-    derived sort keys only if a user ever accumulates thousands of closed
-    positions.
+  - **Days / Return % are not server-sortable** (Days needs a date-diff
+    expression; Return % a computed-column expression — both unindexed, seq
+    scan + sort). Left non-sortable rather than add generated columns +
+    indexes now; revisit only if profiling at scale shows it needed.
 - **Rejected:** Recomputing entry/exit/return per request on the closed
   endpoint (reintroduces a calc layer to the lean query). Computing
   Return % from prices only (`(avgExit − avgEntry)/avgEntry`) — excludes
@@ -822,5 +827,7 @@ delete the old entry — mark it `Superseded by ADR-N` and add the new ADR.
   disagree in sign with the P&L column. The classic per-trade R-multiple
   (`P&L ÷ (entry − stop) × qty`) for Return (R) — more "trade-purist" but
   inconsistent with the app's NAV-based 1R and the owner's chosen
-  definition. A `pageSize` of 10000 to "fetch all" in one request (the
-  server rejects it with 400).
+  definition. A wins/losses **count** endpoint (low value vs. the cost of a
+  count over a potentially huge closed set). Server-side **tag-name** search
+  (deferred — the open-positions tag-filter component will be reused on the
+  closed tab instead).
