@@ -13,7 +13,6 @@ export {
 export {
   useOpenPositions,
   useClosedPositions,
-  useAllClosedPositions,
   usePositionRecords,
   usePositionsPaginated,
   useCreatePosition,

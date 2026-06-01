@@ -17,19 +17,35 @@ export type ClosedPositionSortBy =
   | 'lastTransactionDate'
   | 'realisedPnl';
 export type ClosedPositionSortDir = 'asc' | 'desc';
+export type ClosedPositionFilter = 'all' | 'wins' | 'losses';
+
+export interface ClosedPositionsQuery {
+  sortBy?: ClosedPositionSortBy | null;
+  sortDir?: ClosedPositionSortDir;
+  page?: number;
+  pageSize?: number;
+  search?: string;
+  filter?: ClosedPositionFilter;
+  /** Inclusive close-date bounds, ISO date (yyyy-mm-dd). */
+  dateFrom?: string;
+  dateTo?: string;
+}
 
 export async function getOpenPositions(): Promise<OpenPosition[]> {
   const raw = await apiClient<WireOpenPosition[]>('/positions/open');
   return raw.map(parseOpenPosition);
 }
 
-export async function getClosedPositions(
-  sortBy: ClosedPositionSortBy | null = null,
-  sortDir: ClosedPositionSortDir = 'desc',
+export async function getClosedPositions({
+  sortBy = null,
+  sortDir = 'desc',
   page = 1,
   pageSize = 50,
-  search?: string,
-): Promise<PaginatedResponse<ClosedPosition>> {
+  search,
+  filter,
+  dateFrom,
+  dateTo,
+}: ClosedPositionsQuery = {}): Promise<PaginatedResponse<ClosedPosition>> {
   const result = await apiClient<PaginatedResponse<WireClosedPosition>>(
     '/positions/closed',
     {
@@ -38,39 +54,13 @@ export async function getClosedPositions(
         page,
         pageSize,
         ...(search ? { search } : {}),
+        ...(filter && filter !== 'all' ? { filter } : {}),
+        ...(dateFrom ? { dateFrom } : {}),
+        ...(dateTo ? { dateTo } : {}),
       },
     },
   );
   return { ...result, data: result.data.map(parseClosedPosition) };
-}
-
-// Mirrors the backend's MAX_CLOSED_POSITION_PAGE_SIZE — the server REJECTS
-// (400) a larger pageSize, so we page at the cap rather than asking for "all".
-const CLOSED_PAGE_FETCH_SIZE = 200;
-
-/**
- * Fetch the ENTIRE closed-position set (the redesigned closed tab filters and
- * sorts everything client-side). Pages through at the server's max page size so
- * nothing is silently truncated. Unsorted / unsearched — the client owns both.
- */
-export async function getAllClosedPositions(): Promise<ClosedPosition[]> {
-  const first = await getClosedPositions(
-    null,
-    'desc',
-    1,
-    CLOSED_PAGE_FETCH_SIZE,
-  );
-  const all = [...first.data];
-  for (let page = 2; page <= first.pagination.totalPages; page++) {
-    const next = await getClosedPositions(
-      null,
-      'desc',
-      page,
-      CLOSED_PAGE_FETCH_SIZE,
-    );
-    all.push(...next.data);
-  }
-  return all;
 }
 
 // ─── Legacy (kept until Step D5 deletes consumers) ──────────────────────────

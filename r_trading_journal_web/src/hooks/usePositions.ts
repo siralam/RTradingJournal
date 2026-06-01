@@ -7,15 +7,13 @@ import {
 import {
   getOpenPositions,
   getClosedPositions,
-  getAllClosedPositions,
   getPositions,
   getPositionsPaginated,
   createPosition,
   updatePosition,
   deletePosition,
   bulkDeletePositions,
-  type ClosedPositionSortBy,
-  type ClosedPositionSortDir,
+  type ClosedPositionsQuery,
 } from '../utils/api';
 import { queryKeys } from './queryKeys';
 
@@ -31,38 +29,18 @@ export function useOpenPositions(enabled = true) {
   });
 }
 
-/** Server-sorted, server-paginated closed-position list. */
+/**
+ * Server-sorted, server-paginated, server-FILTERED closed-position list. All of
+ * search / wins-losses / date-range / sort / page are query params — the server
+ * does the work so the client never holds the full (potentially huge) set.
+ */
 export function useClosedPositions(
-  sortBy: ClosedPositionSortBy | null,
-  sortDir: ClosedPositionSortDir,
-  page: number,
-  pageSize: number,
-  search?: string,
+  query: ClosedPositionsQuery,
   enabled = true,
 ) {
   return useQuery({
-    queryKey: queryKeys.positions.closed(
-      sortBy,
-      sortDir,
-      page,
-      pageSize,
-      search,
-    ),
-    queryFn: () => getClosedPositions(sortBy, sortDir, page, pageSize, search),
-    enabled,
-    placeholderData: keepPreviousData,
-  });
-}
-
-/**
- * The ENTIRE closed-position set (paged through server-side at the max page
- * size). The redesigned closed tab filters and sorts client-side, so it needs
- * every row up front rather than a server-sorted page.
- */
-export function useAllClosedPositions(enabled = true) {
-  return useQuery({
-    queryKey: queryKeys.positions.closedAll,
-    queryFn: getAllClosedPositions,
+    queryKey: queryKeys.positions.closed(query),
+    queryFn: () => getClosedPositions(query),
     enabled,
     placeholderData: keepPreviousData,
   });

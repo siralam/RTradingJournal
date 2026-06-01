@@ -1662,6 +1662,65 @@ body {
     color: var(--color-primary);
     border-color: var(--color-primary);
   }
+
+  /* ---- Position placeholder states (empty / error / no-match) ---------- */
+  .ds-pstate {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    background: var(--color-surface);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-card-inset);
+    padding: 56px 28px;
+  }
+  /* Rendered inside a desktop table cell — the table already supplies the card. */
+  .ds-pstate--in-table {
+    box-shadow: none;
+    background: transparent;
+    padding: 40px 20px;
+  }
+  .ds-pstate-figure {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 60px;
+    height: 60px;
+    margin-bottom: 16px;
+    border-radius: var(--radius-pill);
+    background: var(--color-surface-sunken);
+    color: var(--color-fg-muted);
+  }
+  .ds-pstate-figure--brand {
+    background: var(--color-primary-soft);
+    color: var(--color-primary);
+  }
+  .ds-pstate-figure--error {
+    background: var(--color-destructive-soft);
+    color: var(--color-destructive);
+  }
+  .ds-pstate-title {
+    font-family: var(--font-ui);
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: var(--color-fg);
+  }
+  .ds-pstate-sub {
+    margin-top: 6px;
+    max-width: 360px;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--color-fg-muted);
+    text-wrap: pretty;
+  }
+  .ds-pstate-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 20px;
+  }
 } /* end @layer components */
 
 /* =====================================================================

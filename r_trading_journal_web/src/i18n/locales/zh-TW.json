@@ -419,7 +419,11 @@
     "range30d": "30日",
     "range1y": "1年",
     "rangeCustom": "自訂",
-    "rangeCustomTitle": "自訂日期範圍"
+    "rangeCustomTitle": "自訂日期範圍",
+    "closedErrorTitle": "無法載入您的交易紀錄",
+    "closedErrorDesc": "載入已平倉持倉時發生問題。請檢查您的網絡連線後再試一次。",
+    "tryAgain": "再試一次",
+    "clearFilters": "清除篩選"
   },
   "transactions": {
     "title": "交易紀錄",

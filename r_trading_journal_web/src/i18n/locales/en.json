@@ -419,7 +419,11 @@
     "range30d": "30D",
     "range1y": "1Y",
     "rangeCustom": "Custom",
-    "rangeCustomTitle": "Custom date range"
+    "rangeCustomTitle": "Custom date range",
+    "closedErrorTitle": "Couldn't load your trade history",
+    "closedErrorDesc": "Something went wrong while loading your closed positions. Check your connection and try again.",
+    "tryAgain": "Try again",
+    "clearFilters": "Clear filters"
   },
   "transactions": {
     "title": "Transactions",

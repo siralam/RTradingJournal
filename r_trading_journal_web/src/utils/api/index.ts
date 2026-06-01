@@ -48,7 +48,6 @@ export { getTags, createTag, updateTag, deleteTag } from './tags';
 export {
   getOpenPositions,
   getClosedPositions,
-  getAllClosedPositions,
   getPositions,
   getPositionsPaginated,
   createPosition,
@@ -56,7 +55,12 @@ export {
   deletePosition,
   bulkDeletePositions,
 } from './positions';
-export type { ClosedPositionSortBy, ClosedPositionSortDir } from './positions';
+export type {
+  ClosedPositionSortBy,
+  ClosedPositionSortDir,
+  ClosedPositionFilter,
+  ClosedPositionsQuery,
+} from './positions';
 
 // Portfolio (server-aggregated metrics)
 export { getPortfolioMetrics } from './portfolio';

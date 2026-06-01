@@ -9,19 +9,16 @@ export const queryKeys = {
   positions: {
     all: ['positions'] as const,
     open: ['positions', 'open'] as const,
-    closed: (
-      sortBy: string | null,
-      sortDir: string,
-      page: number,
-      pageSize: number,
-      search?: string,
-    ) =>
-      [
-        'positions',
-        'closed',
-        { sortBy, sortDir, page, pageSize, search },
-      ] as const,
-    closedAll: ['positions', 'closed'] as const,
+    closed: (params: {
+      sortBy?: string | null;
+      sortDir?: string;
+      page?: number;
+      pageSize?: number;
+      search?: string;
+      filter?: string;
+      dateFrom?: string;
+      dateTo?: string;
+    }) => ['positions', 'closed', params] as const,
     paginated: (page: number, pageSize: number, search?: string) =>
       ['positions', 'paginated', { page, pageSize, search }] as const,
   },

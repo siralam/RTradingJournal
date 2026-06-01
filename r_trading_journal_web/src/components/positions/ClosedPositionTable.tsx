@@ -19,14 +19,13 @@ import { useUserTimezone } from '../../hooks';
 import { TagDisplay } from '../TagDisplay';
 import { cn } from '../ds-primitives/utils';
 
-// Return (R) is shown but not sortable (matches the design — its denominator
-// is a portfolio-level constant, so sorting by it equals sorting by P&L).
+// Only server-backed columns are sortable: entry/exit dates + Realised P&L.
+// Days, Return %, and Return (R) are derived/computed, so their headers are
+// static (sorting by them would require loading the full set).
 export type ClosedPositionSortBy =
   | 'entryDate'
-  | 'exitDate'
-  | 'days'
-  | 'realisedPnl'
-  | 'returnPercent';
+  | 'lastTransactionDate'
+  | 'realisedPnl';
 export type ClosedPositionSortDir = 'asc' | 'desc';
 /** null = no explicit sort. */
 export type ClosedPositionSortByOrNull = ClosedPositionSortBy | null;
@@ -114,16 +113,14 @@ export function ClosedPositionTable({
             {sortableHeader('entryDate', t('positions.entry'))}
           </th>
           <th style={{ width: 124 }}>
-            {sortableHeader('exitDate', t('positions.exit'))}
+            {sortableHeader('lastTransactionDate', t('positions.exit'))}
           </th>
-          <th style={{ width: 76 }}>
-            {sortableHeader('days', t('positions.days'))}
-          </th>
+          <th style={{ width: 76 }}>{t('positions.days')}</th>
           <th className="text-right" style={{ width: 160 }}>
             {sortableHeader('realisedPnl', t('positions.realisedPnl'), 'right')}
           </th>
           <th className="text-right" style={{ width: 100 }}>
-            {sortableHeader('returnPercent', t('positions.return'), 'right')}
+            {t('positions.return')}
           </th>
           <th className="text-right" style={{ width: 100 }}>
             {t('positions.returnR')}
