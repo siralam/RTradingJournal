@@ -12,6 +12,8 @@ interface SegmentedProps<T extends string> {
   value: T;
   onChange: (value: T) => void;
   className?: string;
+  /** Tighter buttons for a dense preset picker (e.g. the date-range window). */
+  compact?: boolean;
   'aria-label'?: string;
 }
 
@@ -25,11 +27,16 @@ export function Segmented<T extends string>({
   value,
   onChange,
   className,
+  compact = false,
   'aria-label': ariaLabel,
 }: SegmentedProps<T>) {
   return (
     <div
-      className={cn('ds-segmented', className)}
+      className={cn(
+        'ds-segmented',
+        compact && 'ds-segmented--compact',
+        className,
+      )}
       role="tablist"
       aria-label={ariaLabel}
     >
