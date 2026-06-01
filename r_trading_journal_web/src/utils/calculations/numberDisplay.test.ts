@@ -1,6 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import { Decimal } from '../decimal';
-import { formatNumberClean, formatPriceCompact } from './numberDisplay';
+import {
+  formatNumberClean,
+  formatPriceCompact,
+  formatReturnR,
+} from './numberDisplay';
 
 describe('formatNumberClean', () => {
   it('returns "--" for null/undefined/empty string', () => {
@@ -71,5 +75,24 @@ describe('formatPriceCompact', () => {
   it('accepts Decimal, string, number', () => {
     expect(formatPriceCompact(new Decimal('98765.4321'))).toBe('98,765.4');
     expect(formatPriceCompact(98765.4321)).toBe('98,765.4');
+  });
+});
+
+describe('formatReturnR', () => {
+  it('formats a positive multiple with a + sign and 1 dp', () => {
+    expect(formatReturnR(new Decimal('2.34'))).toBe('+2.3R');
+  });
+
+  it('formats a negative multiple with a U+2212 minus', () => {
+    expect(formatReturnR(new Decimal('-1.5'))).toBe('−1.5R');
+  });
+
+  it('formats zero without a sign', () => {
+    expect(formatReturnR(new Decimal('0'))).toBe('0.0R');
+  });
+
+  it('returns "--" for null/undefined', () => {
+    expect(formatReturnR(null)).toBe('--');
+    expect(formatReturnR(undefined)).toBe('--');
   });
 });

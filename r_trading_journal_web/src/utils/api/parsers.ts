@@ -114,6 +114,10 @@ export const parseClosedPosition = (w: WireClosedPosition): ClosedPosition => ({
   initialStopLoss: parseDecimal(w.initialStopLoss),
   currentStopLoss: parseDecimal(w.currentStopLoss),
   realisedPnl: parseDecimalOrZero(w.realisedPnl),
+  // Nullable — null is a real "no legs yet" gap, never 0.
+  avgEntryPrice: parseDecimal(w.avgEntryPrice),
+  avgExitPrice: parseDecimal(w.avgExitPrice),
+  openedQuantity: parseDecimal(w.openedQuantity),
 });
 
 export const parsePortfolioMetrics = (

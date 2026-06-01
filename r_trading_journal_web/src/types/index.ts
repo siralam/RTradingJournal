@@ -156,6 +156,23 @@ export interface PositionRecord {
 export interface ClosedPosition extends PositionRecord {
   lastTransactionDate: string | null;
   realisedPnl: Decimal;
+  /**
+   * Lifetime volume-weighted average price of the opening trades, in the
+   * position's own currency. Null until an opening leg exists (never 0).
+   */
+  avgEntryPrice: Decimal | null;
+  /**
+   * Lifetime VWAP of the closing trades, position currency. Null until a
+   * closing leg exists.
+   */
+  avgExitPrice: Decimal | null;
+  /**
+   * Signed total opened quantity: magnitude = cost-basis shares, sign = first
+   * opening direction (+ long, − short). Null when nothing has been opened.
+   * Used with `avgEntryPrice` to derive Return % and with `realisedPnl` for
+   * the cost basis. See `closedReturnPercent`.
+   */
+  openedQuantity: Decimal | null;
 }
 
 export interface StockSymbolSearchExchange {

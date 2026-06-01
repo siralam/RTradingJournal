@@ -33,3 +33,14 @@ export function formatPriceCompact(
     : d.toSignificantDigits(sigDigits, Decimal.ROUND_HALF_UP);
   return formatDecimal(rounded, { minDp: 0, maxDp: 30, grouping: true });
 }
+
+/**
+ * Formats a closed-position Return-in-R multiple as e.g. "+2.3R" / "−1.5R" /
+ * "0.0R" (1 dp, explicit sign, U+2212 minus). `--` when null/undefined (the
+ * R-multiple is unavailable, e.g. FX missing or no R configured).
+ */
+export function formatReturnR(value: Decimal | null | undefined): string {
+  if (value === null || value === undefined) return '--';
+  const sign = value.gt(0) ? '+' : value.lt(0) ? '−' : '';
+  return `${sign}${value.abs().toFixed(1)}R`;
+}
