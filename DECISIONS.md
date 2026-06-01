@@ -722,3 +722,83 @@ delete the old entry — mark it `Superseded by ADR-N` and add the new ADR.
   historical event set). Keeping the open window-end on the daily-close
   table for symmetry with closed (the asymmetry vs the position's live
   price is exactly the bug being fixed).
+
+## ADR-26 — Closed-position lifetime aggregates + client-side closed-positions tab
+
+- **Status:** Accepted (2026-06-01).
+- **Context:** The redesigned closed-positions table needs, per row,
+  Entry price, Exit price, Days held, Return %, and Return (R). The lean
+  closed query (ADR-era read-path split) only carried `realisedPnl`: once
+  a position is flat its `averageEntryPrice` denormalized column resets to
+  0, and there was no exit price, cost basis, or quantity to recover a
+  return from. Recomputing per request would reintroduce a calc layer to
+  the deliberately-lean closed endpoint.
+- **Decision:**
+  1. **Three denormalized lifetime columns on `Position`**, maintained by
+     the SAME write-hook replay that keeps the other denormalized columns
+     (`recomputePositionDenormalized` → `deriveLifetimeAggregates`):
+     `lifetimeAvgEntryPrice` / `lifetimeAvgExitPrice` = raw
+     volume-weighted average price of the opening / closing legs (**fees
+     excluded** — the price the user actually traded at), and
+     `openedQuantity` = signed total opened (magnitude = cost-basis
+     shares, sign = first opening direction). All nullable; null is a real
+     "no legs yet" gap, **never 0**. Surfaced on `GET /positions/closed`
+     as `avgEntryPrice` / `avgExitPrice` / `openedQuantity` (decimal
+     strings). A one-off idempotent backfill (`npm run
+     positions:backfill-aggregates`) populates pre-migration rows by
+     replaying through the same write-hook function (single source of
+     truth); soft-deleted positions are skipped on purpose (their delete
+     path FREEZES denormalized state, so replaying their archived txns
+     would wipe it).
+  2. **Return % and Return (R) are derived on the FRONTEND** (raw values
+     cross the wire, formatting/derivation is the client's job — convention
+     15). **Return %** = `realisedPnl ÷ (avgEntryPrice × |openedQuantity|)`
+     = return on invested capital: currency-invariant, INCLUDES
+     dividends/fees (so it always agrees in sign with the Realized P&L
+     column), and **auto-signed for long AND short** with no direction
+     flag (realisedPnl carries the sign; the denominator is a positive
+     magnitude). **Return (R)** = `realisedPnl(→base) ÷ rValue` where
+     `rValue = NAV × R%/100` (the app's existing 1R definition, current
+     live NAV) — "P&L ÷ size-of-R," both in base currency. Both render
+     `--` (never 0) when an input is missing.
+  3. **The web closed tab loads the FULL set and filters/sorts
+     client-side** (`getAllClosedPositions` pages at the server's `@Max`
+     cap of 200 — a larger `pageSize` is REJECTED by the ValidationPipe,
+     not clamped). The design's wins/losses + date-range + sort-by-days /
+     sort-by-return windows cannot all be expressed server-side, and the
+     new sort keys (`days`, `returnPercent`) are client-derived. The
+     filter/sort logic lives in a pure, unit-tested `closedPositionFilters`
+     module (nulls-last in both directions, FX-to-base before comparing
+     realisedPnl, deterministic tiebreak; YTD anchored to the **UTC** year
+     boundary per convention 12). The benchmark column is dropped from the
+     closed view, so no per-page benchmark lookup is needed there.
+- **Consequences / accepted caveats:**
+  - **No `direction` field.** P&L is already unambiguous via the
+    path-dependent signed-quantity calculator; display direction is the
+    sign of `openedQuantity`. Avoids a user-facing config that could drift
+    out of sync with the actual trades.
+  - **Flip positions** (long↔short within one Position) blend both
+    directions in the open VWAP and keep the first direction in
+    `openedQuantity` — rare; realisedPnl stays correct.
+  - **Splits do NOT scale the aggregates** (unlike `quantity`), keeping
+    Return % = realisedPnl ÷ open-notional split-invariant (dollars are
+    dollars). The trade-off: a per-share avgEntry vs avgExit display is
+    non-comparable across a mid-position split — rare; P&L / Return % /
+    Return (R) all stay correct.
+  - **Return (R) uses CURRENT NAV**, so a trade closed long ago is
+    measured against today's 1R, not the 1R at the time of the trade —
+    consistent with how open positions already report R.
+  - **Client-side fetch-all is a scalability deferral** (convention 11):
+    fine at the ~100-concurrent target for a personal journal's bounded
+    per-user closed count; revisit with server-side support for the
+    derived sort keys only if a user ever accumulates thousands of closed
+    positions.
+- **Rejected:** Recomputing entry/exit/return per request on the closed
+  endpoint (reintroduces a calc layer to the lean query). Computing
+  Return % from prices only (`(avgExit − avgEntry)/avgEntry`) — excludes
+  dividends/fees and needs explicit short-direction handling, so it can
+  disagree in sign with the P&L column. The classic per-trade R-multiple
+  (`P&L ÷ (entry − stop) × qty`) for Return (R) — more "trade-purist" but
+  inconsistent with the app's NAV-based 1R and the owner's chosen
+  definition. A `pageSize` of 10000 to "fetch all" in one request (the
+  server rejects it with 400).

@@ -13,11 +13,9 @@ When an item is done, remove it from this file.
 
 ## P1
 
-- **Open-positions list redesign (frontend) to consume new backend fields.** The backend now returns `lastTransactionDate`, `benchmark`, `benchmarkPriceAtEntry`, and `benchmarkPriceAtWindowEnd` on `GET /positions/open` (same fields on `/positions/closed` for the closed view), and the open list is server-default-sorted by `lastTransactionDate` desc, nulls last. Current `r_trading_journal_web/src/components/positions/PositionList.tsx` re-sorts client-side by `entryDate desc` and ignores the benchmark fields — both behaviours need to change in the redesign:
-  - Honour the server sort by default (don't override when `openSortBy === null`).
-  - Surface a per-row "vs benchmark" % column / chip computed as `(benchmarkPriceAtWindowEnd − benchmarkPriceAtEntry) / benchmarkPriceAtEntry × 100` when both values are present (gap → "—", never 0 per ADR-06).
-  - Benchmark selector control on the Add/Edit dialogs using the whitelist (`SUPPORTED_BENCHMARKS`); copy in both `en` + `zh-TW`.
-  - Mobile responsive variant.
+- **Positions list redesign — MOBILE variant (open + closed).** The DESKTOP redesigns are shipped: both the open and closed tables are on the design system, with server/client sort honoured, the open "vs benchmark" column, and the closed Entry/Exit price · Days · Return % · Return (R) columns (ADR-26), benchmark selector on Add/Edit, copy in `en` + `zh-TW`. What remains is the mobile (`md:hidden`) card layouts, **paused awaiting the mobile-design URL**:
+  - Open: redesign `PositionCard` to the mobile mock.
+  - Closed: redesign `ClosedPositionCard` to surface Entry/Exit price, Days, Return %, Return (R); it currently still uses shadcn `text-green-600`/`text-red-600` and renders a missing date as `'-'` instead of the `'--'` gap convention. Add a mobile filter/sort affordance for wins/losses + date-range (the desktop wins/losses Segmented is `hidden md:inline-flex` today).
   - Pairs with the deferred dashboard "SPY YTD vs `ytdReturn`" card (separate P3 entry below) — same data source, different presentation.
 
 ## P2

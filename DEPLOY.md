@@ -65,6 +65,15 @@ hypertables via a raw-SQL step, so the Postgres service must run the
 hypertables requires the TimescaleDB pre/post-restore bracketing; see
 `r_trading_journal_backend/HISTORICAL_DATA_SEED.md`.
 
+**One-off data backfills after a migration.** Some migrations add denormalized
+columns that are maintained going forward by write hooks but leave existing
+rows NULL until replayed. `prisma migrate deploy` only runs the schema DDL — it
+does **not** populate them. After deploying the
+`20260601000000_add_position_lifetime_aggregates` migration (closed-position
+Entry/Exit price + Return %, ADR-26), run the idempotent backfill once on the
+api container: `npm run positions:backfill-aggregates`. Until it runs, existing
+closed positions show `--` for those cells (graceful gap, never a wrong value).
+
 **Production-mode caveat.** The `api` image sets `NODE_ENV=production`,
 which **disables Swagger** (`/api` returns 404) and makes `GET /` the only
 liveness route. Both the Docker `HEALTHCHECK` and the parent
