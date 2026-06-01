@@ -91,11 +91,12 @@ export class PositionsController {
       query.page,
       query.pageSize,
       query.search,
+      query.filter,
+      query.dateFrom,
+      query.dateTo,
     );
     return {
-      data: result.positions.map((p) =>
-        toClosedPositionDto(p, result.benchmarkPrices.get(p.id)),
-      ),
+      data: result.positions.map((p) => toClosedPositionDto(p)),
       pagination: result.pagination,
     };
   }

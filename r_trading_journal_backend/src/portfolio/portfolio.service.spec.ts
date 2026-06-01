@@ -1046,42 +1046,65 @@ describe('PortfolioService', () => {
       expect(result.pagination.totalPages).toBe(1);
     });
 
-    it('returns benchmark prices keyed by position id (window end = lastTransactionDate)', async () => {
-      mockPrisma.position.count.mockResolvedValue(1);
-      mockPrisma.position.findMany.mockResolvedValue([
-        makePositionRow({
-          id: 'closed-1',
-          benchmark: 'SPY',
-          entryDate: new Date('2026-01-05T00:00:00.000Z'),
-          lastTransactionDate: new Date('2026-02-20T00:00:00.000Z'),
-          currentQuantity: D(0),
-          realisedPnl: D(150),
-        }),
-      ]);
-      mockPrisma.stockPriceHistory.findMany.mockResolvedValue([
-        {
-          ticker: 'SPY',
-          date: new Date('2026-01-05T00:00:00.000Z'),
-          close: D('470'),
-        },
-        {
-          ticker: 'SPY',
-          date: new Date('2026-02-20T00:00:00.000Z'),
-          close: D('490'),
-        },
-      ]);
+    const whereOf = () =>
+      (
+        mockPrisma.position.count.mock.calls as [
+          { where: Prisma.PositionWhereInput },
+        ][]
+      )[0][0].where;
 
-      const result = await service.getClosedPositions(
+    it('filter=wins adds realisedPnl > 0 to the where', async () => {
+      mockPrisma.position.count.mockResolvedValue(0);
+      mockPrisma.position.findMany.mockResolvedValue([]);
+      await service.getClosedPositions(
         'portfolio-1',
-        'lastTransactionDate',
+        'entryDate',
         'desc',
         1,
         50,
+        undefined,
+        'wins',
       );
+      expect(whereOf()).toMatchObject({ realisedPnl: { gt: 0 } });
+    });
 
-      const prices = result.benchmarkPrices.get('closed-1');
-      expect(prices?.atEntry?.toString()).toBe('470');
-      expect(prices?.atWindowEnd?.toString()).toBe('490');
+    it('filter=losses adds realisedPnl < 0 to the where', async () => {
+      mockPrisma.position.count.mockResolvedValue(0);
+      mockPrisma.position.findMany.mockResolvedValue([]);
+      await service.getClosedPositions(
+        'portfolio-1',
+        'entryDate',
+        'desc',
+        1,
+        50,
+        undefined,
+        'losses',
+      );
+      expect(whereOf()).toMatchObject({ realisedPnl: { lt: 0 } });
+    });
+
+    it('date range filters lastTransactionDate on inclusive UTC day bounds', async () => {
+      mockPrisma.position.count.mockResolvedValue(0);
+      mockPrisma.position.findMany.mockResolvedValue([]);
+      await service.getClosedPositions(
+        'portfolio-1',
+        'entryDate',
+        'desc',
+        1,
+        50,
+        undefined,
+        'all',
+        '2026-03-01',
+        '2026-03-31',
+      );
+      const ltd = whereOf().lastTransactionDate as {
+        not: null;
+        gte: Date;
+        lte: Date;
+      };
+      expect(ltd.not).toBeNull();
+      expect(ltd.gte.toISOString()).toBe('2026-03-01T00:00:00.000Z');
+      expect(ltd.lte.toISOString()).toBe('2026-03-31T23:59:59.999Z');
     });
   });
 

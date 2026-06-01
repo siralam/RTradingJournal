@@ -1,5 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  IsDateString,
   IsIn,
   IsInt,
   IsOptional,
@@ -8,6 +9,9 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
+
+export const CLOSED_POSITION_FILTER = ['all', 'wins', 'losses'] as const;
+export type ClosedPositionFilter = (typeof CLOSED_POSITION_FILTER)[number];
 import { Type } from 'class-transformer';
 import { MAX_CLOSED_POSITION_PAGE_SIZE } from '../../common/pagination.constants';
 import {
@@ -70,4 +74,32 @@ export class ClosedPositionsQueryDto {
   @IsString()
   @MaxLength(100)
   search?: string;
+
+  @ApiPropertyOptional({
+    enum: CLOSED_POSITION_FILTER,
+    default: 'all',
+    description:
+      'Realised-P&L outcome filter: all | wins (realisedPnl > 0) | losses (realisedPnl < 0).',
+  })
+  @IsOptional()
+  @IsIn(CLOSED_POSITION_FILTER)
+  filter?: ClosedPositionFilter;
+
+  @ApiPropertyOptional({
+    description:
+      'Inclusive lower bound on the close date (lastTransactionDate), ISO date (yyyy-mm-dd). Interpreted as the start of that UTC day.',
+    example: '2026-01-01',
+  })
+  @IsOptional()
+  @IsDateString()
+  dateFrom?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Inclusive upper bound on the close date (lastTransactionDate), ISO date (yyyy-mm-dd). Interpreted as the end of that UTC day.',
+    example: '2026-12-31',
+  })
+  @IsOptional()
+  @IsDateString()
+  dateTo?: string;
 }

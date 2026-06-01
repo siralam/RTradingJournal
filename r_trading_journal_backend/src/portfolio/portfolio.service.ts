@@ -21,10 +21,7 @@ import { CalcPosition, PortfolioMetrics } from './calculators/types';
 import { calculateXirr, XirrCashflow } from './calculators/xirr-calculator';
 import { NavHistoryService } from './nav-history.service';
 import { DEFAULT_PORTFOLIO_NAME } from './constants';
-import {
-  BenchmarkPriceService,
-  BenchmarkPrices,
-} from './benchmark-price.service';
+import { BenchmarkPriceService } from './benchmark-price.service';
 
 const DEFAULT_PORTFOLIO_CACHE_MAX = 10_000;
 const DEFAULT_PORTFOLIO_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
@@ -201,9 +198,11 @@ export class PortfolioService {
     page: number,
     pageSize: number,
     search?: string,
+    filter?: 'all' | 'wins' | 'losses',
+    dateFrom?: string,
+    dateTo?: string,
   ): Promise<{
     positions: Position[];
-    benchmarkPrices: Map<string, BenchmarkPrices>;
     pagination: {
       page: number;
       pageSize: number;
@@ -241,11 +240,30 @@ export class PortfolioService {
         }
       : {};
 
+    // Realised-P&L outcome filter (wins/losses); breakeven (== 0) is in neither.
+    const winLossFilter: Prisma.PositionWhereInput =
+      filter === 'wins'
+        ? { realisedPnl: { gt: 0 } }
+        : filter === 'losses'
+          ? { realisedPnl: { lt: 0 } }
+          : {};
+
+    // Close-date range on lastTransactionDate, interpreted as UTC day bounds
+    // (convention 12). The `not: null` guard is folded in.
+    const dateFromStart = dateFrom
+      ? new Date(`${dateFrom}T00:00:00.000Z`)
+      : undefined;
+    const dateToEnd = dateTo ? new Date(`${dateTo}T23:59:59.999Z`) : undefined;
+    const lastTransactionDate: Prisma.DateTimeNullableFilter = { not: null };
+    if (dateFromStart) lastTransactionDate.gte = dateFromStart;
+    if (dateToEnd) lastTransactionDate.lte = dateToEnd;
+
     const where: Prisma.PositionWhereInput = {
       portfolioId,
       deletedAt: null,
       currentQuantity: 0,
-      lastTransactionDate: { not: null },
+      lastTransactionDate,
+      ...winLossFilter,
       ...searchFilter,
     };
     const skip = (page - 1) * pageSize;
@@ -268,6 +286,18 @@ export class PortfolioService {
             OR p.remarks ILIKE ${'%' + trimmedSearch + '%'}
           )`
         : Prisma.sql``;
+      const winLossSql =
+        filter === 'wins'
+          ? Prisma.sql`AND p."realisedPnl" > 0`
+          : filter === 'losses'
+            ? Prisma.sql`AND p."realisedPnl" < 0`
+            : Prisma.sql``;
+      const dateFromSql = dateFromStart
+        ? Prisma.sql`AND p."lastTransactionDate" >= ${dateFromStart}`
+        : Prisma.sql``;
+      const dateToSql = dateToEnd
+        ? Prisma.sql`AND p."lastTransactionDate" <= ${dateToEnd}`
+        : Prisma.sql``;
 
       const dir = Prisma.raw(sortDir === 'asc' ? 'ASC' : 'DESC');
 
@@ -283,6 +313,9 @@ export class PortfolioService {
           AND p."currentQuantity" = 0
           AND p."lastTransactionDate" IS NOT NULL
           ${searchSql}
+          ${winLossSql}
+          ${dateFromSql}
+          ${dateToSql}
         ORDER BY p."realisedPnl" * COALESCE(fx.rate, 1) ${dir},
                  p."createdAt" DESC
         LIMIT ${pageSize} OFFSET ${skip}
@@ -295,7 +328,6 @@ export class PortfolioService {
       if (pageIds.length === 0) {
         return {
           positions: [],
-          benchmarkPrices: new Map(),
           pagination: { page, pageSize, totalItems, totalPages },
         };
       }
@@ -309,12 +341,8 @@ export class PortfolioService {
         .map((id) => byId.get(id))
         .filter((p): p is Position => p !== undefined);
 
-      const benchmarkPrices =
-        await this.benchmarkPricesForClosedPage(positions);
-
       return {
         positions,
-        benchmarkPrices,
         pagination: { page, pageSize, totalItems, totalPages },
       };
     }
@@ -333,34 +361,10 @@ export class PortfolioService {
       take: pageSize,
     });
 
-    const benchmarkPrices = await this.benchmarkPricesForClosedPage(positions);
-
     return {
       positions,
-      benchmarkPrices,
       pagination: { page, pageSize, totalItems, totalPages },
     };
-  }
-
-  /**
-   * Closed-page benchmark prices: window end = `lastTransactionDate` (the day
-   * the position closed). The closed-list query already filters
-   * `lastTransactionDate IS NOT NULL`, so the `?? p.entryDate` branch is
-   * defensive / unreachable — kept so a future change to the upstream filter
-   * still produces a sane (entry == window-end) result instead of a crash.
-   */
-  private async benchmarkPricesForClosedPage(
-    positions: Position[],
-  ): Promise<Map<string, BenchmarkPrices>> {
-    return this.benchmarkPriceService.fetchBenchmarkPrices(
-      positions.map((p) => ({
-        id: p.id,
-        benchmark: p.benchmark,
-        entryDate: p.entryDate.toISOString(),
-        windowEndDate: (p.lastTransactionDate ?? p.entryDate).toISOString(),
-      })),
-      { liveWindowEnd: false },
-    );
   }
 
   // ─── portfolio metrics (NAV / cash / exposure / totalPnl / XIRR) ────────────
