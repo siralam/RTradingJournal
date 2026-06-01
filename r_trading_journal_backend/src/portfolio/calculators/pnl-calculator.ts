@@ -7,6 +7,25 @@ export interface PositionAccumulator {
   quantity: Decimal;
   totalCost: Decimal;
   realisedPnl: Decimal;
+  /**
+   * Lifetime aggregates for the closed-position summary (Entry/Exit price,
+   * Return %). These accumulate the RAW execution notionals/quantities of the
+   * opening and closing legs — fees excluded — so `avgEntry/avgExit` read as
+   * the prices the user actually traded at, and cost basis (`openNotional`)
+   * stays dollar-denominated.
+   *
+   * Deliberately NOT scaled by splits (unlike `quantity`): keeping them in raw
+   * traded-dollar terms makes Return % = realisedPnl ÷ openNotional split-
+   * invariant (dollars are dollars). The trade-off is that the *per-share*
+   * avgEntry vs avgExit display is non-comparable across a mid-position split
+   * — a rare case; realisedPnl / Return % / Return (R) all stay correct.
+   */
+  openNotional: Decimal; // Σ (q × price) over opening legs
+  openQty: Decimal; // Σ q over opening legs (positive magnitude)
+  closeNotional: Decimal; // Σ (q × price) over closing legs
+  closeQty: Decimal; // Σ q over closing legs (positive magnitude)
+  /** Sign of the first opening leg: +1 long, −1 short, 0 while still flat. */
+  openDirection: Decimal;
 }
 
 export interface PnlResult {
@@ -15,6 +34,17 @@ export interface PnlResult {
   unrealisedPnl: Decimal;
   totalPnl: Decimal;
   isOpen: boolean;
+}
+
+/**
+ * Lifetime open/close aggregates for the closed-position view. Null when the
+ * corresponding legs never occurred (e.g. avgExit on a never-sold position).
+ */
+export interface LifetimeAggregates {
+  avgEntryPrice: Decimal | null;
+  avgExitPrice: Decimal | null;
+  /** Signed total opened: magnitude = cost-basis shares, sign = direction. */
+  openedQuantity: Decimal | null;
 }
 
 export function emptyAccumulator(
@@ -27,6 +57,11 @@ export function emptyAccumulator(
     quantity: ZERO,
     totalCost: ZERO,
     realisedPnl: ZERO,
+    openNotional: ZERO,
+    openQty: ZERO,
+    closeNotional: ZERO,
+    closeQty: ZERO,
+    openDirection: ZERO,
   };
 }
 
@@ -120,6 +155,14 @@ function openPart(
     ...acc,
     quantity: acc.quantity.plus(signedQty),
     totalCost: acc.totalCost.plus(costDelta),
+    openNotional: acc.openNotional.plus(grossCost),
+    openQty: acc.openQty.plus(q),
+    // Establish direction only on a genuine open (q > 0) so a stray zero-
+    // quantity row can never pre-set the sign of a later real opening leg.
+    openDirection:
+      acc.openDirection.isZero() && q.gt(0)
+        ? new Decimal(signedQty.isNegative() ? -1 : 1)
+        : acc.openDirection,
   };
 }
 
@@ -143,6 +186,8 @@ function closePart(
     quantity: acc.quantity.plus(signedQty),
     totalCost: acc.totalCost.minus(costBasisRemoved),
     realisedPnl: acc.realisedPnl.plus(realisedDelta),
+    closeNotional: acc.closeNotional.plus(q.times(price)),
+    closeQty: acc.closeQty.plus(q),
   };
 }
 
@@ -207,4 +252,29 @@ export function derivePnl(
     isOpen && currentPrice !== null ? marketValue.minus(acc.totalCost) : ZERO;
   const totalPnl = unrealisedPnl.plus(acc.realisedPnl);
   return { marketValue, avgEntry, unrealisedPnl, totalPnl, isOpen };
+}
+
+/**
+ * Derive the closed-position lifetime aggregates from an accumulator.
+ *
+ * - `avgEntryPrice` = openNotional / openQty (raw VWAP of opening legs).
+ * - `avgExitPrice`  = closeNotional / closeQty (raw VWAP of closing legs).
+ * - `openedQuantity` = openQty signed by the first opening leg's direction.
+ *
+ * Each is null when its legs never occurred (e.g. avgExit before any close).
+ * The frontend reads these for the Entry/Exit price cells and derives
+ * Return % = realisedPnl ÷ (avgEntryPrice × |openedQuantity|).
+ */
+export function deriveLifetimeAggregates(
+  acc: PositionAccumulator,
+): LifetimeAggregates {
+  return {
+    avgEntryPrice: acc.openQty.gt(0) ? acc.openNotional.div(acc.openQty) : null,
+    avgExitPrice: acc.closeQty.gt(0)
+      ? acc.closeNotional.div(acc.closeQty)
+      : null,
+    openedQuantity: acc.openQty.gt(0)
+      ? acc.openQty.times(acc.openDirection)
+      : null,
+  };
 }

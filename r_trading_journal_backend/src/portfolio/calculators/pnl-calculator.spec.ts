@@ -4,6 +4,7 @@ import {
   applySplitToPnl,
   applyEventToPnl,
   derivePnl,
+  deriveLifetimeAggregates,
   emptyAccumulator,
 } from './pnl-calculator';
 import { CalcTransaction, CalcSplit } from './types';
@@ -248,6 +249,101 @@ describe('applySplitToPnl', () => {
     short = applyTransactionToPnl(short, sell('10', '50')); // qty -10
     short = applySplitToPnl(short, D(2));
     expect(short.quantity.toFixed()).toBe('-20');
+  });
+});
+
+describe('deriveLifetimeAggregates', () => {
+  it('empty accumulator → all null', () => {
+    const agg = deriveLifetimeAggregates(emptyAccumulator('AAPL', 'STOCK'));
+    expect(agg.avgEntryPrice).toBeNull();
+    expect(agg.avgExitPrice).toBeNull();
+    expect(agg.openedQuantity).toBeNull();
+  });
+
+  it('long round-trip: VWAP entry/exit over multiple legs, signed +qty', () => {
+    let acc = emptyAccumulator('AAPL', 'STOCK');
+    acc = applyTransactionToPnl(acc, buy('10', '100'));
+    acc = applyTransactionToPnl(acc, buy('10', '200'));
+    acc = applyTransactionToPnl(acc, sell('20', '180'));
+    const agg = deriveLifetimeAggregates(acc);
+    expect(agg.avgEntryPrice!.toFixed()).toBe('150'); // (1000+2000)/20
+    expect(agg.avgExitPrice!.toFixed()).toBe('180');
+    expect(agg.openedQuantity!.toFixed()).toBe('20');
+  });
+
+  it('fees are EXCLUDED from the displayed VWAPs', () => {
+    let acc = emptyAccumulator('AAPL', 'STOCK');
+    acc = applyTransactionToPnl(acc, buy('10', '100', '50'));
+    acc = applyTransactionToPnl(acc, sell('10', '120', '50'));
+    const agg = deriveLifetimeAggregates(acc);
+    expect(agg.avgEntryPrice!.toFixed()).toBe('100'); // not 105
+    expect(agg.avgExitPrice!.toFixed()).toBe('120'); // not 115
+    expect(agg.openedQuantity!.toFixed()).toBe('10');
+  });
+
+  it('short round-trip: avg entry = short-sale price, openedQuantity negative', () => {
+    let acc = emptyAccumulator('AAPL', 'STOCK');
+    acc = applyTransactionToPnl(acc, sell('10', '100')); // open short
+    acc = applyTransactionToPnl(acc, buy('10', '80')); // cover
+    const agg = deriveLifetimeAggregates(acc);
+    expect(agg.avgEntryPrice!.toFixed()).toBe('100');
+    expect(agg.avgExitPrice!.toFixed()).toBe('80');
+    expect(agg.openedQuantity!.toFixed()).toBe('-10');
+  });
+
+  it('still-open position: avgExit reflects partial sells so far', () => {
+    let acc = emptyAccumulator('AAPL', 'STOCK');
+    acc = applyTransactionToPnl(acc, buy('10', '100'));
+    acc = applyTransactionToPnl(acc, sell('4', '150'));
+    const agg = deriveLifetimeAggregates(acc);
+    expect(agg.avgEntryPrice!.toFixed()).toBe('100');
+    expect(agg.avgExitPrice!.toFixed()).toBe('150');
+    expect(agg.openedQuantity!.toFixed()).toBe('10');
+  });
+
+  it('never sold: avgExit null, entry + openedQuantity set', () => {
+    let acc = emptyAccumulator('AAPL', 'STOCK');
+    acc = applyTransactionToPnl(acc, buy('10', '100'));
+    const agg = deriveLifetimeAggregates(acc);
+    expect(agg.avgEntryPrice!.toFixed()).toBe('100');
+    expect(agg.avgExitPrice).toBeNull();
+    expect(agg.openedQuantity!.toFixed()).toBe('10');
+  });
+
+  it('flip caveat: opens blend both directions; openedQuantity keeps first direction', () => {
+    // long 10 @ 100, then SELL 15 @ 120 flips to short 5.
+    // Documented behaviour: openNotional blends 1000 + 5*120; openDirection
+    // stays long (+1); avgExit = the 10 closed @ 120.
+    let acc = emptyAccumulator('AAPL', 'STOCK');
+    acc = applyTransactionToPnl(acc, buy('10', '100'));
+    acc = applyTransactionToPnl(acc, sell('15', '120'));
+    const agg = deriveLifetimeAggregates(acc);
+    expect(agg.avgEntryPrice!.toFixed(4)).toBe('106.6667'); // 1600/15
+    expect(agg.avgExitPrice!.toFixed()).toBe('120');
+    expect(agg.openedQuantity!.toFixed()).toBe('15');
+  });
+
+  it('reopen-opposite path: aggregates blend, first direction wins', () => {
+    // Long round-trip, then reopen as a short on the SAME position row. This
+    // routes through openPart's `flat` branch (not the through-zero flip), a
+    // distinct path with the same documented "first direction wins" caveat.
+    let acc = emptyAccumulator('AAPL', 'STOCK');
+    acc = applyTransactionToPnl(acc, buy('10', '100')); // long 10 @ 100
+    acc = applyTransactionToPnl(acc, sell('10', '120')); // close → flat (+200)
+    acc = applyTransactionToPnl(acc, sell('10', '90')); // reopen short 10 @ 90
+    const agg = deriveLifetimeAggregates(acc);
+    expect(agg.avgEntryPrice!.toFixed()).toBe('95'); // (1000+900)/20 blended
+    expect(agg.avgExitPrice!.toFixed()).toBe('120'); // only the one close so far
+    expect(agg.openedQuantity!.toFixed()).toBe('20'); // first direction (+) wins
+  });
+
+  it('splits do NOT scale the aggregates (notional stays raw-dollar)', () => {
+    let acc = emptyAccumulator('AAPL', 'STOCK');
+    acc = applyTransactionToPnl(acc, buy('10', '100')); // openNotional 1000
+    acc = applySplitToPnl(acc, D(2)); // quantity 10→20, aggregates untouched
+    const agg = deriveLifetimeAggregates(acc);
+    expect(agg.avgEntryPrice!.toFixed()).toBe('100'); // 1000/10, not 1000/20
+    expect(agg.openedQuantity!.toFixed()).toBe('10');
   });
 });
 
