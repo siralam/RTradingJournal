@@ -159,6 +159,15 @@ function DateTimePicker({
             selected={value ?? undefined}
             onSelect={handleDateSelect}
           />
+          <div className="border-border border-t p-2">
+            <button
+              type="button"
+              onClick={() => handleDateSelect(new Date())}
+              className="hover:bg-surface-sunken w-full rounded-md py-1.5 text-sm font-medium text-fg transition-colors"
+            >
+              {t('common.today')}
+            </button>
+          </div>
         </PopoverContent>
       </Popover>
       {error && <p className="mt-1 text-sm text-destructive">{error}</p>}

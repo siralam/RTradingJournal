@@ -57,7 +57,8 @@
     "saveChanges": "Save changes",
     "adding": "Adding...",
     "percentOfNav": "% of NAV",
-    "apply": "Apply"
+    "apply": "Apply",
+    "today": "Today"
   },
   "app": {
     "name": "R Trading Journal",

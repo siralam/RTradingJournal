@@ -57,7 +57,8 @@
     "saveChanges": "儲存變更",
     "adding": "新增中...",
     "percentOfNav": "% 淨值",
-    "apply": "套用"
+    "apply": "套用",
+    "today": "今天"
   },
   "app": {
     "name": "R Trading Journal",
