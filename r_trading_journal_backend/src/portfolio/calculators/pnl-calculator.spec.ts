@@ -359,6 +359,42 @@ describe('deriveLifetimeAggregates', () => {
     expect(agg.openedQuantity!.toFixed()).toBe('10');
   });
 
+  it('a split AFTER the position closed does NOT retro-scale the aggregates', () => {
+    let acc = emptyAccumulator('AAPL', 'STOCK');
+    acc = applyTransactionToPnl(acc, buy('100', '100'));
+    acc = applyTransactionToPnl(acc, sell('100', '110')); // closed → flat
+    acc = applySplitToPnl(acc, D(2)); // post-close split — must be ignored
+    const agg = deriveLifetimeAggregates(acc);
+    expect(agg.avgEntryPrice!.toFixed()).toBe('100'); // actual price, NOT 50
+    expect(agg.avgExitPrice!.toFixed()).toBe('110'); // actual price, NOT 55
+    expect(agg.openedQuantity!.toFixed()).toBe('100');
+  });
+
+  it('a split BEFORE entry does not affect the aggregates', () => {
+    let acc = emptyAccumulator('AAPL', 'STOCK');
+    acc = applySplitToPnl(acc, D(2)); // split while flat (no position yet)
+    acc = applyTransactionToPnl(acc, buy('10', '100'));
+    const agg = deriveLifetimeAggregates(acc);
+    expect(agg.avgEntryPrice!.toFixed()).toBe('100');
+    expect(agg.openedQuantity!.toFixed()).toBe('10');
+  });
+
+  it('re-open across a flat split: the flat split is skipped (episodes blend, ADR-26 caveat)', () => {
+    // Episode 1: buy 10@100, sell 10@120 → flat. Split 2:1 WHILE FLAT (gated
+    // off). Episode 2: buy 10@60, sell 10@70. The flat split must not retro-
+    // scale episode 1, so the aggregates are the raw blend of both episodes.
+    let acc = emptyAccumulator('AAPL', 'STOCK');
+    acc = applyTransactionToPnl(acc, buy('10', '100'));
+    acc = applyTransactionToPnl(acc, sell('10', '120'));
+    acc = applySplitToPnl(acc, D(2)); // flat → openQty/closeQty untouched
+    acc = applyTransactionToPnl(acc, buy('10', '60'));
+    acc = applyTransactionToPnl(acc, sell('10', '70'));
+    const agg = deriveLifetimeAggregates(acc);
+    expect(agg.avgEntryPrice!.toFixed()).toBe('80'); // (1000+600)/20, NOT scaled
+    expect(agg.avgExitPrice!.toFixed()).toBe('95'); // (1200+700)/20
+    expect(agg.openedQuantity!.toFixed()).toBe('20');
+  });
+
   it('split between exit legs: avg exit is the split-adjusted VWAP of both', () => {
     let acc = emptyAccumulator('AAPL', 'STOCK');
     acc = applyTransactionToPnl(acc, buy('100', '100')); // openQty 100

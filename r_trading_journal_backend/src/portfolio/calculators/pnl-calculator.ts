@@ -208,18 +208,33 @@ function closePart(
  * and is only scaled by any LATER split, which composes correctly.
  *
  * A reverse split (e.g. 1-for-8 → r = 0.125) is the same formula: quantity
- * shrinks, avg cost rises. A split while flat (quantity 0) is a no-op.
- * Shorts (negative quantity) scale correctly by sign.
+ * shrinks, avg cost rises. Shorts (negative quantity) scale correctly by sign.
+ *
+ * A split while FLAT (quantity 0) is a no-op for `quantity` (0 × r = 0) and is
+ * deliberately skipped for the aggregate quantities by the `holding` gate — a
+ * split before the first trade or after the final close must not touch a
+ * finished trade's prices. Caveat: a Position that closes then RE-OPENS on the
+ * same row blends both episodes in the lifetime aggregates (the documented
+ * multi-episode caveat, ADR-26); a split held through the second episode then
+ * scales the blended total — murky per-share display, but realisedPnl and
+ * Return % (notional-based) stay correct.
  */
 export function applySplitToPnl(
   acc: PositionAccumulator,
   ratio: Decimal,
 ): PositionAccumulator {
+  // The aggregate quantities only scale while shares are actually HELD. A split
+  // that lands when the position is flat — before it ever opened, or AFTER it
+  // closed — must not retro-scale a finished trade's entry/exit prices (the
+  // replay fetches every split for the ticker, so a post-close split would
+  // otherwise corrupt a closed row on the next backfill). `quantity` scales
+  // unconditionally: it is 0 when flat, so the multiply is a no-op there.
+  const holding = !acc.quantity.isZero();
   return {
     ...acc,
     quantity: acc.quantity.times(ratio),
-    openQty: acc.openQty.times(ratio),
-    closeQty: acc.closeQty.times(ratio),
+    openQty: holding ? acc.openQty.times(ratio) : acc.openQty,
+    closeQty: holding ? acc.closeQty.times(ratio) : acc.closeQty,
   };
 }
 

@@ -510,6 +510,17 @@ describe('recomputePositionDenormalized', () => {
       expect((data.currentQuantity as Prisma.Decimal).toString()).toBe('15');
       expect((data.averageEntryPrice as Prisma.Decimal).toString()).toBe('50');
       expect((data.realisedPnl as Prisma.Decimal).toString()).toBe('350');
+      // Lifetime aggregates: mergeEvents orders the split BEFORE the same-day
+      // sell, so the position is still held at the split → openQty scales
+      // (10→20), giving a split-adjusted avg entry of 50; the sell is the lone
+      // closing leg at its post-split price 120.
+      expect((data.lifetimeAvgEntryPrice as Prisma.Decimal).toString()).toBe(
+        '50',
+      );
+      expect((data.lifetimeAvgExitPrice as Prisma.Decimal).toString()).toBe(
+        '120',
+      );
+      expect((data.openedQuantity as Prisma.Decimal).toString()).toBe('20');
     });
 
     it('only queries corporate_actions for STOCK; CRYPTO skips splits', async () => {
