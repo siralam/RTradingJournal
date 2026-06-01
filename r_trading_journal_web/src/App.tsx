@@ -226,6 +226,9 @@ const EMPTY_METRICS: PortfolioMetrics = {
   marketExposure: ZERO,
   exposurePercent: ZERO,
   cashBalance: ZERO,
+  // Loading-state placeholder only (shown until the metrics query resolves).
+  // Mirrors the parser's UTC-year fallback; the real value arrives with data.
+  currentYear: new Date().getUTCFullYear(),
 };
 
 function DashboardPage() {

@@ -357,18 +357,28 @@ describe('parsePortfolioMetrics', () => {
     totalPnl: '12345.67',
     xirr: '12.34',
     projectedAnnualReturn: '9.13',
+    ytdReturn: '5.67',
+    ytdPnl: '4321.00',
+    pnlSinceInceptionReturn: '15.20',
     marketExposure: '95430.50',
+    exposurePercent: '76.08',
     cashBalance: '30000.00',
+    currentYear: 2026,
   };
 
-  it('inflates all six Decimal fields', () => {
+  it('inflates all Decimal fields and passes currentYear through as a number', () => {
     const m = parsePortfolioMetrics(baseWireMetrics);
     expect(m.nav.toFixed()).toBe('125430.5');
     expect(m.totalPnl.toFixed()).toBe('12345.67');
     expect(m.xirr.toFixed()).toBe('12.34');
     expect(m.projectedAnnualReturn.toFixed()).toBe('9.13');
+    expect(m.ytdReturn.toFixed()).toBe('5.67');
+    expect(m.ytdPnl.toFixed()).toBe('4321');
+    expect(m.pnlSinceInceptionReturn.toFixed()).toBe('15.2');
     expect(m.marketExposure.toFixed()).toBe('95430.5');
+    expect(m.exposurePercent.toFixed()).toBe('76.08');
     expect(m.cashBalance.toFixed()).toBe('30000');
+    expect(m.currentYear).toBe(2026);
   });
 
   it('treats empty / null wire values as zero (no NaN leak from ingress)', () => {
@@ -380,5 +390,16 @@ describe('parsePortfolioMetrics', () => {
       cashBalance: '0',
     } as WirePortfolioMetrics);
     expect(m.totalPnl.toFixed()).toBe('0');
+  });
+
+  it('falls back to the current UTC year when currentYear is absent', () => {
+    const m = parsePortfolioMetrics({
+      nav: '0',
+      totalPnl: '0',
+      xirr: '0',
+      marketExposure: '0',
+      cashBalance: '0',
+    } as WirePortfolioMetrics);
+    expect(m.currentYear).toBe(new Date().getUTCFullYear());
   });
 });
