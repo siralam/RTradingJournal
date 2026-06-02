@@ -1047,6 +1047,120 @@ describe('PortfolioService', () => {
       expect(result.assetNames.get('pos-tw')).toBe('TSMC');
     });
 
+    it('search also matches positions by asset NAME (resolved from the masters → folded into the WHERE)', async () => {
+      mockPrisma.position.count.mockResolvedValue(1);
+      mockPrisma.position.findMany.mockResolvedValue([
+        makePositionRow({ id: 'p-aapl', currentQuantity: D(0) }),
+      ]);
+      // "Apple" matches the AAPL StockAsset by name; no crypto name match.
+      mockPrisma.stockAsset.findMany.mockResolvedValue([
+        { canonicalSymbol: 'AAPL', name: 'Apple Inc' },
+      ]);
+      mockPrisma.cryptoAsset.findMany.mockResolvedValue([]);
+
+      await service.getClosedPositions(
+        'portfolio-1',
+        'entryDate',
+        'desc',
+        1,
+        25,
+        'Apple',
+      );
+
+      // the name lookup queried the master by case-insensitive contains
+      const nameLookupWhere = (
+        mockPrisma.stockAsset.findMany.mock.calls as [
+          { where: { name?: { contains: string; mode: string } } },
+        ][]
+      )[0][0].where;
+      expect(nameLookupWhere.name).toEqual({
+        contains: 'Apple',
+        mode: 'insensitive',
+      });
+
+      // and the matched symbol was folded into the position WHERE's OR, with the
+      // precise null-canonicalSymbol→ticker fallback clause.
+      const where = (
+        mockPrisma.position.findMany.mock.calls as [
+          { where: { OR?: unknown[] } },
+        ][]
+      )[0][0].where;
+      expect(where.OR).toEqual(
+        expect.arrayContaining([
+          { canonicalSymbol: { in: ['AAPL'] } },
+          // null→ticker fallback is STOCK-gated (no crypto false-positive).
+          {
+            canonicalSymbol: null,
+            ticker: { in: ['AAPL'] },
+            assetType: 'STOCK',
+          },
+        ]),
+      );
+    });
+
+    it('search matches by crypto name → folds cryptoAssetId IN into the WHERE', async () => {
+      mockPrisma.position.count.mockResolvedValue(1);
+      mockPrisma.position.findMany.mockResolvedValue([
+        makePositionRow({
+          id: 'p-btc',
+          currentQuantity: D(0),
+          assetType: 'CRYPTO',
+          canonicalSymbol: null,
+          ticker: 'BTC',
+          cryptoAssetId: 'cry-btc',
+        }),
+      ]);
+      mockPrisma.stockAsset.findMany.mockResolvedValue([]);
+      mockPrisma.cryptoAsset.findMany.mockResolvedValue([{ id: 'cry-btc' }]);
+
+      await service.getClosedPositions(
+        'portfolio-1',
+        'entryDate',
+        'desc',
+        1,
+        25,
+        'Bitcoin',
+      );
+
+      const where = (
+        mockPrisma.position.findMany.mock.calls as [
+          { where: { OR?: unknown[] } },
+        ][]
+      )[0][0].where;
+      expect(where.OR).toEqual(
+        expect.arrayContaining([{ cryptoAssetId: { in: ['cry-btc'] } }]),
+      );
+    });
+
+    it('realisedPnl (raw) path also resolves name matches and runs without error', async () => {
+      mockPrisma.portfolio.findUniqueOrThrow.mockResolvedValue(
+        makePortfolio({ currency: 'usd' }),
+      );
+      mockPrisma.$queryRaw.mockResolvedValue([
+        { id: 'p-aapl', total_count: BigInt(1) },
+      ]);
+      mockPrisma.position.findMany.mockResolvedValue([
+        makePositionRow({ id: 'p-aapl', currentQuantity: D(0) }),
+      ]);
+      mockPrisma.stockAsset.findMany.mockResolvedValue([
+        { canonicalSymbol: 'AAPL', name: 'Apple Inc' },
+      ]);
+      mockPrisma.cryptoAsset.findMany.mockResolvedValue([]);
+
+      const result = await service.getClosedPositions(
+        'portfolio-1',
+        'realisedPnl',
+        'desc',
+        1,
+        25,
+        'Apple',
+      );
+
+      // the raw path built + ran the name-clause SQL (mock returns the page)
+      expect(mockPrisma.$queryRaw).toHaveBeenCalled();
+      expect(result.positions.map((p) => p.id)).toEqual(['p-aapl']);
+    });
+
     it('returns empty results when the realisedPnl raw query finds no rows', async () => {
       mockPrisma.$queryRaw.mockResolvedValue([]);
 

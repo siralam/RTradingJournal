@@ -287,6 +287,27 @@ export class PortfolioService {
     };
   }> {
     const trimmedSearch = search?.trim();
+    // Search also matches the asset NAME (e.g. "Apple" → AAPL), which lives in
+    // the StockAsset / CryptoAsset master, NOT on Position. Resolve the matching
+    // keys/ids once here and fold them into BOTH query paths below. A position's
+    // StockAsset key is `canonicalSymbol ?? ticker`, so the match is precise:
+    // canonicalSymbol IN (...) plus the null-canonicalSymbol→ticker fallback.
+    let nameStockSymbols: string[] = [];
+    let nameCryptoIds: string[] = [];
+    if (trimmedSearch) {
+      const [stockHits, cryptoHits] = await Promise.all([
+        this.prisma.stockAsset.findMany({
+          where: { name: { contains: trimmedSearch, mode: 'insensitive' } },
+          select: { canonicalSymbol: true },
+        }),
+        this.prisma.cryptoAsset.findMany({
+          where: { name: { contains: trimmedSearch, mode: 'insensitive' } },
+          select: { id: true },
+        }),
+      ]);
+      nameStockSymbols = stockHits.map((s) => s.canonicalSymbol);
+      nameCryptoIds = cryptoHits.map((c) => c.id);
+    }
     const matchingAssetTypes = trimmedSearch
       ? Object.values(AssetType).filter((assetType) =>
           assetType.toLowerCase().includes(trimmedSearch.toLowerCase()),
@@ -296,6 +317,21 @@ export class PortfolioService {
       matchingAssetTypes.length > 0
         ? [{ assetType: { in: matchingAssetTypes } }]
         : [];
+    const nameMatchOr: Prisma.PositionWhereInput[] = [];
+    if (nameStockSymbols.length > 0) {
+      nameMatchOr.push({ canonicalSymbol: { in: nameStockSymbols } });
+      // Legacy null-canonicalSymbol fallback is STOCK-only: without the guard a
+      // CRYPTO position (canonicalSymbol null, ticker e.g. "ETH") could match a
+      // STOCK whose canonicalSymbol equals that ticker (e.g. "Ether Capital" / ETH).
+      nameMatchOr.push({
+        canonicalSymbol: null,
+        ticker: { in: nameStockSymbols },
+        assetType: AssetType.STOCK,
+      });
+    }
+    if (nameCryptoIds.length > 0) {
+      nameMatchOr.push({ cryptoAssetId: { in: nameCryptoIds } });
+    }
     const searchFilter: Prisma.PositionWhereInput = trimmedSearch
       ? {
           OR: [
@@ -312,6 +348,7 @@ export class PortfolioService {
                 mode: 'insensitive' as const,
               },
             },
+            ...nameMatchOr,
           ],
         }
       : {};
@@ -355,11 +392,32 @@ export class PortfolioService {
       });
       const baseCurrency = portfolio.currency.toUpperCase();
 
+      // Asset-name match (parameterized — no injection): same clauses the Prisma
+      // path builds, only added when the name search resolved any keys/ids.
+      const nameClauses: Prisma.Sql[] = [];
+      if (nameStockSymbols.length > 0) {
+        nameClauses.push(
+          Prisma.sql`p."canonicalSymbol" IN (${Prisma.join(nameStockSymbols)})`,
+        );
+        nameClauses.push(
+          Prisma.sql`(p."canonicalSymbol" IS NULL AND p."assetType"::text = 'STOCK' AND p.ticker IN (${Prisma.join(nameStockSymbols)}))`,
+        );
+      }
+      if (nameCryptoIds.length > 0) {
+        nameClauses.push(
+          Prisma.sql`p."cryptoAssetId" IN (${Prisma.join(nameCryptoIds)})`,
+        );
+      }
+      const nameMatchSql =
+        nameClauses.length > 0
+          ? Prisma.sql` OR ${Prisma.join(nameClauses, ' OR ')}`
+          : Prisma.sql``;
       const searchSql = trimmedSearch
         ? Prisma.sql`AND (
             p.ticker ILIKE ${'%' + trimmedSearch + '%'}
             OR p."assetType"::text ILIKE ${'%' + trimmedSearch + '%'}
             OR p.remarks ILIKE ${'%' + trimmedSearch + '%'}
+            ${nameMatchSql}
           )`
         : Prisma.sql``;
       const winLossSql =
