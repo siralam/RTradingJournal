@@ -7,28 +7,40 @@ import { StockAssetService } from './stock-asset.service';
 // BackfillService) — also satisfies the "names appear a few minutes after a
 // restart" expectation: the startup sweep reconciles + fills existing rows.
 const FIRST_RUN_DELAY_MS = 30_000;
-// Names per sweep. A normal user's distinct symbol count fits in one sweep
-// (so the startup sweep fills them); larger backlogs drain over the hourly
-// cron. Bounded so a sweep can't run unboundedly long.
-const NAMES_PER_SWEEP = 50;
+// FILL (name IS NULL) batch — small: nulls are rare in steady state (new
+// positions self-register at create) and this query is served by the partial
+// index, so it stays cheap on startup + every daily run.
+const FILL_BATCH = 50;
+// REFRESH (re-check ALL rows for renames) batch — larger, because the daily run
+// rotates the WHOLE table over ⌈total ÷ REFRESH_BATCH⌉ days (oldest-checked
+// first). 500/day re-checks a typical user's whole holding in one run and keeps
+// the global rotation to ~weeks at large scale — acceptable for a rare,
+// cosmetic company rename. Sequential Yahoo calls, so this bounds the daily
+// run's duration too.
+const REFRESH_BATCH = 500;
 
 /**
- * Background catch-up for `StockAsset` display names, modeled on
+ * Background maintenance for `StockAsset` display names, modeled on
  * `historical-data/backfill.service.ts` (startup trigger + cron + single-instance
  * `isProcessing` guard), but simpler: a `name IS NULL` row IS the pending marker
- * — no separate state table.
+ * — no separate state table. `nameCheckedAt` records the last fetch attempt and
+ * drives a rotating queue (oldest-checked first, NULLS first).
  *
- * Two steps per sweep:
+ * A sweep has up to two steps (selected by `sweep` opts):
  *   1. **reconcile** — create `StockAsset` rows (name=null) for live stock-position
- *      symbols that lack one. Covers positions created BEFORE this feature; new
- *      positions already get their row synchronously at create. An indexed
- *      anti-join returns only the missing set (empty in steady state).
- *   2. **fill** — fetch the name from Yahoo for a bounded batch of name=null rows.
- *      A symbol Yahoo can't resolve stays NULL (gap policy) and is retried next
- *      sweep.
+ *      symbols that lack one. Covers positions created BEFORE this feature + any
+ *      whose synchronous create-time register failed. An anti-join returns only
+ *      the missing set (empty in steady state).
+ *   2. **processNames** — (re-)fetch names from Yahoo for a bounded batch:
+ *      `refreshAll=false` (fill) hits only `name IS NULL` rows; `refreshAll=true`
+ *      (daily) re-checks ALL rows so a company RENAME eventually propagates
+ *      (StockAsset facts are NOT immutable). A symbol Yahoo can't resolve stays
+ *      NULL (gap policy) and rotates to the back.
  *
+ * Triggers: a startup sweep (reconcile + fill) for prompt names after a restart,
+ * and a daily cron (reconcile + refreshAll) for self-heal + rename refresh.
  * Unlike the price backfill there is NO market-hours gate — a company name is
- * not market-dependent. Only the "fill pending promptly" intent carries over.
+ * not market-dependent.
  */
 @Injectable()
 export class StockAssetBackfillService implements OnModuleInit {
@@ -41,39 +53,46 @@ export class StockAssetBackfillService implements OnModuleInit {
   ) {}
 
   onModuleInit() {
-    // Startup sweep reconciles (one-time migration of pre-feature positions)
-    // AND fills — so names appear within minutes of a restart.
+    // Startup: reconcile (heal any missing rows) + fill ONLY the pending
+    // (name IS NULL) rows — cheap, so names appear within minutes of a restart
+    // without re-fetching every already-named symbol on each boot.
     setTimeout(() => {
-      void this.sweep(true);
+      void this.sweep({ reconcile: true, refreshAll: false });
     }, FIRST_RUN_DELAY_MS);
   }
 
-  // Hourly, offset from the historical backfill's :02 so the two jobs don't
-  // start in the same second. Steady state = FILL ONLY: reconcile is startup-
-  // only because new positions self-register their StockAsset row synchronously
-  // at create, so re-scanning the whole `Position` table hourly is wasted work.
-  // (A rare failed synchronous register is healed by the next restart's
-  // reconcile — acceptable for a best-effort display name.) The keyless Yahoo
-  // source has no rate budget to protect; hourly drains a fresh name backlog.
-  @Cron('17 * * * *', { timeZone: 'UTC' })
-  async handleScheduledTick() {
-    await this.sweep(false);
+  // Daily 04:33 UTC. Off the historical backfill's `:02`-of-every-6h slots —
+  // that job also pulls Yahoo, so a different minute avoids contending on the
+  // shared Yahoo concurrency limiter. Also outside US market hours. (The
+  // crypto-asset refresh at 03:00 uses CoinGecko, not Yahoo, so it wouldn't
+  // contend even if the clocks lined up.) Does the heavier maintenance once a day:
+  //   - reconcile — self-heal StockAsset rows for any position whose synchronous
+  //     create-time register failed (so it no longer needs a restart);
+  //   - refreshAll — re-check names for EVERY row (not just nulls) so a company
+  //     RENAME eventually propagates (StockAsset facts are not immutable).
+  @Cron('33 4 * * *', { timeZone: 'UTC' })
+  async handleDailyMaintenance() {
+    await this.sweep({ reconcile: true, refreshAll: true });
   }
 
   /**
-   * @param reconcile When true, first create StockAsset rows for live stock-
-   * position symbols that lack one (startup migration path). The cron passes
-   * false — fill only.
+   * @param opts.reconcile  create StockAsset rows for live stock-position
+   *   symbols that lack one (anti-join over Position).
+   * @param opts.refreshAll re-check names for ALL rows (rename refresh) rather
+   *   than only `name IS NULL` (fill).
    */
-  async sweep(reconcile = true): Promise<void> {
+  async sweep(opts: {
+    reconcile: boolean;
+    refreshAll: boolean;
+  }): Promise<void> {
     if (this.isProcessing) {
       this.logger.debug('Previous StockAsset sweep still running — skipping');
       return;
     }
     this.isProcessing = true;
     try {
-      if (reconcile) await this.reconcileMissingRows();
-      await this.fillMissingNames();
+      if (opts.reconcile) await this.reconcileMissingRows();
+      await this.processNames(opts.refreshAll);
     } catch (err) {
       this.logger.error(
         `StockAsset backfill sweep failed: ${err instanceof Error ? err.message : String(err)}`,
@@ -138,40 +157,33 @@ export class StockAssetBackfillService implements OnModuleInit {
   }
 
   /**
-   * Fetch + store the name for a bounded batch of rows still missing one.
-   * Ordered by `nameCheckedAt` NULLS FIRST so never-attempted rows go first and
-   * a symbol Yahoo can't resolve (stamped on each miss) rotates to the back —
-   * it can't starve newer pending rows. Sequential — `fetchAndStoreName` is
-   * best-effort and never throws, and the batch is bounded. A resolvable symbol
-   * leaves the name=null set on success; an unresolvable one stays NULL and is
-   * retried after everything else.
+   * (Re-)fetch names for a bounded batch, ordered by `nameCheckedAt` NULLS FIRST
+   * — never-checked rows first, then least-recently-checked. `fetchAndStoreName`
+   * stamps `nameCheckedAt` on every attempt, so this rotates: a symbol Yahoo
+   * can't resolve moves to the back and can't starve newer rows, and over
+   * successive daily runs the whole table is re-checked (catching renames).
+   *
+   * @param refreshAll false → only `name IS NULL` (fill — small batch, served by
+   *   the partial index). true → ALL rows (daily rename refresh — larger batch;
+   *   the `where: {}` query is NOT index-served, but it's an in-memory sort of a
+   *   few-thousand-row table once a day, negligible at the scalability target).
+   *   Sequential; `fetchAndStoreName` is best-effort and never throws.
    */
-  private async fillMissingNames(): Promise<void> {
-    const pending = await this.prisma.stockAsset.findMany({
-      where: { name: null },
+  private async processNames(refreshAll: boolean): Promise<void> {
+    const rows = await this.prisma.stockAsset.findMany({
+      where: refreshAll ? {} : { name: null },
       select: { canonicalSymbol: true },
       orderBy: { nameCheckedAt: { sort: 'asc', nulls: 'first' } },
-      take: NAMES_PER_SWEEP,
+      take: refreshAll ? REFRESH_BATCH : FILL_BATCH,
     });
-    if (pending.length === 0) return;
+    if (rows.length === 0) return;
 
-    let filled = 0;
-    const missed: string[] = [];
-    for (const { canonicalSymbol } of pending) {
-      if (await this.stockAsset.fetchAndStoreName(canonicalSymbol)) filled += 1;
-      else missed.push(canonicalSymbol);
-    }
-    // Stamp attempted-but-unresolved rows so they sort AFTER never-checked rows
-    // next sweep (NULLS FIRST). Keeps a permanently-dead symbol from monopolising
-    // every batch. Successful rows already left the name=null set.
-    if (missed.length > 0) {
-      await this.prisma.stockAsset.updateMany({
-        where: { canonicalSymbol: { in: missed } },
-        data: { nameCheckedAt: new Date() },
-      });
+    let named = 0;
+    for (const { canonicalSymbol } of rows) {
+      if (await this.stockAsset.fetchAndStoreName(canonicalSymbol)) named += 1;
     }
     this.logger.log(
-      `StockAsset name backfill: filled ${filled}/${pending.length} (batch)`,
+      `StockAsset name ${refreshAll ? 'refresh' : 'fill'}: ${named}/${rows.length} named (batch)`,
     );
   }
 }

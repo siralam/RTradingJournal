@@ -38,7 +38,10 @@ describe('StockAssetBackfillService', () => {
     service = module.get<StockAssetBackfillService>(StockAssetBackfillService);
   });
 
-  describe('reconcile (sweep step 1)', () => {
+  const STARTUP = { reconcile: true, refreshAll: false };
+  const DAILY = { reconcile: true, refreshAll: true };
+
+  describe('reconcile', () => {
     it('creates rows for missing position symbols, deduped by key (first wins)', async () => {
       mockPrisma.$queryRaw.mockResolvedValue([
         { key: 'AAPL', exchangeId: 'ex-us', currency: 'USD' },
@@ -47,7 +50,7 @@ describe('StockAssetBackfillService', () => {
         { key: 'AAPL', exchangeId: 'ex-other', currency: 'EUR' },
       ]);
 
-      await service.sweep();
+      await service.sweep(STARTUP);
 
       expect(mockPrisma.stockAsset.createMany).toHaveBeenCalledTimes(1);
       const arg = (
@@ -72,38 +75,36 @@ describe('StockAssetBackfillService', () => {
 
     it('writes nothing when there are no missing symbols (steady state)', async () => {
       mockPrisma.$queryRaw.mockResolvedValue([]);
-      await service.sweep();
+      await service.sweep(STARTUP);
       expect(mockPrisma.stockAsset.createMany).not.toHaveBeenCalled();
     });
 
-    it('the hourly cron path (sweep(false)) skips reconcile — fill only', async () => {
+    it('skips reconcile when reconcile=false (fill/refresh-only path)', async () => {
       mockPrisma.stockAsset.findMany.mockResolvedValue([
         { canonicalSymbol: 'AAPL' },
       ]);
-      await service.sweep(false);
-      // No Position scan in steady state — new positions self-register.
+      await service.sweep({ reconcile: false, refreshAll: false });
       expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
       expect(mockPrisma.stockAsset.createMany).not.toHaveBeenCalled();
-      // But it still fills pending names.
       expect(mockStockAsset.fetchAndStoreName).toHaveBeenCalledWith('AAPL');
     });
   });
 
-  describe('fill (sweep step 2)', () => {
-    it('fetches a name for each pending (name IS NULL) row, bounded + oldest-first', async () => {
+  describe('processNames', () => {
+    it('STARTUP/fill: re-checks only pending (name IS NULL) rows, bounded, never-checked first', async () => {
       mockPrisma.stockAsset.findMany.mockResolvedValue([
         { canonicalSymbol: 'AAPL' },
         { canonicalSymbol: 'MSFT' },
       ]);
 
-      await service.sweep();
+      await service.sweep(STARTUP);
 
       expect(mockStockAsset.fetchAndStoreName).toHaveBeenCalledWith('AAPL');
       expect(mockStockAsset.fetchAndStoreName).toHaveBeenCalledWith('MSFT');
       const findArg = (
         mockPrisma.stockAsset.findMany.mock.calls as [
           {
-            where: { name: null };
+            where: Record<string, unknown>;
             take: number;
             orderBy: { nameCheckedAt: { sort: 'asc'; nulls: 'first' } };
           },
@@ -117,40 +118,38 @@ describe('StockAssetBackfillService', () => {
       expect(typeof findArg.take).toBe('number');
     });
 
-    it('a Yahoo miss (fetch returns false) does not throw, stays NULL, and stamps nameCheckedAt to rotate it back', async () => {
+    it('DAILY/refreshAll: re-checks ALL rows (not just nulls) so a rename can propagate', async () => {
+      mockPrisma.stockAsset.findMany.mockResolvedValue([
+        { canonicalSymbol: 'FB' },
+      ]);
+
+      await service.sweep(DAILY);
+
+      const findArg = (
+        mockPrisma.stockAsset.findMany.mock.calls as [
+          { where: Record<string, unknown> },
+        ][]
+      )[0][0];
+      // no name filter → already-named rows are re-fetched too.
+      expect(findArg.where).toEqual({});
+      expect(mockStockAsset.fetchAndStoreName).toHaveBeenCalledWith('FB');
+    });
+
+    it('delegates stamping to fetchAndStoreName — the sweep itself never updateMany', async () => {
       mockPrisma.stockAsset.findMany.mockResolvedValue([
         { canonicalSymbol: 'OBSCURE' },
       ]);
       mockStockAsset.fetchAndStoreName.mockResolvedValue(false);
 
-      await expect(service.sweep()).resolves.toBeUndefined();
+      await expect(service.sweep(STARTUP)).resolves.toBeUndefined();
       expect(mockStockAsset.fetchAndStoreName).toHaveBeenCalledWith('OBSCURE');
-      // stamped so it sorts after never-checked rows next sweep — no name write
-      const updateArg = (
-        mockPrisma.stockAsset.updateMany.mock.calls as [
-          {
-            where: { canonicalSymbol: { in: string[] } };
-            data: { nameCheckedAt: Date };
-          },
-        ][]
-      )[0][0];
-      expect(updateArg.where).toEqual({ canonicalSymbol: { in: ['OBSCURE'] } });
-      expect(updateArg.data.nameCheckedAt).toBeInstanceOf(Date);
-    });
-
-    it('does NOT stamp nameCheckedAt when every fetch succeeds (rows left the null set)', async () => {
-      mockPrisma.stockAsset.findMany.mockResolvedValue([
-        { canonicalSymbol: 'AAPL' },
-      ]);
-      mockStockAsset.fetchAndStoreName.mockResolvedValue(true);
-
-      await service.sweep();
+      // nameCheckedAt rotation is fetchAndStoreName's responsibility now.
       expect(mockPrisma.stockAsset.updateMany).not.toHaveBeenCalled();
     });
 
     it('does nothing when no rows are pending', async () => {
       mockPrisma.stockAsset.findMany.mockResolvedValue([]);
-      await service.sweep();
+      await service.sweep(STARTUP);
       expect(mockStockAsset.fetchAndStoreName).not.toHaveBeenCalled();
     });
   });
@@ -164,8 +163,8 @@ describe('StockAssetBackfillService', () => {
       }),
     );
 
-    const first = service.sweep(); // sets isProcessing synchronously
-    const second = service.sweep(); // guard → returns immediately
+    const first = service.sweep(STARTUP); // sets isProcessing synchronously
+    const second = service.sweep(STARTUP); // guard → returns immediately
     release();
     await Promise.all([first, second]);
 

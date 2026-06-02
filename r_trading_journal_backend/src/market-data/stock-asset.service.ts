@@ -76,15 +76,28 @@ export class StockAssetService {
   }
 
   /**
-   * Fetch the display name for `canonicalSymbol` from Yahoo and store it.
-   * Best-effort: a provider miss / error / empty name leaves `name` NULL (the
-   * pending marker — retried by the backfill). Only writes a non-empty name.
-   * Returns whether a name was stored (used by the backfill for accounting).
+   * (Re-)fetch the display name for `canonicalSymbol` from Yahoo and store it.
+   * Used by BOTH the fill (name IS NULL) and the daily refresh (re-check all,
+   * to catch company renames) paths.
+   *
+   * Semantics:
+   *  - On a NON-empty name: write `name` (updating it if Yahoo now reports a
+   *    different one — that's how a rename propagates) + stamp `nameCheckedAt`.
+   *  - On an empty/null response (a genuine miss OR a transient Yahoo error —
+   *    `getSymbolInfo` swallows its own errors and returns null fields, so the
+   *    two are indistinguishable here): stamp `nameCheckedAt` ONLY. The existing
+   *    name is PRESERVED — a transient null must never wipe a good name (gap
+   *    policy). Stamping rotates the row to the back so a dead symbol can't
+   *    monopolise the queue.
+   *  - On a thrown error (defensive — `getSymbolInfo` shouldn't throw): no write
+   *    at all, so the row is retried promptly rather than rotated.
+   *
+   * Returns whether a non-empty name was resolved (used by callers for logging).
    */
   async fetchAndStoreName(canonicalSymbol: string): Promise<boolean> {
     const key = canonicalSymbol.trim();
     if (!key) return false;
-    let name: string | null = null;
+    let name: string | null;
     try {
       const info = await this.yahoo.getSymbolInfo(key);
       name = info.name?.trim() || null;
@@ -92,14 +105,11 @@ export class StockAssetService {
       this.logger.warn(`Yahoo name fetch failed for ${key}: ${String(err)}`);
       return false;
     }
-    if (!name) {
-      this.logger.debug(`No Yahoo name for ${key} — leaving NULL`);
-      return false;
-    }
     await this.prisma.stockAsset.updateMany({
       where: { canonicalSymbol: key },
-      data: { name },
+      // `name` only when present — never overwrite a stored name with NULL.
+      data: { nameCheckedAt: new Date(), ...(name ? { name } : {}) },
     });
-    return true;
+    return name !== null;
   }
 }

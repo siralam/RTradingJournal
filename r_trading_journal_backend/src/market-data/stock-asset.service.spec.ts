@@ -74,10 +74,13 @@ describe('StockAssetService', () => {
         currency: 'USD',
       });
       expect(mockYahoo.getSymbolInfo).toHaveBeenCalledWith('AAPL');
-      expect(mockPrisma.stockAsset.updateMany).toHaveBeenCalledWith({
-        where: { canonicalSymbol: 'AAPL' },
-        data: { name: 'Apple Inc.' },
-      });
+      const arg = (
+        mockPrisma.stockAsset.updateMany.mock.calls as [
+          { where: { canonicalSymbol: string }; data: { name?: string } },
+        ][]
+      )[0][0];
+      expect(arg.where).toEqual({ canonicalSymbol: 'AAPL' });
+      expect(arg.data.name).toBe('Apple Inc.');
     });
 
     it('skips the Yahoo fetch when the asset already has a name', async () => {
@@ -136,7 +139,7 @@ describe('StockAssetService', () => {
   });
 
   describe('fetchAndStoreName', () => {
-    it('stores a trimmed non-empty Yahoo name and reports success', async () => {
+    it('stores a trimmed non-empty name + stamps nameCheckedAt, and reports success', async () => {
       mockYahoo.getSymbolInfo.mockResolvedValue({
         ticker: 'AAPL',
         exchange: 'NasdaqGS',
@@ -145,13 +148,37 @@ describe('StockAssetService', () => {
       });
 
       await expect(service.fetchAndStoreName('AAPL')).resolves.toBe(true);
-      expect(mockPrisma.stockAsset.updateMany).toHaveBeenCalledWith({
-        where: { canonicalSymbol: 'AAPL' },
-        data: { name: 'Apple Inc.' },
-      });
+      const arg = (
+        mockPrisma.stockAsset.updateMany.mock.calls as [
+          {
+            where: { canonicalSymbol: string };
+            data: { name?: string; nameCheckedAt: Date };
+          },
+        ][]
+      )[0][0];
+      expect(arg.where).toEqual({ canonicalSymbol: 'AAPL' });
+      expect(arg.data.name).toBe('Apple Inc.');
+      expect(arg.data.nameCheckedAt).toBeInstanceOf(Date);
     });
 
-    it('leaves the name NULL (no write) when Yahoo returns no name — gap, not a placeholder', async () => {
+    it('updates the name when Yahoo now reports a different one (rename propagates)', async () => {
+      mockYahoo.getSymbolInfo.mockResolvedValue({
+        ticker: 'FB',
+        exchange: 'NasdaqGS',
+        currency: 'USD',
+        name: 'Meta Platforms, Inc.',
+      });
+
+      await service.fetchAndStoreName('FB');
+      const arg = (
+        mockPrisma.stockAsset.updateMany.mock.calls as [
+          { data: { name?: string } },
+        ][]
+      )[0][0];
+      expect(arg.data.name).toBe('Meta Platforms, Inc.');
+    });
+
+    it('on an empty/null response: stamps nameCheckedAt but PRESERVES the name (never wipes a good one)', async () => {
       mockYahoo.getSymbolInfo.mockResolvedValue({
         ticker: 'OBSCURE',
         exchange: null,
@@ -160,10 +187,17 @@ describe('StockAssetService', () => {
       });
 
       await expect(service.fetchAndStoreName('OBSCURE')).resolves.toBe(false);
-      expect(mockPrisma.stockAsset.updateMany).not.toHaveBeenCalled();
+      const arg = (
+        mockPrisma.stockAsset.updateMany.mock.calls as [
+          { data: Record<string, unknown> },
+        ][]
+      )[0][0];
+      // stamped, but no `name` key → existing name (if any) untouched.
+      expect(arg.data).toHaveProperty('nameCheckedAt');
+      expect(arg.data).not.toHaveProperty('name');
     });
 
-    it('never throws and writes nothing when Yahoo errors', async () => {
+    it('never throws and writes nothing when the Yahoo call rejects (retried promptly, not rotated)', async () => {
       mockYahoo.getSymbolInfo.mockRejectedValue(new Error('yahoo 429'));
 
       await expect(service.fetchAndStoreName('AAPL')).resolves.toBe(false);
