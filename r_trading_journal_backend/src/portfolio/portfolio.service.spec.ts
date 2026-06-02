@@ -1096,6 +1096,11 @@ describe('PortfolioService', () => {
           },
         ]),
       );
+
+      // Seed optimisation: the page row "AAPL" matched by name, so its display
+      // name comes from the search lookup's result — resolveAssetNames issues NO
+      // second StockAsset query (findMany called once: the name lookup only).
+      expect(mockPrisma.stockAsset.findMany).toHaveBeenCalledTimes(1);
     });
 
     it('search matches by crypto name → folds cryptoAssetId IN into the WHERE', async () => {
@@ -1111,7 +1116,9 @@ describe('PortfolioService', () => {
         }),
       ]);
       mockPrisma.stockAsset.findMany.mockResolvedValue([]);
-      mockPrisma.cryptoAsset.findMany.mockResolvedValue([{ id: 'cry-btc' }]);
+      mockPrisma.cryptoAsset.findMany.mockResolvedValue([
+        { id: 'cry-btc', name: 'Bitcoin' },
+      ]);
 
       await service.getClosedPositions(
         'portfolio-1',
@@ -1130,6 +1137,61 @@ describe('PortfolioService', () => {
       expect(where.OR).toEqual(
         expect.arrayContaining([{ cryptoAssetId: { in: ['cry-btc'] } }]),
       );
+
+      // Seed optimisation: the page's crypto row came back in the name lookup,
+      // so resolveAssetNames re-queries neither master.
+      expect(mockPrisma.cryptoAsset.findMany).toHaveBeenCalledTimes(1);
+      expect(mockPrisma.stockAsset.findMany).toHaveBeenCalledTimes(1);
+    });
+
+    it('seed read-through: a page row NOT covered by the name seed still resolves via the residual master query', async () => {
+      mockPrisma.position.count.mockResolvedValue(2);
+      // Two stock rows on the page: AAPL matched by name (seeded), MSFT got onto
+      // the page by another criterion (e.g. remarks) so its name is NOT seeded.
+      mockPrisma.position.findMany.mockResolvedValue([
+        makePositionRow({
+          id: 'p-aapl',
+          currentQuantity: D(0),
+          canonicalSymbol: 'AAPL',
+          ticker: 'AAPL',
+        }),
+        makePositionRow({
+          id: 'p-msft',
+          currentQuantity: D(0),
+          canonicalSymbol: 'MSFT',
+          ticker: 'MSFT',
+        }),
+      ]);
+      // 1st findMany = the name lookup (matches only AAPL); 2nd = the residual
+      // lookup resolveAssetNames must still issue for the un-seeded MSFT.
+      mockPrisma.stockAsset.findMany
+        .mockResolvedValueOnce([{ canonicalSymbol: 'AAPL', name: 'Apple Inc' }])
+        .mockResolvedValueOnce([
+          { canonicalSymbol: 'MSFT', name: 'Microsoft Corp' },
+        ]);
+      mockPrisma.cryptoAsset.findMany.mockResolvedValue([]);
+
+      const result = await service.getClosedPositions(
+        'portfolio-1',
+        'entryDate',
+        'desc',
+        1,
+        25,
+        'Apple',
+      );
+
+      // exactly two stock queries: name lookup + residual for the un-seeded row.
+      expect(mockPrisma.stockAsset.findMany).toHaveBeenCalledTimes(2);
+      const residualWhere = (
+        mockPrisma.stockAsset.findMany.mock.calls as [
+          { where: { canonicalSymbol?: { in: string[] } } },
+        ][]
+      )[1][0].where;
+      // residual queries ONLY the un-seeded key (AAPL came from the seed).
+      expect(residualWhere.canonicalSymbol).toEqual({ in: ['MSFT'] });
+      // both resolve correctly — seeded from the lookup, MSFT from the residual.
+      expect(result.assetNames.get('p-aapl')).toBe('Apple Inc');
+      expect(result.assetNames.get('p-msft')).toBe('Microsoft Corp');
     });
 
     it('realisedPnl (raw) path also resolves name matches and runs without error', async () => {

@@ -183,6 +183,13 @@ export class PortfolioService {
    * fabricated). Shared by the open (`getOpenPositions`) and closed
    * (`getClosedPositions`) read paths; deliberately NOT on the NAV-only metrics
    * path, which doesn't need names.
+   *
+   * `seed` is an optional READ-THROUGH cache of names the caller already has in
+   * hand (the closed-tab search-by-name lookup fetches the matching symbols'
+   * names) — keys present in it are used directly and NOT re-queried, so a
+   * search-by-name page often needs no master lookup at all. The seed is read,
+   * never copied or retained: this method holds only request-scoped locals, so
+   * nothing outlives the call.
    */
   private async resolveAssetNames(
     positions: Array<{
@@ -192,18 +199,27 @@ export class PortfolioService {
       ticker: string;
       cryptoAssetId: string | null;
     }>,
+    seed?: {
+      stockNames?: ReadonlyMap<string, string | null>;
+      cryptoNames?: ReadonlyMap<string, string | null>;
+    },
   ): Promise<Map<string, string | null>> {
     const names = new Map<string, string | null>();
     if (positions.length === 0) return names;
 
+    const seedStock = seed?.stockNames;
+    const seedCrypto = seed?.cryptoNames;
     const stockKeys = new Set<string>();
     const cryptoIds = new Set<string>();
     for (const p of positions) {
       if (p.assetType === 'CRYPTO') {
-        if (p.cryptoAssetId) cryptoIds.add(p.cryptoAssetId);
+        // Only query keys the seed doesn't already cover.
+        if (p.cryptoAssetId && !seedCrypto?.has(p.cryptoAssetId)) {
+          cryptoIds.add(p.cryptoAssetId);
+        }
       } else {
         const key = p.canonicalSymbol ?? p.ticker;
-        if (key) stockKeys.add(key);
+        if (key && !seedStock?.has(key)) stockKeys.add(key);
       }
     }
 
@@ -223,22 +239,32 @@ export class PortfolioService {
           })
         : Promise.resolve([] as { id: string; name: string }[]),
     ]);
-    const stockNameByKey = new Map(
+    const stockResidual = new Map(
       stockAssets.map((s) => [s.canonicalSymbol, s.name]),
     );
-    const cryptoNameById = new Map(cryptoAssets.map((c) => [c.id, c.name]));
+    const cryptoResidual = new Map(cryptoAssets.map((c) => [c.id, c.name]));
+
+    // Look up the seed first (request-scoped, read-only), then the residual
+    // query result. `has` (not `??`) so a seeded null — a real "no name yet" —
+    // is honoured and not re-resolved.
+    const stockNameFor = (key: string): string | null =>
+      seedStock?.has(key)
+        ? (seedStock.get(key) ?? null)
+        : (stockResidual.get(key) ?? null);
+    const cryptoNameFor = (id: string): string | null =>
+      seedCrypto?.has(id)
+        ? (seedCrypto.get(id) ?? null)
+        : (cryptoResidual.get(id) ?? null);
 
     for (const p of positions) {
       if (p.assetType === 'CRYPTO') {
         names.set(
           p.id,
-          p.cryptoAssetId
-            ? (cryptoNameById.get(p.cryptoAssetId) ?? null)
-            : null,
+          p.cryptoAssetId ? cryptoNameFor(p.cryptoAssetId) : null,
         );
       } else {
         const key = p.canonicalSymbol ?? p.ticker;
-        names.set(p.id, key ? (stockNameByKey.get(key) ?? null) : null);
+        names.set(p.id, key ? stockNameFor(key) : null);
       }
     }
     return names;
@@ -294,20 +320,33 @@ export class PortfolioService {
     // canonicalSymbol IN (...) plus the null-canonicalSymbol→ticker fallback.
     let nameStockSymbols: string[] = [];
     let nameCryptoIds: string[] = [];
+    // Request-scoped name cache: the lookup below already fetches the matching
+    // symbols' names, so we seed `resolveAssetNames` with them (it reads through
+    // — never copies/retains) to skip re-querying the page rows that matched by
+    // name. Local to this call → GC'd when the request returns; no leak.
+    const seededStockNames = new Map<string, string | null>();
+    const seededCryptoNames = new Map<string, string | null>();
     if (trimmedSearch) {
       const [stockHits, cryptoHits] = await Promise.all([
         this.prisma.stockAsset.findMany({
           where: { name: { contains: trimmedSearch, mode: 'insensitive' } },
-          select: { canonicalSymbol: true },
+          select: { canonicalSymbol: true, name: true },
         }),
         this.prisma.cryptoAsset.findMany({
           where: { name: { contains: trimmedSearch, mode: 'insensitive' } },
-          select: { id: true },
+          select: { id: true, name: true },
         }),
       ]);
       nameStockSymbols = stockHits.map((s) => s.canonicalSymbol);
       nameCryptoIds = cryptoHits.map((c) => c.id);
+      for (const s of stockHits)
+        seededStockNames.set(s.canonicalSymbol, s.name);
+      for (const c of cryptoHits) seededCryptoNames.set(c.id, c.name);
     }
+    const nameSeed = {
+      stockNames: seededStockNames,
+      cryptoNames: seededCryptoNames,
+    };
     const matchingAssetTypes = trimmedSearch
       ? Object.values(AssetType).filter((assetType) =>
           assetType.toLowerCase().includes(trimmedSearch.toLowerCase()),
@@ -478,7 +517,7 @@ export class PortfolioService {
 
       return {
         positions,
-        assetNames: await this.resolveAssetNames(positions),
+        assetNames: await this.resolveAssetNames(positions, nameSeed),
         pagination: { page, pageSize, totalItems, totalPages },
       };
     }
@@ -499,7 +538,7 @@ export class PortfolioService {
 
     return {
       positions,
-      assetNames: await this.resolveAssetNames(positions),
+      assetNames: await this.resolveAssetNames(positions, nameSeed),
       pagination: { page, pageSize, totalItems, totalPages },
     };
   }
