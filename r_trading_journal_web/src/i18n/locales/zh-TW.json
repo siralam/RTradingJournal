@@ -508,6 +508,7 @@
     "deleteRecurringMessage": "確定要刪除此定期現金流嗎？根據此規則產生的未來現金流也將被移除。",
     "deleteRecurringFailed": "刪除定期現金流失敗，請再試一次。",
     "savingRecurringFailed": "儲存定期現金流失敗，請再試一次。",
+    "recurringLimitReached": "定期現金流最多只能有 100 筆，請先刪除一筆再新增。",
     "starts": "開始：{{date}}",
     "selectStartDateError": "請選擇開始日期",
     "backfillFromStartDate": "補加開始日期至今的過去交易",
@@ -552,6 +553,7 @@
     "deleteRecurringFailed": "刪除定期外匯兌換失敗，請再試一次。",
     "toggleFailed": "更新定期外匯兌換失敗，請再試一次。",
     "savingRecurringFailed": "儲存定期外匯兌換失敗，請再試一次。",
+    "recurringLimitReached": "定期外匯兌換最多只能有 100 筆，請先刪除一筆再新增。",
     "costLabel": "費用：{{amount}}",
     "selectStartDateError": "請選擇開始日期"
   },

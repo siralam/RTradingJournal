@@ -7,6 +7,7 @@ import {
   useUpdateRecurringFXConversion,
 } from '../../hooks';
 import { useDialog } from '../DialogProvider';
+import { errorReferenceCode } from '../../utils/api';
 import { Button } from '../ds-primitives/button';
 import { Input } from '../ds-primitives/input';
 import { DecimalInput } from '../ds-primitives/decimal-input';
@@ -178,7 +179,14 @@ export function RecurringFXConversionFormDialog({
       onOpenChange(false);
     } catch (error) {
       console.error('Error saving recurring FX conversion:', error);
-      dialog.error(t('fxConversions.savingRecurringFailed'));
+      if (errorReferenceCode(error) === 'RECURRING_LIMIT_REACHED') {
+        dialog.error(
+          t('fxConversions.recurringLimitReached'),
+          t('common.error'),
+        );
+      } else {
+        dialog.error(t('fxConversions.savingRecurringFailed'));
+      }
     }
   };
 

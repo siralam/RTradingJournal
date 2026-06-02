@@ -508,6 +508,7 @@
     "deleteRecurringMessage": "Are you sure you want to delete this recurring cashflow? Future cashflows from this rule will also be removed.",
     "deleteRecurringFailed": "Failed to delete recurring cashflow. Please try again.",
     "savingRecurringFailed": "Failed to save recurring cashflow. Please try again.",
+    "recurringLimitReached": "You can have at most 100 recurring cashflows. Please delete one before adding another.",
     "starts": "Starts: {{date}}",
     "selectStartDateError": "Please select a start date",
     "backfillFromStartDate": "Add past transactions since start date",
@@ -552,6 +553,7 @@
     "deleteRecurringFailed": "Failed to delete recurring FX conversion. Please try again.",
     "toggleFailed": "Failed to update recurring FX conversion. Please try again.",
     "savingRecurringFailed": "Failed to save recurring FX conversion. Please try again.",
+    "recurringLimitReached": "You can have at most 100 recurring FX conversions. Please delete one before adding another.",
     "costLabel": "Cost: {{amount}}",
     "selectStartDateError": "Please select a start date"
   },

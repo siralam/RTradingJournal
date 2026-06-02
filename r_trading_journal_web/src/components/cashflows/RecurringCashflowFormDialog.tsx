@@ -7,6 +7,7 @@ import {
   useUpdateRecurringCashflow,
 } from '../../hooks';
 import { useDialog } from '../DialogProvider';
+import { errorReferenceCode } from '../../utils/api';
 import { Button } from '../ds-primitives/button';
 import { Input } from '../ds-primitives/input';
 import { DecimalInput } from '../ds-primitives/decimal-input';
@@ -157,7 +158,11 @@ export function RecurringCashflowFormDialog({
       onOpenChange(false);
     } catch (error) {
       console.error('Error saving recurring cashflow:', error);
-      dialog.error(t('cashflows.savingRecurringFailed'));
+      if (errorReferenceCode(error) === 'RECURRING_LIMIT_REACHED') {
+        dialog.error(t('cashflows.recurringLimitReached'), t('common.error'));
+      } else {
+        dialog.error(t('cashflows.savingRecurringFailed'));
+      }
     }
   };
 
