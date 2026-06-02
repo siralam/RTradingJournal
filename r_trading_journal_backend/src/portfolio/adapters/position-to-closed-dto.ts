@@ -6,11 +6,14 @@ import { BenchmarkPrices } from '../benchmark-price.service';
 /**
  * Map a raw Prisma Position row (closed-state expected) to the closed-
  * position response shape. No live data — reads denormalized columns only.
- * `benchmarkPrices`, when provided, supplies the entry / window-end prices
- * for the per-position benchmark comparison; absent → both fields are null.
+ * `assetName` is resolved by the caller from the asset master (null when
+ * unknown). `benchmarkPrices`, when provided, supplies the entry / window-end
+ * prices for the per-position benchmark comparison; absent → both fields are
+ * null.
  */
 export function toClosedPositionDto(
   p: Position,
+  assetName: string | null,
   benchmarkPrices?: BenchmarkPrices,
 ): ClosedPositionResponseDto {
   return {
@@ -29,6 +32,9 @@ export function toClosedPositionDto(
     cryptoAssetId: p.cryptoAssetId,
     exchangeId: p.exchangeId,
     canonicalSymbol: p.canonicalSymbol,
+    // Resolved from the asset master by the caller (gap-safe — null when
+    // unknown / not yet fetched).
+    assetName,
     benchmark: p.benchmark,
     createdAt: p.createdAt.toISOString(),
     lastTransactionDate: p.lastTransactionDate?.toISOString() ?? null,

@@ -30,6 +30,7 @@ export function toEnrichedPositionDto(
     cryptoAssetId: p.cryptoAssetId,
     exchangeId: p.exchangeId,
     canonicalSymbol: p.canonicalSymbol,
+    assetName: p.assetName,
     benchmark: p.benchmark,
     createdAt: p.createdAt,
 

@@ -18,6 +18,14 @@ import { PositionResponseDto } from './position-response.dto';
  */
 export class ClosedPositionResponseDto extends PositionResponseDto {
   @ApiProperty({
+    description:
+      'Human-readable asset name shown under the symbol (e.g. "Apple Inc", "Bitcoin"). Resolved from the asset master (StockAsset / CryptoAsset). Null when unknown / not yet fetched — never an empty string.',
+    example: 'Apple Inc',
+    nullable: true,
+  })
+  assetName: string | null;
+
+  @ApiProperty({
     description: 'Most recent transaction date for this position (ISO 8601).',
     example: '2024-08-10T15:45:00.000Z',
     nullable: true,

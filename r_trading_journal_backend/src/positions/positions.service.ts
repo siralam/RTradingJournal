@@ -16,6 +16,7 @@ import {
 } from './dto';
 import { StockRefreshService } from '../market-data/stock-refresh.service';
 import { CryptoRefreshService } from '../market-data/crypto-refresh.service';
+import { StockAssetService } from '../market-data/stock-asset.service';
 import { InvalidStockSymbolError } from '../market-data/errors/invalid-stock-symbol.error';
 import { PortfolioService } from '../portfolio/portfolio.service';
 import { archiveTransactionsForPosition } from '../portfolio/write-hooks';
@@ -32,6 +33,7 @@ export class PositionsService {
     private readonly prisma: PrismaService,
     private readonly stockRefresh: StockRefreshService,
     private readonly cryptoRefresh: CryptoRefreshService,
+    private readonly stockAsset: StockAssetService,
     private readonly portfolio: PortfolioService,
     private readonly backfillService: BackfillService,
   ) {}
@@ -196,6 +198,30 @@ export class PositionsService {
         position.ticker,
         position.cryptoAssetId,
       );
+    }
+
+    // Register the stock instrument master (StockAsset) so the position's
+    // display name resolves. Fire-and-forget + best-effort: it ensures the row
+    // (reference copy of exchange/currency) and kicks a Yahoo name fetch, but
+    // must NEVER block or fail the create — the name is non-critical and the
+    // cron backfill is the catch-up. (Crypto names already come from the
+    // existing CryptoAsset row, so no equivalent write is needed there.)
+    if (position.assetType === 'STOCK') {
+      // `.catch` at the call site (not just inside the method) so the
+      // fire-and-forget can never surface as an unhandled rejection even if a
+      // future edit moves an await outside the method's internal try/catch.
+      void this.stockAsset
+        .registerFromPosition({
+          canonicalSymbol: position.canonicalSymbol,
+          ticker: position.ticker,
+          exchangeId: position.exchangeId,
+          currency: position.currency,
+        })
+        .catch((err) =>
+          this.logger.warn(
+            `StockAsset registration failed for position ${position.id}: ${err instanceof Error ? err.message : String(err)}`,
+          ),
+        );
     }
 
     // Prime historical backfill (design §6.6 parts 1 + 3) so the dashboard

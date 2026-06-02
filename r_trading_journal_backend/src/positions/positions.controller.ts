@@ -96,7 +96,9 @@ export class PositionsController {
       query.dateTo,
     );
     return {
-      data: result.positions.map((p) => toClosedPositionDto(p)),
+      data: result.positions.map((p) =>
+        toClosedPositionDto(p, result.assetNames.get(p.id) ?? null),
+      ),
       pagination: result.pagination,
     };
   }

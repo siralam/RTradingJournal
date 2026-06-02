@@ -144,8 +144,8 @@ export class PortfolioService {
     // `currentPrice` (with a historical nearest-prior-close fallback on a
     // momentary live miss). See `benchmark-price.service.ts`.
     const nowIso = new Date().toISOString();
-    const benchmarkPrices =
-      await this.benchmarkPriceService.fetchBenchmarkPrices(
+    const [benchmarkPrices, assetNames] = await Promise.all([
+      this.benchmarkPriceService.fetchBenchmarkPrices(
         state.openPositions.map((p) => ({
           id: p.id,
           benchmark: p.benchmark,
@@ -153,11 +153,14 @@ export class PortfolioService {
           windowEndDate: nowIso,
         })),
         { liveWindowEnd: true },
-      );
+      ),
+      this.resolveAssetNames(state.openPositions),
+    ]);
     const enriched: CalcPosition[] = state.openPositions.map((p) => {
       const prices = benchmarkPrices.get(p.id);
       return {
         ...p,
+        assetName: assetNames.get(p.id) ?? null,
         benchmarkPriceAtEntry: prices?.atEntry ?? null,
         benchmarkPriceAtWindowEnd: prices?.atWindowEnd ?? null,
       };
@@ -169,6 +172,76 @@ export class PortfolioService {
     // upstream loader for other internal callers). Nulls last so positions
     // with no transactions don't shadow recently active ones.
     return enriched.sort(byLastTransactionDateDesc);
+  }
+
+  /**
+   * Batch-resolve the display name for a set of positions from the asset
+   * masters: STOCK → `StockAsset` by `canonicalSymbol` (ticker fallback),
+   * CRYPTO → `CryptoAsset` by id. Two indexed `IN` queries, no per-row lookup.
+   * Returns a map keyed by position id; the value is `null` when the asset row
+   * is missing or its name has not been fetched yet (gap policy — never
+   * fabricated). Shared by the open (`getOpenPositions`) and closed
+   * (`getClosedPositions`) read paths; deliberately NOT on the NAV-only metrics
+   * path, which doesn't need names.
+   */
+  private async resolveAssetNames(
+    positions: Array<{
+      id: string;
+      assetType: string;
+      canonicalSymbol: string | null;
+      ticker: string;
+      cryptoAssetId: string | null;
+    }>,
+  ): Promise<Map<string, string | null>> {
+    const names = new Map<string, string | null>();
+    if (positions.length === 0) return names;
+
+    const stockKeys = new Set<string>();
+    const cryptoIds = new Set<string>();
+    for (const p of positions) {
+      if (p.assetType === 'CRYPTO') {
+        if (p.cryptoAssetId) cryptoIds.add(p.cryptoAssetId);
+      } else {
+        const key = p.canonicalSymbol ?? p.ticker;
+        if (key) stockKeys.add(key);
+      }
+    }
+
+    const [stockAssets, cryptoAssets] = await Promise.all([
+      stockKeys.size > 0
+        ? this.prisma.stockAsset.findMany({
+            where: { canonicalSymbol: { in: [...stockKeys] } },
+            select: { canonicalSymbol: true, name: true },
+          })
+        : Promise.resolve(
+            [] as { canonicalSymbol: string; name: string | null }[],
+          ),
+      cryptoIds.size > 0
+        ? this.prisma.cryptoAsset.findMany({
+            where: { id: { in: [...cryptoIds] } },
+            select: { id: true, name: true },
+          })
+        : Promise.resolve([] as { id: string; name: string }[]),
+    ]);
+    const stockNameByKey = new Map(
+      stockAssets.map((s) => [s.canonicalSymbol, s.name]),
+    );
+    const cryptoNameById = new Map(cryptoAssets.map((c) => [c.id, c.name]));
+
+    for (const p of positions) {
+      if (p.assetType === 'CRYPTO') {
+        names.set(
+          p.id,
+          p.cryptoAssetId
+            ? (cryptoNameById.get(p.cryptoAssetId) ?? null)
+            : null,
+        );
+      } else {
+        const key = p.canonicalSymbol ?? p.ticker;
+        names.set(p.id, key ? (stockNameByKey.get(key) ?? null) : null);
+      }
+    }
+    return names;
   }
 
   // ─── closed positions ───────────────────────────────────────────────────────
@@ -203,6 +276,9 @@ export class PortfolioService {
     dateTo?: string,
   ): Promise<{
     positions: Position[];
+    // Display name per position id, resolved from the asset master. Null when
+    // the asset row is missing or its name has not been fetched yet.
+    assetNames: Map<string, string | null>;
     pagination: {
       page: number;
       pageSize: number;
@@ -328,6 +404,7 @@ export class PortfolioService {
       if (pageIds.length === 0) {
         return {
           positions: [],
+          assetNames: new Map(),
           pagination: { page, pageSize, totalItems, totalPages },
         };
       }
@@ -343,6 +420,7 @@ export class PortfolioService {
 
       return {
         positions,
+        assetNames: await this.resolveAssetNames(positions),
         pagination: { page, pageSize, totalItems, totalPages },
       };
     }
@@ -363,6 +441,7 @@ export class PortfolioService {
 
     return {
       positions,
+      assetNames: await this.resolveAssetNames(positions),
       pagination: { page, pageSize, totalItems, totalPages },
     };
   }
@@ -883,6 +962,10 @@ export class PortfolioService {
           cryptoAssetId: position.cryptoAssetId,
           exchangeId: position.exchangeId,
           canonicalSymbol: position.canonicalSymbol,
+          // Resolved from the asset master by `getOpenPositions` (the only caller
+          // that returns these to the API) — kept null on the NAV-only metrics
+          // path so it doesn't pay for the lookup. Same pattern as benchmarks.
+          assetName: null,
           benchmark: position.benchmark,
           createdAt: position.createdAt.toISOString(),
           tags: position.tags,

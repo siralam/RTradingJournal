@@ -41,6 +41,9 @@ const mockPrisma = {
   cryptoAsset: {
     findMany: jest.fn(),
   },
+  stockAsset: {
+    findMany: jest.fn(),
+  },
   corporateAction: {
     findMany: jest.fn(),
   },
@@ -154,6 +157,7 @@ describe('PortfolioService', () => {
     mockPrisma.stockPriceHistory.findMany.mockResolvedValue([]);
     mockPrisma.cryptoPriceHistory.findMany.mockResolvedValue([]);
     mockPrisma.cryptoAsset.findMany.mockResolvedValue([]);
+    mockPrisma.stockAsset.findMany.mockResolvedValue([]);
     mockPrisma.corporateAction.findMany.mockResolvedValue([]);
     mockRedis.mget.mockImplementation((keys: string[]) =>
       Promise.resolve(keys.map(() => null)),
@@ -941,6 +945,106 @@ describe('PortfolioService', () => {
         totalItems: 30,
         totalPages: 2,
       });
+    });
+
+    it('resolves assetName per row from the asset masters (stock→StockAsset, crypto→CryptoAsset; null when absent)', async () => {
+      mockPrisma.position.count.mockResolvedValue(3);
+      mockPrisma.position.findMany.mockResolvedValue([
+        makePositionRow({
+          id: 'pos-stock',
+          currentQuantity: D(0),
+          assetType: 'STOCK',
+          canonicalSymbol: 'AAPL',
+          ticker: 'AAPL',
+          cryptoAssetId: null,
+        }),
+        makePositionRow({
+          id: 'pos-crypto',
+          currentQuantity: D(0),
+          assetType: 'CRYPTO',
+          canonicalSymbol: null,
+          ticker: 'BTC',
+          cryptoAssetId: 'cry-btc',
+        }),
+        makePositionRow({
+          id: 'pos-unknown',
+          currentQuantity: D(0),
+          assetType: 'STOCK',
+          canonicalSymbol: 'NEW',
+          ticker: 'NEW',
+          cryptoAssetId: null,
+        }),
+      ]);
+      mockPrisma.stockAsset.findMany.mockResolvedValue([
+        { canonicalSymbol: 'AAPL', name: 'Apple Inc' },
+        // 'NEW' deliberately absent → null (row not created / name not fetched).
+      ]);
+      mockPrisma.cryptoAsset.findMany.mockResolvedValue([
+        { id: 'cry-btc', name: 'Bitcoin' },
+      ]);
+
+      const result = await service.getClosedPositions(
+        'portfolio-1',
+        'entryDate',
+        'desc',
+        1,
+        25,
+      );
+
+      expect(result.assetNames.get('pos-stock')).toBe('Apple Inc');
+      expect(result.assetNames.get('pos-crypto')).toBe('Bitcoin');
+      // present in the lookup but no row / name yet → null, never a placeholder.
+      expect(result.assetNames.get('pos-unknown')).toBeNull();
+
+      // Stock keyed by canonicalSymbol, crypto by cryptoAssetId — no crossover.
+      const stockWhere = (
+        mockPrisma.stockAsset.findMany.mock.calls as [
+          { where: { canonicalSymbol: { in: string[] } } },
+        ][]
+      )[0][0].where;
+      expect([...stockWhere.canonicalSymbol.in].sort()).toEqual([
+        'AAPL',
+        'NEW',
+      ]);
+      const cryptoWhere = (
+        mockPrisma.cryptoAsset.findMany.mock.calls as [
+          { where: { id: { in: string[] } } },
+        ][]
+      )[0][0].where;
+      expect(cryptoWhere.id.in).toEqual(['cry-btc']);
+    });
+
+    it('falls back to ticker as the stock key when canonicalSymbol is null', async () => {
+      mockPrisma.position.count.mockResolvedValue(1);
+      mockPrisma.position.findMany.mockResolvedValue([
+        makePositionRow({
+          id: 'pos-tw',
+          currentQuantity: D(0),
+          assetType: 'STOCK',
+          canonicalSymbol: null,
+          ticker: '2330',
+          cryptoAssetId: null,
+        }),
+      ]);
+      mockPrisma.stockAsset.findMany.mockResolvedValue([
+        { canonicalSymbol: '2330', name: 'TSMC' },
+      ]);
+
+      const result = await service.getClosedPositions(
+        'portfolio-1',
+        'entryDate',
+        'desc',
+        1,
+        25,
+      );
+
+      const stockWhere = (
+        mockPrisma.stockAsset.findMany.mock.calls as [
+          { where: { canonicalSymbol: { in: string[] } } },
+        ][]
+      )[0][0].where;
+      expect(stockWhere.canonicalSymbol.in).toEqual(['2330']);
+      expect(result.assetNames.get('pos-tw')).toBe('TSMC');
     });
 
     it('returns empty results when the realisedPnl raw query finds no rows', async () => {

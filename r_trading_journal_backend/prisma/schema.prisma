@@ -275,7 +275,7 @@ model Position {
   benchmark           String? // Optional comparison-benchmark ticker (whitelist in src/common/benchmarks.ts). Backfilled unconditionally by the daily cron.
   cryptoAssetId       String? // FK to CryptoAsset for CRYPTO positions. Null for STOCK.
   exchangeId          String? // FK to Exchange for STOCK positions
-  canonicalSymbol     String? // Canonical exchange-qualified symbol (e.g. "AAPL", "AAPL.MX", "2330.TW"). Sent to providers as-is; per-provider translation, if needed, is owned by the provider class.
+  canonicalSymbol     String? // Canonical exchange-qualified symbol (e.g. "AAPL", "AAPL.MX", "2330.TW"). Sent to providers as-is; per-provider translation, if needed, is owned by the provider class. Also the lookup key into StockAsset for the display name (see DECISIONS.md ADR-27).
   // Denormalized columns — maintained by Transaction write hooks. See spec.
   currentQuantity     Decimal   @default(0)
   averageEntryPrice   Decimal   @default(0) // Running avg cost of the CURRENT open lot — resets to 0 when flat. NOT the lifetime VWAP below.
@@ -355,9 +355,31 @@ model Exchange {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  positions Position[]
+  positions   Position[]
+  stockAssets StockAsset[]
 
   @@map("exchanges")
+}
+
+// Per-symbol stock instrument master (the "asset" a stock Position points to via
+// canonicalSymbol). Distinct from Exchange (the venue: one Exchange -> many
+// StockAssets). Holds the display `name` plus a reference copy of the listing's
+// exchange + currency. Position keeps its OWN `currency` authoritative for the
+// money/FX pipeline — the copy here is descriptive, not load-bearing. See
+// DECISIONS.md ADR-27.
+model StockAsset {
+  id              String   @id @default(uuid()) // Neutral surrogate PK (ADR-24). Business identity = canonicalSymbol.
+  canonicalSymbol String   @unique // Exchange-qualified symbol (e.g. "AAPL", "2330.TW"). Lookup key from Position.
+  name            String? // Display name shown under the symbol. NULL = not-yet-fetched (the backfill pending marker) — never an empty string (gap policy).
+  exchangeId      String? // Reference copy: FK to the listing's venue.
+  currency        String? // Reference copy of the trading currency. Lightly redundant with Exchange.currency; per-asset for rare multi-currency venues.
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  exchange Exchange? @relation(fields: [exchangeId], references: [id])
+
+  @@index([exchangeId])
+  @@map("stock_assets")
 }
 
 model Transaction {

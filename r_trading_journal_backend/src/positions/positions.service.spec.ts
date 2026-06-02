@@ -13,6 +13,7 @@ import {
   PrimeCacheOutcome,
 } from '../market-data/stock-refresh.service';
 import { CryptoRefreshService } from '../market-data/crypto-refresh.service';
+import { StockAssetService } from '../market-data/stock-asset.service';
 import { InvalidStockSymbolError } from '../market-data/errors/invalid-stock-symbol.error';
 import { BackfillService } from '../historical-data/backfill.service';
 import { AssetType, CreatePositionDto } from './dto/create-position.dto';
@@ -61,6 +62,10 @@ const mockStockRefresh = {
 
 const mockCryptoRefresh = {
   primeCacheForAsset: jest.fn().mockResolvedValue(undefined),
+};
+
+const mockStockAsset = {
+  registerFromPosition: jest.fn().mockResolvedValue(undefined),
 };
 
 const mockPortfolio = {
@@ -159,6 +164,7 @@ describe('PositionsService', () => {
         { provide: PrismaService, useValue: mockPrisma },
         { provide: StockRefreshService, useValue: mockStockRefresh },
         { provide: CryptoRefreshService, useValue: mockCryptoRefresh },
+        { provide: StockAssetService, useValue: mockStockAsset },
         { provide: PortfolioService, useValue: mockPortfolio },
         { provide: BackfillService, useValue: mockBackfillService },
       ],
@@ -296,6 +302,22 @@ describe('PositionsService', () => {
         )[0][0];
         expect(createArg.data.exchange).toBe('US Exchanges');
       });
+
+      it('registers the StockAsset (name resolution) for STOCK positions', async () => {
+        mockStockRefresh.primeCacheIfMissing.mockResolvedValue(
+          'CACHED' as PrimeCacheOutcome,
+        );
+        mockPrisma.position.create.mockResolvedValue(makePositionRecord());
+
+        await service.create('user-1', makeCreateDto());
+
+        expect(mockStockAsset.registerFromPosition).toHaveBeenCalledWith(
+          expect.objectContaining({
+            canonicalSymbol: 'AAPL',
+            ticker: 'AAPL',
+          }),
+        );
+      });
     });
 
     describe('invalid stock symbol', () => {
@@ -432,6 +454,32 @@ describe('PositionsService', () => {
       );
 
       expect(mockStockRefresh.primeCacheIfMissing).not.toHaveBeenCalled();
+    });
+
+    it('does NOT register a StockAsset for CRYPTO (name comes from CryptoAsset)', async () => {
+      mockPrisma.position.create.mockResolvedValue(
+        makePositionRecord({
+          assetType: 'CRYPTO',
+          exchange: '',
+          exchangeId: null,
+          canonicalSymbol: null,
+          cryptoAssetId: 'crypto-btc',
+          ticker: 'BTC',
+        }),
+      );
+
+      await service.create(
+        'user-1',
+        makeCreateDto({
+          assetType: AssetType.CRYPTO,
+          ticker: 'BTC',
+          cryptoAssetId: 'crypto-btc',
+          exchangeId: undefined,
+          canonicalSymbol: undefined,
+        }),
+      );
+
+      expect(mockStockAsset.registerFromPosition).not.toHaveBeenCalled();
     });
 
     it('primes the Redis cache immediately for CRYPTO positions with a cryptoAssetId', async () => {

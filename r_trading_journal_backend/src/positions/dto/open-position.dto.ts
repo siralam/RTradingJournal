@@ -16,6 +16,14 @@ import { PositionResponseDto } from './position-response.dto';
  */
 export class OpenPositionResponseDto extends PositionResponseDto {
   @ApiProperty({
+    description:
+      'Human-readable asset name shown under the symbol (e.g. "Apple Inc", "Bitcoin"). Resolved from the asset master (StockAsset / CryptoAsset). Null when unknown / not yet fetched — never an empty string.',
+    example: 'Apple Inc',
+    nullable: true,
+  })
+  assetName: string | null;
+
+  @ApiProperty({
     description: 'Net signed quantity across all BUY/SELL transactions.',
     type: String,
     example: '100',

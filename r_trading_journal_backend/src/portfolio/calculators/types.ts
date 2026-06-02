@@ -65,6 +65,8 @@ export interface CalcPosition {
   cryptoAssetId: string | null;
   exchangeId: string | null;
   canonicalSymbol: string | null;
+  /** Human-readable asset name shown under the symbol. Null when unknown. */
+  assetName: string | null;
   benchmark: string | null;
   createdAt: string;
   tags: string[];

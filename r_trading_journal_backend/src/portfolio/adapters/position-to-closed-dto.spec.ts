@@ -37,11 +37,20 @@ function makeClosedPosition(overrides: Partial<Position> = {}): Position {
 
 describe('toClosedPositionDto — lifetime aggregates', () => {
   it('maps the lifetime aggregate columns to decimal strings', () => {
-    const dto = toClosedPositionDto(makeClosedPosition());
+    const dto = toClosedPositionDto(makeClosedPosition(), null);
     expect(dto.avgEntryPrice).toBe('419.994');
     expect(dto.avgExitPrice).toBe('435.79');
     expect(dto.openedQuantity).toBe('36');
     expect(dto.realisedPnl).toBe('372.55');
+  });
+
+  it('passes the caller-resolved asset name through; null when unknown', () => {
+    expect(
+      toClosedPositionDto(makeClosedPosition(), 'Tesla Inc').assetName,
+    ).toBe('Tesla Inc');
+    expect(
+      toClosedPositionDto(makeClosedPosition(), null).assetName,
+    ).toBeNull();
   });
 
   it('emits null (never 0) when an aggregate is unavailable', () => {
@@ -51,6 +60,7 @@ describe('toClosedPositionDto — lifetime aggregates', () => {
         lifetimeAvgExitPrice: null,
         openedQuantity: null,
       }),
+      null,
     );
     expect(dto.avgEntryPrice).toBeNull();
     expect(dto.avgExitPrice).toBeNull();
@@ -60,19 +70,20 @@ describe('toClosedPositionDto — lifetime aggregates', () => {
   it('keeps a negative openedQuantity (short) signed', () => {
     const dto = toClosedPositionDto(
       makeClosedPosition({ openedQuantity: D('-36') }),
+      null,
     );
     expect(dto.openedQuantity).toBe('-36');
   });
 
   it('passes benchmark prices through; null when absent', () => {
-    const withBench = toClosedPositionDto(makeClosedPosition(), {
+    const withBench = toClosedPositionDto(makeClosedPosition(), null, {
       atEntry: D('450.12'),
       atWindowEnd: D('478.2'),
     });
     expect(withBench.benchmarkPriceAtEntry).toBe('450.12');
     expect(withBench.benchmarkPriceAtWindowEnd).toBe('478.2');
 
-    const noBench = toClosedPositionDto(makeClosedPosition());
+    const noBench = toClosedPositionDto(makeClosedPosition(), null);
     expect(noBench.benchmarkPriceAtEntry).toBeNull();
     expect(noBench.benchmarkPriceAtWindowEnd).toBeNull();
   });

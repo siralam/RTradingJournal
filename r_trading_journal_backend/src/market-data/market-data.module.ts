@@ -10,6 +10,7 @@ import { CryptoRefreshService } from './crypto-refresh.service';
 import { CryptoAssetRefreshService } from './crypto-asset-refresh.service';
 import { FinnhubRateLimiterService } from './finnhub-rate-limiter.service';
 import { ExchangeSeedService } from './exchange-seed.service';
+import { StockAssetService } from './stock-asset.service';
 
 @Module({
   imports: [PrismaModule],
@@ -23,6 +24,7 @@ import { ExchangeSeedService } from './exchange-seed.service';
     CryptoRefreshService,
     CryptoAssetRefreshService,
     ExchangeSeedService,
+    StockAssetService,
   ],
   controllers: [MarketDataController],
   exports: [
@@ -32,6 +34,7 @@ import { ExchangeSeedService } from './exchange-seed.service';
     CryptoAssetRefreshService,
     ExchangeSeedService,
     YahooProvider,
+    StockAssetService,
   ],
 })
 export class MarketDataModule {}
