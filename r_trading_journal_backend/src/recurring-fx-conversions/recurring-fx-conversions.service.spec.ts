@@ -12,8 +12,11 @@ import { PortfolioService } from '../portfolio/portfolio.service';
 
 const tx = {
   recurringFXConversion: {
+    create: jest.fn(),
     findMany: jest.fn(),
+    findUnique: jest.fn(),
     update: jest.fn(),
+    count: jest.fn(),
   },
   fXConversion: {
     createMany: jest.fn(),
@@ -67,6 +70,15 @@ function makeRfc(
   };
 }
 
+interface RecurringFxConversionsServiceInternals {
+  generateFXConversionsForRecurring: (
+    tx: typeof mockPrisma,
+    rfc: RecurringFXConversion,
+    upToDate: Date,
+    timezone: string,
+  ) => Promise<number>;
+}
+
 describe('RecurringFxConversionsService — timezone-aware occurrence advancement', () => {
   let service: RecurringFxConversionsService;
 
@@ -76,6 +88,11 @@ describe('RecurringFxConversionsService — timezone-aware occurrence advancemen
     tx.fXConversion.createMany.mockResolvedValue({ count: 0 });
     tx.fXConversion.count.mockResolvedValue(0);
     tx.recurringFXConversion.update.mockResolvedValue({});
+    tx.recurringFXConversion.count.mockResolvedValue(0);
+    tx.recurringFXConversion.create.mockImplementation(
+      (args: { data: Record<string, unknown> }) =>
+        Promise.resolve({ ...makeRfc(), ...args.data }),
+    );
     tx.balance.update.mockResolvedValue({});
     tx.userSettings.findUnique.mockResolvedValue({ timezone: 'UTC' });
 
@@ -147,5 +164,162 @@ describe('RecurringFxConversionsService — timezone-aware occurrence advancemen
       '2026-02-28T00:00:00.000Z',
       '2026-03-28T00:00:00.000Z',
     ]);
+  });
+
+  it('seeds a future-only watermark on create for a past-dated startDate', async () => {
+    jest.useFakeTimers({ now: new Date('2026-04-11T12:00:00.000Z') });
+
+    await service.create('user-1', {
+      fromCurrency: 'USD',
+      fromAmount: '100',
+      toCurrency: 'HKD',
+      toAmount: '780',
+      transactionCostCurrency: 'USD',
+      transactionCost: '0',
+      tags: [],
+      frequency: 'MONTHLY',
+      interval: 1,
+      startDate: '2026-01-01T00:00:00.000Z',
+      endType: 'NEVER',
+    });
+
+    const createArg = (
+      tx.recurringFXConversion.create.mock.calls as [
+        { data: { lastGeneratedDate: Date | null } },
+      ][]
+    )[0][0];
+    expect(createArg.data.lastGeneratedDate).toEqual(
+      new Date('2026-04-11T12:00:00.000Z'),
+    );
+
+    jest.useRealTimers();
+  });
+
+  it('leaves a null watermark on create for a future-dated startDate', async () => {
+    jest.useFakeTimers({ now: new Date('2026-04-11T12:00:00.000Z') });
+
+    await service.create('user-1', {
+      fromCurrency: 'USD',
+      fromAmount: '100',
+      toCurrency: 'HKD',
+      toAmount: '780',
+      transactionCostCurrency: 'USD',
+      transactionCost: '0',
+      tags: [],
+      frequency: 'MONTHLY',
+      interval: 1,
+      startDate: '2026-05-01T00:00:00.000Z',
+      endType: 'NEVER',
+    });
+
+    const createArg = (
+      tx.recurringFXConversion.create.mock.calls as [
+        { data: { lastGeneratedDate: Date | null } },
+      ][]
+    )[0][0];
+    expect(createArg.data.lastGeneratedDate).toBeNull();
+
+    jest.useRealTimers();
+  });
+
+  it('rejects create once the portfolio holds the max number of templates', async () => {
+    tx.recurringFXConversion.count.mockResolvedValue(100);
+
+    await expect(
+      service.create('user-1', {
+        fromCurrency: 'USD',
+        fromAmount: '100',
+        toCurrency: 'HKD',
+        toAmount: '780',
+        transactionCostCurrency: 'USD',
+        transactionCost: '0',
+        tags: [],
+        frequency: 'MONTHLY',
+        interval: 1,
+        startDate: '2026-01-01T00:00:00.000Z',
+        endType: 'NEVER',
+      }),
+    ).rejects.toThrow();
+
+    expect(tx.recurringFXConversion.create).not.toHaveBeenCalled();
+  });
+
+  it('generateDueForAllTemplates generates due occurrences and isolates failures', async () => {
+    const rfcOk = makeRfc({
+      id: 'rfc-ok',
+      endType: 'NEVER',
+      startDate: new Date('2026-01-01T00:00:00.000Z'),
+      lastGeneratedDate: new Date('2026-01-01T00:00:00.000Z'),
+    });
+    const rfcBad = makeRfc({
+      id: 'rfc-bad',
+      endType: 'NEVER',
+      startDate: new Date('2026-01-01T00:00:00.000Z'),
+      lastGeneratedDate: new Date('2026-01-01T00:00:00.000Z'),
+    });
+
+    mockPrisma.recurringFXConversion.findMany.mockResolvedValueOnce([
+      { id: 'rfc-ok', portfolio: { userId: 'user-1' } },
+      { id: 'rfc-bad', portfolio: { userId: 'user-2' } },
+    ]);
+
+    tx.recurringFXConversion.findUnique.mockImplementation(
+      ({ where }: { where: { id: string } }) =>
+        Promise.resolve(where.id === 'rfc-ok' ? rfcOk : rfcBad),
+    );
+
+    tx.fXConversion.createMany.mockImplementation(
+      (args: { data: Prisma.FXConversionCreateManyInput[] }) => {
+        if (args.data[0]?.recurringFXConversionId === 'rfc-bad') {
+          return Promise.reject(new Error('boom'));
+        }
+        return Promise.resolve({ count: args.data.length });
+      },
+    );
+
+    const result = await service.generateDueForAllTemplates(
+      new Date('2026-04-15T00:00:00.000Z'),
+    );
+
+    expect(result.processed).toBe(2);
+    expect(result.generated).toBe(3);
+    expect(result.failed).toBe(1);
+  });
+
+  it('generates the startDate occurrence inclusively when the watermark is null', async () => {
+    const rfc = makeRfc({
+      endType: 'NEVER',
+      startDate: new Date('2026-01-01T00:00:00.000Z'),
+      lastGeneratedDate: null,
+    });
+
+    const generated = await (
+      service as unknown as RecurringFxConversionsServiceInternals
+    ).generateFXConversionsForRecurring(
+      mockPrisma,
+      rfc,
+      new Date('2026-03-15T00:00:00.000Z'),
+      'UTC',
+    );
+
+    expect(generated).toBe(3);
+    const created = (
+      tx.fXConversion.createMany.mock.calls as [
+        { data: Prisma.FXConversionCreateManyInput[] },
+      ][]
+    )[0][0].data;
+    expect(created[0].date).toEqual(new Date('2026-01-01T00:00:00.000Z'));
+  });
+
+  it('handleScheduledGeneration swallows a failed run and resets the guard', async () => {
+    const spy = jest
+      .spyOn(service, 'generateDueForAllTemplates')
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockResolvedValueOnce({ processed: 0, generated: 0, failed: 0 });
+
+    await expect(service.handleScheduledGeneration()).resolves.toBeUndefined();
+    await service.handleScheduledGeneration();
+    expect(spy).toHaveBeenCalledTimes(2);
+    spy.mockRestore();
   });
 });

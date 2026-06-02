@@ -24,6 +24,7 @@ const tx = {
     findMany: jest.fn(),
     findUnique: jest.fn(),
     update: jest.fn(),
+    count: jest.fn(),
   },
   cashflow: {
     createMany: jest.fn(),
@@ -93,6 +94,7 @@ describe('RecurringCashflowsService', () => {
     mockPortfolio.getDefaultPortfolioId.mockResolvedValue('portfolio-1');
     tx.cashflow.createMany.mockResolvedValue({ count: 0 });
     tx.recurringCashflow.update.mockResolvedValue({});
+    tx.recurringCashflow.count.mockResolvedValue(0);
     tx.cashflow.count.mockResolvedValue(0);
     tx.balance.update.mockResolvedValue({});
     // Default to UTC for all tests (re-applied after clearAllMocks so
@@ -463,6 +465,251 @@ describe('RecurringCashflowsService', () => {
       expect(balanceCall.data.amount.increment.toString()).toBe('-400');
 
       jest.useRealTimers();
+    });
+  });
+
+  describe('create: future-only watermark seed (no backfill)', () => {
+    it('seeds lastGeneratedDate to now for a past-dated startDate so the scheduler is future-only', async () => {
+      jest.useFakeTimers({ now: new Date('2026-04-11T12:00:00.000Z') });
+
+      const rc = makeRc({
+        startDate: new Date('2026-01-01T00:00:00.000Z'),
+        lastGeneratedDate: null,
+      });
+      tx.recurringCashflow.create.mockResolvedValue(rc);
+
+      await service.create('user-1', {
+        type: 'COST',
+        currency: 'USD',
+        amount: '100',
+        tags: [],
+        frequency: 'MONTHLY',
+        interval: 1,
+        startDate: '2026-01-01T00:00:00.000Z',
+        endType: 'NEVER',
+        // no backfillFromStartDate
+      });
+
+      // No occurrences materialised at create time...
+      expect(tx.cashflow.createMany).not.toHaveBeenCalled();
+      // ...but the watermark is seeded to "now" so past occurrences are skipped.
+      const updateCall = (
+        tx.recurringCashflow.update.mock.calls as [
+          { data: Prisma.RecurringCashflowUpdateInput },
+        ][]
+      )[0][0];
+      expect(updateCall.data.lastGeneratedDate).toEqual(
+        new Date('2026-04-11T12:00:00.000Z'),
+      );
+
+      jest.useRealTimers();
+    });
+
+    it('leaves lastGeneratedDate null for a future-dated startDate so its first occurrence still fires', async () => {
+      jest.useFakeTimers({ now: new Date('2026-04-11T12:00:00.000Z') });
+
+      const rc = makeRc({
+        startDate: new Date('2026-05-01T00:00:00.000Z'),
+        lastGeneratedDate: null,
+      });
+      tx.recurringCashflow.create.mockResolvedValue(rc);
+
+      await service.create('user-1', {
+        type: 'COST',
+        currency: 'USD',
+        amount: '100',
+        tags: [],
+        frequency: 'MONTHLY',
+        interval: 1,
+        startDate: '2026-05-01T00:00:00.000Z',
+        endType: 'NEVER',
+      });
+
+      expect(tx.cashflow.createMany).not.toHaveBeenCalled();
+      expect(tx.recurringCashflow.update).not.toHaveBeenCalled();
+
+      jest.useRealTimers();
+    });
+  });
+
+  describe('create: per-portfolio template cap', () => {
+    it('rejects creation once the portfolio holds the max number of templates', async () => {
+      tx.recurringCashflow.count.mockResolvedValue(100);
+
+      await expect(
+        service.create('user-1', {
+          type: 'COST',
+          currency: 'USD',
+          amount: '100',
+          tags: [],
+          frequency: 'MONTHLY',
+          interval: 1,
+          startDate: '2026-01-01T00:00:00.000Z',
+          endType: 'NEVER',
+        }),
+      ).rejects.toThrow();
+
+      expect(tx.recurringCashflow.create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('generateDueForAllTemplates (scheduled, all users)', () => {
+    it('generates due occurrences for every active template and isolates failures', async () => {
+      const rcOk = makeRc({
+        id: 'rc-ok',
+        endType: 'NEVER',
+        startDate: new Date('2026-01-01T00:00:00.000Z'),
+        lastGeneratedDate: new Date('2026-01-01T00:00:00.000Z'),
+      });
+      const rcBad = makeRc({
+        id: 'rc-bad',
+        endType: 'NEVER',
+        startDate: new Date('2026-01-01T00:00:00.000Z'),
+        lastGeneratedDate: new Date('2026-01-01T00:00:00.000Z'),
+      });
+
+      // A single short page (2 < SCAN_BATCH_SIZE) stops the scan after one
+      // fetch — no second page is requested, so don't queue an unused one
+      // (a leftover mockResolvedValueOnce survives clearAllMocks and would
+      // leak into the next test's first findMany call).
+      mockPrisma.recurringCashflow.findMany.mockResolvedValueOnce([
+        { id: 'rc-ok', portfolio: { userId: 'user-1' } },
+        { id: 'rc-bad', portfolio: { userId: 'user-2' } },
+      ]);
+
+      tx.recurringCashflow.findUnique.mockImplementation(
+        ({ where }: { where: { id: string } }) =>
+          Promise.resolve(where.id === 'rc-ok' ? rcOk : rcBad),
+      );
+
+      // rc-bad blows up inside its own transaction; rc-ok still generates.
+      tx.cashflow.createMany.mockImplementation(
+        (args: { data: Prisma.CashflowCreateManyInput[] }) => {
+          if (args.data[0]?.recurringCashflowId === 'rc-bad') {
+            return Promise.reject(new Error('boom'));
+          }
+          return Promise.resolve({ count: args.data.length });
+        },
+      );
+
+      const result = await service.generateDueForAllTemplates(
+        new Date('2026-04-15T00:00:00.000Z'),
+      );
+
+      expect(result.processed).toBe(2);
+      // rc-ok: Feb, Mar, Apr from a Jan-01 watermark.
+      expect(result.generated).toBe(3);
+      expect(result.failed).toBe(1);
+    });
+
+    it('returns zero work when there are no active templates', async () => {
+      mockPrisma.recurringCashflow.findMany.mockResolvedValueOnce([]);
+
+      const result = await service.generateDueForAllTemplates(
+        new Date('2026-04-15T00:00:00.000Z'),
+      );
+
+      expect(result).toEqual({ processed: 0, generated: 0, failed: 0 });
+    });
+
+    it('paginates with a cursor across more than one page', async () => {
+      const page1 = Array.from({ length: 200 }, (_, i) => ({
+        id: `rc-${i}`,
+        portfolio: { userId: 'user-1' },
+      }));
+      mockPrisma.recurringCashflow.findMany
+        .mockResolvedValueOnce(page1)
+        .mockResolvedValueOnce([
+          { id: 'rc-200', portfolio: { userId: 'user-1' } },
+        ]);
+
+      // Future-dated template → nothing generated, so the scan stays cheap and
+      // we only exercise the cursor advancement.
+      tx.recurringCashflow.findUnique.mockResolvedValue(
+        makeRc({
+          startDate: new Date('2099-01-01T00:00:00.000Z'),
+          lastGeneratedDate: null,
+        }),
+      );
+
+      const result = await service.generateDueForAllTemplates(
+        new Date('2026-04-15T00:00:00.000Z'),
+      );
+
+      expect(mockPrisma.recurringCashflow.findMany).toHaveBeenCalledTimes(2);
+      const secondCall = (
+        mockPrisma.recurringCashflow.findMany.mock.calls as [
+          { cursor?: { id: string }; skip?: number },
+        ][]
+      )[1][0];
+      expect(secondCall.cursor).toEqual({ id: 'rc-199' });
+      expect(secondCall.skip).toBe(1);
+      expect(result.processed).toBe(201);
+      expect(result.generated).toBe(0);
+    });
+  });
+
+  describe('handleScheduledGeneration (cron entry point)', () => {
+    it('generates the startDate occurrence INCLUSIVELY when the watermark is null', async () => {
+      // A future-dated template that has come due keeps a null watermark; its
+      // first occurrence must be startDate itself (the behaviour that changed
+      // from the old getNextOccurrence(startDate) which skipped it).
+      const rc = makeRc({
+        endType: 'NEVER',
+        startDate: new Date('2026-01-01T00:00:00.000Z'),
+        lastGeneratedDate: null,
+      });
+
+      const generated = await (
+        service as unknown as RecurringCashflowsServiceInternals
+      ).generateCashflowsForRecurring(
+        mockPrisma,
+        rc,
+        new Date('2026-03-15T00:00:00.000Z'),
+        'UTC',
+      );
+
+      expect(generated).toBe(3);
+      const created = (
+        tx.cashflow.createMany.mock.calls as [
+          { data: Prisma.CashflowCreateManyInput[] },
+        ][]
+      )[0][0].data;
+      expect(created[0].date).toEqual(new Date('2026-01-01T00:00:00.000Z'));
+    });
+
+    it('skips the tick while a previous run is still in flight', async () => {
+      let release: () => void = () => {};
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const spy = jest
+        .spyOn(service, 'generateDueForAllTemplates')
+        .mockImplementation(() =>
+          gate.then(() => ({ processed: 0, generated: 0, failed: 0 })),
+        );
+
+      const first = service.handleScheduledGeneration(); // holds the guard
+      await service.handleScheduledGeneration(); // re-entry → no-op
+      expect(spy).toHaveBeenCalledTimes(1);
+
+      release();
+      await first;
+      spy.mockRestore();
+    });
+
+    it('swallows a failed run and resets the in-flight guard', async () => {
+      const spy = jest
+        .spyOn(service, 'generateDueForAllTemplates')
+        .mockRejectedValueOnce(new Error('boom'))
+        .mockResolvedValueOnce({ processed: 0, generated: 0, failed: 0 });
+
+      await expect(
+        service.handleScheduledGeneration(),
+      ).resolves.toBeUndefined();
+      await service.handleScheduledGeneration(); // guard reset → runs again
+      expect(spy).toHaveBeenCalledTimes(2);
+      spy.mockRestore();
     });
   });
 });

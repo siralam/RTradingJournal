@@ -1,4 +1,10 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
+import { Cron } from '@nestjs/schedule';
 import {
   Prisma,
   RecurrenceEndType,
@@ -41,8 +47,18 @@ export interface RecurringFXConversionResponseDto {
 
 type Tx = Prisma.TransactionClient;
 
+// See RecurringCashflowsService for the rationale behind these bounds — the
+// two services share the same scheduler design (DECISIONS.md ADR-28).
+const MAX_TEMPLATES_PER_PORTFOLIO = 100;
+const MAX_GENERATE_PER_RUN = 5000;
+const MAX_SKIP_ITERATIONS = 500_000;
+const SCAN_BATCH_SIZE = 200;
+
 @Injectable()
 export class RecurringFxConversionsService {
+  private readonly logger = new Logger(RecurringFxConversionsService.name);
+  private isGenerating = false;
+
   constructor(
     private prisma: PrismaService,
     private portfolio: PortfolioService,
@@ -63,26 +79,44 @@ export class RecurringFxConversionsService {
   ): Promise<RecurringFXConversionResponseDto> {
     const portfolioId = await this.portfolio.getDefaultPortfolioId(userId);
 
-    const created = await this.prisma.recurringFXConversion.create({
-      data: {
-        portfolioId,
-        fromCurrency: dto.fromCurrency,
-        fromAmount: dto.fromAmount,
-        toCurrency: dto.toCurrency,
-        toAmount: dto.toAmount,
-        transactionCostCurrency: dto.transactionCostCurrency,
-        transactionCost: dto.transactionCost,
-        remarks: dto.remarks ?? null,
-        tags: dto.tags,
-        frequency: dto.frequency,
-        interval: dto.interval,
-        startDate: new Date(dto.startDate),
-        endType: dto.endType,
-        endCount: dto.endCount ?? null,
-        endDate: dto.endDate ? new Date(dto.endDate) : null,
-        isActive: dto.isActive ?? true,
-        lastGeneratedDate: null,
-      },
+    const created = await this.prisma.$transaction(async (tx) => {
+      const activeCount = await tx.recurringFXConversion.count({
+        where: { portfolioId, deletedAt: null },
+      });
+      if (activeCount >= MAX_TEMPLATES_PER_PORTFOLIO) {
+        throw new BadRequestException({
+          message: `You can have at most ${MAX_TEMPLATES_PER_PORTFOLIO} recurring FX conversions.`,
+          errorCode: 'RECURRING_LIMIT_REACHED',
+        });
+      }
+
+      const now = new Date();
+      const startDate = new Date(dto.startDate);
+      // Seed the generation watermark to "now" for a past-dated startDate so
+      // the scheduler only materialises occurrences AFTER creation
+      // (future-only). A future-dated startDate keeps a null watermark so its
+      // first occurrence (at startDate) still fires. See DECISIONS.md ADR-28.
+      return tx.recurringFXConversion.create({
+        data: {
+          portfolioId,
+          fromCurrency: dto.fromCurrency,
+          fromAmount: dto.fromAmount,
+          toCurrency: dto.toCurrency,
+          toAmount: dto.toAmount,
+          transactionCostCurrency: dto.transactionCostCurrency,
+          transactionCost: dto.transactionCost,
+          remarks: dto.remarks ?? null,
+          tags: dto.tags,
+          frequency: dto.frequency,
+          interval: dto.interval,
+          startDate,
+          endType: dto.endType,
+          endCount: dto.endCount ?? null,
+          endDate: dto.endDate ? new Date(dto.endDate) : null,
+          isActive: dto.isActive ?? true,
+          lastGeneratedDate: startDate <= now ? now : null,
+        },
+      });
     });
 
     return mapToResponseDto(created);
@@ -192,19 +226,109 @@ export class RecurringFxConversionsService {
     });
   }
 
+  // ===========================================================================
+  // Scheduled generation — runs for ALL users (see DECISIONS.md ADR-28).
+  // ===========================================================================
+
+  /**
+   * Hourly tick: materialise every due occurrence for every active template,
+   * across all portfolios. Missed ticks self-heal on the next run (catch-up
+   * from each template's watermark to now). The `isGenerating` guard makes an
+   * overrun a no-op rather than a double-run.
+   */
+  @Cron('0 * * * *', { timeZone: 'UTC' })
+  async handleScheduledGeneration(): Promise<void> {
+    if (this.isGenerating) {
+      this.logger.warn(
+        'Previous recurring-FX generation still running; skipping this tick.',
+      );
+      return;
+    }
+    this.isGenerating = true;
+    try {
+      await this.generateDueForAllTemplates();
+    } catch (err) {
+      this.logger.error(
+        'Recurring-FX generation tick failed',
+        err instanceof Error ? err.stack : String(err),
+      );
+    } finally {
+      this.isGenerating = false;
+    }
+  }
+
+  /**
+   * Walk every active, non-deleted template in id-ordered batches and generate
+   * its due occurrences. Each template runs in its own $transaction so one
+   * failure is isolated (logged + counted) instead of rolling back the batch.
+   */
+  async generateDueForAllTemplates(
+    now: Date = new Date(),
+  ): Promise<{ processed: number; generated: number; failed: number }> {
+    let cursor: string | null = null;
+    let processed = 0;
+    let generated = 0;
+    let failed = 0;
+
+    for (;;) {
+      // Explicit annotation: the Prisma type-graph (deeper since the StockAsset
+      // ↔ Exchange relation landed) tips this nested-select + cursor-spread
+      // findMany into a TS7022 circular-`any` inference without it.
+      const batch: { id: string; portfolio: { userId: string } }[] =
+        await this.prisma.recurringFXConversion.findMany({
+          where: { isActive: true, deletedAt: null },
+          orderBy: { id: 'asc' },
+          take: SCAN_BATCH_SIZE,
+          ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+          select: { id: true, portfolio: { select: { userId: true } } },
+        });
+      if (batch.length === 0) break;
+      cursor = batch[batch.length - 1].id;
+
+      for (const row of batch) {
+        processed++;
+        try {
+          generated += await this.prisma.$transaction(async (tx) => {
+            const rfc = await tx.recurringFXConversion.findUnique({
+              where: { id: row.id },
+            });
+            if (!rfc || !rfc.isActive || rfc.deletedAt) return 0;
+            const timezone = await getUserTimezone(tx, row.portfolio.userId);
+            return this.generateFXConversionsForRecurring(
+              tx,
+              rfc,
+              now,
+              timezone,
+            );
+          });
+        } catch (err) {
+          failed++;
+          this.logger.error(
+            `Recurring FX conversion ${row.id} generation failed`,
+            err instanceof Error ? err.stack : String(err),
+          );
+        }
+      }
+
+      if (batch.length < SCAN_BATCH_SIZE) break;
+    }
+
+    if (generated > 0 || failed > 0) {
+      this.logger.log(
+        `Recurring FX conversions: processed=${processed} generated=${generated} failed=${failed}`,
+      );
+    }
+    return { processed, generated, failed };
+  }
+
   private async generateFXConversionsForRecurring(
     tx: Tx,
     rfc: RecurringFXConversion,
     upToDate: Date,
     timezone: string,
   ): Promise<number> {
-    const startDate = rfc.lastGeneratedDate
-      ? new Date(rfc.lastGeneratedDate)
-      : new Date(rfc.startDate);
-
     // For AFTER_COUNT, seed with rows already generated (including archived) so
-    // the cumulative total never exceeds endCount across multiple regenerate
-    // runs. Mirrors the recurring-cashflows analog.
+    // the cumulative total never exceeds endCount across multiple runs.
     let count = 0;
     if (rfc.endType === 'AFTER_COUNT') {
       count = await tx.fXConversion.count({
@@ -213,13 +337,19 @@ export class RecurringFxConversionsService {
     }
 
     const rows: Prisma.FXConversionCreateManyInput[] = [];
-    let currentDate = this.getNextOccurrence(startDate, rfc, timezone);
+    let currentDate = this.firstOccurrenceAfterWatermark(rfc, timezone);
 
     while (currentDate <= upToDate) {
       if (this.shouldStopGenerating(rfc, currentDate, count)) break;
+      if (rows.length >= MAX_GENERATE_PER_RUN) {
+        this.logger.warn(
+          `Recurring FX conversion ${rfc.id}: hit per-run cap of ${MAX_GENERATE_PER_RUN}; remaining occurrences continue on the next tick.`,
+        );
+        break;
+      }
       rows.push({
         portfolioId: rfc.portfolioId,
-        date: currentDate,
+        date: new Date(currentDate),
         fromCurrency: rfc.fromCurrency,
         fromAmount: rfc.fromAmount,
         toCurrency: rfc.toCurrency,
@@ -258,6 +388,33 @@ export class RecurringFxConversionsService {
     }
 
     return rows.length;
+  }
+
+  /**
+   * First grid occurrence to (potentially) generate. See the matching method
+   * in RecurringCashflowsService for the full rationale: occurrences anchor on
+   * `startDate`; a watermark fast-forwards past handled occurrences; a null
+   * watermark starts at `startDate` so a future-dated template still fires.
+   */
+  private firstOccurrenceAfterWatermark(
+    rfc: RecurringFXConversion,
+    timezone: string,
+  ): Date {
+    let occ = new Date(rfc.startDate);
+    if (rfc.lastGeneratedDate) {
+      const watermark = new Date(rfc.lastGeneratedDate);
+      let iterations = 0;
+      while (occ <= watermark) {
+        occ = this.getNextOccurrence(occ, rfc, timezone);
+        if (++iterations > MAX_SKIP_ITERATIONS) {
+          this.logger.warn(
+            `Recurring FX conversion ${rfc.id}: watermark fast-forward exceeded ${MAX_SKIP_ITERATIONS} iterations; check interval/startDate.`,
+          );
+          break;
+        }
+      }
+    }
+    return occ;
   }
 
   private getNextOccurrence(
