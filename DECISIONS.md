@@ -831,3 +831,79 @@ delete the old entry — mark it `Superseded by ADR-N` and add the new ADR.
   count over a potentially huge closed set). Server-side **tag-name** search
   (deferred — the open-positions tag-filter component will be reused on the
   closed tab instead).
+
+## ADR-27 — Asset display name resolved from asset-master tables (`StockAsset` / `CryptoAsset`), not denormalized on `Position`
+
+- **Status:** Accepted (2026-06-02).
+- **Context:** The position lists (open + closed, desktop tables + mobile
+  cards) showed only the ticker. For tickers that are not self-explanatory —
+  numeric exchanges like Taiwan `2330`, Hong Kong `0700`, Japan — the symbol
+  alone is unhelpful, so the owner asked to show the human-readable asset name
+  under it. The data was unevenly available: **crypto** has `CryptoAsset.name`
+  (Position links via `cryptoAssetId`), but **stocks** had **no name stored
+  anywhere** — `Position` carries only `ticker` / `canonicalSymbol` /
+  `exchangeId` (and `Exchange` is the *venue*, not the company). A first cut
+  denormalized a `Position.assetName` column; the owner rejected it as giving
+  up single-source-of-truth (the name should live in an asset table the
+  position points to, like crypto already does) and that version was reverted.
+- **Decision:**
+  1. **New `StockAsset` master** `{ id (uuid PK), canonicalSymbol @unique,
+     name String?, exchangeId? (FK→Exchange), currency? }` — the per-symbol
+     stock instrument a Position points to (by `canonicalSymbol`, ticker
+     fallback), mirroring `CryptoAsset`. Identity = `canonicalSymbol`
+     (already exchange-qualified, so globally unique per listing — ADR-23
+     precedent); neutral UUID PK (ADR-24). Distinct from `Exchange` (the
+     venue: one Exchange → many StockAssets — merging would copy venue data
+     across every asset). `name` nullable: **`NULL` = not-yet-fetched**, which
+     doubles as the backfill pending marker — never an empty string (convention
+     14). `exchangeId` + `currency` are a **reference copy** captured from the
+     position context (owner's choice for a complete asset record); `Position`
+     keeps its OWN `currency` authoritative for the money/FX/NAV pipeline (no
+     pipeline refactor; avoids the crypto-has-no-StockAsset asymmetry).
+  2. **Name source = Yahoo** (`YahooProvider.getSymbolInfo` →
+     `meta.longName ?? shortName`), keyless — no Finnhub rate budget. Finnhub
+     stays only for the add-dialog symbol *search*.
+  3. **Population is split.** *Synchronous, create-time:* a STOCK create fires
+     `StockAssetService.registerFromPosition` (fire-and-forget, never blocks /
+     fails the create) — a create-only upsert of the row (seeded with
+     exchange/currency) + a Yahoo name fetch when missing. *Background:*
+     `StockAssetBackfillService` (modeled on the historical `backfill.service`:
+     `onModuleInit` startup trigger + `@Cron` + single-instance `isProcessing`
+     guard, but **no market-hours gate** — a name isn't market-dependent).
+     **Reconcile is startup-only** (creates rows for pre-feature positions via
+     an anti-join over `Position`); the hourly cron **fills only**, so steady
+     state never re-scans `Position`. The fill orders `name IS NULL` rows by
+     `nameCheckedAt` NULLS-FIRST (never-attempted first) and stamps misses, so
+     a symbol Yahoo can't resolve rotates to the back and can't starve newer
+     rows; a partial index `WHERE name IS NULL` keeps the steady-state query
+     cheap.
+  4. **Read paths resolve the name, never store it.** `PortfolioService.resolveAssetNames`
+     batch-resolves per page: STOCK → `StockAsset` by `canonicalSymbol`, CRYPTO
+     → `CryptoAsset` by id (two indexed `IN` queries, Map-merge — same pattern
+     `loadPortfolioState` uses for first-trades). Surfaced as `assetName` on the
+     **open + closed read-view DTOs only** (NOT the base CRUD `PositionResponseDto`),
+     and kept off the NAV-only metrics path. Rendered as a truncated, muted
+     line under the ticker; null → render nothing. Frontend does NO derivation
+     (passthrough string on the `OpenPosition` / `ClosedPosition` types).
+- **Consequences / accepted caveats:**
+  - **Crypto name can go stale on a rebrand** — same as before, `CryptoAsset`
+    is refreshed by its own sync; the read path always reads the live row, so
+    crypto is actually never stale here (no copy). Stock `name` is a stored
+    snapshot; a company rename won't reflect until a future re-fetch (not
+    implemented — names rarely change).
+  - **Reused ticker / rename:** a delisted symbol reassigned to a new company
+    would show the latest company's name (one row per canonicalSymbol) — same
+    edge class as crypto ADR-23. Accepted for a display name.
+  - **`StockAsset.exchangeId` + `currency` have no reader yet** (write-only
+    reference copy). Conscious owner decision for a complete asset record;
+    revisit if it stays unread.
+  - **Failed synchronous register** (Yahoo/DB hiccup at create) leaves a row
+    missing until the next restart's reconcile — acceptable for a best-effort
+    display name.
+- **Rejected:** the denormalized `Position.assetName` column (gives up SSOT —
+  the name repeated per position; reverted); a per-read provider lookup
+  (rate-limited, hot-path latency); Finnhub `/stock/profile2` for names (uses
+  the scarce Finnhub budget — Yahoo is keyless); absorbing exchange/currency
+  fully onto `StockAsset` so `Position` reads them from it (large money-pipeline
+  refactor + crypto asymmetry — only the reference copy was kept); searching by
+  name (deferred — `TODO.md`, needs a join into the lean read query).
