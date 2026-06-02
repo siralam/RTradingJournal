@@ -905,8 +905,26 @@ delete the old entry — mark it `Superseded by ADR-N` and add the new ADR.
   (rate-limited, hot-path latency); Finnhub `/stock/profile2` for names (uses
   the scarce Finnhub budget — Yahoo is keyless); absorbing exchange/currency
   fully onto `StockAsset` so `Position` reads them from it (large money-pipeline
-  refactor + crypto asymmetry — only the reference copy was kept); searching by
-  name (deferred — `TODO.md`, needs a join into the lean read query).
+  refactor + crypto asymmetry — only the reference copy was kept).
+
+### Follow-up — search positions by asset name (2026-06-03)
+
+- **Context:** Once the name renders under the symbol, users expect the search
+  box to match it (type "Apple" → AAPL). The name lives off `Position`, in the
+  masters.
+- **Decision:** OPEN tab filters client-side (the full list is already loaded) —
+  `matchesSearch` now also tests `assetName`. CLOSED tab is server-side: when
+  `search` is present, `getClosedPositions` resolves name-matching
+  `StockAsset.canonicalSymbol`s + `CryptoAsset.id`s up front (two indexed ILIKE
+  lookups) and folds them into BOTH query paths (the Prisma `OR` and the
+  realisedPnl raw-SQL) — parameterized, empty-guarded. The legacy
+  null-`canonicalSymbol`→`ticker` fallback clause is **STOCK-gated** so a CRYPTO
+  position (null canonicalSymbol, ticker e.g. `ETH`) can't false-match a stock
+  whose canonicalSymbol equals that ticker.
+- **Consequences:** two extra master lookups per closed search (negligible — the
+  master tables are per-symbol, bounded by the symbol universe, not per-user).
+  A broad search (e.g. "a") yields a larger `IN (…)` list — acceptable at scale;
+  a min-search-length guard is the cheap mitigation if ever needed.
 
 ## ADR-28 — Recurring entries are materialized by an hourly scheduler with a watermark-based catch-up; future-only rollout
 
