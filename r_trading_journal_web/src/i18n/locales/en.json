@@ -269,14 +269,18 @@
     "exchange": "Exchange",
     "entryDate": "Entry date",
     "remarks": "Remarks",
-    "noOpenPositions": "No open positions",
-    "noFilterMatches": "No matching positions",
-    "noFilterMatchesDescription": "No open positions match the current search or tag filter.",
+    "noOpenPositions": "No open positions yet",
+    "noOpenMatchTitle": "No positions match your filters",
+    "noOpenMatchDesc": "Nothing matches your search or tag filters. Try broadening them to see more positions.",
+    "noClosedMatchTitle": "No closed positions match your filters",
+    "noClosedMatchDesc": "Nothing matches your search, win/loss filter, or date range. Try adjusting them.",
+    "addNewPosition": "Add a new position",
+    "import": "Import",
     "filterByTag": "Filter by tag",
     "countMeta": "{{shown}} of {{total}} positions",
     "snapshotMarketValue": "Market value",
     "snapshotOpenPositions": "Open positions",
-    "noClosedPositions": "No closed positions",
+    "noClosedPositions": "No closed positions yet",
     "openCount": "Open Positions ({{count}})",
     "openLabel": "Open positions",
     "closedLabel": "Closed positions",
@@ -294,8 +298,8 @@
     "closedTitle": "Closed positions",
     "closedDescription": "Historical positions that have been fully exited",
     "searchPlaceholder": "Search ticker, asset type, tag, or remarks...",
-    "noOpenDescription": "Add your first position to start tracking your portfolio performance and P&L",
-    "noClosedDescription": "Positions will appear here after you fully exit them by selling all shares",
+    "noOpenDescription": "Open a position and it'll appear here with live P&L, benchmark alpha, and position sizing.",
+    "noClosedDescription": "When you exit a position it's archived here with realized P&L, holding period, and R-multiple.",
     "deleteTitle": "Delete position",
     "deleteMessage": "Are you sure you want to delete {{ticker}}? This will permanently delete the position and all of its transactions. This action cannot be undone.",
     "bulkDeleteTitle": "Delete positions",
@@ -421,9 +425,6 @@
     "range1y": "1Y",
     "rangeCustom": "Custom",
     "rangeCustomTitle": "Custom date range",
-    "closedErrorTitle": "Couldn't load your trade history",
-    "closedErrorDesc": "Something went wrong while loading your closed positions. Check your connection and try again.",
-    "tryAgain": "Try again",
     "clearFilters": "Clear filters"
   },
   "transactions": {
@@ -820,7 +821,11 @@
     "invalidTimeFormat": "Please enter a valid time (HH:MM)"
   },
   "errors": {
-    "fxRatesUnavailable": "FX rates are currently unavailable. Cross-currency portfolio metrics may be inaccurate."
+    "fxRatesUnavailable": "FX rates are currently unavailable. Cross-currency portfolio metrics may be inaccurate.",
+    "loadFailedTitle": "Couldn't load this content",
+    "loadFailedDesc": "Something went wrong while loading. Check your connection and try again.",
+    "tryAgain": "Try again",
+    "referenceCode": "Error · {{code}}"
   },
   "marketData": {
     "delayedPrices": "Prices delayed ~15 min"

@@ -145,6 +145,35 @@ export function isFxRatesUnavailableError(error: unknown): boolean {
   return false;
 }
 
+// --- User-safe error reference ---
+
+/**
+ * A short, user-safe reference TOKEN for an error-state "code" line (e.g. `503`
+ * or a public `errorCode` like `FX_RATES_UNAVAILABLE`). Surfaces only the HTTP
+ * status — a standard, non-sensitive signal — and a known public `errorCode`
+ * when the backend sends one; it never exposes the server message or stack
+ * trace, which could leak implementation details. Returns `undefined` for
+ * non-HTTP failures (e.g. the network dropped) so the caller simply omits the
+ * code line.
+ *
+ * This returns the raw token only — the caller owns presentation (the localized
+ * "Error · {{code}}" label lives in the view, not here, so it stays out of this
+ * framework-free util and gets translated).
+ */
+export function errorReferenceCode(error: unknown): string | undefined {
+  if (!(error instanceof ApiError) || error.status <= 0) return undefined;
+  const details = error.details;
+  if (
+    details &&
+    typeof details === 'object' &&
+    'errorCode' in details &&
+    typeof (details as { errorCode?: unknown }).errorCode === 'string'
+  ) {
+    return (details as { errorCode: string }).errorCode;
+  }
+  return String(error.status);
+}
+
 // --- Paginated response type ---
 
 export interface PaginatedResponse<T> {

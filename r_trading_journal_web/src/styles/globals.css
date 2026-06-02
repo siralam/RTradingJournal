@@ -1688,6 +1688,20 @@ body {
     color: var(--color-fg-muted);
     text-wrap: pretty;
   }
+  /* Optional mono reference pill (e.g. "Error · 503") on the error state. */
+  .ds-pstate-code {
+    margin-top: 12px;
+    padding: 3px 9px;
+    border-radius: var(--radius-pill);
+    background: var(--color-surface-sunken);
+    color: var(--color-fg-muted);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+  }
   .ds-pstate-actions {
     display: flex;
     flex-wrap: wrap;

@@ -5,6 +5,7 @@ export {
   getAccessToken,
   onUnauthorized,
   isFxRatesUnavailableError,
+  errorReferenceCode,
 } from './client';
 export type { PaginatedResponse } from './client';
 

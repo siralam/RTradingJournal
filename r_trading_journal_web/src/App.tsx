@@ -117,6 +117,17 @@ function AuthenticatedLayout() {
   const [showImportDialog, setShowImportDialog] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
+  // `?action=import` opens the import dialog from anywhere (e.g. the open
+  // positions empty-state CTA), mirroring the `?action=add` quick-add trigger.
+  // The dialog is layout-owned, so the layout — not a page — consumes it.
+  const [searchParams, setSearchParams] = useSearchParams();
+  useEffect(() => {
+    if (searchParams.get('action') === 'import') {
+      setShowImportDialog(true);
+      setSearchParams({}, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
+
   const preferredLanguage = settingsQuery.data?.preferredLanguage ?? null;
   useEffect(() => {
     if (!isAuthenticated) return;

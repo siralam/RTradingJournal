@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router-dom';
 import {
   ClosedPosition,
   OpenPosition,
@@ -19,19 +20,11 @@ import {
 import { useDialog } from '../DialogProvider';
 import { Input } from '../ds-primitives/input';
 import { Card, Segmented, DateRangeFilter, type DateRangeValue } from '../ds';
-import {
-  TrendingUp,
-  Search,
-  X,
-  Clock,
-  Inbox,
-  AlertTriangle,
-  RefreshCw,
-} from 'lucide-react';
+import { Search, X, Clock, Inbox, Briefcase, Plus, Upload } from 'lucide-react';
 import { Badge } from '../ds-primitives/badge';
 import { PositionCard } from '../PositionCard';
 import { PositionListShimmer } from '../LoadingShimmers';
-import { EmptyState } from '../EmptyState';
+import { ErrorState } from '../ErrorState';
 import { DataPagination } from '../DataPagination';
 import {
   PositionTable,
@@ -45,7 +38,8 @@ import {
   toBaseCurrency,
 } from '../../utils/calculations';
 import { presetToDateRange } from './closedDateRange';
-import { PositionState } from './PositionState';
+import { errorReferenceCode } from '../../utils/api';
+import { PositionState, type PositionStateAction } from './PositionState';
 import {
   ClosedPositionTable,
   type ClosedPositionSortBy,
@@ -82,8 +76,20 @@ export function PositionList({
   onAddDialogClose,
 }: PositionListProps) {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const dialog = useDialog();
   const bulkDeletePositionsMutation = useBulkDeletePositions();
+
+  // The import dialog is owned by the authenticated layout; open it via the
+  // shared `?action=import` URL trigger (same convention as `?action=add`).
+  const handleShowImport = () => navigate('/positions?action=import');
+
+  // Localized reference pill for the error states (e.g. "Error · 503"). The util
+  // returns only a user-safe token; the translated label lives here in the view.
+  const errorRefLabel = (error: unknown): string | undefined => {
+    const code = errorReferenceCode(error);
+    return code ? t('errors.referenceCode', { code }) : undefined;
+  };
 
   const tagsQuery = useTags(true);
   const settingsQuery = useUserSettings(true);
@@ -391,6 +397,14 @@ export function PositionList({
     setSelectedIds(new Set());
   };
 
+  // Clears BOTH open filters at once (search + tags) — used by the no-match
+  // state's "Clear filters" action.
+  const handleOpenClearAllFilters = () => {
+    setOpenSearchInput('');
+    setActiveTagIds([]);
+    setSelectedIds(new Set());
+  };
+
   // Closed search/filter/range just set state; the debounce + the param-change
   // effect (above) own resetting the page and clearing the selection.
   // A new result set (filter / range / sort / search change) must restart at
@@ -442,6 +456,32 @@ export function PositionList({
   const closedPositions = closedPositionsRaw;
   const closedTotalPages = closedQuery.data?.pagination.totalPages ?? 0;
   const closedTotalItems = closedQuery.data?.pagination.totalItems ?? 0;
+
+  // True only when the user has NO closed positions at all (a brand-new user) —
+  // not merely when the current closed filters return nothing. Drives whether
+  // the open empty state also offers Import. Only trusted once the closed query
+  // has loaded with no filters applied (otherwise the count is unreliable).
+  const hasNoClosedPositions =
+    closedQuery.isSuccess && !closedHasFilters && closedTotalItems === 0;
+
+  // Open empty-state CTAs: always "Add a new position"; add "Import" only for a
+  // brand-new user with no positions of any kind (open OR closed).
+  const openEmptyActions: PositionStateAction[] = [
+    {
+      label: t('positions.addNewPosition'),
+      icon: <Plus className="h-4 w-4" />,
+      onClick: () => setIsAddDialogOpen(true),
+      variant: 'primary',
+    },
+  ];
+  if (hasNoClosedPositions) {
+    openEmptyActions.push({
+      label: t('positions.import'),
+      icon: <Upload className="h-4 w-4" />,
+      onClick: handleShowImport,
+      variant: 'ghost',
+    });
+  }
 
   // Whole-portfolio snapshot — ALWAYS over every open position, never the
   // filtered subset (a portfolio summary, not a view summary). Winners/losers
@@ -642,7 +682,12 @@ export function PositionList({
             />
           )}
 
-          {isOpenLoading ? (
+          {openQuery.isError ? (
+            <ErrorState
+              onRetry={() => void openQuery.refetch()}
+              code={errorRefLabel(openQuery.error)}
+            />
+          ) : isOpenLoading ? (
             <PositionListShimmer />
           ) : openPositions.length > 0 ? (
             <>
@@ -714,16 +759,27 @@ export function PositionList({
           ) : openPositionsRaw.length > 0 ? (
             // Positions exist, but the active search / tag filter hides them
             // all — distinct from having no open positions at all.
-            <EmptyState
-              icon={Search}
-              title={t('positions.noFilterMatches')}
-              description={t('positions.noFilterMatchesDescription')}
+            <PositionState
+              variant="nomatch"
+              icon={<Search className="h-6 w-6" />}
+              title={t('positions.noOpenMatchTitle')}
+              description={t('positions.noOpenMatchDesc')}
+              actions={[
+                {
+                  label: t('positions.clearFilters'),
+                  icon: <X className="h-4 w-4" />,
+                  onClick: handleOpenClearAllFilters,
+                  variant: 'ghost',
+                },
+              ]}
             />
           ) : (
-            <EmptyState
-              icon={TrendingUp}
+            <PositionState
+              variant="empty"
+              icon={<Briefcase className="h-6 w-6" />}
               title={t('positions.noOpenPositions')}
               description={t('positions.noOpenDescription')}
+              actions={openEmptyActions}
             />
           )}
         </div>
@@ -792,16 +848,9 @@ export function PositionList({
           </div>
 
           {closedQuery.isError ? (
-            <PositionState
-              variant="error"
-              icon={<AlertTriangle className="h-6 w-6" />}
-              title={t('positions.closedErrorTitle')}
-              description={t('positions.closedErrorDesc')}
-              action={{
-                label: t('positions.tryAgain'),
-                icon: <RefreshCw className="h-4 w-4" />,
-                onClick: () => void closedQuery.refetch(),
-              }}
+            <ErrorState
+              onRetry={() => void closedQuery.refetch()}
+              code={errorRefLabel(closedQuery.error)}
             />
           ) : isClosedLoading ? (
             <PositionListShimmer />
@@ -890,16 +939,20 @@ export function PositionList({
             <PositionState
               variant="nomatch"
               icon={<Search className="h-6 w-6" />}
-              title={t('positions.noFilterMatches')}
-              description={t('positions.noFilterMatchesDescription')}
-              action={{
-                label: t('positions.clearFilters'),
-                icon: <X className="h-4 w-4" />,
-                onClick: handleClosedClearAllFilters,
-                variant: 'ghost',
-              }}
+              title={t('positions.noClosedMatchTitle')}
+              description={t('positions.noClosedMatchDesc')}
+              actions={[
+                {
+                  label: t('positions.clearFilters'),
+                  icon: <X className="h-4 w-4" />,
+                  onClick: handleClosedClearAllFilters,
+                  variant: 'ghost',
+                },
+              ]}
             />
           ) : (
+            // No CTA: it's natural for a new user or a long-term holder to have
+            // no closed positions, so we don't nudge them to "close" anything.
             <PositionState
               variant="empty"
               icon={<Inbox className="h-6 w-6" />}
