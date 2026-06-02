@@ -203,6 +203,7 @@ describe('serializeCashflowInput — smoke check (single decimal field)', () => 
 
 const baseWireOpen: WireOpenPosition = {
   ...baseWirePosition,
+  assetName: 'Apple Inc',
   quantity: '10',
   initialEntry: '150',
   avgEntry: '150',
@@ -243,6 +244,13 @@ describe('parseOpenPosition', () => {
     expect(open.changePercent?.toFixed()).toBe('0.0095');
     expect(open.benchmarkPriceAtEntry?.toFixed()).toBe('450.12');
     expect(open.benchmarkPriceAtWindowEnd?.toFixed()).toBe('478.2');
+  });
+
+  it('passes assetName through unchanged (string, not a Decimal)', () => {
+    expect(parseOpenPosition(baseWireOpen).assetName).toBe('Apple Inc');
+    expect(
+      parseOpenPosition({ ...baseWireOpen, assetName: null }).assetName,
+    ).toBeNull();
   });
 
   it('preserves null on nullable decimals (currentPrice, riskInR, sizeR, initialEntry)', () => {
@@ -321,6 +329,7 @@ describe('parseOpenPosition', () => {
 
 const baseWireClosed: WireClosedPosition = {
   ...baseWirePosition,
+  assetName: 'Tesla Inc',
   lastTransactionDate: '2026-08-01T00:00:00.000Z',
   realisedPnl: '372.55',
   avgEntryPrice: '419.994',
@@ -359,6 +368,13 @@ describe('parseClosedPosition', () => {
       lastTransactionDate: null,
     });
     expect(closed.lastTransactionDate).toBeNull();
+  });
+
+  it('passes assetName through unchanged (string, not a Decimal)', () => {
+    expect(parseClosedPosition(baseWireClosed).assetName).toBe('Tesla Inc');
+    expect(
+      parseClosedPosition({ ...baseWireClosed, assetName: null }).assetName,
+    ).toBeNull();
   });
 
   it('inherits all PositionRecord fields (id / portfolioId / ticker / etc.)', () => {

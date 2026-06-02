@@ -49,13 +49,21 @@ export const PositionCard = memo(function PositionCard({
     >
       <CardContent className="p-4">
         <div className="flex justify-between items-start mb-3">
-          <div>
+          <div className="min-w-0 flex-1 pr-2">
             <div className="flex items-center gap-2">
               <span className="font-semibold text-lg">{position.ticker}</span>
               <Badge variant="outline" className="text-xs">
                 {position.assetType}
               </Badge>
             </div>
+            {position.assetName && (
+              <div
+                className="truncate text-xs text-fg-muted mt-0.5"
+                title={position.assetName}
+              >
+                {position.assetName}
+              </div>
+            )}
             <div className="text-xs text-fg-muted mt-0.5">
               {positionCurrency && <>{positionCurrency} &middot; </>}
               {entryDate ? formatDate(entryDate, tz) : ''}

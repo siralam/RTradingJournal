@@ -148,12 +148,21 @@ export interface PositionRecord {
   createdAt: string;
 }
 
+/**
+ * Human-readable asset name shown under the symbol in the position lists
+ * (e.g. "Apple Inc", "Bitcoin"). Resolved server-side from the asset master
+ * (StockAsset / CryptoAsset) and surfaced only on the read views (open +
+ * closed) — NOT on the base CRUD record. Null when unknown / not yet fetched —
+ * render nothing, never a placeholder.
+ */
+type WithAssetName = { assetName: string | null };
+
 // Closed-position aggregate shape returned by GET /positions/closed.
 // Inherits all PositionRecord fields (so the existing detail / edit / delete
 // dialogs can be reused without a follow-up GET /positions/:id) and adds the
 // two denormalized closed-only columns. No live-data fields (currentPrice,
 // marketValue, %NAV, sizeR/riskInR) — those are only meaningful for opens.
-export interface ClosedPosition extends PositionRecord {
+export interface ClosedPosition extends PositionRecord, WithAssetName {
   lastTransactionDate: string | null;
   realisedPnl: Decimal;
   /**
@@ -198,7 +207,7 @@ export interface StockSymbolSearchResponse {
 // %NAV, R units). Returned by GET /positions/open. Matches
 // `OpenPositionResponseDto` on the backend. The `Position` alias is kept for
 // downstream consumers that don't yet care about open-vs-closed.
-export interface OpenPosition extends PositionRecord {
+export interface OpenPosition extends PositionRecord, WithAssetName {
   quantity: Decimal;
   initialEntry: Decimal | null;
   avgEntry: Decimal;

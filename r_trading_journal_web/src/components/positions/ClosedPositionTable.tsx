@@ -159,6 +159,14 @@ export function ClosedPositionTable({
                     <Pill variant="asset">{position.assetType}</Pill>
                     <Pill variant="currency">{position.currency}</Pill>
                   </div>
+                  {position.assetName && (
+                    <span
+                      className="block max-w-[220px] truncate text-xs leading-tight text-fg-muted"
+                      title={position.assetName}
+                    >
+                      {position.assetName}
+                    </span>
+                  )}
                   {position.tags.length > 0 && (
                     <TagDisplay
                       tags={tags}

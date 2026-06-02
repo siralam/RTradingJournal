@@ -66,13 +66,21 @@ export const ClosedPositionCard = memo(function ClosedPositionCard({
               aria-label={position.ticker}
             />
           </div>
-          <div className="flex-1">
+          <div className="flex-1 min-w-0 pr-2">
             <div className="flex items-center gap-2">
               <span className="font-semibold text-lg">{position.ticker}</span>
               <Badge variant="outline" className="text-xs">
                 {position.assetType}
               </Badge>
             </div>
+            {position.assetName && (
+              <div
+                className="truncate text-xs text-fg-muted mt-0.5"
+                title={position.assetName}
+              >
+                {position.assetName}
+              </div>
+            )}
             <div className="text-xs text-fg-muted mt-0.5">
               {position.currency && <>{position.currency} &middot; </>}
               {formatDate(entryDate, tz)}
