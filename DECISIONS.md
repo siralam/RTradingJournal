@@ -907,3 +907,76 @@ delete the old entry — mark it `Superseded by ADR-N` and add the new ADR.
   fully onto `StockAsset` so `Position` reads them from it (large money-pipeline
   refactor + crypto asymmetry — only the reference copy was kept); searching by
   name (deferred — `TODO.md`, needs a join into the lean read query).
+
+## ADR-28 — Recurring entries are materialized by an hourly scheduler with a watermark-based catch-up; future-only rollout
+
+- **Context:** recurring cashflows / FX conversions had generation *logic*
+  (`getNextOccurrence`, occurrence building, TZ-aware advancement) but **nothing
+  drove it on a schedule**. Occurrences were only ever created at template
+  create time (with the optional backfill checkbox) or via a
+  `POST /recurring-*/regenerate` endpoint that **no UI ever called**. So a
+  scheduled entry (e.g. a deposit due on the 1st) never appeared on its own —
+  the feature was effectively inert in production.
+- **Decision:** add an hourly `@Cron('0 * * * *', { timeZone: 'UTC' })` to
+  `RecurringCashflowsService` and `RecurringFxConversionsService`. Each tick
+  walks **all** active, non-deleted templates across **all** portfolios in
+  id-ordered batches (`SCAN_BATCH_SIZE`) and generates due occurrences. Key
+  invariants:
+  - **Watermark = `lastGeneratedDate`.** Generation anchors the occurrence grid
+    on `startDate` and advances by the interval (TZ-aware via `advanceInZone`),
+    fast-forwarding past every occurrence `<= watermark` (those are handled),
+    then emitting up to `now`. After emitting, the watermark advances to the
+    last emitted occurrence. Anchoring on `startDate` (not advancing from the
+    watermark directly) keeps the grid aligned even when the watermark is an
+    arbitrary boundary instant, not an on-grid occurrence.
+  - **Downtime catch-up is free.** A missed tick (server down for maintenance)
+    self-heals on the next successful tick: it generates every occurrence from
+    the watermark up to now. The watermark only advances on success, so nothing
+    is double-generated and nothing is skipped. No durable job queue needed.
+  - **Per-template transaction + error isolation.** Each template runs in its
+    own `$transaction` (re-read inside the tx; TZ read inside the tx — the same
+    snapshot-join guard as the create/regenerate paths). One failing template
+    is logged + counted, never rolls back the batch. The global job
+    deliberately does **not** wrap everyone in one giant transaction (the
+    per-user `regenerate` still does, which is correct for its scope).
+  - **Single-runner guard.** An in-process `isGenerating` boolean makes an
+    overrun a no-op. Deployment is single-instance (one API container), so no
+    distributed/advisory lock is needed; revisit if we run multiple API
+    replicas.
+  - **Future-only rollout.** A `null` watermark means "generate from `startDate`
+    inclusive" (so a *future-dated* template still fires its first occurrence).
+    To stop pre-existing **past-dated** no-backfill templates from
+    retroactively flooding every missed occurrence on the first tick, two
+    pieces work together: (1) a one-time data migration
+    (`20260602020000_seed_recurring_watermarks`) sets `lastGeneratedDate = NOW()`
+    for every `null` + past-dated + non-deleted template — runs exactly once
+    (Prisma history), so it can't race a freshly created future-dated row; and
+    (2) the **create path** now seeds the watermark to `now` for a no-backfill,
+    past-dated `startDate`, leaving it `null` only for future-dated starts.
+    Together these guarantee a `null` + past-dated row can never appear after
+    deploy, so the cron's `null` branch only ever fires legitimately-future
+    occurrences. (Backfill behavior is unchanged.)
+  - **Bounds.** `MAX_TEMPLATES_PER_PORTFOLIO = 100` (enforced at create, a 400
+    with `errorCode: RECURRING_LIMIT_REACHED`) caps the scan fan-out and the
+    TZ-shift loop instead of an indexed `nextOccurrenceAt` column —
+    scan-all-active is fine at our scale once the per-user count is bounded.
+    `MAX_GENERATE_PER_RUN = 5000` chunks a pathological catch-up across ticks
+    (the watermark advances, so the rest continues next tick — nothing lost).
+    `MAX_SKIP_ITERATIONS` defangs an absurd `startDate`/interval combination.
+- **Rejected:** an indexed `nextOccurrenceAt` column (more code paths to keep in
+  sync + a migration; unnecessary once the per-user count is capped); a
+  frontend-triggered `regenerate` on page load (only fires when a user happens
+  to visit, and not per-user-fair); a separate boot-time seed pass (ordering /
+  idempotency hazards vs. a freshly created future-dated template — the
+  run-once migration sidesteps all of it); a horizon-based catch-up window
+  (can't distinguish "missed during downtime" from "legacy never-run" without
+  re-creating the manually-handled past entries).
+- **Known trade-off / follow-ups:** anchoring the walk on `startDate` makes
+  `firstOccurrenceAfterWatermark` **O(template-age)** per tick (it re-walks the
+  grid from `startDate` to the watermark every run). This is cheap for
+  MONTHLY/YEARLY and negligible at current scale, but grows for old DAILY/WEEKLY
+  templates — deferred as a P3 optimization (`TODO.md`: resume-from-watermark
+  with an on-grid seed, or an arithmetic jump-start). Separately, the
+  `MAX_TEMPLATES_PER_PORTFOLIO` cap also **closes** the prior P3 TODO about the
+  unbounded `shiftRecurringSchedulesForUser` fan-out — that loop is now bounded
+  to ≤100 sequential updates per portfolio.
