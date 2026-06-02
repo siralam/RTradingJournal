@@ -21,9 +21,16 @@ export class StockAssetService {
     private readonly yahoo: YahooProvider,
   ) {}
 
-  /** Lookup key for a stock position: canonical symbol, ticker as fallback. */
+  /**
+   * Lookup key for a stock position: canonical symbol, ticker as fallback.
+   * An EMPTY / whitespace canonicalSymbol falls back to the ticker too — this
+   * matches the backfill SQL's `NULLIF("canonicalSymbol", '')` so the
+   * synchronous create path and the backfill derive the SAME key. (Stored
+   * symbols aren't whitespace-padded, so the SQL not trimming is benign.)
+   */
   static keyFor(canonicalSymbol: string | null, ticker: string): string | null {
-    const key = (canonicalSymbol ?? ticker)?.trim();
+    const canonical = canonicalSymbol?.trim();
+    const key = (canonical || ticker)?.trim();
     return key ? key : null;
   }
 

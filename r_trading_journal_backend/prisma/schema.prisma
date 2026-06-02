@@ -369,12 +369,18 @@ model Exchange {
 // DECISIONS.md ADR-27.
 model StockAsset {
   id              String   @id @default(uuid()) // Neutral surrogate PK (ADR-24). Business identity = canonicalSymbol.
-  canonicalSymbol String   @unique // Exchange-qualified symbol (e.g. "AAPL", "2330.TW"). Lookup key from Position.
+  canonicalSymbol String    @unique // Exchange-qualified symbol (e.g. "AAPL", "2330.TW"). Lookup key from Position.
   name            String? // Display name shown under the symbol. NULL = not-yet-fetched (the backfill pending marker) — never an empty string (gap policy).
   exchangeId      String? // Reference copy: FK to the listing's venue.
   currency        String? // Reference copy of the trading currency. Lightly redundant with Exchange.currency; per-asset for rare multi-currency venues.
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  // Last time the name backfill ATTEMPTED a fetch (success or miss). The fill
+  // sweep orders pending (name IS NULL) rows by this NULLS-FIRST so a symbol
+  // Yahoo can't resolve rotates to the back and never starves never-checked
+  // rows. Backed by a partial index `WHERE name IS NULL` (raw SQL in migration,
+  // not expressible in Prisma — see ADR-16 drift caveat).
+  nameCheckedAt   DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
   exchange Exchange? @relation(fields: [exchangeId], references: [id])
 
