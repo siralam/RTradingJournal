@@ -275,6 +275,8 @@ export function PositionList({
   const matchesSearch = (p: OpenPosition, query: string): boolean => {
     if (p.ticker.toLowerCase().includes(query)) return true;
     if (p.assetType.toLowerCase().includes(query)) return true;
+    // Match the human-readable asset name shown under the symbol (e.g. "Apple").
+    if ((p.assetName ?? '').toLowerCase().includes(query)) return true;
     if ((p.remarks ?? '').toLowerCase().includes(query)) return true;
     // Match the tag's display name, not its opaque id.
     return p.tags.some((id) =>
