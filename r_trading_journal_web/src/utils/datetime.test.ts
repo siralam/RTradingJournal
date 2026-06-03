@@ -172,6 +172,31 @@ describe('combineLocalDateWithTime', () => {
     expect(result.getUTCHours()).toBe(19);
     expect(isNaN(result.getTime())).toBe(false);
   });
+
+  // Regression: early-morning wall-clock in a positive-offset TZ makes
+  // `totalMin = h*60 + min − offset` negative AND not a multiple of 60. The old
+  // `Date.UTC(…, Math.floor(totalMin/60), totalMin % 60)` decomposition was
+  // wrong there (JS `%` yields a negative remainder that disagrees with
+  // `floor`), landing the result a full hour early — so editing a txn to e.g.
+  // 00:50 in UTC+8 silently produced the WRONG instant. The earlier UTC+14
+  // test never caught it because 09:00 → totalMin = −300 IS a multiple of 60.
+  it('handles early-morning time in a positive-offset TZ (UTC+8 00:50 → prior UTC day, not an hour early)', () => {
+    // 00:50 HKT on Jun 3 = 16:50 UTC on Jun 2.
+    const date = new Date(2026, 5, 3); // browser-local Jun 3
+    const result = combineLocalDateWithTime(date, '00:50', 'Asia/Hong_Kong');
+    expect(result.toISOString()).toBe('2026-06-02T16:50:00.000Z');
+  });
+
+  it('handles negative non-whole-hour totalMin for a large fractional-ish offset (UTC+14 09:25)', () => {
+    // 09:25 UTC+14 on Jun 3 = 19:25 UTC on Jun 2 (totalMin = −275, not ÷60).
+    const date = new Date(2026, 5, 3);
+    const result = combineLocalDateWithTime(
+      date,
+      '09:25',
+      'Pacific/Kiritimati',
+    );
+    expect(result.toISOString()).toBe('2026-06-02T19:25:00.000Z');
+  });
 });
 
 describe('localDateForDisplay', () => {

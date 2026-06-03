@@ -105,12 +105,15 @@ export function combineLocalDateWithTime(
   const noonUTC = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
   const offsetMin = getOffsetMinutes(timeZone, noonUTC);
 
-  // HH:MM in journal TZ → UTC: total = h*60 + min - offsetMin.
-  // Date.UTC rolls correctly when totalMin is negative (e.g. UTC+14).
+  // HH:MM in journal TZ → UTC instant: minutes-after-midnight = h*60 + min −
+  // offset. Pass the whole value as the MINUTES argument and let Date.UTC
+  // normalise it. Do NOT split into Math.floor(total/60) hours + (total%60)
+  // minutes: for a negative total (an early-morning wall-clock in a positive-
+  // offset zone, e.g. 00:50 in UTC+8 → total = −430) JS's `%` returns a
+  // negative remainder that disagrees with `floor` (−8*60 + −10 = −490 ≠ −430),
+  // landing the result a full hour early.
   const totalMin = h * 60 + min - offsetMin;
-  return new Date(
-    Date.UTC(year, month - 1, day, Math.floor(totalMin / 60), totalMin % 60, 0),
-  );
+  return new Date(Date.UTC(year, month - 1, day, 0, totalMin, 0));
 }
 
 /**
@@ -172,10 +175,9 @@ export function defaultEntryTime(timeZone: string): Date {
   const noonUTC = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
   const offsetMin = getOffsetMinutes(timeZone, noonUTC);
 
-  // Step 3 — 09:00 local = 09:00 − offset in UTC.
-  // Date.UTC handles negative minutes / hours by rolling to the correct day.
+  // Step 3 — 09:00 local = (09:00 − offset) in UTC. Pass minutes-after-midnight
+  // as the MINUTES arg so Date.UTC normalises it correctly even when negative
+  // (see combineLocalDateWithTime — a floor/`%` split is wrong for negatives).
   const utcMin = 9 * 60 - offsetMin;
-  return new Date(
-    Date.UTC(year, month - 1, day, Math.floor(utcMin / 60), utcMin % 60, 0),
-  );
+  return new Date(Date.UTC(year, month - 1, day, 0, utcMin, 0));
 }
