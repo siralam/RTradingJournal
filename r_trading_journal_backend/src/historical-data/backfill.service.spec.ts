@@ -292,6 +292,85 @@ describe('BackfillService', () => {
     });
   });
 
+  // ADR-29 — forward daily-append. A settled (DONE / EXHAUSTED) key is
+  // re-claimed once its newest stored day falls behind yesterday, so the daily
+  // close keeps landing instead of freezing at the first full backfill.
+  describe('forward daily-append re-claim (ADR-29)', () => {
+    afterEach(() => jest.useRealTimers());
+
+    it('adds a settled-key re-claim branch (status DONE/EXHAUSTED, latestFilled < yesterday, ≤ once/UTC-day)', async () => {
+      // 2024-01-03 02:00 UTC — Wednesday, NYSE closed (STOCK not gated).
+      jest.useFakeTimers({ now: new Date(Date.UTC(2024, 0, 3, 2)) });
+      mockFxBackfiller.discoverKeys.mockResolvedValue([]);
+      mockPrisma.backfillState.findMany.mockResolvedValue([]);
+
+      await service.tick();
+
+      const calls = mockPrisma.backfillState.findMany.mock.calls as Array<
+        [
+          {
+            where: {
+              OR: Array<{
+                status?: unknown;
+                latestFilled?: { lt: Date };
+                updatedAt?: { lt: Date };
+              }>;
+            };
+          },
+        ]
+      >;
+      const forward = calls[0][0].where.OR[2];
+      expect(forward.status).toEqual({
+        in: [BackfillStatus.DONE, BackfillStatus.EXHAUSTED],
+      });
+      // Behind = newest stored day strictly older than yesterday (UTC midnight).
+      expect(forward.latestFilled?.lt).toEqual(new Date(Date.UTC(2024, 0, 2)));
+      // Re-checked at most once per UTC day (weekend / holiday / delisted keys
+      // that yield no new bars must not be re-fetched every tick).
+      expect(forward.updatedAt?.lt).toEqual(new Date(Date.UTC(2024, 0, 3)));
+    });
+
+    it('re-processes a settled EXHAUSTED key so latestFilled advances (the freeze fix)', async () => {
+      jest.useFakeTimers({ now: new Date(Date.UTC(2024, 0, 3, 2)) });
+      mockStockBackfiller.discoverKeys.mockResolvedValue([]);
+      const earliest = new Date('2015-01-05T00:00:00.000Z');
+      // A benchmark whose latestFilled froze ~3 weeks back under the old claim
+      // query (the SPMO +8.92% repro): EXHAUSTED, never re-touched.
+      mockPrisma.backfillState.findMany.mockResolvedValue([
+        {
+          assetClass: BackfillAssetClass.STOCK,
+          key: 'SPMO',
+          status: BackfillStatus.EXHAUSTED,
+          earliestFilled: earliest,
+          latestFilled: new Date('2023-12-15T00:00:00.000Z'),
+        },
+      ]);
+      mockStockBackfiller.backfillKey.mockResolvedValue({
+        earliestFilled: new Date('2023-12-01T00:00:00.000Z'),
+        latestFilled: new Date('2024-01-02T00:00:00.000Z'),
+        exhausted: true,
+      });
+
+      await service.tick();
+
+      // Resume slice fetched from the persisted watermark…
+      expect(mockStockBackfiller.backfillKey).toHaveBeenCalledWith('SPMO', {
+        earliestFilled: earliest,
+        latestFilled: new Date('2023-12-15T00:00:00.000Z'),
+      });
+      // …and the merged watermark advances latestFilled (earliest never narrows).
+      expect(mockPrisma.backfillState.update).toHaveBeenLastCalledWith({
+        where: { assetClass_key: { assetClass: 'STOCK', key: 'SPMO' } },
+        data: {
+          status: BackfillStatus.EXHAUSTED,
+          earliestFilled: earliest,
+          latestFilled: new Date('2024-01-02T00:00:00.000Z'),
+          lastError: null,
+        },
+      });
+    });
+  });
+
   // §6.6 part 1 — prime-on-create. The orchestrator's `primeKey` is the
   // public entry point a domain create path calls to short-circuit the 6 h
   // tick + STOCK off-hours gate for a freshly-introduced key.

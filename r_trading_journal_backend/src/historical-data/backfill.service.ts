@@ -8,7 +8,7 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { isStockMarketOpen } from '../market-data/market-hours';
-import { AssetBackfiller } from './asset-backfiller.interface';
+import { AssetBackfiller, DAY_MS } from './asset-backfiller.interface';
 import { FxBackfiller } from './fx-backfiller';
 import { StockBackfiller } from './stock-backfiller';
 import { CryptoBackfiller } from './crypto-backfiller';
@@ -144,7 +144,25 @@ export class BackfillService implements OnModuleInit {
    * upgrade path before any multi-instance scaling (see TODO.md).
    */
   private async processBatch(): Promise<void> {
-    const staleCutoff = new Date(Date.now() - STALE_IN_PROGRESS_MS);
+    const now = new Date();
+    const staleCutoff = new Date(now.getTime() - STALE_IN_PROGRESS_MS);
+
+    // Forward daily-append re-claim (UTC). A *settled* key (DONE / EXHAUSTED)
+    // is otherwise never re-processed — the claim below only picks up PENDING
+    // and orphaned-IN_PROGRESS rows — so its `latestFilled` froze at the day of
+    // its first full backfill, and the "00:02 lands yesterday's close" intent
+    // was never realised for already-settled keys. Re-claim a settled key once
+    // its newest stored day is older than yesterday (it is missing the latest
+    // close), but at most once per UTC day (`updatedAt < startOfTodayUtc`) so a
+    // key that has nothing new to fetch — weekend / holiday / delisted, where
+    // the resume slice returns no bars and `latestFilled` does not advance —
+    // re-checks once daily rather than on every tick. `backfillKey` already
+    // resumes from `latestFilled − overlap … today`, so no backfiller change is
+    // needed. See DECISIONS.md ADR-29.
+    const startOfTodayUtc = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+    );
+    const yesterdayUtc = new Date(startOfTodayUtc.getTime() - DAY_MS);
 
     // Off-hours placement (design §5): defer STOCK backfill while the US
     // market (the dominant live-refresh load) is open, so heavy historical
@@ -153,7 +171,7 @@ export class BackfillService implements OnModuleInit {
     // skipped STOCK rows keep the oldest `updatedAt` and would re-fill the
     // bounded batch every tick, starving FX/CRYPTO for the whole session.
     // FX/CRYPTO are never gated (FX has no rate-limited primary; crypto 24/7).
-    const deferStock = isStockMarketOpen('USD', new Date());
+    const deferStock = isStockMarketOpen('USD', now);
 
     const claimed = await this.prisma.backfillState.findMany({
       where: {
@@ -165,6 +183,11 @@ export class BackfillService implements OnModuleInit {
           {
             status: BackfillStatus.IN_PROGRESS,
             updatedAt: { lt: staleCutoff },
+          },
+          {
+            status: { in: [BackfillStatus.DONE, BackfillStatus.EXHAUSTED] },
+            latestFilled: { lt: yesterdayUtc },
+            updatedAt: { lt: startOfTodayUtc },
           },
         ],
       },
