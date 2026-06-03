@@ -400,15 +400,17 @@ export class PortfolioService {
           ? { realisedPnl: { lt: 0 } }
           : {};
 
-    // Close-date range on lastTransactionDate, interpreted as UTC day bounds
-    // (convention 12). The `not: null` guard is folded in.
-    const dateFromStart = dateFrom
-      ? new Date(`${dateFrom}T00:00:00.000Z`)
-      : undefined;
-    const dateToEnd = dateTo ? new Date(`${dateTo}T23:59:59.999Z`) : undefined;
+    // Close-date range on lastTransactionDate. The frontend sends UTC instants
+    // already anchored to the user's JOURNAL timezone (ADR-30) as a half-open
+    // range [dateFrom, dateTo): dateFrom = start of the from-day, dateTo = start
+    // of the day AFTER the to-day, both in the journal tz. We compare instants
+    // directly — no UTC-calendar-day re-derivation here. The `not: null` guard
+    // is folded in.
+    const dateFromStart = dateFrom ? new Date(dateFrom) : undefined;
+    const dateToExclusive = dateTo ? new Date(dateTo) : undefined;
     const lastTransactionDate: Prisma.DateTimeNullableFilter = { not: null };
     if (dateFromStart) lastTransactionDate.gte = dateFromStart;
-    if (dateToEnd) lastTransactionDate.lte = dateToEnd;
+    if (dateToExclusive) lastTransactionDate.lt = dateToExclusive;
 
     const where: Prisma.PositionWhereInput = {
       portfolioId,
@@ -468,8 +470,8 @@ export class PortfolioService {
       const dateFromSql = dateFromStart
         ? Prisma.sql`AND p."lastTransactionDate" >= ${dateFromStart}`
         : Prisma.sql``;
-      const dateToSql = dateToEnd
-        ? Prisma.sql`AND p."lastTransactionDate" <= ${dateToEnd}`
+      const dateToSql = dateToExclusive
+        ? Prisma.sql`AND p."lastTransactionDate" < ${dateToExclusive}`
         : Prisma.sql``;
 
       const dir = Prisma.raw(sortDir === 'asc' ? 'ASC' : 'DESC');

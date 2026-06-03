@@ -1363,9 +1363,13 @@ describe('PortfolioService', () => {
       expect(whereOf()).toMatchObject({ realisedPnl: { lt: 0 } });
     });
 
-    it('date range filters lastTransactionDate on inclusive UTC day bounds', async () => {
+    it('date range filters lastTransactionDate as a half-open instant range [gte, lt) (ADR-30)', async () => {
       mockPrisma.position.count.mockResolvedValue(0);
       mockPrisma.position.findMany.mockResolvedValue([]);
+      // The frontend sends UTC instants already anchored to the journal tz —
+      // e.g. for an Asia/Hong_Kong user filtering Mar 1 → Mar 31:
+      //   dateFrom = HK Mar 1 00:00  = 2026-02-28T16:00Z
+      //   dateTo   = HK Apr 1 00:00  = 2026-03-31T16:00Z (EXCLUSIVE upper)
       await service.getClosedPositions(
         'portfolio-1',
         'entryDate',
@@ -1374,17 +1378,17 @@ describe('PortfolioService', () => {
         50,
         undefined,
         'all',
-        '2026-03-01',
-        '2026-03-31',
+        '2026-02-28T16:00:00.000Z',
+        '2026-03-31T16:00:00.000Z',
       );
       const ltd = whereOf().lastTransactionDate as {
         not: null;
         gte: Date;
-        lte: Date;
+        lt: Date;
       };
       expect(ltd.not).toBeNull();
-      expect(ltd.gte.toISOString()).toBe('2026-03-01T00:00:00.000Z');
-      expect(ltd.lte.toISOString()).toBe('2026-03-31T23:59:59.999Z');
+      expect(ltd.gte.toISOString()).toBe('2026-02-28T16:00:00.000Z');
+      expect(ltd.lt.toISOString()).toBe('2026-03-31T16:00:00.000Z');
     });
   });
 

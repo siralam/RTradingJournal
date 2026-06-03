@@ -87,8 +87,11 @@ export class ClosedPositionsQueryDto {
 
   @ApiPropertyOptional({
     description:
-      'Inclusive lower bound on the close date (lastTransactionDate), ISO date (yyyy-mm-dd). Interpreted as the start of that UTC day.',
-    example: '2026-01-01',
+      'Inclusive lower bound on the close date (lastTransactionDate), as a UTC ' +
+      'instant (ISO 8601). The frontend anchors this to the start of the chosen ' +
+      'day in the user JOURNAL timezone (ADR-30) and it is compared directly — ' +
+      'NOT re-derived as a UTC calendar day.',
+    example: '2026-01-01T00:00:00.000Z',
   })
   @IsOptional()
   @IsDateString()
@@ -96,8 +99,11 @@ export class ClosedPositionsQueryDto {
 
   @ApiPropertyOptional({
     description:
-      'Inclusive upper bound on the close date (lastTransactionDate), ISO date (yyyy-mm-dd). Interpreted as the end of that UTC day.',
-    example: '2026-12-31',
+      'EXCLUSIVE upper bound on the close date (lastTransactionDate), as a UTC ' +
+      'instant (ISO 8601). The frontend sends the start of the day AFTER the ' +
+      'chosen end day, in the JOURNAL timezone, so the whole end day is included ' +
+      '— half-open range [dateFrom, dateTo) (ADR-30).',
+    example: '2027-01-01T00:00:00.000Z',
   })
   @IsOptional()
   @IsDateString()
