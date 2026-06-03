@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Transaction, Tag, Position } from '../../types';
 
@@ -130,32 +130,53 @@ export function TransactionFormDialog({
     setSelectedTags([]);
   };
 
+  // Identity of the form's data source: which transaction we're editing, or
+  // which position a new transaction defaults to. Re-initialization keys off
+  // THIS, not off the raw effect dependencies — see the guard below.
+  const formKey = editingTransaction
+    ? `edit:${editingTransaction.id}`
+    : `new:${defaultPositionId ?? ''}`;
+  // The form target we last seeded the fields from. `null` while the dialog is
+  // closed, so the next open always re-initializes.
+  const initializedKeyRef = useRef<string | null>(null);
+
   useEffect(() => {
-    if (isOpen) {
-      if (editingTransaction) {
-        const txnDate = new Date(editingTransaction.date);
-        setSelectedPosition(editingTransaction.positionId || '');
-        setType(editingTransaction.type as TxnType);
-        // Show the calendar date and wall-clock time in the user's journal TZ,
-        // not the browser system TZ, so the picker and input match what was
-        // originally entered.
-        setTransactionDate(localDateForDisplay(txnDate, tz));
-        setTransactionTime(formatTime(txnDate, tz));
-        setQuantity(editingTransaction.quantity ?? null);
-        setPrice(editingTransaction.price ?? editingTransaction.amount ?? null);
-        setFees(editingTransaction.fees ?? ZERO);
-        setRemarks(editingTransaction.remarks || '');
-        setSelectedTags(editingTransaction.tags || []);
-      } else {
-        resetForm();
-        if (defaultPositionId) {
-          setSelectedPosition(defaultPositionId);
-          const pos = positions.find((p) => p.id === defaultPositionId);
-          if (pos) setSelectedTags(pos.tags || []);
-        }
+    if (!isOpen) {
+      initializedKeyRef.current = null;
+      return;
+    }
+    // Seed the fields ONCE per (open session × target). Some callers pass a
+    // fresh `positions` array literal on every render (e.g.
+    // PositionDetailDialog → `positions={[positionForTxnForm]}`); without this
+    // guard, any parent re-render while the user is mid-edit would re-run this
+    // effect and silently overwrite their in-progress date/time/quantity edits
+    // with the original values — the edit then "saves" but nothing changes.
+    if (initializedKeyRef.current === formKey) return;
+    initializedKeyRef.current = formKey;
+
+    if (editingTransaction) {
+      const txnDate = new Date(editingTransaction.date);
+      setSelectedPosition(editingTransaction.positionId || '');
+      setType(editingTransaction.type as TxnType);
+      // Show the calendar date and wall-clock time in the user's journal TZ,
+      // not the browser system TZ, so the picker and input match what was
+      // originally entered.
+      setTransactionDate(localDateForDisplay(txnDate, tz));
+      setTransactionTime(formatTime(txnDate, tz));
+      setQuantity(editingTransaction.quantity ?? null);
+      setPrice(editingTransaction.price ?? editingTransaction.amount ?? null);
+      setFees(editingTransaction.fees ?? ZERO);
+      setRemarks(editingTransaction.remarks || '');
+      setSelectedTags(editingTransaction.tags || []);
+    } else {
+      resetForm();
+      if (defaultPositionId) {
+        setSelectedPosition(defaultPositionId);
+        const pos = positions.find((p) => p.id === defaultPositionId);
+        if (pos) setSelectedTags(pos.tags || []);
       }
     }
-  }, [isOpen, editingTransaction, defaultPositionId, positions, tz]);
+  }, [isOpen, formKey, editingTransaction, defaultPositionId, positions, tz]);
 
   const handlePositionChange = (positionId: string) => {
     setSelectedPosition(positionId);

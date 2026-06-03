@@ -1,0 +1,132 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, act } from '@testing-library/react';
+import { Decimal } from '../../utils/decimal';
+import type { Transaction } from '../../types';
+
+// Capture what the update mutation receives.
+const mutateAsync = vi.fn().mockResolvedValue({});
+
+vi.mock('../../hooks', () => ({
+  useAddTransaction: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useUpdateTransaction: () => ({ mutateAsync, isPending: false }),
+  useUserTimezone: () => 'UTC',
+}));
+vi.mock('../DialogProvider', () => ({
+  useDialog: () => ({
+    error: vi.fn(),
+    success: vi.fn(),
+    showDialog: vi.fn(),
+    confirm: vi.fn(),
+    alert: vi.fn(),
+  }),
+}));
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({ t: (k: string) => k }),
+}));
+// TagSelector pulls its own data hooks; stub it out.
+vi.mock('../TagSelector', () => ({ TagSelector: () => null }));
+
+import { TransactionFormDialog } from './TransactionFormDialog';
+
+const editingTx: Transaction = {
+  id: 'txn-zd',
+  positionId: 'pos-zd',
+  type: 'BUY',
+  ticker: 'ZD',
+  assetType: 'STOCK',
+  date: '2026-06-02T15:50:00.000Z',
+  quantity: new Decimal('10'),
+  price: new Decimal('100'),
+  fees: new Decimal('0'),
+  amount: new Decimal('0'),
+  remarks: '',
+  tags: [],
+  createdAt: '2026-06-02T15:50:00.000Z',
+} as unknown as Transaction;
+
+const positions = [
+  {
+    id: 'pos-zd',
+    ticker: 'ZD',
+    assetType: 'STOCK',
+    currency: 'USD',
+    tags: [],
+    entryDate: '2026-06-02',
+    isOpen: true,
+    exitDate: null,
+  },
+];
+
+describe('TransactionFormDialog — edit submits the changed date (repro)', () => {
+  beforeEach(() => mutateAsync.mockClear());
+
+  it('sends the edited date/time, not the original', async () => {
+    render(
+      <TransactionFormDialog
+        isOpen
+        onOpenChange={vi.fn()}
+        positions={positions as never}
+        tags={[]}
+        editingTransaction={editingTx}
+      />,
+    );
+
+    // Sanity: the date input pre-fills with the original calendar date.
+    const dateInput = screen.getByPlaceholderText(
+      'YYYY-MM-DD',
+    ) as HTMLInputElement;
+    const timeInput = screen.getByPlaceholderText('HH:MM') as HTMLInputElement;
+    expect(dateInput.value).toBe('2026-06-02');
+    expect(timeInput.value).toBe('15:50');
+
+    // User edits both date and time.
+    fireEvent.change(dateInput, { target: { value: '2026-06-05' } });
+    fireEvent.change(timeInput, { target: { value: '10:00' } });
+
+    // Submit (the update button label resolves to the i18n key under our mock).
+    fireEvent.click(screen.getByRole('button', { name: 'common.update' }));
+
+    expect(mutateAsync).toHaveBeenCalledTimes(1);
+    const arg = mutateAsync.mock.calls[0][0] as {
+      id: string;
+      data: { date: string };
+    };
+    expect(arg.id).toBe('txn-zd');
+    // tz=UTC, so the wire value is the edited wall-clock directly.
+    expect(arg.data.date).toBe('2026-06-05T10:00:00.000Z');
+  });
+
+  it('keeps the edit when the parent re-renders with a fresh positions array (PositionDetailDialog churn)', () => {
+    const renderProps = (pos: unknown[]) => (
+      <TransactionFormDialog
+        isOpen
+        onOpenChange={vi.fn()}
+        positions={pos as never}
+        tags={[]}
+        editingTransaction={editingTx}
+      />
+    );
+    const { rerender } = render(renderProps(positions));
+
+    const dateInput = screen.getByPlaceholderText(
+      'YYYY-MM-DD',
+    ) as HTMLInputElement;
+    fireEvent.change(dateInput, { target: { value: '2026-06-05' } });
+    expect(dateInput.value).toBe('2026-06-05');
+
+    // Parent re-renders passing a BRAND-NEW array literal (same data) — exactly
+    // what `PositionDetailDialog` does: `positions={[positionForTxnForm]}`.
+    act(() => {
+      rerender(renderProps([{ ...positions[0] }]));
+    });
+
+    // The in-progress edit must survive the re-render.
+    expect(
+      (screen.getByPlaceholderText('YYYY-MM-DD') as HTMLInputElement).value,
+    ).toBe('2026-06-05');
+
+    fireEvent.click(screen.getByRole('button', { name: 'common.update' }));
+    const arg = mutateAsync.mock.calls[0][0] as { data: { date: string } };
+    expect(arg.data.date).toBe('2026-06-05T15:50:00.000Z');
+  });
+});
