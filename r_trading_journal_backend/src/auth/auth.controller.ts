@@ -171,7 +171,10 @@ export class AuthController {
     @Request() req: FastifyRequest,
     @Res({ passthrough: true }) reply: FastifyReply,
   ): Promise<AuthResponseDto> {
-    const user = await this.googleAuthService.signInOrSignUp(dto.idToken);
+    const user = await this.googleAuthService.signInOrSignUp(
+      dto.idToken,
+      dto.timezone,
+    );
     const { auth, trustedDeviceCookie } = await this.authService.loginViaGoogle(
       {
         user,
@@ -365,6 +368,7 @@ export class AuthController {
       email: dto.email,
       password: dto.password,
       signupToken: dto.signupToken,
+      timezone: dto.timezone,
       userAgent: this.extractCappedUserAgent(req),
     });
     this.writeTrustedDeviceCookie(reply, trustedDeviceCookie);

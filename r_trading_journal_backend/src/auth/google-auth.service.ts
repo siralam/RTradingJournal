@@ -16,6 +16,7 @@ import {
   DEFAULT_R_PERCENTAGE,
   SUPPORTED_CURRENCIES,
 } from '../portfolio/constants';
+import { normalizeIanaTimezone } from '../common/utils/timezone';
 
 export const GOOGLE_PROVIDER = 'google';
 
@@ -102,7 +103,7 @@ export class GoogleAuthService {
    * the same Google account wins the create. The retry replays the lookup
    * branch and returns the now-existing row.
    */
-  async signInOrSignUp(idToken: string): Promise<User> {
+  async signInOrSignUp(idToken: string, timezone?: string): Promise<User> {
     const payload = await this.verifyIdToken(idToken);
     // Google always lowercases the email in the ID token, but normalise
     // anyway so a future provider quirk can't slip past the User.email lookup.
@@ -114,7 +115,7 @@ export class GoogleAuthService {
     }
 
     try {
-      return await this.resolveSignIn(payload, email);
+      return await this.resolveSignIn(payload, email, timezone);
     } catch (err) {
       if (
         err instanceof Prisma.PrismaClientKnownRequestError &&
@@ -126,15 +127,21 @@ export class GoogleAuthService {
         this.logger.log(
           'Google sign-in lost concurrent insert race — retrying',
         );
-        return await this.resolveSignIn(payload, email);
+        return await this.resolveSignIn(payload, email, timezone);
       }
       throw err;
     }
   }
 
+  /**
+   * `timezone` (browser tz captured at sign-up) is applied ONLY on the
+   * new-account branch (step 4); returning users / auto-links never have their
+   * stored journal tz overwritten (ADR-31).
+   */
   private async resolveSignIn(
     payload: TokenPayload,
     email: string,
+    timezone?: string,
   ): Promise<User> {
     const providerUserId = payload.sub;
     const emailVerified = payload.email_verified === true;
@@ -214,6 +221,11 @@ export class GoogleAuthService {
       );
     }
 
+    // Seed the journal tz from the browser tz captured at sign-up (only on
+    // create — never overwrite a returning user). Invalid/absent → null → the
+    // schema's UTC default.
+    const normalizedTimezone = normalizeIanaTimezone(timezone);
+
     const created = await this.prisma.$transaction(async (tx) => {
       const user = await tx.user.create({
         data: {
@@ -227,6 +239,7 @@ export class GoogleAuthService {
         data: {
           userId: user.id,
           includeFXInPerformance: true,
+          ...(normalizedTimezone ? { timezone: normalizedTimezone } : {}),
         },
       });
 

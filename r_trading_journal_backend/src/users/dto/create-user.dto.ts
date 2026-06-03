@@ -1,4 +1,10 @@
-import { IsEmail, IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import {
+  IsEmail,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  MaxLength,
+} from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 import {
   ALLOWED_SPECIAL_CHARS,
@@ -50,4 +56,16 @@ export class CreateUserDto {
   @IsString()
   @IsNotEmpty()
   name?: string;
+
+  @ApiProperty({
+    description:
+      'IANA timezone to seed UserSettings.timezone with (browser tz captured ' +
+      'at sign-up). Canonicalised in the service; null/invalid → UTC default.',
+    example: 'Asia/Hong_Kong',
+    required: false,
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  timezone?: string;
 }

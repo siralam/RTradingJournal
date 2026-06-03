@@ -216,6 +216,78 @@ describe('GoogleAuthService', () => {
       expect(calls[0][0].data).not.toHaveProperty('preferredLanguage');
     });
 
+    // ── browser-tz-at-signup (the one sanctioned browser-tz use) ──
+    type TxClient = {
+      user: { create: jest.Mock };
+      userSettings: { create: jest.Mock };
+      portfolio: { create: jest.Mock };
+      userIdentity: { create: jest.Mock };
+    };
+    const seedCreateTx = (): jest.Mock => {
+      const userSettingsCreate = jest.fn().mockResolvedValueOnce({});
+      const tx: TxClient = {
+        user: {
+          create: jest
+            .fn()
+            .mockResolvedValueOnce({ id: 'u-new', email: 'new@b.c' }),
+        },
+        userSettings: { create: userSettingsCreate },
+        portfolio: { create: jest.fn().mockResolvedValueOnce({}) },
+        userIdentity: { create: jest.fn().mockResolvedValueOnce({}) },
+      };
+      prisma.$transaction.mockImplementationOnce(
+        (fn: (t: TxClient) => Promise<unknown>) => fn(tx),
+      );
+      return userSettingsCreate;
+    };
+    const settingsData = (m: jest.Mock): Record<string, unknown> =>
+      (m.mock.calls[0] as [{ data: Record<string, unknown> }])[0].data;
+
+    it('seeds (canonicalised) UserSettings.timezone from the browser tz on new-account create', async () => {
+      mockVerifyIdToken.mockResolvedValueOnce(
+        mockTicket({ sub: 'g-tz', email: 'new@b.c', email_verified: true }),
+      );
+      prisma.userIdentity.findUnique.mockResolvedValueOnce(null);
+      prisma.user.findUnique.mockResolvedValueOnce(null);
+      const userSettingsCreate = seedCreateTx();
+
+      await service.signInOrSignUp('tok', 'US/Eastern');
+
+      // US/Eastern canonicalises to America/New_York.
+      expect(settingsData(userSettingsCreate).timezone).toBe(
+        'America/New_York',
+      );
+    });
+
+    it('omits timezone (→ UTC default) when the supplied browser tz is invalid', async () => {
+      mockVerifyIdToken.mockResolvedValueOnce(
+        mockTicket({ sub: 'g-bad', email: 'new@b.c', email_verified: true }),
+      );
+      prisma.userIdentity.findUnique.mockResolvedValueOnce(null);
+      prisma.user.findUnique.mockResolvedValueOnce(null);
+      const userSettingsCreate = seedCreateTx();
+
+      await service.signInOrSignUp('tok', 'Not/AZone');
+
+      expect(settingsData(userSettingsCreate)).not.toHaveProperty('timezone');
+    });
+
+    it('never overwrites the journal tz of a returning (already-linked) user', async () => {
+      mockVerifyIdToken.mockResolvedValueOnce(
+        mockTicket({ sub: 'g-ex', email: 'ex@b.c', email_verified: true }),
+      );
+      prisma.userIdentity.findUnique.mockResolvedValueOnce({
+        userId: 'u-ex',
+        user: { id: 'u-ex', email: 'ex@b.c' },
+      });
+
+      const user = await service.signInOrSignUp('tok', 'Asia/Hong_Kong');
+
+      expect(user.id).toBe('u-ex');
+      // Existing-identity path returns before opening the create transaction.
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
     it('throws 503 when GOOGLE_CLIENT_ID is unset', async () => {
       const module = await Test.createTestingModule({
         providers: [

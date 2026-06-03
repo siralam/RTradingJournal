@@ -811,6 +811,9 @@ export class AuthService {
     email: string;
     password: string;
     signupToken: string;
+    /** Browser tz captured at sign-up; seeds UserSettings.timezone (canonicalised
+     * in UsersService.create, UTC fallback). */
+    timezone?: string;
     userAgent?: string | null;
   }): Promise<{
     auth: AuthResponseDto;
@@ -866,6 +869,7 @@ export class AuthService {
     const user = await this.usersService.create({
       email: emailLowercase,
       password: input.password,
+      timezone: input.timezone,
     });
 
     // 4. Mint the trusted-device cookie + session JWT. Both are

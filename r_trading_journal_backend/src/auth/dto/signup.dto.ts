@@ -1,4 +1,10 @@
-import { IsEmail, IsNotEmpty, IsString, MaxLength } from 'class-validator';
+import {
+  IsEmail,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  MaxLength,
+} from 'class-validator';
 import { Transform } from 'class-transformer';
 import { ApiProperty } from '@nestjs/swagger';
 import {
@@ -54,4 +60,18 @@ export class SignupDto {
   @IsString()
   @IsNotEmpty()
   signupToken: string;
+
+  @ApiProperty({
+    description:
+      'IANA timezone captured from the browser at sign-up — the new account ' +
+      'UserSettings.timezone is seeded from it (the ONE sanctioned browser-tz ' +
+      'use; everywhere else uses the stored journal tz). Canonicalised ' +
+      'server-side; invalid/absent falls back to UTC.',
+    example: 'Asia/Hong_Kong',
+    required: false,
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  timezone?: string;
 }

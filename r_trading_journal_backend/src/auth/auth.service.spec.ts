@@ -1346,6 +1346,30 @@ describe('AuthService.signup', () => {
     expect(result.trustedDeviceCookie).toBe('device-1.rawtoken');
   });
 
+  it('threads the browser timezone captured at sign-up to UsersService.create', async () => {
+    mockJwt.verify.mockReturnValue({ email: 'tz@example.com' });
+    mockUsers.create.mockResolvedValue(
+      makeUser({ id: 'u-tz', email: 'tz@example.com', password: 'hash' }),
+    );
+    mockTrustedDevices.mint.mockResolvedValue('device-2.rawtoken');
+    mockJwt.sign.mockReturnValue('session.jwt.token');
+
+    await service.signup({
+      email: 'tz@example.com',
+      password: 'Passw0rd!',
+      signupToken: 'signup.jwt.token',
+      timezone: 'Asia/Hong_Kong',
+    });
+
+    // The raw tz is passed through; canonicalisation + UTC fallback happen
+    // inside UsersService.create (covered by users.service.spec).
+    expect(mockUsers.create).toHaveBeenCalledWith({
+      email: 'tz@example.com',
+      password: 'Passw0rd!',
+      timezone: 'Asia/Hong_Kong',
+    });
+  });
+
   it('throws INVALID_SIGNUP_TOKEN when verify throws (bad signature / expired / wrong audience)', async () => {
     mockJwt.verify.mockImplementation(() => {
       throw new Error('jwt expired');

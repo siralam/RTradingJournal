@@ -7,6 +7,7 @@ import * as bcrypt from 'bcrypt';
 import type { User } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateUserDto } from './dto/create-user.dto';
+import { normalizeIanaTimezone } from '../common/utils/timezone';
 import {
   DEFAULT_PORTFOLIO_CURRENCY,
   DEFAULT_PORTFOLIO_NAME,
@@ -52,6 +53,11 @@ export class UsersService {
       createUserDto.name ??
       createUserDto.email.slice(0, createUserDto.email.indexOf('@'));
 
+    // Seed the journal timezone from the browser tz captured at sign-up (the
+    // one sanctioned browser-tz use; ADR-31). Invalid / absent → null → the
+    // schema's UTC default. Never fabricate a tz.
+    const timezone = normalizeIanaTimezone(createUserDto.timezone);
+
     // Create user, default UserSettings, default Portfolio, and zero Balance
     // rows per supported currency atomically.
     return this.prisma.$transaction(async (tx) => {
@@ -67,6 +73,7 @@ export class UsersService {
         data: {
           userId: created.id,
           includeFXInPerformance: true,
+          ...(timezone ? { timezone } : {}),
         },
       });
 
