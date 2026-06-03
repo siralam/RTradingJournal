@@ -10,6 +10,7 @@ import {
 import { Decimal } from '../../utils/decimal';
 import {
   useBulkDeletePositions,
+  useDeletePosition,
   useOpenPositions,
   useClosedPositions,
   useTags,
@@ -23,7 +24,7 @@ import { Input } from '../ds-primitives/input';
 import { Card, Segmented, DateRangeFilter, type DateRangeValue } from '../ds';
 import { Search, X, Clock, Inbox, Briefcase, Plus, Upload } from 'lucide-react';
 import { Badge } from '../ds-primitives/badge';
-import { PositionCard } from '../PositionCard';
+import { OpenPositionCard } from './OpenPositionCard';
 import { PositionListShimmer } from '../LoadingShimmers';
 import { ErrorState } from '../ErrorState';
 import { DataPagination } from '../DataPagination';
@@ -47,8 +48,7 @@ import {
   type ClosedPositionSortDir,
 } from './ClosedPositionTable';
 import { ClosedPositionCard } from './ClosedPositionCard';
-import { ClosedPositionSortControl } from './ClosedPositionSortControl';
-import { OpenPositionSortControl } from './OpenPositionSortControl';
+import { MobileSortControl, type MobileSortOption } from './MobileSortControl';
 import { PositionDetailDialog } from './PositionDetailDialog';
 import { AddPositionDialog } from './AddPositionDialog';
 import { PositionBulkActions } from './PositionBulkActions';
@@ -80,6 +80,7 @@ export function PositionList({
   const navigate = useNavigate();
   const dialog = useDialog();
   const bulkDeletePositionsMutation = useBulkDeletePositions();
+  const deletePositionMutation = useDeletePosition();
 
   // The import dialog is owned by the authenticated layout; open it via the
   // shared `?action=import` URL trigger (same convention as `?action=add`).
@@ -562,17 +563,6 @@ export function PositionList({
     resetClosedToFirstPage();
   };
 
-  // Mobile sort popover sets key / direction directly.
-  const handleClosedSortByChange = (next: ClosedPositionSortBy) => {
-    setClosedSortBy(next);
-    resetClosedToFirstPage();
-  };
-
-  const handleClosedSortDirChange = (next: ClosedPositionSortDir) => {
-    setClosedSortDir(next);
-    resetClosedToFirstPage();
-  };
-
   const handleBulkDelete = async () => {
     const positionIds = Array.from(selectedIds);
 
@@ -602,6 +592,42 @@ export function PositionList({
     }
   };
 
+  // Per-card delete (mobile has no bulk-select). Confirms, soft-deletes the one
+  // position, then drops it from any lingering selection.
+  const handleDeletePosition = async (id: string) => {
+    const record = getPositionRecordById(id);
+    const confirmed = await dialog.showDialog({
+      title: t('positions.deleteTitle'),
+      message: t('positions.deleteMessage', { ticker: record?.ticker ?? '' }),
+      icon: 'delete',
+      primaryButton: { label: t('common.delete'), variant: 'destructive' },
+      showCancel: true,
+    });
+
+    if (!confirmed) return;
+
+    // The closed list is server-paginated. If this is the only row left on the
+    // current closed page (page > 1), deleting it would leave the user stranded
+    // on an out-of-range, empty page after the refetch — so step back one page.
+    const wasLastClosedRowOnPage =
+      closedPage > 1 &&
+      closedPositions.length === 1 &&
+      closedPositions[0]?.id === id;
+
+    try {
+      await deletePositionMutation.mutateAsync(id);
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+      if (wasLastClosedRowOnPage) setClosedPage((p) => Math.max(1, p - 1));
+    } catch (error) {
+      console.error('Error deleting position:', error);
+      dialog.error(t('positions.deleteFailed'));
+    }
+  };
+
   const viewMetadata: PositionMetadata = viewingPosition
     ? (positionMetadataByTicker[viewingPosition.ticker] ?? {})
     : {};
@@ -610,37 +636,79 @@ export function PositionList({
     : null;
   const viewEntryDateTime = viewRecord ? new Date(viewRecord.entryDate) : null;
 
+  // Mobile sort menus — the card lists have no column headers. Order mirrors
+  // the desktop columns; selecting reuses the same toggle handlers the headers
+  // use (new key → desc, active key → flip).
+  const openSortOptions: MobileSortOption<OpenPositionSortBy>[] = [
+    { value: 'lastTransactionDate', label: t('positions.sortLastTransaction') },
+    { value: 'entryDate', label: t('positions.sortEntryDate') },
+    { value: 'totalPnl', label: t('positions.totalPnl') },
+    { value: 'positionReturn', label: t('positions.vsBenchmark') },
+    { value: 'percentOfNav', label: t('positions.percentNAV') },
+    { value: 'positionSizeInR', label: t('positions.sizeR') },
+  ];
+  const closedSortOptions: MobileSortOption<ClosedPositionSortBy>[] = [
+    { value: 'lastTransactionDate', label: t('positions.sortLastTransaction') },
+    { value: 'entryDate', label: t('positions.sortEntryDate') },
+    { value: 'realisedPnl', label: t('positions.sortRealisedPnl') },
+  ];
+
   return (
     <div className="space-y-5">
       {/* Open / Closed segmented sub-tabs. No page title (the active nav tab
           already names the page) and no Add button (the header's "+ New"
-          already covers it). */}
-      <Segmented
-        aria-label={t('nav.positions')}
-        value={subtab}
-        onChange={handleSubtabChange}
-        options={[
-          {
-            value: 'open',
-            label: t('positions.openLabel'),
-            count: openQuery.isSuccess ? openPositionsRaw.length : undefined,
-          },
-          { value: 'closed', label: t('positions.closedLabel') },
-        ]}
-      />
+          already covers it). On mobile the card lists have no column headers,
+          so the Sort control rides at the right end of this row (desktop sorts
+          via the table headers instead). */}
+      <div className="flex items-center gap-3">
+        <Segmented
+          aria-label={t('nav.positions')}
+          value={subtab}
+          onChange={handleSubtabChange}
+          options={[
+            {
+              value: 'open',
+              label: t('positions.openLabel'),
+              count: openQuery.isSuccess ? openPositionsRaw.length : undefined,
+            },
+            { value: 'closed', label: t('positions.closedLabel') },
+          ]}
+        />
+        <div className="ml-auto md:hidden">
+          {subtab === 'open' ? (
+            <MobileSortControl
+              options={openSortOptions}
+              value={openSortBy ?? 'lastTransactionDate'}
+              dir={openSortDir}
+              onSelect={handleOpenSortByChange}
+            />
+          ) : (
+            <MobileSortControl
+              options={closedSortOptions}
+              value={closedSortBy}
+              dir={closedSortDir}
+              onSelect={handleClosedSortToggle}
+            />
+          )}
+        </div>
+      </div>
 
       {subtab === 'open' && (
-        <div className="space-y-4">
+        <div className="flex flex-col gap-4">
+          {/* Snapshot is desktop-only — mobile goes straight to search + cards.
+              `flex` (not space-y) means the hidden snapshot reserves no gap. */}
           {!isOpenLoading && openPositionsRaw.length > 0 && (
-            <OpenPositionsSnapshot
-              marketExposure={metricsQuery.data?.marketExposure ?? null}
-              totalPnl={openSnapshot.totalPnl}
-              unrealisedPnl={openSnapshot.unrealisedPnl}
-              openCount={openSnapshot.openCount}
-              winners={openSnapshot.winners}
-              losers={openSnapshot.losers}
-              baseCurrency={settings.currency}
-            />
+            <div className="hidden md:block">
+              <OpenPositionsSnapshot
+                marketExposure={metricsQuery.data?.marketExposure ?? null}
+                totalPnl={openSnapshot.totalPnl}
+                unrealisedPnl={openSnapshot.unrealisedPnl}
+                openCount={openSnapshot.openCount}
+                winners={openSnapshot.winners}
+                losers={openSnapshot.losers}
+                baseCurrency={settings.currency}
+              />
+            </div>
           )}
 
           <div className="flex items-center gap-3">
@@ -648,9 +716,16 @@ export function PositionList({
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-fg-muted" />
               <Input
                 type="text"
+                inputMode="search"
+                enterKeyHint="search"
                 placeholder={t('positions.searchPlaceholder')}
                 value={openSearchInput}
                 onChange={(e) => handleOpenSearchChange(e.target.value)}
+                onKeyDown={(e) => {
+                  // Mobile: the keyboard's "Search" key dismisses the keyboard.
+                  // Open search filters live, so there is nothing else to do.
+                  if (e.key === 'Enter') e.currentTarget.blur();
+                }}
                 className="pl-10 pr-10"
               />
               {openSearchInput && (
@@ -662,12 +737,6 @@ export function PositionList({
                 </button>
               )}
             </div>
-            <OpenPositionSortControl
-              sortBy={openSortBy}
-              sortDir={openSortDir}
-              onSortByChange={setOpenSortBy}
-              onSortDirChange={setOpenSortDir}
-            />
             {!isOpenLoading && openPositionsRaw.length > 0 && (
               <div className="hidden shrink-0 whitespace-nowrap text-xs text-fg-muted tabular-nums sm:block">
                 {t('positions.countMeta', {
@@ -744,19 +813,17 @@ export function PositionList({
 
               <div className="md:hidden space-y-3">
                 {openPositions.map((position) => (
-                  <PositionCard
+                  <OpenPositionCard
                     key={position.id}
                     position={position}
                     tags={tags}
-                    currency={settings.currency}
-                    positionCurrency={
-                      positionMetadataByTicker[position.ticker]?.currency
-                    }
                     baseCurrency={settings.currency}
                     fxRates={fxRates}
-                    entryDate={new Date(position.entryDate)}
+                    deltaMode={deltaMode}
+                    onToggleDeltaMode={toggleDeltaMode}
                     onView={() => handleViewOpen(position)}
                     onAddTransaction={() => handleAddTransaction(position.id)}
+                    onDelete={() => handleDeletePosition(position.id)}
                   />
                 ))}
               </div>
@@ -792,14 +859,29 @@ export function PositionList({
 
       {subtab === 'closed' && (
         <div className="space-y-4">
+          {/* Mobile stacks search (row 1) over the date filter (row 2, which
+              fills the width); desktop keeps them on one row with the
+              Wins/Losses segment between. */}
           <div className="flex flex-wrap items-center gap-3">
             <div className="relative min-w-[220px] flex-1">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-fg-muted" />
               <Input
                 type="text"
+                inputMode="search"
+                enterKeyHint="search"
                 placeholder={t('positions.searchClosedPlaceholder')}
                 value={closedSearchInput}
                 onChange={(e) => setClosedSearchInput(e.target.value)}
+                onKeyDown={(e) => {
+                  // Mobile: the keyboard's "Search" key dismisses the keyboard
+                  // and flushes the debounced server search immediately.
+                  if (e.key === 'Enter') {
+                    e.currentTarget.blur();
+                    setClosedSearchQuery(closedSearchInput.trim());
+                    setClosedPage(1);
+                    setSelectedIds(new Set());
+                  }
+                }}
                 className="pl-10 pr-10"
               />
               {closedSearchInput && (
@@ -823,15 +905,8 @@ export function PositionList({
               ]}
             />
 
-            <ClosedPositionSortControl
-              sortBy={closedSortBy}
-              sortDir={closedSortDir}
-              onSortByChange={handleClosedSortByChange}
-              onSortDirChange={handleClosedSortDirChange}
-            />
-
             <DateRangeFilter
-              className="md:ml-auto"
+              className="ds-daterange--fill md:ml-auto"
               value={closedRange}
               onChange={handleClosedRangeChange}
               presets={[
@@ -917,12 +992,10 @@ export function PositionList({
                     tags={tags}
                     baseCurrency={settings.currency}
                     fxRates={fxRates}
-                    isSelected={selectedIds.has(position.id)}
-                    onToggleSelect={(checked) =>
-                      handleToggleSelect(position.id, checked)
-                    }
+                    rValue={closedRValue}
                     onView={() => handleViewClosed(position)}
                     onAddTransaction={() => handleAddTransaction(position.id)}
+                    onDelete={() => handleDeletePosition(position.id)}
                   />
                 ))}
               </div>

@@ -1,0 +1,245 @@
+import { memo } from 'react';
+import { useTranslation } from 'react-i18next';
+import { OpenPosition, Tag } from '../../types';
+import { Card } from '../ds';
+import { cn } from '../ds-primitives/utils';
+import {
+  benchmarkReturnFraction,
+  formatCurrency,
+  formatNumberClean,
+  formatPercent,
+  formatPriceCompact,
+  positionReturnFraction,
+} from '../../utils/calculations';
+import { formatDecimal } from '../../utils/decimal';
+import { formatDate } from '../../utils/datetime';
+import { useUserTimezone } from '../../hooks';
+import type { DeltaMode } from './PositionTable';
+import {
+  CardActions,
+  CardIdentity,
+  CardPnl,
+  CardStat,
+  StatSub,
+  StatValue,
+} from './PositionCardParts';
+
+interface OpenPositionCardProps {
+  position: OpenPosition;
+  tags: Tag[];
+  baseCurrency: string;
+  fxRates: Record<string, number> | null;
+  /** Global %/amount toggle for the "Last" delta (shared across the list). */
+  deltaMode: DeltaMode;
+  onToggleDeltaMode: () => void;
+  onView: () => void;
+  onAddTransaction: () => void;
+  onDelete: () => void;
+}
+
+/**
+ * Mobile card for an open position — the stacked equivalent of one
+ * `PositionTable` row. Identity + total P&L lead; a 3-up stat grid reflows the
+ * Last / vs-Benchmark / %NAV columns; Qty·Cost·Stop and both dates anchor the
+ * bottom. Numbers reuse the exact desktop helpers so the two views never drift.
+ */
+export const OpenPositionCard = memo(function OpenPositionCard({
+  position,
+  tags,
+  baseCurrency,
+  fxRates,
+  deltaMode,
+  onToggleDeltaMode,
+  onView,
+  onAddTransaction,
+  onDelete,
+}: OpenPositionCardProps) {
+  const { t } = useTranslation();
+  const tz = useUserTimezone() ?? 'UTC';
+
+  const currency = position.currency;
+  const currentStop = position.currentStopLoss ?? position.initialStopLoss;
+  const lastTxn = position.lastTransactionDate;
+
+  return (
+    <Card
+      flush
+      className="flex cursor-pointer flex-col gap-3 px-[15px] py-3.5 transition-transform active:scale-[0.99]"
+      onClick={onView}
+    >
+      {/* Identity + lead P&L */}
+      <div className="flex items-start justify-between gap-3">
+        <CardIdentity
+          ticker={position.ticker}
+          assetType={position.assetType}
+          currency={currency}
+          assetName={position.assetName}
+          tagIds={position.tags}
+          tags={tags}
+        />
+        <CardPnl
+          value={position.totalPnl}
+          currency={currency}
+          baseCurrency={baseCurrency}
+          fxRates={fxRates}
+        />
+      </div>
+
+      {/* Stat grid — Last · vs Benchmark · % NAV (desktop columns, reflowed) */}
+      <div className="grid grid-cols-3 gap-2.5 border-t border-border pt-[11px]">
+        <CardStat label={t('positions.last')}>
+          <StatValue>{formatPriceCompact(position.currentPrice)}</StatValue>
+          {renderDelta()}
+        </CardStat>
+
+        <CardStat label={t('positions.vsBenchmark')} align="center">
+          {renderBenchmark()}
+        </CardStat>
+
+        <CardStat label={t('positions.percentNAV')} align="right">
+          <StatValue>
+            {formatDecimal(position.percentOfNav, {
+              minDp: 2,
+              maxDp: 2,
+              grouping: false,
+            })}
+            %
+          </StatValue>
+          <StatSub>
+            {position.positionSizeInR !== null
+              ? t('positions.sizeRShort', {
+                  value: formatNumberClean(position.positionSizeInR, 2),
+                })
+              : '--'}
+          </StatSub>
+        </CardStat>
+      </div>
+
+      {/* Qty · Cost · Stop */}
+      <div className="flex flex-wrap gap-x-3.5 gap-y-1 text-xs">
+        <MetaItem label={t('positions.qty')}>
+          {formatNumberClean(position.quantity)}
+        </MetaItem>
+        <MetaItem label={t('positions.cost')}>
+          {formatPriceCompact(position.avgEntry)}
+        </MetaItem>
+        <MetaItem label={t('positions.currStop')}>
+          {currentStop ? formatPriceCompact(currentStop) : '--'}
+        </MetaItem>
+      </div>
+
+      {/* Entry · Last txn dates + per-card actions */}
+      <div className="flex items-center justify-between gap-2 border-t border-border pt-2.5">
+        <div className="flex min-w-0 items-center gap-2 text-[11.5px] tabular-nums">
+          <span className="truncate">
+            <span className="text-fg-muted">{t('positions.entry')}</span>{' '}
+            {formatDate(new Date(position.entryDate), tz)}
+          </span>
+          <span className="text-border-stronger">·</span>
+          <span className="truncate">
+            <span className="text-fg-muted">{t('positions.lastTxn')}</span>{' '}
+            {lastTxn ? formatDate(new Date(lastTxn), tz) : '--'}
+          </span>
+        </div>
+        <CardActions onAddTransaction={onAddTransaction} onDelete={onDelete} />
+      </div>
+    </Card>
+  );
+
+  // ── Cell renderers ─────────────────────────────────────────────────────────
+
+  // "Last" price delta: % mode → changePercent (a fraction); amount mode →
+  // change (absolute, position currency; null for CRYPTO). Null change renders
+  // a muted gap, never a fabricated 0. Tap flips the mode for the whole list.
+  function renderDelta() {
+    const cp = position.changePercent;
+    if (cp === null) {
+      return (
+        <span className="text-[11.5px] tabular-nums text-fg-muted">--</span>
+      );
+    }
+    let text: string;
+    let hasValue: boolean;
+    if (deltaMode === 'pct') {
+      text = formatPercent(cp.times(100), { showPositiveSign: true });
+      hasValue = true;
+    } else if (position.change !== null) {
+      text = formatCurrency(position.change, currency, {
+        showPositiveSign: true,
+      });
+      hasValue = true;
+    } else {
+      text = '--';
+      hasValue = false;
+    }
+    const tone = !hasValue
+      ? 'text-fg-muted'
+      : cp.gt(0)
+        ? 'fg-price-up'
+        : cp.lt(0)
+          ? 'fg-price-down'
+          : 'text-fg-muted';
+    return (
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onToggleDeltaMode();
+        }}
+        title={t('positions.toggleDelta')}
+        className={cn(
+          'self-start text-[11.5px] font-semibold tabular-nums',
+          tone,
+        )}
+      >
+        {text}
+      </button>
+    );
+  }
+
+  // "vs Benchmark": the position's OWN return % on top, with the benchmark
+  // ticker + its window return beneath — mirrors the desktop column (no alpha
+  // diff). Muted gap when the live price (hence position return) is missing.
+  function renderBenchmark() {
+    const posRet = positionReturnFraction(position);
+    if (posRet === null) {
+      return (
+        <span className="text-[14px] font-semibold tabular-nums text-fg-muted">
+          --
+        </span>
+      );
+    }
+    const benchRet = benchmarkReturnFraction(position);
+    const tone = posRet.gte(0) ? 'up' : 'down';
+    return (
+      <>
+        <StatValue tone={tone}>
+          {formatPercent(posRet.times(100), { showPositiveSign: true })}
+        </StatValue>
+        {position.benchmark ? (
+          <StatSub>
+            <span className="font-semibold">{position.benchmark}</span>{' '}
+            {benchRet !== null
+              ? formatPercent(benchRet.times(100), { showPositiveSign: true })
+              : '--'}
+          </StatSub>
+        ) : null}
+      </>
+    );
+  }
+});
+
+function MetaItem({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <span>
+      <span className="text-fg-muted">{label}</span>{' '}
+      <span className="tabular-nums">{children}</span>
+    </span>
+  );
+}

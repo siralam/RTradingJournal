@@ -1,157 +1,173 @@
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowLeftRight, TrendingDown, TrendingUp } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import { ClosedPosition, Tag } from '../../types';
-import { Card, CardContent } from '../ds-primitives/card';
-import { Badge } from '../ds-primitives/badge';
-import { Button } from '../ds-primitives/button';
-import { Checkbox } from '../ds-primitives/checkbox';
-import { formatCurrency, toBaseCurrency } from '../../utils/calculations';
+import { Decimal } from '../../utils/decimal';
+import { Card } from '../ds';
+import { cn } from '../ds-primitives/utils';
+import {
+  closedReturnPercentFraction,
+  closedReturnR,
+  formatPercent,
+  formatPriceCompact,
+  formatReturnR,
+  holdingDays,
+} from '../../utils/calculations';
 import { formatDate } from '../../utils/datetime';
 import { useUserTimezone } from '../../hooks';
-import { TagDisplay } from '../TagDisplay';
+import {
+  CardActions,
+  CardIdentity,
+  CardPnl,
+  CardStat,
+  DaysPill,
+  StatSub,
+  StatValue,
+} from './PositionCardParts';
 
 interface ClosedPositionCardProps {
   position: ClosedPosition;
   tags: Tag[];
   baseCurrency: string;
   fxRates: Record<string, number> | null;
-  isSelected: boolean;
-  onToggleSelect: (checked: boolean) => void;
+  /** Portfolio 1R size (base currency) for Return (R). Null → Return (R) "--". */
+  rValue: Decimal | null;
   onView: () => void;
   onAddTransaction: () => void;
+  onDelete: () => void;
 }
 
+/**
+ * Mobile card for a closed position — the stacked equivalent of one
+ * `ClosedPositionTable` row. Realised P&L leads; Entry → Exit reads as a
+ * left-to-right flow with the holding period in the middle; the two return
+ * measures anchor the bottom beside the per-card actions.
+ */
 export const ClosedPositionCard = memo(function ClosedPositionCard({
   position,
   tags,
   baseCurrency,
   fxRates,
-  isSelected,
-  onToggleSelect,
+  rValue,
   onView,
   onAddTransaction,
+  onDelete,
 }: ClosedPositionCardProps) {
   const { t } = useTranslation();
   const tz = useUserTimezone() ?? 'UTC';
 
-  const entryDate = new Date(position.entryDate);
-  const lastTxn = position.lastTransactionDate
-    ? new Date(position.lastTransactionDate)
-    : null;
-  const isPositive = position.realisedPnl.gte(0);
-  const pnlInBase = toBaseCurrency(
-    position.realisedPnl,
-    position.currency,
-    baseCurrency,
-    fxRates,
-  );
-  const showSecondary = position.currency !== baseCurrency;
-  const displayPnl = pnlInBase ?? position.realisedPnl;
-  const displayCurrency = pnlInBase !== null ? baseCurrency : position.currency;
+  const days = holdingDays(position);
 
   return (
     <Card
-      className={`hover:shadow-md transition-shadow cursor-pointer active:scale-[0.99] ${
-        isSelected ? 'ring-2 ring-primary' : ''
-      }`}
+      flush
+      className="flex cursor-pointer flex-col gap-3 px-[15px] py-3.5 transition-transform active:scale-[0.99]"
       onClick={onView}
     >
-      <CardContent className="p-4">
-        <div className="flex justify-between items-start mb-3 gap-2">
-          <div className="pt-0.5" onClick={(e) => e.stopPropagation()}>
-            <Checkbox
-              checked={isSelected}
-              onCheckedChange={(checked) => onToggleSelect(!!checked)}
-              aria-label={position.ticker}
-            />
-          </div>
-          <div className="flex-1 min-w-0 pr-2">
-            <div className="flex items-center gap-2">
-              <span className="font-semibold text-lg">{position.ticker}</span>
-              <Badge variant="outline" className="text-xs">
-                {position.assetType}
-              </Badge>
-            </div>
-            {position.assetName && (
-              <div
-                className="truncate text-xs text-fg-muted mt-0.5"
-                title={position.assetName}
-              >
-                {position.assetName}
-              </div>
-            )}
-            <div className="text-xs text-fg-muted mt-0.5">
-              {position.currency && <>{position.currency} &middot; </>}
-              {formatDate(entryDate, tz)}
-            </div>
-          </div>
-          <div className="flex items-center gap-1">
-            <div className="text-right">
-              <div
-                className={`font-semibold flex items-center gap-1 justify-end ${
-                  isPositive ? 'text-green-600' : 'text-red-600'
-                }`}
-              >
-                {isPositive ? (
-                  <TrendingUp className="w-3 h-3" />
-                ) : (
-                  <TrendingDown className="w-3 h-3" />
-                )}
-                {formatCurrency(displayPnl, displayCurrency)}
-              </div>
-              {showSecondary && pnlInBase !== null && (
-                <div className="text-xs text-fg-muted text-right">
-                  {formatCurrency(position.realisedPnl, position.currency)}
-                </div>
-              )}
-              <div className="text-xs text-fg-muted">
-                {t('positions.realisedPnl')}
-              </div>
-            </div>
-            <Button
-              variant="quiet"
-              size="icon"
-              className="h-8 w-8 -mr-1 text-fg-muted hover:text-fg"
-              onClick={(e) => {
-                e.stopPropagation();
-                onAddTransaction();
-              }}
-              title={t('actions.addTransaction')}
-              aria-label={t('actions.addTransaction')}
-            >
-              <ArrowLeftRight className="h-4 w-4" />
-            </Button>
-          </div>
+      {/* Identity + lead realised P&L */}
+      <div className="flex items-start justify-between gap-3">
+        <CardIdentity
+          ticker={position.ticker}
+          assetType={position.assetType}
+          currency={position.currency}
+          assetName={position.assetName}
+          tagIds={position.tags}
+          tags={tags}
+        />
+        <CardPnl
+          value={position.realisedPnl}
+          currency={position.currency}
+          baseCurrency={baseCurrency}
+          fxRates={fxRates}
+        />
+      </div>
+
+      {/* Entry → Exit flow */}
+      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2.5 border-t border-border pt-[11px]">
+        <CardStat label={t('positions.entry')}>
+          <StatValue>{formatPriceCompact(position.avgEntryPrice)}</StatValue>
+          <StatSub>{formatDate(new Date(position.entryDate), tz)}</StatSub>
+        </CardStat>
+
+        <div className="flex flex-col items-center gap-1 text-fg-muted">
+          {days !== null ? (
+            <DaysPill>{t('positions.daysShort', { days })}</DaysPill>
+          ) : (
+            <span className="text-[11px] tabular-nums text-fg-muted">--</span>
+          )}
+          <ArrowRight className="h-[15px] w-[15px]" />
         </div>
 
-        <div className="grid grid-cols-2 gap-3 text-sm">
-          <div>
-            <div className="text-fg-muted text-xs">
-              {t('positions.entryDate')}
-            </div>
-            <div className="font-medium">{formatDate(entryDate, tz)}</div>
-          </div>
-          <div>
-            <div className="text-fg-muted text-xs">
-              {t('positions.lastTransactionDate')}
-            </div>
-            <div className="font-medium">
-              {lastTxn ? formatDate(lastTxn, tz) : '-'}
-            </div>
-          </div>
-        </div>
+        <CardStat label={t('positions.exit')} align="right">
+          <StatValue>{formatPriceCompact(position.avgExitPrice)}</StatValue>
+          <StatSub>
+            {position.lastTransactionDate
+              ? formatDate(new Date(position.lastTransactionDate), tz)
+              : '--'}
+          </StatSub>
+        </CardStat>
+      </div>
 
-        {position.tags.length > 0 && (
-          <div className="mt-3 pt-2 border-t">
-            <TagDisplay
-              tags={tags}
-              selectedTagIds={position.tags}
-              maxVisible={4}
-            />
-          </div>
-        )}
-      </CardContent>
+      {/* Two returns + per-card actions */}
+      <div className="flex items-center justify-between gap-3 border-t border-border pt-[11px]">
+        <div className="flex items-center gap-6">
+          <CardStat label={t('positions.return')}>{renderReturnPct()}</CardStat>
+          <CardStat label={t('positions.returnR')}>{renderReturnR()}</CardStat>
+        </div>
+        <CardActions onAddTransaction={onAddTransaction} onDelete={onDelete} />
+      </div>
     </Card>
   );
+
+  // ── Cell renderers ─────────────────────────────────────────────────────────
+
+  // Return %: realisedPnl ÷ cost basis. Muted "--" when the lifetime aggregates
+  // are missing (never a fabricated 0).
+  function renderReturnPct() {
+    const frac = closedReturnPercentFraction(position);
+    if (frac === null) {
+      return <ReturnValue muted>--</ReturnValue>;
+    }
+    return (
+      <ReturnValue tone={frac.gte(0) ? 'up' : 'down'}>
+        {formatPercent(frac.times(100), { showPositiveSign: true })}
+      </ReturnValue>
+    );
+  }
+
+  // Return (R): realisedPnl(→base) ÷ 1R size. Muted "--" when FX or R missing.
+  function renderReturnR() {
+    const r = closedReturnR(position, baseCurrency, fxRates, rValue);
+    if (r === null) {
+      return <ReturnValue muted>--</ReturnValue>;
+    }
+    return (
+      <ReturnValue tone={r.gte(0) ? 'up' : 'down'}>
+        {formatReturnR(r)}
+      </ReturnValue>
+    );
+  }
 });
+
+function ReturnValue({
+  tone,
+  muted,
+  children,
+}: {
+  tone?: 'up' | 'down';
+  muted?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <span
+      className={cn(
+        'text-[13.5px] font-semibold leading-tight tabular-nums',
+        muted && 'text-fg-muted',
+        tone === 'up' && 'fg-price-up',
+        tone === 'down' && 'fg-price-down',
+      )}
+    >
+      {children}
+    </span>
+  );
+}
