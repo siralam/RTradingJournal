@@ -5,7 +5,12 @@ import { Decimal } from '../../utils/decimal';
 import {
   useAddRecurringCashflow,
   useUpdateRecurringCashflow,
+  useUserTimezone,
 } from '../../hooks';
+import {
+  combineLocalDateWithTime,
+  localDateForDisplay,
+} from '../../utils/datetime';
 import { useDialog } from '../DialogProvider';
 import { errorReferenceCode } from '../../utils/api';
 import { Button } from '../ds-primitives/button';
@@ -48,6 +53,7 @@ export function RecurringCashflowFormDialog({
   currency,
 }: RecurringCashflowFormDialogProps) {
   const { t } = useTranslation();
+  const tz = useUserTimezone() ?? 'UTC';
   const dialog = useDialog();
   const addMutation = useAddRecurringCashflow();
   const updateMutation = useUpdateRecurringCashflow();
@@ -86,11 +92,17 @@ export function RecurringCashflowFormDialog({
       setSelectedTags(editingRecurring.tags || []);
       setFrequency(editingRecurring.frequency);
       setInterval(editingRecurring.interval.toString());
-      setStartDate(new Date(editingRecurring.startDate));
+      // Render the stored instant as the journal-TZ calendar day so the picker
+      // shows (and round-trips) the right date regardless of the browser TZ.
+      setStartDate(
+        localDateForDisplay(new Date(editingRecurring.startDate), tz),
+      );
       setEndType(editingRecurring.endType);
       setEndCount(editingRecurring.endCount?.toString() || '12');
       setEndDate(
-        editingRecurring.endDate ? new Date(editingRecurring.endDate) : null,
+        editingRecurring.endDate
+          ? localDateForDisplay(new Date(editingRecurring.endDate), tz)
+          : null,
       );
     } else {
       setType('DEPOSIT');
@@ -100,13 +112,13 @@ export function RecurringCashflowFormDialog({
       setSelectedTags([]);
       setFrequency('MONTHLY');
       setInterval('1');
-      setStartDate(new Date());
+      setStartDate(localDateForDisplay(new Date(), tz));
       setEndType('NEVER');
       setEndCount('12');
       setEndDate(null);
       setBackfillFromStartDate(false);
     }
-  }, [isOpen, editingRecurring, currency]);
+  }, [isOpen, editingRecurring, currency, tz]);
 
   const isFormValid = () => {
     if (!type || !startDate || !amount || amount.lte(0) || !selectedCurrency)
@@ -136,11 +148,19 @@ export function RecurringCashflowFormDialog({
         tags: selectedTags,
         frequency,
         interval: parseInt(interval),
-        startDate: startDate.toISOString(),
+        // Anchor the picked calendar day at journal-TZ midnight so the stored
+        // instant lands on the correct UTC day even when browser TZ ≠ journal TZ.
+        startDate: combineLocalDateWithTime(
+          startDate,
+          '00:00',
+          tz,
+        ).toISOString(),
         endType,
         endCount: endType === 'AFTER_COUNT' ? parseInt(endCount) : undefined,
         endDate:
-          endType === 'ON_DATE' && endDate ? endDate.toISOString() : undefined,
+          endType === 'ON_DATE' && endDate
+            ? combineLocalDateWithTime(endDate, '00:00', tz).toISOString()
+            : undefined,
       };
 
       if (editingRecurring) {

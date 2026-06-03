@@ -31,7 +31,12 @@ import {
   useTransactionsByPosition,
   useUserTimezone,
 } from '../../hooks';
-import { formatDate } from '../../utils/datetime';
+import {
+  combineLocalDateWithTime,
+  formatDate,
+  formatTime,
+  localDateForDisplay,
+} from '../../utils/datetime';
 import { useDialog } from '../DialogProvider';
 import {
   TransactionFormDialog,
@@ -1169,9 +1174,27 @@ export function PositionDetailDialog({
                   {isDateEditing ? (
                     <div className="flex items-center gap-2">
                       <DateTimePicker
-                        value={editEntryDateTime}
+                        value={
+                          editEntryDateTime
+                            ? localDateForDisplay(editEntryDateTime, tz)
+                            : null
+                        }
                         onChange={(v) => {
-                          setEditEntryDateTime(v);
+                          if (v) {
+                            // Anchor the picked calendar day in the journal TZ,
+                            // preserving the original entry time-of-day, so the
+                            // stored instant doesn't drift when browser TZ ≠
+                            // journal TZ (entry date is date-only here).
+                            const time = formatTime(
+                              editEntryDateTime ?? entryDateTime ?? v,
+                              tz,
+                            );
+                            setEditEntryDateTime(
+                              combineLocalDateWithTime(v, time, tz),
+                            );
+                          } else {
+                            setEditEntryDateTime(null);
+                          }
                           setIsDateEditing(false);
                         }}
                         autoOpen
