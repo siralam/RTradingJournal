@@ -16,6 +16,7 @@ import {
   useUserSettings,
   useFxRates,
   usePortfolioMetrics,
+  useUserTimezone,
 } from '../../hooks';
 import { useDialog } from '../DialogProvider';
 import { Input } from '../ds-primitives/input';
@@ -91,6 +92,7 @@ export function PositionList({
     return code ? t('errors.referenceCode', { code }) : undefined;
   };
 
+  const tz = useUserTimezone() ?? 'UTC';
   const tagsQuery = useTags(true);
   const settingsQuery = useUserSettings(true);
   const openQuery = useOpenPositions(true);
@@ -166,8 +168,9 @@ export function PositionList({
     // `now` is captured per range selection (not per render) to keep the query
     // key stable; rolling windows therefore anchor to when the preset was
     // picked — fine for a historical list (the lower bound only loosens).
-    () => presetToDateRange(closedRange, new Date()),
-    [closedRange],
+    // Bounds are journal-tz instants (ADR-30), so re-resolve if the tz changes.
+    () => presetToDateRange(closedRange, new Date(), tz),
+    [closedRange, tz],
   );
   const closedHasFilters =
     closedSearchQuery !== '' ||
