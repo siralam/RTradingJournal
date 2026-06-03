@@ -1,5 +1,6 @@
 import type { AuthProfile } from '../../types';
 import { apiClient } from './client';
+import { getBrowserTimezone } from '../browserTimezone';
 
 export function getAuthProfile(): Promise<AuthProfile> {
   return apiClient<AuthProfile>('/auth/profile');
@@ -35,11 +36,15 @@ interface AuthResponse {
   user?: AuthUser;
 }
 
-/** Sign in / sign up with a Google ID token (POST /auth/google). */
+/**
+ * Sign in / sign up with a Google ID token (POST /auth/google). The browser
+ * timezone is sent so a NEW account created via Google is seeded with it; the
+ * backend ignores it for returning users (the sole sanctioned browser-tz use).
+ */
 export function googleSignIn(idToken: string): Promise<AuthResponse> {
   return apiClient<AuthResponse>('/auth/google', {
     method: 'POST',
-    body: { idToken },
+    body: { idToken, timezone: getBrowserTimezone() },
     auth: false,
   });
 }
@@ -174,7 +179,9 @@ export function signupWithToken(payload: {
 }): Promise<AuthResponse> {
   return apiClient<AuthResponse>('/auth/signup', {
     method: 'POST',
-    body: payload,
+    // Seed the new account's journal timezone from the browser tz (the one
+    // sanctioned browser-tz use; backend canonicalises + falls back to UTC).
+    body: { ...payload, timezone: getBrowserTimezone() },
     auth: false,
     credentials: 'include',
   });
