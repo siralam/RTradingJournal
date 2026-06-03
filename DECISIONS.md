@@ -998,3 +998,60 @@ delete the old entry — mark it `Superseded by ADR-N` and add the new ADR.
   `MAX_TEMPLATES_PER_PORTFOLIO` cap also **closes** the prior P3 TODO about the
   unbounded `shiftRecurringSchedulesForUser` fan-out — that loop is now bounded
   to ≤100 sequential updates per portfolio.
+
+---
+
+## ADR-29 — Backfill keys forward-fill daily; settled (DONE/EXHAUSTED) keys are re-claimed when their newest stored day falls behind
+
+- **Status:** Accepted (2026-06-03).
+- **Context:** the historical backfill worker (`BackfillService.processBatch`,
+  `HISTORICAL_DATA_DESIGN.md` §4) only ever claimed rows with status `PENDING`
+  or orphaned-`IN_PROGRESS`. But `StockBackfiller.backfillKey` (and the FX /
+  crypto equivalents) fetch `[latestFilled − RESUME_OVERLAP_DAYS … today]` on
+  every call and **immediately settle the key** to `DONE` / `EXHAUSTED` on its
+  first full backfill (a single Yahoo call returns the whole history *including
+  the most recent close*). A settled key was therefore **never re-processed** —
+  its `latestFilled` froze at the day of the first backfill. The cron header
+  claimed "00:02 lands yesterday's close", but no code path realised that for
+  already-settled keys. Symptom that surfaced it: a position entered today,
+  benchmarked against SPMO, showed **+8.92%** — because the open-position
+  benchmark `atEntry` resolves to the nearest-prior stored close (frozen ~2
+  weeks back) while `atWindowEnd` uses the **live** price (ADR-25); the % then
+  measured "freeze-day → now", not "entry-day → now". Affected **every**
+  benchmark and the equity curve's historical closes, not just SPMO.
+- **Decision:** add a third `OR` branch to the claim query — re-claim a settled
+  key (`status ∈ {DONE, EXHAUSTED}`) once its `latestFilled` is strictly older
+  than **yesterday** (UTC midnight), i.e. it is missing the most recent close,
+  **but at most once per UTC day** (`updatedAt < startOfTodayUtc`). No
+  backfiller change is needed — `backfillKey` already resumes from the watermark
+  and merges forward. The resume slice advances `latestFilled`; `earliestFilled`
+  never narrows (orchestrator `minDate`/`maxDate` merge).
+- **Why the two guards:**
+  - `latestFilled < yesterdayUtc` — a key that already holds yesterday's close
+    (the freshest *available* daily close, since today's lands after the US
+    session) is "current" and skipped.
+  - `updatedAt < startOfTodayUtc` (once-per-UTC-day) — a key with nothing new to
+    fetch (weekend / market holiday / delisted ticker, where the resume slice
+    returns zero bars and `latestFilled` does not advance) re-checks once a day
+    instead of on every tick. Worst case is one idempotent provider call per
+    such key per day, off-hours, bounded by `KEYS_PER_TICK`.
+- **Interaction with existing invariants:** the STOCK off-hours gate (ADR /
+  design §5) still applies — forward-fill of STOCK keys runs on the market-closed
+  ticks (00:02 / 06:02 / 12:02 UTC), which also satisfies the "00:02 lands
+  yesterday's close" intent. `EXHAUSTED` keeps meaning "reached the provider's
+  earliest history" (backward completeness); it no longer doubles as "never
+  touch again" (forward). A settled key with `latestFilled = null` (a symbol the
+  provider has no data for at all) is deliberately **not** re-claimed — it stays
+  dead rather than burning a daily provider call forever.
+- **Rejected:** a separate daily "mark-stale" cron that resets settled keys to
+  `PENDING` (a second write path + an extra cron to keep in sync — the claim-query
+  branch is one place and reuses the existing tick); a new `nextRefillAt` column
+  (migration + bookkeeping unnecessary when `latestFilled` + `updatedAt` already
+  encode it); widening the live price-refresh to also write `*_history` (couples
+  the Redis-only live path to the durable store and would write partial-day
+  closes — violates the daily-aligned-UTC-close contract, ADR-20).
+- **Scale note (convention 11):** at the ~100k-user / dozens-to-hundreds-of-
+  distinct-keys target, `KEYS_PER_TICK = 25` across the market-closed ticks
+  comfortably drains the daily forward-fill set. If the distinct-key count grows
+  past what the off-hours ticks can drain in a day, raise `KEYS_PER_TICK` or add
+  a dedicated forward-fill tick — deferred until the key count warrants it.

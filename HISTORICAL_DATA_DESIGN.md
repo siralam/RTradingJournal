@@ -193,6 +193,13 @@ Backfill worker properties:
 - **Per-key watermark** in `backfill_state` — resume from `earliestFilled`,
   fill backwards toward the horizon; mark `EXHAUSTED` when the provider has no
   earlier data.
+- **Forward daily-append** (`DECISIONS.md` ADR-29) — a key that has already
+  settled (`DONE` / `EXHAUSTED`) is re-claimed once its `latestFilled` falls
+  behind yesterday (UTC), at most once per UTC day, so the most-recent close
+  keeps landing instead of freezing at the first full backfill. `backfillKey`
+  already fetches `[latestFilled − overlap … today]`, so this is a claim-query
+  change only. (`EXHAUSTED` denotes backward completeness only — it no longer
+  means "never re-touch".)
 - **Dedupe by unique key across all users** (one ticker filled once, not once per
   position).
 - **Own rate budget, yields to live refresh.** Backfill is a background queue that
