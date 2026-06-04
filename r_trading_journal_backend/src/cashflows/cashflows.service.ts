@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { Cashflow, CashflowType, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { PortfolioService } from '../portfolio/portfolio.service';
+import { buildDateRangeFilter } from '../common/date-range-filter';
 import {
   applyCashflowToBalance,
   reverseCashflowFromBalance,
@@ -81,17 +82,14 @@ export class CashflowsService {
         }
       : {};
 
-    // ── Date range: half-open [dateFrom, dateTo) on `date`, UTC instants the
-    // client anchored to the journal tz (ADR-30). Compared directly. ─────────
-    const dateFilter: Prisma.DateTimeFilter = {};
-    if (dateFrom) dateFilter.gte = new Date(dateFrom);
-    if (dateTo) dateFilter.lt = new Date(dateTo);
+    // Half-open [dateFrom, dateTo) on `date` (ADR-30) — shared SSOT builder.
+    const dateRange = buildDateRangeFilter(dateFrom, dateTo);
 
     const where: Prisma.CashflowWhereInput = {
       portfolioId,
       deletedAt: null,
       ...typeFilter,
-      ...(dateFrom || dateTo ? { date: dateFilter } : {}),
+      ...(dateRange ? { date: dateRange } : {}),
       ...searchFilter,
     };
 
