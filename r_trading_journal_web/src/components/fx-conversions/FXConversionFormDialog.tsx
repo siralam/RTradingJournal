@@ -137,7 +137,10 @@ export function FXConversionFormDialog({
         toAmount: toAmount!,
         transactionCostCurrency: transactionCostCurrency.toUpperCase(),
         transactionCost: transactionCost ?? ZERO,
-        remarks: remarks || undefined,
+        // Send "" on edit so a cleared remark actually persists — the backend
+        // update only applies provided fields, so a dropped `undefined` would
+        // leave the old remark. Omit on create so empty stays null.
+        remarks: remarks || (editingFXConversion ? '' : undefined),
         tags: selectedTags,
       };
 

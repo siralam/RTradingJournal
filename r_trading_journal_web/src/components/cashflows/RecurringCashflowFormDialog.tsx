@@ -144,7 +144,10 @@ export function RecurringCashflowFormDialog({
         type,
         currency: selectedCurrency,
         amount: amount!,
-        remarks: remarks || undefined,
+        // Send "" on edit so a cleared remark actually persists — the backend
+        // update only applies provided fields, so a dropped `undefined` would
+        // leave the old remark. Omit on create so empty stays null.
+        remarks: remarks || (editingRecurring ? '' : undefined),
         tags: selectedTags,
         frequency,
         interval: parseInt(interval),
