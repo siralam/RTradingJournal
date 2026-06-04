@@ -35,8 +35,16 @@ export const queryKeys = {
   },
   cashflows: {
     all: ['cashflows'] as const,
-    paginated: (page: number, pageSize: number) =>
-      ['cashflows', 'paginated', { page, pageSize }] as const,
+    paginated: (params: {
+      sortBy?: string | null;
+      sortDir?: string;
+      page?: number;
+      pageSize?: number;
+      search?: string;
+      filter?: string;
+      dateFrom?: string;
+      dateTo?: string;
+    }) => ['cashflows', 'paginated', params] as const,
   },
   fxConversions: {
     all: ['fxConversions'] as const,

@@ -1,28 +1,13 @@
-import React from 'react';
 import { useTranslation } from 'react-i18next';
+import { ArrowDown, ArrowUp, Pencil, Repeat, Trash2 } from 'lucide-react';
 import { Cashflow, Tag } from '../../types';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '../ds-primitives/table';
-import { Button } from '../ds-primitives/button';
-import { Badge } from '../ds-primitives/badge';
 import { Checkbox } from '../ds-primitives/checkbox';
-import {
-  Pencil,
-  Trash2,
-  ArrowDownCircle,
-  ArrowUpCircle,
-  Repeat,
-} from 'lucide-react';
-import { formatCurrency } from '../../utils/calculations';
+import { TagDisplay } from '../TagDisplay';
+import { CashflowTypeChip } from './CashflowTypeChip';
+import { cn } from '../ds-primitives/utils';
+import { formatCurrency } from '../../utils/decimal';
 import { formatDate, formatTime } from '../../utils/datetime';
 import { useUserTimezone } from '../../hooks';
-import { TagDisplay } from '../TagDisplay';
 
 interface CashflowTableProps {
   cashflows: Cashflow[];
@@ -34,6 +19,9 @@ interface CashflowTableProps {
   onSelectAllChange: (checked: boolean) => void;
   onEdit: (cashflow: Cashflow) => void;
   onDelete: (id: string) => void;
+  /** `date` is the only server-sortable column; the header toggles direction. */
+  sortDir: 'asc' | 'desc';
+  onSortToggle: () => void;
 }
 
 export function CashflowTable({
@@ -46,116 +34,159 @@ export function CashflowTable({
   onSelectAllChange,
   onEdit,
   onDelete,
+  sortDir,
+  onSortToggle,
 }: CashflowTableProps) {
   const { t } = useTranslation();
   const tz = useUserTimezone() ?? 'UTC';
 
-  return (
-    <div className="overflow-x-auto hidden md:block -mx-6">
-      <Table className="min-w-[var(--table-min-width)]">
-        <TableHeader>
-          <TableRow>
-            <TableHead className="w-4 pl-6">
-              <Checkbox
-                checked={
-                  selectAllIndeterminate ? 'indeterminate' : selectAllChecked
-                }
-                onCheckedChange={(checked) => onSelectAllChange(!!checked)}
-              />
-            </TableHead>
-            <TableHead>{t('common.dateTime')}</TableHead>
-            <TableHead>{t('common.type')}</TableHead>
-            <TableHead className="text-right">{t('common.amount')}</TableHead>
-            <TableHead>{t('common.remarks')}</TableHead>
-            <TableHead className="text-right pr-6">
-              {t('common.actions')}
-            </TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {cashflows.map((cashflow) => {
-            const isInflow =
-              cashflow.type === 'DEPOSIT' || cashflow.type === 'PROFIT';
-            const IconComponent = isInflow ? ArrowDownCircle : ArrowUpCircle;
-            const colorClass = isInflow ? 'text-green-600' : 'text-red-600';
-            const hasTags = cashflow.tags && cashflow.tags.length > 0;
-            const isSelected = selectedIds.has(cashflow.id);
+  const dash = <span className="text-fg-muted">—</span>;
 
-            return (
-              <React.Fragment key={cashflow.id}>
-                <TableRow
-                  className={`${hasTags ? 'border-b-0' : ''} ${isSelected ? 'bg-blue-50' : ''} transition-colors`}
-                >
-                  <TableCell className="w-4 pl-6">
-                    <Checkbox
-                      checked={isSelected}
-                      onCheckedChange={(checked) =>
-                        onToggleSelect(cashflow.id, !!checked)
-                      }
-                    />
-                  </TableCell>
-                  <TableCell>
-                    <div>
-                      <div>{formatDate(cashflow.date, tz)}</div>
-                      <div className="text-xs text-gray-500">
-                        {formatTime(cashflow.date, tz)}
-                      </div>
-                      {cashflow.recurringCashflowId && (
-                        <Badge variant="outline" className="text-xs mt-1">
-                          <Repeat className="w-3 h-3 mr-1" />
-                          {t('common.recurring')}
-                        </Badge>
-                      )}
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex items-center gap-2">
-                      <IconComponent className={`w-4 h-4 ${colorClass}`} />
-                      <span className={colorClass}>{cashflow.type}</span>
-                    </div>
-                  </TableCell>
-                  <TableCell className={`text-right ${colorClass}`}>
-                    {!isInflow && '-'}
-                    {formatCurrency(cashflow.amount, cashflow.currency)}
-                  </TableCell>
-                  <TableCell>
-                    <div className="max-w-xs truncate text-sm text-gray-600">
-                      {cashflow.remarks || '-'}
-                    </div>
-                  </TableCell>
-                  <TableCell className="text-right pr-6">
-                    <div className="flex justify-end gap-2">
-                      <Button variant="quiet" onClick={() => onEdit(cashflow)}>
-                        <Pencil className="w-4 h-4" />
-                      </Button>
-                      <Button
-                        variant="quiet"
-                        onClick={() => onDelete(cashflow.id)}
-                      >
-                        <Trash2 className="w-4 h-4 text-red-600" />
-                      </Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-                {hasTags && (
-                  <TableRow className="border-b">
-                    <TableCell
-                      colSpan={6}
-                      className="py-2 bg-gray-50/50 pl-6 pr-6"
-                    >
+  return (
+    <table className="ds-table">
+      <thead>
+        <tr>
+          <th style={{ width: 38 }}>
+            <Checkbox
+              checked={
+                selectAllIndeterminate ? 'indeterminate' : selectAllChecked
+              }
+              onCheckedChange={(checked) => onSelectAllChange(!!checked)}
+            />
+          </th>
+          <th style={{ width: 116 }}>
+            <button
+              type="button"
+              onClick={onSortToggle}
+              data-active="true"
+              className="ds-th-sort"
+            >
+              {t('cashflows.dateTime')}
+              {sortDir === 'asc' ? (
+                <ArrowUp className="h-3 w-3 text-primary" />
+              ) : (
+                <ArrowDown className="h-3 w-3 text-primary" />
+              )}
+            </button>
+          </th>
+          <th style={{ width: 120 }}>{t('common.type')}</th>
+          <th>{t('common.remarks')}</th>
+          <th className="text-right" style={{ width: 160 }}>
+            {t('common.amount')}
+          </th>
+          <th className="text-right" style={{ width: 92 }}>
+            {t('common.actions')}
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {cashflows.map((cashflow) => {
+          const isSelected = selectedIds.has(cashflow.id);
+          const isInflow =
+            cashflow.type === 'DEPOSIT' || cashflow.type === 'PROFIT';
+          // Magnitude is stored unsigned; outflows render as a negated figure so
+          // formatCurrency prepends "-" (inflows stay unsigned). Tone follows it.
+          const signed = isInflow ? cashflow.amount : cashflow.amount.negated();
+          const hasTags = cashflow.tags.length > 0;
+
+          return (
+            <tr
+              key={cashflow.id}
+              className={cn(isSelected && 'bg-primary/[0.05]')}
+            >
+              <td onClick={(e) => e.stopPropagation()}>
+                <Checkbox
+                  checked={isSelected}
+                  onCheckedChange={(checked) =>
+                    onToggleSelect(cashflow.id, !!checked)
+                  }
+                />
+              </td>
+
+              <td>
+                <div className="flex flex-col gap-px leading-tight">
+                  <span className="text-[12.5px] font-medium tabular-nums text-fg">
+                    {formatDate(cashflow.date, tz)}
+                  </span>
+                  <span className="text-[11px] tabular-nums text-fg-muted">
+                    {formatTime(cashflow.date, tz)}
+                  </span>
+                </div>
+              </td>
+
+              <td>
+                <div className="flex flex-col items-start gap-1.5">
+                  <CashflowTypeChip type={cashflow.type} />
+                  {cashflow.recurringCashflowId && (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-fg-muted">
+                      <Repeat className="h-3 w-3" />
+                      {t('common.recurring')}
+                    </span>
+                  )}
+                </div>
+              </td>
+
+              <td>
+                {hasTags || cashflow.remarks ? (
+                  <div className="flex flex-col gap-1.5">
+                    {hasTags && (
                       <TagDisplay
                         tags={tags}
-                        selectedTagIds={cashflow.tags!}
-                        maxVisible={10}
+                        selectedTagIds={cashflow.tags}
+                        maxVisible={4}
                       />
-                    </TableCell>
-                  </TableRow>
+                    )}
+                    {cashflow.remarks && (
+                      <span
+                        className="block max-w-[320px] truncate text-[11.5px] leading-tight text-fg-muted"
+                        title={cashflow.remarks}
+                      >
+                        {cashflow.remarks}
+                      </span>
+                    )}
+                  </div>
+                ) : (
+                  dash
                 )}
-              </React.Fragment>
-            );
-          })}
-        </TableBody>
-      </Table>
-    </div>
+              </td>
+
+              {/* Amount in the cashflow's OWN currency (convention 10), signed by
+                  direction and toned up/down. A genuine 0 still renders as "0". */}
+              <td
+                className={cn(
+                  'text-right font-semibold tabular-nums',
+                  isInflow ? 'fg-price-up' : 'fg-price-down',
+                )}
+              >
+                {formatCurrency(signed, cashflow.currency)}
+              </td>
+
+              <td onClick={(e) => e.stopPropagation()}>
+                <div className="flex justify-end gap-1">
+                  <button
+                    type="button"
+                    className="ds-row-action"
+                    onClick={() => onEdit(cashflow)}
+                    title={t('common.edit')}
+                    aria-label={t('common.edit')}
+                  >
+                    <Pencil className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    className="ds-row-action ds-row-action--danger"
+                    onClick={() => onDelete(cashflow.id)}
+                    title={t('common.delete')}
+                    aria-label={t('common.delete')}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
   );
 }

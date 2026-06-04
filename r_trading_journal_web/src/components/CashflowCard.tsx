@@ -1,101 +1,99 @@
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Pencil, Repeat, Trash2 } from 'lucide-react';
 import { Cashflow, Tag } from '../types';
-import { Card, CardContent } from './ds-primitives/card';
-import { Badge } from './ds-primitives/badge';
-import { Button } from './ds-primitives/button';
-import {
-  Pencil,
-  Trash2,
-  ArrowDownCircle,
-  ArrowUpCircle,
-  Repeat,
-} from 'lucide-react';
-import { formatCurrency } from '../utils/calculations';
+import { Card } from './ds';
+import { CashflowTypeChip } from './cashflows/CashflowTypeChip';
+import { TagDisplay } from './TagDisplay';
+import { cn } from './ds-primitives/utils';
+import { formatCurrency } from '../utils/decimal';
 import { formatDate, formatTime } from '../utils/datetime';
 import { useUserTimezone } from '../hooks';
-import { TagDisplay } from './TagDisplay';
 
 interface CashflowCardProps {
   cashflow: Cashflow;
   tags: Tag[];
-  currency: string;
   onEdit: () => void;
   onDelete: () => void;
 }
 
+/**
+ * Mobile card for one cashflow — the stacked equivalent of a desktop
+ * `CashflowTable` row. Type chip + recurring marker lead; the signed amount (in
+ * the cashflow's OWN currency, toned up/down by direction) anchors the right;
+ * tags + remarks follow, with date·time and the edit / delete actions at the
+ * bottom. Mirrors `TransactionCard`.
+ */
 export const CashflowCard = memo(function CashflowCard({
   cashflow,
   tags,
-  currency: _currency,
   onEdit,
   onDelete,
 }: CashflowCardProps) {
   const { t } = useTranslation();
   const tz = useUserTimezone() ?? 'UTC';
+
   const isInflow = cashflow.type === 'DEPOSIT' || cashflow.type === 'PROFIT';
-  const IconComponent = isInflow ? ArrowDownCircle : ArrowUpCircle;
-  const colorClass = isInflow ? 'text-green-600' : 'text-red-600';
+  const signed = isInflow ? cashflow.amount : cashflow.amount.negated();
+  const hasTags = cashflow.tags.length > 0;
 
   return (
-    <Card className="border hover:shadow-md transition-shadow">
-      <CardContent className="pt-4 space-y-3">
-        <div className="flex justify-between items-start">
-          <div>
-            <div className="text-sm">{formatDate(cashflow.date, tz)}</div>
-            <div className="text-xs text-gray-500">
-              {formatTime(cashflow.date, tz)}
-            </div>
-          </div>
-          <div className="flex gap-2">
-            <Button variant="quiet" onClick={onEdit} className="h-8 w-8 p-0">
-              <Pencil className="w-4 h-4" />
-            </Button>
-            <Button variant="quiet" onClick={onDelete} className="h-8 w-8 p-0">
-              <Trash2 className="w-4 h-4 text-red-600" />
-            </Button>
-          </div>
+    <Card flush className="flex flex-col gap-3 px-[15px] py-3.5">
+      {/* Type + recurring marker, with the lead signed amount */}
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <CashflowTypeChip type={cashflow.type} />
+          {cashflow.recurringCashflowId && (
+            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-fg-muted">
+              <Repeat className="h-3 w-3" />
+              {t('common.recurring')}
+            </span>
+          )}
         </div>
+        <span
+          className={cn(
+            'shrink-0 text-[16px] font-bold leading-tight tracking-[-0.01em] tabular-nums',
+            isInflow ? 'fg-price-up' : 'fg-price-down',
+          )}
+        >
+          {formatCurrency(signed, cashflow.currency)}
+        </span>
+      </div>
 
-        <div className="flex items-center gap-2">
-          <IconComponent className={`w-5 h-5 ${colorClass}`} />
-          <Badge
-            className={
-              isInflow ? 'bg-green-600 text-white' : 'bg-red-600 text-white'
-            }
+      {hasTags && (
+        <TagDisplay tags={tags} selectedTagIds={cashflow.tags} maxVisible={6} />
+      )}
+
+      {cashflow.remarks && (
+        <p className="text-xs leading-snug text-fg-muted">{cashflow.remarks}</p>
+      )}
+
+      {/* date·time, and the always-visible edit / delete actions */}
+      <div className="flex items-center justify-between gap-3 border-t border-border pt-[11px]">
+        <span className="text-[11.5px] tabular-nums text-fg-muted">
+          {formatDate(cashflow.date, tz)} · {formatTime(cashflow.date, tz)}
+        </span>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            className="inline-flex h-[30px] w-[30px] items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-primary/10 hover:text-primary active:bg-primary/15"
+            onClick={onEdit}
+            title={t('common.edit')}
+            aria-label={t('common.edit')}
           >
-            {cashflow.type}
-          </Badge>
+            <Pencil className="h-[15px] w-[15px]" />
+          </button>
+          <button
+            type="button"
+            className="inline-flex h-[30px] w-[30px] items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-destructive/10 hover:text-destructive active:bg-destructive/15"
+            onClick={onDelete}
+            title={t('common.delete')}
+            aria-label={t('common.delete')}
+          >
+            <Trash2 className="h-[15px] w-[15px]" />
+          </button>
         </div>
-
-        {cashflow.tags && cashflow.tags.length > 0 && (
-          <div className="mb-3">
-            <TagDisplay
-              tags={tags}
-              selectedTagIds={cashflow.tags}
-              maxVisible={6}
-            />
-          </div>
-        )}
-
-        <div className={`text-2xl font-semibold ${colorClass}`}>
-          {!isInflow && '-'}
-          {formatCurrency(cashflow.amount, cashflow.currency)}
-        </div>
-
-        {cashflow.recurringCashflowId && (
-          <Badge variant="outline" className="text-xs">
-            <Repeat className="w-3 h-3 mr-1" />
-            {t('common.recurring')}
-          </Badge>
-        )}
-
-        {cashflow.remarks && (
-          <div className="text-sm text-gray-600 pt-2 border-t">
-            {cashflow.remarks}
-          </div>
-        )}
-      </CardContent>
+      </div>
     </Card>
   );
 });

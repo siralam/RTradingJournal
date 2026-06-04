@@ -1825,6 +1825,17 @@ body {
     background: var(--color-surface-sunken);
     color: var(--color-fg-muted);
   }
+  /* Cashflow type chips reuse the .ds-txchip shape but colour by money
+     DIRECTION (in vs out) — DEPOSIT/PROFIT are inflows, WITHDRAWAL/COST are
+     outflows. The chip LABEL disambiguates the two types that share a colour. */
+  .ds-cfchip--in {
+    background: var(--color-success-soft);
+    color: var(--color-success);
+  }
+  .ds-cfchip--out {
+    background: var(--color-destructive-soft);
+    color: var(--color-destructive);
+  }
 
   /* ---- Position placeholder states (empty / error / no-match) ---------- */
   .ds-pstate {

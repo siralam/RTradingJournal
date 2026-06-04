@@ -81,6 +81,12 @@ export {
   deleteCashflow,
   bulkDeleteCashflows,
 } from './cashflows';
+export type {
+  CashflowsQuery,
+  CashflowFilter,
+  CashflowSortBy,
+  CashflowSortDir,
+} from './cashflows';
 
 // Recurring Cashflows
 export {

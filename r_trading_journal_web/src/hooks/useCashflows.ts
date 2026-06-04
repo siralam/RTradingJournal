@@ -1,4 +1,9 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  useQuery,
+  useMutation,
+  useQueryClient,
+  keepPreviousData,
+} from '@tanstack/react-query';
 import {
   getCashflows,
   getCashflowsPaginated,
@@ -6,6 +11,7 @@ import {
   updateCashflow,
   deleteCashflow,
   bulkDeleteCashflows,
+  type CashflowsQuery,
 } from '../utils/api';
 import type { Cashflow } from '../types';
 import { queryKeys } from './queryKeys';
@@ -18,15 +24,12 @@ export function useCashflows(enabled = true) {
   });
 }
 
-export function useCashflowsPaginated(
-  page: number,
-  pageSize: number,
-  enabled = true,
-) {
+export function useCashflowsPaginated(query: CashflowsQuery, enabled = true) {
   return useQuery({
-    queryKey: queryKeys.cashflows.paginated(page, pageSize),
-    queryFn: () => getCashflowsPaginated(page, pageSize),
+    queryKey: queryKeys.cashflows.paginated(query),
+    queryFn: () => getCashflowsPaginated(query),
     enabled,
+    placeholderData: keepPreviousData,
   });
 }
 
