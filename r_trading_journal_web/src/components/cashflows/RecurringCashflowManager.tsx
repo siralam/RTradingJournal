@@ -4,19 +4,10 @@ import { RecurringCashflow, Tag } from '../../types';
 import { useRecurringCashflows, useDeleteRecurringCashflow } from '../../hooks';
 import { useDialog } from '../DialogProvider';
 import { Button } from '../ds-primitives/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '../ds-primitives/card';
-import { Plus, Pencil, Trash2, Repeat, Clock } from 'lucide-react';
-import { formatCurrency } from '../../utils/calculations';
-import { formatDate } from '../../utils/datetime';
-import { useUserTimezone } from '../../hooks';
-import { Badge } from '../ds-primitives/badge';
+import { Plus, Repeat } from 'lucide-react';
 import { RecurringListShimmer } from '../LoadingShimmers';
+import { PositionState } from '../positions/PositionState';
+import { RecurringCashflowCard } from './RecurringCashflowCard';
 import { RecurringCashflowFormDialog } from './RecurringCashflowFormDialog';
 
 interface RecurringCashflowManagerProps {
@@ -24,12 +15,16 @@ interface RecurringCashflowManagerProps {
   currency: string;
 }
 
+/**
+ * Recurring-cashflow tab — a simple, bounded list (capped at 100 templates per
+ * portfolio, so no search / filter / pagination). Keeps its own "Add recurring"
+ * button; rows are design-system `RecurringCashflowCard`s.
+ */
 export function RecurringCashflowManager({
   tags,
   currency,
 }: RecurringCashflowManagerProps) {
   const { t } = useTranslation();
-  const tz = useUserTimezone() ?? 'UTC';
   const dialog = useDialog();
   const recurringQuery = useRecurringCashflows();
   const deleteMutation = useDeleteRecurringCashflow();
@@ -40,7 +35,7 @@ export function RecurringCashflowManager({
     useState<RecurringCashflow | null>(null);
 
   const handleOpenDialog = (recurring?: RecurringCashflow) => {
-    setEditingRecurring(recurring || null);
+    setEditingRecurring(recurring ?? null);
     setIsDialogOpen(true);
   };
 
@@ -52,9 +47,7 @@ export function RecurringCashflowManager({
       primaryButton: { label: t('common.delete'), variant: 'destructive' },
       showCancel: true,
     });
-
     if (!confirmed) return;
-
     try {
       await deleteMutation.mutateAsync(id);
     } catch (error) {
@@ -63,170 +56,49 @@ export function RecurringCashflowManager({
     }
   };
 
-  const getFrequencyText = (rec: RecurringCashflow) => {
-    const intervalNum = rec.interval;
-    const freq = rec.frequency.toLowerCase();
-    if (intervalNum === 1) {
-      return freq === 'daily'
-        ? t('recurring.daily')
-        : freq === 'weekly'
-          ? t('recurring.weekly')
-          : freq === 'monthly'
-            ? t('recurring.monthly')
-            : t('recurring.yearly');
-    }
-    const unitMap: Record<string, string> = {
-      daily: t('recurring.daily').toLowerCase(),
-      weekly: t('recurring.weekly').toLowerCase(),
-      monthly: t('recurring.monthly').toLowerCase(),
-      yearly: t('recurring.yearly').toLowerCase(),
-    };
-    return `${t('recurring.repeatEvery')} ${intervalNum} ${unitMap[freq] || freq}`;
-  };
-
-  const getEndText = (rec: RecurringCashflow) => {
-    if (rec.endType === 'NEVER') return t('recurring.neverEnds');
-    if (rec.endType === 'AFTER_COUNT') {
-      if (rec.remainingCount != null) {
-        return t('recurring.endsAfterCountWithRemaining', {
-          total: rec.endCount,
-          remaining: rec.remainingCount,
-        });
-      }
-      return t('recurring.endsAfterCount', { count: rec.endCount });
-    }
-    if (rec.endType === 'ON_DATE')
-      return t('recurring.endsOnDate', {
-        date: formatDate(rec.endDate!, tz),
-      });
-    return '';
-  };
-
   return (
     <>
-      <Card className="mt-6">
-        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-4">
-          <div>
-            <CardTitle className="text-xl md:text-2xl flex items-center gap-2">
-              <Repeat className="w-5 h-5" />
-              {t('cashflows.recurringTitle')}
-            </CardTitle>
-            <CardDescription className="hidden md:block">
-              {t('cashflows.recurringDescription')}
-            </CardDescription>
-          </div>
-          <Button
-            onClick={() => handleOpenDialog()}
-            className="bg-primary hover:bg-primary/90"
-          >
-            <Plus className="w-4 h-4 mr-2" />
+      <div className="space-y-4">
+        <div className="flex items-center gap-3">
+          <p className="hidden text-sm text-fg-muted md:block">
+            {t('cashflows.recurringDescription')}
+          </p>
+          <Button onClick={() => handleOpenDialog()} className="ml-auto">
+            <Plus className="mr-2 h-4 w-4" />
             {t('cashflows.addRecurring')}
           </Button>
-        </CardHeader>
-        <CardContent>
-          {isLoading ? (
-            <RecurringListShimmer />
-          ) : recurringCashflows.length > 0 ? (
-            <div className="space-y-3">
-              {recurringCashflows.map((rec) => (
-                <div
-                  key={rec.id}
-                  className="border rounded-lg p-4 hover:bg-surface-sunken/50 transition-colors"
-                >
-                  <div className="flex items-start justify-between">
-                    <div className="flex-1">
-                      <div className="flex items-center gap-2 mb-2">
-                        <Badge
-                          variant={
-                            rec.type === 'DEPOSIT'
-                              ? 'default'
-                              : rec.type === 'WITHDRAWAL'
-                                ? 'destructive'
-                                : 'secondary'
-                          }
-                        >
-                          {rec.type}
-                        </Badge>
-                        <span className="text-lg">
-                          {formatCurrency(rec.amount, rec.currency)}
-                        </span>
-                        {!rec.isActive && (
-                          <Badge variant="outline" className="text-xs">
-                            {t('recurring.inactive')}
-                          </Badge>
-                        )}
-                      </div>
+        </div>
 
-                      <div className="space-y-1 text-sm text-fg-muted">
-                        <div className="flex items-center gap-1.5">
-                          <Clock className="w-3.5 h-3.5" />
-                          <span>{getFrequencyText(rec)}</span>
-                        </div>
-                        <div>
-                          {t('recurring.startsOn', {
-                            date: formatDate(rec.startDate, tz),
-                          })}
-                        </div>
-                        <div>{getEndText(rec)}</div>
-                        {rec.remarks && (
-                          <div className="text-xs mt-2 italic">
-                            {rec.remarks}
-                          </div>
-                        )}
-                        {rec.tags && rec.tags.length > 0 && (
-                          <div className="flex flex-wrap gap-1 mt-2">
-                            {rec.tags.map((tagId: string) => {
-                              const tag = tags.find((t) => t.id === tagId);
-                              return tag ? (
-                                <Badge
-                                  key={tagId}
-                                  variant="outline"
-                                  className="text-xs"
-                                >
-                                  <div
-                                    className="w-2 h-2 rounded-full mr-1"
-                                    style={{ backgroundColor: tag.color }}
-                                  />
-                                  {tag.name}
-                                </Badge>
-                              ) : null;
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="flex gap-1">
-                      <Button
-                        variant="quiet"
-                        size="icon"
-                        onClick={() => handleOpenDialog(rec)}
-                      >
-                        <Pencil className="w-4 h-4" />
-                      </Button>
-                      <Button
-                        variant="quiet"
-                        size="icon"
-                        onClick={() => handleDelete(rec.id)}
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </Button>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="text-center py-8 text-fg-muted">
-              <Repeat className="w-12 h-12 mx-auto mb-3 opacity-50" />
-              <p>{t('cashflows.noRecurring')}</p>
-              <p className="text-sm mt-1">
-                {t('cashflows.noRecurringDescription')}
-              </p>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+        {isLoading ? (
+          <RecurringListShimmer />
+        ) : recurringCashflows.length > 0 ? (
+          <div className="space-y-3">
+            {recurringCashflows.map((rec) => (
+              <RecurringCashflowCard
+                key={rec.id}
+                recurring={rec}
+                tags={tags}
+                onEdit={() => handleOpenDialog(rec)}
+                onDelete={() => handleDelete(rec.id)}
+              />
+            ))}
+          </div>
+        ) : (
+          <PositionState
+            variant="empty"
+            icon={<Repeat className="h-6 w-6" />}
+            title={t('cashflows.noRecurring')}
+            description={t('cashflows.noRecurringDescription')}
+            actions={[
+              {
+                label: t('cashflows.addRecurring'),
+                icon: <Plus className="h-4 w-4" />,
+                onClick: () => handleOpenDialog(),
+              },
+            ]}
+          />
+        )}
+      </div>
 
       <RecurringCashflowFormDialog
         isOpen={isDialogOpen}
