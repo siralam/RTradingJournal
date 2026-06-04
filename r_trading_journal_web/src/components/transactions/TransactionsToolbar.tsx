@@ -59,7 +59,9 @@ export function TransactionsToolbar({
   ];
 
   return (
-    <div className="flex flex-wrap items-center gap-3">
+    // Mobile: stack search → type segment → date range, each full-width.
+    // Desktop (md+): one wrapping row with the date range pushed to the right.
+    <div className="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-center">
       <div className="relative min-w-[220px] flex-1">
         <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-muted" />
         <Input
@@ -90,7 +92,7 @@ export function TransactionsToolbar({
       </div>
 
       <Segmented<TransactionFilter>
-        className="hidden md:inline-flex"
+        className="ds-segmented--fill"
         value={filter}
         onChange={onFilterChange}
         options={typeOptions}

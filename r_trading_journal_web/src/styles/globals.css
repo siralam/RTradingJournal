@@ -1448,6 +1448,28 @@ body {
     min-width: 36px;
     justify-content: center;
   }
+  /* Fill variant: a standalone segment that spans its row (mobile — e.g. the
+   * transactions type filter stacked below the search box) with equal-width
+   * buttons, reverting to natural inline width from md up. Mirrors the
+   * ds-daterange--fill mechanism below so the two toolbar controls match. */
+  .ds-segmented--fill {
+    display: flex;
+    width: 100%;
+  }
+  .ds-segmented--fill .ds-segmented-btn {
+    flex: 1 1 0;
+    min-width: 0;
+    justify-content: center;
+  }
+  @media (min-width: 768px) {
+    .ds-segmented--fill {
+      display: inline-flex;
+      width: auto;
+    }
+    .ds-segmented--fill .ds-segmented-btn {
+      flex: 0 1 auto;
+    }
+  }
 
   /* ---- Date-range filter (closed-positions toolbar) ------------------- */
   .ds-daterange {

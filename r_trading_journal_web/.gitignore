@@ -50,3 +50,6 @@ coverage/
 # GitHub credentials (for agent-assisted git operations)
 github.properties
 
+
+# Agent temp context (progress trackers — local only)
+.agents/
