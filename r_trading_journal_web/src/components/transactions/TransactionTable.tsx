@@ -161,6 +161,14 @@ export function TransactionTable({
                       maxVisible={4}
                     />
                   )}
+                  {txn.remarks && (
+                    <span
+                      className="block max-w-[260px] truncate text-[11.5px] leading-tight text-fg-muted"
+                      title={txn.remarks}
+                    >
+                      {txn.remarks}
+                    </span>
+                  )}
                 </div>
               </td>
 

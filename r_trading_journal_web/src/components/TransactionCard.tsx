@@ -76,7 +76,7 @@ export const TransactionCard = memo(function TransactionCard({
               : formatNumberClean(transaction.quantity)}
           </StatValue>
         </CardStat>
-        <CardStat label={t('transactions.price')}>
+        <CardStat label={t('transactions.price')} align="center">
           <StatValue>
             {isDividend || transaction.price == null
               ? '—'
@@ -87,6 +87,13 @@ export const TransactionCard = memo(function TransactionCard({
           <StatValue>{money(transaction.fees)}</StatValue>
         </CardStat>
       </div>
+
+      {/* Remarks (if any), below the stat grid */}
+      {transaction.remarks && (
+        <p className="text-xs leading-snug text-fg-muted">
+          {transaction.remarks}
+        </p>
+      )}
 
       {/* Type chip + date·time, and the always-visible edit / delete actions */}
       <div className="flex items-center justify-between gap-3 border-t border-border pt-[11px]">
@@ -100,21 +107,21 @@ export const TransactionCard = memo(function TransactionCard({
         <div className="flex shrink-0 items-center gap-1.5">
           <button
             type="button"
-            className="inline-flex h-10 w-10 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-primary/10 hover:text-primary active:bg-primary/15"
+            className="inline-flex h-[30px] w-[30px] items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-primary/10 hover:text-primary active:bg-primary/15"
             onClick={onEdit}
             title={t('common.edit')}
             aria-label={t('common.edit')}
           >
-            <Pencil className="h-[18px] w-[18px]" />
+            <Pencil className="h-[15px] w-[15px]" />
           </button>
           <button
             type="button"
-            className="inline-flex h-10 w-10 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-destructive/10 hover:text-destructive active:bg-destructive/15"
+            className="inline-flex h-[30px] w-[30px] items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-destructive/10 hover:text-destructive active:bg-destructive/15"
             onClick={onDelete}
             title={t('common.delete')}
             aria-label={t('common.delete')}
           >
-            <Trash2 className="h-[18px] w-[18px]" />
+            <Trash2 className="h-[15px] w-[15px]" />
           </button>
         </div>
       </div>

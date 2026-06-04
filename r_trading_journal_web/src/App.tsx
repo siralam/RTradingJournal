@@ -140,7 +140,11 @@ function AuthenticatedLayout() {
 
   // Settings owns its own mobile heading (a section picker). Skip the generic
   // page title there to avoid two stacked headers on mobile.
-  const showMobileHeading = !location.pathname.startsWith('/settings');
+  // Transactions renders its own mobile title (paired with the sort control),
+  // so suppress the generic route heading there to avoid a duplicate.
+  const showMobileHeading =
+    !location.pathname.startsWith('/settings') &&
+    !location.pathname.startsWith('/transactions');
   const meta = ROUTE_META[location.pathname] ?? ROUTE_META['/'];
 
   return (

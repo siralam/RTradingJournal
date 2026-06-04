@@ -44,6 +44,37 @@ export function MobileSortControl<T extends string>({
   const [open, setOpen] = useState(false);
   const active = options.find((o) => o.value === value);
 
+  const triggerClass =
+    'inline-flex h-[38px] items-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-surface px-3 text-[12.5px] font-semibold text-fg transition-colors hover:border-border-strong';
+  const triggerInner = (
+    <>
+      <span>{active ? active.label : t('positions.sortBy')}</span>
+      <span className="inline-flex text-primary">
+        {dir === 'asc' ? (
+          <ArrowUp className="h-3 w-3" />
+        ) : (
+          <ArrowDown className="h-3 w-3" />
+        )}
+      </span>
+    </>
+  );
+
+  // With a single sortable field there is nothing to choose — skip the popup and
+  // make the control a direct toggle: tapping it applies the only option, which
+  // flips its direction (it is always the active field).
+  if (options.length === 1) {
+    return (
+      <button
+        type="button"
+        aria-label={ariaLabel ?? t('positions.sortBy')}
+        className={triggerClass}
+        onClick={() => onSelect(options[0].value)}
+      >
+        {triggerInner}
+      </button>
+    );
+  }
+
   // Every option changes the applied sort — a new field starts descending, and
   // re-tapping the active field flips its direction — so any selection dismisses
   // the menu (this is the "close on data change" rule: there is no no-op tap).
@@ -58,16 +89,9 @@ export function MobileSortControl<T extends string>({
         <button
           type="button"
           aria-label={ariaLabel ?? t('positions.sortBy')}
-          className="inline-flex h-[38px] items-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-surface px-3 text-[12.5px] font-semibold text-fg transition-colors hover:border-border-strong"
+          className={triggerClass}
         >
-          <span>{active ? active.label : t('positions.sortBy')}</span>
-          <span className="inline-flex text-primary">
-            {dir === 'asc' ? (
-              <ArrowUp className="h-3 w-3" />
-            ) : (
-              <ArrowDown className="h-3 w-3" />
-            )}
-          </span>
+          {triggerInner}
         </button>
       </PopoverTrigger>
       {/* Width grows to fit the longest row (right-aligned to the trigger) so
