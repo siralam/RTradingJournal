@@ -41,6 +41,12 @@ export {
   deleteTransaction,
   bulkDeleteTransactions,
 } from './transactions';
+export type {
+  TransactionsQuery,
+  TransactionFilter,
+  TransactionSortBy,
+  TransactionSortDir,
+} from './transactions';
 
 // Tags
 export { getTags, createTag, updateTag, deleteTag } from './tags';

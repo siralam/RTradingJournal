@@ -1,25 +1,21 @@
 import { useTranslation } from 'react-i18next';
-import { Transaction, Tag, Position } from '../../types';
-import { Button } from '../ds-primitives/button';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '../ds-primitives/table';
+import { ArrowDown, ArrowUp, Pencil, Trash2 } from 'lucide-react';
+import { Transaction, Tag } from '../../types';
+import { Pill } from '../ds';
 import { Checkbox } from '../ds-primitives/checkbox';
 import { TagDisplay } from '../TagDisplay';
-import { Pencil, Trash2 } from 'lucide-react';
-import { formatNumberClean } from '../../utils/calculations';
-import { ZERO } from '../../utils/decimal';
+import { TransactionTypeChip } from './TransactionTypeChip';
+import { cn } from '../ds-primitives/utils';
+import {
+  formatNumberClean,
+  formatPriceCompact,
+} from '../../utils/calculations';
+import { formatCurrency, ZERO } from '../../utils/decimal';
 import { formatDate, formatTime } from '../../utils/datetime';
 import { useUserTimezone } from '../../hooks';
 
 interface TransactionTableProps {
   transactions: Transaction[];
-  positions: Position[];
   tags: Tag[];
   selectedIds: Set<string>;
   onToggleSelect: (id: string, checked: boolean) => void;
@@ -28,11 +24,13 @@ interface TransactionTableProps {
   onSelectAllChange: (checked: boolean) => void;
   onEdit: (transaction: Transaction) => void;
   onDelete: (id: string) => void;
+  /** `date` is the only server-sortable column; the header toggles direction. */
+  sortDir: 'asc' | 'desc';
+  onSortToggle: () => void;
 }
 
 export function TransactionTable({
   transactions,
-  positions,
   tags,
   selectedIds,
   onToggleSelect,
@@ -41,144 +39,178 @@ export function TransactionTable({
   onSelectAllChange,
   onEdit,
   onDelete,
+  sortDir,
+  onSortToggle,
 }: TransactionTableProps) {
   const { t } = useTranslation();
   const tz = useUserTimezone() ?? 'UTC';
 
+  // Entity-level amounts stay in the position's own currency (convention 10).
+  // Fall back to a plain number when the currency is somehow unknown rather
+  // than mislabelling it.
+  const money = (
+    value: Parameters<typeof formatNumberClean>[0],
+    ccy: string | null,
+  ) => (ccy ? formatCurrency(value, ccy) : formatNumberClean(value));
+
+  const dash = <span className="text-fg-muted">—</span>;
+
   return (
-    <div className="overflow-x-auto hidden md:block -mx-6">
-      <Table className="min-w-[var(--table-min-width)]">
-        <TableHeader>
-          <TableRow>
-            <TableHead className="w-4 pl-6">
-              <Checkbox
-                checked={
-                  selectAllIndeterminate ? 'indeterminate' : selectAllChecked
-                }
-                onCheckedChange={(checked) => onSelectAllChange(!!checked)}
-              />
-            </TableHead>
-            <TableHead>{t('common.date')}</TableHead>
-            <TableHead>{t('common.type')}</TableHead>
-            <TableHead>{t('transactions.position')}</TableHead>
-            <TableHead className="text-right">{t('common.quantity')}</TableHead>
-            <TableHead className="text-right">
-              {t('transactions.price')}
-            </TableHead>
-            <TableHead className="text-right">
-              {t('transactions.value')}
-            </TableHead>
-            <TableHead className="text-right">{t('common.fees')}</TableHead>
-            <TableHead className="text-right pr-6">
-              {t('common.actions')}
-            </TableHead>
-          </TableRow>
-        </TableHeader>
+    <table className="ds-table">
+      <thead>
+        <tr>
+          <th style={{ width: 38 }}>
+            <Checkbox
+              checked={
+                selectAllIndeterminate ? 'indeterminate' : selectAllChecked
+              }
+              onCheckedChange={(checked) => onSelectAllChange(!!checked)}
+            />
+          </th>
+          <th style={{ width: 116 }}>
+            <button
+              type="button"
+              onClick={onSortToggle}
+              data-active="true"
+              className="ds-th-sort"
+            >
+              {t('transactions.dateTime')}
+              {sortDir === 'asc' ? (
+                <ArrowUp className="h-3 w-3 text-primary" />
+              ) : (
+                <ArrowDown className="h-3 w-3 text-primary" />
+              )}
+            </button>
+          </th>
+          <th style={{ width: 108 }}>{t('common.type')}</th>
+          <th>{t('transactions.position')}</th>
+          <th className="text-right" style={{ width: 96 }}>
+            {t('common.quantity')}
+          </th>
+          <th className="text-right" style={{ width: 108 }}>
+            {t('transactions.price')}
+          </th>
+          <th className="text-right" style={{ width: 140 }}>
+            {t('transactions.value')}
+          </th>
+          <th className="text-right" style={{ width: 100 }}>
+            {t('common.fees')}
+          </th>
+          <th style={{ width: 92 }}></th>
+        </tr>
+      </thead>
+      <tbody>
         {transactions.map((txn) => {
-          const position = positions.find((p) => p.ticker === txn.ticker);
-          const hasTags = txn.tags && txn.tags.length > 0;
           const isSelected = selectedIds.has(txn.id);
-          const rowBg = isSelected
-            ? 'bg-blue-50'
-            : 'group-hover:bg-surface-sunken/50';
+          const value =
+            txn.type === 'BUY' || txn.type === 'SELL'
+              ? (txn.quantity ?? ZERO).times(txn.price ?? ZERO)
+              : txn.amount;
 
           return (
-            <TableBody key={txn.id} className="group border-b [&_tr]:border-0">
-              <TableRow
-                className={`${rowBg} ${hasTags ? 'border-b-0' : ''} transition-colors`}
-              >
-                <TableCell className="w-4 pl-6">
-                  <Checkbox
-                    checked={isSelected}
-                    onCheckedChange={(checked) =>
-                      onToggleSelect(txn.id, !!checked)
-                    }
-                  />
-                </TableCell>
-                <TableCell>
-                  <div>
-                    <div>{formatDate(txn.date, tz)}</div>
-                    <div className="text-xs text-gray-500">
-                      {formatTime(txn.date, tz)}
-                    </div>
-                  </div>
-                </TableCell>
-                <TableCell>
-                  <span
-                    className={
-                      txn.type === 'BUY'
-                        ? 'text-green-600 font-medium'
-                        : txn.type === 'SELL'
-                          ? 'text-red-600 font-medium'
-                          : txn.type === 'DIVIDEND'
-                            ? 'text-purple-600 font-medium'
-                            : txn.type === 'OTHERS'
-                              ? 'text-gray-600 font-medium'
-                              : ''
-                    }
-                  >
-                    {txn.type}
+            <tr key={txn.id} className={cn(isSelected && 'bg-primary/[0.05]')}>
+              <td onClick={(e) => e.stopPropagation()}>
+                <Checkbox
+                  checked={isSelected}
+                  onCheckedChange={(checked) =>
+                    onToggleSelect(txn.id, !!checked)
+                  }
+                />
+              </td>
+
+              <td>
+                <div className="flex flex-col gap-px leading-tight">
+                  <span className="text-[12.5px] font-medium tabular-nums text-fg">
+                    {formatDate(txn.date, tz)}
                   </span>
-                </TableCell>
-                <TableCell>
-                  {txn.ticker ? (
-                    <div>
-                      <div>{txn.ticker}</div>
-                      {position && (
-                        <div className="text-xs text-gray-500">
-                          {position.assetType}
-                          {!position.isOpen && ` • ${t('positions.closed')}`}
-                        </div>
-                      )}
-                    </div>
-                  ) : (
-                    '-'
-                  )}
-                </TableCell>
-                <TableCell className="text-right">
-                  {txn.quantity ? formatNumberClean(txn.quantity) : '-'}
-                </TableCell>
-                <TableCell className="text-right">
-                  {txn.price ? formatNumberClean(txn.price) : '-'}
-                </TableCell>
-                <TableCell className="text-right">
-                  {txn.type === 'BUY' || txn.type === 'SELL'
-                    ? formatNumberClean(
-                        (txn.quantity ?? ZERO).times(txn.price ?? ZERO),
-                      )
-                    : txn.type === 'OTHERS' && txn.amount.lt(0)
-                      ? `(${formatNumberClean(txn.amount.abs())})`
-                      : formatNumberClean(txn.amount)}
-                </TableCell>
-                <TableCell className="text-right">
-                  {formatNumberClean(txn.fees)}
-                </TableCell>
-                <TableCell className="text-right pr-6">
-                  <div className="flex gap-1 justify-end">
-                    <Button variant="quiet" onClick={() => onEdit(txn)}>
-                      <Pencil className="w-4 h-4" />
-                    </Button>
-                    <Button variant="quiet" onClick={() => onDelete(txn.id)}>
-                      <Trash2 className="w-4 h-4 text-red-600" />
-                    </Button>
+                  <span className="text-[11px] tabular-nums text-fg-muted">
+                    {formatTime(txn.date, tz)}
+                  </span>
+                </div>
+              </td>
+
+              <td>
+                <TransactionTypeChip type={txn.type} />
+              </td>
+
+              <td>
+                <div className="flex flex-col gap-1.5">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[13.5px] font-bold tracking-[0.01em] tabular-nums">
+                      {txn.ticker}
+                    </span>
+                    <Pill variant="asset">{txn.assetType}</Pill>
+                    {txn.currency && (
+                      <Pill variant="currency">{txn.currency}</Pill>
+                    )}
                   </div>
-                </TableCell>
-              </TableRow>
-              {hasTags && (
-                <TableRow className={`${rowBg} transition-colors`}>
-                  <TableCell colSpan={9} className="pt-0 pb-2 pl-6 pr-6">
+                  {txn.assetName && (
+                    <span
+                      className="block max-w-[240px] truncate text-xs leading-tight text-fg-muted"
+                      title={txn.assetName}
+                    >
+                      {txn.assetName}
+                    </span>
+                  )}
+                  {txn.tags.length > 0 && (
                     <TagDisplay
                       tags={tags}
-                      selectedTagIds={txn.tags!}
-                      maxVisible={10}
+                      selectedTagIds={txn.tags}
+                      maxVisible={4}
                     />
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
+                  )}
+                </div>
+              </td>
+
+              <td className="text-right tabular-nums">
+                {txn.quantity != null ? formatNumberClean(txn.quantity) : dash}
+              </td>
+
+              <td className="text-right tabular-nums">
+                {/* Per-unit price needs sig-fig precision (crypto micro-prices),
+                    so use formatPriceCompact like the closed-positions table —
+                    NOT formatCurrency, which would clamp to 2dp. "—" is reserved
+                    for a genuinely absent price (e.g. an OTHERS row). */}
+                {txn.price != null ? formatPriceCompact(txn.price) : dash}
+              </td>
+
+              {/* value + fee are money totals → own-currency symbol, and a
+                  genuine 0 renders as "0" (convention 14 / sibling precedent),
+                  never an em-dash. */}
+              <td className="text-right font-medium tabular-nums">
+                {money(value, txn.currency)}
+              </td>
+
+              <td className="text-right tabular-nums text-fg-muted">
+                {money(txn.fees, txn.currency)}
+              </td>
+
+              <td onClick={(e) => e.stopPropagation()}>
+                <div className="flex justify-end gap-1">
+                  <button
+                    type="button"
+                    className="ds-row-action"
+                    onClick={() => onEdit(txn)}
+                    title={t('common.edit')}
+                    aria-label={t('common.edit')}
+                  >
+                    <Pencil className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    className="ds-row-action ds-row-action--danger"
+                    onClick={() => onDelete(txn.id)}
+                    title={t('common.delete')}
+                    aria-label={t('common.delete')}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              </td>
+            </tr>
           );
         })}
-      </Table>
-    </div>
+      </tbody>
+    </table>
   );
 }

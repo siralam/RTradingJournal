@@ -6,6 +6,17 @@ export interface Transaction {
   type: 'BUY' | 'SELL' | 'DIVIDEND' | 'OTHERS';
   ticker: string;
   assetType: 'STOCK' | 'CRYPTO';
+  /**
+   * The owning position's currency (entity-level amounts are shown in this
+   * currency, never converted). Resolved server-side; null when unknown.
+   */
+  currency: string | null;
+  /**
+   * Human-readable asset (company) name, resolved server-side from the asset
+   * master. Null when unknown / not yet fetched (never fabricated). Only
+   * populated by the list endpoint.
+   */
+  assetName: string | null;
   date: string; // ISO datetime string
   quantity: Decimal | null;
   price: Decimal | null;

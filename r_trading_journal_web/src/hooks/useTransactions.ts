@@ -1,4 +1,9 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  useQuery,
+  useMutation,
+  useQueryClient,
+  keepPreviousData,
+} from '@tanstack/react-query';
 import {
   getTransactions,
   getTransactionsPaginated,
@@ -7,8 +12,8 @@ import {
   updateTransaction,
   deleteTransaction,
   bulkDeleteTransactions,
+  type TransactionsQuery,
 } from '../utils/api';
-import type { Transaction } from '../types';
 import { queryKeys } from './queryKeys';
 
 export function useTransactions(enabled = true) {
@@ -20,15 +25,14 @@ export function useTransactions(enabled = true) {
 }
 
 export function useTransactionsPaginated(
-  page: number,
-  pageSize: number,
-  search?: string,
+  query: TransactionsQuery,
   enabled = true,
 ) {
   return useQuery({
-    queryKey: queryKeys.transactions.paginated(page, pageSize, search),
-    queryFn: () => getTransactionsPaginated(page, pageSize, search),
+    queryKey: queryKeys.transactions.paginated(query),
+    queryFn: () => getTransactionsPaginated(query),
     enabled,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -61,7 +65,9 @@ function invalidateAfterTransactionMutation(
 export function useAddTransaction() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (transaction: Omit<Transaction, 'id' | 'createdAt'>) =>
+    // Input is the serializer's shape (currency / assetName are read-only,
+    // server-resolved fields — never part of a write payload).
+    mutationFn: (transaction: Parameters<typeof addTransaction>[0]) =>
       addTransaction(transaction),
     onSuccess: () => invalidateAfterTransactionMutation(queryClient),
   });
@@ -70,8 +76,13 @@ export function useAddTransaction() {
 export function useUpdateTransaction() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, data }: { id: string; data: Partial<Transaction> }) =>
-      updateTransaction(id, data),
+    mutationFn: ({
+      id,
+      data,
+    }: {
+      id: string;
+      data: Parameters<typeof updateTransaction>[1];
+    }) => updateTransaction(id, data),
     onSuccess: () => invalidateAfterTransactionMutation(queryClient),
   });
 }

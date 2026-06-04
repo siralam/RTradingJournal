@@ -30,6 +30,8 @@ const baseWireTxn: WireTransaction = {
   type: 'BUY',
   ticker: 'AAPL',
   assetType: 'STOCK',
+  currency: 'USD',
+  assetName: 'Apple Inc.',
   date: '2026-04-01T00:00:00.000Z',
   quantity: '10',
   price: '150.5',

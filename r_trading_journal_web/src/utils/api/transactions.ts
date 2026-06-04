@@ -6,25 +6,64 @@ import {
   serializeTransactionInput,
 } from './parsers';
 
+// The list endpoint caps pageSize server-side (MAX_TRANSACTION_PAGE_SIZE = 200),
+// so "fetch everything" pages through at the cap instead of over-fetching in one
+// request (which the cap now rejects with 400).
+const FETCH_ALL_PAGE_SIZE = 200;
+
 export async function getTransactions(): Promise<Transaction[]> {
-  const result = await apiClient<
-    PaginatedResponse<WireTransaction> | WireTransaction[]
-  >('/transactions', {
-    params: { page: 1, pageSize: 10000 },
-  });
-  const raw = Array.isArray(result) ? result : result.data;
-  return raw.map(parseTransaction);
+  const all: Transaction[] = [];
+  let page = 1;
+  for (;;) {
+    const { data, pagination } = await getTransactionsPaginated({
+      page,
+      pageSize: FETCH_ALL_PAGE_SIZE,
+    });
+    all.push(...data);
+    if (data.length === 0 || page >= pagination.totalPages) break;
+    page += 1;
+  }
+  return all;
 }
 
-export async function getTransactionsPaginated(
+export type TransactionFilter = 'all' | 'buy' | 'sell' | 'dividend' | 'others';
+export type TransactionSortBy = 'date';
+export type TransactionSortDir = 'asc' | 'desc';
+
+export interface TransactionsQuery {
+  sortBy?: TransactionSortBy | null;
+  sortDir?: TransactionSortDir;
+  page?: number;
+  pageSize?: number;
+  search?: string;
+  filter?: TransactionFilter;
+  /** Half-open [dateFrom, dateTo) UTC instants (journal-tz anchored, ADR-30). */
+  dateFrom?: string;
+  dateTo?: string;
+}
+
+export async function getTransactionsPaginated({
+  sortBy = null,
+  sortDir = 'desc',
   page = 1,
   pageSize = 50,
-  search?: string,
-) {
+  search,
+  filter,
+  dateFrom,
+  dateTo,
+}: TransactionsQuery = {}) {
   const result = await apiClient<PaginatedResponse<WireTransaction>>(
     '/transactions',
     {
-      params: { page, pageSize, ...(search ? { search } : {}) },
+      params: {
+        ...(sortBy ? { sortBy, sortDir } : {}),
+        page,
+        pageSize,
+        ...(search ? { search } : {}),
+        ...(filter && filter !== 'all' ? { filter } : {}),
+        ...(dateFrom ? { dateFrom } : {}),
+        ...(dateTo ? { dateTo } : {}),
+      },
     },
   );
   return { ...result, data: result.data.map(parseTransaction) };

@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { getTransactionsByPosition } from './transactions';
+import {
+  getTransactionsByPosition,
+  getTransactionsPaginated,
+} from './transactions';
 import * as client from './client';
 import type { WireTransaction } from './parsers';
 
@@ -15,6 +18,8 @@ const wireTransaction: WireTransaction = {
   type: 'BUY',
   ticker: 'AAPL',
   assetType: 'STOCK',
+  currency: 'USD',
+  assetName: 'Apple Inc.',
   date: '2026-04-01T00:00:00.000Z',
   quantity: '10',
   price: '150.5',
@@ -54,5 +59,49 @@ describe('getTransactionsByPosition', () => {
     mockApiClient.mockResolvedValue([]);
     const result = await getTransactionsByPosition('pos-empty');
     expect(result).toEqual([]);
+  });
+});
+
+describe('getTransactionsPaginated query params', () => {
+  const emptyPage = { data: [], pagination: {} };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockApiClient.mockResolvedValue(emptyPage);
+  });
+
+  const paramsOf = () =>
+    (mockApiClient.mock.calls[0][1] as { params: Record<string, unknown> })
+      .params;
+
+  it('omits filter when "all" and omits sort keys when sortBy is null', async () => {
+    await getTransactionsPaginated({
+      page: 2,
+      pageSize: 25,
+      filter: 'all',
+      sortBy: null,
+    });
+    const params = paramsOf();
+    expect(params).toMatchObject({ page: 2, pageSize: 25 });
+    expect(params).not.toHaveProperty('filter');
+    expect(params).not.toHaveProperty('sortBy');
+    expect(params).not.toHaveProperty('sortDir');
+  });
+
+  it('forwards filter, sort direction, and the date bounds when set', async () => {
+    await getTransactionsPaginated({
+      filter: 'buy',
+      sortBy: 'date',
+      sortDir: 'asc',
+      dateFrom: '2026-01-01T00:00:00.000Z',
+      dateTo: '2026-02-01T00:00:00.000Z',
+    });
+    expect(paramsOf()).toMatchObject({
+      filter: 'buy',
+      sortBy: 'date',
+      sortDir: 'asc',
+      dateFrom: '2026-01-01T00:00:00.000Z',
+      dateTo: '2026-02-01T00:00:00.000Z',
+    });
   });
 });

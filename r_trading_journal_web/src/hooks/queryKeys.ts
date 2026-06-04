@@ -1,8 +1,16 @@
 export const queryKeys = {
   transactions: {
     all: ['transactions'] as const,
-    paginated: (page: number, pageSize: number, search?: string) =>
-      ['transactions', 'paginated', { page, pageSize, search }] as const,
+    paginated: (params: {
+      sortBy?: string | null;
+      sortDir?: string;
+      page?: number;
+      pageSize?: number;
+      search?: string;
+      filter?: string;
+      dateFrom?: string;
+      dateTo?: string;
+    }) => ['transactions', 'paginated', params] as const,
     byPosition: (positionId: string) =>
       ['transactions', 'byPosition', positionId] as const,
   },
