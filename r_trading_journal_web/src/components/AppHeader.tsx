@@ -1,12 +1,17 @@
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from './ds-primitives/popover';
 import { Sheet, SheetContent, SheetTitle } from './ds-primitives/sheet';
+import {
+  ADD_ACTIONS,
+  primaryAddActionForPath,
+  secondaryAddActions,
+} from './headerAddActions';
 import { useAuthProfile, useUserSettings } from '../hooks';
 import {
   LayoutDashboard,
@@ -140,22 +145,20 @@ interface NewMenuProps {
 function NewMenu({ onShowImport }: NewMenuProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
   const groupLabelId = useId();
 
+  const primaryId = primaryAddActionForPath(pathname);
+  const primary = ADD_ACTIONS[primaryId];
+
   const items = [
-    {
-      id: 'cashflow',
-      label: t('actions.addCashflow'),
-      icon: DollarSign,
-      onClick: () => navigate('/cashflows?action=add'),
-    },
-    {
-      id: 'fx',
-      label: t('actions.addFXConversion'),
-      icon: Repeat,
-      onClick: () => navigate('/fx-conversions?action=add'),
-    },
+    ...secondaryAddActions(primaryId).map((action) => ({
+      id: action.id,
+      label: t(action.labelKey),
+      icon: action.icon,
+      onClick: () => navigate(action.path),
+    })),
     {
       id: 'import',
       label: t('nav.importData'),
@@ -167,15 +170,15 @@ function NewMenu({ onShowImport }: NewMenuProps) {
   return (
     <div role="group" aria-labelledby={groupLabelId} className="inline-flex">
       <span id={groupLabelId} className="sr-only">
-        {t('actions.addPosition')}
+        {t(primary.labelKey)}
       </span>
       <button
         type="button"
-        onClick={() => navigate('/positions?action=add')}
+        onClick={() => navigate(primary.path)}
         className="inline-flex items-center gap-1.5 h-9 pl-3 pr-3 rounded-l-lg bg-primary text-primary-fg text-sm font-semibold hover:bg-primary-hover transition-colors"
       >
         <Plus className="w-4 h-4" />
-        <span>{t('actions.addPosition')}</span>
+        <span>{t(primary.labelKey)}</span>
       </button>
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
@@ -448,6 +451,10 @@ function MobileDrawer({
 }: MobileDrawerProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+
+  const primaryId = primaryAddActionForPath(pathname);
+  const primary = ADD_ACTIONS[primaryId];
 
   const close = () => onOpenChange(false);
 
@@ -489,11 +496,11 @@ function MobileDrawer({
           <DrawerSection>
             <button
               type="button"
-              onClick={() => go('/positions?action=add')}
+              onClick={() => go(primary.path)}
               className="w-full inline-flex items-center justify-center gap-2 h-10 rounded-lg bg-primary text-primary-fg text-sm font-semibold hover:bg-primary-hover transition-colors"
             >
               <Plus className="w-4 h-4" />
-              <span>{t('actions.addPosition')}</span>
+              <span>{t(primary.labelKey)}</span>
             </button>
           </DrawerSection>
 
@@ -511,16 +518,14 @@ function MobileDrawer({
           </DrawerSection>
 
           <DrawerSection label={t('header.addMore')}>
-            <DrawerItem
-              icon={DollarSign}
-              label={t('actions.addCashflow')}
-              onClick={() => go('/cashflows?action=add')}
-            />
-            <DrawerItem
-              icon={Repeat}
-              label={t('actions.addFXConversion')}
-              onClick={() => go('/fx-conversions?action=add')}
-            />
+            {secondaryAddActions(primaryId).map((action) => (
+              <DrawerItem
+                key={action.id}
+                icon={action.icon}
+                label={t(action.labelKey)}
+                onClick={() => go(action.path)}
+              />
+            ))}
             <DrawerItem
               icon={Upload}
               label={t('nav.importData')}
