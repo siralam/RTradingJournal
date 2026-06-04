@@ -431,6 +431,9 @@
   "transactions": {
     "title": "交易紀錄",
     "description": "記錄您持倉的所有買賣交易與股利",
+    "subtitle": "您帳本中的每一筆買入、賣出、股利與調整。",
+    "dateTime": "日期／時間",
+    "filterByType": "依類型篩選",
     "buy": "買入",
     "sell": "賣出",
     "dividend": "股利",
@@ -443,8 +446,10 @@
     "date": "日期",
     "notes": "備註",
     "noTransactions": "尚無交易紀錄",
+    "noMatchTitle": "沒有符合篩選條件的交易",
+    "noMatchDescription": "沒有符合搜尋、類型或日期篩選的交易。請放寬條件以顯示更多紀錄。",
     "historyTitle": "交易歷史紀錄",
-    "searchPlaceholder": "依代碼、備註或類型搜尋...",
+    "searchPlaceholder": "依代碼、公司名稱或類型搜尋...",
     "addTitle": "新增交易",
     "editTitle": "編輯交易",
     "addDescription": "為現有持倉記錄交易或股利",
@@ -775,7 +780,12 @@
   "pagination": {
     "showingItems": "顯示 {{start}}-{{end}}，共 {{total}} 筆",
     "goTo": "前往：",
-    "page": "頁碼"
+    "page": "頁碼",
+    "rowsPerPage": "每頁筆數",
+    "first": "第一頁",
+    "previous": "上一頁",
+    "next": "下一頁",
+    "last": "最後一頁"
   },
   "import": {
     "title": "匯入投資組合資料",

@@ -140,6 +140,7 @@ export function PositionList({
     custom: { from: '', to: '' },
   });
   const [closedPage, setClosedPage] = useState(1);
+  const [closedPageSize, setClosedPageSize] = useState(CLOSED_PAGE_SIZE);
 
   // Open search is live (filters client-side as you type — the full open list
   // is already loaded). `openSearchQuery` is the trimmed value used for
@@ -182,7 +183,7 @@ export function PositionList({
     sortBy: closedSortBy,
     sortDir: closedSortDir,
     page: closedPage,
-    pageSize: CLOSED_PAGE_SIZE,
+    pageSize: closedPageSize,
     search: closedSearchQuery || undefined,
     filter: closedFilter,
     dateFrom: closedDateBounds.dateFrom,
@@ -428,6 +429,11 @@ export function PositionList({
 
   const handleClosedRangeChange = (next: DateRangeValue) => {
     setClosedRange(next);
+    resetClosedToFirstPage();
+  };
+
+  const handleClosedPageSizeChange = (next: number) => {
+    setClosedPageSize(next);
     resetClosedToFirstPage();
   };
 
@@ -1000,13 +1006,14 @@ export function PositionList({
                 ))}
               </div>
 
-              {closedTotalPages > 1 && (
+              {closedTotalItems > 0 && (
                 <DataPagination
                   currentPage={closedPage}
                   totalPages={closedTotalPages}
                   totalItems={closedTotalItems}
-                  pageSize={CLOSED_PAGE_SIZE}
+                  pageSize={closedPageSize}
                   onPageChange={handleClosedPageChange}
+                  onPageSizeChange={handleClosedPageSizeChange}
                   isLoading={closedQuery.isFetching}
                 />
               )}

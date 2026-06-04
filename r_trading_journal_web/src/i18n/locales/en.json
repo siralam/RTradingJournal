@@ -431,6 +431,9 @@
   "transactions": {
     "title": "Transactions",
     "description": "Log all trades and dividends for your positions",
+    "subtitle": "Every buy, sell, dividend, and adjustment across your book.",
+    "dateTime": "Date / time",
+    "filterByType": "Filter by type",
     "buy": "Buy",
     "sell": "Sell",
     "dividend": "Dividend",
@@ -442,9 +445,11 @@
     "total": "Total",
     "date": "Date",
     "notes": "Notes",
-    "noTransactions": "No transactions found",
+    "noTransactions": "No transactions yet",
+    "noMatchTitle": "No transactions match your filters",
+    "noMatchDescription": "Nothing matches your search, type, or date filters. Try broadening them to see more activity.",
     "historyTitle": "Transaction history",
-    "searchPlaceholder": "Search by ticker, remarks, or type...",
+    "searchPlaceholder": "Search by ticker, company, or type...",
     "addTitle": "Add transaction",
     "editTitle": "Edit transaction",
     "addDescription": "Log a trade or dividend for an existing position",
@@ -775,7 +780,12 @@
   "pagination": {
     "showingItems": "Showing {{start}}-{{end}} of {{total}}",
     "goTo": "Go to:",
-    "page": "Page"
+    "page": "Page",
+    "rowsPerPage": "Rows",
+    "first": "First page",
+    "previous": "Previous page",
+    "next": "Next page",
+    "last": "Last page"
   },
   "import": {
     "title": "Import portfolio data",

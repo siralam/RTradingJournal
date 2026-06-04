@@ -5,6 +5,8 @@ export interface SegmentedOption<T extends string> {
   label: string;
   /** Optional count badge (e.g. the Open tab's position count). */
   count?: number;
+  /** Optional leading status dot colour (e.g. the transaction-type filter). */
+  dotColor?: string;
 }
 
 interface SegmentedProps<T extends string> {
@@ -51,6 +53,12 @@ export function Segmented<T extends string>({
             className="ds-segmented-btn"
             onClick={() => onChange(opt.value)}
           >
+            {opt.dotColor && (
+              <span
+                className="ds-segmented-dot"
+                style={{ background: opt.dotColor }}
+              />
+            )}
             <span>{opt.label}</span>
             {opt.count !== undefined && (
               <span className="ds-segmented-count">{opt.count}</span>
