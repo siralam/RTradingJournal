@@ -193,6 +193,15 @@
   --motion-slow: 220ms;
   --motion-ease: cubic-bezier(0.2, 0.6, 0.2, 1);
 
+  /* ---- Layout ---- */
+  /* Uniform minimum width for every desktop data table (open / closed
+   * positions, transactions, cashflows, fx). Each table is `width: 100%` and
+   * lives in an `overflow-x-auto` wrapper: above this width it fills the
+   * container, below it the table keeps its shape and the wrapper scrolls
+   * horizontally — instead of the columns squeezing and the ticker wrapping
+   * into many lines. Single source of truth — bump here to retune all tables. */
+  --table-min-width: 1200px;
+
   /* ---- Z-index ----
    * Three semantic tiers for portal-based overlays. Each tier has a single
    * z-index; nesting within a tier is resolved by DOM insertion order (the
@@ -1577,6 +1586,10 @@ body {
    * hairline row separators, generous leading-edge padding. */
   .ds-table {
     width: 100%;
+    /* Floor so the table scrolls horizontally (via its overflow-x-auto wrapper)
+     * on narrow windows instead of squeezing columns / clipping the row
+     * actions. Shared with the shadcn data tables — see --table-min-width. */
+    min-width: var(--table-min-width);
     border-collapse: collapse;
     font-size: 13px;
   }

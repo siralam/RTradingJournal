@@ -52,7 +52,7 @@ export function CashflowTable({
 
   return (
     <div className="overflow-x-auto hidden md:block -mx-6">
-      <Table>
+      <Table className="min-w-[var(--table-min-width)]">
         <TableHeader>
           <TableRow>
             <TableHead className="w-4 pl-6">

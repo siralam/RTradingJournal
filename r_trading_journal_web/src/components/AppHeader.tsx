@@ -588,7 +588,7 @@ export function AppHeader({
 
   return (
     <header className="sticky top-0 z-40 bg-surface border-b border-border">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between h-14 md:h-16 gap-3">
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between h-14 md:h-16 gap-3">
         {/* Mobile: brand + hamburger */}
         <div className="flex md:hidden items-center justify-between w-full">
           <Brand />

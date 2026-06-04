@@ -27,7 +27,7 @@ export function TransactionBulkActions({
           transition={{ duration: 0.2 }}
           className="fixed top-0 left-0 right-0 z-50 bg-primary text-white shadow-lg"
         >
-          <div className="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between">
+          <div className="max-w-[1440px] mx-auto px-4 py-3 flex items-center justify-between">
             <div className="flex items-center gap-3">
               <span className="font-medium">
                 {t('transactions.selectedCount', { count: selectedCount })}
