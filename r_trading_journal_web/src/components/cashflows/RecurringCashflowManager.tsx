@@ -2,10 +2,12 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { RecurringCashflow, Tag } from '../../types';
 import { useRecurringCashflows, useDeleteRecurringCashflow } from '../../hooks';
+import { errorReferenceCode } from '../../utils/api';
 import { useDialog } from '../DialogProvider';
 import { Button } from '../ds-primitives/button';
 import { Plus, Repeat } from 'lucide-react';
 import { RecurringListShimmer } from '../LoadingShimmers';
+import { ErrorState } from '../ErrorState';
 import { PositionState } from '../positions/PositionState';
 import { RecurringCashflowCard } from './RecurringCashflowCard';
 import { RecurringCashflowFormDialog } from './RecurringCashflowFormDialog';
@@ -30,6 +32,10 @@ export function RecurringCashflowManager({
   const deleteMutation = useDeleteRecurringCashflow();
   const recurringCashflows = recurringQuery.data ?? [];
   const isLoading = recurringQuery.isLoading;
+  const errorCode = errorReferenceCode(recurringQuery.error);
+  const errorCodeLabel = errorCode
+    ? t('errors.referenceCode', { code: errorCode })
+    : undefined;
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingRecurring, setEditingRecurring] =
     useState<RecurringCashflow | null>(null);
@@ -69,7 +75,12 @@ export function RecurringCashflowManager({
           </Button>
         </div>
 
-        {isLoading ? (
+        {recurringQuery.isError ? (
+          <ErrorState
+            onRetry={() => void recurringQuery.refetch()}
+            code={errorCodeLabel}
+          />
+        ) : isLoading ? (
           <RecurringListShimmer />
         ) : recurringCashflows.length > 0 ? (
           <div className="space-y-3">

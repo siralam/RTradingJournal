@@ -85,7 +85,8 @@ export function CashflowTable({
           const isInflow =
             cashflow.type === 'DEPOSIT' || cashflow.type === 'PROFIT';
           // Magnitude is stored unsigned; outflows render as a negated figure so
-          // formatCurrency prepends "-" (inflows stay unsigned). Tone follows it.
+          // formatCurrency shows the sign (+ for inflow, - for outflow; a genuine
+          // 0 stays unsigned). Tone follows the sign.
           const signed = isInflow ? cashflow.amount : cashflow.amount.negated();
           const hasTags = cashflow.tags.length > 0;
 
@@ -158,7 +159,9 @@ export function CashflowTable({
                   isInflow ? 'fg-price-up' : 'fg-price-down',
                 )}
               >
-                {formatCurrency(signed, cashflow.currency)}
+                {formatCurrency(signed, cashflow.currency, {
+                  showPositiveSign: true,
+                })}
               </td>
 
               <td onClick={(e) => e.stopPropagation()}>

@@ -66,48 +66,51 @@ export function RecurringCashflowCard({
   };
 
   return (
-    <Card className="flex items-start justify-between gap-3 p-4">
-      <div className="flex min-w-0 flex-1 flex-col gap-2">
-        <div className="flex flex-wrap items-center gap-2">
+    <Card flush className="flex flex-col gap-3 px-[15px] py-3.5">
+      {/* Type chip + inactive marker, with the lead signed amount */}
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <CashflowTypeChip type={rec.type} />
-          <span
-            className={cn(
-              'text-[15px] font-bold tabular-nums',
-              isInflow ? 'fg-price-up' : 'fg-price-down',
-            )}
-          >
-            {formatCurrency(signed, rec.currency)}
-          </span>
           {!rec.isActive && (
             <span className="inline-flex items-center rounded-full bg-surface-sunken px-2 py-px text-[11px] font-semibold text-fg-muted">
               {t('recurring.inactive')}
             </span>
           )}
         </div>
-
-        <div className="flex flex-col gap-1 text-[13px] text-fg-muted">
-          <span className="flex items-center gap-1.5">
-            <Clock className="h-3.5 w-3.5" />
-            {frequencyText()}
-          </span>
-          <span>
-            {t('recurring.startsOn', { date: formatDate(rec.startDate, tz) })}
-          </span>
-          <span>{endText()}</span>
-        </div>
-
-        {rec.remarks && (
-          <p className="text-xs italic leading-snug text-fg-muted">
-            {rec.remarks}
-          </p>
-        )}
-
-        {rec.tags.length > 0 && (
-          <TagDisplay tags={tags} selectedTagIds={rec.tags} maxVisible={6} />
-        )}
+        <span
+          className={cn(
+            'shrink-0 text-[16px] font-bold leading-tight tracking-[-0.01em] tabular-nums',
+            isInflow ? 'fg-price-up' : 'fg-price-down',
+          )}
+        >
+          {formatCurrency(signed, rec.currency, { showPositiveSign: true })}
+        </span>
       </div>
 
-      <div className="flex shrink-0 items-center gap-1.5">
+      {/* Schedule: frequency · start · end */}
+      <div className="flex flex-col gap-1 text-[13px] text-fg-muted">
+        <span className="flex items-center gap-1.5">
+          <Clock className="h-3.5 w-3.5" />
+          {frequencyText()}
+        </span>
+        <span>
+          {t('recurring.startsOn', { date: formatDate(rec.startDate, tz) })}
+        </span>
+        <span>{endText()}</span>
+      </div>
+
+      {rec.tags.length > 0 && (
+        <TagDisplay tags={tags} selectedTagIds={rec.tags} maxVisible={6} />
+      )}
+
+      {rec.remarks && (
+        <p className="text-xs italic leading-snug text-fg-muted">
+          {rec.remarks}
+        </p>
+      )}
+
+      {/* Actions row */}
+      <div className="flex items-center justify-end gap-1.5 border-t border-border pt-[11px]">
         <button
           type="button"
           className="inline-flex h-[30px] w-[30px] items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-primary/10 hover:text-primary active:bg-primary/15"

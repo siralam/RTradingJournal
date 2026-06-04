@@ -47,14 +47,14 @@ export function CashflowsToolbar({
       dotColor: 'var(--color-destructive)',
     },
     {
-      value: 'cost' as const,
-      label: t('cashflows.typeCost'),
-      dotColor: 'var(--color-destructive)',
-    },
-    {
       value: 'profit' as const,
       label: t('cashflows.typeProfit'),
       dotColor: 'var(--color-success)',
+    },
+    {
+      value: 'cost' as const,
+      label: t('cashflows.typeCost'),
+      dotColor: 'var(--color-destructive)',
     },
   ];
 

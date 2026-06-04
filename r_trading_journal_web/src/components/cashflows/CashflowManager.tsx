@@ -7,12 +7,13 @@ import {
   useBulkDeleteCashflows,
   useUserTimezone,
 } from '../../hooks';
-import type { CashflowFilter } from '../../utils/api';
+import { errorReferenceCode, type CashflowFilter } from '../../utils/api';
 import { useDialog } from '../DialogProvider';
 import { Card, Segmented, type DateRangeValue } from '../ds';
 import { DollarSign, Plus, Search, X } from 'lucide-react';
 import { CashflowCard } from '../CashflowCard';
 import { CashflowListShimmer } from '../LoadingShimmers';
+import { ErrorState } from '../ErrorState';
 import { PositionState } from '../positions/PositionState';
 import { MobileSortControl } from '../positions/MobileSortControl';
 import { DataPagination } from '../DataPagination';
@@ -20,7 +21,7 @@ import { presetToDateRange } from '../positions/closedDateRange';
 import { CashflowFormDialog } from './CashflowFormDialog';
 import { CashflowTable } from './CashflowTable';
 import { CashflowsToolbar } from './CashflowsToolbar';
-import { CashflowBulkActions } from './CashflowBulkActions';
+import { BulkActionBar } from '../BulkActionBar';
 import { RecurringCashflowManager } from './RecurringCashflowManager';
 
 interface CashflowManagerProps {
@@ -103,11 +104,14 @@ export function CashflowManager({
   const isListLoading = isLoading || paginatedQuery.isLoading;
   const hasFilters =
     searchQuery !== '' || filter !== 'all' || range.preset !== 'all';
+  // Localized "Error · <code>" pill for the error state (mirrors PositionList).
+  const errorCode = errorReferenceCode(paginatedQuery.error);
+  const errorCodeLabel = errorCode
+    ? t('errors.referenceCode', { code: errorCode })
+    : undefined;
 
-  // The Open-positions-style count only reads true when unfiltered — a filtered
-  // page count on the tab badge would be misleading.
-  const listTabCount =
-    !hasFilters && paginatedQuery.isSuccess ? totalItems : undefined;
+  // No count badge on the Cashflows tab — the list is server-paginated, so a
+  // badge would either show one page's length or require an extra count query.
 
   // The header "+ New → Add Cashflow" quick-add (?action=add) opens the add
   // dialog; make sure we are on the list tab so the new row is visible.
@@ -255,11 +259,7 @@ export function CashflowManager({
           value={subtab}
           onChange={handleSubtabChange}
           options={[
-            {
-              value: 'list',
-              label: t('cashflows.tabList'),
-              count: listTabCount,
-            },
+            { value: 'list', label: t('cashflows.tabList') },
             { value: 'recurring', label: t('cashflows.tabRecurring') },
           ]}
         />
@@ -289,7 +289,12 @@ export function CashflowManager({
             onRangeChange={handleRangeChange}
           />
 
-          {isListLoading ? (
+          {paginatedQuery.isError ? (
+            <ErrorState
+              onRetry={() => void paginatedQuery.refetch()}
+              code={errorCodeLabel}
+            />
+          ) : isListLoading ? (
             <CashflowListShimmer />
           ) : cashflows.length > 0 ? (
             <>
@@ -382,8 +387,11 @@ export function CashflowManager({
         <RecurringCashflowManager tags={tags} currency={currency} />
       )}
 
-      <CashflowBulkActions
+      <BulkActionBar
         selectedCount={selectedIds.size}
+        selectionText={t('cashflows.selectedCount', {
+          count: selectedIds.size,
+        })}
         onClear={() => setSelectedIds(new Set())}
         onDelete={handleBulkDelete}
         isDeleting={bulkDeleteMutation.isPending}

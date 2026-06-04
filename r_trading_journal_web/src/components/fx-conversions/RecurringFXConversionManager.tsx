@@ -16,6 +16,8 @@ import {
   CardTitle,
 } from '../ds-primitives/card';
 import { Plus, Pencil, Trash2, Repeat, ArrowRightLeft } from 'lucide-react';
+import { errorReferenceCode } from '../../utils/api';
+import { ErrorState } from '../ErrorState';
 import { formatCurrency } from '../../utils/calculations';
 import { formatDate } from '../../utils/datetime';
 import { useUserTimezone } from '../../hooks';
@@ -41,6 +43,10 @@ export function RecurringFXConversionManager({
   const deleteMutation = useDeleteRecurringFXConversion();
   const recurringFXConversions = recurringQuery.data ?? [];
   const isLoading = recurringQuery.isLoading;
+  const errorCode = errorReferenceCode(recurringQuery.error);
+  const errorCodeLabel = errorCode
+    ? t('errors.referenceCode', { code: errorCode })
+    : undefined;
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingRecurring, setEditingRecurring] =
     useState<RecurringFXConversion | null>(null);
@@ -125,7 +131,12 @@ export function RecurringFXConversionManager({
           </Button>
         </CardHeader>
         <CardContent>
-          {isLoading ? (
+          {recurringQuery.isError ? (
+            <ErrorState
+              onRetry={() => void recurringQuery.refetch()}
+              code={errorCodeLabel}
+            />
+          ) : isLoading ? (
             <div className="space-y-3">
               {[...Array(2)].map((_, i) => (
                 <Card key={i} className="border">

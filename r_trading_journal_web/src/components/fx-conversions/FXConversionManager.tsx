@@ -16,7 +16,9 @@ import {
   CardTitle,
 } from '../ds-primitives/card';
 import { Plus, Repeat } from 'lucide-react';
+import { errorReferenceCode } from '../../utils/api';
 import { EmptyState } from '../EmptyState';
+import { ErrorState } from '../ErrorState';
 import { DataPagination } from '../DataPagination';
 import { FXConversionFormDialog } from './FXConversionFormDialog';
 import { FXConversionTable } from './FXConversionTable';
@@ -61,6 +63,11 @@ export function FXConversionManager({
   const totalPages = paginatedQuery.data?.pagination.totalPages ?? 0;
   const isPaginationLoading =
     paginatedQuery.isLoading || paginatedQuery.isFetching;
+  // Localized "Error · <code>" pill for the error state (mirrors PositionList).
+  const errorCode = errorReferenceCode(paginatedQuery.error);
+  const errorCodeLabel = errorCode
+    ? t('errors.referenceCode', { code: errorCode })
+    : undefined;
 
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
@@ -150,7 +157,12 @@ export function FXConversionManager({
           </Button>
         </CardHeader>
         <CardContent>
-          {isPaginationLoading ? (
+          {paginatedQuery.isError ? (
+            <ErrorState
+              onRetry={() => void paginatedQuery.refetch()}
+              code={errorCodeLabel}
+            />
+          ) : isPaginationLoading ? (
             <div className="flex justify-center items-center py-12">
               <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
             </div>

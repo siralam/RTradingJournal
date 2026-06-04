@@ -7,12 +7,13 @@ import {
   useBulkDeleteTransactions,
   useUserTimezone,
 } from '../../hooks';
-import type { TransactionFilter } from '../../utils/api';
+import { errorReferenceCode, type TransactionFilter } from '../../utils/api';
 import { useDialog } from '../DialogProvider';
 import { Card, type DateRangeValue } from '../ds';
 import { ArrowLeftRight, Search, X } from 'lucide-react';
 import { TransactionCard } from '../TransactionCard';
 import { TransactionListShimmer } from '../LoadingShimmers';
+import { ErrorState } from '../ErrorState';
 import { PositionState } from '../positions/PositionState';
 import { MobileSortControl } from '../positions/MobileSortControl';
 import { DataPagination } from '../DataPagination';
@@ -20,7 +21,7 @@ import { presetToDateRange } from '../positions/closedDateRange';
 import { TransactionFormDialog } from './TransactionFormDialog';
 import { TransactionTable } from './TransactionTable';
 import { TransactionsToolbar } from './TransactionsToolbar';
-import { TransactionBulkActions } from './TransactionBulkActions';
+import { BulkActionBar } from '../BulkActionBar';
 
 interface TransactionManagerProps {
   positions: Position[];
@@ -96,6 +97,11 @@ export function TransactionManager({
   const isListLoading = isLoading || paginatedQuery.isLoading;
   const hasFilters =
     searchQuery !== '' || filter !== 'all' || range.preset !== 'all';
+  // Localized "Error · <code>" pill for the error state (mirrors PositionList).
+  const errorCode = errorReferenceCode(paginatedQuery.error);
+  const errorCodeLabel = errorCode
+    ? t('errors.referenceCode', { code: errorCode })
+    : undefined;
 
   // Editing an existing transaction only — adding a transaction is initiated
   // from a position (you must pick a position first), so there is no add entry
@@ -238,7 +244,12 @@ export function TransactionManager({
         onRangeChange={handleRangeChange}
       />
 
-      {isListLoading ? (
+      {paginatedQuery.isError ? (
+        <ErrorState
+          onRetry={() => void paginatedQuery.refetch()}
+          code={errorCodeLabel}
+        />
+      ) : isListLoading ? (
         <TransactionListShimmer />
       ) : transactions.length > 0 ? (
         <>
@@ -320,8 +331,11 @@ export function TransactionManager({
         />
       )}
 
-      <TransactionBulkActions
+      <BulkActionBar
         selectedCount={selectedIds.size}
+        selectionText={t('transactions.selectedCount', {
+          count: selectedIds.size,
+        })}
         onClear={() => setSelectedIds(new Set())}
         onDelete={handleBulkDelete}
         isDeleting={bulkDeleteMutation.isPending}

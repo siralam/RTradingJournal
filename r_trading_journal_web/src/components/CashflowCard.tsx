@@ -56,7 +56,9 @@ export const CashflowCard = memo(function CashflowCard({
             isInflow ? 'fg-price-up' : 'fg-price-down',
           )}
         >
-          {formatCurrency(signed, cashflow.currency)}
+          {formatCurrency(signed, cashflow.currency, {
+            showPositiveSign: true,
+          })}
         </span>
       </div>
 
