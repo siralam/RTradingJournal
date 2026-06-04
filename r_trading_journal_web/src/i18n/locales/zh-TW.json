@@ -57,7 +57,8 @@
     "adding": "新增中...",
     "percentOfNav": "% 淨值",
     "apply": "套用",
-    "today": "今天"
+    "today": "今天",
+    "noRemark": "沒有備註"
   },
   "app": {
     "name": "R Trading Journal",
@@ -784,7 +785,28 @@
     "endsOnDate": "結束於 {{date}}",
     "afterCount": "執行 {{count}} 次後",
     "untilDate": "至 {{date}}",
-    "startsOn": "開始：{{date}}"
+    "startsOn": "開始：{{date}}",
+    "schedule": "排程",
+    "startsLabel": "開始",
+    "endsLabel": "結束",
+    "active": "啟用中",
+    "everyDay": "每日",
+    "everyDays": "每 {{count}} 日",
+    "everyWeek": "每週",
+    "everyWeeks": "每 {{count}} 週",
+    "everyMonth": "每月",
+    "everyMonths": "每 {{count}} 個月",
+    "everyYear": "每年",
+    "everyYears": "每 {{count}} 年",
+    "perDay": "/ 日",
+    "perDays": "/ {{count}} 日",
+    "perWeek": "/ 週",
+    "perWeeks": "/ {{count}} 週",
+    "perMonth": "/ 月",
+    "perMonths": "/ {{count}} 個月",
+    "perYear": "/ 年",
+    "perYears": "/ {{count}} 年",
+    "timesCount": "{{count}} 次"
   },
   "pagination": {
     "showingItems": "顯示 {{start}}-{{end}}，共 {{total}} 筆",

@@ -5,11 +5,13 @@ import { useRecurringCashflows, useDeleteRecurringCashflow } from '../../hooks';
 import { errorReferenceCode } from '../../utils/api';
 import { useDialog } from '../DialogProvider';
 import { Button } from '../ds-primitives/button';
+import { Card } from '../ds';
 import { Plus, Repeat } from 'lucide-react';
 import { RecurringListShimmer } from '../LoadingShimmers';
 import { ErrorState } from '../ErrorState';
 import { PositionState } from '../positions/PositionState';
 import { RecurringCashflowCard } from './RecurringCashflowCard';
+import { RecurringCashflowTable } from './RecurringCashflowTable';
 import { RecurringCashflowFormDialog } from './RecurringCashflowFormDialog';
 
 interface RecurringCashflowManagerProps {
@@ -83,17 +85,31 @@ export function RecurringCashflowManager({
         ) : isLoading ? (
           <RecurringListShimmer />
         ) : recurringCashflows.length > 0 ? (
-          <div className="space-y-3">
-            {recurringCashflows.map((rec) => (
-              <RecurringCashflowCard
-                key={rec.id}
-                recurring={rec}
-                tags={tags}
-                onEdit={() => handleOpenDialog(rec)}
-                onDelete={() => handleDelete(rec.id)}
-              />
-            ))}
-          </div>
+          <>
+            {/* Desktop: ledger table. Mobile: stacked cards. */}
+            <Card flush className="hidden overflow-hidden md:block">
+              <div className="overflow-x-auto">
+                <RecurringCashflowTable
+                  recurring={recurringCashflows}
+                  tags={tags}
+                  onEdit={handleOpenDialog}
+                  onDelete={handleDelete}
+                />
+              </div>
+            </Card>
+
+            <div className="space-y-3 md:hidden">
+              {recurringCashflows.map((rec) => (
+                <RecurringCashflowCard
+                  key={rec.id}
+                  recurring={rec}
+                  tags={tags}
+                  onEdit={() => handleOpenDialog(rec)}
+                  onDelete={() => handleDelete(rec.id)}
+                />
+              ))}
+            </div>
+          </>
         ) : (
           <PositionState
             variant="empty"

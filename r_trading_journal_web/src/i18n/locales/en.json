@@ -57,7 +57,8 @@
     "adding": "Adding...",
     "percentOfNav": "% of NAV",
     "apply": "Apply",
-    "today": "Today"
+    "today": "Today",
+    "noRemark": "No remark"
   },
   "app": {
     "name": "R Trading Journal",
@@ -784,7 +785,28 @@
     "endsOnDate": "Ends on {{date}}",
     "afterCount": "After {{count}} occurrences",
     "untilDate": "Until {{date}}",
-    "startsOn": "Starts: {{date}}"
+    "startsOn": "Starts: {{date}}",
+    "schedule": "Schedule",
+    "startsLabel": "Starts",
+    "endsLabel": "Ends",
+    "active": "Active",
+    "everyDay": "every day",
+    "everyDays": "every {{count}} days",
+    "everyWeek": "every week",
+    "everyWeeks": "every {{count}} weeks",
+    "everyMonth": "every month",
+    "everyMonths": "every {{count}} months",
+    "everyYear": "every year",
+    "everyYears": "every {{count}} years",
+    "perDay": "/ day",
+    "perDays": "/ {{count}} days",
+    "perWeek": "/ week",
+    "perWeeks": "/ {{count}} weeks",
+    "perMonth": "/ month",
+    "perMonths": "/ {{count}} months",
+    "perYear": "/ year",
+    "perYears": "/ {{count}} years",
+    "timesCount": "{{count}} times"
   },
   "pagination": {
     "showingItems": "Showing {{start}}-{{end}} of {{total}}",
