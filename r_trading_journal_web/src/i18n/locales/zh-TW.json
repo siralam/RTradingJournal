@@ -431,7 +431,6 @@
   "transactions": {
     "title": "交易紀錄",
     "description": "記錄您持倉的所有買賣交易與股利",
-    "subtitle": "您帳本中的每一筆買入、賣出、股利與調整。",
     "dateTime": "日期／時間",
     "filterByType": "依類型篩選",
     "buy": "買入",

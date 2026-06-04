@@ -96,7 +96,9 @@ export function TransactionTable({
           <th className="text-right" style={{ width: 100 }}>
             {t('common.fees')}
           </th>
-          <th style={{ width: 92 }}></th>
+          <th className="text-right" style={{ width: 92 }}>
+            {t('common.actions')}
+          </th>
         </tr>
       </thead>
       <tbody>
@@ -162,16 +164,21 @@ export function TransactionTable({
                 </div>
               </td>
 
+              {/* Quantity + per-unit price are not meaningful for a dividend
+                  (a cash event), so show "—" rather than 0. Otherwise "—" means
+                  the field is genuinely absent. Price uses formatPriceCompact
+                  (sig-figs, like the closed-positions table) — NOT
+                  formatCurrency, which would clamp crypto micro-prices to 2dp. */}
               <td className="text-right tabular-nums">
-                {txn.quantity != null ? formatNumberClean(txn.quantity) : dash}
+                {txn.type === 'DIVIDEND' || txn.quantity == null
+                  ? dash
+                  : formatNumberClean(txn.quantity)}
               </td>
 
               <td className="text-right tabular-nums">
-                {/* Per-unit price needs sig-fig precision (crypto micro-prices),
-                    so use formatPriceCompact like the closed-positions table —
-                    NOT formatCurrency, which would clamp to 2dp. "—" is reserved
-                    for a genuinely absent price (e.g. an OTHERS row). */}
-                {txn.price != null ? formatPriceCompact(txn.price) : dash}
+                {txn.type === 'DIVIDEND' || txn.price == null
+                  ? dash
+                  : formatPriceCompact(txn.price)}
               </td>
 
               {/* value + fee are money totals → own-currency symbol, and a

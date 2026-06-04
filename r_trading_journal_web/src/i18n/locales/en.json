@@ -431,7 +431,6 @@
   "transactions": {
     "title": "Transactions",
     "description": "Log all trades and dividends for your positions",
-    "subtitle": "Every buy, sell, dividend, and adjustment across your book.",
     "dateTime": "Date / time",
     "filterByType": "Filter by type",
     "buy": "Buy",

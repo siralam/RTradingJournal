@@ -306,10 +306,9 @@ function PositionsPage() {
 }
 
 function TransactionsPage() {
-  const { openAddDialog, onAddDialogClose } = useAddDialogTrigger();
-  // Open positions feed the txn-form-dialog dropdown for new transactions.
-  // Adding a late transaction on a closed position is supported via the
-  // PositionList → closed-row "add transaction" affordance.
+  // Open positions feed the edit-transaction dialog's position dropdown. Adding
+  // a transaction is initiated from a position (PositionList → closed-row "add
+  // transaction" affordance / position detail), not from this page.
   const openPositionsQuery = useOpenPositions(true);
   const tagsQuery = useTags(true);
   const settingsQuery = useUserSettings(true);
@@ -319,8 +318,6 @@ function TransactionsPage() {
       positions={openPositionsQuery.data ?? []}
       tags={tagsQuery.data ?? []}
       currency={settingsQuery.data?.currency ?? 'USD'}
-      openAddDialog={openAddDialog}
-      onAddDialogClose={onAddDialogClose}
       isLoading={
         openPositionsQuery.isLoading ||
         tagsQuery.isLoading ||

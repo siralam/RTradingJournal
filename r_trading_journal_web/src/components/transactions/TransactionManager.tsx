@@ -9,9 +9,8 @@ import {
 } from '../../hooks';
 import type { TransactionFilter } from '../../utils/api';
 import { useDialog } from '../DialogProvider';
-import { Button } from '../ds-primitives/button';
 import { Card, type DateRangeValue } from '../ds';
-import { Plus, ArrowLeftRight, Search, X } from 'lucide-react';
+import { ArrowLeftRight, Search, X } from 'lucide-react';
 import { TransactionCard } from '../TransactionCard';
 import { TransactionListShimmer } from '../LoadingShimmers';
 import { PositionState } from '../positions/PositionState';
@@ -26,8 +25,6 @@ interface TransactionManagerProps {
   positions: Position[];
   tags: Tag[];
   currency: string;
-  openAddDialog?: boolean;
-  onAddDialogClose?: () => void;
   isLoading?: boolean;
 }
 
@@ -40,8 +37,6 @@ export function TransactionManager({
   positions,
   tags,
   currency,
-  openAddDialog = false,
-  onAddDialogClose,
   isLoading = false,
 }: TransactionManagerProps) {
   const { t } = useTranslation();
@@ -103,18 +98,13 @@ export function TransactionManager({
   const hasFilters =
     searchQuery !== '' || filter !== 'all' || range.preset !== 'all';
 
-  const handleOpenDialog = (transaction?: Transaction) => {
-    setEditingTransaction(transaction ?? null);
+  // Editing an existing transaction only — adding a transaction is initiated
+  // from a position (you must pick a position first), so there is no add entry
+  // point on this page.
+  const handleEditDialog = (transaction: Transaction) => {
+    setEditingTransaction(transaction);
     setIsDialogOpen(true);
   };
-
-  useEffect(() => {
-    if (openAddDialog) handleOpenDialog();
-  }, [openAddDialog]);
-
-  useEffect(() => {
-    if (!isDialogOpen && onAddDialogClose) onAddDialogClose();
-  }, [isDialogOpen, onAddDialogClose]);
 
   const handleDelete = async (id: string) => {
     const confirmed = await dialog.showDialog({
@@ -222,21 +212,6 @@ export function TransactionManager({
         onAddSuccess={resetToFirstPage}
       />
 
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight text-fg md:text-2xl">
-            {t('transactions.title')}
-          </h1>
-          <p className="mt-0.5 text-sm text-fg-muted">
-            {t('transactions.subtitle')}
-          </p>
-        </div>
-        <Button onClick={() => handleOpenDialog()} className="shrink-0">
-          <Plus className="mr-1 h-4 w-4 md:mr-2" />
-          {t('actions.addTransaction')}
-        </Button>
-      </div>
-
       <TransactionsToolbar
         searchInput={searchInput}
         onSearchInputChange={setSearchInput}
@@ -274,7 +249,7 @@ export function TransactionManager({
                     setSelectedIds(new Set());
                   }
                 }}
-                onEdit={handleOpenDialog}
+                onEdit={handleEditDialog}
                 onDelete={handleDelete}
                 sortDir={sortDir}
                 onSortToggle={handleSortToggle}
@@ -292,7 +267,7 @@ export function TransactionManager({
                   position={position}
                   tags={tags}
                   currency={currency}
-                  onEdit={() => handleOpenDialog(txn)}
+                  onEdit={() => handleEditDialog(txn)}
                   onDelete={() => handleDelete(txn.id)}
                 />
               );
