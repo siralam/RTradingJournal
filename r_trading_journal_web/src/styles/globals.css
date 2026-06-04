@@ -1204,6 +1204,67 @@ body {
   .ds-input[aria-invalid='true']:focus {
     box-shadow: 0 0 0 3px var(--color-destructive-soft);
   }
+
+  /* ---- Amount + currency fused field (reusable) ----------------------- */
+  /* A `DecimalInput` fused with a Radix-Select currency picker (our own popup,
+   * never a native dropdown) inside one bordered control. The WRAPPER owns the
+   * border + focus ring (via :focus-within); the inner input and the select
+   * trigger have their own chrome stripped (see the component + trigger
+   * className). Mirrors the .ds-input vocabulary so the two read as one field. */
+  .ds-amount-field {
+    display: flex;
+    align-items: stretch;
+    width: 100%;
+    height: var(--control-h-xl);
+    background: var(--color-surface);
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+    transition:
+      border-color var(--motion-base),
+      box-shadow var(--motion-base);
+  }
+  .ds-amount-field:hover:not(:focus-within) {
+    border-color: var(--color-border-stronger);
+  }
+  .ds-amount-field:focus-within {
+    border-color: var(--color-primary);
+    box-shadow: var(--shadow-focus-ring);
+  }
+  /* Disabled — the wrapper owns the chrome, so it must carry the disabled cue
+   * (the inner input's :disabled background is cancelled by the transparent
+   * override below). */
+  .ds-amount-field[data-disabled='true'] {
+    background: var(--color-surface-muted);
+    cursor: not-allowed;
+  }
+  .ds-amount-field[data-disabled='true'] .ds-amount-field__currency {
+    background: var(--color-surface-muted);
+  }
+  /* Inner amount input — strip the .ds-input border/radius/ring so the wrapper
+   * carries them. Double-class selector to outrank .ds-input + .ds-input:focus. */
+  .ds-amount-field__input.ds-input {
+    flex: 1;
+    min-width: 0;
+    width: auto;
+    height: 100%;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+  .ds-amount-field__input.ds-input:focus,
+  .ds-amount-field__input.ds-input:focus-visible {
+    border: 0;
+    box-shadow: none;
+  }
+  /* Currency segment — a subtle sunken panel divided from the amount. */
+  .ds-amount-field__currency {
+    display: flex;
+    align-items: stretch;
+    border-left: 1px solid var(--color-border);
+    background: var(--color-surface-sunken);
+  }
+
   /* Compact variant — 32px instead of 38px (search boxes, in-popover inputs). */
   .ds-input--sm {
     height: var(--control-h-md);

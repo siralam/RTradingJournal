@@ -806,7 +806,15 @@
     "perMonths": "/ {{count}} 個月",
     "perYear": "/ 年",
     "perYears": "/ {{count}} 年",
-    "timesCount": "{{count}} 次"
+    "timesCount": "{{count}} 次",
+    "unitDay": "日",
+    "unitDays": "日",
+    "unitWeek": "週",
+    "unitWeeks": "週",
+    "unitMonth": "個月",
+    "unitMonths": "個月",
+    "unitYear": "年",
+    "unitYears": "年"
   },
   "pagination": {
     "showingItems": "顯示 {{start}}-{{end}}，共 {{total}} 筆",

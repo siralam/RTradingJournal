@@ -806,7 +806,15 @@
     "perMonths": "/ {{count}} months",
     "perYear": "/ year",
     "perYears": "/ {{count}} years",
-    "timesCount": "{{count}} times"
+    "timesCount": "{{count}} times",
+    "unitDay": "day",
+    "unitDays": "days",
+    "unitWeek": "week",
+    "unitWeeks": "weeks",
+    "unitMonth": "month",
+    "unitMonths": "months",
+    "unitYear": "year",
+    "unitYears": "years"
   },
   "pagination": {
     "showingItems": "Showing {{start}}-{{end}} of {{total}}",

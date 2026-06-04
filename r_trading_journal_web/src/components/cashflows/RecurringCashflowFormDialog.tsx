@@ -15,7 +15,6 @@ import { useDialog } from '../DialogProvider';
 import { errorReferenceCode } from '../../utils/api';
 import { Button } from '../ds-primitives/button';
 import { Input } from '../ds-primitives/input';
-import { DecimalInput } from '../ds-primitives/decimal-input';
 import { Label } from '../ds-primitives/label';
 import {
   Select,
@@ -24,7 +23,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../ds-primitives/select';
-import { CurrencySelect } from '../ds-primitives/currency-select';
+import { SlideTabSelector } from '../ds-primitives/slide-tab-selector';
+import { AmountCurrencyField } from '../ds-primitives/amount-currency-field';
 import {
   Dialog,
   DialogContent,
@@ -36,6 +36,17 @@ import { DateTimePicker } from '../ds-primitives/date-time-picker';
 import { Textarea } from '../ds-primitives/textarea';
 import { TagSelector } from '../TagSelector';
 import { Checkbox } from '../ds-primitives/checkbox';
+
+type CashflowType = 'DEPOSIT' | 'WITHDRAWAL' | 'COST' | 'PROFIT';
+
+// Active-tab colour by money direction (inflow = green, outflow = red); the
+// label disambiguates the two types that share a colour.
+const TYPE_COLORS: Record<CashflowType, string> = {
+  DEPOSIT: 'fg-price-up',
+  PROFIT: 'fg-price-up',
+  WITHDRAWAL: 'fg-price-down',
+  COST: 'fg-price-down',
+};
 
 interface RecurringCashflowFormDialogProps {
   isOpen: boolean;
@@ -59,9 +70,7 @@ export function RecurringCashflowFormDialog({
   const updateMutation = useUpdateRecurringCashflow();
   const isSubmitting = addMutation.isPending || updateMutation.isPending;
 
-  const [type, setType] = useState<
-    'DEPOSIT' | 'WITHDRAWAL' | 'COST' | 'PROFIT'
-  >('DEPOSIT');
+  const [type, setType] = useState<CashflowType>('DEPOSIT');
   const [selectedCurrency, setSelectedCurrency] = useState(currency);
   const [amount, setAmount] = useState<Decimal | null>(null);
   const [remarks, setRemarks] = useState('');
@@ -189,9 +198,44 @@ export function RecurringCashflowFormDialog({
     }
   };
 
+  const typeOptions = [
+    {
+      value: 'DEPOSIT' as const,
+      label: t('cashflows.deposit'),
+      activeColor: TYPE_COLORS.DEPOSIT,
+    },
+    {
+      value: 'WITHDRAWAL' as const,
+      label: t('cashflows.withdrawal'),
+      activeColor: TYPE_COLORS.WITHDRAWAL,
+    },
+    {
+      value: 'PROFIT' as const,
+      label: t('cashflows.profit'),
+      activeColor: TYPE_COLORS.PROFIT,
+    },
+    {
+      value: 'COST' as const,
+      label: t('cashflows.costLabel'),
+      activeColor: TYPE_COLORS.COST,
+    },
+  ];
+
+  // Localized unit noun for the "Repeat every N ___" suffix. Singular when the
+  // interval is 1; the prior inline form lowercased the enum ("monthlys") and
+  // bypassed i18n.
+  const UNIT_KEY: Record<typeof frequency, [string, string]> = {
+    DAILY: ['recurring.unitDay', 'recurring.unitDays'],
+    WEEKLY: ['recurring.unitWeek', 'recurring.unitWeeks'],
+    MONTHLY: ['recurring.unitMonth', 'recurring.unitMonths'],
+    YEARLY: ['recurring.unitYear', 'recurring.unitYears'],
+  };
+  const [oneUnitKey, manyUnitKey] = UNIT_KEY[frequency];
+  const unitLabel = interval === '1' ? t(oneUnitKey) : t(manyUnitKey);
+
   return (
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto max-w-2xl">
+      <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {editingRecurring
@@ -202,45 +246,30 @@ export function RecurringCashflowFormDialog({
             {t('cashflows.recurringSetupDescription')}
           </DialogDescription>
         </DialogHeader>
-        <form onSubmit={handleSubmit} className="space-y-6">
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="type">{t('common.type')}</Label>
-              <Select
-                value={type}
-                onValueChange={(value) => setType(value as typeof type)}
-              >
-                <SelectTrigger id="type">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="DEPOSIT">
-                    {t('cashflows.deposit')}
-                  </SelectItem>
-                  <SelectItem value="WITHDRAWAL">
-                    {t('cashflows.withdrawal')}
-                  </SelectItem>
-                  <SelectItem value="COST">
-                    {t('cashflows.costLabel')}
-                  </SelectItem>
-                  <SelectItem value="PROFIT">
-                    {t('cashflows.profit')}
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="amount">{t('common.amount')}</Label>
-              <DecimalInput
-                id="amount"
-                value={amount}
-                onChange={(v) => setAmount(v)}
-                placeholder=""
-              />
-            </div>
+        <form onSubmit={handleSubmit} className="space-y-5">
+          {/* Type — segmented selector (same reusable control as the txn form). */}
+          <div className="space-y-2">
+            <Label>{t('common.type')}</Label>
+            <SlideTabSelector
+              options={typeOptions}
+              value={type}
+              onChange={setType}
+            />
           </div>
 
+          {/* Amount + currency fused into one reusable field. */}
+          <div className="space-y-2">
+            <Label htmlFor="amount">{t('common.amount')}</Label>
+            <AmountCurrencyField
+              id="amount"
+              amount={amount}
+              onAmountChange={setAmount}
+              currency={selectedCurrency}
+              onCurrencyChange={setSelectedCurrency}
+            />
+          </div>
+
+          {/* Frequency + interval ("Repeat every N units"). */}
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label htmlFor="frequency">{t('recurring.frequency')}</Label>
@@ -279,14 +308,12 @@ export function RecurringCashflowFormDialog({
                   onChange={(e) => setInterval(e.target.value)}
                   className="w-20"
                 />
-                <span className="text-sm text-fg-muted">
-                  {frequency.toLowerCase()}
-                  {interval !== '1' ? 's' : ''}
-                </span>
+                <span className="text-sm text-fg-muted">{unitLabel}</span>
               </div>
             </div>
           </div>
 
+          {/* Start date. */}
           <div className="space-y-2">
             <Label>{t('recurring.startDate')}</Label>
             <DateTimePicker
@@ -304,13 +331,14 @@ export function RecurringCashflowFormDialog({
               />
               <Label
                 htmlFor="backfillFromStartDate"
-                className="text-sm font-normal cursor-pointer"
+                className="cursor-pointer text-sm font-normal"
               >
                 {t('cashflows.backfillFromStartDate')}
               </Label>
             </div>
           )}
 
+          {/* End condition. */}
           <div className="space-y-3">
             <Label>{t('recurring.endCondition')}</Label>
             <Select
@@ -358,15 +386,7 @@ export function RecurringCashflowFormDialog({
             )}
           </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="currency">{t('common.currency')}</Label>
-            <CurrencySelect
-              id="currency"
-              value={selectedCurrency}
-              onValueChange={setSelectedCurrency}
-            />
-          </div>
-
+          {/* Remarks. */}
           <div className="space-y-2">
             <Label htmlFor="remarks">{t('common.remarksOptional')}</Label>
             <Textarea
@@ -384,7 +404,7 @@ export function RecurringCashflowFormDialog({
             onChange={setSelectedTags}
           />
 
-          <div className="flex gap-2">
+          <div className="flex gap-2 pt-1">
             <Button
               type="submit"
               className="flex-1 bg-primary hover:bg-primary/90"
