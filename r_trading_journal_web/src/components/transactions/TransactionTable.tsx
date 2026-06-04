@@ -82,7 +82,7 @@ export function TransactionTable({
               )}
             </button>
           </th>
-          <th style={{ width: 108 }}>{t('common.type')}</th>
+          <th style={{ width: 84 }}>{t('common.type')}</th>
           <th>{t('transactions.position')}</th>
           <th className="text-right" style={{ width: 96 }}>
             {t('common.quantity')}
