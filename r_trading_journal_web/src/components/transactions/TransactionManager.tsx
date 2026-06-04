@@ -14,6 +14,7 @@ import { ArrowLeftRight, Search, X } from 'lucide-react';
 import { TransactionCard } from '../TransactionCard';
 import { TransactionListShimmer } from '../LoadingShimmers';
 import { PositionState } from '../positions/PositionState';
+import { MobileSortControl } from '../positions/MobileSortControl';
 import { DataPagination } from '../DataPagination';
 import { presetToDateRange } from '../positions/closedDateRange';
 import { TransactionFormDialog } from './TransactionFormDialog';
@@ -24,7 +25,6 @@ import { TransactionBulkActions } from './TransactionBulkActions';
 interface TransactionManagerProps {
   positions: Position[];
   tags: Tag[];
-  currency: string;
   isLoading?: boolean;
 }
 
@@ -36,7 +36,6 @@ const EMPTY_RANGE: DateRangeValue = {
 export function TransactionManager({
   positions,
   tags,
-  currency,
   isLoading = false,
 }: TransactionManagerProps) {
   const { t } = useTranslation();
@@ -212,6 +211,22 @@ export function TransactionManager({
         onAddSuccess={resetToFirstPage}
       />
 
+      {/* Mobile-only title + sort. The cards have no column headers, so the
+          single date Sort control replaces them; desktop sorts via the Date/time
+          table header and has no page title. */}
+      <div className="flex items-center justify-between gap-3 md:hidden">
+        <h1 className="text-xl font-bold tracking-tight text-fg">
+          {t('transactions.title')}
+        </h1>
+        <MobileSortControl
+          options={[{ value: 'date', label: t('transactions.dateTime') }]}
+          value="date"
+          dir={sortDir}
+          onSelect={handleSortToggle}
+          aria-label={t('transactions.sortBy')}
+        />
+      </div>
+
       <TransactionsToolbar
         searchInput={searchInput}
         onSearchInputChange={setSearchInput}
@@ -258,20 +273,15 @@ export function TransactionManager({
           </Card>
 
           <div className="space-y-3 md:hidden">
-            {transactions.map((txn) => {
-              const position = positions.find((p) => p.ticker === txn.ticker);
-              return (
-                <TransactionCard
-                  key={txn.id}
-                  transaction={txn}
-                  position={position}
-                  tags={tags}
-                  currency={currency}
-                  onEdit={() => handleEditDialog(txn)}
-                  onDelete={() => handleDelete(txn.id)}
-                />
-              );
-            })}
+            {transactions.map((txn) => (
+              <TransactionCard
+                key={txn.id}
+                transaction={txn}
+                tags={tags}
+                onEdit={() => handleEditDialog(txn)}
+                onDelete={() => handleDelete(txn.id)}
+              />
+            ))}
           </div>
 
           {totalItems > 0 && (

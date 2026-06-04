@@ -36,7 +36,8 @@ export function CardIdentity({
 }: {
   ticker: string;
   assetType: string;
-  currency: string;
+  /** Null only for sources where currency may be unresolved (e.g. a txn). */
+  currency: string | null;
   assetName: string | null;
   tagIds: string[];
   tags: Tag[];
@@ -48,7 +49,7 @@ export function CardIdentity({
           {ticker}
         </span>
         <Pill variant="asset">{assetType}</Pill>
-        <Pill variant="currency">{currency}</Pill>
+        {currency && <Pill variant="currency">{currency}</Pill>}
       </div>
       {assetName && (
         <span

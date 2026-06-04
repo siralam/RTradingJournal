@@ -433,6 +433,7 @@
     "description": "記錄您持倉的所有買賣交易與股利",
     "dateTime": "日期／時間",
     "filterByType": "依類型篩選",
+    "sortBy": "排序",
     "buy": "買入",
     "sell": "賣出",
     "dividend": "股利",

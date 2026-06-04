@@ -317,7 +317,6 @@ function TransactionsPage() {
     <TransactionManager
       positions={openPositionsQuery.data ?? []}
       tags={tagsQuery.data ?? []}
-      currency={settingsQuery.data?.currency ?? 'USD'}
       isLoading={
         openPositionsQuery.isLoading ||
         tagsQuery.isLoading ||

@@ -1,161 +1,123 @@
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Transaction, Position, Tag } from '../types';
-import { Card, CardContent } from './ds-primitives/card';
-import { Badge } from './ds-primitives/badge';
-import { Button } from './ds-primitives/button';
 import { Pencil, Trash2 } from 'lucide-react';
-import { formatNumberClean } from '../utils/calculations';
-import { ZERO } from '../utils/decimal';
+import { Transaction, Tag } from '../types';
+import { Card } from './ds';
+import {
+  CardIdentity,
+  CardStat,
+  StatValue,
+} from './positions/PositionCardParts';
+import { TransactionTypeChip } from './transactions/TransactionTypeChip';
+import { formatNumberClean, formatPriceCompact } from '../utils/calculations';
+import { formatCurrency, ZERO } from '../utils/decimal';
 import { formatDate, formatTime } from '../utils/datetime';
 import { useUserTimezone } from '../hooks';
-import { TagDisplay } from './TagDisplay';
 
 interface TransactionCardProps {
   transaction: Transaction;
-  position: Position | undefined;
   tags: Tag[];
-  currency: string;
   onEdit: () => void;
   onDelete: () => void;
 }
 
+/**
+ * Mobile card for one transaction — the stacked equivalent of a desktop
+ * `TransactionTable` row. Identity + own-currency value lead; a 3-up
+ * quantity / price / fee grid; type chip + date·time and the edit / delete
+ * actions anchor the bottom. Value is shown in the position's OWN currency,
+ * plain (no sign / colour / base conversion) — matching the desktop column.
+ */
 export const TransactionCard = memo(function TransactionCard({
   transaction,
-  position,
   tags,
-  currency: _currency,
   onEdit,
   onDelete,
 }: TransactionCardProps) {
   const { t } = useTranslation();
   const tz = useUserTimezone() ?? 'UTC';
-  const isProfit =
-    transaction.type === 'DIVIDEND' ||
-    (transaction.type === 'OTHERS' && transaction.amount.gt(0));
-  const isCost = transaction.type === 'OTHERS' && transaction.amount.lt(0);
+
+  const { type, currency } = transaction;
+  const isDividend = type === 'DIVIDEND';
+  const value =
+    type === 'BUY' || type === 'SELL'
+      ? (transaction.quantity ?? ZERO).times(transaction.price ?? ZERO)
+      : transaction.amount;
+
+  // Own-currency formatting; fall back to a plain number if the currency is
+  // somehow unknown rather than mislabelling it.
+  const money = (v: Parameters<typeof formatNumberClean>[0]) =>
+    currency ? formatCurrency(v, currency) : formatNumberClean(v);
 
   return (
-    <Card className="border hover:shadow-md transition-shadow">
-      <CardContent className="pt-4 space-y-3">
-        <div className="flex justify-between items-start">
-          <div>
-            <div className="text-sm">{formatDate(transaction.date, tz)}</div>
-            <div className="text-xs text-gray-500">
-              {formatTime(transaction.date, tz)}
-            </div>
-          </div>
-          <div className="flex gap-2">
-            <Button variant="quiet" onClick={onEdit} className="h-8 w-8 p-0">
-              <Pencil className="w-4 h-4" />
-            </Button>
-            <Button variant="quiet" onClick={onDelete} className="h-8 w-8 p-0">
-              <Trash2 className="w-4 h-4 text-red-600" />
-            </Button>
-          </div>
-        </div>
+    <Card flush className="flex flex-col gap-3 px-[15px] py-3.5">
+      {/* Identity + lead own-currency value */}
+      <div className="flex items-start justify-between gap-3">
+        <CardIdentity
+          ticker={transaction.ticker}
+          assetType={transaction.assetType}
+          currency={currency}
+          assetName={transaction.assetName}
+          tagIds={transaction.tags}
+          tags={tags}
+        />
+        <span className="shrink-0 text-[16px] font-bold leading-tight tracking-[-0.01em] tabular-nums">
+          {money(value)}
+        </span>
+      </div>
 
-        <div className="flex items-center gap-2">
-          <Badge
-            className={
-              transaction.type === 'BUY'
-                ? 'bg-green-600 text-white'
-                : transaction.type === 'SELL'
-                  ? 'bg-red-600 text-white'
-                  : transaction.type === 'DIVIDEND'
-                    ? 'bg-purple-600 text-white'
-                    : transaction.type === 'OTHERS'
-                      ? 'bg-gray-600 text-white'
-                      : ''
-            }
+      {/* Quantity / Price / Fee. Quantity & price are not meaningful for a
+          dividend (cash event) → "—"; fee always shows its genuine value. */}
+      <div className="grid grid-cols-3 gap-2.5 border-t border-border pt-[11px]">
+        <CardStat label={t('common.quantity')}>
+          <StatValue>
+            {isDividend || transaction.quantity == null
+              ? '—'
+              : formatNumberClean(transaction.quantity)}
+          </StatValue>
+        </CardStat>
+        <CardStat label={t('transactions.price')}>
+          <StatValue>
+            {isDividend || transaction.price == null
+              ? '—'
+              : formatPriceCompact(transaction.price)}
+          </StatValue>
+        </CardStat>
+        <CardStat label={t('common.fees')} align="right">
+          <StatValue>{money(transaction.fees)}</StatValue>
+        </CardStat>
+      </div>
+
+      {/* Type chip + date·time, and the always-visible edit / delete actions */}
+      <div className="flex items-center justify-between gap-3 border-t border-border pt-[11px]">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <TransactionTypeChip type={type} />
+          <span className="text-[11.5px] tabular-nums text-fg-muted">
+            {formatDate(transaction.date, tz)} ·{' '}
+            {formatTime(transaction.date, tz)}
+          </span>
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-primary/10 hover:text-primary active:bg-primary/15"
+            onClick={onEdit}
+            title={t('common.edit')}
+            aria-label={t('common.edit')}
           >
-            {transaction.type}
-          </Badge>
-          {transaction.ticker && (
-            <div>
-              <span className="font-medium">{transaction.ticker}</span>
-              {position && (
-                <span className="text-xs text-gray-500 ml-2">
-                  {position.assetType}
-                  {!position.isOpen && ` • ${t('positions.closed')}`}
-                </span>
-              )}
-            </div>
-          )}
+            <Pencil className="h-[18px] w-[18px]" />
+          </button>
+          <button
+            type="button"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-destructive/10 hover:text-destructive active:bg-destructive/15"
+            onClick={onDelete}
+            title={t('common.delete')}
+            aria-label={t('common.delete')}
+          >
+            <Trash2 className="h-[18px] w-[18px]" />
+          </button>
         </div>
-
-        {transaction.tags && transaction.tags.length > 0 && (
-          <div className="mb-3">
-            <TagDisplay
-              tags={tags}
-              selectedTagIds={transaction.tags}
-              maxVisible={6}
-            />
-          </div>
-        )}
-
-        <div className="grid grid-cols-2 gap-3 text-sm">
-          {(transaction.type === 'BUY' || transaction.type === 'SELL') && (
-            <>
-              <div>
-                <div className="text-gray-500 text-xs">
-                  {t('common.quantity')}
-                </div>
-                <div className="font-medium">
-                  {formatNumberClean(transaction.quantity || 0)}
-                </div>
-              </div>
-              <div>
-                <div className="text-gray-500 text-xs">
-                  {t('transactions.price')}
-                </div>
-                <div className="font-medium">
-                  {formatNumberClean(transaction.price || 0)}
-                </div>
-              </div>
-              <div>
-                <div className="text-gray-500 text-xs">
-                  {t('transactions.value')}
-                </div>
-                <div className="font-medium">
-                  {formatNumberClean(
-                    (transaction.quantity ?? ZERO).times(
-                      transaction.price ?? ZERO,
-                    ),
-                  )}
-                </div>
-              </div>
-              <div>
-                <div className="text-gray-500 text-xs">{t('common.fees')}</div>
-                <div className="font-medium">
-                  {formatNumberClean(transaction.fees)}
-                </div>
-              </div>
-            </>
-          )}
-
-          {(transaction.type === 'DIVIDEND' ||
-            transaction.type === 'OTHERS') && (
-            <div className="col-span-2">
-              <div className="text-gray-500 text-xs">{t('common.amount')}</div>
-              <div
-                className={`font-medium ${
-                  isProfit ? 'text-green-600' : isCost ? 'text-red-600' : ''
-                }`}
-              >
-                {isCost && '-'}
-                {formatNumberClean(transaction.amount.abs())}
-              </div>
-            </div>
-          )}
-        </div>
-
-        {transaction.remarks && (
-          <div className="text-sm text-gray-600 pt-2 border-t">
-            {transaction.remarks}
-          </div>
-        )}
-      </CardContent>
+      </div>
     </Card>
   );
 });
