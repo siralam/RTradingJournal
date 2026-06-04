@@ -12,6 +12,18 @@ import {
   PaginatedCashflowsDto,
   CashflowResponseDto,
 } from './dto';
+import type { CashflowFilter, CashflowSortBy, CashflowSortDir } from './dto';
+
+/** Maps the wire-level type filter to the Prisma enum. `all` is handled apart. */
+const CF_FILTER_TO_TYPE: Record<
+  Exclude<CashflowFilter, 'all'>,
+  CashflowType
+> = {
+  deposit: CashflowType.DEPOSIT,
+  withdrawal: CashflowType.WITHDRAWAL,
+  cost: CashflowType.COST,
+  profit: CashflowType.PROFIT,
+};
 
 @Injectable()
 export class CashflowsService {
@@ -25,34 +37,74 @@ export class CashflowsService {
     page: number = 1,
     pageSize: number = 50,
     search?: string,
+    filter?: CashflowFilter,
+    sortBy?: CashflowSortBy,
+    sortDir?: CashflowSortDir,
+    dateFrom?: string,
+    dateTo?: string,
   ): Promise<PaginatedCashflowsDto> {
     const portfolioId = await this.portfolio.getDefaultPortfolioId(userId);
+    const trimmedSearch = search?.trim();
 
-    // `type` is now a Postgres enum, so substring search no longer applies;
+    // ── Cashflow-type filter ───────────────────────────────────────────────
+    const typeFilter: Prisma.CashflowWhereInput =
+      filter && filter !== 'all' ? { type: CF_FILTER_TO_TYPE[filter] } : {};
+
+    // ── Search: type (exact enum) / currency / remarks ─────────────────────
+    // `type` is a Postgres enum, so substring search no longer applies;
     // include it in the OR only when the (case-insensitive) search term is
     // an exact enum value.
     const cashflowTypes = Object.values(CashflowType) as string[];
-    const upperSearch = search?.toUpperCase();
+    const upperSearch = trimmedSearch?.toUpperCase();
     const typeOr: Prisma.CashflowWhereInput[] =
       upperSearch && cashflowTypes.includes(upperSearch)
         ? [{ type: upperSearch as CashflowType }]
         : [];
 
-    const searchFilter: Prisma.CashflowWhereInput = search
+    const searchFilter: Prisma.CashflowWhereInput = trimmedSearch
       ? {
           OR: [
             ...typeOr,
-            { currency: { contains: search, mode: 'insensitive' as const } },
-            { remarks: { contains: search, mode: 'insensitive' as const } },
+            {
+              currency: {
+                contains: trimmedSearch,
+                mode: 'insensitive' as const,
+              },
+            },
+            {
+              remarks: {
+                contains: trimmedSearch,
+                mode: 'insensitive' as const,
+              },
+            },
           ],
         }
       : {};
 
+    // ── Date range: half-open [dateFrom, dateTo) on `date`, UTC instants the
+    // client anchored to the journal tz (ADR-30). Compared directly. ─────────
+    const dateFilter: Prisma.DateTimeFilter = {};
+    if (dateFrom) dateFilter.gte = new Date(dateFrom);
+    if (dateTo) dateFilter.lt = new Date(dateTo);
+
     const where: Prisma.CashflowWhereInput = {
       portfolioId,
       deletedAt: null,
+      ...typeFilter,
+      ...(dateFrom || dateTo ? { date: dateFilter } : {}),
       ...searchFilter,
     };
+
+    // `date` is the only sortable column today (CashflowSortBy = 'date'); the
+    // param keeps the contract symmetric with transactions and leaves room for
+    // future columns. createdAt is the deterministic tiebreak and follows the
+    // same direction so an ascending sort fully reverses.
+    const dir = sortDir ?? 'desc';
+    const sortField = sortBy ?? 'date';
+    const orderBy: Prisma.CashflowOrderByWithRelationInput[] = [
+      { [sortField]: dir },
+      { createdAt: dir },
+    ];
 
     const totalItems = await this.prisma.cashflow.count({ where });
     const totalPages = Math.ceil(totalItems / pageSize);
@@ -60,7 +112,7 @@ export class CashflowsService {
 
     const cashflows = await this.prisma.cashflow.findMany({
       where,
-      orderBy: { date: 'desc' },
+      orderBy,
       skip,
       take: pageSize,
     });

@@ -8,3 +8,6 @@ export const MAX_CLOSED_POSITION_PAGE_SIZE = 200;
 
 /** Same rationale as above, for `GET /transactions`. */
 export const MAX_TRANSACTION_PAGE_SIZE = 200;
+
+/** Same rationale as above, for `GET /cashflows`. */
+export const MAX_CASHFLOW_PAGE_SIZE = 200;

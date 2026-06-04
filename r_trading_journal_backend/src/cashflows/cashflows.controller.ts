@@ -9,8 +9,6 @@ import {
   Query,
   UseGuards,
   Request,
-  ParseIntPipe,
-  DefaultValuePipe,
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
@@ -19,7 +17,6 @@ import {
   ApiOperation,
   ApiResponse,
   ApiBearerAuth,
-  ApiQuery,
 } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import type { AuthenticatedRequest } from '../common/types/authenticated-request';
@@ -30,6 +27,7 @@ import {
   BulkDeleteCashflowsDto,
   PaginatedCashflowsDto,
   CashflowResponseDto,
+  CashflowsQueryDto,
 } from './dto';
 
 @ApiTags('cashflows')
@@ -44,27 +42,6 @@ export class CashflowsController {
     summary: 'Get all cashflows',
     description: 'Retrieve paginated list of cashflows for authenticated user',
   })
-  @ApiQuery({
-    name: 'page',
-    required: false,
-    type: Number,
-    description: 'Page number (default: 1)',
-    example: 1,
-  })
-  @ApiQuery({
-    name: 'pageSize',
-    required: false,
-    type: Number,
-    description: 'Number of items per page (default: 50)',
-    example: 50,
-  })
-  @ApiQuery({
-    name: 'search',
-    required: false,
-    type: String,
-    description: 'Search by type, currency, or remarks',
-    example: 'DEPOSIT',
-  })
   @ApiResponse({
     status: 200,
     description: 'Cashflows retrieved successfully',
@@ -76,12 +53,20 @@ export class CashflowsController {
   })
   async findAll(
     @Request() req: AuthenticatedRequest,
-    @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number,
-    @Query('pageSize', new DefaultValuePipe(50), ParseIntPipe) pageSize: number,
-    @Query('search') search?: string,
+    @Query() query: CashflowsQueryDto,
   ): Promise<PaginatedCashflowsDto> {
     const userId = req.user.id;
-    return this.cashflowsService.findAll(userId, page, pageSize, search);
+    return this.cashflowsService.findAll(
+      userId,
+      query.page,
+      query.pageSize,
+      query.search,
+      query.filter,
+      query.sortBy,
+      query.sortDir,
+      query.dateFrom,
+      query.dateTo,
+    );
   }
 
   @Post()

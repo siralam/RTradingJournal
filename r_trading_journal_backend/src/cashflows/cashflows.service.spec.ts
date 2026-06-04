@@ -228,3 +228,83 @@ describe('CashflowsService — search filter', () => {
     expect(orArr.some((c) => 'type' in c)).toBe(false);
   });
 });
+
+/**
+ * Regression coverage for the server-side type filter, date range, and sort
+ * direction added to `findAll` (mirrors the transactions list contract).
+ */
+describe('CashflowsService — filter / sort / date range', () => {
+  let service: CashflowsService;
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    mockPortfolio.getDefaultPortfolioId.mockResolvedValue('portfolio-1');
+    mockPrisma.cashflow.count = jest.fn().mockResolvedValue(0);
+    mockPrisma.cashflow.findMany = jest.fn().mockResolvedValue([]);
+
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        CashflowsService,
+        { provide: PrismaService, useValue: mockPrisma },
+        { provide: PortfolioService, useValue: mockPortfolio },
+      ],
+    }).compile();
+
+    service = module.get<CashflowsService>(CashflowsService);
+  });
+
+  it('maps the `withdrawal` filter to a top-level type equality on the enum', async () => {
+    await service.findAll('user-1', 1, 50, undefined, 'withdrawal');
+
+    const calls = mockPrisma.cashflow.findMany.mock.calls as [
+      Prisma.CashflowFindManyArgs,
+    ][];
+    expect(calls[0][0].where?.type).toBe('WITHDRAWAL');
+  });
+
+  it('applies no type restriction for the `all` filter', async () => {
+    await service.findAll('user-1', 1, 50, undefined, 'all');
+
+    const calls = mockPrisma.cashflow.findMany.mock.calls as [
+      Prisma.CashflowFindManyArgs,
+    ][];
+    expect(calls[0][0].where?.type).toBeUndefined();
+  });
+
+  it('applies a half-open [dateFrom, dateTo) range on `date`', async () => {
+    await service.findAll(
+      'user-1',
+      1,
+      50,
+      undefined,
+      'all',
+      'date',
+      'desc',
+      '2026-01-01T00:00:00.000Z',
+      '2027-01-01T00:00:00.000Z',
+    );
+
+    const calls = mockPrisma.cashflow.findMany.mock.calls as [
+      Prisma.CashflowFindManyArgs,
+    ][];
+    const dateFilter = calls[0][0].where?.date as Prisma.DateTimeFilter;
+    expect((dateFilter.gte as Date).toISOString()).toBe(
+      '2026-01-01T00:00:00.000Z',
+    );
+    expect((dateFilter.lt as Date).toISOString()).toBe(
+      '2027-01-01T00:00:00.000Z',
+    );
+  });
+
+  it('sorts ascending (date then createdAt) when sortDir=asc', async () => {
+    await service.findAll('user-1', 1, 50, undefined, 'all', 'date', 'asc');
+
+    const calls = mockPrisma.cashflow.findMany.mock.calls as [
+      Prisma.CashflowFindManyArgs,
+    ][];
+    expect(calls[0][0].orderBy).toEqual([
+      { date: 'asc' },
+      { createdAt: 'asc' },
+    ]);
+  });
+});
