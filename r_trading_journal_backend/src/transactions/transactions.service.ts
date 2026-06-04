@@ -1,5 +1,11 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { Position, Prisma, Transaction, TransactionType } from '@prisma/client';
+import {
+  AssetType,
+  Position,
+  Prisma,
+  Transaction,
+  TransactionType,
+} from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { PortfolioService } from '../portfolio/portfolio.service';
 import {
@@ -14,8 +20,24 @@ import {
   PaginatedTransactionsDto,
   TransactionResponseDto,
 } from './dto';
+import type {
+  TransactionFilter,
+  TransactionSortBy,
+  TransactionSortDir,
+} from './dto';
 
 type Tx = Prisma.TransactionClient;
+
+/** Maps the wire-level type filter to the Prisma enum. `all` is handled apart. */
+const TX_FILTER_TO_TYPE: Record<
+  Exclude<TransactionFilter, 'all'>,
+  TransactionType
+> = {
+  buy: TransactionType.BUY,
+  sell: TransactionType.SELL,
+  dividend: TransactionType.DIVIDEND,
+  others: TransactionType.OTHERS,
+};
 
 @Injectable()
 export class TransactionsService {
@@ -29,48 +51,163 @@ export class TransactionsService {
     page: number = 1,
     pageSize: number = 50,
     search?: string,
+    filter?: TransactionFilter,
+    sortBy?: TransactionSortBy,
+    sortDir?: TransactionSortDir,
+    dateFrom?: string,
+    dateTo?: string,
   ): Promise<PaginatedTransactionsDto> {
     const portfolioId = await this.portfolio.getDefaultPortfolioId(userId);
+    const trimmedSearch = search?.trim();
 
-    // `type` is now a Postgres enum, so substring search no longer applies;
-    // include it in the OR only when the (case-insensitive) search term is
-    // an exact enum value.
+    // ── Transaction-type filter ────────────────────────────────────────────
+    const typeFilter: Prisma.TransactionWhereInput =
+      filter && filter !== 'all' ? { type: TX_FILTER_TO_TYPE[filter] } : {};
+
+    // ── Search: ticker / type (exact enum) / remarks / company name ────────
+    // `type` is a Postgres enum, so substring search no longer applies; include
+    // it in the OR only when the (case-insensitive) term is an exact enum value.
     const txTypes = Object.values(TransactionType) as string[];
-    const upperSearch = search?.toUpperCase();
+    const upperSearch = trimmedSearch?.toUpperCase();
     const typeOr: Prisma.TransactionWhereInput[] =
       upperSearch && txTypes.includes(upperSearch)
         ? [{ type: upperSearch as TransactionType }]
         : [];
 
-    const searchFilter: Prisma.TransactionWhereInput = search
+    // The asset (company) name lives on the StockAsset / CryptoAsset master,
+    // not on Transaction. Resolve the positions whose name matches and fold
+    // their ids into the OR (positionId IN …) — robust against ticker /
+    // canonicalSymbol normalisation differences. Mirrors getClosedPositions.
+    const nameMatchOr: Prisma.TransactionWhereInput[] = [];
+    if (trimmedSearch) {
+      const [stockHits, cryptoHits] = await Promise.all([
+        this.prisma.stockAsset.findMany({
+          where: { name: { contains: trimmedSearch, mode: 'insensitive' } },
+          select: { canonicalSymbol: true },
+        }),
+        this.prisma.cryptoAsset.findMany({
+          where: { name: { contains: trimmedSearch, mode: 'insensitive' } },
+          select: { id: true },
+        }),
+      ]);
+      const stockSymbols = stockHits.map((s) => s.canonicalSymbol);
+      const cryptoIds = cryptoHits.map((c) => c.id);
+      if (stockSymbols.length > 0 || cryptoIds.length > 0) {
+        const nameMatchPositionWhere: Prisma.PositionWhereInput[] = [];
+        if (stockSymbols.length > 0) {
+          nameMatchPositionWhere.push({
+            canonicalSymbol: { in: stockSymbols },
+          });
+          // Legacy null-canonicalSymbol fallback is STOCK-only (see ADR / the
+          // getClosedPositions note) so a CRYPTO ticker can't match a STOCK.
+          nameMatchPositionWhere.push({
+            canonicalSymbol: null,
+            ticker: { in: stockSymbols },
+            assetType: AssetType.STOCK,
+          });
+        }
+        if (cryptoIds.length > 0) {
+          nameMatchPositionWhere.push({ cryptoAssetId: { in: cryptoIds } });
+        }
+        const matchedPositions = await this.prisma.position.findMany({
+          where: { portfolioId, OR: nameMatchPositionWhere },
+          select: { id: true },
+        });
+        if (matchedPositions.length > 0) {
+          nameMatchOr.push({
+            positionId: { in: matchedPositions.map((p) => p.id) },
+          });
+        }
+      }
+    }
+
+    const searchFilter: Prisma.TransactionWhereInput = trimmedSearch
       ? {
           OR: [
-            { ticker: { contains: search, mode: 'insensitive' as const } },
+            {
+              ticker: { contains: trimmedSearch, mode: 'insensitive' as const },
+            },
             ...typeOr,
-            { remarks: { contains: search, mode: 'insensitive' as const } },
+            {
+              remarks: {
+                contains: trimmedSearch,
+                mode: 'insensitive' as const,
+              },
+            },
+            ...nameMatchOr,
           ],
         }
       : {};
 
+    // ── Date range: half-open [dateFrom, dateTo) on `date`, UTC instants the
+    // client anchored to the journal tz (ADR-30). Compared directly. ─────────
+    const dateFilter: Prisma.DateTimeFilter = {};
+    if (dateFrom) dateFilter.gte = new Date(dateFrom);
+    if (dateTo) dateFilter.lt = new Date(dateTo);
+
     const where: Prisma.TransactionWhereInput = {
       portfolioId,
       deletedAt: null,
+      ...typeFilter,
+      ...(dateFrom || dateTo ? { date: dateFilter } : {}),
       ...searchFilter,
     };
 
+    const dir = sortDir ?? 'desc';
+    // `date` is the only sortable column today (TransactionSortBy = 'date');
+    // the param keeps the contract symmetric with closed positions and leaves
+    // room for future columns. createdAt is the deterministic tiebreak and
+    // follows the same direction so an ascending sort fully reverses.
+    const sortField = sortBy ?? 'date';
+    const orderBy: Prisma.TransactionOrderByWithRelationInput[] = [
+      { [sortField]: dir },
+      { createdAt: dir },
+    ];
     const totalItems = await this.prisma.transaction.count({ where });
     const totalPages = Math.ceil(totalItems / pageSize);
     const skip = (page - 1) * pageSize;
 
     const transactions = await this.prisma.transaction.findMany({
       where,
-      orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+      orderBy,
       skip,
       take: pageSize,
     });
 
+    // Batch-resolve currency + display name for the page's positions.
+    const positionIds = [...new Set(transactions.map((t) => t.positionId))];
+    const positions =
+      positionIds.length > 0
+        ? await this.prisma.position.findMany({
+            // portfolioId is redundant (the ids come from this portfolio's
+            // transactions) but kept explicit per the multi-tenancy convention.
+            where: { id: { in: positionIds }, portfolioId },
+            select: {
+              id: true,
+              currency: true,
+              assetType: true,
+              ticker: true,
+              canonicalSymbol: true,
+              cryptoAssetId: true,
+            },
+          })
+        : [];
+    const currencyByPosition = new Map(
+      positions.map((p) => [p.id, p.currency]),
+    );
+    const assetNames =
+      positions.length > 0
+        ? await this.portfolio.resolveAssetNamesByPosition(positions)
+        : new Map<string, string | null>();
+
     return {
-      data: transactions.map(toResponseDto),
+      data: transactions.map((t) =>
+        toResponseDto(
+          t,
+          currencyByPosition.get(t.positionId) ?? null,
+          assetNames.get(t.positionId) ?? null,
+        ),
+      ),
       pagination: { page, pageSize, totalItems, totalPages },
     };
   }
@@ -83,7 +220,7 @@ export class TransactionsService {
 
     const position = await this.prisma.position.findUnique({
       where: { id: positionId },
-      select: { portfolioId: true, deletedAt: true },
+      select: { portfolioId: true, deletedAt: true, currency: true },
     });
     if (
       !position ||
@@ -98,7 +235,9 @@ export class TransactionsService {
       orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
     });
 
-    return transactions.map(toResponseDto);
+    // assetName is omitted here (this single-position read doesn't need the
+    // company name); currency comes from the owning position.
+    return transactions.map((t) => toResponseDto(t, position.currency));
   }
 
   async create(
@@ -143,10 +282,10 @@ export class TransactionsService {
       // close) — see CLAUDE.md soft-delete note + spec §write-path-contract.
       await recomputePositionDenormalized(tx, position.id);
 
-      return row;
+      return { row, currency: position.currency };
     });
 
-    return toResponseDto(created);
+    return toResponseDto(created.row, created.currency);
   }
 
   async update(
@@ -206,10 +345,10 @@ export class TransactionsService {
 
       await recomputePositionDenormalized(tx, position.id);
 
-      return next;
+      return { row: next, currency: position.currency };
     });
 
-    return toResponseDto(updated);
+    return toResponseDto(updated.row, updated.currency);
   }
 
   async delete(id: string, userId: string): Promise<void> {
@@ -303,7 +442,11 @@ async function loadPositionForWrite(
   return position;
 }
 
-function toResponseDto(t: Transaction): TransactionResponseDto {
+function toResponseDto(
+  t: Transaction,
+  currency: string | null = null,
+  assetName: string | null = null,
+): TransactionResponseDto {
   return {
     id: t.id,
     portfolioId: t.portfolioId,
@@ -311,6 +454,8 @@ function toResponseDto(t: Transaction): TransactionResponseDto {
     type: t.type,
     ticker: t.ticker,
     assetType: t.assetType,
+    currency,
+    assetName,
     date: t.date.toISOString(),
     quantity: t.quantity?.toString() ?? null,
     price: t.price?.toString() ?? null,

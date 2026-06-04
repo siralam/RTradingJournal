@@ -41,6 +41,25 @@ export class TransactionResponseDto {
   assetType: AssetType;
 
   @ApiProperty({
+    description:
+      "The owning position's currency (entity-level amounts are shown in this " +
+      'currency, never converted). Resolved from the position.',
+    example: 'USD',
+    nullable: true,
+  })
+  currency: string | null;
+
+  @ApiProperty({
+    description:
+      'Human-readable asset (company) name, resolved server-side from the ' +
+      'StockAsset / CryptoAsset master. Null when unknown or not yet fetched ' +
+      '(gap policy — never fabricated). Only populated on the list endpoint.',
+    example: 'Apple Inc.',
+    nullable: true,
+  })
+  assetName: string | null;
+
+  @ApiProperty({
     description: 'Transaction date and time',
     example: '2024-01-15T10:30:00.000Z',
   })

@@ -191,6 +191,24 @@ export class PortfolioService {
    * never copied or retained: this method holds only request-scoped locals, so
    * nothing outlives the call.
    */
+  /**
+   * Public entry point for callers outside this service (e.g. the transactions
+   * list) that already hold the position rows and need their display names.
+   * Thin pass-through to {@link resolveAssetNames}; same batched two-query cost
+   * and gap-policy null semantics.
+   */
+  async resolveAssetNamesByPosition(
+    positions: Array<{
+      id: string;
+      assetType: string;
+      canonicalSymbol: string | null;
+      ticker: string;
+      cryptoAssetId: string | null;
+    }>,
+  ): Promise<Map<string, string | null>> {
+    return this.resolveAssetNames(positions);
+  }
+
   private async resolveAssetNames(
     positions: Array<{
       id: string;

@@ -5,3 +5,6 @@
  * across the controller + any direct service callers (e.g. tests).
  */
 export const MAX_CLOSED_POSITION_PAGE_SIZE = 200;
+
+/** Same rationale as above, for `GET /transactions`. */
+export const MAX_TRANSACTION_PAGE_SIZE = 200;

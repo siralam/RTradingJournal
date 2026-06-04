@@ -18,14 +18,23 @@ const mockPrisma = {
   },
   position: {
     findUnique: jest.fn(),
+    findMany: jest.fn().mockResolvedValue([]),
   },
+  // Name-search resolves matching asset masters first; default to no hits.
+  stockAsset: { findMany: jest.fn().mockResolvedValue([]) },
+  cryptoAsset: { findMany: jest.fn().mockResolvedValue([]) },
 } as unknown as PrismaService & {
   transaction: { count: jest.Mock; findMany: jest.Mock };
-  position: { findUnique: jest.Mock };
+  position: { findUnique: jest.Mock; findMany: jest.Mock };
+  stockAsset: { findMany: jest.Mock };
+  cryptoAsset: { findMany: jest.Mock };
 };
 
 const mockPortfolio = {
   getDefaultPortfolioId: jest.fn().mockResolvedValue('portfolio-1'),
+  resolveAssetNamesByPosition: jest
+    .fn()
+    .mockResolvedValue(new Map<string, string | null>()),
 };
 
 // Only the fields returned by the `select` in findByPositionId.
@@ -171,5 +180,141 @@ describe('TransactionsService — search filter', () => {
     const orClauses = calls[0][0].where?.OR ?? [];
     const orArr = Array.isArray(orClauses) ? orClauses : [orClauses];
     expect(orArr.some((c) => 'type' in c)).toBe(false);
+  });
+
+  it('folds an asset-name match into the OR as `positionId IN (...)`, tenant-scoped', async () => {
+    // "apple" matches a StockAsset name → its canonicalSymbol → the positions
+    // holding it → their ids are OR-ed into the transaction filter.
+    mockPrisma.stockAsset.findMany.mockResolvedValueOnce([
+      { canonicalSymbol: 'AAPL' },
+    ]);
+    mockPrisma.cryptoAsset.findMany.mockResolvedValueOnce([]);
+    mockPrisma.position.findMany.mockResolvedValueOnce([{ id: 'pos-1' }]);
+
+    await service.findAll('user-1', 1, 50, 'apple');
+
+    const txnCalls = mockPrisma.transaction.findMany.mock.calls as [
+      Prisma.TransactionFindManyArgs,
+    ][];
+    const orClauses = txnCalls[0][0].where?.OR ?? [];
+    const orArr = Array.isArray(orClauses) ? orClauses : [orClauses];
+    expect(orArr).toEqual(
+      expect.arrayContaining([{ positionId: { in: ['pos-1'] } }]),
+    );
+
+    // The name→position lookup must be scoped to the caller's portfolio.
+    const posCalls = mockPrisma.position.findMany.mock.calls as [
+      Prisma.PositionFindManyArgs,
+    ][];
+    expect(posCalls[0][0].where).toEqual(
+      expect.objectContaining({ portfolioId: 'portfolio-1' }),
+    );
+  });
+});
+
+describe('TransactionsService — filter / date range / sort', () => {
+  let service: TransactionsService;
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    mockPortfolio.getDefaultPortfolioId.mockResolvedValue('portfolio-1');
+    mockPrisma.transaction.count.mockResolvedValue(0);
+    mockPrisma.transaction.findMany.mockResolvedValue([]);
+
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        TransactionsService,
+        { provide: PrismaService, useValue: mockPrisma },
+        { provide: PortfolioService, useValue: mockPortfolio },
+      ],
+    }).compile();
+
+    service = module.get<TransactionsService>(TransactionsService);
+  });
+
+  it('translates the type filter to a Prisma enum equality', async () => {
+    await service.findAll('user-1', 1, 50, undefined, 'sell');
+
+    const calls = mockPrisma.transaction.findMany.mock.calls as [
+      Prisma.TransactionFindManyArgs,
+    ][];
+    expect(calls[0][0].where?.type).toBe('SELL');
+  });
+
+  it('does not restrict type when filter is "all"', async () => {
+    await service.findAll('user-1', 1, 50, undefined, 'all');
+
+    const calls = mockPrisma.transaction.findMany.mock.calls as [
+      Prisma.TransactionFindManyArgs,
+    ][];
+    expect(calls[0][0].where?.type).toBeUndefined();
+  });
+
+  it('applies a half-open [dateFrom, dateTo) range on `date`', async () => {
+    await service.findAll(
+      'user-1',
+      1,
+      50,
+      undefined,
+      'all',
+      'date',
+      'asc',
+      '2026-01-01T00:00:00.000Z',
+      '2026-02-01T00:00:00.000Z',
+    );
+
+    const calls = mockPrisma.transaction.findMany.mock.calls as [
+      Prisma.TransactionFindManyArgs,
+    ][];
+    const args = calls[0][0];
+    expect(args.where?.date).toEqual({
+      gte: new Date('2026-01-01T00:00:00.000Z'),
+      lt: new Date('2026-02-01T00:00:00.000Z'),
+    });
+    // sortDir flows to both keys so an ascending sort fully reverses.
+    expect(args.orderBy).toEqual([{ date: 'asc' }, { createdAt: 'asc' }]);
+  });
+
+  it('populates currency + assetName from the page positions', async () => {
+    const now = new Date('2026-05-15T10:00:00.000Z');
+    mockPrisma.transaction.count.mockResolvedValue(1);
+    mockPrisma.transaction.findMany.mockResolvedValue([
+      {
+        id: 'txn-1',
+        portfolioId: 'portfolio-1',
+        positionId: 'position-1',
+        type: 'BUY',
+        ticker: 'AAPL',
+        assetType: 'STOCK',
+        date: now,
+        quantity: { toString: () => '10' },
+        price: { toString: () => '150.5' },
+        fees: { toString: () => '1.99' },
+        amount: { toString: () => '1506.99' },
+        remarks: null,
+        tags: [],
+        createdAt: now,
+        deletedAt: null,
+      },
+    ]);
+    mockPrisma.position.findMany.mockResolvedValue([
+      {
+        id: 'position-1',
+        currency: 'USD',
+        assetType: 'STOCK',
+        ticker: 'AAPL',
+        canonicalSymbol: 'AAPL',
+        cryptoAssetId: null,
+      },
+    ]);
+    mockPortfolio.resolveAssetNamesByPosition.mockResolvedValue(
+      new Map([['position-1', 'Apple Inc.']]),
+    );
+
+    const result = await service.findAll('user-1', 1, 50);
+
+    expect(result.data).toHaveLength(1);
+    expect(result.data[0].currency).toBe('USD');
+    expect(result.data[0].assetName).toBe('Apple Inc.');
   });
 });
