@@ -155,16 +155,26 @@ export function TransactionFormDialog({
     initializedKeyRef.current = formKey;
 
     if (editingTransaction) {
+      const txnType = editingTransaction.type as TxnType;
       const txnDate = new Date(editingTransaction.date);
       setSelectedPosition(editingTransaction.positionId || '');
-      setType(editingTransaction.type as TxnType);
+      setType(txnType);
       // Show the calendar date and wall-clock time in the user's journal TZ,
       // not the browser system TZ, so the picker and input match what was
       // originally entered.
       setTransactionDate(localDateForDisplay(txnDate, tz));
       setTransactionTime(formatTime(txnDate, tz));
       setQuantity(editingTransaction.quantity ?? null);
-      setPrice(editingTransaction.price ?? editingTransaction.amount ?? null);
+      // The single `price` state backs the per-unit price for BUY/SELL and the
+      // monetary amount for DIVIDEND/OTHERS (those persist `price` as 0). Seed
+      // from the field the type actually uses — a plain `price ?? amount` would
+      // read the persisted 0 and show "0" for dividends (convention 14: 0 is a
+      // real value, so ?? never falls through it).
+      setPrice(
+        txnType === 'DIVIDEND' || txnType === 'OTHERS'
+          ? (editingTransaction.amount ?? null)
+          : (editingTransaction.price ?? null),
+      );
       setFees(editingTransaction.fees ?? ZERO);
       setRemarks(editingTransaction.remarks || '');
       setSelectedTags(editingTransaction.tags || []);
@@ -242,7 +252,11 @@ export function TransactionFormDialog({
         assetType,
         date: transactionDateTime.toISOString(),
         fees: fees ?? ZERO,
-        remarks: remarks || undefined,
+        // On edit, send "" when the remark is cleared so the backend actually
+        // clears it — `update` only applies provided fields, so a dropped
+        // `undefined` would silently leave the old remark in place. On create,
+        // omit when empty so an absent remark stays null rather than "".
+        remarks: remarks || (editingTransaction ? '' : undefined),
         tags: selectedTags,
         quantity: ZERO,
         price: ZERO,

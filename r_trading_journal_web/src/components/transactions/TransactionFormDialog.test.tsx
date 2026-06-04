@@ -130,3 +130,72 @@ describe('TransactionFormDialog — edit submits the changed date (repro)', () =
     expect(arg.data.date).toBe('2026-06-05T15:50:00.000Z');
   });
 });
+
+describe('TransactionFormDialog — cleared-remark + dividend-seed regressions', () => {
+  beforeEach(() => mutateAsync.mockClear());
+
+  it('clearing a remark on edit sends remarks: "" so the backend clears it', () => {
+    const withRemark = {
+      ...editingTx,
+      remarks: 'old note',
+    } as unknown as Transaction;
+
+    render(
+      <TransactionFormDialog
+        isOpen
+        onOpenChange={vi.fn()}
+        positions={positions as never}
+        tags={[]}
+        editingTransaction={withRemark}
+      />,
+    );
+
+    const remarksEl = document.getElementById('remarks') as HTMLTextAreaElement;
+    expect(remarksEl.value).toBe('old note');
+
+    // User wipes the remark.
+    fireEvent.change(remarksEl, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'common.update' }));
+
+    expect(mutateAsync).toHaveBeenCalledTimes(1);
+    const arg = mutateAsync.mock.calls[0][0] as { data: { remarks?: string } };
+    // Must be an explicit "" — a dropped `undefined` would leave the old remark
+    // in place because the backend update only applies provided fields.
+    expect(arg.data.remarks).toBe('');
+  });
+
+  it('opening a DIVIDEND edit pre-fills the amount from `amount`, not the persisted price=0', () => {
+    // DIVIDEND/OTHERS persist their value in `amount` and store `price` as 0.
+    const dividendTx = {
+      ...editingTx,
+      id: 'txn-div',
+      type: 'DIVIDEND',
+      quantity: null,
+      price: new Decimal('0'),
+      amount: new Decimal('12.5'),
+    } as unknown as Transaction;
+
+    render(
+      <TransactionFormDialog
+        isOpen
+        onOpenChange={vi.fn()}
+        positions={positions as never}
+        tags={[]}
+        editingTransaction={dividendTx}
+      />,
+    );
+
+    const amountEl = document.getElementById(
+      'dividendAmount',
+    ) as HTMLInputElement;
+    // Regression: shows the real amount, not the "0" that `price ?? amount`
+    // would surface (0 is a real value, so ?? never falls through it).
+    expect(amountEl.value).toBe('12.5');
+
+    fireEvent.click(screen.getByRole('button', { name: 'common.update' }));
+
+    expect(mutateAsync).toHaveBeenCalledTimes(1);
+    const arg = mutateAsync.mock.calls[0][0] as { data: { amount: Decimal } };
+    expect(arg.data.amount.toString()).toBe('12.5');
+  });
+});
