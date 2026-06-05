@@ -10,6 +10,7 @@ import {
 import { errorReferenceCode, type CashflowFilter } from '../../utils/api';
 import { useDialog } from '../DialogProvider';
 import { Card, Segmented, type DateRangeValue } from '../ds';
+import { Button } from '../ds-primitives/button';
 import { DollarSign, Plus, Search, X } from 'lucide-react';
 import { CashflowCard } from '../CashflowCard';
 import { CashflowListShimmer } from '../LoadingShimmers';
@@ -53,6 +54,8 @@ export function CashflowManager({
   const [subtab, setSubtab] = useState<CashflowSubtab>('list');
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingCashflow, setEditingCashflow] = useState<Cashflow | null>(null);
+  // Drives the Recurring tab's add dialog from the shared tab-row button.
+  const [openAddRecurring, setOpenAddRecurring] = useState(false);
 
   const deleteMutation = useDeleteCashflow();
   const bulkDeleteMutation = useBulkDeleteCashflows();
@@ -195,6 +198,7 @@ export function CashflowManager({
   const handleSubtabChange = (next: CashflowSubtab) => {
     setSubtab(next);
     setSelectedIds(new Set());
+    setOpenAddRecurring(false);
   };
   const handleFilterChange = (next: CashflowFilter) => {
     setFilter(next);
@@ -273,6 +277,12 @@ export function CashflowManager({
               aria-label={t('cashflows.sortBy')}
             />
           </div>
+        )}
+        {subtab === 'recurring' && (
+          <Button onClick={() => setOpenAddRecurring(true)} className="ml-auto">
+            <Plus className="mr-2 h-4 w-4" />
+            {t('cashflows.addRecurring')}
+          </Button>
         )}
       </div>
 
@@ -384,7 +394,12 @@ export function CashflowManager({
           )}
         </div>
       ) : (
-        <RecurringCashflowManager tags={tags} currency={currency} />
+        <RecurringCashflowManager
+          tags={tags}
+          currency={currency}
+          openAddDialog={openAddRecurring}
+          onAddDialogClose={() => setOpenAddRecurring(false)}
+        />
       )}
 
       <BulkActionBar

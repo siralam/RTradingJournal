@@ -67,7 +67,7 @@ export const CashflowCard = memo(function CashflowCard({
       )}
 
       {cashflow.remarks && (
-        <p className="text-xs leading-snug text-fg-muted">{cashflow.remarks}</p>
+        <p className="text-[14px] leading-snug text-fg">{cashflow.remarks}</p>
       )}
 
       {/* date·time, and the always-visible edit / delete actions */}

@@ -139,7 +139,7 @@ export function CashflowTable({
                     )}
                     {cashflow.remarks && (
                       <span
-                        className="block max-w-[320px] truncate text-[11.5px] leading-tight text-fg-muted"
+                        className="block max-w-[320px] truncate text-[12.5px] leading-tight text-fg"
                         title={cashflow.remarks}
                       >
                         {cashflow.remarks}

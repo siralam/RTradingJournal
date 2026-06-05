@@ -27,9 +27,10 @@ interface RecurringCashflowCardProps {
 
 /**
  * Mobile card for one recurring-cashflow template — the stacked equivalent of a
- * desktop `RecurringCashflowTable` row. Type chip (+ inactive badge, since there
- * is no Status column on mobile) + remark + signed amount lead; a 3-cell stat
- * strip (Frequency · Starts · Ends) anchors the foot. Tags sit under the remark.
+ * desktop `RecurringCashflowTable` row. Row 1: type chip (+ inactive badge,
+ * since there is no Status column on mobile) and the signed amount. Row 2: the
+ * remark (wraps before the always-visible edit/delete actions on its right).
+ * Tags follow; a 3-cell stat strip (Frequency · Starts · Ends) anchors the foot.
  */
 export const RecurringCashflowCard = memo(function RecurringCashflowCard({
   recurring: rec,
@@ -58,36 +59,64 @@ export const RecurringCashflowCard = memo(function RecurringCashflowCard({
 
   return (
     <Card flush className="overflow-hidden">
-      {/* Lead: chip (+ inactive) + remark + tags on the left, amount on the right. */}
-      <div className="flex items-start justify-between gap-3 px-4 pb-3 pt-3.5">
-        <div className="flex min-w-0 flex-col gap-2">
-          <div className="flex flex-wrap items-center gap-2">
+      <div className="px-4 pb-3 pt-3.5">
+        {/* Row 1: type chip (+ inactive) on the left, signed amount on the right. */}
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             <CashflowTypeChip type={rec.type} />
             {!rec.isActive && (
               <Pill variant="neutral">{t('recurring.inactive')}</Pill>
             )}
           </div>
-          {/* Remark — NOT bold (per the brief); colour carries the hierarchy. */}
           <span
             className={cn(
-              'text-[14px] leading-tight',
+              'shrink-0 text-[18px] font-bold leading-tight tracking-[-0.01em] tabular-nums',
+              isInflow ? 'fg-price-up' : 'fg-price-down',
+            )}
+          >
+            {formatCurrency(signed, rec.currency, { showPositiveSign: true })}
+          </span>
+        </div>
+
+        {/* Row 2: remark (NOT bold; wraps before the actions) + edit/delete. The
+            remark is flex-1/min-w-0 so a long one breaks onto a second line when
+            it reaches the shrink-0 action buttons rather than colliding. */}
+        <div className="mt-2.5 flex items-start justify-between gap-3">
+          <span
+            className={cn(
+              'min-w-0 flex-1 break-words text-[14px] leading-snug',
               rec.remarks ? 'text-fg' : 'italic text-fg-muted',
             )}
           >
             {rec.remarks || t('common.noRemark')}
           </span>
-          {hasTags && (
-            <TagDisplay tags={tags} selectedTagIds={rec.tags} maxVisible={6} />
-          )}
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              className="ds-row-action"
+              onClick={onEdit}
+              title={t('common.edit')}
+              aria-label={t('common.edit')}
+            >
+              <Pencil className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              className="ds-row-action ds-row-action--danger"
+              onClick={onDelete}
+              title={t('common.delete')}
+              aria-label={t('common.delete')}
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
+          </div>
         </div>
-        <span
-          className={cn(
-            'shrink-0 text-[18px] font-bold leading-tight tracking-[-0.01em] tabular-nums',
-            isInflow ? 'fg-price-up' : 'fg-price-down',
-          )}
-        >
-          {formatCurrency(signed, rec.currency, { showPositiveSign: true })}
-        </span>
+
+        {hasTags && (
+          <div className="mt-2.5">
+            <TagDisplay tags={tags} selectedTagIds={rec.tags} maxVisible={6} />
+          </div>
+        )}
       </div>
 
       {/* Stat strip: Frequency · Starts · Ends. */}
@@ -111,28 +140,6 @@ export const RecurringCashflowCard = memo(function RecurringCashflowCard({
           muted={end.kind === 'never'}
           numeric={end.kind === 'date'}
         />
-      </div>
-
-      {/* Actions — always visible, color-tinted on hover (mirrors the table). */}
-      <div className="flex items-center justify-end gap-1.5 border-t border-border px-3 py-2">
-        <button
-          type="button"
-          className="ds-row-action"
-          onClick={onEdit}
-          title={t('common.edit')}
-          aria-label={t('common.edit')}
-        >
-          <Pencil className="h-4 w-4" />
-        </button>
-        <button
-          type="button"
-          className="ds-row-action ds-row-action--danger"
-          onClick={onDelete}
-          title={t('common.delete')}
-          aria-label={t('common.delete')}
-        >
-          <Trash2 className="h-4 w-4" />
-        </button>
       </div>
     </Card>
   );
@@ -163,7 +170,7 @@ function StatCell({
         title={title}
         className={cn(
           'truncate text-[12.5px] font-medium',
-          muted ? 'text-fg-muted' : 'text-fg',
+          muted ? 'text-fg-muted' : 'text-fg-subtle',
           numeric && 'tabular-nums',
         )}
       >

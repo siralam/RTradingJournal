@@ -1,10 +1,9 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { RecurringCashflow, Tag } from '../../types';
 import { useRecurringCashflows, useDeleteRecurringCashflow } from '../../hooks';
 import { errorReferenceCode } from '../../utils/api';
 import { useDialog } from '../DialogProvider';
-import { Button } from '../ds-primitives/button';
 import { Card } from '../ds';
 import { Plus, Repeat } from 'lucide-react';
 import { RecurringListShimmer } from '../LoadingShimmers';
@@ -17,16 +16,23 @@ import { RecurringCashflowFormDialog } from './RecurringCashflowFormDialog';
 interface RecurringCashflowManagerProps {
   tags: Tag[];
   currency: string;
+  /** External "add" trigger — the "Add recurring" button now lives up in the
+   *  CashflowManager tab row, so it signals an add through this prop. */
+  openAddDialog?: boolean;
+  onAddDialogClose?: () => void;
 }
 
 /**
- * Recurring-cashflow tab — a simple, bounded list (capped at 100 templates per
- * portfolio, so no search / filter / pagination). Keeps its own "Add recurring"
- * button; rows are design-system `RecurringCashflowCard`s.
+ * Recurring-cashflow tab — a bounded list (capped at 100 templates per
+ * portfolio, so no search / filter / pagination). Desktop = `RecurringCashflowTable`
+ * ledger; mobile = `RecurringCashflowCard`s. The "Add recurring" button lives in
+ * the parent tab row and opens this tab's dialog via `openAddDialog`.
  */
 export function RecurringCashflowManager({
   tags,
   currency,
+  openAddDialog = false,
+  onAddDialogClose,
 }: RecurringCashflowManagerProps) {
   const { t } = useTranslation();
   const dialog = useDialog();
@@ -47,6 +53,19 @@ export function RecurringCashflowManager({
     setIsDialogOpen(true);
   };
 
+  // Open the add dialog when the parent's tab-row button fires; report close
+  // back so the parent can reset its trigger (mirrors CashflowManager).
+  useEffect(() => {
+    if (openAddDialog) {
+      setEditingRecurring(null);
+      setIsDialogOpen(true);
+    }
+  }, [openAddDialog]);
+
+  useEffect(() => {
+    if (!isDialogOpen && onAddDialogClose) onAddDialogClose();
+  }, [isDialogOpen, onAddDialogClose]);
+
   const handleDelete = async (id: string) => {
     const confirmed = await dialog.showDialog({
       title: t('cashflows.deleteRecurringTitle'),
@@ -66,66 +85,54 @@ export function RecurringCashflowManager({
 
   return (
     <>
-      <div className="space-y-4">
-        <div className="flex items-center gap-3">
-          <p className="hidden text-sm text-fg-muted md:block">
-            {t('cashflows.recurringDescription')}
-          </p>
-          <Button onClick={() => handleOpenDialog()} className="ml-auto">
-            <Plus className="mr-2 h-4 w-4" />
-            {t('cashflows.addRecurring')}
-          </Button>
-        </div>
-
-        {recurringQuery.isError ? (
-          <ErrorState
-            onRetry={() => void recurringQuery.refetch()}
-            code={errorCodeLabel}
-          />
-        ) : isLoading ? (
-          <RecurringListShimmer />
-        ) : recurringCashflows.length > 0 ? (
-          <>
-            {/* Desktop: ledger table. Mobile: stacked cards. */}
-            <Card flush className="hidden overflow-hidden md:block">
-              <div className="overflow-x-auto">
-                <RecurringCashflowTable
-                  recurring={recurringCashflows}
-                  tags={tags}
-                  onEdit={handleOpenDialog}
-                  onDelete={handleDelete}
-                />
-              </div>
-            </Card>
-
-            <div className="space-y-3 md:hidden">
-              {recurringCashflows.map((rec) => (
-                <RecurringCashflowCard
-                  key={rec.id}
-                  recurring={rec}
-                  tags={tags}
-                  onEdit={() => handleOpenDialog(rec)}
-                  onDelete={() => handleDelete(rec.id)}
-                />
-              ))}
+      {recurringQuery.isError ? (
+        <ErrorState
+          onRetry={() => void recurringQuery.refetch()}
+          code={errorCodeLabel}
+        />
+      ) : isLoading ? (
+        <RecurringListShimmer />
+      ) : recurringCashflows.length > 0 ? (
+        <>
+          {/* Desktop: ledger table. Mobile: stacked cards. */}
+          <Card flush className="hidden overflow-hidden md:block">
+            <div className="overflow-x-auto">
+              <RecurringCashflowTable
+                recurring={recurringCashflows}
+                tags={tags}
+                onEdit={handleOpenDialog}
+                onDelete={handleDelete}
+              />
             </div>
-          </>
-        ) : (
-          <PositionState
-            variant="empty"
-            icon={<Repeat className="h-6 w-6" />}
-            title={t('cashflows.noRecurring')}
-            description={t('cashflows.noRecurringDescription')}
-            actions={[
-              {
-                label: t('cashflows.addRecurring'),
-                icon: <Plus className="h-4 w-4" />,
-                onClick: () => handleOpenDialog(),
-              },
-            ]}
-          />
-        )}
-      </div>
+          </Card>
+
+          <div className="space-y-3 md:hidden">
+            {recurringCashflows.map((rec) => (
+              <RecurringCashflowCard
+                key={rec.id}
+                recurring={rec}
+                tags={tags}
+                onEdit={() => handleOpenDialog(rec)}
+                onDelete={() => handleDelete(rec.id)}
+              />
+            ))}
+          </div>
+        </>
+      ) : (
+        <PositionState
+          variant="empty"
+          icon={<Repeat className="h-6 w-6" />}
+          title={t('cashflows.noRecurring')}
+          description={t('cashflows.noRecurringDescription')}
+          actions={[
+            {
+              label: t('cashflows.addRecurring'),
+              icon: <Plus className="h-4 w-4" />,
+              onClick: () => handleOpenDialog(),
+            },
+          ]}
+        />
+      )}
 
       <RecurringCashflowFormDialog
         isOpen={isDialogOpen}
