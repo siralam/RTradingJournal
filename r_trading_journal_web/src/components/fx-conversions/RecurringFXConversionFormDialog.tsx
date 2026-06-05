@@ -15,7 +15,6 @@ import { useDialog } from '../DialogProvider';
 import { errorReferenceCode } from '../../utils/api';
 import { Button } from '../ds-primitives/button';
 import { Input } from '../ds-primitives/input';
-import { DecimalInput } from '../ds-primitives/decimal-input';
 import { Label } from '../ds-primitives/label';
 import {
   Select,
@@ -24,7 +23,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../ds-primitives/select';
-import { CurrencySelect } from '../ds-primitives/currency-select';
+import { AmountCurrencyField } from '../ds-primitives/amount-currency-field';
+import { CURRENCY_CODES } from '../ds-primitives/currency-select';
 import {
   Dialog,
   DialogContent,
@@ -35,7 +35,7 @@ import {
 import { DateTimePicker } from '../ds-primitives/date-time-picker';
 import { Textarea } from '../ds-primitives/textarea';
 import { TagSelector } from '../TagSelector';
-import { ArrowRightLeft } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 
 interface RecurringFXConversionFormDialogProps {
   isOpen: boolean;
@@ -59,10 +59,12 @@ export function RecurringFXConversionFormDialog({
   const updateMutation = useUpdateRecurringFXConversion();
   const isSubmitting = addMutation.isPending || updateMutation.isPending;
 
+  // No toAmount: the target amount of each generated occurrence is computed
+  // from the latest FX rate at generation time, so the form only collects the
+  // source amount + the two currencies.
   const [fromCurrency, setFromCurrency] = useState(currency);
   const [fromAmount, setFromAmount] = useState<Decimal | null>(null);
   const [toCurrency, setToCurrency] = useState('');
-  const [toAmount, setToAmount] = useState<Decimal | null>(null);
   const [transactionCostCurrency, setTransactionCostCurrency] =
     useState(currency);
   const [transactionCost, setTransactionCost] = useState<Decimal | null>(ZERO);
@@ -89,11 +91,6 @@ export function RecurringFXConversionFormDialog({
           : new Decimal(editingRecurring.fromAmount),
       );
       setToCurrency(editingRecurring.toCurrency);
-      setToAmount(
-        editingRecurring.toAmount instanceof Decimal
-          ? editingRecurring.toAmount
-          : new Decimal(editingRecurring.toAmount),
-      );
       setTransactionCostCurrency(editingRecurring.transactionCostCurrency);
       setTransactionCost(
         editingRecurring.transactionCost instanceof Decimal
@@ -120,7 +117,6 @@ export function RecurringFXConversionFormDialog({
       setFromCurrency(currency);
       setFromAmount(null);
       setToCurrency('');
-      setToAmount(null);
       setTransactionCostCurrency(currency);
       setTransactionCost(ZERO);
       setRemarks('');
@@ -137,7 +133,7 @@ export function RecurringFXConversionFormDialog({
   const isFormValid = () => {
     if (!startDate || !fromCurrency || !fromAmount || fromAmount.lte(0))
       return false;
-    if (!toCurrency || !toAmount || toAmount.lte(0)) return false;
+    if (!toCurrency) return false;
     if (
       !transactionCostCurrency ||
       transactionCost === null ||
@@ -150,6 +146,17 @@ export function RecurringFXConversionFormDialog({
     if (endType === 'ON_DATE' && !endDate) return false;
     return true;
   };
+
+  // Localized unit noun for the "Repeat every N ___" suffix (mirrors the
+  // recurring-cashflow dialog).
+  const UNIT_KEY: Record<typeof frequency, [string, string]> = {
+    DAILY: ['recurring.unitDay', 'recurring.unitDays'],
+    WEEKLY: ['recurring.unitWeek', 'recurring.unitWeeks'],
+    MONTHLY: ['recurring.unitMonth', 'recurring.unitMonths'],
+    YEARLY: ['recurring.unitYear', 'recurring.unitYears'],
+  };
+  const [oneUnitKey, manyUnitKey] = UNIT_KEY[frequency];
+  const unitLabel = interval === '1' ? t(oneUnitKey) : t(manyUnitKey);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -165,9 +172,11 @@ export function RecurringFXConversionFormDialog({
         fromCurrency: fromCurrency.toUpperCase(),
         fromAmount: fromAmount!,
         toCurrency: toCurrency.toUpperCase(),
-        toAmount: toAmount!,
         transactionCostCurrency: transactionCostCurrency.toUpperCase(),
-        transactionCost: transactionCost ?? ZERO,
+        // Non-null by construction: isFormValid() blocks submit while the cost
+        // is null, so assert rather than `?? ZERO` (which would quietly turn a
+        // genuinely-cleared cost into 0 — convention 14).
+        transactionCost: transactionCost!,
         // Send "" on edit so a cleared remark actually persists — the backend
         // update only applies provided fields, so a dropped `undefined` would
         // leave the old remark. Omit on create so empty stays null.
@@ -215,7 +224,7 @@ export function RecurringFXConversionFormDialog({
 
   return (
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto max-w-2xl">
+      <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {editingRecurring
@@ -226,94 +235,73 @@ export function RecurringFXConversionFormDialog({
             {t('fxConversions.recurringSetupDescription')}
           </DialogDescription>
         </DialogHeader>
-        <form onSubmit={handleSubmit} className="space-y-6">
-          <div className="space-y-4 p-4 border rounded-lg">
-            <Label className="text-base">{t('common.from')}</Label>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="rec-fromAmount">{t('common.amount')}</Label>
-                <DecimalInput
+        <form onSubmit={handleSubmit} className="space-y-5">
+          {/* Conversion: source amount + currency → target currency only. The
+              target amount is computed from the latest rate at generation time,
+              so there is no to-amount input — which lets From → To fit one row. */}
+          <div className="space-y-2">
+            <Label>{t('fxConversions.conversion')}</Label>
+            <div className="flex items-end gap-2">
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <Label
+                  htmlFor="rec-fromAmount"
+                  className="text-xs font-normal text-fg-muted"
+                >
+                  {t('common.from')}
+                </Label>
+                <AmountCurrencyField
                   id="rec-fromAmount"
-                  value={fromAmount}
-                  onChange={(v) => setFromAmount(v)}
-                  placeholder=""
+                  amount={fromAmount}
+                  onAmountChange={setFromAmount}
+                  currency={fromCurrency}
+                  onCurrencyChange={setFromCurrency}
                 />
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="rec-fromCurrency">{t('common.currency')}</Label>
-                <CurrencySelect
-                  id="rec-fromCurrency"
-                  value={fromCurrency}
-                  onValueChange={setFromCurrency}
-                />
-              </div>
-            </div>
-          </div>
-
-          <div className="flex justify-center">
-            <ArrowRightLeft className="w-5 h-5 text-gray-400" />
-          </div>
-
-          <div className="space-y-4 p-4 border rounded-lg">
-            <Label className="text-base">{t('common.to')}</Label>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="rec-toAmount">{t('common.amount')}</Label>
-                <DecimalInput
-                  id="rec-toAmount"
-                  value={toAmount}
-                  onChange={(v) => setToAmount(v)}
-                  placeholder=""
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="rec-toCurrency">{t('common.currency')}</Label>
-                <CurrencySelect
-                  id="rec-toCurrency"
-                  value={toCurrency}
-                  onValueChange={setToCurrency}
-                />
+              <ArrowRight className="mb-2.5 h-4 w-4 shrink-0 text-fg-muted" />
+              <div className="space-y-1.5">
+                <Label
+                  htmlFor="rec-toCurrency"
+                  className="text-xs font-normal text-fg-muted"
+                >
+                  {t('common.to')}
+                </Label>
+                <Select value={toCurrency} onValueChange={setToCurrency}>
+                  <SelectTrigger
+                    id="rec-toCurrency"
+                    className="w-[92px] font-bold uppercase"
+                  >
+                    <SelectValue placeholder={t('common.currency')} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {CURRENCY_CODES.map((code) => (
+                      <SelectItem key={code} value={code}>
+                        {code}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
             </div>
+            <p className="text-xs text-fg-muted">
+              {t('fxConversions.recurringRateHint')}
+            </p>
           </div>
 
-          <div className="space-y-4 p-4 border rounded-lg bg-gray-50">
-            <Label className="text-base">
+          {/* Transaction cost — amount + currency fused, like From. */}
+          <div className="space-y-2">
+            <Label htmlFor="rec-cost">
               {t('fxConversions.transactionCost')}
             </Label>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="rec-transactionCost">
-                  {t('common.amount')}
-                </Label>
-                <DecimalInput
-                  id="rec-transactionCost"
-                  value={transactionCost}
-                  onChange={(v) => setTransactionCost(v)}
-                  placeholder=""
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="rec-transactionCostCurrency">
-                  {t('common.currency')}
-                </Label>
-                <CurrencySelect
-                  id="rec-transactionCostCurrency"
-                  value={transactionCostCurrency}
-                  onValueChange={setTransactionCostCurrency}
-                />
-              </div>
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <Label>{t('recurring.startDate')}</Label>
-            <DateTimePicker
-              value={startDate}
-              onChange={(newValue) => setStartDate(newValue)}
+            <AmountCurrencyField
+              id="rec-cost"
+              amount={transactionCost}
+              onAmountChange={setTransactionCost}
+              currency={transactionCostCurrency}
+              onCurrencyChange={setTransactionCostCurrency}
             />
           </div>
 
+          {/* Frequency + interval ("Repeat every N units"). */}
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label htmlFor="rec-frequency">{t('recurring.frequency')}</Label>
@@ -343,15 +331,26 @@ export function RecurringFXConversionFormDialog({
 
             <div className="space-y-2">
               <Label htmlFor="rec-interval">{t('recurring.repeatEvery')}</Label>
-              <Input
-                id="rec-interval"
-                type="number"
-                min="1"
-                value={interval}
-                onChange={(e) => setInterval(e.target.value)}
-                placeholder="1"
-              />
+              <div className="flex items-center gap-2">
+                <Input
+                  id="rec-interval"
+                  type="number"
+                  min="1"
+                  value={interval}
+                  onChange={(e) => setInterval(e.target.value)}
+                  className="w-20"
+                />
+                <span className="text-sm text-fg-muted">{unitLabel}</span>
+              </div>
             </div>
+          </div>
+
+          <div className="space-y-2">
+            <Label>{t('recurring.startDate')}</Label>
+            <DateTimePicker
+              value={startDate}
+              onChange={(newValue) => setStartDate(newValue)}
+            />
           </div>
 
           <div className="space-y-2">

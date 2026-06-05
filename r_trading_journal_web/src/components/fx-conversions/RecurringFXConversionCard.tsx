@@ -62,7 +62,8 @@ export const RecurringFXConversionCard = memo(
     return (
       <Card flush className="overflow-hidden">
         <div className="px-4 pb-3 pt-3.5">
-          {/* Row 1: conversion (+ inactive badge) on the left. */}
+          {/* Row 1: source amount → target CURRENCY (the target amount is
+              computed from the latest rate at generation time) + inactive badge. */}
           <div className="flex items-start justify-between gap-3">
             <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
               <span className="fg-price-down text-[15px] font-bold leading-tight tabular-nums">
@@ -71,16 +72,18 @@ export const RecurringFXConversionCard = memo(
                 })}
               </span>
               <ArrowRight className="h-3.5 w-3.5 shrink-0 text-fg-muted" />
-              <span className="fg-price-up text-[15px] font-bold leading-tight tabular-nums">
-                {formatCurrency(rec.toAmount, rec.toCurrency, {
-                  showPositiveSign: true,
-                })}
+              <span className="text-[15px] font-bold uppercase leading-tight tracking-wide text-fg-subtle">
+                {rec.toCurrency}
               </span>
               {!rec.isActive && (
                 <Pill variant="neutral">{t('recurring.inactive')}</Pill>
               )}
             </div>
           </div>
+
+          <p className="mt-1.5 text-[12px] font-medium text-fg-muted">
+            {t('fxConversions.atMarketRate')}
+          </p>
 
           {hasCost && (
             <p className="mt-2 text-[13px] text-fg-subtle">

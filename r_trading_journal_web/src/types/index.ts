@@ -78,7 +78,8 @@ export interface RecurringFXConversion {
   fromCurrency: string;
   fromAmount: Decimal;
   toCurrency: string;
-  toAmount: Decimal;
+  // No toAmount: each generated occurrence's target amount is computed from the
+  // latest FX rate at generation time (the future rate is unknowable).
   transactionCostCurrency: string;
   transactionCost: Decimal;
   remarks?: string;

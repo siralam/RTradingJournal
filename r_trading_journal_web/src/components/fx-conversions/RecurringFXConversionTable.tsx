@@ -114,8 +114,10 @@ export function RecurringFXConversionTable({
 
               <td>{endPill(rec)}</td>
 
-              {/* Conversion (own currencies, convention 10): from toned down,
-                  to toned up, with the cost as a sub-line when present. */}
+              {/* Conversion: source amount (own currency, toned down) → target
+                  CURRENCY only — the target amount is computed from the latest
+                  rate at generation time, so a template has no fixed to-amount.
+                  An "at market rate" hint + the cost (if any) sit beneath. */}
               <td className="text-right">
                 <div className="flex flex-col items-end gap-px leading-tight">
                   <span className="flex items-center justify-end gap-1.5">
@@ -129,11 +131,12 @@ export function RecurringFXConversionTable({
                       )}
                     </span>
                     <ArrowRight className="h-3 w-3 shrink-0 text-fg-muted" />
-                    <span className="fg-price-up font-semibold tabular-nums">
-                      {formatCurrency(rec.toAmount, rec.toCurrency, {
-                        showPositiveSign: true,
-                      })}
+                    <span className="text-[12.5px] font-bold uppercase tracking-wide text-fg-subtle">
+                      {rec.toCurrency}
                     </span>
+                  </span>
+                  <span className="text-[11px] font-medium text-fg-muted">
+                    {t('fxConversions.atMarketRate')}
                   </span>
                   {hasCost && (
                     <span className="text-[11px] font-medium text-fg-muted">

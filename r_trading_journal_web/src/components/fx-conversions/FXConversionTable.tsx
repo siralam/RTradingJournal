@@ -79,10 +79,10 @@ export function FXConversionTable({
             {t('common.from')}
           </th>
           <th style={{ width: 36 }} aria-hidden="true"></th>
-          <th className="text-right" style={{ width: 150 }}>
-            {t('common.to')}
-          </th>
-          <th className="text-right" style={{ width: 140 }}>
+          {/* To is LEFT-aligned (From right + To left → both hug the arrow, so
+              the conversion reads naturally "100 USD → 780 HKD"). */}
+          <th style={{ width: 150 }}>{t('common.to')}</th>
+          <th className="pl-8 text-right" style={{ width: 148 }}>
             {t('common.transactionCost')}
           </th>
           <th>{t('common.remarks')}</th>
@@ -136,8 +136,9 @@ export function FXConversionTable({
                 <ArrowRight className="mx-auto h-4 w-4 text-fg-muted" />
               </td>
 
-              {/* To (inflow leg) — toned up, in its own currency. */}
-              <td className="fg-price-up text-right font-semibold tabular-nums">
+              {/* To (inflow leg) — toned up, in its own currency. Left-aligned
+                  so it sits next to the arrow (see the header note). */}
+              <td className="fg-price-up font-semibold tabular-nums">
                 {formatCurrency(fx.toAmount, fx.toCurrency, {
                   showPositiveSign: true,
                 })}
@@ -145,8 +146,9 @@ export function FXConversionTable({
 
               {/* Cost is a fee magnitude (the column header gives context), so
                   it renders unsigned + muted — consistent with the "Cost: X"
-                  the cards and the recurring surfaces show. */}
-              <td className="text-right tabular-nums text-fg-subtle">
+                  the cards and the recurring surfaces show. pl-8 sets it apart
+                  from the now left-aligned To column. */}
+              <td className="pl-8 text-right tabular-nums text-fg-subtle">
                 {hasCost
                   ? formatCurrency(
                       fx.transactionCost,

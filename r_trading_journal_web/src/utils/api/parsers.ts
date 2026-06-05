@@ -70,7 +70,6 @@ export const parseRecurringFXConversion = (
 ): RecurringFXConversion => ({
   ...w,
   fromAmount: parseDecimalOrZero(w.fromAmount),
-  toAmount: parseDecimalOrZero(w.toAmount),
   transactionCost: parseDecimalOrZero(w.transactionCost),
 });
 
@@ -212,20 +211,20 @@ export const serializeFXConversionInput = (
 };
 
 export const serializeRecurringFXConversionInput = (
+  // No toAmount: a recurring template only carries the source amount + the two
+  // currencies; the target amount is derived from the latest rate at generation.
   f: Partial<
     Omit<
       RecurringFXConversion,
-      'id' | 'createdAt' | 'fromAmount' | 'toAmount' | 'transactionCost'
+      'id' | 'createdAt' | 'fromAmount' | 'transactionCost'
     >
   > & {
     fromAmount?: DecimalInput;
-    toAmount?: DecimalInput;
     transactionCost?: DecimalInput;
   },
 ): Record<string, unknown> => {
   const body: Record<string, unknown> = { ...f };
   if ('fromAmount' in f) body.fromAmount = toWireDecimal(f.fromAmount);
-  if ('toAmount' in f) body.toAmount = toWireDecimal(f.toAmount);
   if ('transactionCost' in f)
     body.transactionCost = toWireDecimal(f.transactionCost);
   return body;
