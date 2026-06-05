@@ -40,6 +40,10 @@ const mockPrisma = {
 
 const mockPortfolio = {
   getDefaultPortfolioId: jest.fn().mockResolvedValue('portfolio-1'),
+  // Generation derives each occurrence's toAmount from the latest rate; default
+  // to a concrete value so the TZ/advance tests still produce rows. Tests that
+  // care about the rate override this per-case.
+  convertAmount: jest.fn().mockResolvedValue(new Prisma.Decimal(780)),
 };
 
 function makeRfc(
@@ -51,7 +55,6 @@ function makeRfc(
     fromCurrency: 'USD',
     fromAmount: new Prisma.Decimal(100),
     toCurrency: 'HKD',
-    toAmount: new Prisma.Decimal(780),
     transactionCostCurrency: 'USD',
     transactionCost: new Prisma.Decimal(0),
     remarks: null,
@@ -86,6 +89,9 @@ describe('RecurringFxConversionsService — timezone-aware occurrence advancemen
   beforeEach(async () => {
     jest.clearAllMocks();
     mockPortfolio.getDefaultPortfolioId.mockResolvedValue('portfolio-1');
+    // Reset the rate each test (clearAllMocks keeps implementations, so a
+    // per-test override would otherwise leak forward).
+    mockPortfolio.convertAmount.mockResolvedValue(new Prisma.Decimal(780));
     tx.fXConversion.createMany.mockResolvedValue({ count: 0 });
     tx.fXConversion.count.mockResolvedValue(0);
     tx.recurringFXConversion.update.mockResolvedValue({});
@@ -108,6 +114,71 @@ describe('RecurringFxConversionsService — timezone-aware occurrence advancemen
     service = module.get<RecurringFxConversionsService>(
       RecurringFxConversionsService,
     );
+  });
+
+  it('derives each generated occurrence toAmount from the latest FX rate', async () => {
+    mockPortfolio.convertAmount.mockResolvedValue(new Prisma.Decimal('781.5'));
+    const rfc = makeRfc({
+      frequency: 'MONTHLY',
+      interval: 1,
+      endType: 'NEVER',
+      fromAmount: new Prisma.Decimal(100),
+      fromCurrency: 'USD',
+      toCurrency: 'HKD',
+      startDate: new Date('2026-02-15T09:00:00.000Z'),
+      lastGeneratedDate: new Date('2026-02-15T09:00:00.000Z'),
+    });
+    tx.recurringFXConversion.findMany.mockResolvedValue([rfc]);
+
+    jest.useFakeTimers({ now: new Date('2026-03-20T00:00:00.000Z') });
+    await service.regenerate('user-1');
+    jest.useRealTimers();
+
+    // Rate looked up once for the source amount + currency pair…
+    expect(mockPortfolio.convertAmount).toHaveBeenCalledWith(
+      rfc.fromAmount,
+      'USD',
+      'HKD',
+    );
+    // …and every generated row carries that rate-derived toAmount.
+    const created = (
+      tx.fXConversion.createMany.mock.calls as [
+        { data: Prisma.FXConversionCreateManyInput[] },
+      ][]
+    )[0][0].data;
+    expect(created.length).toBeGreaterThan(0);
+    expect(
+      created.every(
+        (row) => (row.toAmount as Prisma.Decimal).toString() === '781.5',
+      ),
+    ).toBe(true);
+  });
+
+  it('defers generation when the FX rate is unavailable (no rows, watermark untouched)', async () => {
+    // convertAmount returns null → rate unavailable. Generation must NOT
+    // fabricate a toAmount; it generates nothing and leaves the watermark so the
+    // occurrence retries next tick (convention 14 / gap-never-fabricate).
+    mockPortfolio.convertAmount.mockResolvedValue(null);
+    const rfc = makeRfc({
+      frequency: 'MONTHLY',
+      interval: 1,
+      endType: 'NEVER',
+      startDate: new Date('2026-02-15T09:00:00.000Z'),
+      lastGeneratedDate: new Date('2026-02-15T09:00:00.000Z'),
+    });
+    tx.recurringFXConversion.findMany.mockResolvedValue([rfc]);
+
+    jest.useFakeTimers({ now: new Date('2026-03-20T00:00:00.000Z') });
+    const result = await service.regenerate('user-1');
+    jest.useRealTimers();
+
+    expect(result.generated).toBe(0);
+    expect(tx.fXConversion.createMany).not.toHaveBeenCalled();
+    // The watermark update only fires when rows are actually generated.
+    expect(tx.recurringFXConversion.update).not.toHaveBeenCalled();
+    // Most important: NO partial money movement — Balance is untouched, so the
+    // source currency isn't debited without crediting the target.
+    expect(tx.balance.update).not.toHaveBeenCalled();
   });
 
   it('uses the user timezone for monthly advance across Europe/London DST', async () => {
@@ -174,7 +245,6 @@ describe('RecurringFxConversionsService — timezone-aware occurrence advancemen
       fromCurrency: 'USD',
       fromAmount: '100',
       toCurrency: 'HKD',
-      toAmount: '780',
       transactionCostCurrency: 'USD',
       transactionCost: '0',
       tags: [],
@@ -203,7 +273,6 @@ describe('RecurringFxConversionsService — timezone-aware occurrence advancemen
       fromCurrency: 'USD',
       fromAmount: '100',
       toCurrency: 'HKD',
-      toAmount: '780',
       transactionCostCurrency: 'USD',
       transactionCost: '0',
       tags: [],
@@ -231,7 +300,6 @@ describe('RecurringFxConversionsService — timezone-aware occurrence advancemen
         fromCurrency: 'USD',
         fromAmount: '100',
         toCurrency: 'HKD',
-        toAmount: '780',
         transactionCostCurrency: 'USD',
         transactionCost: '0',
         tags: [],

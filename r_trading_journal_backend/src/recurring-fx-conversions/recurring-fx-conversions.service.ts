@@ -28,7 +28,6 @@ export interface RecurringFXConversionResponseDto {
   fromCurrency: string;
   fromAmount: string;
   toCurrency: string;
-  toAmount: string;
   transactionCostCurrency: string;
   transactionCost: string;
   remarks: string | null;
@@ -131,7 +130,6 @@ export class RecurringFxConversionsService {
           fromCurrency: dto.fromCurrency,
           fromAmount: dto.fromAmount,
           toCurrency: dto.toCurrency,
-          toAmount: dto.toAmount,
           transactionCostCurrency: dto.transactionCostCurrency,
           transactionCost: dto.transactionCost,
           remarks: dto.remarks ?? null,
@@ -181,7 +179,6 @@ export class RecurringFxConversionsService {
         updateData.fromCurrency = dto.fromCurrency;
       if (dto.fromAmount !== undefined) updateData.fromAmount = dto.fromAmount;
       if (dto.toCurrency !== undefined) updateData.toCurrency = dto.toCurrency;
-      if (dto.toAmount !== undefined) updateData.toAmount = dto.toAmount;
       if (dto.transactionCostCurrency !== undefined)
         updateData.transactionCostCurrency = dto.transactionCostCurrency;
       if (dto.transactionCost !== undefined)
@@ -373,35 +370,66 @@ export class RecurringFxConversionsService {
       });
     }
 
-    const rows: Prisma.FXConversionCreateManyInput[] = [];
+    // Collect the due occurrence DATES first, so we only fetch the FX rate when
+    // something is actually due (and never inside the row-building loop).
+    const dates: Date[] = [];
     let currentDate = this.firstOccurrenceAfterWatermark(rfc, timezone);
 
     while (currentDate <= upToDate) {
       if (this.shouldStopGenerating(rfc, currentDate, count)) break;
-      if (rows.length >= MAX_GENERATE_PER_RUN) {
+      if (dates.length >= MAX_GENERATE_PER_RUN) {
         this.logger.warn(
           `Recurring FX conversion ${rfc.id}: hit per-run cap of ${MAX_GENERATE_PER_RUN}; remaining occurrences continue on the next tick.`,
         );
         break;
       }
-      rows.push({
-        portfolioId: rfc.portfolioId,
-        date: new Date(currentDate),
-        fromCurrency: rfc.fromCurrency,
-        fromAmount: rfc.fromAmount,
-        toCurrency: rfc.toCurrency,
-        toAmount: rfc.toAmount,
-        transactionCostCurrency: rfc.transactionCostCurrency,
-        transactionCost: rfc.transactionCost,
-        remarks: rfc.remarks,
-        tags: rfc.tags,
-        recurringFXConversionId: rfc.id,
-      });
+      dates.push(new Date(currentDate));
       count++;
       currentDate = this.getNextOccurrence(currentDate, rfc, timezone);
     }
 
-    if (rows.length === 0) return 0;
+    if (dates.length === 0) return 0;
+
+    // The target amount is derived from the LATEST FX rate at generation time —
+    // a recurring template can't store a future rate. Every occurrence in this
+    // run shares the one current rate, so the per-row Balance delta below still
+    // multiplies cleanly (catch-up occurrences are all booked at today's rate —
+    // intentional; we never look up per-occurrence-date historical rates). If
+    // the rate is unavailable we DEFER: generate nothing, leave the watermark
+    // untouched, and retry on the next tick — never fabricate a toAmount
+    // (convention 14 / gap-never-fabricate).
+    //
+    // This resolves INSIDE the tx on purpose: `getFXRates` is Redis-backed and
+    // kept warm by the market-data refresh job, so the common case is a sub-ms
+    // cache read (only ~8 currencies exist). The cron wraps each template in its
+    // own short tx; the rare cold-cache external fetch holding a tx briefly is an
+    // accepted trade-off vs. the stale-currency edge a pre-tx resolve would add
+    // (the fresh rfc read in the tx is authoritative for the currency pair).
+    const toAmount = await this.portfolio.convertAmount(
+      rfc.fromAmount,
+      rfc.fromCurrency,
+      rfc.toCurrency,
+    );
+    if (toAmount === null) {
+      this.logger.warn(
+        `Recurring FX conversion ${rfc.id}: FX rate ${rfc.fromCurrency}->${rfc.toCurrency} unavailable; deferring ${dates.length} occurrence(s) to the next tick.`,
+      );
+      return 0;
+    }
+
+    const rows: Prisma.FXConversionCreateManyInput[] = dates.map((date) => ({
+      portfolioId: rfc.portfolioId,
+      date,
+      fromCurrency: rfc.fromCurrency,
+      fromAmount: rfc.fromAmount,
+      toCurrency: rfc.toCurrency,
+      toAmount,
+      transactionCostCurrency: rfc.transactionCostCurrency,
+      transactionCost: rfc.transactionCost,
+      remarks: rfc.remarks,
+      tags: rfc.tags,
+      recurringFXConversionId: rfc.id,
+    }));
 
     await tx.fXConversion.createMany({ data: rows });
     await tx.recurringFXConversion.update({
@@ -410,8 +438,18 @@ export class RecurringFxConversionsService {
     });
 
     // Apply cumulative Balance impact: every generated row shares the same
-    // template parameters, so each currency's per-row delta multiplies cleanly.
-    for (const { currency, delta } of fxConversionEffects(rfc)) {
+    // parameters (incl. the one rate-derived toAmount), so each currency's
+    // per-row delta multiplies cleanly. `fxConversionEffects` reads toAmount,
+    // which the template no longer stores — feed it the computed value.
+    const effectSource = {
+      fromCurrency: rfc.fromCurrency,
+      fromAmount: rfc.fromAmount,
+      toCurrency: rfc.toCurrency,
+      toAmount,
+      transactionCostCurrency: rfc.transactionCostCurrency,
+      transactionCost: rfc.transactionCost,
+    };
+    for (const { currency, delta } of fxConversionEffects(effectSource)) {
       if (delta.isZero()) continue;
       await tx.balance.update({
         where: {
@@ -500,7 +538,6 @@ function mapToResponseDto(
     fromCurrency: rfc.fromCurrency,
     fromAmount: rfc.fromAmount.toString(),
     toCurrency: rfc.toCurrency,
-    toAmount: rfc.toAmount.toString(),
     transactionCostCurrency: rfc.transactionCostCurrency,
     transactionCost: rfc.transactionCost.toString(),
     remarks: rfc.remarks,

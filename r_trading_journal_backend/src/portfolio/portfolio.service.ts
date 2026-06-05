@@ -1138,6 +1138,35 @@ export class PortfolioService {
       });
     }
   }
+
+  /**
+   * Convert `amount` from one currency to another at the LATEST FX rate, or
+   * return `null` when the rate is unavailable. Unlike the metrics path
+   * (`requireFxRate`, which fails loud), this returns null so a non-interactive
+   * caller — the recurring-FX generator — can DEFER rather than fabricate a
+   * value (convention 14 / gap-never-fabricate). `getFXRates(to)` returns rates
+   * as "value of 1 unit of `currency` in `to`", so `rates[from]` is exactly the
+   * to-per-from factor. Same-currency is a no-op (rate 1).
+   */
+  async convertAmount(
+    amount: Decimal,
+    fromCurrency: string,
+    toCurrency: string,
+  ): Promise<Decimal | null> {
+    if (fromCurrency === toCurrency) return amount;
+    try {
+      const { rates } = await this.marketData.getFXRates(toCurrency);
+      const rate = rates[fromCurrency];
+      // `getFXRates` encodes a provider-missing rate as 0 (it stores
+      // `rate === 0 ? 0 : 1/rate`), and a real FX rate is never 0 — so treat
+      // 0 / undefined / null all as "unavailable" and return null rather than
+      // minting a fabricated `amount × 0 = 0` conversion (convention 14).
+      if (rate === undefined || rate === null || rate === 0) return null;
+      return amount.times(new Decimal(rate));
+    } catch {
+      return null;
+    }
+  }
 }
 
 /**

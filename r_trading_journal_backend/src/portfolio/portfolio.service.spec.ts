@@ -204,6 +204,51 @@ describe('PortfolioService', () => {
     service = module.get<PortfolioService>(PortfolioService);
   });
 
+  // ─── convertAmount (latest-rate FX conversion, null on gap) ─────────────────
+
+  describe('convertAmount', () => {
+    it('multiplies by rates[from] from getFXRates(to) — the to-per-from factor', async () => {
+      // getFXRates(base) returns "value of 1 currency in base"; base = to, so
+      // rates[from] is how many `to` per 1 `from`. 100 USD × 7.8 = 780 HKD.
+      mockMarketData.getFXRates.mockResolvedValue({
+        rates: { HKD: 1, USD: 7.8 },
+      });
+
+      const out = await service.convertAmount(D(100), 'USD', 'HKD');
+
+      expect(mockMarketData.getFXRates).toHaveBeenCalledWith('HKD');
+      expect(out?.toString()).toBe('780');
+    });
+
+    it('is a no-op (rate 1) when from === to, without fetching rates', async () => {
+      const out = await service.convertAmount(D(250), 'USD', 'USD');
+      expect(out?.toString()).toBe('250');
+      expect(mockMarketData.getFXRates).not.toHaveBeenCalled();
+    });
+
+    it('returns null (not a fabricated number) when the rate is missing', async () => {
+      mockMarketData.getFXRates.mockResolvedValue({ rates: { HKD: 1 } }); // no USD
+      const out = await service.convertAmount(D(100), 'USD', 'HKD');
+      expect(out).toBeNull();
+    });
+
+    it('treats the provider 0-rate sentinel as unavailable → null (never × 0)', async () => {
+      // getFXRates stores 0 for a rate it could not resolve; a real rate is
+      // never 0, so this must defer, not mint a 0-value conversion.
+      mockMarketData.getFXRates.mockResolvedValue({
+        rates: { HKD: 1, USD: 0 },
+      });
+      const out = await service.convertAmount(D(100), 'USD', 'HKD');
+      expect(out).toBeNull();
+    });
+
+    it('returns null when the rate provider throws', async () => {
+      mockMarketData.getFXRates.mockRejectedValue(new Error('provider down'));
+      const out = await service.convertAmount(D(100), 'USD', 'HKD');
+      expect(out).toBeNull();
+    });
+  });
+
   // ─── getDefaultPortfolioId (resolver + LRU cache) ───────────────────────────
 
   describe('getDefaultPortfolioId', () => {

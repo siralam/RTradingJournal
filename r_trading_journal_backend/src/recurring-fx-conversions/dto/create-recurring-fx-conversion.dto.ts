@@ -41,13 +41,9 @@ export class CreateRecurringFXConversionDto {
   @IsIn(SUPPORTED_CURRENCIES)
   toCurrency: string;
 
-  @ApiProperty({
-    description: 'Amount in target currency (decimal string)',
-    type: String,
-    example: '920.50',
-  })
-  @IsDecimalString()
-  toAmount: string;
+  // No toAmount: the target amount of each generated occurrence is computed
+  // from the LATEST FX rate at generation time (the future rate is unknowable),
+  // so the template only carries the source amount + the two currencies.
 
   @ApiProperty({
     description: 'Currency code for transaction cost',

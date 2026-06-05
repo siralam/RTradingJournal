@@ -515,7 +515,9 @@ model RecurringFXConversion {
   fromCurrency            String
   fromAmount              Decimal
   toCurrency              String
-  toAmount                Decimal
+  // No stored toAmount: a recurring template's future occurrences can't predict
+  // the FX rate, so each generated FXConversion's toAmount is computed from the
+  // LATEST rate at generation time (PortfolioService.convertAmount).
   transactionCostCurrency String
   transactionCost         Decimal
   remarks                 String?
