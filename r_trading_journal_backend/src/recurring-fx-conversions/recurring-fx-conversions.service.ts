@@ -43,6 +43,13 @@ export interface RecurringFXConversionResponseDto {
   lastGeneratedDate: string | null;
   createdAt: string;
   updatedAt: string;
+  /**
+   * For AFTER_COUNT templates: occurrences still to fire = endCount − already
+   * generated (floored at 0). `null` for NEVER / ON_DATE (no count to remain).
+   * Mirrors RecurringCashflow so the shared web `recurringDisplay` SSOT can show
+   * a "remaining / total" ends pill identically on both pages.
+   */
+  remainingCount: number | null;
 }
 
 type Tx = Prisma.TransactionClient;
@@ -70,7 +77,29 @@ export class RecurringFxConversionsService {
       where: { portfolioId, deletedAt: null },
       orderBy: { createdAt: 'desc' },
     });
-    return rows.map(mapToResponseDto);
+
+    // Batch-fetch generated counts for all AFTER_COUNT templates in one query.
+    // Counts include generated conversions even if archived — endCount is a
+    // hard upper bound on lifetime executions, not currently-live ones.
+    const afterCountIds = rows
+      .filter((rfc) => rfc.endType === 'AFTER_COUNT')
+      .map((rfc) => rfc.id);
+
+    const countMap = new Map<string, number>();
+    if (afterCountIds.length > 0) {
+      const grouped = await this.prisma.fXConversion.groupBy({
+        by: ['recurringFXConversionId'],
+        where: { recurringFXConversionId: { in: afterCountIds } },
+        _count: { id: true },
+      });
+      for (const g of grouped) {
+        if (g.recurringFXConversionId) {
+          countMap.set(g.recurringFXConversionId, g._count.id);
+        }
+      }
+    }
+
+    return rows.map((rfc) => mapToResponseDto(rfc, countMap.get(rfc.id) ?? 0));
   }
 
   async create(
@@ -119,6 +148,9 @@ export class RecurringFxConversionsService {
       });
     });
 
+    // `create` materialises NO occurrences (it only seeds the generation
+    // watermark — see above), so generatedCount is genuinely 0 here and
+    // remainingCount = endCount is the correct value at creation time.
     return mapToResponseDto(created);
   }
 
@@ -172,6 +204,11 @@ export class RecurringFxConversionsService {
         data: updateData,
       });
     });
+    // generatedCount defaults to 0 here, so for an AFTER_COUNT template that has
+    // already fired occurrences this response's remainingCount is transiently
+    // high. The web always refetches findAll (which computes the real count via
+    // groupBy) after a mutation, so this value is never rendered. Mirrors the
+    // recurring-cashflows update path.
     return mapToResponseDto(updated);
   }
 
@@ -450,7 +487,13 @@ export class RecurringFxConversionsService {
 
 function mapToResponseDto(
   rfc: RecurringFXConversion,
+  generatedCount = 0,
 ): RecurringFXConversionResponseDto {
+  const remainingCount =
+    rfc.endType === 'AFTER_COUNT' && rfc.endCount != null
+      ? Math.max(0, rfc.endCount - generatedCount)
+      : null;
+
   return {
     id: rfc.id,
     portfolioId: rfc.portfolioId,
@@ -474,5 +517,6 @@ function mapToResponseDto(
       : null,
     createdAt: rfc.createdAt.toISOString(),
     updatedAt: rfc.updatedAt.toISOString(),
+    remainingCount,
   };
 }

@@ -2,12 +2,17 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { FXConversion, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { PortfolioService } from '../portfolio/portfolio.service';
+import { buildDateRangeFilter } from '../common/date-range-filter';
 import {
   applyFXConversionToBalance,
   reverseFXConversionFromBalance,
 } from '../portfolio/write-hooks';
 import { CreateFXConversionDto } from './dto/create-fx-conversion.dto';
 import { UpdateFXConversionDto } from './dto/update-fx-conversion.dto';
+import type {
+  FxConversionSortBy,
+  FxConversionSortDir,
+} from './dto/fx-conversions-query.dto';
 
 export interface FXConversionResponseDto {
   id: string;
@@ -47,26 +52,71 @@ export class FxConversionsService {
     page: number = 1,
     pageSize: number = 50,
     search?: string,
+    currency?: string,
+    sortBy?: FxConversionSortBy,
+    sortDir?: FxConversionSortDir,
+    dateFrom?: string,
+    dateTo?: string,
   ): Promise<PaginatedFXConversionsDto> {
     const portfolioId = await this.portfolio.getDefaultPortfolioId(userId);
+    const trimmedSearch = search?.trim();
 
-    const searchFilter = search
-      ? {
-          OR: [
-            {
-              fromCurrency: { contains: search, mode: 'insensitive' as const },
+    // Both the search and the currency filter are OR conditions (search spans
+    // from/to/remarks; currency matches from OR to). Two `OR` keys cannot live
+    // on the same Prisma object, so each goes into the top-level `AND` array —
+    // they compose as (search-OR) AND (currency-OR).
+    const andConditions: Prisma.FXConversionWhereInput[] = [];
+
+    // ── Search: from/to currency code / remarks ────────────────────────────
+    if (trimmedSearch) {
+      andConditions.push({
+        OR: [
+          {
+            fromCurrency: {
+              contains: trimmedSearch,
+              mode: 'insensitive' as const,
             },
-            { toCurrency: { contains: search, mode: 'insensitive' as const } },
-            { remarks: { contains: search, mode: 'insensitive' as const } },
-          ],
-        }
-      : {};
+          },
+          {
+            toCurrency: {
+              contains: trimmedSearch,
+              mode: 'insensitive' as const,
+            },
+          },
+          {
+            remarks: { contains: trimmedSearch, mode: 'insensitive' as const },
+          },
+        ],
+      });
+    }
+
+    // ── Currency filter: row touches this currency on either leg ───────────
+    if (currency) {
+      andConditions.push({
+        OR: [{ fromCurrency: currency }, { toCurrency: currency }],
+      });
+    }
+
+    // Half-open [dateFrom, dateTo) on `date` (ADR-30) — shared SSOT builder.
+    const dateRange = buildDateRangeFilter(dateFrom, dateTo);
 
     const where: Prisma.FXConversionWhereInput = {
       portfolioId,
       deletedAt: null,
-      ...searchFilter,
+      ...(dateRange ? { date: dateRange } : {}),
+      ...(andConditions.length > 0 ? { AND: andConditions } : {}),
     };
+
+    // `date` is the only sortable column today (FxConversionSortBy = 'date');
+    // the param keeps the contract symmetric with cashflows / transactions and
+    // leaves room for future columns. createdAt is the deterministic tiebreak
+    // and follows the same direction so an ascending sort fully reverses.
+    const dir = sortDir ?? 'desc';
+    const sortField = sortBy ?? 'date';
+    const orderBy: Prisma.FXConversionOrderByWithRelationInput[] = [
+      { [sortField]: dir },
+      { createdAt: dir },
+    ];
 
     const totalItems = await this.prisma.fXConversion.count({ where });
     const totalPages = Math.ceil(totalItems / pageSize);
@@ -74,7 +124,7 @@ export class FxConversionsService {
 
     const fxConversions = await this.prisma.fXConversion.findMany({
       where,
-      orderBy: { date: 'desc' },
+      orderBy,
       skip,
       take: pageSize,
     });

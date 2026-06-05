@@ -21,6 +21,7 @@ const tx = {
   fXConversion: {
     createMany: jest.fn(),
     count: jest.fn(),
+    groupBy: jest.fn(),
   },
   balance: {
     update: jest.fn(),
@@ -321,5 +322,72 @@ describe('RecurringFxConversionsService — timezone-aware occurrence advancemen
     await service.handleScheduledGeneration();
     expect(spy).toHaveBeenCalledTimes(2);
     spy.mockRestore();
+  });
+});
+
+/**
+ * `remainingCount` parity with recurring cashflows. The convention-14 contract
+ * is central here: NEVER / ON_DATE templates have NO count to remain, so the
+ * field must be `null` (NOT a fabricated 0); AFTER_COUNT yields a real integer
+ * = endCount − generated, floored at 0.
+ */
+describe('RecurringFxConversionsService — findAll remainingCount', () => {
+  let service: RecurringFxConversionsService;
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    mockPortfolio.getDefaultPortfolioId.mockResolvedValue('portfolio-1');
+    tx.fXConversion.groupBy.mockResolvedValue([]);
+
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        RecurringFxConversionsService,
+        { provide: PrismaService, useValue: mockPrisma },
+        { provide: PortfolioService, useValue: mockPortfolio },
+      ],
+    }).compile();
+
+    service = module.get<RecurringFxConversionsService>(
+      RecurringFxConversionsService,
+    );
+  });
+
+  it('returns null (not 0) for NEVER and ON_DATE templates', async () => {
+    tx.recurringFXConversion.findMany.mockResolvedValue([
+      makeRfc({ id: 'never-1', endType: 'NEVER' }),
+      makeRfc({
+        id: 'ondate-1',
+        endType: 'ON_DATE',
+        endDate: new Date('2027-01-01T00:00:00.000Z'),
+      }),
+    ]);
+
+    const result = await service.findAll('user-1');
+
+    expect(result.find((r) => r.id === 'never-1')!.remainingCount).toBeNull();
+    expect(result.find((r) => r.id === 'ondate-1')!.remainingCount).toBeNull();
+    // NEVER / ON_DATE never need the count query.
+    expect(tx.fXConversion.groupBy).not.toHaveBeenCalled();
+  });
+
+  it('returns endCount − generated for AFTER_COUNT, floored at 0', async () => {
+    tx.recurringFXConversion.findMany.mockResolvedValue([
+      makeRfc({ id: 'ac-3-of-5', endType: 'AFTER_COUNT', endCount: 5 }),
+      makeRfc({ id: 'ac-untouched', endType: 'AFTER_COUNT', endCount: 4 }),
+      makeRfc({ id: 'ac-overrun', endType: 'AFTER_COUNT', endCount: 2 }),
+    ]);
+    tx.fXConversion.groupBy.mockResolvedValue([
+      { recurringFXConversionId: 'ac-3-of-5', _count: { id: 2 } },
+      { recurringFXConversionId: 'ac-overrun', _count: { id: 7 } },
+    ]);
+
+    const result = await service.findAll('user-1');
+
+    // 5 − 2 generated = 3 remaining.
+    expect(result.find((r) => r.id === 'ac-3-of-5')!.remainingCount).toBe(3);
+    // No generated rows yet → full endCount remains.
+    expect(result.find((r) => r.id === 'ac-untouched')!.remainingCount).toBe(4);
+    // Generated (7) exceeds endCount (2) → floored at 0, never negative.
+    expect(result.find((r) => r.id === 'ac-overrun')!.remainingCount).toBe(0);
   });
 });
