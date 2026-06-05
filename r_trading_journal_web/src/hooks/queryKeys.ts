@@ -48,8 +48,16 @@ export const queryKeys = {
   },
   fxConversions: {
     all: ['fxConversions'] as const,
-    paginated: (page: number, pageSize: number) =>
-      ['fxConversions', 'paginated', { page, pageSize }] as const,
+    paginated: (params: {
+      sortBy?: string | null;
+      sortDir?: string;
+      page?: number;
+      pageSize?: number;
+      search?: string;
+      currency?: string;
+      dateFrom?: string;
+      dateTo?: string;
+    }) => ['fxConversions', 'paginated', params] as const,
   },
   tags: {
     all: ['tags'] as const,

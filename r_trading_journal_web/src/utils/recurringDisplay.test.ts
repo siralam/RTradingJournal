@@ -1,29 +1,26 @@
 import { describe, it, expect } from 'vitest';
 import type { TFunction } from 'i18next';
-import { Decimal } from '../../utils/decimal';
-import type { RecurringCashflow } from '../../types';
-import { frequencyLabel, endConditionDisplay } from './recurringDisplay';
+import {
+  frequencyLabel,
+  scheduleSubLabel,
+  endConditionDisplay,
+  type RecurringScheduleLike,
+} from './recurringDisplay';
 
 // Echo `t`: returns the key (with serialized options) so we can assert which
 // branch ran and what was interpolated, without booting i18next.
 const t = ((key: string, opts?: Record<string, unknown>) =>
   opts ? `${key}:${JSON.stringify(opts)}` : key) as unknown as TFunction;
 
-function rec(overrides: Partial<RecurringCashflow>): RecurringCashflow {
+// The helpers take the structural `RecurringScheduleLike` (shared by recurring
+// cashflows AND recurring FX conversions), so the test exercises that shape.
+function rec(overrides: Partial<RecurringScheduleLike>): RecurringScheduleLike {
   return {
-    id: 'r1',
-    type: 'DEPOSIT',
-    currency: 'USD',
-    amount: new Decimal(100),
-    tags: [],
     frequency: 'MONTHLY',
     interval: 1,
-    startDate: '2026-01-01T00:00:00.000Z',
     endType: 'NEVER',
-    isActive: true,
-    createdAt: '2026-01-01T00:00:00.000Z',
     ...overrides,
-  } as RecurringCashflow;
+  };
 }
 
 describe('frequencyLabel', () => {
@@ -40,6 +37,20 @@ describe('frequencyLabel', () => {
     expect(frequencyLabel(rec({ frequency: 'YEARLY' }), t)).toBe(
       'recurring.yearly',
     );
+  });
+});
+
+describe('scheduleSubLabel', () => {
+  it('uses the singular key when interval is 1', () => {
+    expect(
+      scheduleSubLabel(rec({ frequency: 'MONTHLY', interval: 1 }), t),
+    ).toBe('recurring.everyMonth');
+  });
+
+  it('uses the plural key with the interval count when interval > 1', () => {
+    expect(
+      scheduleSubLabel(rec({ frequency: 'MONTHLY', interval: 3 }), t),
+    ).toBe('recurring.everyMonths:{"count":3}');
   });
 });
 

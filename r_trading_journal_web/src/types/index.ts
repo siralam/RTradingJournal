@@ -92,6 +92,8 @@ export interface RecurringFXConversion {
   isActive: boolean;
   createdAt: string;
   lastGeneratedDate?: string;
+  /** Occurrences still to fire (AFTER_COUNT only); null otherwise. */
+  remainingCount?: number | null;
 }
 
 export interface Tag {

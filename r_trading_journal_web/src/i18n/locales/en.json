@@ -548,7 +548,7 @@
     "deleteTitle": "Delete FX conversion",
     "deleteMessage": "Are you sure you want to delete this FX conversion? This action cannot be undone.",
     "bulkDeleteTitle": "Delete FX conversions",
-    "bulkDeleteMessage": "Are you sure you want to delete the selected FX conversions? This action cannot be undone.",
+    "bulkDeleteMessage": "Are you sure you want to delete {{count}} FX conversion(s)? This action cannot be undone.",
     "deleteFailed": "Failed to delete FX conversion. Please try again.",
     "bulkDeleteFailed": "Failed to delete FX conversions. Please try again.",
     "cardTitle": "FX conversions",
@@ -571,7 +571,16 @@
     "savingRecurringFailed": "Failed to save recurring FX conversion. Please try again.",
     "recurringLimitReached": "You can have at most 100 recurring FX conversions. Please delete one before adding another.",
     "costLabel": "Cost: {{amount}}",
-    "selectStartDateError": "Please select a start date"
+    "selectStartDateError": "Please select a start date",
+    "tabList": "Conversions",
+    "tabRecurring": "Recurring",
+    "searchPlaceholder": "Search by currency or remarks...",
+    "filterByCurrency": "Filter by currency",
+    "allCurrencies": "All currencies",
+    "sortBy": "Sort",
+    "noMatchTitle": "No FX conversions match your filters",
+    "noMatchDescription": "Nothing matches your search, currency, or date filters. Try broadening them to see more conversions.",
+    "conversion": "Conversion"
   },
   "settings": {
     "title": "Settings",

@@ -1,4 +1,9 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  useQuery,
+  useMutation,
+  useQueryClient,
+  keepPreviousData,
+} from '@tanstack/react-query';
 import {
   getFXConversions,
   getFXConversionsPaginated,
@@ -6,6 +11,7 @@ import {
   updateFXConversion,
   deleteFXConversion,
   bulkDeleteFXConversions,
+  type FXConversionsQuery,
 } from '../utils/api';
 import type { FXConversion } from '../types';
 import { queryKeys } from './queryKeys';
@@ -19,14 +25,14 @@ export function useFXConversions(enabled = true) {
 }
 
 export function useFXConversionsPaginated(
-  page: number,
-  pageSize: number,
+  query: FXConversionsQuery,
   enabled = true,
 ) {
   return useQuery({
-    queryKey: queryKeys.fxConversions.paginated(page, pageSize),
-    queryFn: () => getFXConversionsPaginated(page, pageSize),
+    queryKey: queryKeys.fxConversions.paginated(query),
+    queryFn: () => getFXConversionsPaginated(query),
     enabled,
+    placeholderData: keepPreviousData,
   });
 }
 

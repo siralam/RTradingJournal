@@ -10,7 +10,11 @@ import { RecurringCashflow, Tag } from '../../types';
 import { Pill } from '../ds';
 import { TagDisplay } from '../TagDisplay';
 import { CashflowTypeChip } from './CashflowTypeChip';
-import { frequencyLabel, endConditionDisplay } from './recurringDisplay';
+import {
+  frequencyLabel,
+  scheduleSubLabel,
+  endConditionDisplay,
+} from '../../utils/recurringDisplay';
 import { cn } from '../ds-primitives/utils';
 import { formatCurrency } from '../../utils/decimal';
 import { formatDate } from '../../utils/datetime';
@@ -40,19 +44,6 @@ export function RecurringCashflowTable({
 }: RecurringCashflowTableProps) {
   const { t } = useTranslation();
   const tz = useUserTimezone() ?? 'UTC';
-
-  // Natural-language schedule sub-line ("every month" / "every 3 months").
-  const scheduleSub = (rec: RecurringCashflow) => {
-    const single = rec.interval === 1;
-    const map: Record<RecurringCashflow['frequency'], [string, string]> = {
-      DAILY: ['recurring.everyDay', 'recurring.everyDays'],
-      WEEKLY: ['recurring.everyWeek', 'recurring.everyWeeks'],
-      MONTHLY: ['recurring.everyMonth', 'recurring.everyMonths'],
-      YEARLY: ['recurring.everyYear', 'recurring.everyYears'],
-    };
-    const [oneKey, manyKey] = map[rec.frequency];
-    return single ? t(oneKey) : t(manyKey, { count: rec.interval });
-  };
 
   // Amount cadence sub ("/ month"). When interval > 1 the amount is per
   // OCCURRENCE = per N units, so we say "/ 3 months" (NOT "/ month") to stay
@@ -162,7 +153,7 @@ export function RecurringCashflowTable({
                       {frequencyLabel(rec, t)}
                     </span>
                     <span className="text-[11px] text-fg-muted">
-                      {scheduleSub(rec)}
+                      {scheduleSubLabel(rec, t)}
                     </span>
                   </div>
                 </div>

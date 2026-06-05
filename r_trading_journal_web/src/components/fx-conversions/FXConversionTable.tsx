@@ -1,22 +1,19 @@
-import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { FXConversion, Tag } from '../../types';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '../ds-primitives/table';
-import { Button } from '../ds-primitives/button';
-import { Badge } from '../ds-primitives/badge';
+  ArrowDown,
+  ArrowRight,
+  ArrowUp,
+  Pencil,
+  Repeat,
+  Trash2,
+} from 'lucide-react';
+import { FXConversion, Tag } from '../../types';
 import { Checkbox } from '../ds-primitives/checkbox';
-import { Pencil, Trash2, ArrowRightLeft, Repeat } from 'lucide-react';
-import { formatCurrency } from '../../utils/calculations';
+import { TagDisplay } from '../TagDisplay';
+import { cn } from '../ds-primitives/utils';
+import { formatCurrency } from '../../utils/decimal';
 import { formatDate, formatTime } from '../../utils/datetime';
 import { useUserTimezone } from '../../hooks';
-import { TagDisplay } from '../TagDisplay';
 
 interface FXConversionTableProps {
   fxConversions: FXConversion[];
@@ -28,6 +25,9 @@ interface FXConversionTableProps {
   onSelectAllChange: (checked: boolean) => void;
   onEdit: (fxConversion: FXConversion) => void;
   onDelete: (id: string) => void;
+  /** `date` is the only server-sortable column; the header toggles direction. */
+  sortDir: 'asc' | 'desc';
+  onSortToggle: () => void;
 }
 
 export function FXConversionTable({
@@ -40,143 +40,171 @@ export function FXConversionTable({
   onSelectAllChange,
   onEdit,
   onDelete,
+  sortDir,
+  onSortToggle,
 }: FXConversionTableProps) {
   const { t } = useTranslation();
   const tz = useUserTimezone() ?? 'UTC';
 
-  return (
-    <div className="overflow-x-auto hidden md:block -mx-6">
-      <Table className="min-w-[var(--table-min-width)]">
-        <TableHeader>
-          <TableRow>
-            <TableHead className="w-4 pl-6">
-              <Checkbox
-                checked={
-                  selectAllIndeterminate ? 'indeterminate' : selectAllChecked
-                }
-                onCheckedChange={(checked) => onSelectAllChange(!!checked)}
-              />
-            </TableHead>
-            <TableHead>{t('common.dateTime')}</TableHead>
-            <TableHead>{t('common.from')}</TableHead>
-            <TableHead className="text-center">&rarr;</TableHead>
-            <TableHead>{t('common.to')}</TableHead>
-            <TableHead>{t('common.transactionCost')}</TableHead>
-            <TableHead>{t('common.remarks')}</TableHead>
-            <TableHead className="text-right pr-6">
-              {t('common.actions')}
-            </TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {fxConversions.map((fxConversion) => {
-            const hasTags = fxConversion.tags && fxConversion.tags.length > 0;
-            const isSelected = selectedIds.has(fxConversion.id);
+  const dash = <span className="text-fg-muted">—</span>;
 
-            return (
-              <React.Fragment key={fxConversion.id}>
-                <TableRow
-                  className={`${hasTags ? 'border-b-0' : ''} ${isSelected ? 'bg-blue-50' : ''} transition-colors`}
-                >
-                  <TableCell className="w-4 pl-6">
-                    <Checkbox
-                      checked={isSelected}
-                      onCheckedChange={(checked) =>
-                        onToggleSelect(fxConversion.id, !!checked)
-                      }
-                    />
-                  </TableCell>
-                  <TableCell>
-                    <div>
-                      <div>{formatDate(fxConversion.date, tz)}</div>
-                      <div className="text-xs text-gray-500">
-                        {formatTime(fxConversion.date, tz)}
-                      </div>
-                      {fxConversion.recurringFXConversionId && (
-                        <Badge variant="outline" className="text-xs mt-1">
-                          <Repeat className="w-3 h-3 mr-1" />
-                          {t('common.recurring')}
-                        </Badge>
-                      )}
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <div className="text-red-600">
-                      -
-                      {formatCurrency(
-                        fxConversion.fromAmount,
-                        fxConversion.fromCurrency,
-                      )}
-                    </div>
-                  </TableCell>
-                  <TableCell className="text-center">
-                    <ArrowRightLeft className="w-4 h-4 mx-auto text-gray-400" />
-                  </TableCell>
-                  <TableCell>
-                    <div className="text-green-600">
-                      +
-                      {formatCurrency(
-                        fxConversion.toAmount,
-                        fxConversion.toCurrency,
-                      )}
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <div className="text-gray-600">
-                      {fxConversion.transactionCost.gt(0) ? (
-                        <>
-                          -
-                          {formatCurrency(
-                            fxConversion.transactionCost,
-                            fxConversion.transactionCostCurrency,
-                          )}
-                        </>
-                      ) : (
-                        '-'
-                      )}
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <div className="max-w-xs truncate text-sm text-gray-600">
-                      {fxConversion.remarks || '-'}
-                    </div>
-                  </TableCell>
-                  <TableCell className="text-right pr-6">
-                    <div className="flex justify-end gap-2">
-                      <Button
-                        variant="quiet"
-                        onClick={() => onEdit(fxConversion)}
-                      >
-                        <Pencil className="w-4 h-4" />
-                      </Button>
-                      <Button
-                        variant="quiet"
-                        onClick={() => onDelete(fxConversion.id)}
-                      >
-                        <Trash2 className="w-4 h-4 text-red-600" />
-                      </Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-                {hasTags && (
-                  <TableRow className="border-b">
-                    <TableCell
-                      colSpan={8}
-                      className="py-2 bg-gray-50/50 pl-6 pr-6"
-                    >
+  return (
+    <table className="ds-table">
+      <thead>
+        <tr>
+          <th style={{ width: 38 }}>
+            <Checkbox
+              checked={
+                selectAllIndeterminate ? 'indeterminate' : selectAllChecked
+              }
+              onCheckedChange={(checked) => onSelectAllChange(!!checked)}
+            />
+          </th>
+          <th style={{ width: 116 }}>
+            <button
+              type="button"
+              onClick={onSortToggle}
+              data-active="true"
+              className="ds-th-sort"
+            >
+              {t('common.dateTime')}
+              {sortDir === 'asc' ? (
+                <ArrowUp className="h-3 w-3 text-primary" />
+              ) : (
+                <ArrowDown className="h-3 w-3 text-primary" />
+              )}
+            </button>
+          </th>
+          <th className="text-right" style={{ width: 150 }}>
+            {t('common.from')}
+          </th>
+          <th style={{ width: 36 }} aria-hidden="true"></th>
+          <th className="text-right" style={{ width: 150 }}>
+            {t('common.to')}
+          </th>
+          <th className="text-right" style={{ width: 140 }}>
+            {t('common.transactionCost')}
+          </th>
+          <th>{t('common.remarks')}</th>
+          <th className="text-right" style={{ width: 92 }}>
+            {t('common.actions')}
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {fxConversions.map((fx) => {
+          const isSelected = selectedIds.has(fx.id);
+          const hasTags = fx.tags.length > 0;
+          const hasCost = fx.transactionCost.gt(0);
+
+          return (
+            <tr key={fx.id} className={cn(isSelected && 'bg-primary/[0.05]')}>
+              <td onClick={(e) => e.stopPropagation()}>
+                <Checkbox
+                  checked={isSelected}
+                  onCheckedChange={(checked) =>
+                    onToggleSelect(fx.id, !!checked)
+                  }
+                />
+              </td>
+
+              <td>
+                <div className="flex flex-col gap-px leading-tight">
+                  <span className="text-[12.5px] font-medium tabular-nums text-fg">
+                    {formatDate(fx.date, tz)}
+                  </span>
+                  <span className="text-[11px] tabular-nums text-fg-muted">
+                    {formatTime(fx.date, tz)}
+                  </span>
+                  {fx.recurringFXConversionId && (
+                    <span className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-medium text-fg-muted">
+                      <Repeat className="h-3 w-3" />
+                      {t('common.recurring')}
+                    </span>
+                  )}
+                </div>
+              </td>
+
+              {/* From (outflow leg) — toned down, in its own currency. */}
+              <td className="fg-price-down text-right font-semibold tabular-nums">
+                {formatCurrency(fx.fromAmount.negated(), fx.fromCurrency, {
+                  showPositiveSign: true,
+                })}
+              </td>
+
+              <td className="text-center">
+                <ArrowRight className="mx-auto h-4 w-4 text-fg-muted" />
+              </td>
+
+              {/* To (inflow leg) — toned up, in its own currency. */}
+              <td className="fg-price-up text-right font-semibold tabular-nums">
+                {formatCurrency(fx.toAmount, fx.toCurrency, {
+                  showPositiveSign: true,
+                })}
+              </td>
+
+              {/* Cost is a fee magnitude (the column header gives context), so
+                  it renders unsigned + muted — consistent with the "Cost: X"
+                  the cards and the recurring surfaces show. */}
+              <td className="text-right tabular-nums text-fg-subtle">
+                {hasCost
+                  ? formatCurrency(
+                      fx.transactionCost,
+                      fx.transactionCostCurrency,
+                    )
+                  : dash}
+              </td>
+
+              <td>
+                {hasTags || fx.remarks ? (
+                  <div className="flex flex-col gap-1.5">
+                    {hasTags && (
                       <TagDisplay
                         tags={tags}
-                        selectedTagIds={fxConversion.tags!}
-                        maxVisible={10}
+                        selectedTagIds={fx.tags}
+                        maxVisible={4}
                       />
-                    </TableCell>
-                  </TableRow>
+                    )}
+                    {fx.remarks && (
+                      <span
+                        className="block max-w-[280px] truncate text-[12.5px] leading-tight text-fg"
+                        title={fx.remarks}
+                      >
+                        {fx.remarks}
+                      </span>
+                    )}
+                  </div>
+                ) : (
+                  dash
                 )}
-              </React.Fragment>
-            );
-          })}
-        </TableBody>
-      </Table>
-    </div>
+              </td>
+
+              <td onClick={(e) => e.stopPropagation()}>
+                <div className="flex justify-end gap-1">
+                  <button
+                    type="button"
+                    className="ds-row-action"
+                    onClick={() => onEdit(fx)}
+                    title={t('common.edit')}
+                    aria-label={t('common.edit')}
+                  >
+                    <Pencil className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    className="ds-row-action ds-row-action--danger"
+                    onClick={() => onDelete(fx.id)}
+                    title={t('common.delete')}
+                    aria-label={t('common.delete')}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
   );
 }

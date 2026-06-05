@@ -243,6 +243,42 @@ export function CashflowListShimmer() {
   );
 }
 
+export function FXConversionListShimmer() {
+  return (
+    <div className="space-y-4">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+        <Skeleton className="h-8 w-48" />
+        <div className="flex gap-2">
+          <Skeleton className="h-9 w-40" />
+          <Skeleton className="h-9 w-32" />
+        </div>
+      </div>
+
+      {/* FX conversion cards (from → to + cost) */}
+      <div className="space-y-3">
+        {[...Array(6)].map((_, i) => (
+          <Card key={i}>
+            <CardContent className="p-4">
+              <div className="flex items-center justify-between gap-3">
+                <Skeleton className="h-5 w-24" />
+                <Skeleton className="h-4 w-4 rounded-full" />
+                <Skeleton className="h-5 w-24" />
+                <Skeleton className="ml-auto h-8 w-8 rounded" />
+              </div>
+              <div className="mt-3 flex flex-wrap gap-1">
+                {[...Array(2)].map((_, j) => (
+                  <Skeleton key={j} className="h-5 w-16 rounded-full" />
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function SettingsShimmer() {
   return (
     <div className="space-y-6">

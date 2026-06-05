@@ -12,7 +12,10 @@ import { RecurringCashflow, Tag } from '../../types';
 import { Card, Pill } from '../ds';
 import { TagDisplay } from '../TagDisplay';
 import { CashflowTypeChip } from './CashflowTypeChip';
-import { frequencyLabel, endConditionDisplay } from './recurringDisplay';
+import {
+  frequencyLabel,
+  endConditionDisplay,
+} from '../../utils/recurringDisplay';
 import { cn } from '../ds-primitives/utils';
 import { formatCurrency } from '../../utils/decimal';
 import { formatDate } from '../../utils/datetime';

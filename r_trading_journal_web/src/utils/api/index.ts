@@ -106,6 +106,11 @@ export {
   deleteFXConversion,
   bulkDeleteFXConversions,
 } from './fxConversions';
+export type {
+  FXConversionsQuery,
+  FXConversionSortBy,
+  FXConversionSortDir,
+} from './fxConversions';
 
 // Recurring FX Conversions
 export {
