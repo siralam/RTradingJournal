@@ -15,9 +15,8 @@ import {
 } from '../../utils/datetime';
 import { useDialog } from '../DialogProvider';
 import { Button } from '../ds-primitives/button';
-import { DecimalInput } from '../ds-primitives/decimal-input';
 import { Label } from '../ds-primitives/label';
-import { CurrencySelect } from '../ds-primitives/currency-select';
+import { AmountCurrencyField } from '../ds-primitives/amount-currency-field';
 import {
   Dialog,
   DialogContent,
@@ -29,7 +28,7 @@ import { DateTimePicker } from '../ds-primitives/date-time-picker';
 import { TimePicker } from '../ds-primitives/time-picker';
 import { Textarea } from '../ds-primitives/textarea';
 import { TagSelector } from '../TagSelector';
-import { ArrowRightLeft } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 
 interface FXConversionFormDialogProps {
   isOpen: boolean;
@@ -136,7 +135,9 @@ export function FXConversionFormDialog({
         toCurrency: toCurrency.toUpperCase(),
         toAmount: toAmount!,
         transactionCostCurrency: transactionCostCurrency.toUpperCase(),
-        transactionCost: transactionCost ?? ZERO,
+        // Non-null by construction: isFormValid() blocks submit while the cost
+        // is null, so assert rather than `?? ZERO` (convention 14).
+        transactionCost: transactionCost!,
         // Send "" on edit so a cleared remark actually persists — the backend
         // update only applies provided fields, so a dropped `undefined` would
         // leave the old remark. Omit on create so empty stays null.
@@ -177,6 +178,58 @@ export function FXConversionFormDialog({
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-6">
+          {/* From → To on one row (both amount + currency, fused). The To
+              currency starts unselected and renders BLANK (AmountCurrencyField's
+              picker has no placeholder), keeping the segment compact so the
+              amount has room. Two-row grid so each label sits over its field and
+              From/To align by construction. */}
+          <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-x-2 gap-y-1.5">
+            <Label
+              htmlFor="fromAmount"
+              className="text-xs font-normal text-fg-muted"
+            >
+              {t('common.from')}
+            </Label>
+            <span aria-hidden="true" />
+            <Label
+              htmlFor="toAmount"
+              className="text-xs font-normal text-fg-muted"
+            >
+              {t('common.to')}
+            </Label>
+
+            <AmountCurrencyField
+              id="fromAmount"
+              amount={fromAmount}
+              onAmountChange={setFromAmount}
+              currency={fromCurrency}
+              onCurrencyChange={setFromCurrency}
+            />
+            <ArrowRight className="h-4 w-4 text-fg-muted" />
+            <AmountCurrencyField
+              id="toAmount"
+              amount={toAmount}
+              onAmountChange={setToAmount}
+              currency={toCurrency}
+              onCurrencyChange={setToCurrency}
+            />
+          </div>
+
+          {/* Transaction cost — amount + currency fused. */}
+          <div className="space-y-2">
+            <Label htmlFor="transactionCost">
+              {t('fxConversions.transactionCost')}
+            </Label>
+            <AmountCurrencyField
+              id="transactionCost"
+              amount={transactionCost}
+              onAmountChange={setTransactionCost}
+              currency={transactionCostCurrency}
+              onCurrencyChange={setTransactionCostCurrency}
+            />
+          </div>
+
+          {/* Date + time — after the conversion + cost. */}
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label>{t('common.date')}</Label>
@@ -192,83 +245,6 @@ export function FXConversionFormDialog({
                 onChange={setFXTime}
                 portalContainer={dialogEl}
               />
-            </div>
-          </div>
-
-          <div className="space-y-4 p-4 border rounded-lg">
-            <Label className="text-base">{t('common.from')}</Label>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="fromAmount">{t('common.amount')}</Label>
-                <DecimalInput
-                  id="fromAmount"
-                  value={fromAmount}
-                  onChange={(v) => setFromAmount(v)}
-                  placeholder=""
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="fromCurrency">{t('common.currency')}</Label>
-                <CurrencySelect
-                  id="fromCurrency"
-                  value={fromCurrency}
-                  onValueChange={setFromCurrency}
-                />
-              </div>
-            </div>
-          </div>
-
-          <div className="flex justify-center">
-            <ArrowRightLeft className="w-5 h-5 text-gray-400" />
-          </div>
-
-          <div className="space-y-4 p-4 border rounded-lg">
-            <Label className="text-base">{t('common.to')}</Label>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="toAmount">{t('common.amount')}</Label>
-                <DecimalInput
-                  id="toAmount"
-                  value={toAmount}
-                  onChange={(v) => setToAmount(v)}
-                  placeholder=""
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="toCurrency">{t('common.currency')}</Label>
-                <CurrencySelect
-                  id="toCurrency"
-                  value={toCurrency}
-                  onValueChange={setToCurrency}
-                />
-              </div>
-            </div>
-          </div>
-
-          <div className="space-y-4 p-4 border rounded-lg bg-gray-50">
-            <Label className="text-base">
-              {t('fxConversions.transactionCost')}
-            </Label>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="transactionCost">{t('common.amount')}</Label>
-                <DecimalInput
-                  id="transactionCost"
-                  value={transactionCost}
-                  onChange={(v) => setTransactionCost(v)}
-                  placeholder=""
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="transactionCostCurrency">
-                  {t('common.currency')}
-                </Label>
-                <CurrencySelect
-                  id="transactionCostCurrency"
-                  value={transactionCostCurrency}
-                  onValueChange={setTransactionCostCurrency}
-                />
-              </div>
             </div>
           </div>
 
