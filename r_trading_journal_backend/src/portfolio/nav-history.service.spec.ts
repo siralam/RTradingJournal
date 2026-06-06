@@ -126,8 +126,9 @@ describe('NavHistoryService', () => {
       );
 
       expect(res).toEqual([{ date: '2026-01-01', nav: '1', pnl: '0' }]);
-      // compute path never entered.
-      expect(mockPrisma.portfolio.findUniqueOrThrow).not.toHaveBeenCalled();
+      // compute path never entered (the sweep loads positions; getBaseCurrency
+      // does hit findUniqueOrThrow on every path, so it is not the proxy here).
+      expect(mockPrisma.transaction.findMany).not.toHaveBeenCalled();
       expect(mockRedis.set).not.toHaveBeenCalled();
     });
 
@@ -138,7 +139,7 @@ describe('NavHistoryService', () => {
         '2026-01-02',
       );
 
-      expect(mockPrisma.portfolio.findUniqueOrThrow).toHaveBeenCalled();
+      expect(mockPrisma.transaction.findMany).toHaveBeenCalled();
       expect(mockRedis.set).toHaveBeenCalledTimes(1);
       // empty portfolio → nav 0 each day, 2 days.
       expect(res).toEqual([
@@ -181,6 +182,22 @@ describe('NavHistoryService', () => {
       await service.getNavHistory('pf1', '2026-01-01', '2026-01-02');
       const keyB = nthGetKey(1);
 
+      expect(keyB).not.toEqual(keyA);
+    });
+
+    it('a base-currency change shifts the cache key (ADR-32)', async () => {
+      await service.getNavHistory('pf1', '2026-01-01', '2026-01-02');
+      const keyA = nthGetKey(0);
+      expect(keyA).toMatch(/^navhist:pf1:USD:/);
+
+      // Only the base currency changes — data and versions are identical.
+      mockPrisma.portfolio.findUniqueOrThrow.mockResolvedValue({
+        currency: 'HKD',
+      });
+      await service.getNavHistory('pf1', '2026-01-01', '2026-01-02');
+      const keyB = nthGetKey(1);
+
+      expect(keyB).toMatch(/^navhist:pf1:HKD:/);
       expect(keyB).not.toEqual(keyA);
     });
   });
@@ -235,7 +252,8 @@ describe('NavHistoryService', () => {
       expect(nav).not.toBeNull();
       expect(nav!.toString()).toBe('0');
       const setCall = mockRedis.set.mock.calls[0] as [string, string, number];
-      expect(setCall[0]).toMatch(/^navday:pf1:2026-01-01:/);
+      // base currency (USD here) is part of the key — see ADR-32.
+      expect(setCall[0]).toMatch(/^navday:pf1:USD:2026-01-01:/);
       expect(setCall[1]).toBe('0'); // serialized decimal, not the gap sentinel
     });
 
@@ -278,7 +296,7 @@ describe('NavHistoryService', () => {
       const nav = await service.getNavOnDate('pf1', '2026-01-01');
 
       expect(nav!.toString()).toBe('1234.5');
-      expect(mockPrisma.portfolio.findUniqueOrThrow).not.toHaveBeenCalled();
+      expect(mockPrisma.transaction.findMany).not.toHaveBeenCalled();
       expect(mockRedis.set).not.toHaveBeenCalled();
     });
 
@@ -288,8 +306,24 @@ describe('NavHistoryService', () => {
       const nav = await service.getNavOnDate('pf1', '2026-01-01');
 
       expect(nav).toBeNull();
-      expect(mockPrisma.portfolio.findUniqueOrThrow).not.toHaveBeenCalled();
+      expect(mockPrisma.transaction.findMany).not.toHaveBeenCalled();
       expect(mockRedis.set).not.toHaveBeenCalled();
+    });
+
+    it('includes the base currency in the navday key so a currency switch shifts it (ADR-32)', async () => {
+      await service.getNavOnDate('pf1', '2026-01-01');
+      const keyUsd = nthGetKey(0);
+
+      // Same portfolio, same data/versions — only the base currency changes.
+      mockPrisma.portfolio.findUniqueOrThrow.mockResolvedValue({
+        currency: 'HKD',
+      });
+      await service.getNavOnDate('pf1', '2026-01-01');
+      const keyHkd = nthGetKey(1);
+
+      expect(keyUsd).toMatch(/^navday:pf1:USD:/);
+      expect(keyHkd).toMatch(/^navday:pf1:HKD:/);
+      expect(keyHkd).not.toEqual(keyUsd);
     });
   });
 

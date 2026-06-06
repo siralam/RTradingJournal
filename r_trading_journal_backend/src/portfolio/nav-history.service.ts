@@ -118,13 +118,19 @@ export class NavHistoryService {
     fromDate: string,
     toDate: string,
   ): Promise<SerializedPoint[]> {
-    const [mv, fvKeys] = await Promise.all([
+    const [baseCurrency, mv, fvKeys] = await Promise.all([
+      this.getBaseCurrency(portfolioId),
       this.mutationVersion(portfolioId),
       this.collectFactKeys(portfolioId),
     ]);
     const fv = await this.factVersion(fvKeys);
 
-    const cacheKey = `navhist:${portfolioId}:${fromDate}:${toDate}:${mv}:${fv}`;
+    // `baseCurrency` MUST be part of the key: the cached points are amounts in
+    // that currency, yet a base-currency switch bumps neither the mutation nor
+    // the fact version. Omitting it lets a value computed under one base be
+    // served verbatim under another — off by the FX factor — corrupting the
+    // curve (and, via getNavOnDate, the YTD opening anchor). See ADR-32.
+    const cacheKey = `navhist:${portfolioId}:${baseCurrency}:${fromDate}:${toDate}:${mv}:${fv}`;
     const cached = await this.redis.get(cacheKey);
     if (cached) {
       try {
@@ -136,7 +142,12 @@ export class NavHistoryService {
       }
     }
 
-    const points = await this.computeSeries(portfolioId, fromDate, toDate);
+    const points = await this.computeSeries(
+      portfolioId,
+      baseCurrency,
+      fromDate,
+      toDate,
+    );
     const serialized: SerializedPoint[] = points.map((p) => ({
       date: p.date,
       nav: serializeDecimal(p.nav),
@@ -170,13 +181,18 @@ export class NavHistoryService {
     portfolioId: string,
     day: string,
   ): Promise<Decimal | null> {
-    const [mv, fvKeys] = await Promise.all([
+    const [baseCurrency, mv, fvKeys] = await Promise.all([
+      this.getBaseCurrency(portfolioId),
       this.mutationVersion(portfolioId),
       this.collectFactKeys(portfolioId),
     ]);
     const fv = await this.factVersion(fvKeys);
 
-    const cacheKey = `navday:${portfolioId}:${day}:${mv}:${fv}`;
+    // `baseCurrency` in the key for the same reason as the equity curve above
+    // (ADR-32): this single-day NAV is the YTD opening anchor, and a stale
+    // cross-currency value here is exactly the bug that made YTD explode after
+    // a base-currency change.
+    const cacheKey = `navday:${portfolioId}:${baseCurrency}:${day}:${mv}:${fv}`;
     const cached = await this.redis.get(cacheKey);
     if (cached !== null) {
       // Empty string is the cached sentinel for a §6.3 gap (distinct from a
@@ -184,7 +200,12 @@ export class NavHistoryService {
       return cached === '' ? null : new Decimal(cached);
     }
 
-    const points = await this.computeSeries(portfolioId, day, day);
+    const points = await this.computeSeries(
+      portfolioId,
+      baseCurrency,
+      day,
+      day,
+    );
     const nav = points.length > 0 ? points[0].nav : null;
     await this.redis.set(
       cacheKey,
@@ -276,6 +297,21 @@ export class NavHistoryService {
       total = total.plus(base);
     }
     return { items, total };
+  }
+
+  /**
+   * The portfolio's base currency. Read on every nav-cache lookup because it
+   * is part of the cache key (ADR-32) — cached NAV values are amounts in this
+   * currency, and a base-currency switch bumps no other version component, so
+   * the key must carry it or one base's value would be served under another.
+   * One indexed PK lookup, in the same parallel batch as the version reads.
+   */
+  private async getBaseCurrency(portfolioId: string): Promise<string> {
+    const portfolio = await this.prisma.portfolio.findUniqueOrThrow({
+      where: { id: portfolioId },
+      select: { currency: true },
+    });
+    return portfolio.currency;
   }
 
   // ─── version components ─────────────────────────────────────────────────
@@ -418,15 +454,10 @@ export class NavHistoryService {
 
   private async computeSeries(
     portfolioId: string,
+    baseCurrency: string,
     fromDate: string,
     toDate: string,
   ): Promise<NavHistoryPoint[]> {
-    const portfolio = await this.prisma.portfolio.findUniqueOrThrow({
-      where: { id: portfolioId },
-      select: { currency: true },
-    });
-    const baseCurrency = portfolio.currency;
-
     const [positions, transactions, cashflows, fxConversions] =
       await Promise.all([
         this.prisma.position.findMany({
