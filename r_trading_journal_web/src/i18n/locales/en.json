@@ -583,7 +583,9 @@
     "noMatchDescription": "Nothing matches your search, currency, or date filters. Try broadening them to see more conversions.",
     "conversion": "Conversion",
     "atMarketRate": "at market rate",
-    "recurringRateHint": "The target amount is calculated automatically from the latest exchange rate when each occurrence is created."
+    "recurringRateHint": "The target amount is calculated automatically from the latest exchange rate when each occurrence is created.",
+    "backfillFromStartDate": "Add past transactions since start date",
+    "backfillRateHint": "Past conversions use today’s exchange rate (historical rates aren’t stored)."
   },
   "settings": {
     "title": "Settings",

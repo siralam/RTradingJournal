@@ -21,10 +21,24 @@ export function useAddRecurringFXConversion() {
   return useMutation({
     mutationFn: (recurring: Parameters<typeof addRecurringFXConversion>[0]) =>
       addRecurringFXConversion(recurring),
-    onSuccess: () => {
+    onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({
         queryKey: queryKeys.recurringFxConversions.all,
       });
+      // A backfill materialises real FX conversions + moves balances, so also
+      // refresh the conversion lists and portfolio metrics (mirrors recurring
+      // cashflows; the regenerate hook already does this unconditionally).
+      if (variables?.backfillFromStartDate) {
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.fxConversions.all,
+        });
+        queryClient.invalidateQueries({
+          queryKey: ['fxConversions', 'paginated'],
+        });
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.portfolio.metrics,
+        });
+      }
     },
   });
 }

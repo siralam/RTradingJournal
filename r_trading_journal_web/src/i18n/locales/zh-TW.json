@@ -583,7 +583,9 @@
     "noMatchDescription": "沒有符合搜尋、貨幣或日期篩選的項目。請放寬條件以顯示更多兌換。",
     "conversion": "兌換",
     "atMarketRate": "市場匯率",
-    "recurringRateHint": "每次產生時，系統會以最新匯率自動計算目標金額。"
+    "recurringRateHint": "每次產生時，系統會以最新匯率自動計算目標金額。",
+    "backfillFromStartDate": "補加開始日期至今的過去交易",
+    "backfillRateHint": "過去的兌換會以今天的匯率計算（不會儲存歷史匯率）。"
   },
   "settings": {
     "title": "設定",

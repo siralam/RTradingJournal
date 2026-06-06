@@ -16,13 +16,23 @@ export async function getRecurringFXConversions(): Promise<
 }
 
 export async function addRecurringFXConversion(
-  recurring: Parameters<typeof serializeRecurringFXConversionInput>[0],
+  // `backfillFromStartDate` is a create-only flag (not part of the entity), so
+  // it's typed explicitly here, kept out of the entity serializer, and re-added
+  // to the body. Mirrors addRecurringCashflow.
+  recurring: Parameters<typeof serializeRecurringFXConversionInput>[0] & {
+    backfillFromStartDate?: boolean;
+  },
 ): Promise<RecurringFXConversion> {
+  const { backfillFromStartDate, ...rest } = recurring;
+  const body = serializeRecurringFXConversionInput(rest);
+  if (backfillFromStartDate !== undefined) {
+    body.backfillFromStartDate = backfillFromStartDate;
+  }
   const raw = await apiClient<WireRecurringFXConversion>(
     '/recurring-fx-conversions',
     {
       method: 'POST',
-      body: serializeRecurringFXConversionInput(recurring),
+      body,
     },
   );
   return parseRecurringFXConversion(raw);

@@ -27,6 +27,7 @@ import {
 } from '../ds-primitives/select';
 import { AmountCurrencyField } from '../ds-primitives/amount-currency-field';
 import { CURRENCY_CODES } from '../ds-primitives/currency-select';
+import { Checkbox } from '../ds-primitives/checkbox';
 import {
   Dialog,
   DialogContent,
@@ -86,6 +87,8 @@ export function RecurringFXConversionFormDialog({
   );
   const [endCount, setEndCount] = useState('12');
   const [endDate, setEndDate] = useState<Date | null>(null);
+  // Create-only: backfill every occurrence from startDate up to today.
+  const [backfillFromStartDate, setBackfillFromStartDate] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -139,6 +142,8 @@ export function RecurringFXConversionFormDialog({
       setEndCount('12');
       setEndDate(null);
     }
+    // Backfill is a create-only choice; always start unchecked.
+    setBackfillFromStartDate(false);
   }, [isOpen, editingRecurring, currency, tz]);
 
   const isFormValid = () => {
@@ -205,6 +210,9 @@ export function RecurringFXConversionFormDialog({
         ).toISOString(),
         endType,
         endCount: endType === 'AFTER_COUNT' ? parseInt(endCount) : undefined,
+        // Create-only flag (omit when false / on edit). Carried through the
+        // serializer's spread; the backend backfills occurrences from startDate.
+        backfillFromStartDate: backfillFromStartDate || undefined,
         // Anchor the end boundary at END of the chosen day so an occurrence ON
         // that day is still included (the backend stops when occurrence >
         // endDate; with a non-midnight start time a 00:00 boundary would drop
@@ -394,6 +402,30 @@ export function RecurringFXConversionFormDialog({
               />
             </div>
           </div>
+
+          {/* Create-only: backfill past occurrences from startDate to today.
+              Each backfilled conversion is valued at the LATEST rate (no
+              historical FX is stored) — the hint discloses this at the choice. */}
+          {!editingRecurring && (
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id="rec-backfillFromStartDate"
+                  checked={backfillFromStartDate}
+                  onCheckedChange={(v) => setBackfillFromStartDate(!!v)}
+                />
+                <Label
+                  htmlFor="rec-backfillFromStartDate"
+                  className="cursor-pointer text-sm font-normal"
+                >
+                  {t('fxConversions.backfillFromStartDate')}
+                </Label>
+              </div>
+              <p className="ml-6 text-xs text-fg-muted">
+                {t('fxConversions.backfillRateHint')}
+              </p>
+            </div>
+          )}
 
           <div className="space-y-2">
             <Label htmlFor="rec-endType">{t('recurring.endCondition')}</Label>
