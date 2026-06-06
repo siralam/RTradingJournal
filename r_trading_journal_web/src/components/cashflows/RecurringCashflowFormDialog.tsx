@@ -10,6 +10,8 @@ import {
 import {
   combineLocalDateWithTime,
   localDateForDisplay,
+  defaultEntryTime,
+  formatTime,
 } from '../../utils/datetime';
 import { useDialog } from '../DialogProvider';
 import { errorReferenceCode } from '../../utils/api';
@@ -33,6 +35,7 @@ import {
   DialogTitle,
 } from '../ds-primitives/dialog';
 import { DateTimePicker } from '../ds-primitives/date-time-picker';
+import { TimePicker } from '../ds-primitives/time-picker';
 import { Textarea } from '../ds-primitives/textarea';
 import { TagSelector } from '../TagSelector';
 import { Checkbox } from '../ds-primitives/checkbox';
@@ -69,6 +72,8 @@ export function RecurringCashflowFormDialog({
   const addMutation = useAddRecurringCashflow();
   const updateMutation = useUpdateRecurringCashflow();
   const isSubmitting = addMutation.isPending || updateMutation.isPending;
+  // The TimePicker popover portals into the dialog so it isn't clipped.
+  const [dialogEl, setDialogEl] = useState<HTMLElement | null>(null);
 
   const [type, setType] = useState<CashflowType>('DEPOSIT');
   const [selectedCurrency, setSelectedCurrency] = useState(currency);
@@ -80,6 +85,7 @@ export function RecurringCashflowFormDialog({
   >('MONTHLY');
   const [interval, setInterval] = useState('1');
   const [startDate, setStartDate] = useState<Date | null>(new Date());
+  const [startTime, setStartTime] = useState('09:00');
   const [endType, setEndType] = useState<'NEVER' | 'AFTER_COUNT' | 'ON_DATE'>(
     'NEVER',
   );
@@ -106,6 +112,7 @@ export function RecurringCashflowFormDialog({
       setStartDate(
         localDateForDisplay(new Date(editingRecurring.startDate), tz),
       );
+      setStartTime(formatTime(new Date(editingRecurring.startDate), tz));
       setEndType(editingRecurring.endType);
       setEndCount(editingRecurring.endCount?.toString() || '12');
       setEndDate(
@@ -121,7 +128,11 @@ export function RecurringCashflowFormDialog({
       setSelectedTags([]);
       setFrequency('MONTHLY');
       setInterval('1');
-      setStartDate(localDateForDisplay(new Date(), tz));
+      // Source the default date AND time from one instant (matches the one-off
+      // dialog) so they can't drift.
+      const defaultStart = defaultEntryTime(tz);
+      setStartDate(localDateForDisplay(defaultStart, tz));
+      setStartTime(formatTime(defaultStart, tz));
       setEndType('NEVER');
       setEndCount('12');
       setEndDate(null);
@@ -160,18 +171,23 @@ export function RecurringCashflowFormDialog({
         tags: selectedTags,
         frequency,
         interval: parseInt(interval),
-        // Anchor the picked calendar day at journal-TZ midnight so the stored
+        // Anchor the picked calendar day + chosen wall-clock time in the
+        // journal TZ, so each occurrence fires at that time and the stored
         // instant lands on the correct UTC day even when browser TZ ≠ journal TZ.
         startDate: combineLocalDateWithTime(
           startDate,
-          '00:00',
+          startTime,
           tz,
         ).toISOString(),
         endType,
         endCount: endType === 'AFTER_COUNT' ? parseInt(endCount) : undefined,
+        // Anchor the end boundary at END of the chosen day so an occurrence ON
+        // that day is still included (the backend stops when occurrence >
+        // endDate; with a non-midnight start time a 00:00 boundary would drop
+        // the end-day occurrence).
         endDate:
           endType === 'ON_DATE' && endDate
-            ? combineLocalDateWithTime(endDate, '00:00', tz).toISOString()
+            ? combineLocalDateWithTime(endDate, '23:59', tz).toISOString()
             : undefined,
       };
 
@@ -235,7 +251,10 @@ export function RecurringCashflowFormDialog({
 
   return (
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto">
+      <DialogContent
+        ref={setDialogEl}
+        className="max-h-[90vh] max-w-lg overflow-y-auto"
+      >
         <DialogHeader>
           <DialogTitle>
             {editingRecurring
@@ -313,13 +332,24 @@ export function RecurringCashflowFormDialog({
             </div>
           </div>
 
-          {/* Start date. */}
-          <div className="space-y-2">
-            <Label>{t('recurring.startDate')}</Label>
-            <DateTimePicker
-              value={startDate}
-              onChange={(newValue) => setStartDate(newValue)}
-            />
+          {/* Start date + time of day — each generated occurrence fires at this
+              wall-clock time (mirrors the one-off dialogs). */}
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label>{t('recurring.startDate')}</Label>
+              <DateTimePicker
+                value={startDate}
+                onChange={(newValue) => setStartDate(newValue)}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>{t('common.time')}</Label>
+              <TimePicker
+                value={startTime}
+                onChange={setStartTime}
+                portalContainer={dialogEl}
+              />
+            </div>
           </div>
 
           {!editingRecurring && (

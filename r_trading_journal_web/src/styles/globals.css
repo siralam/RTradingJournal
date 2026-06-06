@@ -1424,6 +1424,16 @@ body {
     display: flex;
     flex-direction: column;
     gap: 4px;
+    /* Distinct full-bleed surface: cancel the content's 20px padding on the top
+     * and sides so the header spans edge-to-edge, sit it on the sunken surface
+     * with a divider, and leave a clear gap before the body (the title/subtitle
+     * used to crowd the first field). Right padding clears the absolutely
+     * positioned close button (right:16px, 28px wide). */
+    margin: -20px -20px 20px;
+    padding: 18px 44px 16px 20px;
+    background: var(--color-surface-sunken);
+    border-bottom: 1px solid var(--color-border);
+    border-radius: var(--radius-3xl) var(--radius-3xl) 0 0;
   }
   .ds-dialog-footer {
     display: flex;
