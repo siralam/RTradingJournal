@@ -1,0 +1,183 @@
+# API Read-Path Contracts
+
+Detailed query-param / response / web-composition contracts for the list and
+dashboard read endpoints. This is **on-demand reference** — `CLAUDE.md` keeps only
+a short summary + a pointer here. Read this file before changing any list endpoint's
+filtering / sorting / pagination, its DTO shape, or the web page that consumes it.
+
+Cross-cutting context lives in the root `CLAUDE.md` (conventions 9 decimal contract,
+10 currency display, 14 no-fabricated-0, 15 don't-model-API-on-display) and in
+`DECISIONS.md` (ADRs referenced inline below).
+
+## Shared list-endpoint contract
+
+The redesigned list endpoints (`/positions/closed`, `/transactions`, `/cashflows`,
+`/fx-conversions`) share one shape: **filter / sort / paginate entirely server-side**,
+query params `sortBy=&sortDir=&page=&pageSize=&search=&...&dateFrom=&dateTo=`.
+
+- **Date range** — `dateFrom` / `dateTo` are UTC **instants** the web client computes
+  from the user's **journal timezone**, applied as a **half-open** range
+  `[dateFrom, dateTo)`: `dateTo` is the start of the day AFTER the chosen end day, in
+  the journal tz, so the filter matches the journal-tz dates the list displays. The
+  server compares instants directly — no UTC-calendar-day re-derivation. This is the
+  ADR-30 invariant and **all four endpoints apply it**. The implementation differs:
+  `/transactions`, `/cashflows`, `/fx-conversions` adopt the shared `buildDateRangeFilter`
+  helper (`src/common/date-range-filter.ts`; field-agnostic — the caller attaches it to
+  whatever date column), while **`/positions/closed` builds its filter inline** and
+  deliberately opts out (it filters a nullable column and its `realisedPnl` sort needs the
+  raw `Date` bounds for hand-written SQL — see the worked example in
+  `.agent/rules/technical-best-practises.md`). See `DECISIONS.md` ADR-30.
+- **Pagination** — `{ data: T[], pagination: { page, pageSize, totalItems, totalPages } }`,
+  `page` default 1, `pageSize` default 50.
+- **Wire types** — all monetary/quantity/ratio fields are decimal **strings**, null-not-0
+  (conventions 9 + 14).
+
+## `GET /positions/open`
+
+Returns currently-open positions enriched with live data (price, `change` +
+`changePercent`, P&L, %NAV, R units, `lastTransactionDate`, `assetName`, `benchmark` +
+benchmark prices), **server-sorted by `lastTransactionDate` desc, nulls last**
+(deterministic id tiebreak). `change` / `changePercent` are decimal-string (the percent
+is a **fraction**, e.g. `"0.0095"` = 0.95%), null-not-0, and crypto has no absolute
+`change`. The open tab matches the asset name **client-side** (contrast the closed tab,
+which resolves it server-side).
+
+## `GET /positions/closed?sortBy=&sortDir=&page=&pageSize=&search=&filter=&dateFrom=&dateTo=`
+
+A lean indexed-Postgres query (no calc layer, no Redis) that filters/sorts/paginates
+**server-side**:
+
+- `sortBy` ∈ `entryDate | lastTransactionDate | realisedPnl` — the `realisedPnl` sort
+  joins `FxRate` for base-currency ranking.
+- `filter` ∈ `all | wins | losses` (`realisedPnl` >0 / <0).
+- `dateFrom` / `dateTo` — the shared half-open journal-tz range on `lastTransactionDate`
+  (ADR-30).
+- `search` covers ticker / assetType / remarks **and the asset name** (resolves
+  `StockAsset` / `CryptoAsset` name ILIKE matches → folds the matching symbols/ids into
+  the query; ADR-27 follow-up).
+
+Returns the per-position **lifetime aggregates** `avgEntryPrice` / `avgExitPrice` /
+`openedQuantity` (decimal-string, null-not-0) plus `assetName` (resolved server-side from
+the asset master — `StockAsset` / `CryptoAsset`, never stored on `Position`; null when
+unknown). The closed query does **NOT** compute benchmark prices (the redesigned view
+dropped that column). See `DECISIONS.md` ADR-26.
+
+**Web closed tab** sends all of these as query params (search debounced; the date-range
+PICKER preset is resolved client-side to journal-tz `dateFrom`/`dateTo` instants; **Days +
+Return % are NOT sortable** — client-derived) and renders one server page. The client only
+DERIVES, per row (gap-safe, sign-correct for long & short):
+
+- **Return %** = `realisedPnl ÷ (avgEntryPrice × |openedQuantity|)`
+- **Return (R)** = `realisedPnl(→base) ÷ (NAV × R%/100)`
+
+## `GET /portfolio/nav`
+
+Returns NAV / `cashBalance` / `marketExposure` / `exposurePercent` / `totalPnl` / `XIRR` /
+`projectedAnnualReturn` / `ytdReturn` / `ytdPnl` / `pnlSinceInceptionReturn` — all
+server-computed in **base currency**. The dashboard KPI cards are pure presentation of
+these (no client-side aggregation). Metric definitions + methodology live in `CLAUDE.md`
+Business Context and the referenced ADRs (`DECISIONS.md` ADR-01..04, 07).
+
+## `GET /portfolio/nav/history?from=&to=`
+
+Returns the daily equity curve `{ data: [{date,nav,pnl}], pending: [{key,since}] }` —
+single-pass `nav-sweep` (`DECISIONS.md` ADR-13a) Redis-cached on a **base-currency +
+mutation + fact-version** key (ADR-13b, ADR-32 — base currency is in the key because the
+cached value is a base-currency amount and a currency switch bumps no other version
+component), gap-never-fabricate-0 policy (ADR-06), and an informational `pending` field
+for in-flight backfills (ADR-11).
+
+> The legacy `GET /positions` aggregator is **gone**.
+
+## `GET /transactions?sortBy=&sortDir=&page=&pageSize=&search=&filter=&dateFrom=&dateTo=`
+
+Mirrors the shared list contract for the redesigned transactions page:
+
+- `filter` ∈ `all | buy | sell | dividend | others` (maps to `TransactionType`).
+- `sortBy` ∈ `date` **only** — market-value / quantity / price are per-row +
+  currency-naive, so deliberately NOT server-sortable; only the Date/time header toggles
+  `sortDir`.
+- `dateFrom` / `dateTo` — the shared half-open journal-tz range on the transaction `date`
+  (ADR-30).
+- `search` covers ticker / type-exact / remarks **and the asset name** (resolves name
+  ILIKE → matching `positionId IN (…)`).
+- Response adds `currency` (the owning position's — entity-level amounts are shown in
+  their own currency, NOT base-converted in this view, per convention 10) and `assetName`
+  (resolved via the shared `PortfolioService.resolveAssetNamesByPosition`, null when
+  unknown).
+
+**Web transactions tab** composes `TransactionsToolbar` + `TransactionTable`
+(+ `TransactionTypeChip`) and shares the new-design `DataPagination` (numbered pages +
+first/prev/next/last + a rows-per-page selector) with the closed-positions tab.
+
+## `GET /cashflows?sortBy=&sortDir=&page=&pageSize=&search=&filter=&dateFrom=&dateTo=`
+
+Mirrors the shared list contract for the redesigned cashflows page:
+
+- `filter` ∈ `all | deposit | withdrawal | cost | profit` (maps to `CashflowType`).
+- `sortBy` ∈ `date` **only** — amount is multi-currency → currency-naive, deliberately
+  NOT server-sortable; the Date/time header toggles `sortDir`.
+- `dateFrom` / `dateTo` — the shared half-open journal-tz range on the cashflow `date`
+  (ADR-30).
+- `search` covers type-exact / currency / remarks (**no asset name** — cashflows have no
+  asset).
+
+**Web cashflows page** is a `Segmented` **Cashflows | Recurring** sub-tab (mirroring
+Open|Closed positions):
+
+- **Cashflows tab** composes `CashflowsToolbar` + `CashflowTable` (+ `CashflowTypeChip`,
+  colour by money direction) + mobile `CashflowCard` + the shared `DataPagination`.
+- **Recurring tab** is a bounded list (≤100 templates/portfolio, no server filter/paging)
+  rendered as a `RecurringCashflowTable` ledger table on desktop / `RecurringCashflowCard`s
+  on mobile (Status · Type · Remark+tags · Schedule · Starts · Ends · Amount · Actions;
+  frequency + end-condition labels resolve through the shared `recurringDisplay` SSOT so
+  the table and card never drift), with its own "Add recurring" button; its add/edit dialog
+  (`RecurringCashflowFormDialog`) reuses the shared `SlideTabSelector` for the 4-type choice
+  and the reusable `AmountCurrencyField` primitive (a `DecimalInput` fused with a
+  Radix-popup currency picker — never a native dropdown).
+- Adding a **one-off** cashflow has no on-page button — it goes through the global header
+  "+ New → Add Cashflow" (`?action=add`) + the empty-state CTA.
+
+## `GET /fx-conversions?sortBy=&sortDir=&page=&pageSize=&search=&currency=&dateFrom=&dateTo=`
+
+Mirrors the shared list contract for the redesigned FX-conversions page:
+
+- `sortBy` ∈ `date` **only** — from/to/cost are each their own currency → currency-naive,
+  deliberately NOT server-sortable; the Date/time header toggles `sortDir`.
+- The filter dimension is **`currency`** (∈ `SUPPORTED_CURRENCIES`): cashflows filter by
+  TYPE but FX has none, so a row matches when the chosen code is its `fromCurrency` OR its
+  `toCurrency` — search and the currency filter each carry an `OR`, so they compose under a
+  top-level `AND`.
+- `dateFrom` / `dateTo` — the shared half-open journal-tz range on the conversion `date`
+  (ADR-30).
+- `search` covers from/to currency / remarks (no asset name).
+
+**Web FX-conversions page** is a `Segmented` **Conversions | Recurring** sub-tab mirroring
+cashflows:
+
+- **Conversions tab** composes `FXConversionsToolbar` (search · **currency dropdown** — not
+  type chips · date range) + `FXConversionTable` (ds-table, from→to legs + cost, sortable
+  date header) + mobile `FXConversionCard` + the shared `DataPagination`.
+- **Recurring tab** is the bounded `RecurringFXConversionTable` (desktop ledger) /
+  `RecurringFXConversionCard` (mobile) — Status · Schedule · Starts · Ends · Conversion+cost
+  · Remark+tags · Actions, **no Type column and no inline active/pause toggle** (read-only
+  Status pill, matching the cashflows recurring design) — driven by a tab-row "Add recurring"
+  button, with the same `remainingCount` "remaining / total" ends pill (recurring-FX
+  `findAll` returns `remainingCount`, null for NEVER / ON_DATE). The recurring **Conversion**
+  column shows the source amount → the **target currency only** (no to-amount) with an "at
+  market rate" hint, because a template stores no `toAmount` — its
+  `RecurringFXConversionFormDialog` collects only the From amount (via the shared
+  `AmountCurrencyField`) + a to-currency picker + cost, and the backend derives each
+  occurrence's `toAmount` from the latest rate at generation time.
+- Adding a **one-off** FX conversion has no on-page button — global header
+  "+ New → Add FX Conversion" (`?action=add`) + the empty-state CTA.
+
+## Shared web building blocks
+
+- **`DataPagination`** — numbered pages + first/prev/next/last + rows-per-page selector;
+  shared by the closed-positions, transactions, cashflows, and FX-conversions tabs.
+- **`AmountCurrencyField`** — `DecimalInput` fused with a Radix-popup currency picker (never
+  a native dropdown); used by both recurring form dialogs.
+- **`src/utils/recurringDisplay.ts`** — the SSOT for frequency + end-condition +
+  schedule-interval labels on BOTH recurring pages (structural `RecurringScheduleLike` +
+  `scheduleSubLabel`), so the desktop tables and mobile cards never drift.
