@@ -260,14 +260,28 @@ export function RecurringFXConversionFormDialog({
               so there is no to-amount input — which lets From → To fit one row. */}
           <div className="space-y-2">
             <Label>{t('fxConversions.conversion')}</Label>
-            <div className="flex items-end gap-2">
-              <div className="min-w-0 flex-1 space-y-1.5">
-                <Label
-                  htmlFor="rec-fromAmount"
-                  className="text-xs font-normal text-fg-muted"
-                >
-                  {t('common.from')}
-                </Label>
+            {/* Two-row grid (labels row · fields row) sharing the same 3
+                columns [From=1fr · arrow=auto · To=112px], so each label sits
+                exactly over its field and the From/To controls align by
+                construction — no dependence on the two controls being identical
+                heights. `items-center` vertically centres the arrow on the
+                fields. */}
+            <div className="grid grid-cols-[1fr_auto_112px] items-center gap-x-2 gap-y-1.5">
+              <Label
+                htmlFor="rec-fromAmount"
+                className="text-xs font-normal text-fg-muted"
+              >
+                {t('common.from')}
+              </Label>
+              <span aria-hidden="true" />
+              <Label
+                htmlFor="rec-toCurrency"
+                className="text-xs font-normal text-fg-muted"
+              >
+                {t('common.to')}
+              </Label>
+
+              <div className="min-w-0">
                 <AmountCurrencyField
                   id="rec-fromAmount"
                   amount={fromAmount}
@@ -276,36 +290,27 @@ export function RecurringFXConversionFormDialog({
                   onCurrencyChange={setFromCurrency}
                 />
               </div>
-              <ArrowRight className="mb-2.5 h-4 w-4 shrink-0 text-fg-muted" />
-              <div className="space-y-1.5">
-                <Label
-                  htmlFor="rec-toCurrency"
-                  className="text-xs font-normal text-fg-muted"
+              <ArrowRight className="h-4 w-4 text-fg-muted" />
+              {/* Placeholder is the short "Select" (not "Currency", which
+                  overflows this code-sized field and truncated to "Curren…").
+                  Height matches the AmountCurrencyField; codes are already
+                  uppercase so no `uppercase` class. */}
+              <Select value={toCurrency} onValueChange={setToCurrency}>
+                <SelectTrigger
+                  id="rec-toCurrency"
+                  style={{ height: 'var(--control-h-xl)' }}
+                  className="w-full font-semibold"
                 >
-                  {t('common.to')}
-                </Label>
-                <Select value={toCurrency} onValueChange={setToCurrency}>
-                  {/* Height matches the AmountCurrencyField (control-h-xl) so
-                      From/To align. The placeholder is the short "Select" (not
-                      "Currency", which overflows this compact code-sized field
-                      and truncated to "Curren…"). Codes are already uppercase, so
-                      no `uppercase` class. */}
-                  <SelectTrigger
-                    id="rec-toCurrency"
-                    style={{ height: 'var(--control-h-xl)' }}
-                    className="w-[112px] font-semibold"
-                  >
-                    <SelectValue placeholder={t('common.select')} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {CURRENCY_CODES.map((code) => (
-                      <SelectItem key={code} value={code}>
-                        {code}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+                  <SelectValue placeholder={t('common.select')} />
+                </SelectTrigger>
+                <SelectContent>
+                  {CURRENCY_CODES.map((code) => (
+                    <SelectItem key={code} value={code}>
+                      {code}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             <p className="text-xs text-fg-muted">
               {t('fxConversions.recurringRateHint')}
