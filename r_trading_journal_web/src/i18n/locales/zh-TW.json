@@ -58,7 +58,8 @@
     "percentOfNav": "% 淨值",
     "apply": "套用",
     "today": "今天",
-    "noRemark": "沒有備註"
+    "noRemark": "沒有備註",
+    "select": "選擇"
   },
   "app": {
     "name": "R Trading Journal",

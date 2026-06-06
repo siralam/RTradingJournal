@@ -286,15 +286,16 @@ export function RecurringFXConversionFormDialog({
                 </Label>
                 <Select value={toCurrency} onValueChange={setToCurrency}>
                   {/* Height matches the AmountCurrencyField (control-h-xl) so
-                      From/To align; wider than the code so the "Currency"
-                      placeholder isn't truncated. Codes are already uppercase,
-                      so no `uppercase` class (which only widened the placeholder). */}
+                      From/To align. The placeholder is the short "Select" (not
+                      "Currency", which overflows this compact code-sized field
+                      and truncated to "Curren…"). Codes are already uppercase, so
+                      no `uppercase` class. */}
                   <SelectTrigger
                     id="rec-toCurrency"
                     style={{ height: 'var(--control-h-xl)' }}
                     className="w-[112px] font-semibold"
                   >
-                    <SelectValue placeholder={t('common.currency')} />
+                    <SelectValue placeholder={t('common.select')} />
                   </SelectTrigger>
                   <SelectContent>
                     {CURRENCY_CODES.map((code) => (

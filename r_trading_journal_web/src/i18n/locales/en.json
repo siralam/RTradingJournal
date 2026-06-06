@@ -58,7 +58,8 @@
     "percentOfNav": "% of NAV",
     "apply": "Apply",
     "today": "Today",
-    "noRemark": "No remark"
+    "noRemark": "No remark",
+    "select": "Select"
   },
   "app": {
     "name": "R Trading Journal",
