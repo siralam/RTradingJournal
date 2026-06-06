@@ -266,6 +266,58 @@ describe('RecurringFxConversionsService — timezone-aware occurrence advancemen
     jest.useRealTimers();
   });
 
+  it('backfills occurrences from startDate when backfillFromStartDate is true', async () => {
+    mockPortfolio.convertAmount.mockResolvedValue(new Prisma.Decimal(780));
+    // Real Prisma returns Decimal amounts on the created row; the default mock
+    // spreads the DTO's string fromAmount, so coerce them here (the backfill
+    // path feeds the row through fxConversionEffects, which needs Decimals).
+    tx.recurringFXConversion.create.mockImplementationOnce(
+      (args: { data: Record<string, unknown> }) =>
+        Promise.resolve({
+          ...makeRfc(),
+          ...args.data,
+          fromAmount: new Prisma.Decimal(100),
+          transactionCost: new Prisma.Decimal(0),
+        }),
+    );
+    jest.useFakeTimers({ now: new Date('2026-04-11T12:00:00.000Z') });
+
+    await service.create('user-1', {
+      fromCurrency: 'USD',
+      fromAmount: '100',
+      toCurrency: 'HKD',
+      transactionCostCurrency: 'USD',
+      transactionCost: '0',
+      tags: [],
+      frequency: 'MONTHLY',
+      interval: 1,
+      startDate: '2026-01-01T00:00:00.000Z',
+      endType: 'NEVER',
+      backfillFromStartDate: true,
+    });
+
+    jest.useRealTimers();
+
+    // Past occurrences materialized from startDate (Jan 1) up to now (Apr 11):
+    // Jan / Feb / Mar / Apr 1 → 4 rows, each valued at the latest rate (780).
+    const created = (
+      tx.fXConversion.createMany.mock.calls as [
+        { data: Prisma.FXConversionCreateManyInput[] },
+      ][]
+    )[0][0].data;
+    expect(created).toHaveLength(4);
+    expect((created[0].date as Date).toISOString()).toBe(
+      '2026-01-01T00:00:00.000Z',
+    );
+    expect(
+      created.every(
+        (row) => (row.toAmount as Prisma.Decimal).toString() === '780',
+      ),
+    ).toBe(true);
+    // The backfill moves balances (cumulative per-currency delta × rows).
+    expect(tx.balance.update).toHaveBeenCalled();
+  });
+
   it('leaves a null watermark on create for a future-dated startDate', async () => {
     jest.useFakeTimers({ now: new Date('2026-04-11T12:00:00.000Z') });
 

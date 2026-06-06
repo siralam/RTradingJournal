@@ -140,4 +140,15 @@ export class CreateRecurringFXConversionDto {
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
+
+  @ApiProperty({
+    description:
+      'If true, immediately generate FX conversions from startDate up to today ' +
+      'on creation (each at the latest FX rate — historical rates are not stored)',
+    example: false,
+    required: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  backfillFromStartDate?: boolean;
 }

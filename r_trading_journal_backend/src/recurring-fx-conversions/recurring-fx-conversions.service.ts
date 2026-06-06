@@ -107,49 +107,82 @@ export class RecurringFxConversionsService {
   ): Promise<RecurringFXConversionResponseDto> {
     const portfolioId = await this.portfolio.getDefaultPortfolioId(userId);
 
-    const created = await this.prisma.$transaction(async (tx) => {
-      const activeCount = await tx.recurringFXConversion.count({
-        where: { portfolioId, deletedAt: null },
-      });
-      if (activeCount >= MAX_TEMPLATES_PER_PORTFOLIO) {
-        throw new BadRequestException({
-          message: `You can have at most ${MAX_TEMPLATES_PER_PORTFOLIO} recurring FX conversions.`,
-          errorCode: 'RECURRING_LIMIT_REACHED',
+    const { created, generatedCount } = await this.prisma.$transaction(
+      async (tx) => {
+        const activeCount = await tx.recurringFXConversion.count({
+          where: { portfolioId, deletedAt: null },
         });
-      }
+        if (activeCount >= MAX_TEMPLATES_PER_PORTFOLIO) {
+          throw new BadRequestException({
+            message: `You can have at most ${MAX_TEMPLATES_PER_PORTFOLIO} recurring FX conversions.`,
+            errorCode: 'RECURRING_LIMIT_REACHED',
+          });
+        }
 
-      const now = new Date();
-      const startDate = new Date(dto.startDate);
-      // Seed the generation watermark to "now" for a past-dated startDate so
-      // the scheduler only materialises occurrences AFTER creation
-      // (future-only). A future-dated startDate keeps a null watermark so its
-      // first occurrence (at startDate) still fires. See DECISIONS.md ADR-28.
-      return tx.recurringFXConversion.create({
-        data: {
-          portfolioId,
-          fromCurrency: dto.fromCurrency,
-          fromAmount: dto.fromAmount,
-          toCurrency: dto.toCurrency,
-          transactionCostCurrency: dto.transactionCostCurrency,
-          transactionCost: dto.transactionCost,
-          remarks: dto.remarks ?? null,
-          tags: dto.tags,
-          frequency: dto.frequency,
-          interval: dto.interval,
-          startDate,
-          endType: dto.endType,
-          endCount: dto.endCount ?? null,
-          endDate: dto.endDate ? new Date(dto.endDate) : null,
-          isActive: dto.isActive ?? true,
-          lastGeneratedDate: startDate <= now ? now : null,
-        },
-      });
-    });
+        // TZ read inside the tx (joins the same snapshot as the template) — the
+        // backfill generator advances occurrences in the user's timezone.
+        const timezone = await getUserTimezone(tx, userId);
+        const now = new Date();
+        const startDate = new Date(dto.startDate);
 
-    // `create` materialises NO occurrences (it only seeds the generation
-    // watermark — see above), so generatedCount is genuinely 0 here and
-    // remainingCount = endCount is the correct value at creation time.
-    return mapToResponseDto(created);
+        // backfillFromStartDate → start with a NULL watermark so the generator
+        // materialises every occurrence from startDate up to now. Otherwise seed
+        // the watermark to "now" for a past-dated startDate so the scheduler is
+        // future-only (a future-dated startDate keeps a null watermark so its
+        // first occurrence still fires). See DECISIONS.md ADR-28.
+        const row = await tx.recurringFXConversion.create({
+          data: {
+            portfolioId,
+            fromCurrency: dto.fromCurrency,
+            fromAmount: dto.fromAmount,
+            toCurrency: dto.toCurrency,
+            transactionCostCurrency: dto.transactionCostCurrency,
+            transactionCost: dto.transactionCost,
+            remarks: dto.remarks ?? null,
+            tags: dto.tags,
+            frequency: dto.frequency,
+            interval: dto.interval,
+            startDate,
+            endType: dto.endType,
+            endCount: dto.endCount ?? null,
+            endDate: dto.endDate ? new Date(dto.endDate) : null,
+            isActive: dto.isActive ?? true,
+            lastGeneratedDate: dto.backfillFromStartDate
+              ? null
+              : startDate <= now
+                ? now
+                : null,
+          },
+        });
+
+        // Reuse the scheduler's generator for the backfill: with a null
+        // watermark it materialises occurrences from startDate to now, deriving
+        // each toAmount from the LATEST rate (no historical FX is stored — every
+        // backfilled occurrence is valued at today's rate), and advances the
+        // watermark. If the rate is unavailable it generates nothing and the
+        // null watermark self-heals on the next scheduled tick.
+        let generated = 0;
+        if (dto.backfillFromStartDate) {
+          generated = await this.generateFXConversionsForRecurring(
+            tx,
+            row,
+            now,
+            timezone,
+          );
+        }
+
+        const totalGenerated =
+          row.endType === 'AFTER_COUNT'
+            ? await tx.fXConversion.count({
+                where: { recurringFXConversionId: row.id },
+              })
+            : generated;
+
+        return { created: row, generatedCount: totalGenerated };
+      },
+    );
+
+    return mapToResponseDto(created, generatedCount);
   }
 
   async update(
