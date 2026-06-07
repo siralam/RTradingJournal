@@ -18,7 +18,6 @@ import { PositionList } from './components/positions/PositionList';
 import { SettingsPage } from './components/settings/SettingsPage';
 import { CurrencyPanel } from './components/settings/panels/CurrencyPanel';
 import { RUnitPanel } from './components/settings/panels/RUnitPanel';
-import { PerformancePanel } from './components/settings/panels/PerformancePanel';
 import { LanguagePanel } from './components/settings/panels/LanguagePanel';
 import { ProfilePanel } from './components/settings/panels/ProfilePanel';
 import { PasswordPanel } from './components/settings/panels/PasswordPanel';
@@ -386,7 +385,6 @@ const router = createBrowserRouter([
           { path: 'connections', element: <ConnectionsPanel /> },
           { path: 'currency', element: <CurrencyPanel /> },
           { path: 'r-unit', element: <RUnitPanel /> },
-          { path: 'performance', element: <PerformancePanel /> },
           { path: 'language', element: <LanguagePanel /> },
           { path: 'timezone', element: <TimezonePanel /> },
         ],

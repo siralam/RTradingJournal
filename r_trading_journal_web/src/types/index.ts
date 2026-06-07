@@ -107,7 +107,6 @@ export interface Tag {
 export interface UserSettings {
   currency: string;
   rPercentage: Decimal;
-  includeFXInPerformance?: boolean;
   subscriptionTier?: 'FREE' | 'PREMIUM';
   preferredLanguage?: string | null;
   /** IANA timezone name (e.g. "Asia/Hong_Kong"). Defaults to "UTC" on the backend. */

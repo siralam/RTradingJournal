@@ -103,5 +103,3 @@ Once the backend is running, visit `http://localhost:3001/api` for Swagger docum
 ## Migration Status
 
 ✅ **COMPLETE** - All endpoints have been migrated from Supabase to NestJS.
-
-See `project_context.md` for detailed API endpoint documentation.

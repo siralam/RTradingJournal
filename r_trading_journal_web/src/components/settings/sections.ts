@@ -4,7 +4,6 @@ import {
   Plug,
   DollarSign,
   Flag,
-  TrendingUp,
   Globe,
   Clock,
   type LucideIcon,
@@ -16,7 +15,6 @@ export type SettingsSectionId =
   | 'connections'
   | 'currency'
   | 'r-unit'
-  | 'performance'
   | 'language'
   | 'timezone';
 
@@ -73,12 +71,6 @@ export const SETTINGS_SECTIONS: SettingsSectionGroup[] = [
         labelKey: 'settings.navRUnit',
         icon: Flag,
         path: 'r-unit',
-      },
-      {
-        id: 'performance',
-        labelKey: 'settings.navPerformance',
-        icon: TrendingUp,
-        path: 'performance',
       },
     ],
   },
