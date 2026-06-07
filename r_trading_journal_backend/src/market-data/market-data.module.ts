@@ -12,6 +12,7 @@ import { FinnhubRateLimiterService } from './finnhub-rate-limiter.service';
 import { ExchangeSeedService } from './exchange-seed.service';
 import { StockAssetService } from './stock-asset.service';
 import { StockAssetBackfillService } from './stock-asset-backfill.service';
+import { LivePriceReconcileListener } from './live-price-reconcile.listener';
 
 @Module({
   imports: [PrismaModule],
@@ -27,6 +28,7 @@ import { StockAssetBackfillService } from './stock-asset-backfill.service';
     ExchangeSeedService,
     StockAssetService,
     StockAssetBackfillService,
+    LivePriceReconcileListener,
   ],
   controllers: [MarketDataController],
   exports: [

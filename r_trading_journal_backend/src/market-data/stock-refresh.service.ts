@@ -9,6 +9,10 @@ import { InvalidStockSymbolError } from './errors/invalid-stock-symbol.error';
 import type { MarketDataProvider } from './providers/market-data-provider.interface';
 import { isStockMarketOpen } from './market-hours';
 import { getStockBenchmarks } from '../common/benchmarks';
+import {
+  STOCK_PRICE_CACHE_TTL_SECONDS,
+  stockPriceCacheKey,
+} from './stock-price-cache';
 
 interface StockEntry {
   ticker: string;
@@ -17,15 +21,11 @@ interface StockEntry {
 }
 
 const MAX_CONCURRENT_REFRESHES = 5;
-// Long safety TTL, re-applied on every write. While a ticker is held the
-// background refresh rewrites it every ~60s during market open (and the
-// off-hours read self-heal primes it on demand), so it effectively never
-// expires — the longest market closure is far under 7 days. The TTL exists
-// only to auto-reap keys for tickers nobody holds anymore (orphan cleanup),
-// not as a freshness gate: freshness is the cached `updatedAt`, governed by
-// the refresh interval, not by expiry.
-const REDIS_PRICE_TTL = 7 * 24 * 60 * 60; // 7 days
-const REDIS_PREFIX = 'price:';
+// The live-price cache key + TTL are the shared contract in `stock-price-cache.ts`
+// (single source of truth — the writer here and the reconcile healer must agree
+// byte-for-byte). While a ticker is held the background refresh rewrites it
+// every ~60s during market open, so it effectively never expires; the TTL only
+// auto-reaps keys for tickers nobody holds anymore.
 
 export type PrimeCacheOutcome =
   | 'ALREADY_CACHED' // ticker was already warm in Redis (previously validated)
@@ -197,7 +197,7 @@ export class StockRefreshService implements OnModuleInit {
     ticker: string,
     canonicalSymbol?: string | null,
   ): Promise<PrimeCacheOutcome> {
-    const redisKey = `${REDIS_PREFIX}STOCK:${ticker}`;
+    const redisKey = stockPriceCacheKey(ticker);
     if (await this.redis.get(redisKey)) {
       return 'ALREADY_CACHED';
     }
@@ -288,7 +288,7 @@ export class StockRefreshService implements OnModuleInit {
   }
 
   private async fetchAndCache(entry: StockEntry): Promise<void> {
-    const redisKey = `${REDIS_PREFIX}STOCK:${entry.ticker}`;
+    const redisKey = stockPriceCacheKey(entry.ticker);
     const querySymbol = entry.canonicalSymbol ?? entry.ticker;
     const provider: MarketDataProvider = this.shouldUseFinnhub(
       entry.canonicalSymbol,
@@ -310,7 +310,11 @@ export class StockRefreshService implements OnModuleInit {
       // than fabricate 0 / '' (never-0 rule). The egress maps absent → null.
       updatedAt: new Date().toISOString(),
     };
-    await this.redis.set(redisKey, JSON.stringify(cached), REDIS_PRICE_TTL);
+    await this.redis.set(
+      redisKey,
+      JSON.stringify(cached),
+      STOCK_PRICE_CACHE_TTL_SECONDS,
+    );
   }
 
   /**

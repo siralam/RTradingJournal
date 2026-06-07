@@ -3,7 +3,7 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { StockBackfiller } from './stock-backfiller';
 import { PrismaService } from '../prisma/prisma.service';
 import { YahooProvider } from '../market-data/providers/yahoo.provider';
-import { SPLIT_INGESTED_EVENT } from './events';
+import { SPLIT_INGESTED_EVENT, CLOSE_INGESTED_EVENT } from './events';
 import { getStockBenchmarks } from '../common/benchmarks';
 
 const mockPrisma = {
@@ -243,7 +243,7 @@ describe('StockBackfiller', () => {
       expect(res.exhausted).toBe(true); // 2020 > 2000 + tolerance
     });
 
-    it('does not emit when there are no splits', async () => {
+    it('does not emit a SPLIT event when there are no splits', async () => {
       mockYahoo.getDailyHistory.mockResolvedValue({
         currency: 'USD',
         bars: [{ date: '2020-08-31', close: '129' }],
@@ -252,7 +252,40 @@ describe('StockBackfiller', () => {
 
       await service.backfillKey('AAPL', FRESH);
 
-      expect(mockEvents.emit).not.toHaveBeenCalled();
+      expect(mockEvents.emit).not.toHaveBeenCalledWith(
+        SPLIT_INGESTED_EVENT,
+        expect.anything(),
+      );
+    });
+
+    it('emits CLOSE_INGESTED_EVENT with ticker + currency after upserting bars', async () => {
+      mockYahoo.getDailyHistory.mockResolvedValue({
+        currency: 'USD',
+        bars: [{ date: '2020-08-31', close: '129' }],
+        splits: [],
+      });
+
+      await service.backfillKey('AAPL', FRESH);
+
+      expect(mockEvents.emit).toHaveBeenCalledWith(CLOSE_INGESTED_EVENT, {
+        ticker: 'AAPL',
+        currency: 'USD',
+      });
+    });
+
+    it('does not emit a CLOSE event when no bars were ingested', async () => {
+      mockYahoo.getDailyHistory.mockResolvedValue({
+        currency: 'USD',
+        bars: [],
+        splits: [],
+      });
+
+      await service.backfillKey('AAPL', FRESH);
+
+      expect(mockEvents.emit).not.toHaveBeenCalledWith(
+        CLOSE_INGESTED_EVENT,
+        expect.anything(),
+      );
     });
   });
 });

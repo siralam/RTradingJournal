@@ -17,3 +17,20 @@ export interface SplitIngestedEvent {
    */
   ticker: string;
 }
+
+/**
+ * Emitted after one or more *settled* daily close bars are ingested for a stock
+ * ticker. Consumed by market-data's `LivePriceReconcileListener`, which heals a
+ * stale live Redis price (e.g. an intraday snapshot frozen because the live
+ * refresh stopped before the official close settled) by overwriting it with the
+ * authoritative settled close — but only while that market is closed, so a fresh
+ * intraday quote is never clobbered. See `DECISIONS.md` ADR-36.
+ */
+export const CLOSE_INGESTED_EVENT = 'historical.close.ingested';
+
+export interface CloseIngestedEvent {
+  /** The `stock_price_history` ticker key (`canonicalSymbol ?? ticker`). */
+  ticker: string;
+  /** Quote currency of the ingested bars — used to gate on market hours. */
+  currency: string;
+}

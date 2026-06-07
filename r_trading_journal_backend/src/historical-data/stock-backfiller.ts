@@ -22,7 +22,12 @@ import {
   DailyBar,
   SplitEvent,
 } from '../market-data/providers/yahoo.provider';
-import { SPLIT_INGESTED_EVENT, SplitIngestedEvent } from './events';
+import {
+  SPLIT_INGESTED_EVENT,
+  SplitIngestedEvent,
+  CLOSE_INGESTED_EVENT,
+  CloseIngestedEvent,
+} from './events';
 import { getStockBenchmarks } from '../common/benchmarks';
 
 const SPLIT_SOURCE = 'yahoo';
@@ -122,6 +127,15 @@ export class StockBackfiller implements AssetBackfiller {
     }
 
     await this.upsertBars(key, currency, history.bars);
+
+    // Announce settled closes so market-data can heal a stale live price (an
+    // intraday snapshot frozen before the official close settled) off-hours.
+    // historical-data stays a pure fact store — decoupled via domain event
+    // (DECISIONS.md ADR-36).
+    this.events.emit(CLOSE_INGESTED_EVENT, {
+      ticker: key,
+      currency,
+    } satisfies CloseIngestedEvent);
 
     const dates = history.bars.map((b) => b.date).sort();
     const runEarliest = new Date(`${dates[0]}T00:00:00.000Z`);
