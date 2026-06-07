@@ -6,7 +6,6 @@
  * into primitives directly.
  *
  * Add new primitives here as they are needed by the in-scope dialogs.
- * See `DESIGN_SYSTEM_PROGRESS.md` for the rollout plan.
  */
 
 export { Pill, type PillProps, type PillVariant } from './Pill';
