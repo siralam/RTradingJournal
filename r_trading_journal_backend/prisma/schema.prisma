@@ -210,7 +210,6 @@ model EmailVerificationCode {
 model UserSettings {
   id                     String  @id @default(uuid())
   userId                 String  @unique
-  includeFXInPerformance Boolean @default(true)
   subscriptionTier       String  @default("FREE")
   preferredLanguage      String?
   displayName            String? @db.VarChar(50)

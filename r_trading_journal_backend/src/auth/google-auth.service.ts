@@ -238,7 +238,6 @@ export class GoogleAuthService {
       await tx.userSettings.create({
         data: {
           userId: user.id,
-          includeFXInPerformance: true,
           ...(normalizedTimezone ? { timezone: normalizedTimezone } : {}),
         },
       });

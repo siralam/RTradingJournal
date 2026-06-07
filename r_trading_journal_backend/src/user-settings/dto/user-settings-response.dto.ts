@@ -15,13 +15,6 @@ export class UserSettingsResponseDto {
   rPercentage: string;
 
   @ApiProperty({
-    description:
-      'Whether to include FX conversions in performance calculations',
-    example: true,
-  })
-  includeFXInPerformance: boolean;
-
-  @ApiProperty({
     description: 'User subscription tier (read-only)',
     example: 'FREE',
     enum: ['FREE', 'PREMIUM'],

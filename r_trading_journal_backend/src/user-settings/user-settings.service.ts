@@ -11,9 +11,8 @@ import { UpdateUserSettingsDto, UserSettingsResponseDto } from './dto';
 
 /**
  * UserSettings + base currency / R% live on different tables now (Step A
- * redesign): UserSettings keeps subscription tier, FX-in-performance flag,
- * language, display name; the user's default Portfolio owns `currency` and
- * `rPercentage`.
+ * redesign): UserSettings keeps subscription tier, language, display name;
+ * the user's default Portfolio owns `currency` and `rPercentage`.
  *
  * The API surface keeps a single `/settings` endpoint that reads/writes
  * both, projected through the response DTO. Frontend doesn't need to know
@@ -48,7 +47,6 @@ export class UserSettingsService {
     return {
       currency: defaultPortfolio.currency,
       rPercentage: defaultPortfolio.rPercentage.toString(),
-      includeFXInPerformance: settings.includeFXInPerformance,
       subscriptionTier: settings.subscriptionTier,
       preferredLanguage: settings.preferredLanguage,
       displayName: resolveDisplayName(settings.displayName, email),
@@ -73,11 +71,8 @@ export class UserSettingsService {
         throw new NotFoundException(`Settings not found for user ${userId}`);
       }
 
-      // UserSettings updates (FX flag, language, display name, timezone)
+      // UserSettings updates (language, display name, timezone)
       const settingsUpdate: Prisma.UserSettingsUpdateInput = {};
-      if (dto.includeFXInPerformance !== undefined) {
-        settingsUpdate.includeFXInPerformance = dto.includeFXInPerformance;
-      }
       if (dto.preferredLanguage !== undefined) {
         settingsUpdate.preferredLanguage = dto.preferredLanguage;
       }
@@ -139,7 +134,6 @@ export class UserSettingsService {
       return {
         currency: updatedPortfolio.currency,
         rPercentage: updatedPortfolio.rPercentage.toString(),
-        includeFXInPerformance: updatedSettings.includeFXInPerformance,
         subscriptionTier: updatedSettings.subscriptionTier,
         preferredLanguage: updatedSettings.preferredLanguage,
         displayName: resolveDisplayName(updatedSettings.displayName, email),

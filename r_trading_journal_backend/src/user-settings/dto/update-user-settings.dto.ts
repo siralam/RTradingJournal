@@ -36,16 +36,6 @@ export class UpdateUserSettingsDto {
 
   @ApiProperty({
     description:
-      'Whether to include FX conversions in performance calculations',
-    example: true,
-    required: false,
-  })
-  @IsOptional()
-  @IsBoolean()
-  includeFXInPerformance?: boolean;
-
-  @ApiProperty({
-    description:
       'Preferred UI language code. Null means follow browser locale.',
     example: 'en',
     enum: ['en', 'zh-TW'],

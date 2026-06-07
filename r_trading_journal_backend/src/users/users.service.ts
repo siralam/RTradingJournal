@@ -72,7 +72,6 @@ export class UsersService {
       await tx.userSettings.create({
         data: {
           userId: created.id,
-          includeFXInPerformance: true,
           ...(timezone ? { timezone } : {}),
         },
       });
