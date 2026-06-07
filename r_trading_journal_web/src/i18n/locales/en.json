@@ -768,6 +768,7 @@
     "deleteTagFailed": "Failed to delete tag. Please try again.",
     "createTagFailed": "Failed to create tag. Please try again.",
     "moreCount": "+{{count}} more",
+    "moreTagsTitle": "More tags",
     "manageTags": "Manage tags",
     "playground": "TagSelector Playground",
     "playgroundDescription": "Explore and test the new tag selector component. Create, select, and delete tags here.",

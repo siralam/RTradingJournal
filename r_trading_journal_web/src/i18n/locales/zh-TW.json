@@ -768,6 +768,7 @@
     "deleteTagFailed": "刪除標籤失敗，請重試。",
     "createTagFailed": "建立標籤失敗，請重試。",
     "moreCount": "+{{count}} 項",
+    "moreTagsTitle": "更多標籤",
     "manageTags": "管理標籤",
     "playground": "TagSelector 測試台",
     "playgroundDescription": "探索並測試新的標籤選擇器元件。在此新增、選擇及刪除標籤。",

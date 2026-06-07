@@ -1,5 +1,7 @@
 import { memo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { Tag } from '../types';
+import { TagChip } from './ds';
 import {
   Popover,
   PopoverContent,
@@ -17,6 +19,7 @@ export const TagDisplay = memo(function TagDisplay({
   selectedTagIds,
   maxVisible = 3,
 }: TagDisplayProps) {
+  const { t } = useTranslation();
   const [isOpen, setIsOpen] = useState(false);
 
   const selectedTags = selectedTagIds
@@ -29,29 +32,28 @@ export const TagDisplay = memo(function TagDisplay({
   const remainingTags = selectedTags.slice(maxVisible);
 
   return (
-    <div className="flex flex-wrap items-center gap-1">
+    <div className="flex flex-wrap items-center gap-1.5">
       {visibleTags.map((tag) => (
-        <span
+        <TagChip
           key={tag.id}
-          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium text-white border border-transparent"
-          style={{ backgroundColor: tag.color }}
-        >
-          <span className="w-1.5 h-1.5 rounded-full bg-white/80 flex-shrink-0" />
-          {tag.name}
-        </span>
+          label={tag.name}
+          color={tag.color}
+          variant="solid"
+        />
       ))}
 
       {remainingTags.length > 0 && (
         <Popover open={isOpen} onOpenChange={setIsOpen}>
           <PopoverTrigger asChild>
             <button
-              className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium border border-[rgba(0,0,0,0.08)] text-fg-muted bg-white hover:text-primary hover:border-primary cursor-pointer transition-colors"
+              type="button"
+              className="ds-tag-more"
               onClick={(e) => {
                 e.stopPropagation();
                 setIsOpen(!isOpen);
               }}
             >
-              +{remainingTags.length} more
+              {t('tags.moreCount', { count: remainingTags.length })}
             </button>
           </PopoverTrigger>
           <PopoverContent
@@ -61,18 +63,16 @@ export const TagDisplay = memo(function TagDisplay({
           >
             <div className="space-y-1">
               <div className="text-[10.5px] font-semibold uppercase tracking-wider text-fg-muted mb-2">
-                More tags
+                {t('tags.moreTagsTitle')}
               </div>
-              <div className="flex flex-wrap gap-1">
+              <div className="flex flex-wrap gap-1.5">
                 {remainingTags.map((tag) => (
-                  <span
+                  <TagChip
                     key={tag.id}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium text-white"
-                    style={{ backgroundColor: tag.color }}
-                  >
-                    <span className="w-1.5 h-1.5 rounded-full bg-white/80 flex-shrink-0" />
-                    {tag.name}
-                  </span>
+                    label={tag.name}
+                    color={tag.color}
+                    variant="solid"
+                  />
                 ))}
               </div>
             </div>
