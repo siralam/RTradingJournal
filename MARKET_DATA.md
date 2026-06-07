@@ -81,6 +81,36 @@ Read this file before changing market data refresh, provider routing, symbol loo
 - `isForexActive(now)` — forex approximated as closed all UTC Sat/Sun.
 - Crypto refresh is unchanged: 24/7, no gating.
 
+## Off-hours live-price reconciliation (heal a stale Redis price)
+
+- The live Redis price is just the last value the refresh loop fetched. If that
+  loop stops **before** the official close settles (server restart mid-session,
+  a deploy around the close, a provider frozen on an intraday print), Redis keeps
+  a mid-session price, not the settled close. Every live-price reader then drifts:
+  a position's `currentPrice` / NAV, and a benchmark's window-end (the benchmark
+  `atEntry` comes from the settled `stock_price_history` but `atWindowEnd` from
+  the live cache, so a stale live price fabricates a spurious benchmark % return).
+- **Self-heal.** `StockBackfiller` emits `historical.close.ingested`
+  (`{ ticker, currency }`) after writing settled bars; market-data's
+  `LivePriceReconcileListener` overwrites the live cache with the latest settled
+  close under two guards: (1) `isStockMarketOpen(currency)` must be **false** (a
+  fresh intraday quote during a session + grace is never clobbered); (2) the
+  latest settled-close date must be **≥** the live price's own trading day
+  (`isoDay(updatedAt)`) so we never roll today's grace-captured price back to
+  yesterday's close. Only an existing live key is touched; the write is
+  idempotent; `change`/`previousClose` are recomputed from the prior settled
+  close (null when absent — never a fabricated 0); intraday `open`/`high`/`low`
+  drop to null. Production usually avoids the staleness via the 2h grace +
+  uptime; this is the integrity backstop for the residual cases. Full rationale
+  + the rejected alternatives: `DECISIONS.md` ADR-36.
+- **All markets, not just US.** The backfill cron fires 4×/day at fixed UTC
+  hours (00:02 / 06:02 / 12:02 / 18:02). Every mapped currency window (open span
+  < 12h including the 2h grace) is closed for **≥2** of those four ticks, so the
+  heal reliably lands for every market on the next off-hours tick after the
+  close settles — not US-only. (One known edge for midnight-wrapping markets
+  JPY/KRW/AUD, where the UTC-day-vs-trading-day comparison in Guard 2 can briefly
+  mis-fire and self-heals next tick, is tracked in `TODO.md`.)
+
 ## Historical backfill worker
 
 - `src/historical-data/` (`HistoricalDataModule`) backfills daily price /
