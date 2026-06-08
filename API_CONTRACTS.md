@@ -73,10 +73,20 @@ DERIVES, per row (gap-safe, sign-correct for long & short):
 ## `GET /portfolio/nav`
 
 Returns NAV / `cashBalance` / `marketExposure` / `exposurePercent` / `totalPnl` / `XIRR` /
-`projectedAnnualReturn` / `ytdReturn` / `ytdPnl` / `pnlSinceInceptionReturn` — all
-server-computed in **base currency**. The dashboard KPI cards are pure presentation of
-these (no client-side aggregation). Metric definitions + methodology live in `CLAUDE.md`
-Business Context and the referenced ADRs (`DECISIONS.md` ADR-01..04, 07).
+`projectedAnnualReturn` / `ytdReturn` / `ytdReturnTwr` / `ytdPnl` /
+`pnlSinceInceptionReturn` / `pnlSinceInceptionReturnTwr` — all server-computed in **base
+currency**. The dashboard KPI cards are pure presentation of these (no client-side
+aggregation). Metric definitions + methodology live in `CLAUDE.md` Business Context and
+the referenced ADRs (`DECISIONS.md` ADR-01..04, 07; TWRR + the null-on-gap return-rate
+contract in ADR-37).
+
+The four return **rates** cross the wire as `string | null` — `ytdReturn`,
+`pnlSinceInceptionReturn` (money-weighted) and `ytdReturnTwr`, `pnlSinceInceptionReturnTwr`
+(time-weighted) are **`null`** (never a fabricated "0") on a §6.3 data gap / no measurable
+basis; a genuine flat result is still `"0"`. The `*Twr` pair is the time-weighted twin of
+the unsuffixed money-weighted pair (same windows, base currency). All other fields are
+non-null decimal strings (the P&L **value** fields `ytdPnl` / `totalPnl` keep `"0"` on a
+gap). Clients MUST null-guard the four rates (render `--`).
 
 ## `GET /portfolio/nav/history?from=&to=`
 
