@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { serializeDecimal } from '../common/decimal';
@@ -637,32 +638,74 @@ export class NavHistoryService {
       }
     }
 
-    // History rows ≤ toDate (no lower bound: last-known-on/before resolves
-    // sparse weekends/holidays and the opening day correctly).
+    // Suffix-capable history load (design §6.5 — NAV snapshot store enabler).
+    //
+    // PRICE history (stock + crypto) is loaded only for the requested window
+    // `[fromDate, toDate]` PLUS one "seed" row per key — the latest close
+    // strictly before `fromDate`. The seed is what the nearest-prior resolver
+    // carries forward to value `fromDate` itself when the most recent actual
+    // close fell on a stale/holiday day before the window. This lets a *suffix*
+    // recompute load just the tail instead of dragging the whole
+    // inception→toDate price series (the snapshot store's whole point — and an
+    // incidental win for the existing 365-day equity curve, which used to
+    // over-load the entire pre-window history too).
+    //
+    // FX history is deliberately loaded in FULL (`<= toBound`, no lower bound
+    // and no seed). Reason: `netContribBase` (the pnl baseline) converts every
+    // external DEPOSIT/WITHDRAWAL at ITS OWN date's FX, and a flow can predate
+    // the window by years. A single seed row before `fromDate` would resolve
+    // such a past flow at the wrong (too-recent) rate — or, with no row on/
+    // before the flow date, null it and gap the entire suffix. FX is the small
+    // table (a handful of currencies; none for a USD-only portfolio), so
+    // loading it whole sidesteps that hazard at negligible cost. Persisting the
+    // netContribBase carry-in to also shrink the FX load is a documented future
+    // optimisation (see the NAV snapshot store ADR).
+    const fromBound = new Date(`${fromDate}T00:00:00.000Z`);
     const toBound = new Date(`${toDate}T23:59:59.999Z`);
-    const [stockRows, cryptoRows, fxRows] = await Promise.all([
-      stockKeys.size > 0
-        ? this.prisma.stockPriceHistory.findMany({
-            where: { ticker: { in: [...stockKeys] }, date: { lte: toBound } },
-            select: { ticker: true, date: true, close: true },
-          })
-        : Promise.resolve([]),
-      cryptoKeys.size > 0
-        ? this.prisma.cryptoPriceHistory.findMany({
-            where: {
-              cryptoAssetId: { in: [...cryptoKeys] },
-              date: { lte: toBound },
-            },
-            select: { cryptoAssetId: true, date: true, priceUsd: true },
-          })
-        : Promise.resolve([]),
-      fxCurrencies.size > 0
-        ? this.prisma.fxRateHistory.findMany({
-            where: { quote: { in: [...fxCurrencies] }, date: { lte: toBound } },
-            select: { quote: true, date: true, rate: true },
-          })
-        : Promise.resolve([]),
-    ]);
+    const [stockRows, cryptoRows, fxRows, stockSeed, cryptoSeed] =
+      await Promise.all([
+        stockKeys.size > 0
+          ? this.prisma.stockPriceHistory.findMany({
+              where: {
+                ticker: { in: [...stockKeys] },
+                date: { gte: fromBound, lte: toBound },
+              },
+              select: { ticker: true, date: true, close: true },
+            })
+          : Promise.resolve([]),
+        cryptoKeys.size > 0
+          ? this.prisma.cryptoPriceHistory.findMany({
+              where: {
+                cryptoAssetId: { in: [...cryptoKeys] },
+                date: { gte: fromBound, lte: toBound },
+              },
+              select: { cryptoAssetId: true, date: true, priceUsd: true },
+            })
+          : Promise.resolve([]),
+        fxCurrencies.size > 0
+          ? this.prisma.fxRateHistory.findMany({
+              where: {
+                quote: { in: [...fxCurrencies] },
+                date: { lte: toBound },
+              },
+              select: { quote: true, date: true, rate: true },
+            })
+          : Promise.resolve([]),
+        this.priceSeed(
+          'stock_price_history',
+          'ticker',
+          'close',
+          [...stockKeys],
+          fromBound,
+        ),
+        this.priceSeed(
+          'crypto_price_history',
+          'cryptoAssetId',
+          'priceUsd',
+          [...cryptoKeys],
+          fromBound,
+        ),
+      ]);
 
     const priceResolver = buildResolver([
       ...stockRows.map((r) => ({
@@ -674,6 +717,16 @@ export class NavHistoryService {
         key: r.cryptoAssetId,
         day: isoDay(r.date),
         value: r.priceUsd,
+      })),
+      ...stockSeed.map((r) => ({
+        key: r.key,
+        day: isoDay(r.date),
+        value: r.value,
+      })),
+      ...cryptoSeed.map((r) => ({
+        key: r.key,
+        day: isoDay(r.date),
+        value: r.value,
       })),
     ]);
     const fxResolver = buildResolver(
@@ -693,5 +746,45 @@ export class NavHistoryService {
       priceAt: (key, day) => priceResolver(key, day),
       fxUsdAt: (currency, day) => fxResolver(currency, day),
     });
+  }
+
+  /**
+   * The single "seed" price per key: the latest `*_price_history` row STRICTLY
+   * before `before`. The nearest-prior resolver carries it forward to value the
+   * first day of a suffix window when the most recent actual close fell on a
+   * stale/holiday day before the window — so a suffix recompute never has to
+   * load the full inception→window price series.
+   *
+   * One row per key via Postgres `DISTINCT ON`. (The auto-created hypertable
+   * index is on `date DESC` alone, ADR-16 — not `(key, date)` — so the planner
+   * sorts/groups rather than walking the index; fine here, this is a cold path
+   * over the small per-portfolio key set.) `table` / `keyCol` / `valueCol` are
+   * compile-time string-literal constants (never user input), so embedding them
+   * with `Prisma.raw` is injection-safe; the keys and the date bound are
+   * parameterised. The `< before` bound matches the tail load's `>= fromBound`
+   * exactly, so the boundary day is loaded once (tail only), never duplicated
+   * and never skipped.
+   */
+  private priceSeed(
+    table: 'stock_price_history' | 'crypto_price_history',
+    keyCol: 'ticker' | 'cryptoAssetId',
+    valueCol: 'close' | 'priceUsd',
+    keys: string[],
+    before: Date,
+  ): Promise<{ key: string; date: Date; value: Prisma.Decimal }[]> {
+    if (keys.length === 0) return Promise.resolve([]);
+    const keyRef = Prisma.raw(`"${keyCol}"`);
+    const tableRef = Prisma.raw(`"${table}"`);
+    const valueRef = Prisma.raw(`"${valueCol}"`);
+    return this.prisma.$queryRaw<
+      { key: string; date: Date; value: Prisma.Decimal }[]
+    >`
+      SELECT DISTINCT ON (${keyRef})
+             ${keyRef} AS "key", "date", ${valueRef} AS "value"
+      FROM ${tableRef}
+      WHERE ${keyRef} IN (${Prisma.join(keys)})
+        AND "date" < ${before}
+      ORDER BY ${keyRef}, "date" DESC
+    `;
   }
 }

@@ -23,6 +23,8 @@ const mockPrisma = {
   stockPriceHistory: { findMany: jest.fn() },
   cryptoPriceHistory: { findMany: jest.fn() },
   fxRateHistory: { findMany: jest.fn() },
+  // Raw DISTINCT ON seed query (latest close strictly before the window).
+  $queryRaw: jest.fn(),
 };
 
 const mockRedis = { get: jest.fn(), set: jest.fn() };
@@ -53,6 +55,7 @@ describe('NavHistoryService', () => {
     mockPrisma.stockPriceHistory.findMany.mockResolvedValue([]);
     mockPrisma.cryptoPriceHistory.findMany.mockResolvedValue([]);
     mockPrisma.fxRateHistory.findMany.mockResolvedValue([]);
+    mockPrisma.$queryRaw.mockResolvedValue([]);
     mockPrisma.backfillState.findMany.mockResolvedValue([]);
     mockRedis.get.mockResolvedValue(null);
     mockRedis.set.mockResolvedValue(undefined);
@@ -242,6 +245,189 @@ describe('NavHistoryService', () => {
     // cash: +1000 deposit −1000 buy = 0 ; holding 10 × 110 = 1100.
     // contrib = 1000 deposit → pnl = 1100 − 1000 = 100.
     expect(res).toEqual([{ date: '2026-01-01', nav: '1100', pnl: '100' }]);
+  });
+
+  describe('suffix-capable history load (P2)', () => {
+    it('seeds the resolver with the latest close strictly before the window', async () => {
+      // The window has NO in-range close (the tail load returns []); the day
+      // must still be valued via the seed row (last close 2026-02-27) that the
+      // nearest-prior resolver carries forward. If the seed were not wired in,
+      // the day would gap (price null) → empty series.
+      mockPrisma.position.findMany.mockResolvedValue([
+        {
+          id: 'p1',
+          ticker: 'AAA',
+          canonicalSymbol: 'AAA',
+          cryptoAssetId: null,
+          assetType: 'STOCK',
+          currency: 'USD',
+        },
+      ]);
+      mockPrisma.transaction.findMany.mockResolvedValue([
+        {
+          positionId: 'p1',
+          type: 'BUY',
+          date: new Date('2026-02-25T00:00:00Z'),
+          createdAt: new Date('2026-02-25T00:00:00Z'),
+          quantity: D(10),
+          price: D(100),
+          fees: D(0),
+          amount: D(1000),
+        },
+      ]);
+      mockPrisma.cashflow.findMany.mockResolvedValue([
+        {
+          type: 'DEPOSIT',
+          currency: 'USD',
+          amount: D(1000),
+          date: new Date('2026-02-25T00:00:00Z'),
+        },
+      ]);
+      mockPrisma.stockPriceHistory.findMany.mockResolvedValue([]); // no in-window close
+      mockPrisma.$queryRaw.mockResolvedValue([
+        { key: 'AAA', date: new Date('2026-02-27T00:00:00Z'), value: D(110) },
+      ]);
+
+      const res = await service.getNavHistory(
+        'pf1',
+        '2026-03-02',
+        '2026-03-02',
+      );
+
+      // holding 10 × seed-close 110 = 1100 ; cash net 0 ; contrib 1000.
+      expect(res).toEqual([{ date: '2026-03-02', nav: '1100', pnl: '100' }]);
+    });
+
+    it('routes each asset class to its own seed (stock + crypto valued from their own seed rows)', async () => {
+      // Two seed queries fire (stock then crypto, in Promise.all array order).
+      // Each must receive ITS asset's rows and value the position from them —
+      // a regression guard that the crypto seed path is wired and that the raw
+      // result maps value→Decimal for both tables (not just stock).
+      mockPrisma.position.findMany.mockResolvedValue([
+        {
+          id: 'p1',
+          ticker: 'AAA',
+          canonicalSymbol: 'AAA',
+          cryptoAssetId: null,
+          assetType: 'STOCK',
+          currency: 'USD',
+        },
+        {
+          id: 'p2',
+          ticker: 'BTC',
+          canonicalSymbol: null,
+          cryptoAssetId: 'btc-id',
+          assetType: 'CRYPTO',
+          currency: 'USD',
+        },
+      ]);
+      mockPrisma.transaction.findMany.mockResolvedValue([
+        {
+          positionId: 'p1',
+          type: 'BUY',
+          date: new Date('2026-02-25T00:00:00Z'),
+          createdAt: new Date('2026-02-25T00:00:00Z'),
+          quantity: D(10),
+          price: D(100),
+          fees: D(0),
+          amount: D(1000),
+        },
+        {
+          positionId: 'p2',
+          type: 'BUY',
+          date: new Date('2026-02-25T00:00:00Z'),
+          createdAt: new Date('2026-02-25T00:00:00Z'),
+          quantity: D(2),
+          price: D(50000),
+          fees: D(0),
+          amount: D(100000),
+        },
+      ]);
+      mockPrisma.cashflow.findMany.mockResolvedValue([
+        {
+          type: 'DEPOSIT',
+          currency: 'USD',
+          amount: D(101000), // covers both buys exactly → cash nets to 0
+          date: new Date('2026-02-25T00:00:00Z'),
+        },
+      ]);
+      mockPrisma.stockPriceHistory.findMany.mockResolvedValue([]); // no in-window closes
+      mockPrisma.cryptoPriceHistory.findMany.mockResolvedValue([]);
+      // Seed calls resolve in invocation order: stock first, crypto second.
+      mockPrisma.$queryRaw
+        .mockResolvedValueOnce([
+          { key: 'AAA', date: new Date('2026-02-27T00:00:00Z'), value: D(110) },
+        ])
+        .mockResolvedValueOnce([
+          {
+            key: 'btc-id',
+            date: new Date('2026-02-27T00:00:00Z'),
+            value: D(60000),
+          },
+        ]);
+
+      const res = await service.getNavHistory(
+        'pf1',
+        '2026-03-02',
+        '2026-03-02',
+      );
+
+      // AAA 10 × 110 = 1100 ; BTC 2 × 60000 = 120000 → nav 121100.
+      // contrib 101000 → pnl 20100. Crypto seed mis-routed → BTC would gap the
+      // whole day (price null) and the series would be empty.
+      expect(res).toEqual([
+        { date: '2026-03-02', nav: '121100', pnl: '20100' },
+      ]);
+      expect(mockPrisma.$queryRaw).toHaveBeenCalledTimes(2);
+    });
+
+    it('lower-bounds the price tail load to the window (no inception over-load)', async () => {
+      mockPrisma.position.findMany.mockResolvedValue([
+        {
+          id: 'p1',
+          ticker: 'AAA',
+          canonicalSymbol: 'AAA',
+          cryptoAssetId: null,
+          assetType: 'STOCK',
+          currency: 'USD',
+        },
+      ]);
+
+      await service.getNavHistory('pf1', '2026-03-01', '2026-03-05');
+
+      const where = (
+        mockPrisma.stockPriceHistory.findMany.mock.calls as [
+          { where: { date: { gte: Date; lte: Date } } },
+        ][]
+      )[0][0].where;
+      expect(where.date.gte).toEqual(new Date('2026-03-01T00:00:00.000Z'));
+      expect(where.date.lte).toEqual(new Date('2026-03-05T23:59:59.999Z'));
+    });
+
+    it('issues a seed query only for keys that exist (none for an empty portfolio)', async () => {
+      await service.getNavHistory('pf1', '2026-03-01', '2026-03-05');
+      expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
+    });
+
+    it('keeps FX history FULL-loaded (no lower bound) for own-date flow conversion', async () => {
+      // HKD base → the sweep needs HKD FX history. A pre-window external flow
+      // is valued at ITS OWN date's FX, which can predate the window by years;
+      // a lower-bounded/seeded FX load would mis-resolve it. So the FX query
+      // must carry only an upper bound.
+      mockPrisma.portfolio.findUniqueOrThrow.mockResolvedValue({
+        currency: 'HKD',
+      });
+
+      await service.getNavHistory('pf1', '2026-03-01', '2026-03-05');
+
+      const where = (
+        mockPrisma.fxRateHistory.findMany.mock.calls as [
+          { where: { date: Record<string, unknown> } },
+        ][]
+      )[0][0].where;
+      expect('gte' in where.date).toBe(false);
+      expect('lte' in where.date).toBe(true);
+    });
   });
 
   describe('getNavOnDate', () => {
