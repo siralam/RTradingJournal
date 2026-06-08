@@ -23,8 +23,13 @@ const mockPrisma = {
   stockPriceHistory: { findMany: jest.fn() },
   cryptoPriceHistory: { findMany: jest.fn() },
   fxRateHistory: { findMany: jest.fn() },
-  // Raw DISTINCT ON seed query (latest close strictly before the window).
+  navSnapshot: { findMany: jest.fn(), createMany: jest.fn() },
+  navSnapshotMeta: { findUnique: jest.fn() },
+  // Raw DISTINCT ON seed query (latest close strictly before the window) +
+  // the nav_snapshot_meta GREATEST upsert.
   $queryRaw: jest.fn(),
+  $executeRaw: jest.fn(),
+  $transaction: jest.fn(),
 };
 
 const mockRedis = { get: jest.fn(), set: jest.fn() };
@@ -56,6 +61,14 @@ describe('NavHistoryService', () => {
     mockPrisma.cryptoPriceHistory.findMany.mockResolvedValue([]);
     mockPrisma.fxRateHistory.findMany.mockResolvedValue([]);
     mockPrisma.$queryRaw.mockResolvedValue([]);
+    mockPrisma.navSnapshot.findMany.mockResolvedValue([]);
+    mockPrisma.navSnapshot.createMany.mockResolvedValue({ count: 0 });
+    mockPrisma.navSnapshotMeta.findUnique.mockResolvedValue(null);
+    mockPrisma.$executeRaw.mockResolvedValue(1);
+    // Run the persistence callback against the same mock client.
+    mockPrisma.$transaction.mockImplementation(
+      (fn: (tx: typeof mockPrisma) => unknown) => fn(mockPrisma),
+    );
     mockPrisma.backfillState.findMany.mockResolvedValue([]);
     mockRedis.get.mockResolvedValue(null);
     mockRedis.set.mockResolvedValue(undefined);
@@ -427,6 +440,245 @@ describe('NavHistoryService', () => {
       )[0][0].where;
       expect('gte' in where.date).toBe(false);
       expect('lte' in where.date).toBe(true);
+    });
+  });
+
+  describe('getDailyPoints (NAV snapshot store, P3)', () => {
+    const minAgg = (date: Date | null) => ({ _min: { date } });
+    // Anchor the inception day; computeSeries hits this is the proxy for "a
+    // recompute happened" (only the sweep loads `position.findMany`).
+    const setEarliest = (iso: string | null) => {
+      mockPrisma.transaction.aggregate.mockResolvedValue(
+        minAgg(iso === null ? null : new Date(`${iso}T00:00:00.000Z`)),
+      );
+      mockPrisma.cashflow.aggregate.mockResolvedValue(minAgg(null));
+      mockPrisma.fXConversion.aggregate.mockResolvedValue(minAgg(null));
+    };
+    const asStr = (pts: { date: string; nav: { toString(): string } }[]) =>
+      pts.map((p) => ({ date: p.date, nav: p.nav.toString() }));
+
+    it('serves a pure lookup when the frontier already covers `to` (no recompute)', async () => {
+      setEarliest('2026-01-01');
+      mockPrisma.navSnapshotMeta.findUnique.mockResolvedValue({
+        computedThrough: new Date('2026-03-31T00:00:00.000Z'),
+      });
+      mockPrisma.navSnapshot.findMany.mockResolvedValue([
+        { date: new Date('2026-03-10T00:00:00.000Z'), nav: D(100), pnl: D(5) },
+      ]);
+
+      const res = await service.getDailyPoints(
+        'pf1',
+        '2026-03-01',
+        '2026-03-15',
+      );
+
+      expect(asStr(res)).toEqual([{ date: '2026-03-10', nav: '100' }]);
+      // frontier >= to → no sweep, no persist.
+      expect(mockPrisma.transaction.findMany).not.toHaveBeenCalled();
+      expect(mockPrisma.navSnapshot.createMany).not.toHaveBeenCalled();
+    });
+
+    it('preserves gaps: a missing day inside the frontier is NOT fabricated', async () => {
+      setEarliest('2026-01-01');
+      mockPrisma.navSnapshotMeta.findUnique.mockResolvedValue({
+        computedThrough: new Date('2026-03-31T00:00:00.000Z'),
+      });
+      // Day 2026-03-02 has no row (a §6.3 gap); it must stay absent.
+      mockPrisma.navSnapshot.findMany.mockResolvedValue([
+        { date: new Date('2026-03-01T00:00:00.000Z'), nav: D(10), pnl: D(0) },
+        { date: new Date('2026-03-03T00:00:00.000Z'), nav: D(12), pnl: D(2) },
+      ]);
+
+      const res = await service.getDailyPoints(
+        'pf1',
+        '2026-03-01',
+        '2026-03-03',
+      );
+
+      expect(res.map((p) => p.date)).toEqual(['2026-03-01', '2026-03-03']);
+    });
+
+    it('cold-builds from inception, persists with base currency + skipDuplicates', async () => {
+      setEarliest('2026-03-01');
+      mockPrisma.navSnapshotMeta.findUnique.mockResolvedValue(null);
+
+      await service.getDailyPoints('pf1', '2026-03-01', '2026-03-05');
+
+      // The empty portfolio sweep emits real-0 rows for each day; persist them.
+      expect(mockPrisma.transaction.findMany).toHaveBeenCalled(); // recompute ran
+      expect(mockPrisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(mockPrisma.$executeRaw).toHaveBeenCalledTimes(1); // meta upsert
+      const createArg = (
+        mockPrisma.navSnapshot.createMany.mock.calls as [
+          { data: { baseCurrency: string }[]; skipDuplicates: boolean },
+        ][]
+      )[0][0];
+      expect(createArg.skipDuplicates).toBe(true);
+      expect(createArg.data.every((d) => d.baseCurrency === 'USD')).toBe(true);
+    });
+
+    it('extends only the tail [frontier+1, to], not the whole inception span', async () => {
+      setEarliest('2026-01-01');
+      mockPrisma.navSnapshotMeta.findUnique.mockResolvedValue({
+        computedThrough: new Date('2026-03-10T00:00:00.000Z'),
+      });
+      // A stock position so the sweep loads price history — its lower bound
+      // reveals the recompute start.
+      mockPrisma.position.findMany.mockResolvedValue([
+        {
+          id: 'p1',
+          ticker: 'AAA',
+          canonicalSymbol: 'AAA',
+          cryptoAssetId: null,
+          assetType: 'STOCK',
+          currency: 'USD',
+        },
+      ]);
+
+      await service.getDailyPoints('pf1', '2026-01-15', '2026-03-15');
+
+      const where = (
+        mockPrisma.stockPriceHistory.findMany.mock.calls as [
+          { where: { date: { gte: Date } } },
+        ][]
+      )[0][0].where;
+      // recomputeStart = nextDay(frontier 2026-03-10) = 2026-03-11 — NOT 2026-01-15.
+      expect(where.date.gte).toEqual(new Date('2026-03-11T00:00:00.000Z'));
+      expect(mockPrisma.navSnapshot.createMany).toHaveBeenCalled();
+    });
+
+    it('returns pre-inception days as real 0 via the sweep, without touching the store', async () => {
+      setEarliest('2026-03-01');
+
+      const res = await service.getDailyPoints(
+        'pf1',
+        '2026-02-15',
+        '2026-02-15',
+      );
+
+      expect(asStr(res)).toEqual([{ date: '2026-02-15', nav: '0' }]);
+      // Entirely before the first event → no meta read, no persist.
+      expect(mockPrisma.navSnapshotMeta.findUnique).not.toHaveBeenCalled();
+      expect(mockPrisma.navSnapshot.createMany).not.toHaveBeenCalled();
+    });
+
+    it('bypasses the store entirely when the portfolio has no events', async () => {
+      setEarliest(null);
+
+      const res = await service.getDailyPoints(
+        'pf1',
+        '2026-03-01',
+        '2026-03-02',
+      );
+
+      expect(asStr(res)).toEqual([
+        { date: '2026-03-01', nav: '0' },
+        { date: '2026-03-02', nav: '0' },
+      ]);
+      expect(mockPrisma.navSnapshotMeta.findUnique).not.toHaveBeenCalled();
+      expect(mockPrisma.navSnapshot.createMany).not.toHaveBeenCalled();
+    });
+
+    it('merges a pre-inception 0 slice ahead of the memoized window', async () => {
+      setEarliest('2026-03-01');
+      mockPrisma.navSnapshotMeta.findUnique.mockResolvedValue({
+        computedThrough: new Date('2026-03-03T00:00:00.000Z'), // covers `to`
+      });
+      mockPrisma.navSnapshot.findMany.mockResolvedValue([
+        { date: new Date('2026-03-01T00:00:00.000Z'), nav: D(0), pnl: D(0) },
+        { date: new Date('2026-03-03T00:00:00.000Z'), nav: D(7), pnl: D(1) },
+      ]);
+
+      const res = await service.getDailyPoints(
+        'pf1',
+        '2026-02-27',
+        '2026-03-03',
+      );
+
+      // [02-27, 02-28] are pre-inception real-0 (from the sweep); [03-01, 03-03]
+      // from the store (03-02 a gap). Frontier covers `to` → no persist.
+      expect(res.map((p) => p.date)).toEqual([
+        '2026-02-27',
+        '2026-02-28',
+        '2026-03-01',
+        '2026-03-03',
+      ]);
+      expect(mockPrisma.navSnapshot.createMany).not.toHaveBeenCalled();
+    });
+
+    it('advances the watermark to `to` even when the recomputed tail is all gaps (no rows)', async () => {
+      // A held STOCK position with NO price at all → every day is a §6.3 gap →
+      // computeSeries returns []. The frontier must STILL advance to `to`, or
+      // every subsequent read would re-recompute the same empty tail forever.
+      setEarliest('2026-03-01');
+      mockPrisma.navSnapshotMeta.findUnique.mockResolvedValue(null);
+      mockPrisma.position.findMany.mockResolvedValue([
+        {
+          id: 'p1',
+          ticker: 'AAA',
+          canonicalSymbol: 'AAA',
+          cryptoAssetId: null,
+          assetType: 'STOCK',
+          currency: 'USD',
+        },
+      ]);
+      mockPrisma.transaction.findMany.mockResolvedValue([
+        {
+          positionId: 'p1',
+          type: 'BUY',
+          date: new Date('2026-03-01T00:00:00Z'),
+          createdAt: new Date('2026-03-01T00:00:00Z'),
+          quantity: D(1),
+          price: D(100),
+          fees: D(0),
+          amount: D(100),
+        },
+      ]);
+      // no price history at all → held position cannot be valued → gap every day
+
+      const res = await service.getDailyPoints(
+        'pf1',
+        '2026-03-01',
+        '2026-03-05',
+      );
+
+      expect(res).toEqual([]); // all gaps, nothing fabricated
+      // No rows to write, but the meta upsert still fires carrying `through = to`.
+      expect(mockPrisma.navSnapshot.createMany).not.toHaveBeenCalled();
+      const execArgs = mockPrisma.$executeRaw.mock.calls[0] as unknown[];
+      // tagged-template args: [strings, portfolioId, baseCurrency, through]
+      expect(execArgs[3]).toBe('2026-03-05');
+    });
+
+    it('clamps recompute to `earliest` when the frontier sits below earliest-1', async () => {
+      // Pathological-but-reachable state (a soft-deleted first event advanced
+      // `earliest` while a prior eviction left the frontier far below it): the
+      // recompute must NOT dip into pre-inception days and memoize their 0s.
+      setEarliest('2026-03-01');
+      mockPrisma.navSnapshotMeta.findUnique.mockResolvedValue({
+        computedThrough: new Date('2026-01-10T00:00:00.000Z'), // < earliest - 1
+      });
+      mockPrisma.position.findMany.mockResolvedValue([
+        {
+          id: 'p1',
+          ticker: 'AAA',
+          canonicalSymbol: 'AAA',
+          cryptoAssetId: null,
+          assetType: 'STOCK',
+          currency: 'USD',
+        },
+      ]);
+
+      await service.getDailyPoints('pf1', '2026-03-01', '2026-03-05');
+
+      const where = (
+        mockPrisma.stockPriceHistory.findMany.mock.calls as [
+          { where: { date: { gte: Date } } },
+        ][]
+      )[0][0].where;
+      // recomputeStart clamped to earliest (2026-03-01), NOT nextDay(frontier)
+      // = 2026-01-11.
+      expect(where.date.gte).toEqual(new Date('2026-03-01T00:00:00.000Z'));
     });
   });
 

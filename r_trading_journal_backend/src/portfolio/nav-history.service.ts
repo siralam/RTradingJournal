@@ -47,6 +47,18 @@ function parseDay(value: string, label: 'from' | 'to'): string {
   return value;
 }
 
+/** Step a `YYYY-MM-DD` day ±1 UTC calendar day. */
+function shiftIsoDay(day: string, delta: number): string {
+  const d = new Date(`${day}T00:00:00.000Z`);
+  d.setUTCDate(d.getUTCDate() + delta);
+  return isoDay(d);
+}
+const nextIsoDay = (day: string): string => shiftIsoDay(day, 1);
+const prevIsoDay = (day: string): string => shiftIsoDay(day, -1);
+/** ISO `YYYY-MM-DD` strings sort lexically, so min/max is a plain compare. */
+const minDay = (a: string, b: string): string => (a < b ? a : b);
+const maxDay = (a: string, b: string): string => (a > b ? a : b);
+
 /**
  * Historical NAV sweep + endpoint backing (design §6.3 / §6.5).
  *
@@ -298,6 +310,176 @@ export class NavHistoryService {
       total = total.plus(base);
     }
     return { items, total };
+  }
+
+  // ─── persistent NAV snapshot store (design §6.5) ─────────────────────────
+
+  /**
+   * Daily NAV points for `[from, to]` (inclusive, `YYYY-MM-DD`) in base
+   * currency, served through the persistent `nav_snapshot` store so a write or
+   * backfill tick recomputes only the affected date tail — not the whole
+   * inception span. This is the read-through replacement for the version-keyed
+   * Redis nav cache (the Redis path is removed in a later phase).
+   *
+   * Memoization model (per `(portfolio, baseCurrency)`):
+   *  - `nav_snapshot` holds one row per KNOWN-valued day; a §6.3 gap day has NO
+   *    row (never a fabricated 0). The valuation is identical to the live sweep.
+   *  - `nav_snapshot_meta.computedThrough` is the contiguous frontier: rows are
+   *    authoritative for every known day in `[earliestEventDay, computedThrough]`.
+   *    A day `<= computedThrough` with no row is a genuine gap (skip); a day
+   *    `> computedThrough` is not-yet-computed and triggers a tail recompute.
+   *  - Eviction (`evictNavSnapshotsFrom`, wired into the write path separately)
+   *    deletes rows `>= D` and pulls the frontier back to `D - 1`, so the next
+   *    read recomputes only `[D, to]`.
+   *
+   * Pre-inception days (`< earliestEventDay`) are provably empty (no event has
+   * happened yet → qty 0, cash 0 → NAV 0). They are computed directly via the
+   * sweep — the SAME code that emits today's real 0 — and deliberately NOT
+   * memoized and NOT synthesized, so there is no fabricated-0 risk and the
+   * frontier origin stays anchored at `earliestEventDay`.
+   */
+  async getDailyPoints(
+    portfolioId: string,
+    from: string,
+    to: string,
+  ): Promise<NavHistoryPoint[]> {
+    // Internal guard only — every production caller passes a `resolveRange`-
+    // validated window (which already rejects `from > to`). An inverted range
+    // here is a caller bug; return empty rather than recompute a negative span.
+    if (to < from) return [];
+
+    const baseCurrency = await this.getBaseCurrency(portfolioId);
+    const earliest = await this.earliestEventDay(portfolioId);
+
+    // No events ever → every day is a real, empty 0. Compute directly (trivial,
+    // no held positions) and do not memoize — there is nothing to invalidate.
+    if (earliest === null) {
+      return this.computeSeries(portfolioId, baseCurrency, from, to);
+    }
+
+    // Pre-inception slice [from, min(to, earliest - 1)]: real 0s from the sweep,
+    // never stored. Only present when the request reaches before the first event.
+    const preSlice: NavHistoryPoint[] =
+      from < earliest
+        ? await this.computeSeries(
+            portfolioId,
+            baseCurrency,
+            from,
+            minDay(to, prevIsoDay(earliest)),
+          )
+        : [];
+
+    // Entire window is pre-inception → the slice above is the whole answer.
+    if (to < earliest) return preSlice;
+
+    // Memoized slice [max(from, earliest), to]. Ensure the frontier reaches `to`,
+    // then read the window back.
+    const meta = await this.prisma.navSnapshotMeta.findUnique({
+      where: {
+        portfolioId_baseCurrency: { portfolioId, baseCurrency },
+      },
+      select: { computedThrough: true },
+    });
+    const frontier = meta === null ? null : isoDay(meta.computedThrough);
+
+    if (frontier === null || to > frontier) {
+      // Recompute the contiguous tail [recomputeStart, to] only. `recomputeStart`
+      // is the first not-yet-computed day. We CLAMP it to `earliest`: normally
+      // the frontier sits at `earliest - 1` or later, but a soft-deleted first
+      // event can advance `earliest` while a prior eviction left the frontier
+      // below `earliest - 1`. Without the clamp the recompute would dip into
+      // pre-inception days and (wrongly) memoize their real 0s — the clamp keeps
+      // the stored frontier anchored at `earliest` and those days out of the
+      // table (they are still served, as real 0s, via the pre-inception slice).
+      const recomputeStart = maxDay(
+        frontier === null ? earliest : nextIsoDay(frontier),
+        earliest,
+      );
+      const fresh = await this.computeSeries(
+        portfolioId,
+        baseCurrency,
+        recomputeStart,
+        to,
+      );
+      await this.persistSnapshots(portfolioId, baseCurrency, fresh, to);
+    }
+
+    const memoFrom = maxDay(from, earliest);
+    const rows = await this.prisma.navSnapshot.findMany({
+      where: {
+        portfolioId,
+        baseCurrency,
+        date: {
+          gte: new Date(`${memoFrom}T00:00:00.000Z`),
+          lte: new Date(`${to}T00:00:00.000Z`),
+        },
+      },
+      select: { date: true, nav: true, pnl: true },
+      orderBy: { date: 'asc' },
+    });
+    const memoSlice: NavHistoryPoint[] = rows.map((r) => ({
+      date: isoDay(r.date),
+      nav: r.nav,
+      pnl: r.pnl,
+    }));
+
+    return [...preSlice, ...memoSlice];
+  }
+
+  /**
+   * Persist a freshly-recomputed contiguous tail and advance the frontier to
+   * `through`. Atomic: rows + watermark move together in one `$transaction`.
+   *
+   * Idempotent under two concurrent READS recomputing the same tail —
+   * `createMany(skipDuplicates)` no-ops on an existing `(portfolio, base, date)`
+   * (the sweep is deterministic, so the existing row already holds the same
+   * value) and the meta upsert uses `GREATEST` so a racing recompute that
+   * reached further is never rolled back.
+   *
+   * NOT yet safe against a read's persist racing an EVICTION: the sweep reads
+   * happen outside this transaction, so an eviction that commits between the
+   * sweep and this persist could be undone (stale rows re-inserted + watermark
+   * restored). That race only becomes reachable when eviction is wired into the
+   * write path — it MUST be closed there (recompute-inside-tx, a per-portfolio
+   * lock, or a frontier re-check). Tracked as a P4 requirement.
+   *
+   * `through` (not `max(points.date)`) is the frontier: gap days inside
+   * `[recomputeStart, through]` produce no row, yet the whole range is now
+   * authoritatively "computed", so the watermark must advance to `through` to
+   * stop re-recomputing the gap tail on every read.
+   */
+  private async persistSnapshots(
+    portfolioId: string,
+    baseCurrency: string,
+    points: NavHistoryPoint[],
+    through: string,
+  ): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      if (points.length > 0) {
+        await tx.navSnapshot.createMany({
+          data: points.map((p) => ({
+            portfolioId,
+            baseCurrency,
+            date: new Date(`${p.date}T00:00:00.000Z`),
+            nav: p.nav,
+            pnl: p.pnl,
+          })),
+          skipDuplicates: true,
+        });
+      }
+      await tx.$executeRaw`
+        INSERT INTO "nav_snapshot_meta"
+          ("portfolioId", "baseCurrency", "computedThrough", "updatedAt")
+        VALUES (${portfolioId}, ${baseCurrency}, ${through}::date, NOW())
+        ON CONFLICT ("portfolioId", "baseCurrency")
+        DO UPDATE SET
+          "computedThrough" = GREATEST(
+            "nav_snapshot_meta"."computedThrough",
+            EXCLUDED."computedThrough"
+          ),
+          "updatedAt" = NOW()
+      `;
+    });
   }
 
   /**
