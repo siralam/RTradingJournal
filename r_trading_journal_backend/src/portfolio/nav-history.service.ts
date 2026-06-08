@@ -314,6 +314,30 @@ export class NavHistoryService {
     return portfolio.currency;
   }
 
+  /**
+   * Earliest UTC calendar day (`YYYY-MM-DD`) on which this portfolio has any
+   * event — the min `date` over its (non-deleted) Transaction / Cashflow /
+   * FXConversion rows. `null` when the portfolio has no events at all.
+   *
+   * Used as the `from` bound of the inception-spanning daily NAV sweep that
+   * backs the time-weighted return (TWRR): the chain must start from the very
+   * first day the portfolio could hold value, so the first NAV>0 anchor is
+   * found correctly.
+   */
+  async earliestEventDay(portfolioId: string): Promise<string | null> {
+    const where = { portfolioId, deletedAt: null };
+    const [tx, cf, fx] = await Promise.all([
+      this.prisma.transaction.aggregate({ where, _min: { date: true } }),
+      this.prisma.cashflow.aggregate({ where, _min: { date: true } }),
+      this.prisma.fXConversion.aggregate({ where, _min: { date: true } }),
+    ]);
+    const dates = [tx._min.date, cf._min.date, fx._min.date].filter(
+      (d): d is Date => d !== null,
+    );
+    if (dates.length === 0) return null;
+    return isoDay(dates.reduce((m, d) => (d < m ? d : m), dates[0]));
+  }
+
   // ─── version components ─────────────────────────────────────────────────
 
   private async mutationVersion(portfolioId: string): Promise<string> {

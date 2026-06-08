@@ -9,6 +9,7 @@ import {
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import type { AuthenticatedRequest } from '../common/types/authenticated-request';
 import { serializeDecimal } from '../common/decimal';
+import { Decimal } from './calculators/decimal';
 import { PortfolioService } from './portfolio.service';
 import { NavHistoryService } from './nav-history.service';
 import { NavHistoryResponseDto, PortfolioNavResponseDto } from './dto';
@@ -40,16 +41,20 @@ export class PortfolioController {
     );
     const metrics =
       await this.portfolioService.getPortfolioMetrics(portfolioId);
+    // Return *rates* cross the wire as `null` (not "0") when unavailable — a
+    // genuine gap must never read as a real flat result.
+    const orNull = (d: Decimal | null): string | null =>
+      d === null ? null : serializeDecimal(d);
     return {
       nav: serializeDecimal(metrics.nav),
       totalPnl: serializeDecimal(metrics.totalPnl),
       xirr: serializeDecimal(metrics.xirr),
       projectedAnnualReturn: serializeDecimal(metrics.projectedAnnualReturn),
-      ytdReturn: serializeDecimal(metrics.ytdReturn),
+      ytdReturn: orNull(metrics.ytdReturn),
+      ytdReturnTwr: orNull(metrics.ytdReturnTwr),
       ytdPnl: serializeDecimal(metrics.ytdPnl),
-      pnlSinceInceptionReturn: serializeDecimal(
-        metrics.pnlSinceInceptionReturn,
-      ),
+      pnlSinceInceptionReturn: orNull(metrics.pnlSinceInceptionReturn),
+      pnlSinceInceptionReturnTwr: orNull(metrics.pnlSinceInceptionReturnTwr),
       marketExposure: serializeDecimal(metrics.marketExposure),
       exposurePercent: serializeDecimal(metrics.exposurePercent),
       cashBalance: serializeDecimal(metrics.cashBalance),

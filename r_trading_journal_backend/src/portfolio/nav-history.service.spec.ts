@@ -573,4 +573,40 @@ describe('NavHistoryService', () => {
       expect(whereArg.key.in).toContain('HKD');
     });
   });
+
+  describe('earliestEventDay', () => {
+    const minAgg = (date: Date | null) => ({ _min: { date } });
+
+    it('returns the earliest UTC day across transactions / cashflows / FX', async () => {
+      mockPrisma.transaction.aggregate.mockResolvedValue(
+        minAgg(new Date('2025-03-10T08:00:00.000Z')),
+      );
+      mockPrisma.cashflow.aggregate.mockResolvedValue(
+        minAgg(new Date('2024-11-02T23:30:00.000Z')), // earliest
+      );
+      mockPrisma.fXConversion.aggregate.mockResolvedValue(
+        minAgg(new Date('2025-06-01T00:00:00.000Z')),
+      );
+
+      expect(await service.earliestEventDay('portfolio-1')).toBe('2024-11-02');
+    });
+
+    it('ignores tables with no rows (null _min)', async () => {
+      mockPrisma.transaction.aggregate.mockResolvedValue(minAgg(null));
+      mockPrisma.cashflow.aggregate.mockResolvedValue(
+        minAgg(new Date('2025-02-15T00:00:00.000Z')),
+      );
+      mockPrisma.fXConversion.aggregate.mockResolvedValue(minAgg(null));
+
+      expect(await service.earliestEventDay('portfolio-1')).toBe('2025-02-15');
+    });
+
+    it('returns null when the portfolio has no events at all', async () => {
+      mockPrisma.transaction.aggregate.mockResolvedValue(minAgg(null));
+      mockPrisma.cashflow.aggregate.mockResolvedValue(minAgg(null));
+      mockPrisma.fXConversion.aggregate.mockResolvedValue(minAgg(null));
+
+      expect(await service.earliestEventDay('portfolio-1')).toBeNull();
+    });
+  });
 });

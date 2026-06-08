@@ -38,11 +38,21 @@ export class PortfolioNavResponseDto {
 
   @ApiProperty({
     description:
-      'True calendar-YTD money-weighted return as a percent — de-annualised XIRR, NON-annualised (the actual fraction earned this year, not extrapolated to a yearly rate). The XIRR series is the opening NAV at the prior calendar year’s 31 Dec close (capital-in, per the windowed-return baseline rule), then each YTD DEPOSIT/WITHDRAWAL at its own-date FX, then the live terminal NAV at now. Solve for the annualised rate `r`, then return `(1 + r)^(daysPassed / 365) − 1` × 100. Collapses to (NAV_now − NAV_open) / NAV_open when there are no flows; flows near the terminal date contribute essentially nothing to `r` (no late-flow dilution). "0" when the opening NAV is a §6.3 data gap, when a YTD flow has no historical FX rate, or when the XIRR solver has no sign change (undefined IRR). "-100" on a total loss with all-negative-flow series — never a fabricated number.',
+      'True calendar-YTD MONEY-WEIGHTED return as a percent — de-annualised XIRR, NON-annualised (the actual fraction earned this year, not extrapolated to a yearly rate). The XIRR series is the opening NAV at the prior calendar year’s 31 Dec close (capital-in, per the windowed-return baseline rule), then each YTD DEPOSIT/WITHDRAWAL at its own-date FX, then the live terminal NAV at now. Solve for the annualised rate `r`, then return `(1 + r)^(daysPassed / 365) − 1` × 100. Collapses to (NAV_now − NAV_open) / NAV_open when there are no flows; flows near the terminal date contribute essentially nothing to `r` (no late-flow dilution). **`null`** (not "0") when the opening NAV is a §6.3 data gap or a YTD flow has no historical FX rate — a genuine gap must never read as a real flat-year result. "-100" on a total loss with all-negative-flow series. A genuinely flat/undefined-solver result is still a real "0".',
     type: String,
+    nullable: true,
     example: '7.42',
   })
-  ytdReturn: string;
+  ytdReturn: string | null;
+
+  @ApiProperty({
+    description:
+      'True calendar-YTD TIME-WEIGHTED return (TWRR) as a percent, NON-annualised — the method-twin of `ytdReturn`. Geometrically links the daily sub-period growth factors `(NAV_b − ΔC)/NAV_a` over [prior-year-end close → now], where ΔC is each sub-period’s net external DEPOSIT/WITHDRAWAL at own-date FX. Neutralises the size and timing of cash flows (manager-skill view), unlike the money-weighted `ytdReturn`. **Lenient** on NAV data gaps (a missing-price day is chained across); **`null`** (not "0") when a YTD flow lacks a historical FX rate, when the opening anchor is a §6.3 gap, or when there is no measurable sub-period. On a zero-crossing (NAV through ≤ 0 then recovery) the series RESETS at recovery — see DECISIONS.md ADR-37. Terminal total loss → "-100".',
+    type: String,
+    nullable: true,
+    example: '7.05',
+  })
+  ytdReturnTwr: string | null;
 
   @ApiProperty({
     description:
@@ -54,11 +64,21 @@ export class PortfolioNavResponseDto {
 
   @ApiProperty({
     description:
-      'P&L since inception, money-weighted, NON-annualised. Lifetime de-annualised XIRR: the series is every external DEPOSIT/WITHDRAWAL at its own-date FX + the live terminal NAV at now. Solve for the annualised rate `r`, then return `(1 + r)^(daysPassed / 365) − 1` × 100 where `daysPassed` is the span from the earliest external flow to now. XIRR’s discounting naturally prevents late cash flows from diluting the result: a flow near the terminal date contributes essentially nothing to the implied rate. "0" when there are no lifetime flows, when any flow lacks a backfilled historical FX rate, or when the solver has no sign change (e.g. brand-new same-day account with no period to measure). "-100" on a total loss with all-negative-flow series — never a fabricated number.',
+      'P&L since inception, MONEY-WEIGHTED, NON-annualised. Lifetime de-annualised XIRR: the series is every external DEPOSIT/WITHDRAWAL at its own-date FX + the live terminal NAV at now. Solve for the annualised rate `r`, then return `(1 + r)^(daysPassed / 365) − 1` × 100 where `daysPassed` is the span from the earliest external flow to now. XIRR’s discounting naturally prevents late cash flows from diluting the result: a flow near the terminal date contributes essentially nothing to the implied rate. **`null`** (not "0") when there are no lifetime flows or any flow lacks a backfilled historical FX rate. "-100" on a total loss with all-negative-flow series. A genuinely flat/undefined-solver result is still a real "0".',
     type: String,
+    nullable: true,
     example: '31.70',
   })
-  pnlSinceInceptionReturn: string;
+  pnlSinceInceptionReturn: string | null;
+
+  @ApiProperty({
+    description:
+      'P&L since inception, TIME-WEIGHTED (TWRR), NON-annualised — the method-twin of `pnlSinceInceptionReturn`. Geometrically links the daily sub-period growth factors `(NAV_b − ΔC)/NAV_a` from the first day the portfolio held value through now, neutralising the size/timing of external DEPOSIT/WITHDRAWAL (valued at own-date FX). The inception baseline is the first day NAV > 0 (no return exists before any capital). **Lenient** on NAV data gaps (chained across); **`null`** (not "0") when a lifetime flow lacks a historical FX rate or there is no measurable sub-period. Zero-crossing → reset at recovery (DECISIONS.md ADR-37). Terminal total loss → "-100".',
+    type: String,
+    nullable: true,
+    example: '28.90',
+  })
+  pnlSinceInceptionReturnTwr: string | null;
 
   @ApiProperty({
     description: 'Sum of open positions’ market value in base currency.',

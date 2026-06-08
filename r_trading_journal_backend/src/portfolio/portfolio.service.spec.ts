@@ -85,6 +85,8 @@ function rawPrices(
 const mockNavHistory = {
   getNavOnDate: jest.fn(),
   externalFlowsInBaseAtDateFx: jest.fn(),
+  earliestEventDay: jest.fn(),
+  getNavHistory: jest.fn(),
 };
 
 function makePortfolio(overrides: Record<string, unknown> = {}) {
@@ -188,6 +190,11 @@ describe('PortfolioService', () => {
         return Promise.resolve({ items, total });
       },
     );
+    // Default: no events → the TWRR path short-circuits to {null, null} without
+    // a sweep, so existing money-weighted assertions are undisturbed. TWRR
+    // tests override `earliestEventDay` + `getNavHistory` with a daily series.
+    mockNavHistory.earliestEventDay.mockResolvedValue(null);
+    mockNavHistory.getNavHistory.mockResolvedValue([]);
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -1827,7 +1834,7 @@ describe('PortfolioService', () => {
       jest.useRealTimers();
     });
 
-    it('ytdReturn falls back to "0" when prior-year-end NAV is a §6.3 gap (never fabricated)', async () => {
+    it('ytdReturn is null when prior-year-end NAV is a §6.3 gap (never a fabricated "0")', async () => {
       jest.useFakeTimers().setSystemTime(new Date('2026-06-01T00:00:00.000Z'));
       mockPrisma.balance.findMany.mockResolvedValue([makeBalance('USD', 1500)]);
       mockPrisma.cashflow.findMany.mockResolvedValue([
@@ -1842,7 +1849,8 @@ describe('PortfolioService', () => {
 
       const m = await service.getPortfolioMetrics('portfolio-1');
 
-      expect(m.ytdReturn.toString()).toBe('0');
+      // The return *rate* is null on a data gap; ytdPnl (a value) keeps "0".
+      expect(m.ytdReturn).toBeNull();
       expect(m.ytdPnl.toString()).toBe('0');
       // Opening snapshot is the *prior* year's 31 Dec close (windowed-return
       // baseline invariant), not the current year's 1 Jan.
@@ -1853,10 +1861,10 @@ describe('PortfolioService', () => {
       jest.useRealTimers();
     });
 
-    it('ytdReturn falls back to "0" when a YTD flow has no historical FX (§6.3 gap)', async () => {
+    it('ytdReturn is null when a YTD flow has no historical FX (§6.3 gap)', async () => {
       // Opening NAV is fine, but a this-year flow needs a not-yet-backfilled
-      // historical rate → externalFlowsInBaseAtDateFx returns null → never fabricate
-      // from today's rate; both ytd figures surface "0".
+      // historical rate → externalFlowsInBaseAtDateFx returns null → never
+      // fabricate from today's rate; the return rate surfaces null (ytdPnl "0").
       jest.useFakeTimers().setSystemTime(new Date('2026-07-02T00:00:00.000Z'));
       mockPrisma.balance.findMany.mockResolvedValue([makeBalance('USD', 1100)]);
       mockPrisma.cashflow.findMany.mockResolvedValue([
@@ -1872,7 +1880,7 @@ describe('PortfolioService', () => {
 
       const m = await service.getPortfolioMetrics('portfolio-1');
 
-      expect(m.ytdReturn.toString()).toBe('0');
+      expect(m.ytdReturn).toBeNull();
       expect(m.ytdPnl.toString()).toBe('0');
       jest.useRealTimers();
     });
@@ -1890,7 +1898,7 @@ describe('PortfolioService', () => {
       const m = await service.getPortfolioMetrics('portfolio-1');
 
       expect(m.ytdPnl.toString()).toBe('100');
-      expect(parseFloat(m.ytdReturn.toString())).toBeCloseTo(10, 4);
+      expect(parseFloat(m.ytdReturn!.toString())).toBeCloseTo(10, 4);
       jest.useRealTimers();
     });
 
@@ -1914,7 +1922,7 @@ describe('PortfolioService', () => {
       const m = await service.getPortfolioMetrics('portfolio-1');
 
       expect(m.ytdPnl.toString()).toBe('100');
-      expect(parseFloat(m.ytdReturn.toString())).toBeCloseTo(10, 4);
+      expect(parseFloat(m.ytdReturn!.toString())).toBeCloseTo(10, 4);
       jest.useRealTimers();
     });
 
@@ -1941,7 +1949,7 @@ describe('PortfolioService', () => {
       const m = await service.getPortfolioMetrics('portfolio-1');
 
       expect(m.ytdPnl.toString()).toBe('100');
-      expect(parseFloat(m.ytdReturn.toString())).toBeCloseTo(21, 4);
+      expect(parseFloat(m.ytdReturn!.toString())).toBeCloseTo(21, 4);
       jest.useRealTimers();
     });
 
@@ -1956,7 +1964,7 @@ describe('PortfolioService', () => {
 
       const m = await service.getPortfolioMetrics('portfolio-1');
 
-      expect(m.ytdReturn.toString()).toBe('-100');
+      expect(m.ytdReturn!.toString()).toBe('-100');
       jest.useRealTimers();
     });
 
@@ -1971,7 +1979,7 @@ describe('PortfolioService', () => {
 
       const m = await service.getPortfolioMetrics('portfolio-1');
 
-      expect(m.ytdReturn.toString()).toBe('0');
+      expect(m.ytdReturn!.toString()).toBe('0');
       jest.useRealTimers();
     });
 
@@ -2003,7 +2011,7 @@ describe('PortfolioService', () => {
       expect(calls[0][1]).toHaveLength(1); // lifetime: 2024 deposit present
       expect(calls[1][1]).toHaveLength(0); // YTD: 2024 deposit filtered out
       expect(m.ytdPnl.toString()).toBe('100');
-      expect(parseFloat(m.ytdReturn.toString())).toBeCloseTo(10, 4);
+      expect(parseFloat(m.ytdReturn!.toString())).toBeCloseTo(10, 4);
       jest.useRealTimers();
     });
 
@@ -2030,7 +2038,7 @@ describe('PortfolioService', () => {
       const m = await service.getPortfolioMetrics('portfolio-1');
 
       expect(m.ytdPnl.toString()).toBe('-100');
-      expect(parseFloat(m.ytdReturn.toString())).toBeCloseTo(-10, 4);
+      expect(parseFloat(m.ytdReturn!.toString())).toBeCloseTo(-10, 4);
       jest.useRealTimers();
     });
 
@@ -2057,7 +2065,7 @@ describe('PortfolioService', () => {
       const m = await service.getPortfolioMetrics('portfolio-1');
 
       expect(m.ytdPnl.toString()).toBe('90'); // 990 − 1000 − (−100) = 90
-      expect(parseFloat(m.ytdReturn.toString())).toBeCloseTo(10, 4);
+      expect(parseFloat(m.ytdReturn!.toString())).toBeCloseTo(10, 4);
       jest.useRealTimers();
     });
 
@@ -2167,7 +2175,7 @@ describe('PortfolioService', () => {
       const m = await service.getPortfolioMetrics('portfolio-1');
 
       expect(m.totalPnl.toString()).toBe('300');
-      expect(parseFloat(m.pnlSinceInceptionReturn.toString())).toBeCloseTo(
+      expect(parseFloat(m.pnlSinceInceptionReturn!.toString())).toBeCloseTo(
         30,
         4,
       );
@@ -2203,7 +2211,7 @@ describe('PortfolioService', () => {
       const m = await service.getPortfolioMetrics('portfolio-1');
 
       expect(m.totalPnl.toString()).toBe('200');
-      expect(parseFloat(m.pnlSinceInceptionReturn.toString())).toBeCloseTo(
+      expect(parseFloat(m.pnlSinceInceptionReturn!.toString())).toBeCloseTo(
         20,
         4,
       );
@@ -2230,7 +2238,7 @@ describe('PortfolioService', () => {
 
       const m = await service.getPortfolioMetrics('portfolio-1');
 
-      expect(m.pnlSinceInceptionReturn.toString()).toBe('0');
+      expect(m.pnlSinceInceptionReturn!.toString()).toBe('0');
       jest.useRealTimers();
     });
 
@@ -2260,21 +2268,179 @@ describe('PortfolioService', () => {
       const m = await service.getPortfolioMetrics('portfolio-1');
 
       expect(m.totalPnl.toString()).toBe('100');
-      expect(parseFloat(m.pnlSinceInceptionReturn.toString())).toBeCloseTo(
+      expect(parseFloat(m.pnlSinceInceptionReturn!.toString())).toBeCloseTo(
         10,
         4,
       );
       jest.useRealTimers();
     });
 
-    it('pnlSinceInceptionReturn = "0" when there are no lifetime external flows', async () => {
-      // No DEPOSIT/WITHDRAWAL ⇒ lifetimeFlows.items.length === 0 short-
-      // circuits to "0". Never a divide-by-zero, never fabricated.
+    it('pnlSinceInceptionReturn is null when there are no lifetime external flows', async () => {
+      // No DEPOSIT/WITHDRAWAL ⇒ no capital basis to measure a return against ⇒
+      // null, never a fabricated "0" that would read as a real flat result.
       mockPrisma.balance.findMany.mockResolvedValue([makeBalance('USD', 100)]);
 
       const m = await service.getPortfolioMetrics('portfolio-1');
 
-      expect(m.pnlSinceInceptionReturn.toString()).toBe('0');
+      expect(m.pnlSinceInceptionReturn).toBeNull();
+    });
+
+    // ── Time-weighted returns (TWRR) ──────────────────────────────────────
+    it('TWRR: computes both windows from one inception-spanning daily sweep', async () => {
+      // Live NAV 1200. Prior-year-end anchor 1100. Inception sweep:
+      //   2025-06-01 1000 → 2025-12-31 1100 → 2026-03-01 1150 → (now) 1200.
+      // No intra-window flows ⇒ each window telescopes:
+      //   inception = 1200/1000 − 1 = 20%; YTD = 1200/1100 − 1 ≈ 9.09%.
+      jest.useFakeTimers().setSystemTime(new Date('2026-06-01T00:00:00.000Z'));
+      mockPrisma.balance.findMany.mockResolvedValue([makeBalance('USD', 1200)]);
+      mockPrisma.cashflow.findMany.mockResolvedValue([
+        {
+          type: 'DEPOSIT',
+          currency: 'USD',
+          amount: D(1000),
+          date: new Date('2025-06-01T00:00:00.000Z'),
+        },
+      ]);
+      mockNavHistory.getNavOnDate.mockResolvedValue(D(1100)); // prior-year-end
+      mockNavHistory.earliestEventDay.mockResolvedValue('2025-06-01');
+      mockNavHistory.getNavHistory.mockResolvedValue([
+        { date: '2025-06-01', nav: '1000', pnl: '0' },
+        { date: '2025-12-31', nav: '1100', pnl: '0' },
+        { date: '2026-03-01', nav: '1150', pnl: '0' },
+      ]);
+
+      const m = await service.getPortfolioMetrics('portfolio-1');
+
+      expect(parseFloat(m.pnlSinceInceptionReturnTwr!.toString())).toBeCloseTo(
+        20,
+        4,
+      );
+      expect(parseFloat(m.ytdReturnTwr!.toString())).toBeCloseTo(9.0909, 3);
+      jest.useRealTimers();
+    });
+
+    it('TWRR: neutralises a mid-year deposit through the service wiring (→ 21% YTD)', async () => {
+      // Opening 1000 → +10% → 1100, then a 5000 deposit lands (→6100, no market
+      // move that day), then +10% → 6710 (live NAV). The deposit must NOT count
+      // as performance: YTD TWR = 1.1 × 1.0 × 1.1 − 1 = 21%, independent of the
+      // 5000 size (a money-weighted return would move with it).
+      jest.useFakeTimers().setSystemTime(new Date('2026-06-01T00:00:00.000Z'));
+      mockPrisma.balance.findMany.mockResolvedValue([makeBalance('USD', 6710)]);
+      mockPrisma.cashflow.findMany.mockResolvedValue([
+        {
+          type: 'DEPOSIT',
+          currency: 'USD',
+          amount: D(5000),
+          date: new Date('2026-03-01T00:00:00.000Z'),
+        },
+      ]);
+      mockNavHistory.getNavOnDate.mockResolvedValue(D(1000)); // prior-year-end
+      mockNavHistory.earliestEventDay.mockResolvedValue('2025-12-31');
+      mockNavHistory.getNavHistory.mockResolvedValue([
+        { date: '2025-12-31', nav: '1000', pnl: '0' },
+        { date: '2026-02-01', nav: '1100', pnl: '0' },
+        { date: '2026-03-01', nav: '6100', pnl: '0' },
+      ]);
+
+      const m = await service.getPortfolioMetrics('portfolio-1');
+
+      expect(parseFloat(m.ytdReturnTwr!.toString())).toBeCloseTo(21, 4);
+      jest.useRealTimers();
+    });
+
+    it('TWRR: the LIVE NAV is the terminal — a sweep row dated today is replaced, not double-counted', async () => {
+      // The inception sweep includes a row for *today* with a STALE close (1150)
+      // that differs from the live NAV (1200). The chain must end at the live
+      // 1200 (filter `day < today` drops the sweep's today row), giving
+      // 1200/1000 − 1 = 20% — not 1150-based, and not a spurious extra leg.
+      jest.useFakeTimers().setSystemTime(new Date('2026-06-01T00:00:00.000Z'));
+      mockPrisma.balance.findMany.mockResolvedValue([makeBalance('USD', 1200)]);
+      mockPrisma.cashflow.findMany.mockResolvedValue([
+        {
+          type: 'DEPOSIT',
+          currency: 'USD',
+          amount: D(1000),
+          date: new Date('2025-06-01T00:00:00.000Z'),
+        },
+      ]);
+      mockNavHistory.getNavOnDate.mockResolvedValue(D(1000));
+      mockNavHistory.earliestEventDay.mockResolvedValue('2025-06-01');
+      mockNavHistory.getNavHistory.mockResolvedValue([
+        { date: '2025-06-01', nav: '1000', pnl: '0' },
+        { date: '2026-06-01', nav: '1150', pnl: '0' }, // today, stale close
+      ]);
+
+      const m = await service.getPortfolioMetrics('portfolio-1');
+
+      expect(parseFloat(m.pnlSinceInceptionReturnTwr!.toString())).toBeCloseTo(
+        20,
+        4,
+      );
+      jest.useRealTimers();
+    });
+
+    it('TWRR: lenient — chains across a sweep day omitted as a §6.3 NAV gap', async () => {
+      // The sweep omits a mid-window day (a missing price/FX): inception series
+      // jumps 1000 → 1200 with the hole simply linked. Result 1200/1000 − 1 =
+      // 20%, i.e. the gap does not void the metric (lenient policy).
+      jest.useFakeTimers().setSystemTime(new Date('2026-06-01T00:00:00.000Z'));
+      mockPrisma.balance.findMany.mockResolvedValue([makeBalance('USD', 1200)]);
+      mockPrisma.cashflow.findMany.mockResolvedValue([
+        {
+          type: 'DEPOSIT',
+          currency: 'USD',
+          amount: D(1000),
+          date: new Date('2025-06-01T00:00:00.000Z'),
+        },
+      ]);
+      mockNavHistory.getNavOnDate.mockResolvedValue(D(1000));
+      mockNavHistory.earliestEventDay.mockResolvedValue('2025-06-01');
+      // 2026-03-01 is ABSENT (a gap the sweep omitted) — only the two ends remain.
+      mockNavHistory.getNavHistory.mockResolvedValue([
+        { date: '2025-06-01', nav: '1000', pnl: '0' },
+      ]);
+
+      const m = await service.getPortfolioMetrics('portfolio-1');
+
+      expect(parseFloat(m.pnlSinceInceptionReturnTwr!.toString())).toBeCloseTo(
+        20,
+        4,
+      );
+      jest.useRealTimers();
+    });
+
+    it('TWRR: null for both windows on a §6.3 flow-FX gap (strict on flows)', async () => {
+      mockPrisma.balance.findMany.mockResolvedValue([makeBalance('USD', 1200)]);
+      mockPrisma.cashflow.findMany.mockResolvedValue([
+        {
+          type: 'DEPOSIT',
+          currency: 'USD',
+          amount: D(1000),
+          date: new Date('2025-06-01T00:00:00.000Z'),
+        },
+      ]);
+      mockNavHistory.getNavOnDate.mockResolvedValue(D(1000));
+      mockNavHistory.earliestEventDay.mockResolvedValue('2025-06-01');
+      mockNavHistory.getNavHistory.mockResolvedValue([
+        { date: '2025-06-01', nav: '1000', pnl: '0' },
+      ]);
+      mockNavHistory.externalFlowsInBaseAtDateFx.mockResolvedValue(null); // gap
+
+      const m = await service.getPortfolioMetrics('portfolio-1');
+
+      expect(m.ytdReturnTwr).toBeNull();
+      expect(m.pnlSinceInceptionReturnTwr).toBeNull();
+    });
+
+    it('TWRR: null (no sweep) when the portfolio has no events', async () => {
+      // earliestEventDay default is null → short-circuit, getNavHistory unused.
+      mockPrisma.balance.findMany.mockResolvedValue([makeBalance('USD', 1000)]);
+
+      const m = await service.getPortfolioMetrics('portfolio-1');
+
+      expect(m.ytdReturnTwr).toBeNull();
+      expect(m.pnlSinceInceptionReturnTwr).toBeNull();
+      expect(mockNavHistory.getNavHistory).not.toHaveBeenCalled();
     });
 
     it('exposurePercent = marketExposure ÷ NAV × 100', async () => {

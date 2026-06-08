@@ -117,9 +117,15 @@ export interface PortfolioMetrics {
   totalPnl: Decimal;
   xirr: Decimal;
   projectedAnnualReturn: Decimal;
-  ytdReturn: Decimal;
+  // The four return *rates* are `null` (never a fabricated "0") when they cannot
+  // be computed honestly — a §6.3 data gap (opening NAV / historical FX not yet
+  // backfilled) or no measurable period. A genuine computed 0 stays "0".
+  // `*Twr` are the time-weighted variants; the unsuffixed ones stay money-weighted.
+  ytdReturn: Decimal | null;
+  ytdReturnTwr: Decimal | null;
   ytdPnl: Decimal;
-  pnlSinceInceptionReturn: Decimal;
+  pnlSinceInceptionReturn: Decimal | null;
+  pnlSinceInceptionReturnTwr: Decimal | null;
   marketExposure: Decimal;
   exposurePercent: Decimal;
   cashBalance: Decimal;

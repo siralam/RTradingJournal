@@ -19,7 +19,9 @@ import {
 } from './calculators/r-calculator';
 import { CalcPosition, PortfolioMetrics } from './calculators/types';
 import { calculateXirr, XirrCashflow } from './calculators/xirr-calculator';
+import { calculateTwrr, TwrrFlow } from './calculators/twrr-calculator';
 import { NavHistoryService } from './nav-history.service';
+import { isoDay } from '../common/nearest-prior-resolver';
 import { DEFAULT_PORTFOLIO_NAME } from './constants';
 import { BenchmarkPriceService } from './benchmark-price.service';
 
@@ -747,14 +749,16 @@ export class PortfolioService {
       date: it.date,
     });
 
-    let ytdReturn: Decimal;
+    let ytdReturn: Decimal | null;
     let ytdPnl: Decimal;
     if (openingNav === null || ytdFlows === null) {
       // Prior-year-end NAV is a §6.3 gap, or a YTD flow's own-date FX is not
-      // backfilled yet — the YTD figures cannot be computed honestly. Surface
-      // "0", never a fabricated number (self-heals once the backfill fact
-      // arrives and the version/cache shifts).
-      ytdReturn = ZERO;
+      // backfilled yet — the YTD figures cannot be computed honestly. The
+      // return *rate* surfaces `null` (never a fabricated "0", which would read
+      // as a real flat-year result); it self-heals once the backfill fact
+      // arrives and the version/cache shifts. (`ytdPnl`, a value not a rate,
+      // keeps its "0" gap behaviour for now — out of this change's scope.)
+      ytdReturn = null;
       ytdPnl = ZERO;
     } else {
       // YTD P&L value (base ccy): live-NAV growth over the year, net of the
@@ -788,13 +792,13 @@ export class PortfolioService {
     // in XIRR convention (date-FX values from `externalFlowsInBaseAtDateFx`)
     // + terminal NAV at now when positive. **Late cash flows do not dilute
     // the return**: a flow near `now` discounts by ≈ 1, contributing
-    // essentially nothing to the implied rate. Fallbacks (all → "0", never
-    // fabricated): no lifetime flows; any lifetime flow with a missing
-    // historical FX; the standard solver/total-loss conditions inside
-    // `deannualise`.
-    let pnlSinceInceptionReturn: Decimal;
+    // essentially nothing to the implied rate. Fallback → `null` (never a
+    // fabricated "0"): no lifetime flows, or any lifetime flow with a missing
+    // historical FX. (The standard solver/total-loss conditions inside
+    // `deannualise` still resolve to a real number or −100.)
+    let pnlSinceInceptionReturn: Decimal | null;
     if (lifetimeFlows === null || lifetimeFlows.items.length === 0) {
-      pnlSinceInceptionReturn = ZERO;
+      pnlSinceInceptionReturn = null;
     } else {
       const earliest = lifetimeFlows.items.reduce(
         (m, it) => (it.date < m ? it.date : m),
@@ -838,18 +842,102 @@ export class PortfolioService {
       ? marketExposure.div(nav).times(HUNDRED)
       : ZERO;
 
+    // Time-weighted returns (TWRR) for the same two windows — the method-twin of
+    // `ytdReturn` / `pnlSinceInceptionReturn`. Reuses the already-computed live
+    // `nav`, the prior-year-end anchor (`openingNav`), and the own-date-FX
+    // external flows; adds one inception-spanning daily NAV sweep. See ADR-37.
+    const { ytd: ytdReturnTwr, inception: pnlSinceInceptionReturnTwr } =
+      await this.computeTwrReturns(
+        portfolioId,
+        nav,
+        now,
+        openingIso,
+        openingNav,
+        ytdFlows,
+        lifetimeFlows,
+      );
+
     return {
       nav,
       totalPnl,
       xirr,
       projectedAnnualReturn,
       ytdReturn,
+      ytdReturnTwr,
       ytdPnl,
       pnlSinceInceptionReturn,
+      pnlSinceInceptionReturnTwr,
       marketExposure,
       exposurePercent,
       cashBalance,
     };
+  }
+
+  /**
+   * Time-weighted returns (TWRR) for the YTD and since-inception windows, in
+   * base currency, as non-annualised percents (or `null` on a gap). The
+   * money-weighted twins live inline in `getPortfolioMetrics`; this is split out
+   * because TWRR needs a *daily* NAV chain (not just two anchors) — one
+   * inception-spanning sweep serves both windows.
+   *
+   * Gap policy (ADR-37): **lenient** on NAV price/FX gaps — the sweep already
+   * omits unknown days, so `calculateTwrr` links the neighbours across the hole.
+   * **Strict** on flow-FX — a window whose external flows could not be valued at
+   * own-date FX (`*Flows === null`) returns `null` for that window (we must not
+   * fabricate a flow's base value). YTD additionally needs a known opening
+   * anchor (`openingNav !== null`).
+   */
+  private async computeTwrReturns(
+    portfolioId: string,
+    nav: Decimal,
+    now: Date,
+    openingIso: string,
+    openingNav: Decimal | null,
+    ytdFlows: { items: { signedBase: Decimal; date: Date }[] } | null,
+    lifetimeFlows: { items: { signedBase: Decimal; date: Date }[] } | null,
+  ): Promise<{ ytd: Decimal | null; inception: Decimal | null }> {
+    const earliest = await this.navHistory.earliestEventDay(portfolioId);
+    if (earliest === null) return { ytd: null, inception: null };
+
+    const todayIso = isoDay(now);
+    // The inception-spanning daily series (gap days already omitted). The
+    // sweep's own last-day close is dropped in favour of the LIVE terminal NAV
+    // so all return metrics end at the same "now" value the dashboard shows.
+    const series = (
+      await this.navHistory.getNavHistory(portfolioId, earliest, todayIso)
+    ).map((pt) => ({ day: pt.date, nav: new Decimal(pt.nav) }));
+    const histBeforeToday = series.filter((pt) => pt.day < todayIso);
+    const terminal = { day: todayIso, nav };
+
+    const toFlow = (it: { signedBase: Decimal; date: Date }): TwrrFlow => ({
+      day: isoDay(it.date),
+      base: it.signedBase,
+    });
+
+    // Inception: anchor is found by the calculator (first NAV>0).
+    const inception =
+      lifetimeFlows === null
+        ? null
+        : calculateTwrr({
+            points: [...histBeforeToday, terminal],
+            flows: lifetimeFlows.items.map(toFlow),
+          });
+
+    // YTD: anchor explicitly at the prior-year-end close (windowed-return
+    // baseline rule), then the intra-year daily points, then the live terminal.
+    const ytd =
+      ytdFlows === null || openingNav === null
+        ? null
+        : calculateTwrr({
+            points: [
+              { day: openingIso, nav: openingNav },
+              ...histBeforeToday.filter((pt) => pt.day > openingIso),
+              terminal,
+            ],
+            flows: ytdFlows.items.map(toFlow),
+          });
+
+    return { ytd, inception };
   }
 
   // ─── shared loader ──────────────────────────────────────────────────────────
