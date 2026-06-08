@@ -208,17 +208,17 @@ model EmailVerificationCode {
 }
 
 model UserSettings {
-  id                     String  @id @default(uuid())
-  userId                 String  @unique
-  subscriptionTier       String  @default("FREE")
-  preferredLanguage      String?
-  displayName            String? @db.VarChar(50)
+  id                String  @id @default(uuid())
+  userId            String  @unique
+  subscriptionTier  String  @default("FREE")
+  preferredLanguage String?
+  displayName       String? @db.VarChar(50)
   // IANA timezone name (e.g. "Asia/Hong_Kong"). Canonicalised on write
   // via Intl.DateTimeFormat. Affects recurring-schedule fire times,
   // frontend display/input, and the year-label returned by /portfolio/nav.
   // Does NOT affect historical NAV math (which is universally UTC — see
   // DECISIONS.md for the daily cutoff invariant once that ADR lands).
-  timezone               String  @default("UTC")
+  timezone          String  @default("UTC")
 
   user User @relation(fields: [userId], references: [id])
 }
@@ -259,27 +259,27 @@ model Balance {
 }
 
 model Position {
-  id                  String    @id @default(uuid())
-  portfolioId         String
-  ticker              String
-  assetType           AssetType
-  exchange            String
-  currency            String    @default("USD")
-  entryDate           DateTime
-  exitDate            DateTime?
-  initialStopLoss     Decimal?
-  currentStopLoss     Decimal?
-  tags                String[]
-  remarks             String?
-  benchmark           String? // Optional comparison-benchmark ticker (whitelist in src/common/benchmarks.ts). Backfilled unconditionally by the daily cron.
-  cryptoAssetId       String? // FK to CryptoAsset for CRYPTO positions. Null for STOCK.
-  exchangeId          String? // FK to Exchange for STOCK positions
-  canonicalSymbol     String? // Canonical exchange-qualified symbol (e.g. "AAPL", "AAPL.MX", "2330.TW"). Sent to providers as-is; per-provider translation, if needed, is owned by the provider class. Also the lookup key into StockAsset for the display name (see DECISIONS.md ADR-27).
+  id                    String    @id @default(uuid())
+  portfolioId           String
+  ticker                String
+  assetType             AssetType
+  exchange              String
+  currency              String    @default("USD")
+  entryDate             DateTime
+  exitDate              DateTime?
+  initialStopLoss       Decimal?
+  currentStopLoss       Decimal?
+  tags                  String[]
+  remarks               String?
+  benchmark             String? // Optional comparison-benchmark ticker (whitelist in src/common/benchmarks.ts). Backfilled unconditionally by the daily cron.
+  cryptoAssetId         String? // FK to CryptoAsset for CRYPTO positions. Null for STOCK.
+  exchangeId            String? // FK to Exchange for STOCK positions
+  canonicalSymbol       String? // Canonical exchange-qualified symbol (e.g. "AAPL", "AAPL.MX", "2330.TW"). Sent to providers as-is; per-provider translation, if needed, is owned by the provider class. Also the lookup key into StockAsset for the display name (see DECISIONS.md ADR-27).
   // Denormalized columns — maintained by Transaction write hooks. See spec.
-  currentQuantity     Decimal   @default(0)
-  averageEntryPrice   Decimal   @default(0) // Running avg cost of the CURRENT open lot — resets to 0 when flat. NOT the lifetime VWAP below.
-  realisedPnl         Decimal   @default(0)
-  lastTransactionDate DateTime?
+  currentQuantity       Decimal   @default(0)
+  averageEntryPrice     Decimal   @default(0) // Running avg cost of the CURRENT open lot — resets to 0 when flat. NOT the lifetime VWAP below.
+  realisedPnl           Decimal   @default(0)
+  lastTransactionDate   DateTime?
   // Lifetime trade aggregates for the closed-position view (raw VWAPs, fees
   // excluded; NOT scaled by splits). Null until the corresponding legs occur —
   // null is meaningful (never 0). Feed the Entry/Exit price cells; Return % =
@@ -287,9 +287,9 @@ model Position {
   lifetimeAvgEntryPrice Decimal? // VWAP of all opening legs.
   lifetimeAvgExitPrice  Decimal? // VWAP of all closing legs.
   openedQuantity        Decimal? // Signed total opened: magnitude = cost-basis shares (Σ all opening legs), sign = FIRST opening direction. Flip positions blend both directions — see deriveLifetimeAggregates.
-  deletedAt           DateTime? // Soft-delete: set on user-initiated delete, otherwise NULL.
-  createdAt           DateTime  @default(now())
-  updatedAt           DateTime  @default(now()) @updatedAt // Bumped on every write incl. soft-delete; drives the NAV-history cache mutation version.
+  deletedAt             DateTime? // Soft-delete: set on user-initiated delete, otherwise NULL.
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @default(now()) @updatedAt // Bumped on every write incl. soft-delete; drives the NAV-history cache mutation version.
 
   portfolio    Portfolio     @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
   cryptoAsset  CryptoAsset?  @relation(fields: [cryptoAssetId], references: [id])
@@ -367,7 +367,7 @@ model Exchange {
 // money/FX pipeline — the copy here is descriptive, not load-bearing. See
 // DECISIONS.md ADR-27.
 model StockAsset {
-  id              String   @id @default(uuid()) // Neutral surrogate PK (ADR-24). Business identity = canonicalSymbol.
+  id              String    @id @default(uuid()) // Neutral surrogate PK (ADR-24). Business identity = canonicalSymbol.
   canonicalSymbol String    @unique // Exchange-qualified symbol (e.g. "AAPL", "2330.TW"). Lookup key from Position.
   name            String? // Display name shown under the symbol. NULL = not-yet-fetched (the backfill pending marker) — never an empty string (gap policy).
   exchangeId      String? // Reference copy: FK to the listing's venue.
@@ -623,4 +623,41 @@ model BackfillState {
   @@id([assetClass, key])
   @@index([status])
   @@map("backfill_state")
+}
+
+// Persistent, date-scoped memoization of the daily NAV sweep — replaces the
+// Redis version-keyed nav cache (`navhist:` / `navday:`). Invalidation is a
+// date-scoped DELETE (rows >= the earliest affected date), so a write or
+// backfill recomputes only the affected tail, not the whole inception
+// (HISTORICAL_DATA_DESIGN.md §6.5, formerly deferred). One row per
+// portfolio+base+UTC-day; a §6.3 gap day has NO row (distinct from a real
+// 0-NAV row) — see NavSnapshotMeta for the gap-vs-not-computed distinction.
+// TimescaleDB hypertable on `date` (PK must include the partition column).
+model NavSnapshot {
+  portfolioId  String
+  baseCurrency String
+  date         DateTime @db.Date
+  nav          Decimal
+  pnl          Decimal
+
+  @@id([portfolioId, baseCurrency, date])
+  // Matches TimescaleDB's auto-created hypertable time index (no drift-drop).
+  @@index([date(sort: Desc)])
+  @@map("nav_snapshot")
+}
+
+// Contiguous-frontier watermark for NavSnapshot. Rows are authoritative for the
+// gap-free subset of [earliest event day, computedThrough]: a day <=
+// computedThrough with no NavSnapshot row is a genuine gap (skip), a day >
+// computedThrough is simply not computed yet (recompute the suffix). Eviction
+// at date D sets computedThrough = min(computedThrough, D - 1). One row per
+// (portfolioId, baseCurrency); a regular table (tiny), not a hypertable.
+model NavSnapshotMeta {
+  portfolioId     String
+  baseCurrency    String
+  computedThrough DateTime @db.Date
+  updatedAt       DateTime @updatedAt
+
+  @@id([portfolioId, baseCurrency])
+  @@map("nav_snapshot_meta")
 }
