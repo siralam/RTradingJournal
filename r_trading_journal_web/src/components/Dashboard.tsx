@@ -169,12 +169,14 @@ export function Dashboard({
               {t('dashboard.returnOnCapital')}:{' '}
               <span
                 className={
-                  metrics.pnlSinceInceptionReturn.gte(0)
-                    ? 'text-green-600'
-                    : 'text-red-600'
+                  metrics.pnlSinceInceptionReturn === null
+                    ? 'text-gray-400'
+                    : metrics.pnlSinceInceptionReturn.gte(0)
+                      ? 'text-green-600'
+                      : 'text-red-600'
                 }
               >
-                {fxRatesMissing
+                {fxRatesMissing || metrics.pnlSinceInceptionReturn === null
                   ? '--'
                   : formatPercent(metrics.pnlSinceInceptionReturn)}
               </span>
@@ -204,10 +206,16 @@ export function Dashboard({
               {t('dashboard.ytdReturn')}:{' '}
               <span
                 className={
-                  metrics.ytdReturn.gte(0) ? 'text-green-600' : 'text-red-600'
+                  metrics.ytdReturn === null
+                    ? 'text-gray-400'
+                    : metrics.ytdReturn.gte(0)
+                      ? 'text-green-600'
+                      : 'text-red-600'
                 }
               >
-                {fxRatesMissing ? '--' : formatPercent(metrics.ytdReturn)}
+                {fxRatesMissing || metrics.ytdReturn === null
+                  ? '--'
+                  : formatPercent(metrics.ytdReturn)}
               </span>
             </p>
           </CardContent>

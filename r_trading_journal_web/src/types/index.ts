@@ -294,9 +294,14 @@ export interface PortfolioMetrics {
   totalPnl: Decimal;
   xirr: Decimal;
   projectedAnnualReturn: Decimal;
-  ytdReturn: Decimal;
+  // Return *rates* are null (never a fabricated 0) on a backend data gap — a
+  // gap must render as `--`, not a real flat result. `*Twr` are the
+  // time-weighted twins of the money-weighted `ytdReturn`/`pnlSinceInceptionReturn`.
+  ytdReturn: Decimal | null;
+  ytdReturnTwr: Decimal | null;
   ytdPnl: Decimal;
-  pnlSinceInceptionReturn: Decimal;
+  pnlSinceInceptionReturn: Decimal | null;
+  pnlSinceInceptionReturnTwr: Decimal | null;
   marketExposure: Decimal;
   exposurePercent: Decimal;
   cashBalance: Decimal;

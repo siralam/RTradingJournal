@@ -396,8 +396,10 @@ describe('parsePortfolioMetrics', () => {
     xirr: '12.34',
     projectedAnnualReturn: '9.13',
     ytdReturn: '5.67',
+    ytdReturnTwr: '5.20',
     ytdPnl: '4321.00',
     pnlSinceInceptionReturn: '15.20',
+    pnlSinceInceptionReturnTwr: '14.80',
     marketExposure: '95430.50',
     exposurePercent: '76.08',
     cashBalance: '30000.00',
@@ -410,13 +412,29 @@ describe('parsePortfolioMetrics', () => {
     expect(m.totalPnl.toFixed()).toBe('12345.67');
     expect(m.xirr.toFixed()).toBe('12.34');
     expect(m.projectedAnnualReturn.toFixed()).toBe('9.13');
-    expect(m.ytdReturn.toFixed()).toBe('5.67');
+    expect(m.ytdReturn?.toFixed()).toBe('5.67');
+    expect(m.ytdReturnTwr?.toFixed()).toBe('5.2');
     expect(m.ytdPnl.toFixed()).toBe('4321');
-    expect(m.pnlSinceInceptionReturn.toFixed()).toBe('15.2');
+    expect(m.pnlSinceInceptionReturn?.toFixed()).toBe('15.2');
+    expect(m.pnlSinceInceptionReturnTwr?.toFixed()).toBe('14.8');
     expect(m.marketExposure.toFixed()).toBe('95430.5');
     expect(m.exposurePercent.toFixed()).toBe('76.08');
     expect(m.cashBalance.toFixed()).toBe('30000');
     expect(m.currentYear).toBe(2026);
+  });
+
+  it('preserves null return rates (a backend data gap stays a gap, not a fabricated 0)', () => {
+    const m = parsePortfolioMetrics({
+      ...baseWireMetrics,
+      ytdReturn: null,
+      ytdReturnTwr: null,
+      pnlSinceInceptionReturn: null,
+      pnlSinceInceptionReturnTwr: null,
+    });
+    expect(m.ytdReturn).toBeNull();
+    expect(m.ytdReturnTwr).toBeNull();
+    expect(m.pnlSinceInceptionReturn).toBeNull();
+    expect(m.pnlSinceInceptionReturnTwr).toBeNull();
   });
 
   it('treats empty / null wire values as zero (no NaN leak from ingress)', () => {

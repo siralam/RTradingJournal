@@ -126,9 +126,13 @@ export const parsePortfolioMetrics = (
   totalPnl: parseDecimalOrZero(w.totalPnl),
   xirr: parseDecimalOrZero(w.xirr),
   projectedAnnualReturn: parseDecimalOrZero(w.projectedAnnualReturn),
-  ytdReturn: parseDecimalOrZero(w.ytdReturn),
+  // Return rates: parseDecimal preserves null so a backend gap stays a gap
+  // (rendered `--`) and never collapses to a fabricated 0.
+  ytdReturn: parseDecimal(w.ytdReturn),
+  ytdReturnTwr: parseDecimal(w.ytdReturnTwr),
   ytdPnl: parseDecimalOrZero(w.ytdPnl),
-  pnlSinceInceptionReturn: parseDecimalOrZero(w.pnlSinceInceptionReturn),
+  pnlSinceInceptionReturn: parseDecimal(w.pnlSinceInceptionReturn),
+  pnlSinceInceptionReturnTwr: parseDecimal(w.pnlSinceInceptionReturnTwr),
   marketExposure: parseDecimalOrZero(w.marketExposure),
   exposurePercent: parseDecimalOrZero(w.exposurePercent),
   cashBalance: parseDecimalOrZero(w.cashBalance),
