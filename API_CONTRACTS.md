@@ -91,11 +91,13 @@ gap). Clients MUST null-guard the four rates (render `--`).
 ## `GET /portfolio/nav/history?from=&to=`
 
 Returns the daily equity curve `{ data: [{date,nav,pnl}], pending: [{key,since}] }` —
-single-pass `nav-sweep` (`DECISIONS.md` ADR-13a) Redis-cached on a **base-currency +
-mutation + fact-version** key (ADR-13b, ADR-32 — base currency is in the key because the
-cached value is a base-currency amount and a currency switch bumps no other version
-component), gap-never-fabricate-0 policy (ADR-06), and an informational `pending` field
-for in-flight backfills (ADR-11).
+single-pass `nav-sweep` (`DECISIONS.md` ADR-13a) served through the persistent
+date-scoped **`nav_snapshot` store** (ADR-38: present rows are lookups, only the
+missing suffix is recomputed; rows are keyed per `(portfolioId, baseCurrency)` so a
+currency switch lazily recomputes the new base and can never serve another base's
+values — ADR-32's invariant; invalidation is date-scoped eviction on mutations +
+backfill facts, never a version bump), gap-never-fabricate-0 policy (ADR-06), and an
+informational `pending` field for in-flight backfills (ADR-11).
 
 > The legacy `GET /positions` aggregator is **gone**.
 

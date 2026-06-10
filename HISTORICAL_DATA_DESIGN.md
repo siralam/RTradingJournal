@@ -308,7 +308,8 @@ required FX rate missing, or a past external contribution not convertible at
 its own date — is **omitted from the series (a gap), never reported as 0**. A
 fabricated `0` on a financial curve is incorrect information and must never be
 shown. Other days/positions still render; the gap self-corrects once the
-backfill fact arrives (fact-version cache key changes → recompute, §9.8). A
+backfill fact arrives (since ADR-38: the ingestion event evicts NAV snapshots
+from the earliest affected day → the next read recomputes the tail, §9.8). A
 genuinely empty day (no holdings, no cash) is a real `0` and is emitted. This
 differs from the live `/portfolio/nav` metric (which 503s) by *gapping the
 day* rather than failing the whole request, so one lagging newly-added ticker
@@ -350,8 +351,9 @@ honour this same `from − 1 day` baseline rule.
 
 - **Opening NAV** = `NavHistoryService.getNavOnDate(portfolioId,
   '<year−1>-12-31')` — a single-day sweep at the **prior year's 31 Dec close**
-  (pure pre-year capital; zero current-year events), Redis-cached under the
-  same precise mutation+fact version key as the equity curve. `null` (a §6.3
+  (pure pre-year capital; zero current-year events), served — since the
+  ADR-38 cutover — through the persistent `nav_snapshot` store (a single
+  indexed row lookup once the frontier covers the day). `null` (a §6.3
   gap — a held position lacked price/FX at prior year-end) ⇒ both YTD figures
   surface "0" (never fabricate).
 - **YTD external flows are valued at each flow's own-date FX** via
@@ -393,12 +395,13 @@ honour this same `from − 1 day` baseline rule.
   external flow is a clean intra-year contribution taken with `date ≥ 1 Jan` —
   no off-by-one, no special-casing; the baseline invariant above makes the
   double-count structurally impossible rather than patching it after the fact.
-- **Latency trade-off (accepted at the ~100-concurrent target):** steady-state
-  `/portfolio/nav` is one extra Redis GET for the opening NAV plus, when any
-  YTD flow is in a non-base currency, one bounded `fx_rate_history` query —
-  but because *any* portfolio write bumps the mutation version, the first
-  `/portfolio/nav` after a write pays one cold sweep too. Explicit price of
-  not maintaining a dedicated NAV-snapshot table; revisit only if profiled hot.
+- **Latency trade-off (rewritten by ADR-38, 2026-06-10):** steady-state
+  `/portfolio/nav` reads the opening NAV as one indexed `nav_snapshot` row
+  plus, when any YTD flow is in a non-base currency, one bounded
+  `fx_rate_history` query. The old "any write ⇒ next read pays a full cold
+  inception sweep" cost is gone: a write evicts only the date tail it
+  affects, so the next read recomputes only that tail. (The dedicated
+  NAV-snapshot table this bullet once deferred now exists — ADR-38.)
 - **Why we did NOT pick alternative metric forms:**
   - Annualised XIRR (the original sub-commit 1 form): inflates a few-months
     return to a full-year rate (~7.6% over 5 months → ~19%). The user's
@@ -418,6 +421,22 @@ honour this same `from − 1 day` baseline rule.
     large gains/losses.
 
 ### 6.5 Cache & invalidation semantics
+
+> **SUPERSEDED by ADR-38 (2026-06-10) — the persistent NAV snapshot store.**
+> Everything below describes the Redis version-keyed cache that shipped with
+> Phase 5 and was REMOVED in the ADR-38 cutover; it is kept as design
+> history. What replaced it: a `nav_snapshot` hypertable (one row per
+> known-valued day per `(portfolioId, baseCurrency)`; gap days have NO row)
+> + a `nav_snapshot_meta.computedThrough` contiguous frontier; reads serve
+> present rows and recompute only the missing suffix under a per-portfolio
+> advisory lock; invalidation is a date-scoped eviction (`DELETE rows ≥
+> earliest affected day` + watermark lower) wired into every mutation's
+> `$transaction` and into backfill ingestion events (close/split/FX/crypto
+> now carry their earliest affected day). The final paragraph's deferred
+> "incremental recompute, trigger = earliest affected event date" is exactly
+> what ADR-38 implements — including reversing this section's
+> "zero write-path edits" property (eviction IS a write-path edit now).
+> Mechanics, accepted residuals, and the cost model live in ADR-38.
 
 **Structure.** The sweep result is stored in Redis as **one per-day-keyed
 structure** per user — `date → { nav, pnl }` covering the default 365-day window
@@ -600,8 +619,8 @@ lands (project rule: document the "good-enough at target scale" choice):
    for obscure crypto). The asset's `backfill_state` is marked `EXHAUSTED`.
 8. **Past NAV is eventually-consistent during the backfill window.** Because
    backfill fills history backwards over time, early days of the equity curve may
-   be incomplete until the worker reaches them; the fact-version (or TTL, §6.5)
-   makes them self-correct. Acceptable: the recent window users care about most
+   be incomplete until the worker reaches them; date-scoped fact eviction
+   (ADR-38; formerly the §6.5 fact-version) makes them self-correct. Acceptable: the recent window users care about most
    fills first.
 9. **Provider value ingestion honours the decimal contract (no float
    binding).** All historical prices/rates/split ratios are carried as plain
