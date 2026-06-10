@@ -11,12 +11,14 @@ import {
   HORIZON_TOLERANCE_DAYS,
   RESUME_OVERLAP_DAYS,
 } from './asset-backfiller.interface';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
   FrankfurterProvider,
   DailyFxPoint,
 } from './providers/frankfurter.provider';
 import { AlphaVantageProvider } from './providers/alpha-vantage.provider';
 import { SUPPORTED_CURRENCIES } from '../portfolio/constants';
+import { FX_INGESTED_EVENT, FxIngestedEvent } from './events';
 
 @Injectable()
 export class FxBackfiller implements AssetBackfiller {
@@ -27,6 +29,7 @@ export class FxBackfiller implements AssetBackfiller {
     private readonly prisma: PrismaService,
     private readonly frankfurter: FrankfurterProvider,
     private readonly alphaVantage: AlphaVantageProvider,
+    private readonly events: EventEmitter2,
   ) {}
 
   /**
@@ -96,6 +99,16 @@ export class FxBackfiller implements AssetBackfiller {
     await this.upsertPoints(quote, points);
 
     const dates = points.map((p) => p.date).sort();
+
+    // Announce the ingested rates so portfolio can evict NAV snapshots from
+    // the earliest written day (a late-filled / corrected historical rate
+    // re-values every later day for portfolios involving this currency).
+    // historical-data stays a pure fact store — decoupled via domain event.
+    this.events.emit(FX_INGESTED_EVENT, {
+      quote,
+      earliestDay: dates[0],
+    } satisfies FxIngestedEvent);
+
     const runEarliest = new Date(`${dates[0]}T00:00:00.000Z`);
     const runLatest = new Date(`${dates[dates.length - 1]}T00:00:00.000Z`);
 

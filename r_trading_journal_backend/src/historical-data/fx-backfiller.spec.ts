@@ -1,8 +1,10 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { FxBackfiller } from './fx-backfiller';
 import { PrismaService } from '../prisma/prisma.service';
 import { FrankfurterProvider } from './providers/frankfurter.provider';
 import { AlphaVantageProvider } from './providers/alpha-vantage.provider';
+import { FX_INGESTED_EVENT } from './events';
 
 const mockPrisma = {
   portfolio: { findMany: jest.fn() },
@@ -23,6 +25,8 @@ const mockAlphaVantage = {
   getDailyRates: jest.fn(),
 };
 
+const mockEvents = { emit: jest.fn() };
+
 const FRESH = { earliestFilled: null, latestFilled: null };
 
 describe('FxBackfiller', () => {
@@ -37,6 +41,7 @@ describe('FxBackfiller', () => {
         { provide: PrismaService, useValue: mockPrisma },
         { provide: FrankfurterProvider, useValue: mockFrankfurter },
         { provide: AlphaVantageProvider, useValue: mockAlphaVantage },
+        { provide: EventEmitter2, useValue: mockEvents },
       ],
     }).compile();
     service = moduleRef.get(FxBackfiller);
@@ -170,6 +175,32 @@ describe('FxBackfiller', () => {
       ]);
       const res = await service.backfillKey('EUR', FRESH);
       expect(res.exhausted).toBe(true);
+    });
+
+    it('emits FX_INGESTED_EVENT with quote + earliest written day after upserting', async () => {
+      mockFrankfurter.getSupportedCurrencies.mockResolvedValue(
+        new Set(['EUR']),
+      );
+      // Out of order on purpose — the event must carry the EARLIEST date.
+      mockFrankfurter.getDailyRates.mockResolvedValue([
+        { date: '2000-01-04', rate: '0.99' },
+        { date: '2000-01-03', rate: '0.98' },
+      ]);
+
+      await service.backfillKey('eur', FRESH);
+
+      expect(mockEvents.emit).toHaveBeenCalledWith(FX_INGESTED_EVENT, {
+        quote: 'EUR',
+        earliestDay: '2000-01-03',
+      });
+    });
+
+    it('does not emit an FX event when nothing was written', async () => {
+      mockFrankfurter.getSupportedCurrencies.mockResolvedValue(new Set());
+
+      await service.backfillKey('TWD', FRESH);
+
+      expect(mockEvents.emit).not.toHaveBeenCalled();
     });
 
     it('chunks the upsert across UPSERT_CHUNK (1000) boundary', async () => {

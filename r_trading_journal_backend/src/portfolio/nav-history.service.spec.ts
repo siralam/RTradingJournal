@@ -569,6 +569,103 @@ describe('NavHistoryService', () => {
       expect(mockPrisma.navSnapshot.createMany).toHaveBeenCalled();
     });
 
+    it('§6.3 self-heal: a formerly-gap day is served once eviction lowered the frontier and the fill exists (P4c)', async () => {
+      // History: 2026-03-02 had no price → §6.3 gap (no row) under a frontier
+      // that once covered it. A late backfill then ingested 03-02..03-03 and
+      // the fact listener evicted `>= 03-02` (rows deleted, watermark lowered
+      // to 03-01). This test starts from that post-eviction state and asserts
+      // the next read recomputes the tail and serves the formerly-gap day —
+      // the full gap→fill self-heal loop.
+      setEarliest('2026-03-01');
+      mockPrisma.navSnapshotMeta.findUnique.mockResolvedValue({
+        computedThrough: new Date('2026-03-01T00:00:00.000Z'),
+      });
+      // Stateful store mock: the final serve re-reads the table, so persisted
+      // rows must become visible to the post-recompute findMany.
+      const stored = [
+        {
+          date: new Date('2026-03-01T00:00:00.000Z'),
+          nav: D(1100),
+          pnl: D(100),
+        },
+      ];
+      mockPrisma.navSnapshot.createMany.mockImplementation(
+        ({ data }: { data: (typeof stored)[number][] }) => {
+          stored.push(...data);
+          return Promise.resolve({ count: data.length });
+        },
+      );
+      mockPrisma.navSnapshot.findMany.mockImplementation(() =>
+        Promise.resolve(
+          [...stored].sort((a, b) => a.date.getTime() - b.date.getTime()),
+        ),
+      );
+      mockPrisma.position.findMany.mockResolvedValue([
+        {
+          id: 'p1',
+          ticker: 'AAA',
+          canonicalSymbol: 'AAA',
+          cryptoAssetId: null,
+          assetType: 'STOCK',
+          currency: 'USD',
+        },
+      ]);
+      mockPrisma.transaction.findMany.mockResolvedValue([
+        {
+          positionId: 'p1',
+          type: 'BUY',
+          date: new Date('2026-03-01T00:00:00Z'),
+          createdAt: new Date('2026-03-01T00:00:00Z'),
+          quantity: D(10),
+          price: D(100),
+          fees: D(0),
+          amount: D(1000),
+        },
+      ]);
+      mockPrisma.cashflow.findMany.mockResolvedValue([
+        {
+          type: 'DEPOSIT',
+          currency: 'USD',
+          amount: D(1000),
+          date: new Date('2026-03-01T00:00:00Z'),
+        },
+      ]);
+      // The late fill: closes now exist for the formerly-gap days.
+      mockPrisma.stockPriceHistory.findMany.mockResolvedValue([
+        {
+          ticker: 'AAA',
+          date: new Date('2026-03-02T00:00:00Z'),
+          close: D(112),
+        },
+        {
+          ticker: 'AAA',
+          date: new Date('2026-03-03T00:00:00Z'),
+          close: D(115),
+        },
+      ]);
+
+      const res = await service.getDailyPoints(
+        'pf1',
+        '2026-03-01',
+        '2026-03-03',
+      );
+
+      // 03-01 from the store; 03-02 (formerly a gap) + 03-03 recomputed from
+      // the filled closes — cash 0, holding 10 × close.
+      expect(asStr(res)).toEqual([
+        { date: '2026-03-01', nav: '1100' },
+        { date: '2026-03-02', nav: '1120' },
+        { date: '2026-03-03', nav: '1150' },
+      ]);
+      // The healed days are persisted (memoized) again.
+      const persisted = (
+        mockPrisma.navSnapshot.createMany.mock.calls as [
+          { data: { date: Date }[] },
+        ][]
+      )[0][0].data.map((d) => d.date.toISOString().slice(0, 10));
+      expect(persisted).toEqual(['2026-03-02', '2026-03-03']);
+    });
+
     it('returns pre-inception days as real 0 via the sweep, without touching the store', async () => {
       setEarliest('2026-03-01');
 

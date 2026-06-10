@@ -16,6 +16,12 @@ export interface SplitIngestedEvent {
    * (`canonicalSymbol ?? ticker`). Consumers match positions on this.
    */
   ticker: string;
+  /**
+   * Earliest ex-date (UTC `YYYY-MM-DD`) among the splits just ingested. A
+   * split re-values every day from its ex-date forward, so persisted NAV
+   * snapshots dated `>= earliestExDate` are stale for holders of this ticker.
+   */
+  earliestExDate: string;
 }
 
 /**
@@ -33,4 +39,41 @@ export interface CloseIngestedEvent {
   ticker: string;
   /** Quote currency of the ingested bars — used to gate on market hours. */
   currency: string;
+  /**
+   * Earliest bar date (UTC `YYYY-MM-DD`) ingested in this run. Persisted NAV
+   * snapshots dated `>= earliestDay` may have been valued from a now-changed
+   * (or previously missing) close for holders of this ticker.
+   */
+  earliestDay: string;
+}
+
+/**
+ * Emitted after one or more daily FX rate points (`fx_rate_history`) are
+ * ingested for a USD/quote pair. Consumed by portfolio's
+ * `NavFactEvictionListener`: a late-filled (or corrected) historical rate
+ * re-values every snapshot day `>= earliestDay` for portfolios involving the
+ * quote currency, so those snapshots must be evicted.
+ */
+export const FX_INGESTED_EVENT = 'historical.fx.ingested';
+
+export interface FxIngestedEvent {
+  /** Quote currency of the USD/quote pair the rates were written under. */
+  quote: string;
+  /** Earliest rate date (UTC `YYYY-MM-DD`) ingested in this run. */
+  earliestDay: string;
+}
+
+/**
+ * Emitted after one or more daily crypto price points
+ * (`crypto_price_history`) are ingested for an internal crypto asset.
+ * Consumed by portfolio's `NavFactEvictionListener` (same staleness rationale
+ * as `FxIngestedEvent`).
+ */
+export const CRYPTO_INGESTED_EVENT = 'historical.crypto.ingested';
+
+export interface CryptoIngestedEvent {
+  /** The internal `CryptoAsset.id` the prices were written under. */
+  cryptoAssetId: string;
+  /** Earliest price date (UTC `YYYY-MM-DD`) ingested in this run. */
+  earliestDay: string;
 }

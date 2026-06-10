@@ -11,10 +11,12 @@ import {
   HORIZON_TOLERANCE_DAYS,
   RESUME_OVERLAP_DAYS,
 } from './asset-backfiller.interface';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { CryptoCompareProvider } from './providers/cryptocompare.provider';
 import { BinanceProvider } from './providers/binance.provider';
 import { DailyCryptoPoint } from './providers/crypto-history.types';
 import { getCryptoBenchmarks } from '../common/benchmarks';
+import { CRYPTO_INGESTED_EVENT, CryptoIngestedEvent } from './events';
 
 @Injectable()
 export class CryptoBackfiller implements AssetBackfiller {
@@ -25,6 +27,7 @@ export class CryptoBackfiller implements AssetBackfiller {
     private readonly prisma: PrismaService,
     private readonly cryptoCompare: CryptoCompareProvider,
     private readonly binance: BinanceProvider,
+    private readonly events: EventEmitter2,
   ) {}
 
   async discoverKeys(): Promise<string[]> {
@@ -104,6 +107,16 @@ export class CryptoBackfiller implements AssetBackfiller {
     await this.upsertPoints(key, points);
 
     const dates = points.map((p) => p.date).sort();
+
+    // Announce the ingested prices so portfolio can evict NAV snapshots from
+    // the earliest written day (a late-filled / corrected historical price
+    // re-values every later day for holders of this asset). historical-data
+    // stays a pure fact store — decoupled via domain event.
+    this.events.emit(CRYPTO_INGESTED_EVENT, {
+      cryptoAssetId: key,
+      earliestDay: dates[0],
+    } satisfies CryptoIngestedEvent);
+
     const runEarliest = new Date(`${dates[0]}T00:00:00.000Z`);
     const runLatest = new Date(`${dates[dates.length - 1]}T00:00:00.000Z`);
     const overallEarliest = watermark.earliestFilled

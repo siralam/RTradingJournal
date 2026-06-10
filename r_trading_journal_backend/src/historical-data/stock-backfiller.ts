@@ -98,6 +98,7 @@ export class StockBackfiller implements AssetBackfiller {
       // of positions (design §6.2 — decoupled via domain event).
       this.events.emit(SPLIT_INGESTED_EVENT, {
         ticker: key,
+        earliestExDate: history.splits.map((s) => s.date).sort()[0],
       } satisfies SplitIngestedEvent);
     }
 
@@ -128,16 +129,18 @@ export class StockBackfiller implements AssetBackfiller {
 
     await this.upsertBars(key, currency, history.bars);
 
+    const dates = history.bars.map((b) => b.date).sort();
+
     // Announce settled closes so market-data can heal a stale live price (an
-    // intraday snapshot frozen before the official close settled) off-hours.
-    // historical-data stays a pure fact store — decoupled via domain event
-    // (DECISIONS.md ADR-36).
+    // intraday snapshot frozen before the official close settled) off-hours
+    // (DECISIONS.md ADR-36), and so portfolio can evict NAV snapshots from the
+    // earliest ingested bar date. historical-data stays a pure fact store —
+    // decoupled via domain event.
     this.events.emit(CLOSE_INGESTED_EVENT, {
       ticker: key,
       currency,
+      earliestDay: dates[0],
     } satisfies CloseIngestedEvent);
-
-    const dates = history.bars.map((b) => b.date).sort();
     const runEarliest = new Date(`${dates[0]}T00:00:00.000Z`);
     const runLatest = new Date(`${dates[dates.length - 1]}T00:00:00.000Z`);
     const overallEarliest = watermark.earliestFilled

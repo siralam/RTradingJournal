@@ -7,6 +7,7 @@ import { MarketDataModule } from '../market-data/market-data.module';
 import { HistoricalDataModule } from '../historical-data/historical-data.module';
 import { BenchmarkPriceService } from './benchmark-price.service';
 import { SplitIngestionListener } from './split-ingestion.listener';
+import { NavFactEvictionListener } from './nav-fact-eviction.listener';
 
 @Module({
   imports: [PrismaModule, MarketDataModule, HistoricalDataModule],
@@ -16,6 +17,7 @@ import { SplitIngestionListener } from './split-ingestion.listener';
     NavHistoryService,
     BenchmarkPriceService,
     SplitIngestionListener,
+    NavFactEvictionListener,
   ],
   exports: [PortfolioService],
 })

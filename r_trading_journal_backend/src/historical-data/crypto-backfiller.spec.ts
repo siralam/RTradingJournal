@@ -1,9 +1,11 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { CryptoBackfiller } from './crypto-backfiller';
 import { PrismaService } from '../prisma/prisma.service';
 import { CryptoCompareProvider } from './providers/cryptocompare.provider';
 import { BinanceProvider } from './providers/binance.provider';
 import { getCryptoBenchmarks } from '../common/benchmarks';
+import { CRYPTO_INGESTED_EVENT } from './events';
 
 const mockPrisma = {
   position: { findMany: jest.fn() },
@@ -14,6 +16,7 @@ const mockPrisma = {
 
 const mockCc = { getDailyPrices: jest.fn() };
 const mockBn = { getDailyPrices: jest.fn() };
+const mockEvents = { emit: jest.fn() };
 
 const FRESH = { earliestFilled: null, latestFilled: null };
 
@@ -31,6 +34,7 @@ describe('CryptoBackfiller', () => {
         { provide: PrismaService, useValue: mockPrisma },
         { provide: CryptoCompareProvider, useValue: mockCc },
         { provide: BinanceProvider, useValue: mockBn },
+        { provide: EventEmitter2, useValue: mockEvents },
       ],
     }).compile();
     service = moduleRef.get(CryptoBackfiller);
@@ -110,6 +114,30 @@ describe('CryptoBackfiller', () => {
       );
       // 2013 start is well after the 2000 horizon.
       expect(res.exhausted).toBe(true);
+    });
+
+    it('emits CRYPTO_INGESTED_EVENT with the asset id + earliest written day after upserting', async () => {
+      // Out of order on purpose — the event must carry the EARLIEST date.
+      mockCc.getDailyPrices.mockResolvedValue([
+        { date: '2013-04-29', priceUsd: '141.96' },
+        { date: '2013-04-28', priceUsd: '135.3' },
+      ]);
+
+      await service.backfillKey('btc-id', FRESH);
+
+      expect(mockEvents.emit).toHaveBeenCalledWith(CRYPTO_INGESTED_EVENT, {
+        cryptoAssetId: 'btc-id',
+        earliestDay: '2013-04-28',
+      });
+    });
+
+    it('does not emit a CRYPTO event when nothing was written', async () => {
+      mockCc.getDailyPrices.mockResolvedValue([]);
+      mockBn.getDailyPrices.mockResolvedValue([]);
+
+      await service.backfillKey('btc-id', FRESH);
+
+      expect(mockEvents.emit).not.toHaveBeenCalled();
     });
 
     it('binds priceUsd with an explicit ::numeric cast (guards against PG 42804)', async () => {

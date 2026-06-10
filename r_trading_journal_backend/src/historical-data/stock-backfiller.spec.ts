@@ -226,17 +226,22 @@ describe('StockBackfiller', () => {
   });
 
   describe('split-ingested event (decoupled trigger)', () => {
-    it('emits SPLIT_INGESTED_EVENT with the ticker key after upserting splits', async () => {
+    it('emits SPLIT_INGESTED_EVENT with the ticker key + earliest ex-date after upserting splits', async () => {
       mockYahoo.getDailyHistory.mockResolvedValue({
         currency: 'USD',
         bars: [{ date: '2020-08-31', close: '129' }],
-        splits: [{ date: '2020-08-31', ratio: '4' }],
+        // Out of order on purpose — the event must carry the EARLIEST ex-date.
+        splits: [
+          { date: '2020-08-31', ratio: '4' },
+          { date: '2014-06-09', ratio: '7' },
+        ],
       });
 
       const res = await service.backfillKey('AAPL', FRESH);
 
       expect(mockEvents.emit).toHaveBeenCalledWith(SPLIT_INGESTED_EVENT, {
         ticker: 'AAPL',
+        earliestExDate: '2014-06-09',
       });
       // historical-data does not touch positions itself.
       expect(mockPrisma.position.findMany).not.toHaveBeenCalled();
@@ -258,10 +263,14 @@ describe('StockBackfiller', () => {
       );
     });
 
-    it('emits CLOSE_INGESTED_EVENT with ticker + currency after upserting bars', async () => {
+    it('emits CLOSE_INGESTED_EVENT with ticker + currency + earliest bar date after upserting bars', async () => {
       mockYahoo.getDailyHistory.mockResolvedValue({
         currency: 'USD',
-        bars: [{ date: '2020-08-31', close: '129' }],
+        // Out of order on purpose — the event must carry the EARLIEST bar date.
+        bars: [
+          { date: '2020-08-31', close: '129' },
+          { date: '2020-08-28', close: '125' },
+        ],
         splits: [],
       });
 
@@ -270,6 +279,7 @@ describe('StockBackfiller', () => {
       expect(mockEvents.emit).toHaveBeenCalledWith(CLOSE_INGESTED_EVENT, {
         ticker: 'AAPL',
         currency: 'USD',
+        earliestDay: '2020-08-28',
       });
     });
 

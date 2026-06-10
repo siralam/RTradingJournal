@@ -69,7 +69,11 @@ describe('LivePriceReconcileListener', () => {
   it('market open → no-op (live refresh owns the intraday price)', async () => {
     jest.setSystemTime(MON_SESSION);
 
-    await listener.onCloseIngested({ ticker: 'SPMO', currency: 'USD' });
+    await listener.onCloseIngested({
+      ticker: 'SPMO',
+      currency: 'USD',
+      earliestDay: '2026-06-01',
+    });
 
     expect(mockRedis.get).not.toHaveBeenCalled();
     expect(mockRedis.set).not.toHaveBeenCalled();
@@ -79,7 +83,11 @@ describe('LivePriceReconcileListener', () => {
     jest.setSystemTime(SUNDAY_CLOSED);
     mockRedis.get.mockResolvedValue(null);
 
-    await listener.onCloseIngested({ ticker: 'SPMO', currency: 'USD' });
+    await listener.onCloseIngested({
+      ticker: 'SPMO',
+      currency: 'USD',
+      earliestDay: '2026-06-01',
+    });
 
     expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
     expect(mockRedis.set).not.toHaveBeenCalled();
@@ -93,7 +101,11 @@ describe('LivePriceReconcileListener', () => {
       row('2026-06-04', '152.83'),
     ]);
 
-    await listener.onCloseIngested({ ticker: 'SPMO', currency: 'USD' });
+    await listener.onCloseIngested({
+      ticker: 'SPMO',
+      currency: 'USD',
+      earliestDay: '2026-06-01',
+    });
 
     expect(mockRedis.set).toHaveBeenCalledTimes(1);
     const healed = parseSet();
@@ -125,7 +137,11 @@ describe('LivePriceReconcileListener', () => {
       row('2026-06-05', '152.83'),
     ]);
 
-    await listener.onCloseIngested({ ticker: 'SPMO', currency: 'USD' });
+    await listener.onCloseIngested({
+      ticker: 'SPMO',
+      currency: 'USD',
+      earliestDay: '2026-06-01',
+    });
 
     expect(mockRedis.set).not.toHaveBeenCalled();
   });
@@ -142,7 +158,11 @@ describe('LivePriceReconcileListener', () => {
     );
     mockPrisma.$queryRaw.mockResolvedValue([row('2026-06-05', '144.28')]);
 
-    await listener.onCloseIngested({ ticker: 'SPMO', currency: 'USD' });
+    await listener.onCloseIngested({
+      ticker: 'SPMO',
+      currency: 'USD',
+      earliestDay: '2026-06-01',
+    });
 
     expect(mockRedis.set).not.toHaveBeenCalled();
   });
@@ -152,7 +172,11 @@ describe('LivePriceReconcileListener', () => {
     mockRedis.get.mockResolvedValue(staleLive);
     mockPrisma.$queryRaw.mockResolvedValue([row('2026-06-05', '144.28')]);
 
-    await listener.onCloseIngested({ ticker: 'SPMO', currency: 'USD' });
+    await listener.onCloseIngested({
+      ticker: 'SPMO',
+      currency: 'USD',
+      earliestDay: '2026-06-01',
+    });
 
     const healed = parseSet();
     expect(healed.price).toBe(144.28);
@@ -170,7 +194,11 @@ describe('LivePriceReconcileListener', () => {
     );
     mockPrisma.$queryRaw.mockResolvedValue([row('2026-06-05', '144.28')]);
 
-    await listener.onCloseIngested({ ticker: 'SPMO', currency: 'USD' });
+    await listener.onCloseIngested({
+      ticker: 'SPMO',
+      currency: 'USD',
+      earliestDay: '2026-06-01',
+    });
 
     expect(mockRedis.set).not.toHaveBeenCalled();
   });
@@ -182,7 +210,11 @@ describe('LivePriceReconcileListener', () => {
     mockRedis.get.mockResolvedValue(staleLive); // updatedAt 2026-06-05T17:41Z
     mockPrisma.$queryRaw.mockResolvedValue([row('2026-06-05', '144.28')]);
 
-    await listener.onCloseIngested({ ticker: 'SPMO', currency: 'USD' });
+    await listener.onCloseIngested({
+      ticker: 'SPMO',
+      currency: 'USD',
+      earliestDay: '2026-06-01',
+    });
 
     expect(mockRedis.set).toHaveBeenCalledTimes(1);
     expect(parseSet().price).toBe(144.28);
@@ -194,7 +226,11 @@ describe('LivePriceReconcileListener', () => {
     mockPrisma.$queryRaw.mockRejectedValue(new Error('db down'));
 
     await expect(
-      listener.onCloseIngested({ ticker: 'SPMO', currency: 'USD' }),
+      listener.onCloseIngested({
+        ticker: 'SPMO',
+        currency: 'USD',
+        earliestDay: '2026-06-01',
+      }),
     ).resolves.toBeUndefined();
     expect(mockRedis.set).not.toHaveBeenCalled();
   });
@@ -204,7 +240,11 @@ describe('LivePriceReconcileListener', () => {
     mockRedis.get.mockResolvedValue('{ not valid json');
 
     await expect(
-      listener.onCloseIngested({ ticker: 'SPMO', currency: 'USD' }),
+      listener.onCloseIngested({
+        ticker: 'SPMO',
+        currency: 'USD',
+        earliestDay: '2026-06-01',
+      }),
     ).resolves.toBeUndefined();
     expect(mockRedis.set).not.toHaveBeenCalled();
   });
