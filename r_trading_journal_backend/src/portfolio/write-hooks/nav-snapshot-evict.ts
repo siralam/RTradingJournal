@@ -3,6 +3,30 @@ import { Prisma } from '@prisma/client';
 type Tx = Prisma.TransactionClient;
 
 /**
+ * Acquire the per-portfolio, transaction-scoped Postgres advisory lock that
+ * serializes a read-path NAV recompute against a write-path eviction.
+ *
+ * Held until the surrounding transaction commits/rolls back (auto-released —
+ * no manual unlock, pool-safe). Both `evictNavSnapshotsFrom` (write path) and
+ * the snapshot read-through recompute (read path) MUST call this on their
+ * transaction so the two can never interleave: an eviction can otherwise slip
+ * between a recompute's sweep and its persist and be silently undone (stale
+ * rows re-inserted, watermark restored). The lock key derivation lives HERE,
+ * in one place, so the two paths can never compute a different key and stop
+ * excluding each other.
+ *
+ * `hashtext` maps the portfolio id to int4 → cast to bigint for the single-key
+ * `pg_advisory_xact_lock(bigint)` overload. A hash collision only makes two
+ * unrelated portfolios occasionally wait — never a correctness problem.
+ */
+export async function acquirePortfolioSnapshotLock(
+  tx: Tx,
+  portfolioId: string,
+): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${portfolioId})::bigint)`;
+}
+
+/**
  * NAV snapshot eviction primitive (design §6.5 — date-scoped invalidation).
  *
  * Invalidates the persisted daily NAV memoization for `portfolioId` from
@@ -32,6 +56,10 @@ export async function evictNavSnapshotsFrom(
   portfolioId: string,
   day: string,
 ): Promise<void> {
+  // Exclude any concurrent read-path recompute for this portfolio (same lock
+  // key) so our delete + watermark-lower can't be undone by a recompute's
+  // persist landing afterwards.
+  await acquirePortfolioSnapshotLock(tx, portfolioId);
   const dayStart = new Date(`${day}T00:00:00.000Z`);
   await tx.navSnapshot.deleteMany({
     where: { portfolioId, date: { gte: dayStart } },

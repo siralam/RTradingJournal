@@ -507,7 +507,14 @@ describe('NavHistoryService', () => {
       // The empty portfolio sweep emits real-0 rows for each day; persist them.
       expect(mockPrisma.transaction.findMany).toHaveBeenCalled(); // recompute ran
       expect(mockPrisma.$transaction).toHaveBeenCalledTimes(1);
-      expect(mockPrisma.$executeRaw).toHaveBeenCalledTimes(1); // meta upsert
+      // Two raw statements inside the locked tx: the advisory lock, then meta.
+      expect(mockPrisma.$executeRaw).toHaveBeenCalledTimes(2);
+      const lockCall = mockPrisma.$executeRaw.mock.calls[0] as [
+        string[],
+        string,
+      ];
+      expect(lockCall[0].join('')).toContain('pg_advisory_xact_lock');
+      expect(lockCall[1]).toBe('pf1');
       const createArg = (
         mockPrisma.navSnapshot.createMany.mock.calls as [
           { data: { baseCurrency: string }[]; skipDuplicates: boolean },
@@ -515,6 +522,21 @@ describe('NavHistoryService', () => {
       )[0][0];
       expect(createArg.skipDuplicates).toBe(true);
       expect(createArg.data.every((d) => d.baseCurrency === 'USD')).toBe(true);
+    });
+
+    it('acquires the advisory lock BEFORE the sweep reads (race fix ordering)', async () => {
+      // Option B: compute + persist happen under the per-portfolio lock, so an
+      // eviction cannot interleave between them. The lock therefore MUST be
+      // taken before the sweep starts reading — assert the invocation order.
+      setEarliest('2026-03-01');
+      mockPrisma.navSnapshotMeta.findUnique.mockResolvedValue(null);
+
+      await service.getDailyPoints('pf1', '2026-03-01', '2026-03-05');
+
+      const lockOrder = mockPrisma.$executeRaw.mock.invocationCallOrder[0]; // the advisory lock
+      const firstSweepReadOrder =
+        mockPrisma.transaction.findMany.mock.invocationCallOrder[0];
+      expect(lockOrder).toBeLessThan(firstSweepReadOrder);
     });
 
     it('extends only the tail [frontier+1, to], not the whole inception span', async () => {
@@ -645,7 +667,8 @@ describe('NavHistoryService', () => {
       expect(res).toEqual([]); // all gaps, nothing fabricated
       // No rows to write, but the meta upsert still fires carrying `through = to`.
       expect(mockPrisma.navSnapshot.createMany).not.toHaveBeenCalled();
-      const execArgs = mockPrisma.$executeRaw.mock.calls[0] as unknown[];
+      // calls[0] is the advisory lock; calls[1] is the meta upsert.
+      const execArgs = mockPrisma.$executeRaw.mock.calls[1] as unknown[];
       // tagged-template args: [strings, portfolioId, baseCurrency, through]
       expect(execArgs[3]).toBe('2026-03-05');
     });
@@ -679,6 +702,44 @@ describe('NavHistoryService', () => {
       // recomputeStart clamped to earliest (2026-03-01), NOT nextDay(frontier)
       // = 2026-01-11.
       expect(where.date.gte).toEqual(new Date('2026-03-01T00:00:00.000Z'));
+    });
+
+    it('re-reads the watermark UNDER the lock so an eviction that lands first is covered (race fix)', async () => {
+      // The race: read the frontier optimistically (high), an eviction commits
+      // and pulls it back, THEN we recompute. If recomputeStart came from the
+      // optimistic frontier we would skip the evicted mid-range days yet still
+      // advance the watermark over them → a permanent hole. The fix re-reads the
+      // frontier inside the lock, so recomputeStart follows the LOWERED frontier.
+      setEarliest('2026-01-01');
+      mockPrisma.navSnapshotMeta.findUnique
+        .mockResolvedValueOnce({
+          computedThrough: new Date('2026-03-31T00:00:00.000Z'), // optimistic (pre-eviction)
+        })
+        .mockResolvedValueOnce({
+          computedThrough: new Date('2026-03-14T00:00:00.000Z'), // under-lock (post-eviction)
+        });
+      mockPrisma.position.findMany.mockResolvedValue([
+        {
+          id: 'p1',
+          ticker: 'AAA',
+          canonicalSymbol: 'AAA',
+          cryptoAssetId: null,
+          assetType: 'STOCK',
+          currency: 'USD',
+        },
+      ]);
+
+      // to (04-10) is past the optimistic frontier → recompute is entered.
+      await service.getDailyPoints('pf1', '2026-03-01', '2026-04-10');
+
+      const where = (
+        mockPrisma.stockPriceHistory.findMany.mock.calls as [
+          { where: { date: { gte: Date } } },
+        ][]
+      )[0][0].where;
+      // recomputeStart = nextDay(LOCKED frontier 03-14) = 03-15 (covers the
+      // evicted [03-15, 03-31]) — NOT nextDay(optimistic 03-31) = 04-01.
+      expect(where.date.gte).toEqual(new Date('2026-03-15T00:00:00.000Z'));
     });
   });
 

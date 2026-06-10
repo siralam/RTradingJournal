@@ -7,6 +7,21 @@ describe('evictNavSnapshotsFrom', () => {
     $executeRaw: jest.fn().mockResolvedValue(1),
   });
 
+  it('acquires the per-portfolio advisory lock before deleting (excludes a racing recompute)', async () => {
+    const tx = makeTx();
+
+    await evictNavSnapshotsFrom(
+      tx as unknown as Prisma.TransactionClient,
+      'pf1',
+      '2026-03-03',
+    );
+
+    // First raw statement must be the advisory lock, carrying the portfolio id.
+    const lockCall = tx.$executeRaw.mock.calls[0] as [string[], string];
+    expect(lockCall[0].join('')).toContain('pg_advisory_xact_lock');
+    expect(lockCall[1]).toBe('pf1');
+  });
+
   it('deletes every snapshot row on/after the affected day (all base currencies)', async () => {
     const tx = makeTx();
 
@@ -39,8 +54,8 @@ describe('evictNavSnapshotsFrom', () => {
     );
 
     // The LEAST(computedThrough, day-1) math is exercised end-to-end against the
-    // live DB in the service integration; here we lock that exactly one raw
-    // watermark UPDATE is issued (in the same tx as the delete).
-    expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
+    // live DB in the service integration; here we lock that two raw statements
+    // fire in the same tx — the advisory lock, then the watermark UPDATE.
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(2);
   });
 });

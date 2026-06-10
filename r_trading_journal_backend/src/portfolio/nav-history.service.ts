@@ -19,6 +19,7 @@ import {
   transactionCashEffect,
   fxConversionEffects,
 } from './write-hooks/cash-effect';
+import { acquirePortfolioSnapshotLock } from './write-hooks/nav-snapshot-evict';
 
 const CACHE_TTL_SECONDS = 6 * 60 * 60; // bound for abandoned keys; versions guarantee correctness
 // ~100y guard: only rejects clearly-pathological ranges (a malformed/abuse
@@ -156,6 +157,7 @@ export class NavHistoryService {
     }
 
     const points = await this.computeSeries(
+      this.prisma,
       portfolioId,
       baseCurrency,
       fromDate,
@@ -214,6 +216,7 @@ export class NavHistoryService {
     }
 
     const points = await this.computeSeries(
+      this.prisma,
       portfolioId,
       baseCurrency,
       day,
@@ -349,12 +352,29 @@ export class NavHistoryService {
     if (to < from) return [];
 
     const baseCurrency = await this.getBaseCurrency(portfolioId);
+    // `earliest` is read OUTSIDE the lock and drives the (non-memoized)
+    // pre-inception slice and `memoFrom`; the recompute re-reads it UNDER the
+    // lock (`earliestLocked`) to drive the persisted range. The split is a
+    // deliberate read-consistency trade-off: the STORE stays exact (everything
+    // that writes uses the locked value), but a SINGLE in-flight request can be
+    // transiently short if an inception-shifting edit (a backdated first event,
+    // or deleting the first-ever event) commits in the sub-ms gap between this
+    // read and the lock — never a fabricated 0, never a stored hole, and the
+    // next read (fresh `earliest`) is exact. Holding the lock across the pre-
+    // slice + final read for single-call exactness isn't worth it at the
+    // ~100-concurrent target (CLAUDE.md rule 11).
     const earliest = await this.earliestEventDay(portfolioId);
 
     // No events ever → every day is a real, empty 0. Compute directly (trivial,
     // no held positions) and do not memoize — there is nothing to invalidate.
     if (earliest === null) {
-      return this.computeSeries(portfolioId, baseCurrency, from, to);
+      return this.computeSeries(
+        this.prisma,
+        portfolioId,
+        baseCurrency,
+        from,
+        to,
+      );
     }
 
     // Pre-inception slice [from, min(to, earliest - 1)]: real 0s from the sweep,
@@ -362,6 +382,7 @@ export class NavHistoryService {
     const preSlice: NavHistoryPoint[] =
       from < earliest
         ? await this.computeSeries(
+            this.prisma,
             portfolioId,
             baseCurrency,
             from,
@@ -383,25 +404,58 @@ export class NavHistoryService {
     const frontier = meta === null ? null : isoDay(meta.computedThrough);
 
     if (frontier === null || to > frontier) {
-      // Recompute the contiguous tail [recomputeStart, to] only. `recomputeStart`
-      // is the first not-yet-computed day. We CLAMP it to `earliest`: normally
-      // the frontier sits at `earliest - 1` or later, but a soft-deleted first
-      // event can advance `earliest` while a prior eviction left the frontier
-      // below `earliest - 1`. Without the clamp the recompute would dip into
-      // pre-inception days and (wrongly) memoize their real 0s — the clamp keeps
-      // the stored frontier anchored at `earliest` and those days out of the
-      // table (they are still served, as real 0s, via the pre-inception slice).
-      const recomputeStart = maxDay(
-        frontier === null ? earliest : nextIsoDay(frontier),
-        earliest,
+      // A recompute is (optimistically) needed. Do EVERYTHING that decides the
+      // recompute range under one per-portfolio advisory lock — not just the
+      // persist. The watermark and earliest are CONTROL values: if they are read
+      // before the lock, an eviction (atomic with its mutation, and serialized
+      // by this same lock) can commit in the gap, lower the watermark below the
+      // tail we recompute, and our `GREATEST` watermark advance to `to` would
+      // then claim the evicted mid-range days are authoritative while no row
+      // exists for them — a permanent hole. Re-reading both INSIDE the lock
+      // makes the recompute range reflect any eviction that won the lock first;
+      // if instead WE win the lock, the eviction runs after us and re-deletes
+      // anything we wrote. Either way: no hole.
+      //
+      // `timeout` is raised above the 5s interactive-tx default because the
+      // FIRST cold build of a long-lived portfolio sweeps inception→to on this
+      // single (locked) connection; the per-portfolio key bounds contention to
+      // same-portfolio callers.
+      await this.prisma.$transaction(
+        async (tx) => {
+          await acquirePortfolioSnapshotLock(tx, portfolioId);
+
+          const earliestLocked = await this.earliestEventDayOn(tx, portfolioId);
+          if (earliestLocked === null || to < earliestLocked) return;
+          const metaLocked = await tx.navSnapshotMeta.findUnique({
+            where: { portfolioId_baseCurrency: { portfolioId, baseCurrency } },
+            select: { computedThrough: true },
+          });
+          const frontierLocked =
+            metaLocked === null ? null : isoDay(metaLocked.computedThrough);
+          // A concurrent recompute may already have extended past `to`.
+          if (frontierLocked !== null && to <= frontierLocked) return;
+
+          // `recomputeStart` = first not-yet-computed day, clamped to
+          // `earliestLocked` so the recompute never dips into (and memoizes)
+          // pre-inception days — those stay out of the table and are served as
+          // real 0s by the pre-inception slice.
+          const recomputeStart = maxDay(
+            frontierLocked === null
+              ? earliestLocked
+              : nextIsoDay(frontierLocked),
+            earliestLocked,
+          );
+          const fresh = await this.computeSeries(
+            tx,
+            portfolioId,
+            baseCurrency,
+            recomputeStart,
+            to,
+          );
+          await this.persistSnapshots(tx, portfolioId, baseCurrency, fresh, to);
+        },
+        { timeout: 30_000 },
       );
-      const fresh = await this.computeSeries(
-        portfolioId,
-        baseCurrency,
-        recomputeStart,
-        to,
-      );
-      await this.persistSnapshots(portfolioId, baseCurrency, fresh, to);
     }
 
     const memoFrom = maxDay(from, earliest);
@@ -428,20 +482,14 @@ export class NavHistoryService {
 
   /**
    * Persist a freshly-recomputed contiguous tail and advance the frontier to
-   * `through`. Atomic: rows + watermark move together in one `$transaction`.
+   * `through`, on the caller's transaction `tx`. The caller (the recompute
+   * branch of `getDailyPoints`) holds the per-portfolio advisory lock for this
+   * whole transaction, so rows + watermark move together AND no concurrent
+   * eviction can interleave — that is what makes the persist safe.
    *
-   * Idempotent under two concurrent READS recomputing the same tail —
-   * `createMany(skipDuplicates)` no-ops on an existing `(portfolio, base, date)`
-   * (the sweep is deterministic, so the existing row already holds the same
-   * value) and the meta upsert uses `GREATEST` so a racing recompute that
-   * reached further is never rolled back.
-   *
-   * NOT yet safe against a read's persist racing an EVICTION: the sweep reads
-   * happen outside this transaction, so an eviction that commits between the
-   * sweep and this persist could be undone (stale rows re-inserted + watermark
-   * restored). That race only becomes reachable when eviction is wired into the
-   * write path — it MUST be closed there (recompute-inside-tx, a per-portfolio
-   * lock, or a frontier re-check). Tracked as a P4 requirement.
+   * Still defensively idempotent: `createMany(skipDuplicates)` no-ops on an
+   * existing `(portfolio, base, date)` (the sweep is deterministic) and the meta
+   * upsert uses `GREATEST` so the watermark never regresses.
    *
    * `through` (not `max(points.date)`) is the frontier: gap days inside
    * `[recomputeStart, through]` produce no row, yet the whole range is now
@@ -449,37 +497,36 @@ export class NavHistoryService {
    * stop re-recomputing the gap tail on every read.
    */
   private async persistSnapshots(
+    tx: Prisma.TransactionClient,
     portfolioId: string,
     baseCurrency: string,
     points: NavHistoryPoint[],
     through: string,
   ): Promise<void> {
-    await this.prisma.$transaction(async (tx) => {
-      if (points.length > 0) {
-        await tx.navSnapshot.createMany({
-          data: points.map((p) => ({
-            portfolioId,
-            baseCurrency,
-            date: new Date(`${p.date}T00:00:00.000Z`),
-            nav: p.nav,
-            pnl: p.pnl,
-          })),
-          skipDuplicates: true,
-        });
-      }
-      await tx.$executeRaw`
-        INSERT INTO "nav_snapshot_meta"
-          ("portfolioId", "baseCurrency", "computedThrough", "updatedAt")
-        VALUES (${portfolioId}, ${baseCurrency}, ${through}::date, NOW())
-        ON CONFLICT ("portfolioId", "baseCurrency")
-        DO UPDATE SET
-          "computedThrough" = GREATEST(
-            "nav_snapshot_meta"."computedThrough",
-            EXCLUDED."computedThrough"
-          ),
-          "updatedAt" = NOW()
-      `;
-    });
+    if (points.length > 0) {
+      await tx.navSnapshot.createMany({
+        data: points.map((p) => ({
+          portfolioId,
+          baseCurrency,
+          date: new Date(`${p.date}T00:00:00.000Z`),
+          nav: p.nav,
+          pnl: p.pnl,
+        })),
+        skipDuplicates: true,
+      });
+    }
+    await tx.$executeRaw`
+      INSERT INTO "nav_snapshot_meta"
+        ("portfolioId", "baseCurrency", "computedThrough", "updatedAt")
+      VALUES (${portfolioId}, ${baseCurrency}, ${through}::date, NOW())
+      ON CONFLICT ("portfolioId", "baseCurrency")
+      DO UPDATE SET
+        "computedThrough" = GREATEST(
+          "nav_snapshot_meta"."computedThrough",
+          EXCLUDED."computedThrough"
+        ),
+        "updatedAt" = NOW()
+    `;
   }
 
   /**
@@ -508,11 +555,24 @@ export class NavHistoryService {
    * found correctly.
    */
   async earliestEventDay(portfolioId: string): Promise<string | null> {
+    return this.earliestEventDayOn(this.prisma, portfolioId);
+  }
+
+  /**
+   * `earliestEventDay` against a specific client — `this.prisma` for the public
+   * pooled read, or the recompute's transaction client when the value must be
+   * consistent with the watermark re-read under the per-portfolio lock (so a
+   * concurrent mutation+eviction can't desync them and open a hole).
+   */
+  private async earliestEventDayOn(
+    db: Prisma.TransactionClient,
+    portfolioId: string,
+  ): Promise<string | null> {
     const where = { portfolioId, deletedAt: null };
     const [tx, cf, fx] = await Promise.all([
-      this.prisma.transaction.aggregate({ where, _min: { date: true } }),
-      this.prisma.cashflow.aggregate({ where, _min: { date: true } }),
-      this.prisma.fXConversion.aggregate({ where, _min: { date: true } }),
+      db.transaction.aggregate({ where, _min: { date: true } }),
+      db.cashflow.aggregate({ where, _min: { date: true } }),
+      db.fXConversion.aggregate({ where, _min: { date: true } }),
     ]);
     const dates = [tx._min.date, cf._min.date, fx._min.date].filter(
       (d): d is Date => d !== null,
@@ -659,7 +719,16 @@ export class NavHistoryService {
 
   // ─── sweep ──────────────────────────────────────────────────────────────
 
+  /**
+   * The single-pass NAV sweep over `[fromDate, toDate]`. All reads run on the
+   * passed-in `db` client. `getDailyPoints` passes the recompute's transaction
+   * client so every read shares that ONE connection (the connection that holds
+   * the per-portfolio advisory lock) — never grabbing extra pooled connections
+   * while a transaction is open, which would risk pool starvation/deadlock
+   * under load. The Redis-cached callers pass `this.prisma` (pooled, parallel).
+   */
   private async computeSeries(
+    db: Prisma.TransactionClient,
     portfolioId: string,
     baseCurrency: string,
     fromDate: string,
@@ -667,7 +736,7 @@ export class NavHistoryService {
   ): Promise<NavHistoryPoint[]> {
     const [positions, transactions, cashflows, fxConversions] =
       await Promise.all([
-        this.prisma.position.findMany({
+        db.position.findMany({
           where: { portfolioId, deletedAt: null },
           select: {
             id: true,
@@ -678,7 +747,7 @@ export class NavHistoryService {
             currency: true,
           },
         }),
-        this.prisma.transaction.findMany({
+        db.transaction.findMany({
           where: { portfolioId, deletedAt: null },
           select: {
             positionId: true,
@@ -691,11 +760,11 @@ export class NavHistoryService {
             amount: true,
           },
         }),
-        this.prisma.cashflow.findMany({
+        db.cashflow.findMany({
           where: { portfolioId, deletedAt: null },
           select: { type: true, currency: true, amount: true, date: true },
         }),
-        this.prisma.fXConversion.findMany({
+        db.fXConversion.findMany({
           where: { portfolioId, deletedAt: null },
           select: {
             date: true,
@@ -806,7 +875,7 @@ export class NavHistoryService {
     }
 
     if (stockKeys.size > 0) {
-      const splits = await this.prisma.corporateAction.findMany({
+      const splits = await db.corporateAction.findMany({
         where: { ticker: { in: [...stockKeys] }, type: 'SPLIT' },
         select: { ticker: true, exDate: true, ratio: true },
       });
@@ -847,7 +916,7 @@ export class NavHistoryService {
     const [stockRows, cryptoRows, fxRows, stockSeed, cryptoSeed] =
       await Promise.all([
         stockKeys.size > 0
-          ? this.prisma.stockPriceHistory.findMany({
+          ? db.stockPriceHistory.findMany({
               where: {
                 ticker: { in: [...stockKeys] },
                 date: { gte: fromBound, lte: toBound },
@@ -856,7 +925,7 @@ export class NavHistoryService {
             })
           : Promise.resolve([]),
         cryptoKeys.size > 0
-          ? this.prisma.cryptoPriceHistory.findMany({
+          ? db.cryptoPriceHistory.findMany({
               where: {
                 cryptoAssetId: { in: [...cryptoKeys] },
                 date: { gte: fromBound, lte: toBound },
@@ -865,7 +934,7 @@ export class NavHistoryService {
             })
           : Promise.resolve([]),
         fxCurrencies.size > 0
-          ? this.prisma.fxRateHistory.findMany({
+          ? db.fxRateHistory.findMany({
               where: {
                 quote: { in: [...fxCurrencies] },
                 date: { lte: toBound },
@@ -874,6 +943,7 @@ export class NavHistoryService {
             })
           : Promise.resolve([]),
         this.priceSeed(
+          db,
           'stock_price_history',
           'ticker',
           'close',
@@ -881,6 +951,7 @@ export class NavHistoryService {
           fromBound,
         ),
         this.priceSeed(
+          db,
           'crypto_price_history',
           'cryptoAssetId',
           'priceUsd',
@@ -948,6 +1019,7 @@ export class NavHistoryService {
    * and never skipped.
    */
   private priceSeed(
+    db: Prisma.TransactionClient,
     table: 'stock_price_history' | 'crypto_price_history',
     keyCol: 'ticker' | 'cryptoAssetId',
     valueCol: 'close' | 'priceUsd',
@@ -958,9 +1030,7 @@ export class NavHistoryService {
     const keyRef = Prisma.raw(`"${keyCol}"`);
     const tableRef = Prisma.raw(`"${table}"`);
     const valueRef = Prisma.raw(`"${valueCol}"`);
-    return this.prisma.$queryRaw<
-      { key: string; date: Date; value: Prisma.Decimal }[]
-    >`
+    return db.$queryRaw<{ key: string; date: Date; value: Prisma.Decimal }[]>`
       SELECT DISTINCT ON (${keyRef})
              ${keyRef} AS "key", "date", ${valueRef} AS "value"
       FROM ${tableRef}
