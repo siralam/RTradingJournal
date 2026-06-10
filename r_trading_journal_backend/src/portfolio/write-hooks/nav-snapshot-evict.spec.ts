@@ -1,5 +1,33 @@
 import { Prisma } from '@prisma/client';
-import { evictNavSnapshotsFrom } from './nav-snapshot-evict';
+import {
+  evictNavSnapshotsFrom,
+  earliestAffectedDay,
+} from './nav-snapshot-evict';
+
+describe('earliestAffectedDay', () => {
+  it('returns the single date as a UTC YYYY-MM-DD day (create/delete)', () => {
+    expect(earliestAffectedDay([new Date('2026-03-05T18:30:00.000Z')])).toBe(
+      '2026-03-05',
+    );
+  });
+
+  it('returns the EARLIER of two dates (edit: min(old, new))', () => {
+    const older = new Date('2026-02-10T00:00:00.000Z');
+    const newer = new Date('2026-04-01T00:00:00.000Z');
+    expect(earliestAffectedDay([newer, older])).toBe('2026-02-10');
+    expect(earliestAffectedDay([older, newer])).toBe('2026-02-10');
+  });
+
+  it('returns the minimum across a bulk batch', () => {
+    expect(
+      earliestAffectedDay([
+        new Date('2026-05-01T00:00:00.000Z'),
+        new Date('2026-01-15T00:00:00.000Z'),
+        new Date('2026-03-20T00:00:00.000Z'),
+      ]),
+    ).toBe('2026-01-15');
+  });
+});
 
 describe('evictNavSnapshotsFrom', () => {
   const makeTx = () => ({

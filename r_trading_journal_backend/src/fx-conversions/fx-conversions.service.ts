@@ -6,6 +6,8 @@ import { buildDateRangeFilter } from '../common/date-range-filter';
 import {
   applyFXConversionToBalance,
   reverseFXConversionFromBalance,
+  evictNavSnapshotsFrom,
+  earliestAffectedDay,
 } from '../portfolio/write-hooks';
 import { CreateFXConversionDto } from './dto/create-fx-conversion.dto';
 import { UpdateFXConversionDto } from './dto/update-fx-conversion.dto';
@@ -158,6 +160,11 @@ export class FxConversionsService {
         },
       });
       await applyFXConversionToBalance(tx, row);
+      await evictNavSnapshotsFrom(
+        tx,
+        portfolioId,
+        earliestAffectedDay([row.date]),
+      );
       return row;
     });
 
@@ -205,6 +212,11 @@ export class FxConversionsService {
         data: updateData,
       });
       await applyFXConversionToBalance(tx, next);
+      await evictNavSnapshotsFrom(
+        tx,
+        portfolioId,
+        earliestAffectedDay([existing.date, next.date]),
+      );
       return next;
     });
 
@@ -229,6 +241,11 @@ export class FxConversionsService {
         where: { id },
         data: { deletedAt: new Date() },
       });
+      await evictNavSnapshotsFrom(
+        tx,
+        portfolioId,
+        earliestAffectedDay([existing.date]),
+      );
     });
   }
 
@@ -242,6 +259,7 @@ export class FxConversionsService {
       const existing = await tx.fXConversion.findMany({
         where: { id: { in: ids }, portfolioId, deletedAt: null },
       });
+      if (existing.length === 0) return { deleted: 0 };
       for (const fx of existing) {
         await reverseFXConversionFromBalance(tx, fx);
       }
@@ -250,6 +268,11 @@ export class FxConversionsService {
         where: { id: { in: existing.map((fx) => fx.id) } },
         data: { deletedAt: now },
       });
+      await evictNavSnapshotsFrom(
+        tx,
+        portfolioId,
+        earliestAffectedDay(existing.map((fx) => fx.date)),
+      );
       return { deleted: result.count };
     });
   }

@@ -19,7 +19,11 @@ import { CryptoRefreshService } from '../market-data/crypto-refresh.service';
 import { StockAssetService } from '../market-data/stock-asset.service';
 import { InvalidStockSymbolError } from '../market-data/errors/invalid-stock-symbol.error';
 import { PortfolioService } from '../portfolio/portfolio.service';
-import { archiveTransactionsForPosition } from '../portfolio/write-hooks';
+import {
+  archiveTransactionsForPosition,
+  evictNavSnapshotsFrom,
+  earliestAffectedDay,
+} from '../portfolio/write-hooks';
 import {
   BackfillService,
   PRIME_SYNC_TIMEOUT_MS,
@@ -360,6 +364,16 @@ export class PositionsService {
         where: { id: position.id },
         data: { deletedAt: new Date() },
       });
+
+      // Archiving the position's transactions changes NAV from the earliest of
+      // them forward. A position with no transactions has no NAV impact.
+      if (liveTxns.length > 0) {
+        await evictNavSnapshotsFrom(
+          tx,
+          portfolioId,
+          earliestAffectedDay(liveTxns.map((t) => t.date)),
+        );
+      }
     });
   }
 
@@ -379,10 +393,12 @@ export class PositionsService {
       // (each call sees a clean position, txns batch).
       // No `recomputePositionDenormalized` call here — see PositionsService.delete
       // for the rationale: post-archive zeroing would destroy realisedPnl history.
+      const archivedTxnDates: Date[] = [];
       for (const position of positions) {
         const liveTxns = await tx.transaction.findMany({
           where: { positionId: position.id, deletedAt: null },
         });
+        archivedTxnDates.push(...liveTxns.map((t) => t.date));
         await archiveTransactionsForPosition(tx, position, liveTxns);
       }
 
@@ -391,6 +407,16 @@ export class PositionsService {
         where: { id: { in: positions.map((p) => p.id) } },
         data: { deletedAt: now },
       });
+
+      // Evict from the earliest archived transaction across all deleted
+      // positions. Bare positions (no transactions) contribute nothing.
+      if (archivedTxnDates.length > 0) {
+        await evictNavSnapshotsFrom(
+          tx,
+          portfolioId,
+          earliestAffectedDay(archivedTxnDates),
+        );
+      }
 
       return { deleted: result.count };
     });

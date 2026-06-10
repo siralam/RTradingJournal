@@ -14,6 +14,8 @@ import {
   archiveTransactionsForPosition,
   recomputePositionDenormalized,
   reverseTransactionFromBalance,
+  evictNavSnapshotsFrom,
+  earliestAffectedDay,
 } from '../portfolio/write-hooks';
 import {
   CreateTransactionDto,
@@ -280,6 +282,13 @@ export class TransactionsService {
       // close) — see CLAUDE.md soft-delete note + spec §write-path-contract.
       await recomputePositionDenormalized(tx, position.id);
 
+      // Invalidate the NAV snapshot store from this txn's date forward.
+      await evictNavSnapshotsFrom(
+        tx,
+        portfolioId,
+        earliestAffectedDay([row.date]),
+      );
+
       return { row, currency: position.currency };
     });
 
@@ -343,6 +352,14 @@ export class TransactionsService {
 
       await recomputePositionDenormalized(tx, position.id);
 
+      // Edit → evict from the EARLIER of the old and new date (a moved date
+      // changes NAV from whichever is earlier).
+      await evictNavSnapshotsFrom(
+        tx,
+        portfolioId,
+        earliestAffectedDay([existing.date, next.date]),
+      );
+
       return { row: next, currency: position.currency };
     });
 
@@ -372,6 +389,11 @@ export class TransactionsService {
       // cascade-archive). Reverses Balance impact + sets deletedAt.
       await archiveTransactionsForPosition(tx, position, [existing]);
       await recomputePositionDenormalized(tx, position.id);
+      await evictNavSnapshotsFrom(
+        tx,
+        portfolioId,
+        earliestAffectedDay([existing.date]),
+      );
     });
   }
 
@@ -411,6 +433,13 @@ export class TransactionsService {
       for (const positionId of byPositionId.keys()) {
         await recomputePositionDenormalized(tx, positionId);
       }
+
+      // Evict from the earliest date across all removed txns.
+      await evictNavSnapshotsFrom(
+        tx,
+        portfolioId,
+        earliestAffectedDay(existing.map((t) => t.date)),
+      );
 
       return { deleted: existing.length };
     });

@@ -1,6 +1,20 @@
 import { Prisma } from '@prisma/client';
+import { isoDay } from '../../common/nearest-prior-resolver';
 
 type Tx = Prisma.TransactionClient;
+
+/**
+ * The earliest UTC calendar day (`YYYY-MM-DD`) a mutation affects, to pass to
+ * `evictNavSnapshotsFrom`. Encodes the correctness-matrix trigger rule in ONE
+ * place: a create/delete passes the single entity date; an EDIT passes
+ * `[oldDate, newDate]` so a moved date evicts from whichever is earlier; a bulk
+ * delete passes every removed entity's date. Requires at least one date (every
+ * mutation has one).
+ */
+export function earliestAffectedDay(dates: Date[]): string {
+  const min = dates.reduce((m, d) => (d < m ? d : m));
+  return isoDay(min);
+}
 
 /**
  * Acquire the per-portfolio, transaction-scoped Postgres advisory lock that

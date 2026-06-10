@@ -29,6 +29,9 @@ const tx = {
   userSettings: {
     findUnique: jest.fn(),
   },
+  // NAV snapshot eviction runs inside the generation tx.
+  navSnapshot: { deleteMany: jest.fn() },
+  $executeRaw: jest.fn(),
 };
 
 const mockPrisma = {

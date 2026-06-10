@@ -6,6 +6,8 @@ import { buildDateRangeFilter } from '../common/date-range-filter';
 import {
   applyCashflowToBalance,
   reverseCashflowFromBalance,
+  evictNavSnapshotsFrom,
+  earliestAffectedDay,
 } from '../portfolio/write-hooks';
 import {
   CreateCashflowDto,
@@ -141,6 +143,11 @@ export class CashflowsService {
         },
       });
       await applyCashflowToBalance(tx, created);
+      await evictNavSnapshotsFrom(
+        tx,
+        portfolioId,
+        earliestAffectedDay([created.date]),
+      );
       return created;
     });
 
@@ -184,6 +191,11 @@ export class CashflowsService {
         data: updateData,
       });
       await applyCashflowToBalance(tx, next);
+      await evictNavSnapshotsFrom(
+        tx,
+        portfolioId,
+        earliestAffectedDay([existing.date, next.date]),
+      );
       return next;
     });
 
@@ -208,6 +220,11 @@ export class CashflowsService {
         where: { id },
         data: { deletedAt: new Date() },
       });
+      await evictNavSnapshotsFrom(
+        tx,
+        portfolioId,
+        earliestAffectedDay([existing.date]),
+      );
     });
   }
 
@@ -221,6 +238,7 @@ export class CashflowsService {
       const existing = await tx.cashflow.findMany({
         where: { id: { in: ids }, portfolioId, deletedAt: null },
       });
+      if (existing.length === 0) return { deleted: 0 };
       for (const cf of existing) {
         await reverseCashflowFromBalance(tx, cf);
       }
@@ -229,6 +247,11 @@ export class CashflowsService {
         where: { id: { in: existing.map((c) => c.id) } },
         data: { deletedAt: now },
       });
+      await evictNavSnapshotsFrom(
+        tx,
+        portfolioId,
+        earliestAffectedDay(existing.map((c) => c.date)),
+      );
       return { deleted: result.count };
     });
   }

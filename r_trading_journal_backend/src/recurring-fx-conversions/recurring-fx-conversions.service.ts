@@ -13,7 +13,11 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { PortfolioService } from '../portfolio/portfolio.service';
-import { fxConversionEffects } from '../portfolio/write-hooks';
+import {
+  fxConversionEffects,
+  evictNavSnapshotsFrom,
+  earliestAffectedDay,
+} from '../portfolio/write-hooks';
 import {
   advanceInZone,
   frequencyToCalendarUnit,
@@ -494,6 +498,14 @@ export class RecurringFxConversionsService {
         data: { amount: { increment: delta.times(rows.length) } },
       });
     }
+
+    // Generated occurrences change NAV from the earliest one forward. `rows` is
+    // ascending and non-empty here (the caller only persists a non-empty batch).
+    await evictNavSnapshotsFrom(
+      tx,
+      rfc.portfolioId,
+      earliestAffectedDay(rows.map((r) => new Date(r.date))),
+    );
 
     return rows.length;
   }

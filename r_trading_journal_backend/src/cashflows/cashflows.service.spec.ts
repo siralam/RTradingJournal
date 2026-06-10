@@ -26,6 +26,9 @@ const tx = {
   balance: {
     update: jest.fn(),
   },
+  // NAV snapshot eviction runs inside the same mutation tx.
+  navSnapshot: { deleteMany: jest.fn() },
+  $executeRaw: jest.fn(),
 };
 
 const mockPrisma = {
@@ -105,6 +108,18 @@ describe('CashflowsService — reverse-then-apply', () => {
       currency: 'HKD',
     });
     expect(second[0].data.amount.increment.toString()).toBe('800');
+
+    // NAV snapshot eviction fires inside the same tx, from the cashflow's date
+    // (here old == new date → min is unchanged).
+    const evictCall = (
+      tx.navSnapshot.deleteMany.mock.calls as [
+        { where: { portfolioId: string; date: { gte: Date } } },
+      ][]
+    )[0][0];
+    expect(evictCall.where.portfolioId).toBe('portfolio-1');
+    expect(evictCall.where.date.gte).toEqual(
+      new Date('2026-01-15T00:00:00.000Z'),
+    );
   });
 
   it('reverses the type-flip case correctly (DEPOSIT → WITHDRAWAL)', async () => {

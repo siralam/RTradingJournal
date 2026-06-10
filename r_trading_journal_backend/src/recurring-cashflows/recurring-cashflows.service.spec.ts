@@ -40,6 +40,9 @@ const tx = {
   userSettings: {
     findUnique: jest.fn().mockResolvedValue({ timezone: 'UTC' }),
   },
+  // NAV snapshot eviction runs inside the generation tx.
+  navSnapshot: { deleteMany: jest.fn() },
+  $executeRaw: jest.fn(),
 };
 
 const mockPrisma = {
@@ -139,6 +142,17 @@ describe('RecurringCashflowsService', () => {
       expect(created).toHaveLength(4);
       expect(created[0].date).toEqual(new Date('2026-01-01T00:00:00.000Z'));
       expect(created[3].date).toEqual(new Date('2026-04-01T00:00:00.000Z'));
+
+      // The generator evicts the NAV snapshot from the EARLIEST generated
+      // occurrence forward (here the 2026-01-01 backfill start).
+      const evictCall = (
+        tx.navSnapshot.deleteMany.mock.calls as [
+          { where: { date: { gte: Date } } },
+        ][]
+      )[0][0];
+      expect(evictCall.where.date.gte).toEqual(
+        new Date('2026-01-01T00:00:00.000Z'),
+      );
 
       jest.useRealTimers();
     });

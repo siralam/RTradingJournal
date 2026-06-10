@@ -13,3 +13,8 @@ export {
   fxConversionEffects,
   transactionCashEffect,
 } from './cash-effect';
+export {
+  evictNavSnapshotsFrom,
+  earliestAffectedDay,
+  acquirePortfolioSnapshotLock,
+} from './nav-snapshot-evict';

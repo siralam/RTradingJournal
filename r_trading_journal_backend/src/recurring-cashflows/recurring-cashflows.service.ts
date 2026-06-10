@@ -8,7 +8,11 @@ import { Cron } from '@nestjs/schedule';
 import { Prisma, RecurringCashflow } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { PortfolioService } from '../portfolio/portfolio.service';
-import { cashflowEffect } from '../portfolio/write-hooks';
+import {
+  cashflowEffect,
+  evictNavSnapshotsFrom,
+  earliestAffectedDay,
+} from '../portfolio/write-hooks';
 import {
   advanceInZone,
   frequencyToCalendarUnit,
@@ -498,6 +502,14 @@ export class RecurringCashflowsService {
         },
       });
     }
+
+    // Generated occurrences change NAV from the earliest one forward. `rows` is
+    // ascending and non-empty (callers guarantee it; see `lastGeneratedDate`).
+    await evictNavSnapshotsFrom(
+      tx,
+      rc.portfolioId,
+      earliestAffectedDay(rows.map((r) => new Date(r.date))),
+    );
   }
 
   private getNextOccurrence(
