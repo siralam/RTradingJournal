@@ -249,7 +249,7 @@ export class NavHistoryService {
    * currency, served through the persistent `nav_snapshot` store so a write or
    * backfill tick recomputes only the affected date tail — not the whole
    * inception span. This is the read-through replacement for the version-keyed
-   * Redis nav cache (the Redis path is removed in a later phase).
+   * Redis nav cache (removed — both production readers now serve through here).
    *
    * Memoization model (per `(portfolio, baseCurrency)`):
    *  - `nav_snapshot` holds one row per KNOWN-valued day; a §6.3 gap day has NO
@@ -457,11 +457,11 @@ export class NavHistoryService {
   }
 
   /**
-   * The portfolio's base currency. Read on every nav-cache lookup because it
-   * is part of the cache key (ADR-32) — cached NAV values are amounts in this
-   * currency, and a base-currency switch bumps no other version component, so
-   * the key must carry it or one base's value would be served under another.
-   * One indexed PK lookup, in the same parallel batch as the version reads.
+   * The portfolio's base currency. Read on every nav read because snapshot
+   * rows are keyed per `(portfolioId, baseCurrency)` (ADR-32's invariant: a
+   * NAV value is an amount IN this currency, so one base's rows must never be
+   * served under another — a base switch lazily recomputes the new base).
+   * One indexed PK lookup.
    */
   private async getBaseCurrency(portfolioId: string): Promise<string> {
     const portfolio = await this.prisma.portfolio.findUniqueOrThrow({
