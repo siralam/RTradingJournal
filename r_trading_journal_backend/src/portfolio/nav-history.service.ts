@@ -1,7 +1,6 @@
-import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { RedisService } from '../redis/redis.service';
 import { serializeDecimal } from '../common/decimal';
 import { Decimal, ZERO } from './calculators/decimal';
 import {
@@ -21,7 +20,6 @@ import {
 } from './write-hooks/cash-effect';
 import { acquirePortfolioSnapshotLock } from './write-hooks/nav-snapshot-evict';
 
-const CACHE_TTL_SECONDS = 6 * 60 * 60; // bound for abandoned keys; versions guarantee correctness
 // ~100y guard: only rejects clearly-pathological ranges (a malformed/abuse
 // request), not a legitimate long history. A real user with 20y of trades +
 // 20y of pre-history is well within this; raise it if that ever changes.
@@ -63,31 +61,22 @@ const maxDay = (a: string, b: string): string => (a > b ? a : b);
 /**
  * Historical NAV sweep + endpoint backing (design §6.3 / §6.5).
  *
- * One single-pass sweep per request (cold path, O(events + days × positions)).
- * The result is cached in Redis under a key embedding a precise mutation
- * version and a precise fact version (user's locked decision). Any qualifying
- * change shifts the key, so the next fetch is an automatic miss → one fresh
- * single-pass recompute. No explicit invalidate, no incremental splice
- * (§6.5): the sweep is path-dependent, a full recompute reproduces identical
- * untouched points anyway.
- *
- *  - Mutation version: max(updatedAt)+count over the portfolio's
- *    Transaction / Cashflow / FXConversion / Position (the `@updatedAt`
- *    columns added in 20260518…_add_updatedat… make every create/edit/
- *    soft-delete bump it with zero write-path code).
- *  - Fact version: max(updatedAt)+count over the backfill_state rows for the
- *    user's price/FX keys, plus the corporate_actions count for the user's
- *    stock tickers — so a late split or a backfilled-earlier day correctly
- *    changes past NAV (design §6.5 / §9.8).
+ * Both public readers (`getNavHistory` equity curve, `getNavOnDate` YTD
+ * anchor — and via them the TWRR inception sweep) serve through the
+ * persistent date-scoped `nav_snapshot` store (`getDailyPoints`): present
+ * rows are lookups, only the missing contiguous suffix is recomputed by the
+ * single-pass sweep and memoized. Invalidation is date-scoped eviction —
+ * `evictNavSnapshotsFrom` deletes rows `>= earliest affected day` and lowers
+ * the watermark; it is wired into every NAV-affecting mutation's
+ * `$transaction` (write hooks) and into the backfill ingestion events
+ * (`NavFactEvictionListener`), so a write or late fact recomputes only the
+ * affected tail, never the whole inception span. This replaced the earlier
+ * Redis version-keyed full-window cache (`navhist:`/`navday:` keys with
+ * mutation+fact version components).
  */
 @Injectable()
 export class NavHistoryService {
-  private readonly logger = new Logger(NavHistoryService.name);
-
-  constructor(
-    private readonly prisma: PrismaService,
-    private readonly redis: RedisService,
-  ) {}
+  constructor(private readonly prisma: PrismaService) {}
 
   /**
    * Resolve and validate the `[from, to]` window. Defaults: `to` = today
@@ -127,53 +116,25 @@ export class NavHistoryService {
     return { fromDate, toDate };
   }
 
+  /**
+   * The equity-curve series for `[fromDate, toDate]`, in base currency,
+   * served through the persistent snapshot store. Decimal values are
+   * serialized numerically (`serializeDecimal`) on egress — a memoized point
+   * round-trips Postgres `DECIMAL(65,30)` while a freshly-swept one carries
+   * the sweep's native scale; the two are numerically equal but not
+   * `.toString()`-identical, so serialization is the normalisation point.
+   */
   async getNavHistory(
     portfolioId: string,
     fromDate: string,
     toDate: string,
   ): Promise<SerializedPoint[]> {
-    const [baseCurrency, mv, fvKeys] = await Promise.all([
-      this.getBaseCurrency(portfolioId),
-      this.mutationVersion(portfolioId),
-      this.collectFactKeys(portfolioId),
-    ]);
-    const fv = await this.factVersion(fvKeys);
-
-    // `baseCurrency` MUST be part of the key: the cached points are amounts in
-    // that currency, yet a base-currency switch bumps neither the mutation nor
-    // the fact version. Omitting it lets a value computed under one base be
-    // served verbatim under another — off by the FX factor — corrupting the
-    // curve (and, via getNavOnDate, the YTD opening anchor). See ADR-32.
-    const cacheKey = `navhist:${portfolioId}:${baseCurrency}:${fromDate}:${toDate}:${mv}:${fv}`;
-    const cached = await this.redis.get(cacheKey);
-    if (cached) {
-      try {
-        return JSON.parse(cached) as SerializedPoint[];
-      } catch {
-        this.logger.warn(
-          `Corrupt nav-history cache for ${cacheKey}; recomputing`,
-        );
-      }
-    }
-
-    const points = await this.computeSeries(
-      this.prisma,
-      portfolioId,
-      baseCurrency,
-      fromDate,
-      toDate,
-    );
-    const serialized: SerializedPoint[] = points.map((p) => ({
+    const points = await this.getDailyPoints(portfolioId, fromDate, toDate);
+    return points.map((p) => ({
       date: p.date,
       nav: serializeDecimal(p.nav),
       pnl: serializeDecimal(p.pnl),
     }));
-    await this.redis.set(
-      cacheKey,
-      JSON.stringify(serialized),
-      CACHE_TTL_SECONDS,
-    );
-    return serialized;
   }
 
   /**
@@ -183,52 +144,18 @@ export class NavHistoryService {
    * "cannot honestly value", never as 0.
    *
    * Backs the true calendar-YTD metric (§6.4): the opening NAV @ 1 Jan is the
-   * first XIRR inflow. Cached in Redis under the same precise mutation+fact
-   * version key scheme as the equity curve. Trade-off (accepted at the
-   * ~100-concurrent target, CLAUDE.md scalability rule 11): a steady-state
-   * `/portfolio/nav` read is one extra Redis GET, but because *any* portfolio
-   * write bumps the mutation version, the first `/portfolio/nav` after a write
-   * pays one cold O(events + days×positions) sweep here. That post-write cold
-   * cost is the explicit price of not maintaining a dedicated NAV-snapshot
-   * table; revisit with a snapshot table only if profiling shows it hot.
+   * first XIRR inflow. Served through the persistent snapshot store: once the
+   * day is within the computed frontier this is a single indexed row lookup
+   * (a no-row day inside the frontier IS the gap answer — `null`, never a
+   * fabricated 0), and a mutation/fact eviction only reaches it when the
+   * affected tail extends back to this day.
    */
   async getNavOnDate(
     portfolioId: string,
     day: string,
   ): Promise<Decimal | null> {
-    const [baseCurrency, mv, fvKeys] = await Promise.all([
-      this.getBaseCurrency(portfolioId),
-      this.mutationVersion(portfolioId),
-      this.collectFactKeys(portfolioId),
-    ]);
-    const fv = await this.factVersion(fvKeys);
-
-    // `baseCurrency` in the key for the same reason as the equity curve above
-    // (ADR-32): this single-day NAV is the YTD opening anchor, and a stale
-    // cross-currency value here is exactly the bug that made YTD explode after
-    // a base-currency change.
-    const cacheKey = `navday:${portfolioId}:${baseCurrency}:${day}:${mv}:${fv}`;
-    const cached = await this.redis.get(cacheKey);
-    if (cached !== null) {
-      // Empty string is the cached sentinel for a §6.3 gap (distinct from a
-      // genuine "0" NAV, which serializes to a non-empty decimal string).
-      return cached === '' ? null : new Decimal(cached);
-    }
-
-    const points = await this.computeSeries(
-      this.prisma,
-      portfolioId,
-      baseCurrency,
-      day,
-      day,
-    );
-    const nav = points.length > 0 ? points[0].nav : null;
-    await this.redis.set(
-      cacheKey,
-      nav === null ? '' : serializeDecimal(nav),
-      CACHE_TTL_SECONDS,
-    );
-    return nav;
+    const points = await this.getDailyPoints(portfolioId, day, day);
+    return points.length > 0 ? points[0].nav : null;
   }
 
   /**
@@ -581,45 +508,15 @@ export class NavHistoryService {
     return isoDay(dates.reduce((m, d) => (d < m ? d : m), dates[0]));
   }
 
-  // ─── version components ─────────────────────────────────────────────────
-
-  private async mutationVersion(portfolioId: string): Promise<string> {
-    // No deletedAt filter: a soft-delete is a Prisma update, so it bumps
-    // updatedAt — and we *want* a delete to shift the version.
-    const where = { portfolioId };
-    const [tx, cf, fx, pos] = await Promise.all([
-      this.prisma.transaction.aggregate({
-        where,
-        _max: { updatedAt: true },
-        _count: true,
-      }),
-      this.prisma.cashflow.aggregate({
-        where,
-        _max: { updatedAt: true },
-        _count: true,
-      }),
-      this.prisma.fXConversion.aggregate({
-        where,
-        _max: { updatedAt: true },
-        _count: true,
-      }),
-      this.prisma.position.aggregate({
-        where,
-        _max: { updatedAt: true },
-        _count: true,
-      }),
-    ]);
-    const stamp = (agg: {
-      _max: { updatedAt: Date | null };
-      _count: number;
-    }): string => `${agg._max.updatedAt?.getTime() ?? 0}.${agg._count}`;
-    return [stamp(tx), stamp(cf), stamp(fx), stamp(pos)].join('-');
-  }
-
-  private async collectFactKeys(portfolioId: string): Promise<{
-    backfillKeys: string[];
-    stockTickers: string[];
-  }> {
+  /**
+   * Per-portfolio backfill-key enumeration (price keys from positions +
+   * position currencies). Sole remaining consumer is `getPendingBackfills`
+   * (the informational "building price history…" UI hint) — NAV correctness
+   * no longer depends on this set since invalidation moved to the
+   * event-driven `NavFactEvictionListener`, whose FX reverse-map is
+   * deliberately broader (cashflow / fx-conversion / base currencies too).
+   */
+  private async collectBackfillKeys(portfolioId: string): Promise<string[]> {
     const positions = await this.prisma.position.findMany({
       where: { portfolioId, deletedAt: null },
       select: {
@@ -630,22 +527,16 @@ export class NavHistoryService {
         currency: true,
       },
     });
-    const stockTickers = new Set<string>();
     const backfillKeys = new Set<string>();
     for (const p of positions) {
       if (p.assetType === 'CRYPTO') {
         if (p.cryptoAssetId) backfillKeys.add(p.cryptoAssetId);
       } else {
-        const key = p.canonicalSymbol ?? p.ticker;
-        stockTickers.add(key);
-        backfillKeys.add(key);
+        backfillKeys.add(p.canonicalSymbol ?? p.ticker);
       }
       backfillKeys.add(p.currency);
     }
-    return {
-      backfillKeys: [...backfillKeys],
-      stockTickers: [...stockTickers],
-    };
+    return [...backfillKeys];
   }
 
   /**
@@ -656,13 +547,18 @@ export class NavHistoryService {
    * of a blank/zero curve, but the underlying gap policy is unchanged
    * (unknown days are still gapped, never fabricated as 0).
    *
-   * Re-uses the same per-portfolio key enumeration the sweep / fact-version
-   * already does, so the "what's tracked" definition stays in one place. If
-   * a key appears in `backfill_state` under multiple `assetClass` values
+   * If a key appears in `backfill_state` under multiple `assetClass` values
    * with the same `key` string (essentially impossible in practice — USD
    * the currency and "USD" the stock ticker do not coexist — but allowed by
    * the (assetClass, key) PK), every still-unresolved row is returned;
    * duplicates in the UI list are tolerated by design.
+   *
+   * Scope note: the key set is position-derived plus the base currency —
+   * narrower than the eviction listener's broad FX reverse-map (cashflow /
+   * fx-conversion currencies). Accepted: this is a UI hint only, NAV
+   * correctness does not depend on it, and a cashflow-only currency is
+   * always preemptively backfilled anyway (`FxBackfiller.discoverKeys`
+   * covers all `SUPPORTED_CURRENCIES`).
    *
    * Empty when every dependent key is DONE / EXHAUSTED, or when the
    * portfolio has no positions / non-USD currencies yet.
@@ -670,15 +566,10 @@ export class NavHistoryService {
   async getPendingBackfills(
     portfolioId: string,
   ): Promise<{ key: string; since: string }[]> {
-    // We need the same dependent-keys set the sweep/version cares about,
-    // *plus* the portfolio base currency. A non-USD base requires its FX
-    // history for every base-conversion, but `collectFactKeys` doesn't
-    // currently track it (`factVersion` doesn't either — a separate, low-
-    // impact latent gap left out of this commit's scope on purpose so the
-    // cache-hit fast path on `getNavHistory` / `getNavOnDate` keeps its
-    // "no extra DB call" invariant).
-    const [{ backfillKeys }, portfolio] = await Promise.all([
-      this.collectFactKeys(portfolioId),
+    // The position-derived keys *plus* the portfolio base currency — a
+    // non-USD base requires its FX history for every base-conversion.
+    const [backfillKeys, portfolio] = await Promise.all([
+      this.collectBackfillKeys(portfolioId),
       this.prisma.portfolio.findUniqueOrThrow({
         where: { id: portfolioId },
         select: { currency: true },
@@ -700,23 +591,6 @@ export class NavHistoryService {
     return rows.map((r) => ({ key: r.key, since: r.updatedAt.toISOString() }));
   }
 
-  private async factVersion(keys: {
-    backfillKeys: string[];
-    stockTickers: string[];
-  }): Promise<string> {
-    const [bf, ca] = await Promise.all([
-      this.prisma.backfillState.aggregate({
-        where: { key: { in: keys.backfillKeys } },
-        _max: { updatedAt: true },
-        _count: true,
-      }),
-      this.prisma.corporateAction.count({
-        where: { ticker: { in: keys.stockTickers } },
-      }),
-    ]);
-    return `${bf._max.updatedAt?.getTime() ?? 0}.${bf._count}.${ca}`;
-  }
-
   // ─── sweep ──────────────────────────────────────────────────────────────
 
   /**
@@ -725,7 +599,8 @@ export class NavHistoryService {
    * client so every read shares that ONE connection (the connection that holds
    * the per-portfolio advisory lock) — never grabbing extra pooled connections
    * while a transaction is open, which would risk pool starvation/deadlock
-   * under load. The Redis-cached callers pass `this.prisma` (pooled, parallel).
+   * under load. The non-memoized slices (pre-inception / no-events bypass)
+   * pass `this.prisma` (pooled, parallel).
    */
   private async computeSeries(
     db: Prisma.TransactionClient,

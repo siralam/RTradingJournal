@@ -3,22 +3,16 @@ import { BadRequestException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { NavHistoryService } from './nav-history.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { RedisService } from '../redis/redis.service';
 
 const D = (n: number | string) => new Prisma.Decimal(n);
-
-const agg = (updatedAt: Date | null, count: number) => ({
-  _max: { updatedAt },
-  _count: count,
-});
 
 const mockPrisma = {
   transaction: { aggregate: jest.fn(), findMany: jest.fn() },
   cashflow: { aggregate: jest.fn(), findMany: jest.fn() },
   fXConversion: { aggregate: jest.fn(), findMany: jest.fn() },
-  position: { aggregate: jest.fn(), findMany: jest.fn() },
-  backfillState: { aggregate: jest.fn(), findMany: jest.fn() },
-  corporateAction: { count: jest.fn(), findMany: jest.fn() },
+  position: { findMany: jest.fn() },
+  backfillState: { findMany: jest.fn() },
+  corporateAction: { findMany: jest.fn() },
   portfolio: { findUniqueOrThrow: jest.fn() },
   stockPriceHistory: { findMany: jest.fn() },
   cryptoPriceHistory: { findMany: jest.fn() },
@@ -32,24 +26,50 @@ const mockPrisma = {
   $transaction: jest.fn(),
 };
 
-const mockRedis = { get: jest.fn(), set: jest.fn() };
+const minAgg = (date: Date | null) => ({ _min: { date } });
+/** Anchor the portfolio's earliest event day (null = no events ever). */
+const setEarliest = (iso: string | null) => {
+  mockPrisma.transaction.aggregate.mockResolvedValue(
+    minAgg(iso === null ? null : new Date(`${iso}T00:00:00.000Z`)),
+  );
+  mockPrisma.cashflow.aggregate.mockResolvedValue(minAgg(null));
+  mockPrisma.fXConversion.aggregate.mockResolvedValue(minAgg(null));
+};
 
-const nthGetKey = (i: number): string =>
-  (mockRedis.get.mock.calls as [string][])[i][0];
+/**
+ * Make the snapshot-store mocks stateful: rows persisted via `createMany`
+ * become visible to the post-recompute `findMany`, so a test can assert what
+ * the store path actually SERVES (recompute → persist → read-back), not just
+ * what it wrote. Returns the backing array (pre-seedable).
+ */
+function installStatefulStore(
+  seed: { date: Date; nav: Prisma.Decimal; pnl: Prisma.Decimal }[] = [],
+) {
+  const stored = [...seed];
+  mockPrisma.navSnapshot.createMany.mockImplementation(
+    ({ data }: { data: (typeof stored)[number][] }) => {
+      stored.push(...data);
+      return Promise.resolve({ count: data.length });
+    },
+  );
+  mockPrisma.navSnapshot.findMany.mockImplementation(() =>
+    Promise.resolve(
+      [...stored].sort((a, b) => a.date.getTime() - b.date.getTime()),
+    ),
+  );
+  return stored;
+}
 
 describe('NavHistoryService', () => {
   let service: NavHistoryService;
 
   beforeEach(async () => {
     jest.clearAllMocks();
-    const t = new Date('2026-01-10T00:00:00Z');
-    mockPrisma.transaction.aggregate.mockResolvedValue(agg(t, 3));
-    mockPrisma.cashflow.aggregate.mockResolvedValue(agg(t, 1));
-    mockPrisma.fXConversion.aggregate.mockResolvedValue(agg(null, 0));
-    mockPrisma.position.aggregate.mockResolvedValue(agg(t, 2));
+    // Default: no events ever → readers bypass the snapshot store and sweep
+    // directly (trivial empty-portfolio series). Tests exercising the store
+    // path anchor an inception day via `setEarliest(...)`.
+    setEarliest(null);
     mockPrisma.position.findMany.mockResolvedValue([]);
-    mockPrisma.backfillState.aggregate.mockResolvedValue(agg(t, 1));
-    mockPrisma.corporateAction.count.mockResolvedValue(0);
     mockPrisma.corporateAction.findMany.mockResolvedValue([]);
     mockPrisma.portfolio.findUniqueOrThrow.mockResolvedValue({
       currency: 'USD',
@@ -70,14 +90,11 @@ describe('NavHistoryService', () => {
       (fn: (tx: typeof mockPrisma) => unknown) => fn(mockPrisma),
     );
     mockPrisma.backfillState.findMany.mockResolvedValue([]);
-    mockRedis.get.mockResolvedValue(null);
-    mockRedis.set.mockResolvedValue(undefined);
 
     const moduleRef: TestingModule = await Test.createTestingModule({
       providers: [
         NavHistoryService,
         { provide: PrismaService, useValue: mockPrisma },
-        { provide: RedisService, useValue: mockRedis },
       ],
     }).compile();
     service = moduleRef.get(NavHistoryService);
@@ -128,12 +145,21 @@ describe('NavHistoryService', () => {
     });
   });
 
-  describe('cache key versioning', () => {
-    it('serves a cache hit without recomputing', async () => {
-      const cached = JSON.stringify([
-        { date: '2026-01-01', nav: '1', pnl: '0' },
+  describe('getNavHistory (serves through the snapshot store)', () => {
+    it('serializes stored Decimal points without recomputing when the frontier covers the window', async () => {
+      setEarliest('2026-01-01');
+      mockPrisma.navSnapshotMeta.findUnique.mockResolvedValue({
+        computedThrough: new Date('2026-01-02T00:00:00.000Z'),
+      });
+      mockPrisma.navSnapshot.findMany.mockResolvedValue([
+        { date: new Date('2026-01-01T00:00:00.000Z'), nav: D(1), pnl: D(0) },
+        // Postgres DECIMAL(65,30) round-trip scale — must serialize as '2.5'.
+        {
+          date: new Date('2026-01-02T00:00:00.000Z'),
+          nav: D('2.500000000000000000000000000000'),
+          pnl: D(0),
+        },
       ]);
-      mockRedis.get.mockResolvedValue(cached);
 
       const res = await service.getNavHistory(
         'pf1',
@@ -141,14 +167,15 @@ describe('NavHistoryService', () => {
         '2026-01-02',
       );
 
-      expect(res).toEqual([{ date: '2026-01-01', nav: '1', pnl: '0' }]);
-      // compute path never entered (the sweep loads positions; getBaseCurrency
-      // does hit findUniqueOrThrow on every path, so it is not the proxy here).
+      expect(res).toEqual([
+        { date: '2026-01-01', nav: '1', pnl: '0' },
+        { date: '2026-01-02', nav: '2.5', pnl: '0' },
+      ]);
+      // Pure lookup — the sweep never ran.
       expect(mockPrisma.transaction.findMany).not.toHaveBeenCalled();
-      expect(mockRedis.set).not.toHaveBeenCalled();
     });
 
-    it('recomputes and caches on a miss', async () => {
+    it('computes a no-events portfolio directly (real 0s, nothing memoized)', async () => {
       const res = await service.getNavHistory(
         'pf1',
         '2026-01-01',
@@ -156,69 +183,17 @@ describe('NavHistoryService', () => {
       );
 
       expect(mockPrisma.transaction.findMany).toHaveBeenCalled();
-      expect(mockRedis.set).toHaveBeenCalledTimes(1);
-      // empty portfolio → nav 0 each day, 2 days.
       expect(res).toEqual([
         { date: '2026-01-01', nav: '0', pnl: '0' },
         { date: '2026-01-02', nav: '0', pnl: '0' },
       ]);
-    });
-
-    it('a mutation (newer Transaction.updatedAt) shifts the cache key', async () => {
-      await service.getNavHistory('pf1', '2026-01-01', '2026-01-02');
-      const keyA = nthGetKey(0);
-
-      mockPrisma.transaction.aggregate.mockResolvedValue(
-        agg(new Date('2026-01-11T00:00:00Z'), 4), // backdated edit + 1 row
-      );
-      await service.getNavHistory('pf1', '2026-01-01', '2026-01-02');
-      const keyB = nthGetKey(1);
-
-      expect(keyB).not.toEqual(keyA);
-    });
-
-    it('a late split (corporate_actions count) shifts the cache key (fact version)', async () => {
-      await service.getNavHistory('pf1', '2026-01-01', '2026-01-02');
-      const keyA = nthGetKey(0);
-
-      mockPrisma.corporateAction.count.mockResolvedValue(1);
-      await service.getNavHistory('pf1', '2026-01-01', '2026-01-02');
-      const keyB = nthGetKey(1);
-
-      expect(keyB).not.toEqual(keyA);
-    });
-
-    it('a backfill fill (newer backfill_state.updatedAt) shifts the cache key', async () => {
-      await service.getNavHistory('pf1', '2026-01-01', '2026-01-02');
-      const keyA = nthGetKey(0);
-
-      mockPrisma.backfillState.aggregate.mockResolvedValue(
-        agg(new Date('2026-01-12T00:00:00Z'), 2),
-      );
-      await service.getNavHistory('pf1', '2026-01-01', '2026-01-02');
-      const keyB = nthGetKey(1);
-
-      expect(keyB).not.toEqual(keyA);
-    });
-
-    it('a base-currency change shifts the cache key (ADR-32)', async () => {
-      await service.getNavHistory('pf1', '2026-01-01', '2026-01-02');
-      const keyA = nthGetKey(0);
-      expect(keyA).toMatch(/^navhist:pf1:USD:/);
-
-      // Only the base currency changes — data and versions are identical.
-      mockPrisma.portfolio.findUniqueOrThrow.mockResolvedValue({
-        currency: 'HKD',
-      });
-      await service.getNavHistory('pf1', '2026-01-01', '2026-01-02');
-      const keyB = nthGetKey(1);
-
-      expect(keyB).toMatch(/^navhist:pf1:HKD:/);
-      expect(keyB).not.toEqual(keyA);
+      expect(mockPrisma.navSnapshot.createMany).not.toHaveBeenCalled();
     });
   });
 
-  it('end-to-end: a USD stock position values across the window', async () => {
+  it('end-to-end: a USD stock position values across the window (recompute → persist → serve)', async () => {
+    setEarliest('2026-01-01');
+    installStatefulStore();
     mockPrisma.position.findMany.mockResolvedValue([
       {
         id: 'p1',
@@ -444,16 +419,6 @@ describe('NavHistoryService', () => {
   });
 
   describe('getDailyPoints (NAV snapshot store, P3)', () => {
-    const minAgg = (date: Date | null) => ({ _min: { date } });
-    // Anchor the inception day; computeSeries hits this is the proxy for "a
-    // recompute happened" (only the sweep loads `position.findMany`).
-    const setEarliest = (iso: string | null) => {
-      mockPrisma.transaction.aggregate.mockResolvedValue(
-        minAgg(iso === null ? null : new Date(`${iso}T00:00:00.000Z`)),
-      );
-      mockPrisma.cashflow.aggregate.mockResolvedValue(minAgg(null));
-      mockPrisma.fXConversion.aggregate.mockResolvedValue(minAgg(null));
-    };
     const asStr = (pts: { date: string; nav: { toString(): string } }[]) =>
       pts.map((p) => ({ date: p.date, nav: p.nav.toString() }));
 
@@ -580,26 +545,13 @@ describe('NavHistoryService', () => {
       mockPrisma.navSnapshotMeta.findUnique.mockResolvedValue({
         computedThrough: new Date('2026-03-01T00:00:00.000Z'),
       });
-      // Stateful store mock: the final serve re-reads the table, so persisted
-      // rows must become visible to the post-recompute findMany.
-      const stored = [
+      installStatefulStore([
         {
           date: new Date('2026-03-01T00:00:00.000Z'),
           nav: D(1100),
           pnl: D(100),
         },
-      ];
-      mockPrisma.navSnapshot.createMany.mockImplementation(
-        ({ data }: { data: (typeof stored)[number][] }) => {
-          stored.push(...data);
-          return Promise.resolve({ count: data.length });
-        },
-      );
-      mockPrisma.navSnapshot.findMany.mockImplementation(() =>
-        Promise.resolve(
-          [...stored].sort((a, b) => a.date.getTime() - b.date.getTime()),
-        ),
-      );
+      ]);
       mockPrisma.position.findMany.mockResolvedValue([
         {
           id: 'p1',
@@ -840,22 +792,22 @@ describe('NavHistoryService', () => {
     });
   });
 
-  describe('getNavOnDate', () => {
-    it('returns the day NAV and caches it under a version-keyed navday key', async () => {
-      // Empty portfolio → a genuinely empty day is a real 0 (§6.3), not a gap.
+  describe('getNavOnDate (via the snapshot store)', () => {
+    it('returns a real 0 for an empty (no-events) portfolio day, bypassing the store', async () => {
+      // Empty portfolio -> a genuinely empty day is a real 0 (§6.3), not a gap.
       const nav = await service.getNavOnDate('pf1', '2026-01-01');
 
       expect(nav).not.toBeNull();
       expect(nav!.toString()).toBe('0');
-      const setCall = mockRedis.set.mock.calls[0] as [string, string, number];
-      // base currency (USD here) is part of the key — see ADR-32.
-      expect(setCall[0]).toMatch(/^navday:pf1:USD:2026-01-01:/);
-      expect(setCall[1]).toBe('0'); // serialized decimal, not the gap sentinel
+      // Nothing to invalidate -> never memoized.
+      expect(mockPrisma.navSnapshot.createMany).not.toHaveBeenCalled();
     });
 
-    it('returns null and caches the empty-string gap sentinel when the day is a §6.3 gap', async () => {
-      // Held STOCK position but no price history → the day cannot be valued
-      // → sweep omits it → null (never 0).
+    it('returns null on a §6.3 gap day and still advances the frontier (no sentinel, no 0)', async () => {
+      // Held STOCK position but no price history -> the day cannot be valued
+      // -> sweep omits it -> null (never 0). The watermark still advances so
+      // the gap is not re-swept on every read.
+      setEarliest('2026-01-01');
       mockPrisma.position.findMany.mockResolvedValue([
         {
           id: 'p1',
@@ -882,44 +834,71 @@ describe('NavHistoryService', () => {
       const nav = await service.getNavOnDate('pf1', '2026-01-01');
 
       expect(nav).toBeNull();
-      const setCall = mockRedis.set.mock.calls[0] as [string, string, number];
-      expect(setCall[1]).toBe(''); // gap sentinel, distinct from "0"
+      // No row was fabricated for the gap day…
+      expect(mockPrisma.navSnapshot.createMany).not.toHaveBeenCalled();
+      // …but the frontier upsert ran (advisory lock + meta GREATEST).
+      const raw = JSON.stringify(mockPrisma.$executeRaw.mock.calls);
+      expect(raw).toContain('nav_snapshot_meta');
     });
 
-    it('serves a cached decimal string without recomputing', async () => {
-      mockRedis.get.mockResolvedValue('1234.5');
+    it('serves a stored day as a lookup without recomputing', async () => {
+      setEarliest('2026-01-01');
+      mockPrisma.navSnapshotMeta.findUnique.mockResolvedValue({
+        computedThrough: new Date('2026-01-05T00:00:00.000Z'),
+      });
+      mockPrisma.navSnapshot.findMany.mockResolvedValue([
+        {
+          date: new Date('2026-01-03T00:00:00.000Z'),
+          nav: D('1234.5'),
+          pnl: D(0),
+        },
+      ]);
 
-      const nav = await service.getNavOnDate('pf1', '2026-01-01');
+      const nav = await service.getNavOnDate('pf1', '2026-01-03');
 
       expect(nav!.toString()).toBe('1234.5');
       expect(mockPrisma.transaction.findMany).not.toHaveBeenCalled();
-      expect(mockRedis.set).not.toHaveBeenCalled();
     });
 
-    it('serves a cached gap sentinel as null without recomputing', async () => {
-      mockRedis.get.mockResolvedValue('');
+    it('serves a no-row day inside the frontier as null without recomputing', async () => {
+      setEarliest('2026-01-01');
+      mockPrisma.navSnapshotMeta.findUnique.mockResolvedValue({
+        computedThrough: new Date('2026-01-05T00:00:00.000Z'),
+      });
+      // Frontier covers the day, but it has no row -> a genuine §6.3 gap.
+      mockPrisma.navSnapshot.findMany.mockResolvedValue([]);
 
-      const nav = await service.getNavOnDate('pf1', '2026-01-01');
+      const nav = await service.getNavOnDate('pf1', '2026-01-03');
 
       expect(nav).toBeNull();
       expect(mockPrisma.transaction.findMany).not.toHaveBeenCalled();
-      expect(mockRedis.set).not.toHaveBeenCalled();
     });
 
-    it('includes the base currency in the navday key so a currency switch shifts it (ADR-32)', async () => {
-      await service.getNavOnDate('pf1', '2026-01-01');
-      const keyUsd = nthGetKey(0);
-
-      // Same portfolio, same data/versions — only the base currency changes.
+    it("reads under the CURRENT base currency, so a base switch never reuses another base's rows (ADR-32)", async () => {
+      setEarliest('2026-01-01');
       mockPrisma.portfolio.findUniqueOrThrow.mockResolvedValue({
         currency: 'HKD',
       });
-      await service.getNavOnDate('pf1', '2026-01-01');
-      const keyHkd = nthGetKey(1);
+      mockPrisma.navSnapshotMeta.findUnique.mockResolvedValue({
+        computedThrough: new Date('2026-01-05T00:00:00.000Z'),
+      });
 
-      expect(keyUsd).toMatch(/^navday:pf1:USD:/);
-      expect(keyHkd).toMatch(/^navday:pf1:HKD:/);
-      expect(keyHkd).not.toEqual(keyUsd);
+      await service.getNavOnDate('pf1', '2026-01-03');
+
+      // Per-base rows: both the meta watermark and the row read are keyed by
+      // the portfolio's CURRENT base; the old base's rows simply stop matching.
+      const metaWhere = (
+        mockPrisma.navSnapshotMeta.findUnique.mock.calls as [
+          { where: { portfolioId_baseCurrency: { baseCurrency: string } } },
+        ][]
+      )[0][0].where;
+      expect(metaWhere.portfolioId_baseCurrency.baseCurrency).toBe('HKD');
+      const rowsWhere = (
+        mockPrisma.navSnapshot.findMany.mock.calls as [
+          { where: { baseCurrency: string } },
+        ][]
+      )[0][0].where;
+      expect(rowsWhere.baseCurrency).toBe('HKD');
     });
   });
 
@@ -1171,8 +1150,6 @@ describe('NavHistoryService', () => {
   });
 
   describe('earliestEventDay', () => {
-    const minAgg = (date: Date | null) => ({ _min: { date } });
-
     it('returns the earliest UTC day across transactions / cashflows / FX', async () => {
       mockPrisma.transaction.aggregate.mockResolvedValue(
         minAgg(new Date('2025-03-10T08:00:00.000Z')),
