@@ -55,6 +55,7 @@ export class PortfolioController {
       ytdPnl: serializeDecimal(metrics.ytdPnl),
       pnlSinceInceptionReturn: orNull(metrics.pnlSinceInceptionReturn),
       pnlSinceInceptionReturnTwr: orNull(metrics.pnlSinceInceptionReturnTwr),
+      inceptionDate: metrics.inceptionDate,
       marketExposure: serializeDecimal(metrics.marketExposure),
       exposurePercent: serializeDecimal(metrics.exposurePercent),
       cashBalance: serializeDecimal(metrics.cashBalance),

@@ -1455,6 +1455,8 @@ describe('PortfolioService', () => {
       expect(m.totalPnl.toString()).toBe('0');
       expect(m.xirr.toString()).toBe('0');
       expect(m.projectedAnnualReturn.toString()).toBe('0');
+      // No events yet → inception is unknown, never a fabricated date.
+      expect(m.inceptionDate).toBeNull();
     });
 
     it('cashBalance = Σ Balance × FX (multi-currency)', async () => {
@@ -2430,6 +2432,15 @@ describe('PortfolioService', () => {
 
       expect(m.ytdReturnTwr).toBeNull();
       expect(m.pnlSinceInceptionReturnTwr).toBeNull();
+    });
+
+    it('inceptionDate = earliestEventDay (the first transaction/cashflow/FX day)', async () => {
+      mockPrisma.balance.findMany.mockResolvedValue([makeBalance('USD', 1200)]);
+      mockNavHistory.earliestEventDay.mockResolvedValue('2024-03-12');
+
+      const m = await service.getPortfolioMetrics('portfolio-1');
+
+      expect(m.inceptionDate).toBe('2024-03-12');
     });
 
     it('TWRR: null (no sweep) when the portfolio has no events', async () => {

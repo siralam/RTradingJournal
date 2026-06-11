@@ -126,6 +126,12 @@ export interface PortfolioMetrics {
   ytdPnl: Decimal;
   pnlSinceInceptionReturn: Decimal | null;
   pnlSinceInceptionReturnTwr: Decimal | null;
+  /**
+   * Portfolio inception day (ISO `YYYY-MM-DD`): the day of the earliest
+   * transaction / cashflow / FX-conversion event. `null` for a portfolio
+   * with no activity yet — never a fabricated date.
+   */
+  inceptionDate: string | null;
   marketExposure: Decimal;
   exposurePercent: Decimal;
   cashBalance: Decimal;

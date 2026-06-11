@@ -81,6 +81,15 @@ export class PortfolioNavResponseDto {
   pnlSinceInceptionReturnTwr: string | null;
 
   @ApiProperty({
+    description:
+      'Portfolio inception day as an ISO calendar date (`YYYY-MM-DD`, UTC): the day of the earliest transaction, cashflow, or FX-conversion event. Drives the dashboard\'s "since {date}" caption next to the since-inception return. Deliberately the FIRST-ACTIVITY day — a method-neutral "the portfolio began here" date that can be broader than the since-inception return\'s own measurement window (the money-weighted XIRR anchors on the earliest external DEPOSIT/WITHDRAWAL; TWRR on the first NAV>0 day). Not a bug: a single caption date cannot match both methods, so the portfolio\'s first activity is used. `null` for a portfolio with no activity yet — never a fabricated date.',
+    type: String,
+    nullable: true,
+    example: '2024-03-12',
+  })
+  inceptionDate: string | null;
+
+  @ApiProperty({
     description: 'Sum of open positions’ market value in base currency.',
     type: String,
     example: '95430.50',

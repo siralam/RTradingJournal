@@ -714,7 +714,12 @@ export class PortfolioService {
       (f) => f.date >= jan1,
     );
 
-    const [lifetimeFlows, ytdFlows] = await Promise.all([
+    // `inceptionDate` (the earliest transaction / cashflow / FX event day)
+    // rides along with the flow valuations: it feeds the API field and anchors
+    // the TWRR sweep below. Deliberately the *first-activity* day — broader
+    // than the since-inception return's own measurement window (earliest
+    // external flow for XIRR, first NAV>0 day for TWRR) — see the DTO note.
+    const [lifetimeFlows, ytdFlows, inceptionDate] = await Promise.all([
       this.navHistory.externalFlowsInBaseAtDateFx(
         portfolioId,
         lifetimeExternalFlows,
@@ -723,6 +728,7 @@ export class PortfolioService {
         portfolioId,
         ytdExternalFlows,
       ),
+      this.navHistory.earliestEventDay(portfolioId),
     ]);
 
     // ── True calendar-YTD: P&L value + non-annualised money-weighted return ──
@@ -855,6 +861,7 @@ export class PortfolioService {
         openingNav,
         ytdFlows,
         lifetimeFlows,
+        inceptionDate,
       );
 
     return {
@@ -867,6 +874,7 @@ export class PortfolioService {
       ytdPnl,
       pnlSinceInceptionReturn,
       pnlSinceInceptionReturnTwr,
+      inceptionDate,
       marketExposure,
       exposurePercent,
       cashBalance,
@@ -895,8 +903,10 @@ export class PortfolioService {
     openingNav: Decimal | null,
     ytdFlows: { items: { signedBase: Decimal; date: Date }[] } | null,
     lifetimeFlows: { items: { signedBase: Decimal; date: Date }[] } | null,
+    // The caller's already-fetched `earliestEventDay` (also the API's
+    // `inceptionDate`) — passed in so the day is read once per request.
+    earliest: string | null,
   ): Promise<{ ytd: Decimal | null; inception: Decimal | null }> {
-    const earliest = await this.navHistory.earliestEventDay(portfolioId);
     if (earliest === null) return { ytd: null, inception: null };
 
     const todayIso = isoDay(now);
