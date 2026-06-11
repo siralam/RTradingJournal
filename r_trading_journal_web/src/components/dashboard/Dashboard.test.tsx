@@ -116,8 +116,9 @@ describe('Dashboard', () => {
     expect(container.querySelectorAll('.ds-stat-value--pos')).toHaveLength(0);
   });
 
-  it('shows -- in the last-updated chip when the data has never loaded', () => {
+  it('shows -- for the fetch time when the data has never loaded', () => {
     renderDashboard({ updatedAt: 0 });
-    expect(screen.getByText('--')).toBeInTheDocument();
+    // Both the page-head chip and the NAV sub-line show the gap.
+    expect(screen.getAllByText('--')).toHaveLength(2);
   });
 });

@@ -238,8 +238,7 @@
   "dashboard": {
     "title": "儀表板",
     "summary": "投資組合摘要",
-    "lastUpdated": "最後更新",
-    "live": "即時",
+    "lastFetched": "最後擷取",
     "justNow": "剛剛",
     "minutesAgo": "{{count}} 分鐘前",
     "hoursAgo": "{{count}} 小時前",

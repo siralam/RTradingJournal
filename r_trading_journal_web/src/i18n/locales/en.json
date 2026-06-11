@@ -238,8 +238,7 @@
   "dashboard": {
     "title": "Dashboard",
     "summary": "Portfolio summary",
-    "lastUpdated": "Last updated",
-    "live": "Live",
+    "lastFetched": "Last fetched",
     "justNow": "just now",
     "minutesAgo": "{{count}} min ago",
     "hoursAgo": "{{count}} h ago",

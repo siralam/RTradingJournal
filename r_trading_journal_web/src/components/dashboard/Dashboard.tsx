@@ -87,14 +87,14 @@ export function Dashboard({
   return (
     <div>
       {/* Page head: title (desktop only — AuthenticatedLayout already renders
-          the mobile page heading) + last-updated chip */}
+          the mobile page heading) + last-fetched chip */}
       <div className="flex items-baseline justify-between gap-4 mb-[18px]">
         <h1 className="hidden md:block text-[22px] font-bold tracking-[-0.018em] leading-[1.15] text-fg">
           {t('dashboard.title')}
         </h1>
         <span className="ml-auto inline-flex items-baseline gap-1.5 whitespace-nowrap">
           <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-fg-muted">
-            {t('dashboard.lastUpdated')}
+            {t('dashboard.lastFetched')}
           </span>
           <span className="text-xs font-semibold text-fg tabular-nums">
             {relativeTime ?? '--'}
@@ -113,10 +113,12 @@ export function Dashboard({
           currency={currency}
         >
           <StatCardSub>
+            {/* Fetch time only — a "Live" basis label next to "1 h ago" read
+                as a contradiction (the time is the fetch, not the price). */}
             <span className="ds-stat-sub-ellipsis">
               {relativeTime
-                ? `${t('dashboard.lastUpdated')} ${relativeTime} · ${t('dashboard.live')}`
-                : t('dashboard.live')}
+                ? `${t('dashboard.lastFetched')} ${relativeTime}`
+                : '--'}
             </span>
           </StatCardSub>
         </StatCard>
@@ -175,7 +177,9 @@ export function Dashboard({
               </span>{' '}
               {t('dashboard.ofNav')}
             </span>
-            <span>·</span>
+            {/* Hidden on mobile: the cash span wraps onto its own line there,
+                which would leave the separator dangling. */}
+            <span className="hidden md:inline">·</span>
             <span className="ds-stat-sub-ellipsis">
               {t('dashboard.cash')}{' '}
               <span className="ds-stat-sub-strong">
