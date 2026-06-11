@@ -4,7 +4,6 @@ import {
   MarketDataProvider,
   QuoteData,
   SymbolInfoResult,
-  OHLCVData,
   SymbolSearchMatch,
 } from './market-data-provider.interface';
 import { InvalidStockSymbolError } from '../errors/invalid-stock-symbol.error';
@@ -33,16 +32,6 @@ interface FinnhubProfileResponse {
   weburl?: string;
   logo?: string;
   finnhubIndustry?: string;
-}
-
-interface FinnhubCandleResponse {
-  s: string; // status: "ok" or "no_data"
-  c?: number[]; // close
-  h?: number[]; // high
-  l?: number[]; // low
-  o?: number[]; // open
-  v?: number[]; // volume
-  t?: number[]; // timestamps (unix seconds)
 }
 
 const FETCH_TIMEOUT_MS = 10_000;
@@ -176,60 +165,5 @@ export class FinnhubProvider implements MarketDataProvider {
         description: r.description as string,
         type: r.type as string,
       }));
-  }
-
-  async getHistoricalData(
-    symbol: string,
-    from: Date,
-    to: Date,
-  ): Promise<OHLCVData[]> {
-    if (!this.apiKey) {
-      throw new Error('Finnhub API key not configured');
-    }
-
-    const fromUnix = Math.floor(from.getTime() / 1000);
-    const toUnix = Math.floor(to.getTime() / 1000);
-
-    const url =
-      `${this.baseUrl}/stock/candle?symbol=${encodeURIComponent(symbol)}` +
-      `&resolution=D&from=${fromUnix}&to=${toUnix}&token=${this.apiKey}`;
-
-    const response = await fetch(url, {
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-    });
-
-    if (!response.ok) {
-      throw new Error(`Finnhub API error: ${response.status}`);
-    }
-
-    const data = (await response.json()) as FinnhubCandleResponse;
-
-    if (
-      data.s !== 'ok' ||
-      !data.t ||
-      !data.o ||
-      !data.h ||
-      !data.l ||
-      !data.c ||
-      !data.v
-    ) {
-      this.logger.warn(`No historical data for ${symbol}: status=${data.s}`);
-      return [];
-    }
-
-    const result: OHLCVData[] = [];
-    for (let i = 0; i < data.t.length; i++) {
-      const date = new Date(data.t[i] * 1000);
-      result.push({
-        date: date.toISOString().split('T')[0],
-        open: data.o[i],
-        high: data.h[i],
-        low: data.l[i],
-        close: data.c[i],
-        volume: data.v[i],
-      });
-    }
-
-    return result;
   }
 }

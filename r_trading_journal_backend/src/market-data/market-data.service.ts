@@ -24,11 +24,6 @@ import { FinnhubRateLimiterService } from './finnhub-rate-limiter.service';
 import { StockRefreshService } from './stock-refresh.service';
 import { serializeDecimal, percentToFraction } from '../common/decimal';
 
-interface CacheEntry<T> {
-  data: T;
-  expiresAt: number;
-}
-
 interface CachedStockPrice {
   ticker: string;
   open?: number;
@@ -97,8 +92,6 @@ const REDIS_PRICE_PREFIX = 'price:';
 @Injectable()
 export class MarketDataService {
   private readonly logger = new Logger(MarketDataService.name);
-  private readonly BENCHMARK_CACHE_TTL = 3600000; // 1 hour
-  private benchmarkCache = new Map<string, CacheEntry<unknown>>();
 
   private static readonly SYMBOL_INFO_REDIS_PREFIX = 'symbol_info:';
   private static readonly SYMBOL_INFO_TTL = 30 * 24 * 60 * 60; // 30 days
@@ -448,72 +441,6 @@ export class MarketDataService {
   }
 
   /**
-   * Get historical benchmark data for a symbol.
-   * Uses in-memory cache (large payloads, infrequent access).
-   */
-  async getBenchmarkData(
-    symbol: string,
-    startDate: Date,
-    endDate: Date,
-  ): Promise<
-    Array<{
-      date: string;
-      open: number;
-      high: number;
-      low: number;
-      close: number;
-      volume: number;
-    }>
-  > {
-    const startDateStr = startDate.toISOString().split('T')[0];
-    const endDateStr = endDate.toISOString().split('T')[0];
-    const cacheKey = `market_benchmark_${symbol}_${startDateStr}_${endDateStr}`;
-
-    type BenchmarkRow = {
-      date: string;
-      open: number;
-      high: number;
-      low: number;
-      close: number;
-      volume: number;
-    };
-    const cached = this.getFromBenchmarkCache<BenchmarkRow[]>(cacheKey);
-    if (cached !== null) {
-      this.logger.debug(`Cache hit for benchmark ${symbol}`);
-      return cached;
-    }
-
-    try {
-      const data = await this.finnhub.getHistoricalData(
-        symbol,
-        startDate,
-        endDate,
-      );
-
-      const result = data.map((d) => ({
-        date: d.date,
-        open: d.open,
-        high: d.high,
-        low: d.low,
-        close: d.close,
-        volume: d.volume,
-      }));
-
-      result.sort(
-        (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime(),
-      );
-
-      this.setBenchmarkCache(cacheKey, result, this.BENCHMARK_CACHE_TTL);
-      this.logger.debug(`Fetched and cached benchmark data for ${symbol}`);
-
-      return result;
-    } catch (error) {
-      this.logger.error(`Error fetching benchmark data for ${symbol}:`, error);
-      return [];
-    }
-  }
-
-  /**
    * Get exchange and currency for a stock ticker.
    * Checks Redis cache first, then falls back to Finnhub.
    */
@@ -645,20 +572,6 @@ export class MarketDataService {
     this.logger.debug(
       `Synced ${entries.length} FX rates to DB for base ${base}`,
     );
-  }
-
-  private getFromBenchmarkCache<T>(key: string): T | null {
-    const entry = this.benchmarkCache.get(key);
-    if (!entry) return null;
-    if (Date.now() > entry.expiresAt) {
-      this.benchmarkCache.delete(key);
-      return null;
-    }
-    return entry.data as T;
-  }
-
-  private setBenchmarkCache<T>(key: string, data: T, ttlMs: number): void {
-    this.benchmarkCache.set(key, { data, expiresAt: Date.now() + ttlMs });
   }
 
   /**

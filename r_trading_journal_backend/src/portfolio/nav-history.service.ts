@@ -7,6 +7,7 @@ import {
   buildNearestPriorResolver as buildResolver,
   isoDay,
 } from '../common/nearest-prior-resolver';
+import { parseDayParam } from '../common/day-param';
 import {
   NavHistoryPoint,
   SweepEvent,
@@ -27,24 +28,6 @@ const MAX_RANGE_DAYS = 100 * 366;
 const DEFAULT_WINDOW_DAYS = 365;
 
 type SerializedPoint = { date: string; nav: string; pnl: string };
-
-/**
- * Strictly parse a `YYYY-MM-DD` query param. Rejects not only bad shape but
- * also well-formed-but-invalid calendar dates (e.g. `2026-02-31`,
- * `2026-13-01`) — those would otherwise slip past a regex and later make
- * `new Date(...).toISOString()` throw a RangeError (a 500 instead of a 400).
- */
-const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
-function parseDay(value: string, label: 'from' | 'to'): string {
-  if (!DAY_RE.test(value)) {
-    throw new BadRequestException(`\`${label}\` must be YYYY-MM-DD`);
-  }
-  const d = new Date(`${value}T00:00:00.000Z`);
-  if (Number.isNaN(d.getTime()) || isoDay(d) !== value) {
-    throw new BadRequestException(`\`${label}\` is not a valid calendar date`);
-  }
-  return value;
-}
 
 /** Step a `YYYY-MM-DD` day ±1 UTC calendar day. */
 function shiftIsoDay(day: string, delta: number): string {
@@ -87,7 +70,7 @@ export class NavHistoryService {
     to?: string,
   ): { fromDate: string; toDate: string } {
     const today = isoDay(new Date());
-    const toDate = parseDay(to ?? today, 'to');
+    const toDate = parseDayParam(to ?? today, 'to');
     // A future `to` is meaningless for a *historical* curve (and would only
     // produce gapped days). Reject rather than silently clamp.
     if (toDate > today) {
@@ -95,7 +78,7 @@ export class NavHistoryService {
     }
     let fromDate: string;
     if (from) {
-      fromDate = parseDay(from, 'from');
+      fromDate = parseDayParam(from, 'from');
     } else {
       const d = new Date(`${toDate}T00:00:00.000Z`);
       d.setUTCDate(d.getUTCDate() - (DEFAULT_WINDOW_DAYS - 1));

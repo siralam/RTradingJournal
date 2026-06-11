@@ -4,7 +4,6 @@ import {
   MarketDataProvider,
   QuoteData,
   SymbolInfoResult,
-  OHLCVData,
 } from './market-data-provider.interface';
 import { InvalidStockSymbolError } from '../errors/invalid-stock-symbol.error';
 
@@ -224,64 +223,6 @@ export class YahooProvider implements MarketDataProvider {
       );
       return { ticker, exchange: null, currency: null, name: null };
     }
-  }
-
-  async getHistoricalData(
-    symbol: string,
-    from: Date,
-    to: Date,
-  ): Promise<OHLCVData[]> {
-    const fromUnix = Math.floor(from.getTime() / 1000);
-    const toUnix = Math.floor(to.getTime() / 1000);
-    const url =
-      `${this.baseUrl}/v8/finance/chart/${encodeURIComponent(symbol)}` +
-      `?interval=1d&period1=${fromUnix}&period2=${toUnix}`;
-
-    const release = await this.acquireSlot();
-    let response: Response;
-    try {
-      response = await fetch(url, {
-        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-        headers: { 'User-Agent': 'Mozilla/5.0' },
-      });
-    } finally {
-      release();
-    }
-
-    if (!response.ok) {
-      throw new Error(`Yahoo Finance error: ${response.status}`);
-    }
-
-    const data = (await response.json()) as YahooChartResponse;
-    const result = data.chart?.result?.[0];
-    const timestamps = result?.timestamp;
-    const bar = result?.indicators?.quote?.[0];
-    if (!result || !timestamps || !bar) {
-      this.logger.warn(`No Yahoo historical data for ${symbol}`);
-      return [];
-    }
-
-    const out: OHLCVData[] = [];
-    for (let i = 0; i < timestamps.length; i++) {
-      const o = bar.open?.[i];
-      const h = bar.high?.[i];
-      const l = bar.low?.[i];
-      const c = bar.close?.[i];
-      const v = bar.volume?.[i];
-      if (o == null || h == null || l == null || c == null || v == null) {
-        continue;
-      }
-      out.push({
-        date: new Date(timestamps[i] * 1000).toISOString().split('T')[0],
-        open: o,
-        high: h,
-        low: l,
-        close: c,
-        volume: v,
-      });
-    }
-
-    return out;
   }
 
   /**

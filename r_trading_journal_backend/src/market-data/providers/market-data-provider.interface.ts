@@ -28,15 +28,6 @@ export interface SymbolSearchMatch {
   type: string; // e.g. "Common Stock", "ETP"
 }
 
-export interface OHLCVData {
-  date: string;
-  open: number;
-  high: number;
-  low: number;
-  close: number;
-  volume: number;
-}
-
 /**
  * Contract for any market-data provider.
  *
@@ -53,11 +44,6 @@ export interface OHLCVData {
 export interface MarketDataProvider {
   getQuote(canonicalSymbol: string): Promise<QuoteData>;
   getSymbolInfo(canonicalSymbol: string): Promise<SymbolInfoResult>;
-  getHistoricalData(
-    canonicalSymbol: string,
-    from: Date,
-    to: Date,
-  ): Promise<OHLCVData[]>;
 }
 
 export const MARKET_DATA_PROVIDER = 'MARKET_DATA_PROVIDER';

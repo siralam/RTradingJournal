@@ -10,6 +10,7 @@ import {
 } from '../historical-data/historical-price-cache.service';
 import { isCryptoBenchmark } from '../common/benchmarks';
 import { isoDay } from '../common/nearest-prior-resolver';
+import { cumulativeSplitRatio } from '../common/splits';
 
 /**
  * Per-position input for `BenchmarkPriceService.fetchBenchmarkPrices`.
@@ -40,23 +41,6 @@ export interface BenchmarkPrices {
 }
 
 const EMPTY: BenchmarkPrices = { atEntry: null, atWindowEnd: null };
-
-/**
- * Multiplicative split ratio over `(afterDay, throughDay]`. Forward splits have
- * `ratio > 1`, reverse splits `ratio < 1`. A pre-split raw close is divided by
- * this to land on the post-split basis effective at `throughDay`.
- */
-function cumulativeSplitRatio(
-  splits: ReadonlyArray<{ exDay: string; ratio: Decimal }>,
-  afterDay: string,
-  throughDay: string,
-): Decimal {
-  let ratio = new Decimal(1);
-  for (const s of splits) {
-    if (s.exDay > afterDay && s.exDay <= throughDay) ratio = ratio.mul(s.ratio);
-  }
-  return ratio;
-}
 
 /**
  * Resolves the `atEntry` / `atWindowEnd` benchmark prices used to render a

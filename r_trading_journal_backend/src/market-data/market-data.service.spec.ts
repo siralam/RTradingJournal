@@ -21,7 +21,6 @@ const mockFinnhub = {
   isConfigured: true,
   getQuote: jest.fn(),
   getSymbolInfo: jest.fn(),
-  getHistoricalData: jest.fn(),
   searchSymbols: jest.fn(),
   listStockExchanges: jest.fn(),
 };
