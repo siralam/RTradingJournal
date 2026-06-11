@@ -138,6 +138,31 @@ informational `pending` field for in-flight backfills (ADR-11).
 
 > The legacy `GET /positions` aggregator is **gone**.
 
+## `GET /market/benchmark-history?symbols=&from=&to=`
+
+Daily benchmark close series backing the dashboard performance chart, served
+exclusively from the backfilled `stock_price_history` / `crypto_price_history`
+fact tables (never a live provider call — `DECISIONS.md` ADR-39; module placement
++ split-adjustment rules in `MARKET_DATA.md` → "Benchmark history read endpoint").
+
+- `symbols` — comma-separated, case-insensitive, validated against
+  `SUPPORTED_BENCHMARKS` (`src/common/benchmarks.ts`); duplicates collapse,
+  unknown symbols 400.
+- `from` / `to` — required inclusive UTC calendar days `YYYY-MM-DD`; strict
+  calendar validation, `from <= to`, future `to` rejected, ~100y span guard
+  (mirrors `GET /portfolio/nav/history` semantics — the chart consumes the two
+  together).
+- Response `{ series: [{ symbol, points: [{ date, close }] }] }` in request
+  order. `close` is a decimal **string** in the benchmark's own quote currency
+  (the chart renders unit-less % returns, so currency is irrelevant — ADR-22);
+  stock closes are split-adjusted onto the `to`-day basis, crypto closes are raw
+  consolidated USD. Days with no stored close (weekend / holiday / backfill gap)
+  are **absent** — never fabricated (ADR-06); a still-backfilling symbol simply
+  yields fewer or zero points.
+
+> The legacy `GET /market/benchmark/:symbol` (live-Finnhub float OHLCV) endpoint
+> is **gone** (ADR-39).
+
 ## `GET /transactions?sortBy=&sortDir=&page=&pageSize=&search=&filter=&dateFrom=&dateTo=`
 
 Mirrors the shared list contract for the redesigned transactions page:

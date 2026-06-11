@@ -167,3 +167,26 @@ Read this file before changing market data refresh, provider routing, symbol loo
   which recomputes affected open positions' denormalized columns.
   Dependency direction is `portfolio → historical-data` (correct).
   See `DECISIONS.md` ADR-14.
+
+## Benchmark history read endpoint
+
+- `GET /market/benchmark-history?symbols=SPY,QQQ,BTC&from=&to=` serves the
+  daily close series for whitelisted benchmarks (`SUPPORTED_BENCHMARKS`)
+  straight from the backfilled `stock_price_history` / `crypto_price_history`
+  tables — **never a live provider call**. Backs the dashboard performance
+  chart. Contract details in `API_CONTRACTS.md`; decision record in
+  `DECISIONS.md` ADR-39.
+- The controller + service live in `historical-data/`
+  (`benchmark-history.controller.ts` / `benchmark-history.service.ts`), not
+  `market-data/`, because `HistoricalDataModule` already imports
+  `MarketDataModule` (Yahoo limiter reuse) — the reverse import would be a
+  module cycle. The `/market` URL prefix is kept for API-surface grouping.
+- Stock closes are split-adjusted onto the requested `to`-day basis at
+  compute time (raw stored close stays immutable — same rule as the
+  per-position benchmark return, ADR-25/26, via the shared
+  `common/splits.ts#cumulativeSplitRatio`). Crypto closes are raw
+  consolidated USD. Gap days are simply absent — never fabricated.
+- The legacy `GET /market/benchmark/:symbol` endpoint (live Finnhub
+  `stock/candle`, float OHLCV, errors swallowed to `[]`) was removed with
+  ADR-39, along with the now-orphaned `getHistoricalData` method on the
+  `MarketDataProvider` interface and both provider implementations.
