@@ -53,7 +53,9 @@ export class PendingBackfillDto {
 export class NavHistoryResponseDto {
   @ApiProperty({
     description:
-      'One point per calendar day in the requested range, ascending.',
+      'One point per KNOWN-valued calendar day in the requested range, ' +
+      'ascending. A gap day (held position with no price/FX yet) has NO ' +
+      'point — never a fabricated 0 (ADR-06).',
     type: [NavHistoryPointDto],
   })
   data: NavHistoryPointDto[];
