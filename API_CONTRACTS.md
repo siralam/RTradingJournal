@@ -112,6 +112,19 @@ toggle picking `ytdReturn` vs `ytdReturnTwr`; method caption), Exposure
 `rp-dash-incep-method`). FX-unavailable (503) → every figure `--`. The equity-curve
 chart section is intentionally not built yet.
 
+Below the KPI row sits the **Exposure by tag** card (`TagExposureCard`): the dashboard
+additionally consumes `GET /positions/open` + `GET /tags` and groups each open
+position's server-computed `marketValueInBase` / `percentOfNav` by tag id **client-side**
+(pure summing — FX conversion and the NAV divisor stay server-side, both columns come
+from the same response so they are internally consistent). One row per tag — `TagChip` ·
+position count · `MeterBar` (width vs the largest tag) · base-currency value (0dp) · %
+of NAV (1dp); rows sort by exposure descending and **overlap** (a multi-tag position
+counts once per tag — deliberately not summing to NAV). Untagged positions and
+references to deleted tags are omitted. Mobile stacks each row into two lines
+(chip/count/value/% above a full-width bar). The card hides entirely while the
+positions query loads or errors (FX-unavailable 503s `/positions/open`) and when no
+open position carries a tag.
+
 ## `GET /portfolio/nav/history?from=&to=`
 
 Returns the daily equity curve `{ data: [{date,nav,pnl}], pending: [{key,since}] }` —
