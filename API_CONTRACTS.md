@@ -74,11 +74,20 @@ DERIVES, per row (gap-safe, sign-correct for long & short):
 
 Returns NAV / `cashBalance` / `marketExposure` / `exposurePercent` / `totalPnl` / `XIRR` /
 `projectedAnnualReturn` / `ytdReturn` / `ytdReturnTwr` / `ytdPnl` /
-`pnlSinceInceptionReturn` / `pnlSinceInceptionReturnTwr` — all server-computed in **base
-currency**. The dashboard KPI cards are pure presentation of these (no client-side
-aggregation). Metric definitions + methodology live in `CLAUDE.md` Business Context and
-the referenced ADRs (`DECISIONS.md` ADR-01..04, 07; TWRR + the null-on-gap return-rate
-contract in ADR-37).
+`pnlSinceInceptionReturn` / `pnlSinceInceptionReturnTwr` / `inceptionDate` — all
+server-computed in **base currency**. The dashboard KPI cards are pure presentation of
+these (no client-side aggregation). Metric definitions + methodology live in `CLAUDE.md`
+Business Context and the referenced ADRs (`DECISIONS.md` ADR-01..04, 07; TWRR + the
+null-on-gap return-rate contract in ADR-37).
+
+`inceptionDate` is the portfolio's first-activity day (earliest transaction / cashflow /
+FX-conversion event) as an ISO calendar date string `YYYY-MM-DD` (UTC) — `string | null`,
+`null` when the portfolio has no activity yet (never a fabricated date). The dashboard's
+"since {date}" caption next to the since-inception return is its only consumer.
+Intentionally the *first-activity* day, not the return's own anchor: the money-weighted
+XIRR measures from the earliest external DEPOSIT/WITHDRAWAL and TWRR from the first
+NAV>0 day, so no single date can match both — the method-neutral "portfolio began here"
+date is used (not a bug).
 
 The four return **rates** cross the wire as `string | null` — `ytdReturn`,
 `pnlSinceInceptionReturn` (money-weighted) and `ytdReturnTwr`, `pnlSinceInceptionReturnTwr`
