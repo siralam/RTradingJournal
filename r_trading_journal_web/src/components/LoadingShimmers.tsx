@@ -3,81 +3,25 @@ import { Skeleton } from './ds-primitives/skeleton';
 
 export function DashboardShimmer() {
   return (
-    <div className="space-y-4 md:space-y-6">
-      {/* Header - Desktop Only */}
-      <div className="hidden md:flex flex-row justify-between items-center gap-3">
-        <div className="space-y-2">
-          <Skeleton className="h-8 w-64" />
-          <Skeleton className="h-4 w-96" />
-        </div>
-        <div className="flex items-center gap-3">
-          <Skeleton className="h-9 w-32" />
-          <Skeleton className="h-9 w-32" />
-        </div>
+    <div>
+      {/* Page head: title + last-updated chip */}
+      <div className="flex items-baseline justify-between gap-4 mb-[18px]">
+        <Skeleton className="h-7 w-40" />
+        <Skeleton className="h-4 w-32" />
       </div>
 
-      {/* Mobile Filters */}
-      <div className="md:hidden flex items-center gap-2 justify-end">
-        <Skeleton className="h-8 w-24" />
-        <Skeleton className="h-8 w-24" />
-      </div>
-
-      {/* KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
+      {/* KPI stat row — mirrors the .ds-stat tile shape */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
         {[...Array(4)].map((_, i) => (
-          <Card key={i}>
-            <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
-              <Skeleton className="h-4 w-16" />
-              <Skeleton className="h-4 w-4 rounded" />
-            </CardHeader>
-            <CardContent>
-              <Skeleton className="h-6 md:h-8 w-24 mb-2" />
-              <Skeleton className="h-3 w-20 hidden sm:block" />
-            </CardContent>
-          </Card>
+          <div key={i} className="ds-stat">
+            <div className="ds-stat-top">
+              <Skeleton className="h-3.5 w-24" />
+            </div>
+            <Skeleton className="h-[25px] w-32 max-w-full" />
+            <Skeleton className="h-4 w-28 max-w-full" />
+          </div>
         ))}
       </div>
-
-      {/* Performance Chart */}
-      <Card>
-        <CardHeader>
-          <div className="flex justify-between items-center">
-            <Skeleton className="h-6 w-48" />
-            <Skeleton className="h-10 w-40" />
-          </div>
-        </CardHeader>
-        <CardContent>
-          <Skeleton className="h-[300px] w-full" />
-        </CardContent>
-      </Card>
-
-      {/* Exposure by Tag */}
-      <Card>
-        <CardHeader>
-          <Skeleton className="h-6 w-40" />
-        </CardHeader>
-        <CardContent>
-          <div className="flex flex-col md:flex-row items-center gap-8">
-            <div className="w-full md:w-1/2">
-              <Skeleton className="h-[300px] w-full rounded-full" />
-            </div>
-            <div className="w-full md:w-1/2 space-y-3">
-              {[...Array(4)].map((_, i) => (
-                <div key={i} className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Skeleton className="w-4 h-4 rounded" />
-                    <Skeleton className="h-4 w-24" />
-                  </div>
-                  <div className="space-y-1">
-                    <Skeleton className="h-4 w-20" />
-                    <Skeleton className="h-3 w-16" />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </CardContent>
-      </Card>
     </div>
   );
 }

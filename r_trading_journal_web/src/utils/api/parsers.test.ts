@@ -400,6 +400,7 @@ describe('parsePortfolioMetrics', () => {
     ytdPnl: '4321.00',
     pnlSinceInceptionReturn: '15.20',
     pnlSinceInceptionReturnTwr: '14.80',
+    inceptionDate: '2024-03-12',
     marketExposure: '95430.50',
     exposurePercent: '76.08',
     cashBalance: '30000.00',
@@ -421,6 +422,19 @@ describe('parsePortfolioMetrics', () => {
     expect(m.exposurePercent.toFixed()).toBe('76.08');
     expect(m.cashBalance.toFixed()).toBe('30000');
     expect(m.currentYear).toBe(2026);
+    expect(m.inceptionDate).toBe('2024-03-12');
+  });
+
+  it('inceptionDate: null and absent both stay null (no fabricated date)', () => {
+    expect(
+      parsePortfolioMetrics({ ...baseWireMetrics, inceptionDate: null })
+        .inceptionDate,
+    ).toBeNull();
+    const { inceptionDate: _omitted, ...withoutInception } = baseWireMetrics;
+    expect(
+      parsePortfolioMetrics(withoutInception as WirePortfolioMetrics)
+        .inceptionDate,
+    ).toBeNull();
   });
 
   it('preserves null return rates (a backend data gap stays a gap, not a fabricated 0)', () => {

@@ -5,12 +5,11 @@ import {
   Navigate,
   Outlet,
   useLocation,
-  useNavigate,
   useSearchParams,
 } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { OnboardingCard } from './components/auth/OnboardingCard';
-import { Dashboard } from './components/Dashboard';
+import { Dashboard } from './components/dashboard/Dashboard';
 import { TransactionManager } from './components/transactions/TransactionManager';
 import { CashflowManager } from './components/cashflows/CashflowManager';
 import { FXConversionManager } from './components/fx-conversions/FXConversionManager';
@@ -240,6 +239,7 @@ const EMPTY_METRICS: PortfolioMetrics = {
   ytdPnl: ZERO,
   pnlSinceInceptionReturn: null,
   pnlSinceInceptionReturnTwr: null,
+  inceptionDate: null,
   marketExposure: ZERO,
   exposurePercent: ZERO,
   cashBalance: ZERO,
@@ -249,53 +249,15 @@ const EMPTY_METRICS: PortfolioMetrics = {
 };
 
 function DashboardPage() {
-  const navigate = useNavigate();
-
   const metricsQuery = usePortfolioMetrics(true);
-  const openPositionsQuery = useOpenPositions(true);
-  const tagsQuery = useTags(true);
   const settingsQuery = useUserSettings(true);
-
-  const [selectedTagFilter, setSelectedTagFilter] = useState<string[]>([]);
-
-  const toggleTagFilter = (tagId: string) => {
-    setSelectedTagFilter((prev) =>
-      prev.includes(tagId)
-        ? prev.filter((id) => id !== tagId)
-        : [...prev, tagId],
-    );
-  };
-  const clearTagFilters = () => setSelectedTagFilter([]);
-
-  const metrics = metricsQuery.data ?? EMPTY_METRICS;
-  const allOpenPositions = openPositionsQuery.data ?? [];
-  const tags = tagsQuery.data ?? [];
-  const currency = settingsQuery.data?.currency ?? 'USD';
-
-  const positions =
-    selectedTagFilter.length > 0
-      ? allOpenPositions.filter((p) =>
-          selectedTagFilter.some((tagId) => p.tags.includes(tagId)),
-        )
-      : allOpenPositions;
-
-  const isLoading =
-    metricsQuery.isLoading ||
-    openPositionsQuery.isLoading ||
-    tagsQuery.isLoading ||
-    settingsQuery.isLoading;
 
   return (
     <Dashboard
-      metrics={metrics}
-      positions={positions}
-      tags={tags}
-      selectedTags={selectedTagFilter}
-      currency={currency}
-      onToggleTagFilter={toggleTagFilter}
-      onClearTagFilters={clearTagFilters}
-      isLoading={isLoading}
-      onAddPosition={() => navigate('/positions?action=add')}
+      metrics={metricsQuery.data ?? EMPTY_METRICS}
+      currency={settingsQuery.data?.currency ?? 'USD'}
+      isLoading={metricsQuery.isLoading || settingsQuery.isLoading}
+      updatedAt={metricsQuery.dataUpdatedAt}
       fxRatesMissing={isFxRatesUnavailableError(metricsQuery.error)}
     />
   );

@@ -1,0 +1,123 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent } from '@testing-library/react';
+import { Decimal } from '../../utils/decimal';
+import type { PortfolioMetrics } from '../../types';
+
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({
+    t: (k: string, opts?: Record<string, unknown>) =>
+      opts && ('date' in opts || 'count' in opts)
+        ? `${k} ${String(opts.date ?? opts.count)}`
+        : k,
+    i18n: { language: 'en' },
+  }),
+}));
+
+import { Dashboard } from './Dashboard';
+
+const D = (v: string) => new Decimal(v);
+
+const METRICS: PortfolioMetrics = {
+  nav: D('125430.50'),
+  totalPnl: D('12345.67'),
+  xirr: D('12.34'),
+  projectedAnnualReturn: D('9.13'),
+  ytdReturn: D('5.67'),
+  ytdReturnTwr: D('5.05'),
+  ytdPnl: D('4321'),
+  pnlSinceInceptionReturn: D('15.20'),
+  pnlSinceInceptionReturnTwr: D('-14.80'),
+  inceptionDate: '2024-03-12',
+  marketExposure: D('95430.50'),
+  exposurePercent: D('76.08'),
+  cashBalance: D('30000'),
+  currentYear: 2026,
+};
+
+function renderDashboard(over: Partial<Parameters<typeof Dashboard>[0]> = {}) {
+  return render(
+    <Dashboard
+      metrics={METRICS}
+      currency="USD"
+      updatedAt={Date.now()}
+      {...over}
+    />,
+  );
+}
+
+beforeEach(() => {
+  localStorage.clear();
+});
+
+describe('Dashboard', () => {
+  it('renders the four KPI cards with formatted base-currency values', () => {
+    const { container } = renderDashboard();
+    const values = [...container.querySelectorAll('.ds-stat-value')].map(
+      (el) => el.textContent,
+    );
+    expect(values).toEqual([
+      '$125,430.50USD', // NAV
+      '+$12,345.67USD', // P&L since inception (signed)
+      '+$4,321.00USD', // P&L YTD (signed)
+      '$95,430.50USD', // Exposure
+    ]);
+    // Exposure sub: unsigned 1dp percent of NAV + cash.
+    expect(screen.getByText('76.1%')).toBeInTheDocument();
+    expect(screen.getByText('$30,000.00')).toBeInTheDocument();
+    // Since-inception caption from inceptionDate.
+    expect(
+      screen.getByText('dashboard.sinceDate Mar 12, 2024'),
+    ).toBeInTheDocument();
+  });
+
+  it('tones P&L values by sign and shows the money-weighted pills by default', () => {
+    const { container } = renderDashboard();
+    const pos = container.querySelectorAll('.ds-stat-value--pos');
+    expect(pos).toHaveLength(2); // both P&L cards positive
+    expect(screen.getByText('+15.20%').className).toContain('ds-delta--pos');
+    expect(screen.getByText('+5.67%').className).toContain('ds-delta--pos');
+  });
+
+  it('switches one card to TWRR independently and persists the pick', () => {
+    renderDashboard();
+    // Toggles render in DOM order: since-inception card first, YTD second.
+    const twrrTabs = screen.getAllByRole('tab', {
+      name: 'dashboard.methodTwrr',
+    });
+    fireEvent.click(twrrTabs[1]); // YTD card
+
+    expect(screen.getByText('+5.05%')).toBeInTheDocument(); // YTD now TWRR
+    expect(screen.getByText('+15.20%')).toBeInTheDocument(); // inception stays XIRR
+    expect(localStorage.getItem('rp-dash-ytd-method')).toBe('twrr');
+    expect(localStorage.getItem('rp-dash-incep-method')).toBe('xirr');
+
+    fireEvent.click(twrrTabs[0]); // since-inception card
+    expect(screen.getByText('-14.80%').className).toContain('ds-delta--neg');
+    expect(localStorage.getItem('rp-dash-incep-method')).toBe('twrr');
+  });
+
+  it('renders a neutral -- pill for a null return rate (gap, not 0)', () => {
+    renderDashboard({
+      metrics: { ...METRICS, ytdReturn: null, inceptionDate: null },
+    });
+    const pill = screen.getByText('--');
+    expect(pill.className).toContain('ds-delta');
+    expect(pill.className).not.toContain('ds-delta--');
+    // No fabricated since-caption without an inception date.
+    expect(screen.queryByText(/dashboard\.sinceDate/)).toBeNull();
+  });
+
+  it('degrades every figure to -- when FX rates are unavailable', () => {
+    const { container } = renderDashboard({ fxRatesMissing: true });
+    const values = [...container.querySelectorAll('.ds-stat-value')].map(
+      (el) => el.textContent,
+    );
+    expect(values).toEqual(['--USD', '--USD', '--USD', '--USD']);
+    expect(container.querySelectorAll('.ds-stat-value--pos')).toHaveLength(0);
+  });
+
+  it('shows -- in the last-updated chip when the data has never loaded', () => {
+    renderDashboard({ updatedAt: 0 });
+    expect(screen.getByText('--')).toBeInTheDocument();
+  });
+});

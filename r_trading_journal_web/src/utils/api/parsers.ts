@@ -133,6 +133,9 @@ export const parsePortfolioMetrics = (
   ytdPnl: parseDecimalOrZero(w.ytdPnl),
   pnlSinceInceptionReturn: parseDecimal(w.pnlSinceInceptionReturn),
   pnlSinceInceptionReturnTwr: parseDecimal(w.pnlSinceInceptionReturnTwr),
+  // ISO day string, not a Decimal. Missing/undefined collapses to null
+  // (no caption), never a fabricated date.
+  inceptionDate: w.inceptionDate ?? null,
   marketExposure: parseDecimalOrZero(w.marketExposure),
   exposurePercent: parseDecimalOrZero(w.exposurePercent),
   cashBalance: parseDecimalOrZero(w.cashBalance),

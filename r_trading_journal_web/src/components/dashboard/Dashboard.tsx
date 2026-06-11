@@ -1,0 +1,189 @@
+import { useTranslation } from 'react-i18next';
+import { PortfolioMetrics } from '../../types';
+import { formatCurrency, formatPercent } from '../../utils/calculations';
+import { Decimal } from '../../utils/decimal';
+import { StatCard, StatCardSub, DeltaPill, type StatTone } from '../ds';
+import { DashboardShimmer } from '../LoadingShimmers';
+import { ReturnMethodToggle } from './ReturnMethodToggle';
+import { useReturnMethod, type ReturnMethod } from './useReturnMethod';
+import { useRelativeTime } from './useRelativeTime';
+
+interface DashboardProps {
+  metrics: PortfolioMetrics;
+  /** Portfolio base currency code (suffix chip on every money value). */
+  currency: string;
+  isLoading?: boolean;
+  /** Epoch ms of the metrics query's last successful fetch (0 = never). */
+  updatedAt?: number;
+  fxRatesMissing?: boolean;
+}
+
+/** >0 pos, <0 neg, 0 neutral — a flat value is neither a gain nor a loss. */
+function toneOf(value: Decimal | null): StatTone | undefined {
+  if (value === null || value.isZero()) return undefined;
+  return value.gt(0) ? 'pos' : 'neg';
+}
+
+/**
+ * Dashboard page — page head (title + last-updated chip) and the 4-card KPI
+ * stat row, per the dashboard redesign spec (Dashboard.html). The equity
+ * chart section is intentionally not built yet. All values are
+ * server-computed in base currency; FX-unavailable renders `--` everywhere.
+ */
+export function Dashboard({
+  metrics,
+  currency,
+  isLoading,
+  updatedAt,
+  fxRatesMissing = false,
+}: DashboardProps) {
+  const { t, i18n } = useTranslation();
+  const [ytdMethod, setYtdMethod] = useReturnMethod('rp-dash-ytd-method');
+  const [incepMethod, setIncepMethod] = useReturnMethod('rp-dash-incep-method');
+  const relativeTime = useRelativeTime(updatedAt);
+
+  if (isLoading) {
+    return <DashboardShimmer />;
+  }
+
+  // FX-rates-unavailable degrades every base-currency figure to `--` (the
+  // formatters render null as `--`); gaps stay gaps, never fabricated 0s.
+  const gapped = <T,>(v: T | null): T | null => (fxRatesMissing ? null : v);
+  const money = (v: Decimal | null) => formatCurrency(gapped(v), currency);
+  const signedMoney = (v: Decimal | null) =>
+    formatCurrency(gapped(v), currency, { showPositiveSign: true });
+
+  const ytdReturn = gapped(
+    ytdMethod === 'xirr' ? metrics.ytdReturn : metrics.ytdReturnTwr,
+  );
+  const incepReturn = gapped(
+    incepMethod === 'xirr'
+      ? metrics.pnlSinceInceptionReturn
+      : metrics.pnlSinceInceptionReturnTwr,
+  );
+
+  const methodCaption = (method: ReturnMethod) =>
+    method === 'xirr'
+      ? {
+          caption: t('dashboard.methodXirrCaption'),
+          tooltip: t('dashboard.methodXirrTooltip'),
+        }
+      : {
+          caption: t('dashboard.methodTwrrCaption'),
+          tooltip: t('dashboard.methodTwrrTooltip'),
+        };
+  const ytdCaption = methodCaption(ytdMethod);
+
+  // "since 12 Mar 2024" — locale-rendered; UTC so the ISO day never shifts.
+  const inceptionCaption = metrics.inceptionDate
+    ? t('dashboard.sinceDate', {
+        date: new Intl.DateTimeFormat(i18n.language, {
+          dateStyle: 'medium',
+          timeZone: 'UTC',
+        }).format(new Date(metrics.inceptionDate)),
+      })
+    : null;
+
+  return (
+    <div>
+      {/* Page head: title + last-updated chip */}
+      <div className="flex items-baseline justify-between gap-4 mb-[18px]">
+        <h1 className="text-[19px] md:text-[22px] font-bold tracking-[-0.018em] leading-[1.15] text-fg">
+          {t('dashboard.title')}
+        </h1>
+        <span className="inline-flex items-baseline gap-1.5 whitespace-nowrap">
+          <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-fg-muted">
+            {t('dashboard.lastUpdated')}
+          </span>
+          <span className="text-xs font-semibold text-fg tabular-nums">
+            {relativeTime ?? '--'}
+          </span>
+        </span>
+      </div>
+
+      {/* KPI stat row */}
+      <section
+        className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6"
+        aria-label={t('dashboard.summary')}
+      >
+        <StatCard
+          label={t('dashboard.netAssetValue')}
+          value={money(metrics.nav)}
+          currency={currency}
+        >
+          <StatCardSub>
+            <span className="ds-stat-sub-ellipsis">
+              {relativeTime
+                ? `${t('dashboard.lastUpdated')} ${relativeTime} · ${t('dashboard.live')}`
+                : t('dashboard.live')}
+            </span>
+          </StatCardSub>
+        </StatCard>
+
+        <StatCard
+          label={t('dashboard.pnlSinceInception')}
+          value={signedMoney(metrics.totalPnl)}
+          tone={toneOf(gapped(metrics.totalPnl))}
+          currency={currency}
+          control={
+            <ReturnMethodToggle value={incepMethod} onChange={setIncepMethod} />
+          }
+        >
+          <StatCardSub>
+            <DeltaPill tone={toneOf(incepReturn)}>
+              {formatPercent(incepReturn)}
+            </DeltaPill>
+            {inceptionCaption && (
+              <span className="ds-stat-sub-ellipsis">{inceptionCaption}</span>
+            )}
+          </StatCardSub>
+        </StatCard>
+
+        <StatCard
+          label={t('dashboard.pnlYtd')}
+          value={signedMoney(metrics.ytdPnl)}
+          tone={toneOf(gapped(metrics.ytdPnl))}
+          currency={currency}
+          control={
+            <ReturnMethodToggle value={ytdMethod} onChange={setYtdMethod} />
+          }
+        >
+          <StatCardSub>
+            <DeltaPill tone={toneOf(ytdReturn)}>
+              {formatPercent(ytdReturn)}
+            </DeltaPill>
+            <span className="ds-stat-sub-ellipsis" title={ytdCaption.tooltip}>
+              {ytdCaption.caption}
+            </span>
+          </StatCardSub>
+        </StatCard>
+
+        <StatCard
+          label={t('dashboard.exposure')}
+          value={money(metrics.marketExposure)}
+          currency={currency}
+        >
+          <StatCardSub>
+            <span>
+              <span className="ds-stat-sub-strong">
+                {formatPercent(gapped(metrics.exposurePercent), {
+                  minDp: 1,
+                  maxDp: 1,
+                  showPositiveSign: false,
+                })}
+              </span>{' '}
+              {t('dashboard.ofNav')}
+            </span>
+            <span>·</span>
+            <span className="ds-stat-sub-ellipsis">
+              {t('dashboard.cash')}{' '}
+              <span className="ds-stat-sub-strong">
+                {money(metrics.cashBalance)}
+              </span>
+            </span>
+          </StatCardSub>
+        </StatCard>
+      </section>
+    </div>
+  );
+}

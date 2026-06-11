@@ -46,3 +46,21 @@ describe('resolveBrowserLanguage', () => {
     expect(resolveBrowserLanguage()).toBe('en');
   });
 });
+
+// Locale-bundle contract: both languages must carry the same key set, so a
+// key added to one bundle can never silently fall back in the other.
+import en from './locales/en.json';
+import zhTW from './locales/zh-TW.json';
+
+const flattenKeys = (obj: object, prefix = ''): string[] =>
+  Object.entries(obj).flatMap(([k, v]) =>
+    v !== null && typeof v === 'object'
+      ? flattenKeys(v as object, `${prefix}${k}.`)
+      : [`${prefix}${k}`],
+  );
+
+describe('locale bundles', () => {
+  it('en and zh-TW have identical key sets', () => {
+    expect(flattenKeys(zhTW).sort()).toEqual(flattenKeys(en).sort());
+  });
+});
