@@ -23,6 +23,7 @@ export {
   type StatTone,
 } from './StatCard';
 export { DeltaPill, type DeltaPillProps } from './DeltaPill';
+export { MeterBar, type MeterBarProps } from './MeterBar';
 export { FitText } from './FitText';
 export {
   DateRangeFilter,

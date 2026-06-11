@@ -256,7 +256,10 @@
     "methodTwrrTooltip": "TWRR — 此期間的時間加權報酬率",
     "exposure": "曝險",
     "ofNav": "佔淨值",
-    "cash": "現金"
+    "cash": "現金",
+    "exposureByTag": "按標籤曝險",
+    "exposureByTagNote": "佔 NAV % \u00b7 持倉可帶多個標籤，各列因此會重疊",
+    "positionCount": "{{count}} 筆"
   },
   "positions": {
     "title": "持倉",

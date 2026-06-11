@@ -251,6 +251,13 @@ const EMPTY_METRICS: PortfolioMetrics = {
 function DashboardPage() {
   const metricsQuery = usePortfolioMetrics(true);
   const settingsQuery = useUserSettings(true);
+  // Exposure-by-tag section. Loading/error (incl. FX 503) → null → hidden;
+  // the KPI row never waits on these. The explicit isError gate matters:
+  // TanStack keeps the last-good `data` across refetch errors, so without it
+  // a mid-session FX outage would leave stale tag rows next to KPIs that
+  // already degraded to `--`.
+  const openPositionsQuery = useOpenPositions(true);
+  const tagsQuery = useTags(true);
 
   return (
     <Dashboard
@@ -259,6 +266,10 @@ function DashboardPage() {
       isLoading={metricsQuery.isLoading || settingsQuery.isLoading}
       updatedAt={metricsQuery.dataUpdatedAt}
       fxRatesMissing={isFxRatesUnavailableError(metricsQuery.error)}
+      openPositions={
+        openPositionsQuery.isError ? null : (openPositionsQuery.data ?? null)
+      }
+      tags={tagsQuery.data ?? []}
     />
   );
 }

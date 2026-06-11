@@ -1,10 +1,11 @@
 import { useTranslation } from 'react-i18next';
-import { PortfolioMetrics } from '../../types';
+import { OpenPosition, PortfolioMetrics, Tag } from '../../types';
 import { formatCurrency, formatPercent } from '../../utils/calculations';
 import { Decimal } from '../../utils/decimal';
 import { StatCard, StatCardSub, DeltaPill, type StatTone } from '../ds';
 import { DashboardShimmer } from '../LoadingShimmers';
 import { ReturnMethodToggle } from './ReturnMethodToggle';
+import { TagExposureCard } from './TagExposureCard';
 import { useReturnMethod, type ReturnMethod } from './useReturnMethod';
 import { useRelativeTime } from './useRelativeTime';
 
@@ -16,6 +17,13 @@ interface DashboardProps {
   /** Epoch ms of the metrics query's last successful fetch (0 = never). */
   updatedAt?: number;
   fxRatesMissing?: boolean;
+  /**
+   * Open positions feeding the exposure-by-tag section. `null` while the
+   * query is loading or errored (incl. FX 503) — the section stays hidden
+   * rather than showing partial numbers.
+   */
+  openPositions?: OpenPosition[] | null;
+  tags?: Tag[];
 }
 
 /** >0 pos, <0 neg, 0 neutral — a flat value is neither a gain nor a loss. */
@@ -25,10 +33,12 @@ function toneOf(value: Decimal | null): StatTone | undefined {
 }
 
 /**
- * Dashboard page — page head (title + last-updated chip) and the 4-card KPI
- * stat row, per the dashboard redesign spec (Dashboard.html). The equity
- * chart section is intentionally not built yet. All values are
- * server-computed in base currency; FX-unavailable renders `--` everywhere.
+ * Dashboard page — page head (title + last-updated chip), the 4-card KPI
+ * stat row, and the exposure-by-tag card, per the dashboard redesign spec
+ * (Dashboard.html). The equity chart section is intentionally not built
+ * yet. All values are server-computed in base currency; FX-unavailable
+ * renders `--` everywhere (and hides the tag card — its positions query
+ * 503s).
  */
 export function Dashboard({
   metrics,
@@ -36,6 +46,8 @@ export function Dashboard({
   isLoading,
   updatedAt,
   fxRatesMissing = false,
+  openPositions = null,
+  tags = [],
 }: DashboardProps) {
   const { t, i18n } = useTranslation();
   const [ytdMethod, setYtdMethod] = useReturnMethod('rp-dash-ytd-method');
@@ -189,6 +201,16 @@ export function Dashboard({
           </StatCardSub>
         </StatCard>
       </section>
+
+      {/* Exposure by tag — hidden until the open-positions query resolves
+          (and entirely when nothing is tagged). */}
+      {openPositions && (
+        <TagExposureCard
+          positions={openPositions}
+          tags={tags}
+          currency={currency}
+        />
+      )}
     </div>
   );
 }

@@ -256,7 +256,10 @@
     "methodTwrrTooltip": "TWRR — time-weighted return for the period",
     "exposure": "Exposure",
     "ofNav": "of NAV",
-    "cash": "Cash"
+    "cash": "Cash",
+    "exposureByTag": "Exposure by tag",
+    "exposureByTagNote": "% of NAV \u00b7 positions can carry multiple tags, so rows overlap",
+    "positionCount": "{{count}} pos"
   },
   "positions": {
     "title": "Positions",
