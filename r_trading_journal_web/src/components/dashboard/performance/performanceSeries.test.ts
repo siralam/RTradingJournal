@@ -85,6 +85,22 @@ describe('buildPerformanceSeries — portfolio TWRR line', () => {
     ]);
   });
 
+  it('floors at −100% on a same-day loss exceeding the opening NAV and never sign-flips', () => {
+    // Day 2: lose 150 on a 100 base while depositing 200 (NAV stays
+    // positive). Raw factor = 1 − 150/100 = −0.5; the plot must clamp to
+    // −100%, and a later +10% day must NOT flip the line positive.
+    const rows = buildPerformanceSeries(
+      [
+        nav('2026-01-01', 100, 0),
+        nav('2026-01-02', 150, -150),
+        nav('2026-01-03', 165, -135),
+      ],
+      [],
+    );
+    expect(rows[1].portfolioPct.toFixed(6)).toBe('-1.000000');
+    expect(rows[2].portfolioPct.toFixed(6)).toBe('-1.000000');
+  });
+
   it('trims leading pre-inception zero rows and anchors windowPnl after them', () => {
     const rows = buildPerformanceSeries(
       [
@@ -102,6 +118,19 @@ describe('buildPerformanceSeries — portfolio TWRR line', () => {
   it('returns no rows for an empty or all-pre-inception window', () => {
     expect(buildPerformanceSeries([], [])).toEqual([]);
     expect(buildPerformanceSeries([nav('2026-01-01', 0, 0)], [])).toEqual([]);
+  });
+
+  it('anchors on the first POSITIVE NAV (server TWRR rule), skipping a ≤0 opening', () => {
+    const rows = buildPerformanceSeries(
+      [
+        nav('2026-01-01', -20, -120), // negative opening NAV — not an anchor
+        nav('2026-01-02', 100, -100),
+        nav('2026-01-03', 110, -90),
+      ],
+      [],
+    );
+    expect(rows.map((r) => r.date)).toEqual(['2026-01-02', '2026-01-03']);
+    expect(pcts(rows)).toEqual(['0.000000', '0.100000']);
   });
 });
 
@@ -154,6 +183,19 @@ describe('buildPerformanceSeries — benchmark overlay', () => {
     const rows = buildPerformanceSeries(NAV3, [bench('VTI', [])]);
     for (const row of rows) expect(row.benchmarkPct['VTI']).toBeNull();
     expect(benchmarkPeriodReturn(rows, 'VTI')).toBeNull();
+  });
+
+  it('renders a broken mid-series zero close as a gap, not a −100% drop', () => {
+    const rows = buildPerformanceSeries(NAV3, [
+      bench('SPY', [
+        ['2026-01-03', 200],
+        ['2026-01-04', 0], // broken fact row
+        ['2026-01-05', 210],
+      ]),
+    ]);
+    expect(rows[0].benchmarkPct['SPY']?.toFixed(6)).toBe('0.000000');
+    expect(rows[1].benchmarkPct['SPY']).toBeNull();
+    expect(rows[2].benchmarkPct['SPY']?.toFixed(6)).toBe('0.050000');
   });
 });
 

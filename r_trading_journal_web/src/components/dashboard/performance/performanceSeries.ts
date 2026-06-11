@@ -2,6 +2,7 @@ import { BenchmarkHistorySeries, NavHistoryPoint } from '../../../types';
 import { Decimal } from '../../../utils/decimal';
 
 const ONE = new Decimal(1);
+const NEG_ONE = new Decimal(-1);
 
 /**
  * One chart row. `portfolioPct` / per-symbol benchmark pcts are cumulative
@@ -50,14 +51,12 @@ export function buildPerformanceSeries(
   navPoints: readonly NavHistoryPoint[],
   benchmarks: readonly BenchmarkHistorySeries[],
 ): PerformanceChartRow[] {
-  // Trim leading pre-inception rows (real 0s, not gaps — ADR-38 computes
-  // them; they are meaningless as a chart anchor).
+  // Trim leading rows until the first NAV > 0 — the same "story starts at
+  // the first positive-NAV point" anchor rule as the server TWRR
+  // (twrr-calculator.ts). Covers pre-inception real-0 rows (ADR-38) and a
+  // zero/negative opening NAV alike.
   let start = 0;
-  while (
-    start < navPoints.length &&
-    navPoints[start].nav.isZero() &&
-    navPoints[start].pnl.isZero()
-  ) {
+  while (start < navPoints.length && !navPoints[start].nav.gt(0)) {
     start += 1;
   }
   const points = navPoints.slice(start);
@@ -84,7 +83,10 @@ export function buildPerformanceSeries(
       date: p.date,
       nav: p.nav,
       windowPnl: p.pnl.minus(pnlStart),
-      portfolioPct: cum.minus(ONE),
+      // Floor at −100%: a same-day loss exceeding the opening NAV (debt /
+      // leverage) makes the raw factor negative; the server TWRR floors the
+      // window result at −100 (ADR-37) and the chart must not plot below it.
+      portfolioPct: Decimal.max(cum.minus(ONE), NEG_ONE),
       benchmarkPct: {},
     });
   }
@@ -114,19 +116,14 @@ function overlayBenchmark(
       lastClose = points[j].close;
       j += 1;
     }
-    if (lastClose === null) {
-      // No close yet — the line has not started (gap, not 0%).
+    // A zero close (baseline or mid-series) is a broken fact row, not a real
+    // price — render the gap rather than a fabricated −100% drop.
+    if (lastClose === null || lastClose.isZero()) {
       row.benchmarkPct[symbol] = null;
       continue;
     }
-    // First available close ≤ a row day anchors the re-base. A zero close
-    // would be a broken fact row — treat as not-yet-started rather than
-    // dividing by it.
+    // First available non-zero close ≤ a row day anchors the re-base.
     if (base === null) {
-      if (lastClose.isZero()) {
-        row.benchmarkPct[symbol] = null;
-        continue;
-      }
       base = lastClose;
     }
     row.benchmarkPct[symbol] = lastClose.div(base).minus(ONE);
