@@ -6,6 +6,7 @@ import { StatCard, StatCardSub, DeltaPill, type StatTone } from '../ds';
 import { DashboardShimmer } from '../LoadingShimmers';
 import { ReturnMethodToggle } from './ReturnMethodToggle';
 import { TagExposureCard } from './TagExposureCard';
+import { PerformanceChartCard } from './performance/PerformanceChartCard';
 import { useReturnMethod, type ReturnMethod } from './useReturnMethod';
 import { useRelativeTime } from './useRelativeTime';
 
@@ -34,11 +35,11 @@ function toneOf(value: Decimal | null): StatTone | undefined {
 
 /**
  * Dashboard page — page head (title + last-updated chip), the 4-card KPI
- * stat row, and the exposure-by-tag card, per the dashboard redesign spec
- * (Dashboard.html). The equity chart section is intentionally not built
- * yet. All values are server-computed in base currency; FX-unavailable
- * renders `--` everywhere (and hides the tag card — its positions query
- * 503s).
+ * stat row, the performance chart, and the exposure-by-tag card, per the
+ * dashboard redesign spec (Dashboard.html + performance-chart.jsx). KPI
+ * values are server-computed in base currency; FX-unavailable renders `--`
+ * on them (and hides the tag card — its positions query 503s) but keeps the
+ * chart, which reads its own historical, date-FX-converted series.
  */
 export function Dashboard({
   metrics,
@@ -200,6 +201,16 @@ export function Dashboard({
             </span>
           </StatCardSub>
         </StatCard>
+      </section>
+
+      {/* Performance chart — portfolio TWRR vs benchmark % over a
+          selectable window. */}
+      <section aria-label={t('dashboard.performance')} className="mb-6">
+        <PerformanceChartCard
+          currentYear={metrics.currentYear}
+          inceptionDate={metrics.inceptionDate}
+          currency={currency}
+        />
       </section>
 
       {/* Exposure by tag — hidden until the open-positions query resolves

@@ -1,0 +1,235 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, within } from '@testing-library/react';
+import { Decimal } from '../../../utils/decimal';
+import type { NavHistory, BenchmarkHistorySeries } from '../../../types';
+
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({
+    t: (k: string, opts?: Record<string, unknown>) =>
+      opts && 'symbol' in opts ? `${k} ${String(opts.symbol)}` : k,
+    i18n: { language: 'en' },
+  }),
+}));
+
+const navHistoryResult: {
+  data: NavHistory | undefined;
+  isPending: boolean;
+  isError: boolean;
+} = { data: undefined, isPending: false, isError: false };
+const benchHistoryResult: { data: BenchmarkHistorySeries[] | undefined } = {
+  data: undefined,
+};
+const useNavHistoryMock = vi.fn(
+  (_from: string, _to: string) => navHistoryResult,
+);
+const useBenchmarkHistoryMock = vi.fn(
+  (_symbols: readonly string[], _from: string, _to: string) =>
+    benchHistoryResult,
+);
+
+vi.mock('../../../hooks', () => ({
+  useNavHistory: (from: string, to: string) => useNavHistoryMock(from, to),
+  useBenchmarkHistory: (symbols: readonly string[], from: string, to: string) =>
+    useBenchmarkHistoryMock(symbols, from, to),
+}));
+
+import { PerformanceChartCard } from './PerformanceChartCard';
+
+const D = (v: string | number) => new Decimal(v);
+
+const navPoint = (date: string, nav: number, pnl: number) => ({
+  date,
+  nav: D(nav),
+  pnl: D(pnl),
+});
+
+function setNavData(points: ReturnType<typeof navPoint>[], pending = []) {
+  navHistoryResult.data = { data: points, pending };
+  navHistoryResult.isPending = false;
+  navHistoryResult.isError = false;
+}
+
+function renderCard() {
+  return render(
+    <PerformanceChartCard
+      currentYear={2026}
+      inceptionDate="2024-03-12"
+      currency="USD"
+    />,
+  );
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  navHistoryResult.data = undefined;
+  navHistoryResult.isPending = false;
+  navHistoryResult.isError = false;
+  benchHistoryResult.data = undefined;
+  useNavHistoryMock.mockClear();
+  useBenchmarkHistoryMock.mockClear();
+});
+
+describe('PerformanceChartCard', () => {
+  it('renders the empty state when there are fewer than 2 chartable days', () => {
+    setNavData([navPoint('2026-01-02', 1000, 0)]);
+    renderCard();
+    expect(screen.getByText('dashboard.chartEmpty')).toBeInTheDocument();
+  });
+
+  it('surfaces the pending-backfill note in the empty state', () => {
+    navHistoryResult.data = {
+      data: [],
+      pending: [{ key: 'TSLA', since: '2026-06-11T00:00:00Z' }],
+    };
+    renderCard();
+    expect(screen.getByText('dashboard.chartPending')).toBeInTheDocument();
+  });
+
+  it('renders the error state when the nav-history query fails', () => {
+    navHistoryResult.isError = true;
+    renderCard();
+    expect(screen.getByText('dashboard.chartError')).toBeInTheDocument();
+  });
+
+  it('shows the portfolio legend chip with the TWRR period return', () => {
+    setNavData([
+      navPoint('2026-01-02', 1000, 0),
+      navPoint('2026-01-03', 1100, 100),
+    ]);
+    renderCard();
+    expect(screen.getByText('dashboard.myPortfolio')).toBeInTheDocument();
+    expect(screen.getByText('+10.00%')).toBeInTheDocument();
+  });
+
+  it('defaults to YTD anchored on the server year and requests the buffered benchmark window', () => {
+    setNavData([
+      navPoint('2026-01-02', 1000, 0),
+      navPoint('2026-01-03', 1100, 100),
+    ]);
+    renderCard();
+    const [from, to] = useNavHistoryMock.mock.calls[0];
+    expect(from).toBe('2026-01-01');
+    expect(to).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    const [, benchFrom, benchTo] = useBenchmarkHistoryMock.mock.calls[0];
+    expect(benchFrom).toBe('2025-12-25'); // 7-day baseline buffer
+    expect(benchTo).toBe(to);
+  });
+
+  it('adds a benchmark from the Compare picker and persists it', () => {
+    setNavData([
+      navPoint('2026-01-02', 1000, 0),
+      navPoint('2026-01-03', 1100, 100),
+    ]);
+    benchHistoryResult.data = [
+      {
+        symbol: 'SPY',
+        points: [
+          { date: '2026-01-02', close: D(100) },
+          { date: '2026-01-03', close: D(105) },
+        ],
+      },
+    ];
+    const { container } = renderCard();
+
+    fireEvent.click(screen.getByText('dashboard.compare'));
+    fireEvent.click(screen.getByText('dashboard.bench.SPY'));
+
+    // Legend chip with the benchmark period return appears.
+    const legend = within(container.querySelector('.pc-legend') as HTMLElement);
+    expect(legend.getByText('SPY')).toBeInTheDocument();
+    expect(legend.getByText('+5.00%')).toBeInTheDocument();
+    expect(
+      JSON.parse(localStorage.getItem('rp-dash-perf-benchmarks') ?? '[]'),
+    ).toEqual(['SPY']);
+
+    // Remove via the legend ×.
+    fireEvent.click(screen.getByLabelText('dashboard.removeBenchmark SPY'));
+    expect(
+      JSON.parse(localStorage.getItem('rp-dash-perf-benchmarks') ?? '[]'),
+    ).toEqual([]);
+  });
+
+  it('switches the timeframe from the Range dropdown and persists it', () => {
+    setNavData([
+      navPoint('2026-01-02', 1000, 0),
+      navPoint('2026-01-03', 1100, 100),
+    ]);
+    renderCard();
+
+    fireEvent.click(screen.getByText('dashboard.range'));
+    fireEvent.click(screen.getByText('dashboard.range7d'));
+
+    const stored = JSON.parse(
+      localStorage.getItem('rp-dash-perf-range') ?? '{}',
+    ) as { timeframe?: string };
+    expect(stored.timeframe).toBe('7D');
+    // The nav query was re-issued with a 7-day window.
+    const calls = useNavHistoryMock.mock.calls;
+    const last = calls[calls.length - 1];
+    const fromMs = Date.parse(`${last[0]}T00:00:00Z`);
+    const toMs = Date.parse(`${last[1]}T00:00:00Z`);
+    expect((toMs - fromMs) / 86_400_000).toBe(7);
+  });
+
+  it('applies a custom range only when valid, then queries that window', () => {
+    setNavData([
+      navPoint('2026-01-02', 1000, 0),
+      navPoint('2026-01-03', 1100, 100),
+    ]);
+    renderCard();
+
+    fireEvent.click(screen.getByText('dashboard.range'));
+    const fromInput = screen.getByLabelText('dashboard.customFrom');
+    const toInput = screen.getByLabelText('dashboard.customTo');
+    const apply = screen.getByText('dashboard.customApply');
+
+    // Reversed span → Apply stays disabled, nothing persisted.
+    fireEvent.change(fromInput, { target: { value: '2026-03-01' } });
+    fireEvent.change(toInput, { target: { value: '2026-02-01' } });
+    expect(apply).toBeDisabled();
+
+    // Before inception (min 2024-03-12) → still invalid.
+    fireEvent.change(fromInput, { target: { value: '2024-01-01' } });
+    fireEvent.change(toInput, { target: { value: '2026-02-01' } });
+    expect(apply).toBeDisabled();
+
+    // Valid span applies, persists, and re-queries.
+    fireEvent.change(fromInput, { target: { value: '2026-02-01' } });
+    fireEvent.change(toInput, { target: { value: '2026-03-01' } });
+    expect(apply).toBeEnabled();
+    fireEvent.click(apply);
+
+    const stored = JSON.parse(
+      localStorage.getItem('rp-dash-perf-range') ?? '{}',
+    ) as { timeframe?: string; customFrom?: string; customTo?: string };
+    expect(stored).toMatchObject({
+      timeframe: 'CUSTOM',
+      customFrom: '2026-02-01',
+      customTo: '2026-03-01',
+    });
+    const calls = useNavHistoryMock.mock.calls;
+    expect(calls[calls.length - 1]).toEqual(['2026-02-01', '2026-03-01']);
+  });
+
+  it('caps the Compare selection at 3', () => {
+    setNavData([
+      navPoint('2026-01-02', 1000, 0),
+      navPoint('2026-01-03', 1100, 100),
+    ]);
+    renderCard();
+
+    fireEvent.click(screen.getByText('dashboard.compare'));
+    for (const symbol of ['SPY', 'QQQ', 'IWM']) {
+      fireEvent.click(screen.getByText(`dashboard.bench.${symbol}`));
+    }
+    // The 4th option is disabled.
+    const vti = screen
+      .getByText('dashboard.bench.VTI')
+      .closest('.pc-bm-item') as HTMLElement;
+    expect(vti.className).toContain('is-disabled');
+    fireEvent.click(vti);
+    expect(
+      JSON.parse(localStorage.getItem('rp-dash-perf-benchmarks') ?? '[]'),
+    ).toEqual(['SPY', 'QQQ', 'IWM']);
+  });
+});

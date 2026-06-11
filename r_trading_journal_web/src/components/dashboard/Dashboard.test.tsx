@@ -13,6 +13,12 @@ vi.mock('react-i18next', () => ({
   }),
 }));
 
+// The chart owns its own data fetching (TanStack hooks) and has its own
+// test file — stub it so Dashboard tests stay provider-free.
+vi.mock('./performance/PerformanceChartCard', () => ({
+  PerformanceChartCard: () => <div data-testid="performance-chart" />,
+}));
+
 import { Dashboard } from './Dashboard';
 
 const D = (v: string) => new Decimal(v);
