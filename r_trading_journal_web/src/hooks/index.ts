@@ -21,6 +21,8 @@ export {
   useBulkDeletePositions,
 } from './usePositions';
 export { usePortfolioMetrics } from './usePortfolioMetrics';
+export { useNavHistory } from './useNavHistory';
+export { useBenchmarkHistory } from './useBenchmarkHistory';
 export {
   useCashflows,
   useCashflowsPaginated,

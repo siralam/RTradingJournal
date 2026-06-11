@@ -30,15 +30,6 @@ export interface CryptoTickerData {
   lastRefreshed: string;
 }
 
-export interface BenchmarkDataPoint {
-  date: string;
-  open: number;
-  high: number;
-  low: number;
-  close: number;
-  volume: number;
-}
-
 export interface SymbolInfo {
   ticker: string;
   exchange: string | null;
@@ -135,23 +126,4 @@ export async function getFXRates(
  */
 export async function fetchAllCoins(): Promise<CoinListEntry[]> {
   return apiClient<CoinListEntry[]>(`/market/coins`);
-}
-
-/**
- * Get historical benchmark data
- */
-export async function getBenchmarkData(
-  symbol: string,
-  startDate: Date,
-  endDate: Date,
-): Promise<BenchmarkDataPoint[]> {
-  return apiClient<BenchmarkDataPoint[]>(
-    `/market/benchmark/${symbol.toUpperCase()}`,
-    {
-      params: {
-        startDate: startDate.toISOString(),
-        endDate: endDate.toISOString(),
-      },
-    },
-  );
 }

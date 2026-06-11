@@ -1,0 +1,171 @@
+import { describe, it, expect } from 'vitest';
+import { Decimal } from '../../../utils/decimal';
+import type { BenchmarkHistorySeries, NavHistoryPoint } from '../../../types';
+import {
+  buildPerformanceSeries,
+  benchmarkPeriodReturn,
+  portfolioPeriodReturn,
+} from './performanceSeries';
+
+const D = (v: string | number) => new Decimal(v);
+
+const nav = (date: string, navV: string | number, pnl: string | number) =>
+  ({ date, nav: D(navV), pnl: D(pnl) }) satisfies NavHistoryPoint;
+
+const bench = (
+  symbol: string,
+  points: Array<[string, string | number]>,
+): BenchmarkHistorySeries => ({
+  symbol,
+  points: points.map(([date, close]) => ({ date, close: D(close) })),
+});
+
+const pcts = (rows: ReturnType<typeof buildPerformanceSeries>) =>
+  rows.map((r) => r.portfolioPct.toFixed(6));
+
+describe('buildPerformanceSeries — portfolio TWRR line', () => {
+  it('equals plain NAV re-base when there are no external flows', () => {
+    // Δpnl == ΔNAV every day ⇒ TWRR == nav/navStart − 1.
+    const rows = buildPerformanceSeries(
+      [
+        nav('2026-01-01', 100, 0),
+        nav('2026-01-02', 110, 10),
+        nav('2026-01-03', 99, -1),
+      ],
+      [],
+    );
+    expect(pcts(rows)).toEqual(['0.000000', '0.100000', '-0.010000']);
+  });
+
+  it('does NOT count a deposit as performance (the raw-NAV re-base would)', () => {
+    // Day 2: +10 P&L AND +100 deposit (NAV 100 → 210). Raw re-base would
+    // claim +110%; TWRR must say +10%.
+    const rows = buildPerformanceSeries(
+      [
+        nav('2026-01-01', 100, 0),
+        nav('2026-01-02', 210, 10),
+        nav('2026-01-03', 231, 31),
+      ],
+      [],
+    );
+    expect(rows[1].portfolioPct.toFixed(6)).toBe('0.100000');
+    // Day 3 factor: 1 + 21/210 = 1.10 ⇒ cumulative 1.1 × 1.1 − 1 = 21%.
+    expect(rows[2].portfolioPct.toFixed(6)).toBe('0.210000');
+    // Tooltip P&L is Δpnl — flow-correct.
+    expect(rows.map((r) => r.windowPnl.toFixed())).toEqual(['0', '10', '31']);
+  });
+
+  it('links across gap days (lenient — a missing day is not a 0)', () => {
+    const rows = buildPerformanceSeries(
+      [
+        nav('2026-01-01', 100, 0),
+        // 01-02 is a gap (no row) — the 01-03 factor spans both days.
+        nav('2026-01-03', 120, 20),
+      ],
+      [],
+    );
+    expect(pcts(rows)).toEqual(['0.000000', '0.200000']);
+  });
+
+  it('measures the wipe-out day, then resets the anchor at recovery (ADR-37)', () => {
+    const rows = buildPerformanceSeries(
+      [
+        nav('2026-01-01', 100, 0),
+        nav('2026-01-02', 0, -100), // total loss: factor 1 + (−100)/100 = 0
+        nav('2026-01-03', 50, -100), // 50 deposited; prev NAV 0 ⇒ reset
+        nav('2026-01-04', 55, -95), // +5 on a 50 base
+      ],
+      [],
+    );
+    expect(pcts(rows)).toEqual([
+      '0.000000',
+      '-1.000000',
+      '0.000000',
+      '0.100000',
+    ]);
+  });
+
+  it('trims leading pre-inception zero rows and anchors windowPnl after them', () => {
+    const rows = buildPerformanceSeries(
+      [
+        nav('2026-01-01', 0, 0),
+        nav('2026-01-02', 0, 0),
+        nav('2026-01-03', 1000, 0),
+        nav('2026-01-04', 1050, 50),
+      ],
+      [],
+    );
+    expect(rows.map((r) => r.date)).toEqual(['2026-01-03', '2026-01-04']);
+    expect(pcts(rows)).toEqual(['0.000000', '0.050000']);
+  });
+
+  it('returns no rows for an empty or all-pre-inception window', () => {
+    expect(buildPerformanceSeries([], [])).toEqual([]);
+    expect(buildPerformanceSeries([nav('2026-01-01', 0, 0)], [])).toEqual([]);
+  });
+});
+
+describe('buildPerformanceSeries — benchmark overlay', () => {
+  const NAV3 = [
+    nav('2026-01-03', 100, 0), // Saturday
+    nav('2026-01-04', 101, 1),
+    nav('2026-01-05', 102, 2),
+  ];
+
+  it('re-bases on the nearest-prior close before the window start (buffer fetch)', () => {
+    const rows = buildPerformanceSeries(NAV3, [
+      // Friday 01-02 close arrives from the pre-window buffer.
+      bench('SPY', [
+        ['2026-01-02', 200],
+        ['2026-01-05', 210],
+      ]),
+    ]);
+    // Sat + Sun carry Friday's close forward: 0% vs the 01-02 base.
+    expect(rows[0].benchmarkPct['SPY']?.toFixed(6)).toBe('0.000000');
+    expect(rows[1].benchmarkPct['SPY']?.toFixed(6)).toBe('0.000000');
+    expect(rows[2].benchmarkPct['SPY']?.toFixed(6)).toBe('0.050000');
+  });
+
+  it('anchors on the NEAREST prior buffer close, not the earliest', () => {
+    const rows = buildPerformanceSeries(NAV3, [
+      bench('SPY', [
+        ['2026-01-01', 100], // older buffer close — must NOT be the base
+        ['2026-01-02', 200], // nearest-prior to the 01-03 window start
+        ['2026-01-05', 210],
+      ]),
+    ]);
+    expect(rows[0].benchmarkPct['SPY']?.toFixed(6)).toBe('0.000000');
+    expect(rows[2].benchmarkPct['SPY']?.toFixed(6)).toBe('0.050000');
+  });
+
+  it('starts a late series at its own first close with null (not 0%) before it', () => {
+    const rows = buildPerformanceSeries(NAV3, [
+      bench('ETH', [
+        ['2026-01-04', 50],
+        ['2026-01-05', 55],
+      ]),
+    ]);
+    expect(rows[0].benchmarkPct['ETH']).toBeNull();
+    expect(rows[1].benchmarkPct['ETH']?.toFixed(6)).toBe('0.000000');
+    expect(rows[2].benchmarkPct['ETH']?.toFixed(6)).toBe('0.100000');
+  });
+
+  it('keeps an entirely-missing series null throughout', () => {
+    const rows = buildPerformanceSeries(NAV3, [bench('VTI', [])]);
+    for (const row of rows) expect(row.benchmarkPct['VTI']).toBeNull();
+    expect(benchmarkPeriodReturn(rows, 'VTI')).toBeNull();
+  });
+});
+
+describe('period-return helpers', () => {
+  it('reads the last row, null on empty', () => {
+    expect(portfolioPeriodReturn([])).toBeNull();
+    const rows = buildPerformanceSeries(
+      [nav('2026-01-01', 100, 0), nav('2026-01-02', 105, 5)],
+      [bench('QQQ', [['2026-01-01', 400]])],
+    );
+    expect(portfolioPeriodReturn(rows)?.toFixed(2)).toBe('0.05');
+    expect(benchmarkPeriodReturn(rows, 'QQQ')?.toFixed(2)).toBe('0.00');
+    expect(benchmarkPeriodReturn(rows, 'SPY')).toBeNull();
+  });
+});

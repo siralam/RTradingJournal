@@ -32,6 +32,14 @@ export const queryKeys = {
   },
   portfolio: {
     metrics: ['portfolio', 'metrics'] as const,
+    navHistory: (params: { from: string; to: string }) =>
+      ['portfolio', 'navHistory', params] as const,
+  },
+  benchmarkHistory: {
+    // Symbols sorted by the hook so a pure selection reorder (slot colors are
+    // a UI concern) never refetches the same data set.
+    byWindow: (params: { symbols: string[]; from: string; to: string }) =>
+      ['benchmarkHistory', params] as const,
   },
   cashflows: {
     all: ['cashflows'] as const,

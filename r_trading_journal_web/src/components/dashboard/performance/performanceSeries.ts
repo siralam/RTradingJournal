@@ -1,0 +1,150 @@
+import { BenchmarkHistorySeries, NavHistoryPoint } from '../../../types';
+import { Decimal } from '../../../utils/decimal';
+
+const ONE = new Decimal(1);
+
+/**
+ * One chart row. `portfolioPct` / per-symbol benchmark pcts are cumulative
+ * fractions from the window start (0.05 = +5%); `nav` / `windowPnl` feed the
+ * tooltip. Everything stays Decimal — `.toNumber()` happens only at the
+ * Recharts boundary.
+ */
+export interface PerformanceChartRow {
+  /** UTC calendar day `YYYY-MM-DD`. */
+  date: string;
+  nav: Decimal;
+  /** Flow-correct P&L since window start (`Δpnl`, NOT `ΔNAV` — ADR-39). */
+  windowPnl: Decimal;
+  /** Daily-linked TWRR from window start (ADR-39). */
+  portfolioPct: Decimal;
+  /**
+   * Benchmark % from window start, keyed by symbol. `null` before the
+   * symbol's first available close (honest gap, the line starts later) —
+   * never a fabricated flat 0%.
+   */
+  benchmarkPct: Record<string, Decimal | null>;
+}
+
+/**
+ * Build the chart rows from the two server series.
+ *
+ * Portfolio line — exact daily-subperiod TWRR (`DECISIONS.md` ADR-39): the
+ * nav-history `pnl` is NAV-identity, so each day's sub-period growth factor
+ * collapses to `1 + Δpnl/prevNav`; chaining those IS the ADR-37 TWRR with
+ * daily valuation points. Mirrors its semantics: gap days (absent rows) link
+ * across (lenient), a non-positive previous NAV has no measurable sub-period
+ * → the anchor resets and the story restarts at the next valued day.
+ *
+ * Leading pre-inception rows (NAV exactly 0 with no P&L) are trimmed — the
+ * window starts where the portfolio does, matching the spec's "snap to the
+ * first available day".
+ *
+ * Benchmark lines — pure price re-base `close/baseClose − 1`, aligned onto
+ * the portfolio's date axis by nearest-prior carry-forward (a stock's
+ * weekend value is Friday's close). The baseline is the nearest-prior close
+ * ≤ the window-start day (the fetch includes a pre-window buffer for this);
+ * a series with no close until mid-window re-bases at its own first close
+ * and is `null` before it.
+ */
+export function buildPerformanceSeries(
+  navPoints: readonly NavHistoryPoint[],
+  benchmarks: readonly BenchmarkHistorySeries[],
+): PerformanceChartRow[] {
+  // Trim leading pre-inception rows (real 0s, not gaps — ADR-38 computes
+  // them; they are meaningless as a chart anchor).
+  let start = 0;
+  while (
+    start < navPoints.length &&
+    navPoints[start].nav.isZero() &&
+    navPoints[start].pnl.isZero()
+  ) {
+    start += 1;
+  }
+  const points = navPoints.slice(start);
+  if (points.length === 0) return [];
+
+  const rows: PerformanceChartRow[] = [];
+  const pnlStart = points[0].pnl;
+  let cum = ONE;
+
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i];
+    if (i > 0) {
+      const prev = points[i - 1];
+      if (prev.nav.gt(0)) {
+        const dailyPnl = p.pnl.minus(prev.pnl);
+        cum = cum.mul(ONE.plus(dailyPnl.div(prev.nav)));
+      } else {
+        // No measurable sub-period across a ≤0 base — reset the anchor and
+        // restart the story here (ADR-37's owner-chosen zero-crossing rule).
+        cum = ONE;
+      }
+    }
+    rows.push({
+      date: p.date,
+      nav: p.nav,
+      windowPnl: p.pnl.minus(pnlStart),
+      portfolioPct: cum.minus(ONE),
+      benchmarkPct: {},
+    });
+  }
+
+  for (const series of benchmarks) {
+    overlayBenchmark(rows, series);
+  }
+  return rows;
+}
+
+/**
+ * Fill `rows[*].benchmarkPct[series.symbol]` by walking the (ascending)
+ * close series alongside the (ascending) row dates — nearest-prior
+ * carry-forward, re-based on the first close at or before the first row.
+ */
+function overlayBenchmark(
+  rows: PerformanceChartRow[],
+  series: BenchmarkHistorySeries,
+): void {
+  const { symbol, points } = series;
+  let j = 0;
+  let lastClose: Decimal | null = null;
+  let base: Decimal | null = null;
+
+  for (const row of rows) {
+    while (j < points.length && points[j].date <= row.date) {
+      lastClose = points[j].close;
+      j += 1;
+    }
+    if (lastClose === null) {
+      // No close yet — the line has not started (gap, not 0%).
+      row.benchmarkPct[symbol] = null;
+      continue;
+    }
+    // First available close ≤ a row day anchors the re-base. A zero close
+    // would be a broken fact row — treat as not-yet-started rather than
+    // dividing by it.
+    if (base === null) {
+      if (lastClose.isZero()) {
+        row.benchmarkPct[symbol] = null;
+        continue;
+      }
+      base = lastClose;
+    }
+    row.benchmarkPct[symbol] = lastClose.div(base).minus(ONE);
+  }
+}
+
+/** Last row's portfolio % — the legend's period-return chip. */
+export function portfolioPeriodReturn(
+  rows: readonly PerformanceChartRow[],
+): Decimal | null {
+  return rows.length > 0 ? rows[rows.length - 1].portfolioPct : null;
+}
+
+/** Last row's % for one benchmark — `null` when its line never started. */
+export function benchmarkPeriodReturn(
+  rows: readonly PerformanceChartRow[],
+  symbol: string,
+): Decimal | null {
+  if (rows.length === 0) return null;
+  return rows[rows.length - 1].benchmarkPct[symbol] ?? null;
+}

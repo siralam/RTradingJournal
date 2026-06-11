@@ -9,6 +9,8 @@ import {
   OpenPosition,
   ClosedPosition,
   PortfolioMetrics,
+  NavHistory,
+  BenchmarkHistorySeries,
 } from '../../types';
 import {
   parseDecimal,
@@ -35,6 +37,19 @@ export type WirePositionRecord = Wire<PositionRecord>;
 export type WireOpenPosition = Wire<OpenPosition>;
 export type WireClosedPosition = Wire<ClosedPosition>;
 export type WirePortfolioMetrics = Wire<PortfolioMetrics>;
+
+// Nested-array wire shapes (the `Wire<T>` mapped type only converts top-level
+// fields, so series payloads are spelled out).
+export interface WireNavHistory {
+  data: Array<{ date: string; nav: string; pnl: string }>;
+  pending: Array<{ key: string; since: string }>;
+}
+export interface WireBenchmarkHistory {
+  series: Array<{
+    symbol: string;
+    points: Array<{ date: string; close: string }>;
+  }>;
+}
 
 // ---------- Parsers (wire → domain) ----------
 
@@ -145,6 +160,29 @@ export const parsePortfolioMetrics = (
       ? w.currentYear
       : new Date().getUTCFullYear(),
 });
+
+export const parseNavHistory = (w: WireNavHistory): NavHistory => ({
+  // A point exists only for a KNOWN-valued day (gap days are absent rows),
+  // so nav/pnl are guaranteed present — OrZero is contract-violation armor,
+  // not a gap fallback.
+  data: w.data.map((p) => ({
+    date: p.date,
+    nav: parseDecimalOrZero(p.nav),
+    pnl: parseDecimalOrZero(p.pnl),
+  })),
+  pending: w.pending,
+});
+
+export const parseBenchmarkHistory = (
+  w: WireBenchmarkHistory,
+): BenchmarkHistorySeries[] =>
+  w.series.map((s) => ({
+    symbol: s.symbol,
+    points: s.points.map((p) => ({
+      date: p.date,
+      close: parseDecimalOrZero(p.close),
+    })),
+  }));
 
 // ---------- Serializers (domain → wire) ----------
 

@@ -69,8 +69,11 @@ export type {
   ClosedPositionsQuery,
 } from './positions';
 
-// Portfolio (server-aggregated metrics)
-export { getPortfolioMetrics } from './portfolio';
+// Portfolio (server-aggregated metrics + equity curve)
+export { getPortfolioMetrics, getNavHistory } from './portfolio';
+
+// Benchmarks (backfilled close series for the performance chart)
+export { getBenchmarkHistory } from './benchmarks';
 
 // Cashflows
 export {

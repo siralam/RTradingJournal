@@ -320,3 +320,41 @@ export interface PortfolioMetrics {
    */
   currentYear: number;
 }
+
+/**
+ * One day of the historical equity curve (`GET /portfolio/nav/history`), in
+ * the portfolio base currency. `pnl` is cumulative NAV-identity P&L since
+ * inception (NAV − net external contributions to date) — the performance
+ * chart derives daily TWRR sub-period factors from consecutive points
+ * (`1 + Δpnl/prevNav`, ADR-39).
+ */
+export interface NavHistoryPoint {
+  /** UTC calendar day, `YYYY-MM-DD`. */
+  date: string;
+  nav: Decimal;
+  pnl: Decimal;
+}
+
+/** A backfill key still PENDING / IN_PROGRESS — gaps expected to fill soon. */
+export interface PendingBackfill {
+  key: string;
+  /** ISO 8601 timestamp the key entered its current pending state. */
+  since: string;
+}
+
+export interface NavHistory {
+  /** One point per KNOWN-valued day, ascending. Gap days are absent. */
+  data: NavHistoryPoint[];
+  pending: PendingBackfill[];
+}
+
+/**
+ * Daily close series for one whitelisted benchmark
+ * (`GET /market/benchmark-history`). Closes are in the benchmark's own quote
+ * currency — the chart renders unit-less % returns, so the currency never
+ * surfaces (ADR-22). Gap days (weekend / holiday / backfill gap) are absent.
+ */
+export interface BenchmarkHistorySeries {
+  symbol: string;
+  points: Array<{ date: string; close: Decimal }>;
+}
