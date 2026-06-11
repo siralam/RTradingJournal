@@ -98,9 +98,11 @@ non-null decimal strings (the P&L **value** fields `ytdPnl` / `totalPnl` keep `"
 gap). Clients MUST null-guard the four rates (render `--`).
 
 **Web page composition (Dashboard, redesigned):** page head ("Dashboard" + a
-client-side "last updated {relative}" chip from the metrics query's `dataUpdatedAt`) +
-four `StatCard` KPI tiles (desktop 4-across, mobile 2×2): NAV (sub: "Last updated
-{relative} · Live" — deliberately NOT "EOD"; the value is live-priced), P&L · Since
+client-side "last fetched {relative}" chip from the metrics query's `dataUpdatedAt`) +
+four `StatCard` KPI tiles (desktop 4-across, mobile 2×2; on mobile the sub-line
+captions wrap whole onto the next line instead of truncating): NAV (sub: "Last fetched
+{relative}" — fetch time, deliberately NOT the spec's "EOD"; the value is live-priced
+and a "Live" basis label next to a fetch age read as a contradiction), P&L · Since
 inception (signed `totalPnl`; corner micro XIRR/TWRR toggle picking
 `pnlSinceInceptionReturn` vs `pnlSinceInceptionReturnTwr` for the delta pill; "since
 {inceptionDate}" caption), P&L · YTD (signed `ytdPnl`; its own independent XIRR/TWRR
