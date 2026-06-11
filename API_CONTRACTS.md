@@ -109,8 +109,33 @@ inception (signed `totalPnl`; corner micro XIRR/TWRR toggle picking
 toggle picking `ytdReturn` vs `ytdReturnTwr`; method caption), Exposure
 (`marketExposure` headline; sub: `exposurePercent` (1dp, unsigned) of NAV ·
 `cashBalance`). Method picks persist in localStorage (`rp-dash-ytd-method` /
-`rp-dash-incep-method`). FX-unavailable (503) → every figure `--`. The equity-curve
-chart section is intentionally not built yet.
+`rp-dash-incep-method`). FX-unavailable (503) → every figure `--`.
+
+Between the KPI row and the tag card sits the **performance chart**
+(`PerformanceChartCard`, `src/components/dashboard/performance/`), consuming
+`GET /portfolio/nav/history` + `GET /market/benchmark-history`:
+
+- Recharts line chart, every series re-based to 0% at the window start. The
+  portfolio line is **daily-linked TWRR computed client-side** from the nav-history
+  points (`1 + Δpnl/prevNav` chained; reset on a ≤0 base; leading pre-inception
+  zero rows trimmed — ADR-39); benchmark lines (max 3, slot-stable colors by
+  selection order) are price returns aligned onto the portfolio's date axis by
+  nearest-prior carry-forward, fetched with a 7-day pre-window buffer so the
+  re-base anchors on the close before day one. A benchmark with no close yet is
+  `null` (line starts later), never a flat 0%.
+- Toolbar: legend chips (My portfolio + each benchmark with its period-% and a
+  remove ×) + a **Range** dropdown (7D/1M/3M/6M/YTD (default)/1Y + custom from–to;
+  YTD anchors on the server `currentYear`; custom min = `inceptionDate`) + a
+  **Compare** picker (curated whitelist catalog with hardcoded translatable
+  name/kind). Both picks persist in localStorage (`rp-dash-perf-range` /
+  `rp-dash-perf-benchmarks`).
+- Tooltip: long date, NAV, window P&L (= `Δpnl`, flow-correct), window return, one
+  row per benchmark (% + spread vs portfolio). Axis: 0%-anchored nice-step Y ticks;
+  X shows only the first/last date, edge-anchored.
+- States: loading shimmer; query error / `<2` chartable days → honest empty state
+  (+ "building price history" note when nav-history `pending` is non-empty). The
+  chart stays visible under live-FX-unavailable — its series are historical,
+  date-FX-converted server-side.
 
 Below the KPI row sits the **Exposure by tag** card (`TagExposureCard`): the dashboard
 additionally consumes `GET /positions/open` + `GET /tags` and groups each open
