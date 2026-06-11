@@ -97,6 +97,19 @@ the unsuffixed money-weighted pair (same windows, base currency). All other fiel
 non-null decimal strings (the P&L **value** fields `ytdPnl` / `totalPnl` keep `"0"` on a
 gap). Clients MUST null-guard the four rates (render `--`).
 
+**Web page composition (Dashboard, redesigned):** page head ("Dashboard" + a
+client-side "last updated {relative}" chip from the metrics query's `dataUpdatedAt`) +
+four `StatCard` KPI tiles (desktop 4-across, mobile 2×2): NAV (sub: "Last updated
+{relative} · Live" — deliberately NOT "EOD"; the value is live-priced), P&L · Since
+inception (signed `totalPnl`; corner micro XIRR/TWRR toggle picking
+`pnlSinceInceptionReturn` vs `pnlSinceInceptionReturnTwr` for the delta pill; "since
+{inceptionDate}" caption), P&L · YTD (signed `ytdPnl`; its own independent XIRR/TWRR
+toggle picking `ytdReturn` vs `ytdReturnTwr`; method caption), Exposure
+(`marketExposure` headline; sub: `exposurePercent` (1dp, unsigned) of NAV ·
+`cashBalance`). Method picks persist in localStorage (`rp-dash-ytd-method` /
+`rp-dash-incep-method`). FX-unavailable (503) → every figure `--`. The equity-curve
+chart section is intentionally not built yet.
+
 ## `GET /portfolio/nav/history?from=&to=`
 
 Returns the daily equity curve `{ data: [{date,nav,pnl}], pending: [{key,since}] }` —
