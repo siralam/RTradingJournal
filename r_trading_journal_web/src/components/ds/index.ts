@@ -17,6 +17,14 @@ export { resolveTagColors, tagColorStyle, type TagColors } from './tag-hue';
 export { CheckboxField, type CheckboxFieldProps } from './CheckboxField';
 export { Segmented, type SegmentedOption } from './Segmented';
 export {
+  StatCard,
+  StatCardSub,
+  type StatCardProps,
+  type StatTone,
+} from './StatCard';
+export { DeltaPill, type DeltaPillProps } from './DeltaPill';
+export { FitText } from './FitText';
+export {
   DateRangeFilter,
   type DateRangePreset,
   type DateRangeValue,

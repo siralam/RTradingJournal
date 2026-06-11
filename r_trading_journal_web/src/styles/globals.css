@@ -1542,6 +1542,134 @@ body {
     }
   }
 
+  /* ---- Micro segmented (Dashboard.html .db-seg) ------------------------ */
+  /* Tiny in-card variant for per-card method toggles (e.g. the dashboard
+   * P&L cards' XIRR/TWRR pick). Borderless sunken track; 18px buttons. */
+  .ds-segmented--micro {
+    gap: 2px;
+    padding: 2px;
+    border: 0;
+    border-radius: 7px;
+  }
+  .ds-segmented--micro .ds-segmented-btn {
+    height: 18px;
+    padding: 0 7px;
+    border-radius: 5px;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    transition:
+      background var(--motion-fast),
+      color var(--motion-fast),
+      box-shadow var(--motion-fast);
+  }
+
+  /* ---- Stat card (Dashboard.html .db-stat) ----------------------------- */
+  /* KPI tile for the dashboard stat row: uppercase label (+ optional corner
+   * control), a big tabular-nums value with an optional currency suffix,
+   * then a 12px sub-line. The value's font-size is driven inline by
+   * <FitText> (max 23px, shrinking so very large balances never clip). */
+  .ds-stat {
+    background: var(--color-surface);
+    border-radius: var(--radius-2xl);
+    box-shadow: var(--shadow-card-inset), var(--shadow-card);
+    padding: 15px 18px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    min-width: 0;
+  }
+  .ds-stat-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 20px;
+  }
+  .ds-stat-label {
+    font-family: var(--font-ui);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--color-fg-muted);
+    white-space: nowrap;
+  }
+  .ds-stat-value {
+    font-family: var(--font-ui);
+    font-size: 23px;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    line-height: 1.1;
+    color: var(--color-fg);
+    font-variant-numeric: tabular-nums slashed-zero;
+    font-feature-settings: 'tnum', 'zero';
+    white-space: nowrap;
+  }
+  .ds-stat-value--pos {
+    color: var(--color-price-up);
+  }
+  .ds-stat-value--neg {
+    color: var(--color-price-down);
+  }
+  /* Currency suffix. Sized entirely in em (11.5px font / 5px gap at the
+   * 23px max) so FitText's linear shrink-to-fit math stays exact. */
+  .ds-stat-ccy {
+    font-size: 0.5em;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: var(--color-fg-muted);
+    margin-left: 0.4348em; /* = 5px ÷ its own 11.5px font size */
+  }
+  .ds-stat-sub {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--font-ui);
+    font-size: 12px;
+    color: var(--color-fg-muted);
+    min-height: 20px;
+    white-space: nowrap;
+  }
+  .ds-stat-sub-strong {
+    font-weight: 600;
+    color: var(--color-fg);
+    font-variant-numeric: tabular-nums;
+  }
+  /* Safety net: let a long caption truncate instead of clipping at the
+   * card edge. */
+  .ds-stat-sub-ellipsis {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* ---- Delta pill (Dashboard.html .db-delta) --------------------------- */
+  /* Soft-background signed-percent pill next to a stat's sub-line. Neutral
+   * by default; pos/neg follow the price-direction tokens. */
+  .ds-delta {
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
+    padding: 0 7px;
+    border-radius: var(--radius-pill);
+    font-family: var(--font-ui);
+    font-size: 11.5px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0;
+    background: var(--color-neutral-accent-soft);
+    color: var(--color-neutral-accent);
+  }
+  .ds-delta--pos {
+    background: var(--color-price-up-soft);
+    color: var(--color-price-up);
+  }
+  .ds-delta--neg {
+    background: var(--color-price-down-soft);
+    color: var(--color-price-down);
+  }
+
   /* ---- Date-range filter (closed-positions toolbar) ------------------- */
   .ds-daterange {
     display: inline-flex;

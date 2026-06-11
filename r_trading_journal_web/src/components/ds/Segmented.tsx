@@ -16,6 +16,8 @@ interface SegmentedProps<T extends string> {
   className?: string;
   /** Tighter buttons for a dense preset picker (e.g. the date-range window). */
   compact?: boolean;
+  /** Tiny borderless in-card variant (e.g. a stat card's XIRR/TWRR pick). */
+  micro?: boolean;
   'aria-label'?: string;
 }
 
@@ -30,6 +32,7 @@ export function Segmented<T extends string>({
   onChange,
   className,
   compact = false,
+  micro = false,
   'aria-label': ariaLabel,
 }: SegmentedProps<T>) {
   return (
@@ -37,6 +40,7 @@ export function Segmented<T extends string>({
       className={cn(
         'ds-segmented',
         compact && 'ds-segmented--compact',
+        micro && 'ds-segmented--micro',
         className,
       )}
       role="tablist"
