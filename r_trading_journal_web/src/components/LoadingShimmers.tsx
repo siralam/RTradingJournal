@@ -4,10 +4,10 @@ import { Skeleton } from './ds-primitives/skeleton';
 export function DashboardShimmer() {
   return (
     <div>
-      {/* Page head: title + last-updated chip */}
+      {/* Page head: title (desktop only, like the page) + last-updated chip */}
       <div className="flex items-baseline justify-between gap-4 mb-[18px]">
-        <Skeleton className="h-7 w-40" />
-        <Skeleton className="h-4 w-32" />
+        <Skeleton className="hidden md:block h-7 w-40" />
+        <Skeleton className="ml-auto h-4 w-32" />
       </div>
 
       {/* KPI stat row — mirrors the .ds-stat tile shape */}

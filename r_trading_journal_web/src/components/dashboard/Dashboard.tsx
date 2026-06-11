@@ -86,12 +86,13 @@ export function Dashboard({
 
   return (
     <div>
-      {/* Page head: title + last-updated chip */}
+      {/* Page head: title (desktop only — AuthenticatedLayout already renders
+          the mobile page heading) + last-updated chip */}
       <div className="flex items-baseline justify-between gap-4 mb-[18px]">
-        <h1 className="text-[19px] md:text-[22px] font-bold tracking-[-0.018em] leading-[1.15] text-fg">
+        <h1 className="hidden md:block text-[22px] font-bold tracking-[-0.018em] leading-[1.15] text-fg">
           {t('dashboard.title')}
         </h1>
-        <span className="inline-flex items-baseline gap-1.5 whitespace-nowrap">
+        <span className="ml-auto inline-flex items-baseline gap-1.5 whitespace-nowrap">
           <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-fg-muted">
             {t('dashboard.lastUpdated')}
           </span>
