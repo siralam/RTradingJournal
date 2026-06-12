@@ -123,6 +123,13 @@ Between the KPI row and the tag card sits the **performance chart**
   nearest-prior carry-forward, fetched with a 7-day pre-window buffer so the
   re-base anchors on the close before day one. A benchmark with no close yet is
   `null` (line starts later), never a flat 0%.
+- **Today's point is the LIVE NAV**, not the stored snapshot row: the client
+  substitutes `metrics.nav` (with `pnl_live = pnl_stored + Δnav`, exact algebra)
+  via `withLiveTerminal` — the same terminal substitution the server's TWRR
+  metrics perform. Without it the stored today row is a settled-facts
+  carry-forward of yesterday's closes (a duplicate point until today's closes
+  land). Metrics/FX unavailable → the settled view renders untouched
+  (replace-only; a gap day stays a gap).
 - Toolbar: legend chips (My portfolio + each benchmark with its period-% and a
   remove ×) + a **Range** dropdown (7D/1M/3M/6M/YTD (default)/1Y + custom from–to;
   YTD anchors on the server `currentYear`; custom min = `inceptionDate`) + a
