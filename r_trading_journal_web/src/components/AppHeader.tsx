@@ -12,6 +12,7 @@ import {
   primaryAddActionForPath,
   secondaryAddActions,
 } from './headerAddActions';
+import { NotificationBell } from './NotificationBell';
 import { useAuthProfile, useUserSettings } from '../hooks';
 import {
   LayoutDashboard,
@@ -597,18 +598,21 @@ export function AppHeader({
         {/* Mobile: brand + hamburger */}
         <div className="flex md:hidden items-center justify-between w-full">
           <Brand />
-          <button
-            type="button"
-            aria-label={
-              mobileMenuOpen ? t('header.closeMenu') : t('header.openMenu')
-            }
-            aria-expanded={mobileMenuOpen}
-            aria-controls={drawerId}
-            onClick={() => onMobileMenuOpenChange(!mobileMenuOpen)}
-            className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-border text-fg hover:bg-surface-sunken transition-colors"
-          >
-            <Menu className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-2">
+            <NotificationBell />
+            <button
+              type="button"
+              aria-label={
+                mobileMenuOpen ? t('header.closeMenu') : t('header.openMenu')
+              }
+              aria-expanded={mobileMenuOpen}
+              aria-controls={drawerId}
+              onClick={() => onMobileMenuOpenChange(!mobileMenuOpen)}
+              className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-border text-fg hover:bg-surface-sunken transition-colors"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+          </div>
           <MobileDrawer
             id={drawerId}
             open={mobileMenuOpen}
@@ -625,6 +629,7 @@ export function AppHeader({
         </div>
         <div className="hidden md:flex items-center gap-2">
           <NewMenu onShowImport={onShowImport} />
+          <NotificationBell />
           <MemberMenu onLogout={onLogout} />
         </div>
       </div>

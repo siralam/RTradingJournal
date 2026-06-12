@@ -51,6 +51,13 @@ export type {
 // Tags
 export { getTags, createTag, updateTag, deleteTag } from './tags';
 
+// Notifications (header bell)
+export {
+  getNotifications,
+  markAllNotificationsRead,
+  createNotification,
+} from './notifications';
+
 // Positions
 export {
   getOpenPositions,

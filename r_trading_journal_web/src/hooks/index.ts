@@ -40,6 +40,10 @@ export {
   useBulkDeleteFXConversions,
 } from './useFXConversions';
 export { useTags, useCreateTag, useUpdateTag, useDeleteTag } from './useTags';
+export {
+  useNotifications,
+  useMarkAllNotificationsRead,
+} from './useNotifications';
 export { useUserSettings, useUpdateUserSettings } from './useUserSettings';
 export { useAuthProfile } from './useAuthProfile';
 export {

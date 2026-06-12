@@ -70,6 +70,9 @@ export const queryKeys = {
   tags: {
     all: ['tags'] as const,
   },
+  notifications: {
+    all: ['notifications'] as const,
+  },
   userSettings: {
     all: ['userSettings'] as const,
   },

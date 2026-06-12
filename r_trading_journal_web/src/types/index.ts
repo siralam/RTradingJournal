@@ -104,6 +104,27 @@ export interface Tag {
   createdAt: string;
 }
 
+/**
+ * In-app notification (`GET /notifications`, header bell). Named
+ * `AppNotification` because the DOM lib already declares a global
+ * `Notification` — a bare reference in a file that forgets the import would
+ * silently bind to the browser type instead of failing to compile.
+ */
+export interface AppNotification {
+  id: string;
+  /** Optional headline above the body. `null` = body-only notification. */
+  title: string | null;
+  body: string;
+  /**
+   * Optional click-through target: app-internal route path (e.g.
+   * "/transactions") or absolute http(s) URL. `null` = read-only item.
+   */
+  url: string | null;
+  isRead: boolean;
+  /** ISO 8601 creation timestamp. */
+  createdAt: string;
+}
+
 export interface UserSettings {
   currency: string;
   rPercentage: Decimal;

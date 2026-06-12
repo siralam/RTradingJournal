@@ -12,9 +12,10 @@ import {
   addCashflow,
   addFXConversion,
   createPosition,
+  createNotification,
 } from '../utils/api';
 import { useDialog } from './DialogProvider';
-import { useTags } from '../hooks';
+import { useTags, queryKeys } from '../hooks';
 import {
   Card,
   CardContent,
@@ -23,8 +24,9 @@ import {
   CardTitle,
 } from './ds-primitives/card';
 import { Button } from './ds-primitives/button';
+import { Input } from './ds-primitives/input';
 import { TagSelector } from './TagSelector';
-import { Code, Database, Tag as TagIcon } from 'lucide-react';
+import { Bell, Code, Database, Tag as TagIcon } from 'lucide-react';
 
 function TagSelectorPlayground() {
   const { t } = useTranslation();
@@ -100,6 +102,88 @@ function TagSelectorPlayground() {
             onChange={() => undefined}
           />
         </div>
+      </div>
+    </div>
+  );
+}
+
+// Fires a notification to the signed-in user via the dev-only
+// POST /notifications endpoint, to exercise the header bell end-to-end.
+function NotificationFireWidget() {
+  const { t } = useTranslation();
+  const dialog = useDialog();
+  const queryClient = useQueryClient();
+  const [title, setTitle] = useState('');
+  const [body, setBody] = useState('');
+  const [url, setUrl] = useState('');
+  const [isSending, setIsSending] = useState(false);
+  const [sent, setSent] = useState(false);
+
+  const handleSend = async () => {
+    const trimmedBody = body.trim();
+    if (!trimmedBody) return;
+    setIsSending(true);
+    setSent(false);
+    try {
+      await createNotification({
+        body: trimmedBody,
+        // Create-time omission: an empty input means "not provided" here,
+        // and the API stores null for omitted optional fields.
+        title: title.trim() || undefined,
+        url: url.trim() || undefined,
+      });
+      queryClient.invalidateQueries({ queryKey: queryKeys.notifications.all });
+      setTitle('');
+      setBody('');
+      setUrl('');
+      setSent(true);
+    } catch (error) {
+      console.error('Error creating notification:', error);
+      dialog.error(t('developerTools.notifFailed'));
+    } finally {
+      setIsSending(false);
+    }
+  };
+
+  return (
+    <div className="bg-white rounded-lg border border-yellow-200 p-4 space-y-3">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Input
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder={t('developerTools.notifTitleLabel')}
+          aria-label={t('developerTools.notifTitleLabel')}
+        />
+        <Input
+          value={url}
+          onChange={(e) => setUrl(e.target.value)}
+          placeholder={t('developerTools.notifUrlPlaceholder')}
+          aria-label={t('developerTools.notifUrlLabel')}
+        />
+      </div>
+      <Input
+        value={body}
+        onChange={(e) => setBody(e.target.value)}
+        placeholder={t('developerTools.notifBodyLabel')}
+        aria-label={t('developerTools.notifBodyLabel')}
+      />
+      <div className="flex items-center gap-3">
+        <Button
+          onClick={handleSend}
+          disabled={isSending || !body.trim()}
+          variant="ghost"
+          className="border-yellow-400 hover:bg-yellow-100"
+        >
+          <Bell className="w-4 h-4 mr-2" />
+          {isSending
+            ? t('developerTools.notifSending')
+            : t('developerTools.notifSend')}
+        </Button>
+        {sent && (
+          <span className="text-xs text-yellow-800">
+            {t('developerTools.notifSent')}
+          </span>
+        )}
       </div>
     </div>
   );
@@ -274,6 +358,19 @@ export function DeveloperToolsPage() {
           <p className="text-xs text-yellow-800 mt-2">
             {t('settings.developerToolsWarning')}
           </p>
+
+          <div className="border-t border-yellow-300 pt-4 mt-2">
+            <div className="flex items-center gap-2 mb-3">
+              <Bell className="w-4 h-4 text-yellow-700" />
+              <span className="text-sm font-semibold text-yellow-900">
+                {t('developerTools.notifWidgetTitle')}
+              </span>
+            </div>
+            <p className="text-xs text-yellow-700 mb-4">
+              {t('developerTools.notifWidgetDescription')}
+            </p>
+            <NotificationFireWidget />
+          </div>
 
           <div className="border-t border-yellow-300 pt-4 mt-2">
             <div className="flex items-center gap-2 mb-3">

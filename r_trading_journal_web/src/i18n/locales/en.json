@@ -216,6 +216,15 @@
     "navigate": "Navigate",
     "addMore": "Add more"
   },
+  "notifications": {
+    "title": "Notifications",
+    "newCount": "{{count}} new",
+    "empty": "You're all caught up.",
+    "bellAria": "Notifications",
+    "bellAriaUnread": "Notifications, {{count}} new",
+    "today": "Today",
+    "yesterday": "Yesterday"
+  },
   "actions": {
     "addPosition": "Add position",
     "addTransaction": "Add transaction",
@@ -786,7 +795,17 @@
   },
   "developerTools": {
     "title": "Developer tools",
-    "description": "Internal utilities for testing and development. Visible only in debug builds."
+    "description": "Internal utilities for testing and development. Visible only in debug builds.",
+    "notifWidgetTitle": "Notification center",
+    "notifWidgetDescription": "Fire a notification to yourself to exercise the header bell. Uses a dev-only endpoint that does not exist in production.",
+    "notifTitleLabel": "Title (optional)",
+    "notifBodyLabel": "Body",
+    "notifUrlLabel": "URL (optional)",
+    "notifUrlPlaceholder": "URL (optional) — /transactions or https://…",
+    "notifSend": "Send notification",
+    "notifSending": "Sending…",
+    "notifSent": "Sent — check the bell.",
+    "notifFailed": "Failed to send the notification."
   },
   "tags": {
     "title": "Tags",

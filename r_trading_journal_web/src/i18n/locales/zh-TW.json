@@ -216,6 +216,15 @@
     "navigate": "導覽",
     "addMore": "新增其他"
   },
+  "notifications": {
+    "title": "通知",
+    "newCount": "{{count}} 則新通知",
+    "empty": "目前沒有任何通知。",
+    "bellAria": "通知",
+    "bellAriaUnread": "通知，{{count}} 則新通知",
+    "today": "今天",
+    "yesterday": "昨天"
+  },
   "actions": {
     "addPosition": "新增持倉",
     "addTransaction": "新增交易",
@@ -786,7 +795,17 @@
   },
   "developerTools": {
     "title": "開發者工具",
-    "description": "供測試與開發使用的內部工具，僅在除錯版本中顯示。"
+    "description": "供測試與開發使用的內部工具，僅在除錯版本中顯示。",
+    "notifWidgetTitle": "通知中心",
+    "notifWidgetDescription": "發送一則通知給自己，以測試頁首的通知鈴鐺。使用僅限開發環境的端點，正式環境中不存在。",
+    "notifTitleLabel": "標題（選填）",
+    "notifBodyLabel": "內容",
+    "notifUrlLabel": "連結（選填）",
+    "notifUrlPlaceholder": "連結（選填）— /transactions 或 https://…",
+    "notifSend": "發送通知",
+    "notifSending": "發送中…",
+    "notifSent": "已發送 — 請查看鈴鐺。",
+    "notifFailed": "通知發送失敗。"
   },
   "tags": {
     "title": "標籤",
