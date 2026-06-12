@@ -132,7 +132,10 @@ Between the KPI row and the tag card sits the **performance chart**
   (replace-only; a gap day stays a gap).
 - Toolbar: legend chips (My portfolio + each benchmark with its period-% and a
   remove ×) + a **Range** dropdown (7D/1M/3M/6M/YTD (default)/1Y + custom from–to;
-  YTD anchors on the server `currentYear`; custom min = `inceptionDate`) + a
+  `from` is the re-base ANCHOR day — the window measured is `(from, to]` — and
+  YTD anchors at the **prior-year 31 Dec** close of the server `currentYear`
+  (the ADR-01 baseline, so the chart's terminal window P&L ≡ `ytdPnl`); custom
+  min = `inceptionDate`) + a
   **Compare** picker (curated whitelist catalog with hardcoded translatable
   name/kind). Both picks persist in localStorage (`rp-dash-perf-range` /
   `rp-dash-perf-benchmarks`).

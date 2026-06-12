@@ -120,9 +120,13 @@ Read this file before changing market data refresh, provider routing, symbol loo
   conversion used by `ytdPnl` / `totalPnl`. The approved design lives in
   `HISTORICAL_DATA_DESIGN.md`.
 - `BackfillService` runs a low-frequency tick (6 h): discover needed keys
-  → enqueue in `backfill_state` → claim a bounded batch (PENDING +
-  crash-stale `IN_PROGRESS`) → per-key watermark-resumed fetch →
-  `DONE` / `EXHAUSTED`, failures back to `PENDING`. Idempotent PK upserts.
+  → enqueue in `backfill_state` → **drain** the eligible queue in bounded
+  batches (PENDING + crash-stale `IN_PROGRESS` + the ADR-29 settled-key
+  daily re-claim; each key claimable at most once per tick) → per-key
+  watermark-resumed fetch → `DONE` / `EXHAUSTED`, failures back to
+  `PENDING`. Idempotent PK upserts. Provider pressure is bounded by
+  per-tick key concurrency + the shared Yahoo limiter, not the batch size
+  (ADR-29 amendment).
 - **Providers.** **FX** Frankfurter (primary, no key) + Alpha Vantage
   (`ALPHA_VANTAGE_API_KEY`, optional fallback for non-ECB currencies —
   currently dormant because every `SUPPORTED_CURRENCIES` entry is
