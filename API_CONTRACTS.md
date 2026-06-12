@@ -122,7 +122,10 @@ Between the KPI row and the tag card sits the **performance chart**
   selection order) are price returns aligned onto the portfolio's date axis by
   nearest-prior carry-forward, fetched with a 7-day pre-window buffer so the
   re-base anchors on the close before day one. A benchmark with no close yet is
-  `null` (line starts later), never a flat 0%.
+  `null` (line starts later), never a flat 0% — and rows past a benchmark's LAST
+  close are `null` too (no trailing carry-forward: an unclosed session is not a
+  fact, so the benchmark line ends up to a day before the portfolio's live
+  today-point; the legend shows each line's endpoint %).
 - **Today's point is the LIVE NAV**, not the stored snapshot row: the client
   substitutes `metrics.nav` (with `pnl_live = pnl_stored + Δnav`, exact algebra)
   via `withLiveTerminal` — the same terminal substitution the server's TWRR
