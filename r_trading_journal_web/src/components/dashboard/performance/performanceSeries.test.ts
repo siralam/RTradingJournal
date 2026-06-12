@@ -153,6 +153,68 @@ describe('buildPerformanceSeries — portfolio TWRR line', () => {
   });
 });
 
+describe('buildPerformanceSeries — per-day change (dayPnl / dayPct)', () => {
+  it('is Δpnl vs the previous point with the TWRR sub-period % (flow-correct)', () => {
+    // Day 2 has a +100 deposit alongside +10 P&L: the day % must be 10%
+    // (Δpnl/prevNav), never the raw-NAV 110%.
+    const rows = buildPerformanceSeries(
+      [
+        nav('2026-01-01', 100, 0),
+        nav('2026-01-02', 210, 10),
+        nav('2026-01-03', 231, 31),
+      ],
+      [],
+    );
+    // First row: no prior fact inside the window — null, not a fabricated 0.
+    expect(rows[0].dayPnl).toBeNull();
+    expect(rows[0].dayPct).toBeNull();
+    expect(rows[1].dayPnl?.toFixed()).toBe('10');
+    expect(rows[1].dayPct?.toFixed(6)).toBe('0.100000');
+    expect(rows[2].dayPnl?.toFixed()).toBe('21');
+    expect(rows[2].dayPct?.toFixed(6)).toBe('0.100000');
+  });
+
+  it('spans gap days — the change is "since the previous plotted point"', () => {
+    const rows = buildPerformanceSeries(
+      [nav('2026-01-01', 100, 0), nav('2026-01-03', 120, 20)],
+      [],
+    );
+    expect(rows[1].dayPnl?.toFixed()).toBe('20');
+    expect(rows[1].dayPct?.toFixed(6)).toBe('0.200000');
+  });
+
+  it('keeps the Δpnl fact across a reset day but yields no % (≤0 base)', () => {
+    const rows = buildPerformanceSeries(
+      [
+        nav('2026-01-01', 100, 0),
+        nav('2026-01-02', 0, -100), // wipe-out
+        nav('2026-01-03', 50, -95), // 45 deposited + 5 profit on a 0 base
+      ],
+      [],
+    );
+    expect(rows[2].dayPnl?.toFixed()).toBe('5');
+    expect(rows[2].dayPct).toBeNull();
+  });
+
+  it('measures the inception day against the trimmed prior row, % stays null', () => {
+    const rows = buildPerformanceSeries(
+      [
+        nav('2025-12-31', 0, 0), // pre-inception real-0 row (trimmed)
+        nav('2026-01-03', 1000, 30),
+      ],
+      [],
+    );
+    expect(rows[0].dayPnl?.toFixed()).toBe('30');
+    expect(rows[0].dayPct).toBeNull();
+  });
+
+  it('has no day change at all for an untrimmed window anchor row', () => {
+    const rows = buildPerformanceSeries([nav('2026-01-01', 100, 0)], []);
+    expect(rows[0].dayPnl).toBeNull();
+    expect(rows[0].dayPct).toBeNull();
+  });
+});
+
 describe('buildPerformanceSeries — benchmark overlay', () => {
   const NAV3 = [
     nav('2026-01-03', 100, 0), // Saturday

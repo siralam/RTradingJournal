@@ -22,9 +22,12 @@ const pct = (v: Decimal | null) => formatPercent(v ? v.mul(HUNDRED) : null);
 
 /**
  * Custom tooltip card (design `pc-tip`): long date header, the portfolio
- * block (NAV · window P&L · window return), then one row per benchmark with
- * its % and the spread vs the portfolio. A benchmark that has not started
- * yet renders `--` (gap, never a fabricated 0%).
+ * block (NAV · window P&L · window return · the day's own Δ change), then
+ * one row per benchmark with its % and the spread vs the portfolio. The
+ * spread is benchmark-MINUS-you (`+` = the benchmark is beating you) and is
+ * toned from the user's perspective: losing to it → price-down colour,
+ * beating it → price-up. A benchmark that has not started yet renders `--`
+ * (gap, never a fabricated 0%).
  */
 export function ChartTooltip({
   active,
@@ -71,13 +74,34 @@ export function ChartTooltip({
               {pct(row.portfolioPct)}
             </span>
           </div>
+          <div className="pc-tip-row">
+            <span className="pc-tip-row-label">
+              {t('dashboard.tooltipDayChange')}
+            </span>
+            <span className={`pc-tip-row-value ${sign(row.dayPnl)}`}>
+              {row.dayPnl === null
+                ? '--'
+                : `${formatCurrency(row.dayPnl, currency, {
+                    showPositiveSign: true,
+                  })}${row.dayPct === null ? '' : ` (${pct(row.dayPct)})`}`}
+            </span>
+          </div>
         </div>
       </div>
       {benchmarks.length > 0 && (
         <div className="pc-tip-benchmarks">
           {benchmarks.map((symbol, i) => {
             const v = row.benchmarkPct[symbol] ?? null;
-            const spread = v === null ? null : row.portfolioPct.minus(v);
+            // Benchmark-minus-you: a benchmark that is beating you reads
+            // `+x% vs you`. Tone is the USER's outcome, so it inverts the
+            // sign — a positive spread means you are losing (price-down).
+            const spread = v === null ? null : v.minus(row.portfolioPct);
+            const spreadTone =
+              spread === null || spread.isZero()
+                ? ''
+                : spread.gt(0)
+                  ? 'down'
+                  : 'up';
             return (
               <div
                 key={symbol}
@@ -90,7 +114,7 @@ export function ChartTooltip({
               >
                 <span className="pc-tip-bm-dot" />
                 <span className="pc-tip-bm-ticker">{symbol}</span>
-                <span className="pc-tip-bm-spread">
+                <span className={`pc-tip-bm-spread ${spreadTone}`}>
                   {spread === null
                     ? '--'
                     : `${pct(spread)} ${t('dashboard.vsYou')}`}

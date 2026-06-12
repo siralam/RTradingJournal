@@ -2856,6 +2856,13 @@ body {
     text-align: left;
     white-space: nowrap;
   }
+  /* Toned from the USER's perspective: losing to the benchmark → down. */
+  .pc-tip-bm-spread.up {
+    color: var(--color-price-up);
+  }
+  .pc-tip-bm-spread.down {
+    color: var(--color-price-down);
+  }
   .pc-tip-bm-pct {
     font-family: var(--font-ui);
     font-feature-settings: 'tnum';

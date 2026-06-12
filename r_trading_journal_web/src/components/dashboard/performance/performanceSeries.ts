@@ -16,6 +16,21 @@ export interface PerformanceChartRow {
   nav: Decimal;
   /** Flow-correct P&L since window start (`Δpnl`, NOT `ΔNAV` — ADR-39). */
   windowPnl: Decimal;
+  /**
+   * P&L change vs the PREVIOUS plotted point (`Δpnl` for the day; spans the
+   * whole gap when days are missing). `null` on the window's first row —
+   * there is no prior fact inside the window, never a fabricated 0.
+   */
+  dayPnl: Decimal | null;
+  /**
+   * The day's own TWRR sub-period return (`Δpnl/prevNav`). `null` when
+   * `dayPnl` is `null` or the previous NAV ≤ 0 (no measurable base).
+   * Deliberately NOT floored at −100% (unlike `portfolioPct`): the floor
+   * protects the cumulative LINE from plotting below its axis; a single
+   * day losing more than its opening NAV is a real fact the tooltip may
+   * state plainly.
+   */
+  dayPct: Decimal | null;
   /** Daily-linked TWRR from window start (ADR-39). */
   portfolioPct: Decimal;
   /**
@@ -75,21 +90,34 @@ export function buildPerformanceSeries(
 
   for (let i = 0; i < points.length; i++) {
     const p = points[i];
+    let dayPnl: Decimal | null = null;
+    let dayPct: Decimal | null = null;
     if (i > 0) {
       const prev = points[i - 1];
+      dayPnl = p.pnl.minus(prev.pnl);
       if (prev.nav.gt(0)) {
-        const dailyPnl = p.pnl.minus(prev.pnl);
-        cum = cum.mul(ONE.plus(dailyPnl.div(prev.nav)));
+        // The sub-period return is the chart's chaining factor minus 1 —
+        // computing it once keeps the tooltip's day % and the line's
+        // cumulative % the same number by construction.
+        dayPct = dayPnl.div(prev.nav);
+        cum = cum.mul(ONE.plus(dayPct));
       } else {
         // No measurable sub-period across a ≤0 base — reset the anchor and
         // restart the story here (ADR-37's owner-chosen zero-crossing rule).
         cum = ONE;
       }
+    } else if (start > 0) {
+      // Inception/recovery day after trimmed rows: its P&L vs the prior
+      // (trimmed) close is a real fact; the % stays null — the prior NAV
+      // was ≤ 0, so there is no measurable base (same rule as the chain).
+      dayPnl = p.pnl.minus(navPoints[start - 1].pnl);
     }
     rows.push({
       date: p.date,
       nav: p.nav,
       windowPnl: p.pnl.minus(pnlStart),
+      dayPnl,
+      dayPct,
       // Floor at −100%: a same-day loss exceeding the opening NAV (debt /
       // leverage) makes the raw factor negative; the server TWRR floors the
       // window result at −100 (ADR-37) and the chart must not plot below it.

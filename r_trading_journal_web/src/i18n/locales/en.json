@@ -281,6 +281,7 @@
     "tooltipNav": "Portfolio · NAV",
     "tooltipPnl": "P&L",
     "tooltipReturn": "Return",
+    "tooltipDayChange": "1D change",
     "vsYou": "vs you",
     "chartEmpty": "Not enough history to chart yet",
     "chartError": "Couldn't load performance data",

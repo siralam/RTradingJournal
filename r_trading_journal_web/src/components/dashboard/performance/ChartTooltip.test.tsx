@@ -18,15 +18,17 @@ const row: PerformanceChartRow = {
   date: '2026-03-04',
   nav: D('125430.5'),
   windowPnl: D('4321'),
+  dayPnl: D('-150'),
+  dayPct: D('-0.0012'),
   portfolioPct: D('0.05'),
-  benchmarkPct: { SPY: D('0.02'), ETH: null },
+  benchmarkPct: { SPY: D('0.02'), QQQ: D('0.0913'), ETH: null },
 };
 
-function renderTip(benchmarks: string[]) {
+function renderTip(benchmarks: string[], overrides?: Partial<typeof row>) {
   return render(
     <ChartTooltip
       active
-      payload={[{ payload: { row } }]}
+      payload={[{ payload: { row: { ...row, ...overrides } } }]}
       benchmarks={benchmarks}
       currency="USD"
     />,
@@ -34,7 +36,7 @@ function renderTip(benchmarks: string[]) {
 }
 
 describe('ChartTooltip', () => {
-  it('renders NAV, flow-correct window P&L, and the window return', () => {
+  it('renders NAV, flow-correct window P&L, the window return, and the day change', () => {
     const { container } = renderTip([]);
     expect(container.querySelector('.pc-tip-nav')?.textContent).toBe(
       '$125,430.50',
@@ -42,26 +44,51 @@ describe('ChartTooltip', () => {
     const values = [...container.querySelectorAll('.pc-tip-row-value')].map(
       (el) => el.textContent,
     );
-    expect(values).toEqual(['+$4,321.00', '+5.00%']);
+    expect(values).toEqual(['+$4,321.00', '+5.00%', '-$150.00 (-0.12%)']);
   });
 
-  it('shows each benchmark % with the spread vs the portfolio', () => {
-    const { container } = renderTip(['SPY']);
-    expect(container.querySelector('.pc-tip-bm-pct')?.textContent).toBe(
-      '+2.00%',
+  it("renders the day change as '--' on the window's first row (no prior fact)", () => {
+    const { container } = renderTip([], { dayPnl: null, dayPct: null });
+    const values = [...container.querySelectorAll('.pc-tip-row-value')].map(
+      (el) => el.textContent,
     );
-    // Spread = portfolio 5% − SPY 2% = +3.00%.
-    expect(container.querySelector('.pc-tip-bm-spread')?.textContent).toBe(
-      '+3.00% dashboard.vsYou',
+    expect(values[2]).toBe('--');
+  });
+
+  it("renders a genuine flat day as 0, never '--' (0 is data, not absence)", () => {
+    const { container } = renderTip([], { dayPnl: D('0'), dayPct: D('0') });
+    const values = [...container.querySelectorAll('.pc-tip-row-value')];
+    expect(values[2]?.textContent).toBe('$0.00 (0.00%)');
+    expect(values[2]?.classList.contains('up')).toBe(false);
+    expect(values[2]?.classList.contains('down')).toBe(false);
+  });
+
+  it('renders a known day P&L without a % when the base was unmeasurable', () => {
+    const { container } = renderTip([], { dayPnl: D('500'), dayPct: null });
+    const values = [...container.querySelectorAll('.pc-tip-row-value')].map(
+      (el) => el.textContent,
     );
+    expect(values[2]).toBe('+$500.00');
+  });
+
+  it('shows each benchmark % with the benchmark-minus-you spread, toned by the user outcome', () => {
+    const { container } = renderTip(['SPY', 'QQQ']);
+    const spreads = [...container.querySelectorAll('.pc-tip-bm-spread')];
+    // SPY 2% − portfolio 5% = −3.00% (you are beating it → price-up tone).
+    expect(spreads[0]?.textContent).toBe('-3.00% dashboard.vsYou');
+    expect(spreads[0]?.classList.contains('up')).toBe(true);
+    // QQQ 9.13% − portfolio 5% = +4.13% (you are losing → price-down tone).
+    expect(spreads[1]?.textContent).toBe('+4.13% dashboard.vsYou');
+    expect(spreads[1]?.classList.contains('down')).toBe(true);
   });
 
   it("renders '--' (never a fabricated 0%) for a benchmark with no data yet", () => {
     const { container } = renderTip(['ETH']);
     expect(container.querySelector('.pc-tip-bm-pct')?.textContent).toBe('--');
-    expect(container.querySelector('.pc-tip-bm-spread')?.textContent).toBe(
-      '--',
-    );
+    const spread = container.querySelector('.pc-tip-bm-spread');
+    expect(spread?.textContent).toBe('--');
+    expect(spread?.classList.contains('up')).toBe(false);
+    expect(spread?.classList.contains('down')).toBe(false);
   });
 
   it('renders nothing when inactive or without a row', () => {
