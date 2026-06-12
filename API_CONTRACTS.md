@@ -284,6 +284,43 @@ cashflows:
 - Adding a **one-off** FX conversion has no on-page button — global header
   "+ New → Add FX Conversion" (`?action=add`) + the empty-state CTA.
 
+## `GET /notifications` · `POST /notifications/mark-all-read`
+
+In-app notification center backing the header bell (`DECISIONS.md` ADR-40).
+Deliberately minimal — no pagination, no filters, no per-item endpoints.
+
+- `GET /notifications` — the **latest 50** notifications for the authenticated
+  user, newest first, as a plain array (no pagination envelope; older rows
+  simply age out of view). Item shape:
+  `{ id, title, body, url, isRead, createdAt }` — `title` (optional headline)
+  and `url` are `string | null`, never an empty string; `url` is an
+  app-internal route path (e.g. `/transactions`, never protocol-relative
+  `//`) or an absolute http(s) URL — **enforced** by the dev create endpoint's
+  DTO (`NOTIFICATION_URL_PATTERN`) and mirrored client-side: a stored `url`
+  outside that contract renders as a read-only item (no link affordance);
+  `createdAt` is an ISO 8601 timestamp. `title`/`body` are **raw strings**
+  rendered in the recipient's `preferredLanguage` at creation time (ADR-40).
+- `POST /notifications/mark-all-read` — flips every unread, non-deleted
+  notification of the user to read; returns 204. Called when the popup opens.
+- There is **no production create endpoint** — rows are inserted by internal
+  producers via `NotificationsService.createForUser` (none wired yet).
+  `POST /notifications` (create a notification addressed to yourself) exists
+  **in development only** — it backs the Developer Tools "fire a notification"
+  widget and returns 404 when `NODE_ENV=production`.
+
+**Web header bell** (`NotificationBell.tsx`, desktop between the "+ New" CTA
+and the avatar; mobile between the brand and the hamburger): red dot while any
+fetched notification is unread; opening the popup snapshots the unread ids
+(per-item "fresh" markers + the "N new" pill survive while reading) and fires
+mark-all-read **optimistically / fire-and-forget** — a failure just means the
+dot reappears on the next page load (owner-accepted). Freshness is
+**page-load only** (no polling, no focus refetch). The popup is
+340px wide (clamped to the viewport on mobile), list scrolls past 340px
+height; items with a `url` get a hover state + chevron and navigate in-app
+(internal path) or open a new tab (external URL); items without are read-only.
+Timestamps render as "Today · 14:30" / "Yesterday · 14:30" / "2026-05-27 ·
+14:30" in the journal timezone.
+
 ## Shared web building blocks
 
 - **`DataPagination`** — numbered pages + first/prev/next/last + rows-per-page selector;

@@ -1185,3 +1185,61 @@ delete the old entry — mark it `Superseded by ADR-N` and add the new ADR.
 - **Decision — `GET /market/benchmark-history?symbols=&from=&to=`:** serves daily closes for `SUPPORTED_BENCHMARKS` exclusively from `stock_price_history` / `crypto_price_history` (the whitelist is always-backfilled regardless of holdings), decimal-string closes, request-order series, gap days absent. Stock closes are split-adjusted onto the `to`-day basis at compute time via the shared `common/splits.ts#cumulativeSplitRatio` (extracted from `BenchmarkPriceService` — one invariant, two readers); raw stored closes stay immutable (ADR-25/26). Crypto resolves symbol → canonical `CryptoAsset` id (ADR-23); an unresolved symbol yields an empty series (honest gap). Range semantics mirror `/portfolio/nav/history` (strict `YYYY-MM-DD` via the extracted `common/day-param.ts#parseDayParam`, `from ≤ to`, future `to` rejected, ~100y span guard) because the chart consumes the two endpoints as one joined dataset. Controller + service live in `historical-data/` — `HistoricalDataModule` already imports `MarketDataModule` (Yahoo limiter reuse), so hosting the route on the market controller would create a module cycle; the `/market` URL prefix is kept for API-surface grouping.
 - **Consequences:** the legacy route, `MarketDataService.getBenchmarkData` + its in-memory cache, and the now-orphaned `MarketDataProvider.getHistoricalData` (+ Finnhub/Yahoo implementations and `OHLCVData`) are deleted. Benchmark % lines are unit-less price returns in each benchmark's own quote currency (ADR-22 — currency mismatch vs the base-currency portfolio line is benign for % comparison). The chart's % numbers can differ from a KPI card showing XIRR for the same window — intentional, methodology is labelled in the UI. Client-side chaining means the % line is only as complete as the NAV series: a NAV gap day contributes no sub-period, exactly like the server-side TWRR.
 - **Rejected:** (a) raw NAV re-base for the portfolio line (mock's math — misreads external flows as performance); (b) a per-day XIRR series (solver per point, methodologically mismatched vs price-return benchmarks); (c) a server-computed TWRR-index series on `/portfolio/nav/history` (redundant — the client derivation is exact from existing fields; revisit only if a second consumer needs it); (d) keeping/retrofitting the legacy `benchmark/:symbol` route (wrong source, wrong types, wrong error semantics — cheaper to replace than fix); (e) serving benchmark names/kinds from `StockAsset`/`CryptoAsset` (listing names like "SPDR S&P 500 ETF Trust" are not the wanted display names, and the "US Equity / Crypto" grouping is pure presentation taxonomy → hardcoded translatable catalog on the frontend, mirroring the existing whitelist mirror).
+
+## ADR-40 — Notification center v1: raw-string content, mark-all-read-on-open, page-load-only freshness, no producers yet
+
+- **Status:** Accepted (2026-06-12).
+- **Context:** the approved header design (Header.html) adds a notification
+  bell between the "+ New" CTA and the avatar — red dot for unseen events,
+  340px popup with timestamped items. The design demo tracked "seen" with a
+  client-side localStorage last-seen timestamp; the real feature needs server
+  state so the read status survives devices/sessions. Notification object is
+  deliberately minimal: optional `title`, required `body`, optional `url`,
+  `isRead`, `createdAt`.
+- **Decision — server-side `isRead`, mark-all-read-on-open:**
+  `GET /notifications` returns the latest 50 (plain array, newest first);
+  `POST /notifications/mark-all-read` fires when the popup opens. The client
+  snapshots the unread ids at open so the per-item "fresh" markers and the
+  "N new" pill stay visible while reading, even though the cache (and the
+  bell dot) clears immediately. The mark-all call is **optimistic and
+  fire-and-forget** — owner-accepted simplification: on failure the user just
+  sees the red dot again on the next page load. No scroll-to-read, no
+  per-item read endpoints.
+- **Decision — raw-string content, rendered at creation time:** `title`/`body`
+  are stored as plain strings in the recipient's
+  `UserSettings.preferredLanguage` at creation time; already-created rows keep
+  their original language after a language switch. This consciously deviates
+  from the "all copy in en + zh-TW" rule for *stored* content.
+- **Decision — freshness is page-load only:** the header query does no polling
+  and no focus refetch (the app-wide QueryClient already sets
+  `refetchOnWindowFocus: false`); a notification created while the tab is open
+  surfaces on the next load.
+- **Decision — infrastructure only, no producers:**
+  `NotificationsService.createForUser` is the internal producer API (the
+  module exports the service); there is **no production create endpoint**.
+  For local testing, `POST /notifications` (create addressed to yourself,
+  validated DTO) exists **in development only** behind the Developer Tools
+  "fire a notification" widget — the controller returns 404 when
+  `NODE_ENV=production` (same anything-but-production convention as
+  `DebugAdminService`, and 404 rather than 403 so the endpoint is
+  indistinguishable from absent). First real producer candidate
+  (recurring-entry generation) is tracked in `TODO.md`.
+- **Consequences:** the `Notification` model carries `deletedAt`
+  (convention 13 uniformity) although no delete API exists yet. `url` is an
+  app-internal route path (in-app navigate; protocol-relative `//` excluded)
+  or an absolute http(s) URL (new tab) — enforced at the dev endpoint's DTO
+  (`NOTIFICATION_URL_PATTERN`) and mirrored by the web `classifyUrl` guard,
+  which renders any out-of-contract `url` as a read-only item so a future
+  producer can never turn `url` into an unvalidated navigation sink
+  (javascript:/data:/bare-host strings get no click affordance). The unread dot derives from the latest-50 window, but mark-all-read
+  clears **all** unread rows server-side, so an older-than-window unread row
+  cannot wedge the dot on. The web type is named `AppNotification` — the DOM
+  lib already declares a global `Notification`, and a missing import would
+  silently bind to the browser type instead of failing to compile.
+- **Rejected:** (a) localStorage last-seen timestamp (design demo's model —
+  read state wouldn't survive a second device, and per-item `isRead` is what
+  the owner specified); (b) i18n key + params content (retroactive language
+  switching wasn't worth the indirection while no producers exist; revisit if
+  system notifications multiply); (c) polling / SSE / WebSocket freshness
+  (scope without a producer to justify it); (d) wiring the recurring-entry
+  producer now (owner chose infrastructure-only v1).
