@@ -33,14 +33,16 @@ describe('resolveChartWindow', () => {
     });
   });
 
-  it('anchors YTD on the SERVER year so the boundary matches the KPI cards', () => {
+  it('anchors YTD at the prior-year 31 Dec close of the SERVER year (ADR-01 baseline)', () => {
+    // Same baseline as the ytdPnl / ytdReturn(Twr) KPIs — anchoring at 1 Jan
+    // would absorb 1 Jan's own P&L into the baseline and break reconciliation.
     expect(resolveChartWindow('YTD', { now: NOW, currentYear: 2026 })).toEqual({
-      from: '2026-01-01',
+      from: '2025-12-31',
       to: '2026-06-11',
     });
     // Server still in the old year (clock skew around 1 Jan) wins.
     expect(resolveChartWindow('YTD', { now: NOW, currentYear: 2025 })).toEqual({
-      from: '2025-01-01',
+      from: '2024-12-31',
       to: '2026-06-11',
     });
   });

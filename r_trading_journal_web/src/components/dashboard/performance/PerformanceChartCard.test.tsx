@@ -121,10 +121,11 @@ describe('PerformanceChartCard', () => {
     ]);
     renderCard();
     const [from, to] = useNavHistoryMock.mock.calls[0];
-    expect(from).toBe('2026-01-01');
+    // YTD anchors at the prior-year 31 Dec close (ADR-01 baseline).
+    expect(from).toBe('2025-12-31');
     expect(to).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     const [, benchFrom, benchTo] = useBenchmarkHistoryMock.mock.calls[0];
-    expect(benchFrom).toBe('2025-12-25'); // 7-day baseline buffer
+    expect(benchFrom).toBe('2025-12-24'); // 7-day baseline buffer
     expect(benchTo).toBe(to);
   });
 

@@ -132,6 +132,24 @@ describe('buildPerformanceSeries — portfolio TWRR line', () => {
     );
     expect(rows.map((r) => r.date)).toEqual(['2026-01-02', '2026-01-03']);
     expect(pcts(rows)).toEqual(['0.000000', '0.100000']);
+    // windowPnl baselines on the last TRIMMED row (the prior close, ADR-01).
+    expect(rows.map((r) => r.windowPnl.toFixed())).toEqual(['20', '30']);
+  });
+
+  it('keeps mid-window inception-day P&L in windowPnl (reconciles with ytdPnl)', () => {
+    // YTD window anchored at Dec-31 but the portfolio incepted 3 Jan with
+    // same-day realised P&L: deposit 970 + profit 30 → nav 1000, pnl 30.
+    const rows = buildPerformanceSeries(
+      [
+        nav('2025-12-31', 0, 0), // pre-inception real-0 row (trimmed)
+        nav('2026-01-03', 1000, 30),
+        nav('2026-01-04', 1010, 40),
+      ],
+      [],
+    );
+    // Baseline = the trimmed Dec-31 row's pnl (0), so the inception day's
+    // own P&L is measured — terminal windowPnl 40 ≡ ytdPnl, not 10.
+    expect(rows.map((r) => r.windowPnl.toFixed())).toEqual(['30', '40']);
   });
 });
 

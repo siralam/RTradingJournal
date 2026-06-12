@@ -63,7 +63,14 @@ export function buildPerformanceSeries(
   if (points.length === 0) return [];
 
   const rows: PerformanceChartRow[] = [];
-  const pnlStart = points[0].pnl;
+  // windowPnl baseline (ADR-01: a window's baseline is the close of the day
+  // BEFORE it). When leading rows were trimmed, the last trimmed row IS that
+  // prior close — using the first KEPT row instead would absorb its own
+  // day's P&L into the baseline (a portfolio incepted mid-window with
+  // same-day realised P&L would disagree with `ytdPnl` by exactly that).
+  // An untrimmed window has no prior row in the response; its first row is
+  // the requested anchor day itself (`from` = the anchor, window = (from, to]).
+  const pnlStart = start > 0 ? navPoints[start - 1].pnl : points[0].pnl;
   let cum = ONE;
 
   for (let i = 0; i < points.length; i++) {

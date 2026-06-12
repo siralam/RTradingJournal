@@ -29,8 +29,17 @@ export function shiftDay(day: string, delta: number): string {
 /**
  * Resolve a timeframe to the inclusive `[from, to]` UTC-day window.
  *
- * `currentYear` is the server's YTD year (`GET /portfolio/nav`) so the chart's
- * YTD boundary always matches the KPI cards'. Month/year presets use native
+ * `from` is the RE-BASE ANCHOR day: the chart's first plotted point is its
+ * close (0%), so the measured window is `(from, to]` — e.g. 7D anchors at
+ * the close of `today − 7` and measures exactly 7 days of returns.
+ *
+ * `currentYear` is the server's YTD year (`GET /portfolio/nav`) so the
+ * chart's YTD boundary always matches the KPI cards'. The YTD anchor is the
+ * **prior-year 31 Dec** close — the same windowed-return baseline `ytdPnl` /
+ * `ytdReturn(Twr)` use (ADR-01: the baseline for `[1 Jan, now]` is the close
+ * of the day before). Anchoring at 1 Jan instead would silently absorb
+ * 1 Jan's own P&L (crypto/FX trade that day) into the baseline and the chart
+ * would not reconcile with the YTD KPI card. Month/year presets use native
  * `setUTCMonth`/`setUTCFullYear` end-of-month rollover (e.g. 31 Mar − 1M →
  * 3 Mar), matching the design spec's window math.
  */
@@ -76,7 +85,7 @@ export function resolveChartWindow(
       break;
     case 'YTD':
       return {
-        from: `${opts.currentYear ?? now.getUTCFullYear()}-01-01`,
+        from: `${(opts.currentYear ?? now.getUTCFullYear()) - 1}-12-31`,
         to,
       };
   }
