@@ -11,6 +11,7 @@ import { AuthModule } from './auth/auth.module';
 import { PositionsModule } from './positions/positions.module';
 import { TransactionsModule } from './transactions/transactions.module';
 import { TagsModule } from './tags/tags.module';
+import { NotificationsModule } from './notifications/notifications.module';
 import { UserSettingsModule } from './user-settings/user-settings.module';
 import { CashflowsModule } from './cashflows/cashflows.module';
 import { RecurringCashflowsModule } from './recurring-cashflows/recurring-cashflows.module';
@@ -48,6 +49,7 @@ import { MailModule } from './mail/mail.module';
     PositionsModule,
     TransactionsModule,
     TagsModule,
+    NotificationsModule,
     UserSettingsModule,
     CashflowsModule,
     RecurringCashflowsModule,

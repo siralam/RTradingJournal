@@ -76,6 +76,7 @@ model User {
   passwordResetTokens PasswordResetToken[]
   identities          UserIdentity[]
   trustedDevices      TrustedDevice[]
+  notifications       Notification[]
 }
 
 // A device the user has previously signed in from successfully. Surfaced
@@ -425,6 +426,36 @@ model Tag {
 
   @@index([userId])
   @@map("tags")
+}
+
+// In-app notification (header bell). Content is stored as raw strings rendered
+// in the user's preferredLanguage at CREATION time — already-created rows keep
+// their original language (deliberate v1 trade-off, see DECISIONS.md ADR-40).
+// No production create endpoint: rows are inserted by internal producers via
+// NotificationsService.createForUser (none wired yet) or the DEV-ONLY
+// POST /notifications self-create endpoint (Developer Tools widget; 404 in prod).
+model Notification {
+  id     String  @id @default(uuid())
+  userId String
+  // Optional bold headline above the body. Null = body-only notification —
+  // never an empty string.
+  title  String?
+  body   String
+  // Optional click-through target. App-internal route path (e.g.
+  // "/transactions") or an absolute http(s) URL. Null = read-only item.
+  url    String?
+  isRead Boolean @default(false)
+  // Soft-delete (convention #13). No user-facing delete exists yet, but the
+  // column keeps the read-path rule uniform: every query filters on NULL.
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Read path is always "latest N for user" — index matches that order.
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("notifications")
 }
 
 model Cashflow {
