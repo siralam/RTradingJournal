@@ -204,6 +204,34 @@ describe('buildPerformanceSeries — benchmark overlay', () => {
     expect(benchmarkPeriodReturn(rows, 'VTI')).toBeNull();
   });
 
+  it('ends the line at the last available close — no trailing carry-forward onto future rows', () => {
+    // Portfolio rows run through "today" (01-05) but the benchmark's last
+    // close is 01-04 (today's session has not closed): the 01-05 row is a
+    // gap, NOT a duplicate of 01-04. The legend still reads the endpoint %.
+    const rows = buildPerformanceSeries(NAV3, [
+      bench('SPY', [
+        ['2026-01-03', 200],
+        ['2026-01-04', 210],
+      ]),
+    ]);
+    expect(rows[0].benchmarkPct['SPY']?.toFixed(6)).toBe('0.000000');
+    expect(rows[1].benchmarkPct['SPY']?.toFixed(6)).toBe('0.050000');
+    expect(rows[2].benchmarkPct['SPY']).toBeNull();
+    expect(benchmarkPeriodReturn(rows, 'SPY')?.toFixed(6)).toBe('0.050000');
+  });
+
+  it('still carries a close across a MID-series gap (weekend proven by a later close)', () => {
+    const rows = buildPerformanceSeries(NAV3, [
+      bench('SPY', [
+        ['2026-01-03', 200],
+        // 01-04 missing (holiday), 01-05 close exists → 01-04 carries 01-03.
+        ['2026-01-05', 220],
+      ]),
+    ]);
+    expect(rows[1].benchmarkPct['SPY']?.toFixed(6)).toBe('0.000000');
+    expect(rows[2].benchmarkPct['SPY']?.toFixed(6)).toBe('0.100000');
+  });
+
   it('renders a broken mid-series zero close as a gap, not a −100% drop', () => {
     const rows = buildPerformanceSeries(NAV3, [
       bench('SPY', [

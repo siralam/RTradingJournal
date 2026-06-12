@@ -108,12 +108,22 @@ export function buildPerformanceSeries(
  * Fill `rows[*].benchmarkPct[series.symbol]` by walking the (ascending)
  * close series alongside the (ascending) row dates — nearest-prior
  * carry-forward, re-based on the first close at or before the first row.
+ *
+ * Carry-forward applies only WITHIN the series' known span: a weekend row
+ * shows Friday's close because Monday's close proves the gap was a market
+ * holiday, but rows AFTER the last available close are `null` — each chart
+ * point is history, and a session that has not closed yet (today before the
+ * US close, or a still-backfilling tail) has no benchmark fact to show. The
+ * benchmark's line simply ends at its last close (up to a day shorter than
+ * the portfolio's, whose today-point is a genuine live NAV).
  */
 function overlayBenchmark(
   rows: PerformanceChartRow[],
   series: BenchmarkHistorySeries,
 ): void {
   const { symbol, points } = series;
+  const lastKnownDate =
+    points.length > 0 ? points[points.length - 1].date : null;
   let j = 0;
   let lastClose: Decimal | null = null;
   let base: Decimal | null = null;
@@ -122,6 +132,11 @@ function overlayBenchmark(
     while (j < points.length && points[j].date <= row.date) {
       lastClose = points[j].close;
       j += 1;
+    }
+    // Beyond the last known close there is no fact to carry — the line ends.
+    if (lastKnownDate === null || row.date > lastKnownDate) {
+      row.benchmarkPct[symbol] = null;
+      continue;
     }
     // A zero close (baseline or mid-series) is a broken fact row, not a real
     // price — render the gap rather than a fabricated −100% drop.
@@ -179,11 +194,19 @@ export function portfolioPeriodReturn(
   return rows.length > 0 ? rows[rows.length - 1].portfolioPct : null;
 }
 
-/** Last row's % for one benchmark — `null` when its line never started. */
+/**
+ * The benchmark line's ENDPOINT % — the last non-null row. The trailing rows
+ * are `null` once the portfolio's axis runs past the benchmark's last close
+ * (its line ends earlier), so reading the last row would wrongly show `--`
+ * for a line whose period return through its endpoint is known.
+ */
 export function benchmarkPeriodReturn(
   rows: readonly PerformanceChartRow[],
   symbol: string,
 ): Decimal | null {
-  if (rows.length === 0) return null;
-  return rows[rows.length - 1].benchmarkPct[symbol] ?? null;
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const v = rows[i].benchmarkPct[symbol];
+    if (v !== null && v !== undefined) return v;
+  }
+  return null;
 }
