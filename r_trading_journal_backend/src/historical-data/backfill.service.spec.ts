@@ -292,6 +292,133 @@ describe('BackfillService', () => {
     });
   });
 
+  // ADR-29 amendment — a tick DRAINS the eligible queue in bounded batches
+  // instead of claiming a single batch. A lone 25-key batch fell days behind
+  // once the tracked-key count outgrew it (~80 keys needing a daily re-claim
+  // vs ~3 stock-eligible ticks/day); the drain restores "the 00:02 tick lands
+  // yesterday's close for EVERY settled key".
+  describe('per-tick queue drain', () => {
+    const fxRow = (key: string) => ({
+      assetClass: BackfillAssetClass.FX,
+      key,
+      earliestFilled: null,
+      latestFilled: null,
+    });
+    const okResult = {
+      earliestFilled: new Date('2000-01-03T00:00:00.000Z'),
+      latestFilled: new Date('2024-01-01T00:00:00.000Z'),
+      exhausted: false,
+    };
+
+    it('keeps claiming batches until a short batch signals the queue is drained', async () => {
+      const fullBatch = Array.from({ length: 25 }, (_, i) => fxRow(`K${i}`));
+      mockPrisma.backfillState.findMany
+        .mockResolvedValueOnce(fullBatch)
+        .mockResolvedValueOnce([fxRow('LAST')]);
+      mockFxBackfiller.backfillKey.mockResolvedValue(okResult);
+
+      await service.tick();
+
+      expect(mockPrisma.backfillState.findMany).toHaveBeenCalledTimes(2);
+      expect(mockFxBackfiller.backfillKey).toHaveBeenCalledTimes(26);
+    });
+
+    it('claims each row at most once per tick (updatedAt < tickStart on every batch)', async () => {
+      mockPrisma.backfillState.findMany.mockResolvedValue([]);
+
+      await service.tick();
+
+      const calls = mockPrisma.backfillState.findMany.mock.calls as Array<
+        [{ where: { updatedAt?: { lt?: Date } } }]
+      >;
+      // A hard-failing key goes back to PENDING with a fresh updatedAt — the
+      // tick-start cutoff stops it from retry-looping the drain.
+      expect(calls[0][0].where.updatedAt?.lt).toBeInstanceOf(Date);
+    });
+
+    it('stops at the batch cap rather than looping forever on a perpetually-full queue', async () => {
+      const fullBatch = Array.from({ length: 25 }, (_, i) => fxRow(`K${i}`));
+      mockPrisma.backfillState.findMany.mockResolvedValue(fullBatch);
+      mockFxBackfiller.backfillKey.mockResolvedValue(okResult);
+
+      await service.tick();
+
+      expect(mockPrisma.backfillState.findMany).toHaveBeenCalledTimes(40);
+    });
+
+    it('a hard-failing key is processed exactly once per tick — the @updatedAt bump excludes it from later rounds', async () => {
+      // Stateful fake honoring the claim's updatedAt cutoff, oldest-first
+      // order, and `take` — plus Prisma's @updatedAt bump on update(). This
+      // proves the drain terminates via the once-per-tick filter (NOT the
+      // cap) even when every key fails straight back to PENDING.
+      interface FakeRow {
+        assetClass: BackfillAssetClass;
+        key: string;
+        status: BackfillStatus;
+        earliestFilled: null;
+        latestFilled: null;
+        updatedAt: Date;
+      }
+      const past = Date.now() - 60_000;
+      const table: FakeRow[] = Array.from({ length: 26 }, (_, i) => ({
+        assetClass: BackfillAssetClass.FX,
+        key: `K${i}`,
+        status: BackfillStatus.PENDING,
+        earliestFilled: null,
+        latestFilled: null,
+        updatedAt: new Date(past + i),
+      }));
+      mockPrisma.backfillState.findMany.mockImplementation(
+        (args: { where: { updatedAt: { lt: Date } }; take: number }) =>
+          Promise.resolve(
+            table
+              .filter((r) => r.updatedAt < args.where.updatedAt.lt)
+              .sort((a, b) => a.updatedAt.getTime() - b.updatedAt.getTime())
+              .slice(0, args.take),
+          ),
+      );
+      mockPrisma.backfillState.update.mockImplementation(
+        (args: { where: { assetClass_key: { key: string } } }) => {
+          const row = table.find(
+            (r) => r.key === args.where.assetClass_key.key,
+          );
+          if (row) row.updatedAt = new Date(); // simulate @updatedAt
+          return Promise.resolve(row);
+        },
+      );
+      mockFxBackfiller.backfillKey.mockRejectedValue(
+        new Error('provider down'),
+      );
+
+      await service.tick();
+
+      // 26 keys, all failing back to PENDING: round 1 claims 25, round 2
+      // claims only the last untouched key (the 25 re-PENDING'd rows are
+      // excluded by their bumped updatedAt) and the short batch ends the
+      // drain. Each key fetched exactly once.
+      expect(mockFxBackfiller.backfillKey).toHaveBeenCalledTimes(26);
+      expect(mockPrisma.backfillState.findMany).toHaveBeenCalledTimes(2);
+    });
+
+    it('bails out (no cap spin) when a claimed batch has no registered backfiller', async () => {
+      const orphan = {
+        assetClass: 'BONDS' as BackfillAssetClass, // not a registered class
+        key: 'X',
+        earliestFilled: null,
+        latestFilled: null,
+      };
+      mockPrisma.backfillState.findMany.mockResolvedValue(
+        Array.from({ length: 25 }, () => orphan),
+      );
+
+      await service.tick();
+
+      // One claim, zero processing, immediate bail — not 40 cap rounds.
+      expect(mockPrisma.backfillState.findMany).toHaveBeenCalledTimes(1);
+      expect(mockFxBackfiller.backfillKey).not.toHaveBeenCalled();
+    });
+  });
+
   // ADR-29 — forward daily-append. A settled (DONE / EXHAUSTED) key is
   // re-claimed once its newest stored day falls behind yesterday, so the daily
   // close keeps landing instead of freezing at the first full backfill.

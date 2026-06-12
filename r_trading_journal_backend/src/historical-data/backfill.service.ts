@@ -18,7 +18,14 @@ import { CryptoBackfiller } from './crypto-backfiller';
 // a fixed UTC schedule — see `handleScheduledTick`) that processes a bounded
 // batch is enough and cannot starve the price refresh.
 const FIRST_RUN_DELAY_MS = 30_000; // let the app finish booting first
-const KEYS_PER_TICK = 25;
+const KEYS_PER_BATCH = 25;
+// Drain cap: a tick keeps claiming KEYS_PER_BATCH-sized rounds until the
+// eligible queue is empty, so the daily re-claim covers EVERY tracked key in
+// one tick (a single bounded batch fell days behind once the tracked-key
+// count outgrew it — ~80 keys vs 25/tick with only ~3 stock-eligible ticks
+// per day; see ADR-29). The cap only guards against a pathological loop;
+// per-key claims are once-per-tick by construction (`updatedAt < tickStart`).
+const MAX_BATCHES_PER_TICK = 40;
 const KEY_CONCURRENCY = 3;
 // An IN_PROGRESS row older than this is assumed orphaned by a crash mid-run
 // and is reclaimed as if PENDING (durability — design §4). Comfortably longer
@@ -144,6 +151,74 @@ export class BackfillService implements OnModuleInit {
    * upgrade path before any multi-instance scaling (see TODO.md).
    */
   private async processBatch(): Promise<void> {
+    // Every row touched during this tick (success OR failure) gets an
+    // `updatedAt >= tickStart`, so requiring `updatedAt < tickStart` in the
+    // claim makes each key claimable AT MOST ONCE per tick — a hard-failing
+    // key cannot retry-loop the drain below. `ensureEnqueued` ran before
+    // this, so freshly discovered keys still qualify in round one.
+    const tickStart = new Date();
+
+    for (let round = 0; round < MAX_BATCHES_PER_TICK; round++) {
+      const claimed = await this.claimBatch(tickStart);
+      if (claimed.length === 0) {
+        if (round === 0) this.logger.debug('No backfill keys to process');
+        return;
+      }
+
+      const byClass = new Map<BackfillAssetClass, AssetBackfiller>(
+        this.backfillers.map((b) => [b.assetClass, b]),
+      );
+
+      let cursor = 0;
+      let processed = 0;
+      const runNext = async (): Promise<void> => {
+        while (cursor < claimed.length) {
+          const row = claimed[cursor++];
+          const backfiller = byClass.get(row.assetClass);
+          if (!backfiller) {
+            // Defensive: a class with no registered backfiller. Leave PENDING.
+            continue;
+          }
+          processed += 1;
+          await this.processKey(backfiller, row);
+        }
+      };
+
+      await Promise.all(
+        Array.from({ length: Math.min(KEY_CONCURRENCY, claimed.length) }, () =>
+          runNext(),
+        ),
+      );
+
+      // A round that processed nothing cannot make progress (every claimed
+      // row was the defensive no-backfiller skip, whose `updatedAt` is never
+      // bumped) — bail instead of re-claiming the same rows to the cap.
+      if (processed === 0) {
+        this.logger.warn(
+          `Backfill round claimed ${claimed.length} row(s) with no registered backfiller — aborting tick`,
+        );
+        return;
+      }
+
+      // A short round means the eligible queue is drained.
+      if (claimed.length < KEYS_PER_BATCH) return;
+    }
+    this.logger.warn(
+      `Backfill tick hit the ${MAX_BATCHES_PER_TICK}-batch cap ` +
+        `(${MAX_BATCHES_PER_TICK * KEYS_PER_BATCH} keys) — remaining keys ` +
+        'wait for the next tick. If this recurs, the tracked-key count has ' +
+        'outgrown the cap.',
+    );
+  }
+
+  /**
+   * Claim one bounded batch of work: PENDING keys, IN_PROGRESS rows orphaned
+   * by a crash mid-run (older than STALE_IN_PROGRESS_MS), and the ADR-29
+   * settled-key daily re-claim. Called in a drain loop by `processBatch` —
+   * conditions are re-derived per round so a long drain reacts to the market
+   * opening mid-tick.
+   */
+  private async claimBatch(tickStart: Date): Promise<BackfillState[]> {
     const now = new Date();
     const staleCutoff = new Date(now.getTime() - STALE_IN_PROGRESS_MS);
 
@@ -173,11 +248,13 @@ export class BackfillService implements OnModuleInit {
     // FX/CRYPTO are never gated (FX has no rate-limited primary; crypto 24/7).
     const deferStock = isStockMarketOpen('USD', now);
 
-    const claimed = await this.prisma.backfillState.findMany({
+    return this.prisma.backfillState.findMany({
       where: {
         ...(deferStock
           ? { assetClass: { not: BackfillAssetClass.STOCK } }
           : {}),
+        // Once per tick (see `processBatch`): rows touched this tick are out.
+        updatedAt: { lt: tickStart },
         OR: [
           { status: BackfillStatus.PENDING },
           {
@@ -192,35 +269,8 @@ export class BackfillService implements OnModuleInit {
         ],
       },
       orderBy: { updatedAt: 'asc' },
-      take: KEYS_PER_TICK,
+      take: KEYS_PER_BATCH,
     });
-    if (claimed.length === 0) {
-      this.logger.debug('No backfill keys to process');
-      return;
-    }
-
-    const byClass = new Map<BackfillAssetClass, AssetBackfiller>(
-      this.backfillers.map((b) => [b.assetClass, b]),
-    );
-
-    let cursor = 0;
-    const runNext = async (): Promise<void> => {
-      while (cursor < claimed.length) {
-        const row = claimed[cursor++];
-        const backfiller = byClass.get(row.assetClass);
-        if (!backfiller) {
-          // Defensive: a class with no registered backfiller. Leave PENDING.
-          continue;
-        }
-        await this.processKey(backfiller, row);
-      }
-    };
-
-    await Promise.all(
-      Array.from({ length: Math.min(KEY_CONCURRENCY, claimed.length) }, () =>
-        runNext(),
-      ),
-    );
   }
 
   /**
