@@ -2536,11 +2536,11 @@ body {
     flex: 1;
   }
   .pc-bm-ticker {
-    font-family: var(--font-mono);
-    font-feature-settings: 'tnum';
+    font-family: var(--font-ui);
     font-size: 12.5px;
     font-weight: 700;
-    letter-spacing: 0.005em;
+    letter-spacing: 0.01em;
+    font-variant-numeric: tabular-nums;
     color: var(--color-fg);
   }
   .pc-bm-name {
@@ -2639,11 +2639,13 @@ body {
     color: var(--color-fg);
     white-space: nowrap;
   }
-  /* Tickers in the legend get the mono treatment — matches .pos-tick. */
+  /* Ticker symbols stay in the UI font like everywhere else in the app
+   * (positions table: bold + slight tracking + tabular-nums); JetBrains
+   * Mono is reserved for numeric values (.t-mono). */
   .pc-legend-item:not(.is-portfolio) .pc-legend-label {
-    font-family: var(--font-mono);
     font-weight: 700;
     letter-spacing: 0.01em;
+    font-variant-numeric: tabular-nums;
   }
   .pc-legend-pct {
     font-family: var(--font-ui);
@@ -2837,11 +2839,12 @@ body {
     align-self: center;
   }
   .pc-tip-bm-ticker {
-    font-family: var(--font-mono);
+    font-family: var(--font-ui);
     font-size: 12px;
     font-weight: 700;
     color: var(--color-fg);
-    letter-spacing: 0.005em;
+    letter-spacing: 0.01em;
+    font-variant-numeric: tabular-nums;
   }
   .pc-tip-bm-spread {
     font-family: var(--font-ui);

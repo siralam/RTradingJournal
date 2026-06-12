@@ -7,11 +7,18 @@ import {
 // attributes can't resolve CSS vars) and the legend/tooltip swatches.
 export const PORTFOLIO_COLOR = '#2563eb';
 /** Slot colors: a benchmark's color is its position in the SELECTION, not a
- * per-ticker constant — removing one shifts the later picks down a slot. */
+ * per-ticker constant — removing one shifts the later picks down a slot.
+ * High-chroma hues (vs the spec's muted picks): the lines render at 45%
+ * opacity, which washed low-chroma colors into one grey — saturation is
+ * what keeps them apart, the opacity keeps them subdued. The three slots
+ * stay mutually distinct under common red-green CVD; blue-vs-purple (the
+ * portfolio line vs slot 0) is the weak pair there, so color is never the
+ * sole channel — legend, tooltip, and picker always pair a line with its
+ * ticker text. */
 export const BENCHMARK_SLOT_COLORS = [
-  '#9f7fd1', // muted purple — slot 0
-  '#5fa9a0', // muted teal   — slot 1
-  '#d29a6b', // muted orange — slot 2
+  '#a855f7', // purple — slot 0
+  '#14b8a6', // teal   — slot 1
+  '#f59e0b', // amber  — slot 2
 ] as const;
 
 export const MAX_BENCHMARKS = BENCHMARK_SLOT_COLORS.length;

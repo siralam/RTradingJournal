@@ -24,11 +24,13 @@ import {
   BENCHMARK_BASELINE_BUFFER_DAYS,
   resolveChartWindow,
   shiftDay,
+  todayUtcDay,
 } from './chartWindow';
 import {
   benchmarkPeriodReturn,
   buildPerformanceSeries,
   portfolioPeriodReturn,
+  withLiveTerminal,
   type PerformanceChartRow,
 } from './performanceSeries';
 import { RangeDropdown } from './RangeDropdown';
@@ -42,6 +44,13 @@ interface PerformanceChartCardProps {
   inceptionDate: string | null;
   /** Portfolio base currency (tooltip NAV / P&L). */
   currency: string;
+  /**
+   * Live NAV from `GET /portfolio/nav` — substituted into TODAY's point so
+   * the chart's terminal matches the NAV KPI card (the stored today row is
+   * settled-facts only, a carry-forward of yesterday's closes). `null`
+   * (metrics/FX unavailable) leaves the settled series untouched.
+   */
+  liveNav: Decimal | null;
 }
 
 /** One x-axis datum: numeric mirrors for Recharts + the Decimal row for the
@@ -84,6 +93,7 @@ export function PerformanceChartCard({
   currentYear,
   inceptionDate,
   currency,
+  liveNav,
 }: PerformanceChartCardProps) {
   const { t, i18n } = useTranslation();
   const { range, setRange, benchmarks, setBenchmarks } =
@@ -109,8 +119,12 @@ export function PerformanceChartCard({
   );
 
   const rows = useMemo(
-    () => buildPerformanceSeries(navQ.data?.data ?? [], benchQ.data ?? []),
-    [navQ.data, benchQ.data],
+    () =>
+      buildPerformanceSeries(
+        withLiveTerminal(navQ.data?.data ?? [], todayUtcDay(), liveNav),
+        benchQ.data ?? [],
+      ),
+    [navQ.data, benchQ.data, liveNav],
   );
 
   // Recharts boundary — Decimals become numbers here, the Decimal row rides

@@ -5,6 +5,7 @@ import {
   buildPerformanceSeries,
   benchmarkPeriodReturn,
   portfolioPeriodReturn,
+  withLiveTerminal,
 } from './performanceSeries';
 
 const D = (v: string | number) => new Decimal(v);
@@ -196,6 +197,35 @@ describe('buildPerformanceSeries — benchmark overlay', () => {
     expect(rows[0].benchmarkPct['SPY']?.toFixed(6)).toBe('0.000000');
     expect(rows[1].benchmarkPct['SPY']).toBeNull();
     expect(rows[2].benchmarkPct['SPY']?.toFixed(6)).toBe('0.050000');
+  });
+});
+
+describe('withLiveTerminal', () => {
+  const TODAY = '2026-06-12';
+  const points = [
+    nav('2026-06-11', 1000, 100),
+    nav(TODAY, 1000, 100), // stored today = carry-forward duplicate
+  ];
+
+  it("replaces today's settled point with the live NAV and algebra-adjusted pnl", () => {
+    const out = withLiveTerminal(points, TODAY, D(1050));
+    expect(out).toHaveLength(2);
+    expect(out[1].nav.toFixed()).toBe('1050');
+    // pnl_live = pnl_stored + (liveNav − nav_stored) = 100 + 50.
+    expect(out[1].pnl.toFixed()).toBe('150');
+    // Yesterday untouched; input not mutated.
+    expect(out[0].nav.toFixed()).toBe('1000');
+    expect(points[1].nav.toFixed()).toBe('1000');
+  });
+
+  it('leaves the series untouched when the last point is not today (gap or past window)', () => {
+    const past = [nav('2026-06-10', 1000, 100)];
+    expect(withLiveTerminal(past, TODAY, D(1050))).toBe(past);
+  });
+
+  it('leaves the settled view untouched when live NAV is unavailable', () => {
+    expect(withLiveTerminal(points, TODAY, null)).toBe(points);
+    expect(withLiveTerminal([], TODAY, D(1050))).toEqual([]);
   });
 });
 

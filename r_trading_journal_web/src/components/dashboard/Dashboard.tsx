@@ -204,12 +204,14 @@ export function Dashboard({
       </section>
 
       {/* Performance chart — portfolio TWRR vs benchmark % over a
-          selectable window. */}
+          selectable window. Today's point is the live NAV (same value as
+          the KPI card); FX-unavailable falls back to the settled series. */}
       <section aria-label={t('dashboard.performance')} className="mb-6">
         <PerformanceChartCard
           currentYear={metrics.currentYear}
           inceptionDate={metrics.inceptionDate}
           currency={currency}
+          liveNav={fxRatesMissing ? null : metrics.nav}
         />
       </section>
 

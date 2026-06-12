@@ -130,6 +130,41 @@ function overlayBenchmark(
   }
 }
 
+/**
+ * Replace TODAY's point with the live terminal NAV — the same substitution
+ * the server's TWRR metrics perform (`portfolio.service.ts
+ * computeTwrReturns`: "the sweep's own last-day close is dropped in favour
+ * of the LIVE terminal NAV"). The stored today row is computed from settled
+ * facts only, i.e. a carry-forward of yesterday's closes until today's
+ * land — without this the chart's terminal point duplicates yesterday and
+ * contradicts the live NAV the KPI card shows.
+ *
+ * `pnl` is adjusted by pure algebra: pnl = NAV − cumContrib and the
+ * contribution baseline is identical in both views of the same day, so
+ * `pnl_live = pnl_stored + (liveNav − nav_stored)` — exact, no flow data
+ * needed. Replace-only: when today is a GAP day (no stored row) the gap
+ * stays (we cannot derive its pnl without the day's flow conversion), and
+ * `liveNav === null` (live FX/metrics unavailable) leaves the settled view
+ * untouched — a real prior value, never fabricated.
+ */
+export function withLiveTerminal(
+  points: readonly NavHistoryPoint[],
+  todayIso: string,
+  liveNav: Decimal | null,
+): readonly NavHistoryPoint[] {
+  if (liveNav === null || points.length === 0) return points;
+  const last = points[points.length - 1];
+  if (last.date !== todayIso) return points;
+  return [
+    ...points.slice(0, -1),
+    {
+      date: last.date,
+      nav: liveNav,
+      pnl: last.pnl.plus(liveNav.minus(last.nav)),
+    },
+  ];
+}
+
 /** Last row's portfolio % — the legend's period-return chip. */
 export function portfolioPeriodReturn(
   rows: readonly PerformanceChartRow[],

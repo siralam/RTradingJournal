@@ -49,12 +49,13 @@ function setNavData(points: ReturnType<typeof navPoint>[], pending = []) {
   navHistoryResult.isError = false;
 }
 
-function renderCard() {
+function renderCard(liveNav: Decimal | null = null) {
   return render(
     <PerformanceChartCard
       currentYear={2026}
       inceptionDate="2024-03-12"
       currency="USD"
+      liveNav={liveNav}
     />,
   );
 }
@@ -98,6 +99,18 @@ describe('PerformanceChartCard', () => {
     ]);
     renderCard();
     expect(screen.getByText('dashboard.myPortfolio')).toBeInTheDocument();
+    expect(screen.getByText('+10.00%')).toBeInTheDocument();
+  });
+
+  it("substitutes the live NAV into today's point so the legend % reflects it", () => {
+    const today = new Date().toISOString().slice(0, 10);
+    setNavData([
+      navPoint('2026-01-02', 1000, 0),
+      // Stored today row duplicates the prior settled value (the bug case).
+      { date: today, nav: D(1000), pnl: D(0) },
+    ]);
+    renderCard(D(1100));
+    // Live terminal 1100 on a 1000 base → +10%, not the stored flat 0%.
     expect(screen.getByText('+10.00%')).toBeInTheDocument();
   });
 
