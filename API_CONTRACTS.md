@@ -408,20 +408,28 @@ cross-tenant session id is a 404.
 (negative balances allowed — the frontend warns the user to add their past
 deposits). The AI route is a later phase (`TODO.md` P1.5).
 
-**Web composition (W1 — `src/components/import/`)**: the `/import` route
-(`ImportPage`) restores the latest actionable session on entry (else shows a
-CSV/AI chooser; the AI card is inert until A2), then runs the CSV wizard —
-upload (`ImportUploadStep`: format guide + crypto-assetType warning + sample
-CSV static asset + timezone/MERGE-CREATE options + dropzone) → `ImportReview`
-(stats, per-row errors via `importRowErrorMessage`, per-symbol MERGE/CREATE/
-Unresolved cards [no net-units — the symbol payload carries none and the rows
-are capped], skip-failed gate, negative-cash callout) → `ImportStatusScreen`
-(polled via `useImportSession` while COMMITTING). Money fields parse to Decimal
-on ingress; error/failure `code`s map to localized copy frontend-side (machine
-codes never displayed raw). `useLatestImportSession`/`useImportSession` use
-`staleTime: 0`; the create/commit mutations seed only the per-id session cache,
-never `import.latest` (kept as pure server truth so a finished/discarded import
-never mis-restores). Desktop-only (mobile guard).
+**Web composition (W2 — `src/components/import/`)**: the `/import` route
+(`ImportPage`) is a **single state machine driven purely by the server session**
+— no client method toggle, no "back" button; the ONLY reset from any
+work-in-progress state is **Discard**. On entry it restores the latest
+non-terminal session (`useLatestImportSession`) into a local `activeSessionId`,
+then renders by `useImportSession(activeSessionId)` status: `VALIDATING` /
+`COMMITTING` / `COMMITTED` / `FAILED` / `VALIDATION_FAILED` → `ImportStatusScreen`
+(polled while VALIDATING/COMMITTING; the failed branch maps `failureReason` to
+copy via `importFailureMessage` and offers Discard) · `AWAITING_CONFIRMATION` →
+`ImportReview` (stats, per-row errors via `importRowErrorMessage`, per-symbol
+MERGE/CREATE/Unresolved cards, skip-failed gate, negative-cash callout). With no
+active session it shows the CSV/AI chooser (AI inert until A2); picking CSV
+reveals the pre-session `ImportUploadStep` (format guide + crypto-assetType
+warning + sample CSV + timezone/MERGE-CREATE options + dropzone), the only place
+with a "back to methods" link (no session exists yet, so it can't diverge). A
+fresh upload returns **202 VALIDATING**; an `IMPORT_SESSION_EXISTS` (409) on
+upload resyncs to the existing session via `latest`. Money fields parse to
+Decimal on ingress; error/failure `code`s map to localized copy frontend-side
+(machine codes never displayed raw). `useLatestImportSession`/`useImportSession`
+use `staleTime: 0`; the create/commit mutations seed only the per-id session
+cache, never `import.latest` (kept as pure server truth). Desktop-only (mobile
+guard).
 
 ## Shared web building blocks
 
