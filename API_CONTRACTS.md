@@ -303,10 +303,11 @@ Deliberately minimal — no pagination, no filters, no per-item endpoints.
 - `POST /notifications/mark-all-read` — flips every unread, non-deleted
   notification of the user to read; returns 204. Called when the popup opens.
 - There is **no production create endpoint** — rows are inserted by internal
-  producers via `NotificationsService.createForUser` (none wired yet).
-  `POST /notifications` (create a notification addressed to yourself) exists
-  **in development only** — it backs the Developer Tools "fire a notification"
-  widget and returns 404 when `NODE_ENV=production`.
+  producers via `NotificationsService.createForUser`. The **first real producer
+  is the data-import completion notification** (ADR-41 / see Import below);
+  more may follow. `POST /notifications` (create a notification addressed to
+  yourself) exists **in development only** — it backs the Developer Tools
+  "fire a notification" widget and returns 404 when `NODE_ENV=production`.
 
 **Web header bell** (`NotificationBell.tsx`, desktop between the "+ New" CTA
 and the avatar; mobile between the brand and the hamburger): red dot while any
@@ -320,6 +321,62 @@ height; items with a `url` get a hover state + chevron and navigate in-app
 (internal path) or open a new tab (external URL); items without are read-only.
 Timestamps render as "Today · 14:30" / "Yesterday · 14:30" / "2026-05-27 ·
 14:30" in the journal timezone.
+
+## Import (CSV route) — `POST /import/csv` · `GET /import/sessions/latest` · `GET /import/sessions/:id` · `POST /import/sessions/:id/commit` · `POST /import/sessions/:id/discard`
+
+Data-import feature (`DECISIONS.md` ADR-41; full design `IMPORT_DESIGN.md`).
+Both routes (CSV now, AI later) stage canonical rows into a server-side
+`ImportSession` and share one **synchronous preview → asynchronous
+exactly-once commit** flow. All endpoints are under `JwtAuthGuard` and scoped
+to the caller; a cross-tenant session id is a 404.
+
+- `POST /import/csv` — body `{ csvText, timezone, positionMatching }`
+  (`positionMatching ∈ { MERGE, CREATE_NEW }`; `timezone` is IANA — dates are
+  interpreted in it, date-only rows anchored at **noon** in that zone). Parses
+  + validates + resolves synchronously and returns the staged session preview
+  (below). **File-level** failures create **no session** and return 4xx with
+  `{ errorCode, detail }` — `MISSING_REQUIRED_COLUMN` / `UNKNOWN_COLUMN` /
+  `DUPLICATE_COLUMN` / `MALFORMED_CSV` / `EMPTY_FILE` → 400, `TOO_MANY_ROWS`
+  (cap 5,000) → 413. A Finnhub rate limit during stock-symbol resolution →
+  503 `FINNHUB_RATE_LIMITED`, also no session. **Row-level** problems DO create
+  a session: each bad row carries machine error codes; `errorCount > 0` blocks
+  commit.
+- **Session preview shape** (returned by `csv`, `sessions/latest.session`,
+  `sessions/:id`, `commit`): `{ id, source, status, timezone, positionMatching,
+  totalRows, errorCount, committedCount, failureReason, rows[], symbols[],
+  createdAt, expiresAt }`. `status ∈ { AWAITING_CONFIRMATION, COMMITTING,
+  COMMITTED, FAILED, DISCARDED }`; `committedCount` is `null` until COMMITTED
+  (never a fabricated 0); `failureReason` is a machine code (e.g.
+  `MERGE_TARGET_GONE`), `null` otherwise. Each **row**:
+  `{ rowNumber, date (ISO UTC | null), symbol, assetType, type (BUY|SELL),
+  quantity, price, fees, currency, remarks, errors[] }` — money fields are
+  decimal strings, a field that failed to parse is `null` with a matching
+  `errors[]` entry `{ code, field?, value? }` (codes are machine strings — the
+  frontend owns the copy). Each **symbol** (one per distinct
+  symbol+assetType+currency group): `{ symbol, assetType, currency, rowCount,
+  action (MERGE|CREATE|null), error?, canonicalSymbol?, exchangeId?,
+  exchangeName?, cryptoAssetId?, positionId? }` — `action: 'MERGE'` carries the
+  target `positionId`; `null` + `error` means unresolved.
+- `GET /import/sessions/latest` — `{ session | null }`, newest session in an
+  **actionable** state (`AWAITING_CONFIRMATION` or `COMMITTING`) so the import
+  page restores an in-flight import; finished/discarded sessions return `null`
+  (fresh upload screen).
+- `GET /import/sessions/:id` — the full preview; also the **commit-progress
+  poll target**. 404 if not owned.
+- `POST /import/sessions/:id/commit` — `AWAITING_CONFIRMATION → COMMITTING` via
+  a conditional update (the exactly-once claim). Returns **202** with the
+  COMMITTING preview; the import is applied in the background through the normal
+  write hooks (positions found-or-created, transactions inserted, balances
+  adjusted, NAV snapshots evicted) and the user is notified on completion via
+  the header bell (`url: '/import'`). **409** `IMPORT_SESSION_NOT_COMMITTABLE`
+  if not a fresh session, **422** `IMPORT_HAS_ERRORS` if `errorCount > 0`,
+  404 if not owned.
+- `POST /import/sessions/:id/discard` — `AWAITING_CONFIRMATION → DISCARDED`,
+  204; 409 if not discardable, 404 if not owned.
+
+**v1 scope**: BUY/SELL only; imported BUYs reduce cash like any transaction
+(negative balances allowed — the frontend warns the user to add their past
+deposits). The web import UI + the AI route are later phases (`TODO.md` P1.5).
 
 ## Shared web building blocks
 
