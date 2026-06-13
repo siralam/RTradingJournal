@@ -324,37 +324,52 @@ Timestamps render as "Today · 14:30" / "Yesterday · 14:30" / "2026-05-27 ·
 
 ## Import (CSV route) — `POST /import/csv` · `GET /import/sessions/latest` · `GET /import/sessions/:id` · `POST /import/sessions/:id/commit` · `POST /import/sessions/:id/discard`
 
-Data-import feature (`DECISIONS.md` ADR-41; full design `IMPORT_DESIGN.md`).
-Both routes (CSV now, AI later) stage canonical rows into a server-side
-`ImportSession` and share one **synchronous preview → asynchronous
-exactly-once commit** flow. All endpoints are under `JwtAuthGuard` and scoped
-to the caller; a cross-tenant session id is a 404.
+Data-import feature (`DECISIONS.md` ADR-41 + the W2 amendment; full design
+`IMPORT_DESIGN.md`). Both routes (CSV now, AI later) stage canonical rows into a
+server-side `ImportSession` and share one **asynchronous validation → preview →
+asynchronous exactly-once commit** flow. Lifecycle: `VALIDATING →
+(VALIDATION_FAILED | AWAITING_CONFIRMATION) → COMMITTING → (COMMITTED | FAILED)`;
+`DISCARDED` = manual escape. **Single-WIP**: a user has at most one non-terminal
+session (terminal = `COMMITTED`/`DISCARDED`), DB-guarded by a partial unique
+index. All endpoints are under `JwtAuthGuard` and scoped to the caller; a
+cross-tenant session id is a 404.
 
 - `POST /import/csv` — **`multipart/form-data`**: a `file` part (the CSV, UTF-8)
   plus `timezone` + `positionMatching` text fields (`positionMatching ∈ { MERGE,
   CREATE_NEW }`; `timezone` is IANA — dates are interpreted in it, date-only rows
-  anchored at **noon** in that zone). Parses + validates + resolves synchronously
-  and returns the staged session preview (below). **File-level** failures create
-  **no session** and return 4xx with `{ errorCode, detail }` —
-  `EXPECTED_MULTIPART` / `MISSING_FILE` / `MISSING_TIMEZONE` /
-  `INVALID_POSITION_MATCHING` / `MISSING_REQUIRED_COLUMN` / `UNKNOWN_COLUMN` /
-  `DUPLICATE_COLUMN` / `MALFORMED_CSV` / `EMPTY_FILE` → 400; `UPLOAD_TOO_LARGE`
-  (file > **10 MiB**) and `TOO_MANY_ROWS` (> **20,000** rows) → 413. A Finnhub
-  rate limit during stock-symbol resolution → 503 `FINNHUB_RATE_LIMITED`, also no
-  session. **Row-level** problems DO create a session: each bad row carries
-  machine error codes; failed rows are **skipped** at commit (not a hard block).
-- **Session preview shape** (returned by `csv`, `sessions/latest.session`,
-  `sessions/:id`, `commit`): `{ id, source, status, timezone, positionMatching,
-  totalRows, errorCount, committedCount, failureReason, rows[], symbols[],
-  createdAt, expiresAt }`. `status ∈ { AWAITING_CONFIRMATION, COMMITTING,
-  COMMITTED, FAILED, DISCARDED }`; `totalRows` is the full parsed count and
-  `errorCount` the number of failed rows (these will be skipped); `committedCount`
-  is `null` until COMMITTED (never a fabricated 0; once set it equals
-  `totalRows − errorCount`); `failureReason` is a machine code (e.g.
-  `MERGE_TARGET_GONE`), `null` otherwise. **`rows[]` is a capped preview** — at
-  most **500** rows, every failed row first (so the user sees what to fix) then
-  valid rows filling the remainder; the full row set lives on the session for the
-  commit, never on the wire. Each **row**:
+  anchored at **noon** in that zone). **Persists the CSV, creates the session in
+  `VALIDATING`, and returns 202 with the (empty) session immediately** —
+  parse + row-validation + symbol resolution run in a background worker; the
+  client polls `sessions/:id` until it flips to `AWAITING_CONFIRMATION` (preview
+  ready) or `VALIDATION_FAILED`. **Request-malformed** failures create **no
+  session** and return 4xx with `{ errorCode, detail }` — `EXPECTED_MULTIPART` /
+  `MISSING_FILE` / `MISSING_TIMEZONE` / `INVALID_POSITION_MATCHING` /
+  `INVALID_TIMEZONE` → 400; `UPLOAD_TOO_LARGE` (file > **10 MiB**) → 413. **409**
+  `IMPORT_SESSION_EXISTS` if the user already has an unfinished import (single-WIP;
+  the client resyncs to it via `sessions/latest`). **CONTENT** failures instead
+  become a `VALIDATION_FAILED` **session** (not a 4xx): `MISSING_REQUIRED_COLUMN`
+  / `UNKNOWN_COLUMN` / `DUPLICATE_COLUMN` / `MALFORMED_CSV` / `EMPTY_FILE` /
+  `TOO_MANY_ROWS` (> **20,000** rows) land in `failureReason`. A Finnhub rate
+  limit during resolution does **not** fail — the worker WAITS (up to 24h); only
+  budget-exhaustion yields a retryable `VALIDATION_TIMED_OUT` session.
+  **Row-level** problems DO leave the session `AWAITING_CONFIRMATION`: each bad
+  row carries machine error codes; failed rows are **skipped** at commit.
+- **Session shape** (returned by `csv`, `sessions/latest.session`, `sessions/:id`,
+  `commit`): `{ id, source, status, timezone, positionMatching, totalRows,
+  errorCount, committedCount, failureReason, rows[], symbols[], createdAt,
+  expiresAt }`. `status ∈ { VALIDATING, VALIDATION_FAILED, AWAITING_CONFIRMATION,
+  COMMITTING, COMMITTED, FAILED, DISCARDED }`. `totalRows`/`errorCount` are
+  **`null` while `VALIDATING`/`VALIDATION_FAILED`** (counts not yet known — never
+  a fabricated 0) and non-null from `AWAITING_CONFIRMATION` onward (`totalRows` =
+  full parsed count, `errorCount` = failed-row count, skipped at commit);
+  `committedCount` is `null` until COMMITTED (once set equals
+  `totalRows − errorCount`); `failureReason` is a machine code (file/content code,
+  `VALIDATION_TIMED_OUT`, `VALIDATION_INTERRUPTED`, `VALIDATION_FAILED`,
+  `MERGE_TARGET_GONE`, `COMMIT_INTERRUPTED`, `COMMIT_FAILED`), `null` otherwise.
+  `rows[]`/`symbols[]` are **empty while `VALIDATING`/`VALIDATION_FAILED`**.
+  **`rows[]` is a capped preview** — at most **500** rows, every failed row first
+  (so the user sees what to fix) then valid rows filling the remainder; the full
+  row set lives on the session for the commit, never on the wire. Each **row**:
   `{ rowNumber, date (ISO UTC | null), symbol, assetType, type (BUY|SELL),
   quantity, price, fees, currency, remarks, errors[] }` — money fields are
   decimal strings, a field that failed to parse is `null` with a matching
@@ -364,12 +379,13 @@ to the caller; a cross-tenant session id is a 404.
   action (MERGE|CREATE|null), error?, canonicalSymbol?, exchangeId?,
   exchangeName?, cryptoAssetId?, positionId? }` — `action: 'MERGE'` carries the
   target `positionId`; `null` + `error` means unresolved.
-- `GET /import/sessions/latest` — `{ session | null }`, newest session in an
-  **actionable** state (`AWAITING_CONFIRMATION` or `COMMITTING`) so the import
-  page restores an in-flight import; finished/discarded sessions return `null`
-  (fresh upload screen).
-- `GET /import/sessions/:id` — the full preview; also the **commit-progress
-  poll target**. 404 if not owned.
+- `GET /import/sessions/latest` — `{ session | null }`, newest session in **any
+  non-terminal state** (`VALIDATING` / `VALIDATION_FAILED` / `AWAITING_CONFIRMATION`
+  / `COMMITTING` / `FAILED`) so the single-state import page renders the matching
+  screen on entry; `COMMITTED` / `DISCARDED` return `null` (→ the method chooser).
+- `GET /import/sessions/:id` — the full session; also the **validation- AND
+  commit-progress poll target** (the client polls while `VALIDATING` or
+  `COMMITTING`). 404 if not owned.
 - `POST /import/sessions/:id/commit` — `AWAITING_CONFIRMATION → COMMITTING` via
   a conditional update (the exactly-once claim). **Failed rows are skipped** —
   the commit imports only the clean rows (the "skip failed, continue" flow).
@@ -381,8 +397,12 @@ to the caller; a cross-tenant session id is a 404.
   the imported + skipped counts). **409** `IMPORT_SESSION_NOT_COMMITTABLE` if not
   a fresh session, **422** `IMPORT_NO_VALID_ROWS` if every row failed (nothing to
   import), 404 if not owned.
-- `POST /import/sessions/:id/discard` — `AWAITING_CONFIRMATION → DISCARDED`,
-  204; 409 if not discardable, 404 if not owned.
+- `POST /import/sessions/:id/discard` — abandons any work-in-progress session
+  (`VALIDATING` / `AWAITING_CONFIRMATION` / `VALIDATION_FAILED` / `FAILED`) →
+  `DISCARDED` and deletes its stored CSV — the only reset back to a fresh chooser.
+  `COMMITTING` is not discardable (the near-instant commit is left to finish).
+  204; **409** `IMPORT_SESSION_NOT_DISCARDABLE` if not in a discardable state, 404
+  if not owned.
 
 **v1 scope**: BUY/SELL only; imported BUYs reduce cash like any transaction
 (negative balances allowed — the frontend warns the user to add their past

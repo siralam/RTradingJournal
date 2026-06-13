@@ -1318,3 +1318,80 @@ delete the old entry — mark it `Superseded by ADR-N` and add the new ADR.
   denormalized columns/NAV snapshots would silently diverge); (e) midnight
   date anchoring (shifts the UTC calendar day for eastern zones — a Tokyo
   midnight is 15:00 the PRIOR day UTC).
+- **Amendment (2026-06-14, W2) — async validation + single server-state page,
+  superseding the "sync preview" decision above:** symbol resolution (the slow
+  Finnhub part) moved OFF the upload request. New lifecycle: `none → VALIDATING
+  → (VALIDATION_FAILED | AWAITING_CONFIRMATION) → COMMITTING → (COMMITTED |
+  FAILED)`; `DISCARDED` = manual escape. `POST /import/csv` now persists the raw
+  CSV, creates the session in `VALIDATING`, fires a fire-and-forget validate
+  worker (parse → row-validate → resolve), and returns **202** immediately; the
+  client polls and renders Validating → preview / failed. Request-malformed
+  problems (bad timezone / not-multipart / oversized) still 4xx-no-session;
+  **CONTENT** problems (missing column, malformed, too many rows) now become a
+  `VALIDATION_FAILED` session (failureReason carries the file code), not a 4xx.
+  (1) **Single-WIP, DB-guarded:** at most one non-terminal session per user
+  (terminal = `COMMITTED`/`DISCARDED`), enforced by a Postgres **partial unique
+  index** `ON import_sessions(userId) WHERE status NOT IN ('COMMITTED',
+  'DISCARDED')` (raw SQL in the migration — Prisma can't express it, so it is
+  invisible to the schema, same caveat class as ADR-16; a future `migrate dev`
+  must re-add it). A two-tab upload race → P2002 → 409 `IMPORT_SESSION_EXISTS`.
+  `getLatest` returns ANY non-terminal session (so the single-state page renders
+  the matching screen); a `FAILED`/`VALIDATION_FAILED` is sticky-until-discarded
+  (Discard is the only reset — it sets `DISCARDED` and deletes the stored CSV).
+  (2) **Raw CSV persisted** in a side 1:1 table `ImportSessionUpload` (FK
+  cascade) so the hot session reads stay lean; deleted when validation leaves
+  `VALIDATING` / on discard / on boot-sweep / by daily GC. RAM-safe vs holding
+  many 10 MB buffers in memory; survives restart (worker decoupled from the
+  request). (3) **Rate-limit-aware resolution:** the validate worker resolves
+  via the Finnhub limiter's **`background` lane** (ADR-42),
+  which WAITS for capacity up to a 24h budget rather than failing on a rate
+  limit (never fabricates "invalid symbol" — `INVALID_STOCK_SYMBOL` only on a
+  SUCCESSFUL search with no exact match). Budget exhausted → retryable
+  `VALIDATION_TIMED_OUT`. Discard mid-run aborts (status re-checked before each
+  symbol group + a conditional `updateMany WHERE status=VALIDATING` before the
+  final write); an in-flight `acquire` is not interrupted (bounded waste: one
+  symbol). (4) **Boot sweep (the designated hardening above, now built):**
+  `OnApplicationBootstrap` flips orphaned `VALIDATING → VALIDATION_FAILED`
+  (`VALIDATION_INTERRUPTED`) and `COMMITTING → FAILED` (`COMMIT_INTERRUPTED`) —
+  runs before the HTTP server listens, so nothing is in flight; flip (not
+  auto-resume) for simplicity. The daily GC also reclaims expired (7d)
+  `VALIDATING`/`COMMITTING` as a backstop (their work is bounded ≪ 7d). (5)
+  `totalRows`/`errorCount` are now **nullable** (null until validation completes
+  — convention 14; never a fabricated 0).
+
+## ADR-42 — Finnhub rate limiter: two-lane priority limiter (non-blocking `live` + waiting `background`) over the one global window
+
+- **Status:** Accepted (2026-06-14). Code: `src/market-data/finnhub-rate-limiter.service.ts`.
+- **Context:** Finnhub's quota is a single global 60 calls/60s (the app caps at
+  58, a 2-call buffer). Before, ONE non-blocking sliding-window limiter served
+  every caller; on a full window it just returned false. That was fine while all
+  callers were latency-sensitive, but CSV-import symbol resolution (ADR-41 W2)
+  needs to WAIT for capacity instead of failing — and during market hours the
+  held-ticker price-refresh cron can saturate the window, starving resolution.
+- **Decision — two priority lanes over the one shared window, counted per-lane:**
+  - **`live`** (default — on-demand quote / symbol-info / user-typed search /
+    the refresh cron) stays **non-blocking**: `tryConsume('live')` returns false
+    on a full window (caller throws 503 or skips-and-retries, unchanged). Every
+    existing call site is untouched (default lane).
+  - **`background`** (deferrable bulk work — currently only import resolution)
+    uses `acquire(deadlineMs)` which **WAITS** for a free slot, polling until the
+    oldest in-window call expires, up to a caller deadline; on deadline it
+    resolves false (caller maps that to a retryable failure, never a fabricated
+    value).
+  - **Demand-gated reserve:** while ≥1 background acquirer is waiting, `live` is
+    additionally capped at its OWN window usage reaching `MAX − BG_RESERVE`,
+    leaving the reserve free for background. `BG_RESERVE = floor(MAX/2) = 29`
+    (owner's choice — half). No background demand → live uses the full 58
+    (untouched); both contend → the split settles ~29/29; live idle → background
+    bursts to 58. The reserve uses live's ACTUAL slack (never assumes off-hours).
+- **Scalability:** the lane model is general — a new background consumer just
+  calls `acquire`; multiple background consumers share the lane by independent
+  polling (rough FIFO, adequate at ~100-user scale; a strict queue is a future
+  change). Historical backfill could fold into `background` too, but today it
+  uses other providers (CryptoCompare/Binance/Yahoo), not Finnhub — so import
+  resolution is the only current `background` consumer.
+- **Rejected:** (a) a separate limiter per job (the Finnhub quota is global —
+  separate windows would over- or under-subscribe it); (b) capping `background`
+  at a fixed share (it should burst to the full window when live is idle); (c) a
+  fixed off-hours schedule for the reserve (market hours differ per exchange and
+  Finnhub serves more than US prices — gate on actual live demand instead).

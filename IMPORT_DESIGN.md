@@ -14,12 +14,22 @@ not a second pipeline.
 
 ## 1. Architecture overview
 
+> **W2 update (2026-06-14, `DECISIONS.md` ADR-41 amendment + ADR-42):** symbol
+> resolution moved OFF the upload request into an **async validate worker**. The
+> CSV upload now returns **202** with a `VALIDATING` session; parse + validate +
+> resolve run in the background (rate-limit-aware, waiting on the Finnhub
+> `background` lane up to 24h), then the session flips to `AWAITING_CONFIRMATION`
+> (preview ready) or `VALIDATION_FAILED`. The raw CSV is persisted in a side
+> table for the worker; a partial unique index enforces single-WIP. Read §7 / §9
+> and the ADR amendment for the current contract — the "(sync)" preview below is
+> the superseded W1 shape.
+
 ```
 CSV route:  csvText ──► CSV parser ──► canonical rows ─┐
                                                        ├─► validator ─► symbol
 AI route:   file+prompt ─► AI agent (later) ───────────┘   resolution ─► staged
                                                             ImportSession
-                                                                 │ preview (sync)
+                                                                 │ validate (async, W2)
                                                           user confirms
                                                                  │ commit (async)
                                               write-hook pipeline in one $transaction
@@ -42,7 +52,8 @@ Two non-negotiable seams:
 ```prisma
 enum ImportSource            { CSV AI }
 enum ImportPositionMatching  { MERGE CREATE_NEW }
-enum ImportSessionStatus     { AWAITING_CONFIRMATION COMMITTING COMMITTED FAILED DISCARDED }
+// W2: + VALIDATING + VALIDATION_FAILED (async-validation lifecycle).
+enum ImportSessionStatus     { AWAITING_CONFIRMATION COMMITTING COMMITTED FAILED DISCARDED VALIDATING VALIDATION_FAILED }
 
 model ImportSession {
   id               String                  @id @default(uuid())
@@ -250,10 +261,12 @@ route does not render until the W1 frontend phase ships; in the backend-only
 phases the link is inert — acceptable pre-alpha, when the only tester is the
 owner.)
 
-Crash residual: a process death mid-commit leaves the session `COMMITTING`
-forever (the $transaction itself rolls back — no partial data). v1 accepts
-this; a boot-time sweep flipping stale `COMMITTING` sessions (older than the
-tx timeout) to `FAILED` is the designated hardening follow-up.
+Crash residual (**resolved in W2**): a process death mid-commit leaves the
+session `COMMITTING` (the $transaction itself rolls back — no partial data). The
+W2 **boot sweep** (`ImportCleanupService.onApplicationBootstrap`) now flips
+orphaned `COMMITTING → FAILED` (`COMMIT_INTERRUPTED`) and `VALIDATING →
+VALIDATION_FAILED` (`VALIDATION_INTERRUPTED`) — it runs before the HTTP server
+listens, so nothing is in flight.
 
 Negative cash is **allowed** (v1 stance): imported BUYs reduce Balance like
 any transaction; the user adds historical deposits afterwards. Frontend copy
@@ -261,8 +274,16 @@ must warn about this.
 
 ## 9. Cleanup
 
-Daily cron: hard-delete sessions past `expiresAt` (7 days) with status
-`AWAITING_CONFIRMATION` or `DISCARDED`. COMMITTED/FAILED are kept.
+- **Boot sweep** (`onApplicationBootstrap`): reconcile sessions orphaned by a
+  restart — `VALIDATING → VALIDATION_FAILED`, `COMMITTING → FAILED` — and drop
+  any stored CSV not tied to a still-`VALIDATING` session.
+- **Daily cron**: hard-delete sessions past `expiresAt` (7 days) in any
+  uncommitted non-audit state — `VALIDATING` / `AWAITING_CONFIRMATION` /
+  `VALIDATION_FAILED` / `COMMITTING` / `DISCARDED` (the `VALIDATING`/`COMMITTING`
+  inclusion is a backstop for a long-lived process whose worker was lost without
+  a restart — their work is bounded ≪ 7d). `COMMITTED` is kept for audit;
+  `FAILED` is kept too (sticky-until-discarded by design). The raw-CSV side rows
+  cascade-delete with their session.
 
 ## 10. AI route (later sessions — design intent locked now)
 

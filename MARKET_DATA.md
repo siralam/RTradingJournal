@@ -12,7 +12,7 @@ Read this file before changing market data refresh, provider routing, symbol loo
 
 - `StockRefreshService` routes providers by exchange.
 - US symbols without a dot suffix, such as `AAPL`, go through `FinnhubProvider`.
-- Finnhub calls use the 60 calls/min rate-limited queue.
+- Finnhub calls use the 60 calls/min (capped at 58) rate-limited window via the **two-lane `FinnhubRateLimiterService`** (`DECISIONS.md` ADR-42): the `live` lane (default — on-demand quote/symbol-info/search + the refresh cron) is non-blocking (`tryConsume`), the `background` lane (CSV-import symbol resolution) WAITS for a slot (`acquire(deadlineMs)`) and is guaranteed a demand-gated reserve (`BG_RESERVE = 29`) when it has work, so a saturating refresh cron can't starve resolution.
 - Non-US symbols with exchange suffixes, such as `2828.HK` or `VOD.L`, go through `YahooProvider`.
 - Yahoo uses `v8/finance/chart`, requires no API key, and allows up to 5 concurrent requests.
 - This routing exists because Finnhub's free plan returns 403 on non-US `/quote`.
