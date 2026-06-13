@@ -10,7 +10,7 @@ import type {
 // ── Mock the write-hooks so this spec stays a unit test of the orchestration,
 // not of the balance/replay math (those have their own specs). ───────────────
 jest.mock('../portfolio/write-hooks', () => ({
-  applyTransactionToBalance: jest.fn(),
+  applyTransactionsToBalance: jest.fn(),
   recomputePositionDenormalized: jest.fn(),
   evictNavSnapshotsFrom: jest.fn(),
   earliestAffectedDay: jest.fn((dates: Date[]) =>
@@ -21,8 +21,8 @@ jest.mock('../portfolio/write-hooks', () => ({
   ),
 }));
 
-const applyTransactionToBalance =
-  writeHooks.applyTransactionToBalance as jest.Mock;
+const applyTransactionsToBalance =
+  writeHooks.applyTransactionsToBalance as jest.Mock;
 const recomputePositionDenormalized =
   writeHooks.recomputePositionDenormalized as jest.Mock;
 const evictNavSnapshotsFrom = writeHooks.evictNavSnapshotsFrom as jest.Mock;
@@ -61,7 +61,7 @@ function stockSymbol(
 }
 
 interface TxMock {
-  transaction: { create: jest.Mock };
+  transaction: { createMany: jest.Mock };
   position: { create: jest.Mock; findFirst: jest.Mock };
 }
 
@@ -79,11 +79,7 @@ function updateCalls(h: {
 function makeCommitService(session: Record<string, unknown>) {
   const tx: TxMock = {
     transaction: {
-      create: jest.fn(({ data }: { data: Record<string, unknown> }) => ({
-        ...data,
-        id: 'txn-1',
-        date: data.date as Date,
-      })),
+      createMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
     position: {
       create: jest.fn(({ data }: { data: Record<string, unknown> }) => ({
@@ -161,8 +157,13 @@ describe('ImportCommitService.run — success', () => {
     await h.service.run('sess-1');
 
     expect(h.tx.position.create).toHaveBeenCalledTimes(1);
-    expect(h.tx.transaction.create).toHaveBeenCalledTimes(2);
-    expect(applyTransactionToBalance).toHaveBeenCalledTimes(2);
+    // Batch path: one createMany with both rows, one netted balance call.
+    expect(h.tx.transaction.createMany).toHaveBeenCalledTimes(1);
+    const createManyArgs = h.tx.transaction.createMany.mock.calls as [
+      { data: unknown[] },
+    ][];
+    expect(createManyArgs[0][0].data).toHaveLength(2);
+    expect(applyTransactionsToBalance).toHaveBeenCalledTimes(1);
     expect(recomputePositionDenormalized).toHaveBeenCalledWith(h.tx, 'pos-new');
     expect(evictNavSnapshotsFrom).toHaveBeenCalledTimes(1);
 
@@ -186,19 +187,19 @@ describe('ImportCommitService.run — success', () => {
 
     await h.service.run('sess-1');
 
-    const createCalls = h.tx.transaction.create.mock.calls as [
+    const createManyCalls = h.tx.transaction.createMany.mock.calls as [
       {
         data: {
           type: string;
           quantity: Prisma.Decimal;
           amount: Prisma.Decimal;
-        };
+        }[];
       },
     ][];
-    const created = createCalls[0][0];
-    expect(created.data.type).toBe('SELL');
-    expect(created.data.quantity.toString()).toBe('5');
-    expect(created.data.amount.toString()).toBe('0');
+    const inserted = createManyCalls[0][0].data[0];
+    expect(inserted.type).toBe('SELL');
+    expect(inserted.quantity.toString()).toBe('5');
+    expect(inserted.amount.toString()).toBe('0');
   });
 });
 

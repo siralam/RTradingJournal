@@ -16,11 +16,12 @@ import {
   PRIME_SYNC_TIMEOUT_MS,
 } from '../historical-data/backfill.service';
 import {
-  applyTransactionToBalance,
+  applyTransactionsToBalance,
   recomputePositionDenormalized,
   evictNavSnapshotsFrom,
   earliestAffectedDay,
 } from '../portfolio/write-hooks';
+import type { TransactionLike } from '../portfolio/write-hooks/cash-effect';
 import { resolveLocale } from '../common/locale';
 import {
   ImportCommitFailure,
@@ -124,8 +125,13 @@ export class ImportCommitService {
     }
   }
 
-  /** The single write transaction: positions → transactions → balances →
-   * denormalized replay → NAV eviction. */
+  /**
+   * The single write transaction. **Batch path** (one set of writes regardless
+   * of row count): find-or-create positions → `createMany` transactions → ONE
+   * netted balance update per currency → recompute each position once → evict
+   * NAV once. Only the per-position replay is O(rows), and that is inherent
+   * (path-dependent realised P&L) and already once-per-position.
+   */
   private async applySession(
     session: ImportSession,
   ): Promise<{ committedCount: number; primeTargets: PrimeTarget[] }> {
@@ -143,8 +149,11 @@ export class ImportCommitService {
       async (tx) => {
         const primeTargets: PrimeTarget[] = [];
         const touchedPositionIds = new Set<string>();
+        const txnData: Prisma.TransactionCreateManyInput[] = [];
+        // Cash-effect inputs collected alongside, so the netted balance update
+        // reuses the exact same parsed Decimals as the inserts.
+        const balanceInputs: Array<TransactionLike & { currency: string }> = [];
         const allDates: Date[] = [];
-        let committedCount = 0;
 
         for (const [key, groupRows] of rowsByKey) {
           const symbol = symbolByKey.get(key);
@@ -163,33 +172,50 @@ export class ImportCommitService {
           touchedPositionIds.add(positionId);
 
           for (const row of groupRows) {
-            const created = await tx.transaction.create({
-              data: {
-                portfolioId: session.portfolioId,
-                positionId,
-                type: row.type as TransactionType,
-                ticker: symbol.symbol,
-                assetType: symbol.assetType,
-                date: new Date(row.date as string),
-                quantity: new Prisma.Decimal(row.quantity as string),
-                price: new Prisma.Decimal(row.price as string),
-                fees: new Prisma.Decimal(row.fees ?? '0'),
-                // BUY/SELL ignore `amount` (cash effect = qty*price ± fees).
-                amount: new Prisma.Decimal(0),
-                remarks: row.remarks,
-                tags: [],
-              },
-            });
-            await applyTransactionToBalance(tx, {
-              ...created,
+            const date = new Date(row.date as string);
+            const quantity = new Prisma.Decimal(row.quantity as string);
+            const price = new Prisma.Decimal(row.price as string);
+            const fees = new Prisma.Decimal(row.fees ?? '0');
+            // BUY/SELL ignore `amount` (cash effect = qty*price ± fees).
+            const amount = new Prisma.Decimal(0);
+            const type = row.type as TransactionType;
+
+            txnData.push({
               portfolioId: session.portfolioId,
+              positionId,
+              type,
+              ticker: symbol.symbol,
+              assetType: symbol.assetType,
+              date,
+              quantity,
+              price,
+              fees,
+              amount,
+              remarks: row.remarks,
+              tags: [],
+            });
+            balanceInputs.push({
+              type,
+              quantity,
+              price,
+              fees,
+              amount,
               currency: symbol.currency,
             });
-            allDates.push(created.date);
-            committedCount += 1;
+            allDates.push(date);
           }
         }
 
+        if (txnData.length > 0) {
+          await tx.transaction.createMany({ data: txnData });
+        }
+        // One netted Balance write per currency (not per row).
+        await applyTransactionsToBalance(
+          tx,
+          session.portfolioId,
+          balanceInputs,
+        );
+        // Denormalized columns: one full-history replay per touched position.
         for (const positionId of touchedPositionIds) {
           await recomputePositionDenormalized(tx, positionId);
         }
@@ -201,7 +227,7 @@ export class ImportCommitService {
           );
         }
 
-        return { committedCount, primeTargets };
+        return { committedCount: txnData.length, primeTargets };
       },
       { timeout: COMMIT_TX_TIMEOUT_MS, maxWait: COMMIT_TX_MAX_WAIT_MS },
     );

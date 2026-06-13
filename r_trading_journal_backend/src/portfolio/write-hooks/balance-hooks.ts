@@ -73,6 +73,31 @@ export async function applyTransactionToBalance(
   );
 }
 
+/**
+ * Bulk variant of `applyTransactionToBalance` for a batch of transactions in
+ * the same portfolio (the data-import commit path). The per-transaction cash
+ * effect is additive, so we net it **per currency** and issue ONE Balance
+ * update per currency instead of one per transaction — keeping the commit's
+ * query count independent of row count. Reuses `transactionCashEffect` so the
+ * cash rule stays single-sourced.
+ */
+export async function applyTransactionsToBalance(
+  tx: Tx,
+  portfolioId: string,
+  txns: ReadonlyArray<TransactionLike & { currency: string }>,
+): Promise<void> {
+  const deltaByCurrency = new Map<string, Prisma.Decimal>();
+  for (const txn of txns) {
+    const effect = transactionCashEffect(txn);
+    if (effect.isZero()) continue;
+    const prev = deltaByCurrency.get(txn.currency) ?? new Prisma.Decimal(0);
+    deltaByCurrency.set(txn.currency, prev.plus(effect));
+  }
+  for (const [currency, delta] of deltaByCurrency) {
+    await adjustBalance(tx, portfolioId, currency, delta);
+  }
+}
+
 export async function reverseTransactionFromBalance(
   tx: Tx,
   txn: TransactionLike & { portfolioId: string; currency: string },

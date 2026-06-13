@@ -2,6 +2,7 @@ export {
   applyCashflowToBalance,
   reverseCashflowFromBalance,
   applyTransactionToBalance,
+  applyTransactionsToBalance,
   reverseTransactionFromBalance,
   applyFXConversionToBalance,
   reverseFXConversionFromBalance,
