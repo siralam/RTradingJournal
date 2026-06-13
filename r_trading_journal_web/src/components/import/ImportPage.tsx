@@ -1,14 +1,29 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { Loader2 } from 'lucide-react';
-import { useLatestImportSession } from '../../hooks';
+import { useQueryClient } from '@tanstack/react-query';
+import { ChevronLeft, Loader2 } from 'lucide-react';
+import type { ImportPositionMatching } from '../../types';
+import {
+  queryKeys,
+  useCommitImport,
+  useCreateCsvImport,
+  useDiscardImport,
+  useImportSession,
+  useLatestImportSession,
+  useUserTimezone,
+} from '../../hooks';
 import { useIsMobile } from '../ds-primitives/use-mobile';
+import { useDialog } from '../DialogProvider';
+import { ApiError } from '../../utils/api';
+import { Card } from '../ds/Card';
 import { ImportChooserDialog } from './ImportChooserDialog';
-import { ImportCsvWizard } from './ImportCsvWizard';
 import { ImportMobileGuard } from './ImportMobileGuard';
-
-type ImportMethod = 'none' | 'csv';
+import { ImportReview } from './ImportReview';
+import { ImportStatusScreen } from './ImportStatusScreen';
+import { ImportStepper } from './ImportStepper';
+import { ImportUploadStep } from './ImportUploadStep';
+import { importFileErrorMessage, parseImportFileError } from './importErrors';
 
 /** Dimmed skeleton shown behind the method chooser (matches the design landing). */
 function ImportLandingGhost() {
@@ -25,41 +40,171 @@ function ImportLandingGhost() {
   );
 }
 
+function CenterSpinner() {
+  const { t } = useTranslation();
+  return (
+    <Card className="p-8">
+      <div
+        className="flex items-center justify-center min-h-[240px]"
+        role="status"
+        aria-label={t('common.loading')}
+      >
+        <Loader2 className="w-7 h-7 text-primary animate-spin" />
+      </div>
+    </Card>
+  );
+}
+
+/** Refresh every cache a committed import touched (positions, transactions,
+ * balances/NAV + the equity curve, the header bell). */
+function invalidateAfterImport(
+  queryClient: ReturnType<typeof useQueryClient>,
+): void {
+  queryClient.invalidateQueries({ queryKey: queryKeys.positions.all });
+  queryClient.invalidateQueries({ queryKey: queryKeys.transactions.all });
+  queryClient.invalidateQueries({ queryKey: ['transactions', 'paginated'] });
+  queryClient.invalidateQueries({ queryKey: queryKeys.cashflows.all });
+  queryClient.invalidateQueries({ queryKey: queryKeys.portfolio.metrics });
+  queryClient.invalidateQueries({ queryKey: ['portfolio', 'navHistory'] });
+  queryClient.invalidateQueries({ queryKey: queryKeys.notifications.all });
+  queryClient.invalidateQueries({ queryKey: queryKeys.batchPrices.all });
+}
+
 /**
- * The `/import` route. On entry it checks for an in-flight import (the latest
- * actionable session) and, if found, jumps straight into the CSV wizard
- * restored to it — so an upload or commit started in a prior visit resumes
- * instead of showing a fresh chooser. Otherwise the CSV/AI method chooser is
- * shown over a dimmed landing. Desktop-only (a mobile guard replaces the flow
- * below the breakpoint).
+ * The `/import` route — a SINGLE page driven purely by the server session.
+ * There is no client method toggle and no "back" button: whatever non-terminal
+ * session the server holds decides the screen (Validating → Preview / Failed →
+ * Committing → Done), and the ONLY reset from a work-in-progress state is
+ * Discard. The chooser appears only when the user has no work in progress.
+ * Desktop-only (a mobile guard replaces the flow below the breakpoint).
  */
 export function ImportPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const isMobile = useIsMobile();
-  const latestQuery = useLatestImportSession();
-  const [method, setMethod] = useState<ImportMethod>('none');
-  const [restoredId, setRestoredId] = useState<string | null>(null);
-  const [restoreHandled, setRestoreHandled] = useState(false);
+  const journalTz = useUserTimezone();
+  const queryClient = useQueryClient();
+  const dialog = useDialog();
 
-  // Restore once, after a FRESH latest-session fetch settles (not merely when a
-  // stale cache is present — the query uses staleTime 0, so we wait for the
-  // mount refetch to finish before deciding). Only CSV sessions are restorable
-  // here (the AI route is not built yet).
+  const latestQuery = useLatestImportSession();
+  const create = useCreateCsvImport();
+  const commit = useCommitImport();
+  const discard = useDiscardImport();
+
+  // The session id currently in view. Restored from the latest non-terminal
+  // session on entry, or set by a fresh upload. Once set it drives the screen
+  // (surviving `latest` refetches) until the user discards or imports more.
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
+  const [restoreHandled, setRestoreHandled] = useState(false);
+  // Pre-session client step: which method the user picked from the chooser.
+  const [picked, setPicked] = useState<'none' | 'csv'>('none');
+  const [pickedTz, setPickedTz] = useState<string | null>(null);
+  const [matching, setMatching] = useState<ImportPositionMatching>('MERGE');
+  const [uploadError, setUploadError] = useState<string | null>(null);
+
+  const timezone = pickedTz ?? journalTz ?? 'UTC';
+
+  // Restore once, after a FRESH latest fetch settles (staleTime 0 → wait for the
+  // mount refetch). A non-terminal session becomes the active session.
   const { isFetching, isFetched, data: latest } = latestQuery;
   useEffect(() => {
     if (restoreHandled || isFetching || !isFetched) return;
-    if (latest && latest.source === 'CSV') {
-      setRestoredId(latest.id);
-      setMethod('csv');
-    }
+    if (latest) setActiveSessionId(latest.id);
     setRestoreHandled(true);
   }, [restoreHandled, isFetching, isFetched, latest]);
 
-  if (isMobile) {
-    return <ImportMobileGuard />;
-  }
+  const sessionQuery = useImportSession(
+    activeSessionId ?? '',
+    !!activeSessionId,
+  );
+  const session = sessionQuery.data;
+  const status = session?.status;
 
+  // When the commit lands, the imported data is live — refresh the rest of the app.
+  useEffect(() => {
+    if (status === 'COMMITTED') invalidateAfterImport(queryClient);
+  }, [status, queryClient]);
+
+  // The active session vanished server-side (GC'd → query error) or was
+  // discarded elsewhere (e.g. another tab → status DISCARDED) → fall back to the
+  // chooser rather than rendering a stale/terminal session.
+  useEffect(() => {
+    if (activeSessionId && (sessionQuery.isError || status === 'DISCARDED')) {
+      setActiveSessionId(null);
+      setPicked('none');
+    }
+  }, [activeSessionId, sessionQuery.isError, status]);
+
+  const handleFile = (file: File) => {
+    setUploadError(null);
+    create.mutate(
+      { file, timezone, positionMatching: matching },
+      {
+        onSuccess: (created) => setActiveSessionId(created.id),
+        onError: async (err) => {
+          // Single-WIP race: the user already has an unfinished import — resync
+          // to it instead of showing an error.
+          if (
+            err instanceof ApiError &&
+            (err.details as { errorCode?: string } | null)?.errorCode ===
+              'IMPORT_SESSION_EXISTS'
+          ) {
+            const { data } = await latestQuery.refetch();
+            if (data) setActiveSessionId(data.id);
+            return;
+          }
+          setUploadError(importFileErrorMessage(t, parseImportFileError(err)));
+        },
+      },
+    );
+  };
+
+  const handleConfirm = () => {
+    if (!activeSessionId || commit.isPending) return;
+    commit.mutate(activeSessionId, {
+      onError: () => {
+        void dialog.error(t('import.commitFailedToast'));
+        // The session may now be terminal/gone server-side (409). Re-read it so
+        // the screen reflects the true status instead of a stale preview.
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.import.session(activeSessionId),
+        });
+      },
+    });
+  };
+
+  // Return to a fresh chooser without a server call (COMMITTED → import more).
+  const resetToChooser = () => {
+    setActiveSessionId(null);
+    setPicked('none');
+    setPickedTz(null);
+    setUploadError(null);
+    create.reset();
+    commit.reset();
+    discard.reset();
+  };
+
+  // Abandon the current session server-side, then reset to the chooser. The only
+  // escape from any work-in-progress state. Optimistic (instant reset); if the
+  // discard actually fails, the WIP session still exists server-side, so warn the
+  // user and restore it rather than leaving them at a chooser that will 409 their
+  // next upload.
+  const discardAndReset = () => {
+    const id = activeSessionId;
+    resetToChooser();
+    if (!id) return;
+    discard.mutate(id, {
+      onError: async () => {
+        void dialog.error(t('import.discardFailedToast'));
+        const { data } = await latestQuery.refetch();
+        if (data) setActiveSessionId(data.id);
+      },
+      onSettled: () =>
+        queryClient.invalidateQueries({ queryKey: queryKeys.import.latest }),
+    });
+  };
+
+  if (isMobile) return <ImportMobileGuard />;
   if (!restoreHandled) {
     return (
       <div
@@ -72,29 +217,124 @@ export function ImportPage() {
     );
   }
 
+  // ── A session is active → the screen is a pure function of its status ───────
+  if (activeSessionId) {
+    const step =
+      status === 'AWAITING_CONFIRMATION'
+        ? 1
+        : status === 'COMMITTING' ||
+            status === 'COMMITTED' ||
+            status === 'FAILED'
+          ? 2
+          : 0;
+    return (
+      <CsvFlowFrame step={step}>
+        {!session ? (
+          <CenterSpinner />
+        ) : status === 'AWAITING_CONFIRMATION' ? (
+          <ImportReview
+            session={session}
+            confirming={commit.isPending}
+            onConfirm={handleConfirm}
+            onReplace={discardAndReset}
+          />
+        ) : (
+          <ImportStatusScreen
+            session={session}
+            onDiscard={discardAndReset}
+            onImportMore={resetToChooser}
+            discarding={discard.isPending}
+          />
+        )}
+      </CsvFlowFrame>
+    );
+  }
+
+  // ── No active session → the upload step (picked CSV) or the chooser ─────────
+  if (picked === 'csv') {
+    return (
+      <CsvFlowFrame
+        step={0}
+        onBack={() => {
+          setPicked('none');
+          setUploadError(null);
+        }}
+      >
+        {create.isPending ? (
+          <Card className="p-8">
+            <div className="flex flex-col items-center justify-center gap-3 min-h-[240px]">
+              <Loader2 className="w-7 h-7 text-primary animate-spin" />
+              <span className="text-sm font-semibold text-fg">
+                {t('import.upload.parsing', {
+                  name: create.variables?.file.name,
+                })}
+              </span>
+              <span className="text-xs text-fg-muted">
+                {t('import.upload.parsingSub')}
+              </span>
+            </div>
+          </Card>
+        ) : (
+          <ImportUploadStep
+            timezone={timezone}
+            matching={matching}
+            onTimezoneChange={setPickedTz}
+            onMatchingChange={setMatching}
+            onFile={handleFile}
+            error={uploadError}
+            onError={setUploadError}
+          />
+        )}
+      </CsvFlowFrame>
+    );
+  }
+
   return (
     <>
-      {method === 'csv' ? (
-        <ImportCsvWizard
-          // Remount on a different restored id so the wizard's initial-state
-          // capture of restoredSessionId can never go stale.
-          key={restoredId ?? 'new'}
-          restoredSessionId={restoredId}
-          onBack={() => {
-            setMethod('none');
-            setRestoredId(null);
-          }}
-        />
-      ) : (
-        <ImportLandingGhost />
-      )}
-
+      <ImportLandingGhost />
       <ImportChooserDialog
-        open={method === 'none'}
+        open
         onCancel={() => navigate('/')}
-        onPickCsv={() => setMethod('csv')}
-        // onPickAi intentionally omitted — the AI route is not built yet (W1).
+        onPickCsv={() => setPicked('csv')}
+        // onPickAi intentionally omitted — the AI route is not built yet.
       />
     </>
+  );
+}
+
+/** Shared CSV-flow chrome: the title, the stepper, and an optional pre-session
+ * "back to methods" link (shown only on the upload step, where no server session
+ * exists yet — so it can never diverge from server state). */
+function CsvFlowFrame({
+  step,
+  onBack,
+  children,
+}: {
+  step: number;
+  onBack?: () => void;
+  children: React.ReactNode;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div>
+      {onBack && (
+        <button
+          type="button"
+          onClick={onBack}
+          className="inline-flex items-center gap-1 -ml-1.5 mb-1.5 px-2 py-1 rounded-sm text-xs font-semibold text-fg-muted hover:text-fg hover:bg-surface-sunken transition-colors"
+        >
+          <ChevronLeft className="w-3.5 h-3.5" />
+          {t('import.backToMethods')}
+        </button>
+      )}
+      <div className="mb-5">
+        <h1 className="text-2xl font-bold tracking-tight text-fg">
+          {t('import.csv.title')}
+        </h1>
+        <p className="text-sm text-fg-muted">{t('import.csv.subtitle')}</p>
+      </div>
+      <ImportStepper current={step} />
+      {children}
+    </div>
   );
 }

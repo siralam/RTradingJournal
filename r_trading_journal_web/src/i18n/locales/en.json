@@ -983,6 +983,7 @@
     },
     "replaceFile": "Replace file",
     "commitFailedToast": "We could not start the import. Please refresh the page and try again.",
+    "discardFailedToast": "We could not discard the import. Please try again.",
     "preview": {
       "transactionsInFile": "Transactions in file",
       "readyToImport": "Ready to import",
@@ -1045,6 +1046,10 @@
     },
     "cashCallout": "Buys reduce your cash balance. After importing, remember to add your past deposits as cashflows so your cash balance and NAV are correct.",
     "status": {
+      "validatingTitle": "Checking your file",
+      "validatingBody": "We are reading your file, validating each row, and looking up every symbol. This usually takes a few seconds.",
+      "validationFailedTitle": "We could not prepare this file",
+      "discardAndStartOver": "Discard & start over",
       "committingTitle": "Import in progress",
       "committingBody": "We are writing your transactions to your portfolio in the background. You can leave this page — you will get a notification when it finishes.",
       "committedTitle": "Import complete",
@@ -1058,8 +1063,6 @@
       "viewPositions": "View positions",
       "viewTransactions": "View transactions",
       "importMore": "Import more data",
-      "startNew": "Start a new import",
-      "tryAgain": "Try again",
       "statTransactions": "Transactions",
       "statPositions": "Positions"
     },
@@ -1084,6 +1087,16 @@
       "UNKNOWN_CRYPTO_SYMBOL": "We could not find the crypto symbol \"{{value}}\".",
       "CRYPTO_ASSET_NOT_PRICEABLE": "We have no price source for the crypto symbol \"{{value}}\".",
       "generic": "Invalid value (code {{code}})."
+    },
+    "failure": {
+      "generic": "Something went wrong while preparing your file (code {{code}}). Please discard and try again.",
+      "noReason": "Something went wrong while preparing your file. Please discard and try again.",
+      "VALIDATION_TIMED_OUT": "We could not finish looking up your symbols in time — the market-data provider was busy. Please discard and try again in a little while.",
+      "VALIDATION_INTERRUPTED": "Validation was interrupted by a server restart. Please discard and upload the file again.",
+      "VALIDATION_FAILED": "Something went wrong while checking your file. Please discard and try again.",
+      "MERGE_TARGET_GONE": "A position this import was going to merge into no longer exists. Please discard and upload again so we can re-match it.",
+      "COMMIT_INTERRUPTED": "The import was interrupted by a server restart before it finished — no changes were saved. Please discard and upload the file again.",
+      "COMMIT_FAILED": "The server hit a problem while saving your transactions — no changes were saved. Please discard and try again."
     },
     "fileError": {
       "generic": "We could not read this file (code {{code}}). Please check it matches the format above and try again.",

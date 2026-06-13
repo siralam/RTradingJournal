@@ -63,6 +63,51 @@ export function importFileErrorMessage(
   return t('import.fileError.generic', { code: info.code });
 }
 
+/** Content/file-level codes the validate worker stores in `failureReason` on a
+ * VALIDATION_FAILED session (the parser-raised codes — "fix your file"). */
+const CONTENT_FAILURE_CODES = new Set([
+  'MISSING_REQUIRED_COLUMN',
+  'UNKNOWN_COLUMN',
+  'DUPLICATE_COLUMN',
+  'MALFORMED_CSV',
+  'EMPTY_FILE',
+  'TOO_MANY_ROWS',
+]);
+
+/** Lifecycle `failureReason` codes (validation + commit) that have their own
+ * copy under `import.failure.*`. */
+const LIFECYCLE_FAILURE_CODES = new Set([
+  'VALIDATION_TIMED_OUT',
+  'VALIDATION_INTERRUPTED',
+  'VALIDATION_FAILED',
+  'MERGE_TARGET_GONE',
+  'COMMIT_INTERRUPTED',
+  'COMMIT_FAILED',
+]);
+
+/**
+ * Localized message for a session's `failureReason` (the code stored on a
+ * VALIDATION_FAILED or FAILED session). Content codes reuse the `fileError.*`
+ * copy ("fix your file"); lifecycle codes use `failure.*` ("try again");
+ * anything else falls back to a generic line that still surfaces the code.
+ */
+export function importFailureMessage(
+  t: TFunction,
+  failureReason: string | null,
+): string {
+  // No code at all → a code-free line (never a dangling "(code )").
+  if (!failureReason) return t('import.failure.noReason');
+  if (CONTENT_FAILURE_CODES.has(failureReason)) {
+    // detail (e.g. the offending column) isn't carried on the session; the copy
+    // degrades gracefully to an empty interpolation.
+    return t(`import.fileError.${failureReason}`, { detail: '' });
+  }
+  if (LIFECYCLE_FAILURE_CODES.has(failureReason)) {
+    return t(`import.failure.${failureReason}`);
+  }
+  return t('import.failure.generic', { code: failureReason });
+}
+
 /** Row-level validation + resolution error codes (one localized line each).
  * Must stay in lockstep with the `import.rowError.*` i18n keys — a drift test
  * pins this mirror. */

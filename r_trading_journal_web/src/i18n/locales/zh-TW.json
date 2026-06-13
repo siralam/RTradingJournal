@@ -983,6 +983,7 @@
     },
     "replaceFile": "更換檔案",
     "commitFailedToast": "無法開始匯入。請重新整理頁面後再試一次。",
+    "discardFailedToast": "無法捨棄此匯入。請再試一次。",
     "preview": {
       "transactionsInFile": "檔案中的交易",
       "readyToImport": "可匯入",
@@ -1045,6 +1046,10 @@
     },
     "cashCallout": "買入會減少您的現金餘額。匯入後，請記得將過去的存入記為現金流，讓您的現金餘額與淨值維持正確。",
     "status": {
+      "validatingTitle": "正在檢查您的檔案",
+      "validatingBody": "我們正在讀取您的檔案、驗證每一列，並查詢每個代號。通常只需幾秒鐘。",
+      "validationFailedTitle": "無法準備這個檔案",
+      "discardAndStartOver": "捨棄並重新開始",
       "committingTitle": "匯入進行中",
       "committingBody": "我們正在背景將您的交易寫入投資組合。您可以離開此頁面 — 完成時會收到通知。",
       "committedTitle": "匯入完成",
@@ -1058,8 +1063,6 @@
       "viewPositions": "檢視部位",
       "viewTransactions": "檢視交易",
       "importMore": "匯入更多資料",
-      "startNew": "開始新的匯入",
-      "tryAgain": "再試一次",
       "statTransactions": "交易",
       "statPositions": "部位"
     },
@@ -1084,6 +1087,16 @@
       "UNKNOWN_CRYPTO_SYMBOL": "找不到加密貨幣代號「{{value}}」。",
       "CRYPTO_ASSET_NOT_PRICEABLE": "沒有加密貨幣代號「{{value}}」的價格來源。",
       "generic": "無效的值（代碼 {{code}}）。"
+    },
+    "failure": {
+      "generic": "準備您的檔案時發生問題（代碼 {{code}}）。請捨棄後再試一次。",
+      "noReason": "準備您的檔案時發生問題。請捨棄後再試一次。",
+      "VALIDATION_TIMED_OUT": "我們無法及時完成代號查詢 — 市場資料供應商目前繁忙。請捨棄後稍候再試。",
+      "VALIDATION_INTERRUPTED": "驗證因伺服器重新啟動而中斷。請捨棄並重新上傳檔案。",
+      "VALIDATION_FAILED": "檢查您的檔案時發生問題。請捨棄後再試一次。",
+      "MERGE_TARGET_GONE": "本次匯入原本要合併的某個部位已不存在。請捨棄並重新上傳，以便重新比對。",
+      "COMMIT_INTERRUPTED": "匯入在完成前因伺服器重新啟動而中斷 — 沒有任何變更被儲存。請捨棄並重新上傳檔案。",
+      "COMMIT_FAILED": "伺服器在儲存您的交易時發生問題 — 沒有任何變更被儲存。請捨棄後再試一次。"
     },
     "fileError": {
       "generic": "我們無法讀取此檔案（代碼 {{code}}）。請確認其符合上方格式後再試一次。",

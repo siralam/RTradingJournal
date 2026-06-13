@@ -393,6 +393,8 @@ export interface BenchmarkHistorySeries {
 export type ImportSource = 'CSV' | 'AI';
 export type ImportPositionMatching = 'MERGE' | 'CREATE_NEW';
 export type ImportSessionStatus =
+  | 'VALIDATING'
+  | 'VALIDATION_FAILED'
   | 'AWAITING_CONFIRMATION'
   | 'COMMITTING'
   | 'COMMITTED'
@@ -459,10 +461,11 @@ export interface ImportSession {
   status: ImportSessionStatus;
   timezone: string;
   positionMatching: ImportPositionMatching;
-  /** Full parsed row count (the summary line uses this, not `rows.length`). */
-  totalRows: number;
-  /** Rows carrying ≥1 error — these are skipped at commit. */
-  errorCount: number;
+  /** Full parsed row count (the summary line uses this, not `rows.length`).
+   * Null while VALIDATING / VALIDATION_FAILED (not yet known — never 0). */
+  totalRows: number | null;
+  /** Rows carrying ≥1 error — these are skipped at commit. Null until validated. */
+  errorCount: number | null;
   /** Transactions created — set only once COMMITTED. Null otherwise (never 0). */
   committedCount: number | null;
   /** Machine failure code, set only on FAILED. Null otherwise. */

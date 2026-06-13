@@ -67,7 +67,12 @@ export function ImportReview({
   const [errorsOnly, setErrorsOnly] = useState(false);
   const [skipErrors, setSkipErrors] = useState(false);
 
-  const { totalRows, errorCount, rows, symbols } = session;
+  const { rows, symbols } = session;
+  // ImportReview only renders for an AWAITING_CONFIRMATION session, where the
+  // server guarantees non-null counts — the `?? 0` is a TS narrowing that never
+  // fires (not a fabricated 0).
+  const totalRows = session.totalRows ?? 0;
+  const errorCount = session.errorCount ?? 0;
   const valid = totalRows - errorCount;
   const hasErrors = errorCount > 0;
   const blocked = hasErrors && !skipErrors;

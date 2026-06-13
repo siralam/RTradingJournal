@@ -17,10 +17,14 @@ export interface CreateCsvImportInput {
 }
 
 /**
- * Upload a CSV and stage an import session (synchronous preview). Sends
- * `multipart/form-data`; the apiClient detects the FormData body and lets the
- * browser set the multipart boundary. File-level failures throw an `ApiError`
- * whose `details.errorCode` carries the machine code (e.g. `MALFORMED_CSV`).
+ * Upload a CSV and stage an import session. Sends `multipart/form-data`; the
+ * apiClient detects the FormData body and lets the browser set the multipart
+ * boundary. Returns **202** with a `VALIDATING` session (empty rows/symbols,
+ * null counts) — validation runs in the background; poll the session until it
+ * flips to `AWAITING_CONFIRMATION` / `VALIDATION_FAILED`. Request-malformed
+ * failures throw an `ApiError` whose `details.errorCode` carries the machine
+ * code; **409 `IMPORT_SESSION_EXISTS`** when the user already has an unfinished
+ * import (single-WIP — resync to it via `getLatestImportSession`).
  */
 export async function createCsvImport(
   input: CreateCsvImportInput,
@@ -37,9 +41,10 @@ export async function createCsvImport(
 }
 
 /**
- * The newest ACTIONABLE session (AWAITING_CONFIRMATION | COMMITTING) so the
- * import page can restore an in-flight import on entry; `null` when the user
- * has no actionable session (→ fresh upload screen).
+ * The newest NON-TERMINAL session (VALIDATING | VALIDATION_FAILED |
+ * AWAITING_CONFIRMATION | COMMITTING | FAILED) so the single-state import page
+ * renders the matching screen on entry; `null` (COMMITTED / DISCARDED / none) →
+ * the method chooser.
  */
 export async function getLatestImportSession(): Promise<ImportSession | null> {
   const raw = await apiClient<{ session: WireImportSession | null }>(

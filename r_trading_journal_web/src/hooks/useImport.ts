@@ -10,13 +10,15 @@ import type { ImportSession } from '../types';
 import { queryKeys } from './queryKeys';
 
 /**
- * The latest ACTIONABLE import session (or null) — drives re-entry restore on
- * the import page. `null` means a fresh upload screen.
+ * The latest NON-TERMINAL import session (or null) — the single source of truth
+ * for the import page. The backend returns any work-in-progress state
+ * (VALIDATING / VALIDATION_FAILED / AWAITING_CONFIRMATION / COMMITTING / FAILED);
+ * `null` (COMMITTED / DISCARDED / none) → the method chooser.
  *
  * `staleTime: 0` (overriding the 5-min global default) so the restore decision
  * is taken from current server truth on every page entry, never a stale cached
  * value — e.g. a session that finished or was discarded since the last visit
- * must NOT be resurfaced as actionable.
+ * must NOT be resurfaced.
  */
 export function useLatestImportSession(enabled = true) {
   return useQuery({
@@ -27,25 +29,28 @@ export function useLatestImportSession(enabled = true) {
   });
 }
 
-/** How often to poll an in-flight commit (ms). */
+/** How often to poll an in-flight validation / commit (ms). */
 const IMPORT_POLL_MS = 1500;
 
 /**
- * Polling cadence for a session query: poll only while the commit is running,
- * stop the moment it reaches a terminal state. Extracted so the poll-stop
- * predicate is unit-testable without mounting the hook.
+ * Polling cadence for a session query: poll while the server is doing async work
+ * (VALIDATING or COMMITTING), stop the moment it reaches a settled state
+ * (preview ready, done, or failed). Extracted so the poll-stop predicate is
+ * unit-testable without mounting the hook.
  */
 export function nextImportPollIntervalMs(
   status: ImportSession['status'] | undefined,
 ): number | false {
-  return status === 'COMMITTING' ? IMPORT_POLL_MS : false;
+  return status === 'VALIDATING' || status === 'COMMITTING'
+    ? IMPORT_POLL_MS
+    : false;
 }
 
 /**
- * A single import session by id. While the session is COMMITTING this polls
- * (the commit runs in the background); polling stops the moment the session
- * reaches a terminal state. Pass `''` (and the gate keeps it disabled) when no
- * session id is known yet — mirrors `useTransactionsByPosition`.
+ * A single import session by id. While the session is VALIDATING or COMMITTING
+ * this polls (the work runs in the background); polling stops the moment the
+ * session settles. Pass `''` (and the gate keeps it disabled) when no session id
+ * is known yet — mirrors `useTransactionsByPosition`.
  *
  * `staleTime: 0` so a restored session always re-reads its current status on
  * mount (the seeded snapshot from a create/commit is shown first, then
