@@ -9,6 +9,11 @@
 // 1 MiB default body limit; 5,000 rows of transaction CSV stays well under it.
 export const MAX_IMPORT_ROWS = 5_000;
 
+// DTO-level guard on the raw csvText length (characters). Fastify's 1 MiB body
+// limit is the real ceiling; this is defence-in-depth so an oversized string
+// is rejected at validation rather than parsed into memory first.
+export const MAX_CSV_TEXT_LENGTH = 1_000_000;
+
 // Uncommitted sessions older than this are garbage-collected by the cleanup
 // cron (IMPORT_DESIGN.md §9).
 export const IMPORT_SESSION_TTL_DAYS = 7;
@@ -101,3 +106,15 @@ export const ImportRowError = {
 } as const;
 export type ImportRowErrorCode =
   (typeof ImportRowError)[keyof typeof ImportRowError];
+
+// ── Symbol-resolution errors (attached to a row AND its symbol card) ─────────
+// Raised at preview time when a symbol cannot be turned into a priceable
+// instrument. Provider-unavailable (Finnhub 503) is NOT here — it fails the
+// whole upload as a retryable 503 with no session created.
+export const ImportResolutionError = {
+  INVALID_STOCK_SYMBOL: 'INVALID_STOCK_SYMBOL',
+  UNKNOWN_CRYPTO_SYMBOL: 'UNKNOWN_CRYPTO_SYMBOL',
+  CRYPTO_ASSET_NOT_PRICEABLE: 'CRYPTO_ASSET_NOT_PRICEABLE',
+} as const;
+export type ImportResolutionErrorCode =
+  (typeof ImportResolutionError)[keyof typeof ImportResolutionError];

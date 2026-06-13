@@ -22,6 +22,7 @@ import { HistoricalDataModule } from './historical-data/historical-data.module';
 import { PortfolioModule } from './portfolio/portfolio.module';
 import { RedisModule } from './redis/redis.module';
 import { MailModule } from './mail/mail.module';
+import { ImportModule } from './import/import.module';
 
 @Module({
   imports: [
@@ -50,6 +51,7 @@ import { MailModule } from './mail/mail.module';
     TransactionsModule,
     TagsModule,
     NotificationsModule,
+    ImportModule,
     UserSettingsModule,
     CashflowsModule,
     RecurringCashflowsModule,

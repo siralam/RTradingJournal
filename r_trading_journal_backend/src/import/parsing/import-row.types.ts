@@ -1,6 +1,7 @@
 import type {
   ImportField,
   ImportRowErrorCode,
+  ImportResolutionErrorCode,
   ImportFileErrorCode,
 } from '../import.constants';
 
@@ -26,12 +27,45 @@ export interface StagedImportRow {
 }
 
 export interface StagedRowError {
-  code: ImportRowErrorCode;
+  // Validation codes come from the pure validator; resolution codes
+  // (INVALID_STOCK_SYMBOL, …) are added later by the symbol resolver.
+  code: ImportRowErrorCode | ImportResolutionErrorCode;
   // Which field the error is about (omitted for whole-row errors).
   field?: ImportField;
   // The offending raw input, so the preview can show the user what to fix
   // without re-storing every clean cell.
   value?: string;
+}
+
+/**
+ * Per-symbol resolution outcome shown in the preview (IMPORT_DESIGN.md §6):
+ * one entry per distinct (symbol, assetType, currency) group. `action` is the
+ * commit intent (merge into an existing position, or create a new one); `null`
+ * when the symbol could not be resolved (`error` is then set and every row in
+ * the group also carries that error).
+ */
+export interface StagedImportSymbol {
+  symbol: string;
+  assetType: 'STOCK' | 'CRYPTO';
+  currency: string;
+  rowCount: number;
+  action: 'MERGE' | 'CREATE' | null;
+  error?: ImportResolutionErrorCode;
+  // STOCK resolution
+  canonicalSymbol?: string;
+  exchangeId?: string;
+  exchangeName?: string;
+  // CRYPTO resolution
+  cryptoAssetId?: string;
+  // MERGE target (an existing live position)
+  positionId?: string;
+}
+
+/** Group key used to dedupe rows for resolution. */
+export interface ImportSymbolGroupKey {
+  symbol: string;
+  assetType: 'STOCK' | 'CRYPTO';
+  currency: string;
 }
 
 /**
