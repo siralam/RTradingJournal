@@ -10,6 +10,12 @@ interface ImportStatusScreenProps {
   session: ImportSession;
   /** Reset the wizard back to a fresh upload. */
   onStartNew: () => void;
+  /**
+   * Retry a FAILED commit by re-staging the retained file (a fresh session →
+   * preview). Omitted when the file is no longer in memory (e.g. a restored
+   * session) — then only "start a new import" is offered.
+   */
+  onRetry?: () => void;
 }
 
 function Stat({ value, label }: { value: number; label: string }) {
@@ -32,6 +38,7 @@ const linkBtn = (variant: 'primary' | 'ghost') =>
 export function ImportStatusScreen({
   session,
   onStartNew,
+  onRetry,
 }: ImportStatusScreenProps) {
   const { t } = useTranslation();
 
@@ -74,8 +81,16 @@ export function ImportStatusScreen({
               {t('import.status.failedCode', { code: session.failureReason })}
             </div>
           )}
-          <div className="mt-3.5">
-            <Button variant="primary" onClick={onStartNew}>
+          <div className="mt-3.5 flex gap-2.5 flex-wrap justify-center">
+            {onRetry && (
+              <Button variant="primary" onClick={onRetry}>
+                {t('import.status.tryAgain')}
+              </Button>
+            )}
+            <Button
+              variant={onRetry ? 'ghost' : 'primary'}
+              onClick={onStartNew}
+            >
               {t('import.status.startNew')}
             </Button>
           </div>

@@ -7,6 +7,7 @@ import {
   queryKeys,
   useCommitImport,
   useCreateCsvImport,
+  useDiscardImport,
   useImportSession,
   useUserTimezone,
 } from '../../hooks';
@@ -21,10 +22,12 @@ import { importFileErrorMessage, parseImportFileError } from './importErrors';
 interface ImportCsvWizardProps {
   /** Return to the method chooser. */
   onBack: () => void;
+  /** A session id to restore on entry (an in-flight import from a prior visit). */
+  restoredSessionId?: string | null;
 }
 
 /** Refresh every cache the committed import touched (positions, transactions,
- * balances/NAV, the header bell). */
+ * balances/NAV + the equity curve, the header bell). */
 function invalidateAfterImport(
   queryClient: ReturnType<typeof useQueryClient>,
 ): void {
@@ -40,49 +43,56 @@ function invalidateAfterImport(
 }
 
 /**
- * CSV import wizard: Upload → Preview → Import. Parsing/validation/resolution
- * happen synchronously on upload; confirming commits asynchronously and the
- * status step polls until the session reaches a terminal state. Re-entry restore
- * + the failed-state retained retry arrive in W1.4.
+ * CSV import wizard: Upload → Preview → Import. One session id is the single
+ * source of truth — it is set by a fresh upload OR restored from a prior visit,
+ * and `useImportSession` drives both the preview and the polled status. Confirm
+ * commits asynchronously; a FAILED commit can be retried by re-staging the
+ * retained file (user decision), and the staged session is only abandoned when
+ * the user explicitly replaces the file or starts a new import.
  */
-export function ImportCsvWizard({ onBack }: ImportCsvWizardProps) {
+export function ImportCsvWizard({
+  onBack,
+  restoredSessionId,
+}: ImportCsvWizardProps) {
   const { t } = useTranslation();
   const journalTz = useUserTimezone();
   const queryClient = useQueryClient();
   const dialog = useDialog();
   const create = useCreateCsvImport();
   const commit = useCommitImport();
+  const discard = useDiscardImport();
 
   const [pickedTz, setPickedTz] = useState<string | null>(null);
   const [matching, setMatching] = useState<ImportPositionMatching>('MERGE');
   const [error, setError] = useState<string | null>(null);
-  // Set once a commit starts — switches the wizard to the polled status step.
-  const [statusId, setStatusId] = useState<string | null>(null);
+  const [sessionId, setSessionId] = useState<string | null>(
+    restoredSessionId ?? null,
+  );
+  // Kept so a failed commit can be retried without re-picking the file.
+  const [retainedFile, setRetainedFile] = useState<File | null>(null);
 
   // The picked timezone wins; until the user picks, fall back to the journal tz
   // (or UTC while settings load) — never a fabricated default the user can't see.
   const timezone = pickedTz ?? journalTz ?? 'UTC';
 
-  // The preview is the upload result; the status step polls the same session.
-  const previewSession = create.data;
-  const statusQuery = useImportSession(statusId ?? '', !!statusId);
-  const statusSession = statusQuery.data;
+  const sessionQuery = useImportSession(sessionId ?? '', !!sessionId);
+  const session = sessionQuery.data;
+  const status = session?.status;
 
   // When the commit lands, the imported data is live — refresh the rest of the app.
   useEffect(() => {
-    if (statusSession?.status === 'COMMITTED') {
+    if (status === 'COMMITTED') {
       invalidateAfterImport(queryClient);
     }
-  }, [statusSession?.status, queryClient]);
-
-  const phase = statusId ? 'status' : create.isSuccess ? 'preview' : 'upload';
-  const step = phase === 'upload' ? 0 : phase === 'preview' ? 1 : 2;
+  }, [status, queryClient]);
 
   const handleFile = (file: File) => {
     setError(null);
+    setRetainedFile(file);
     create.mutate(
       { file, timezone, positionMatching: matching },
       {
+        onSuccess: (created) => setSessionId(created.id),
         onError: (err) =>
           setError(importFileErrorMessage(t, parseImportFileError(err))),
       },
@@ -90,20 +100,64 @@ export function ImportCsvWizard({ onBack }: ImportCsvWizardProps) {
   };
 
   const handleConfirm = () => {
-    if (!previewSession || commit.isPending) return;
-    commit.mutate(previewSession.id, {
-      onSuccess: (committing) => setStatusId(committing.id),
-      onError: () => void dialog.error(t('import.commitFailedToast')),
+    if (!sessionId || commit.isPending) return;
+    // commit's onSuccess seeds the COMMITTING session into the cache, so the
+    // session query flips to the status step and starts polling.
+    commit.mutate(sessionId, {
+      onError: () => {
+        void dialog.error(t('import.commitFailedToast'));
+        // The session may now be terminal/gone server-side (409). Re-read it so
+        // the wizard reflects the true status instead of a stale preview.
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.import.session(sessionId),
+        });
+      },
     });
   };
 
-  // Back to a fresh upload (also used by "replace file" and "start a new import").
-  const reset = () => {
-    setStatusId(null);
+  // Clear local state back to a fresh upload (no server call).
+  const restart = () => {
+    setSessionId(null);
+    setRetainedFile(null);
     create.reset();
     commit.reset();
+    discard.reset();
     setError(null);
   };
+
+  // Abandon the current session server-side, then restart at upload. Discard is
+  // best-effort — the backend 409s harmlessly if the session is no longer
+  // discardable (and orphans are GC'd anyway).
+  const discardAndRestart = () => {
+    if (sessionId) {
+      discard.mutate(sessionId);
+    }
+    restart();
+  };
+
+  // Retry a FAILED commit: re-stage the retained file → a fresh preview.
+  const retry = () => {
+    if (!retainedFile) return;
+    const file = retainedFile;
+    setSessionId(null);
+    create.reset();
+    commit.reset();
+    handleFile(file);
+  };
+
+  const parsing = create.isPending;
+  const phase = parsing
+    ? 'parsing'
+    : !session
+      ? sessionId
+        ? 'loading'
+        : 'upload'
+      : status === 'AWAITING_CONFIRMATION'
+        ? 'preview'
+        : status === 'DISCARDED'
+          ? 'upload'
+          : 'status';
+  const step = phase === 'preview' ? 1 : phase === 'status' ? 2 : 0;
 
   return (
     <div>
@@ -125,7 +179,7 @@ export function ImportCsvWizard({ onBack }: ImportCsvWizardProps) {
 
       <ImportStepper current={step} />
 
-      {create.isPending ? (
+      {phase === 'parsing' ? (
         <Card className="p-8">
           <div className="flex flex-col items-center justify-center gap-3 min-h-[240px]">
             <Loader2 className="w-7 h-7 text-primary animate-spin" />
@@ -149,22 +203,27 @@ export function ImportCsvWizard({ onBack }: ImportCsvWizardProps) {
           error={error}
           onError={setError}
         />
-      ) : phase === 'preview' && previewSession ? (
+      ) : phase === 'preview' && session ? (
         <ImportReview
-          session={previewSession}
+          session={session}
           confirming={commit.isPending}
           onConfirm={handleConfirm}
-          onReplace={reset}
+          onReplace={discardAndRestart}
         />
-      ) : statusSession ? (
-        <ImportStatusScreen session={statusSession} onStartNew={reset} />
+      ) : phase === 'status' && session ? (
+        <ImportStatusScreen
+          session={session}
+          onStartNew={restart}
+          onRetry={retainedFile ? retry : undefined}
+        />
       ) : (
-        // statusId is set but the session isn't in cache yet (rare — the commit
-        // seeds it before this renders). Show a spinner rather than a blank.
+        // sessionId is set but the session isn't in cache yet (restore in
+        // flight). Show a spinner rather than a blank.
         <Card className="p-8">
           <div
             className="flex items-center justify-center min-h-[240px]"
             role="status"
+            aria-label={t('common.loading')}
           >
             <Loader2 className="w-7 h-7 text-primary animate-spin" />
           </div>

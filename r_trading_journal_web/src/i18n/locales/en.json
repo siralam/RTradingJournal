@@ -1059,6 +1059,7 @@
       "viewTransactions": "View transactions",
       "importMore": "Import more data",
       "startNew": "Start a new import",
+      "tryAgain": "Try again",
       "statTransactions": "Transactions",
       "statPositions": "Positions"
     },

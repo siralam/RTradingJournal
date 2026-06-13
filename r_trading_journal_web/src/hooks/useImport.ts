@@ -12,12 +12,18 @@ import { queryKeys } from './queryKeys';
 /**
  * The latest ACTIONABLE import session (or null) — drives re-entry restore on
  * the import page. `null` means a fresh upload screen.
+ *
+ * `staleTime: 0` (overriding the 5-min global default) so the restore decision
+ * is taken from current server truth on every page entry, never a stale cached
+ * value — e.g. a session that finished or was discarded since the last visit
+ * must NOT be resurfaced as actionable.
  */
 export function useLatestImportSession(enabled = true) {
   return useQuery({
     queryKey: queryKeys.import.latest,
     queryFn: getLatestImportSession,
     enabled,
+    staleTime: 0,
   });
 }
 
@@ -40,18 +46,29 @@ export function nextImportPollIntervalMs(
  * (the commit runs in the background); polling stops the moment the session
  * reaches a terminal state. Pass `''` (and the gate keeps it disabled) when no
  * session id is known yet — mirrors `useTransactionsByPosition`.
+ *
+ * `staleTime: 0` so a restored session always re-reads its current status on
+ * mount (the seeded snapshot from a create/commit is shown first, then
+ * reconciled) instead of trusting a 5-min-stale cache.
  */
 export function useImportSession(id: string, enabled = true) {
   return useQuery({
     queryKey: queryKeys.import.session(id),
     queryFn: () => getImportSession(id),
     enabled: enabled && !!id,
+    staleTime: 0,
     refetchInterval: (query) =>
       nextImportPollIntervalMs(query.state.data?.status),
   });
 }
 
-/** Upload a CSV and stage a session; seeds the session + latest caches. */
+// NOTE: the mutations seed only the per-id `session` cache (so the wizard shows
+// the new preview / COMMITTING status without a fetch flash). They deliberately
+// do NOT seed `import.latest`: that key is pure server truth re-fetched on each
+// page entry, and seeding it with a session that later becomes non-actionable
+// is exactly what would mis-restore a finished import on re-entry.
+
+/** Upload a CSV and stage a session; seeds the per-id session cache. */
 export function useCreateCsvImport() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -59,39 +76,27 @@ export function useCreateCsvImport() {
       createCsvImport(input),
     onSuccess: (session) => {
       queryClient.setQueryData(queryKeys.import.session(session.id), session);
-      queryClient.setQueryData<ImportSession | null>(
-        queryKeys.import.latest,
-        session,
-      );
     },
   });
 }
 
-/** Confirm an import (→ COMMITTING). Refreshes the session + latest caches. */
+/** Confirm an import (→ COMMITTING). Seeds the per-id session cache. */
 export function useCommitImport() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => commitImportSession(id),
     onSuccess: (session) => {
       queryClient.setQueryData(queryKeys.import.session(session.id), session);
-      queryClient.setQueryData<ImportSession | null>(
-        queryKeys.import.latest,
-        session,
-      );
     },
   });
 }
 
-/** Discard an uncommitted session; clears the latest + session caches. */
+/** Discard an uncommitted session; drops its per-id session cache. */
 export function useDiscardImport() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => discardImportSession(id),
     onSuccess: (_result, id) => {
-      queryClient.setQueryData<ImportSession | null>(
-        queryKeys.import.latest,
-        null,
-      );
       queryClient.removeQueries({ queryKey: queryKeys.import.session(id) });
     },
   });
