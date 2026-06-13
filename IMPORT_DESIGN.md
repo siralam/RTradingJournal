@@ -280,15 +280,29 @@ Daily cron: hard-delete sessions past `expiresAt` (7 days) with status
   position/transaction separation) lives entirely in the agent prompt design;
   the pipeline contract is unchanged.
 
-## 11. Frontend (later sessions — summary; full UX in the Claude Design output)
+## 11. Frontend (W1 — SHIPPED; CSV route)
 
-Route `/import` (entry point exists, currently no-op). Upload step with
-options (timezone defaulting to journal tz, merge/create choice), guideline +
-sample CSV download (static assets), sync preview (per-row errors with row
-numbers, per-symbol MERGE/CREATE outcomes, negative-cash callout),
-confirm → in-progress state driven by session status polling, re-entry
-restores latest session, completion lands as a bell notification. Mobile
-responsive; all copy in `en` + `zh-TW`.
+Dedicated `/import` route (`src/components/import/`). The header "Import data"
+action, `?action=import`, and the completion bell's `url:'/import'` all
+navigate there. On entry it restores the latest actionable session
+(`GET /import/sessions/latest`) so an in-flight import resumes; otherwise a
+CSV/AI method **chooser** shows over a dimmed landing (the AI card is visible
+but inert — A2). Picking CSV opens the wizard: **upload** (file-format guide +
+a loud `assetType=crypto` warning + sample CSV download static asset +
+timezone[default journal tz]/MERGE-CREATE options + dropzone with client-side
+`.csv`/size checks) → synchronous **preview** (`ImportReview`: stats, per-row
+errors with localized reason lines + row numbers, per-symbol MERGE/CREATE/
+Unresolved cards, a skip-failed-rows gate, negative-cash callout, the 500-row
+cap note) → confirm → **status** polling (`useImportSession` while COMMITTING)
+→ committed/failed; completion also lands as a bell notification. A FAILED
+commit offers a client-retained **"Try again"** (re-stage the kept file → fresh
+preview); staged progress is only cleared on explicit replace / start-new.
+**Desktop-only** with a mobile guard (owner decision — deliberately overrides
+the responsive convention for this page, since reviewing tabular rows on a
+phone is poor UX). The preview/confirm/status components are route-agnostic so
+the AI route (A2) reuses them. Decimal-string contract end-to-end; all copy in
+`en` + `zh-TW`. `import.latest` is pure server truth (staleTime 0, never
+mutation-seeded) so a finished/discarded import never mis-restores.
 
 ## 12. Cross-session build phases
 
@@ -298,6 +312,6 @@ responsive; all copy in `en` + `zh-TW`.
 | B2 | Backend: schema + migration + pure CSV parse/validate + tests | session 1 |
 | B3 | Backend: ImportModule endpoints + symbol resolution + tests | session 1 |
 | B4 | Backend: commit worker + notification + cleanup cron + contracts docs | session 1 |
-| W1 | Web: CSV import UI (upload → preview → confirm → status) | later |
+| W1 | Web: CSV import UI (upload → preview → confirm → status) | **DONE** |
 | A1 | Backend: AI route (multipart, xlsx, agent, chat persistence, caps) | later |
 | A2 | Web: AI import chat page | later |

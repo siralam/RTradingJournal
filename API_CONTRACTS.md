@@ -386,7 +386,22 @@ to the caller; a cross-tenant session id is a 404.
 
 **v1 scope**: BUY/SELL only; imported BUYs reduce cash like any transaction
 (negative balances allowed — the frontend warns the user to add their past
-deposits). The web import UI + the AI route are later phases (`TODO.md` P1.5).
+deposits). The AI route is a later phase (`TODO.md` P1.5).
+
+**Web composition (W1 — `src/components/import/`)**: the `/import` route
+(`ImportPage`) restores the latest actionable session on entry (else shows a
+CSV/AI chooser; the AI card is inert until A2), then runs the CSV wizard —
+upload (`ImportUploadStep`: format guide + crypto-assetType warning + sample
+CSV static asset + timezone/MERGE-CREATE options + dropzone) → `ImportReview`
+(stats, per-row errors via `importRowErrorMessage`, per-symbol MERGE/CREATE/
+Unresolved cards [no net-units — the symbol payload carries none and the rows
+are capped], skip-failed gate, negative-cash callout) → `ImportStatusScreen`
+(polled via `useImportSession` while COMMITTING). Money fields parse to Decimal
+on ingress; error/failure `code`s map to localized copy frontend-side (machine
+codes never displayed raw). `useLatestImportSession`/`useImportSession` use
+`staleTime: 0`; the create/commit mutations seed only the per-id session cache,
+never `import.latest` (kept as pure server truth so a finished/discarded import
+never mis-restores). Desktop-only (mobile guard).
 
 ## Shared web building blocks
 
