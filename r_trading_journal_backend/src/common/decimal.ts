@@ -2,6 +2,29 @@ import { Prisma } from '@prisma/client';
 
 const DEFAULT_MAX_DP = 20;
 
+// DB column bound: DECIMAL(65,30) → 35 integer digits + 30 fractional digits.
+export const MAX_DECIMAL_INT_DIGITS = 35;
+export const MAX_DECIMAL_FRAC_DIGITS = 30;
+const PLAIN_DECIMAL_PATTERN = /^-?(\d+(\.\d+)?|\.\d+)$/;
+
+/**
+ * The project's plain-decimal-string predicate (single source of truth for the
+ * convention-9 wire format): an optional leading `-`, digits with an optional
+ * fractional part, NO scientific notation, NO thousands separators, bounded by
+ * the DECIMAL(65,30) column. Both the `@IsDecimalString()` DTO validator and
+ * the CSV import row validator call this so the accepted shape never drifts
+ * between the two ingress paths.
+ */
+export function isPlainDecimalString(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length === 0) return false;
+  if (!PLAIN_DECIMAL_PATTERN.test(value)) return false;
+  const unsigned = value.startsWith('-') ? value.slice(1) : value;
+  const [intPart, fracPart = ''] = unsigned.split('.');
+  if (intPart.length > MAX_DECIMAL_INT_DIGITS) return false;
+  if (fracPart.length > MAX_DECIMAL_FRAC_DIGITS) return false;
+  return true;
+}
+
 /**
  * Serialize a Decimal for JSON wire format.
  *

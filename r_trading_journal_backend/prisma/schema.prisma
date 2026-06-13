@@ -39,6 +39,25 @@ enum RecurrenceFrequency {
   YEARLY
 }
 
+// Data-import feature (DECISIONS.md ADR-41 / IMPORT_DESIGN.md).
+enum ImportSource {
+  CSV
+  AI
+}
+
+enum ImportPositionMatching {
+  MERGE
+  CREATE_NEW
+}
+
+enum ImportSessionStatus {
+  AWAITING_CONFIRMATION
+  COMMITTING
+  COMMITTED
+  FAILED
+  DISCARDED
+}
+
 model User {
   id                  String    @id @default(uuid())
   email               String    @unique
@@ -77,6 +96,7 @@ model User {
   identities          UserIdentity[]
   trustedDevices      TrustedDevice[]
   notifications       Notification[]
+  importSessions      ImportSession[]
 }
 
 // A device the user has previously signed in from successfully. Surfaced
@@ -456,6 +476,49 @@ model Notification {
   // Read path is always "latest N for user" — index matches that order.
   @@index([userId, createdAt(sort: Desc)])
   @@map("notifications")
+}
+
+// A data-import workflow (CSV now; AI later) — see DECISIONS.md ADR-41 +
+// IMPORT_DESIGN.md. Holds the staged canonical rows + per-symbol resolution
+// outcomes the user previews, then the async commit applies them through the
+// normal write hooks. NOT user content: no soft-delete column — expired
+// uncommitted sessions are hard-deleted by a cleanup cron (the documented
+// internal-cleanup exception to convention 13); COMMITTED/FAILED are kept for
+// audit.
+model ImportSession {
+  id          String              @id @default(uuid())
+  userId      String
+  portfolioId String
+  source      ImportSource
+  status      ImportSessionStatus @default(AWAITING_CONFIRMATION)
+  // IANA timezone the user chose for this import; date-only rows anchor at noon
+  // in this zone (ADR-41). Canonicalised on write.
+  timezone         String
+  positionMatching ImportPositionMatching
+  // Staged canonical rows incl. per-row errors (IMPORT_DESIGN.md §4) and the
+  // per-symbol resolution outcomes (§6). JSONB — never queried per-row, and at
+  // the 5,000-row cap this is a few MB worst case.
+  rows    Json
+  symbols Json
+  totalRows   Int
+  // Rows with ≥1 validation/resolution error. Commit requires this to be 0.
+  errorCount  Int
+  // Transactions actually created — set only on COMMITTED. Null otherwise
+  // (null = "not yet committed", never a fabricated 0).
+  committedCount Int?
+  // Machine failure code set on FAILED (e.g. "MERGE_TARGET_GONE"). Null
+  // otherwise. Not user-facing prose — the frontend maps it to copy.
+  failureReason String?
+  // Uncommitted sessions past this instant are garbage-collected.
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Read path: newest session(s) for a user (latest / cleanup scans).
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("import_sessions")
 }
 
 model Cashflow {

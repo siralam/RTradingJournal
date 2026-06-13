@@ -1,0 +1,343 @@
+import { Prisma } from '@prisma/client';
+import { isPlainDecimalString } from '../../common/decimal';
+import {
+  instantFromZoneParts,
+  partsInZone,
+  type ZoneParts,
+} from '../../common/utils/timezone';
+import { SUPPORTED_CURRENCIES } from '../../portfolio/constants';
+import {
+  DEFAULT_IMPORT_ASSET_TYPE,
+  DEFAULT_IMPORT_CURRENCY,
+  DEFAULT_IMPORT_FEES,
+  ImportRowError,
+  type ImportField,
+} from '../import.constants';
+import type {
+  ParsedCsv,
+  ParsedCsvRow,
+  StagedImportRow,
+  StagedRowError,
+} from './import-row.types';
+
+const SUPPORTED_CURRENCY_SET = new Set<string>(SUPPORTED_CURRENCIES);
+
+// Strict date grammar (ADR-41): YYYY-MM-DD with an optional " HH:mm[:ss]" time.
+// Ambiguous locale formats (03/04/2025) deliberately do not match.
+const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
+const DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?$/;
+
+// Date-only rows anchor at noon in the import timezone so the local and UTC
+// calendar dates stay aligned for every offset within ±12 (ADR-41).
+const NOON_HOUR = 12;
+
+export interface ValidateRowsOptions {
+  timezone: string; // already canonicalised by the caller
+  now: Date; // injected for deterministic future-date checks + tests
+}
+
+/**
+ * Pure validator: parsed CSV rows → canonical staged rows with per-row errors.
+ * Framework-free, no DB. Symbol *resolution* (does this ticker exist? merge
+ * target?) happens later in the service layer — here we only validate the
+ * shape and resolve the date to a UTC instant.
+ */
+export function validateImportRows(
+  parsed: ParsedCsv,
+  options: ValidateRowsOptions,
+): StagedImportRow[] {
+  return parsed.rows.map((row) => validateRow(row, options));
+}
+
+function validateRow(
+  row: ParsedCsvRow,
+  options: ValidateRowsOptions,
+): StagedImportRow {
+  const errors: StagedRowError[] = [];
+  const get = (field: ImportField): string | undefined => row.cells[field];
+
+  const date = resolveDate(get('date'), options, errors);
+  const symbol = resolveSymbol(get('symbol'), errors);
+  const assetType = resolveAssetType(get('assetType'), errors);
+  const { type, quantity } = resolveTypeAndQuantity(
+    get('quantity'),
+    get('direction'),
+    errors,
+  );
+  const price = resolvePrice(get('price'), errors);
+  const fees = resolveFees(get('fees'), errors);
+  const currency = resolveCurrency(get('currency'), errors);
+  const remarks = get('remarks') ?? null;
+
+  return {
+    rowNumber: row.rowNumber,
+    date,
+    symbol,
+    assetType,
+    type,
+    quantity,
+    price,
+    fees,
+    currency,
+    remarks,
+    errors,
+  };
+}
+
+function resolveDate(
+  raw: string | undefined,
+  options: ValidateRowsOptions,
+  errors: StagedRowError[],
+): string | null {
+  if (!raw) {
+    errors.push({ code: ImportRowError.MISSING_DATE, field: 'date' });
+    return null;
+  }
+  const parts = parseDateParts(raw);
+  if (!parts) {
+    errors.push({
+      code: ImportRowError.INVALID_DATE_FORMAT,
+      field: 'date',
+      value: raw,
+    });
+    return null;
+  }
+  const instant = instantFromZoneParts(parts, options.timezone);
+  // A real calendar mismatch (e.g. 2025-02-30) round-trips to a different day;
+  // reject rather than silently rolling over.
+  if (!isExactCalendarDate(instant, parts, options.timezone)) {
+    errors.push({
+      code: ImportRowError.INVALID_DATE_FORMAT,
+      field: 'date',
+      value: raw,
+    });
+    return null;
+  }
+  if (instant.getTime() > options.now.getTime()) {
+    errors.push({
+      code: ImportRowError.FUTURE_DATE,
+      field: 'date',
+      value: raw,
+    });
+    return null;
+  }
+  return instant.toISOString();
+}
+
+function parseDateParts(raw: string): ZoneParts | null {
+  const timeMatch = DATE_TIME.exec(raw);
+  if (timeMatch) {
+    const [, y, mo, d, h, mi, s] = timeMatch;
+    return {
+      year: Number(y),
+      month: Number(mo),
+      day: Number(d),
+      hour: Number(h),
+      minute: Number(mi),
+      second: s ? Number(s) : 0,
+      ms: 0,
+    };
+  }
+  const dateMatch = DATE_ONLY.exec(raw);
+  if (dateMatch) {
+    const [, y, mo, d] = dateMatch;
+    return {
+      year: Number(y),
+      month: Number(mo),
+      day: Number(d),
+      hour: NOON_HOUR,
+      minute: 0,
+      second: 0,
+      ms: 0,
+    };
+  }
+  return null;
+}
+
+/**
+ * Guard against out-of-range components the regex admits (month 13, day 31 in
+ * February, hour 25): the instant produced for those rolls into another
+ * calendar slot. Re-derive the wall-clock components in the same zone and
+ * require an exact match.
+ */
+function isExactCalendarDate(
+  instant: Date,
+  parts: ZoneParts,
+  tz: string,
+): boolean {
+  const actual = partsInZone(instant, tz);
+  return (
+    actual.year === parts.year &&
+    actual.month === parts.month &&
+    actual.day === parts.day &&
+    actual.hour === parts.hour &&
+    actual.minute === parts.minute &&
+    actual.second === parts.second
+  );
+}
+
+function resolveSymbol(
+  raw: string | undefined,
+  errors: StagedRowError[],
+): string | null {
+  if (!raw) {
+    errors.push({ code: ImportRowError.MISSING_SYMBOL, field: 'symbol' });
+    return null;
+  }
+  return raw.toUpperCase();
+}
+
+function resolveAssetType(
+  raw: string | undefined,
+  errors: StagedRowError[],
+): 'STOCK' | 'CRYPTO' | null {
+  if (!raw) return DEFAULT_IMPORT_ASSET_TYPE;
+  const upper = raw.toUpperCase();
+  if (upper === 'STOCK' || upper === 'CRYPTO') return upper;
+  errors.push({
+    code: ImportRowError.INVALID_ASSET_TYPE,
+    field: 'assetType',
+    value: raw,
+  });
+  return null;
+}
+
+/**
+ * Resolve transaction direction + magnitude (§3): a `direction` column, when
+ * present, wins and requires a positive quantity (a `sell` with `-5` is
+ * ambiguous → DIRECTION_SIGN_CONFLICT). Otherwise the quantity sign decides
+ * (negative = SELL). Stored quantity is always the positive magnitude — the
+ * sign lives in `type`, matching the Transaction write model.
+ */
+function resolveTypeAndQuantity(
+  rawQuantity: string | undefined,
+  rawDirection: string | undefined,
+  errors: StagedRowError[],
+): { type: 'BUY' | 'SELL' | null; quantity: string | null } {
+  let direction: 'BUY' | 'SELL' | null = null;
+  if (rawDirection) {
+    const lower = rawDirection.toLowerCase();
+    if (lower === 'buy') direction = 'BUY';
+    else if (lower === 'sell') direction = 'SELL';
+    else {
+      errors.push({
+        code: ImportRowError.INVALID_DIRECTION,
+        field: 'direction',
+        value: rawDirection,
+      });
+    }
+  }
+
+  if (!rawQuantity) {
+    errors.push({ code: ImportRowError.MISSING_QUANTITY, field: 'quantity' });
+    return { type: direction, quantity: null };
+  }
+  if (!isPlainDecimalString(rawQuantity)) {
+    errors.push({
+      code: ImportRowError.INVALID_QUANTITY,
+      field: 'quantity',
+      value: rawQuantity,
+    });
+    return { type: direction, quantity: null };
+  }
+
+  const qty = new Prisma.Decimal(rawQuantity);
+  if (qty.isZero()) {
+    errors.push({
+      code: ImportRowError.ZERO_QUANTITY,
+      field: 'quantity',
+      value: rawQuantity,
+    });
+    return { type: direction, quantity: null };
+  }
+
+  const signFromQuantity: 'BUY' | 'SELL' = qty.isNegative() ? 'SELL' : 'BUY';
+
+  if (rawDirection && direction) {
+    // Explicit direction present: the magnitude must be positive, else the
+    // sign and the word disagree.
+    if (qty.isNegative()) {
+      errors.push({
+        code: ImportRowError.DIRECTION_SIGN_CONFLICT,
+        field: 'quantity',
+        value: rawQuantity,
+      });
+      return { type: direction, quantity: null };
+    }
+    return { type: direction, quantity: qty.abs().toString() };
+  }
+  if (rawDirection && !direction) {
+    // direction column present but unparseable — already flagged; still surface
+    // the magnitude so the preview can show it.
+    return { type: null, quantity: qty.abs().toString() };
+  }
+  return { type: signFromQuantity, quantity: qty.abs().toString() };
+}
+
+function resolvePrice(
+  raw: string | undefined,
+  errors: StagedRowError[],
+): string | null {
+  if (!raw) {
+    errors.push({ code: ImportRowError.MISSING_PRICE, field: 'price' });
+    return null;
+  }
+  if (!isPlainDecimalString(raw)) {
+    errors.push({
+      code: ImportRowError.INVALID_PRICE,
+      field: 'price',
+      value: raw,
+    });
+    return null;
+  }
+  if (new Prisma.Decimal(raw).isNegative()) {
+    errors.push({
+      code: ImportRowError.NEGATIVE_PRICE,
+      field: 'price',
+      value: raw,
+    });
+    return null;
+  }
+  return raw;
+}
+
+function resolveFees(
+  raw: string | undefined,
+  errors: StagedRowError[],
+): string | null {
+  if (!raw) return DEFAULT_IMPORT_FEES;
+  if (!isPlainDecimalString(raw)) {
+    errors.push({
+      code: ImportRowError.INVALID_FEES,
+      field: 'fees',
+      value: raw,
+    });
+    return null;
+  }
+  if (new Prisma.Decimal(raw).isNegative()) {
+    errors.push({
+      code: ImportRowError.NEGATIVE_FEES,
+      field: 'fees',
+      value: raw,
+    });
+    return null;
+  }
+  return raw;
+}
+
+function resolveCurrency(
+  raw: string | undefined,
+  errors: StagedRowError[],
+): string | null {
+  if (!raw) return DEFAULT_IMPORT_CURRENCY;
+  const upper = raw.toUpperCase();
+  if (!SUPPORTED_CURRENCY_SET.has(upper)) {
+    errors.push({
+      code: ImportRowError.INVALID_CURRENCY,
+      field: 'currency',
+      value: raw,
+    });
+    return null;
+  }
+  return upper;
+}

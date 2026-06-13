@@ -1,0 +1,103 @@
+/**
+ * Shared constants + machine error codes for the data-import feature
+ * (DECISIONS.md ADR-41 / IMPORT_DESIGN.md). Error codes are machine strings —
+ * the frontend owns the localized copy (convention #15: don't model the API on
+ * display).
+ */
+
+// Hard cap on data rows per import. csvText rides a JSON body under Fastify's
+// 1 MiB default body limit; 5,000 rows of transaction CSV stays well under it.
+export const MAX_IMPORT_ROWS = 5_000;
+
+// Uncommitted sessions older than this are garbage-collected by the cleanup
+// cron (IMPORT_DESIGN.md §9).
+export const IMPORT_SESSION_TTL_DAYS = 7;
+
+// Canonical field names a parsed row maps onto. Header aliases (§3) normalise
+// to these.
+export const IMPORT_FIELDS = [
+  'date',
+  'symbol',
+  'quantity',
+  'price',
+  'fees',
+  'currency',
+  'direction',
+  'assetType',
+  'remarks',
+] as const;
+export type ImportField = (typeof IMPORT_FIELDS)[number];
+
+export const REQUIRED_IMPORT_FIELDS: ImportField[] = [
+  'date',
+  'symbol',
+  'quantity',
+  'price',
+];
+
+// Accepted header spellings → canonical field. Matching is case-insensitive and
+// ignores surrounding whitespace; `transaction_cost` / `transactionCost` /
+// `cost` are aliases for `fees`.
+export const HEADER_ALIASES: Record<string, ImportField> = {
+  date: 'date',
+  symbol: 'symbol',
+  ticker: 'symbol',
+  quantity: 'quantity',
+  qty: 'quantity',
+  price: 'price',
+  fees: 'fees',
+  fee: 'fees',
+  cost: 'fees',
+  transactioncost: 'fees',
+  transaction_cost: 'fees',
+  currency: 'currency',
+  direction: 'direction',
+  side: 'direction',
+  assettype: 'assetType',
+  asset_type: 'assetType',
+  remarks: 'remarks',
+  remark: 'remarks',
+  note: 'remarks',
+  notes: 'remarks',
+};
+
+// Defaults (IMPORT_DESIGN.md §3).
+export const DEFAULT_IMPORT_CURRENCY = 'USD';
+export const DEFAULT_IMPORT_ASSET_TYPE = 'STOCK';
+export const DEFAULT_IMPORT_FEES = '0';
+
+// ── File-level failures (thrown, no session created) ────────────────────────
+export const ImportFileError = {
+  EMPTY_FILE: 'EMPTY_FILE',
+  MALFORMED_CSV: 'MALFORMED_CSV',
+  MISSING_REQUIRED_COLUMN: 'MISSING_REQUIRED_COLUMN',
+  UNKNOWN_COLUMN: 'UNKNOWN_COLUMN',
+  DUPLICATE_COLUMN: 'DUPLICATE_COLUMN',
+  TOO_MANY_ROWS: 'TOO_MANY_ROWS',
+} as const;
+export type ImportFileErrorCode =
+  (typeof ImportFileError)[keyof typeof ImportFileError];
+
+// ── Row-level errors (attached to a staged row, preview shows them) ──────────
+export const ImportRowError = {
+  MISSING_DATE: 'MISSING_DATE',
+  INVALID_DATE_FORMAT: 'INVALID_DATE_FORMAT',
+  FUTURE_DATE: 'FUTURE_DATE',
+  MISSING_SYMBOL: 'MISSING_SYMBOL',
+  MISSING_QUANTITY: 'MISSING_QUANTITY',
+  INVALID_QUANTITY: 'INVALID_QUANTITY',
+  ZERO_QUANTITY: 'ZERO_QUANTITY',
+  MISSING_PRICE: 'MISSING_PRICE',
+  INVALID_PRICE: 'INVALID_PRICE',
+  NEGATIVE_PRICE: 'NEGATIVE_PRICE',
+  INVALID_FEES: 'INVALID_FEES',
+  NEGATIVE_FEES: 'NEGATIVE_FEES',
+  INVALID_CURRENCY: 'INVALID_CURRENCY',
+  INVALID_ASSET_TYPE: 'INVALID_ASSET_TYPE',
+  INVALID_DIRECTION: 'INVALID_DIRECTION',
+  // A `direction` column is present but `quantity` is negative — the sign and
+  // the explicit direction disagree, so the intent is ambiguous (§3).
+  DIRECTION_SIGN_CONFLICT: 'DIRECTION_SIGN_CONFLICT',
+} as const;
+export type ImportRowErrorCode =
+  (typeof ImportRowError)[keyof typeof ImportRowError];
