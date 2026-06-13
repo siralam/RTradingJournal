@@ -72,8 +72,16 @@ export async function apiClient<T>(
 ): Promise<T> {
   const { method = 'GET', body, auth = true, params, credentials } = options;
 
+  // A FormData body is a multipart upload: let the browser set
+  // `Content-Type: multipart/form-data; boundary=…` itself (setting it manually
+  // would omit the boundary and corrupt the request). For every other body we
+  // send JSON.
+  const isFormData =
+    typeof FormData !== 'undefined' && body instanceof FormData;
+
   const headers: Record<string, string> = {};
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (body !== undefined && !isFormData)
+    headers['Content-Type'] = 'application/json';
   if (auth && accessToken) {
     headers['Authorization'] = `Bearer ${accessToken}`;
   }
@@ -90,7 +98,8 @@ export async function apiClient<T>(
   }
 
   const init: RequestInit = { method, headers };
-  if (body !== undefined) init.body = JSON.stringify(body);
+  if (body !== undefined)
+    init.body = isFormData ? (body as FormData) : JSON.stringify(body);
   if (credentials !== undefined) init.credentials = credentials;
 
   const response = await fetch(url, init);

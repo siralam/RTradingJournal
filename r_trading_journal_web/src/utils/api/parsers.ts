@@ -11,6 +11,8 @@ import {
   PortfolioMetrics,
   NavHistory,
   BenchmarkHistorySeries,
+  ImportSession,
+  ImportRow,
 } from '../../types';
 import {
   parseDecimal,
@@ -183,6 +185,31 @@ export const parseBenchmarkHistory = (
       close: parseDecimalOrZero(p.close),
     })),
   }));
+
+// Import session wire shape: identical to the domain type except the three
+// per-row money fields cross the wire as decimal strings (or null). `symbols`
+// and the session-level totals carry no Decimal fields, so they pass through.
+export interface WireImportSession extends Omit<ImportSession, 'rows'> {
+  rows: Array<
+    Omit<ImportRow, 'quantity' | 'price' | 'fees'> & {
+      quantity: string | null;
+      price: string | null;
+      fees: string | null;
+    }
+  >;
+}
+
+export const parseImportSession = (w: WireImportSession): ImportSession => ({
+  ...w,
+  rows: w.rows.map((r) => ({
+    ...r,
+    // null-preserving: a field that failed to parse stays null (it has a
+    // matching errors[] entry), never a fabricated 0 (convention #14).
+    quantity: parseDecimal(r.quantity),
+    price: parseDecimal(r.price),
+    fees: parseDecimal(r.fees),
+  })),
+});
 
 // ---------- Serializers (domain → wire) ----------
 

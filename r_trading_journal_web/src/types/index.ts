@@ -379,3 +379,97 @@ export interface BenchmarkHistorySeries {
   symbol: string;
   points: Array<{ date: string; close: Decimal }>;
 }
+
+// ---------------------------------------------------------------------------
+// Data import (CSV route — IMPORT_DESIGN.md §4/§6, API_CONTRACTS.md "Import").
+// Both import routes (CSV now, AI later) converge on this server-side session
+// shape. Money fields (quantity/price/fees) cross the wire as decimal strings
+// and are parsed to Decimal on ingress (convention #9); a field that failed to
+// parse is `null` with a matching `errors[]` entry (never a fabricated default,
+// convention #14). Error/failure `code`s are machine strings — the frontend
+// owns the localized copy (convention #15).
+// ---------------------------------------------------------------------------
+
+export type ImportSource = 'CSV' | 'AI';
+export type ImportPositionMatching = 'MERGE' | 'CREATE_NEW';
+export type ImportSessionStatus =
+  | 'AWAITING_CONFIRMATION'
+  | 'COMMITTING'
+  | 'COMMITTED'
+  | 'FAILED'
+  | 'DISCARDED';
+export type ImportAssetType = 'STOCK' | 'CRYPTO';
+export type ImportTransactionType = 'BUY' | 'SELL';
+
+/** A single validation / resolution error attached to a staged row. */
+export interface ImportRowError {
+  /** Machine code (e.g. `INVALID_DATE_FORMAT`); the frontend maps it to copy. */
+  code: string;
+  /** Which canonical field the error is about (omitted for whole-row errors). */
+  field?: string;
+  /** The offending raw input, so the preview can show what to fix. */
+  value?: string;
+}
+
+/** One staged transaction row in the preview (`StagedImportRow`). */
+export interface ImportRow {
+  /** 1-based DATA row number (header excluded). */
+  rowNumber: number;
+  /** Resolved ISO-8601 UTC instant, or null when the date failed to parse. */
+  date: string | null;
+  symbol: string | null;
+  assetType: ImportAssetType | null;
+  type: ImportTransactionType | null;
+  /** Positive MAGNITUDE (the buy/sell direction lives in `type`). Null = unparseable. */
+  quantity: Decimal | null;
+  price: Decimal | null;
+  fees: Decimal | null;
+  currency: string | null;
+  remarks: string | null;
+  /** Empty = clean row. A non-empty list means the row is skipped at commit. */
+  errors: ImportRowError[];
+}
+
+/**
+ * Per-symbol resolution outcome (`StagedImportSymbol`) — one per distinct
+ * (symbol, assetType, currency) group. `action` is the commit intent; `null`
+ * with `error` set means the symbol could not be resolved.
+ */
+export interface ImportSymbol {
+  symbol: string;
+  assetType: ImportAssetType;
+  currency: string;
+  /** TRUE count of rows in this group (NOT capped by the preview row limit). */
+  rowCount: number;
+  action: 'MERGE' | 'CREATE' | null;
+  /** Resolution failure code when `action` is null. */
+  error?: string;
+  canonicalSymbol?: string;
+  exchangeId?: string;
+  exchangeName?: string;
+  cryptoAssetId?: string;
+  /** The existing live position a MERGE will add to. */
+  positionId?: string;
+}
+
+/** The staged import preview the client renders and later confirms. */
+export interface ImportSession {
+  id: string;
+  source: ImportSource;
+  status: ImportSessionStatus;
+  timezone: string;
+  positionMatching: ImportPositionMatching;
+  /** Full parsed row count (the summary line uses this, not `rows.length`). */
+  totalRows: number;
+  /** Rows carrying ≥1 error — these are skipped at commit. */
+  errorCount: number;
+  /** Transactions created — set only once COMMITTED. Null otherwise (never 0). */
+  committedCount: number | null;
+  /** Machine failure code, set only on FAILED. Null otherwise. */
+  failureReason: string | null;
+  /** Capped preview (≤ 500): failed rows first, then valid rows. */
+  rows: ImportRow[];
+  symbols: ImportSymbol[];
+  createdAt: string;
+  expiresAt: string;
+}

@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { ApiError, errorReferenceCode } from './client';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { ApiError, apiClient, errorReferenceCode } from './client';
 
 describe('errorReferenceCode', () => {
   it('returns undefined for non-ApiError values', () => {
@@ -64,5 +64,45 @@ describe('errorReferenceCode', () => {
   it('ignores a non-object details body and falls back to the status', () => {
     const err = new ApiError(400, 'Bad Request', 'plain string body');
     expect(errorReferenceCode(err)).toBe('400');
+  });
+});
+
+describe('apiClient — request body handling', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  function stubFetchOk(): ReturnType<typeof vi.fn> {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  }
+
+  it('passes a FormData body through and does NOT set Content-Type (browser sets the boundary)', async () => {
+    const fetchMock = stubFetchOk();
+    const form = new FormData();
+    form.append('file', new Blob(['a,b\n1,2\n']), 'x.csv');
+    form.append('timezone', 'UTC');
+
+    await apiClient('/import/csv', { method: 'POST', body: form });
+
+    const init = fetchMock.mock.calls[0][1] as RequestInit;
+    expect(init.body).toBe(form);
+    const headers = init.headers as Record<string, string>;
+    expect(headers['Content-Type']).toBeUndefined();
+  });
+
+  it('JSON-stringifies a plain object body and sets the JSON Content-Type', async () => {
+    const fetchMock = stubFetchOk();
+
+    await apiClient('/x', { method: 'POST', body: { a: 1 } });
+
+    const init = fetchMock.mock.calls[0][1] as RequestInit;
+    expect(init.body).toBe(JSON.stringify({ a: 1 }));
+    const headers = init.headers as Record<string, string>;
+    expect(headers['Content-Type']).toBe('application/json');
   });
 });

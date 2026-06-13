@@ -13,6 +13,8 @@ import {
   WireOpenPosition,
   WireClosedPosition,
   WirePortfolioMetrics,
+  parseImportSession,
+  WireImportSession,
 } from './parsers';
 import { Decimal } from '../decimal';
 
@@ -471,5 +473,88 @@ describe('parsePortfolioMetrics', () => {
       cashBalance: '0',
     } as WirePortfolioMetrics);
     expect(m.currentYear).toBe(new Date().getUTCFullYear());
+  });
+});
+
+const baseWireImportSession: WireImportSession = {
+  id: 'sess-1',
+  source: 'CSV',
+  status: 'AWAITING_CONFIRMATION',
+  timezone: 'Asia/Tokyo',
+  positionMatching: 'MERGE',
+  totalRows: 2,
+  errorCount: 1,
+  committedCount: null,
+  failureReason: null,
+  rows: [
+    {
+      rowNumber: 1,
+      date: '2026-04-01T03:00:00.000Z',
+      symbol: 'AAPL',
+      assetType: 'STOCK',
+      type: 'BUY',
+      quantity: '10',
+      price: '150.5',
+      fees: '1',
+      currency: 'USD',
+      remarks: null,
+      errors: [],
+    },
+    {
+      // A row whose price failed to parse: the field is null with a matching
+      // error — the parser must NOT fabricate a 0.
+      rowNumber: 2,
+      date: '2026-04-02T03:00:00.000Z',
+      symbol: 'NVDA',
+      assetType: 'STOCK',
+      type: 'BUY',
+      quantity: '5',
+      price: null,
+      fees: '0',
+      currency: 'USD',
+      remarks: null,
+      errors: [{ code: 'MISSING_PRICE', field: 'price' }],
+    },
+  ],
+  symbols: [
+    {
+      symbol: 'AAPL',
+      assetType: 'STOCK',
+      currency: 'USD',
+      rowCount: 1,
+      action: 'MERGE',
+      canonicalSymbol: 'AAPL',
+      exchangeId: 'ex-us',
+      exchangeName: 'NASDAQ',
+      positionId: 'pos-1',
+    },
+  ],
+  createdAt: '2026-04-01T00:00:00.000Z',
+  expiresAt: '2026-04-08T00:00:00.000Z',
+};
+
+describe('parseImportSession — per-row decimal inflation + passthrough', () => {
+  it('inflates quantity/price/fees to Decimal on a clean row', () => {
+    const s = parseImportSession(baseWireImportSession);
+    expect(s.rows[0].quantity).toBeInstanceOf(Decimal);
+    expect(s.rows[0].quantity?.toFixed()).toBe('10');
+    expect(s.rows[0].price?.toFixed()).toBe('150.5');
+    expect(s.rows[0].fees?.toFixed()).toBe('1');
+  });
+
+  it('preserves null on a field that failed to parse (never fabricates 0)', () => {
+    const s = parseImportSession(baseWireImportSession);
+    expect(s.rows[1].price).toBeNull();
+    expect(s.rows[1].errors[0].code).toBe('MISSING_PRICE');
+  });
+
+  it('passes session totals, symbols, and non-decimal row fields through', () => {
+    const s = parseImportSession(baseWireImportSession);
+    expect(s.totalRows).toBe(2);
+    expect(s.errorCount).toBe(1);
+    expect(s.committedCount).toBeNull();
+    expect(s.symbols[0]).toEqual(baseWireImportSession.symbols[0]);
+    expect(s.rows[0].symbol).toBe('AAPL');
+    expect(s.rows[0].type).toBe('BUY');
   });
 });

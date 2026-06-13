@@ -73,6 +73,12 @@ export const queryKeys = {
   notifications: {
     all: ['notifications'] as const,
   },
+  import: {
+    /** The latest actionable session (re-entry restore). */
+    latest: ['import', 'latest'] as const,
+    /** A specific session — also the commit-progress poll key. */
+    session: (id: string) => ['import', 'session', id] as const,
+  },
   userSettings: {
     all: ['userSettings'] as const,
   },

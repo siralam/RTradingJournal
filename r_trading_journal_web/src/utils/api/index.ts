@@ -130,3 +130,13 @@ export {
   deleteRecurringFXConversion,
   regenerateRecurringFXConversions,
 } from './recurringFxConversions';
+
+// Data import (CSV route)
+export {
+  createCsvImport,
+  getLatestImportSession,
+  getImportSession,
+  commitImportSession,
+  discardImportSession,
+} from './import';
+export type { CreateCsvImportInput } from './import';
