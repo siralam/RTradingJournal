@@ -7,6 +7,7 @@ import { HistoricalDataModule } from '../historical-data/historical-data.module'
 import { ImportController } from './import.controller';
 import { ImportService } from './import.service';
 import { ImportSymbolResolver } from './import-symbol-resolver.service';
+import { ImportValidateService } from './import-validate.service';
 import { ImportCommitService } from './import-commit.service';
 import { ImportCleanupService } from './import-cleanup.service';
 
@@ -21,6 +22,7 @@ import { ImportCleanupService } from './import-cleanup.service';
   providers: [
     ImportService,
     ImportSymbolResolver,
+    ImportValidateService,
     ImportCommitService,
     ImportCleanupService,
   ],

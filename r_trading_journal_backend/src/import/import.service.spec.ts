@@ -2,27 +2,18 @@ import {
   BadRequestException,
   ConflictException,
   NotFoundException,
-  PayloadTooLargeException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { ImportPositionMatching, ImportSessionStatus } from '@prisma/client';
 import {
-  ImportService,
-  collectSymbolGroups,
-  applyResolutionErrors,
-  buildPreviewRows,
-} from './import.service';
+  ImportPositionMatching,
+  ImportSessionStatus,
+  Prisma,
+} from '@prisma/client';
+import { ImportService, buildPreviewRows } from './import.service';
 import { PREVIEW_ROW_LIMIT } from './import.constants';
-import {
-  ImportSymbolResolver,
-  symbolGroupKey,
-} from './import-symbol-resolver.service';
+import { ImportValidateService } from './import-validate.service';
 import { ImportCommitService } from './import-commit.service';
-import { ImportResolutionError } from './import.constants';
-import type {
-  StagedImportRow,
-  StagedImportSymbol,
-} from './parsing/import-row.types';
+import type { StagedImportRow } from './parsing/import-row.types';
 
 function cleanRow(over: Partial<StagedImportRow>): StagedImportRow {
   return {
@@ -55,8 +46,14 @@ function makeService() {
     findFirst: jest.fn(),
     updateMany: jest.fn(),
   };
+  const importSessionUpload = { deleteMany: jest.fn() };
   const prisma = {
     importSession,
+    importSessionUpload,
+    // discard runs in a $transaction — invoke the callback with the same client.
+    $transaction: jest.fn((cb: (tx: unknown) => unknown) =>
+      cb({ importSession, importSessionUpload }),
+    ),
   } as unknown as ConstructorParameters<typeof ImportService>[0];
 
   const getDefaultPortfolioId = jest.fn().mockResolvedValue('pf-1');
@@ -64,8 +61,8 @@ function makeService() {
     getDefaultPortfolioId,
   } as unknown as ConstructorParameters<typeof ImportService>[1];
 
-  const resolve = jest.fn();
-  const resolver = { resolve } as unknown as ImportSymbolResolver;
+  const validatorRun = jest.fn().mockResolvedValue(undefined);
+  const validator = { run: validatorRun } as unknown as ImportValidateService;
 
   const committerRun = jest.fn().mockResolvedValue(undefined);
   const committer = {
@@ -78,114 +75,75 @@ function makeService() {
       id: 'sess-1',
       committedCount: null,
       failureReason: null,
-      createdAt: new Date('2026-06-13T00:00:00Z'),
-      expiresAt: new Date('2026-06-20T00:00:00Z'),
+      createdAt: new Date('2026-06-14T00:00:00Z'),
       ...data,
     }),
   );
 
-  const service = new ImportService(prisma, portfolio, resolver, committer);
+  const service = new ImportService(prisma, portfolio, validator, committer);
   return {
     service,
     importSession,
-    resolve,
-    getDefaultPortfolioId,
+    importSessionUpload,
+    validatorRun,
     committerRun,
+    getDefaultPortfolioId,
   };
 }
 
-const HEADER = 'date,symbol,quantity,price\n';
-
 describe('ImportService.createCsvImport', () => {
-  it('stages a clean upload with errorCount 0', async () => {
+  const input = {
+    csvText: 'date,symbol,quantity,price\n2024-01-15,AAPL,10,150\n',
+    timezone: 'Asia/Tokyo',
+    positionMatching: ImportPositionMatching.CREATE_NEW,
+  };
+
+  it('creates a VALIDATING session, stores the CSV, and fires the validate worker', async () => {
     const h = makeService();
-    h.resolve.mockResolvedValue(
-      new Map<string, StagedImportSymbol>([
-        [
-          symbolGroupKey('AAPL', 'STOCK', 'USD'),
-          {
-            symbol: 'AAPL',
-            assetType: 'STOCK',
-            currency: 'USD',
-            rowCount: 1,
-            action: 'CREATE',
-            canonicalSymbol: 'AAPL',
-            exchangeId: 'ex-us',
-            exchangeName: 'NASDAQ',
-          },
-        ],
-      ]),
-    );
 
-    const preview = await h.service.createCsvImport('user-1', {
-      csvText: `${HEADER}2024-01-15,AAPL,10,150\n`,
-      timezone: 'Asia/Tokyo',
-      positionMatching: ImportPositionMatching.CREATE_NEW,
-    });
+    const dto = await h.service.createCsvImport('user-1', input);
 
-    expect(preview.totalRows).toBe(1);
-    expect(preview.errorCount).toBe(0);
-    expect(preview.status).toBe(ImportSessionStatus.AWAITING_CONFIRMATION);
-    expect(preview.timezone).toBe('Asia/Tokyo');
-    expect(preview.committedCount).toBeNull();
-    expect(preview.rows[0].date).toBe('2024-01-15T03:00:00.000Z'); // noon JST
+    expect(dto.status).toBe(ImportSessionStatus.VALIDATING);
+    // Counts are unknown until validation completes — null, never 0.
+    expect(dto.totalRows).toBeNull();
+    expect(dto.errorCount).toBeNull();
+    expect(dto.rows).toEqual([]);
+    expect(dto.symbols).toEqual([]);
+
+    const createCalls = h.importSession.create.mock.calls as [
+      { data: { status: string; upload: { create: { csvText: string } } } },
+    ][];
+    const createArg = createCalls[0][0];
+    expect(createArg.data.status).toBe(ImportSessionStatus.VALIDATING);
+    expect(createArg.data.upload.create.csvText).toBe(input.csvText);
+
+    expect(h.validatorRun).toHaveBeenCalledWith('sess-1');
   });
 
-  it('counts a resolution failure toward errorCount', async () => {
-    const h = makeService();
-    h.resolve.mockResolvedValue(
-      new Map<string, StagedImportSymbol>([
-        [
-          symbolGroupKey('AAPL', 'STOCK', 'USD'),
-          {
-            symbol: 'AAPL',
-            assetType: 'STOCK',
-            currency: 'USD',
-            rowCount: 1,
-            action: null,
-            error: ImportResolutionError.INVALID_STOCK_SYMBOL,
-          },
-        ],
-      ]),
-    );
-
-    const preview = await h.service.createCsvImport('user-1', {
-      csvText: `${HEADER}2024-01-15,AAPL,10,150\n`,
-      timezone: 'UTC',
-      positionMatching: ImportPositionMatching.CREATE_NEW,
-    });
-
-    expect(preview.errorCount).toBe(1);
-    expect(preview.rows[0].errors[0].code).toBe(
-      ImportResolutionError.INVALID_STOCK_SYMBOL,
-    );
-  });
-
-  it('maps a file-level failure to 400 and creates no session', async () => {
+  it('rejects an invalid timezone with 400 and creates no session', async () => {
     const h = makeService();
     await expect(
       h.service.createCsvImport('user-1', {
-        csvText: 'date,symbol,quantity\n2024-01-15,AAPL,10\n', // missing price column
-        timezone: 'UTC',
-        positionMatching: ImportPositionMatching.CREATE_NEW,
+        ...input,
+        timezone: 'Not/AZone',
       }),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(h.importSession.create).not.toHaveBeenCalled();
+    expect(h.validatorRun).not.toHaveBeenCalled();
   });
 
-  it('maps too-many-rows to 413', async () => {
+  it('maps the single-WIP unique violation (P2002) to 409', async () => {
     const h = makeService();
-    const body = Array.from(
-      { length: 20001 },
-      () => '2024-01-15,AAPL,10,150',
-    ).join('\n');
-    await expect(
-      h.service.createCsvImport('user-1', {
-        csvText: HEADER + body,
-        timezone: 'UTC',
-        positionMatching: ImportPositionMatching.CREATE_NEW,
+    h.importSession.create.mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError('unique', {
+        code: 'P2002',
+        clientVersion: 'test',
       }),
-    ).rejects.toBeInstanceOf(PayloadTooLargeException);
+    );
+    await expect(
+      h.service.createCsvImport('user-1', input),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(h.validatorRun).not.toHaveBeenCalled();
   });
 });
 
@@ -201,38 +159,77 @@ describe('ImportService session lifecycle', () => {
     );
   });
 
-  it('discard transitions AWAITING_CONFIRMATION → DISCARDED', async () => {
+  it('getLatest returns the newest non-terminal session', async () => {
     const h = makeService();
-    h.importSession.findUnique.mockResolvedValue({
+    h.importSession.findFirst.mockResolvedValue({
       id: 'sess-1',
       userId: 'user-1',
-      status: ImportSessionStatus.AWAITING_CONFIRMATION,
+      source: 'CSV',
+      status: ImportSessionStatus.VALIDATING,
+      timezone: 'UTC',
+      positionMatching: ImportPositionMatching.MERGE,
+      totalRows: null,
+      errorCount: null,
+      committedCount: null,
+      failureReason: null,
+      rows: [],
+      symbols: [],
+      createdAt: new Date('2026-06-14T00:00:00Z'),
+      expiresAt: new Date('2026-06-21T00:00:00Z'),
     });
-    h.importSession.updateMany.mockResolvedValue({ count: 1 });
-    await expect(
-      h.service.discard('user-1', 'sess-1'),
-    ).resolves.toBeUndefined();
-  });
-
-  it('discard 409s when the session is no longer discardable', async () => {
-    const h = makeService();
-    h.importSession.findUnique.mockResolvedValue({
-      id: 'sess-1',
-      userId: 'user-1',
-      status: ImportSessionStatus.COMMITTED,
-    });
-    h.importSession.updateMany.mockResolvedValue({ count: 0 });
-    await expect(h.service.discard('user-1', 'sess-1')).rejects.toBeInstanceOf(
-      ConflictException,
+    const { session } = await h.service.getLatest('user-1');
+    expect(session?.status).toBe(ImportSessionStatus.VALIDATING);
+    // Terminal states are excluded from the lookup.
+    const findFirstCalls = h.importSession.findFirst.mock.calls as [
+      { where: { status: { notIn: ImportSessionStatus[] } } },
+    ][];
+    const where = findFirstCalls[0][0];
+    expect(where.where.status.notIn).toEqual(
+      expect.arrayContaining([
+        ImportSessionStatus.COMMITTED,
+        ImportSessionStatus.DISCARDED,
+      ]),
     );
   });
 
-  it('getLatest returns null when no actionable session exists', async () => {
+  it('getLatest returns null when only terminal sessions exist', async () => {
     const h = makeService();
     h.importSession.findFirst.mockResolvedValue(null);
     await expect(h.service.getLatest('user-1')).resolves.toEqual({
       session: null,
     });
+  });
+
+  it('discard transitions a VALIDATING session → DISCARDED and drops its CSV', async () => {
+    const h = makeService();
+    h.importSession.findUnique.mockResolvedValue({
+      id: 'sess-1',
+      userId: 'user-1',
+      status: ImportSessionStatus.VALIDATING,
+    });
+    h.importSession.updateMany.mockResolvedValue({ count: 1 });
+    h.importSessionUpload.deleteMany.mockResolvedValue({ count: 1 });
+
+    await expect(
+      h.service.discard('user-1', 'sess-1'),
+    ).resolves.toBeUndefined();
+    expect(h.importSessionUpload.deleteMany).toHaveBeenCalledWith({
+      where: { sessionId: 'sess-1' },
+    });
+  });
+
+  it('discard 409s when the session is not in a discardable state', async () => {
+    const h = makeService();
+    h.importSession.findUnique.mockResolvedValue({
+      id: 'sess-1',
+      userId: 'user-1',
+      status: ImportSessionStatus.COMMITTING,
+    });
+    h.importSession.updateMany.mockResolvedValue({ count: 0 });
+    await expect(h.service.discard('user-1', 'sess-1')).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    expect(h.importSessionUpload.deleteMany).not.toHaveBeenCalled();
   });
 });
 
@@ -260,13 +257,13 @@ describe('ImportService.requestCommit', () => {
         failureReason: null,
         rows: [],
         symbols: [],
-        createdAt: new Date('2026-06-13T00:00:00Z'),
-        expiresAt: new Date('2026-06-20T00:00:00Z'),
+        createdAt: new Date('2026-06-14T00:00:00Z'),
+        expiresAt: new Date('2026-06-21T00:00:00Z'),
       });
     h.importSession.updateMany.mockResolvedValue({ count: 1 });
 
-    const preview = await h.service.requestCommit('user-1', 'sess-1');
-    expect(preview.status).toBe(ImportSessionStatus.COMMITTING);
+    const dto = await h.service.requestCommit('user-1', 'sess-1');
+    expect(dto.status).toBe(ImportSessionStatus.COMMITTING);
     expect(h.committerRun).toHaveBeenCalledWith('sess-1');
   });
 
@@ -316,7 +313,6 @@ describe('buildPreviewRows', () => {
   });
 
   it('caps at the limit, pinning failed rows first then filling with valid', () => {
-    // 10 failed + many valid, total over the cap.
     const failedRows = Array.from({ length: 10 }, (_, i) => failed(i + 1));
     const validRows = Array.from({ length: PREVIEW_ROW_LIMIT }, (_, i) =>
       cleanRow({ rowNumber: 1000 + i }),
@@ -324,7 +320,6 @@ describe('buildPreviewRows', () => {
     const preview = buildPreviewRows([...validRows, ...failedRows]);
 
     expect(preview).toHaveLength(PREVIEW_ROW_LIMIT);
-    // First 10 are the failed rows (pinned), regardless of original position.
     expect(preview.slice(0, 10).every((r) => r.errors.length > 0)).toBe(true);
     expect(preview.slice(10).every((r) => r.errors.length === 0)).toBe(true);
   });
@@ -336,95 +331,5 @@ describe('buildPreviewRows', () => {
     const preview = buildPreviewRows(failedRows);
     expect(preview).toHaveLength(PREVIEW_ROW_LIMIT);
     expect(preview.every((r) => r.errors.length > 0)).toBe(true);
-  });
-});
-
-describe('collectSymbolGroups', () => {
-  it('dedupes by (symbol, assetType, currency) and counts rows', () => {
-    const rows = [
-      cleanRow({ rowNumber: 1 }),
-      cleanRow({ rowNumber: 2 }),
-      cleanRow({ rowNumber: 3, symbol: 'MSFT' }),
-      cleanRow({ rowNumber: 4, symbol: 'AAPL', currency: 'JPY' }),
-    ];
-    const groups = collectSymbolGroups(rows);
-    expect(groups).toContainEqual({
-      symbol: 'AAPL',
-      assetType: 'STOCK',
-      currency: 'USD',
-      rowCount: 2,
-    });
-    expect(groups).toContainEqual({
-      symbol: 'MSFT',
-      assetType: 'STOCK',
-      currency: 'USD',
-      rowCount: 1,
-    });
-    // Same symbol, different currency = a distinct group (currency is immutable).
-    expect(groups).toContainEqual({
-      symbol: 'AAPL',
-      assetType: 'STOCK',
-      currency: 'JPY',
-      rowCount: 1,
-    });
-  });
-
-  it('skips rows missing any of the three identity fields', () => {
-    const rows = [
-      cleanRow({ symbol: null }),
-      cleanRow({ assetType: null }),
-      cleanRow({ currency: null }),
-    ];
-    expect(collectSymbolGroups(rows)).toEqual([]);
-  });
-});
-
-describe('applyResolutionErrors', () => {
-  it('pushes an unresolved symbol error onto every row in its group', () => {
-    const rows = [cleanRow({ rowNumber: 1 }), cleanRow({ rowNumber: 2 })];
-    const symbolMap = new Map<string, StagedImportSymbol>([
-      [
-        symbolGroupKey('AAPL', 'STOCK', 'USD'),
-        {
-          symbol: 'AAPL',
-          assetType: 'STOCK',
-          currency: 'USD',
-          rowCount: 2,
-          action: null,
-          error: ImportResolutionError.INVALID_STOCK_SYMBOL,
-        },
-      ],
-    ]);
-
-    applyResolutionErrors(rows, symbolMap);
-    for (const row of rows) {
-      expect(row.errors).toContainEqual({
-        code: ImportResolutionError.INVALID_STOCK_SYMBOL,
-        field: 'symbol',
-        value: 'AAPL',
-      });
-    }
-  });
-
-  it('leaves rows untouched when the symbol resolved cleanly', () => {
-    const rows = [cleanRow({})];
-    const symbolMap = new Map<string, StagedImportSymbol>([
-      [
-        symbolGroupKey('AAPL', 'STOCK', 'USD'),
-        {
-          symbol: 'AAPL',
-          assetType: 'STOCK',
-          currency: 'USD',
-          rowCount: 1,
-          action: 'CREATE',
-          canonicalSymbol: 'AAPL',
-          exchangeId: 'ex-us',
-          exchangeName: 'NASDAQ',
-        },
-      ],
-    ]);
-
-    applyResolutionErrors(rows, symbolMap);
-    expect(rows[0].errors).toEqual([]);
   });
 });

@@ -38,8 +38,8 @@ import type {
 } from './parsing/import-row.types';
 
 // The commit transaction inserts every row + replays each position; Prisma's
-// 5 s interactive default is far too small. Generous ceiling for the 5,000-row
-// cap (the replay, one per position, dominates).
+// 5 s interactive default is far too small. Generous ceiling for the
+// MAX_IMPORT_ROWS (20,000) cap (the replay, one per position, dominates).
 const COMMIT_TX_TIMEOUT_MS = 120_000;
 const COMMIT_TX_MAX_WAIT_MS = 10_000;
 
@@ -107,12 +107,13 @@ export class ImportCommitService {
       // backfill so the dashboard isn't blank until the next cron tick. Mirrors
       // PositionsService.create; never fatal.
       await this.primeNewAssets(primeTargets);
-      // errorCount rows were skipped (the "skip failed, continue" flow).
+      // errorCount rows were skipped (the "skip failed, continue" flow). It is
+      // always non-null on a COMMITTING session (set by the validate worker).
       await this.notify(
         session.userId,
         true,
         committedCount,
-        session.errorCount,
+        session.errorCount ?? 0,
       );
     } catch (error) {
       const code =

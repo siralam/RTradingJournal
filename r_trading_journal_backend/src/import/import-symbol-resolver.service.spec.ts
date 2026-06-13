@@ -106,8 +106,59 @@ describe('ImportSymbolResolver — STOCK', () => {
       ImportPositionMatching.CREATE_NEW,
     );
     const entry = map.get(symbolGroupKey('AAPL', 'STOCK', 'USD'));
-    expect(h.searchStockSymbols).toHaveBeenCalledWith('AAPL');
+    // No deadline passed → the default non-blocking live lane.
+    expect(h.searchStockSymbols).toHaveBeenCalledWith('AAPL', { lane: 'live' });
     expect(entry).toMatchObject({ action: 'CREATE', canonicalSymbol: 'AAPL' });
+  });
+
+  it('uses the background lane with a remaining-budget deadline when one is given', async () => {
+    const h = makeResolver();
+    h.stockAsset.findUnique.mockResolvedValue(null);
+    h.searchStockSymbols.mockResolvedValue({
+      matches: [
+        {
+          canonicalSymbol: 'AAPL',
+          displaySymbol: 'AAPL',
+          exchange: { id: 'ex-us', name: 'NASDAQ' },
+        },
+      ],
+    });
+    h.position.findFirst.mockResolvedValue(null);
+
+    const deadline = Date.now() + 60_000;
+    await h.resolver.resolve(
+      'pf-1',
+      [STOCK_GROUP],
+      ImportPositionMatching.MERGE,
+      {
+        stockSearchDeadline: deadline,
+      },
+    );
+
+    const call = h.searchStockSymbols.mock.calls[0] as [
+      string,
+      { lane: string; deadlineMs: number },
+    ];
+    expect(call[0]).toBe('AAPL');
+    expect(call[1].lane).toBe('background');
+    // Remaining budget — bounded by the deadline, allowing for tick latency.
+    expect(call[1].deadlineMs).toBeGreaterThan(0);
+    expect(call[1].deadlineMs).toBeLessThanOrEqual(60_000);
+  });
+
+  it('aborts the whole resolve when beforeEachGroup throws (session discarded)', async () => {
+    const h = makeResolver();
+    const aborted = new Error('discarded');
+    await expect(
+      h.resolver.resolve('pf-1', [STOCK_GROUP], ImportPositionMatching.MERGE, {
+        beforeEachGroup: () => {
+          throw aborted;
+        },
+      }),
+    ).rejects.toBe(aborted);
+    // The abort fires before any provider work.
+    expect(h.searchStockSymbols).not.toHaveBeenCalled();
+    expect(h.stockAsset.findUnique).not.toHaveBeenCalled();
   });
 
   it('falls back to the provider when the master row has no exchangeId', async () => {

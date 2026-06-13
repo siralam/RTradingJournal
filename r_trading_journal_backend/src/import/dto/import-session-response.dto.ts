@@ -30,14 +30,21 @@ export class ImportSessionResponseDto {
   @ApiProperty({ enum: ImportPositionMatching })
   positionMatching: ImportPositionMatching;
 
-  @ApiProperty({ example: 152 })
-  totalRows: number;
+  @ApiProperty({
+    description:
+      'Full parsed row count. Null until validation completes (VALIDATING / VALIDATION_FAILED) — never a fabricated 0.',
+    nullable: true,
+    example: 152,
+  })
+  totalRows: number | null;
 
   @ApiProperty({
-    description: 'Rows carrying ≥1 error. Commit is blocked while this is > 0.',
+    description:
+      'Rows carrying ≥1 error (skipped at commit). Null until validation completes; non-null on AWAITING_CONFIRMATION onward.',
+    nullable: true,
     example: 3,
   })
-  errorCount: number;
+  errorCount: number | null;
 
   @ApiProperty({
     description:

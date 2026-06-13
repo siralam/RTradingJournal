@@ -23,6 +23,12 @@ export const PREVIEW_ROW_LIMIT = 500;
 // cron (IMPORT_DESIGN.md §9).
 export const IMPORT_SESSION_TTL_DAYS = 7;
 
+// Total budget the async validate worker waits for Finnhub symbol-resolution
+// capacity before giving up. On a rate limit it WAITS (never marks a symbol
+// invalid); only after this whole budget is exhausted does it fail with a
+// RETRYABLE VALIDATION_TIMED_OUT (owner-set; decisions doc D-ratelimit).
+export const VALIDATION_MAX_WAIT_MS = 24 * 60 * 60 * 1000; // 24 hours
+
 // Canonical field names a parsed row maps onto. Header aliases (§3) normalise
 // to these.
 export const IMPORT_FIELDS = [
@@ -124,6 +130,29 @@ export const ImportResolutionError = {
 export type ImportResolutionErrorCode =
   (typeof ImportResolutionError)[keyof typeof ImportResolutionError];
 
+// ── Validation failures (stored in failureReason on VALIDATION_FAILED) ───────
+// A VALIDATION_FAILED session means the upload could not become a previewable
+// session. The file/content codes above (ImportFileError — MISSING_REQUIRED_COLUMN,
+// MALFORMED_CSV, EMPTY_FILE, TOO_MANY_ROWS, …) are also stored here verbatim;
+// these are the resolution/lifecycle-specific ones the parser doesn't raise.
+export const ImportValidationFailure = {
+  // Symbol resolution exhausted the whole VALIDATION_MAX_WAIT_MS budget waiting
+  // for Finnhub capacity. RETRYABLE — re-uploading off-peak will likely succeed.
+  VALIDATION_TIMED_OUT: 'VALIDATION_TIMED_OUT',
+  // The validate worker was killed mid-run (process restart). RETRYABLE — the
+  // boot sweep flips orphaned VALIDATING sessions here.
+  VALIDATION_INTERRUPTED: 'VALIDATION_INTERRUPTED',
+  // Catch-all for an unexpected / transient system error during validation (a
+  // provider outage, an unhandled error). RETRYABLE — re-uploading the same file
+  // may succeed. NOTE: a "fix your file" problem is NOT this — those are the
+  // file/content codes above (MISSING_REQUIRED_COLUMN, MALFORMED_CSV, …), which
+  // the parser raises before resolution. So everything reaching this generic
+  // bucket is a system condition, not bad user input.
+  VALIDATION_FAILED: 'VALIDATION_FAILED',
+} as const;
+export type ImportValidationFailureCode =
+  (typeof ImportValidationFailure)[keyof typeof ImportValidationFailure];
+
 // ── Commit failures (stored in ImportSession.failureReason on FAILED) ────────
 export const ImportCommitFailure = {
   // A staged MERGE target position no longer exists / was archived between
@@ -131,6 +160,10 @@ export const ImportCommitFailure = {
   MERGE_TARGET_GONE: 'MERGE_TARGET_GONE',
   // Catch-all for an unexpected error during the commit transaction.
   COMMIT_FAILED: 'COMMIT_FAILED',
+  // The commit worker was killed mid-run (process restart); the commit
+  // transaction rolled back, so no data was written. The boot sweep flips
+  // orphaned COMMITTING sessions here.
+  COMMIT_INTERRUPTED: 'COMMIT_INTERRUPTED',
 } as const;
 export type ImportCommitFailureCode =
   (typeof ImportCommitFailure)[keyof typeof ImportCommitFailure];

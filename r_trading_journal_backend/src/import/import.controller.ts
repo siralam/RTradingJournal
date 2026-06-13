@@ -56,24 +56,28 @@ export class ImportController {
       },
     },
   })
+  @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({
-    summary: 'Upload a CSV and stage an import session (synchronous preview)',
+    summary: 'Upload a CSV and stage an import session (async validation)',
     description:
       'multipart/form-data: a `file` part plus `timezone` + `positionMatching` fields. ' +
-      'Parses + validates + resolves the CSV and returns the staged preview (rows capped — failed rows first). ' +
-      'File-level problems (bad header, too many rows, oversized file, malformed CSV) return 4xx with no session. ' +
-      'A Finnhub rate limit during symbol resolution returns 503 with no session.',
+      'Persists the CSV, creates the session in VALIDATING, and returns 202 immediately — ' +
+      'parsing + row validation + symbol resolution run in the background (the client polls ' +
+      'GET /import/sessions/:id, which flips to AWAITING_CONFIRMATION or VALIDATION_FAILED). ' +
+      'Request-malformed problems (not multipart, missing file, oversized file, bad timezone/matching) ' +
+      'return 4xx with no session. CONTENT problems (bad header, malformed, too many rows) instead ' +
+      'become a VALIDATION_FAILED session. 409 if the user already has an unfinished import (single-WIP).',
   })
-  @ApiResponse({ status: 201, type: ImportSessionResponseDto })
+  @ApiResponse({ status: 202, type: ImportSessionResponseDto })
   @ApiResponse({
     status: 400,
-    description: 'Upload / file-level validation failure',
+    description: 'Upload / request-malformed validation failure',
   })
-  @ApiResponse({ status: 413, description: 'File too large or too many rows' })
   @ApiResponse({
-    status: 503,
-    description: 'Symbol resolution provider unavailable',
+    status: 409,
+    description: 'An unfinished import already exists',
   })
+  @ApiResponse({ status: 413, description: 'File too large' })
   async createCsvImport(
     @Request() req: AuthenticatedRequest,
   ): Promise<ImportSessionResponseDto> {
@@ -83,9 +87,9 @@ export class ImportController {
 
   @Get('sessions/latest')
   @ApiOperation({
-    summary: 'Get the latest actionable import session (or null)',
+    summary: 'Get the latest non-terminal import session (or null)',
     description:
-      'Returns the newest session in AWAITING_CONFIRMATION or COMMITTING so the import page can restore an in-flight import. Finished/discarded sessions are not returned.',
+      'Returns the newest session in any work-in-progress state (VALIDATING, AWAITING_CONFIRMATION, VALIDATION_FAILED, COMMITTING, FAILED) so the single-state import page renders the matching screen on entry. COMMITTED / DISCARDED sessions are not returned (→ the method chooser).',
   })
   @ApiResponse({ status: 200, type: LatestImportSessionResponseDto })
   async getLatest(
@@ -134,7 +138,7 @@ export class ImportController {
   @ApiOperation({
     summary: 'Discard an uncommitted import session',
     description:
-      'AWAITING_CONFIRMATION → DISCARDED. 409 if the session is no longer in a discardable state, 404 if not owned.',
+      'Abandons any work-in-progress session (VALIDATING, AWAITING_CONFIRMATION, VALIDATION_FAILED, FAILED) → DISCARDED and deletes its stored CSV — the only reset back to a fresh chooser. COMMITTING is not discardable (the commit is left to finish). 409 if not in a discardable state, 404 if not owned.',
   })
   @ApiResponse({ status: 204, description: 'Session discarded' })
   @ApiResponse({ status: 404, description: 'Session not found' })

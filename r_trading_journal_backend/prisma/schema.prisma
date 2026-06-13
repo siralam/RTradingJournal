@@ -56,6 +56,13 @@ enum ImportSessionStatus {
   COMMITTED
   FAILED
   DISCARDED
+  // Async validation in progress (parse + row validation + symbol resolution
+  // run off the upload request). Declared after the original values to match the
+  // physical Postgres enum order (ALTER TYPE ... ADD VALUE appends).
+  VALIDATING
+  // Validation could not produce a previewable session (file/content error, or a
+  // retryable resolution timeout). `failureReason` carries the machine code.
+  VALIDATION_FAILED
 }
 
 model User {
@@ -497,28 +504,57 @@ model ImportSession {
   positionMatching ImportPositionMatching
   // Staged canonical rows incl. per-row errors (IMPORT_DESIGN.md §4) and the
   // per-symbol resolution outcomes (§6). JSONB — never queried per-row, and at
-  // the 5,000-row cap this is a few MB worst case.
+  // the MAX_IMPORT_ROWS (20,000) cap this is a few MB worst case.
+  // Empty arrays while VALIDATING; populated once validation completes.
   rows    Json
   symbols Json
-  totalRows   Int
+  // Null until validation completes (never a fabricated 0 for an unknown count —
+  // convention 14). Non-null on AWAITING_CONFIRMATION onward.
+  totalRows   Int?
   // Rows with ≥1 validation/resolution error. Commit requires this to be 0.
-  errorCount  Int
+  // Null until validation completes (same rationale as totalRows).
+  errorCount  Int?
   // Transactions actually created — set only on COMMITTED. Null otherwise
   // (null = "not yet committed", never a fabricated 0).
   committedCount Int?
-  // Machine failure code set on FAILED (e.g. "MERGE_TARGET_GONE"). Null
-  // otherwise. Not user-facing prose — the frontend maps it to copy.
+  // Machine failure code set on FAILED / VALIDATION_FAILED (e.g.
+  // "MERGE_TARGET_GONE", "MISSING_REQUIRED_COLUMN", "VALIDATION_TIMED_OUT").
+  // Null otherwise. Not user-facing prose — the frontend maps it to copy.
   failureReason String?
   // Uncommitted sessions past this instant are garbage-collected.
   expiresAt DateTime
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user   User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // The raw uploaded CSV (present only while VALIDATING; deleted once validation
+  // finishes or the session is discarded). Stored in a side table so the hot
+  // session reads never pull a multi-MB column.
+  upload ImportSessionUpload?
 
   // Read path: newest session(s) for a user (latest / cleanup scans).
   @@index([userId, createdAt(sort: Desc)])
+  // NOTE: a partial UNIQUE index — at most one non-final session per user
+  // (single-WIP, DB-guarded against a two-tab upload race) — is created by raw
+  // SQL in the migration (`WHERE status NOT IN ('COMMITTED','DISCARDED')`),
+  // because Prisma cannot express a conditional unique index. It is therefore
+  // invisible to the schema (same caveat class as the hypertable indexes,
+  // ADR-16): a future `migrate dev` would try to drop it — re-add in raw SQL.
   @@map("import_sessions")
+}
+
+/// The raw uploaded CSV for an import session, kept out of the `import_sessions`
+/// row so list/preview reads stay lean. Lives only while the session is
+/// VALIDATING; the validate worker deletes it on completion and `discard`
+/// deletes it on abandon (FK cascade also clears it when the session is GC'd).
+model ImportSessionUpload {
+  sessionId String   @id
+  csvText   String
+  createdAt DateTime @default(now())
+
+  session ImportSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@map("import_session_uploads")
 }
 
 model Cashflow {

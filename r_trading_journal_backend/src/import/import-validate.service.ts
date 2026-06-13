@@ -1,0 +1,266 @@
+import {
+  Injectable,
+  Logger,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { ImportSession, ImportSessionStatus, Prisma } from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import { parseImportCsv } from './parsing/csv-parser';
+import { validateImportRows } from './parsing/row-validator';
+import {
+  ImportFileException,
+  type StagedImportRow,
+  type StagedImportSymbol,
+} from './parsing/import-row.types';
+import {
+  ImportValidationFailure,
+  VALIDATION_MAX_WAIT_MS,
+} from './import.constants';
+import {
+  ImportSymbolResolver,
+  symbolGroupKey,
+  type SymbolGroupInput,
+} from './import-symbol-resolver.service';
+
+/** A controlled validation failure carrying the machine code for `failureReason`
+ * (a file/content code from the parser, or a lifecycle code). */
+class ImportValidationError extends Error {
+  constructor(public readonly code: string) {
+    super(code);
+    this.name = 'ImportValidationError';
+  }
+}
+
+/** Thrown when the session was discarded mid-run — the worker should stop and
+ * leave the (already DISCARDED) status untouched. */
+class ImportValidationAborted extends Error {
+  constructor() {
+    super('ImportValidationAborted');
+    this.name = 'ImportValidationAborted';
+  }
+}
+
+/**
+ * Asynchronously validates a staged CSV upload (IMPORT_DESIGN.md §1, redesign).
+ * Runs fire-and-forget after `POST /import/csv` returns 202: parse → row-validate
+ * → symbol-resolve (rate-limit-aware WAIT, never a fabricated "invalid symbol"),
+ * then flips the session VALIDATING → AWAITING_CONFIRMATION (previewable) or
+ * VALIDATION_FAILED (file/content error or a resolution timeout). The status
+ * flip into VALIDATING (done by the caller) is the claim, so this method assumes
+ * it owns the session. Never throws — every outcome is persisted on the session.
+ */
+@Injectable()
+export class ImportValidateService {
+  private readonly logger = new Logger(ImportValidateService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly resolver: ImportSymbolResolver,
+  ) {}
+
+  /** Entry point for the fire-and-forget worker. */
+  async run(sessionId: string): Promise<void> {
+    const session = await this.prisma.importSession.findUnique({
+      where: { id: sessionId },
+    });
+    if (!session || session.status !== ImportSessionStatus.VALIDATING) {
+      this.logger.warn(
+        `Import validation skipped for ${sessionId}: not in VALIDATING state`,
+      );
+      return;
+    }
+    const upload = await this.prisma.importSessionUpload.findUnique({
+      where: { sessionId },
+      select: { csvText: true },
+    });
+    if (!upload) {
+      // CSV gone (discarded between create and run). Nothing to validate.
+      this.logger.warn(
+        `Import validation skipped for ${sessionId}: no stored upload`,
+      );
+      return;
+    }
+
+    try {
+      const update = await this.validate(session, upload.csvText);
+      await this.finish(sessionId, update);
+    } catch (error) {
+      if (error instanceof ImportValidationAborted) {
+        this.logger.log(
+          `Import validation aborted for ${sessionId}: session discarded`,
+        );
+        return;
+      }
+      const code = this.toFailureCode(error);
+      this.logger.warn(
+        `Import validation failed for ${sessionId} (${code}): ` +
+          `${error instanceof Error ? error.message : String(error)}`,
+      );
+      await this.finish(sessionId, {
+        status: ImportSessionStatus.VALIDATION_FAILED,
+        failureReason: code,
+      });
+    }
+  }
+
+  /** Parse + validate + resolve, returning the terminal AWAITING_CONFIRMATION
+   * update. Throws ImportValidationError (mapped to VALIDATION_FAILED) for a
+   * file/content problem, or ImportValidationAborted if discarded mid-run. */
+  private async validate(
+    session: ImportSession,
+    csvText: string,
+  ): Promise<Prisma.ImportSessionUpdateManyMutationInput> {
+    const parsed = this.parseOrThrow(csvText);
+    const rows = validateImportRows(parsed, {
+      timezone: session.timezone,
+      now: new Date(),
+    });
+
+    const groups = collectSymbolGroups(rows);
+    const symbolMap = await this.resolver.resolve(
+      session.portfolioId,
+      groups,
+      session.positionMatching,
+      {
+        stockSearchDeadline: Date.now() + VALIDATION_MAX_WAIT_MS,
+        beforeEachGroup: () => this.throwIfDiscarded(session.id),
+      },
+    );
+    applyResolutionErrors(rows, symbolMap);
+
+    const errorCount = rows.filter((r) => r.errors.length > 0).length;
+    return {
+      status: ImportSessionStatus.AWAITING_CONFIRMATION,
+      rows: rows as unknown as Prisma.InputJsonValue,
+      symbols: [...symbolMap.values()] as unknown as Prisma.InputJsonValue,
+      totalRows: rows.length,
+      errorCount,
+    };
+  }
+
+  /**
+   * Apply the terminal update ONLY if the session is still VALIDATING (the
+   * conditional claim — a discard mid-run leaves it DISCARDED and this no-ops),
+   * then drop the stored CSV. Mirrors the commit worker's exactly-once guard.
+   */
+  private async finish(
+    sessionId: string,
+    update: Prisma.ImportSessionUpdateManyMutationInput,
+  ): Promise<void> {
+    const claimed = await this.prisma.importSession.updateMany({
+      where: { id: sessionId, status: ImportSessionStatus.VALIDATING },
+      data: update,
+    });
+    if (claimed.count === 0) {
+      this.logger.log(
+        `Import validation result for ${sessionId} dropped: no longer VALIDATING`,
+      );
+      return;
+    }
+    // Validation done — the raw CSV is no longer needed. Best-effort.
+    await this.prisma.importSessionUpload
+      .deleteMany({ where: { sessionId } })
+      .catch((error: unknown) =>
+        this.logger.warn(
+          `Failed to delete import upload ${sessionId}: ` +
+            `${error instanceof Error ? error.message : String(error)}`,
+        ),
+      );
+  }
+
+  /** Re-read the live status; throw to abort if the session left VALIDATING
+   * (discarded). Cheap — runs once per symbol group. */
+  private async throwIfDiscarded(sessionId: string): Promise<void> {
+    const current = await this.prisma.importSession.findUnique({
+      where: { id: sessionId },
+      select: { status: true },
+    });
+    if (!current || current.status !== ImportSessionStatus.VALIDATING) {
+      throw new ImportValidationAborted();
+    }
+  }
+
+  /** Map the pure parser's file-level exception onto a VALIDATION_FAILED code. */
+  private parseOrThrow(csvText: string): ReturnType<typeof parseImportCsv> {
+    try {
+      return parseImportCsv(csvText);
+    } catch (error) {
+      if (error instanceof ImportFileException) {
+        // The file/content code (MISSING_REQUIRED_COLUMN, MALFORMED_CSV,
+        // TOO_MANY_ROWS, …) becomes the session's failureReason.
+        throw new ImportValidationError(error.code);
+      }
+      throw error;
+    }
+  }
+
+  /** Classify a thrown error into a stored failureReason machine code. */
+  private toFailureCode(error: unknown): string {
+    if (error instanceof ImportValidationError) {
+      return error.code;
+    }
+    if (
+      error instanceof ServiceUnavailableException &&
+      this.errorCodeOf(error) === 'FINNHUB_RATE_LIMITED_TIMEOUT'
+    ) {
+      // Resolution waited the full budget for Finnhub capacity and gave up.
+      return ImportValidationFailure.VALIDATION_TIMED_OUT;
+    }
+    return ImportValidationFailure.VALIDATION_FAILED;
+  }
+
+  /** Pull the `errorCode` out of a Nest HttpException's response body. */
+  private errorCodeOf(error: ServiceUnavailableException): string | undefined {
+    const body = error.getResponse();
+    if (typeof body === 'object' && body !== null && 'errorCode' in body) {
+      const code = (body as { errorCode?: unknown }).errorCode;
+      return typeof code === 'string' ? code : undefined;
+    }
+    return undefined;
+  }
+}
+
+/** Distinct (symbol, assetType, currency) groups across rows that have all
+ * three fields — those are the only rows that can be resolved/committed. */
+export function collectSymbolGroups(
+  rows: StagedImportRow[],
+): SymbolGroupInput[] {
+  const groups = new Map<string, SymbolGroupInput>();
+  for (const row of rows) {
+    if (!row.symbol || !row.assetType || !row.currency) continue;
+    const key = symbolGroupKey(row.symbol, row.assetType, row.currency);
+    const existing = groups.get(key);
+    if (existing) {
+      existing.rowCount += 1;
+    } else {
+      groups.set(key, {
+        symbol: row.symbol,
+        assetType: row.assetType,
+        currency: row.currency,
+        rowCount: 1,
+      });
+    }
+  }
+  return [...groups.values()];
+}
+
+/** Push each unresolved symbol's error onto every row in its group, so the
+ * error count (and the commit gate) reflects resolution failures too. */
+export function applyResolutionErrors(
+  rows: StagedImportRow[],
+  symbolMap: Map<string, StagedImportSymbol>,
+): void {
+  for (const row of rows) {
+    if (!row.symbol || !row.assetType || !row.currency) continue;
+    const resolved = symbolMap.get(
+      symbolGroupKey(row.symbol, row.assetType, row.currency),
+    );
+    if (resolved?.error) {
+      row.errors.push({
+        code: resolved.error,
+        field: 'symbol',
+        value: row.symbol,
+      });
+    }
+  }
+}
