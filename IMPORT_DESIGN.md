@@ -1,0 +1,281 @@
+# Import Data — Technical Design (approved)
+
+End-to-end design for importing existing transaction history into R Trading
+Journal from spreadsheets. Two user-facing routes — **CSV import** and **AI
+import** — converging on one server-side pipeline. Decision record:
+`DECISIONS.md` ADR-41. Progress tracker: `.agents/temp/import-data-feature.md`.
+
+Build order: backend CSV route first (this is the part implemented first),
+then frontend CSV UI, then the AI route. The session/preview/commit machinery
+is shared by both routes by design, so the AI route adds an *input filler*,
+not a second pipeline.
+
+---
+
+## 1. Architecture overview
+
+```
+CSV route:  csvText ──► CSV parser ──► canonical rows ─┐
+                                                       ├─► validator ─► symbol
+AI route:   file+prompt ─► AI agent (later) ───────────┘   resolution ─► staged
+                                                            ImportSession
+                                                                 │ preview (sync)
+                                                          user confirms
+                                                                 │ commit (async)
+                                              write-hook pipeline in one $transaction
+                                                                 │
+                                                  notification (success / failure)
+```
+
+Two non-negotiable seams:
+
+1. **Convergence happens on canonical rows, not on CSV text.** The AI route
+   will *fill a session with canonical rows*; it never produces a CSV that is
+   re-parsed. One validator, one preview shape, one commit path.
+2. **Commit composes the existing write hooks** (`applyTransactionToBalance`,
+   `recomputePositionDenormalized`, `evictNavSnapshotsFrom`) inside one
+   `$transaction` — imported data is indistinguishable from manually entered
+   data. No raw-row fast path, ever.
+
+## 2. ImportSession (Prisma)
+
+```prisma
+enum ImportSource            { CSV AI }
+enum ImportPositionMatching  { MERGE CREATE_NEW }
+enum ImportSessionStatus     { AWAITING_CONFIRMATION COMMITTING COMMITTED FAILED DISCARDED }
+
+model ImportSession {
+  id               String                  @id @default(uuid())
+  userId           String
+  portfolioId      String
+  source           ImportSource
+  status           ImportSessionStatus     @default(AWAITING_CONFIRMATION)
+  timezone         String                  // IANA, canonicalised on write
+  positionMatching ImportPositionMatching
+  rows             Json                    // canonical rows incl. per-row errors (§4)
+  symbols          Json                    // per-symbol resolution outcomes (§6)
+  totalRows        Int
+  errorCount       Int                     // rows with ≥1 error; commit requires 0
+  committedCount   Int?                    // transactions created (set on COMMITTED)
+  failureReason    String?                 // set on FAILED — machine code, not prose
+  expiresAt        DateTime                // uncommitted sessions are GC'd past this
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  user             User @relation(...)
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("import_sessions")
+}
+```
+
+- **Status machine**: `AWAITING_CONFIRMATION → COMMITTING → COMMITTED | FAILED`;
+  `AWAITING_CONFIRMATION → DISCARDED` (user discard). The
+  `AWAITING_CONFIRMATION → COMMITTING` edge is a **conditional `updateMany`**
+  (`where: { id, userId, status: AWAITING_CONFIRMATION }`) — this single atomic
+  update is the exactly-once commit lock; a concurrent/repeat commit call
+  matches 0 rows and gets 409.
+- `rows`/`symbols` as JSONB: at the 5,000-row cap this is ≤ a few MB — a child
+  table adds nothing (rows are never queried individually).
+- No `deletedAt`: sessions are workflow state, not user content. Expired
+  uncommitted sessions are hard-deleted by the cleanup cron (the documented
+  internal-cleanup exception to the soft-delete policy). COMMITTED / FAILED
+  sessions are kept (audit + "what did my last import do").
+- AI route (later) adds a sibling `ImportChatMessage` table FK'd to the session
+  (chat transcript, resumability) — no change to this model.
+
+## 3. CSV file contract (user-facing)
+
+- UTF-8 (BOM tolerated), comma-separated, quoted fields per RFC 4180
+  (parser: `csv-parse`). First row is the header.
+- Headers (case-insensitive): required `date, symbol, quantity, price`;
+  optional `currency, direction, assetType, fees, remarks`
+  (`transaction_cost` / `transactionCost` accepted as aliases for `fees`).
+  Unknown columns → file-level error (mirrors `forbidNonWhitelisted`).
+- `date`: `YYYY-MM-DD` or `YYYY-MM-DD HH:mm[:ss]` ONLY. Interpreted in the
+  import timezone (§5). Ambiguous formats (e.g. `03/04/2025`) are rejected.
+- `quantity`: decimal, non-zero. Negative = SELL when no `direction` column.
+- `direction`: `buy` | `sell` (case-insensitive). When present it wins and
+  `quantity` must be positive (a `sell` with `-5` is ambiguous → row error).
+- `price` ≥ 0, `fees` ≥ 0 (default `0`), `currency` ∈ `SUPPORTED_CURRENCIES`
+  (default `USD`), `assetType` `stock` | `crypto` (default `stock`).
+- Limits: ≤ 5,000 data rows; csvText rides a JSON body under Fastify's 1 MiB
+  default body limit. The sample CSV + guideline text are frontend-owned
+  static assets — no backend endpoint.
+
+## 4. Canonical row (the convergence shape)
+
+```ts
+interface ImportRowStaged {
+  rowNumber: number;                  // 1-based data row (header excluded)
+  date: string;                       // resolved ISO instant (UTC)
+  symbol: string;                     // uppercased, as provided
+  assetType: 'STOCK' | 'CRYPTO';
+  type: 'BUY' | 'SELL';
+  quantity: string;                   // positive decimal string
+  price: string;                      // decimal string
+  fees: string;                       // decimal string
+  currency: string;
+  remarks: string | null;
+  errors: { code: string; field?: string }[];  // empty = clean row
+}
+```
+
+Wire values follow the decimal-string contract (conv. #9); error `code`s are
+machine codes (i18n happens in the frontend, conv. #15). v1 imports BUY/SELL
+only — DIVIDEND/OTHERS stay manual entry.
+
+## 5. Timezone semantics
+
+The user picks an IANA timezone per import (frontend defaults it to the
+journal timezone). Rows with a time component are combined date+time in that
+zone. **Date-only rows are anchored at 12:00 in that zone**: noon keeps the
+local calendar date and the UTC calendar date identical for every offset
+within ±12 (only +13/+14 islands shift — accepted residual), so the
+transaction lands on the user's intended NAV day and date-FX day (ADR-20/21).
+Rows dated in the future (row instant > now) are rejected per-row — protects
+the NAV future-cutoff invariant.
+
+## 6. Symbol resolution (at preview time)
+
+Per distinct `(symbol, assetType, currency)` group:
+
+- **STOCK**: resolve **known symbols from the `StockAsset` master table first**
+  (already-imported / already-held tickers need no provider call), falling back
+  to `MarketDataService.searchStockSymbols(symbol)` (Redis 24h cache,
+  Finnhub-rate-limited) only for genuinely-new tickers — take the exact
+  `canonicalSymbol`/`displaySymbol` match → yields `canonicalSymbol` +
+  `exchangeId` + exchange name. No exact match → every row of the group gets
+  `INVALID_STOCK_SYMBOL`. A Finnhub 503 fails the whole upload as retryable
+  `FINNHUB_RATE_LIMITED` (no session created).
+
+  **Scaling note (accepted risk):** the 5,000-row cap bounds rows, not distinct
+  symbols. A migration with many new tickers on a cold cache makes that many
+  sequential rate-limited Finnhub calls and can trip the limiter mid-preview.
+  Distinct-group dedup + the StockAsset-first path blunt this; the master-table
+  short-circuit means the *common* re-import / top-up case makes zero provider
+  calls. A genuinely-fresh 100-ticker first import remains the worst case and
+  is allowed to fail-and-retry rather than partially succeed (preview must be
+  all-or-nothing so the staged session is internally consistent).
+- **CRYPTO**: `CryptoAsset` lookup by `symbol` (UNIQUE, ADR-23) + required
+  coingecko `CryptoProviderMapping` — else `UNKNOWN_CRYPTO_SYMBOL` /
+  `CRYPTO_ASSET_NOT_PRICEABLE`.
+- **Merge target** (when `positionMatching: MERGE`): newest open position
+  (`deletedAt: null`) of the same portfolio matching resolved identity
+  (STOCK: `canonicalSymbol`, with ticker fallback for legacy rows; CRYPTO:
+  `cryptoAssetId`) **and the same currency** (position currency is
+  immutable). Multiple matches → newest `lastTransactionDate` (nulls last,
+  `createdAt` tiebreak). No match (or `CREATE_NEW`) → the group creates a
+  position.
+
+Outcomes are staged on the session (`symbols` JSON) and shown in the preview
+("AAPL — will be added to your existing open position"):
+
+```ts
+interface ImportSymbolStaged {
+  symbol: string; assetType: 'STOCK'|'CRYPTO'; currency: string;
+  action: 'MERGE' | 'CREATE';
+  positionId?: string;                                  // MERGE
+  canonicalSymbol?: string; exchangeId?: string;        // STOCK
+  exchangeName?: string;
+  cryptoAssetId?: string;                               // CRYPTO
+  rowCount: number;
+}
+```
+
+## 7. Endpoints
+
+| Endpoint | Behaviour |
+|---|---|
+| `POST /import/csv` | Body `{ csvText, options: { timezone, positionMatching } }`. Sync parse → validate → resolve → create session → return session preview. File-level failures (bad header, >5,000 rows, Finnhub 503) → 4xx/503, **no session created**. Row-level errors DO create a session (preview shows them; commit blocked while `errorCount > 0`). |
+| `GET /import/sessions/latest` | `{ session: SessionPreview \| null }` — newest session in an **actionable** state (`AWAITING_CONFIRMATION` or `COMMITTING`), so re-entry restores an in-flight import but does NOT resurface a finished (COMMITTED/FAILED) or DISCARDED one as a stale screen. A user with only terminal sessions gets `null` → fresh upload. (The result of a just-finished commit reaches the user through the bell notification, not this endpoint.) |
+| `GET /import/sessions/:id` | Full session preview (also the commit-progress poll target). |
+| `POST /import/sessions/:id/commit` | Conditional `AWAITING_CONFIRMATION → COMMITTING`; requires `errorCount === 0`. Returns **202** `{ status: 'COMMITTING' }`; work continues in background. Wrong state → 409; rows with errors → 422. |
+| `POST /import/sessions/:id/discard` | `AWAITING_CONFIRMATION → DISCARDED`. |
+
+All under `JwtAuthGuard`; every query is `userId`-scoped; cross-tenant probes
+get 404 (project convention).
+
+## 8. Async commit worker
+
+In-process fire-and-forget after the 202 (no queue infra at ~100-user scale;
+the conditional status transition is the claim, same spirit as the ADR-15
+backfill claim). Steps, inside **one `$transaction` with a raised timeout**
+(Prisma's default 5s is too small for thousands of rows):
+
+1. Group clean rows by `(symbol, assetType, currency)`; sort rows by date.
+2. Per group: re-verify the staged merge target still exists & is live
+   (vanished → throw, whole import FAILED with `MERGE_TARGET_GONE` — strict,
+   never silently re-resolve what the user previewed); or create the position
+   (`entryDate` = earliest row date, identity fields from staged resolution).
+   `exitDate` is left **null** even when the imported rows net the position to
+   flat — closed-ness derives from `currentQuantity == 0` via
+   `recomputePositionDenormalized` (step 4), exactly as for manual entry; never
+   fabricate an exit date from the last sell row.
+3. Insert the group's transactions (BUY/SELL rows: `quantity`/`price` set,
+   `amount: 0`, per the existing wire convention), apply
+   `applyTransactionToBalance` per row (atomic increments).
+4. `recomputePositionDenormalized` **once per position** (not per row — the
+   replay is full-history; per-row would be O(n²)).
+5. `evictNavSnapshotsFrom(earliestAffectedDay(all row dates))` once.
+
+After the transaction commits (all best-effort, non-fatal, mirroring
+`PositionsService.create`): stock live-price prime + `registerFromPosition`,
+crypto `primeCacheForAsset`, `backfillService.primeKey` per new symbol.
+Finally: set `COMMITTED` (+`committedCount`) or `FAILED` (+`failureReason`),
+and create the in-app notification via `NotificationsService.createForUser`
+— title/body rendered in the user's `preferredLanguage` at creation (ADR-40
+pattern, template like `mail/templates/`), `url: '/import'`. (The `/import`
+route does not render until the W1 frontend phase ships; in the backend-only
+phases the link is inert — acceptable pre-alpha, when the only tester is the
+owner.)
+
+Crash residual: a process death mid-commit leaves the session `COMMITTING`
+forever (the $transaction itself rolls back — no partial data). v1 accepts
+this; a boot-time sweep flipping stale `COMMITTING` sessions (older than the
+tx timeout) to `FAILED` is the designated hardening follow-up.
+
+Negative cash is **allowed** (v1 stance): imported BUYs reduce Balance like
+any transaction; the user adds historical deposits afterwards. Frontend copy
+must warn about this.
+
+## 9. Cleanup
+
+Daily cron: hard-delete sessions past `expiresAt` (7 days) with status
+`AWAITING_CONFIRMATION` or `DISCARDED`. COMMITTED/FAILED are kept.
+
+## 10. AI route (later sessions — design intent locked now)
+
+- Same entry: an AI session is an `ImportSession(source: AI)` plus an
+  `ImportChatMessage` table; re-entering the page resumes via
+  `GET /import/sessions/latest`.
+- Upload: multipart (`@fastify/multipart`), csv/xlsx, server-side xlsx→text
+  conversion (e.g. `xlsx` package) — the model receives text, never binary.
+- Agent: Claude API with structured output (tool use) emitting **canonical
+  rows (§4) or clarifying questions** — output always passes the same
+  validator + resolution; prompt injection in file content cannot bypass it.
+- Long-running → session status extension (e.g. `AI_PROCESSING`) + poll;
+  per-user cost/rate caps from day one; rate-limited users keep their session.
+- Smartness requirement from the product prompt (detect a user's own
+  position/transaction separation) lives entirely in the agent prompt design;
+  the pipeline contract is unchanged.
+
+## 11. Frontend (later sessions — summary; full UX in the Claude Design output)
+
+Route `/import` (entry point exists, currently no-op). Upload step with
+options (timezone defaulting to journal tz, merge/create choice), guideline +
+sample CSV download (static assets), sync preview (per-row errors with row
+numbers, per-symbol MERGE/CREATE outcomes, negative-cash callout),
+confirm → in-progress state driven by session status polling, re-entry
+restores latest session, completion lands as a bell notification. Mobile
+responsive; all copy in `en` + `zh-TW`.
+
+## 12. Cross-session build phases
+
+| Phase | Scope | Status |
+|---|---|---|
+| B1 | Spec + ADR-41 (parent repo) | this commit |
+| B2 | Backend: schema + migration + pure CSV parse/validate + tests | session 1 |
+| B3 | Backend: ImportModule endpoints + symbol resolution + tests | session 1 |
+| B4 | Backend: commit worker + notification + cleanup cron + contracts docs | session 1 |
+| W1 | Web: CSV import UI (upload → preview → confirm → status) | later |
+| A1 | Backend: AI route (multipart, xlsx, agent, chat persistence, caps) | later |
+| A2 | Web: AI import chat page | later |

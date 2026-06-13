@@ -1243,3 +1243,72 @@ delete the old entry — mark it `Superseded by ADR-N` and add the new ADR.
   system notifications multiply); (c) polling / SSE / WebSocket freshness
   (scope without a producer to justify it); (d) wiring the recurring-entry
   producer now (owner chose infrastructure-only v1).
+
+## ADR-41 — Data import: server-side ImportSession convergence, canonical rows (never AI-generated CSV), sync preview / async exactly-once commit through the write hooks
+
+- **Status:** Accepted (2026-06-13). Full design: `IMPORT_DESIGN.md`.
+- **Context:** users migrating from Excel/Google Sheets need to bulk-import
+  their transaction history. Two product routes: plain CSV upload, and an AI
+  route for messy files (csv/xlsx + a prompt, chatbot-style). Most users do
+  not share the app's position/transaction separation — they upload a flat
+  transaction list and expect same-symbol rows to form a position.
+- **Decision — one pipeline, converging on canonical rows:** both routes
+  produce the same canonical staged row shape (`IMPORT_DESIGN.md` §4) inside a
+  server-side `ImportSession`, then share one validator → preview → commit
+  path. The AI route (later) emits canonical rows via structured output; it
+  does NOT emit a CSV that gets re-parsed (re-parsing AI-generated CSV text
+  reintroduces quoting/escaping failures for zero benefit), and its output
+  can never bypass the validator (file content is untrusted → prompt-injection
+  containment).
+- **Decision — session-based preview/commit, not stateless:** the server
+  stages what the user previews (rows + per-symbol resolution outcomes as
+  JSONB on the session; ≤5,000-row cap keeps that small). Guarantees
+  preview ≡ commit, survives tab close (the AI route's "never lose progress"
+  requirement), and gives the async status a home. Commit is **exactly-once**:
+  the `AWAITING_CONFIRMATION → COMMITTING` edge is a conditional `updateMany`
+  — the atomic claim, same spirit as ADR-15; a repeat call gets 409.
+- **Decision — sync preview, async commit:** parse+validate+resolve is
+  synchronous (in-memory, user is waiting). Commit returns 202 and runs in an
+  in-process fire-and-forget worker (no queue at ~100-user scale): one
+  `$transaction` (raised timeout — Prisma's 5s default is too small) composing
+  the EXISTING write hooks — `applyTransactionToBalance` per row,
+  `recomputePositionDenormalized` once per position (per-row replay would be
+  O(n²)), `evictNavSnapshotsFrom(earliest row date)` once — then post-commit
+  best-effort primes (live price, StockAsset registration, backfill
+  `primeKey`) mirroring `PositionsService.create`, then a completion
+  notification (ADR-40 producer, rendered in the user's language at creation).
+  Crash residual accepted for v1: process death mid-commit strands the session
+  in `COMMITTING` (data itself rolls back); a boot-time stale-sweep is the
+  designated hardening follow-up.
+- **Decision — date semantics:** dates are `YYYY-MM-DD[ HH:mm[:ss]]` only
+  (ambiguous `03/04/2025` forms rejected), interpreted in a per-import
+  user-selected IANA timezone; **date-only rows anchor at 12:00 in that zone**
+  — noon keeps the local and UTC calendar dates identical for every offset
+  within ±12 (only +13/+14 shift — accepted), so rows land on the intended
+  NAV/date-FX day (ADR-20/21). Future-dated rows are rejected per-row.
+- **Decision — position matching is a per-import option** (`MERGE` |
+  `CREATE_NEW`): groups form on `(symbol, assetType, currency)`; MERGE targets
+  the newest live open position with the same resolved identity (STOCK:
+  `canonicalSymbol` via exact-match `searchStockSymbols` resolution; CRYPTO:
+  symbol-canonical `CryptoAsset` + required coingecko mapping) **and the same
+  currency** (position currency is immutable). Commit re-verifies staged merge
+  targets and fails loudly if one vanished — never silently re-resolves what
+  the user previewed.
+- **Consequences:** imported BUYs reduce cash like any transaction — v1
+  deliberately allows negative balances (user adds historical deposits
+  afterwards; frontend copy warns). v1 scope is BUY/SELL only;
+  DIVIDEND/OTHERS stay manual. Sessions are workflow state, not user content:
+  no `deletedAt`; expired (7d) uncommitted sessions are hard-deleted by a
+  daily cron (documented internal-cleanup exception to convention 13);
+  COMMITTED/FAILED kept for audit. CSV text arrives as `csvText` in a JSON
+  body (≤5,000 rows under Fastify's 1 MiB default) — multipart enters only
+  with the AI route's xlsx upload.
+- **Rejected:** (a) AI outputs a CSV re-fed through the CSV parser (the
+  original sketch — see convergence decision); (b) stateless preview/commit
+  (client re-submits rows on confirm: preview≠commit possible, no natural
+  idempotency, incompatible with async commit, AI route can't be stateless);
+  (c) synchronous commit (proxy/HTTP timeout exposure, and the notification
+  UX was wanted anyway); (d) raw-row inserts bypassing write hooks (balances/
+  denormalized columns/NAV snapshots would silently diverge); (e) midnight
+  date anchoring (shifts the UTC calendar day for eastern zones — a Tokyo
+  midnight is 15:00 the PRIOR day UTC).
