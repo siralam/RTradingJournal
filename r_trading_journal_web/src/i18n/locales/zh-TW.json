@@ -1091,6 +1091,12 @@
     "failure": {
       "generic": "準備您的檔案時發生問題（代碼 {{code}}）。請捨棄後再試一次。",
       "noReason": "準備您的檔案時發生問題。請捨棄後再試一次。",
+      "MISSING_REQUIRED_COLUMN": "缺少必要欄位。必要欄位為 date、symbol、quantity 與 price。",
+      "UNKNOWN_COLUMN": "檔案中有我們無法辨識的欄位。請移除，或改名為支援的欄位，然後捨棄並重新上傳。",
+      "DUPLICATE_COLUMN": "檔案中有重複的欄位。每個欄位只能出現一次 — 請修正後捨棄並重新上傳。",
+      "MALFORMED_CSV": "此檔案不是有效的 CSV。請重新匯出為 CSV，然後捨棄並重新上傳。",
+      "EMPTY_FILE": "檔案是空的，或沒有任何資料列。",
+      "TOO_MANY_ROWS": "此檔案超過 20,000 列。請分割成較小的檔案，逐一匯入。",
       "VALIDATION_TIMED_OUT": "我們無法及時完成代號查詢 — 市場資料供應商目前繁忙。請捨棄後稍候再試。",
       "VALIDATION_INTERRUPTED": "驗證因伺服器重新啟動而中斷。請捨棄並重新上傳檔案。",
       "VALIDATION_FAILED": "檢查您的檔案時發生問題。請捨棄後再試一次。",

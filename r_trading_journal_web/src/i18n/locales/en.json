@@ -1091,6 +1091,12 @@
     "failure": {
       "generic": "Something went wrong while preparing your file (code {{code}}). Please discard and try again.",
       "noReason": "Something went wrong while preparing your file. Please discard and try again.",
+      "MISSING_REQUIRED_COLUMN": "A required column is missing. The required columns are date, symbol, quantity and price.",
+      "UNKNOWN_COLUMN": "The file has a column we do not recognise. Remove it, or rename it to a supported column, then discard and upload again.",
+      "DUPLICATE_COLUMN": "The file has a duplicate column. Each column may appear only once — fix it, then discard and upload again.",
+      "MALFORMED_CSV": "The file is not valid CSV. Re-export it as CSV, then discard and upload again.",
+      "EMPTY_FILE": "The file is empty or has no data rows.",
+      "TOO_MANY_ROWS": "That file has more than 20,000 rows. Split it into smaller files and import them one at a time.",
       "VALIDATION_TIMED_OUT": "We could not finish looking up your symbols in time — the market-data provider was busy. Please discard and try again in a little while.",
       "VALIDATION_INTERRUPTED": "Validation was interrupted by a server restart. Please discard and upload the file again.",
       "VALIDATION_FAILED": "Something went wrong while checking your file. Please discard and try again.",
