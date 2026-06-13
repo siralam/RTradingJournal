@@ -5,6 +5,7 @@ import {
   Navigate,
   Outlet,
   useLocation,
+  useNavigate,
   useSearchParams,
 } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -24,7 +25,7 @@ import { ConnectionsPanel } from './components/settings/panels/ConnectionsPanel'
 import { TimezonePanel } from './components/settings/panels/TimezonePanel';
 import { DeveloperToolsPage } from './components/DeveloperToolsPage';
 import { DialogProvider } from './components/DialogProvider';
-import { ImportDataDialog } from './components/ImportDataDialog';
+import { ImportPage } from './components/import/ImportPage';
 import { AppHeader } from './components/AppHeader';
 import { AppFooter } from './components/AppFooter';
 import {
@@ -37,6 +38,7 @@ import {
   Settings,
   AlertTriangle,
   Code,
+  Upload,
 } from 'lucide-react';
 
 const IS_DEV = import.meta.env.DEV;
@@ -91,6 +93,10 @@ const ROUTE_META: Record<string, { icon: React.ReactNode; labelKey: string }> =
       icon: <Settings className="w-5 h-5" />,
       labelKey: 'nav.settings',
     },
+    '/import': {
+      icon: <Upload className="w-5 h-5" />,
+      labelKey: 'nav.importData',
+    },
     '/developer-tools': {
       icon: <Code className="w-5 h-5" />,
       labelKey: 'nav.developerTools',
@@ -112,19 +118,18 @@ function AuthenticatedLayout() {
   // `needsFXRates` heuristic anymore.
   const metricsQuery = usePortfolioMetrics(isAuthenticated);
   const fxRatesMissing = isFxRatesUnavailableError(metricsQuery.error);
-  const [showImportDialog, setShowImportDialog] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const navigate = useNavigate();
 
-  // `?action=import` opens the import dialog from anywhere (e.g. the open
-  // positions empty-state CTA), mirroring the `?action=add` quick-add trigger.
-  // The dialog is layout-owned, so the layout — not a page — consumes it.
+  // `?action=import` navigates to the dedicated import page from anywhere (e.g.
+  // the open-positions empty-state CTA), mirroring the `?action=add` trigger.
   const [searchParams, setSearchParams] = useSearchParams();
   useEffect(() => {
     if (searchParams.get('action') === 'import') {
-      setShowImportDialog(true);
       setSearchParams({}, { replace: true });
+      navigate('/import');
     }
-  }, [searchParams, setSearchParams]);
+  }, [searchParams, setSearchParams, navigate]);
 
   const preferredLanguage = settingsQuery.data?.preferredLanguage ?? null;
   useEffect(() => {
@@ -150,7 +155,7 @@ function AuthenticatedLayout() {
       <AppHeader
         mobileMenuOpen={mobileMenuOpen}
         onMobileMenuOpenChange={setMobileMenuOpen}
-        onShowImport={() => setShowImportDialog(true)}
+        onShowImport={() => navigate('/import')}
         onLogout={handleLogout}
       />
 
@@ -175,10 +180,6 @@ function AuthenticatedLayout() {
       </main>
 
       <AppFooter />
-      <ImportDataDialog
-        open={showImportDialog}
-        onOpenChange={setShowImportDialog}
-      />
     </div>
   );
 }
@@ -351,6 +352,7 @@ const router = createBrowserRouter([
       { path: 'transactions', element: <TransactionsPage /> },
       { path: 'cashflows', element: <CashflowsPage /> },
       { path: 'fx-conversions', element: <FXConversionsPage /> },
+      { path: 'import', element: <ImportPage /> },
       {
         path: 'settings',
         element: <SettingsPage />,

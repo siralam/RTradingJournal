@@ -908,18 +908,107 @@
     "last": "Last page"
   },
   "import": {
-    "title": "Import portfolio data",
-    "description": "Choose how you'd like to import your data",
-    "selectFile": "Select file",
-    "dragAndDrop": "or drag and drop",
-    "supportedFormats": "Supported formats: CSV, JSON",
-    "importing": "Importing...",
-    "importSuccess": "Data imported successfully",
-    "importError": "Failed to import data",
-    "uploadCSV": "Upload CSV file",
-    "uploadCSVDescription": "Import transactions from a CSV or Excel file with a predefined format",
-    "useAI": "Use AI assistant",
-    "useAIDescription": "Let AI help you structure and import data from any format"
+    "backToMethods": "Import methods",
+    "chooser": {
+      "title": "Import data",
+      "subtitle": "Bring transactions in from your broker or a spreadsheet. Pick a method:",
+      "csvTitle": "Import via CSV",
+      "csvDesc": "Follow our column template, upload your file, and review every row before anything is saved. Best for clean exports.",
+      "csvChipFormat": ".csv",
+      "csvChipTemplate": "Template provided",
+      "csvChipInstant": "Instant",
+      "aiTitle": "Import with AI",
+      "aiDesc": "Upload any CSV or Excel export with a short note — the AI maps columns for you and asks when it is unsure. Best for messy files.",
+      "aiChipFormat": ".csv or .xlsx",
+      "aiChipAsks": "Asks when unsure",
+      "aiChipMessy": "Handles messy data",
+      "footnote": "Both methods show a full preview — nothing is saved until you confirm."
+    },
+    "steps": {
+      "upload": "Upload",
+      "preview": "Preview",
+      "import": "Import"
+    },
+    "csv": {
+      "title": "Import via CSV",
+      "subtitle": "Upload a CSV of transactions, check the preview, then confirm."
+    },
+    "format": {
+      "title": "File format",
+      "subtitle": "One row per transaction. Column names are matched flexibly (e.g. \"qty\" and \"fees\" also work).",
+      "columnHeader": "Column",
+      "notesHeader": "Notes",
+      "required": "Required",
+      "optional": "Optional",
+      "noteDate": "YYYY-MM-DD, with an optional time (e.g. \"2026-05-04 09:31\"). Ambiguous formats like 03/04/2026 are rejected.",
+      "noteSymbol": "Ticker, e.g. AAPL, 0700.HK, BTC.",
+      "noteQuantity": "Positive = buy. For sells, use either a negative quantity, or a positive quantity with direction SELL.",
+      "notePrice": "Price per unit.",
+      "noteDirection": "BUY or SELL — use this with always-positive quantities instead of negative ones.",
+      "noteCurrency": "USD (default), HKD, EUR, JPY, CAD, CHF, AUD or GBP.",
+      "noteAssetType": "stock or crypto · defaults to stock.",
+      "noteFees": "Fees / commission, defaults to 0.",
+      "noteRemarks": "Free text.",
+      "cryptoWarningTitle": "Crypto rows must set assetType to \"crypto\".",
+      "cryptoWarningBody": "Without it, a symbol like BTC is treated as a stock ticker. Set the assetType column to \"crypto\" for every cryptocurrency row.",
+      "goodToKnow": "Good to know",
+      "rule1": "A file with invalid rows is not blocked — you will see exactly which rows have problems and can fix & re-upload, or skip them and import the rest. Nothing is ever guessed.",
+      "rule2": "Rows with the same symbol are combined into one position (you can change this in the options).",
+      "rule3": "Buys reduce your cash balance — after importing, add your past deposits as cashflows so your cash and NAV stay correct.",
+      "rule4": "Nothing is saved until you confirm the preview.",
+      "downloadSample": "Download sample CSV",
+      "sampleHint": "A small example you can copy your data into."
+    },
+    "upload": {
+      "title": "Upload your file",
+      "subtitle": "CSV only — for Excel files, use AI import instead.",
+      "dropTitlePrefix": "Drop your CSV here, or ",
+      "browse": "browse",
+      "dropAriaLabel": "Upload a CSV file",
+      "dropSub": "Up to 20,000 rows · 10 MB · UTF-8",
+      "parsing": "Reading {{name}}…",
+      "parsingSub": "Checking columns and validating each row.",
+      "errNotCsv": "\"{{name}}\" is not a .csv file.",
+      "errExcel": "Excel files are not supported here — export as .csv, or use AI import, which reads .xlsx directly.",
+      "errTooLarge": "That file is larger than 10 MB. Split it into smaller files and import them one at a time."
+    },
+    "options": {
+      "matchingLabel": "Position matching",
+      "matchingMerge": "Merge into existing",
+      "matchingNew": "Always create new",
+      "matchingMergeHint": "Symbols you already hold are added to that open position.",
+      "matchingNewHint": "Every symbol in the file becomes a brand-new position.",
+      "timezoneLabel": "Timezone",
+      "timezoneHint": "Transaction dates will be interpreted in this timezone."
+    },
+    "previewPending": "The full row-by-row preview and confirm step are coming up next.",
+    "replaceFile": "Replace file",
+    "preview": {
+      "transactionsInFile": "Transactions in file",
+      "readyToImport": "Ready to import",
+      "rowsWithErrors": "Rows with errors",
+      "positions": "Positions"
+    },
+    "fileError": {
+      "generic": "We could not read this file (code {{code}}). Please check it matches the format above and try again.",
+      "EXPECTED_MULTIPART": "Something went wrong sending the file. Please try again.",
+      "MISSING_FILE": "No file was received. Please choose a .csv file and try again.",
+      "MISSING_TIMEZONE": "Please choose a timezone and try again.",
+      "INVALID_POSITION_MATCHING": "Please choose how positions should be matched and try again.",
+      "INVALID_TIMEZONE": "That timezone is not recognised. Please choose another and try again.",
+      "MISSING_REQUIRED_COLUMN": "A required column is missing: {{detail}}. The required columns are date, symbol, quantity and price.",
+      "UNKNOWN_COLUMN": "The file has a column we do not recognise: {{detail}}. Remove it, or rename it to a supported column.",
+      "DUPLICATE_COLUMN": "The file has a duplicate column: {{detail}}. Each column may appear only once.",
+      "MALFORMED_CSV": "The file is not valid CSV. Re-export it as CSV and try again.",
+      "EMPTY_FILE": "The file is empty or has no data rows.",
+      "UPLOAD_TOO_LARGE": "That file is larger than 10 MB. Split it into smaller files and import them one at a time.",
+      "TOO_MANY_ROWS": "That file has more than 20,000 rows. Split it into smaller files and import them one at a time.",
+      "FINNHUB_RATE_LIMITED": "We are temporarily rate-limited while looking up symbols. Please wait a moment and try again."
+    },
+    "mobileGuard": {
+      "title": "Import needs a bigger screen",
+      "body": "Reviewing imported rows works best on desktop. Please switch to desktop mode or open this page on your computer."
+    }
   },
   "confirm": {
     "deleteTitle": "Delete confirmation",

@@ -908,18 +908,107 @@
     "last": "最後一頁"
   },
   "import": {
-    "title": "匯入投資組合資料",
-    "description": "選擇您想要匯入資料的方式",
-    "selectFile": "選擇檔案",
-    "dragAndDrop": "或拖放檔案",
-    "supportedFormats": "支援格式：CSV、JSON",
-    "importing": "匯入中...",
-    "importSuccess": "資料匯入成功",
-    "importError": "資料匯入失敗",
-    "uploadCSV": "上傳 CSV 檔案",
-    "uploadCSVDescription": "從預設格式的 CSV 或 Excel 檔案匯入交易紀錄",
-    "useAI": "使用 AI 助手",
-    "useAIDescription": "讓 AI 協助您整理並匯入任何格式的資料"
+    "backToMethods": "匯入方式",
+    "chooser": {
+      "title": "匯入資料",
+      "subtitle": "從您的券商或試算表匯入交易。請選擇方式：",
+      "csvTitle": "以 CSV 匯入",
+      "csvDesc": "依照我們的欄位範本上傳檔案，並在儲存前逐列檢視。最適合乾淨的匯出檔。",
+      "csvChipFormat": ".csv",
+      "csvChipTemplate": "提供範本",
+      "csvChipInstant": "即時",
+      "aiTitle": "以 AI 匯入",
+      "aiDesc": "上傳任何 CSV 或 Excel 匯出檔並附上簡短說明 — AI 會為您對應欄位，不確定時會主動詢問。最適合雜亂的檔案。",
+      "aiChipFormat": ".csv 或 .xlsx",
+      "aiChipAsks": "不確定時會詢問",
+      "aiChipMessy": "可處理雜亂資料",
+      "footnote": "兩種方式都會顯示完整預覽 — 在您確認前不會儲存任何資料。"
+    },
+    "steps": {
+      "upload": "上傳",
+      "preview": "預覽",
+      "import": "匯入"
+    },
+    "csv": {
+      "title": "以 CSV 匯入",
+      "subtitle": "上傳交易 CSV、檢查預覽，然後確認。"
+    },
+    "format": {
+      "title": "檔案格式",
+      "subtitle": "每列一筆交易。欄位名稱會彈性比對（例如「qty」、「fees」也可以）。",
+      "columnHeader": "欄位",
+      "notesHeader": "說明",
+      "required": "必填",
+      "optional": "選填",
+      "noteDate": "YYYY-MM-DD，可加上時間（例如「2026-05-04 09:31」）。像 03/04/2026 這類含糊格式會被拒絕。",
+      "noteSymbol": "代號，例如 AAPL、0700.HK、BTC。",
+      "noteQuantity": "正數＝買入。賣出請使用負數數量，或使用正數數量並將方向設為 SELL。",
+      "notePrice": "每單位價格。",
+      "noteDirection": "BUY 或 SELL — 搭配永遠為正數的數量使用，取代負數。",
+      "noteCurrency": "USD（預設）、HKD、EUR、JPY、CAD、CHF、AUD 或 GBP。",
+      "noteAssetType": "stock 或 crypto · 預設為 stock。",
+      "noteFees": "手續費／佣金，預設為 0。",
+      "noteRemarks": "自由文字。",
+      "cryptoWarningTitle": "加密貨幣的列必須將 assetType 設為「crypto」。",
+      "cryptoWarningBody": "否則像 BTC 這樣的代號會被視為股票代號。請為每一筆加密貨幣的列，將 assetType 欄位設為「crypto」。",
+      "goodToKnow": "須知事項",
+      "rule1": "含有無效列的檔案不會被擋下 — 您會清楚看到哪些列有問題，可以修正後重新上傳，或略過它們並匯入其餘的列。系統絕不會擅自猜測。",
+      "rule2": "相同代號的列會合併為同一個部位（可在選項中變更）。",
+      "rule3": "買入會減少您的現金餘額 — 匯入後，請將過去的存入記為現金流，讓現金與淨值維持正確。",
+      "rule4": "在您確認預覽前不會儲存任何資料。",
+      "downloadSample": "下載 CSV 範本",
+      "sampleHint": "一個您可以套入自己資料的小範例。"
+    },
+    "upload": {
+      "title": "上傳您的檔案",
+      "subtitle": "僅限 CSV — Excel 檔案請改用 AI 匯入。",
+      "dropTitlePrefix": "將 CSV 拖曳到這裡，或",
+      "browse": "瀏覽",
+      "dropAriaLabel": "上傳 CSV 檔案",
+      "dropSub": "最多 20,000 列 · 10 MB · UTF-8",
+      "parsing": "正在讀取 {{name}}…",
+      "parsingSub": "正在檢查欄位並驗證每一列。",
+      "errNotCsv": "「{{name}}」不是 .csv 檔案。",
+      "errExcel": "此處不支援 Excel 檔案 — 請匯出為 .csv，或使用可直接讀取 .xlsx 的 AI 匯入。",
+      "errTooLarge": "該檔案大於 10 MB。請拆分成較小的檔案，逐一匯入。"
+    },
+    "options": {
+      "matchingLabel": "部位比對",
+      "matchingMerge": "合併到現有部位",
+      "matchingNew": "一律建立新部位",
+      "matchingMergeHint": "您已持有的代號會被加入該未平倉部位。",
+      "matchingNewHint": "檔案中的每個代號都會成為全新的部位。",
+      "timezoneLabel": "時區",
+      "timezoneHint": "交易日期將以此時區解讀。"
+    },
+    "previewPending": "完整的逐列預覽與確認步驟將在下一步出現。",
+    "replaceFile": "更換檔案",
+    "preview": {
+      "transactionsInFile": "檔案中的交易",
+      "readyToImport": "可匯入",
+      "rowsWithErrors": "有錯誤的列",
+      "positions": "部位"
+    },
+    "fileError": {
+      "generic": "我們無法讀取此檔案（代碼 {{code}}）。請確認其符合上方格式後再試一次。",
+      "EXPECTED_MULTIPART": "傳送檔案時發生問題。請再試一次。",
+      "MISSING_FILE": "未收到任何檔案。請選擇 .csv 檔案後再試一次。",
+      "MISSING_TIMEZONE": "請選擇時區後再試一次。",
+      "INVALID_POSITION_MATCHING": "請選擇部位的比對方式後再試一次。",
+      "INVALID_TIMEZONE": "無法辨識該時區。請改選其他時區後再試一次。",
+      "MISSING_REQUIRED_COLUMN": "缺少必填欄位：{{detail}}。必填欄位為 date、symbol、quantity 與 price。",
+      "UNKNOWN_COLUMN": "檔案中有無法辨識的欄位：{{detail}}。請移除它，或改名為支援的欄位。",
+      "DUPLICATE_COLUMN": "檔案中有重複的欄位：{{detail}}。每個欄位只能出現一次。",
+      "MALFORMED_CSV": "此檔案不是有效的 CSV。請重新匯出為 CSV 後再試一次。",
+      "EMPTY_FILE": "此檔案是空的，或沒有任何資料列。",
+      "UPLOAD_TOO_LARGE": "該檔案大於 10 MB。請拆分成較小的檔案，逐一匯入。",
+      "TOO_MANY_ROWS": "該檔案超過 20,000 列。請拆分成較小的檔案，逐一匯入。",
+      "FINNHUB_RATE_LIMITED": "查詢代號時暫時受到流量限制。請稍候片刻再試一次。"
+    },
+    "mobileGuard": {
+      "title": "匯入需要更大的螢幕",
+      "body": "檢視匯入的資料列在桌面版效果最佳。請切換到桌面模式，或在電腦上開啟此頁面。"
+    }
   },
   "confirm": {
     "deleteTitle": "刪除確認",
