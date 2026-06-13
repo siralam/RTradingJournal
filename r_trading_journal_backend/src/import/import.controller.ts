@@ -81,6 +81,26 @@ export class ImportController {
     return this.importService.getById(req.user.id, id);
   }
 
+  @Post('sessions/:id/commit')
+  @HttpCode(HttpStatus.ACCEPTED)
+  @ApiOperation({
+    summary: 'Confirm an import — commits asynchronously',
+    description:
+      'AWAITING_CONFIRMATION → COMMITTING (exactly-once claim), then commits in the background. ' +
+      'Returns 202 with the session in COMMITTING; the client polls GET /import/sessions/:id and ' +
+      'is notified on completion. 422 if the preview still has errors, 409 if not committable, 404 if not owned.',
+  })
+  @ApiResponse({ status: 202, type: ImportSessionResponseDto })
+  @ApiResponse({ status: 404, description: 'Session not found' })
+  @ApiResponse({ status: 409, description: 'Session not committable' })
+  @ApiResponse({ status: 422, description: 'Preview still has row errors' })
+  async commit(
+    @Request() req: AuthenticatedRequest,
+    @Param('id') id: string,
+  ): Promise<ImportSessionResponseDto> {
+    return this.importService.requestCommit(req.user.id, id);
+  }
+
   @Post('sessions/:id/discard')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({

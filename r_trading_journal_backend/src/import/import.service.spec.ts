@@ -3,6 +3,7 @@ import {
   ConflictException,
   NotFoundException,
   PayloadTooLargeException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import { ImportPositionMatching, ImportSessionStatus } from '@prisma/client';
 import {
@@ -14,6 +15,7 @@ import {
   ImportSymbolResolver,
   symbolGroupKey,
 } from './import-symbol-resolver.service';
+import { ImportCommitService } from './import-commit.service';
 import { ImportResolutionError } from './import.constants';
 import type {
   StagedImportRow,
@@ -63,6 +65,11 @@ function makeService() {
   const resolve = jest.fn();
   const resolver = { resolve } as unknown as ImportSymbolResolver;
 
+  const committerRun = jest.fn().mockResolvedValue(undefined);
+  const committer = {
+    run: committerRun,
+  } as unknown as ImportCommitService;
+
   // create echoes the data back with an id/timestamps so toResponseDto works.
   importSession.create.mockImplementation(
     ({ data }: { data: Record<string, unknown> }) => ({
@@ -75,8 +82,14 @@ function makeService() {
     }),
   );
 
-  const service = new ImportService(prisma, portfolio, resolver);
-  return { service, importSession, resolve, getDefaultPortfolioId };
+  const service = new ImportService(prisma, portfolio, resolver, committer);
+  return {
+    service,
+    importSession,
+    resolve,
+    getDefaultPortfolioId,
+    committerRun,
+  };
 }
 
 const HEADER = 'date,symbol,quantity,price\n';
@@ -218,6 +231,70 @@ describe('ImportService session lifecycle', () => {
     await expect(h.service.getLatest('user-1')).resolves.toEqual({
       session: null,
     });
+  });
+});
+
+describe('ImportService.requestCommit', () => {
+  it('claims AWAITING_CONFIRMATION → COMMITTING and kicks off the worker', async () => {
+    const h = makeService();
+    h.importSession.findUnique
+      .mockResolvedValueOnce({
+        id: 'sess-1',
+        userId: 'user-1',
+        errorCount: 0,
+        status: ImportSessionStatus.AWAITING_CONFIRMATION,
+      })
+      .mockResolvedValueOnce({
+        id: 'sess-1',
+        userId: 'user-1',
+        errorCount: 0,
+        status: ImportSessionStatus.COMMITTING,
+        source: 'CSV',
+        timezone: 'UTC',
+        positionMatching: ImportPositionMatching.CREATE_NEW,
+        totalRows: 1,
+        committedCount: null,
+        failureReason: null,
+        rows: [],
+        symbols: [],
+        createdAt: new Date('2026-06-13T00:00:00Z'),
+        expiresAt: new Date('2026-06-20T00:00:00Z'),
+      });
+    h.importSession.updateMany.mockResolvedValue({ count: 1 });
+
+    const preview = await h.service.requestCommit('user-1', 'sess-1');
+    expect(preview.status).toBe(ImportSessionStatus.COMMITTING);
+    expect(h.committerRun).toHaveBeenCalledWith('sess-1');
+  });
+
+  it('rejects with 422 when the preview still has errors (no claim, no worker)', async () => {
+    const h = makeService();
+    h.importSession.findUnique.mockResolvedValue({
+      id: 'sess-1',
+      userId: 'user-1',
+      errorCount: 2,
+      status: ImportSessionStatus.AWAITING_CONFIRMATION,
+    });
+    await expect(
+      h.service.requestCommit('user-1', 'sess-1'),
+    ).rejects.toBeInstanceOf(UnprocessableEntityException);
+    expect(h.importSession.updateMany).not.toHaveBeenCalled();
+    expect(h.committerRun).not.toHaveBeenCalled();
+  });
+
+  it('rejects with 409 when the session is no longer committable', async () => {
+    const h = makeService();
+    h.importSession.findUnique.mockResolvedValue({
+      id: 'sess-1',
+      userId: 'user-1',
+      errorCount: 0,
+      status: ImportSessionStatus.COMMITTING,
+    });
+    h.importSession.updateMany.mockResolvedValue({ count: 0 });
+    await expect(
+      h.service.requestCommit('user-1', 'sess-1'),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(h.committerRun).not.toHaveBeenCalled();
   });
 });
 

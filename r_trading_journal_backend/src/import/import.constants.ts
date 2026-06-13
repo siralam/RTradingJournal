@@ -118,3 +118,14 @@ export const ImportResolutionError = {
 } as const;
 export type ImportResolutionErrorCode =
   (typeof ImportResolutionError)[keyof typeof ImportResolutionError];
+
+// ── Commit failures (stored in ImportSession.failureReason on FAILED) ────────
+export const ImportCommitFailure = {
+  // A staged MERGE target position no longer exists / was archived between
+  // preview and commit (strict re-verify — never silently re-resolve).
+  MERGE_TARGET_GONE: 'MERGE_TARGET_GONE',
+  // Catch-all for an unexpected error during the commit transaction.
+  COMMIT_FAILED: 'COMMIT_FAILED',
+} as const;
+export type ImportCommitFailureCode =
+  (typeof ImportCommitFailure)[keyof typeof ImportCommitFailure];

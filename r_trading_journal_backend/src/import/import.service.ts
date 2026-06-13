@@ -2,8 +2,10 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
   PayloadTooLargeException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import {
   ImportSession,
@@ -27,6 +29,7 @@ import {
   symbolGroupKey,
   type SymbolGroupInput,
 } from './import-symbol-resolver.service';
+import { ImportCommitService } from './import-commit.service';
 import type { CreateCsvImportDto, ImportSessionResponseDto } from './dto';
 
 // Sessions the user can still act on — the only ones `latest` restores and the
@@ -38,10 +41,13 @@ const ACTIONABLE_STATUSES: ImportSessionStatus[] = [
 
 @Injectable()
 export class ImportService {
+  private readonly logger = new Logger(ImportService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly portfolio: PortfolioService,
     private readonly resolver: ImportSymbolResolver,
+    private readonly committer: ImportCommitService,
   ) {}
 
   /**
@@ -110,6 +116,53 @@ export class ImportService {
   async getById(userId: string, id: string): Promise<ImportSessionResponseDto> {
     const session = await this.loadOwned(userId, id);
     return toResponseDto(session);
+  }
+
+  /**
+   * Confirm an import: AWAITING_CONFIRMATION → COMMITTING via a conditional
+   * update (the exactly-once claim — a repeat call finds 0 rows → 409), then
+   * kick off the async commit worker (IMPORT_DESIGN.md §8). Returns the session
+   * in its COMMITTING state; the controller responds 202.
+   */
+  async requestCommit(
+    userId: string,
+    id: string,
+  ): Promise<ImportSessionResponseDto> {
+    const session = await this.loadOwned(userId, id);
+
+    if (session.errorCount > 0) {
+      throw new UnprocessableEntityException({
+        errorCode: 'IMPORT_HAS_ERRORS',
+        errorCount: session.errorCount,
+      });
+    }
+
+    const claim = await this.prisma.importSession.updateMany({
+      where: {
+        id,
+        userId,
+        status: ImportSessionStatus.AWAITING_CONFIRMATION,
+      },
+      data: { status: ImportSessionStatus.COMMITTING },
+    });
+    if (claim.count === 0) {
+      // Already committing/committed/discarded — not a fresh, committable session.
+      throw new ConflictException({
+        errorCode: 'IMPORT_SESSION_NOT_COMMITTABLE',
+      });
+    }
+
+    // Fire-and-forget. `run` never throws (it persists FAILED + notifies), but
+    // the `.catch` is defence-in-depth against an unhandled rejection.
+    void this.committer.run(id).catch((error) => {
+      this.logger.error(
+        `Import commit worker crashed for ${id}: ` +
+          `${error instanceof Error ? error.message : String(error)}`,
+      );
+    });
+
+    const committing = await this.loadOwned(userId, id);
+    return toResponseDto(committing);
   }
 
   /** AWAITING_CONFIRMATION → DISCARDED. Idempotent-safe via a conditional update. */
