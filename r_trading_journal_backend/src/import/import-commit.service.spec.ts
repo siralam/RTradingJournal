@@ -201,6 +201,43 @@ describe('ImportCommitService.run — success', () => {
     expect(inserted.quantity.toString()).toBe('5');
     expect(inserted.amount.toString()).toBe('0');
   });
+
+  it('skips failed rows and commits only the clean ones', async () => {
+    const rows = [
+      stockRow({ rowNumber: 1 }),
+      stockRow({
+        rowNumber: 2,
+        errors: [{ code: 'NEGATIVE_PRICE', field: 'price', value: '-1' }],
+      }),
+      stockRow({ rowNumber: 3 }),
+    ];
+    const h = makeCommitService({
+      ...BASE_SESSION,
+      errorCount: 1,
+      rows,
+      symbols: [stockSymbol({ rowCount: 3 })],
+    });
+
+    await h.service.run('sess-1');
+
+    // Only the 2 clean rows are inserted; the failed one is skipped.
+    const createManyCalls = h.tx.transaction.createMany.mock.calls as [
+      { data: unknown[] },
+    ][];
+    expect(createManyCalls[0][0].data).toHaveLength(2);
+
+    const committedUpdate = updateCalls(h).find(
+      (c) => c[0].data.status === ImportSessionStatus.COMMITTED,
+    );
+    expect(committedUpdate?.[0].data.committedCount).toBe(2);
+    // The success notification reports the skipped count.
+    const notifyCalls = h.createForUser.mock.calls as [
+      string,
+      { title: string; body: string; url: string },
+    ][];
+    expect(notifyCalls[0][1].title).toBe('Import complete');
+    expect(notifyCalls[0][1].body).toContain('1 skipped');
+  });
 });
 
 describe('ImportCommitService.run — MERGE re-verify', () => {

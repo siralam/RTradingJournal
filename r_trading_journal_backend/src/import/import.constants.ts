@@ -5,14 +5,19 @@
  * display).
  */
 
-// Hard cap on data rows per import. csvText rides a JSON body under Fastify's
-// 1 MiB default body limit; 5,000 rows of transaction CSV stays well under it.
-export const MAX_IMPORT_ROWS = 5_000;
+// Hard cap on data rows per import. Enforced by the parser after upload; a file
+// over this is rejected (413) rather than partially imported.
+export const MAX_IMPORT_ROWS = 20_000;
 
-// DTO-level guard on the raw csvText length (characters). Fastify's 1 MiB body
-// limit is the real ceiling; this is defence-in-depth so an oversized string
-// is rejected at validation rather than parsed into memory first.
-export const MAX_CSV_TEXT_LENGTH = 1_000_000;
+// Hard cap on the uploaded CSV file size. Enforced by @fastify/multipart at the
+// transport layer (a larger file is rejected before it is buffered) AND as a
+// belt-and-braces check on the buffered text length.
+export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MiB
+
+// The preview returns at most this many rows (IMPORT_DESIGN.md §7): every
+// failed row first (so the user sees what to fix), then valid rows filling the
+// remainder. The full row set is still stored on the session for the commit.
+export const PREVIEW_ROW_LIMIT = 500;
 
 // Uncommitted sessions older than this are garbage-collected by the cleanup
 // cron (IMPORT_DESIGN.md §9).

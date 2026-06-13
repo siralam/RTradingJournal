@@ -10,7 +10,9 @@ import {
   ImportService,
   collectSymbolGroups,
   applyResolutionErrors,
+  buildPreviewRows,
 } from './import.service';
+import { PREVIEW_ROW_LIMIT } from './import.constants';
 import {
   ImportSymbolResolver,
   symbolGroupKey,
@@ -174,7 +176,7 @@ describe('ImportService.createCsvImport', () => {
   it('maps too-many-rows to 413', async () => {
     const h = makeService();
     const body = Array.from(
-      { length: 5001 },
+      { length: 20001 },
       () => '2024-01-15,AAPL,10,150',
     ).join('\n');
     await expect(
@@ -241,18 +243,19 @@ describe('ImportService.requestCommit', () => {
       .mockResolvedValueOnce({
         id: 'sess-1',
         userId: 'user-1',
-        errorCount: 0,
+        totalRows: 5,
+        errorCount: 2, // some failed — still committable (skipped)
         status: ImportSessionStatus.AWAITING_CONFIRMATION,
       })
       .mockResolvedValueOnce({
         id: 'sess-1',
         userId: 'user-1',
-        errorCount: 0,
+        totalRows: 5,
+        errorCount: 2,
         status: ImportSessionStatus.COMMITTING,
         source: 'CSV',
         timezone: 'UTC',
         positionMatching: ImportPositionMatching.CREATE_NEW,
-        totalRows: 1,
         committedCount: null,
         failureReason: null,
         rows: [],
@@ -267,12 +270,13 @@ describe('ImportService.requestCommit', () => {
     expect(h.committerRun).toHaveBeenCalledWith('sess-1');
   });
 
-  it('rejects with 422 when the preview still has errors (no claim, no worker)', async () => {
+  it('rejects with 422 when NO rows are valid (all failed)', async () => {
     const h = makeService();
     h.importSession.findUnique.mockResolvedValue({
       id: 'sess-1',
       userId: 'user-1',
-      errorCount: 2,
+      totalRows: 2,
+      errorCount: 2, // every row failed → nothing to commit
       status: ImportSessionStatus.AWAITING_CONFIRMATION,
     });
     await expect(
@@ -287,6 +291,7 @@ describe('ImportService.requestCommit', () => {
     h.importSession.findUnique.mockResolvedValue({
       id: 'sess-1',
       userId: 'user-1',
+      totalRows: 1,
       errorCount: 0,
       status: ImportSessionStatus.COMMITTING,
     });
@@ -295,6 +300,42 @@ describe('ImportService.requestCommit', () => {
       h.service.requestCommit('user-1', 'sess-1'),
     ).rejects.toBeInstanceOf(ConflictException);
     expect(h.committerRun).not.toHaveBeenCalled();
+  });
+});
+
+describe('buildPreviewRows', () => {
+  const failed = (n: number) =>
+    cleanRow({
+      rowNumber: n,
+      errors: [{ code: 'INVALID_PRICE', field: 'price', value: '-1' }],
+    });
+
+  it('returns all rows unchanged when under the cap', () => {
+    const rows = [cleanRow({ rowNumber: 1 }), failed(2)];
+    expect(buildPreviewRows(rows)).toHaveLength(2);
+  });
+
+  it('caps at the limit, pinning failed rows first then filling with valid', () => {
+    // 10 failed + many valid, total over the cap.
+    const failedRows = Array.from({ length: 10 }, (_, i) => failed(i + 1));
+    const validRows = Array.from({ length: PREVIEW_ROW_LIMIT }, (_, i) =>
+      cleanRow({ rowNumber: 1000 + i }),
+    );
+    const preview = buildPreviewRows([...validRows, ...failedRows]);
+
+    expect(preview).toHaveLength(PREVIEW_ROW_LIMIT);
+    // First 10 are the failed rows (pinned), regardless of original position.
+    expect(preview.slice(0, 10).every((r) => r.errors.length > 0)).toBe(true);
+    expect(preview.slice(10).every((r) => r.errors.length === 0)).toBe(true);
+  });
+
+  it('shows only failed rows when failures alone exceed the cap', () => {
+    const failedRows = Array.from({ length: PREVIEW_ROW_LIMIT + 50 }, (_, i) =>
+      failed(i + 1),
+    );
+    const preview = buildPreviewRows(failedRows);
+    expect(preview).toHaveLength(PREVIEW_ROW_LIMIT);
+    expect(preview.every((r) => r.errors.length > 0)).toBe(true);
   });
 });
 

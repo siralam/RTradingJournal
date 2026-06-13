@@ -14,22 +14,28 @@ export interface ImportNotificationContent {
 export function renderImportSuccessNotification(
   locale: Locale,
   committedCount: number,
+  skippedCount = 0,
 ): ImportNotificationContent {
   switch (locale) {
-    case 'zh-TW':
+    case 'zh-TW': {
+      const base = `已成功匯入 ${committedCount} 筆交易`;
       return {
         title: '匯入完成',
-        body: `已成功匯入 ${committedCount} 筆交易。`,
+        body:
+          skippedCount > 0 ? `${base}，略過 ${skippedCount} 筆。` : `${base}。`,
       };
+    }
     case 'en':
-    default:
+    default: {
+      const noun =
+        committedCount === 1 ? 'transaction was' : 'transactions were';
+      const base = `${committedCount} ${noun} imported`;
       return {
         title: 'Import complete',
         body:
-          committedCount === 1
-            ? '1 transaction was imported.'
-            : `${committedCount} transactions were imported.`,
+          skippedCount > 0 ? `${base} (${skippedCount} skipped).` : `${base}.`,
       };
+    }
   }
 }
 

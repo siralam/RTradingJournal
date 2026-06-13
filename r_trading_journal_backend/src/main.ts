@@ -4,9 +4,11 @@ import {
   NestFastifyApplication,
 } from '@nestjs/platform-fastify';
 import fastifyCookie from '@fastify/cookie';
+import fastifyMultipart from '@fastify/multipart';
 import { ValidationPipe } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
+import { MAX_UPLOAD_BYTES } from './import/import.constants';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestFastifyApplication>(
@@ -64,6 +66,14 @@ async function bootstrap() {
     );
   }
   await app.register(fastifyCookie, { secret: cookieSecret });
+
+  // Multipart file uploads (the data-import CSV route, ADR-41). The fileSize
+  // limit rejects an oversized upload at the transport layer before it is
+  // buffered; `files: 1` keeps a single CSV per request. Only the import
+  // controller reads multipart — every other route stays JSON.
+  await app.register(fastifyMultipart, {
+    limits: { fileSize: MAX_UPLOAD_BYTES, files: 1, fields: 10 },
+  });
 
   // Enable CORS for frontend. Origins are env-driven so the deployed
   // instance can allow its public domain without a code change; falls

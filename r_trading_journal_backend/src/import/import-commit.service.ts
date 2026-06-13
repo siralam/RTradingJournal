@@ -107,7 +107,13 @@ export class ImportCommitService {
       // backfill so the dashboard isn't blank until the next cron tick. Mirrors
       // PositionsService.create; never fatal.
       await this.primeNewAssets(primeTargets);
-      await this.notify(session.userId, true, committedCount);
+      // errorCount rows were skipped (the "skip failed, continue" flow).
+      await this.notify(
+        session.userId,
+        true,
+        committedCount,
+        session.errorCount,
+      );
     } catch (error) {
       const code =
         error instanceof ImportCommitError
@@ -157,7 +163,9 @@ export class ImportCommitService {
 
         for (const [key, groupRows] of rowsByKey) {
           const symbol = symbolByKey.get(key);
-          // errorCount === 0 guarantees a resolved symbol; defensive otherwise.
+          // groupRowsByKey only yields CLEAN rows, and a clean row's symbol
+          // always resolved (a resolution failure marks every row in the group),
+          // so `action` is never null here — the throw is purely defensive.
           if (!symbol || symbol.action === null) {
             throw new ImportCommitError(ImportCommitFailure.COMMIT_FAILED);
           }
@@ -338,6 +346,7 @@ export class ImportCommitService {
     userId: string,
     success: boolean,
     committedCount: number,
+    skippedCount = 0,
   ): Promise<void> {
     try {
       const settings = await this.prisma.userSettings.findUnique({
@@ -346,7 +355,7 @@ export class ImportCommitService {
       });
       const locale = resolveLocale(settings?.preferredLanguage);
       const content = success
-        ? renderImportSuccessNotification(locale, committedCount)
+        ? renderImportSuccessNotification(locale, committedCount, skippedCount)
         : renderImportFailureNotification(locale);
       await this.notifications.createForUser(userId, {
         title: content.title,
@@ -362,14 +371,16 @@ export class ImportCommitService {
   }
 }
 
-/** Groups clean rows by their (symbol, assetType, currency) key. Rows missing
- * an identity field can't be committed and are skipped (errorCount blocks
- * commit anyway, so in practice every row here is clean). */
+/** Groups the **clean** rows (no errors) by their (symbol, assetType, currency)
+ * key. Failed rows are skipped — the commit imports only valid rows (the "skip
+ * failed, continue" flow, IMPORT_DESIGN.md §8); rows missing an identity field
+ * are failed rows, so the same filter covers them. */
 export function groupRowsByKey(
   rows: StagedImportRow[],
 ): Map<string, StagedImportRow[]> {
   const map = new Map<string, StagedImportRow[]>();
   for (const row of rows) {
+    if (row.errors.length > 0) continue;
     if (!row.symbol || !row.assetType || !row.currency) continue;
     const key = symbolGroupKey(row.symbol, row.assetType, row.currency);
     const list = map.get(key);

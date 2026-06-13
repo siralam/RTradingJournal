@@ -1,5 +1,4 @@
 import {
-  Body,
   Controller,
   Get,
   HttpCode,
@@ -11,6 +10,8 @@ import {
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
+  ApiBody,
+  ApiConsumes,
   ApiOperation,
   ApiResponse,
   ApiTags,
@@ -18,8 +19,8 @@ import {
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import type { AuthenticatedRequest } from '../common/types/authenticated-request';
 import { ImportService } from './import.service';
+import { readCsvUpload } from './import-upload.reader';
 import {
-  CreateCsvImportDto,
   ImportSessionResponseDto,
   LatestImportSessionResponseDto,
 } from './dto';
@@ -32,25 +33,52 @@ export class ImportController {
   constructor(private readonly importService: ImportService) {}
 
   @Post('csv')
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['file', 'timezone', 'positionMatching'],
+      properties: {
+        file: {
+          type: 'string',
+          format: 'binary',
+          description: 'The CSV file (UTF-8). Header row required.',
+        },
+        timezone: {
+          type: 'string',
+          example: 'Asia/Tokyo',
+          description: 'IANA timezone the dates are interpreted in.',
+        },
+        positionMatching: {
+          type: 'string',
+          enum: ['MERGE', 'CREATE_NEW'],
+        },
+      },
+    },
+  })
   @ApiOperation({
     summary: 'Upload a CSV and stage an import session (synchronous preview)',
     description:
-      'Parses + validates + resolves the CSV and returns the staged preview. ' +
-      'File-level problems (bad header, too many rows, malformed CSV) return 4xx with no session. ' +
+      'multipart/form-data: a `file` part plus `timezone` + `positionMatching` fields. ' +
+      'Parses + validates + resolves the CSV and returns the staged preview (rows capped — failed rows first). ' +
+      'File-level problems (bad header, too many rows, oversized file, malformed CSV) return 4xx with no session. ' +
       'A Finnhub rate limit during symbol resolution returns 503 with no session.',
   })
   @ApiResponse({ status: 201, type: ImportSessionResponseDto })
-  @ApiResponse({ status: 400, description: 'File-level validation failure' })
-  @ApiResponse({ status: 413, description: 'Too many rows' })
+  @ApiResponse({
+    status: 400,
+    description: 'Upload / file-level validation failure',
+  })
+  @ApiResponse({ status: 413, description: 'File too large or too many rows' })
   @ApiResponse({
     status: 503,
     description: 'Symbol resolution provider unavailable',
   })
   async createCsvImport(
     @Request() req: AuthenticatedRequest,
-    @Body() dto: CreateCsvImportDto,
   ): Promise<ImportSessionResponseDto> {
-    return this.importService.createCsvImport(req.user.id, dto);
+    const upload = await readCsvUpload(req);
+    return this.importService.createCsvImport(req.user.id, upload);
   }
 
   @Get('sessions/latest')

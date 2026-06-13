@@ -23,14 +23,19 @@ import {
   type StagedImportRow,
   type StagedImportSymbol,
 } from './parsing/import-row.types';
-import { ImportFileError, IMPORT_SESSION_TTL_DAYS } from './import.constants';
+import {
+  ImportFileError,
+  IMPORT_SESSION_TTL_DAYS,
+  PREVIEW_ROW_LIMIT,
+} from './import.constants';
 import {
   ImportSymbolResolver,
   symbolGroupKey,
   type SymbolGroupInput,
 } from './import-symbol-resolver.service';
 import { ImportCommitService } from './import-commit.service';
-import type { CreateCsvImportDto, ImportSessionResponseDto } from './dto';
+import type { CsvUploadInput } from './import-upload.reader';
+import type { ImportSessionResponseDto } from './dto';
 
 // Sessions the user can still act on — the only ones `latest` restores and the
 // only state `discard` accepts.
@@ -58,23 +63,23 @@ export class ImportService {
    */
   async createCsvImport(
     userId: string,
-    dto: CreateCsvImportDto,
+    input: CsvUploadInput,
   ): Promise<ImportSessionResponseDto> {
     const portfolioId = await this.portfolio.getDefaultPortfolioId(userId);
 
-    const timezone = normalizeIanaTimezone(dto.timezone);
+    const timezone = normalizeIanaTimezone(input.timezone);
     if (!timezone) {
       throw new BadRequestException({ errorCode: 'INVALID_TIMEZONE' });
     }
 
-    const parsed = this.parseOrThrow(dto.csvText);
+    const parsed = this.parseOrThrow(input.csvText);
     const rows = validateImportRows(parsed, { timezone, now: new Date() });
 
     const groups = collectSymbolGroups(rows);
     const symbolMap = await this.resolver.resolve(
       portfolioId,
       groups,
-      dto.positionMatching,
+      input.positionMatching,
     );
     applyResolutionErrors(rows, symbolMap);
 
@@ -90,7 +95,8 @@ export class ImportService {
         source: ImportSource.CSV,
         status: ImportSessionStatus.AWAITING_CONFIRMATION,
         timezone,
-        positionMatching: dto.positionMatching,
+        positionMatching: input.positionMatching,
+        // The full row set is stored for the commit; the preview is capped.
         rows: rows as unknown as Prisma.InputJsonValue,
         symbols: [...symbolMap.values()] as unknown as Prisma.InputJsonValue,
         totalRows: rows.length,
@@ -121,8 +127,10 @@ export class ImportService {
   /**
    * Confirm an import: AWAITING_CONFIRMATION → COMMITTING via a conditional
    * update (the exactly-once claim — a repeat call finds 0 rows → 409), then
-   * kick off the async commit worker (IMPORT_DESIGN.md §8). Returns the session
-   * in its COMMITTING state; the controller responds 202.
+   * kick off the async commit worker (IMPORT_DESIGN.md §8). Failed rows are
+   * **skipped** (the "skip failed, continue" flow) — the commit imports only
+   * the clean rows. The only block is a session with NO valid rows. Returns the
+   * session in its COMMITTING state; the controller responds 202.
    */
   async requestCommit(
     userId: string,
@@ -130,9 +138,9 @@ export class ImportService {
   ): Promise<ImportSessionResponseDto> {
     const session = await this.loadOwned(userId, id);
 
-    if (session.errorCount > 0) {
+    if (session.totalRows - session.errorCount <= 0) {
       throw new UnprocessableEntityException({
-        errorCode: 'IMPORT_HAS_ERRORS',
+        errorCode: 'IMPORT_NO_VALID_ROWS',
         errorCount: session.errorCount,
       });
     }
@@ -273,9 +281,27 @@ function toResponseDto(session: ImportSession): ImportSessionResponseDto {
     errorCount: session.errorCount,
     committedCount: session.committedCount,
     failureReason: session.failureReason,
-    rows: session.rows as unknown as StagedImportRow[],
+    // Preview is capped (IMPORT_DESIGN.md §7): failed rows first, then valid
+    // ones, ≤ PREVIEW_ROW_LIMIT. The full set stays on the session for commit.
+    rows: buildPreviewRows(session.rows as unknown as StagedImportRow[]),
     symbols: session.symbols as unknown as StagedImportSymbol[],
     createdAt: session.createdAt.toISOString(),
     expiresAt: session.expiresAt.toISOString(),
   };
+}
+
+/**
+ * Cap the preview at PREVIEW_ROW_LIMIT rows: every failed row first (so the user
+ * sees exactly what to fix), then valid rows filling the remainder. Preserves
+ * each partition's original order.
+ */
+export function buildPreviewRows(rows: StagedImportRow[]): StagedImportRow[] {
+  if (rows.length <= PREVIEW_ROW_LIMIT) return rows;
+  const failed = rows.filter((r) => r.errors.length > 0);
+  const valid = rows.filter((r) => r.errors.length === 0);
+  const failedShown = failed.slice(0, PREVIEW_ROW_LIMIT);
+  const remaining = PREVIEW_ROW_LIMIT - failedShown.length;
+  return remaining > 0
+    ? [...failedShown, ...valid.slice(0, remaining)]
+    : failedShown;
 }
