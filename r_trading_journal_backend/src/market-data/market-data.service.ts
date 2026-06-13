@@ -581,9 +581,21 @@ export class MarketDataService {
    * Search Finnhub for stock symbols matching `query`. Filters to common-stock
    * matches whose suffix maps to one of our Exchange rows. Cached in Redis for
    * 24 hours and rate-limited via the shared Finnhub bucket.
+   *
+   * `rateLimit` picks the limiter lane. The default `live` lane is non-blocking:
+   * a full window throws 503 `FINNHUB_RATE_LIMITED` immediately (interactive
+   * symbol search — the user is waiting). The `background` lane WAITS up to
+   * `deadlineMs` for a free slot (CSV-import resolution), throwing 503
+   * `FINNHUB_RATE_LIMITED_TIMEOUT` only if the deadline elapses first — so a
+   * rate limit defers the call, it never fabricates a "symbol not found".
    */
   async searchStockSymbols(
     query: string,
+    rateLimit:
+      | { lane?: 'live' }
+      | { lane: 'background'; deadlineMs: number } = {
+      lane: 'live',
+    },
   ): Promise<StockSymbolSearchResponseDto> {
     const normalized = query.trim().toUpperCase();
     if (!normalized) {
@@ -597,7 +609,19 @@ export class MarketDataService {
       return JSON.parse(cached) as StockSymbolSearchResponseDto;
     }
 
-    if (!this.rateLimiter.tryConsume()) {
+    if (rateLimit.lane === 'background') {
+      const acquired = await this.rateLimiter.acquire(rateLimit.deadlineMs);
+      if (!acquired) {
+        this.logger.warn(
+          `Background stock search timed out waiting for a Finnhub slot: ${normalized}`,
+        );
+        throw new ServiceUnavailableException({
+          errorCode: 'FINNHUB_RATE_LIMITED_TIMEOUT',
+          message:
+            'Symbol resolution timed out waiting for upstream rate-limit capacity.',
+        });
+      }
+    } else if (!this.rateLimiter.tryConsume()) {
       this.logger.warn(
         `Rate limit exhausted; rejecting stock search for ${normalized}`,
       );
