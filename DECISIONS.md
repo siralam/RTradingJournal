@@ -877,7 +877,13 @@ delete the old entry — mark it `Superseded by ADR-N` and add the new ADR.
      `nameCheckedAt` NULLS-FIRST (never-attempted first) and stamps misses, so
      a symbol Yahoo can't resolve rotates to the back and can't starve newer
      rows; a partial index `WHERE name IS NULL` keeps the steady-state query
-     cheap.
+     cheap. *Search write-through (added with ADR-41):*
+     `MarketDataService.searchStockSymbols` also create-only-bulk-inserts every
+     resolved listing into `StockAsset` on a Redis cache miss — so the
+     rate-limited Finnhub symbol search becomes a one-time cost per symbol and
+     the data-import resolver (which reads `StockAsset` first) rarely needs the
+     provider. Same create-only `skipDuplicates` contract: never clobbers a
+     filled `name`; the fill sweep names the new rows.
   4. **Read paths resolve the name, never store it.** `PortfolioService.resolveAssetNames`
      batch-resolves per page: STOCK → `StockAsset` by `canonicalSymbol`, CRYPTO
      → `CryptoAsset` by id (two indexed `IN` queries, Map-merge — same pattern

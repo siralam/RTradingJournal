@@ -17,6 +17,7 @@ Read this file before changing market data refresh, provider routing, symbol loo
 - Yahoo uses `v8/finance/chart`, requires no API key, and allows up to 5 concurrent requests.
 - This routing exists because Finnhub's free plan returns 403 on non-US `/quote`.
 - Symbol search still uses Finnhub because it covers global symbols on the free tier.
+- Symbol search results are **written through to the `StockAsset` master** (create-only `createMany skipDuplicates`) on a Redis cache miss, so each symbol's Finnhub resolution is a one-time cost — later resolutions (notably the data-import preview, ADR-41) read the DB. Best-effort: a write failure never affects the search response. See `DECISIONS.md` ADR-27 (population) + ADR-41.
 - Stock refresh interval: `@Interval(60_000)`.
 
 ## Crypto

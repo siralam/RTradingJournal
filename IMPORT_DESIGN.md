@@ -97,9 +97,11 @@ model ImportSession {
   `quantity` must be positive (a `sell` with `-5` is ambiguous → row error).
 - `price` ≥ 0, `fees` ≥ 0 (default `0`), `currency` ∈ `SUPPORTED_CURRENCIES`
   (default `USD`), `assetType` `stock` | `crypto` (default `stock`).
-- Limits: ≤ 5,000 data rows; csvText rides a JSON body under Fastify's 1 MiB
-  default body limit. The sample CSV + guideline text are frontend-owned
-  static assets — no backend endpoint.
+- Upload: **`multipart/form-data`** — a `file` part plus `timezone` +
+  `positionMatching` fields (`@fastify/multipart`, registered in `main.ts`).
+  Limits: file ≤ **10 MiB** (rejected at the transport layer before buffering)
+  and ≤ **20,000** data rows (rejected by the parser); either → 413. The sample
+  CSV + guideline text are frontend-owned static assets — no backend endpoint.
 
 ## 4. Canonical row (the convergence shape)
 
@@ -147,14 +149,19 @@ Per distinct `(symbol, assetType, currency)` group:
   `INVALID_STOCK_SYMBOL`. A Finnhub 503 fails the whole upload as retryable
   `FINNHUB_RATE_LIMITED` (no session created).
 
-  **Scaling note (accepted risk):** the 5,000-row cap bounds rows, not distinct
+  **Scaling note (accepted risk):** the row cap bounds rows, not distinct
   symbols. A migration with many new tickers on a cold cache makes that many
   sequential rate-limited Finnhub calls and can trip the limiter mid-preview.
   Distinct-group dedup + the StockAsset-first path blunt this; the master-table
   short-circuit means the *common* re-import / top-up case makes zero provider
-  calls. A genuinely-fresh 100-ticker first import remains the worst case and
-  is allowed to fail-and-retry rather than partially succeed (preview must be
-  all-or-nothing so the staged session is internally consistent).
+  calls. To make that short-circuit hit broadly, **`searchStockSymbols` now
+  writes every resolved listing through to `StockAsset`** (create-only, on a
+  Redis cache miss — ADR-27 amendment), so a symbol resolved once by *any*
+  search (the add-position picker included) is DB-resident thereafter; a planned
+  bulk-population of all major symbols will make provider calls rare in steady
+  state. A genuinely-fresh first import of many never-before-seen tickers
+  remains the worst case and is allowed to fail-and-retry rather than partially
+  succeed (preview is all-or-nothing so the staged session stays consistent).
 - **CRYPTO**: `CryptoAsset` lookup by `symbol` (UNIQUE, ADR-23) + required
   coingecko `CryptoProviderMapping` — else `UNKNOWN_CRYPTO_SYMBOL` /
   `CRYPTO_ASSET_NOT_PRICEABLE`.
@@ -185,11 +192,17 @@ interface ImportSymbolStaged {
 
 | Endpoint | Behaviour |
 |---|---|
-| `POST /import/csv` | Body `{ csvText, options: { timezone, positionMatching } }`. Sync parse → validate → resolve → create session → return session preview. File-level failures (bad header, >5,000 rows, Finnhub 503) → 4xx/503, **no session created**. Row-level errors DO create a session (preview shows them; commit blocked while `errorCount > 0`). |
+| `POST /import/csv` | **`multipart/form-data`**: a `file` part + `timezone` + `positionMatching` fields. Sync parse → validate → resolve → create session → return session preview (rows capped — §7 note). File-level failures (bad header, >20,000 rows, >10 MiB, Finnhub 503) → 4xx/413/503, **no session created**. Row-level errors DO create a session; failed rows are shown in the preview and **skipped** at commit. |
 | `GET /import/sessions/latest` | `{ session: SessionPreview \| null }` — newest session in an **actionable** state (`AWAITING_CONFIRMATION` or `COMMITTING`), so re-entry restores an in-flight import but does NOT resurface a finished (COMMITTED/FAILED) or DISCARDED one as a stale screen. A user with only terminal sessions gets `null` → fresh upload. (The result of a just-finished commit reaches the user through the bell notification, not this endpoint.) |
 | `GET /import/sessions/:id` | Full session preview (also the commit-progress poll target). |
-| `POST /import/sessions/:id/commit` | Conditional `AWAITING_CONFIRMATION → COMMITTING`; requires `errorCount === 0`. Returns **202** `{ status: 'COMMITTING' }`; work continues in background. Wrong state → 409; rows with errors → 422. |
+| `POST /import/sessions/:id/commit` | Conditional `AWAITING_CONFIRMATION → COMMITTING`. **Skips failed rows**, commits the clean ones. Returns **202** `{ status: 'COMMITTING' }`; work continues in background. Wrong state → 409; **no valid rows at all** → 422 `IMPORT_NO_VALID_ROWS`. |
 | `POST /import/sessions/:id/discard` | `AWAITING_CONFIRMATION → DISCARDED`. |
+
+**Preview is capped** (§7): the response `rows[]` carries at most 500 rows —
+every failed row first (so the user focuses on what to fix), then valid rows
+filling the remainder. The full row set stays on the session (`rows` JSONB) for
+the commit and never crosses the wire. `totalRows` / `errorCount` give the true
+totals for the summary line.
 
 All under `JwtAuthGuard`; every query is `userId`-scoped; cross-tenant probes
 get 404 (project convention).
@@ -201,7 +214,12 @@ the conditional status transition is the claim, same spirit as the ADR-15
 backfill claim). Steps, inside **one `$transaction` with a raised timeout**
 (Prisma's default 5s is too small for thousands of rows):
 
-1. Group clean rows by `(symbol, assetType, currency)`; sort rows by date.
+**Failed rows are skipped** — only rows with no errors are committed (the
+"skip failed, continue" flow). The 202 is gated solely on there being ≥1 valid
+row (else 422 `IMPORT_NO_VALID_ROWS`). Steps (a **batch path** whose write count
+is independent of row count):
+
+1. Group the **clean** rows by `(symbol, assetType, currency)`.
 2. Per group: re-verify the staged merge target still exists & is live
    (vanished → throw, whole import FAILED with `MERGE_TARGET_GONE` — strict,
    never silently re-resolve what the user previewed); or create the position
@@ -210,18 +228,22 @@ backfill claim). Steps, inside **one `$transaction` with a raised timeout**
    flat — closed-ness derives from `currentQuantity == 0` via
    `recomputePositionDenormalized` (step 4), exactly as for manual entry; never
    fabricate an exit date from the last sell row.
-3. Insert the group's transactions (BUY/SELL rows: `quantity`/`price` set,
-   `amount: 0`, per the existing wire convention), apply
-   `applyTransactionToBalance` per row (atomic increments).
-4. `recomputePositionDenormalized` **once per position** (not per row — the
-   replay is full-history; per-row would be O(n²)).
+3. `createMany` all transactions across groups (BUY/SELL: `quantity`/`price`
+   set, `amount: 0`), then **one netted Balance update per currency** via
+   `applyTransactionsToBalance` (sums `transactionCashEffect` in memory — not
+   one write per row).
+4. `recomputePositionDenormalized` **once per position** (the replay is
+   full-history; per-row would be O(n²)).
 5. `evictNavSnapshotsFrom(earliestAffectedDay(all row dates))` once.
 
 After the transaction commits (all best-effort, non-fatal, mirroring
 `PositionsService.create`): stock live-price prime + `registerFromPosition`,
-crypto `primeCacheForAsset`, `backfillService.primeKey` per new symbol.
-Finally: set `COMMITTED` (+`committedCount`) or `FAILED` (+`failureReason`),
-and create the in-app notification via `NotificationsService.createForUser`
+crypto `primeCacheForAsset`, `backfillService.primeKey` per **newly-created**
+symbol (merged positions were primed at their own creation).
+Finally: set `COMMITTED` (+`committedCount` = clean rows imported) or `FAILED`
+(+`failureReason`), and create the in-app notification via
+`NotificationsService.createForUser` (success body reports imported + skipped
+counts)
 — title/body rendered in the user's `preferredLanguage` at creation (ADR-40
 pattern, template like `mail/templates/`), `url: '/import'`. (The `/import`
 route does not render until the W1 frontend phase ships; in the backend-only

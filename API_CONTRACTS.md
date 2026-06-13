@@ -330,24 +330,31 @@ Both routes (CSV now, AI later) stage canonical rows into a server-side
 exactly-once commit** flow. All endpoints are under `JwtAuthGuard` and scoped
 to the caller; a cross-tenant session id is a 404.
 
-- `POST /import/csv` — body `{ csvText, timezone, positionMatching }`
-  (`positionMatching ∈ { MERGE, CREATE_NEW }`; `timezone` is IANA — dates are
-  interpreted in it, date-only rows anchored at **noon** in that zone). Parses
-  + validates + resolves synchronously and returns the staged session preview
-  (below). **File-level** failures create **no session** and return 4xx with
-  `{ errorCode, detail }` — `MISSING_REQUIRED_COLUMN` / `UNKNOWN_COLUMN` /
-  `DUPLICATE_COLUMN` / `MALFORMED_CSV` / `EMPTY_FILE` → 400, `TOO_MANY_ROWS`
-  (cap 5,000) → 413. A Finnhub rate limit during stock-symbol resolution →
-  503 `FINNHUB_RATE_LIMITED`, also no session. **Row-level** problems DO create
-  a session: each bad row carries machine error codes; `errorCount > 0` blocks
-  commit.
+- `POST /import/csv` — **`multipart/form-data`**: a `file` part (the CSV, UTF-8)
+  plus `timezone` + `positionMatching` text fields (`positionMatching ∈ { MERGE,
+  CREATE_NEW }`; `timezone` is IANA — dates are interpreted in it, date-only rows
+  anchored at **noon** in that zone). Parses + validates + resolves synchronously
+  and returns the staged session preview (below). **File-level** failures create
+  **no session** and return 4xx with `{ errorCode, detail }` —
+  `EXPECTED_MULTIPART` / `MISSING_FILE` / `MISSING_TIMEZONE` /
+  `INVALID_POSITION_MATCHING` / `MISSING_REQUIRED_COLUMN` / `UNKNOWN_COLUMN` /
+  `DUPLICATE_COLUMN` / `MALFORMED_CSV` / `EMPTY_FILE` → 400; `UPLOAD_TOO_LARGE`
+  (file > **10 MiB**) and `TOO_MANY_ROWS` (> **20,000** rows) → 413. A Finnhub
+  rate limit during stock-symbol resolution → 503 `FINNHUB_RATE_LIMITED`, also no
+  session. **Row-level** problems DO create a session: each bad row carries
+  machine error codes; failed rows are **skipped** at commit (not a hard block).
 - **Session preview shape** (returned by `csv`, `sessions/latest.session`,
   `sessions/:id`, `commit`): `{ id, source, status, timezone, positionMatching,
   totalRows, errorCount, committedCount, failureReason, rows[], symbols[],
   createdAt, expiresAt }`. `status ∈ { AWAITING_CONFIRMATION, COMMITTING,
-  COMMITTED, FAILED, DISCARDED }`; `committedCount` is `null` until COMMITTED
-  (never a fabricated 0); `failureReason` is a machine code (e.g.
-  `MERGE_TARGET_GONE`), `null` otherwise. Each **row**:
+  COMMITTED, FAILED, DISCARDED }`; `totalRows` is the full parsed count and
+  `errorCount` the number of failed rows (these will be skipped); `committedCount`
+  is `null` until COMMITTED (never a fabricated 0; once set it equals
+  `totalRows − errorCount`); `failureReason` is a machine code (e.g.
+  `MERGE_TARGET_GONE`), `null` otherwise. **`rows[]` is a capped preview** — at
+  most **500** rows, every failed row first (so the user sees what to fix) then
+  valid rows filling the remainder; the full row set lives on the session for the
+  commit, never on the wire. Each **row**:
   `{ rowNumber, date (ISO UTC | null), symbol, assetType, type (BUY|SELL),
   quantity, price, fees, currency, remarks, errors[] }` — money fields are
   decimal strings, a field that failed to parse is `null` with a matching
@@ -364,13 +371,16 @@ to the caller; a cross-tenant session id is a 404.
 - `GET /import/sessions/:id` — the full preview; also the **commit-progress
   poll target**. 404 if not owned.
 - `POST /import/sessions/:id/commit` — `AWAITING_CONFIRMATION → COMMITTING` via
-  a conditional update (the exactly-once claim). Returns **202** with the
-  COMMITTING preview; the import is applied in the background through the normal
-  write hooks (positions found-or-created, transactions inserted, balances
-  adjusted, NAV snapshots evicted) and the user is notified on completion via
-  the header bell (`url: '/import'`). **409** `IMPORT_SESSION_NOT_COMMITTABLE`
-  if not a fresh session, **422** `IMPORT_HAS_ERRORS` if `errorCount > 0`,
-  404 if not owned.
+  a conditional update (the exactly-once claim). **Failed rows are skipped** —
+  the commit imports only the clean rows (the "skip failed, continue" flow).
+  Returns **202** with the COMMITTING preview; the import is applied in the
+  background through the normal write hooks (positions found-or-created,
+  transactions batch-inserted, balances netted per currency, denormalized
+  columns replayed once per position, NAV snapshots evicted once) and the user
+  is notified on completion via the header bell (`url: '/import'`, body reports
+  the imported + skipped counts). **409** `IMPORT_SESSION_NOT_COMMITTABLE` if not
+  a fresh session, **422** `IMPORT_NO_VALID_ROWS` if every row failed (nothing to
+  import), 404 if not owned.
 - `POST /import/sessions/:id/discard` — `AWAITING_CONFIRMATION → DISCARDED`,
   204; 409 if not discardable, 404 if not owned.
 
