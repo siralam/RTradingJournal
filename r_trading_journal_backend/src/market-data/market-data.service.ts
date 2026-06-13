@@ -12,7 +12,10 @@ import {
 } from './dto/ticker-data.dto';
 import { SymbolInfoDto } from './dto/symbol-info.dto';
 import { FXRateResponseDto } from './dto/fx-rate-response.dto';
-import { StockSymbolSearchResponseDto } from './dto/stock-symbol-search.dto';
+import {
+  StockSymbolSearchResponseDto,
+  StockSymbolSearchMatchDto,
+} from './dto/stock-symbol-search.dto';
 import { RedisService } from '../redis/redis.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { FinnhubProvider } from './providers/finnhub.provider';
@@ -684,7 +687,43 @@ export class MarketDataService {
       MarketDataService.STOCK_SEARCH_TTL,
     );
 
+    // Universal write-through: persist every resolved listing into the
+    // StockAsset master so the (provider-rate-limited) Finnhub search becomes a
+    // one-time cost per symbol. Subsequent symbol resolutions — notably the
+    // data-import preview (ADR-41) and the name-backfill cron — read the DB
+    // instead of the provider. Runs only on a Redis cache MISS (this code path),
+    // so it fires at most once per query per TTL window. Best-effort: a failure
+    // never affects the search result the user is waiting on.
+    await this.persistStockAssetsFromSearch(result.matches);
+
     return result;
+  }
+
+  /**
+   * Create-only bulk insert of searched listings into StockAsset. `skipDuplicates`
+   * leaves existing rows untouched (never clobbers a backfilled `name`); the
+   * name stays null so the backfill sweep fills it. `exchangeId` + `currency`
+   * are the reference copy the import resolver reads.
+   */
+  private async persistStockAssetsFromSearch(
+    matches: StockSymbolSearchMatchDto[],
+  ): Promise<void> {
+    if (matches.length === 0) return;
+    try {
+      await this.prisma.stockAsset.createMany({
+        data: matches.map((m) => ({
+          canonicalSymbol: m.canonicalSymbol,
+          exchangeId: m.exchange.id,
+          currency: m.exchange.currency,
+        })),
+        skipDuplicates: true,
+      });
+    } catch (error) {
+      this.logger.warn(
+        `StockAsset write-through failed for search results: ` +
+          `${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 
   /**

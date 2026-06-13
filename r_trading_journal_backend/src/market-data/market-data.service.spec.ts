@@ -35,6 +35,9 @@ const mockPrisma = {
   exchange: {
     findMany: jest.fn(),
   },
+  stockAsset: {
+    createMany: jest.fn().mockResolvedValue({ count: 0 }),
+  },
 };
 
 const mockRateLimiter = {
@@ -599,6 +602,69 @@ describe('MarketDataService', () => {
 
       expect(result.matches).toHaveLength(1);
       expect(result.matches[0].canonicalSymbol).toBe('AAPL');
+    });
+
+    it('writes resolved listings through to StockAsset (create-only) on a cache miss', async () => {
+      mockRedis.get.mockResolvedValueOnce(null);
+      mockRateLimiter.tryConsume.mockReturnValueOnce(true);
+      mockFinnhub.searchSymbols.mockResolvedValueOnce([
+        {
+          symbol: 'AAPL',
+          displaySymbol: 'AAPL',
+          description: 'APPLE INC',
+          type: 'Common Stock',
+        },
+        {
+          symbol: 'AAPL.MX',
+          displaySymbol: 'AAPL.MX',
+          description: 'APPLE INC',
+          type: 'Common Stock',
+        },
+      ]);
+      mockPrisma.exchange.findMany.mockResolvedValueOnce([
+        US_EXCHANGE,
+        MX_EXCHANGE,
+      ]);
+
+      await service.searchStockSymbols('AAPL');
+
+      expect(mockPrisma.stockAsset.createMany).toHaveBeenCalledTimes(1);
+      const createManyCalls = mockPrisma.stockAsset.createMany.mock.calls as [
+        {
+          data: {
+            canonicalSymbol: string;
+            exchangeId: string;
+            currency: string;
+          }[];
+          skipDuplicates: boolean;
+        },
+      ][];
+      const args = createManyCalls[0][0];
+      expect(args.skipDuplicates).toBe(true);
+      expect(args.data).toEqual([
+        { canonicalSymbol: 'AAPL', exchangeId: 'ex-us', currency: 'USD' },
+        { canonicalSymbol: 'AAPL.MX', exchangeId: 'ex-mx', currency: 'MXN' },
+      ]);
+    });
+
+    it('never fails the search if the StockAsset write-through throws', async () => {
+      mockRedis.get.mockResolvedValueOnce(null);
+      mockRateLimiter.tryConsume.mockReturnValueOnce(true);
+      mockFinnhub.searchSymbols.mockResolvedValueOnce([
+        {
+          symbol: 'AAPL',
+          displaySymbol: 'AAPL',
+          description: 'APPLE INC',
+          type: 'Common Stock',
+        },
+      ]);
+      mockPrisma.exchange.findMany.mockResolvedValueOnce([US_EXCHANGE]);
+      mockPrisma.stockAsset.createMany.mockRejectedValueOnce(
+        new Error('db down'),
+      );
+
+      const result = await service.searchStockSymbols('AAPL');
+      expect(result.matches).toHaveLength(1); // search still succeeds
     });
 
     it('deduplicates repeated canonical symbols, keeping the first occurrence', async () => {
