@@ -1,4 +1,5 @@
 import type { TFunction } from 'i18next';
+import type { ImportRowError } from '../../types';
 import { ApiError } from '../../utils/api';
 
 export interface ImportFileErrorInfo {
@@ -60,4 +61,44 @@ export function importFileErrorMessage(
     return t(`import.fileError.${info.code}`, { detail: info.detail ?? '' });
   }
   return t('import.fileError.generic', { code: info.code });
+}
+
+/** Row-level validation + resolution error codes (one localized line each).
+ * Must stay in lockstep with the `import.rowError.*` i18n keys — a drift test
+ * pins this mirror. */
+export const KNOWN_ROW_ERROR_CODES = new Set([
+  'MISSING_DATE',
+  'INVALID_DATE_FORMAT',
+  'FUTURE_DATE',
+  'MISSING_SYMBOL',
+  'MISSING_QUANTITY',
+  'INVALID_QUANTITY',
+  'ZERO_QUANTITY',
+  'MISSING_PRICE',
+  'INVALID_PRICE',
+  'NEGATIVE_PRICE',
+  'INVALID_FEES',
+  'NEGATIVE_FEES',
+  'INVALID_CURRENCY',
+  'INVALID_ASSET_TYPE',
+  'INVALID_DIRECTION',
+  'DIRECTION_SIGN_CONFLICT',
+  'INVALID_STOCK_SYMBOL',
+  'UNKNOWN_CRYPTO_SYMBOL',
+  'CRYPTO_ASSET_NOT_PRICEABLE',
+]);
+
+/**
+ * Localized message for one staged-row error. `value` (the offending raw input)
+ * is interpolated when the message uses it; unknown codes fall back to a generic
+ * line that still surfaces the machine code.
+ */
+export function importRowErrorMessage(
+  t: TFunction,
+  err: ImportRowError,
+): string {
+  if (KNOWN_ROW_ERROR_CODES.has(err.code)) {
+    return t(`import.rowError.${err.code}`, { value: err.value ?? '' });
+  }
+  return t('import.rowError.generic', { code: err.code });
 }

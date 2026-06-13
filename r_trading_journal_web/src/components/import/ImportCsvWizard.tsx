@@ -1,11 +1,19 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useQueryClient } from '@tanstack/react-query';
 import { ChevronLeft, Loader2 } from 'lucide-react';
 import type { ImportPositionMatching } from '../../types';
-import { useCreateCsvImport, useUserTimezone } from '../../hooks';
-import { Button } from '../ds-primitives/button';
+import {
+  queryKeys,
+  useCommitImport,
+  useCreateCsvImport,
+  useImportSession,
+  useUserTimezone,
+} from '../../hooks';
+import { useDialog } from '../DialogProvider';
 import { Card } from '../ds/Card';
-import { ImportStatsStrip } from './ImportStatsStrip';
+import { ImportReview } from './ImportReview';
+import { ImportStatusScreen } from './ImportStatusScreen';
 import { ImportStepper } from './ImportStepper';
 import { ImportUploadStep } from './ImportUploadStep';
 import { importFileErrorMessage, parseImportFileError } from './importErrors';
@@ -15,31 +23,60 @@ interface ImportCsvWizardProps {
   onBack: () => void;
 }
 
+/** Refresh every cache the committed import touched (positions, transactions,
+ * balances/NAV, the header bell). */
+function invalidateAfterImport(
+  queryClient: ReturnType<typeof useQueryClient>,
+): void {
+  queryClient.invalidateQueries({ queryKey: queryKeys.positions.all });
+  queryClient.invalidateQueries({ queryKey: queryKeys.transactions.all });
+  queryClient.invalidateQueries({ queryKey: ['transactions', 'paginated'] });
+  queryClient.invalidateQueries({ queryKey: queryKeys.cashflows.all });
+  queryClient.invalidateQueries({ queryKey: queryKeys.portfolio.metrics });
+  // Imported BUY/SELL transactions change the historical NAV series too.
+  queryClient.invalidateQueries({ queryKey: ['portfolio', 'navHistory'] });
+  queryClient.invalidateQueries({ queryKey: queryKeys.notifications.all });
+  queryClient.invalidateQueries({ queryKey: queryKeys.batchPrices.all });
+}
+
 /**
- * CSV import wizard: Upload → Preview. Parsing/validation/resolution happen
- * synchronously on upload (server-side); the resulting session drives the
- * preview. The confirm → commit handoff and the rich review come in W1.3; the
- * commit status screen in W1.4.
+ * CSV import wizard: Upload → Preview → Import. Parsing/validation/resolution
+ * happen synchronously on upload; confirming commits asynchronously and the
+ * status step polls until the session reaches a terminal state. Re-entry restore
+ * + the failed-state retained retry arrive in W1.4.
  */
 export function ImportCsvWizard({ onBack }: ImportCsvWizardProps) {
   const { t } = useTranslation();
   const journalTz = useUserTimezone();
+  const queryClient = useQueryClient();
+  const dialog = useDialog();
   const create = useCreateCsvImport();
+  const commit = useCommitImport();
 
   const [pickedTz, setPickedTz] = useState<string | null>(null);
   const [matching, setMatching] = useState<ImportPositionMatching>('MERGE');
   const [error, setError] = useState<string | null>(null);
+  // Set once a commit starts — switches the wizard to the polled status step.
+  const [statusId, setStatusId] = useState<string | null>(null);
 
   // The picked timezone wins; until the user picks, fall back to the journal tz
   // (or UTC while settings load) — never a fabricated default the user can't see.
   const timezone = pickedTz ?? journalTz ?? 'UTC';
 
-  // The staged session IS the mutation result — `create.data` is guaranteed
-  // present once the upload succeeds (and is also seeded into the query cache
-  // for W1.4 re-entry). The full review + its loading/error handling arrive in
-  // W1.3; here the upload either succeeds (→ preview) or sets `error`.
-  const session = create.data;
-  const step = create.isSuccess ? 1 : 0;
+  // The preview is the upload result; the status step polls the same session.
+  const previewSession = create.data;
+  const statusQuery = useImportSession(statusId ?? '', !!statusId);
+  const statusSession = statusQuery.data;
+
+  // When the commit lands, the imported data is live — refresh the rest of the app.
+  useEffect(() => {
+    if (statusSession?.status === 'COMMITTED') {
+      invalidateAfterImport(queryClient);
+    }
+  }, [statusSession?.status, queryClient]);
+
+  const phase = statusId ? 'status' : create.isSuccess ? 'preview' : 'upload';
+  const step = phase === 'upload' ? 0 : phase === 'preview' ? 1 : 2;
 
   const handleFile = (file: File) => {
     setError(null);
@@ -52,8 +89,19 @@ export function ImportCsvWizard({ onBack }: ImportCsvWizardProps) {
     );
   };
 
-  const backToUpload = () => {
+  const handleConfirm = () => {
+    if (!previewSession || commit.isPending) return;
+    commit.mutate(previewSession.id, {
+      onSuccess: (committing) => setStatusId(committing.id),
+      onError: () => void dialog.error(t('import.commitFailedToast')),
+    });
+  };
+
+  // Back to a fresh upload (also used by "replace file" and "start a new import").
+  const reset = () => {
+    setStatusId(null);
     create.reset();
+    commit.reset();
     setError(null);
   };
 
@@ -91,7 +139,7 @@ export function ImportCsvWizard({ onBack }: ImportCsvWizardProps) {
             </span>
           </div>
         </Card>
-      ) : step === 0 ? (
+      ) : phase === 'upload' ? (
         <ImportUploadStep
           timezone={timezone}
           matching={matching}
@@ -101,38 +149,24 @@ export function ImportCsvWizard({ onBack }: ImportCsvWizardProps) {
           error={error}
           onError={setError}
         />
+      ) : phase === 'preview' && previewSession ? (
+        <ImportReview
+          session={previewSession}
+          confirming={commit.isPending}
+          onConfirm={handleConfirm}
+          onReplace={reset}
+        />
+      ) : statusSession ? (
+        <ImportStatusScreen session={statusSession} onStartNew={reset} />
       ) : (
-        // Interim preview — W1.3 replaces this with the full ImportReview.
-        <Card className="p-5">
-          {session && (
-            <ImportStatsStrip
-              stats={[
-                {
-                  label: t('import.preview.transactionsInFile'),
-                  value: session.totalRows,
-                },
-                {
-                  label: t('import.preview.readyToImport'),
-                  value: session.totalRows - session.errorCount,
-                  tone: 'ok',
-                },
-                {
-                  label: t('import.preview.rowsWithErrors'),
-                  value: session.errorCount,
-                  tone: session.errorCount > 0 ? 'warn' : undefined,
-                },
-                {
-                  label: t('import.preview.positions'),
-                  value: session.symbols.length,
-                },
-              ]}
-            />
-          )}
-          <p className="text-sm text-fg-muted">{t('import.previewPending')}</p>
-          <div className="mt-4">
-            <Button variant="ghost" size="sm" onClick={backToUpload}>
-              {t('import.replaceFile')}
-            </Button>
+        // statusId is set but the session isn't in cache yet (rare — the commit
+        // seeds it before this renders). Show a spinner rather than a blank.
+        <Card className="p-8">
+          <div
+            className="flex items-center justify-center min-h-[240px]"
+            role="status"
+          >
+            <Loader2 className="w-7 h-7 text-primary animate-spin" />
           </div>
         </Card>
       )}
