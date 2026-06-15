@@ -11,6 +11,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { OnboardingCard } from './components/auth/OnboardingCard';
 import { Dashboard } from './components/dashboard/Dashboard';
+import { FirstRunDashboard } from './components/dashboard/firstrun';
 import { TransactionManager } from './components/transactions/TransactionManager';
 import { CashflowManager } from './components/cashflows/CashflowManager';
 import { FXConversionManager } from './components/fx-conversions/FXConversionManager';
@@ -244,6 +245,9 @@ const EMPTY_METRICS: PortfolioMetrics = {
   marketExposure: ZERO,
   exposurePercent: ZERO,
   cashBalance: ZERO,
+  // Placeholder only — never drives the first-run branch, which gates on the
+  // real metrics query's success (below), not on this loading fallback.
+  hasTransactions: false,
   // Loading-state placeholder only (shown until the metrics query resolves).
   // Mirrors the parser's UTC-year fallback; the real value arrives with data.
   currentYear: new Date().getUTCFullYear(),
@@ -259,6 +263,18 @@ function DashboardPage() {
   // already degraded to `--`.
   const openPositionsQuery = useOpenPositions(true);
   const tagsQuery = useTags(true);
+
+  // First-run / onboarding takeover: a brand-new user with no transactions yet.
+  // Gate on a SUCCESSFUL metrics fetch so onboarding never flashes over a
+  // loading / transient-error state; `hasTransactions` is the server's raw fact
+  // (a cash-only portfolio with deposits but no trades still counts as empty).
+  // Timing note: usePortfolioMetrics keeps previous data across refetches, so
+  // after the user adds their first position the takeover lingers for the
+  // refetch latency (stale hasTransactions:false) then swaps in one frame —
+  // intentional, it avoids a loading-skeleton flash on the way out.
+  if (metricsQuery.isSuccess && !metricsQuery.data.hasTransactions) {
+    return <FirstRunDashboard />;
+  }
 
   return (
     <Dashboard

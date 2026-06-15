@@ -8,6 +8,7 @@
  * Add new primitives here as they are needed by the in-scope dialogs.
  */
 
+export { BrandMark, type BrandMarkProps } from './BrandMark';
 export { Pill, type PillProps, type PillVariant } from './Pill';
 export { TagChip, type TagChipProps } from './TagChip';
 export { SectionLabel } from './SectionLabel';

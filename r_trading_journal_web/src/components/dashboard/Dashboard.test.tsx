@@ -38,6 +38,7 @@ const METRICS: PortfolioMetrics = {
   exposurePercent: D('76.08'),
   cashBalance: D('30000'),
   currentYear: 2026,
+  hasTransactions: true,
 };
 
 function renderDashboard(over: Partial<Parameters<typeof Dashboard>[0]> = {}) {

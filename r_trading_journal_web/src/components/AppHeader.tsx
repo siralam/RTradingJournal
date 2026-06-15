@@ -7,6 +7,7 @@ import {
   PopoverTrigger,
 } from './ds-primitives/popover';
 import { Sheet, SheetContent, SheetTitle } from './ds-primitives/sheet';
+import { BrandMark } from './ds';
 import {
   ADD_ACTIONS,
   primaryAddActionForPath,
@@ -60,28 +61,6 @@ const TABS: TabDef[] = [
   { to: '/cashflows', labelKey: 'nav.cashflows', icon: DollarSign },
   { to: '/fx-conversions', labelKey: 'nav.fxConversions', icon: Repeat },
 ];
-
-function BrandMark({ size = 24 }: { size?: number }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 32 32"
-      fill="none"
-      aria-hidden="true"
-      className="text-primary"
-    >
-      <path
-        d="M4 22 C 9 22, 11 6, 16 6 C 21 6, 23 22, 28 22"
-        stroke="currentColor"
-        strokeWidth="2.4"
-        strokeLinecap="round"
-        fill="none"
-      />
-      <circle cx="16" cy="14" r="2.4" fill="currentColor" />
-    </svg>
-  );
-}
 
 function Brand() {
   const { t } = useTranslation();

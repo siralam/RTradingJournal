@@ -407,6 +407,7 @@ describe('parsePortfolioMetrics', () => {
     exposurePercent: '76.08',
     cashBalance: '30000.00',
     currentYear: 2026,
+    hasTransactions: true,
   };
 
   it('inflates all Decimal fields and passes currentYear through as a number', () => {
@@ -425,6 +426,22 @@ describe('parsePortfolioMetrics', () => {
     expect(m.cashBalance.toFixed()).toBe('30000');
     expect(m.currentYear).toBe(2026);
     expect(m.inceptionDate).toBe('2024-03-12');
+    expect(m.hasTransactions).toBe(true);
+  });
+
+  it('hasTransactions: an absent / non-boolean wire value defaults to true (never hides a real dashboard behind onboarding)', () => {
+    // Defensive: the first-run takeover requires positive confirmation of
+    // emptiness, so a malformed/legacy payload must read as "has activity".
+    const { hasTransactions: _omit, ...withoutFlag } = baseWireMetrics;
+    expect(
+      parsePortfolioMetrics(withoutFlag as WirePortfolioMetrics)
+        .hasTransactions,
+    ).toBe(true);
+    // A genuine `false` is preserved (brand-new user → first-run).
+    expect(
+      parsePortfolioMetrics({ ...baseWireMetrics, hasTransactions: false })
+        .hasTransactions,
+    ).toBe(false);
   });
 
   it('inceptionDate: null and absent both stay null (no fabricated date)', () => {

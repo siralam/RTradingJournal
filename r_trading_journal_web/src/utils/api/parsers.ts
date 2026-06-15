@@ -156,6 +156,14 @@ export const parsePortfolioMetrics = (
   marketExposure: parseDecimalOrZero(w.marketExposure),
   exposurePercent: parseDecimalOrZero(w.exposurePercent),
   cashBalance: parseDecimalOrZero(w.cashBalance),
+  // Plain boolean from the server — drives the dashboard first-run takeover.
+  // The wire is untyped JSON at runtime (the type says boolean, but the network
+  // is not type-checked), so this guard is a runtime-only safety net: default
+  // `true` (= assume activity) so a malformed / legacy response can never HIDE a
+  // real user's populated dashboard behind onboarding — first-run requires
+  // positive confirmation of emptiness.
+  hasTransactions:
+    typeof w.hasTransactions === 'boolean' ? w.hasTransactions : true,
   // `currentYear` is a plain number from the server, not a Decimal string.
   currentYear:
     typeof w.currentYear === 'number'

@@ -335,6 +335,14 @@ export interface PortfolioMetrics {
   exposurePercent: Decimal;
   cashBalance: Decimal;
   /**
+   * Whether the portfolio has at least one (non-soft-deleted) Transaction.
+   * `false` → brand-new user; the Dashboard shows the first-run / onboarding
+   * takeover instead of all-zero KPIs. A raw domain fact from the server, NOT
+   * the UI `isFirstRun` concept — derive that at the call site
+   * (`isFirstRun = metricsQuery.isSuccess && !metrics.hasTransactions`).
+   */
+  hasTransactions: boolean;
+  /**
    * The calendar year the server's YTD math is accumulating into.
    * Derived from UTC time on the backend — use this for the "YTD <year>" label
    * so the client always matches the server's year boundary.
