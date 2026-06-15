@@ -540,6 +540,9 @@ model ImportSession {
   // because Prisma cannot express a conditional unique index. It is therefore
   // invisible to the schema (same caveat class as the hypertable indexes,
   // ADR-16): a future `migrate dev` would try to drop it — re-add in raw SQL.
+  // The drift is caught automatically by `prisma/partial-index-guard.sql`
+  // (integration-smoke CI + `npm run verify:partial-indexes`) — this index is
+  // registered there; keep that registry in sync.
   @@map("import_sessions")
 }
 
