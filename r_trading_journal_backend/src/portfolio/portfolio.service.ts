@@ -581,14 +581,26 @@ export class PortfolioService {
     // include FX-revaluation P&L on foreign cash balances and on the cost
     // basis of foreign positions held across time. The pure per-event form
     // structurally missed those effects in multi-currency portfolios.
-    const cashflows = await this.prisma.cashflow.findMany({
-      where: {
-        portfolioId,
-        deletedAt: null,
-        type: { in: ['DEPOSIT', 'WITHDRAWAL'] },
-      },
-      select: { type: true, currency: true, amount: true, date: true },
-    });
+    // Load the cashflows alongside a cheap existence probe for ANY
+    // non-deleted transaction in this portfolio — drives the dashboard
+    // first-run takeover (`hasTransactions`). `Transaction.portfolioId` is a
+    // direct indexed column, so `findFirst` short-circuits on the first row (no
+    // join, no full scan); parallelising it adds no extra latency.
+    const [cashflows, firstTransaction] = await Promise.all([
+      this.prisma.cashflow.findMany({
+        where: {
+          portfolioId,
+          deletedAt: null,
+          type: { in: ['DEPOSIT', 'WITHDRAWAL'] },
+        },
+        select: { type: true, currency: true, amount: true, date: true },
+      }),
+      this.prisma.transaction.findFirst({
+        where: { portfolioId, deletedAt: null },
+        select: { id: true },
+      }),
+    ]);
+    const hasTransactions = firstTransaction !== null;
 
     // The loader's FX scope only covered open positions + balances. Cashflow
     // currencies may add new entries for the live `xirrFlows` series below.
@@ -878,6 +890,7 @@ export class PortfolioService {
       marketExposure,
       exposurePercent,
       cashBalance,
+      hasTransactions,
     };
   }
 

@@ -28,6 +28,7 @@ const mockPrisma = {
   },
   transaction: {
     findMany: jest.fn(),
+    findFirst: jest.fn(),
   },
   cashflow: {
     findMany: jest.fn(),
@@ -153,6 +154,9 @@ describe('PortfolioService', () => {
     mockPrisma.position.findMany.mockResolvedValue([]);
     mockPrisma.balance.findMany.mockResolvedValue([]);
     mockPrisma.transaction.findMany.mockResolvedValue([]);
+    // Default: no transactions → first-run (hasTransactions=false). Metrics
+    // tests that need a populated portfolio override this per-case.
+    mockPrisma.transaction.findFirst.mockResolvedValue(null);
     mockPrisma.position.count.mockResolvedValue(0);
     mockPrisma.position.groupBy.mockResolvedValue([]);
     mockPrisma.cashflow.findMany.mockResolvedValue([]);
@@ -1457,6 +1461,25 @@ describe('PortfolioService', () => {
       expect(m.projectedAnnualReturn.toString()).toBe('0');
       // No events yet → inception is unknown, never a fabricated date.
       expect(m.inceptionDate).toBeNull();
+      // No transactions → first-run flag false (drives the dashboard takeover).
+      expect(m.hasTransactions).toBe(false);
+    });
+
+    it('hasTransactions = true when the portfolio has any non-deleted transaction', async () => {
+      mockPrisma.transaction.findFirst.mockResolvedValue({ id: 'txn-1' });
+
+      const m = await service.getPortfolioMetrics('portfolio-1');
+      expect(m.hasTransactions).toBe(true);
+      // Probes ONLY this portfolio's live (non-soft-deleted) transactions.
+      const arg = (
+        mockPrisma.transaction.findFirst.mock.calls as [
+          { where: { portfolioId: string; deletedAt: null } },
+        ][]
+      )[0][0];
+      expect(arg.where).toMatchObject({
+        portfolioId: 'portfolio-1',
+        deletedAt: null,
+      });
     });
 
     it('cashBalance = Σ Balance × FX (multi-currency)', async () => {

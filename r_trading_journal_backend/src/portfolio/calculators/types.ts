@@ -135,4 +135,13 @@ export interface PortfolioMetrics {
   marketExposure: Decimal;
   exposurePercent: Decimal;
   cashBalance: Decimal;
+  /**
+   * Whether the portfolio has at least one (non-soft-deleted) Transaction.
+   * Drives the dashboard first-run / onboarding takeover: `false` marks a
+   * brand-new user, so the web shows onboarding instead of all-zero KPIs. A raw
+   * domain fact, not the UI `isFirstRun` concept (convention #15). Computed via
+   * a single indexed `transaction.findFirst` on the direct `portfolioId`
+   * column. A cash-only portfolio (deposits but no trades) is still `false`.
+   */
+  hasTransactions: boolean;
 }

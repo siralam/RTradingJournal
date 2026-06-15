@@ -119,4 +119,12 @@ export class PortfolioNavResponseDto {
     example: 2026,
   })
   currentYear: number;
+
+  @ApiProperty({
+    description:
+      'Whether the portfolio has at least one (non-soft-deleted) Transaction. `false` marks a brand-new user — the web shows the dashboard first-run / onboarding takeover instead of all-zero KPIs. A raw domain fact (not the UI `isFirstRun` concept); a cash-only portfolio with deposits but no trades is still `false`.',
+    type: Boolean,
+    example: false,
+  })
+  hasTransactions: boolean;
 }

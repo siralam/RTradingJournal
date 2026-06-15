@@ -59,6 +59,8 @@ export class PortfolioController {
       marketExposure: serializeDecimal(metrics.marketExposure),
       exposurePercent: serializeDecimal(metrics.exposurePercent),
       cashBalance: serializeDecimal(metrics.cashBalance),
+      // Boolean passthrough — drives the web dashboard first-run takeover.
+      hasTransactions: metrics.hasTransactions,
       // Read on every call rather than caching, since the YTD year
       // boundary advances at UTC 00:00 1 Jan and we want the response
       // to reflect that crossing immediately. `getUTCFullYear` is the
