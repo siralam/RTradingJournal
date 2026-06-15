@@ -97,6 +97,14 @@ the unsuffixed money-weighted pair (same windows, base currency). All other fiel
 non-null decimal strings (the P&L **value** fields `ytdPnl` / `totalPnl` keep `"0"` on a
 gap). Clients MUST null-guard the four rates (render `--`).
 
+`hasTransactions` is a plain **boolean** — `true` when the portfolio has at least one
+non-soft-deleted `Transaction`, computed server-side via a single indexed
+`transaction.findFirst` on the direct `portfolioId` column. A raw domain fact, NOT the UI
+`isFirstRun` concept (convention #15): the web derives `isFirstRun = (metrics query
+succeeded) && !hasTransactions` to swap the dashboard for the first-run / onboarding
+takeover (see web composition below). A cash-only portfolio (deposits but no trades) is
+still `false`.
+
 **Web page composition (Dashboard, redesigned):** page head ("Dashboard" + a
 client-side "last fetched {relative}" chip from the metrics query's `dataUpdatedAt`) +
 four `StatCard` KPI tiles (desktop 4-across, mobile 2×2; on mobile the sub-line
@@ -110,6 +118,15 @@ toggle picking `ytdReturn` vs `ytdReturnTwr`; method caption), Exposure
 (`marketExposure` headline; sub: `exposurePercent` (1dp, unsigned) of NAV ·
 `cashBalance`). Method picks persist in localStorage (`rp-dash-ytd-method` /
 `rp-dash-incep-method`). FX-unavailable (503) → every figure `--`.
+
+**First-run takeover:** when `hasTransactions` is `false` (brand-new user), `DashboardPage`
+replaces the entire KPI row + performance chart + tag card with the onboarding takeover
+(`src/components/dashboard/firstrun/`): a centered welcome hero (brand eyebrow, headline,
+sub, reassurance) + three equal-weight "get started" CTA cards — Add position
+(→ `/positions?action=add`), Import via CSV (→ `/import`), Import with AI (no-op until the
+AI import route ships) — floating over an `aria-hidden` blurred ghost of the populated
+dashboard. Gated on a *successful* metrics fetch so onboarding never flashes over a
+loading / error state.
 
 Between the KPI row and the tag card sits the **performance chart**
 (`PerformanceChartCard`, `src/components/dashboard/performance/`), consuming
