@@ -359,8 +359,28 @@ delete the old entry — mark it `Superseded by ADR-N` and add the new ADR.
   dev DB must be a `timescale/timescaledb` image (e.g. `2.17.2-pg17`) —
   bare `postgres` fails `migrate dev`'s shadow replay of the hypertable
   migration. See ADR-12 for the broader TimescaleDB rationale.
+- **Amendment (2026-06-15) — partial indexes can't use the declare-in-schema
+  fix, so they get an automated guard instead.** The hypertable `(date DESC)`
+  index above is expressible in the schema (`@@index`), so declaring it stops
+  the drift-drop. **Partial** indexes (`CREATE [UNIQUE] INDEX ... WHERE ...`)
+  are NOT expressible in Prisma at all, so they live only in raw migration SQL
+  and stay invisible to the schema — the same `migrate dev` drift-drop risk with
+  no declare-it fix available. There is a growing family of them (closed/open
+  position sort indexes, one-active-OTP, the single-WIP import guard, the
+  pending-name stock backfill index). Rather than rely on a per-index comment +
+  human memory, `r_trading_journal_backend/prisma/partial-index-guard.sql` is a
+  **bidirectional registry**: it fails (RAISE EXCEPTION → non-zero psql exit) if
+  any registered partial index is **missing** (a drift-drop) OR if the DB has a
+  partial index **not registered** (forces a newly-added one to be registered,
+  so the list can't silently rot). It runs in the parent repo's integration-
+  smoke CI against the freshly-`migrate deploy`d stack (the per-repo backend CI
+  has no DB), and locally via `npm run verify:partial-indexes`. Adding a partial
+  index ⇒ add its name to that file in the same change.
 - **Rejected:** Hand-written migration patching after each `migrate dev`
-  (brittle, easy to forget).
+  (brittle, easy to forget); a denormalized nullable "active key" column + plain
+  `@@unique` to model the single-WIP rule in Prisma (works for that one index
+  but doesn't generalise to the expression/partial indexes, and denormalises a
+  status the predicate already derives — the guard covers the whole class).
 
 ## ADR-17 — Production-build determinism: drop `tsbuildinfo`, fix `dist/main.js` path
 
