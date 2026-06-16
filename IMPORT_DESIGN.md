@@ -157,14 +157,29 @@ the NAV future-cutoff invariant.
 
 Per distinct `(symbol, assetType, currency)` group:
 
-- **STOCK**: resolve **known symbols from the `StockAsset` master table first**
-  (already-imported / already-held tickers need no provider call), falling back
-  to `MarketDataService.searchStockSymbols(symbol)` (Redis 24h cache,
-  Finnhub-rate-limited) only for genuinely-new tickers — take the exact
-  `canonicalSymbol`/`displaySymbol` match → yields `canonicalSymbol` +
-  `exchangeId` + exchange name. No exact match → every row of the group gets
-  `INVALID_STOCK_SYMBOL`. A Finnhub 503 fails the whole upload as retryable
-  `FINNHUB_RATE_LIMITED` (no session created).
+- **STOCK** (currency-aware): the row's **currency is a matching criterion**, not
+  just a label — a symbol resolves only to an asset whose **`Exchange.currency`**
+  matches (Exchange.currency is authoritative; `StockAsset.currency` is a nullable
+  reference copy). This blocks mis-tagged data such as a US/USD stock imported as
+  HKD. Resolution: (1) the `StockAsset` master first — **exact OR suffix-less
+  variants in one query**, so a suffix-less input resolves to the suffixed asset
+  (`2800` + HKD → `2800.HK`, the only `2800` listed in HKD) and re-imports make
+  zero provider calls; (2) on no local currency-match, fall back to
+  `MarketDataService.searchStockSymbols(symbol)` (Redis 24h cache,
+  Finnhub-rate-limited), filtered to the same currency (an exact
+  `canonicalSymbol`/`displaySymbol` match, or a suffix-less base match). A
+  currency-matching hit yields `canonicalSymbol` + `exchangeId` + exchange name.
+  A symbol that exists **only in another currency** → `STOCK_CURRENCY_MISMATCH`
+  (per-row; the staged symbol carries `actualCurrency` so the UI can name both);
+  a symbol found **nowhere** → `INVALID_STOCK_SYMBOL`. A Finnhub 503 fails the
+  whole upload as retryable `FINNHUB_RATE_LIMITED` (no session created).
+  **Accepted residual:** a currency mismatch falls through to a (rate-limit-aware)
+  provider search before concluding, since a local wrong-currency hit is "no
+  match" and the right-currency listing might exist at the provider but not yet
+  be cached — so each mismatched group costs one search. Mismatches are rare user
+  errors, so this is acceptable. Stocks listed only on an exchange whose currency
+  is **not** in `SUPPORTED_CURRENCIES` become unimportable (the user can't declare
+  that currency) — strictly more correct than the old silent mis-tag.
 
   **Scaling note (accepted risk):** the row cap bounds rows, not distinct
   symbols. A migration with many new tickers on a cold cache makes that many
@@ -200,6 +215,7 @@ interface ImportSymbolStaged {
   positionId?: string;                                  // MERGE
   canonicalSymbol?: string; exchangeId?: string;        // STOCK
   exchangeName?: string;
+  actualCurrency?: string;                              // STOCK_CURRENCY_MISMATCH only
   cryptoAssetId?: string;                               // CRYPTO
   rowCount: number;
 }
