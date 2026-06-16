@@ -9,7 +9,7 @@ import type {
 const NOW = new Date('2026-06-13T00:00:00Z');
 
 function wrap(cells: ParsedCsvRow['cells']): ParsedCsv {
-  return { fields: [], rows: [{ rowNumber: 1, cells }] };
+  return { fields: [], rows: [{ rowNumber: 1, cells }], ignoredColumns: [] };
 }
 
 function validateOne(

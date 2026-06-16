@@ -14,11 +14,13 @@ import {
 
 /**
  * Pure CSV-text → canonical rows parser. Framework-free; no DB, no I/O. Maps
- * the header to canonical fields (aliases + required-column + unknown-column +
- * duplicate-column checks), then emits one `ParsedCsvRow` per data row with
- * trimmed cell strings keyed by canonical field. File-level problems throw
- * `ImportFileException` (no session is created); per-cell *validation* is the
- * row-validator's job, not the parser's.
+ * the header to canonical fields (aliases + required-column + duplicate-column
+ * checks); unrecognised columns are dropped and reported via `ignoredColumns`
+ * (surfaced as a non-fatal note in the preview — they do NOT fail the upload).
+ * Then emits one `ParsedCsvRow` per data row with trimmed cell strings keyed by
+ * canonical field. File-level problems throw `ImportFileException` (no session
+ * is created); per-cell *validation* is the row-validator's job, not the
+ * parser's.
  */
 export function parseImportCsv(csvText: string): ParsedCsv {
   const normalizedText = stripBom(csvText);
@@ -47,7 +49,7 @@ export function parseImportCsv(csvText: string): ParsedCsv {
   }
 
   const [headerRow, ...dataRows] = records;
-  const fieldByColumn = mapHeader(headerRow);
+  const { mapped: fieldByColumn, ignoredColumns } = mapHeader(headerRow);
 
   if (dataRows.length > MAX_IMPORT_ROWS) {
     throw new ImportFileException(
@@ -75,25 +77,32 @@ export function parseImportCsv(csvText: string): ParsedCsv {
     return { rowNumber: index + 1, cells };
   });
 
-  return { fields, rows };
+  return { fields, rows, ignoredColumns };
 }
 
 /**
- * Map each header column to a canonical field (or null for an ignored empty
- * column). Throws on unknown columns, duplicate canonical mappings, or a
- * missing required column.
+ * Map each header column to a canonical field (or null for an empty or
+ * unrecognised column). Unrecognised columns are dropped and their display
+ * names collected into `ignoredColumns` (deduped) rather than failing the file.
+ * Still throws on a duplicate canonical mapping or a missing required column.
  */
-function mapHeader(headerRow: string[]): (ImportField | null)[] {
+function mapHeader(headerRow: string[]): {
+  mapped: (ImportField | null)[];
+  ignoredColumns: string[];
+} {
   const seen = new Set<ImportField>();
+  const ignoredColumns: string[] = [];
   const mapped = headerRow.map((rawHeader) => {
-    const key = rawHeader.trim().toLowerCase().replace(/\s+/g, '');
+    const trimmed = rawHeader.trim();
+    const key = trimmed.toLowerCase().replace(/\s+/g, '');
     if (key.length === 0) return null; // tolerate a trailing empty header cell
     const field = HEADER_ALIASES[key];
     if (!field) {
-      throw new ImportFileException(
-        ImportFileError.UNKNOWN_COLUMN,
-        rawHeader.trim(),
-      );
+      // Unrecognised column: drop it (its cells are ignored) and record the
+      // display name so the preview can show a non-fatal "ignored columns"
+      // note. Intentionally lenient — broker exports carry many extra columns.
+      ignoredColumns.push(trimmed);
+      return null;
     }
     if (seen.has(field)) {
       throw new ImportFileException(ImportFileError.DUPLICATE_COLUMN, field);
@@ -110,7 +119,7 @@ function mapHeader(headerRow: string[]): (ImportField | null)[] {
       );
     }
   }
-  return mapped;
+  return { mapped, ignoredColumns: [...new Set(ignoredColumns)] };
 }
 
 function stripBom(text: string): string {

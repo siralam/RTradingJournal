@@ -67,6 +67,15 @@ export class ImportSessionResponseDto {
   @ApiProperty({ type: 'array', items: { type: 'object' } })
   symbols: StagedImportSymbol[];
 
+  @ApiProperty({
+    description:
+      'Header columns that were unrecognised and dropped (deduped). Shown as a non-fatal note in the preview — an unrecognised column never fails the upload. Empty while VALIDATING and when every column was recognised.',
+    type: 'array',
+    items: { type: 'string' },
+    example: ['broker', 'account'],
+  })
+  ignoredColumns: string[];
+
   @ApiProperty({ example: '2026-06-13T00:00:00.000Z' })
   createdAt: string;
 

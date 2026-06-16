@@ -135,6 +135,8 @@ export class ImportValidateService {
       symbols: [...symbolMap.values()] as unknown as Prisma.InputJsonValue,
       totalRows: rows.length,
       errorCount,
+      // Header columns we dropped (unrecognised) — shown as a non-fatal note.
+      ignoredColumns: { set: parsed.ignoredColumns },
     };
   }
 

@@ -82,6 +82,10 @@ export interface ParsedCsv {
   // Canonical fields present in the header, in file order.
   fields: ImportField[];
   rows: ParsedCsvRow[];
+  // Display names of header columns that matched no canonical field/alias and
+  // were dropped (deduped). Shown as a non-fatal "ignored columns" note in the
+  // preview — an unrecognised column never fails the upload.
+  ignoredColumns: string[];
 }
 
 /**

@@ -255,6 +255,7 @@ function toResponseDto(session: ImportSession): ImportSessionResponseDto {
     // Empty while VALIDATING / VALIDATION_FAILED.
     rows: buildPreviewRows(session.rows as unknown as StagedImportRow[]),
     symbols: session.symbols as unknown as StagedImportSymbol[],
+    ignoredColumns: session.ignoredColumns,
     createdAt: session.createdAt.toISOString(),
     expiresAt: session.expiresAt.toISOString(),
   };

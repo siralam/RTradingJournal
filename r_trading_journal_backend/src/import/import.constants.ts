@@ -83,11 +83,12 @@ export const DEFAULT_IMPORT_ASSET_TYPE = 'STOCK';
 export const DEFAULT_IMPORT_FEES = '0';
 
 // ── File-level failures (thrown, no session created) ────────────────────────
+// NOTE: an unrecognised column is NOT here — those are dropped (ignored) and
+// reported via ParsedCsv.ignoredColumns, never a file-level failure.
 export const ImportFileError = {
   EMPTY_FILE: 'EMPTY_FILE',
   MALFORMED_CSV: 'MALFORMED_CSV',
   MISSING_REQUIRED_COLUMN: 'MISSING_REQUIRED_COLUMN',
-  UNKNOWN_COLUMN: 'UNKNOWN_COLUMN',
   DUPLICATE_COLUMN: 'DUPLICATE_COLUMN',
   TOO_MANY_ROWS: 'TOO_MANY_ROWS',
 } as const;

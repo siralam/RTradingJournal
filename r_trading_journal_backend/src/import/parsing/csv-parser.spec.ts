@@ -7,6 +7,7 @@ describe('parseImportCsv', () => {
     const csv = 'date,symbol,quantity,price\n2024-01-15,AAPL,10,150.5\n';
     const parsed = parseImportCsv(csv);
     expect(parsed.fields).toEqual(['date', 'symbol', 'quantity', 'price']);
+    expect(parsed.ignoredColumns).toEqual([]);
     expect(parsed.rows).toHaveLength(1);
     expect(parsed.rows[0]).toEqual({
       rowNumber: 1,
@@ -73,17 +74,25 @@ describe('parseImportCsv', () => {
     }
   });
 
-  it('throws UNKNOWN_COLUMN for an unrecognised header', () => {
-    const csv = 'date,symbol,quantity,price,wat\n2024-01-15,AAPL,10,150,x\n';
-    try {
-      parseImportCsv(csv);
-      fail('expected throw');
-    } catch (e) {
-      expect((e as ImportFileException).code).toBe(
-        ImportFileError.UNKNOWN_COLUMN,
-      );
-      expect((e as ImportFileException).detail).toBe('wat');
-    }
+  it('drops unrecognised columns and reports them in ignoredColumns', () => {
+    const csv =
+      'date,symbol,quantity,price,wat,broker\n2024-01-15,AAPL,10,150,x,Schwab\n';
+    const parsed = parseImportCsv(csv);
+    // Unknown columns do NOT fail the file; they are dropped + surfaced.
+    expect(parsed.ignoredColumns).toEqual(['wat', 'broker']);
+    // The recognised columns still map; the dropped columns' cells are absent.
+    expect(parsed.rows[0].cells).toEqual({
+      date: '2024-01-15',
+      symbol: 'AAPL',
+      quantity: '10',
+      price: '150',
+    });
+  });
+
+  it('dedupes repeated unrecognised column names', () => {
+    const csv =
+      'date,symbol,quantity,price,wat,wat\n2024-01-15,AAPL,10,150,x,y\n';
+    expect(parseImportCsv(csv).ignoredColumns).toEqual(['wat']);
   });
 
   it('throws DUPLICATE_COLUMN when two headers map to the same field', () => {

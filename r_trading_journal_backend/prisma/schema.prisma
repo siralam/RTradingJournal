@@ -462,16 +462,16 @@ model Tag {
 // NotificationsService.createForUser (none wired yet) or the DEV-ONLY
 // POST /notifications self-create endpoint (Developer Tools widget; 404 in prod).
 model Notification {
-  id     String  @id @default(uuid())
-  userId String
+  id        String    @id @default(uuid())
+  userId    String
   // Optional bold headline above the body. Null = body-only notification —
   // never an empty string.
-  title  String?
-  body   String
+  title     String?
+  body      String
   // Optional click-through target. App-internal route path (e.g.
   // "/transactions") or an absolute http(s) URL. Null = read-only item.
-  url    String?
-  isRead Boolean @default(false)
+  url       String?
+  isRead    Boolean   @default(false)
   // Soft-delete (convention #13). No user-facing delete exists yet, but the
   // column keeps the read-path rule uniform: every query filters on NULL.
   deletedAt DateTime?
@@ -493,11 +493,11 @@ model Notification {
 // internal-cleanup exception to convention 13); COMMITTED/FAILED are kept for
 // audit.
 model ImportSession {
-  id          String              @id @default(uuid())
-  userId      String
-  portfolioId String
-  source      ImportSource
-  status      ImportSessionStatus @default(AWAITING_CONFIRMATION)
+  id               String                 @id @default(uuid())
+  userId           String
+  portfolioId      String
+  source           ImportSource
+  status           ImportSessionStatus    @default(AWAITING_CONFIRMATION)
   // IANA timezone the user chose for this import; date-only rows anchor at noon
   // in this zone (ADR-41). Canonicalised on write.
   timezone         String
@@ -506,25 +506,30 @@ model ImportSession {
   // per-symbol resolution outcomes (§6). JSONB — never queried per-row, and at
   // the MAX_IMPORT_ROWS (20,000) cap this is a few MB worst case.
   // Empty arrays while VALIDATING; populated once validation completes.
-  rows    Json
-  symbols Json
+  rows             Json
+  symbols          Json
+  // Header columns that matched no canonical field/alias and were dropped
+  // (deduped, in file order). Surfaced as a non-fatal "ignored columns" note in
+  // the preview — an unrecognised column never fails the upload. Empty until
+  // validation runs (and empty when every column was recognised).
+  ignoredColumns   String[]               @default([])
   // Null until validation completes (never a fabricated 0 for an unknown count —
   // convention 14). Non-null on AWAITING_CONFIRMATION onward.
-  totalRows   Int?
+  totalRows        Int?
   // Rows with ≥1 validation/resolution error. Commit requires this to be 0.
   // Null until validation completes (same rationale as totalRows).
-  errorCount  Int?
+  errorCount       Int?
   // Transactions actually created — set only on COMMITTED. Null otherwise
   // (null = "not yet committed", never a fabricated 0).
-  committedCount Int?
+  committedCount   Int?
   // Machine failure code set on FAILED / VALIDATION_FAILED (e.g.
   // "MERGE_TARGET_GONE", "MISSING_REQUIRED_COLUMN", "VALIDATION_TIMED_OUT").
   // Null otherwise. Not user-facing prose — the frontend maps it to copy.
-  failureReason String?
+  failureReason    String?
   // Uncommitted sessions past this instant are garbage-collected.
-  expiresAt DateTime
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  expiresAt        DateTime
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
 
   user   User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
   // The raw uploaded CSV (present only while VALIDATING; deleted once validation
