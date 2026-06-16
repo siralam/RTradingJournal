@@ -126,6 +126,11 @@ export type ImportRowErrorCode =
 // whole upload as a retryable 503 with no session created.
 export const ImportResolutionError = {
   INVALID_STOCK_SYMBOL: 'INVALID_STOCK_SYMBOL',
+  // The symbol resolves to a real instrument, but only in a currency other than
+  // the one the row declared (e.g. AAPL is USD-listed but the row says HKD).
+  // Per-row, like INVALID_STOCK_SYMBOL — the symbol card carries `actualCurrency`
+  // so the UI can name both currencies. Guards against currency-mismatched data.
+  STOCK_CURRENCY_MISMATCH: 'STOCK_CURRENCY_MISMATCH',
   UNKNOWN_CRYPTO_SYMBOL: 'UNKNOWN_CRYPTO_SYMBOL',
   CRYPTO_ASSET_NOT_PRICEABLE: 'CRYPTO_ASSET_NOT_PRICEABLE',
 } as const;

@@ -7,13 +7,13 @@ import {
 } from './import-symbol-resolver.service';
 import { ImportResolutionError } from './import.constants';
 
-type StockAssetDelegate = { findUnique: jest.Mock };
+type StockAssetDelegate = { findMany: jest.Mock };
 type CryptoAssetDelegate = { findUnique: jest.Mock };
 type MappingDelegate = { findFirst: jest.Mock };
 type PositionDelegate = { findFirst: jest.Mock };
 
 function makeResolver() {
-  const stockAsset: StockAssetDelegate = { findUnique: jest.fn() };
+  const stockAsset: StockAssetDelegate = { findMany: jest.fn() };
   const cryptoAsset: CryptoAssetDelegate = { findUnique: jest.fn() };
   const cryptoProviderMapping: MappingDelegate = { findFirst: jest.fn() };
   const position: PositionDelegate = { findFirst: jest.fn() };
@@ -57,11 +57,13 @@ const CRYPTO_GROUP: SymbolGroupInput = {
 describe('ImportSymbolResolver — STOCK', () => {
   it('resolves from the StockAsset master without hitting the provider', async () => {
     const h = makeResolver();
-    h.stockAsset.findUnique.mockResolvedValue({
-      canonicalSymbol: 'AAPL',
-      exchangeId: 'ex-us',
-      exchange: { name: 'NASDAQ' },
-    });
+    h.stockAsset.findMany.mockResolvedValue([
+      {
+        canonicalSymbol: 'AAPL',
+        exchangeId: 'ex-us',
+        exchange: { id: 'ex-us', name: 'NASDAQ', currency: 'USD' },
+      },
+    ]);
 
     const map = await h.resolver.resolve(
       'pf-1',
@@ -82,7 +84,7 @@ describe('ImportSymbolResolver — STOCK', () => {
 
   it('falls back to the provider search when the master is absent', async () => {
     const h = makeResolver();
-    h.stockAsset.findUnique.mockResolvedValue(null);
+    h.stockAsset.findMany.mockResolvedValue([]);
     h.searchStockSymbols.mockResolvedValue({
       query: 'AAPL',
       matches: [
@@ -113,13 +115,13 @@ describe('ImportSymbolResolver — STOCK', () => {
 
   it('uses the background lane with a remaining-budget deadline when one is given', async () => {
     const h = makeResolver();
-    h.stockAsset.findUnique.mockResolvedValue(null);
+    h.stockAsset.findMany.mockResolvedValue([]);
     h.searchStockSymbols.mockResolvedValue({
       matches: [
         {
           canonicalSymbol: 'AAPL',
           displaySymbol: 'AAPL',
-          exchange: { id: 'ex-us', name: 'NASDAQ' },
+          exchange: { id: 'ex-us', name: 'NASDAQ', currency: 'USD' },
         },
       ],
     });
@@ -158,16 +160,14 @@ describe('ImportSymbolResolver — STOCK', () => {
     ).rejects.toBe(aborted);
     // The abort fires before any provider work.
     expect(h.searchStockSymbols).not.toHaveBeenCalled();
-    expect(h.stockAsset.findUnique).not.toHaveBeenCalled();
+    expect(h.stockAsset.findMany).not.toHaveBeenCalled();
   });
 
   it('falls back to the provider when the master row has no exchangeId', async () => {
     const h = makeResolver();
-    h.stockAsset.findUnique.mockResolvedValue({
-      canonicalSymbol: 'AAPL',
-      exchangeId: null,
-      exchange: null,
-    });
+    h.stockAsset.findMany.mockResolvedValue([
+      { canonicalSymbol: 'AAPL', exchangeId: null, exchange: null },
+    ]);
     h.searchStockSymbols.mockResolvedValue({
       query: 'AAPL',
       matches: [
@@ -195,7 +195,7 @@ describe('ImportSymbolResolver — STOCK', () => {
 
   it('flags INVALID_STOCK_SYMBOL when the provider has no exact match', async () => {
     const h = makeResolver();
-    h.stockAsset.findUnique.mockResolvedValue(null);
+    h.stockAsset.findMany.mockResolvedValue([]);
     h.searchStockSymbols.mockResolvedValue({
       query: 'AAPL',
       matches: [
@@ -225,7 +225,7 @@ describe('ImportSymbolResolver — STOCK', () => {
 
   it('propagates a provider rate-limit (no swallowing)', async () => {
     const h = makeResolver();
-    h.stockAsset.findUnique.mockResolvedValue(null);
+    h.stockAsset.findMany.mockResolvedValue([]);
     h.searchStockSymbols.mockRejectedValue(
       new ServiceUnavailableException({ errorCode: 'FINNHUB_RATE_LIMITED' }),
     );
@@ -241,11 +241,13 @@ describe('ImportSymbolResolver — STOCK', () => {
 
   it('returns MERGE with the newest matching position when matching=MERGE', async () => {
     const h = makeResolver();
-    h.stockAsset.findUnique.mockResolvedValue({
-      canonicalSymbol: 'AAPL',
-      exchangeId: 'ex-us',
-      exchange: { name: 'NASDAQ' },
-    });
+    h.stockAsset.findMany.mockResolvedValue([
+      {
+        canonicalSymbol: 'AAPL',
+        exchangeId: 'ex-us',
+        exchange: { id: 'ex-us', name: 'NASDAQ', currency: 'USD' },
+      },
+    ]);
     h.position.findFirst.mockResolvedValue({ id: 'pos-9' });
 
     const map = await h.resolver.resolve(
@@ -274,11 +276,13 @@ describe('ImportSymbolResolver — STOCK', () => {
 
   it('falls back to CREATE under MERGE when no position matches', async () => {
     const h = makeResolver();
-    h.stockAsset.findUnique.mockResolvedValue({
-      canonicalSymbol: 'AAPL',
-      exchangeId: 'ex-us',
-      exchange: { name: 'NASDAQ' },
-    });
+    h.stockAsset.findMany.mockResolvedValue([
+      {
+        canonicalSymbol: 'AAPL',
+        exchangeId: 'ex-us',
+        exchange: { id: 'ex-us', name: 'NASDAQ', currency: 'USD' },
+      },
+    ]);
     h.position.findFirst.mockResolvedValue(null);
 
     const map = await h.resolver.resolve(
@@ -289,6 +293,129 @@ describe('ImportSymbolResolver — STOCK', () => {
     expect(map.get(symbolGroupKey('AAPL', 'STOCK', 'USD'))?.action).toBe(
       'CREATE',
     );
+  });
+
+  it('resolves a suffix-less symbol by currency from the local master (2800 + HKD → 2800.HK)', async () => {
+    const h = makeResolver();
+    h.stockAsset.findMany.mockResolvedValue([
+      {
+        canonicalSymbol: '2800.HK',
+        exchangeId: 'ex-hk',
+        exchange: { id: 'ex-hk', name: 'HKEX', currency: 'HKD' },
+      },
+    ]);
+
+    const map = await h.resolver.resolve(
+      'pf-1',
+      [{ symbol: '2800', assetType: 'STOCK', currency: 'HKD', rowCount: 1 }],
+      ImportPositionMatching.CREATE_NEW,
+    );
+    const entry = map.get(symbolGroupKey('2800', 'STOCK', 'HKD'));
+
+    // The suffix-less input resolved to the suffixed asset, no provider call.
+    expect(h.searchStockSymbols).not.toHaveBeenCalled();
+    expect(entry).toMatchObject({
+      action: 'CREATE',
+      canonicalSymbol: '2800.HK',
+      exchangeId: 'ex-hk',
+    });
+    expect(entry?.error).toBeUndefined();
+  });
+
+  it('flags STOCK_CURRENCY_MISMATCH when the symbol exists only in another currency', async () => {
+    const h = makeResolver();
+    // Local master + provider both know AAPL only as a USD listing.
+    h.stockAsset.findMany.mockResolvedValue([
+      {
+        canonicalSymbol: 'AAPL',
+        exchangeId: 'ex-us',
+        exchange: { id: 'ex-us', name: 'NASDAQ', currency: 'USD' },
+      },
+    ]);
+    h.searchStockSymbols.mockResolvedValue({
+      matches: [
+        {
+          canonicalSymbol: 'AAPL',
+          displaySymbol: 'AAPL',
+          exchange: { id: 'ex-us', name: 'NASDAQ', currency: 'USD' },
+        },
+      ],
+    });
+
+    const map = await h.resolver.resolve(
+      'pf-1',
+      [{ symbol: 'AAPL', assetType: 'STOCK', currency: 'HKD', rowCount: 1 }],
+      ImportPositionMatching.CREATE_NEW,
+    );
+    const entry = map.get(symbolGroupKey('AAPL', 'STOCK', 'HKD'));
+
+    expect(entry?.action).toBeNull();
+    expect(entry?.error).toBe(ImportResolutionError.STOCK_CURRENCY_MISMATCH);
+    expect(entry?.actualCurrency).toBe('USD');
+  });
+
+  it('resolves a brand-new suffix-less symbol via the search, filtered by currency', async () => {
+    const h = makeResolver();
+    h.stockAsset.findMany.mockResolvedValue([]);
+    h.searchStockSymbols.mockResolvedValue({
+      matches: [
+        {
+          canonicalSymbol: '2800.HK',
+          displaySymbol: '2800',
+          exchange: { id: 'ex-hk', name: 'HKEX', currency: 'HKD' },
+        },
+      ],
+    });
+
+    const map = await h.resolver.resolve(
+      'pf-1',
+      [{ symbol: '2800', assetType: 'STOCK', currency: 'HKD', rowCount: 1 }],
+      ImportPositionMatching.CREATE_NEW,
+    );
+    const entry = map.get(symbolGroupKey('2800', 'STOCK', 'HKD'));
+    expect(entry).toMatchObject({
+      action: 'CREATE',
+      canonicalSymbol: '2800.HK',
+      exchangeId: 'ex-hk',
+    });
+    expect(entry?.error).toBeUndefined();
+  });
+
+  it('ignores a wrong-currency local hit and resolves via the search to the matching currency', async () => {
+    const h = makeResolver();
+    // Local master knows SAP only as a USD listing; the row wants the EUR one.
+    h.stockAsset.findMany.mockResolvedValue([
+      {
+        canonicalSymbol: 'SAP',
+        exchangeId: 'ex-us',
+        exchange: { id: 'ex-us', name: 'NYSE', currency: 'USD' },
+      },
+    ]);
+    h.searchStockSymbols.mockResolvedValue({
+      matches: [
+        {
+          canonicalSymbol: 'SAP.DE',
+          displaySymbol: 'SAP',
+          exchange: { id: 'ex-de', name: 'XETRA', currency: 'EUR' },
+        },
+      ],
+    });
+
+    const map = await h.resolver.resolve(
+      'pf-1',
+      [{ symbol: 'SAP', assetType: 'STOCK', currency: 'EUR', rowCount: 1 }],
+      ImportPositionMatching.CREATE_NEW,
+    );
+    const entry = map.get(symbolGroupKey('SAP', 'STOCK', 'EUR'));
+
+    // The local USD hit is ignored; the EUR listing from the search wins.
+    expect(h.searchStockSymbols).toHaveBeenCalled();
+    expect(entry).toMatchObject({
+      action: 'CREATE',
+      canonicalSymbol: 'SAP.DE',
+      exchangeId: 'ex-de',
+    });
+    expect(entry?.error).toBeUndefined();
   });
 });
 

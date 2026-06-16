@@ -55,6 +55,10 @@ export interface StagedImportSymbol {
   canonicalSymbol?: string;
   exchangeId?: string;
   exchangeName?: string;
+  // The instrument's actual trading currency — set ONLY on a
+  // STOCK_CURRENCY_MISMATCH, so the UI can say "listed in {actual}, not
+  // {currency}". Distinct from `currency` (what the row declared).
+  actualCurrency?: string;
   // CRYPTO resolution
   cryptoAssetId?: string;
   // MERGE target (an existing live position)
