@@ -25,7 +25,12 @@ export function ImportSymbolGroups({ symbols }: { symbols: ImportSymbol[] }) {
             ? t('import.groups.new')
             : t('import.groups.existing');
         const sub = unresolved
-          ? t('import.groups.unresolvedHint')
+          ? s.error === 'STOCK_CURRENCY_MISMATCH' && s.actualCurrency
+            ? t('import.groups.currencyMismatchHint', {
+                actual: s.actualCurrency,
+                currency: s.currency,
+              })
+            : t('import.groups.unresolvedHint')
           : isNew
             ? t('import.groups.createsNew')
             : t('import.groups.addsExisting');

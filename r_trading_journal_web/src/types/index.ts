@@ -457,6 +457,9 @@ export interface ImportSymbol {
   canonicalSymbol?: string;
   exchangeId?: string;
   exchangeName?: string;
+  /** The instrument's actual trading currency — set only on a
+   * STOCK_CURRENCY_MISMATCH, so the card can say "listed in {actual}, not {currency}". */
+  actualCurrency?: string;
   cryptoAssetId?: string;
   /** The existing live position a MERGE will add to. */
   positionId?: string;

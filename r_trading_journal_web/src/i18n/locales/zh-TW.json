@@ -1047,7 +1047,8 @@
       "createsNew": "建立新部位",
       "addsExisting": "併入現有部位",
       "unresolved": "無法解析",
-      "unresolvedHint": "無法比對 — 其資料列將被略過"
+      "unresolvedHint": "無法比對 — 其資料列將被略過",
+      "currencyMismatchHint": "以 {{actual}} 計價，而非 {{currency}} — 其資料列將被略過"
     },
     "table": {
       "row": "#",
@@ -1104,6 +1105,7 @@
       "INVALID_DIRECTION": "「{{value}}」必須是 BUY、SELL、LONG 或 SHORT。",
       "DIRECTION_SIGN_CONFLICT": "BUY／LONG 不能使用負數數量。請改用正數數量，或將方向設為 SELL。",
       "INVALID_STOCK_SYMBOL": "找不到股票代號「{{value}}」。",
+      "STOCK_CURRENCY_MISMATCH": "「{{value}}」並非以您所選的貨幣計價。請確認此代號的貨幣。",
       "UNKNOWN_CRYPTO_SYMBOL": "找不到加密貨幣代號「{{value}}」。",
       "CRYPTO_ASSET_NOT_PRICEABLE": "沒有加密貨幣代號「{{value}}」的價格來源。",
       "generic": "無效的值（代碼 {{code}}）。"

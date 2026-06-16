@@ -1047,7 +1047,8 @@
       "createsNew": "creates a new position",
       "addsExisting": "adds to an existing position",
       "unresolved": "Unresolved",
-      "unresolvedHint": "could not be matched — its rows will be skipped"
+      "unresolvedHint": "could not be matched — its rows will be skipped",
+      "currencyMismatchHint": "listed in {{actual}}, not {{currency}} — its rows will be skipped"
     },
     "table": {
       "row": "#",
@@ -1104,6 +1105,7 @@
       "INVALID_DIRECTION": "\"{{value}}\" must be BUY, SELL, LONG, or SHORT.",
       "DIRECTION_SIGN_CONFLICT": "A BUY/LONG row cannot have a negative quantity. Use a positive quantity, or set the direction to SELL.",
       "INVALID_STOCK_SYMBOL": "We could not find the stock symbol \"{{value}}\".",
+      "STOCK_CURRENCY_MISMATCH": "\"{{value}}\" is not listed in the currency you chose. Check the currency for this symbol.",
       "UNKNOWN_CRYPTO_SYMBOL": "We could not find the crypto symbol \"{{value}}\".",
       "CRYPTO_ASSET_NOT_PRICEABLE": "We have no price source for the crypto symbol \"{{value}}\".",
       "generic": "Invalid value (code {{code}})."
