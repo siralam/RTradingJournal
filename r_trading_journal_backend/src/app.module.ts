@@ -23,6 +23,7 @@ import { PortfolioModule } from './portfolio/portfolio.module';
 import { RedisModule } from './redis/redis.module';
 import { MailModule } from './mail/mail.module';
 import { ImportModule } from './import/import.module';
+import { LlmModule } from './llm/llm.module';
 
 @Module({
   imports: [
@@ -52,6 +53,7 @@ import { ImportModule } from './import/import.module';
     TagsModule,
     NotificationsModule,
     ImportModule,
+    LlmModule,
     UserSettingsModule,
     CashflowsModule,
     RecurringCashflowsModule,

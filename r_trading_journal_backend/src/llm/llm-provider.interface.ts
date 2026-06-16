@@ -1,0 +1,18 @@
+import type { LlmChatRequest, LlmChatResult, LlmModel } from './llm.types';
+
+/** DI token for the concrete LLM provider. `LlmService` injects this (not a
+ * concrete class), so swapping providers is: add a new file implementing
+ * `LlmProvider` + flip the `useClass` binding in `llm.module.ts`. The service,
+ * controller, DTOs, and HTTP contract stay untouched. */
+export const LLM_PROVIDER = Symbol('LLM_PROVIDER');
+
+/** The provider seam — the only surface `LlmService` knows. Implementations
+ * (e.g. `OpenRouterProvider`) own all vendor/SDK specifics. */
+export interface LlmProvider {
+  /** Whether the provider is usable (e.g. its API key is set). */
+  isConfigured(): boolean;
+  /** One non-streaming chat turn. */
+  chat(request: LlmChatRequest): Promise<LlmChatResult>;
+  /** The models the user may pick from. */
+  listFreeModels(): Promise<LlmModel[]>;
+}
