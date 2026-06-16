@@ -68,6 +68,7 @@ export {
   updatePosition,
   deletePosition,
   bulkDeletePositions,
+  nukeAllPositions,
 } from './positions';
 export type {
   ClosedPositionSortBy,

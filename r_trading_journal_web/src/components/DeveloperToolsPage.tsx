@@ -13,6 +13,7 @@ import {
   addFXConversion,
   createPosition,
   createNotification,
+  nukeAllPositions,
 } from '../utils/api';
 import { useDialog } from './DialogProvider';
 import { useTags, queryKeys } from '../hooks';
@@ -26,7 +27,7 @@ import {
 import { Button } from './ds-primitives/button';
 import { Input } from './ds-primitives/input';
 import { TagSelector } from './TagSelector';
-import { Bell, Code, Database, Tag as TagIcon } from 'lucide-react';
+import { Bell, Code, Database, Tag as TagIcon, Trash2 } from 'lucide-react';
 
 function TagSelectorPlayground() {
   const { t } = useTranslation();
@@ -194,6 +195,34 @@ export function DeveloperToolsPage() {
   const dialog = useDialog();
   const queryClient = useQueryClient();
   const [isGeneratingMockData, setIsGeneratingMockData] = useState(false);
+  const [isNuking, setIsNuking] = useState(false);
+
+  const handleNukeData = async () => {
+    const confirmed = await dialog.showDialog({
+      title: t('developerTools.nukeConfirmTitle'),
+      message: t('developerTools.nukeConfirmMessage'),
+      icon: 'warning',
+      primaryButton: {
+        label: t('developerTools.nukeConfirmButton'),
+        variant: 'destructive',
+      },
+      showCancel: true,
+    });
+
+    if (!confirmed) return;
+
+    setIsNuking(true);
+    try {
+      const { deleted } = await nukeAllPositions();
+      queryClient.invalidateQueries();
+      await dialog.success(t('developerTools.nukeSuccess', { count: deleted }));
+    } catch (error) {
+      console.error('Error nuking positions/transactions:', error);
+      dialog.error(t('developerTools.nukeFailed'));
+    } finally {
+      setIsNuking(false);
+    }
+  };
 
   const handleGenerateMockTransactions = async () => {
     const confirmed = await dialog.showDialog({
@@ -383,6 +412,29 @@ export function DeveloperToolsPage() {
               {t('tags.playgroundDescription')}
             </p>
             <TagSelectorPlayground />
+          </div>
+
+          <div className="border-t border-red-300 pt-4 mt-2">
+            <div className="flex items-center gap-2 mb-3">
+              <Trash2 className="w-4 h-4 text-red-600" />
+              <span className="text-sm font-semibold text-red-700">
+                {t('developerTools.nukeTitle')}
+              </span>
+            </div>
+            <p className="text-xs text-red-700/80 mb-4">
+              {t('developerTools.nukeDescription')}
+            </p>
+            <Button
+              onClick={handleNukeData}
+              disabled={isNuking}
+              variant="ghost"
+              className="border-red-400 text-red-700 hover:bg-red-100"
+            >
+              <Trash2 className="w-4 h-4 mr-2" />
+              {isNuking
+                ? t('developerTools.nuking')
+                : t('developerTools.nukeButton')}
+            </Button>
           </div>
         </CardContent>
       </Card>

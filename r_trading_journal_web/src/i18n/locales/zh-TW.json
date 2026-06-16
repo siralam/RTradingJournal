@@ -823,7 +823,17 @@
     "notifSend": "發送通知",
     "notifSending": "發送中…",
     "notifSent": "已發送 — 請查看鈴鐺。",
-    "notifFailed": "通知發送失敗。"
+    "notifFailed": "通知發送失敗。",
+    "nukeTitle": "危險區域",
+    "nukeDescription": "永久清除此帳戶的所有持倉與交易，讓你可以重新開始。現金流與外幣兌換會保留；餘額與 NAV 會一併重設。僅限開發環境 — 此端點在正式環境不存在。",
+    "nukeButton": "清除所有持倉與交易",
+    "nuking": "清除中…",
+    "nukeConfirmTitle": "確定清除所有持倉與交易？",
+    "nukeConfirmMessage": "這會刪除此帳戶的所有持倉與交易。現金流與外幣兌換會保留。此操作無法從介面復原。要繼續嗎？",
+    "nukeConfirmButton": "是，清除",
+    "nukeSuccess_one": "已清除 {{count}} 個持倉及其交易。",
+    "nukeSuccess_other": "已清除 {{count}} 個持倉及其交易。",
+    "nukeFailed": "清除持倉與交易失敗。"
   },
   "tags": {
     "title": "標籤",

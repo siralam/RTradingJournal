@@ -117,3 +117,12 @@ export function deletePosition(id: string): Promise<void> {
 export function bulkDeletePositions(ids: string[]): Promise<unknown> {
   return apiClient('/positions/bulk-delete', { method: 'POST', body: { ids } });
 }
+
+/**
+ * DEV-ONLY: wipe every position and its transactions for the account, backing
+ * the Developer Tools "nuke" widget. Reverses Balance impact + evicts NAV (a
+ * soft-delete under the hood). The backend endpoint returns 404 in production.
+ */
+export function nukeAllPositions(): Promise<{ deleted: number }> {
+  return apiClient('/positions/debug/nuke-all', { method: 'POST' });
+}

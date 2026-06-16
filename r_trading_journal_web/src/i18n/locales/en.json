@@ -823,7 +823,17 @@
     "notifSend": "Send notification",
     "notifSending": "Sending…",
     "notifSent": "Sent — check the bell.",
-    "notifFailed": "Failed to send the notification."
+    "notifFailed": "Failed to send the notification.",
+    "nukeTitle": "Danger zone",
+    "nukeDescription": "Permanently wipe every position and transaction for this account, so you can start fresh. Cashflows and FX conversions are kept; balances and NAV are reset accordingly. Dev-only — the endpoint does not exist in production.",
+    "nukeButton": "Nuke positions & transactions",
+    "nuking": "Nuking…",
+    "nukeConfirmTitle": "Nuke all positions & transactions?",
+    "nukeConfirmMessage": "This deletes every position and transaction in this account. Cashflows and FX conversions are kept. This cannot be undone from the UI. Continue?",
+    "nukeConfirmButton": "Yes, nuke it",
+    "nukeSuccess_one": "Wiped {{count}} position and its transactions.",
+    "nukeSuccess_other": "Wiped {{count}} positions and their transactions.",
+    "nukeFailed": "Failed to nuke positions & transactions."
   },
   "tags": {
     "title": "Tags",
