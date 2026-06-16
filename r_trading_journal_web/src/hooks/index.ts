@@ -76,3 +76,4 @@ export {
   useCommitImport,
   useDiscardImport,
 } from './useImport';
+export { useLlmModels, useLlmChat } from './useLlm';

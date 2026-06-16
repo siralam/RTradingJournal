@@ -16,9 +16,9 @@ interface ImportChooserDialogProps {
   onCancel: () => void;
   onPickCsv: () => void;
   /**
-   * The AI route is not built yet (W1). Per the agreed scope the option stays
-   * visible and active-looking; omitting this handler makes clicking it a
-   * silent no-op.
+   * Opens the AI chat (Milestone 1, ADR-43): a plain chatbot with NO import
+   * context yet (file upload + canonical-row extraction come later). Omitting
+   * this handler makes the AI card a silent no-op.
    */
   onPickAi?: () => void;
 }

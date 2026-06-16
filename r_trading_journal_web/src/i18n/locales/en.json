@@ -952,6 +952,29 @@
       "aiChipMessy": "Handles messy data",
       "footnote": "Both methods show a full preview — nothing is saved until you confirm."
     },
+    "ai": {
+      "heading": "Import with AI",
+      "subtitle": "Preview: chat with the AI to check the connection. Uploading files to import is coming soon.",
+      "title": "AI assistant",
+      "modelLabel": "Model",
+      "modelLoading": "Loading models…",
+      "modelEmpty": "No models available",
+      "modelsError": "Could not load the model list. Please try again later.",
+      "placeholder": "Type a message…",
+      "send": "Send",
+      "retry": "Retry",
+      "empty": "Say hello to test the AI connection.",
+      "thinking": "Thinking…",
+      "disclaimer": "AI can make mistakes. This is an early preview — your message is sent to the selected model via OpenRouter.",
+      "unavailableTitle": "AI is not configured",
+      "unavailableBody": "AI import is not available on this server yet. You can still import using CSV.",
+      "error": {
+        "rateLimited": "That model is busy right now (rate limited). Try again, or pick another model.",
+        "unavailable": "AI is not available right now.",
+        "badModel": "That model could not be used. Please pick another from the list.",
+        "generic": "Something went wrong reaching the AI. Please try again."
+      }
+    },
     "steps": {
       "upload": "Upload",
       "preview": "Preview",

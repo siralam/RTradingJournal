@@ -495,3 +495,34 @@ export interface ImportSession {
   createdAt: string;
   expiresAt: string;
 }
+
+// ─── LLM / AI chat (first AI infra — ADR-43) ─────────────────────────────────
+
+/** A selectable model returned by `GET /llm/models`. */
+export interface LlmModel {
+  id: string;
+  label: string;
+  /** Usable context window in tokens, or null when unknown (never a fake 0). */
+  contextLength: number | null;
+}
+
+export type LlmChatRole = 'system' | 'user' | 'assistant';
+
+export interface LlmChatMessage {
+  role: LlmChatRole;
+  content: string;
+}
+
+/** A non-streaming reply from `POST /llm/chat`. */
+export interface LlmChatResult {
+  /** The model the provider actually served. */
+  model: string;
+  content: string;
+  finishReason: string | null;
+  /** Token usage, or null when the provider did not report it (never a fake 0). */
+  usage: {
+    promptTokens: number;
+    completionTokens: number;
+    totalTokens: number;
+  } | null;
+}

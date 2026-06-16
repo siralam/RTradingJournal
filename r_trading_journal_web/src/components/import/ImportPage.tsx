@@ -17,6 +17,7 @@ import { useIsMobile } from '../ds-primitives/use-mobile';
 import { useDialog } from '../DialogProvider';
 import { ApiError } from '../../utils/api';
 import { Card } from '../ds/Card';
+import { AiImportChat } from './AiImportChat';
 import { ImportChooserDialog } from './ImportChooserDialog';
 import { ImportMobileGuard } from './ImportMobileGuard';
 import { ImportReview } from './ImportReview';
@@ -97,7 +98,8 @@ export function ImportPage() {
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [restoreHandled, setRestoreHandled] = useState(false);
   // Pre-session client step: which method the user picked from the chooser.
-  const [picked, setPicked] = useState<'none' | 'csv'>('none');
+  // 'ai' is a standalone plain chat (no server session yet — Milestone 1).
+  const [picked, setPicked] = useState<'none' | 'csv' | 'ai'>('none');
   const [pickedTz, setPickedTz] = useState<string | null>(null);
   const [matching, setMatching] = useState<ImportPositionMatching>('MERGE');
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -250,7 +252,11 @@ export function ImportPage() {
     );
   }
 
-  // ── No active session → the upload step (picked CSV) or the chooser ─────────
+  // ── No active session → the AI chat, the upload step, or the chooser ────────
+  if (picked === 'ai') {
+    return <AiImportChat onBack={() => setPicked('none')} />;
+  }
+
   if (picked === 'csv') {
     return (
       <CsvFlowFrame
@@ -296,7 +302,7 @@ export function ImportPage() {
         open
         onCancel={() => navigate('/')}
         onPickCsv={() => setPicked('csv')}
-        // onPickAi intentionally omitted — the AI route is not built yet.
+        onPickAi={() => setPicked('ai')}
       />
     </>
   );

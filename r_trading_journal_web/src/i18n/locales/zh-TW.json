@@ -952,6 +952,29 @@
       "aiChipMessy": "可處理雜亂資料",
       "footnote": "兩種方式都會顯示完整預覽 — 在您確認前不會儲存任何資料。"
     },
+    "ai": {
+      "heading": "使用 AI 匯入",
+      "subtitle": "預覽：與 AI 對話以測試連線。上傳檔案進行匯入的功能即將推出。",
+      "title": "AI 助理",
+      "modelLabel": "模型",
+      "modelLoading": "正在載入模型…",
+      "modelEmpty": "沒有可用的模型",
+      "modelsError": "無法載入模型清單，請稍後再試。",
+      "placeholder": "輸入訊息…",
+      "send": "傳送",
+      "retry": "重試",
+      "empty": "傳送訊息以測試 AI 連線。",
+      "thinking": "思考中…",
+      "disclaimer": "AI 可能會出錯。這是早期預覽 — 您的訊息會透過 OpenRouter 傳送到所選的模型。",
+      "unavailableTitle": "AI 尚未設定",
+      "unavailableBody": "此伺服器尚未提供 AI 匯入功能。您仍可使用 CSV 匯入。",
+      "error": {
+        "rateLimited": "該模型目前繁忙（已達速率限制）。請重試，或改選其他模型。",
+        "unavailable": "AI 目前無法使用。",
+        "badModel": "無法使用該模型，請從清單中改選其他模型。",
+        "generic": "連線 AI 時發生問題，請再試一次。"
+      }
+    },
     "steps": {
       "upload": "上傳",
       "preview": "預覽",

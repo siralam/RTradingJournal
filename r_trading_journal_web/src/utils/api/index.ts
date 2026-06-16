@@ -141,3 +141,7 @@ export {
   discardImportSession,
 } from './import';
 export type { CreateCsvImportInput } from './import';
+
+// LLM (AI chat)
+export { getLlmModels, sendLlmChat } from './llm';
+export type { SendLlmChatInput } from './llm';

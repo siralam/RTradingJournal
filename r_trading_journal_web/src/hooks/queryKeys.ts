@@ -105,4 +105,7 @@ export const queryKeys = {
     all: ['fxRates'] as const,
     byBase: (baseCurrency: string) => ['fxRates', baseCurrency] as const,
   },
+  llm: {
+    models: ['llm', 'models'] as const,
+  },
 };
