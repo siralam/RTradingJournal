@@ -100,7 +100,11 @@ model ImportSession {
 - Headers (case-insensitive): required `date, symbol, quantity, price`;
   optional `currency, direction, assetType, fees, remarks`
   (`transaction_cost` / `transactionCost` accepted as aliases for `fees`).
-  Unknown columns → file-level error (mirrors `forbidNonWhitelisted`).
+  Unrecognised columns are **dropped** (ignored) and surfaced as a non-fatal
+  "ignored columns" note in the preview — they never fail the upload (broker
+  exports routinely carry extra columns). A misspelled REQUIRED column still
+  surfaces (its required field is then absent → `MISSING_REQUIRED_COLUMN`); a
+  duplicate canonical column is still a file-level error.
 - `date`: `YYYY-MM-DD` or `YYYY-MM-DD HH:mm[:ss]` ONLY. Interpreted in the
   import timezone (§5). Ambiguous formats (e.g. `03/04/2025`) are rejected.
 - `quantity`: decimal, non-zero. Negative = SELL when no `direction` column.
@@ -205,7 +209,7 @@ interface ImportSymbolStaged {
 
 | Endpoint | Behaviour |
 |---|---|
-| `POST /import/csv` | **`multipart/form-data`**: a `file` part + `timezone` + `positionMatching` fields. Sync parse → validate → resolve → create session → return session preview (rows capped — §7 note). File-level failures (bad header, >20,000 rows, >10 MiB, Finnhub 503) → 4xx/413/503, **no session created**. Row-level errors DO create a session; failed rows are shown in the preview and **skipped** at commit. |
+| `POST /import/csv` | **`multipart/form-data`**: a `file` part + `timezone` + `positionMatching` fields. Sync parse → validate → resolve → create session → return session preview (rows capped — §7 note). File-level failures (missing-required / duplicate column, malformed CSV, >20,000 rows, >10 MiB, Finnhub 503) → 4xx/413/503, **no session created** (an unrecognised column is NOT one of these — it is dropped and noted, §3). Row-level errors DO create a session; failed rows are shown in the preview and **skipped** at commit. |
 | `GET /import/sessions/latest` | `{ session: SessionPreview \| null }` — newest session in an **actionable** state (`AWAITING_CONFIRMATION` or `COMMITTING`), so re-entry restores an in-flight import but does NOT resurface a finished (COMMITTED/FAILED) or DISCARDED one as a stale screen. A user with only terminal sessions gets `null` → fresh upload. (The result of a just-finished commit reaches the user through the bell notification, not this endpoint.) |
 | `GET /import/sessions/:id` | Full session preview (also the commit-progress poll target). |
 | `POST /import/sessions/:id/commit` | Conditional `AWAITING_CONFIRMATION → COMMITTING`. **Skips failed rows**, commits the clean ones. Returns **202** `{ status: 'COMMITTING' }`; work continues in background. Wrong state → 409; **no valid rows at all** → 422 `IMPORT_NO_VALID_ROWS`. |
