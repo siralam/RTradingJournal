@@ -451,6 +451,10 @@ export interface ImportSymbol {
   currency: string;
   /** TRUE count of rows in this group (NOT capped by the preview row limit). */
   rowCount: number;
+  /** How many of `rowCount` are clean (committable) rows. 0 = every row in the
+   * group failed, so it creates NO position despite resolving. Count "positions
+   * affected" as groups with `validRowCount > 0`, not merely `action !== null`. */
+  validRowCount?: number;
   action: 'MERGE' | 'CREATE' | null;
   /** Resolution failure code when `action` is null. */
   error?: string;

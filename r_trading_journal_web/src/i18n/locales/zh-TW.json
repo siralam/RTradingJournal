@@ -1058,7 +1058,9 @@
       "addsExisting": "併入現有部位",
       "unresolved": "無法解析",
       "unresolvedHint": "無法比對 — 其資料列將被略過",
-      "currencyMismatchHint": "以 {{actual}} 計價，而非 {{currency}} — 其資料列將被略過"
+      "currencyMismatchHint": "以 {{actual}} 計價，而非 {{currency}} — 其資料列將被略過",
+      "skipped": "已略過",
+      "skippedHint": "所有資料列都有錯誤 — 無可匯入的資料"
     },
     "table": {
       "row": "#",

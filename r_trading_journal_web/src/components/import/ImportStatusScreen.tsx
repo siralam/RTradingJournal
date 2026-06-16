@@ -127,7 +127,21 @@ export function ImportStatusScreen({
   if (status !== 'COMMITTED') return null;
   const imported = session.committedCount ?? 0;
   const skipped = session.errorCount ?? 0;
-  const positions = session.symbols.filter((s) => s.action !== null).length;
+  // Positions actually created/merged = resolved groups that had ≥1 clean row.
+  // A group whose only rows failed (e.g. MSFT with a single invalid row)
+  // resolves but imports nothing, so `action !== null` alone over-counts.
+  // Legacy fallback: sessions committed before `validRowCount` shipped have it
+  // absent on every symbol — counting `> 0` would wrongly read "0 positions" on
+  // a historically-correct audit record, so fall back to the resolved-group
+  // count for those (never a fabricated 0 for an unknown).
+  const hasValidRowData = session.symbols.some(
+    (s) => s.validRowCount !== undefined,
+  );
+  const positions = session.symbols.filter((s) =>
+    hasValidRowData
+      ? s.action !== null && (s.validRowCount ?? 0) > 0
+      : s.action !== null,
+  ).length;
 
   return (
     <Card className="p-12" role="status">

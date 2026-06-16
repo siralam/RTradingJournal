@@ -79,11 +79,13 @@ export function ImportReview({
   const blocked = hasErrors && !skipErrors;
   const willImport = !blocked && valid > 0;
 
-  const newCount = symbols.filter((s) => s.action === 'CREATE').length;
-  const existingCount = symbols.filter((s) => s.action === 'MERGE').length;
-  // "Positions" = groups that will actually become positions (resolved ones);
-  // unresolved groups are flagged in their cards but won't import. Same
-  // definition the status screen uses, so the count stays consistent.
+  // "Positions" = groups that will actually become positions: resolved AND with
+  // ≥1 clean row. A resolved group whose only rows failed imports nothing, so
+  // counting `action !== null` alone over-counts. Same definition the status
+  // screen uses, so preview and post-commit counts agree.
+  const committable = symbols.filter((s) => (s.validRowCount ?? 0) > 0);
+  const newCount = committable.filter((s) => s.action === 'CREATE').length;
+  const existingCount = committable.filter((s) => s.action === 'MERGE').length;
   const positionsCount = newCount + existingCount;
 
   return (

@@ -18,12 +18,17 @@ export function ImportSymbolGroups({ symbols }: { symbols: ImportSymbol[] }) {
     <div className="grid gap-2 [grid-template-columns:repeat(auto-fill,minmax(210px,1fr))]">
       {symbols.map((s) => {
         const unresolved = s.action === null;
+        // Resolved, but every row in the group failed -> imports nothing, so it
+        // creates no position (kept visible so the user sees the symbol).
+        const noRows = !unresolved && (s.validRowCount ?? 0) === 0;
         const isNew = s.action === 'CREATE';
         const badge = unresolved
           ? t('import.groups.unresolved')
-          : isNew
-            ? t('import.groups.new')
-            : t('import.groups.existing');
+          : noRows
+            ? t('import.groups.skipped')
+            : isNew
+              ? t('import.groups.new')
+              : t('import.groups.existing');
         const sub = unresolved
           ? s.error === 'STOCK_CURRENCY_MISMATCH' && s.actualCurrency
             ? t('import.groups.currencyMismatchHint', {
@@ -31,9 +36,11 @@ export function ImportSymbolGroups({ symbols }: { symbols: ImportSymbol[] }) {
                 currency: s.currency,
               })
             : t('import.groups.unresolvedHint')
-          : isNew
-            ? t('import.groups.createsNew')
-            : t('import.groups.addsExisting');
+          : noRows
+            ? t('import.groups.skippedHint')
+            : isNew
+              ? t('import.groups.createsNew')
+              : t('import.groups.addsExisting');
 
         return (
           <div
@@ -48,8 +55,13 @@ export function ImportSymbolGroups({ symbols }: { symbols: ImportSymbol[] }) {
                 className={cn(
                   'ml-auto px-1.5 py-px rounded-pill text-[9px] font-bold uppercase tracking-wider',
                   unresolved && 'bg-destructive-soft text-destructive',
-                  isNew && 'bg-primary-soft text-primary',
-                  !unresolved && !isNew && 'bg-surface text-fg-muted',
+                  !unresolved &&
+                    !noRows &&
+                    isNew &&
+                    'bg-primary-soft text-primary',
+                  !unresolved &&
+                    (noRows || !isNew) &&
+                    'bg-surface text-fg-muted',
                 )}
               >
                 {badge}

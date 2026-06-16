@@ -1058,7 +1058,9 @@
       "addsExisting": "adds to an existing position",
       "unresolved": "Unresolved",
       "unresolvedHint": "could not be matched — its rows will be skipped",
-      "currencyMismatchHint": "listed in {{actual}}, not {{currency}} — its rows will be skipped"
+      "currencyMismatchHint": "listed in {{actual}}, not {{currency}} — its rows will be skipped",
+      "skipped": "Skipped",
+      "skippedHint": "all its rows have errors — nothing to import"
     },
     "table": {
       "row": "#",
