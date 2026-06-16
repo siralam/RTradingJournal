@@ -11,7 +11,9 @@ import {
   Request,
   HttpCode,
   HttpStatus,
+  NotFoundException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import {
   ApiTags,
   ApiOperation,
@@ -42,6 +44,7 @@ export class PositionsController {
   constructor(
     private readonly positionsService: PositionsService,
     private readonly portfolioService: PortfolioService,
+    private readonly configService: ConfigService,
   ) {}
 
   @Get('open')
@@ -183,5 +186,36 @@ export class PositionsController {
     @Body() bulkDeleteDto: BulkDeletePositionsDto,
   ): Promise<{ deleted: number }> {
     return this.positionsService.bulkDelete(bulkDeleteDto.ids, req.user.id);
+  }
+
+  @Post('debug/nuke-all')
+  @ApiOperation({
+    summary: 'Wipe ALL positions + transactions (DEV ONLY)',
+    description:
+      'Development-only endpoint backing the Developer Tools "nuke" widget. ' +
+      'Soft-deletes every position for the authenticated user and cascade-archives ' +
+      'its transactions (reversing Balance impact + evicting NAV snapshots). ' +
+      'Cashflows / FX conversions are left untouched. Returns 404 in production.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Positions + transactions wiped',
+    schema: {
+      type: 'object',
+      properties: { deleted: { type: 'number', example: 12 } },
+    },
+  })
+  @ApiResponse({ status: 404, description: 'Not available in production' })
+  async nukeAll(
+    @Request() req: AuthenticatedRequest,
+  ): Promise<{ deleted: number }> {
+    // Mirrors the notifications dev-endpoint convention: anything other than
+    // explicit production counts as development. 404 (not 403) so the endpoint
+    // is indistinguishable from non-existent in production.
+    const nodeEnv = this.configService.get<string>('NODE_ENV', 'development');
+    if (nodeEnv === 'production') {
+      throw new NotFoundException();
+    }
+    return this.positionsService.deleteAllForUser(req.user.id);
   }
 }

@@ -421,6 +421,27 @@ export class PositionsService {
       return { deleted: result.count };
     });
   }
+
+  /**
+   * DEV-ONLY: wipe every position (and, by cascade-archive, every transaction)
+   * for the user's default portfolio. Delegates to {@link bulkDelete} so the
+   * Balance impact is reversed and NAV snapshots are evicted identically to a
+   * normal delete — soft-delete, so all reads (which filter `deletedAt: null`)
+   * see a clean slate and `hasTransactions` flips false. Cashflows / FX
+   * conversions are intentionally left untouched. Backs the Developer Tools
+   * "nuke" widget; the controller gates it to non-production.
+   */
+  async deleteAllForUser(userId: string): Promise<{ deleted: number }> {
+    const portfolioId = await this.portfolio.getDefaultPortfolioId(userId);
+    const positions = await this.prisma.position.findMany({
+      where: { portfolioId, deletedAt: null },
+      select: { id: true },
+    });
+    return this.bulkDelete(
+      positions.map((p) => p.id),
+      userId,
+    );
+  }
 }
 
 function toResponseDto(p: Position): PositionResponseDto {

@@ -772,4 +772,37 @@ describe('PositionsService', () => {
       }
     });
   });
+
+  describe('deleteAllForUser (dev nuke)', () => {
+    it('wipes every live position by delegating all their ids to bulkDelete', async () => {
+      mockPrisma.position.findMany.mockResolvedValue([
+        { id: 'pos-1' },
+        { id: 'pos-2' },
+      ]);
+      const bulkSpy = jest
+        .spyOn(service, 'bulkDelete')
+        .mockResolvedValue({ deleted: 2 });
+
+      await expect(service.deleteAllForUser('user-1')).resolves.toEqual({
+        deleted: 2,
+      });
+      expect(mockPrisma.position.findMany).toHaveBeenCalledWith({
+        where: { portfolioId: 'portfolio-1', deletedAt: null },
+        select: { id: true },
+      });
+      expect(bulkSpy).toHaveBeenCalledWith(['pos-1', 'pos-2'], 'user-1');
+    });
+
+    it('still delegates (deleted: 0) when there are no positions', async () => {
+      mockPrisma.position.findMany.mockResolvedValue([]);
+      const bulkSpy = jest
+        .spyOn(service, 'bulkDelete')
+        .mockResolvedValue({ deleted: 0 });
+
+      await expect(service.deleteAllForUser('user-1')).resolves.toEqual({
+        deleted: 0,
+      });
+      expect(bulkSpy).toHaveBeenCalledWith([], 'user-1');
+    });
+  });
 });
