@@ -32,9 +32,10 @@ import {
   renderImportFailureNotification,
 } from './templates/import-notification.template';
 import { symbolGroupKey } from './import-symbol-resolver.service';
-import type {
-  StagedImportRow,
-  StagedImportSymbol,
+import {
+  isCommittableRow,
+  type StagedImportRow,
+  type StagedImportSymbol,
 } from './parsing/import-row.types';
 
 // The commit transaction inserts every row + replays each position; Prisma's
@@ -372,17 +373,16 @@ export class ImportCommitService {
   }
 }
 
-/** Groups the **clean** rows (no errors) by their (symbol, assetType, currency)
- * key. Failed rows are skipped — the commit imports only valid rows (the "skip
- * failed, continue" flow, IMPORT_DESIGN.md §8); rows missing an identity field
- * are failed rows, so the same filter covers them. */
+/** Groups the **committable** rows (the shared `isCommittableRow` rule: no
+ * errors + full identity) by their (symbol, assetType, currency) key. Failed /
+ * identity-less rows are skipped — the commit imports only valid rows (the
+ * "skip failed, continue" flow, IMPORT_DESIGN.md §8). */
 export function groupRowsByKey(
   rows: StagedImportRow[],
 ): Map<string, StagedImportRow[]> {
   const map = new Map<string, StagedImportRow[]>();
   for (const row of rows) {
-    if (row.errors.length > 0) continue;
-    if (!row.symbol || !row.assetType || !row.currency) continue;
+    if (!isCommittableRow(row)) continue;
     const key = symbolGroupKey(row.symbol, row.assetType, row.currency);
     const list = map.get(key);
     if (list) list.push(row);

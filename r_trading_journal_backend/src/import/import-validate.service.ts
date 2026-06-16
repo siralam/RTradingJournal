@@ -9,6 +9,7 @@ import { parseImportCsv } from './parsing/csv-parser';
 import { validateImportRows } from './parsing/row-validator';
 import {
   ImportFileException,
+  isCommittableRow,
   type StagedImportRow,
   type StagedImportSymbol,
 } from './parsing/import-row.types';
@@ -127,6 +128,7 @@ export class ImportValidateService {
       },
     );
     applyResolutionErrors(rows, symbolMap);
+    applyValidRowCounts(rows, symbolMap);
 
     const errorCount = rows.filter((r) => r.errors.length > 0).length;
     return {
@@ -244,6 +246,34 @@ export function collectSymbolGroups(
     }
   }
   return [...groups.values()];
+}
+
+/**
+ * Stamp each staged symbol with `validRowCount` — the number of CLEAN
+ * (committable) rows in its group, via the shared {@link isCommittableRow} rule
+ * the commit worker also uses, so a group's count matches the rows the commit
+ * imports. MUST run AFTER {@link applyResolutionErrors} so a resolution failure
+ * (which marks every row in the group) zeroes the count.
+ *
+ * The UI counts "positions affected" as groups with `validRowCount > 0`, which
+ * removes the failed-rows over-count. It counts by INPUT symbol group, so one
+ * residual remains (pre-existing + orthogonal to this): a MERGE where two
+ * distinct input symbols fold into the SAME existing position counts both, over
+ * by 1. Acceptable — the headline bug was groups that import nothing.
+ */
+export function applyValidRowCounts(
+  rows: StagedImportRow[],
+  symbolMap: Map<string, StagedImportSymbol>,
+): void {
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    if (!isCommittableRow(row)) continue;
+    const key = symbolGroupKey(row.symbol, row.assetType, row.currency);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  for (const [key, symbol] of symbolMap) {
+    symbol.validRowCount = counts.get(key) ?? 0;
+  }
 }
 
 /** Push each unresolved symbol's error onto every row in its group, so the

@@ -38,6 +38,29 @@ export interface StagedRowError {
 }
 
 /**
+ * The single source of truth for "which rows commit": a row imports iff it has
+ * NO errors AND a full identity (symbol/assetType/currency). Shared by the
+ * commit worker's `groupRowsByKey` and the validate worker's `validRowCount`
+ * tally so the previewed position count can never drift from what the commit
+ * actually creates. A type guard so callers get the non-null identity narrowed.
+ * MUST be evaluated AFTER symbol resolution has stamped its errors onto rows.
+ */
+export function isCommittableRow(
+  row: StagedImportRow,
+): row is StagedImportRow & {
+  symbol: string;
+  assetType: 'STOCK' | 'CRYPTO';
+  currency: string;
+} {
+  return (
+    row.errors.length === 0 &&
+    row.symbol !== null &&
+    row.assetType !== null &&
+    row.currency !== null
+  );
+}
+
+/**
  * Per-symbol resolution outcome shown in the preview (IMPORT_DESIGN.md §6):
  * one entry per distinct (symbol, assetType, currency) group. `action` is the
  * commit intent (merge into an existing position, or create a new one); `null`
@@ -49,6 +72,12 @@ export interface StagedImportSymbol {
   assetType: 'STOCK' | 'CRYPTO';
   currency: string;
   rowCount: number;
+  // How many of `rowCount` are CLEAN (committable) rows — i.e. how many will
+  // actually import. 0 means every row in the group failed, so the group
+  // creates NO position despite the symbol resolving. Set by the validate
+  // worker after resolution; the UI counts "positions affected" as the groups
+  // with `validRowCount > 0` (not merely `action !== null`).
+  validRowCount?: number;
   action: 'MERGE' | 'CREATE' | null;
   error?: ImportResolutionErrorCode;
   // STOCK resolution

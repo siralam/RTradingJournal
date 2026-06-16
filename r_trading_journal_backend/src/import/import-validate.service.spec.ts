@@ -4,6 +4,7 @@ import {
   ImportValidateService,
   collectSymbolGroups,
   applyResolutionErrors,
+  applyValidRowCounts,
 } from './import-validate.service';
 import {
   ImportResolutionError,
@@ -299,5 +300,56 @@ describe('applyResolutionErrors', () => {
 
     applyResolutionErrors(rows, symbolMap);
     expect(rows[0].errors).toEqual([]);
+  });
+});
+
+describe('applyValidRowCounts', () => {
+  it('counts only clean rows per group, zeroing a group whose rows all failed', () => {
+    const rows: StagedImportRow[] = [
+      // AAPL: one clean + one failed -> validRowCount 1
+      cleanRow({ rowNumber: 1, symbol: 'AAPL' }),
+      cleanRow({
+        rowNumber: 2,
+        symbol: 'AAPL',
+        errors: [{ code: 'MISSING_QUANTITY', field: 'quantity' }],
+      }),
+      // MSFT: only a failed row -> validRowCount 0 (resolves, but imports nothing)
+      cleanRow({
+        rowNumber: 3,
+        symbol: 'MSFT',
+        errors: [{ code: 'NEGATIVE_PRICE', field: 'price' }],
+      }),
+    ];
+    const symbolMap = new Map<string, StagedImportSymbol>([
+      [
+        symbolGroupKey('AAPL', 'STOCK', 'USD'),
+        {
+          symbol: 'AAPL',
+          assetType: 'STOCK',
+          currency: 'USD',
+          rowCount: 2,
+          action: 'CREATE',
+        },
+      ],
+      [
+        symbolGroupKey('MSFT', 'STOCK', 'USD'),
+        {
+          symbol: 'MSFT',
+          assetType: 'STOCK',
+          currency: 'USD',
+          rowCount: 1,
+          action: 'CREATE',
+        },
+      ],
+    ]);
+
+    applyValidRowCounts(rows, symbolMap);
+
+    expect(
+      symbolMap.get(symbolGroupKey('AAPL', 'STOCK', 'USD'))?.validRowCount,
+    ).toBe(1);
+    expect(
+      symbolMap.get(symbolGroupKey('MSFT', 'STOCK', 'USD'))?.validRowCount,
+    ).toBe(0);
   });
 });
