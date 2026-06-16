@@ -104,8 +104,10 @@ model ImportSession {
 - `date`: `YYYY-MM-DD` or `YYYY-MM-DD HH:mm[:ss]` ONLY. Interpreted in the
   import timezone (§5). Ambiguous formats (e.g. `03/04/2025`) are rejected.
 - `quantity`: decimal, non-zero. Negative = SELL when no `direction` column.
-- `direction`: `buy` | `sell` (case-insensitive). When present it wins and
-  `quantity` must be positive (a `sell` with `-5` is ambiguous → row error).
+- `direction`: `buy`/`long` | `sell`/`short` (case-insensitive). When present it
+  decides the type. `sell`/`short` accept a negative quantity (the sign agrees);
+  a `buy`/`long` with a negative quantity is a contradiction → row error
+  (`DIRECTION_SIGN_CONFLICT`).
 - `price` ≥ 0, `fees` ≥ 0 (default `0`), `currency` ∈ `SUPPORTED_CURRENCIES`
   (default `USD`), `assetType` `stock` | `crypto` (default `stock`).
 - Upload: **`multipart/form-data`** — a `file` part plus `timezone` +
