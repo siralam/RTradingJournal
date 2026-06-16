@@ -1415,3 +1415,54 @@ delete the old entry — mark it `Superseded by ADR-N` and add the new ADR.
   at a fixed share (it should burst to the full window when live is idle); (c) a
   fixed off-hours schedule for the reserve (market hours differ per exchange and
   Finnhub serves more than US prices — gate on actual live demand instead).
+
+## ADR-43 — First LLM/AI infrastructure: provider-neutral `llm/` module over OpenRouter (OpenAI-compatible seam), live-free-models, per-user caps deferred to a pre-alpha gate
+
+- **Status:** Accepted (2026-06-17). Milestone 1 of the AI-import feature (ADR-41)
+  and the FIRST AI infrastructure in the backend. Plain chat only — no import
+  context yet (`GET /llm/models` + `POST /llm/chat`).
+- **Context:** the AI-import route needs an LLM. Owner requirements: (a) do not
+  hard-couple to one vendor, (b) owner controls the selectable model set, (c) the
+  user picks a model, (d) free models for dev. Provider chosen: **OpenRouter**, an
+  aggregator exposing an OpenAI-Chat-Completions-compatible API.
+- **Decision:**
+  - New `src/llm/` module. `LlmService` is a provider-NEUTRAL facade (speaks
+    `LlmChatMessage` / `LlmChatResult` / `LlmModel`; never names OpenRouter). All
+    OpenRouter + `openai`-SDK specifics live in `providers/openrouter.provider.ts`.
+    The decoupling seam is the OpenAI chat message shape (the de-facto standard), so
+    a provider swap re-implements ONE file — not the controller, DTOs, or HTTP
+    contract. Mild coupling accepted; no DI-token multi-provider registry (avoid
+    over-engineering for one provider).
+  - Transport = the official **`openai`** npm package with `baseURL` →
+    `https://openrouter.ai/api/v1` (NOT `@openrouter/sdk`, whose `chat.send` shape
+    would recouple). **Non-streaming** for v1 (streaming deferred). App-side 60s
+    timeout (OpenRouter documents no default).
+  - **Free-model predicate** = id ends `:free` AND `pricing.prompt === "0" &&
+    pricing.completion === "0"`, applied to the live public `GET /api/v1/models`
+    catalog (cached in-process ~1h). NEVER a hardcoded list — free ids drift (proven
+    live: `deepseek/deepseek-chat-v3-0324:free` is no longer free). The predicate is
+    ONE exported function (`isFreeModel`) so widening the selectable set later (e.g.
+    a paid "DeepseekV4-Flash") is a one-line change.
+  - `POST /llm/chat` is **permissive** — accepts any model id the client sends (no
+    free-only server guard; owner will switch to a paid model soon). Defensive
+    payload bounds only (≤50 messages, ≤16k chars each).
+  - **Unset `OPENROUTER_API_KEY` → 503** on both endpoints (optional-provider
+    convention, mirrors `google-auth.service.ts`); CSV import unaffected.
+  - Error mapping: 429 → 429; 400 (bad model/params) → 400; everything else (401 bad
+    key, 402 credits, 5xx provider) → 502. A null/empty model reply raises 502 — never
+    a fabricated `""` (convention 14). `usage` is `null` when absent, never a fake 0.
+  - A sha256-hashed, truncated `userId` is sent as OpenRouter's `user` field for
+    upstream abuse attribution (never raw PII).
+- **Deferred — pre-closed-alpha GATE (`TODO.md` P1):** per-user cost + rate caps. All
+  users share ONE key, hence one free-tier daily quota (~50–1000 req/day) and one paid
+  balance — a single user can exhaust AI for everyone / burn real credits. Owner
+  accepted this for solo testing and will cap before alpha. Also deferred: streaming;
+  the import-specific structured-output canonical-row extraction + prompt-injection
+  containment (those are the AI-import A1 milestone, not plain chat).
+- **Smell on record:** free models 429 frequently (provider-side throttling — observed
+  live: 2–3 free models 429'd before one replied). The chat surfaces a clean 429; the UI
+  must show a "retry / try another model" state, not a generic error.
+- **Rejected:** (a) `@openrouter/sdk` (recouples via `chat.send`); (b) a hardcoded
+  free-model list (drifts); (c) a free-only server guard (owner wants a paid model
+  soon); (d) building caps now (owner explicitly deferred for solo dev); (e) streaming
+  in v1 (more Fastify/SSE plumbing; non-streaming proves the pipe first).

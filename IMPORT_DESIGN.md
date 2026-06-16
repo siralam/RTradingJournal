@@ -314,11 +314,15 @@ must warn about this.
   `GET /import/sessions/latest`.
 - Upload: multipart (`@fastify/multipart`), csv/xlsx, server-side xlsx→text
   conversion (e.g. `xlsx` package) — the model receives text, never binary.
-- Agent: Claude API with structured output (tool use) emitting **canonical
-  rows (§4) or clarifying questions** — output always passes the same
-  validator + resolution; prompt injection in file content cannot bypass it.
+- Agent: the OpenRouter LLM (via the provider-neutral `llm/` module, ADR-43)
+  with structured output (`response_format: json_schema` + `provider:
+  { require_parameters: true }`) emitting **canonical rows (§4) or clarifying
+  questions** — output always passes the same validator + resolution; prompt
+  injection in file content cannot bypass it. (Milestone 1 — plain chat with no
+  import context — already ships: `GET /llm/models` + `POST /llm/chat`.)
 - Long-running → session status extension (e.g. `AI_PROCESSING`) + poll;
-  per-user cost/rate caps from day one; rate-limited users keep their session.
+  per-user cost/rate caps are a pre-closed-alpha GATE (ADR-43 / `TODO.md` P1),
+  deferred for solo testing; rate-limited users keep their session.
 - Smartness requirement from the product prompt (detect a user's own
   position/transaction separation) lives entirely in the agent prompt design;
   the pipeline contract is unchanged.
