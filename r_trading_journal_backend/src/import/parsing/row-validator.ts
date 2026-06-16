@@ -204,10 +204,13 @@ function resolveAssetType(
 
 /**
  * Resolve transaction direction + magnitude (§3): a `direction` column, when
- * present, wins and requires a positive quantity (a `sell` with `-5` is
- * ambiguous → DIRECTION_SIGN_CONFLICT). Otherwise the quantity sign decides
- * (negative = SELL). Stored quantity is always the positive magnitude — the
- * sign lives in `type`, matching the Transaction write model.
+ * present, decides the type — `buy`/`long` → BUY, `sell`/`short` → SELL
+ * (case-insensitive). A SELL/SHORT row may carry a negative quantity (the sign
+ * agrees with the direction); a BUY/LONG row with a negative quantity is a
+ * genuine contradiction → DIRECTION_SIGN_CONFLICT. With no direction column the
+ * quantity sign decides (negative = SELL). Stored quantity is always the
+ * positive magnitude — the sign lives in `type`, matching the Transaction write
+ * model.
  */
 function resolveTypeAndQuantity(
   rawQuantity: string | undefined,
@@ -217,8 +220,8 @@ function resolveTypeAndQuantity(
   let direction: 'BUY' | 'SELL' | null = null;
   if (rawDirection) {
     const lower = rawDirection.toLowerCase();
-    if (lower === 'buy') direction = 'BUY';
-    else if (lower === 'sell') direction = 'SELL';
+    if (lower === 'buy' || lower === 'long') direction = 'BUY';
+    else if (lower === 'sell' || lower === 'short') direction = 'SELL';
     else {
       errors.push({
         code: ImportRowError.INVALID_DIRECTION,
@@ -254,9 +257,10 @@ function resolveTypeAndQuantity(
   const signFromQuantity: 'BUY' | 'SELL' = qty.isNegative() ? 'SELL' : 'BUY';
 
   if (rawDirection && direction) {
-    // Explicit direction present: the magnitude must be positive, else the
-    // sign and the word disagree.
-    if (qty.isNegative()) {
+    // Explicit direction decides the type. A negative quantity only conflicts
+    // with a BUY/LONG (the word says buy, the sign says sell); a SELL/SHORT
+    // agrees with a negative sign, so it is accepted as the magnitude.
+    if (direction === 'BUY' && qty.isNegative()) {
       errors.push({
         code: ImportRowError.DIRECTION_SIGN_CONFLICT,
         field: 'quantity',

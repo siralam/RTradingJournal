@@ -136,8 +136,36 @@ describe('validateImportRows — direction + quantity sign (§3)', () => {
     expect(row.quantity).toBe('5');
   });
 
-  it('flags DIRECTION_SIGN_CONFLICT when direction=sell but quantity is negative', () => {
+  it('accepts direction=sell with a negative quantity (sign agrees) as SELL', () => {
     const row = validateOne({ ...VALID, quantity: '-5', direction: 'sell' });
+    expect(row.errors).toEqual([]);
+    expect(row.type).toBe('SELL');
+    expect(row.quantity).toBe('5');
+  });
+
+  it('treats direction=long as BUY', () => {
+    const row = validateOne({ ...VALID, quantity: '5', direction: 'long' });
+    expect(row.errors).toEqual([]);
+    expect(row.type).toBe('BUY');
+    expect(row.quantity).toBe('5');
+  });
+
+  it('treats direction=short as SELL (case-insensitive)', () => {
+    const row = validateOne({ ...VALID, quantity: '5', direction: 'SHORT' });
+    expect(row.errors).toEqual([]);
+    expect(row.type).toBe('SELL');
+    expect(row.quantity).toBe('5');
+  });
+
+  it('accepts direction=short with a negative quantity as SELL', () => {
+    const row = validateOne({ ...VALID, quantity: '-3', direction: 'short' });
+    expect(row.errors).toEqual([]);
+    expect(row.type).toBe('SELL');
+    expect(row.quantity).toBe('3');
+  });
+
+  it('flags DIRECTION_SIGN_CONFLICT when direction=buy but quantity is negative', () => {
+    const row = validateOne({ ...VALID, quantity: '-5', direction: 'buy' });
     expect(row.quantity).toBeNull();
     expect(row.errors).toContainEqual({
       code: ImportRowError.DIRECTION_SIGN_CONFLICT,
@@ -146,13 +174,47 @@ describe('validateImportRows — direction + quantity sign (§3)', () => {
     });
   });
 
-  it('flags an unparseable direction', () => {
-    const row = validateOne({ ...VALID, direction: 'long' });
+  it('flags DIRECTION_SIGN_CONFLICT when direction=long but quantity is negative', () => {
+    const row = validateOne({ ...VALID, quantity: '-5', direction: 'long' });
+    expect(row.quantity).toBeNull();
+    expect(row.errors).toContainEqual({
+      code: ImportRowError.DIRECTION_SIGN_CONFLICT,
+      field: 'quantity',
+      value: '-5',
+    });
+  });
+
+  it('flags an unrecognised direction word', () => {
+    const row = validateOne({ ...VALID, direction: 'hold' });
     expect(row.errors).toContainEqual({
       code: ImportRowError.INVALID_DIRECTION,
       field: 'direction',
-      value: 'long',
+      value: 'hold',
     });
+  });
+
+  it('resolves direction=buy with a positive quantity to BUY', () => {
+    const row = validateOne({ ...VALID, quantity: '7', direction: 'buy' });
+    expect(row.errors).toEqual([]);
+    expect(row.type).toBe('BUY');
+    expect(row.quantity).toBe('7');
+  });
+
+  it('surfaces the magnitude (no sign-conflict) when the direction word is unrecognised and the quantity is negative', () => {
+    const row = validateOne({ ...VALID, quantity: '-5', direction: 'hold' });
+    // The invalid direction is flagged, but the negative sign does NOT also
+    // raise DIRECTION_SIGN_CONFLICT — that conflict is reserved for a valid
+    // BUY/LONG word. The magnitude is still surfaced for the preview.
+    expect(row.type).toBeNull();
+    expect(row.quantity).toBe('5');
+    expect(row.errors).toContainEqual({
+      code: ImportRowError.INVALID_DIRECTION,
+      field: 'direction',
+      value: 'hold',
+    });
+    expect(
+      row.errors.some((e) => e.code === ImportRowError.DIRECTION_SIGN_CONFLICT),
+    ).toBe(false);
   });
 
   it('flags a zero quantity', () => {

@@ -111,8 +111,9 @@ export const ImportRowError = {
   INVALID_CURRENCY: 'INVALID_CURRENCY',
   INVALID_ASSET_TYPE: 'INVALID_ASSET_TYPE',
   INVALID_DIRECTION: 'INVALID_DIRECTION',
-  // A `direction` column is present but `quantity` is negative — the sign and
-  // the explicit direction disagree, so the intent is ambiguous (§3).
+  // A BUY/LONG `direction` is paired with a negative `quantity` — the word says
+  // buy but the sign says sell, so the intent is contradictory. (A SELL/SHORT
+  // with a negative quantity is NOT a conflict — the sign agrees with it; §3.)
   DIRECTION_SIGN_CONFLICT: 'DIRECTION_SIGN_CONFLICT',
 } as const;
 export type ImportRowErrorCode =
