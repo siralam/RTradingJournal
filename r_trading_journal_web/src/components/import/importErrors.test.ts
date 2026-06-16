@@ -57,10 +57,10 @@ describe('importFileErrorMessage', () => {
   it('routes a known code to its own key, interpolating detail', () => {
     expect(
       importFileErrorMessage(fakeT, {
-        code: 'UNKNOWN_COLUMN',
-        detail: 'foo',
+        code: 'MISSING_REQUIRED_COLUMN',
+        detail: 'price',
       }),
-    ).toBe('import.fileError.UNKNOWN_COLUMN|{"detail":"foo"}');
+    ).toBe('import.fileError.MISSING_REQUIRED_COLUMN|{"detail":"price"}');
   });
 
   it('passes an empty detail string when none is present', () => {

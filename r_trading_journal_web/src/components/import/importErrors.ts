@@ -17,7 +17,6 @@ const KNOWN_FILE_ERROR_CODES = new Set([
   'INVALID_POSITION_MATCHING',
   'INVALID_TIMEZONE',
   'MISSING_REQUIRED_COLUMN',
-  'UNKNOWN_COLUMN',
   'DUPLICATE_COLUMN',
   'MALFORMED_CSV',
   'EMPTY_FILE',
@@ -71,7 +70,6 @@ export function importFileErrorMessage(
  * again") share the lookup. */
 const KNOWN_FAILURE_CODES = new Set([
   'MISSING_REQUIRED_COLUMN',
-  'UNKNOWN_COLUMN',
   'DUPLICATE_COLUMN',
   'MALFORMED_CSV',
   'EMPTY_FILE',

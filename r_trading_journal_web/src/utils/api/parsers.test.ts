@@ -503,6 +503,7 @@ const baseWireImportSession: WireImportSession = {
   errorCount: 1,
   committedCount: null,
   failureReason: null,
+  ignoredColumns: [],
   rows: [
     {
       rowNumber: 1,
@@ -573,5 +574,13 @@ describe('parseImportSession — per-row decimal inflation + passthrough', () =>
     expect(s.symbols[0]).toEqual(baseWireImportSession.symbols[0]);
     expect(s.rows[0].symbol).toBe('AAPL');
     expect(s.rows[0].type).toBe('BUY');
+  });
+
+  it('passes ignoredColumns through unchanged', () => {
+    const s = parseImportSession({
+      ...baseWireImportSession,
+      ignoredColumns: ['broker', 'account'],
+    });
+    expect(s.ignoredColumns).toEqual(['broker', 'account']);
   });
 });

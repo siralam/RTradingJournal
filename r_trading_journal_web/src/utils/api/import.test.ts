@@ -12,6 +12,7 @@ const wireSession: WireImportSession = {
   errorCount: 0,
   committedCount: null,
   failureReason: null,
+  ignoredColumns: [],
   rows: [
     {
       rowNumber: 1,

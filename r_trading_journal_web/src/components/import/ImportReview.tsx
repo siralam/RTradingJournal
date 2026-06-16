@@ -5,6 +5,7 @@ import {
   Briefcase,
   Check,
   Clock,
+  Info,
   Loader2,
   Upload,
 } from 'lucide-react';
@@ -67,7 +68,7 @@ export function ImportReview({
   const [errorsOnly, setErrorsOnly] = useState(false);
   const [skipErrors, setSkipErrors] = useState(false);
 
-  const { rows, symbols } = session;
+  const { rows, symbols, ignoredColumns } = session;
   // ImportReview only renders for an AWAITING_CONFIRMATION session, where the
   // server guarantees non-null counts — the `?? 0` is a TS narrowing that never
   // fires (not a fabricated 0).
@@ -111,6 +112,20 @@ export function ImportReview({
         timezone={session.timezone}
         matching={session.positionMatching}
       />
+
+      {ignoredColumns.length > 0 && (
+        <div className="flex items-start gap-2.5 rounded-md px-3.5 py-3 mb-3.5 text-[12.5px] leading-relaxed bg-surface-sunken text-fg-subtle">
+          <Info className="w-4 h-4 shrink-0 mt-px text-fg-muted" />
+          <span className="min-w-0">
+            <span className="font-bold">
+              {t('import.review.ignoredColumnsTitle')}
+            </span>{' '}
+            {t('import.review.ignoredColumnsBody', {
+              columns: ignoredColumns.join(', '),
+            })}
+          </span>
+        </div>
+      )}
 
       {hasErrors && (
         <div

@@ -481,6 +481,10 @@ export interface ImportSession {
   /** Capped preview (≤ 500): failed rows first, then valid rows. */
   rows: ImportRow[];
   symbols: ImportSymbol[];
+  /** Header columns that were unrecognised and dropped (deduped). Shown as a
+   * non-fatal note — an unrecognised column never fails the upload. Empty when
+   * every column was recognised. */
+  ignoredColumns: string[];
   createdAt: string;
   expiresAt: string;
 }
