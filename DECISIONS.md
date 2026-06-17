@@ -1466,3 +1466,24 @@ delete the old entry — mark it `Superseded by ADR-N` and add the new ADR.
   free-model list (drifts); (c) a free-only server guard (owner wants a paid model
   soon); (d) building caps now (owner explicitly deferred for solo dev); (e) streaming
   in v1 (more Fastify/SSE plumbing; non-streaming proves the pipe first).
+- **Amendment (Milestone 2, 2026-06-18) — paid single model + the converter foundation.**
+  The owner funded the account and chose **only DeepSeek V4 Flash**
+  (`deepseek/deepseek-v4-flash`). So the free-model decisions above are SUPERSEDED:
+  the live free-catalog fetch + `isFreeModel` + the cache are **removed**; the selectable
+  set is now a **decoupled config allow-list** (`src/llm/llm.config.ts`,
+  `LLM_ALLOWED_MODELS` — one entry today; adding/swapping is a one-line edit). The
+  provider seam shrank — `listFreeModels` dropped from `LlmProvider` (the provider just
+  executes a given model); `LlmService` owns the allow-list + `listModels()`.
+  `POST /llm/chat` is **no longer permissive** — it rejects (400) any model not in the
+  allow-list (a cost guard, real money now). `GET /llm/models` returns the config (no
+  network). The plain-chat endpoints/UI are KEPT for now (the earlier "remove, go
+  session-scoped" was premised on building persistence now — deferred). Also added a
+  standalone, tested **csv/xlsx→plaintext converter** (`src/import/ai/file-to-text.ts` +
+  the `npm run import:convert` dev CLI; `exceljs` for xlsx — chosen over the stale
+  `xlsx`/SheetJS npm pkg with CVE-2023-30533/CVE-2024-22363) as the foundation for the
+  DEFERRED AI file-import: the real flow is **file-first** (first message = a csv/xlsx +
+  optional instruction → convert to text → LLM → structured rows that converge at the
+  canonical row shape (IMPORT_DESIGN §4), NOT a re-parsed CSV string → the existing
+  preview/commit; chat-to-modify). The converter is CLI-only (trusted input) for now —
+  its untrusted-upload hardening (decompression/"zip bomb" + malformed-XML bounds) is a
+  `TODO.md` item for when it's wired to the upload path.

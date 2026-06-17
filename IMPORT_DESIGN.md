@@ -307,25 +307,36 @@ must warn about this.
   `FAILED` is kept too (sticky-until-discarded by design). The raw-CSV side rows
   cascade-delete with their session.
 
-## 10. AI route (later sessions — design intent locked now)
+## 10. AI route (file-first; built incrementally — see ADR-43)
 
-- Same entry: an AI session is an `ImportSession(source: AI)` plus an
-  `ImportChatMessage` table; re-entering the page resumes via
-  `GET /import/sessions/latest`.
-- Upload: multipart (`@fastify/multipart`), csv/xlsx, server-side xlsx→text
-  conversion (e.g. `xlsx` package) — the model receives text, never binary.
-- Agent: the OpenRouter LLM (via the provider-neutral `llm/` module, ADR-43)
-  with structured output (`response_format: json_schema` + `provider:
-  { require_parameters: true }`) emitting **canonical rows (§4) or clarifying
-  questions** — output always passes the same validator + resolution; prompt
-  injection in file content cannot bypass it. (Milestone 1 — plain chat with no
-  import context — already ships: `GET /llm/models` + `POST /llm/chat`.)
-- Long-running → session status extension (e.g. `AI_PROCESSING`) + poll;
-  per-user cost/rate caps are a pre-closed-alpha GATE (ADR-43 / `TODO.md` P1),
-  deferred for solo testing; rate-limited users keep their session.
-- Smartness requirement from the product prompt (detect a user's own
-  position/transaction separation) lives entirely in the agent prompt design;
-  the pipeline contract is unchanged.
+The real flow (owner-clarified): **file-first**, reusing the CSV preview/commit.
+1. User enters the AI import — nothing on the backend yet.
+2. User attaches a **csv/xlsx** + an optional text instruction.
+3. **Send** is the first backend hit → the `ImportSession(source: AI)` is persisted.
+4. The file is converted to plain text server-side and sent to the LLM with the
+   instruction. *(The extraction itself is a DEFERRED blackbox — better design later.)*
+5. The LLM returns **structured rows** that converge at the **canonical row shape**
+   (§4) — NOT a re-parsed CSV string (re-parsing AI-generated CSV is fragile +
+   injectable; ADR-41) — which then runs the SAME validate→preview→confirm pipeline as
+   CSV. The user may further **chat to request modifications**, updating the preview.
+
+- Same resume contract as CSV: an AI session is an `ImportSession(source: AI)` plus an
+  `ImportChatMessage` table; re-entering resumes via `GET /import/sessions/latest`;
+  explicit Discard starts over. Single-WIP is shared with CSV.
+- Upload: multipart (`@fastify/multipart`), csv/xlsx. **xlsx→text conversion is BUILT**
+  (`src/import/ai/file-to-text.ts` via `exceljs`; `npm run import:convert` dev CLI;
+  ADR-43 amendment) — standalone + tested; the model receives text, never binary.
+- Agent: the OpenRouter LLM via the `llm/` module (ADR-43, now **DeepSeek V4 Flash**
+  only) with structured output (`response_format: json_schema` + `provider:
+  { require_parameters: true }`) → canonical rows or clarifying questions; output always
+  passes the same validator + resolution (prompt-injection containment).
+- **Status of pieces:** Milestone 1 (plain-chat pipe-proof, `GET /llm/models` +
+  `POST /llm/chat`) shipped. Milestone 2: DeepSeek V4 Flash switch + the converter.
+  **Deferred** (dedicated session): the file-first session lifecycle + persistence/resume
+  /discard, a processing/preview status, the LLM extraction + system-prompt/template, the
+  preview/confirm handoff, chat-to-modify, and the file-first UI.
+- Long-running → a future session status (e.g. `AI_PROCESSING` / `AI_CHATTING`) + poll;
+  per-user cost/rate caps are a pre-closed-alpha GATE (ADR-43 / `TODO.md` P1), deferred.
 
 ## 11. Frontend (W1 — SHIPPED; CSV route)
 

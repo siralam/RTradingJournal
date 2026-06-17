@@ -341,29 +341,28 @@ Timestamps render as "Today · 14:30" / "Yesterday · 14:30" / "2026-05-27 ·
 
 ## LLM (AI chat) — `GET /llm/models` · `POST /llm/chat`
 
-First AI infrastructure (`DECISIONS.md` ADR-43). Provider-neutral facade over
-OpenRouter (OpenAI-compatible). Both endpoints are JWT-guarded and return **503**
-(`AI features are not configured on this server`) when `OPENROUTER_API_KEY` is
-unset — the frontend hides the AI feature on 503. Milestone 1 is a **plain chat
-with no import context**.
+First AI infrastructure (`DECISIONS.md` ADR-43 + the Milestone-2 amendment).
+Provider-neutral facade over OpenRouter (OpenAI-compatible). Both endpoints are
+JWT-guarded and return **503** (`AI features are not configured on this server`)
+when `OPENROUTER_API_KEY` is unset — the frontend hides the AI feature on 503.
+Plain chat (no import context yet).
 
-- `GET /llm/models` — the models the dropdown offers: the **live free** (`:free`,
-  zero-priced) models from OpenRouter's catalog, cached server-side (~1h). Returns
+- `GET /llm/models` — the **configured allow-list** of selectable models (app policy,
+  `src/llm/llm.config.ts`; **DeepSeek V4 Flash** only today). No network call. Returns
   a plain array of `{ id, label, contextLength }` (`contextLength` is `number | null`,
-  never a fabricated 0), sorted by `label`. The "free" filter is one server-side
-  predicate; the set is **not** hardcoded (free ids drift). 502 if the catalog fetch
-  fails.
+  never a fabricated 0). Adding/swapping models is a one-line config edit; the UI shows
+  a static label when there is exactly one.
 - `POST /llm/chat` — one **non-streaming** reply. Body
   `{ model: string, messages: { role: 'system'|'user'|'assistant', content: string }[] }`
-  (≤50 messages, ≤16k chars each). **Permissive `model`** — any OpenRouter id is
-  accepted (no free-only restriction; the dropdown merely offers the free ones).
-  Response `{ model, content, finishReason, usage }` where `model` is the id actually
-  served, `finishReason` is `string | null`, and `usage` is
-  `{ promptTokens, completionTokens, totalTokens } | null` (null when the provider
-  omits it — never a fake 0). Errors: **429** when the provider is rate limited
-  (free models throttle often — the UI should offer retry / another model), **400**
-  on a bad model id/params, **502** on any other upstream provider failure, **503**
-  when unconfigured. Streaming + per-user cost/rate caps are deferred (ADR-43).
+  (≤50 messages, ≤16k chars each). The **`model` must be in the allow-list** — any other
+  id is rejected with **400** (a cost guard so an arbitrary, possibly-expensive model can
+  never be invoked now that the account is funded). Response
+  `{ model, content, finishReason, usage }` where `model` is the id actually served,
+  `finishReason` is `string | null`, and `usage` is
+  `{ promptTokens, completionTokens, totalTokens } | null` (null when the provider omits
+  it — never a fake 0). Errors: **400** model-not-allowed or bad params, **429** provider
+  rate limited, **502** any other upstream provider failure, **503** when unconfigured.
+  Streaming + per-user cost/rate caps are deferred (ADR-43).
 
 ## Import (CSV route) — `POST /import/csv` · `GET /import/sessions/latest` · `GET /import/sessions/:id` · `POST /import/sessions/:id/commit` · `POST /import/sessions/:id/discard`
 
