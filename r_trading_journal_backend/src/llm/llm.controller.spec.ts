@@ -71,11 +71,15 @@ describe('LlmController', () => {
   });
 
   describe('listModels', () => {
-    it('delegates to the service', async () => {
-      llmService.listModels.mockResolvedValue([
-        { id: 'a:free', label: 'A', contextLength: 1 },
+    it('delegates to the service (synchronously)', () => {
+      llmService.listModels.mockReturnValue([
+        {
+          id: 'deepseek/deepseek-v4-flash',
+          label: 'DeepSeek V4 Flash',
+          contextLength: 1,
+        },
       ]);
-      const res = await controller.listModels();
+      const res = controller.listModels();
       expect(res).toHaveLength(1);
       expect(llmService.listModels).toHaveBeenCalledTimes(1);
     });

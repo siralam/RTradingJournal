@@ -1,7 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import { BadRequestException, HttpException } from '@nestjs/common';
 import OpenAI from 'openai';
-import { OpenRouterProvider, isFreeModel } from './openrouter.provider';
+import { OpenRouterProvider } from './openrouter.provider';
 
 // Mock the `openai` SDK: a controllable `create` + an APIError class the
 // provider's `instanceof OpenAI.APIError` check can match.
@@ -48,41 +48,6 @@ const okCompletion = (content: string | null) => ({
   model: 'served-model:free',
   choices: [{ message: { content }, finish_reason: 'stop' }],
   usage: { prompt_tokens: 1, completion_tokens: 2, total_tokens: 3 },
-});
-
-describe('isFreeModel', () => {
-  it('is true only for a :free id with zero prompt+completion price', () => {
-    expect(
-      isFreeModel({
-        id: 'x/y:free',
-        name: 'X',
-        context_length: 1,
-        pricing: { prompt: '0', completion: '0' },
-      }),
-    ).toBe(true);
-  });
-
-  it('is false for a :free id that is no longer zero-priced (drift)', () => {
-    expect(
-      isFreeModel({
-        id: 'x/y:free',
-        name: 'X',
-        context_length: 1,
-        pricing: { prompt: '0.0000004', completion: '0' },
-      }),
-    ).toBe(false);
-  });
-
-  it('is false for a paid id even at zero price (no :free suffix)', () => {
-    expect(
-      isFreeModel({
-        id: 'x/y',
-        name: 'X',
-        context_length: 1,
-        pricing: { prompt: '0', completion: '0' },
-      }),
-    ).toBe(false);
-  });
 });
 
 describe('OpenRouterProvider', () => {
@@ -173,80 +138,6 @@ describe('OpenRouterProvider', () => {
           model: 'm:free',
           messages: [{ role: 'user', content: 'hi' }],
         }),
-      ).rejects.toMatchObject({ status: 502 });
-    });
-  });
-
-  describe('listFreeModels', () => {
-    const catalog = {
-      data: [
-        {
-          id: 'zeta/z:free',
-          name: 'Zeta Z',
-          context_length: 8192,
-          pricing: { prompt: '0', completion: '0' },
-        },
-        {
-          id: 'alpha/a:free',
-          name: 'Alpha A',
-          context_length: 4096,
-          pricing: { prompt: '0', completion: '0' },
-        },
-        {
-          id: 'paid/p',
-          name: 'Paid P',
-          context_length: 4096,
-          pricing: { prompt: '0.001', completion: '0.002' },
-        },
-        {
-          id: 'drifted/d:free',
-          name: 'Drifted D',
-          context_length: 4096,
-          pricing: { prompt: '0.0000004', completion: '0' },
-        },
-      ],
-    };
-
-    let fetchMock: jest.Mock;
-    const realFetch = global.fetch;
-
-    beforeEach(() => {
-      fetchMock = jest.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: () => Promise.resolve(catalog),
-      });
-      global.fetch = fetchMock as unknown as typeof fetch;
-    });
-    afterEach(() => {
-      global.fetch = realFetch;
-    });
-
-    it('returns only the free models, sorted by label', async () => {
-      const models = await buildProvider('sk-test').listFreeModels();
-      expect(models.map((m) => m.id)).toEqual(['alpha/a:free', 'zeta/z:free']);
-      expect(models[0]).toEqual({
-        id: 'alpha/a:free',
-        label: 'Alpha A',
-        contextLength: 4096,
-      });
-    });
-
-    it('caches the catalog (second call does not refetch)', async () => {
-      const provider = buildProvider('sk-test');
-      await provider.listFreeModels();
-      await provider.listFreeModels();
-      expect(fetchMock).toHaveBeenCalledTimes(1);
-    });
-
-    it('throws 502 when the catalog fetch is not ok', async () => {
-      fetchMock.mockResolvedValueOnce({
-        ok: false,
-        status: 500,
-        json: () => Promise.resolve({}),
-      });
-      await expect(
-        buildProvider('sk-test').listFreeModels(),
       ).rejects.toMatchObject({ status: 502 });
     });
   });

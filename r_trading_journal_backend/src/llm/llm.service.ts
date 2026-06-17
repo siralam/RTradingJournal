@@ -1,11 +1,14 @@
 import {
+  BadRequestException,
   Inject,
   Injectable,
+  Logger,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { LLM_PROVIDER } from './llm-provider.interface';
 import type { LlmProvider } from './llm-provider.interface';
+import { LLM_ALLOWED_MODELS, LLM_ALLOWED_MODEL_IDS } from './llm.config';
 import type { LlmChatInput, LlmChatResult, LlmModel } from './llm.types';
 
 /**
@@ -15,17 +18,25 @@ import type { LlmChatInput, LlmChatResult, LlmModel } from './llm.types';
  * delegates to whatever provider is bound to the `LLM_PROVIDER` token. Switching
  * providers means adding a new file implementing `LlmProvider` + flipping the
  * `useClass` binding in `llm.module.ts` — the service, controller, DTOs, and
- * HTTP contract stay untouched. Milestone 1 is a plain chat with NO import context.
+ * HTTP contract stay untouched. The service owns app policy (which models are
+ * offered, `llm.config.ts`); the provider just executes a given model.
  */
 @Injectable()
 export class LlmService {
+  private readonly logger = new Logger(LlmService.name);
+
   constructor(@Inject(LLM_PROVIDER) private readonly provider: LlmProvider) {}
 
   /** One chat turn. `userId` is hashed into an opaque tag for upstream abuse
-   * attribution (never sent raw). Per-user cost/rate caps are deferred (a
-   * documented pre-closed-alpha task) — there is no quota check here yet. */
+   * attribution (never sent raw). The requested model MUST be in the configured
+   * allow-list — a cost guard so an arbitrary (possibly expensive) model can't
+   * be invoked. Per-user cost/rate caps remain deferred (pre-alpha gate). */
   async chat(userId: string, request: LlmChatInput): Promise<LlmChatResult> {
     this.ensureAvailable();
+    if (!LLM_ALLOWED_MODEL_IDS.has(request.model)) {
+      this.logger.warn(`Rejected chat for non-allowed model: ${request.model}`);
+      throw new BadRequestException('Requested model is not allowed');
+    }
     const userTag = createHash('sha256')
       .update(userId)
       .digest('hex')
@@ -33,10 +44,11 @@ export class LlmService {
     return this.provider.chat({ ...request, userTag });
   }
 
-  /** The free models the user may pick from (live catalog, cached). */
-  async listModels(): Promise<LlmModel[]> {
+  /** The models the user may pick from — the configured allow-list (app policy,
+   * `llm.config.ts`). No network call. */
+  listModels(): LlmModel[] {
     this.ensureAvailable();
-    return this.provider.listFreeModels();
+    return [...LLM_ALLOWED_MODELS];
   }
 
   /** Fail closed when the provider is unconfigured (unset key) — mirrors the

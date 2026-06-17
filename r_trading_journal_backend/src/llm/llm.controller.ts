@@ -32,11 +32,11 @@ export class LlmController {
   @ApiOperation({
     summary: 'List the models a user may pick from',
     description:
-      'The live free (`:free`, zero-priced) models from the OpenRouter catalog, cached server-side. 503 when AI is not configured.',
+      'The configured allow-list of selectable models (app policy in `llm.config.ts`; currently DeepSeek V4 Flash). No network call. 503 when AI is not configured.',
   })
   @ApiResponse({ status: 200, type: [LlmModelDto] })
   @ApiResponse({ status: 503, description: 'AI features are not configured' })
-  async listModels(): Promise<LlmModelDto[]> {
+  listModels(): LlmModelDto[] {
     return this.llmService.listModels();
   }
 
@@ -44,10 +44,13 @@ export class LlmController {
   @ApiOperation({
     summary: 'Send a chat and get a single (non-streaming) reply',
     description:
-      'Accepts any model id the client sends (no free-only restriction). Returns the assistant reply text. ' +
-      '503 when AI is not configured, 429 when the provider is rate limited, 502 on an upstream provider failure.',
+      'Returns the assistant reply text. The `model` MUST be in the configured allow-list ' +
+      '(`llm.config.ts`) — any other id is rejected (400) so an arbitrary, possibly-expensive ' +
+      'model can never be invoked. 503 when AI is not configured, 429 when the provider is rate ' +
+      'limited, 502 on an upstream provider failure.',
   })
   @ApiResponse({ status: 201, type: ChatResponseDto })
+  @ApiResponse({ status: 400, description: 'Model not allowed' })
   @ApiResponse({ status: 429, description: 'Provider rate limited' })
   @ApiResponse({ status: 502, description: 'Upstream provider failure' })
   @ApiResponse({ status: 503, description: 'AI features are not configured' })

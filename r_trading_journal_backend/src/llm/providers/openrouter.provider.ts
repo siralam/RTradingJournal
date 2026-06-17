@@ -10,68 +10,33 @@ import {
 import { ConfigService } from '@nestjs/config';
 import OpenAI from 'openai';
 import type { LlmProvider } from '../llm-provider.interface';
-import type { LlmChatRequest, LlmChatResult, LlmModel } from '../llm.types';
+import type { LlmChatRequest, LlmChatResult } from '../llm.types';
 
 // ── OpenRouter-specific constants (kept HERE so the "all OpenRouter specifics
 // live in this file" seam holds — neutral payload bounds stay in llm.constants).
 
 /** OpenAI-compatible base URL. Swapping providers = a new provider file. */
 const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
-/** Public (unauthenticated) model catalog — returns the OpenRouter shape with
- * `pricing` + the `:free` suffix that the typed SDK `models.list()` strips. */
-const OPENROUTER_MODELS_URL = `${OPENROUTER_BASE_URL}/models`;
 /** Optional `X-Title` app-attribution (OpenRouter analytics only; harmless). */
 const OPENROUTER_APP_TITLE = 'R Trading Journal';
 /** App-side request ceiling — OpenRouter documents NO default timeout. */
 const LLM_REQUEST_TIMEOUT_MS = 60_000;
-/** Model-catalog cache TTL (large catalog, changes slowly). */
-const MODELS_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
-
-/** Subset of the OpenRouter `GET /models` row we read. The catalog has many
- * more fields; we only need id, name, context window, and pricing. */
-interface OpenRouterModelRaw {
-  id: string;
-  name: string;
-  context_length: number | null;
-  pricing: { prompt: string; completion: string };
-}
-interface OpenRouterModelsResponse {
-  data: OpenRouterModelRaw[];
-}
-
-/**
- * The ONE free-model predicate (objective 3). Free = the `:free` id convention
- * AND zero prompt+completion price. Kept as a single exported function so that
- * widening the selectable set later (e.g. to include a paid "DeepseekV4-Flash")
- * is a one-line change here — no other code encodes "what counts as selectable".
- */
-export function isFreeModel(m: OpenRouterModelRaw): boolean {
-  return (
-    m.id.endsWith(':free') &&
-    m.pricing.prompt === '0' &&
-    m.pricing.completion === '0'
-  );
-}
 
 /**
  * All OpenRouter / `openai`-SDK specifics live here. The provider holds the
  * client (or `null` when `OPENROUTER_API_KEY` is unset), performs the chat call,
- * fetches + caches the free-model catalog, and maps upstream errors onto Nest
- * HTTP exceptions so the rest of the module never imports `openai`.
+ * and maps upstream errors onto Nest HTTP exceptions so the rest of the module
+ * never imports `openai`. Which models the app offers is app policy elsewhere
+ * (`llm.config.ts`); the provider just runs whatever model it is handed.
  */
 @Injectable()
 export class OpenRouterProvider implements LlmProvider {
   private readonly logger = new Logger(OpenRouterProvider.name);
   private readonly client: OpenAI | null;
-  private readonly apiKey: string;
-  // Per-instance in-memory cache. Adequate at the single-instance / ~100-
-  // concurrent target; a multi-instance future caches per instance (acceptable).
-  private modelsCache: { at: number; models: LlmModel[] } | null = null;
 
   constructor(private readonly config: ConfigService) {
     // Treat unset OR empty-string the same — both mean "AI not configured".
     const key = this.config.get<string>('OPENROUTER_API_KEY') ?? '';
-    this.apiKey = key;
     const referer = this.config.get<string>('WEB_BASE_URL') ?? '';
     this.client = key
       ? new OpenAI({
@@ -137,50 +102,6 @@ export class OpenRouterProvider implements LlmProvider {
           }
         : null,
     };
-  }
-
-  /** Fetch + cache the live free-model catalog. The endpoint is public, but we
-   * still send the key (harmless) for consistency + future-proofing. */
-  async listFreeModels(): Promise<LlmModel[]> {
-    const now = Date.now();
-    if (this.modelsCache && now - this.modelsCache.at < MODELS_CACHE_TTL_MS) {
-      return this.modelsCache.models;
-    }
-
-    let res: Response;
-    try {
-      res = await fetch(OPENROUTER_MODELS_URL, {
-        headers: {
-          Accept: 'application/json',
-          ...(this.apiKey ? { Authorization: `Bearer ${this.apiKey}` } : {}),
-        },
-        signal: AbortSignal.timeout(LLM_REQUEST_TIMEOUT_MS),
-      });
-    } catch (error) {
-      this.logger.warn(
-        `OpenRouter models fetch failed: ${error instanceof Error ? error.message : String(error)}`,
-      );
-      throw new BadGatewayException('Could not load the model catalog');
-    }
-    if (!res.ok) {
-      this.logger.warn(`OpenRouter models fetch HTTP ${res.status}`);
-      throw new BadGatewayException('Could not load the model catalog');
-    }
-
-    const body = (await res.json()) as OpenRouterModelsResponse;
-    const models = body.data
-      .filter(isFreeModel)
-      .map(
-        (m): LlmModel => ({
-          id: m.id,
-          label: m.name,
-          contextLength: m.context_length,
-        }),
-      )
-      .sort((a, b) => a.label.localeCompare(b.label));
-
-    this.modelsCache = { at: now, models };
-    return models;
   }
 
   private requireClient(): OpenAI {

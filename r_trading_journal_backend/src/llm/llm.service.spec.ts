@@ -1,15 +1,20 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { ServiceUnavailableException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { LlmService } from './llm.service';
 import { LLM_PROVIDER } from './llm-provider.interface';
+import { LLM_ALLOWED_MODELS } from './llm.config';
 import type { LlmChatRequest } from './llm.types';
+
+const ALLOWED_MODEL = LLM_ALLOWED_MODELS[0].id;
 
 describe('LlmService', () => {
   let service: LlmService;
   const provider = {
     isConfigured: jest.fn(),
     chat: jest.fn(),
-    listFreeModels: jest.fn(),
   };
 
   beforeEach(async () => {
@@ -23,16 +28,16 @@ describe('LlmService', () => {
   describe('when configured', () => {
     beforeEach(() => provider.isConfigured.mockReturnValue(true));
 
-    it('delegates chat and forwards an opaque, stable userTag (never the raw userId)', async () => {
+    it('delegates an allowed model and forwards an opaque, stable userTag (never the raw userId)', async () => {
       provider.chat.mockResolvedValue({
-        model: 'm:free',
+        model: ALLOWED_MODEL,
         content: 'hi',
         finishReason: 'stop',
         usage: null,
       });
 
       const res = await service.chat('user-123', {
-        model: 'm:free',
+        model: ALLOWED_MODEL,
         messages: [{ role: 'user', content: 'yo' }],
       });
       expect(res.content).toBe('hi');
@@ -44,20 +49,26 @@ describe('LlmService', () => {
 
       // Stable: the same userId hashes to the same tag across calls.
       await service.chat('user-123', {
-        model: 'm:free',
+        model: ALLOWED_MODEL,
         messages: [{ role: 'user', content: 'again' }],
       });
       const [second] = provider.chat.mock.calls[1] as [LlmChatRequest];
       expect(second.userTag).toBe(first.userTag);
     });
 
-    it('lists models via the provider', async () => {
-      provider.listFreeModels.mockResolvedValue([
-        { id: 'a:free', label: 'A', contextLength: 1 },
-      ]);
-      const models = await service.listModels();
-      expect(models).toHaveLength(1);
-      expect(provider.listFreeModels).toHaveBeenCalledTimes(1);
+    it('rejects a model that is not in the allow-list (cost guard) without calling the provider', async () => {
+      await expect(
+        service.chat('user-123', {
+          model: 'openai/gpt-oss-20b:free',
+          messages: [{ role: 'user', content: 'hi' }],
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(provider.chat).not.toHaveBeenCalled();
+    });
+
+    it('lists the configured allow-list models (no provider/network call)', () => {
+      const models = service.listModels();
+      expect(models).toEqual([...LLM_ALLOWED_MODELS]);
     });
   });
 
@@ -67,18 +78,15 @@ describe('LlmService', () => {
     it('chat throws ServiceUnavailable and never calls the provider', async () => {
       await expect(
         service.chat('u', {
-          model: 'm',
+          model: ALLOWED_MODEL,
           messages: [{ role: 'user', content: 'x' }],
         }),
       ).rejects.toBeInstanceOf(ServiceUnavailableException);
       expect(provider.chat).not.toHaveBeenCalled();
     });
 
-    it('listModels throws ServiceUnavailable', async () => {
-      await expect(service.listModels()).rejects.toBeInstanceOf(
-        ServiceUnavailableException,
-      );
-      expect(provider.listFreeModels).not.toHaveBeenCalled();
+    it('listModels throws ServiceUnavailable', () => {
+      expect(() => service.listModels()).toThrow(ServiceUnavailableException);
     });
   });
 });

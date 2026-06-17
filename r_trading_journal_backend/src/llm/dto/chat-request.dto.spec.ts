@@ -10,7 +10,7 @@ async function errorCount(payload: Record<string, unknown>): Promise<number> {
 }
 
 const validBase = (): Record<string, unknown> => ({
-  model: 'meta-llama/llama-3.3-70b-instruct:free',
+  model: 'deepseek/deepseek-v4-flash',
   messages: [{ role: 'user', content: 'hello' }],
 });
 

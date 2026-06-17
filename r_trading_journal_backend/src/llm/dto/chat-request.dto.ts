@@ -42,8 +42,8 @@ export class ChatMessageDto {
 export class ChatRequestDto {
   @ApiProperty({
     description:
-      'Model id to use (any OpenRouter model id; the dropdown offers the live free models)',
-    example: 'meta-llama/llama-3.3-70b-instruct:free',
+      'Model id — MUST be in the configured allow-list (`llm.config.ts`); any other id is rejected with 400.',
+    example: 'deepseek/deepseek-v4-flash',
     maxLength: MAX_MODEL_ID_CHARS,
   })
   @IsString()
