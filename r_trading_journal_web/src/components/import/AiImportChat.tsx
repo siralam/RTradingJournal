@@ -96,8 +96,15 @@ export function AiImportChat({ onBack }: AiImportChatProps) {
   // early-returned above, so `isError` here means a non-503 fetch failure.
   const modelsLoading = models.isPending;
   const modelsErrored = models.isError;
-  const modelsEmpty = !modelsLoading && !modelsErrored && !models.data?.length;
-  const modelsUnavailable = modelsErrored || modelsEmpty;
+  const modelList = models.data ?? [];
+  const modelsEmpty =
+    !modelsLoading && !modelsErrored && modelList.length === 0;
+  // One configured model → a static label (no pointless dropdown); >1 → a picker.
+  const singleModel =
+    !modelsLoading && !modelsErrored && modelList.length === 1
+      ? modelList[0]
+      : null;
+  const multipleModels = modelList.length > 1;
 
   const canSend =
     !!effectiveModel && input.trim().length > 0 && !chat.isPending;
@@ -157,28 +164,35 @@ export function AiImportChat({ onBack }: AiImportChatProps) {
             <span className="text-xs text-fg-muted">
               {t('import.ai.modelLabel')}
             </span>
-            <Select
-              value={effectiveModel ?? undefined}
-              onValueChange={setSelectedModel}
-              disabled={modelsLoading || modelsUnavailable}
-            >
-              <SelectTrigger className="w-[260px] h-8 text-xs">
-                <SelectValue
-                  placeholder={
-                    modelsLoading
-                      ? t('import.ai.modelLoading')
-                      : t('import.ai.modelEmpty')
-                  }
-                />
-              </SelectTrigger>
-              <SelectContent>
-                {models.data?.map((m) => (
-                  <SelectItem key={m.id} value={m.id} className="text-xs">
-                    {m.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            {modelsLoading ? (
+              <span className="text-xs text-fg-muted">
+                {t('import.ai.modelLoading')}
+              </span>
+            ) : singleModel ? (
+              <span className="text-xs font-semibold text-fg">
+                {singleModel.label}
+              </span>
+            ) : multipleModels ? (
+              <Select
+                value={effectiveModel ?? undefined}
+                onValueChange={setSelectedModel}
+              >
+                <SelectTrigger className="w-[260px] h-8 text-xs">
+                  <SelectValue placeholder={t('import.ai.modelEmpty')} />
+                </SelectTrigger>
+                <SelectContent>
+                  {modelList.map((m) => (
+                    <SelectItem key={m.id} value={m.id} className="text-xs">
+                      {m.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : (
+              <span className="text-xs text-fg-muted">
+                {t('import.ai.modelEmpty')}
+              </span>
+            )}
           </div>
         </div>
 
