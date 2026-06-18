@@ -364,6 +364,37 @@ Plain chat (no import context yet).
   rate limited, **502** any other upstream provider failure, **503** when unconfigured.
   Streaming + per-user cost/rate caps are deferred (ADR-43).
 
+### AI file-read verification — `POST /import/ai/sessions` · `POST /import/ai/sessions/:id/messages` · `GET /import/ai/sessions/:id`
+
+The "can the AI read & understand uploaded files?" chat (`IMPORT_DESIGN.md` §10, Milestone 3),
+now a **resumable, server-side session** — NOT the structured-extraction / preview / commit flow
+(still deferred). It REUSES `ImportSession(source=AI, status=AI_CHATTING)` (single-WIP **shared
+with CSV**) + child tables storing the conversation and the files' converted text. JWT-guarded;
+**503** when AI is unconfigured. The session DTO is
+`{ id, status, files: { filename, bytes }[], messages: { role: 'user'|'assistant', content }[],
+createdAt, expiresAt }` (the file TEXT and the server-owned system message are never sent).
+
+- **`POST /import/ai/sessions`** — the FIRST message. `multipart/form-data`: one or more **`files`**
+  parts (`.csv`/`.xlsx`, **combined ≤ 2 MB**, ≤ 10 files) + a **`payload`** text field carrying
+  JSON `{ message: string }`. Converts + STORES the files' text, runs the opening turn, persists
+  the session, → **201** session DTO. **409** `IMPORT_SESSION_EXISTS` when the user already has an
+  unfinished import (single-WIP — resync via `GET /import/sessions/latest`). The model is the
+  configured one (DeepSeek V4 Flash); the user does not pick it.
+- **`POST /import/ai/sessions/:id/messages`** — a follow-up turn. JSON `{ message }` (the server
+  already holds the files + history — no re-upload). Appends the user + assistant turn, → **201**
+  session DTO. **404** if not owned / not an active AI session; **409** `CONVERSATION_TOO_LONG`.
+- **`GET /import/ai/sessions/:id`** — the conversation + file names/sizes for **resume**. **404**
+  if not owned / not an AI session. (Resume entry point: `GET /import/sessions/latest` returns the
+  latest non-terminal session of ANY `source`; the page branches on `source==='AI'` and fetches
+  this.) **"Start over"** = the shared **`POST /import/sessions/:id/discard`** (AI_CHATTING is
+  discardable; it frees the stored file text immediately).
+- Errors carry a machine **`errorCode`** (convention #15): **400** `EXPECTED_MULTIPART` /
+  `MISSING_FILES` / `UNSUPPORTED_FILE_TYPE` / `TOO_MANY_FILES` / `INVALID_PAYLOAD` /
+  `MISSING_INSTRUCTION` / a file-conversion code (`EMPTY_FILE` / `MALFORMED_XLSX`); **413**
+  `UPLOAD_TOO_LARGE` / `CONVERTED_TOO_LARGE`; **429** rate limited; **502** upstream; **503**
+  unconfigured. A turn is persisted only TOGETHER with its model reply, so a failed turn leaves no
+  half-written history (retry re-sends the same message).
+
 ## Import (CSV route) — `POST /import/csv` · `GET /import/sessions/latest` · `GET /import/sessions/:id` · `POST /import/sessions/:id/commit` · `POST /import/sessions/:id/discard`
 
 Data-import feature (`DECISIONS.md` ADR-41 + the W2 amendment; full design

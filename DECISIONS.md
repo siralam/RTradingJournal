@@ -1487,3 +1487,56 @@ delete the old entry — mark it `Superseded by ADR-N` and add the new ADR.
   preview/commit; chat-to-modify). The converter is CLI-only (trusted input) for now —
   its untrusted-upload hardening (decompression/"zip bomb" + malformed-XML bounds) is a
   `TODO.md` item for when it's wired to the upload path.
+- **Amendment (Milestone 3, 2026-06-18) — the file-read verification endpoint.** To prove
+  the model can actually read & understand an uploaded file BEFORE building the full
+  persisted file-first session, added an interim **stateless** endpoint `POST /import/ai/chat`
+  (in the import module, not `llm/` — it's an import concern that depends on `LlmModule`).
+  multipart `files[]` (csv/xlsx, **combined ≤ 2 MB**, ≤ 10 files) + a `payload` JSON
+  `{ message, history }`; the server converts the files to text, composes a **system-framed**
+  prompt (`buildFileChatMessages` — the file text goes in a server-owned SYSTEM message so a
+  caller can't inject system instructions; the client only sends user/assistant history),
+  runs the configured model via `LlmService.getDefaultModelId()` + the existing allow-list
+  guard, and returns the model's **free-text answer** about the files. Decisions: (a) NOT a
+  tweak to `/llm/chat` — that DTO caps content at 16k chars/message, which a file's text
+  blows past, and the import endpoint needs multipart + server-side composition; (b) the
+  model is **server-chosen** (the user doesn't pick), single-source-of-truth via the
+  allow-list; (c) **stateless / ephemeral** — no persistence, no `ImportSession`, no
+  structured extraction (those stay the deferred file-first milestone); each turn re-sends
+  the files (VOICED cost: a near-2 MB file is re-sent + re-converted + re-prompted every
+  turn — fine for a personal verification, the real flow will persist + convert once);
+  (d) since this is the converter's FIRST untrusted (auth-gated) caller, the **cheap
+  hardening landed now** — combined-byte cap, file-count cap, and a converted-output char
+  cap (`AI_IMPORT_MAX_CONVERTED_CHARS`) as a decompression backstop. RESIDUAL (still on
+  `TODO.md`): exceljs parses the whole workbook into memory before the output cap can
+  measure it, so a true zip-bomb OOM is only mitigated (compressed cap + owner-only), not
+  eliminated — the deeper streaming/timeout hardening is still required before non-owner
+  alpha users. The M3 free-text answer is **replaced** (not extended) by structured-row
+  extraction in the deferred milestone.
+- **Amendment (Milestone 3 revised, 2026-06-19) — server-side persistence + the design split
+  view; SUPERSEDES decision (c) above (stateless) and the `POST /import/ai/chat` endpoint.** The
+  owner flagged resumable persistence as critical (it had been *designed* earlier then deferred,
+  never built) and pointed to the claude.ai design (split view: chat left + preview pane right).
+  So the AI chat is now **server-side & resumable**, REUSING `ImportSession(source=AI)` with a new
+  non-terminal status **`AI_CHATTING`** (auto-covered by the single-WIP partial unique index — no
+  index change) + two child tables: `ImportChatMessage` (the conversation) and `ImportChatFile`
+  (each file's CONVERTED text — a cold column, never on display reads). Endpoints replace the
+  stateless one: `POST /import/ai/sessions` (first message, multipart), `POST /import/ai/sessions/
+  :id/messages` (follow-up, JSON — no re-upload, the server holds the files+history), `GET
+  /import/ai/sessions/:id` (resume); **resume** rides the shared `GET /import/sessions/latest`
+  (branch on `source`) and **discard** the shared `POST /import/sessions/:id/discard` (now also
+  frees the chat files' text). Decisions: (a) REUSE `ImportSession` not a dedicated table — the
+  `ImportSource` enum + single-WIP "shared with CSV" were pre-designed for this (ADR-41), and it
+  inherits the cleanup cron, TTL, getLatest, discard; AI rows carry empty `rows`/`symbols` + a
+  placeholder `positionMatching` until extraction (A1). (b) **Persist a turn only TOGETHER with
+  its model reply** — the model is called BEFORE any write, so a failure leaves no dangling
+  half-turn and stored history always alternates; retry re-sends the same message. (c) **Single-WIP
+  pre-check before the paid model call** (avoid wasted spend when a WIP session exists); the DB
+  partial index is the race-safe guard (P2002 → 409). VOICED residual: in a true double-submit
+  race both turns may call the model before one create 409s — rare wasted spend, accepted. (d)
+  Concurrent appends to the same session compute `seq` from a non-transactional count → a rare seq
+  collision under simultaneous sends (single-user verification — accepted; ordering also falls back
+  to `createdAt`). (e) **Timezone**: the owner flagged the design's tz select; for Q&A nothing
+  interprets dates, so the VISIBLE control is omitted and the user's journal-default tz is captured
+  on the session for when extraction lands. The UI is rebuilt to the design's split view; the right
+  preview pane is an honest **"Nothing parsed yet"** placeholder (the slot the shared `ImportReview`
+  fills in A1). Still NO structured extraction / preview / commit.

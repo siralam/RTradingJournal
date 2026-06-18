@@ -90,8 +90,14 @@ model ImportSession {
   uncommitted sessions are hard-deleted by the cleanup cron (the documented
   internal-cleanup exception to the soft-delete policy). COMMITTED / FAILED
   sessions are kept (audit + "what did my last import do").
-- AI route (later) adds a sibling `ImportChatMessage` table FK'd to the session
-  (chat transcript, resumability) — no change to this model.
+- AI route (source=AI) reuses this model with a new non-terminal status
+  `AI_CHATTING` (covered by the single-WIP partial unique index — no index change)
+  and two child tables FK'd to the session (cascade-deleted on discard / GC):
+  `ImportChatMessage` (the conversation — `role` / `content` / `seq`) and
+  `ImportChatFile` (each uploaded file's CONVERTED plain text — `text` is a cold
+  column, never pulled on display reads, mirroring `ImportSessionUpload.csvText`).
+  `rows`/`symbols` stay empty and `positionMatching` is an unused placeholder until
+  structured extraction lands (A1). See §10 + `DECISIONS.md` ADR-43.
 
 ## 3. CSV file contract (user-facing)
 
@@ -325,16 +331,35 @@ The real flow (owner-clarified): **file-first**, reusing the CSV preview/commit.
   explicit Discard starts over. Single-WIP is shared with CSV.
 - Upload: multipart (`@fastify/multipart`), csv/xlsx. **xlsx→text conversion is BUILT**
   (`src/import/ai/file-to-text.ts` via `exceljs`; `npm run import:convert` dev CLI;
-  ADR-43 amendment) — standalone + tested; the model receives text, never binary.
+  ADR-43 amendment) — standalone + tested; the model receives text, never binary. The
+  converter is now also **wired to an authenticated upload path** (the M3 verification
+  endpoint below) with the cheap untrusted-input guards in place (combined-2 MB cap,
+  file-count cap, converted-output char cap as a decompression backstop); the deeper
+  streaming/timeout hardening for fully-untrusted xlsx stays a tracked TODO.
 - Agent: the OpenRouter LLM via the `llm/` module (ADR-43, now **DeepSeek V4 Flash**
   only) with structured output (`response_format: json_schema` + `provider:
   { require_parameters: true }`) → canonical rows or clarifying questions; output always
   passes the same validator + resolution (prompt-injection containment).
 - **Status of pieces:** Milestone 1 (plain-chat pipe-proof, `GET /llm/models` +
   `POST /llm/chat`) shipped. Milestone 2: DeepSeek V4 Flash switch + the converter.
-  **Deferred** (dedicated session): the file-first session lifecycle + persistence/resume
-  /discard, a processing/preview status, the LLM extraction + system-prompt/template, the
-  preview/confirm handoff, chat-to-modify, and the file-first UI.
+  **Milestone 3 (file-read verification — SHIPPED, now PERSISTED):** a **resumable, server-side**
+  AI chat that proves the model can read & understand an uploaded file. It REUSES
+  `ImportSession(source=AI, status=AI_CHATTING)` (single-WIP **shared with CSV**) + two child
+  tables (`ImportChatMessage` = the conversation, `ImportChatFile` = each file's converted text).
+  Endpoints: `POST /import/ai/sessions` (first message: multipart files[] + `payload` JSON
+  `{ message }` → convert+store files, run the opening turn, persist), `POST /import/ai/sessions/
+  :id/messages` (follow-up: JSON `{ message }` — the server already holds the files + history, no
+  re-upload), `GET /import/ai/sessions/:id` (resume). The prompt is composed server-side by
+  `buildFileChatMessages` (the embryo of the eventual `composeLlmMessages`): a SYSTEM message =
+  framing + each file under a `### File: <name>` header, then the stored history, then the new
+  question — so a caller cannot inject a `system` turn. **Resume** via the shared
+  `GET /import/sessions/latest` (branch on `source==='AI'`); **"Start over"** via the shared
+  `POST /import/sessions/:id/discard` (frees the stored file text). A turn is persisted only with
+  its model reply (no dangling half-turn). Still returns a **free-text answer** — NO structured
+  extraction / preview / commit.
+  **Deferred** (the A1 build on top of this session): the LLM **structured extraction** (canonical
+  rows via `response_format: json_schema`) replacing the M3 free-text answer, a processing/preview
+  status, the preview/confirm handoff (right pane → the shared `ImportReview`), and chat-to-modify.
 - Long-running → a future session status (e.g. `AI_PROCESSING` / `AI_CHATTING`) + poll;
   per-user cost/rate caps are a pre-closed-alpha GATE (ADR-43 / `TODO.md` P1), deferred.
 
