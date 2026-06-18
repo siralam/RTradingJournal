@@ -75,5 +75,8 @@ export {
   useCreateCsvImport,
   useCommitImport,
   useDiscardImport,
+  useCreateAiSession,
+  useAppendAiMessage,
+  useAiImportSession,
 } from './useImport';
 export { useLlmModels, useLlmChat } from './useLlm';

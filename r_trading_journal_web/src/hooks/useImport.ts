@@ -1,8 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  appendAiMessage,
   commitImportSession,
+  createAiSession,
   createCsvImport,
   discardImportSession,
+  getAiSession,
   getImportSession,
   getLatestImportSession,
 } from '../utils/api';
@@ -104,5 +107,40 @@ export function useDiscardImport() {
     onSuccess: (_result, id) => {
       queryClient.removeQueries({ queryKey: queryKeys.import.session(id) });
     },
+  });
+}
+
+/** Start an AI file-read chat session (first message + files). Seeds the AI
+ * session cache so a resume re-render shows the conversation without a fetch. */
+export function useCreateAiSession() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: Parameters<typeof createAiSession>[0]) =>
+      createAiSession(input),
+    onSuccess: (session) => {
+      queryClient.setQueryData(queryKeys.import.aiSession(session.id), session);
+    },
+  });
+}
+
+/** Send a follow-up question in an AI session; refreshes the session cache. */
+export function useAppendAiMessage() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { sessionId: string; message: string }) =>
+      appendAiMessage(vars.sessionId, vars.message),
+    onSuccess: (session) => {
+      queryClient.setQueryData(queryKeys.import.aiSession(session.id), session);
+    },
+  });
+}
+
+/** Read an AI session for resume (the conversation + file names/sizes). */
+export function useAiImportSession(id: string, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.import.aiSession(id),
+    queryFn: () => getAiSession(id),
+    enabled: enabled && !!id,
+    staleTime: 0,
   });
 }

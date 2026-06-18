@@ -390,7 +390,9 @@ export type ImportSessionStatus =
   | 'COMMITTING'
   | 'COMMITTED'
   | 'FAILED'
-  | 'DISCARDED';
+  | 'DISCARDED'
+  // AI route: the user is chatting about uploaded files (source=AI).
+  | 'AI_CHATTING';
 export type ImportAssetType = 'STOCK' | 'CRYPTO';
 export type ImportTransactionType = 'BUY' | 'SELL';
 
@@ -508,4 +510,28 @@ export interface LlmChatResult {
     completionTokens: number;
     totalTokens: number;
   } | null;
+}
+
+/** One uploaded file in an AI-import session (name + size; never the text). */
+export interface AiImportFile {
+  filename: string;
+  bytes: number;
+}
+
+/** One stored turn of the AI-import conversation. */
+export interface AiImportMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+/** A resumable AI file-read chat session (`source=AI`). The model answers
+ * questions ABOUT the uploaded files; the conversation + files persist so the
+ * page resumes on re-entry. (ADR-43 M3 — no structured extraction yet.) */
+export interface AiImportSession {
+  id: string;
+  status: string;
+  files: AiImportFile[];
+  messages: AiImportMessage[];
+  createdAt: string;
+  expiresAt: string;
 }

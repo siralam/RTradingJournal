@@ -96,9 +96,13 @@ export function ImportPage() {
   // session on entry, or set by a fresh upload. Once set it drives the screen
   // (surviving `latest` refetches) until the user discards or imports more.
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
+  // The active AI chat session (source=AI). Kept separate from the CSV
+  // `activeSessionId` so the two flows route independently; both are still bound
+  // by the single shared server-side WIP.
+  const [aiSessionId, setAiSessionId] = useState<string | null>(null);
   const [restoreHandled, setRestoreHandled] = useState(false);
   // Pre-session client step: which method the user picked from the chooser.
-  // 'ai' is a standalone plain chat (no server session yet — Milestone 1).
+  // 'ai' opens the AI chat (a server session is created on the first message).
   const [picked, setPicked] = useState<'none' | 'csv' | 'ai'>('none');
   const [pickedTz, setPickedTz] = useState<string | null>(null);
   const [matching, setMatching] = useState<ImportPositionMatching>('MERGE');
@@ -111,7 +115,10 @@ export function ImportPage() {
   const { isFetching, isFetched, data: latest } = latestQuery;
   useEffect(() => {
     if (restoreHandled || isFetching || !isFetched) return;
-    if (latest) setActiveSessionId(latest.id);
+    // An AI chat session routes to its own resumable view; everything else is
+    // the CSV flow.
+    if (latest?.source === 'AI') setAiSessionId(latest.id);
+    else if (latest) setActiveSessionId(latest.id);
     setRestoreHandled(true);
   }, [restoreHandled, isFetching, isFetched, latest]);
 
@@ -186,6 +193,32 @@ export function ImportPage() {
     discard.reset();
   };
 
+  // Leave the AI flow → back to the chooser. Any session was already discarded
+  // by AiImportChat's "Start over"; re-read `latest` so a discarded session can
+  // never mis-restore on re-entry (mirrors the CSV discard).
+  const handleAiExit = () => {
+    setAiSessionId(null);
+    setPicked('none');
+    void queryClient.invalidateQueries({ queryKey: queryKeys.import.latest });
+  };
+
+  // A fresh AI send 409'd — the user already has a work-in-progress import (its
+  // own AI chat from another tab, or a CSV session). Resync to the real one
+  // instead of stranding them (mirrors the CSV single-WIP resync in handleFile).
+  const handleAiSessionConflict = async () => {
+    const { data } = await latestQuery.refetch();
+    if (data?.source === 'AI') {
+      setPicked('none');
+      setAiSessionId(data.id);
+    } else if (data) {
+      setAiSessionId(null);
+      setPicked('none');
+      setActiveSessionId(data.id);
+    } else {
+      handleAiExit();
+    }
+  };
+
   // Abandon the current session server-side, then reset to the chooser. The only
   // escape from any work-in-progress state. Optimistic (instant reset); if the
   // discard actually fails, the WIP session still exists server-side, so warn the
@@ -252,10 +285,19 @@ export function ImportPage() {
     );
   }
 
-  // ── No active session → the AI chat, the upload step, or the chooser ────────
-  if (picked === 'ai') {
-    return <AiImportChat onBack={() => setPicked('none')} />;
+  // ── AI chat (resumed session or a fresh pick) ───────────────────────────────
+  if (aiSessionId || picked === 'ai') {
+    return (
+      <AiImportChat
+        sessionId={aiSessionId}
+        onSessionCreated={setAiSessionId}
+        onSessionConflict={handleAiSessionConflict}
+        onExit={handleAiExit}
+      />
+    );
   }
+
+  // ── No active session → the upload step or the chooser ──────────────────────
 
   if (picked === 'csv') {
     return (

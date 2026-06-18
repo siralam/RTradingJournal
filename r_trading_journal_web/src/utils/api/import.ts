@@ -1,4 +1,8 @@
-import type { ImportPositionMatching, ImportSession } from '../../types';
+import type {
+  AiImportSession,
+  ImportPositionMatching,
+  ImportSession,
+} from '../../types';
 import { apiClient } from './client';
 import { parseImportSession, type WireImportSession } from './parsers';
 
@@ -76,4 +80,49 @@ export async function commitImportSession(id: string): Promise<ImportSession> {
 /** Discard an uncommitted session (AWAITING_CONFIRMATION → DISCARDED). */
 export async function discardImportSession(id: string): Promise<void> {
   return apiClient<void>(`/import/sessions/${id}/discard`, { method: 'POST' });
+}
+
+export interface CreateAiSessionInput {
+  /** The csv/xlsx files to ask about (the first message only). */
+  files: File[];
+  /** The user's first question / instruction. */
+  message: string;
+}
+
+/**
+ * Start an AI file-read chat session (`POST /import/ai/sessions`, IMPORT_DESIGN
+ * §10). Sends `multipart/form-data` (each file under `files` + a `payload` JSON
+ * `{ message }`); the apiClient lets the browser set the multipart boundary. The
+ * session is PERSISTED (resume on re-entry). Throws an `ApiError` on **409**
+ * (`IMPORT_SESSION_EXISTS` — an unfinished import already exists), 413 (files too
+ * large), 429 (rate limited), 502 (upstream), or 503 (AI not configured); a 4xx
+ * carries a machine `errorCode` in `details`.
+ */
+export async function createAiSession(
+  input: CreateAiSessionInput,
+): Promise<AiImportSession> {
+  const form = new FormData();
+  for (const file of input.files) form.append('files', file);
+  form.append('payload', JSON.stringify({ message: input.message }));
+  return apiClient<AiImportSession>('/import/ai/sessions', {
+    method: 'POST',
+    body: form,
+  });
+}
+
+/** Send a follow-up question in an existing AI session. The server already holds
+ * the files + history, so only the new message is sent. */
+export async function appendAiMessage(
+  sessionId: string,
+  message: string,
+): Promise<AiImportSession> {
+  return apiClient<AiImportSession>(
+    `/import/ai/sessions/${sessionId}/messages`,
+    { method: 'POST', body: { message } },
+  );
+}
+
+/** Read an AI session (the conversation + file names/sizes) for resume. */
+export async function getAiSession(id: string): Promise<AiImportSession> {
+  return apiClient<AiImportSession>(`/import/ai/sessions/${id}`);
 }

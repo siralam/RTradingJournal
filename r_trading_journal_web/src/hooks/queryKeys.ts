@@ -78,6 +78,8 @@ export const queryKeys = {
     latest: ['import', 'latest'] as const,
     /** A specific session — also the commit-progress poll key. */
     session: (id: string) => ['import', 'session', id] as const,
+    /** An AI chat session (the conversation + files) — resume. */
+    aiSession: (id: string) => ['import', 'aiSession', id] as const,
   },
   userSettings: {
     all: ['userSettings'] as const,

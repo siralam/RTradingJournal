@@ -954,25 +954,49 @@
     },
     "ai": {
       "heading": "Import with AI",
-      "subtitle": "Preview: chat with the AI to check the connection. Uploading files to import is coming soon.",
-      "title": "AI assistant",
-      "modelLabel": "Model",
-      "modelLoading": "Loading models…",
-      "modelEmpty": "No models available",
-      "modelsError": "Could not load the model list. Please try again later.",
-      "placeholder": "Type a message…",
+      "subtitle": "Upload a CSV or Excel file and ask the AI about it — to check it reads your data correctly.",
+      "assistantTitle": "Import assistant",
+      "sessionSaved": "Session saved — safe to leave and come back",
+      "startOver": "Start over",
+      "welcome": "Hi! Upload a CSV or Excel file and ask me anything about it — how many rows, the date range, the tickers. I'll read it and answer. Nothing is imported yet — this just checks I can read your data.",
+      "placeholder": "Ask a question about your file…",
+      "placeholderNoFiles": "Attach a CSV or Excel file to begin…",
+      "composerHint": "Attach a .csv or .xlsx, then ask a question. Enter to send · Shift+Enter for a new line.",
+      "composerHintActive": "Enter to send · Shift+Enter for a new line",
       "send": "Send",
       "retry": "Retry",
-      "empty": "Say hello to test the AI connection.",
       "thinking": "Thinking…",
-      "disclaimer": "AI can make mistakes. This is an early preview — your message is sent to the selected model via OpenRouter.",
+      "thinkingSub": "This can take a moment — your session is saved, so you can leave and come back.",
+      "attach": {
+        "ariaLabel": "Attach CSV or Excel files"
+      },
+      "filesSummary_one": "{{count}} file · {{size}} of {{max}}",
+      "filesSummary_other": "{{count}} files · {{size}} of {{max}}",
+      "removeFile": "Remove {{name}}",
+      "preview": {
+        "title": "Preview",
+        "emptyTitle": "Nothing parsed yet",
+        "emptySub": "This chat checks that the AI can read your file. Turning it into transactions to import is coming next — they'll appear here."
+      },
+      "startOverTitle": "Start over?",
+      "startOverBody": "This discards the current conversation and the uploaded file. Nothing has been imported, so nothing is lost from your portfolio.",
+      "startOverConfirm": "Discard & start over",
+      "startOverCancel": "Keep chatting",
       "unavailableTitle": "AI is not configured",
       "unavailableBody": "AI import is not available on this server yet. You can still import using CSV.",
       "error": {
-        "rateLimited": "That model is busy right now (rate limited). Try again, or pick another model.",
+        "rateLimited": "The model is busy right now (rate limited). Please try again in a moment.",
         "unavailable": "AI is not available right now.",
         "badModel": "That model could not be used. Please pick another from the list.",
-        "generic": "Something went wrong reaching the AI. Please try again."
+        "generic": "Something went wrong reaching the AI. Please try again.",
+        "sessionExists": "You already have an import in progress. Finish or discard it first."
+      },
+      "fileError": {
+        "unsupported": "Only .csv and .xlsx files are supported.",
+        "tooLarge": "Files are too large. The combined size must be under 2 MB.",
+        "tooMany": "Too many files. You can attach up to 10.",
+        "missing": "Attach at least one file.",
+        "unreadable": "That file could not be read. Make sure it is a valid CSV or Excel file."
       }
     },
     "steps": {

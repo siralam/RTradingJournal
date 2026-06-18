@@ -132,15 +132,18 @@ export {
   regenerateRecurringFXConversions,
 } from './recurringFxConversions';
 
-// Data import (CSV route)
+// Data import (CSV route + AI session)
 export {
   createCsvImport,
   getLatestImportSession,
   getImportSession,
   commitImportSession,
   discardImportSession,
+  createAiSession,
+  appendAiMessage,
+  getAiSession,
 } from './import';
-export type { CreateCsvImportInput } from './import';
+export type { CreateCsvImportInput, CreateAiSessionInput } from './import';
 
 // LLM (AI chat)
 export { getLlmModels, sendLlmChat } from './llm';
