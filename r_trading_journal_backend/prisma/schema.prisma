@@ -63,6 +63,12 @@ enum ImportSessionStatus {
   // Validation could not produce a previewable session (file/content error, or a
   // retryable resolution timeout). `failureReason` carries the machine code.
   VALIDATION_FAILED
+  // AI import (source=AI): the user is chatting with the assistant about the
+  // uploaded file(s). Non-terminal, so the single-WIP partial unique index covers
+  // it with no index change. Discard → DISCARDED. (Today this is the file-READ
+  // verification chat — no structured extraction / preview / commit yet; ADR-43
+  // M3.) Appended last to match the physical Postgres enum order.
+  AI_CHATTING
 }
 
 model User {
@@ -531,11 +537,16 @@ model ImportSession {
   createdAt        DateTime               @default(now())
   updatedAt        DateTime               @updatedAt
 
-  user   User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user         User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
   // The raw uploaded CSV (present only while VALIDATING; deleted once validation
   // finishes or the session is discarded). Stored in a side table so the hot
   // session reads never pull a multi-MB column.
-  upload ImportSessionUpload?
+  upload       ImportSessionUpload?
+  // AI route (source=AI) only: the chat conversation + the uploaded files'
+  // converted plain text. Empty for CSV sessions. FK cascade clears both on
+  // discard / GC.
+  chatMessages ImportChatMessage[]
+  chatFiles    ImportChatFile[]
 
   // Read path: newest session(s) for a user (latest / cleanup scans).
   @@index([userId, createdAt(sort: Desc)])
@@ -563,6 +574,44 @@ model ImportSessionUpload {
   session ImportSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
   @@map("import_session_uploads")
+}
+
+/// One turn in an AI-import (source=AI) conversation. The server owns the system
+/// message (the framing + file text), so only user/assistant turns are stored.
+/// `seq` is a 0-based ordinal within the session for stable ordering. Internal
+/// (not user content) — hard-deleted with the session, no soft-delete.
+model ImportChatMessage {
+  id        String   @id @default(uuid())
+  sessionId String
+  role      String // 'user' | 'assistant'
+  content   String
+  seq       Int
+  createdAt DateTime @default(now())
+
+  session ImportSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, seq])
+  @@map("import_chat_messages")
+}
+
+/// An uploaded file for an AI-import (source=AI) session, stored as its CONVERTED
+/// plain text (the model never sees the binary). `text` is a cold column — never
+/// pulled on display reads (only when composing a model turn), mirroring how
+/// `ImportSessionUpload.csvText` is kept out of hot reads. Internal cleanup, no
+/// soft-delete.
+model ImportChatFile {
+  id        String   @id @default(uuid())
+  sessionId String
+  filename  String
+  bytes     Int
+  text      String
+  seq       Int
+  createdAt DateTime @default(now())
+
+  session ImportSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, seq])
+  @@map("import_chat_files")
 }
 
 model Cashflow {

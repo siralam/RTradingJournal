@@ -82,13 +82,17 @@ export class ImportCleanupService implements OnApplicationBootstrap {
           // lost without a restart to trigger the boot sweep) — GC it so it
           // stops occupying the single-WIP slot. COMMITTED is kept for audit;
           // FAILED is kept too (sticky-until-discarded by design — the user
-          // clears it from the failed screen).
+          // clears it from the failed screen). AI_CHATTING (an abandoned AI chat
+          // never discarded) MUST be here too — it is non-terminal, so leaving it
+          // out would let an expired chat occupy the single-WIP slot forever
+          // (409 on every future import) and leak its stored file text.
           in: [
             ImportSessionStatus.VALIDATING,
             ImportSessionStatus.AWAITING_CONFIRMATION,
             ImportSessionStatus.VALIDATION_FAILED,
             ImportSessionStatus.COMMITTING,
             ImportSessionStatus.DISCARDED,
+            ImportSessionStatus.AI_CHATTING,
           ],
         },
       },

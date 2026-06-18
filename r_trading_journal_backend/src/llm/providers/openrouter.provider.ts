@@ -73,6 +73,7 @@ export class OpenRouterProvider implements LlmProvider {
           role: m.role,
           content: m.content,
         })),
+        ...(request.maxTokens ? { max_tokens: request.maxTokens } : {}),
         ...(request.userTag ? { user: request.userTag } : {}),
       });
     } catch (error) {

@@ -42,6 +42,8 @@ const DISCARDABLE_STATUSES: ImportSessionStatus[] = [
   ImportSessionStatus.AWAITING_CONFIRMATION,
   ImportSessionStatus.VALIDATION_FAILED,
   ImportSessionStatus.FAILED,
+  // AI route: "Start over" discards the chat session (ADR-43 M3).
+  ImportSessionStatus.AI_CHATTING,
 ];
 
 @Injectable()
@@ -217,6 +219,9 @@ export class ImportService {
       if (result.count > 0) {
         // Free the stored CSV now (no-op if the worker already deleted it).
         await tx.importSessionUpload.deleteMany({ where: { sessionId: id } });
+        // AI route: free the (potentially multi-MB) converted file text now too;
+        // the small chat messages are left for the GC cron's cascade delete.
+        await tx.importChatFile.deleteMany({ where: { sessionId: id } });
       }
       return result.count;
     });

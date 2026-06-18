@@ -51,6 +51,18 @@ export class LlmService {
     return [...LLM_ALLOWED_MODELS];
   }
 
+  /** The model id server-composed AI flows use (e.g. the import file-chat, where
+   * the user does not pick a model). The single source of truth stays the
+   * configured allow-list — callers never hardcode the id. 503 when AI is off. */
+  getDefaultModelId(): string {
+    this.ensureAvailable();
+    const first = LLM_ALLOWED_MODELS[0];
+    if (!first) {
+      throw new ServiceUnavailableException('No AI model is configured');
+    }
+    return first.id;
+  }
+
   /** Fail closed when the provider is unconfigured (unset key) — mirrors the
    * Google-sign-in optional-provider convention (503, not a silent failure). */
   private ensureAvailable(): void {

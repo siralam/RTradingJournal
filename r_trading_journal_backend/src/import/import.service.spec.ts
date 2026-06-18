@@ -47,12 +47,14 @@ function makeService() {
     updateMany: jest.fn(),
   };
   const importSessionUpload = { deleteMany: jest.fn() };
+  const importChatFile = { deleteMany: jest.fn() };
   const prisma = {
     importSession,
     importSessionUpload,
+    importChatFile,
     // discard runs in a $transaction — invoke the callback with the same client.
     $transaction: jest.fn((cb: (tx: unknown) => unknown) =>
-      cb({ importSession, importSessionUpload }),
+      cb({ importSession, importSessionUpload, importChatFile }),
     ),
   } as unknown as ConstructorParameters<typeof ImportService>[0];
 
@@ -85,6 +87,7 @@ function makeService() {
     service,
     importSession,
     importSessionUpload,
+    importChatFile,
     validatorRun,
     committerRun,
     getDefaultPortfolioId,
@@ -230,6 +233,25 @@ describe('ImportService session lifecycle', () => {
       ConflictException,
     );
     expect(h.importSessionUpload.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('discard transitions an AI_CHATTING session → DISCARDED and frees its chat files', async () => {
+    const h = makeService();
+    h.importSession.findUnique.mockResolvedValue({
+      id: 'sess-1',
+      userId: 'user-1',
+      status: ImportSessionStatus.AI_CHATTING,
+    });
+    h.importSession.updateMany.mockResolvedValue({ count: 1 });
+    h.importSessionUpload.deleteMany.mockResolvedValue({ count: 0 });
+    h.importChatFile.deleteMany.mockResolvedValue({ count: 2 });
+
+    await expect(
+      h.service.discard('user-1', 'sess-1'),
+    ).resolves.toBeUndefined();
+    expect(h.importChatFile.deleteMany).toHaveBeenCalledWith({
+      where: { sessionId: 'sess-1' },
+    });
   });
 });
 

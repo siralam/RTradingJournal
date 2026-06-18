@@ -4,12 +4,15 @@ import { PortfolioModule } from '../portfolio/portfolio.module';
 import { MarketDataModule } from '../market-data/market-data.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { HistoricalDataModule } from '../historical-data/historical-data.module';
+import { LlmModule } from '../llm/llm.module';
 import { ImportController } from './import.controller';
 import { ImportService } from './import.service';
 import { ImportSymbolResolver } from './import-symbol-resolver.service';
 import { ImportValidateService } from './import-validate.service';
 import { ImportCommitService } from './import-commit.service';
 import { ImportCleanupService } from './import-cleanup.service';
+import { ImportAiController } from './ai/import-ai.controller';
+import { ImportAiService } from './ai/import-ai.service';
 
 @Module({
   imports: [
@@ -18,6 +21,7 @@ import { ImportCleanupService } from './import-cleanup.service';
     MarketDataModule,
     NotificationsModule,
     HistoricalDataModule,
+    LlmModule,
   ],
   providers: [
     ImportService,
@@ -25,7 +29,8 @@ import { ImportCleanupService } from './import-cleanup.service';
     ImportValidateService,
     ImportCommitService,
     ImportCleanupService,
+    ImportAiService,
   ],
-  controllers: [ImportController],
+  controllers: [ImportController, ImportAiController],
 })
 export class ImportModule {}

@@ -20,6 +20,9 @@ export interface LlmChatMessage {
 export interface LlmChatInput {
   model: string;
   messages: LlmChatMessage[];
+  /** Optional upper bound on the generated reply length (provider `max_tokens`).
+   * Server-set per feature to cap output cost; unset → the provider default. */
+  maxTokens?: number;
 }
 
 export interface LlmChatRequest extends LlmChatInput {

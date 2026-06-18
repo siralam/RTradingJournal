@@ -70,6 +70,10 @@ describe('LlmService', () => {
       const models = service.listModels();
       expect(models).toEqual([...LLM_ALLOWED_MODELS]);
     });
+
+    it('returns the first configured model id as the default (single source of truth)', () => {
+      expect(service.getDefaultModelId()).toBe(ALLOWED_MODEL);
+    });
   });
 
   describe('when not configured (unset key) — fails closed with 503', () => {
@@ -87,6 +91,12 @@ describe('LlmService', () => {
 
     it('listModels throws ServiceUnavailable', () => {
       expect(() => service.listModels()).toThrow(ServiceUnavailableException);
+    });
+
+    it('getDefaultModelId throws ServiceUnavailable', () => {
+      expect(() => service.getDefaultModelId()).toThrow(
+        ServiceUnavailableException,
+      );
     });
   });
 });

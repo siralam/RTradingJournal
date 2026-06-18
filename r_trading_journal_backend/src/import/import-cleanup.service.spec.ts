@@ -83,6 +83,9 @@ describe('ImportCleanupService daily expiry sweep', () => {
         ImportSessionStatus.VALIDATION_FAILED,
         ImportSessionStatus.COMMITTING,
         ImportSessionStatus.DISCARDED,
+        // An abandoned AI chat (non-terminal) MUST be GC'd or it jams the
+        // single-WIP slot forever + leaks its stored file text.
+        ImportSessionStatus.AI_CHATTING,
       ]),
     );
     // COMMITTED + FAILED are kept (audit / sticky-until-discarded).
