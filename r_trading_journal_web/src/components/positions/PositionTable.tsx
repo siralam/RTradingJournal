@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { ArrowDown, ArrowDownUp, ArrowUp, ArrowUpDown } from 'lucide-react';
-import { Position, PositionMetadata, Tag } from '../../types';
+import { Position, Tag } from '../../types';
 import { Decimal } from '../../utils/decimal';
 import { Checkbox } from '../ds-primitives/checkbox';
 import { Pill } from '../ds';
@@ -48,7 +48,6 @@ interface PositionTableProps {
   onSelectAllChange: (checked: boolean) => void;
   onView: (position: Position) => void;
   onAddTransaction: (positionId: string) => void;
-  positionMetadata: Record<string, PositionMetadata>;
   /** `null` → no explicit sort; rows render in the parent's default order. */
   sortBy: OpenPositionSortBy | null;
   sortDir: OpenPositionSortDir;
@@ -70,7 +69,6 @@ export function PositionTable({
   onSelectAllChange,
   onView,
   onAddTransaction,
-  positionMetadata,
   sortBy,
   sortDir,
   onSortChange,
@@ -185,9 +183,8 @@ export function PositionTable({
       <tbody>
         {positions.map((position) => {
           const isSelected = selectedIds.has(position.id);
-          const metadata = positionMetadata[position.ticker];
           const currentStop =
-            metadata?.currentStopLoss ?? metadata?.initialStopLoss;
+            position.currentStopLoss ?? position.initialStopLoss;
           const currency = position.currency;
           const rawDate =
             dateField === 'lastTransactionDate'

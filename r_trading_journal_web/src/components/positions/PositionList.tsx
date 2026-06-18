@@ -1,12 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import {
-  ClosedPosition,
-  OpenPosition,
-  PositionMetadata,
-  PositionRecord,
-} from '../../types';
+import { ClosedPosition, OpenPosition, PositionRecord } from '../../types';
 import { Decimal } from '../../utils/decimal';
 import {
   useBulkDeletePositions,
@@ -206,17 +201,6 @@ export function PositionList({
     const out: Record<string, PositionRecord> = {};
     for (const p of openPositionsRaw) out[p.id] = p;
     for (const p of closedPositionsRaw) out[p.id] = p;
-    return out;
-  }, [openPositionsRaw, closedPositionsRaw]);
-
-  const positionMetadataByTicker = useMemo(() => {
-    const out: Record<string, PositionMetadata> = {};
-    for (const p of openPositionsRaw) {
-      out[p.ticker] = positionToMetadata(p);
-    }
-    for (const p of closedPositionsRaw) {
-      out[p.ticker] = positionToMetadata(p);
-    }
     return out;
   }, [openPositionsRaw, closedPositionsRaw]);
 
@@ -634,9 +618,6 @@ export function PositionList({
     }
   };
 
-  const viewMetadata: PositionMetadata = viewingPosition
-    ? (positionMetadataByTicker[viewingPosition.ticker] ?? {})
-    : {};
   const viewRecord = viewingPosition
     ? (getPositionRecordById(viewingPosition.id) ?? null)
     : null;
@@ -807,7 +788,6 @@ export function PositionList({
                     }}
                     onView={handleViewOpen}
                     onAddTransaction={handleAddTransaction}
-                    positionMetadata={positionMetadataByTicker}
                     sortBy={openSortBy}
                     sortDir={openSortDir}
                     onSortChange={handleOpenSortByChange}
@@ -1062,7 +1042,6 @@ export function PositionList({
         onOpenChange={setIsDetailDialogOpen}
         position={viewingPosition}
         positionRecord={viewRecord}
-        metadata={viewMetadata}
         tags={tags}
         entryDateTime={viewEntryDateTime}
         rPercentage={settings.rPercentage}
@@ -1101,16 +1080,4 @@ export function PositionList({
       />
     </div>
   );
-}
-
-function positionToMetadata(p: PositionRecord): PositionMetadata {
-  return {
-    id: p.id,
-    initialStopLoss: p.initialStopLoss,
-    currentStopLoss: p.currentStopLoss,
-    exchange: p.exchange,
-    currency: p.currency,
-    entryDateTime: p.entryDate,
-    remarks: p.remarks ?? undefined,
-  };
 }

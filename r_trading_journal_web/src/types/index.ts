@@ -293,23 +293,6 @@ export interface OpenPosition extends PositionRecord, WithAssetName {
  */
 export type Position = OpenPosition;
 
-// Legacy - kept for backward compatibility
-export interface PositionMetadata {
-  id?: string;
-  initialStopLoss?: Decimal | null;
-  currentStopLoss?: Decimal | null;
-  exchange?: string;
-  currency?: string;
-  entryDateTime?: string;
-  entryDate?: string;
-  exitDate?: string | null;
-  remarks?: string;
-  cryptoAssetId?: string | null;
-  exchangeId?: string | null;
-  canonicalSymbol?: string | null;
-  createdAt?: string;
-}
-
 export interface PortfolioMetrics {
   nav: Decimal;
   totalPnl: Decimal;

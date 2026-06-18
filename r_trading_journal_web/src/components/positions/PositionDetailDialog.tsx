@@ -13,7 +13,6 @@ import {
 import {
   ClosedPosition,
   OpenPosition,
-  PositionMetadata,
   PositionRecord,
   Tag,
   Transaction,
@@ -55,6 +54,11 @@ import { Textarea } from '../ds-primitives/textarea';
 import { TagSelector } from '../TagSelector';
 import { BenchmarkSelect } from '../ds-primitives/benchmark-select';
 import { positionEditSignature } from './positionEditSignature';
+import {
+  deriveRUnit,
+  computeLivePositionSizeInR,
+  computeLiveCurrentRiskInR,
+} from './positionRPreview';
 import { TypeBadge } from '../ds-primitives/type-badge';
 import { FilterChip } from '../ds-primitives/filter-chip';
 import { cn } from '../ds-primitives/utils';
@@ -64,7 +68,6 @@ interface PositionDetailDialogProps {
   onOpenChange: (open: boolean) => void;
   position: OpenPosition | ClosedPosition | null;
   positionRecord: PositionRecord | null;
-  metadata: PositionMetadata;
   tags: Tag[];
   entryDateTime: Date | null;
   rPercentage: Decimal;
@@ -340,7 +343,6 @@ export function PositionDetailDialog({
   onOpenChange,
   position: positionProp,
   positionRecord,
-  metadata,
   tags,
   entryDateTime,
   rPercentage,
@@ -421,10 +423,10 @@ export function PositionDetailDialog({
     if (isOpen && positionRecord) {
       setEditEntryDateTime(entryDateTime);
       setEditTags(positionRecord.tags);
-      setEditInitialStopLoss(metadata?.initialStopLoss ?? null);
-      setEditCurrentStopLoss(metadata?.currentStopLoss ?? null);
+      setEditInitialStopLoss(positionRecord.initialStopLoss);
+      setEditCurrentStopLoss(positionRecord.currentStopLoss);
       setEditBenchmark(positionRecord.benchmark ?? null);
-      setEditRemarks(metadata?.remarks ?? '');
+      setEditRemarks(positionRecord.remarks ?? '');
       setSavedSignature(null);
       setIsDateEditing(false);
       setTxFilter('ALL');
@@ -462,13 +464,13 @@ export function PositionDetailDialog({
         ? positionEditSignature({
             entryDateTime,
             tags: positionRecord.tags,
-            initialStopLoss: metadata?.initialStopLoss ?? null,
-            currentStopLoss: metadata?.currentStopLoss ?? null,
+            initialStopLoss: positionRecord.initialStopLoss,
+            currentStopLoss: positionRecord.currentStopLoss,
             benchmark: positionRecord.benchmark ?? null,
-            remarks: metadata?.remarks ?? '',
+            remarks: positionRecord.remarks ?? '',
           })
         : null,
-    [entryDateTime, positionRecord, metadata],
+    [entryDateTime, positionRecord],
   );
 
   const isDirty = useMemo(() => {
@@ -522,65 +524,7 @@ export function PositionDetailDialog({
     return groups;
   }, [filteredTransactions, tz]);
 
-  // Back-calculate the effective R unit (money per 1R, in the position's
-  // currency) from the server-computed positionSizeInR and the original stop
-  // loss, so we can show live-updating R values while editing. Falls back to
-  // NAV * rPercentage% for positions where no stop loss has ever been set
-  // (positionSizeInR is null), so setting a stop loss for the first time
-  // immediately shows meaningful R values.
-  //
-  // A money-per-1R is intrinsically positive, hence the `unit.gt(0)` result
-  // guard (a non-positive unit is meaningless and yields null → previews blank).
-  // NOTE this back-calc is APPROXIMATE after scaling: positionSizeInR is computed
-  // server-side from initialEntry (first-trade price) while we divide by
-  // (avgEntry − stop), so derivedRUnit = (avgEntry − stop)/(initialEntry − stop)
-  // × rValue/fx — it equals the true rValue/fx only while avgEntry == initialEntry.
-  // Once the position is scaled the magnitude drifts; and if avgEntry crosses to
-  // the far side of the initial stop the unit goes non-positive and the previews
-  // blank. Reconciling this onto a single shared R helper is tracked in TODO.md
-  // ("Consolidate R-unit computation").
-  const derivedRUnit = useMemo((): Decimal | null => {
-    if (position?.positionSizeInR && metadata?.initialStopLoss) {
-      const qty = position.quantity;
-      if (qty.isZero()) return null;
-      const riskAmount = position.avgEntry
-        .minus(metadata.initialStopLoss)
-        .times(qty);
-      const unit = riskAmount.div(position.positionSizeInR);
-      return unit.gt(0) ? unit : null;
-    }
-    if (nav && nav.gt(0) && rPercentage.gt(0)) {
-      return nav.times(rPercentage).div(100);
-    }
-    return null;
-  }, [position, metadata, nav, rPercentage]);
-
-  // Live R previews are shown signed, matching the SIGN convention of the
-  // server positionSizeInR in the open-positions table: a negative
-  // livePositionSizeInR means the stop is on the wrong side of entry (no defined
-  // downside risk at that stop), and a negative liveCurrentRiskInR means the
-  // price has already moved past the stop. (Magnitude can drift from the table
-  // value after scaling — see the derivedRUnit approximation note above.)
-  const livePositionSizeInR = useMemo((): Decimal | null => {
-    if (!derivedRUnit || !editInitialStopLoss || !position) return null;
-    const qty = position.quantity;
-    if (qty.isZero()) return null;
-    const riskAmount = position.avgEntry.minus(editInitialStopLoss).times(qty);
-    return riskAmount.div(derivedRUnit);
-  }, [derivedRUnit, editInitialStopLoss, position]);
-
-  const liveCurrentRiskInR = useMemo((): Decimal | null => {
-    if (!derivedRUnit || !editCurrentStopLoss || !position) return null;
-    if (!position.isOpen || !position.currentPrice) return null;
-    const qty = position.quantity;
-    if (qty.isZero()) return null;
-    const riskAmount = position.currentPrice
-      .minus(editCurrentStopLoss)
-      .times(qty);
-    return riskAmount.div(derivedRUnit);
-  }, [derivedRUnit, editCurrentStopLoss, position]);
-
-  const positionCurrency = metadata?.currency ?? positionRecord?.currency ?? '';
+  const positionCurrency = positionRecord?.currency ?? '';
 
   // Derive the FX rate from the passed-in fxRates map (base-currency-per-unit-of-position-currency).
   // Fall back to deriving from server-computed marketValue/marketValueInBase for open positions
@@ -598,14 +542,69 @@ export function PositionDetailDialog({
   }, [position, positionCurrency, baseCurrency, fxRates]);
   const hasDualCurrency = !!impliedFxRate;
 
+  // Effective R unit (money per 1R, in the POSITION's currency) used to show
+  // live-updating R values while editing stops. Math lives in `deriveRUnit`
+  // (positionRPreview.ts) so the currency-conversion rules are unit-tested.
+  // NOTE this back-calc is APPROXIMATE after scaling — see that helper's doc and
+  // TODO.md ("Consolidate R-unit computation").
+  const derivedRUnit = useMemo((): Decimal | null => {
+    if (!position) return null;
+    return deriveRUnit({
+      positionSizeInR: position.positionSizeInR,
+      initialStopLoss: positionRecord?.initialStopLoss ?? null,
+      avgEntry: position.avgEntry,
+      quantity: position.quantity,
+      nav: nav ?? null,
+      rPercentage,
+      positionCurrency,
+      baseCurrency,
+      impliedFxRate,
+    });
+  }, [
+    position,
+    positionRecord,
+    nav,
+    rPercentage,
+    positionCurrency,
+    baseCurrency,
+    impliedFxRate,
+  ]);
+
+  // Live R previews are shown signed, matching the SIGN convention of the
+  // server positionSizeInR in the open-positions table: a negative
+  // livePositionSizeInR means the stop is on the wrong side of entry (no defined
+  // downside risk at that stop), and a negative liveCurrentRiskInR means the
+  // price has already moved past the stop. (Magnitude can drift from the table
+  // value after scaling — see the derivedRUnit approximation note above.)
+  const livePositionSizeInR = useMemo((): Decimal | null => {
+    if (!position) return null;
+    return computeLivePositionSizeInR({
+      derivedRUnit,
+      initialStopLoss: editInitialStopLoss,
+      avgEntry: position.avgEntry,
+      quantity: position.quantity,
+    });
+  }, [derivedRUnit, editInitialStopLoss, position]);
+
+  const liveCurrentRiskInR = useMemo((): Decimal | null => {
+    if (!position) return null;
+    return computeLiveCurrentRiskInR({
+      derivedRUnit,
+      currentStopLoss: editCurrentStopLoss,
+      currentPrice: position.currentPrice,
+      quantity: position.quantity,
+      isOpen: position.isOpen,
+    });
+  }, [derivedRUnit, editCurrentStopLoss, position]);
+
   const handleDiscard = () => {
     if (!positionRecord) return;
     setEditEntryDateTime(entryDateTime);
     setEditTags(positionRecord.tags);
-    setEditInitialStopLoss(metadata?.initialStopLoss ?? null);
-    setEditCurrentStopLoss(metadata?.currentStopLoss ?? null);
+    setEditInitialStopLoss(positionRecord.initialStopLoss);
+    setEditCurrentStopLoss(positionRecord.currentStopLoss);
     setEditBenchmark(positionRecord.benchmark ?? null);
-    setEditRemarks(metadata?.remarks ?? '');
+    setEditRemarks(positionRecord.remarks ?? '');
     setIsDateEditing(false);
   };
 
@@ -695,7 +694,7 @@ export function PositionDetailDialog({
   };
 
   const isPositionOpen = position.isOpen;
-  const exchange = metadata?.exchange ?? positionRecord?.exchange ?? '';
+  const exchange = positionRecord?.exchange ?? '';
 
   const costBasis =
     isPositionOpen && position.quantity.gt(0)
