@@ -967,9 +967,7 @@
       "retry": "重試",
       "thinking": "思考中…",
       "thinkingSub": "這可能需要一點時間 — 您的工作階段已儲存，可離開後再回來。",
-      "attach": {
-        "ariaLabel": "附加 CSV 或 Excel 檔案"
-      },
+      "attachButton": "附加一個 .csv 或 .xlsx 檔案（小於 2 MB）",
       "filesSummary_one": "{{count}} 個檔案 · {{size}} / {{max}}",
       "filesSummary_other": "{{count}} 個檔案 · {{size}} / {{max}}",
       "removeFile": "移除 {{name}}",

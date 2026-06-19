@@ -967,9 +967,7 @@
       "retry": "Retry",
       "thinking": "Thinking…",
       "thinkingSub": "This can take a moment — your session is saved, so you can leave and come back.",
-      "attach": {
-        "ariaLabel": "Attach CSV or Excel files"
-      },
+      "attachButton": "Attach a .csv or .xlsx file (under 2 MB)",
       "filesSummary_one": "{{count}} file · {{size}} of {{max}}",
       "filesSummary_other": "{{count}} files · {{size}} of {{max}}",
       "removeFile": "Remove {{name}}",

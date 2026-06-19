@@ -8,9 +8,9 @@ import {
   FileSpreadsheet,
   ListChecks,
   Loader2,
+  Paperclip,
   RotateCw,
-  ArrowUp,
-  Upload,
+  Send,
   X,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -24,7 +24,7 @@ import {
 } from '../../hooks';
 import { ApiError } from '../../utils/api';
 import { useDialog } from '../DialogProvider';
-import { buttonVariants } from '../ds-primitives/button';
+import { Button, buttonVariants } from '../ds-primitives/button';
 import { Textarea } from '../ds-primitives/textarea';
 import { cn } from '../ds-primitives/utils';
 import { aiFileChatErrorMessage } from './aiFileChatError';
@@ -294,22 +294,11 @@ export function AiImportChat({
                 {t('import.ai.assistantTitle')}
               </div>
               {hasSession && (
-                <div className="flex items-center gap-1.5 text-[11px] text-fg-muted">
-                  <span className="w-1.5 h-1.5 rounded-full bg-success inline-block" />
+                <div className="text-[11px] text-fg-muted">
                   {t('import.ai.sessionSaved')}
                 </div>
               )}
             </div>
-            {hasSession && (
-              <button
-                type="button"
-                onClick={() => void handleStartOver()}
-                disabled={discard.isPending}
-                className="ml-auto text-[11.5px] font-semibold text-fg-muted border border-border-stronger rounded-sm px-2.5 py-1 hover:text-fg hover:bg-surface-sunken disabled:opacity-50 transition-colors"
-              >
-                {t('import.ai.startOver')}
-              </button>
-            )}
           </div>
 
           {/* Thread */}
@@ -376,6 +365,17 @@ export function AiImportChat({
 
           {/* Composer */}
           <div className="border-t border-border px-3.5 py-3 flex flex-col gap-2">
+            {/* Attach: a compact text button above the input (first message only). */}
+            {!hasSession && (
+              <button
+                type="button"
+                onClick={openPicker}
+                className="self-start inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:text-primary-hover transition-colors"
+              >
+                <Paperclip className="w-3.5 h-3.5" />
+                {t('import.ai.attachButton')}
+              </button>
+            )}
             {!hasSession && pendingFiles.length > 0 && (
               <div className="flex flex-col gap-1.5">
                 <div className="flex flex-wrap gap-1.5">
@@ -408,17 +408,8 @@ export function AiImportChat({
               </span>
             )}
 
-            <div className="flex items-end gap-2">
-              {!hasSession && (
-                <button
-                  type="button"
-                  className="w-[38px] h-[38px] shrink-0 inline-flex items-center justify-center rounded-md border border-border-stronger text-fg-muted hover:text-fg hover:bg-surface-sunken transition-colors"
-                  onClick={openPicker}
-                  aria-label={t('import.ai.attach.ariaLabel')}
-                >
-                  <Upload className="w-[17px] h-[17px]" />
-                </button>
-              )}
+            {/* Send is aligned to the TOP of the (multi-row) input. */}
+            <div className="flex items-start gap-2">
               <Textarea
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
@@ -439,7 +430,7 @@ export function AiImportChat({
                 disabled={!canSend}
                 aria-label={t('import.ai.send')}
               >
-                <ArrowUp className="w-4 h-4" />
+                <Send className="w-4 h-4" />
               </button>
             </div>
             <span className="text-[11px] text-fg-muted">
@@ -447,6 +438,20 @@ export function AiImportChat({
                 ? t('import.ai.composerHintActive')
                 : t('import.ai.composerHint')}
             </span>
+
+            {/* Start over: destructive, below the input (only once a session exists). */}
+            {hasSession && (
+              <Button
+                variant="destructive"
+                size="sm"
+                onClick={() => void handleStartOver()}
+                disabled={discard.isPending}
+                className="self-start mt-0.5"
+              >
+                <RotateCw className="w-3.5 h-3.5" />
+                {t('import.ai.startOver')}
+              </Button>
+            )}
 
             <input
               ref={fileInputRef}
