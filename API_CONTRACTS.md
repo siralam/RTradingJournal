@@ -364,36 +364,55 @@ Plain chat (no import context yet).
   rate limited, **502** any other upstream provider failure, **503** when unconfigured.
   Streaming + per-user cost/rate caps are deferred (ADR-43).
 
-### AI file-read verification — `POST /import/ai/sessions` · `POST /import/ai/sessions/:id/messages` · `GET /import/ai/sessions/:id`
+### AI structured extraction — `POST /import/ai/sessions` · `POST /import/ai/sessions/:id/messages` · `GET /import/ai/sessions/:id`
 
-The "can the AI read & understand uploaded files?" chat (`IMPORT_DESIGN.md` §10, Milestone 3),
-now a **resumable, server-side session** — NOT the structured-extraction / preview / commit flow
-(still deferred). It REUSES `ImportSession(source=AI, status=AI_CHATTING)` (single-WIP **shared
-with CSV**) + child tables storing the conversation and the files' converted text. JWT-guarded;
-**503** when AI is unconfigured. The session DTO is
-`{ id, status, files: { filename, bytes }[], messages: { role: 'user'|'assistant', content }[],
-createdAt, expiresAt }` (the file TEXT and the server-owned system message are never sent).
+Messy uploaded `.csv`/`.xlsx` → AI → ONE canonical CSV → the **existing CSV validate pipeline** →
+a **preview** the user confirms (`IMPORT_DESIGN.md` §10, ADR-43 **A1**). REUSES
+`ImportSession(source=AI)` (single-WIP **shared with CSV**) + child tables storing the conversation
+and the files' converted text. JWT-guarded; **503** when AI is unconfigured.
+
+The session DTO is a **SUPERSET of the CSV `ImportSessionResponseDto`** (so the right preview pane
+reuses the same `ImportReview`): all of `{ id, source:'AI', status, timezone, positionMatching,
+totalRows, errorCount, committedCount, failureReason, rows, symbols, ignoredColumns, createdAt,
+expiresAt }` **plus** `files: { filename, bytes }[]` + `messages: { role:'user'|'assistant',
+content }[]`. The file TEXT and the server-owned system prompt are never sent. The assistant
+`messages` are SHORT localized status lines — the raw CSV is **never** echoed into the chat; the
+data appears only in `rows`/`symbols` (the right pane).
+
+**Each turn is ASYNC** (mirrors CSV validate): the request persists the user's instruction, claims
+the session into **`AI_EXTRACTING`**, and returns immediately; a fire-and-forget worker calls the
+model, runs the shared validate pipeline, and stages the preview. The client **polls** the GET
+while `status ∈ {AI_EXTRACTING, COMMITTING}`. Lifecycle:
+`AI_CHATTING → AI_EXTRACTING → AWAITING_CONFIRMATION → (commit) COMMITTING → COMMITTED`, with
+refusal/truncation/parse-failure → back to `AWAITING_CONFIRMATION` (keep the prior preview) or
+`AI_CHATTING`. **Every user message re-extracts and REPLACES the preview** (no Q&A mode).
 
 - **`POST /import/ai/sessions`** — the FIRST message. `multipart/form-data`: one or more **`files`**
   parts (`.csv`/`.xlsx`, **combined ≤ 2 MB**, ≤ 10 files) + a **`payload`** text field carrying
-  JSON `{ message: string }`. Converts + STORES the files' text, runs the opening turn, persists
-  the session, → **201** session DTO. **409** `IMPORT_SESSION_EXISTS` when the user already has an
-  unfinished import (single-WIP — resync via `GET /import/sessions/latest`). The model is the
-  configured one (DeepSeek V4 Flash); the user does not pick it.
-- **`POST /import/ai/sessions/:id/messages`** — a follow-up turn. JSON `{ message }` (the server
-  already holds the files + history — no re-upload). Appends the user + assistant turn, → **201**
-  session DTO. **404** if not owned / not an active AI session; **409** `CONVERSATION_TOO_LONG`.
-- **`GET /import/ai/sessions/:id`** — the conversation + file names/sizes for **resume**. **404**
-  if not owned / not an AI session. (Resume entry point: `GET /import/sessions/latest` returns the
-  latest non-terminal session of ANY `source`; the page branches on `source==='AI'` and fetches
-  this.) **"Start over"** = the shared **`POST /import/sessions/:id/discard`** (AI_CHATTING is
-  discardable; it frees the stored file text immediately).
+  JSON `{ message: string, timezone: string (IANA), positionMatching: 'MERGE'|'CREATE_NEW' }`
+  (timezone + matching drive the eventual commit, mirroring the CSV upload step). Converts + STORES
+  the files' text, claims `AI_EXTRACTING`, fires the worker, → **201** session DTO (status
+  `AI_EXTRACTING`, no preview yet). **409** `IMPORT_SESSION_EXISTS` (single-WIP — resync via
+  `GET /import/sessions/latest`). The model is the configured one (DeepSeek V4 Flash).
+- **`POST /import/ai/sessions/:id/messages`** — a refine turn. JSON `{ message }` (the server holds
+  the files + the cumulative instructions — no re-upload). Re-claims `AI_EXTRACTING`, fires the
+  worker, → **201**. **404** if not owned / terminal; **409** `EXTRACTION_IN_PROGRESS` (a turn is
+  already running) / `CONVERSATION_TOO_LONG`.
+- **`GET /import/ai/sessions/:id`** — the superset session for resume + polling. **404** if not
+  owned / not an AI session. Resume entry point: `GET /import/sessions/latest` (source-agnostic;
+  the page branches on `source==='AI'`).
+- **Confirm** = the shared, **source-blind** **`POST /import/sessions/:id/commit`** (claims
+  `AWAITING_CONFIRMATION → COMMITTING`, runs the same commit worker as CSV). **"Start over"** = the
+  shared **`POST /import/sessions/:id/discard`** (`AI_CHATTING` / `AI_EXTRACTING` discardable; frees
+  the stored file text immediately).
 - Errors carry a machine **`errorCode`** (convention #15): **400** `EXPECTED_MULTIPART` /
-  `MISSING_FILES` / `UNSUPPORTED_FILE_TYPE` / `TOO_MANY_FILES` / `INVALID_PAYLOAD` /
-  `MISSING_INSTRUCTION` / a file-conversion code (`EMPTY_FILE` / `MALFORMED_XLSX`); **413**
-  `UPLOAD_TOO_LARGE` / `CONVERTED_TOO_LARGE`; **429** rate limited; **502** upstream; **503**
-  unconfigured. A turn is persisted only TOGETHER with its model reply, so a failed turn leaves no
-  half-written history (retry re-sends the same message).
+  `MISSING_FILES` / `UNSUPPORTED_FILE_TYPE` / `TOO_MANY_FILES` / `INVALID_PAYLOAD` (incl. a missing
+  timezone / invalid positionMatching) / `MISSING_INSTRUCTION` / `INVALID_TIMEZONE` / a
+  file-conversion code (`EMPTY_FILE` / `MALFORMED_XLSX`); **413** `UPLOAD_TOO_LARGE` /
+  `CONVERTED_TOO_LARGE`; **429** rate limited; **502** upstream; **503** unconfigured. A turn's
+  preview + assistant bubble are persisted ATOMICALLY (and only if still `AI_EXTRACTING`, so a
+  discard mid-run no-ops the result); a truncated model reply (`finishReason=length`) is **never**
+  parsed — it surfaces a loud "too large" bubble.
 
 ## Import (CSV route) — `POST /import/csv` · `GET /import/sessions/latest` · `GET /import/sessions/:id` · `POST /import/sessions/:id/commit` · `POST /import/sessions/:id/discard`
 

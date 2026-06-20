@@ -1540,3 +1540,38 @@ delete the old entry — mark it `Superseded by ADR-N` and add the new ADR.
   on the session for when extraction lands. The UI is rebuilt to the design's split view; the right
   preview pane is an honest **"Nothing parsed yet"** placeholder (the slot the shared `ImportReview`
   fills in A1). Still NO structured extraction / preview / commit.
+- **Amendment (A1, 2026-06-21) — structured CSV extraction → preview → commit.** The M3 Q&A probe
+  becomes the real import: the model turns messy uploaded csv/xlsx into ONE canonical CSV that flows
+  through the EXISTING CSV validate pipeline and stages a preview the user confirms. Owner-settled
+  design choices:
+  - (a) **Output = raw CSV + an `ERROR:` sentinel** (NOT `response_format: json_schema`). The model
+    returns only the canonical CSV (header interpolated from `IMPORT_FIELDS`), or a single
+    `ERROR: <reason>` line to refuse (prompt injection / no usable data). Chosen over strict JSON
+    structured-output because a flash model's `json_schema` adherence over OpenRouter is unreliable,
+    and the raw CSV plugs straight into the proven `parseImportCsv` path with the least new plumbing.
+    The raw CSV is **never** shown in chat (owner's rule) — the assistant bubble is a short localized
+    summary; the data appears only in the right preview pane.
+  - (b) **Single validation source of truth.** The shared `ImportValidateService.validateCsvText`
+    core (CSV-text → staged rows+symbols+counts) is extracted and run by BOTH routes, so the AI
+    output is re-parsed, re-validated, and **re-resolved** server-side exactly like a human CSV — the
+    real prompt-injection containment (a fabricated row can't smuggle an unresolvable ticker or a bad
+    number past commit; the human Confirm is the last gate).
+  - (c) **ASYNC turn + new `AI_EXTRACTING` status** (mirrors CSV async validate). The request
+    persists the instruction, claims `AI_EXTRACTING`, returns; a fire-and-forget worker calls the
+    model → validates → stages the preview. The user can LEAVE the page mid-turn. **Every user
+    message re-extracts and REPLACES the preview** (no Q&A mode). Refusal/truncation/parse-failure
+    revert to `AWAITING_CONFIRMATION` (keep the prior good preview) or `AI_CHATTING`.
+  - (d) **Truncation is loud:** a `finishReason==='length'` reply (the output-token cap is 300k, a
+    requested ceiling against DeepSeek's unverified real max) is NEVER parsed — it surfaces a "too
+    large" bubble (convention 14). AI extraction targets small/messy files; bulk clean data stays the
+    CSV importer (20k-row cap).
+  - (e) **Commit + discard + latest reuse the existing source-blind endpoints** — Confirm =
+    `POST /import/sessions/:id/commit` (claims `AWAITING_CONFIRMATION → COMMITTING`, same commit
+    worker); the AI session DTO is a **superset** of `ImportSessionResponseDto` (+ files + messages)
+    so the right pane reuses the same `ImportReview`. First-message screen carries timezone +
+    MERGE/CREATE_NEW (drive the commit, mirroring the CSV upload step).
+  - (f) **Hardening:** `seq` got a DB `@@unique([sessionId, seq])` backstop (the single-flight
+    invariant was runtime-only); the untrusted `ERROR:` reason is sanitized + length-capped before
+    storage. Standalone prompt file `prompts/csv-extraction.prompt.ts`. Per-user cost/rate cap stays
+    the deferred pre-alpha gate — this endpoint (full file text re-sent every turn + up to 300k
+    output) is its worst case.

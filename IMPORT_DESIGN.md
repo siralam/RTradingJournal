@@ -354,14 +354,25 @@ The real flow (owner-clarified): **file-first**, reusing the CSV preview/commit.
   framing + each file under a `### File: <name>` header, then the stored history, then the new
   question — so a caller cannot inject a `system` turn. **Resume** via the shared
   `GET /import/sessions/latest` (branch on `source==='AI'`); **"Start over"** via the shared
-  `POST /import/sessions/:id/discard` (frees the stored file text). A turn is persisted only with
-  its model reply (no dangling half-turn). Still returns a **free-text answer** — NO structured
-  extraction / preview / commit.
-  **Deferred** (the A1 build on top of this session): the LLM **structured extraction** (canonical
-  rows via `response_format: json_schema`) replacing the M3 free-text answer, a processing/preview
-  status, the preview/confirm handoff (right pane → the shared `ImportReview`), and chat-to-modify.
-- Long-running → a future session status (e.g. `AI_PROCESSING` / `AI_CHATTING`) + poll;
-  per-user cost/rate caps are a pre-closed-alpha GATE (ADR-43 / `TODO.md` P1), deferred.
+  `POST /import/sessions/:id/discard` (frees the stored file text).
+  **A1 (SHIPPED, 2026-06-21) — structured extraction → preview → commit** (ADR-43 A1 amendment).
+  The Q&A probe is now the real import: the model turns the messy file(s) into ONE **canonical CSV**
+  (or an `ERROR:` refusal), which runs through the SHARED `validateCsvText` core (the exact CSV
+  validate pipeline — re-parse, re-validate, re-resolve symbols) and stages a **preview** on the same
+  session. Chosen over `response_format: json_schema` because a flash model's strict-JSON adherence
+  over OpenRouter is unreliable, and the raw CSV plugs straight into `parseImportCsv`; the re-
+  validation (not the output format) is the prompt-injection containment. The turn is **async**: the
+  request persists the instruction, claims the new non-terminal status **`AI_EXTRACTING`**, returns,
+  and a fire-and-forget worker (mirrors `ImportValidateService`) does model→validate→stage — so the
+  user can LEAVE the page mid-turn. **Every user message re-extracts and REPLACES the preview** (no
+  Q&A mode left); the raw CSV is never echoed to chat (the bubble is a short localized summary).
+  A truncated reply (`finishReason=length`, output cap 300k) is NEVER parsed (loud "too large"
+  bubble). The first-message `payload` carries `timezone` + `positionMatching` (drive the commit).
+  **Preview/commit reuse:** the AI session DTO is a **superset** of `ImportSessionResponseDto`
+  (+ files + messages) so the right pane reuses the same `ImportReview`; **Confirm** = the shared,
+  source-blind `POST /import/sessions/:id/commit`. The W2 web split-view wiring is A2.
+- Per-user cost/rate caps are a pre-closed-alpha GATE (ADR-43 / `TODO.md` P1), deferred — this
+  endpoint (full file text re-sent per turn + up to 300k output tokens) is the worst case.
 
 ## 11. Frontend (W1 — SHIPPED; CSV route)
 
@@ -396,5 +407,5 @@ mutation-seeded) so a finished/discarded import never mis-restores.
 | B3 | Backend: ImportModule endpoints + symbol resolution + tests | session 1 |
 | B4 | Backend: commit worker + notification + cleanup cron + contracts docs | session 1 |
 | W1 | Web: CSV import UI (upload → preview → confirm → status) | **DONE** |
-| A1 | Backend: AI route (multipart, xlsx, agent, chat persistence, caps) | later |
-| A2 | Web: AI import chat page | later |
+| A1 | Backend: AI route (multipart, xlsx, agent, chat persistence, caps) | **DONE** (M3 chat + A1 extraction → preview → commit) |
+| A2 | Web: AI import chat page (split view + preview handoff + commit) | in progress |
