@@ -65,10 +65,19 @@ enum ImportSessionStatus {
   VALIDATION_FAILED
   // AI import (source=AI): the user is chatting with the assistant about the
   // uploaded file(s). Non-terminal, so the single-WIP partial unique index covers
-  // it with no index change. Discard → DISCARDED. (Today this is the file-READ
-  // verification chat — no structured extraction / preview / commit yet; ADR-43
-  // M3.) Appended last to match the physical Postgres enum order.
+  // it with no index change. Discard → DISCARDED. The session has NO valid preview
+  // yet (first turn pending, or a refusal on turn 1). Appended to match the
+  // physical Postgres enum order.
   AI_CHATTING
+  // AI import (source=AI): an extraction turn is IN FLIGHT — the model is producing
+  // the canonical CSV and it is being parsed / validated / symbol-resolved by the
+  // fire-and-forget worker (mirrors VALIDATING for CSV, but distinct so the CSV
+  // validate worker / boot sweep never touch an AI session). Non-terminal → the
+  // single-WIP partial unique index covers it with no index change. On success →
+  // AWAITING_CONFIRMATION (previewable); on refusal / truncation / parse-fail →
+  // back to AWAITING_CONFIRMATION (keep prior preview) or AI_CHATTING. The user may
+  // leave the page mid-turn; it finishes server-side (ADR-43 A1). Appended last.
+  AI_EXTRACTING
 }
 
 model User {

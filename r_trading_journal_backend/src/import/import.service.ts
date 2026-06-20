@@ -42,8 +42,11 @@ const DISCARDABLE_STATUSES: ImportSessionStatus[] = [
   ImportSessionStatus.AWAITING_CONFIRMATION,
   ImportSessionStatus.VALIDATION_FAILED,
   ImportSessionStatus.FAILED,
-  // AI route: "Start over" discards the chat session (ADR-43 M3).
+  // AI route: "Start over" discards the chat/extraction session (ADR-43 M3/A1). An
+  // extraction turn in flight (AI_EXTRACTING) is discardable like VALIDATING — the
+  // worker's conditional terminal write no-ops once the status flips to DISCARDED.
   ImportSessionStatus.AI_CHATTING,
+  ImportSessionStatus.AI_EXTRACTING,
 ];
 
 @Injectable()

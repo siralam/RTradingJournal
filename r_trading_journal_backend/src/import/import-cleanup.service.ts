@@ -66,6 +66,32 @@ export class ImportCleanupService implements OnApplicationBootstrap {
         `Boot sweep: flipped ${interruptedCommitting.count} interrupted COMMITTING session(s) to FAILED`,
       );
     }
+
+    // AI extraction turn (AI_EXTRACTING) orphaned by the restart — its in-process
+    // worker is gone. Revert to a resting state so the session is usable again
+    // (the user re-sends). If a prior preview exists on the session (`totalRows`
+    // set by an earlier successful extraction — a refine was in flight) keep it by
+    // reverting to AWAITING_CONFIRMATION; otherwise (first turn, no preview yet)
+    // back to AI_CHATTING. The dangling in-flight user message is harmless — the
+    // user just sends again. Order matters: flip the with-preview ones first, then
+    // the remaining (no-preview) ones still in AI_EXTRACTING.
+    const recoveredRefine = await this.prisma.importSession.updateMany({
+      where: {
+        status: ImportSessionStatus.AI_EXTRACTING,
+        totalRows: { not: null },
+      },
+      data: { status: ImportSessionStatus.AWAITING_CONFIRMATION },
+    });
+    const recoveredFirst = await this.prisma.importSession.updateMany({
+      where: { status: ImportSessionStatus.AI_EXTRACTING },
+      data: { status: ImportSessionStatus.AI_CHATTING },
+    });
+    const recoveredExtracting = recoveredRefine.count + recoveredFirst.count;
+    if (recoveredExtracting > 0) {
+      this.logger.warn(
+        `Boot sweep: reverted ${recoveredExtracting} interrupted AI_EXTRACTING session(s) to a resting state`,
+      );
+    }
   }
 
   // Daily at 03:15 UTC — off the hourly recurring-entry crons.
@@ -86,6 +112,9 @@ export class ImportCleanupService implements OnApplicationBootstrap {
           // never discarded) MUST be here too — it is non-terminal, so leaving it
           // out would let an expired chat occupy the single-WIP slot forever
           // (409 on every future import) and leak its stored file text.
+          // AI_EXTRACTING (an extraction turn whose worker promise was lost without
+          // a restart) MUST be here for the same reason — non-terminal, would
+          // otherwise jam the slot and leak the stored file text.
           in: [
             ImportSessionStatus.VALIDATING,
             ImportSessionStatus.AWAITING_CONFIRMATION,
@@ -93,6 +122,7 @@ export class ImportCleanupService implements OnApplicationBootstrap {
             ImportSessionStatus.COMMITTING,
             ImportSessionStatus.DISCARDED,
             ImportSessionStatus.AI_CHATTING,
+            ImportSessionStatus.AI_EXTRACTING,
           ],
         },
       },

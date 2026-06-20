@@ -63,6 +63,33 @@ describe('ImportCleanupService boot sweep', () => {
     await h.service.onApplicationBootstrap();
     expect(h.importSessionUpload.deleteMany).toHaveBeenCalledTimes(1);
   });
+
+  it('reverts orphaned AI_EXTRACTING: with a prior preview → AWAITING_CONFIRMATION, else → AI_CHATTING', async () => {
+    const h = makeService();
+    await h.service.onApplicationBootstrap();
+
+    const calls = h.importSession.updateMany.mock.calls as [
+      {
+        where: { status: string; totalRows?: { not: null } };
+        data: { status: string };
+      },
+    ][];
+    // [0]=VALIDATING flip, [1]=COMMITTING flip, [2]=refine recovery, [3]=first-turn recovery.
+    const refineCall = calls[2][0];
+    const firstCall = calls[3][0];
+
+    expect(refineCall.where.status).toBe(ImportSessionStatus.AI_EXTRACTING);
+    expect(refineCall.where.totalRows).toEqual({ not: null });
+    expect(refineCall.data.status).toBe(
+      ImportSessionStatus.AWAITING_CONFIRMATION,
+    );
+
+    // The remaining (no-preview) extraction sessions go back to AI_CHATTING; the
+    // where has NO totalRows filter so it catches everything still AI_EXTRACTING.
+    expect(firstCall.where.status).toBe(ImportSessionStatus.AI_EXTRACTING);
+    expect(firstCall.where.totalRows).toBeUndefined();
+    expect(firstCall.data.status).toBe(ImportSessionStatus.AI_CHATTING);
+  });
 });
 
 describe('ImportCleanupService daily expiry sweep', () => {
@@ -83,9 +110,10 @@ describe('ImportCleanupService daily expiry sweep', () => {
         ImportSessionStatus.VALIDATION_FAILED,
         ImportSessionStatus.COMMITTING,
         ImportSessionStatus.DISCARDED,
-        // An abandoned AI chat (non-terminal) MUST be GC'd or it jams the
-        // single-WIP slot forever + leaks its stored file text.
+        // An abandoned AI chat / extraction (non-terminal) MUST be GC'd or it jams
+        // the single-WIP slot forever + leaks its stored file text.
         ImportSessionStatus.AI_CHATTING,
+        ImportSessionStatus.AI_EXTRACTING,
       ]),
     );
     // COMMITTED + FAILED are kept (audit / sticky-until-discarded).

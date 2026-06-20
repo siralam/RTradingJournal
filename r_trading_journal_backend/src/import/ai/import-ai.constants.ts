@@ -32,6 +32,23 @@ export const AI_IMPORT_MAX_HISTORY_MESSAGES = 40;
 export const AI_IMPORT_MAX_ANSWER_TOKENS = 2048;
 
 /**
+ * Upper bound on the model's generated CSV for STRUCTURED EXTRACTION (ADR-43 A1) —
+ * far larger than the Q&A answer cap because the whole output IS the data. The
+ * owner asked for ~300k so a real (messy but sizeable) file is not truncated.
+ *
+ * ⚠ This is a REQUESTED ceiling, not a guarantee: DeepSeek V4 Flash's true output
+ * limit is unverified, so OpenRouter may clamp this (fine) or, if it exceeds the
+ * model's hard max, reject the request (surfaced as a failed turn). The REAL safety
+ * net against a partial CSV is the `finishReason === 'length'` guard in the
+ * extraction worker — a truncated reply is NEVER parsed or committed (convention 14).
+ * Tune this down if the paid test shows the provider rejects it. AI extraction
+ * targets small/messy files; bulk clean data still belongs in the CSV importer
+ * (20,000-row cap), and a file whose converted text approaches the model's ~1M
+ * context window will fail the turn anyway.
+ */
+export const AI_IMPORT_MAX_EXTRACTION_TOKENS = 300_000;
+
+/**
  * Upper bound on the TOTAL converted plain text fed to the model — the
  * decompression / "zip bomb" backstop. A 2 MB compressed xlsx can expand to far
  * more text; if the converted size blows past this we reject rather than send a
