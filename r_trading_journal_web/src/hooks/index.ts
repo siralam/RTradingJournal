@@ -78,5 +78,6 @@ export {
   useCreateAiSession,
   useAppendAiMessage,
   useAiImportSession,
+  useCommitAiImport,
 } from './useImport';
 export { useLlmModels, useLlmChat } from './useLlm';

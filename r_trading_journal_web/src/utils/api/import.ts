@@ -4,7 +4,12 @@ import type {
   ImportSession,
 } from '../../types';
 import { apiClient } from './client';
-import { parseImportSession, type WireImportSession } from './parsers';
+import {
+  parseAiImportSession,
+  parseImportSession,
+  type WireAiImportSession,
+  type WireImportSession,
+} from './parsers';
 
 /**
  * Data-import API (CSV route — API_CONTRACTS.md "Import"). Every call returns a
@@ -83,46 +88,64 @@ export async function discardImportSession(id: string): Promise<void> {
 }
 
 export interface CreateAiSessionInput {
-  /** The csv/xlsx files to ask about (the first message only). */
+  /** The csv/xlsx files to extract from (the first message only). */
   files: File[];
-  /** The user's first question / instruction. */
+  /** The user's first instruction (how to import the files). */
   message: string;
+  /** IANA timezone the extracted dates are interpreted in (drives the commit). */
+  timezone: string;
+  /** Merge into existing positions vs always create new (drives the commit). */
+  positionMatching: ImportPositionMatching;
 }
 
 /**
- * Start an AI file-read chat session (`POST /import/ai/sessions`, IMPORT_DESIGN
- * §10). Sends `multipart/form-data` (each file under `files` + a `payload` JSON
- * `{ message }`); the apiClient lets the browser set the multipart boundary. The
- * session is PERSISTED (resume on re-entry). Throws an `ApiError` on **409**
- * (`IMPORT_SESSION_EXISTS` — an unfinished import already exists), 413 (files too
- * large), 429 (rate limited), 502 (upstream), or 503 (AI not configured); a 4xx
- * carries a machine `errorCode` in `details`.
+ * Start an AI extraction session (`POST /import/ai/sessions`, ADR-43 A1). Sends
+ * `multipart/form-data` (each file under `files` + a `payload` JSON
+ * `{ message, timezone, positionMatching }`); the apiClient lets the browser set
+ * the multipart boundary. Returns the session in **AI_EXTRACTING** — the turn runs
+ * async; poll `getAiSession` until it settles to AWAITING_CONFIRMATION (a preview)
+ * / AI_CHATTING (a refusal). The session is PERSISTED (resume on re-entry). Throws
+ * an `ApiError` on **409** (`IMPORT_SESSION_EXISTS`), 413 (files too large), 429
+ * (rate limited), 502 (upstream), or 503 (AI not configured); a 4xx carries a
+ * machine `errorCode` in `details`.
  */
 export async function createAiSession(
   input: CreateAiSessionInput,
 ): Promise<AiImportSession> {
   const form = new FormData();
   for (const file of input.files) form.append('files', file);
-  form.append('payload', JSON.stringify({ message: input.message }));
-  return apiClient<AiImportSession>('/import/ai/sessions', {
+  form.append(
+    'payload',
+    JSON.stringify({
+      message: input.message,
+      timezone: input.timezone,
+      positionMatching: input.positionMatching,
+    }),
+  );
+  const raw = await apiClient<WireAiImportSession>('/import/ai/sessions', {
     method: 'POST',
     body: form,
   });
+  return parseAiImportSession(raw);
 }
 
-/** Send a follow-up question in an existing AI session. The server already holds
- * the files + history, so only the new message is sent. */
+/** Send a follow-up instruction — a re-extraction that replaces the preview. The
+ * server already holds the files + the cumulative instructions, so only the new
+ * one is sent. Returns the session in AI_EXTRACTING (poll until it settles). */
 export async function appendAiMessage(
   sessionId: string,
   message: string,
 ): Promise<AiImportSession> {
-  return apiClient<AiImportSession>(
+  const raw = await apiClient<WireAiImportSession>(
     `/import/ai/sessions/${sessionId}/messages`,
     { method: 'POST', body: { message } },
   );
+  return parseAiImportSession(raw);
 }
 
-/** Read an AI session (the conversation + file names/sizes) for resume. */
+/** Read an AI session (the superset preview + the conversation/files) for resume
+ * and polling. */
 export async function getAiSession(id: string): Promise<AiImportSession> {
-  return apiClient<AiImportSession>(`/import/ai/sessions/${id}`);
+  const raw = await apiClient<WireAiImportSession>(`/import/ai/sessions/${id}`);
+  return parseAiImportSession(raw);
 }

@@ -15,6 +15,8 @@ import {
   WirePortfolioMetrics,
   parseImportSession,
   WireImportSession,
+  parseAiImportSession,
+  WireAiImportSession,
 } from './parsers';
 import { Decimal } from '../decimal';
 
@@ -582,5 +584,28 @@ describe('parseImportSession — per-row decimal inflation + passthrough', () =>
       ignoredColumns: ['broker', 'account'],
     });
     expect(s.ignoredColumns).toEqual(['broker', 'account']);
+  });
+});
+
+describe('parseAiImportSession — superset: same row inflation + chat passthrough', () => {
+  const wire: WireAiImportSession = {
+    ...baseWireImportSession,
+    source: 'AI',
+    files: [{ filename: 'trades.csv', bytes: 2048 }],
+    messages: [
+      { role: 'user', content: 'import my trades' },
+      { role: 'assistant', content: "I've parsed 2 transactions." },
+    ],
+  };
+
+  it('inflates the preview rows AND carries files + messages', () => {
+    const s = parseAiImportSession(wire);
+    // Same decimal inflation / null-preservation as the CSV path.
+    expect(s.rows[0].quantity?.toFixed()).toBe('10');
+    expect(s.rows[1].price).toBeNull();
+    // The AI-only fields pass through.
+    expect(s.files).toEqual([{ filename: 'trades.csv', bytes: 2048 }]);
+    expect(s.messages).toHaveLength(2);
+    expect(s.source).toBe('AI');
   });
 });

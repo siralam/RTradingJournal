@@ -25,6 +25,11 @@ interface ImportReviewProps {
   onConfirm: () => void;
   /** Back to the upload step to replace the file. */
   onReplace: () => void;
+  /** Overrides the label of BOTH `onReplace` buttons (presentation only — the
+   * action is unchanged). The CSV route keeps the default "Replace file" /
+   * "Upload a fixed file"; the AI route — where the fix path is the chat, not a
+   * re-upload — passes "Start over". */
+  replaceLabel?: string;
 }
 
 function ReviewMeta({
@@ -63,6 +68,7 @@ export function ImportReview({
   confirming,
   onConfirm,
   onReplace,
+  replaceLabel,
 }: ImportReviewProps) {
   const { t } = useTranslation();
   const [errorsOnly, setErrorsOnly] = useState(false);
@@ -175,7 +181,7 @@ export function ImportReview({
               <div>
                 <Button variant="primary" size="sm" onClick={onReplace}>
                   <Upload className="w-3.5 h-3.5" />
-                  {t('import.review.uploadFixedFile')}
+                  {replaceLabel ?? t('import.review.uploadFixedFile')}
                 </Button>
               </div>
             )}
@@ -239,7 +245,7 @@ export function ImportReview({
           {t('import.review.confirmNote')}
         </span>
         <Button variant="ghost" onClick={onReplace} disabled={confirming}>
-          {t('import.replaceFile')}
+          {replaceLabel ?? t('import.replaceFile')}
         </Button>
         <Button
           variant="primary"

@@ -25,6 +25,7 @@ import { ImportStatusScreen } from './ImportStatusScreen';
 import { ImportStepper } from './ImportStepper';
 import { ImportUploadStep } from './ImportUploadStep';
 import { importFileErrorMessage, parseImportFileError } from './importErrors';
+import { invalidateAfterImport } from './invalidateAfterImport';
 
 /** Dimmed skeleton shown behind the method chooser (matches the design landing). */
 function ImportLandingGhost() {
@@ -54,21 +55,6 @@ function CenterSpinner() {
       </div>
     </Card>
   );
-}
-
-/** Refresh every cache a committed import touched (positions, transactions,
- * balances/NAV + the equity curve, the header bell). */
-function invalidateAfterImport(
-  queryClient: ReturnType<typeof useQueryClient>,
-): void {
-  queryClient.invalidateQueries({ queryKey: queryKeys.positions.all });
-  queryClient.invalidateQueries({ queryKey: queryKeys.transactions.all });
-  queryClient.invalidateQueries({ queryKey: ['transactions', 'paginated'] });
-  queryClient.invalidateQueries({ queryKey: queryKeys.cashflows.all });
-  queryClient.invalidateQueries({ queryKey: queryKeys.portfolio.metrics });
-  queryClient.invalidateQueries({ queryKey: ['portfolio', 'navHistory'] });
-  queryClient.invalidateQueries({ queryKey: queryKeys.notifications.all });
-  queryClient.invalidateQueries({ queryKey: queryKeys.batchPrices.all });
 }
 
 /**

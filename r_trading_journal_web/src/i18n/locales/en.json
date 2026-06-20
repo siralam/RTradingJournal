@@ -954,18 +954,19 @@
     },
     "ai": {
       "heading": "Import with AI",
-      "subtitle": "Upload a CSV or Excel file and ask the AI about it — to check it reads your data correctly.",
+      "subtitle": "Upload a CSV or Excel file and tell the AI how to import it — it turns your data into transactions to review.",
       "assistantTitle": "Import assistant",
       "sessionSaved": "Session saved — safe to leave and come back",
       "startOver": "Start over",
-      "welcome": "Hi! Upload a CSV or Excel file and ask me anything about it — how many rows, the date range, the tickers. I'll read it and answer. Nothing is imported yet — this just checks I can read your data.",
-      "placeholder": "Ask a question about your file…",
+      "welcome": "Hi! Attach a CSV or Excel file and tell me how to import it — for example \"import all my trades\" or \"these are stock buys in HKD\". I'll turn it into transactions for you to review on the right. Nothing is imported until you confirm.",
+      "placeholder": "Tell me how to import these files…",
       "placeholderNoFiles": "Attach a CSV or Excel file to begin…",
-      "composerHint": "Attach a .csv or .xlsx, then ask a question. Enter to send · Shift+Enter for a new line.",
-      "composerHintActive": "Enter to send · Shift+Enter for a new line",
+      "placeholderExtracting": "Reading your files…",
+      "composerHint": "Attach a .csv or .xlsx, then say how to import it. Enter to send · Shift+Enter for a new line.",
+      "composerHintActive": "Refine by chatting, e.g. \"column 3 is the fee\". Enter to send · Shift+Enter for a new line",
       "send": "Send",
       "retry": "Retry",
-      "thinking": "Thinking…",
+      "thinking": "Reading your files…",
       "thinkingSub": "This can take a moment — your session is saved, so you can leave and come back.",
       "attachButton": "Attach a .csv or .xlsx file (under 2 MB)",
       "filesSummary_one": "{{count}} file · {{size}} of {{max}}",
@@ -974,10 +975,12 @@
       "preview": {
         "title": "Preview",
         "emptyTitle": "Nothing parsed yet",
-        "emptySub": "This chat checks that the AI can read your file. Turning it into transactions to import is coming next — they'll appear here."
+        "emptySub": "Attach your files, choose a timezone and matching, and tell me how to import them. The parsed transactions will appear here to review before importing.",
+        "extractingTitle": "Reading your files…",
+        "extractingSub": "The AI is turning them into transactions. You can leave this page — it will keep going, and the preview will be here when you return."
       },
       "startOverTitle": "Start over?",
-      "startOverBody": "This discards the current conversation and the uploaded file. Nothing has been imported, so nothing is lost from your portfolio.",
+      "startOverBody": "This discards the current conversation and the uploaded files. Nothing has been imported, so nothing is lost from your portfolio.",
       "startOverConfirm": "Discard & start over",
       "startOverCancel": "Keep chatting",
       "unavailableTitle": "AI is not configured",
@@ -987,7 +990,9 @@
         "unavailable": "AI is not available right now.",
         "badModel": "That model could not be used. Please pick another from the list.",
         "generic": "Something went wrong reaching the AI. Please try again.",
-        "sessionExists": "You already have an import in progress. Finish or discard it first."
+        "sessionExists": "You already have an import in progress. Finish or discard it first.",
+        "conversationTooLong": "This conversation is too long. Start over to import another file.",
+        "busy": "Still working on your last message — please wait a moment."
       },
       "fileError": {
         "unsupported": "Only .csv and .xlsx files are supported.",

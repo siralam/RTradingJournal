@@ -954,18 +954,19 @@
     },
     "ai": {
       "heading": "使用 AI 匯入",
-      "subtitle": "上傳一個 CSV 或 Excel 檔案並向 AI 提問，以確認它能正確讀取您的資料。",
+      "subtitle": "上傳一個 CSV 或 Excel 檔案，並告訴 AI 如何匯入 — 它會將您的資料轉換成可檢視的交易。",
       "assistantTitle": "匯入助理",
       "sessionSaved": "工作階段已儲存 — 可安心離開後再回來",
       "startOver": "重新開始",
-      "welcome": "您好！上傳一個 CSV 或 Excel 檔案，然後問我任何關於它的問題 — 例如共有幾列、日期範圍、有哪些代號。我會讀取並回答。目前不會匯入任何資料 — 這只是確認我能讀取您的資料。",
-      "placeholder": "詢問有關您檔案的問題…",
+      "welcome": "您好！附加一個 CSV 或 Excel 檔案，並告訴我如何匯入 — 例如「匯入我所有的交易」或「這些是以港幣計價的股票買入」。我會把它轉換成交易，讓您在右側檢視。在您確認之前不會匯入任何資料。",
+      "placeholder": "告訴我如何匯入這些檔案…",
       "placeholderNoFiles": "請先附加 CSV 或 Excel 檔案…",
-      "composerHint": "附加一個 .csv 或 .xlsx，然後提問。Enter 傳送 · Shift+Enter 換行。",
-      "composerHintActive": "Enter 傳送 · Shift+Enter 換行",
+      "placeholderExtracting": "正在讀取您的檔案…",
+      "composerHint": "附加一個 .csv 或 .xlsx，然後說明如何匯入。Enter 傳送 · Shift+Enter 換行。",
+      "composerHintActive": "可透過對話調整，例如「第三欄是手續費」。Enter 傳送 · Shift+Enter 換行",
       "send": "傳送",
       "retry": "重試",
-      "thinking": "思考中…",
+      "thinking": "正在讀取您的檔案…",
       "thinkingSub": "這可能需要一點時間 — 您的工作階段已儲存，可離開後再回來。",
       "attachButton": "附加一個 .csv 或 .xlsx 檔案（小於 2 MB）",
       "filesSummary_one": "{{count}} 個檔案 · {{size}} / {{max}}",
@@ -974,7 +975,9 @@
       "preview": {
         "title": "預覽",
         "emptyTitle": "尚未解析任何內容",
-        "emptySub": "此對話用來確認 AI 能讀取您的檔案。將檔案轉換成可匯入的交易即將推出 — 屆時會顯示在這裡。"
+        "emptySub": "附加您的檔案，選擇時區與比對方式，並告訴我如何匯入。解析後的交易會顯示在這裡，供您匯入前檢視。",
+        "extractingTitle": "正在讀取您的檔案…",
+        "extractingSub": "AI 正在將它們轉換成交易。您可以離開此頁面 — 它會繼續處理，當您回來時預覽就會在這裡。"
       },
       "startOverTitle": "重新開始？",
       "startOverBody": "這會捨棄目前的對話與已上傳的檔案。尚未匯入任何資料，因此不會影響您的投資組合。",
@@ -987,7 +990,9 @@
         "unavailable": "AI 目前無法使用。",
         "badModel": "無法使用該模型，請從清單中改選其他模型。",
         "generic": "連線 AI 時發生問題，請再試一次。",
-        "sessionExists": "您已有一個進行中的匯入。請先完成或捨棄它。"
+        "sessionExists": "您已有一個進行中的匯入。請先完成或捨棄它。",
+        "conversationTooLong": "此對話過長。請重新開始以匯入其他檔案。",
+        "busy": "仍在處理您上一則訊息 — 請稍候。"
       },
       "fileError": {
         "unsupported": "僅支援 .csv 與 .xlsx 檔案。",

@@ -18,6 +18,28 @@ describe('aiFileChatErrorMessage', () => {
     );
   });
 
+  it('distinguishes the 409 sub-codes (extraction A1)', () => {
+    expect(
+      aiFileChatErrorMessage(
+        fakeT,
+        new ApiError(409, 'x', { errorCode: 'CONVERSATION_TOO_LONG' }),
+      ),
+    ).toBe('import.ai.error.conversationTooLong');
+    expect(
+      aiFileChatErrorMessage(
+        fakeT,
+        new ApiError(409, 'x', { errorCode: 'EXTRACTION_IN_PROGRESS' }),
+      ),
+    ).toBe('import.ai.error.busy');
+    // IMPORT_SESSION_EXISTS (or no code) still maps to the shared line.
+    expect(
+      aiFileChatErrorMessage(
+        fakeT,
+        new ApiError(409, 'x', { errorCode: 'IMPORT_SESSION_EXISTS' }),
+      ),
+    ).toBe('import.ai.error.sessionExists');
+  });
+
   it('maps the file-size codes (413) to the too-large line', () => {
     for (const code of ['UPLOAD_TOO_LARGE', 'CONVERTED_TOO_LARGE']) {
       expect(

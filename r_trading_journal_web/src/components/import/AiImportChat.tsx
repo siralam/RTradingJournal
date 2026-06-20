@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
   Bot,
@@ -14,20 +15,32 @@ import {
   X,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import type { AiImportFile, AiImportMessage } from '../../types';
+import type {
+  AiImportFile,
+  AiImportMessage,
+  ImportPositionMatching,
+} from '../../types';
 import {
+  queryKeys,
   useAiImportSession,
   useAppendAiMessage,
+  useCommitAiImport,
   useCreateAiSession,
   useDiscardImport,
   useLlmModels,
+  useUserTimezone,
 } from '../../hooks';
 import { ApiError } from '../../utils/api';
 import { useDialog } from '../DialogProvider';
 import { Button, buttonVariants } from '../ds-primitives/button';
 import { Textarea } from '../ds-primitives/textarea';
+import { TimezoneCombobox } from '../ds-primitives/timezone-combobox';
 import { cn } from '../ds-primitives/utils';
+import { Segmented } from '../ds/Segmented';
 import { aiFileChatErrorMessage } from './aiFileChatError';
+import { ImportReview } from './ImportReview';
+import { ImportStatusScreen } from './ImportStatusScreen';
+import { invalidateAfterImport } from './invalidateAfterImport';
 
 /** Client-side caps — mirror the backend (`AI_IMPORT_MAX_*`) for instant feedback. */
 const MAX_COMBINED_BYTES = 2 * 1024 * 1024; // 2 MiB
@@ -54,12 +67,13 @@ interface AiImportChatProps {
 }
 
 /**
- * "Import with AI" — the claude.ai design split view: an assistant chat (left)
- * that proves the model can READ an uploaded csv/xlsx + answer questions about
- * it, and a preview pane (right) that is an honest "nothing parsed yet"
- * placeholder (the slot the shared `ImportReview` fills once structured
- * extraction ships, ADR-43 A1). The session is server-side & resumable. NO
- * extraction / commit yet. Desktop-only (inherits the import page's mobile guard).
+ * "Import with AI" — the claude.ai design split view (ADR-43 A1). The left chat
+ * turns the user's instruction(s) into a structured extraction; the right pane
+ * shows the parsed preview by reusing the shared CSV `ImportReview` (then the
+ * `ImportStatusScreen` once committing). Each turn is ASYNC + resumable — the
+ * session is server-side, so the user can leave mid-extraction. Confirm commits
+ * via the shared, source-blind endpoint. Desktop-only (inherits the import page's
+ * mobile guard).
  */
 export function AiImportChat({
   sessionId,
@@ -69,27 +83,46 @@ export function AiImportChat({
 }: AiImportChatProps) {
   const { t } = useTranslation();
   const dialog = useDialog();
+  const queryClient = useQueryClient();
+  const journalTz = useUserTimezone();
   const models = useLlmModels();
   const sessionQuery = useAiImportSession(sessionId ?? '', !!sessionId);
   const createSession = useCreateAiSession();
   const appendMessage = useAppendAiMessage();
+  const commit = useCommitAiImport();
   const discard = useDiscardImport();
 
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const [input, setInput] = useState('');
-  // The in-flight user question (optimistic bubble); kept on error for retry.
+  // The in-flight user instruction (optimistic bubble); kept on error for retry.
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
+  // First-message options (captured on the session; drive the eventual commit).
+  const [pickedTz, setPickedTz] = useState<string | null>(null);
+  const [matching, setMatching] = useState<ImportPositionMatching>('MERGE');
 
   const threadRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const sending = createSession.isPending || appendMessage.isPending;
+  const timezone = pickedTz ?? journalTz ?? 'UTC';
   const session = sessionQuery.data;
+  const status = session?.status;
   const serverMessages: AiImportMessage[] = session?.messages ?? [];
   const sessionFiles: AiImportFile[] = session?.files ?? [];
   const hasSession = !!sessionId;
+
+  // The model request itself is brief; the extraction then runs server-side
+  // (AI_EXTRACTING). Both keep the "thinking" indicator up and the composer locked.
+  const sending = createSession.isPending || appendMessage.isPending;
+  const extracting = status === 'AI_EXTRACTING';
+  const busy = sending || extracting;
+  // A new turn is allowed only from a resting state (matches the backend's
+  // CLAIMABLE_FOR_TURN); before any session exists the first message is allowed.
+  const claimable =
+    !hasSession ||
+    status === 'AI_CHATTING' ||
+    status === 'AWAITING_CONFIRMATION';
 
   const combinedBytes = pendingFiles.reduce((s, f) => s + f.size, 0);
 
@@ -97,19 +130,22 @@ export function AiImportChat({
   useEffect(() => {
     const el = threadRef.current;
     if (el) el.scrollTo({ top: el.scrollHeight });
-  }, [serverMessages.length, pending, sending]);
+  }, [serverMessages.length, pending, busy]);
+
+  // The commit landed → the imported data is live; refresh the rest of the app.
+  useEffect(() => {
+    if (status === 'COMMITTED') invalidateAfterImport(queryClient);
+  }, [status, queryClient]);
 
   // A resumed session that vanished server-side (discarded / expired elsewhere)
-  // → fall back to the chooser instead of a broken empty chat (mirrors the CSV
-  // vanished-session fallback in ImportPage).
+  // → fall back to the chooser instead of a broken empty chat.
   useEffect(() => {
     if (sessionId && sessionQuery.isError) onExit();
   }, [sessionId, sessionQuery.isError, onExit]);
 
   // AI not configured on the server (503) → a clear dead-end. Only when there is
   // NO session yet: once a session exists it must stay reachable (so the user can
-  // "Start over"/discard it and free the single-WIP slot) even if a transient
-  // models 503 happens.
+  // "Start over"/discard it and free the single-WIP slot) even on a transient 503.
   if (
     !hasSession &&
     models.error instanceof ApiError &&
@@ -145,7 +181,8 @@ export function AiImportChat({
   }
 
   const canSend =
-    !sending &&
+    !busy &&
+    claimable &&
     input.trim().length > 0 &&
     (hasSession || pendingFiles.length > 0);
 
@@ -183,13 +220,17 @@ export function AiImportChat({
     setPendingFiles(pendingFiles.filter((_, i) => i !== index));
   };
 
-  // Map a send/append failure. 409 = a WIP import already exists (created in
-  // another tab / the CSV flow) → hand off to it (the optimistic bubble is
-  // dropped). 404 = the session vanished → leave to the chooser. Everything else
-  // is retryable: keep the optimistic bubble + show an inline error + Retry.
+  // Map a send/append failure. 409 `IMPORT_SESSION_EXISTS` = a WIP import already
+  // exists (another tab / the CSV flow) → hand off. 404 = the session vanished →
+  // leave. `EXTRACTION_IN_PROGRESS` = the server already has a turn running (e.g.
+  // our request landed but its response was lost) → reconcile: drop the optimistic
+  // bubble and RESUME POLLING so we follow the in-flight turn instead of dead-
+  // ending on a "busy" message. Everything else is retryable: keep the optimistic
+  // bubble + show an inline error + Retry.
   const handleTurnError = (err: unknown) => {
     if (err instanceof ApiError) {
-      if (err.status === 409) {
+      const code = (err.details as { errorCode?: string } | null)?.errorCode;
+      if (err.status === 409 && code === 'IMPORT_SESSION_EXISTS') {
         setPending(null);
         setPendingFiles([]);
         onSessionConflict();
@@ -200,17 +241,30 @@ export function AiImportChat({
         onExit();
         return;
       }
+      if (
+        err.status === 409 &&
+        code === 'EXTRACTION_IN_PROGRESS' &&
+        sessionId
+      ) {
+        setPending(null);
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.import.aiSession(sessionId),
+        });
+        return;
+      }
     }
     setError(aiFileChatErrorMessage(t, err));
   };
 
-  // Run one turn: create the session (first message) or append (follow-up). The
+  // Run one turn: create the session (first message) or append a refine. The
   // optimistic `pending` bubble is set by the caller; cleared on success/handoff.
+  // The turn is async — on success the session is in AI_EXTRACTING and the poll
+  // takes over (no need to keep `sending` until the model finishes).
   const runTurn = (message: string) => {
     setError(null);
     if (!sessionId) {
       createSession.mutate(
-        { files: pendingFiles, message },
+        { files: pendingFiles, message, timezone, positionMatching: matching },
         {
           onSuccess: (created) => {
             setPending(null);
@@ -236,9 +290,9 @@ export function AiImportChat({
     runTurn(message);
   };
 
-  // Retry the failed turn: `pending` still holds the unsent question.
+  // Retry the failed turn: `pending` still holds the unsent instruction.
   const handleRetry = () => {
-    if (sending || pending === null) return;
+    if (busy || pending === null) return;
     runTurn(pending);
   };
 
@@ -259,8 +313,20 @@ export function AiImportChat({
       icon: 'warning',
     });
     if (!ok) return;
-    discard.mutate(sessionId, {
-      onSettled: () => onExit(),
+    discard.mutate(sessionId, { onSettled: () => onExit() });
+  };
+
+  const handleConfirm = () => {
+    if (!sessionId || commit.isPending) return;
+    commit.mutate(sessionId, {
+      onError: () => {
+        void dialog.error(t('import.commitFailedToast'));
+        // The session may now be terminal/gone server-side (409). Re-read so the
+        // pane reflects the true status instead of a stale preview.
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.import.aiSession(sessionId),
+        });
+      },
     });
   };
 
@@ -278,6 +344,13 @@ export function AiImportChat({
   const firstBubbleFiles: AiImportFile[] = hasSession
     ? sessionFiles
     : pendingFiles.map((f) => ({ filename: f.name, bytes: f.size }));
+
+  // The left "Start over" is the single discard affordance ONLY while the right
+  // pane shows no action of its own (chatting / extracting). At
+  // AWAITING_CONFIRMATION the ImportReview owns "Start over"; at COMMITTING/done
+  // the ImportStatusScreen owns the reset.
+  const showLeftStartOver =
+    hasSession && (status === 'AI_CHATTING' || status === 'AI_EXTRACTING');
 
   return (
     <AiFrame onBack={onExit} showBack={!hasSession}>
@@ -307,7 +380,7 @@ export function AiImportChat({
             className="flex-1 min-h-0 overflow-y-auto px-4 py-4 flex flex-col gap-3"
             role="log"
             aria-live="polite"
-            aria-busy={sending}
+            aria-busy={busy}
           >
             <ChatBubble role="assistant" content={t('import.ai.welcome')} />
 
@@ -332,7 +405,7 @@ export function AiImportChat({
               />
             )}
 
-            {sending && (
+            {busy && (
               <div className="self-start inline-flex items-center gap-2 rounded-lg bg-surface-sunken border border-dashed border-border-stronger px-3 py-2.5 text-[12.5px] text-fg-muted">
                 <Loader2 className="w-4 h-4 animate-spin shrink-0" />
                 <span>
@@ -353,7 +426,7 @@ export function AiImportChat({
                 <button
                   type="button"
                   onClick={handleRetry}
-                  disabled={sending}
+                  disabled={busy}
                   className="inline-flex items-center gap-1 font-semibold underline underline-offset-2 hover:no-underline disabled:opacity-50"
                 >
                   <RotateCw className="w-3 h-3" />
@@ -365,6 +438,40 @@ export function AiImportChat({
 
           {/* Composer */}
           <div className="border-t border-border px-3.5 py-3 flex flex-col gap-2">
+            {/* First-message import options (timezone + matching) — fixed once the
+                session is created. */}
+            {!hasSession && (
+              <div className="grid gap-2.5 mb-0.5">
+                <div>
+                  <span className="block text-[11px] font-semibold text-fg-subtle mb-1">
+                    {t('import.options.timezoneLabel')}
+                  </span>
+                  <TimezoneCombobox value={timezone} onChange={setPickedTz} />
+                </div>
+                <div>
+                  <span className="block text-[11px] font-semibold text-fg-subtle mb-1">
+                    {t('import.options.matchingLabel')}
+                  </span>
+                  <Segmented<ImportPositionMatching>
+                    compact
+                    aria-label={t('import.options.matchingLabel')}
+                    value={matching}
+                    onChange={setMatching}
+                    options={[
+                      {
+                        value: 'MERGE',
+                        label: t('import.options.matchingMerge'),
+                      },
+                      {
+                        value: 'CREATE_NEW',
+                        label: t('import.options.matchingNew'),
+                      },
+                    ]}
+                  />
+                </div>
+              </div>
+            )}
+
             {/* Attach: a compact text button above the input (first message only). */}
             {!hasSession && (
               <button
@@ -414,10 +521,13 @@ export function AiImportChat({
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={handleKeyDown}
+                disabled={hasSession && !claimable}
                 placeholder={
-                  hasSession || pendingFiles.length > 0
-                    ? t('import.ai.placeholder')
-                    : t('import.ai.placeholderNoFiles')
+                  extracting
+                    ? t('import.ai.placeholderExtracting')
+                    : hasSession || pendingFiles.length > 0
+                      ? t('import.ai.placeholder')
+                      : t('import.ai.placeholderNoFiles')
                 }
                 rows={3}
                 className="min-h-[72px] max-h-[160px] resize-none text-sm"
@@ -439,8 +549,8 @@ export function AiImportChat({
                 : t('import.ai.composerHint')}
             </span>
 
-            {/* Start over: destructive, below the input (only once a session exists). */}
-            {hasSession && (
+            {/* Start over: destructive, below the input. */}
+            {showLeftStartOver && (
               <Button
                 variant="destructive"
                 size="sm"
@@ -467,28 +577,80 @@ export function AiImportChat({
           </div>
         </div>
 
-        {/* ── Preview pane (placeholder until extraction ships) ── */}
+        {/* ── Preview pane (driven by the session status) ── */}
         <div className="flex flex-col min-h-0 rounded-lg bg-surface shadow-card overflow-hidden">
           <div className="flex items-center gap-2.5 border-b border-border px-[18px] py-3">
             <span className="text-[13.5px] font-bold text-fg">
               {t('import.ai.preview.title')}
             </span>
           </div>
-          <div className="flex-1 flex flex-col items-center justify-center text-center gap-2 px-10 py-10">
-            <span className="inline-flex items-center justify-center w-[46px] h-[46px] rounded-full bg-surface-sunken text-fg-muted">
-              <ListChecks className="w-5 h-5" />
-            </span>
-            <span className="text-[13.5px] font-semibold text-fg">
-              {t('import.ai.preview.emptyTitle')}
-            </span>
-            <span className="text-xs text-fg-muted max-w-xs leading-relaxed">
-              {t('import.ai.preview.emptySub')}
-            </span>
+          <div className="flex-1 min-h-0 overflow-y-auto">
+            {renderPreview()}
           </div>
         </div>
       </div>
     </AiFrame>
   );
+
+  function renderPreview() {
+    if (session && status === 'AWAITING_CONFIRMATION') {
+      return (
+        <div className="p-4">
+          <ImportReview
+            session={session}
+            confirming={commit.isPending}
+            onConfirm={handleConfirm}
+            onReplace={() => void handleStartOver()}
+            replaceLabel={t('import.ai.startOver')}
+          />
+        </div>
+      );
+    }
+    if (
+      session &&
+      (status === 'COMMITTING' || status === 'COMMITTED' || status === 'FAILED')
+    ) {
+      return (
+        <div className="p-4">
+          <ImportStatusScreen
+            session={session}
+            onDiscard={() => void handleStartOver()}
+            onImportMore={onExit}
+            discarding={discard.isPending}
+          />
+        </div>
+      );
+    }
+    // No preview yet: extracting → a working state; otherwise the empty slot.
+    return (
+      <div className="h-full flex flex-col items-center justify-center text-center gap-2 px-10 py-10">
+        <span
+          className={cn(
+            'inline-flex items-center justify-center w-[46px] h-[46px] rounded-full',
+            extracting
+              ? 'bg-dividends-soft text-dividends'
+              : 'bg-surface-sunken text-fg-muted',
+          )}
+        >
+          {extracting ? (
+            <Loader2 className="w-5 h-5 animate-spin" />
+          ) : (
+            <ListChecks className="w-5 h-5" />
+          )}
+        </span>
+        <span className="text-[13.5px] font-semibold text-fg">
+          {extracting
+            ? t('import.ai.preview.extractingTitle')
+            : t('import.ai.preview.emptyTitle')}
+        </span>
+        <span className="text-xs text-fg-muted max-w-xs leading-relaxed">
+          {extracting
+            ? t('import.ai.preview.extractingSub')
+            : t('import.ai.preview.emptySub')}
+        </span>
+      </div>
+    );
+  }
 }
 
 /** Page chrome: an optional "Import methods" back link + the heading. */

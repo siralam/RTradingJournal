@@ -13,6 +13,7 @@ import {
   BenchmarkHistorySeries,
   ImportSession,
   ImportRow,
+  AiImportSession,
 } from '../../types';
 import {
   parseDecimal,
@@ -217,6 +218,21 @@ export const parseImportSession = (w: WireImportSession): ImportSession => ({
     price: parseDecimal(r.price),
     fees: parseDecimal(r.fees),
   })),
+});
+
+// The AI session is a superset of the CSV session (+ files + messages), so the
+// preview `rows` carry the same decimal-string money fields and parse identically.
+export interface WireAiImportSession extends WireImportSession {
+  files: AiImportSession['files'];
+  messages: AiImportSession['messages'];
+}
+
+export const parseAiImportSession = (
+  w: WireAiImportSession,
+): AiImportSession => ({
+  ...parseImportSession(w),
+  files: w.files,
+  messages: w.messages,
 });
 
 // ---------- Serializers (domain → wire) ----------

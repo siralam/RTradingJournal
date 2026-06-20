@@ -391,8 +391,12 @@ export type ImportSessionStatus =
   | 'COMMITTED'
   | 'FAILED'
   | 'DISCARDED'
-  // AI route: the user is chatting about uploaded files (source=AI).
-  | 'AI_CHATTING';
+  // AI route (source=AI): the session exists but has no valid preview yet (first
+  // turn pending, or a refusal on turn 1).
+  | 'AI_CHATTING'
+  // AI route: an extraction turn is in flight — the model is producing the
+  // canonical CSV and it is being validated. Poll until it leaves this state.
+  | 'AI_EXTRACTING';
 export type ImportAssetType = 'STOCK' | 'CRYPTO';
 export type ImportTransactionType = 'BUY' | 'SELL';
 
@@ -524,14 +528,12 @@ export interface AiImportMessage {
   content: string;
 }
 
-/** A resumable AI file-read chat session (`source=AI`). The model answers
- * questions ABOUT the uploaded files; the conversation + files persist so the
- * page resumes on re-entry. (ADR-43 M3 — no structured extraction yet.) */
-export interface AiImportSession {
-  id: string;
-  status: string;
+/** A resumable AI-import session (`source=AI`). A SUPERSET of `ImportSession`:
+ * the model turns the uploaded files into canonical rows, so the session carries
+ * the SAME staged preview fields (`status`/`rows`/`symbols`/`totalRows`/… — the
+ * right pane reuses `ImportReview`) PLUS the chat `files` + `messages` for the
+ * left pane. Confirm reuses the shared, source-blind commit. (ADR-43 A1.) */
+export interface AiImportSession extends ImportSession {
   files: AiImportFile[];
   messages: AiImportMessage[];
-  createdAt: string;
-  expiresAt: string;
 }

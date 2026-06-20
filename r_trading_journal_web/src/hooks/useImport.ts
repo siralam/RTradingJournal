@@ -44,7 +44,12 @@ const IMPORT_POLL_MS = 1500;
 export function nextImportPollIntervalMs(
   status: ImportSession['status'] | undefined,
 ): number | false {
-  return status === 'VALIDATING' || status === 'COMMITTING'
+  // AI_EXTRACTING is the AI route's async-work state (alongside VALIDATING /
+  // COMMITTING) — poll until the extraction turn settles. Harmless for CSV
+  // sessions, which never enter it.
+  return status === 'VALIDATING' ||
+    status === 'COMMITTING' ||
+    status === 'AI_EXTRACTING'
     ? IMPORT_POLL_MS
     : false;
 }
@@ -110,6 +115,22 @@ export function useDiscardImport() {
   });
 }
 
+/** Confirm an AI session via the shared, source-blind commit endpoint. The commit
+ * returns the base session (COMMITTING) which lacks the AI files/messages, so we
+ * INVALIDATE the AI session key rather than seed it — the poll then refetches the
+ * full superset and follows COMMITTING → COMMITTED. */
+export function useCommitAiImport() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => commitImportSession(id),
+    onSuccess: (_session, id) => {
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.import.aiSession(id),
+      });
+    },
+  });
+}
+
 /** Start an AI file-read chat session (first message + files). Seeds the AI
  * session cache so a resume re-render shows the conversation without a fetch. */
 export function useCreateAiSession() {
@@ -135,12 +156,16 @@ export function useAppendAiMessage() {
   });
 }
 
-/** Read an AI session for resume (the conversation + file names/sizes). */
+/** Read an AI session for resume + polling. While an extraction turn (or the
+ * commit) is in flight (AI_EXTRACTING / COMMITTING) this polls; it stops the
+ * moment the session settles to a preview / chatting / terminal state. */
 export function useAiImportSession(id: string, enabled = true) {
   return useQuery({
     queryKey: queryKeys.import.aiSession(id),
     queryFn: () => getAiSession(id),
     enabled: enabled && !!id,
     staleTime: 0,
+    refetchInterval: (query) =>
+      nextImportPollIntervalMs(query.state.data?.status),
   });
 }
