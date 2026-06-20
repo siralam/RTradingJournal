@@ -3,7 +3,12 @@ import {
   Logger,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { ImportSession, ImportSessionStatus, Prisma } from '@prisma/client';
+import {
+  ImportPositionMatching,
+  ImportSession,
+  ImportSessionStatus,
+  Prisma,
+} from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { parseImportCsv } from './parsing/csv-parser';
 import { validateImportRows } from './parsing/row-validator';
@@ -24,8 +29,11 @@ import {
 } from './import-symbol-resolver.service';
 
 /** A controlled validation failure carrying the machine code for `failureReason`
- * (a file/content code from the parser, or a lifecycle code). */
-class ImportValidationError extends Error {
+ * (a file/content code from the parser, or a lifecycle code). Exported so the AI
+ * extraction worker — which runs the SAME pipeline on the model's CSV — can catch
+ * a "the CSV could not be parsed" failure and surface it as a retry, not a hard
+ * session failure. */
+export class ImportValidationError extends Error {
   constructor(public readonly code: string) {
     super(code);
     this.name = 'ImportValidationError';
@@ -33,12 +41,38 @@ class ImportValidationError extends Error {
 }
 
 /** Thrown when the session was discarded mid-run — the worker should stop and
- * leave the (already DISCARDED) status untouched. */
-class ImportValidationAborted extends Error {
+ * leave the (already DISCARDED) status untouched. Exported so the AI worker can
+ * reuse it from its own `beforeEachGroup` abort check. */
+export class ImportValidationAborted extends Error {
   constructor() {
     super('ImportValidationAborted');
     this.name = 'ImportValidationAborted';
   }
+}
+
+/** Inputs to the shared CSV-text validation core. The same staged result feeds
+ * the CSV route (raw upload) and the AI route (model-produced CSV). */
+export interface ValidateCsvTextOptions {
+  csvText: string;
+  timezone: string;
+  portfolioId: string;
+  positionMatching: ImportPositionMatching;
+  /** Absolute epoch-ms deadline the resolver waits for Finnhub capacity. */
+  resolveDeadline: number;
+  /** Awaited before each symbol group — throw `ImportValidationAborted` to stop
+   * early once the owning session is discarded. */
+  beforeEachGroup?: () => Promise<void> | void;
+}
+
+/** The staged outcome of the validation pipeline — caller-agnostic VALUES (no
+ * Prisma update wrappers, no session status), composed by each caller into its
+ * own update. */
+export interface ValidatedImport {
+  rows: StagedImportRow[];
+  symbols: StagedImportSymbol[];
+  totalRows: number;
+  errorCount: number;
+  ignoredColumns: string[];
 }
 
 /**
@@ -104,27 +138,31 @@ export class ImportValidateService {
     }
   }
 
-  /** Parse + validate + resolve, returning the terminal AWAITING_CONFIRMATION
-   * update. Throws ImportValidationError (mapped to VALIDATION_FAILED) for a
-   * file/content problem, or ImportValidationAborted if discarded mid-run. */
-  private async validate(
-    session: ImportSession,
-    csvText: string,
-  ): Promise<Prisma.ImportSessionUpdateManyMutationInput> {
-    const parsed = this.parseOrThrow(csvText);
+  /**
+   * The SHARED validation core: CSV text → staged rows + per-symbol resolution +
+   * counts. The single source of truth both the CSV route (raw upload) and the AI
+   * route (model-produced CSV) run, so a rule change is one edit for both. Returns
+   * caller-agnostic values; throws `ImportValidationError` for a file/content
+   * problem (bad header / malformed / too many rows), or `ImportValidationAborted`
+   * if `beforeEachGroup` signals the session was discarded mid-run.
+   */
+  async validateCsvText(
+    opts: ValidateCsvTextOptions,
+  ): Promise<ValidatedImport> {
+    const parsed = this.parseOrThrow(opts.csvText);
     const rows = validateImportRows(parsed, {
-      timezone: session.timezone,
+      timezone: opts.timezone,
       now: new Date(),
     });
 
     const groups = collectSymbolGroups(rows);
     const symbolMap = await this.resolver.resolve(
-      session.portfolioId,
+      opts.portfolioId,
       groups,
-      session.positionMatching,
+      opts.positionMatching,
       {
-        stockSearchDeadline: Date.now() + VALIDATION_MAX_WAIT_MS,
-        beforeEachGroup: () => this.throwIfDiscarded(session.id),
+        stockSearchDeadline: opts.resolveDeadline,
+        beforeEachGroup: opts.beforeEachGroup,
       },
     );
     applyResolutionErrors(rows, symbolMap);
@@ -132,13 +170,37 @@ export class ImportValidateService {
 
     const errorCount = rows.filter((r) => r.errors.length > 0).length;
     return {
-      status: ImportSessionStatus.AWAITING_CONFIRMATION,
-      rows: rows as unknown as Prisma.InputJsonValue,
-      symbols: [...symbolMap.values()] as unknown as Prisma.InputJsonValue,
+      rows,
+      symbols: [...symbolMap.values()],
       totalRows: rows.length,
       errorCount,
+      ignoredColumns: parsed.ignoredColumns,
+    };
+  }
+
+  /** Parse + validate + resolve, returning the terminal AWAITING_CONFIRMATION
+   * update. Throws ImportValidationError (mapped to VALIDATION_FAILED) for a
+   * file/content problem, or ImportValidationAborted if discarded mid-run. */
+  private async validate(
+    session: ImportSession,
+    csvText: string,
+  ): Promise<Prisma.ImportSessionUpdateManyMutationInput> {
+    const result = await this.validateCsvText({
+      csvText,
+      timezone: session.timezone,
+      portfolioId: session.portfolioId,
+      positionMatching: session.positionMatching,
+      resolveDeadline: Date.now() + VALIDATION_MAX_WAIT_MS,
+      beforeEachGroup: () => this.throwIfDiscarded(session.id),
+    });
+    return {
+      status: ImportSessionStatus.AWAITING_CONFIRMATION,
+      rows: result.rows as unknown as Prisma.InputJsonValue,
+      symbols: result.symbols as unknown as Prisma.InputJsonValue,
+      totalRows: result.totalRows,
+      errorCount: result.errorCount,
       // Header columns we dropped (unrecognised) — shown as a non-fatal note.
-      ignoredColumns: { set: parsed.ignoredColumns },
+      ignoredColumns: { set: result.ignoredColumns },
     };
   }
 

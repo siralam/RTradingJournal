@@ -3,26 +3,37 @@ import {
   ConflictException,
   NotFoundException,
 } from '@nestjs/common';
-import { ImportSessionStatus, ImportSource } from '@prisma/client';
+import {
+  ImportPositionMatching,
+  ImportSessionStatus,
+  ImportSource,
+} from '@prisma/client';
 import { ImportAiService } from './import-ai.service';
+import type { ImportAiExtractionService } from './import-ai-extraction.service';
 import type { PrismaService } from '../../prisma/prisma.service';
 import type { PortfolioService } from '../../portfolio/portfolio.service';
-import type { LlmService } from '../../llm/llm.service';
-import type { LlmChatInput, LlmChatResult } from '../../llm/llm.types';
 import type {
   AiChatUploadInput,
   AiUploadedFile,
 } from './import-ai-chat.reader';
-import { AI_IMPORT_MAX_HISTORY_MESSAGES } from './import-ai.constants';
-
-const MODEL = 'deepseek/deepseek-v4-flash';
+import {
+  AI_IMPORT_MAX_HISTORY_MESSAGES,
+  AiImportChatError,
+} from './import-ai.constants';
 
 function csvFile(filename: string, content: string): AiUploadedFile {
   return { filename, kind: 'csv', buffer: Buffer.from(content, 'utf8') };
 }
 
-function reply(content: string): LlmChatResult {
-  return { model: MODEL, content, finishReason: 'stop', usage: null };
+function makeInput(over: Partial<AiChatUploadInput> = {}): AiChatUploadInput {
+  return {
+    files: over.files ?? [
+      csvFile('trades.csv', 'date,symbol\n2024-01-01,AAPL'),
+    ],
+    message: over.message ?? 'import my trades',
+    timezone: over.timezone ?? 'Asia/Tokyo',
+    positionMatching: over.positionMatching ?? ImportPositionMatching.MERGE,
+  };
 }
 
 /** A session row as the SESSION_VIEW_SELECT shape (+ userId/source for guards). */
@@ -41,13 +52,10 @@ function sessionRow(
     userId: over.userId ?? 'user-1',
     source: over.source ?? ImportSource.AI,
     status: over.status ?? ImportSessionStatus.AI_CHATTING,
-    createdAt: new Date('2026-06-19T08:00:00.000Z'),
-    expiresAt: new Date('2026-06-26T08:00:00.000Z'),
+    createdAt: new Date('2026-06-21T08:00:00.000Z'),
+    expiresAt: new Date('2026-06-28T08:00:00.000Z'),
     chatFiles: over.chatFiles ?? [{ filename: 'trades.csv', bytes: 20 }],
-    chatMessages: over.chatMessages ?? [
-      { role: 'user', content: 'q' },
-      { role: 'assistant', content: 'a' },
-    ],
+    chatMessages: over.chatMessages ?? [{ role: 'user', content: 'q' }],
   };
 }
 
@@ -58,188 +66,220 @@ describe('ImportAiService', () => {
       findFirst: jest.fn(),
       findUnique: jest.fn(),
       create: jest.fn(),
+      updateMany: jest.fn(),
     },
     importChatMessage: {
       count: jest.fn(),
-      findMany: jest.fn(),
-      createMany: jest.fn(),
+      create: jest.fn(),
     },
-    importChatFile: { findMany: jest.fn() },
-    userSettings: { findUnique: jest.fn() },
-    $executeRaw: jest.fn(),
     $transaction: jest.fn(),
   };
   const portfolio = { getDefaultPortfolioId: jest.fn() };
-  const llm = { getDefaultModelId: jest.fn(), chat: jest.fn() };
+  const extraction = { run: jest.fn() };
 
   beforeEach(() => {
     jest.clearAllMocks();
     portfolio.getDefaultPortfolioId.mockResolvedValue('pf-1');
-    prisma.userSettings.findUnique.mockResolvedValue({
-      timezone: 'Asia/Tokyo',
-    });
-    // appendMessage serializes the seq insert in a $transaction + advisory lock —
-    // run the callback with the same mock client.
+    // The atomic claim+persist runs in a $transaction with the same mock client.
     prisma.$transaction.mockImplementation(
       (cb: (tx: typeof prisma) => unknown) => cb(prisma),
     );
-    llm.getDefaultModelId.mockReturnValue(MODEL);
+    extraction.run.mockResolvedValue(undefined);
     service = new ImportAiService(
       prisma as unknown as PrismaService,
       portfolio as unknown as PortfolioService,
-      llm as unknown as LlmService,
+      extraction as unknown as ImportAiExtractionService,
     );
   });
 
   describe('createSession', () => {
-    const input: AiChatUploadInput = {
-      files: [csvFile('trades.csv', 'date,symbol\n2024-01-01,AAPL')],
-      message: 'how many rows?',
-    };
-
-    it('pre-checks single-WIP, runs the opening turn, and persists source=AI / AI_CHATTING', async () => {
+    it('persists source=AI / AI_EXTRACTING with ONLY the user turn, then fires the worker', async () => {
       prisma.importSession.findFirst.mockResolvedValue(null);
-      llm.chat.mockResolvedValue(reply('There are 2 rows.'));
-      prisma.importSession.create.mockResolvedValue(sessionRow());
+      prisma.importSession.create.mockResolvedValue(
+        sessionRow({ status: ImportSessionStatus.AI_EXTRACTING }),
+      );
 
-      const view = await service.createSession('user-1', input);
+      const view = await service.createSession('user-1', makeInput());
 
       expect(view.files).toEqual([{ filename: 'trades.csv', bytes: 20 }]);
-      expect(view.messages).toEqual([
-        { role: 'user', content: 'q' },
-        { role: 'assistant', content: 'a' },
-      ]);
 
-      // The model saw a system message with the file text + the user question.
-      const [, req] = llm.chat.mock.calls[0] as [string, LlmChatInput];
-      expect(req.messages[0].role).toBe('system');
-      expect(req.messages[0].content).toContain('2024-01-01,AAPL');
-      expect(req.messages.at(-1)).toEqual({
-        role: 'user',
-        content: 'how many rows?',
-      });
-
-      // Persisted with the right source/status + the file text + both turns.
-      const createCalls = prisma.importSession.create.mock.calls as [
-        {
-          data: {
-            source: ImportSource;
-            status: ImportSessionStatus;
-            chatFiles: { create: { text: string; seq: number }[] };
-            chatMessages: { create: { role: string; seq: number }[] };
-          };
-        },
-      ][];
-      const createArg = createCalls[0][0];
+      const createArg = (
+        prisma.importSession.create.mock.calls as [
+          {
+            data: {
+              source: ImportSource;
+              status: ImportSessionStatus;
+              positionMatching: ImportPositionMatching;
+              chatFiles: { create: { text: string; seq: number }[] };
+              chatMessages: { create: { role: string; seq: number }[] };
+            };
+          },
+        ][]
+      )[0][0];
       expect(createArg.data.source).toBe(ImportSource.AI);
-      expect(createArg.data.status).toBe(ImportSessionStatus.AI_CHATTING);
+      expect(createArg.data.status).toBe(ImportSessionStatus.AI_EXTRACTING);
+      expect(createArg.data.positionMatching).toBe(
+        ImportPositionMatching.MERGE,
+      );
       expect(createArg.data.chatFiles.create[0].text).toContain('AAPL');
+      // ONLY the user turn — the assistant bubble is appended by the worker.
       expect(createArg.data.chatMessages.create.map((m) => m.role)).toEqual([
         'user',
-        'assistant',
       ]);
+
+      // Fire-and-forget extraction was kicked off for the new session.
+      expect(extraction.run).toHaveBeenCalledWith('sess-1');
     });
 
-    it('rejects (409) BEFORE the paid model call when a WIP session exists', async () => {
+    it('rejects (409) BEFORE converting files when a WIP session exists', async () => {
       prisma.importSession.findFirst.mockResolvedValue({ id: 'other' });
       await expect(
-        service.createSession('user-1', input),
+        service.createSession('user-1', makeInput()),
       ).rejects.toBeInstanceOf(ConflictException);
-      expect(llm.chat).not.toHaveBeenCalled();
       expect(prisma.importSession.create).not.toHaveBeenCalled();
+      expect(extraction.run).not.toHaveBeenCalled();
     });
 
     it('maps a create-time unique violation (race) to 409', async () => {
       prisma.importSession.findFirst.mockResolvedValue(null);
-      llm.chat.mockResolvedValue(reply('hi'));
       prisma.importSession.create.mockRejectedValue(
         Object.assign(new Error('unique'), { code: 'P2002' }),
       );
       await expect(
-        service.createSession('user-1', input),
+        service.createSession('user-1', makeInput()),
       ).rejects.toBeInstanceOf(ConflictException);
+      expect(extraction.run).not.toHaveBeenCalled();
     });
 
-    it('rejects an empty file (conversion error) without persisting or calling the model', async () => {
+    it('400s on an invalid timezone without persisting or firing the worker', async () => {
       prisma.importSession.findFirst.mockResolvedValue(null);
-      const empty: AiChatUploadInput = {
+      await expect(
+        service.createSession('user-1', makeInput({ timezone: 'Not/AZone' })),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(prisma.importSession.create).not.toHaveBeenCalled();
+      expect(extraction.run).not.toHaveBeenCalled();
+    });
+
+    it('rejects an empty file (conversion error) without persisting or firing', async () => {
+      prisma.importSession.findFirst.mockResolvedValue(null);
+      const empty = makeInput({
         files: [{ filename: 'e.csv', kind: 'csv', buffer: Buffer.alloc(0) }],
-        message: 'hi',
-      };
+      });
       await expect(
         service.createSession('user-1', empty),
       ).rejects.toBeInstanceOf(BadRequestException);
-      expect(llm.chat).not.toHaveBeenCalled();
       expect(prisma.importSession.create).not.toHaveBeenCalled();
+      expect(extraction.run).not.toHaveBeenCalled();
     });
   });
 
   describe('appendMessage', () => {
     beforeEach(() => {
       prisma.importSession.findUnique.mockResolvedValue(sessionRow());
-      prisma.importChatFile.findMany.mockResolvedValue([
-        { filename: 'trades.csv', text: 'col\n1' },
-      ]);
-      prisma.importChatMessage.findMany.mockResolvedValue([
-        { role: 'user', content: 'q1' },
-        { role: 'assistant', content: 'a1' },
-      ]);
       prisma.importChatMessage.count.mockResolvedValue(2);
-      llm.chat.mockResolvedValue(reply('follow-up answer'));
+      prisma.importSession.updateMany.mockResolvedValue({ count: 1 });
     });
 
-    it('threads stored files + history, then persists the user+assistant pair at the next seq', async () => {
-      await service.appendMessage('user-1', 'sess-1', '  any dividends?  ');
+    it('claims AI_CHATTING/AWAITING → AI_EXTRACTING, persists the user turn at the next seq, fires the worker', async () => {
+      // getSession (returned at the end) reads the post-claim session.
+      prisma.importSession.findUnique
+        .mockResolvedValueOnce(sessionRow()) // ownership/claimability check
+        .mockResolvedValueOnce(
+          sessionRow({ status: ImportSessionStatus.AI_EXTRACTING }),
+        ); // final getSession
 
-      const [, req] = llm.chat.mock.calls[0] as [string, LlmChatInput];
-      expect(req.messages.map((m) => m.role)).toEqual([
-        'system',
-        'user',
-        'assistant',
-        'user',
+      await service.appendMessage(
+        'user-1',
+        'sess-1',
+        '  treat column 3 as fees  ',
+      );
+
+      const claimArg = (
+        prisma.importSession.updateMany.mock.calls as [
+          {
+            where: { status: { in: ImportSessionStatus[] } };
+            data: { status: ImportSessionStatus };
+          },
+        ][]
+      )[0][0];
+      expect(claimArg.where.status.in).toEqual([
+        ImportSessionStatus.AI_CHATTING,
+        ImportSessionStatus.AWAITING_CONFIRMATION,
       ]);
-      expect(req.messages[0].content).toContain('col\n1');
-      expect(req.messages.at(-1)).toEqual({
+      expect(claimArg.data.status).toBe(ImportSessionStatus.AI_EXTRACTING);
+
+      const msgArg = (
+        prisma.importChatMessage.create.mock.calls as [
+          { data: { role: string; content: string; seq: number } },
+        ][]
+      )[0][0];
+      expect(msgArg.data).toEqual({
+        sessionId: 'sess-1',
         role: 'user',
-        content: 'any dividends?',
+        content: 'treat column 3 as fees',
+        seq: 2,
       });
-
-      const createManyCalls = prisma.importChatMessage.createMany.mock
-        .calls as [
-        {
-          data: {
-            sessionId: string;
-            role: string;
-            content: string;
-            seq: number;
-          }[];
-        },
-      ][];
-      const createArg = createManyCalls[0][0];
-      expect(createArg.data).toEqual([
-        {
-          sessionId: 'sess-1',
-          role: 'user',
-          content: 'any dividends?',
-          seq: 2,
-        },
-        {
-          sessionId: 'sess-1',
-          role: 'assistant',
-          content: 'follow-up answer',
-          seq: 3,
-        },
-      ]);
+      expect(extraction.run).toHaveBeenCalledWith('sess-1');
     });
 
-    it('404s when the session is not owned / not an active AI session', async () => {
+    it('409s (EXTRACTION_IN_PROGRESS) when a turn is already in flight', async () => {
+      prisma.importSession.findUnique.mockResolvedValue(
+        sessionRow({ status: ImportSessionStatus.AI_EXTRACTING }),
+      );
+      await expect(
+        service.appendMessage('user-1', 'sess-1', 'hi'),
+      ).rejects.toMatchObject({
+        response: { errorCode: AiImportChatError.EXTRACTION_IN_PROGRESS },
+      });
+      expect(prisma.importSession.updateMany).not.toHaveBeenCalled();
+      expect(extraction.run).not.toHaveBeenCalled();
+    });
+
+    it('409s when the claim loses to a concurrent REFINE (re-read shows AI_EXTRACTING)', async () => {
+      prisma.importSession.findUnique
+        .mockResolvedValueOnce(sessionRow()) // pre-check: claimable
+        .mockResolvedValueOnce(
+          sessionRow({ status: ImportSessionStatus.AI_EXTRACTING }),
+        ); // post-loss re-read: another refine won
+      prisma.importSession.updateMany.mockResolvedValue({ count: 0 });
+      await expect(
+        service.appendMessage('user-1', 'sess-1', 'hi'),
+      ).rejects.toMatchObject({
+        response: { errorCode: AiImportChatError.EXTRACTION_IN_PROGRESS },
+      });
+      expect(extraction.run).not.toHaveBeenCalled();
+    });
+
+    it('404s when the claim loses to a concurrent COMMIT/discard (re-read shows COMMITTING)', async () => {
+      prisma.importSession.findUnique
+        .mockResolvedValueOnce(sessionRow())
+        .mockResolvedValueOnce(
+          sessionRow({ status: ImportSessionStatus.COMMITTING }),
+        );
+      prisma.importSession.updateMany.mockResolvedValue({ count: 0 });
+      await expect(
+        service.appendMessage('user-1', 'sess-1', 'hi'),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(extraction.run).not.toHaveBeenCalled();
+    });
+
+    it('404s when the session is not owned / not an AI session', async () => {
       prisma.importSession.findUnique.mockResolvedValue(
         sessionRow({ userId: 'someone-else' }),
       );
       await expect(
         service.appendMessage('user-1', 'sess-1', 'hi'),
       ).rejects.toBeInstanceOf(NotFoundException);
-      expect(llm.chat).not.toHaveBeenCalled();
+      expect(extraction.run).not.toHaveBeenCalled();
+    });
+
+    it('404s when the AI session is terminal (e.g. COMMITTED)', async () => {
+      prisma.importSession.findUnique.mockResolvedValue(
+        sessionRow({ status: ImportSessionStatus.COMMITTED }),
+      );
+      await expect(
+        service.appendMessage('user-1', 'sess-1', 'hi'),
+      ).rejects.toBeInstanceOf(NotFoundException);
     });
 
     it('409s when the conversation is already at the message cap', async () => {
@@ -249,7 +289,7 @@ describe('ImportAiService', () => {
       await expect(
         service.appendMessage('user-1', 'sess-1', 'hi'),
       ).rejects.toBeInstanceOf(ConflictException);
-      expect(llm.chat).not.toHaveBeenCalled();
+      expect(prisma.importSession.updateMany).not.toHaveBeenCalled();
     });
 
     it('400s on an empty message', async () => {

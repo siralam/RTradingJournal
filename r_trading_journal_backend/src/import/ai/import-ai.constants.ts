@@ -1,10 +1,9 @@
 /**
- * Bounds + machine error codes for the AI file-chat verification endpoint
- * (`POST /import/ai/chat`). This is the "can the AI read my files?" probe — the
- * user uploads csv/xlsx, the files are converted to plain text (file-to-text.ts)
- * and handed to the model so it can answer questions ABOUT them. NO structured
- * extraction / preview / persistence yet (those are the deferred file-first
- * session — IMPORT_DESIGN §10).
+ * Bounds + machine error codes for the AI structured-extraction flow (ADR-43 A1,
+ * `POST /import/ai/sessions` + `/:id/messages`). The user uploads csv/xlsx + an
+ * instruction; the files are converted to plain text (file-to-text.ts) and a
+ * fire-and-forget worker asks the model for ONE canonical CSV, which runs through
+ * the shared CSV validate pipeline and stages a preview on the session.
  *
  * Error codes are machine strings — the frontend owns the localized copy
  * (convention #15: don't model the API on display).
@@ -24,13 +23,6 @@ export const AI_IMPORT_MAX_INSTRUCTION_CHARS = 8_000;
 /** Max chat-history messages the client may replay (user + assistant turns). */
 export const AI_IMPORT_MAX_HISTORY_MESSAGES = 40;
 
-/** Upper bound on the model's generated answer (provider `max_tokens`). Caps the
- * per-turn OUTPUT cost — a backstop against a runaway reply. The bigger per-turn
- * cost is the INPUT (the full file text is re-sent every turn); the real bound on
- * that is the per-user cost/rate cap deferred to the pre-alpha gate (TODO.md P1).
- * An answer ABOUT a file is short, so this is generous headroom, not a squeeze. */
-export const AI_IMPORT_MAX_ANSWER_TOKENS = 2048;
-
 /**
  * Upper bound on the model's generated CSV for STRUCTURED EXTRACTION (ADR-43 A1) —
  * far larger than the Q&A answer cap because the whole output IS the data. The
@@ -47,6 +39,16 @@ export const AI_IMPORT_MAX_ANSWER_TOKENS = 2048;
  * context window will fail the turn anyway.
  */
 export const AI_IMPORT_MAX_EXTRACTION_TOKENS = 300_000;
+
+/**
+ * Max length of the model's refusal reason (`ERROR: <reason>`) relayed into an
+ * assistant chat bubble. The reason is UNTRUSTED model output (a prompt-injection
+ * author can steer it), so we cap it (and the worker strips newlines/control
+ * chars) before storing — a bounded, single-line bubble. Display-side escaping is
+ * still the frontend's job (it renders bubbles as inert text), this is
+ * defence-in-depth at the boundary that produces the string.
+ */
+export const AI_IMPORT_MAX_REFUSAL_REASON_CHARS = 500;
 
 /**
  * Upper bound on the TOTAL converted plain text fed to the model — the
@@ -78,6 +80,9 @@ export const AiImportChatError = {
   CONVERTED_TOO_LARGE: 'CONVERTED_TOO_LARGE',
   // The session already holds AI_IMPORT_MAX_HISTORY_MESSAGES turns — no more.
   CONVERSATION_TOO_LONG: 'CONVERSATION_TOO_LONG',
+  // A follow-up turn arrived while an extraction turn is still in flight
+  // (single-flight per session) — the client should wait for the current one.
+  EXTRACTION_IN_PROGRESS: 'EXTRACTION_IN_PROGRESS',
 } as const;
 export type AiImportChatErrorCode =
   (typeof AiImportChatError)[keyof typeof AiImportChatError];

@@ -599,7 +599,14 @@ model ImportChatMessage {
 
   session ImportSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
-  @@index([sessionId, seq])
+  // UNIQUE (not just indexed): seq is assigned as count()+create inside a
+  // conditional-claim transaction and serialized by the AI session's single-flight
+  // status (only one writer ever holds a live claim). This DB constraint is the
+  // backstop that turns that runtime invariant into an enforced one — a future
+  // regression that lets two writers append the same seq fails loudly (P2002)
+  // instead of silently duplicating a turn. Also serves as the (sessionId, seq)
+  // read index.
+  @@unique([sessionId, seq])
   @@map("import_chat_messages")
 }
 

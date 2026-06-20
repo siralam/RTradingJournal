@@ -1,4 +1,5 @@
 import { BadRequestException, PayloadTooLargeException } from '@nestjs/common';
+import { ImportPositionMatching } from '@prisma/client';
 import type { FastifyRequest } from 'fastify';
 // Importing the plugin's types augments FastifyRequest with parts()/isMultipart().
 import '@fastify/multipart';
@@ -17,17 +18,23 @@ export interface AiUploadedFile {
   buffer: Buffer;
 }
 
-/** The fully-parsed, validated AI file-chat upload (the first message of a
+/** The fully-parsed, validated AI extraction upload (the first message of a
  * session). History is NOT taken from the client — the server owns it (stored
- * conversation); a follow-up turn goes through the JSON messages endpoint. */
+ * conversation); a follow-up turn goes through the JSON messages endpoint. The
+ * timezone (raw IANA, normalised by the service) + position-matching drive the
+ * eventual commit, exactly like the CSV upload step. */
 export interface AiChatUploadInput {
   files: AiUploadedFile[];
   message: string;
+  timezone: string;
+  positionMatching: ImportPositionMatching;
 }
 
 /** The JSON shape carried in the multipart `payload` text field. */
 interface ChatPayload {
   message: unknown;
+  timezone: unknown;
+  positionMatching: unknown;
 }
 
 /**
@@ -112,13 +119,16 @@ export async function readAiChatUpload(
     });
   }
 
-  const message = parsePayload(payloadRaw);
-  return { files, message };
+  return parsePayload(payloadRaw, files);
 }
 
-/** Validate + narrow the `payload` JSON (only the first question — the server
- * owns the conversation history). Throws 400 with a machine code. */
-function parsePayload(raw: string | undefined): string {
+/** Validate + narrow the `payload` JSON: the first instruction + the timezone +
+ * position-matching (the server owns the conversation history). Throws 400 with a
+ * machine code. */
+function parsePayload(
+  raw: string | undefined,
+  files: AiUploadedFile[],
+): AiChatUploadInput {
   if (raw === undefined) {
     throw new BadRequestException({
       errorCode: AiImportChatError.INVALID_PAYLOAD,
@@ -152,7 +162,33 @@ function parsePayload(raw: string | undefined): string {
     });
   }
 
-  return message;
+  // Timezone is normalised/validated by the service (INVALID_TIMEZONE); here we
+  // only require a non-empty string so a missing field is a clear payload error.
+  const timezone =
+    typeof parsed.timezone === 'string' ? parsed.timezone.trim() : '';
+  if (timezone.length === 0) {
+    throw new BadRequestException({
+      errorCode: AiImportChatError.INVALID_PAYLOAD,
+      detail: 'timezone',
+    });
+  }
+
+  if (
+    parsed.positionMatching !== ImportPositionMatching.MERGE &&
+    parsed.positionMatching !== ImportPositionMatching.CREATE_NEW
+  ) {
+    throw new BadRequestException({
+      errorCode: AiImportChatError.INVALID_PAYLOAD,
+      detail: 'positionMatching',
+    });
+  }
+
+  return {
+    files,
+    message,
+    timezone,
+    positionMatching: parsed.positionMatching,
+  };
 }
 
 function isFileTooLargeError(error: unknown): boolean {

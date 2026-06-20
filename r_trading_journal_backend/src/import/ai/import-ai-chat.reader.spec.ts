@@ -52,12 +52,26 @@ function filePart(
   };
 }
 
+/** Build the multipart `payload` field. An object payload gets valid
+ * timezone/positionMatching defaults injected (so a test that only cares about
+ * the message/files stays valid); a string is sent raw (for malformed-JSON
+ * cases). Pass `null` for a key to omit it. */
 function payloadField(payload: unknown): Part {
-  return {
-    type: 'field',
-    fieldname: 'payload',
-    value: typeof payload === 'string' ? payload : JSON.stringify(payload),
-  };
+  let value: string;
+  if (typeof payload === 'string') {
+    value = payload;
+  } else {
+    const merged: Record<string, unknown> = {
+      timezone: 'Asia/Tokyo',
+      positionMatching: 'MERGE',
+      ...(payload as Record<string, unknown>),
+    };
+    for (const key of Object.keys(merged)) {
+      if (merged[key] === null) delete merged[key];
+    }
+    value = JSON.stringify(merged);
+  }
+  return { type: 'field', fieldname: 'payload', value };
 }
 
 /** Pull the machine `errorCode` off a thrown Nest exception. */
@@ -72,18 +86,54 @@ async function errorCodeOf(promise: Promise<unknown>): Promise<string> {
 }
 
 describe('readAiChatUpload', () => {
-  it('reads files + the payload message regardless of field order', async () => {
+  it('reads files + the payload message/timezone/matching regardless of field order', async () => {
     const req = makeReq([
-      payloadField({ message: 'how many rows?' }),
+      payloadField({ message: 'import my trades' }),
       filePart('trades.csv', 'date,symbol\n2024-01-01,AAPL'),
     ]);
     const out = await readAiChatUpload(req);
-    expect(out.message).toBe('how many rows?');
+    expect(out.message).toBe('import my trades');
+    expect(out.timezone).toBe('Asia/Tokyo');
+    expect(out.positionMatching).toBe('MERGE');
     expect(out.files).toHaveLength(1);
     expect(out.files[0]).toMatchObject({ filename: 'trades.csv', kind: 'csv' });
     expect(out.files[0].buffer.toString('utf8')).toBe(
       'date,symbol\n2024-01-01,AAPL',
     );
+  });
+
+  it('rejects a missing timezone (INVALID_PAYLOAD)', async () => {
+    const code = await errorCodeOf(
+      readAiChatUpload(
+        makeReq([
+          filePart('a.csv', 'x'),
+          payloadField({ message: 'hi', timezone: null }),
+        ]),
+      ),
+    );
+    expect(code).toBe(AiImportChatError.INVALID_PAYLOAD);
+  });
+
+  it('rejects a missing/invalid positionMatching (INVALID_PAYLOAD)', async () => {
+    const missing = await errorCodeOf(
+      readAiChatUpload(
+        makeReq([
+          filePart('a.csv', 'x'),
+          payloadField({ message: 'hi', positionMatching: null }),
+        ]),
+      ),
+    );
+    expect(missing).toBe(AiImportChatError.INVALID_PAYLOAD);
+
+    const bad = await errorCodeOf(
+      readAiChatUpload(
+        makeReq([
+          filePart('a.csv', 'x'),
+          payloadField({ message: 'hi', positionMatching: 'SOMETHING' }),
+        ]),
+      ),
+    );
+    expect(bad).toBe(AiImportChatError.INVALID_PAYLOAD);
   });
 
   it('accepts multiple files of mixed supported kinds', async () => {

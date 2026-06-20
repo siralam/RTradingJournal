@@ -13,6 +13,7 @@ import { ImportCommitService } from './import-commit.service';
 import { ImportCleanupService } from './import-cleanup.service';
 import { ImportAiController } from './ai/import-ai.controller';
 import { ImportAiService } from './ai/import-ai.service';
+import { ImportAiExtractionService } from './ai/import-ai-extraction.service';
 
 @Module({
   imports: [
@@ -30,6 +31,7 @@ import { ImportAiService } from './ai/import-ai.service';
     ImportCommitService,
     ImportCleanupService,
     ImportAiService,
+    ImportAiExtractionService,
   ],
   controllers: [ImportController, ImportAiController],
 })

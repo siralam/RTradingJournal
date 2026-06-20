@@ -2,36 +2,32 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
   PayloadTooLargeException,
 } from '@nestjs/common';
-import {
-  ImportPositionMatching,
-  ImportSessionStatus,
-  ImportSource,
-} from '@prisma/client';
+import { ImportSessionStatus, ImportSource } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PortfolioService } from '../../portfolio/portfolio.service';
-import { getUserTimezone } from '../../common/utils/user-timezone';
-import { LlmService } from '../../llm/llm.service';
-import type { LlmChatMessage, LlmRole } from '../../llm/llm.types';
+import { normalizeIanaTimezone } from '../../common/utils/timezone';
 import { IMPORT_SESSION_TTL_DAYS } from '../import.constants';
 import { FileConversionError, fileToPlainText } from './file-to-text';
+import { ImportAiExtractionService } from './import-ai-extraction.service';
 import type {
   AiChatUploadInput,
   AiUploadedFile,
 } from './import-ai-chat.reader';
 import {
-  AI_IMPORT_MAX_ANSWER_TOKENS,
   AI_IMPORT_MAX_CONVERTED_CHARS,
   AI_IMPORT_MAX_HISTORY_MESSAGES,
   AI_IMPORT_MAX_INSTRUCTION_CHARS,
   AiImportChatError,
 } from './import-ai.constants';
-import { buildFileChatMessages, type FileTextBlock } from './import-ai.prompt';
+import type { FileTextBlock } from './prompts/csv-extraction.prompt';
 
 /** The AI-import session as the read endpoints / UI see it — NEVER the cold file
- * text, only filenames + sizes + the conversation. */
+ * text, only filenames + sizes + the conversation. (Phase 3 widens this to a
+ * superset that also carries the staged preview rows/symbols.) */
 export interface AiImportSessionView {
   id: string;
   status: ImportSessionStatus;
@@ -46,45 +42,60 @@ interface ConvertedFile extends FileTextBlock {
   bytes: number;
 }
 
+/** Statuses an AI session can be in when a follow-up turn is allowed (a resting
+ * state). AI_EXTRACTING is deliberately excluded — a turn is already in flight. */
+const CLAIMABLE_FOR_TURN: ImportSessionStatus[] = [
+  ImportSessionStatus.AI_CHATTING,
+  ImportSessionStatus.AWAITING_CONFIRMATION,
+];
+
 /**
- * The AI file-read verification flow, now **server-side & resumable** (ADR-43 M3,
- * IMPORT_DESIGN §10). A session reuses `ImportSession(source=AI, status=AI_CHATTING)`
- * (single-WIP shared with CSV) and stores the uploaded files' converted TEXT
- * (`ImportChatFile`) + the conversation (`ImportChatMessage`). Each turn composes
- * a system-framed prompt from the STORED files + history and runs the configured
- * model via `LlmService`.
+ * The AI structured-extraction flow (ADR-43 A1) — server-side & resumable. A
+ * session reuses `ImportSession(source=AI)` (single-WIP shared with CSV) and
+ * stores the uploaded files' converted TEXT (`ImportChatFile`) + the conversation
+ * (`ImportChatMessage`).
  *
- * Invariant: a user message is persisted only TOGETHER with its assistant reply —
- * the model is called BEFORE anything is written, so a model failure leaves no
- * dangling half-turn and the stored history always alternates cleanly. Retry just
- * re-sends the same message (nothing was stored).
+ * Each turn is ASYNC: the create/append endpoint persists the user's instruction,
+ * claims the session into AI_EXTRACTING, returns immediately, and fires the
+ * fire-and-forget {@link ImportAiExtractionService} which calls the model, runs
+ * the SHARED CSV validate pipeline on the result, and stages a preview on the
+ * session. So once the request is accepted the user can LEAVE the page and the
+ * turn finishes server-side (resume via `GET`).
  *
- * Still a verification probe: NO structured extraction / preview / commit (those
- * are the deferred A1 milestone).
+ * Every user instruction is a re-extraction that REPLACES the preview; the right
+ * pane reuses the CSV `ImportReview`, and Confirm commits via the existing
+ * `POST /import/sessions/:id/commit` (source-blind).
  */
 @Injectable()
 export class ImportAiService {
+  private readonly logger = new Logger(ImportAiService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly portfolio: PortfolioService,
-    private readonly llmService: LlmService,
+    private readonly extraction: ImportAiExtractionService,
   ) {}
 
   /**
-   * First message: convert + store the files, run the opening turn, and create
-   * the session atomically. Single-WIP — pre-checked to avoid a wasted (paid)
-   * model call when the user already has an in-flight import, and DB-guarded by
-   * the partial unique index against a concurrent race (P2002 → 409).
+   * First message: convert + store the files, persist the user's instruction, and
+   * create the session in AI_EXTRACTING, then fire the extraction worker and
+   * return immediately. Single-WIP — a cheap pre-check fast-fails before the
+   * (possibly multi-MB) file conversion when the user already has an in-flight
+   * import; the create's partial-unique-index P2002 is the race-safe guard.
    */
   async createSession(
     userId: string,
     input: AiChatUploadInput,
   ): Promise<AiImportSessionView> {
     const portfolioId = await this.portfolio.getDefaultPortfolioId(userId);
-    const timezone = await getUserTimezone(this.prisma, userId);
 
-    // Fast-fail single-WIP BEFORE the paid model call (the common case). The
-    // create below is the race-safe guard. Terminal = COMMITTED / DISCARDED.
+    const timezone = normalizeIanaTimezone(input.timezone);
+    if (!timezone) {
+      throw new BadRequestException({ errorCode: 'INVALID_TIMEZONE' });
+    }
+
+    // Fast-fail single-WIP BEFORE converting files (the common case). The create
+    // below is the race-safe guard. Terminal = COMMITTED / DISCARDED.
     const existing = await this.prisma.importSession.findFirst({
       where: {
         userId,
@@ -99,30 +110,22 @@ export class ImportAiService {
     }
 
     const files = await this.convertFiles(input.files);
-    const model = this.llmService.getDefaultModelId();
-    const reply = await this.llmService.chat(userId, {
-      model,
-      maxTokens: AI_IMPORT_MAX_ANSWER_TOKENS,
-      messages: buildFileChatMessages({
-        files,
-        history: [],
-        message: input.message,
-      }),
-    });
-
     const expiresAt = new Date(
       Date.now() + IMPORT_SESSION_TTL_DAYS * 24 * 60 * 60 * 1000,
     );
+
+    let session;
     try {
-      const session = await this.prisma.importSession.create({
+      session = await this.prisma.importSession.create({
         data: {
           userId,
           portfolioId,
           source: ImportSource.AI,
-          status: ImportSessionStatus.AI_CHATTING,
+          // The turn is in flight — the worker flips this to AWAITING_CONFIRMATION
+          // (previewable) or back to AI_CHATTING.
+          status: ImportSessionStatus.AI_EXTRACTING,
           timezone,
-          // Placeholder until structured extraction lands (A1) — unused for Q&A.
-          positionMatching: ImportPositionMatching.MERGE,
+          positionMatching: input.positionMatching,
           rows: [],
           symbols: [],
           totalRows: null,
@@ -136,36 +139,36 @@ export class ImportAiService {
               seq: i,
             })),
           },
+          // Only the user turn — the assistant bubble is appended by the worker
+          // when the model replies (no dangling half-turn while extracting).
           chatMessages: {
-            create: [
-              { role: 'user', content: input.message, seq: 0 },
-              { role: 'assistant', content: reply.content, seq: 1 },
-            ],
+            create: [{ role: 'user', content: input.message, seq: 0 }],
           },
         },
         select: SESSION_VIEW_SELECT,
       });
-      return toSessionView(session);
     } catch (error) {
       if (isUniqueViolation(error)) {
         throw new ConflictException({ errorCode: 'IMPORT_SESSION_EXISTS' });
       }
       throw error;
     }
+
+    this.fireExtraction(session.id);
+    return toSessionView(session);
   }
 
   /**
-   * A follow-up turn: load the stored files + history, run the model, then persist
-   * the user + assistant pair atomically. 404 if not owned / not an active AI
-   * session; the conversation length is capped.
+   * A follow-up turn (re-extraction): persist the new instruction, claim the
+   * session into AI_EXTRACTING, fire the worker, and return immediately. The
+   * conditional claim is the exactly-once guard — it loses to a concurrent commit
+   * claim (or a double-submit) and 409s. 404 if not owned / not an AI session.
    */
   async appendMessage(
     userId: string,
     sessionId: string,
     rawMessage: string,
   ): Promise<AiImportSessionView> {
-    await this.loadActiveAiSession(userId, sessionId);
-
     const message = rawMessage.trim();
     if (
       message.length === 0 ||
@@ -174,6 +177,23 @@ export class ImportAiService {
       throw new BadRequestException({
         errorCode: AiImportChatError.MISSING_INSTRUCTION,
       });
+    }
+
+    const session = await this.prisma.importSession.findUnique({
+      where: { id: sessionId },
+      select: { userId: true, source: true, status: true },
+    });
+    if (
+      !session ||
+      session.userId !== userId ||
+      session.source !== ImportSource.AI
+    ) {
+      throw new NotFoundException(`AI import session ${sessionId} not found`);
+    }
+    if (!CLAIMABLE_FOR_TURN.includes(session.status)) {
+      // AI_EXTRACTING → a turn is already running (409); anything else
+      // (terminal / committing) → no longer chattable (404).
+      throw this.classifyNonClaimable(sessionId, session.status);
     }
 
     const priorCount = await this.prisma.importChatMessage.count({
@@ -185,59 +205,52 @@ export class ImportAiService {
       });
     }
 
-    const [storedFiles, history] = await Promise.all([
-      this.prisma.importChatFile.findMany({
-        where: { sessionId },
-        orderBy: { seq: 'asc' },
-        select: { filename: true, text: true },
-      }),
-      this.prisma.importChatMessage.findMany({
-        where: { sessionId },
-        orderBy: { seq: 'asc' },
-        select: { role: true, content: true },
-      }),
-    ]);
-
-    const model = this.llmService.getDefaultModelId();
-    const reply = await this.llmService.chat(userId, {
-      model,
-      maxTokens: AI_IMPORT_MAX_ANSWER_TOKENS,
-      messages: buildFileChatMessages({
-        files: storedFiles.map((f) => ({ name: f.filename, text: f.text })),
-        history: history.map(
-          (m): LlmChatMessage => ({
-            role: m.role as LlmRole,
-            content: m.content,
-          }),
-        ),
-        message,
-      }),
-    });
-
-    // Persist the user + assistant turn atomically (one createMany → never a
-    // dangling half-turn), serialized per session by a Postgres advisory lock so
-    // two concurrent follow-ups can't assign the same `seq` (there is no DB
-    // unique on (sessionId, seq); the lock is the guard). Same pattern as the
-    // nav-snapshot store's per-portfolio lock. The (slow) model call already ran
-    // OUTSIDE the lock, so it is held only for the short count + insert. The seq
-    // is re-counted INSIDE the lock so it reflects any turn that landed first.
-    await this.prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${sessionId})::bigint)`;
-      const seq = await tx.importChatMessage.count({ where: { sessionId } });
-      await tx.importChatMessage.createMany({
-        data: [
-          { sessionId, role: 'user', content: message, seq },
-          {
-            sessionId,
-            role: 'assistant',
-            content: reply.content,
-            seq: seq + 1,
-          },
-        ],
+    // Atomic claim + persist the user message. The claim races a concurrent
+    // commit/refine; if it loses (count 0) nothing is written.
+    const claimed = await this.prisma.$transaction(async (tx) => {
+      const claim = await tx.importSession.updateMany({
+        where: {
+          id: sessionId,
+          userId,
+          status: { in: CLAIMABLE_FOR_TURN },
+        },
+        data: { status: ImportSessionStatus.AI_EXTRACTING },
       });
+      if (claim.count === 0) return false;
+      const seq = await tx.importChatMessage.count({ where: { sessionId } });
+      await tx.importChatMessage.create({
+        data: { sessionId, role: 'user', content: message, seq },
+      });
+      return true;
     });
+    if (!claimed) {
+      // Lost the race to a concurrent commit / refine. Re-read the live status so
+      // the error reflects the ACTUAL cause (a commit → 404, another refine → 409)
+      // rather than always claiming "extraction in progress".
+      const after = await this.prisma.importSession.findUnique({
+        where: { id: sessionId },
+        select: { status: true },
+      });
+      throw this.classifyNonClaimable(sessionId, after?.status);
+    }
 
+    this.fireExtraction(sessionId);
     return this.getSession(userId, sessionId);
+  }
+
+  /** Map a non-claimable AI-session status to the right error: a turn already in
+   * flight is a 409 (retry shortly); anything else (committed / committing /
+   * discarded / undefined) is a 404 — the session is no longer chattable. */
+  private classifyNonClaimable(
+    sessionId: string,
+    status: ImportSessionStatus | undefined,
+  ): ConflictException | NotFoundException {
+    if (status === ImportSessionStatus.AI_EXTRACTING) {
+      return new ConflictException({
+        errorCode: AiImportChatError.EXTRACTION_IN_PROGRESS,
+      });
+    }
+    return new NotFoundException(`AI import session ${sessionId} not found`);
   }
 
   /** Read a session for display/resume — no file text. */
@@ -259,23 +272,15 @@ export class ImportAiService {
     return toSessionView(session);
   }
 
-  /** Confirm an active AI session is owned by the caller (404 otherwise). */
-  private async loadActiveAiSession(
-    userId: string,
-    sessionId: string,
-  ): Promise<void> {
-    const session = await this.prisma.importSession.findUnique({
-      where: { id: sessionId },
-      select: { userId: true, source: true, status: true },
+  /** Fire-and-forget the extraction worker. `run` never throws (it persists every
+   * outcome on the session); the `.catch` is defence-in-depth. */
+  private fireExtraction(sessionId: string): void {
+    void this.extraction.run(sessionId).catch((error) => {
+      this.logger.error(
+        `AI extraction worker crashed for ${sessionId}: ` +
+          `${error instanceof Error ? error.message : String(error)}`,
+      );
     });
-    if (
-      !session ||
-      session.userId !== userId ||
-      session.source !== ImportSource.AI ||
-      session.status !== ImportSessionStatus.AI_CHATTING
-    ) {
-      throw new NotFoundException(`AI import session ${sessionId} not found`);
-    }
   }
 
   /** Convert every uploaded file to plain text, enforcing the total-output cap
