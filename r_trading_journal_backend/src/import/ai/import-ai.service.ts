@@ -6,11 +6,17 @@ import {
   NotFoundException,
   PayloadTooLargeException,
 } from '@nestjs/common';
-import { ImportSessionStatus, ImportSource } from '@prisma/client';
+import {
+  ImportSession,
+  ImportSessionStatus,
+  ImportSource,
+} from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PortfolioService } from '../../portfolio/portfolio.service';
 import { normalizeIanaTimezone } from '../../common/utils/timezone';
 import { IMPORT_SESSION_TTL_DAYS } from '../import.constants';
+import { toResponseDto } from '../import.service';
+import type { ImportSessionResponseDto } from '../dto';
 import { FileConversionError, fileToPlainText } from './file-to-text';
 import { ImportAiExtractionService } from './import-ai-extraction.service';
 import type {
@@ -25,17 +31,13 @@ import {
 } from './import-ai.constants';
 import type { FileTextBlock } from './prompts/csv-extraction.prompt';
 
-/** The AI-import session as the read endpoints / UI see it — NEVER the cold file
- * text, only filenames + sizes + the conversation. (Phase 3 widens this to a
- * superset that also carries the staged preview rows/symbols.) */
-export interface AiImportSessionView {
-  id: string;
-  status: ImportSessionStatus;
+/** The AI-import session as the read endpoints / UI see it: a SUPERSET of the
+ * shared CSV preview DTO (so the right pane reuses `ImportReview` directly) PLUS
+ * the chat files + conversation for the left pane. NEVER the cold file text. */
+export type AiImportSessionView = ImportSessionResponseDto & {
   files: { filename: string; bytes: number }[];
   messages: { role: 'user' | 'assistant'; content: string }[];
-  createdAt: string;
-  expiresAt: string;
-}
+};
 
 /** A converted upload ready to persist + feed the model. */
 interface ConvertedFile extends FileTextBlock {
@@ -145,7 +147,7 @@ export class ImportAiService {
             create: [{ role: 'user', content: input.message, seq: 0 }],
           },
         },
-        select: SESSION_VIEW_SELECT,
+        include: SESSION_VIEW_INCLUDE,
       });
     } catch (error) {
       if (isUniqueViolation(error)) {
@@ -260,7 +262,7 @@ export class ImportAiService {
   ): Promise<AiImportSessionView> {
     const session = await this.prisma.importSession.findUnique({
       where: { id: sessionId },
-      select: { ...SESSION_VIEW_SELECT, userId: true, source: true },
+      include: SESSION_VIEW_INCLUDE,
     });
     if (
       !session ||
@@ -315,14 +317,11 @@ export class ImportAiService {
   }
 }
 
-// Shape pulled for a session view — filenames + sizes + the conversation, never
-// the cold `text` column (mirrors keeping `ImportSessionUpload.csvText` out of
-// hot reads).
-const SESSION_VIEW_SELECT = {
-  id: true,
-  status: true,
-  createdAt: true,
-  expiresAt: true,
+// The full session row + its chat relations, EXCLUDING the cold `text` column
+// (mirrors keeping `ImportSessionUpload.csvText` out of hot reads). The scalar
+// columns feed the shared `toResponseDto` (preview superset); the relations feed
+// the chat panes.
+const SESSION_VIEW_INCLUDE = {
   chatFiles: {
     orderBy: { seq: 'asc' as const },
     select: { filename: true, bytes: true },
@@ -333,19 +332,17 @@ const SESSION_VIEW_SELECT = {
   },
 };
 
-interface SessionViewRow {
-  id: string;
-  status: ImportSessionStatus;
-  createdAt: Date;
-  expiresAt: Date;
+type SessionViewRow = ImportSession & {
   chatFiles: { filename: string; bytes: number }[];
   chatMessages: { role: string; content: string }[];
-}
+};
 
 function toSessionView(session: SessionViewRow): AiImportSessionView {
   return {
-    id: session.id,
-    status: session.status,
+    // The shared CSV preview fields (source/status/timezone/positionMatching/
+    // totalRows/errorCount/committedCount/failureReason/rows(capped)/symbols/
+    // ignoredColumns/dates) — one mapping, identical to the CSV route.
+    ...toResponseDto(session),
     files: session.chatFiles.map((f) => ({
       filename: f.filename,
       bytes: f.bytes,
@@ -354,8 +351,6 @@ function toSessionView(session: SessionViewRow): AiImportSessionView {
       role: m.role === 'assistant' ? 'assistant' : 'user',
       content: m.content,
     })),
-    createdAt: session.createdAt.toISOString(),
-    expiresAt: session.expiresAt.toISOString(),
   };
 }
 

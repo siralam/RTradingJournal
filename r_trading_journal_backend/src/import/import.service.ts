@@ -247,7 +247,12 @@ export class ImportService {
   }
 }
 
-function toResponseDto(session: ImportSession): ImportSessionResponseDto {
+/** Map an ImportSession row to the read DTO. Exported so the AI route can build
+ * its SUPERSET session view (the same preview fields + files + messages) from one
+ * mapping — keeping the preview shape a single source of truth across both routes. */
+export function toResponseDto(
+  session: ImportSession,
+): ImportSessionResponseDto {
   return {
     id: session.id,
     source: session.source,

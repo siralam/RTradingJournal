@@ -36,13 +36,15 @@ function makeInput(over: Partial<AiChatUploadInput> = {}): AiChatUploadInput {
   };
 }
 
-/** A session row as the SESSION_VIEW_SELECT shape (+ userId/source for guards). */
+/** A full session row (the SUPERSET include shape) — all preview columns the
+ * shared `toResponseDto` reads, + userId/source for guards, + the chat relations. */
 function sessionRow(
   over: Partial<{
     id: string;
     userId: string;
     source: ImportSource;
     status: ImportSessionStatus;
+    totalRows: number | null;
     chatFiles: { filename: string; bytes: number }[];
     chatMessages: { role: string; content: string }[];
   }> = {},
@@ -52,6 +54,15 @@ function sessionRow(
     userId: over.userId ?? 'user-1',
     source: over.source ?? ImportSource.AI,
     status: over.status ?? ImportSessionStatus.AI_CHATTING,
+    timezone: 'Asia/Tokyo',
+    positionMatching: ImportPositionMatching.MERGE,
+    totalRows: over.totalRows ?? null,
+    errorCount: null,
+    committedCount: null,
+    failureReason: null,
+    rows: [],
+    symbols: [],
+    ignoredColumns: [],
     createdAt: new Date('2026-06-21T08:00:00.000Z'),
     expiresAt: new Date('2026-06-28T08:00:00.000Z'),
     chatFiles: over.chatFiles ?? [{ filename: 'trades.csv', bytes: 20 }],
@@ -300,11 +311,21 @@ describe('ImportAiService', () => {
   });
 
   describe('getSession', () => {
-    it('returns the view for an owned AI session', async () => {
-      prisma.importSession.findUnique.mockResolvedValue(sessionRow());
+    it('returns a SUPERSET view: chat files/messages + the shared preview fields', async () => {
+      prisma.importSession.findUnique.mockResolvedValue(
+        sessionRow({ status: ImportSessionStatus.AWAITING_CONFIRMATION }),
+      );
       const view = await service.getSession('user-1', 'sess-1');
       expect(view.id).toBe('sess-1');
       expect(view.files).toHaveLength(1);
+      expect(view.messages).toHaveLength(1);
+      // The preview fields the right-pane ImportReview consumes are present
+      // (source=AI, the staged rows/symbols, the matching/timezone).
+      expect(view.source).toBe(ImportSource.AI);
+      expect(view.positionMatching).toBe(ImportPositionMatching.MERGE);
+      expect(view.rows).toEqual([]);
+      expect(view.symbols).toEqual([]);
+      expect(view.totalRows).toBeNull();
     });
 
     it('404s for a CSV session or another user', async () => {
