@@ -4,6 +4,7 @@ import {
   fileToPlainText,
   FileConversionError,
   MAX_CONVERT_BYTES,
+  DEFAULT_XLSX_LIMITS,
 } from './file-to-text';
 
 /** Build a small valid .xlsx in memory (round-trips through exceljs's writer). */
@@ -66,5 +67,72 @@ describe('fileToPlainText — guards', () => {
     await expect(
       fileToPlainText(Buffer.alloc(MAX_CONVERT_BYTES + 1), 'csv'),
     ).rejects.toMatchObject({ code: 'FILE_TOO_LARGE' });
+  });
+});
+
+describe('fileToPlainText — xlsx hardening', () => {
+  // Tests drive the caps to tiny values so a real (small) xlsx trips them,
+  // exercising the guard paths without slow many-row fixtures.
+
+  it('rejects when the archive DECLARES more uncompressed bytes than the cap', async () => {
+    await expect(
+      fileToPlainText(await makeXlsx(), 'xlsx', {
+        ...DEFAULT_XLSX_LIMITS,
+        maxDeclaredUncompressedBytes: 1,
+      }),
+    ).rejects.toMatchObject({ code: 'XLSX_TOO_LARGE' });
+  });
+
+  it('rejects an archive with more entries than allowed', async () => {
+    await expect(
+      fileToPlainText(await makeXlsx(), 'xlsx', {
+        ...DEFAULT_XLSX_LIMITS,
+        maxEntries: 0,
+      }),
+    ).rejects.toMatchObject({ code: 'XLSX_TOO_LARGE' });
+  });
+
+  it('bails out (XLSX_TOO_COMPLEX) when the row cap is exceeded', async () => {
+    await expect(
+      fileToPlainText(await makeXlsx(), 'xlsx', {
+        ...DEFAULT_XLSX_LIMITS,
+        maxRows: 1,
+      }),
+    ).rejects.toMatchObject({ code: 'XLSX_TOO_COMPLEX' });
+  });
+
+  it('bails out (XLSX_TOO_COMPLEX) when the cell cap is exceeded', async () => {
+    await expect(
+      fileToPlainText(await makeXlsx(), 'xlsx', {
+        ...DEFAULT_XLSX_LIMITS,
+        maxCells: 1,
+      }),
+    ).rejects.toMatchObject({ code: 'XLSX_TOO_COMPLEX' });
+  });
+
+  it('bails out (XLSX_TOO_COMPLEX) when the output-char cap is exceeded', async () => {
+    await expect(
+      fileToPlainText(await makeXlsx(), 'xlsx', {
+        ...DEFAULT_XLSX_LIMITS,
+        maxOutputChars: 1,
+      }),
+    ).rejects.toMatchObject({ code: 'XLSX_TOO_COMPLEX' });
+  });
+
+  it('rejects (XLSX_TOO_COMPLEX) when the parse exceeds the timeout', async () => {
+    // A 0 ms budget cannot beat exceljs's multi-tick async load, so the timer
+    // wins the race deterministically.
+    await expect(
+      fileToPlainText(await makeXlsx(), 'xlsx', {
+        ...DEFAULT_XLSX_LIMITS,
+        parseTimeoutMs: 0,
+      }),
+    ).rejects.toMatchObject({ code: 'XLSX_TOO_COMPLEX' });
+  });
+
+  it('still converts a normal xlsx under the default caps', async () => {
+    const out = await fileToPlainText(await makeXlsx(), 'xlsx');
+    expect(out).toContain('# Sheet: Trades');
+    expect(out).toContain('AAPL,10,"bought, cheap"');
   });
 });
