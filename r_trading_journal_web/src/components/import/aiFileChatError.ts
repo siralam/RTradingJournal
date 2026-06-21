@@ -4,8 +4,10 @@ import { ApiError } from '../../utils/api';
 /**
  * Map an AI file-chat failure (`/import/ai/sessions*`) to a friendly, translated
  * line. The client validates file type/size/count BEFORE sending, so most 4xx
- * codes here are defensive — but a corrupt xlsx (`MALFORMED_XLSX`) or a file that
- * expands past the converted-text cap (`CONVERTED_TOO_LARGE`) genuinely reach the
+ * codes here are defensive — but a corrupt xlsx (`MALFORMED_XLSX`), a file that
+ * expands past the converted-text cap (`CONVERTED_TOO_LARGE`), or a workbook the
+ * server's xlsx hardening rejects (`XLSX_TOO_LARGE` by declared decompressed size,
+ * `XLSX_TOO_COMPLEX` by row/cell/char cap or parse timeout) genuinely reach the
  * user, so those get a specific line. 409 (a WIP import already exists) and 429/
  * 503 reuse shared keys; everything else (incl. 502 upstream) falls through to
  * the generic line. (Note: the component handles 409/404 by resyncing/exiting
@@ -32,7 +34,10 @@ export function aiFileChatErrorMessage(t: TFunction, error: unknown): string {
         case 'UPLOAD_TOO_LARGE':
         case 'CONVERTED_TOO_LARGE':
         case 'FILE_TOO_LARGE':
+        case 'XLSX_TOO_LARGE':
           return t('import.ai.fileError.tooLarge');
+        case 'XLSX_TOO_COMPLEX':
+          return t('import.ai.fileError.tooComplex');
         case 'TOO_MANY_FILES':
           return t('import.ai.fileError.tooMany');
         case 'UNSUPPORTED_FILE_TYPE':

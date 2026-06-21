@@ -40,8 +40,13 @@ describe('aiFileChatErrorMessage', () => {
     ).toBe('import.ai.error.sessionExists');
   });
 
-  it('maps the file-size codes (413) to the too-large line', () => {
-    for (const code of ['UPLOAD_TOO_LARGE', 'CONVERTED_TOO_LARGE']) {
+  it('maps the file-size codes to the too-large line', () => {
+    for (const code of [
+      'UPLOAD_TOO_LARGE',
+      'CONVERTED_TOO_LARGE',
+      'FILE_TOO_LARGE',
+      'XLSX_TOO_LARGE',
+    ]) {
       expect(
         aiFileChatErrorMessage(
           fakeT,
@@ -49,6 +54,15 @@ describe('aiFileChatErrorMessage', () => {
         ),
       ).toBe('import.ai.fileError.tooLarge');
     }
+  });
+
+  it('maps the xlsx complexity-reject code to the too-complex line', () => {
+    expect(
+      aiFileChatErrorMessage(
+        fakeT,
+        new ApiError(400, 'x', { errorCode: 'XLSX_TOO_COMPLEX' }),
+      ),
+    ).toBe('import.ai.fileError.tooComplex');
   });
 
   it('maps an unreadable file code to the unreadable line', () => {

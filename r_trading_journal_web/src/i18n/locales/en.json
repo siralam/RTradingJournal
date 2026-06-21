@@ -1000,7 +1000,8 @@
         "tooLarge": "Files are too large. The combined size must be under 2 MB.",
         "tooMany": "Too many files. You can attach up to 10.",
         "missing": "Attach at least one file.",
-        "unreadable": "That file could not be read. Make sure it is a valid CSV or Excel file."
+        "unreadable": "That file could not be read. Make sure it is a valid CSV or Excel file.",
+        "tooComplex": "That spreadsheet is too large or complex to read. Try removing extra rows or columns, or splitting it into smaller files."
       }
     },
     "steps": {
