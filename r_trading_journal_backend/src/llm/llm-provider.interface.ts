@@ -1,4 +1,4 @@
-import type { LlmChatRequest, LlmChatResult } from './llm.types';
+import type { LlmChatRequest, LlmProviderChatResult } from './llm.types';
 
 /** DI token for the concrete LLM provider. `LlmService` injects this (not a
  * concrete class), so swapping providers is: add a new file implementing
@@ -13,6 +13,8 @@ export const LLM_PROVIDER = Symbol('LLM_PROVIDER');
 export interface LlmProvider {
   /** Whether the provider is usable (e.g. its API key is set). */
   isConfigured(): boolean;
-  /** One non-streaming chat turn with whatever model the caller specifies. */
-  chat(request: LlmChatRequest): Promise<LlmChatResult>;
+  /** One non-streaming chat turn with whatever model the caller specifies.
+   * Returns the result PLUS the call's USD cost (`LlmService` records it then
+   * strips it — cost never reaches the HTTP boundary). */
+  chat(request: LlmChatRequest): Promise<LlmProviderChatResult>;
 }

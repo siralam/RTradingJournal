@@ -47,6 +47,19 @@ export interface LlmChatResult {
   usage: LlmUsage | null;
 }
 
+/**
+ * What a provider returns INTERNALLY to `LlmService` — the public result plus the
+ * USD cost of the call. `LlmService` records the cost to the AI-usage ledger and
+ * STRIPS it before returning a plain `LlmChatResult` to callers, so the dollar
+ * cost never reaches the HTTP boundary (the `reachedAiUsageCap` boolean is the
+ * only budget signal the client sees — DECISIONS.md ADR-44).
+ */
+export interface LlmProviderChatResult extends LlmChatResult {
+  /** USD cost as a decimal string (convention-9 — never a float), or `null` when
+   * the provider did not report it (then the call is not metered). */
+  costUsd: string | null;
+}
+
 export interface LlmModel {
   id: string;
   /** Human-readable name for the dropdown. */

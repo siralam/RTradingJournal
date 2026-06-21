@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  HttpException,
   NotFoundException,
 } from '@nestjs/common';
 import {
@@ -12,6 +13,10 @@ import { ImportAiService } from './import-ai.service';
 import type { ImportAiExtractionService } from './import-ai-extraction.service';
 import type { PrismaService } from '../../prisma/prisma.service';
 import type { PortfolioService } from '../../portfolio/portfolio.service';
+import {
+  aiUsageCapReachedException,
+  type AiUsageService,
+} from '../../entitlements/ai-usage.service';
 import type {
   AiChatUploadInput,
   AiUploadedFile,
@@ -87,6 +92,7 @@ describe('ImportAiService', () => {
   };
   const portfolio = { getDefaultPortfolioId: jest.fn() };
   const extraction = { run: jest.fn() };
+  const aiUsage = { assertWithinCap: jest.fn() };
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -96,10 +102,12 @@ describe('ImportAiService', () => {
       (cb: (tx: typeof prisma) => unknown) => cb(prisma),
     );
     extraction.run.mockResolvedValue(undefined);
+    aiUsage.assertWithinCap.mockResolvedValue(undefined);
     service = new ImportAiService(
       prisma as unknown as PrismaService,
       portfolio as unknown as PortfolioService,
       extraction as unknown as ImportAiExtractionService,
+      aiUsage as unknown as AiUsageService,
     );
   });
 
@@ -182,6 +190,18 @@ describe('ImportAiService', () => {
       expect(prisma.importSession.create).not.toHaveBeenCalled();
       expect(extraction.run).not.toHaveBeenCalled();
     });
+
+    it('blocks with 429 when the monthly AI cap is reached (no session created)', async () => {
+      aiUsage.assertWithinCap.mockRejectedValueOnce(
+        aiUsageCapReachedException(),
+      );
+      await expect(
+        service.createSession('user-1', makeInput()),
+      ).rejects.toBeInstanceOf(HttpException);
+      expect(prisma.importSession.findFirst).not.toHaveBeenCalled();
+      expect(prisma.importSession.create).not.toHaveBeenCalled();
+      expect(extraction.run).not.toHaveBeenCalled();
+    });
   });
 
   describe('appendMessage', () => {
@@ -231,6 +251,29 @@ describe('ImportAiService', () => {
         seq: 2,
       });
       expect(extraction.run).toHaveBeenCalledWith('sess-1');
+    });
+
+    it('blocks an owned, claimable session with 429 when the cap is reached', async () => {
+      prisma.importSession.findUnique.mockResolvedValue(sessionRow()); // owned + claimable
+      aiUsage.assertWithinCap.mockRejectedValueOnce(
+        aiUsageCapReachedException(),
+      );
+      await expect(
+        service.appendMessage('user-1', 'sess-1', 'more'),
+      ).rejects.toBeInstanceOf(HttpException);
+      expect(prisma.importChatMessage.count).not.toHaveBeenCalled();
+      expect(extraction.run).not.toHaveBeenCalled();
+    });
+
+    it('404s a non-owned session BEFORE the cap check (obscurity ordering)', async () => {
+      prisma.importSession.findUnique.mockResolvedValue(
+        sessionRow({ userId: 'someone-else' }),
+      );
+      // assertWithinCap must NOT be reached — ownership 404 comes first.
+      await expect(
+        service.appendMessage('user-1', 'sess-1', 'more'),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(aiUsage.assertWithinCap).not.toHaveBeenCalled();
     });
 
     it('409s (EXTRACTION_IN_PROGRESS) when a turn is already in flight', async () => {

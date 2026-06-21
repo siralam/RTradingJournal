@@ -8,9 +8,21 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { Prisma } from '@prisma/client';
 import OpenAI from 'openai';
 import type { LlmProvider } from '../llm-provider.interface';
-import type { LlmChatRequest, LlmChatResult } from '../llm.types';
+import type { LlmChatRequest, LlmProviderChatResult } from '../llm.types';
+
+/** OpenRouter's request extension to return cost accounting in the response
+ * `usage` object (`usage.cost`, USD). Not in the openai SDK param types. */
+type OpenRouterChatParams =
+  OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming & {
+    usage?: { include?: boolean };
+  };
+
+/** OpenRouter adds a `cost` (USD, number) to the standard usage object when the
+ * request opts in. Not in the openai SDK's `CompletionUsage` type. */
+type OpenRouterUsage = OpenAI.CompletionUsage & { cost?: number };
 
 // ── OpenRouter-specific constants (kept HERE so the "all OpenRouter specifics
 // live in this file" seam holds — neutral payload bounds stay in llm.constants).
@@ -63,19 +75,23 @@ export class OpenRouterProvider implements LlmProvider {
 
   /** Non-streaming chat completion. Throws a mapped Nest HTTP exception on any
    * upstream failure; never returns fabricated text. */
-  async chat(request: LlmChatRequest): Promise<LlmChatResult> {
+  async chat(request: LlmChatRequest): Promise<LlmProviderChatResult> {
     const client = this.requireClient();
+    const params: OpenRouterChatParams = {
+      model: request.model,
+      messages: request.messages.map((m) => ({
+        role: m.role,
+        content: m.content,
+      })),
+      ...(request.maxTokens ? { max_tokens: request.maxTokens } : {}),
+      ...(request.userTag ? { user: request.userTag } : {}),
+      // Opt in to OpenRouter's cost accounting so the response usage carries the
+      // call's USD cost — the per-user monthly cap meters on real spend (ADR-44).
+      usage: { include: true },
+    };
     let completion: OpenAI.Chat.Completions.ChatCompletion;
     try {
-      completion = await client.chat.completions.create({
-        model: request.model,
-        messages: request.messages.map((m) => ({
-          role: m.role,
-          content: m.content,
-        })),
-        ...(request.maxTokens ? { max_tokens: request.maxTokens } : {}),
-        ...(request.userTag ? { user: request.userTag } : {}),
-      });
+      completion = await client.chat.completions.create(params);
     } catch (error) {
       throw this.mapChatError(error);
     }
@@ -91,6 +107,25 @@ export class OpenRouterProvider implements LlmProvider {
       throw new BadGatewayException('The model returned no text content');
     }
 
+    // OpenRouter returns `usage.cost` (USD, number) when we opt in above. Read
+    // it off the SDK-untyped extension and carry it as a decimal STRING (never a
+    // float into the money pipeline). Absent/non-finite → null (not metered),
+    // never a fabricated 0.
+    const usage = completion.usage as OpenRouterUsage | undefined;
+    const rawCost = usage?.cost;
+    // `.toFixed()` (NOT String(number)) — a tiny cost like 1e-7 stringifies to
+    // "1e-7", which violates the convention-9 "no scientific notation" decimal
+    // wire format. Prisma.Decimal#toFixed() always emits plain fixed-point.
+    const costUsd =
+      typeof rawCost === 'number' && Number.isFinite(rawCost)
+        ? new Prisma.Decimal(rawCost).toFixed()
+        : null;
+    if (costUsd === null) {
+      this.logger.warn(
+        `OpenRouter reported no usage.cost (model=${completion.model}) — this call will not be metered`,
+      );
+    }
+
     return {
       model: completion.model,
       content,
@@ -102,6 +137,7 @@ export class OpenRouterProvider implements LlmProvider {
             totalTokens: completion.usage.total_tokens,
           }
         : null,
+      costUsd,
     };
   }
 

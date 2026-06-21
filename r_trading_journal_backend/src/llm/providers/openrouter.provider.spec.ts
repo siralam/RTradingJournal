@@ -64,7 +64,7 @@ describe('OpenRouterProvider', () => {
   });
 
   describe('chat', () => {
-    it('maps a successful completion to the neutral result', async () => {
+    it('maps a successful completion to the neutral result (costUsd null when unreported)', async () => {
       mockCreate.mockResolvedValueOnce(okCompletion('hello there'));
       const res = await buildProvider('sk-test').chat({
         model: 'm:free',
@@ -75,7 +75,55 @@ describe('OpenRouterProvider', () => {
         content: 'hello there',
         finishReason: 'stop',
         usage: { promptTokens: 1, completionTokens: 2, totalTokens: 3 },
+        costUsd: null,
       });
+    });
+
+    it('opts into OpenRouter cost accounting (usage.include=true)', async () => {
+      mockCreate.mockResolvedValueOnce(okCompletion('ok'));
+      await buildProvider('sk-test').chat({
+        model: 'm:free',
+        messages: [{ role: 'user', content: 'hi' }],
+      });
+      const [arg] = mockCreate.mock.calls[0] as [
+        { usage?: { include?: boolean } },
+      ];
+      expect(arg.usage).toEqual({ include: true });
+    });
+
+    it('captures the reported USD cost as a decimal string (never a float)', async () => {
+      mockCreate.mockResolvedValueOnce({
+        ...okCompletion('priced'),
+        usage: {
+          prompt_tokens: 1,
+          completion_tokens: 2,
+          total_tokens: 3,
+          cost: 0.0123,
+        },
+      });
+      const res = await buildProvider('sk-test').chat({
+        model: 'm:free',
+        messages: [{ role: 'user', content: 'hi' }],
+      });
+      expect(res.costUsd).toBe('0.0123');
+    });
+
+    it('emits a tiny cost in plain decimal (never scientific notation)', async () => {
+      mockCreate.mockResolvedValueOnce({
+        ...okCompletion('cheap'),
+        usage: {
+          prompt_tokens: 1,
+          completion_tokens: 2,
+          total_tokens: 3,
+          cost: 1e-7,
+        },
+      });
+      const res = await buildProvider('sk-test').chat({
+        model: 'm:free',
+        messages: [{ role: 'user', content: 'hi' }],
+      });
+      // String(1e-7) === "1e-7" would violate the decimal-string contract.
+      expect(res.costUsd).toBe('0.0000001');
     });
 
     it('forwards the userTag as the upstream `user` field', async () => {

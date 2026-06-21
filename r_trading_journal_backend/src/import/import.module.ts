@@ -5,6 +5,7 @@ import { MarketDataModule } from '../market-data/market-data.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { HistoricalDataModule } from '../historical-data/historical-data.module';
 import { LlmModule } from '../llm/llm.module';
+import { EntitlementsModule } from '../entitlements/entitlements.module';
 import { ImportController } from './import.controller';
 import { ImportService } from './import.service';
 import { ImportSymbolResolver } from './import-symbol-resolver.service';
@@ -23,6 +24,7 @@ import { ImportAiExtractionService } from './ai/import-ai-extraction.service';
     NotificationsModule,
     HistoricalDataModule,
     LlmModule,
+    EntitlementsModule,
   ],
   providers: [
     ImportService,

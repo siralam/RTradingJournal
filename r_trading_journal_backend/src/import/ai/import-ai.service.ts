@@ -13,6 +13,7 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PortfolioService } from '../../portfolio/portfolio.service';
+import { AiUsageService } from '../../entitlements/ai-usage.service';
 import { normalizeIanaTimezone } from '../../common/utils/timezone';
 import { IMPORT_SESSION_TTL_DAYS } from '../import.constants';
 import { toResponseDto } from '../import.service';
@@ -76,6 +77,7 @@ export class ImportAiService {
     private readonly prisma: PrismaService,
     private readonly portfolio: PortfolioService,
     private readonly extraction: ImportAiExtractionService,
+    private readonly aiUsage: AiUsageService,
   ) {}
 
   /**
@@ -95,6 +97,11 @@ export class ImportAiService {
     if (!timezone) {
       throw new BadRequestException({ errorCode: 'INVALID_TIMEZONE' });
     }
+
+    // Block synchronously if the user has hit their monthly AI cap (429) — the
+    // extraction worker is async/fire-and-forget, so without this the user would
+    // get no immediate signal. The worker's LlmService.chat re-checks (ADR-44).
+    await this.aiUsage.assertWithinCap(userId);
 
     // Fast-fail single-WIP BEFORE converting files (the common case). The create
     // below is the race-safe guard. Terminal = COMMITTED / DISCARDED.
@@ -192,6 +199,13 @@ export class ImportAiService {
     ) {
       throw new NotFoundException(`AI import session ${sessionId} not found`);
     }
+
+    // Block synchronously on the monthly AI cap (429) before persisting the turn
+    // / firing the async worker (ADR-44). AFTER the ownership 404 above so a
+    // capped user can't distinguish someone else's session from a missing one
+    // (security-through-obscurity convention).
+    await this.aiUsage.assertWithinCap(userId);
+
     if (!CLAIMABLE_FOR_TURN.includes(session.status)) {
       // AI_EXTRACTING → a turn is already running (409); anything else
       // (terminal / committing) → no longer chattable (404).

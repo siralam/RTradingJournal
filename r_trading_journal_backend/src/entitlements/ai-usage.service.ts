@@ -1,8 +1,21 @@
 import { randomUUID } from 'crypto';
-import { Injectable, Logger } from '@nestjs/common';
+import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { EntitlementsService } from './entitlements.service';
+
+/** Machine error code surfaced when a user has hit their monthly AI spend cap.
+ * The frontend matches on this to disable the AI input + show a clear message. */
+export const AI_USAGE_CAP_ERROR_CODE = 'AI_USAGE_CAP_REACHED';
+
+/** The 429 thrown when the AI monthly cost cap is reached (single source of the
+ * code so the LLM path and the AI-import entry surface the exact same error). */
+export function aiUsageCapReachedException(): HttpException {
+  return new HttpException(
+    { errorCode: AI_USAGE_CAP_ERROR_CODE },
+    HttpStatus.TOO_MANY_REQUESTS,
+  );
+}
 
 /**
  * Per-user monthly AI USD metering + the cap gate (DECISIONS.md ADR-44).
@@ -47,6 +60,14 @@ export class AiUsageService {
       this.getCurrentMonthSpendUsd(userId),
     ]);
     return spent.greaterThanOrEqualTo(cap);
+  }
+
+  /** Throw the 429 cap error if the user has already reached their monthly cap.
+   * The single gate both the LLM chokepoint and the AI-import entry call. */
+  async assertWithinCap(userId: string): Promise<void> {
+    if (await this.hasReachedCap(userId)) {
+      throw aiUsageCapReachedException();
+    }
   }
 
   /**

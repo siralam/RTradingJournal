@@ -51,7 +51,11 @@ export class LlmController {
   })
   @ApiResponse({ status: 201, type: ChatResponseDto })
   @ApiResponse({ status: 400, description: 'Model not allowed' })
-  @ApiResponse({ status: 429, description: 'Provider rate limited' })
+  @ApiResponse({
+    status: 429,
+    description:
+      'Provider rate limited, OR the monthly AI usage cap was reached (errorCode AI_USAGE_CAP_REACHED)',
+  })
   @ApiResponse({ status: 502, description: 'Upstream provider failure' })
   @ApiResponse({ status: 503, description: 'AI features are not configured' })
   async chat(
