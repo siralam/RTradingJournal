@@ -200,7 +200,7 @@ export function ImportPreviewTable({
           )}
           {!errorsOnly &&
             validRows.map((row) => (
-              <PreviewRow key={row.rowNumber} row={row} />
+              <PreviewRow key={row.rowNumber} row={row} timezone={timezone} />
             ))}
         </tbody>
       </table>
