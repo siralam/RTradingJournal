@@ -1575,3 +1575,31 @@ delete the old entry — mark it `Superseded by ADR-N` and add the new ADR.
     storage. Standalone prompt file `prompts/csv-extraction.prompt.ts`. Per-user cost/rate cap stays
     the deferred pre-alpha gate — this endpoint (full file text re-sent every turn + up to 300k
     output) is its worst case.
+- **Amendment (converter hardening, 2026-06-21) — make the xlsx→text path safe for untrusted uploads.**
+  Until now the converter only had the cheap M3 guards (compressed-byte cap, file-count cap, converted-
+  output char cap measured AFTER parse); `exceljs.xlsx.load` fully decompresses a workbook into memory
+  BEFORE any cap can measure it, so a zip-bomb (an xlsx is a zip that can inflate to GBs) could OOM the
+  request thread. `file-to-text.ts`'s xlsx path now defends in **three layers**:
+  - (1) **Pre-parse ZIP central-directory scan** (`src/import/ai/zip-inspect.ts`, hand-rolled, ~no deps):
+    reads ONLY the EOCD + central-directory headers (no decompression) and sums each entry's **declared**
+    uncompressed size, rejecting (`XLSX_TOO_LARGE`) before exceljs touches the bytes. This is the primary
+    bomb defence: a single-layer xlsx must declare honest uncompressed sizes for any unzipper, so an
+    honest-metadata bomb is rejected with ZERO decompression. ZIP64 + too-many-entries also rejected; the
+    CD walk is bounded by the buffer (no OOB read / unbounded loop).
+  - (2) **During-parse caps** — row / cell / output-char counters inside the iteration bail early
+    (`XLSX_TOO_COMPLEX`), bounding complexity + the materialised text.
+  - (3) **Parse timeout** — `Promise.race` against `parseTimeoutMs`. Caps are converter-local `XlsxLimits`
+    (injectable so tests trip them with tiny values, not slow many-row fixtures). New codes map to
+    localized lines (`import.ai.fileError.tooLarge`/`tooComplex`, en+zh-TW).
+  - **Chosen over** (a) the **streaming reader** (`ExcelJS.stream.xlsx.WorkbookReader`): with `styles:
+    'ignore'` date cells come back as serial numbers, CHANGING the converted text the model reads, and
+    `styles:'cache'` re-adds a memory sink — the declared-size pre-check fixes the OOM at lower
+    behavioural risk and keeps the tested in-memory output. (b) **Adding a zip dep** (yauzl): a small,
+    thoroughly-unit-tested hand-rolled CD scan keeps the dep surface small (the during-parse caps +
+    timeout are the backstop if the scan ever mis-parses → graceful degradation, not a bypass).
+  - **Accepted residuals** (documented, sized to owner scale): conversion runs on the **request thread**
+    and a `Promise.race` timeout cannot CANCEL exceljs's in-flight `load`; a **lying-metadata** bomb
+    (declares small, inflates huge) slips past layer 1 and is bounded only by layers 2–3 + the upstream
+    ≤2 MB compressed fuel cap. A hard decompressed-byte cap at the inflate layer (custom unzip / streaming)
+    + moving conversion into the async worker stay deeper follow-ups, only material if the 2 MB compressed
+    cap is raised or the threat model widens.
