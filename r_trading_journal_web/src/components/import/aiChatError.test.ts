@@ -7,10 +7,19 @@ import { chatErrorMessage } from './aiChatError';
 const fakeT = ((key: string) => key) as unknown as TFunction;
 
 describe('chatErrorMessage', () => {
-  it('maps 429 (rate limited) to the rate-limit line', () => {
+  it('maps a plain 429 (rate limited) to the rate-limit line', () => {
     expect(chatErrorMessage(fakeT, new ApiError(429, 'rl'))).toBe(
       'import.ai.error.rateLimited',
     );
+  });
+
+  it('maps a 429 AI_USAGE_CAP_REACHED to the cap line (not the retryable rate-limit line)', () => {
+    expect(
+      chatErrorMessage(
+        fakeT,
+        new ApiError(429, 'capped', { errorCode: 'AI_USAGE_CAP_REACHED' }),
+      ),
+    ).toBe('import.ai.usageCapReached');
   });
 
   it('maps 503 (not configured) to the unavailable line', () => {
