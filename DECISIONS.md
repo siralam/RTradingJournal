@@ -1603,3 +1603,66 @@ delete the old entry — mark it `Superseded by ADR-N` and add the new ADR.
     ≤2 MB compressed fuel cap. A hard decompressed-byte cap at the inflate layer (custom unzip / streaming)
     + moving conversion into the async worker stay deeper follow-ups, only material if the 2 MB compressed
     cap is raised or the threat model widens.
+
+## ADR-44 — User roles (RBAC-lite) + per-user monthly AI USD cost cap: DB-driven role→entitlement values over a code catalog, env-seeded owner admin, soft-ceiling spend gate
+
+**Context.** Three needs surfaced together: (1) the owner account must have the highest privilege;
+(2) friends should get premium-for-free; (3) the deferred pre-alpha AI cost gate (ADR-43 / `TODO.md`
+P1) must actually cap per-user monthly AI spend (default ~\$0.20/mo). A fixed `UserSettings.subscriptionTier`
+enum (FREE/PREMIUM — dormant, gating nothing) is too rigid for "add a new comped cohort with its own
+ability set" without a schema/enum change each time.
+
+**Decision — model abilities as roles, not a tier.**
+- **`Role` + `UserRole` (RBAC-lite).** A user holds 0..N named roles (`admin`, `vip`, `beta`, `paid`
+  seeded; `beta`/`paid` are no-op today). Deliberately named **role**, NOT "tag" — the user-facing
+  `Tag` entity (position/transaction labels) already owns that word. `UserRole.expiresAt` null = never
+  expires; a past expiry is ignored by the resolver (so comped access can auto-lapse).
+- **Role→ability VALUES live in the DB (`Role.entitlements` JSON), runtime-editable** via the admin
+  API. **Which KEYS exist + their type + compose-rule + default floor live in a CODE catalog**
+  (`src/entitlements/entitlements.catalog.ts`). The catalog (a) keeps enforcement type-safe and (b)
+  **validates every admin write** (`validateEntitlements` rejects unknown keys / wrong-typed values),
+  so a typo can never silently disable a cap. This is the reconciliation of the owner's "I want to
+  edit limits at runtime" with "enforcement must stay safe": values are data, the schema of values is
+  code. Initial keys: `ai.monthlyUsdCap` (decimal, compose **max**, floor `"0.20"`), `access.admin`
+  (boolean, **OR**, default false — gates the AdminGuard), `features.premium` (boolean, OR, reserved,
+  not gating anything yet). Decimal entitlements are decimal STRINGS (convention-9 contract).
+- **Composition across a user's roles** (`composeEntitlements`, pure/tested): numeric → **max** (most
+  generous), boolean → **OR**, both anchored at the catalog floor; malformed/below-floor values can
+  only ever RAISE, never lower. Effective entitlements resolved per-request (`EntitlementsService`,
+  no cache yet — admin checks are rare, the AI check is one per turn).
+- **AI cost metering = `AiUsageLedger` (one row per `userId` + UTC `"YYYY-MM"`).** Real USD cost is
+  captured from OpenRouter (`usage: { include: true }`) and **atomically** accumulated via a raw
+  `INSERT … ON CONFLICT DO UPDATE SET costUsd = costUsd + EXCLUDED.costUsd` (Prisma `upsert()` is
+  SELECT-then-INSERT/UPDATE and would race the first-call-of-the-month insert → lost increment; the
+  raw statement mirrors the write-hooks' atomic `{ increment }` convention). The cap is enforced at
+  the single chokepoint `LlmService.chat()` (both `/llm/chat` and the AI-import extraction funnel
+  through it) plus a synchronous pre-check at the AI-import entry (the extraction worker is async).
+- **`reachedAiUsageCap: boolean` on `GET /user/settings`** is the ONLY budget signal exposed to the
+  client (UI pre-blocks the AI send; the API still rejects with 429 as defence-in-depth). The cap
+  value and running spend stay **server-internal** — owner's explicit non-transparency choice.
+- **Owner bootstrap = env `ADMIN_EMAILS`** (comma-separated): promoted to the `admin` role at boot
+  for existing users AND in the signup / Google-sign-in user-creation paths for new ones. The dev
+  `admin@admin.com` account (`DebugAdminService`) + the local password-login shortcut are **removed**
+  — locally the owner signs in via Google, which then carries admin.
+- **`subscriptionTier` column dropped outright** (dead/dormant — roles supersede it).
+
+**Soft ceiling (accepted).** The gate blocks the NEXT call once accrued spend ≥ cap; a single
+in-flight call can overshoot because cost is only known after the provider responds. With a paid
+flash model and an AI-import turn capped at 300k output tokens, a single large extraction is a
+meaningful fraction of \$0.20, so the default cap permits only a couple of large extractions and may
+overshoot once — owner's chosen number, flagged for awareness.
+
+**Alternatives considered.** (a) Keep/extend the `subscriptionTier` enum — rejected: a new cohort
+needs a new enum value + code each time. (b) A code-only entitlement map (assignment in DB, values in
+code) — rejected by the owner in favour of runtime-editable DB values (this ADR's hybrid keeps it
+safe via the catalog). (c) A full DB permission system where the KEY SET itself is data + an admin UI
+to define new ability types — deferred as overkill at solo/owner scale; the code catalog is the
+type-safe seam and a new key is a one-line code add.
+
+**Deferred / residuals.** Per-user **rate** cap (req/hour, req/day — the other half of the ADR-43 P1
+gate; the cost cap here handles the money risk, rate/abuse of the shared free-tier quota remains a
+smaller follow-up). The admin **frontend panel** (assignment is via the admin API for now). Role
+seeding is **create-if-missing** (re-seed never overwrites an admin's runtime edits → a changed seed
+default won't propagate to an already-seeded DB; acceptable). `EntitlementsService` does one DB read
+per admin/AI check (no cache). OpenRouter `cost` is an untyped provider extension read via a boundary
+cast — a missing cost under-counts (logged), it does not corrupt the ledger.
