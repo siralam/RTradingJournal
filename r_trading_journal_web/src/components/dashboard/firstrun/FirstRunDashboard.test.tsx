@@ -25,11 +25,11 @@ describe('FirstRunDashboard', () => {
     navigateMock.mockClear();
   });
 
-  it('renders all three cards; only the two routing ones are interactive buttons', () => {
+  it('renders all three cards as interactive routing buttons', () => {
     render(<FirstRunDashboard />);
-    // The AI card is not built yet → rendered as a non-focusable <div>, so it
-    // is NOT exposed as an actionable button (only the two routing cards are).
-    expect(screen.getAllByRole('button')).toHaveLength(2);
+    // All three cards now navigate (the AI card was wired in A2), so each is a
+    // focusable <button> rather than an inert <div>.
+    expect(screen.getAllByRole('button')).toHaveLength(3);
     expect(
       screen.getByText('dashboard.firstRun.cardPositionTitle'),
     ).toBeInTheDocument();
@@ -53,9 +53,9 @@ describe('FirstRunDashboard', () => {
     expect(navigateMock).toHaveBeenCalledWith('/import');
   });
 
-  it('the AI card is a deliberate no-op (AI import not built yet — never navigates)', () => {
+  it('deep-links the "import with AI" card straight into the AI flow', () => {
     render(<FirstRunDashboard />);
     fireEvent.click(screen.getByText('dashboard.firstRun.cardAiTitle'));
-    expect(navigateMock).not.toHaveBeenCalled();
+    expect(navigateMock).toHaveBeenCalledWith('/import?method=ai');
   });
 });

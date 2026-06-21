@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { ChevronLeft, Loader2 } from 'lucide-react';
 import type { ImportPositionMatching } from '../../types';
@@ -68,6 +68,7 @@ function CenterSpinner() {
 export function ImportPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const isMobile = useIsMobile();
   const journalTz = useUserTimezone();
   const queryClient = useQueryClient();
@@ -95,6 +96,26 @@ export function ImportPage() {
   const [uploadError, setUploadError] = useState<string | null>(null);
 
   const timezone = pickedTz ?? journalTz ?? 'UTC';
+
+  // Deep-link: `/import?method=ai` (e.g. the dashboard first-run "Import with AI"
+  // card) pre-selects the AI flow so the user lands in the chat instead of the
+  // method chooser. Consumed once, then cleared so a refresh/back never
+  // re-triggers it (mirrors `useAddDialogTrigger` in App.tsx). This is an
+  // alternate trigger for the same `picked='ai'` state the chooser sets on click.
+  //
+  // Single-WIP safety rests on two things, not just the precedence ordering: (1)
+  // until `restoreHandled` flips, the loading gate below returns a spinner — so
+  // `picked='ai'` can never win a render before the restored session settles; (2)
+  // once settled, a restored CSV (`activeSessionId`) or AI (`aiSessionId`) session
+  // takes precedence in the render branches below. `picked` is durable, but every
+  // path that clears a restored session also resets it (resetToChooser / the
+  // vanished-session fallback), so the deep-link intent never leaks past its session.
+  useEffect(() => {
+    if (searchParams.get('method') === 'ai') {
+      setPicked('ai');
+      setSearchParams({}, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   // Restore once, after a FRESH latest fetch settles (staleTime 0 → wait for the
   // mount refetch). A non-terminal session becomes the active session.

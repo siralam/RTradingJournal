@@ -13,8 +13,7 @@ interface FirstRunCta {
   title: string;
   description: string;
   meta: string[];
-  /** Omitted for the AI card — not built yet, so it is a no-op (see below). */
-  onClick?: () => void;
+  onClick: () => void;
 }
 
 /**
@@ -69,9 +68,9 @@ export function FirstRunDashboard() {
         t('dashboard.firstRun.cardAiMeta1'),
         t('dashboard.firstRun.cardAiMeta2'),
       ],
-      // TODO(import-ai A1/A2): wire to the AI import route once it ships. Until
-      // then this card is intentionally a no-op (renders identically, does not
-      // navigate) — a deliberate product choice to keep the 3-card layout.
+      // Deep-links straight into the AI import chat (?method=ai), skipping the
+      // method chooser the user already expressed intent past.
+      onClick: () => navigate('/import?method=ai'),
     },
   ];
 
