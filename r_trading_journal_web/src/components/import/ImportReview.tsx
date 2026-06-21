@@ -30,6 +30,12 @@ interface ImportReviewProps {
    * "Upload a fixed file"; the AI route — where the fix path is the chat, not a
    * re-upload — passes "Start over". */
   replaceLabel?: string;
+  /** Pin the action bar (Confirm / replace) as a sticky footer so it stays
+   * visible while the preview scrolls. The AI route renders this inside a fixed-
+   * height, internally-scrolling pane (where the bar would otherwise scroll out
+   * of reach) and wraps it in a `p-4` container the footer's negative margins
+   * align to; the CSV route scrolls the whole page, so it leaves this off. */
+  stickyActions?: boolean;
 }
 
 function ReviewMeta({
@@ -69,6 +75,7 @@ export function ImportReview({
   onConfirm,
   onReplace,
   replaceLabel,
+  stickyActions,
 }: ImportReviewProps) {
   const { t } = useTranslation();
   const [errorsOnly, setErrorsOnly] = useState(false);
@@ -237,10 +244,20 @@ export function ImportReview({
           rows={rows}
           totalRows={totalRows}
           errorsOnly={errorsOnly}
+          timezone={session.timezone}
         />
       </section>
 
-      <div className="flex items-center justify-end gap-2.5 mt-4">
+      <div
+        className={cn(
+          'flex items-center justify-end gap-2.5 mt-4',
+          // Pinned footer for the AI pane: stick to the bottom of its scroll
+          // container, span the `p-4` wrapper (negative margins) with an opaque
+          // background + top divider so scrolled rows pass under it.
+          stickyActions &&
+            'sticky bottom-0 -mx-4 -mb-4 px-4 py-3 bg-surface border-t border-border',
+        )}
+      >
         <span className="mr-auto text-xs text-fg-muted">
           {t('import.review.confirmNote')}
         </span>

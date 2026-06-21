@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Check } from 'lucide-react';
 import type { ImportRow } from '../../types';
 import { formatDecimal } from '../../utils/decimal';
+import { formatDate, formatTime } from '../../utils/datetime';
 import { Pill } from '../ds/Pill';
 import { cn } from '../ds-primitives/utils';
 import { importRowErrorMessage } from './importErrors';
@@ -14,6 +15,23 @@ interface ImportPreviewTableProps {
   totalRows: number;
   /** Show only rows that have errors. */
   errorsOnly: boolean;
+  /** The session's import timezone — dates are stored as UTC instants but were
+   * entered in this zone, so the preview shows them back in it (the same value
+   * the user typed in the file), not in UTC. */
+  timezone: string;
+}
+
+/**
+ * Show the staged date back in the import timezone (it is stored as a UTC
+ * instant). Date-only rows are anchored at noon (12:00) in that zone by the
+ * backend (ADR-41), so for those we show just the date — matching what the user
+ * typed; a row that carried an explicit time shows the time too.
+ */
+function formatRowDate(iso: string, timezone: string): string {
+  const time = formatTime(iso, timezone);
+  return time === '12:00'
+    ? formatDate(iso, timezone)
+    : `${formatDate(iso, timezone)} ${time}`;
 }
 
 function SideBadge({ type }: { type: ImportRow['type'] }) {
@@ -29,10 +47,10 @@ function num(value: Parameters<typeof formatDecimal>[0]): string {
   return formatDecimal(value, { maxDp: 8 });
 }
 
-function PreviewRow({ row }: { row: ImportRow }) {
+function PreviewRow({ row, timezone }: { row: ImportRow; timezone: string }) {
   const { t } = useTranslation();
   const hasError = row.errors.length > 0;
-  const date = row.date ? row.date.slice(0, 16).replace('T', ' ') : '--';
+  const date = row.date ? formatRowDate(row.date, timezone) : '--';
 
   return (
     <Fragment>
@@ -134,6 +152,7 @@ export function ImportPreviewTable({
   rows,
   totalRows,
   errorsOnly,
+  timezone,
 }: ImportPreviewTableProps) {
   const { t } = useTranslation();
   const errorRows = rows.filter((r) => r.errors.length > 0);
@@ -172,7 +191,7 @@ export function ImportPreviewTable({
             </GroupLabel>
           )}
           {errorRows.map((row) => (
-            <PreviewRow key={row.rowNumber} row={row} />
+            <PreviewRow key={row.rowNumber} row={row} timezone={timezone} />
           ))}
           {showSectionLabels && (
             <GroupLabel tone="ok">

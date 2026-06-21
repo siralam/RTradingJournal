@@ -969,6 +969,7 @@
       "thinking": "Reading your files…",
       "thinkingSub": "This can take a moment — your session is saved, so you can leave and come back.",
       "attachButton": "Attach a .csv or .xlsx file (under 2 MB)",
+      "fileSizeWarning": "The larger the file, the more likely the AI is to make mistakes.",
       "filesSummary_one": "{{count}} file · {{size}} of {{max}}",
       "filesSummary_other": "{{count}} files · {{size}} of {{max}}",
       "removeFile": "Remove {{name}}",
@@ -1109,6 +1110,7 @@
       "unresolved": "Unresolved",
       "unresolvedHint": "could not be matched — its rows will be skipped",
       "currencyMismatchHint": "listed in {{actual}}, not {{currency}} — its rows will be skipped",
+      "currencyMismatchPence": "priced in pence (GBp), not pounds ({{currency}}) — London-listed stocks aren't supported yet, so its rows will be skipped",
       "skipped": "Skipped",
       "skippedHint": "all its rows have errors — nothing to import"
     },

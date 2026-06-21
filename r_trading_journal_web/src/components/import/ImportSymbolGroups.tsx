@@ -31,10 +31,17 @@ export function ImportSymbolGroups({ symbols }: { symbols: ImportSymbol[] }) {
               : t('import.groups.existing');
         const sub = unresolved
           ? s.error === 'STOCK_CURRENCY_MISMATCH' && s.actualCurrency
-            ? t('import.groups.currencyMismatchHint', {
-                actual: s.actualCurrency,
-                currency: s.currency,
-              })
+            ? // GBp = pence (London-listed stocks), which looks almost identical to
+              // GBP (pounds) but is 1/100 of it — a dedicated message avoids the
+              // confusing "listed in GBp, not GBP". London stocks aren't supported yet.
+              s.actualCurrency === 'GBp'
+              ? t('import.groups.currencyMismatchPence', {
+                  currency: s.currency,
+                })
+              : t('import.groups.currencyMismatchHint', {
+                  actual: s.actualCurrency,
+                  currency: s.currency,
+                })
             : t('import.groups.unresolvedHint')
           : noRows
             ? t('import.groups.skippedHint')

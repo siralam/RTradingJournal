@@ -7,6 +7,7 @@ import {
   Bot,
   ChevronLeft,
   FileSpreadsheet,
+  Info,
   ListChecks,
   Loader2,
   Paperclip,
@@ -483,6 +484,13 @@ export function AiImportChat({
                 {t('import.ai.attachButton')}
               </button>
             )}
+            {/* Accuracy heads-up: AI extraction degrades on big files. */}
+            {!hasSession && (
+              <span className="inline-flex items-start gap-1.5 text-[11px] leading-relaxed text-fg-muted">
+                <Info className="w-3.5 h-3.5 shrink-0 mt-px text-warning" />
+                {t('import.ai.fileSizeWarning')}
+              </span>
+            )}
             {!hasSession && pendingFiles.length > 0 && (
               <div className="flex flex-col gap-1.5">
                 <div className="flex flex-wrap gap-1.5">
@@ -602,6 +610,7 @@ export function AiImportChat({
             onConfirm={handleConfirm}
             onReplace={() => void handleStartOver()}
             replaceLabel={t('import.ai.startOver')}
+            stickyActions
           />
         </div>
       );

@@ -969,6 +969,7 @@
       "thinking": "正在讀取您的檔案…",
       "thinkingSub": "這可能需要一點時間 — 您的工作階段已儲存，可離開後再回來。",
       "attachButton": "附加一個 .csv 或 .xlsx 檔案（小於 2 MB）",
+      "fileSizeWarning": "檔案越大，AI 越可能出錯。",
       "filesSummary_one": "{{count}} 個檔案 · {{size}} / {{max}}",
       "filesSummary_other": "{{count}} 個檔案 · {{size}} / {{max}}",
       "removeFile": "移除 {{name}}",
@@ -1109,6 +1110,7 @@
       "unresolved": "無法解析",
       "unresolvedHint": "無法比對 — 其資料列將被略過",
       "currencyMismatchHint": "以 {{actual}} 計價，而非 {{currency}} — 其資料列將被略過",
+      "currencyMismatchPence": "以便士（GBp）計價，而非英鎊（{{currency}}）— 目前尚未支援倫敦上市股票，其資料列將被略過",
       "skipped": "已略過",
       "skippedHint": "所有資料列都有錯誤 — 無可匯入的資料"
     },
