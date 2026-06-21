@@ -47,7 +47,6 @@ export class UserSettingsService {
     return {
       currency: defaultPortfolio.currency,
       rPercentage: defaultPortfolio.rPercentage.toString(),
-      subscriptionTier: settings.subscriptionTier,
       preferredLanguage: settings.preferredLanguage,
       displayName: resolveDisplayName(settings.displayName, email),
       timezone: settings.timezone,
@@ -134,7 +133,6 @@ export class UserSettingsService {
       return {
         currency: updatedPortfolio.currency,
         rPercentage: updatedPortfolio.rPercentage.toString(),
-        subscriptionTier: updatedSettings.subscriptionTier,
         preferredLanguage: updatedSettings.preferredLanguage,
         displayName: resolveDisplayName(updatedSettings.displayName, email),
         timezone: updatedSettings.timezone,

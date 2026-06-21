@@ -119,6 +119,74 @@ model User {
   trustedDevices      TrustedDevice[]
   notifications       Notification[]
   importSessions      ImportSession[]
+  roles               UserRole[]
+  aiUsageLedgers      AiUsageLedger[]
+}
+
+// A named bundle of abilities a user can hold (RBAC-lite). The set of *which*
+// roles exist + their entitlement VALUES is DB-driven (runtime-editable via the
+// admin API); the set of valid entitlement KEYS / types / compose-rules is a
+// CODE catalog (src/entitlements/entitlements.catalog.ts) that validates writes
+// and stays type-safe at the enforcement site. A user has 0..N roles
+// (UserRole); effective entitlements compose across them (numeric → max,
+// boolean → OR) over a default floor. Base roles (admin / vip / beta / paid)
+// are seeded create-if-missing on boot. Distinct from the user-facing `Tag`
+// entity (position/transaction labels) — see DECISIONS.md ADR-44.
+model Role {
+  id           String   @id @default(uuid())
+  // Stable machine name, e.g. "admin", "vip". Unique; referenced by ADMIN_EMAILS
+  // promotion and the entitlement resolver.
+  name         String   @unique
+  // Optional human-readable label for the (future) admin panel.
+  label        String?
+  // network of abilities: a JSON object of { entitlementKey: value }. Values are
+  // validated against the code catalog on every admin write. Empty object = a
+  // no-op role (e.g. beta / paid today). Decimal entitlements are stored as
+  // decimal STRINGS (decimal contract — never a float).
+  entitlements Json     @default("{}")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  userRoles UserRole[]
+}
+
+// Join row assigning a Role to a User. A missing row = the user does not hold
+// that role. `expiresAt` null = never expires; a row whose expiresAt is in the
+// past is IGNORED by the resolver (treated as not held).
+model UserRole {
+  id         String    @id @default(uuid())
+  userId     String
+  roleId     String
+  // The admin user id that granted this (audit). Null for boot/env-seeded grants.
+  assignedBy String?
+  // Null = never expires. Past = effectively unassigned (resolver ignores it).
+  expiresAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, roleId])
+  @@index([userId])
+  @@index([roleId])
+}
+
+// Per-user, per-UTC-month accumulated AI spend in USD. The enforcement source of
+// truth for the monthly AI cost cap (DECISIONS.md ADR-44). `costUsd` is
+// incremented atomically (Postgres `{ increment }`) after each successful LLM
+// call by AiUsageService.recordUsage. `periodMonth` is the UTC "YYYY-MM" bucket.
+model AiUsageLedger {
+  id          String   @id @default(uuid())
+  userId      String
+  periodMonth String // UTC calendar month, e.g. "2026-06"
+  costUsd     Decimal  @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, periodMonth])
+  @@index([userId])
 }
 
 // A device the user has previously signed in from successfully. Surfaced
@@ -253,7 +321,6 @@ model EmailVerificationCode {
 model UserSettings {
   id                String  @id @default(uuid())
   userId            String  @unique
-  subscriptionTier  String  @default("FREE")
   preferredLanguage String?
   displayName       String? @db.VarChar(50)
   // IANA timezone name (e.g. "Asia/Hong_Kong"). Canonicalised on write

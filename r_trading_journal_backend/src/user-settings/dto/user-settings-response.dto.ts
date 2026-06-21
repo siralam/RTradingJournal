@@ -15,13 +15,6 @@ export class UserSettingsResponseDto {
   rPercentage: string;
 
   @ApiProperty({
-    description: 'User subscription tier (read-only)',
-    example: 'FREE',
-    enum: ['FREE', 'PREMIUM'],
-  })
-  subscriptionTier: string;
-
-  @ApiProperty({
     description:
       'Preferred UI language code. Null means follow browser locale.',
     example: 'en',

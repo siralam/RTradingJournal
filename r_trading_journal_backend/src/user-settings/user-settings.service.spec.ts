@@ -143,7 +143,6 @@ describe('shiftRecurringSchedulesForUser', () => {
             .mockImplementation(({ data }: { data: { timezone?: string } }) =>
               Promise.resolve({
                 timezone: data.timezone ?? initialTimezone,
-                subscriptionTier: 'FREE',
                 preferredLanguage: 'en',
                 displayName: null,
               }),

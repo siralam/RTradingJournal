@@ -24,6 +24,7 @@ import { RedisModule } from './redis/redis.module';
 import { MailModule } from './mail/mail.module';
 import { ImportModule } from './import/import.module';
 import { LlmModule } from './llm/llm.module';
+import { EntitlementsModule } from './entitlements/entitlements.module';
 
 @Module({
   imports: [
@@ -54,6 +55,7 @@ import { LlmModule } from './llm/llm.module';
     NotificationsModule,
     ImportModule,
     LlmModule,
+    EntitlementsModule,
     UserSettingsModule,
     CashflowsModule,
     RecurringCashflowsModule,
