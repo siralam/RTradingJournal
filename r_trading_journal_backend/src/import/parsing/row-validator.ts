@@ -19,6 +19,7 @@ import type {
   StagedImportRow,
   StagedRowError,
 } from './import-row.types';
+import { normalizeNumericTicker } from './symbol';
 
 const SUPPORTED_CURRENCY_SET = new Set<string>(SUPPORTED_CURRENCIES);
 
@@ -184,7 +185,9 @@ function resolveSymbol(
     errors.push({ code: ImportRowError.MISSING_SYMBOL, field: 'symbol' });
     return null;
   }
-  return raw.toUpperCase();
+  // Uppercase + leading-zero-normalise numeric exchange codes (0700.HK → 700.HK)
+  // so the canonical form is what the preview shows AND what resolution/commit use.
+  return normalizeNumericTicker(raw.toUpperCase());
 }
 
 function resolveAssetType(

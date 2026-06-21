@@ -51,6 +51,15 @@ describe('validateImportRows — happy path', () => {
     expect(row.currency).toBe('JPY');
     expect(row.assetType).toBe('CRYPTO');
   });
+
+  it('leading-zero-normalises a numeric exchange code (0700.HK → 700.HK)', () => {
+    // The canonical form is staged, so the preview shows — and resolution/commit
+    // use — 700.HK, not the padded 0700.HK the user typed.
+    expect(validateOne({ ...VALID, symbol: '0700.HK' }).symbol).toBe('700.HK');
+    expect(validateOne({ ...VALID, symbol: '0700' }).symbol).toBe('700');
+    // A non-numeric ticker is untouched.
+    expect(validateOne({ ...VALID, symbol: 'vod.l' }).symbol).toBe('VOD.L');
+  });
 });
 
 describe('validateImportRows — date + timezone anchoring (ADR-41)', () => {
