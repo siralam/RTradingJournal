@@ -20,6 +20,7 @@ import type {
   AiImportFile,
   AiImportMessage,
   ImportPositionMatching,
+  UserSettings,
 } from '../../types';
 import {
   queryKeys,
@@ -29,6 +30,7 @@ import {
   useCreateAiSession,
   useDiscardImport,
   useLlmModels,
+  useUserSettings,
   useUserTimezone,
 } from '../../hooks';
 import { ApiError } from '../../utils/api';
@@ -87,6 +89,7 @@ export function AiImportChat({
   const queryClient = useQueryClient();
   const journalTz = useUserTimezone();
   const models = useLlmModels();
+  const userSettings = useUserSettings();
   const sessionQuery = useAiImportSession(sessionId ?? '', !!sessionId);
   const createSession = useCreateAiSession();
   const appendMessage = useAppendAiMessage();
@@ -112,6 +115,12 @@ export function AiImportChat({
   const serverMessages: AiImportMessage[] = session?.messages ?? [];
   const sessionFiles: AiImportFile[] = session?.files ?? [];
   const hasSession = !!sessionId;
+  // Monthly AI cost cap reached → the assistant is paused (input disabled +
+  // banner). The server flag is authoritative; a 429 caught mid-session writes
+  // it optimistically into the cache (so a later month-reset / cap raise simply
+  // refetches back to false — no sticky local latch). Defaults false while the
+  // query loads; the 429 gate is the real backstop (ADR-44).
+  const capReached = userSettings.data?.reachedAiUsageCap ?? false;
 
   // The model request itself is brief; the extraction then runs server-side
   // (AI_EXTRACTING). Both keep the "thinking" indicator up and the composer locked.
@@ -137,6 +146,29 @@ export function AiImportChat({
   useEffect(() => {
     if (status === 'COMMITTED') invalidateAfterImport(queryClient);
   }, [status, queryClient]);
+
+  // Fresh cap read when entering the AI import view: the global userSettings
+  // cache can be minutes stale, so a user already capped elsewhere would
+  // otherwise see an enabled input until the first 429 (ADR-44).
+  useEffect(() => {
+    void queryClient.invalidateQueries({
+      queryKey: queryKeys.userSettings.all,
+    });
+  }, [queryClient]);
+
+  // A turn's real AI cost is metered server-side AFTER the request returns (when
+  // the async extraction completes), so refresh the cap flag when extraction
+  // transitions running → done — a turn just finished and its cost (if any) is
+  // now in the ledger (ADR-44).
+  const wasExtracting = useRef(false);
+  useEffect(() => {
+    if (wasExtracting.current && !extracting) {
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.userSettings.all,
+      });
+    }
+    wasExtracting.current = extracting;
+  }, [extracting, queryClient]);
 
   // A resumed session that vanished server-side (discarded / expired elsewhere)
   // → fall back to the chooser instead of a broken empty chat.
@@ -184,6 +216,7 @@ export function AiImportChat({
   const canSend =
     !busy &&
     claimable &&
+    !capReached &&
     input.trim().length > 0 &&
     (hasSession || pendingFiles.length > 0);
 
@@ -250,6 +283,21 @@ export function AiImportChat({
         setPending(null);
         void queryClient.invalidateQueries({
           queryKey: queryKeys.import.aiSession(sessionId),
+        });
+        return;
+      }
+      if (err.status === 429 && code === 'AI_USAGE_CAP_REACHED') {
+        // Cap hit mid-session. Optimistically flip the cached flag so the input
+        // disables immediately (the banner explains it), then refetch to confirm
+        // from the authoritative server. No inline retry — retrying stays capped
+        // (ADR-44).
+        setPending(null);
+        queryClient.setQueryData<UserSettings>(
+          queryKeys.userSettings.all,
+          (old) => (old ? { ...old, reachedAiUsageCap: true } : old),
+        );
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.userSettings.all,
         });
         return;
       }
@@ -523,13 +571,23 @@ export function AiImportChat({
               </span>
             )}
 
+            {capReached && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-lg bg-destructive-soft px-3 py-2 text-[13px] text-destructive"
+              >
+                <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+                <span>{t('import.ai.usageCapReached')}</span>
+              </div>
+            )}
+
             {/* Send is aligned to the TOP of the (multi-row) input. */}
             <div className="flex items-start gap-2">
               <Textarea
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={handleKeyDown}
-                disabled={hasSession && !claimable}
+                disabled={(hasSession && !claimable) || capReached}
                 placeholder={
                   extracting
                     ? t('import.ai.placeholderExtracting')

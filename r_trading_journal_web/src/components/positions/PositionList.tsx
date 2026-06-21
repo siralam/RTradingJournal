@@ -57,7 +57,6 @@ import {
 const DEFAULT_SETTINGS = {
   currency: 'USD',
   rPercentage: new Decimal('1.0'),
-  subscriptionTier: 'FREE' as const,
 };
 
 const CLOSED_PAGE_SIZE = 50;
@@ -1028,14 +1027,14 @@ export function PositionList({
         </div>
       )}
 
-      {settings.subscriptionTier === 'FREE' && (
-        <div className="flex justify-end">
-          <Badge variant="secondary" className="gap-1 text-xs font-normal">
-            <Clock className="h-3 w-3" />
-            {t('marketData.delayedPrices')}
-          </Badge>
-        </div>
-      )}
+      {/* Market prices are delayed for everyone (no real-time feed) — the badge
+          is always shown now that subscription tiers are gone (ADR-44). */}
+      <div className="flex justify-end">
+        <Badge variant="secondary" className="gap-1 text-xs font-normal">
+          <Clock className="h-3 w-3" />
+          {t('marketData.delayedPrices')}
+        </Badge>
+      </div>
 
       <PositionDetailDialog
         isOpen={isDetailDialogOpen}

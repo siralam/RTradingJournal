@@ -128,7 +128,12 @@ export interface AppNotification {
 export interface UserSettings {
   currency: string;
   rPercentage: Decimal;
-  subscriptionTier?: 'FREE' | 'PREMIUM';
+  /**
+   * Whether the user has reached their monthly AI usage cap. The UI disables the
+   * AI assistant input + shows a message when true. The actual cap and spend are
+   * intentionally not exposed by the backend (server-internal).
+   */
+  reachedAiUsageCap: boolean;
   preferredLanguage?: string | null;
   /** IANA timezone name (e.g. "Asia/Hong_Kong"). Defaults to "UTC" on the backend. */
   timezone?: string | null;

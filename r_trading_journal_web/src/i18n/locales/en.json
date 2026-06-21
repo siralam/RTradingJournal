@@ -986,6 +986,7 @@
       "startOverCancel": "Keep chatting",
       "unavailableTitle": "AI is not configured",
       "unavailableBody": "AI import is not available on this server yet. You can still import using CSV.",
+      "usageCapReached": "You have reached your monthly AI usage limit. The AI assistant is paused until next month. You can still import using CSV.",
       "error": {
         "rateLimited": "The model is busy right now (rate limited). Please try again in a moment.",
         "unavailable": "AI is not available right now.",

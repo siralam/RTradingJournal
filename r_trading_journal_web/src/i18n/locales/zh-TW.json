@@ -986,6 +986,7 @@
       "startOverCancel": "繼續對話",
       "unavailableTitle": "AI 尚未設定",
       "unavailableBody": "此伺服器尚未提供 AI 匯入功能。您仍可使用 CSV 匯入。",
+      "usageCapReached": "您已達到本月的 AI 使用上限。AI 助理將暫停至下個月。您仍可使用 CSV 匯入。",
       "error": {
         "rateLimited": "該模型目前繁忙（已達速率限制）。請稍候再試。",
         "unavailable": "AI 目前無法使用。",
