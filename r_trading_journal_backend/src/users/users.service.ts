@@ -6,6 +6,7 @@ import {
 import * as bcrypt from 'bcrypt';
 import type { User } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { RolesService } from '../admin/roles.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import { normalizeIanaTimezone } from '../common/utils/timezone';
 import {
@@ -17,7 +18,10 @@ import {
 
 @Injectable()
 export class UsersService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private roles: RolesService,
+  ) {}
 
   /**
    * Atomically seed a new account: User + UserSettings + default
@@ -90,6 +94,10 @@ export class UsersService {
           },
         },
       });
+
+      // Promote the owner (ADMIN_EMAILS) to the admin role on creation — covers
+      // accounts created AFTER the boot sweep (ADR-44). No-op for other emails.
+      await this.roles.grantAdminIfOwnerEmail(tx, created.id, created.email);
 
       return created;
     });

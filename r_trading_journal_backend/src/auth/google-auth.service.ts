@@ -10,6 +10,7 @@ import { ConfigService } from '@nestjs/config';
 import { OAuth2Client, type TokenPayload } from 'google-auth-library';
 import { Prisma, User } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { RolesService } from '../admin/roles.service';
 import {
   DEFAULT_PORTFOLIO_CURRENCY,
   DEFAULT_PORTFOLIO_NAME,
@@ -37,6 +38,7 @@ export class GoogleAuthService {
   constructor(
     private readonly config: ConfigService,
     private readonly prisma: PrismaService,
+    private readonly roles: RolesService,
   ) {
     // Treat unset OR empty-string the same — both mean "not configured".
     const id = this.config.get<string>('GOOGLE_CLIENT_ID') ?? '';
@@ -265,6 +267,10 @@ export class GoogleAuthService {
           email,
         },
       });
+
+      // Promote the owner (ADMIN_EMAILS) to admin on Google sign-up — covers
+      // owner accounts first created after the boot sweep (ADR-44).
+      await this.roles.grantAdminIfOwnerEmail(tx, user.id, email);
 
       return user;
     });

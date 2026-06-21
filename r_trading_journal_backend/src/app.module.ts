@@ -25,6 +25,7 @@ import { MailModule } from './mail/mail.module';
 import { ImportModule } from './import/import.module';
 import { LlmModule } from './llm/llm.module';
 import { EntitlementsModule } from './entitlements/entitlements.module';
+import { AdminModule } from './admin/admin.module';
 
 @Module({
   imports: [
@@ -56,6 +57,7 @@ import { EntitlementsModule } from './entitlements/entitlements.module';
     ImportModule,
     LlmModule,
     EntitlementsModule,
+    AdminModule,
     UserSettingsModule,
     CashflowsModule,
     RecurringCashflowsModule,

@@ -1,0 +1,26 @@
+import { Module } from '@nestjs/common';
+import { PrismaModule } from '../prisma/prisma.module';
+import { EntitlementsModule } from '../entitlements/entitlements.module';
+import { RolesService } from './roles.service';
+import { AdminBootstrapService } from './admin-bootstrap.service';
+import { AdminGuard } from './admin.guard';
+import { AdminController } from './admin.controller';
+
+/**
+ * User roles: the admin API (role CRUD + assignment), the AdminGuard, the boot
+ * seed + ADMIN_EMAILS promotion, and the `RolesService` helper that the signup
+ * paths use to grant the owner admin on account creation (DECISIONS.md ADR-44).
+ * `RolesService` is exported for UsersModule / AuthModule.
+ *
+ * Dependency direction is one-way: AdminModule imports ONLY PrismaModule +
+ * EntitlementsModule; UsersModule / AuthModule import AdminModule (for the
+ * signup-path owner grant). Do NOT import UsersModule / AuthModule here — that
+ * would create a cycle requiring forwardRef.
+ */
+@Module({
+  imports: [PrismaModule, EntitlementsModule],
+  controllers: [AdminController],
+  providers: [RolesService, AdminBootstrapService, AdminGuard],
+  exports: [RolesService],
+})
+export class AdminModule {}

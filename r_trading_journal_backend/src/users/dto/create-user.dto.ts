@@ -14,9 +14,9 @@ import {
 } from '../../common/validators/is-strong-password.validator';
 
 /**
- * Service-layer input for `UsersService.create`. Used by both the
- * onboarding `/auth/signup` (no name supplied — defaults to email
- * local-part) AND the debug-admin seed (name supplied explicitly).
+ * Service-layer input for `UsersService.create`. Used by the onboarding
+ * `/auth/signup` (no name supplied — defaults to the email local-part). The
+ * optional `name` lets a future internal caller seed it explicitly.
  *
  * No `@Post('/users/signup')` controller — that legacy endpoint was
  * deleted in Phase 8 of the onboarding revamp. New accounts must come

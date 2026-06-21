@@ -97,9 +97,9 @@ export class NotificationsController {
     @Request() req: AuthenticatedRequest,
     @Body() createNotificationDto: CreateNotificationDto,
   ) {
-    // Mirrors the DebugAdminService convention: anything other than explicit
-    // production counts as development. 404 (not 403) so the endpoint is
-    // indistinguishable from non-existent in production.
+    // Dev-only endpoint: anything other than explicit production counts as
+    // development. 404 (not 403) so the endpoint is indistinguishable from
+    // non-existent in production.
     const nodeEnv = this.configService.get<string>('NODE_ENV', 'development');
     if (nodeEnv === 'production') {
       throw new NotFoundException();

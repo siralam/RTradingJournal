@@ -9,6 +9,14 @@ import {
 import { Prisma } from '@prisma/client';
 import { GoogleAuthService, GOOGLE_PROVIDER } from './google-auth.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { RolesService } from '../admin/roles.service';
+
+// RolesService.grantAdminIfOwnerEmail runs inside the new-user $transaction;
+// stub it so the DI graph resolves and the owner-promotion hook is a no-op here.
+const rolesProvider = () => ({
+  provide: RolesService,
+  useValue: { grantAdminIfOwnerEmail: jest.fn() },
+});
 
 // google-auth-library is mocked module-wide so we can drive verifyIdToken
 // from each test without making a network call.
@@ -62,6 +70,7 @@ describe('GoogleAuthService', () => {
               k === 'GOOGLE_CLIENT_ID' ? 'test-client-id' : undefined,
           },
         },
+        rolesProvider(),
       ],
     }).compile();
     service = module.get(GoogleAuthService);
@@ -297,6 +306,7 @@ describe('GoogleAuthService', () => {
             provide: ConfigService,
             useValue: { get: () => undefined },
           },
+          rolesProvider(),
         ],
       }).compile();
       const unconfigured = module.get(GoogleAuthService);
@@ -454,6 +464,7 @@ describe('GoogleAuthService', () => {
           GoogleAuthService,
           { provide: PrismaService, useValue: prisma },
           { provide: ConfigService, useValue: { get: () => undefined } },
+          rolesProvider(),
         ],
       }).compile();
       await expect(

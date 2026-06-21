@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { UsersService } from './users.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { RolesService } from '../admin/roles.service';
 
 /**
  * Focused coverage for the journal-timezone seeding added with the
@@ -35,7 +36,14 @@ describe('UsersService.create — journal timezone seeding', () => {
       fn(prisma as unknown as TxClient),
     );
     const moduleRef: TestingModule = await Test.createTestingModule({
-      providers: [UsersService, { provide: PrismaService, useValue: prisma }],
+      providers: [
+        UsersService,
+        { provide: PrismaService, useValue: prisma },
+        {
+          provide: RolesService,
+          useValue: { grantAdminIfOwnerEmail: jest.fn() },
+        },
+      ],
     }).compile();
     service = moduleRef.get(UsersService);
   });
