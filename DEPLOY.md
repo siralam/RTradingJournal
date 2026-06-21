@@ -47,6 +47,11 @@ Edit `.env`:
   - `SITE_ADDRESS=:80`  (Caddy serves plain HTTP on the IP)
 - `FINNHUB_API_KEY` / `COINGECKO_API_KEY` — optional; market-data features
   degrade gracefully if blank.
+- `ADMIN_EMAILS` — comma-separated owner emails (case-insensitive). Each is
+  auto-granted the `admin` role at boot + on signup, unlocking the `/admin`
+  role-management API and the highest AI usage cap (ADR-44). **Set this to your
+  own email** — there is no admin otherwise (the dev `admin@admin.com` account
+  was removed). Unset → the app runs with no admins.
 
 `.env` is git-ignored — it never leaves the Droplet.
 
