@@ -35,4 +35,13 @@ export class UserSettingsResponseDto {
     example: 'Asia/Hong_Kong',
   })
   timezone: string;
+
+  @ApiProperty({
+    description:
+      'Whether the user has reached their monthly AI usage cap. The UI uses ' +
+      'this to disable the AI assistant input. The actual cap and spend are ' +
+      'intentionally NOT exposed (server-internal).',
+    example: false,
+  })
+  reachedAiUsageCap: boolean;
 }

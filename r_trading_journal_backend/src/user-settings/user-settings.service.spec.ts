@@ -7,6 +7,7 @@ import {
 } from './user-settings.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { PortfolioService } from '../portfolio/portfolio.service';
+import { AiUsageService } from '../entitlements/ai-usage.service';
 
 describe('resolveDisplayName', () => {
   it('returns the stored value when set', () => {
@@ -181,11 +182,25 @@ describe('shiftRecurringSchedulesForUser', () => {
           UserSettingsService,
           { provide: PrismaService, useValue: prisma },
           { provide: PortfolioService, useValue: portfolioSvc },
+          {
+            provide: AiUsageService,
+            useValue: { hasReachedCap: jest.fn().mockResolvedValue(false) },
+          },
         ],
       }).compile();
       const service = moduleRef.get<UserSettingsService>(UserSettingsService);
       return { service, tx };
     }
+
+    it('surfaces reachedAiUsageCap on the update response (post-tx read)', async () => {
+      const { service } = await buildService('UTC');
+      const result = await service.updateSettings('user-1', 'a@b.com', {
+        preferredLanguage: 'en',
+      });
+      // The buildService AiUsageService mock resolves false; the assertion
+      // proves the field is spread onto the response after the write tx.
+      expect(result.reachedAiUsageCap).toBe(false);
+    });
 
     it('calls the shift helper when opt-in and TZ changes', async () => {
       const { service, tx } = await buildService('UTC');
@@ -256,5 +271,44 @@ describe('shiftRecurringSchedulesForUser', () => {
     );
     expect(tx.recurringCashflow.update).not.toHaveBeenCalled();
     expect(tx.recurringFXConversion.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('UserSettingsService.getSettings — reachedAiUsageCap', () => {
+  function build(reached: boolean) {
+    const prisma = {
+      userSettings: {
+        findUnique: jest.fn().mockResolvedValue({
+          preferredLanguage: 'en',
+          displayName: null,
+          timezone: 'UTC',
+        }),
+      },
+      portfolio: {
+        findFirst: jest.fn().mockResolvedValue({
+          currency: 'USD',
+          rPercentage: new Prisma.Decimal('1.0'),
+        }),
+      },
+    };
+    const aiUsage = { hasReachedCap: jest.fn().mockResolvedValue(reached) };
+    const service = new UserSettingsService(
+      prisma as unknown as PrismaService,
+      {} as unknown as PortfolioService,
+      aiUsage as unknown as AiUsageService,
+    );
+    return { service };
+  }
+
+  it('surfaces the AI-usage cap flag (true) from AiUsageService', async () => {
+    const { service } = build(true);
+    const dto = await service.getSettings('u1', 'a@b.com');
+    expect(dto.reachedAiUsageCap).toBe(true);
+  });
+
+  it('surfaces a genuine false (not capped)', async () => {
+    const { service } = build(false);
+    const dto = await service.getSettings('u1', 'a@b.com');
+    expect(dto.reachedAiUsageCap).toBe(false);
   });
 });

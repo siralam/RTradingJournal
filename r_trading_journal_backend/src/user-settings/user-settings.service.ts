@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { PortfolioService } from '../portfolio/portfolio.service';
+import { AiUsageService } from '../entitlements/ai-usage.service';
 import { DEFAULT_PORTFOLIO_NAME } from '../portfolio/constants';
 import {
   normalizeIanaTimezone,
@@ -11,12 +12,15 @@ import { UpdateUserSettingsDto, UserSettingsResponseDto } from './dto';
 
 /**
  * UserSettings + base currency / R% live on different tables now (Step A
- * redesign): UserSettings keeps subscription tier, language, display name;
- * the user's default Portfolio owns `currency` and `rPercentage`.
+ * redesign): UserSettings keeps language, display name + timezone; the user's
+ * default Portfolio owns `currency` and `rPercentage`.
  *
  * The API surface keeps a single `/settings` endpoint that reads/writes
  * both, projected through the response DTO. Frontend doesn't need to know
- * the underlying split.
+ * the underlying split. The DTO also carries `reachedAiUsageCap` (computed from
+ * the AI-usage ledger + role entitlements) so the UI can pre-block the AI input
+ * (ADR-44) — the only AI-budget signal exposed; the cap value + spend stay
+ * server-internal.
  *
  * The caller (controller) passes the authenticated user's email so we can
  * derive the displayName fallback without a third DB round-trip.
@@ -26,18 +30,20 @@ export class UserSettingsService {
   constructor(
     private prisma: PrismaService,
     private portfolio: PortfolioService,
+    private aiUsage: AiUsageService,
   ) {}
 
   async getSettings(
     userId: string,
     email: string,
   ): Promise<UserSettingsResponseDto> {
-    const [settings, defaultPortfolio] = await Promise.all([
+    const [settings, defaultPortfolio, reachedAiUsageCap] = await Promise.all([
       this.prisma.userSettings.findUnique({ where: { userId } }),
       this.prisma.portfolio.findFirst({
         where: { userId, name: DEFAULT_PORTFOLIO_NAME },
         select: { currency: true, rPercentage: true },
       }),
+      this.aiUsage.hasReachedCap(userId),
     ]);
 
     if (!settings || !defaultPortfolio) {
@@ -50,6 +56,7 @@ export class UserSettingsService {
       preferredLanguage: settings.preferredLanguage,
       displayName: resolveDisplayName(settings.displayName, email),
       timezone: settings.timezone,
+      reachedAiUsageCap,
     };
   }
 
@@ -58,7 +65,7 @@ export class UserSettingsService {
     email: string,
     dto: UpdateUserSettingsDto,
   ): Promise<UserSettingsResponseDto> {
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       const [settings, defaultPortfolio] = await Promise.all([
         tx.userSettings.findUnique({ where: { userId } }),
         tx.portfolio.findFirst({
@@ -138,6 +145,19 @@ export class UserSettingsService {
         timezone: updatedSettings.timezone,
       };
     });
+
+    // Computed outside the write tx — an independent read of the AI-usage
+    // ledger + role entitlements (a settings update never changes it). This is
+    // an advisory UI flag, so a read blip must NOT fail an already-COMMITTED
+    // settings write (same best-effort principle as LLM metering) — degrade to
+    // false; the 429 cap gate stays the real backstop.
+    let reachedAiUsageCap = false;
+    try {
+      reachedAiUsageCap = await this.aiUsage.hasReachedCap(userId);
+    } catch {
+      // ignore — the committed write succeeded; the flag refreshes on next read.
+    }
+    return { ...result, reachedAiUsageCap };
   }
 }
 
