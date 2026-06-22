@@ -9,7 +9,7 @@ import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { validateEntitlements } from '../entitlements/entitlements.catalog';
-import { ADMIN_ROLE_NAME, SEED_ROLES } from './role-defs';
+import { ADMIN_ROLE_NAME, SEED_ROLES, TRIAL_ROLE_NAME } from './role-defs';
 import { CreateRoleDto } from './dto/create-role.dto';
 import { UpdateRoleDto } from './dto/update-role.dto';
 import { AssignRoleDto } from './dto/assign-role.dto';
@@ -38,9 +38,9 @@ type UserWithRolesRow = {
 
 /**
  * All role operations (DECISIONS.md ADR-44): the boot seed + ADMIN_EMAILS
- * promotion, the signup-path owner grant (composed into the caller's
+ * promotion, the signup-path role grants (composed into the caller's
  * transaction), and the admin-API role CRUD + assignment. Exported so
- * UsersService / GoogleAuthService can call `grantAdminIfOwnerEmail`.
+ * UsersService / GoogleAuthService can call `grantSignupRoles`.
  */
 @Injectable()
 export class RolesService {
@@ -168,6 +168,34 @@ export class RolesService {
         `Owner email ${email} could NOT be granted admin — the "${ADMIN_ROLE_NAME}" role is missing.`,
       );
     }
+  }
+
+  /**
+   * Grant the default roles a freshly-created user gets: the `trial` role
+   * (everyone — a $1/14-day AI cap, auto-expired by TrialExpiryService) plus
+   * `admin` iff the email is an owner email. Called from BOTH signup paths
+   * (email + Google) inside their creation transaction so they stay in sync
+   * (ADR-44 trial addendum). The trial grant carries no `expiresAt` on purpose.
+   */
+  async grantSignupRoles(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    email: string,
+  ): Promise<void> {
+    const trialGranted = await this.grantRoleByName(
+      tx,
+      userId,
+      TRIAL_ROLE_NAME,
+    );
+    if (!trialGranted) {
+      // trial is granted to EVERY new user, so a missing role is a real seeding
+      // regression (every signup would silently get only the $0.20 floor) —
+      // surface it loudly. Never throws: a signup must not fail over this.
+      this.logger.error(
+        `Could not grant the "${TRIAL_ROLE_NAME}" role on signup for user ${userId} — the role is missing (seeding may have failed).`,
+      );
+    }
+    await this.grantAdminIfOwnerEmail(tx, userId, email);
   }
 
   // --- admin API: role CRUD ------------------------------------------------

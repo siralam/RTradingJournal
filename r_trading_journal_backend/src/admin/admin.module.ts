@@ -3,6 +3,7 @@ import { PrismaModule } from '../prisma/prisma.module';
 import { EntitlementsModule } from '../entitlements/entitlements.module';
 import { RolesService } from './roles.service';
 import { AdminBootstrapService } from './admin-bootstrap.service';
+import { TrialExpiryService } from './trial-expiry.service';
 import { AdminGuard } from './admin.guard';
 import { AdminController } from './admin.controller';
 
@@ -20,7 +21,12 @@ import { AdminController } from './admin.controller';
 @Module({
   imports: [PrismaModule, EntitlementsModule],
   controllers: [AdminController],
-  providers: [RolesService, AdminBootstrapService, AdminGuard],
+  providers: [
+    RolesService,
+    AdminBootstrapService,
+    TrialExpiryService,
+    AdminGuard,
+  ],
   exports: [RolesService],
 })
 export class AdminModule {}

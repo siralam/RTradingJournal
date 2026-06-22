@@ -268,9 +268,9 @@ export class GoogleAuthService {
         },
       });
 
-      // Promote the owner (ADMIN_EMAILS) to admin on Google sign-up — covers
-      // owner accounts first created after the boot sweep (ADR-44).
-      await this.roles.grantAdminIfOwnerEmail(tx, user.id, email);
+      // Grant the signup default roles: `trial` (everyone — $1/14-day AI cap)
+      // plus `admin` if this is an owner email (ADR-44).
+      await this.roles.grantSignupRoles(tx, user.id, email);
 
       return user;
     });

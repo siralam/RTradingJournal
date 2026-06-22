@@ -12,6 +12,18 @@
  */
 export const ADMIN_ROLE_NAME = 'admin';
 
+/**
+ * The trial role: a `$1`/mo AI cap auto-granted to every NEW user on signup, for
+ * `TRIAL_DURATION_DAYS` (ADR-44 trial addendum). It deliberately carries NO
+ * `UserRole.expiresAt` — the resolver would drop it the instant `expiresAt`
+ * passes, re-introducing a capped gap before the usage reset. Instead
+ * `TrialExpiryService` (the SOLE actor) computes the end from `UserRole.createdAt`
+ * and, at/after it, atomically removes the role AND zeros the user's current-month
+ * usage so they step straight from `$1` to a fresh `$0.20` with no capped window.
+ */
+export const TRIAL_ROLE_NAME = 'trial';
+export const TRIAL_DURATION_DAYS = 14;
+
 export interface SeedRole {
   name: string;
   label: string;
@@ -34,6 +46,13 @@ export const SEED_ROLES: readonly SeedRole[] = [
     entitlements: {
       'ai.monthlyUsdCap': '5',
       'features.premium': true,
+    },
+  },
+  {
+    name: TRIAL_ROLE_NAME,
+    label: 'Trial',
+    entitlements: {
+      'ai.monthlyUsdCap': '1',
     },
   },
   {

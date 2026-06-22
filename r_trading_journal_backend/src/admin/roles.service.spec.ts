@@ -127,6 +127,57 @@ describe('RolesService', () => {
     });
   });
 
+  describe('grantSignupRoles', () => {
+    it('grants ONLY trial for a non-owner email', async () => {
+      const { service } = makeService(''); // no owner emails
+      const tx = makeTx();
+      tx.role.findUnique.mockResolvedValue({ id: 'role-trial' });
+      tx.userRole.upsert.mockResolvedValue({});
+      await service.grantSignupRoles(
+        tx as unknown as Prisma.TransactionClient,
+        'u1',
+        'newbie@example.com',
+      );
+      expect(tx.role.findUnique).toHaveBeenCalledTimes(1);
+      expect(tx.role.findUnique).toHaveBeenCalledWith({
+        where: { name: 'trial' },
+        select: { id: true },
+      });
+      expect(tx.userRole.upsert).toHaveBeenCalledTimes(1);
+    });
+
+    it('grants BOTH trial and admin for an owner email', async () => {
+      const { service } = makeService('owner@example.com');
+      const tx = makeTx();
+      tx.role.findUnique.mockResolvedValue({ id: 'some-role' });
+      tx.userRole.upsert.mockResolvedValue({});
+      await service.grantSignupRoles(
+        tx as unknown as Prisma.TransactionClient,
+        'u1',
+        'owner@example.com',
+      );
+      const names = (
+        tx.role.findUnique.mock.calls as [{ where: { name: string } }][]
+      ).map((c) => c[0].where.name);
+      expect(names).toEqual(['trial', 'admin']);
+      expect(tx.userRole.upsert).toHaveBeenCalledTimes(2);
+    });
+
+    it('does NOT throw (signup survives) when the trial role is missing', async () => {
+      const { service } = makeService('');
+      const tx = makeTx();
+      tx.role.findUnique.mockResolvedValue(null); // trial role not seeded
+      await expect(
+        service.grantSignupRoles(
+          tx as unknown as Prisma.TransactionClient,
+          'u1',
+          'newbie@example.com',
+        ),
+      ).resolves.toBeUndefined();
+      expect(tx.userRole.upsert).not.toHaveBeenCalled();
+    });
+  });
+
   describe('createRole', () => {
     it('rejects invalid entitlements before touching the DB', async () => {
       const { service, prisma } = makeService();

@@ -41,7 +41,7 @@ describe('UsersService.create — journal timezone seeding', () => {
         { provide: PrismaService, useValue: prisma },
         {
           provide: RolesService,
-          useValue: { grantAdminIfOwnerEmail: jest.fn() },
+          useValue: { grantSignupRoles: jest.fn() },
         },
       ],
     }).compile();

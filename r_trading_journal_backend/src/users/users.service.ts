@@ -95,9 +95,10 @@ export class UsersService {
         },
       });
 
-      // Promote the owner (ADMIN_EMAILS) to the admin role on creation — covers
-      // accounts created AFTER the boot sweep (ADR-44). No-op for other emails.
-      await this.roles.grantAdminIfOwnerEmail(tx, created.id, created.email);
+      // Grant the signup default roles: `trial` (everyone — $1/14-day AI cap)
+      // plus `admin` if this is an owner email (ADR-44). Composed into this
+      // creation transaction.
+      await this.roles.grantSignupRoles(tx, created.id, created.email);
 
       return created;
     });
