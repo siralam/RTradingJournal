@@ -1666,3 +1666,29 @@ seeding is **create-if-missing** (re-seed never overwrites an admin's runtime ed
 default won't propagate to an already-seeded DB; acceptable). `EntitlementsService` does one DB read
 per admin/AI check (no cache). OpenRouter `cost` is an untyped provider extension read via a boundary
 cast — a missing cost under-counts (logged), it does not corrupt the ledger.
+
+**Amendment (trial period, 2026-06-22).** A new seeded `trial` role (`ai.monthlyUsdCap` = `$1`) is
+**auto-granted to every new user on signup** (both the email and Google paths, inside the same
+creation `$transaction`, via `RolesService.grantSignupRoles` which also does the owner-admin grant) —
+the default `$0.20` floor is too tight for a new user finding their feet. The trial lasts **14 days**,
+then **auto-removes itself AND resets the user's usage to 0**, so they step straight from `$1` down to
+a fresh `$0.20` with **no capped window**. The two end-actions (drop the cap, zero the spend) must be
+**atomic**, which drove the key design choice: the trial grant deliberately carries **no
+`UserRole.expiresAt`** — the resolver drops an expired role's effect the *instant* `expiresAt` passes,
+which would re-introduce a capped gap (cap already `$0.20`, but the accrued trial spend not yet reset
+→ immediately re-capped). Instead `TrialExpiryService` (a daily `@Cron` at 03:30 UTC) is the **sole
+actor**: it finds trial assignments whose `UserRole.createdAt` is older than 14 days and, per user in
+one `$transaction`, **deletes the `UserRole` row + deletes the current-month `AiUsageLedger` row**. So
+the `$1` cap keeps applying until the sweep runs (the trial may last up to ~1 day past 14 — generous,
+intended), and removal + reset land together. Idempotent (`deleteMany`, so a concurrent/repeat run is
+harmless) and catch-up-safe (a missed day's trials are found next run; per-row failures are logged,
+never crash the sweep). **Chosen over** (a) reusing `expiresAt` + a separate reset cron — rejected:
+the resolver-instant-lapse vs cron-lag reset is exactly the capped gap; (b) a dedicated
+`trialEndsAt`/`removeAt` schema column — deferred: `createdAt + 14d` needs **no migration** and one
+fixed-length trial doesn't justify a per-row field (add it only if variable-length trials are ever
+needed). **Residuals:** the trial is granted to the owner too (admin `$100` dominates — harmless); a
+`trial`+`vip` user's usage is also zeroed at trial end (harmless over-generosity); the sweep zeros the
+**current** month at run time, so a cron down across BOTH trial-end and a month boundary would target
+the wrong month (normal daily operation runs same-month — accepted); **only new signups** get the
+trial (no retroactive backfill); not abuse-hardened against delete-and-re-signup (accepted at owner
+scale).
