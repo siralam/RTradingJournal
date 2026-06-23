@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   formatDate,
   formatDateTime,
@@ -68,46 +68,93 @@ describe('formatDateTime', () => {
 });
 
 describe('defaultEntryTime', () => {
-  it('returns a Date whose UTC equivalent corresponds to 09:00 in the given TZ', () => {
-    const d = defaultEntryTime('Asia/Hong_Kong'); // +08:00, no DST
-    // 09:00 HKT = 01:00 UTC
-    expect(d.getUTCHours()).toBe(1);
-    expect(d.getUTCMinutes()).toBe(0);
+  // Default path (no fixed time): returns the current instant ("now"), which the
+  // caller projects into the journal TZ for the date + time fields.
+  describe('default → current instant', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('returns the current instant unchanged (TZ-agnostic)', () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-05-27T14:30:00.000Z'));
+      // The instant is "now" regardless of the TZ passed — the TZ only matters
+      // when the caller renders the date/time.
+      expect(defaultEntryTime('Asia/Hong_Kong').toISOString()).toBe(
+        '2026-05-27T14:30:00.000Z',
+      );
+      expect(defaultEntryTime('America/New_York').toISOString()).toBe(
+        '2026-05-27T14:30:00.000Z',
+      );
+    });
+
+    it('renders as today + the current wall-clock in the journal TZ', () => {
+      vi.useFakeTimers();
+      // 23:30 UTC is already the NEXT calendar day (08:30) in Tokyo (+09:00) —
+      // proves the seeded date/time follow "now" in the TZ, not in UTC.
+      vi.setSystemTime(new Date('2026-05-27T23:30:00.000Z'));
+      const d = defaultEntryTime('Asia/Tokyo');
+      expect(formatDate(d, 'Asia/Tokyo')).toBe('2026-05-28');
+      expect(formatTime(d, 'Asia/Tokyo')).toBe('08:30');
+    });
   });
 
-  it('returns a Date whose UTC equivalent corresponds to 09:00 UTC', () => {
-    const d = defaultEntryTime('UTC');
-    expect(d.getUTCHours()).toBe(9);
-    expect(d.getUTCMinutes()).toBe(0);
-  });
+  // Override path: today at a fixed wall-clock time in the TZ (used by the
+  // recurring-schedule forms, which keep a clean 09:00 anchor).
+  describe('fixed-time override → today at that wall-clock in TZ', () => {
+    it('returns a Date whose UTC equivalent corresponds to 09:00 in the given TZ', () => {
+      const d = defaultEntryTime('Asia/Hong_Kong', '09:00'); // +08:00, no DST
+      // 09:00 HKT = 01:00 UTC
+      expect(d.getUTCHours()).toBe(1);
+      expect(d.getUTCMinutes()).toBe(0);
+    });
 
-  it('handles a negative-offset zone (America/New_York, UTC-5 standard / UTC-4 DST)', () => {
-    const d = defaultEntryTime('America/New_York');
-    // Verify the result represents 09:00 in New York by formatting it back.
-    const h = new Intl.DateTimeFormat('en', {
-      hour: 'numeric',
-      minute: '2-digit',
-      hour12: false,
-      timeZone: 'America/New_York',
-    }).format(d);
-    // formatToParts doesn't give a reliable single string, so check via Intl.
-    expect(h).toMatch(/^09:00$/);
-  });
+    it('returns a Date whose UTC equivalent corresponds to 09:00 UTC', () => {
+      const d = defaultEntryTime('UTC', '09:00');
+      expect(d.getUTCHours()).toBe(9);
+      expect(d.getUTCMinutes()).toBe(0);
+    });
 
-  it('handles a half-hour offset zone (Asia/Kolkata, UTC+5:30)', () => {
-    const d = defaultEntryTime('Asia/Kolkata');
-    // 09:00 IST = 03:30 UTC
-    expect(d.getUTCHours()).toBe(3);
-    expect(d.getUTCMinutes()).toBe(30);
-  });
+    it('honours a non-09:00 wall-clock override (14:05 in UTC)', () => {
+      const d = defaultEntryTime('UTC', '14:05');
+      expect(d.getUTCHours()).toBe(14);
+      expect(d.getUTCMinutes()).toBe(5);
+    });
 
-  it('handles a large positive offset that causes UTC rollback to the previous day (Pacific/Kiritimati, UTC+14)', () => {
-    const d = defaultEntryTime('Pacific/Kiritimati');
-    // 09:00 LINT (UTC+14) = 09:00 - 14h = -5h UTC = 19:00 previous UTC day.
-    // Date.UTC must roll back the day — result is valid (no NaN, no hour > 23).
-    expect(d.getUTCHours()).toBe(19);
-    expect(d.getUTCMinutes()).toBe(0);
-    expect(isNaN(d.getTime())).toBe(false);
+    it('handles a negative-offset zone (America/New_York, UTC-5 standard / UTC-4 DST)', () => {
+      const d = defaultEntryTime('America/New_York', '09:00');
+      // Verify the result represents 09:00 in New York by formatting it back.
+      const h = new Intl.DateTimeFormat('en', {
+        hour: 'numeric',
+        minute: '2-digit',
+        hour12: false,
+        timeZone: 'America/New_York',
+      }).format(d);
+      // formatToParts doesn't give a reliable single string, so check via Intl.
+      expect(h).toMatch(/^09:00$/);
+    });
+
+    it('handles a half-hour offset zone (Asia/Kolkata, UTC+5:30)', () => {
+      const d = defaultEntryTime('Asia/Kolkata', '09:00');
+      // 09:00 IST = 03:30 UTC
+      expect(d.getUTCHours()).toBe(3);
+      expect(d.getUTCMinutes()).toBe(30);
+    });
+
+    it('handles a large positive offset that causes UTC rollback to the previous day (Pacific/Kiritimati, UTC+14)', () => {
+      const d = defaultEntryTime('Pacific/Kiritimati', '09:00');
+      // 09:00 LINT (UTC+14) = 09:00 - 14h = -5h UTC = 19:00 previous UTC day.
+      // Date.UTC must roll back the day — result is valid (no NaN, no hour > 23).
+      expect(d.getUTCHours()).toBe(19);
+      expect(d.getUTCMinutes()).toBe(0);
+      expect(isNaN(d.getTime())).toBe(false);
+    });
+
+    it('falls back to 00:00 on a malformed time string', () => {
+      const d = defaultEntryTime('UTC', '99:99');
+      expect(d.getUTCHours()).toBe(0);
+      expect(d.getUTCMinutes()).toBe(0);
+    });
   });
 });
 

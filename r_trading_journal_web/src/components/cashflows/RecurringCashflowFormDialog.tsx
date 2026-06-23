@@ -84,8 +84,10 @@ export function RecurringCashflowFormDialog({
     'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY'
   >('MONTHLY');
   const [interval, setInterval] = useState('1');
-  const [startDate, setStartDate] = useState<Date | null>(new Date());
-  const [startTime, setStartTime] = useState('09:00');
+  // Seeded on open by the effect below (09:00 for create, stored value for
+  // edit); unset until then.
+  const [startDate, setStartDate] = useState<Date | null>(null);
+  const [startTime, setStartTime] = useState('');
   const [endType, setEndType] = useState<'NEVER' | 'AFTER_COUNT' | 'ON_DATE'>(
     'NEVER',
   );
@@ -128,9 +130,10 @@ export function RecurringCashflowFormDialog({
       setSelectedTags([]);
       setFrequency('MONTHLY');
       setInterval('1');
-      // Source the default date AND time from one instant (matches the one-off
-      // dialog) so they can't drift.
-      const defaultStart = defaultEntryTime(tz);
+      // Anchor a new schedule at a clean 09:00 (a recurring template reads
+      // better at a fixed wall-clock than "now + random minutes"). Source the
+      // date AND time from one instant so they can't drift.
+      const defaultStart = defaultEntryTime(tz, '09:00');
       setStartDate(localDateForDisplay(defaultStart, tz));
       setStartTime(formatTime(defaultStart, tz));
       setEndType('NEVER');

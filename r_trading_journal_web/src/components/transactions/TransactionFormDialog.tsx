@@ -104,10 +104,10 @@ export function TransactionFormDialog({
       : selectedPosition;
     return positions.find((p) => p.id === posId)?.currency ?? null;
   }, [selectedPosition, positions, editingTransaction]);
-  const [transactionDate, setTransactionDate] = useState<Date | null>(
-    new Date(),
-  );
-  const [transactionTime, setTransactionTime] = useState<string>('09:00');
+  // Seeded on open by the effect below (now for create, stored value for edit);
+  // unset until then.
+  const [transactionDate, setTransactionDate] = useState<Date | null>(null);
+  const [transactionTime, setTransactionTime] = useState<string>('');
   const [quantity, setQuantity] = useState<Decimal | null>(null);
   const [price, setPrice] = useState<Decimal | null>(null);
   const [fees, setFees] = useState<Decimal | null>(ZERO);
@@ -117,9 +117,8 @@ export function TransactionFormDialog({
   const resetForm = () => {
     setSelectedPosition('');
     setType('BUY');
-    // Default to today at 09:00 in the user's journal timezone so the date
-    // picker and time input are consistent with the journal TZ, not the
-    // browser's system timezone.
+    // Default the date + time to "now", rendered in the user's journal TZ (not
+    // the browser system TZ) so the date picker and time input stay consistent.
     const defaultDate = defaultEntryTime(tz);
     setTransactionDate(localDateForDisplay(defaultDate, tz));
     setTransactionTime(formatTime(defaultDate, tz));

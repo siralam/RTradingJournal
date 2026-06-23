@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import {
@@ -105,8 +105,9 @@ export function AddPositionDialog({
   // so rapid blur-focus-blur sequences don't overwrite newer selections with stale results.
   const searchGeneration = useRef(0);
 
-  const [entryDate, setEntryDate] = useState<Date | null>(new Date());
-  const [transactionTime, setTransactionTime] = useState('09:00');
+  // Seeded on open by the [isOpen, tz] effect below; unset until then.
+  const [entryDate, setEntryDate] = useState<Date | null>(null);
+  const [transactionTime, setTransactionTime] = useState('');
   const [transactionType, setTransactionType] = useState<'BUY' | 'SELL'>('BUY');
   const [quantity, setQuantity] = useState<Decimal | null>(null);
   const [price, setPrice] = useState<Decimal | null>(null);
@@ -147,6 +148,18 @@ export function AddPositionDialog({
     setPositionRemarks('');
     setTransactionRemarks('');
   };
+
+  // Re-seed the date + time to "now" each time the dialog opens. Unlike the
+  // other state (reset on close via resetForm), the time must be recomputed at
+  // OPEN so a position logged right as it happens defaults to the current time,
+  // not a value left over from the previous open. Mirrors the open-seed effect
+  // in the cashflow / FX / transaction dialogs.
+  useEffect(() => {
+    if (!isOpen) return;
+    const defaultDate = defaultEntryTime(tz);
+    setEntryDate(localDateForDisplay(defaultDate, tz));
+    setTransactionTime(formatTime(defaultDate, tz));
+  }, [isOpen, tz]);
 
   const runSymbolSearch = async (symbol: string) => {
     const generation = ++searchGeneration.current;

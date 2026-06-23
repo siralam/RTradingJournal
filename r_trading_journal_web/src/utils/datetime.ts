@@ -141,18 +141,35 @@ export function localDateForDisplay(utcDate: Date, timeZone: string): Date {
 }
 
 /**
- * Returns a `Date` that represents today at 09:00 in the given IANA timezone.
- * Used as the default value for new-entry form date pickers.
+ * Returns the default instant used to seed a NEW-entry form's date + time
+ * fields. Callers render it in the journal timezone via `localDateForDisplay`
+ * (date) and `formatTime` (time).
  *
- * Algorithm:
+ * Default (no `fixedTimeHHMM`): the **current instant** ("now"). The form opens
+ * pre-filled with today's date and the current wall-clock time in the journal
+ * timezone — handy when an entry is logged right as it happens.
+ *
+ * Override (`fixedTimeHHMM`, e.g. "09:00"): today's calendar date in `timeZone`
+ * at that fixed wall-clock time instead of "now". Used by the recurring-schedule
+ * forms, where a clean anchor time reads better than "now + random minutes".
+ *
+ * Override algorithm:
  * 1. Resolve today's calendar date (YYYY, MM, DD) in the target TZ.
  * 2. Compute the TZ offset at noon on that calendar day (noon is safely within
- *    any DST window, so the offset is stable and accurate for 09:00).
- * 3. 09:00 local = (09:00 − offset) UTC → construct via `Date.UTC`.
+ *    any DST window, so the offset is stable and accurate for the chosen time).
+ * 3. HH:MM local = (HH:MM − offset) UTC → construct via `Date.UTC`.
  *    Negative UTC minutes roll over correctly (e.g. UTC+14 → previous UTC day).
+ *    A malformed `fixedTimeHHMM` falls back to 00:00 (mirrors
+ *    `combineLocalDateWithTime`).
  */
-export function defaultEntryTime(timeZone: string): Date {
+export function defaultEntryTime(
+  timeZone: string,
+  fixedTimeHHMM?: string,
+): Date {
   const now = new Date();
+
+  // Default: the current instant. The caller projects it into the journal TZ.
+  if (fixedTimeHHMM === undefined) return now;
 
   // Step 1 — today's calendar date in the target TZ.
   const dateParts = new Intl.DateTimeFormat('en-CA', {
@@ -171,13 +188,18 @@ export function defaultEntryTime(timeZone: string): Date {
   const month = parseInt(dateParts.month, 10);
   const day = parseInt(dateParts.day, 10);
 
+  // Parse the fixed HH:MM; fall back to 00:00 if malformed.
+  const match = HHMM_RE.exec(fixedTimeHHMM);
+  const h = match ? Number(match[1]) : 0;
+  const min = match ? Number(match[2]) : 0;
+
   // Step 2 — offset at noon UTC on that calendar day (stable across DST).
   const noonUTC = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
   const offsetMin = getOffsetMinutes(timeZone, noonUTC);
 
-  // Step 3 — 09:00 local = (09:00 − offset) in UTC. Pass minutes-after-midnight
+  // Step 3 — HH:MM local = (HH:MM − offset) in UTC. Pass minutes-after-midnight
   // as the MINUTES arg so Date.UTC normalises it correctly even when negative
   // (see combineLocalDateWithTime — a floor/`%` split is wrong for negatives).
-  const utcMin = 9 * 60 - offsetMin;
+  const utcMin = h * 60 + min - offsetMin;
   return new Date(Date.UTC(year, month - 1, day, 0, utcMin, 0));
 }

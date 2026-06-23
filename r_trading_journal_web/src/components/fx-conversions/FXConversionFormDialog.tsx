@@ -57,7 +57,7 @@ export function FXConversionFormDialog({
   const [dialogEl, setDialogEl] = useState<HTMLElement | null>(null);
 
   const [fxDate, setFXDate] = useState<Date | null>(null);
-  const [fxTime, setFXTime] = useState<string>('09:00');
+  const [fxTime, setFXTime] = useState<string>(''); // seeded on open
   const [fromCurrency, setFromCurrency] = useState(currency);
   const [fromAmount, setFromAmount] = useState<Decimal | null>(null);
   const [toCurrency, setToCurrency] = useState('');
@@ -85,7 +85,7 @@ export function FXConversionFormDialog({
       setRemarks(editingFXConversion.remarks || '');
       setSelectedTags(editingFXConversion.tags || []);
     } else {
-      // Default to today at 09:00 in the user's journal timezone.
+      // Default the date + time to "now", rendered in the journal timezone.
       const defaultDate = defaultEntryTime(tz);
       setFXDate(localDateForDisplay(defaultDate, tz));
       setFXTime(formatTime(defaultDate, tz));

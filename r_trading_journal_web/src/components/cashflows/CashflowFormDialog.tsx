@@ -64,7 +64,7 @@ export function CashflowFormDialog({
   const [dialogEl, setDialogEl] = useState<HTMLElement | null>(null);
 
   const [cashflowDate, setCashflowDate] = useState<Date | null>(null);
-  const [cashflowTime, setCashflowTime] = useState<string>('09:00');
+  const [cashflowTime, setCashflowTime] = useState<string>(''); // seeded on open
   const [type, setType] = useState<
     'DEPOSIT' | 'WITHDRAWAL' | 'COST' | 'PROFIT'
   >('DEPOSIT');
@@ -87,7 +87,7 @@ export function CashflowFormDialog({
       setRemarks(editingCashflow.remarks || '');
       setSelectedTags(editingCashflow.tags || []);
     } else {
-      // Default to today at 09:00 in the user's journal timezone.
+      // Default the date + time to "now", rendered in the journal timezone.
       const defaultDate = defaultEntryTime(tz);
       setCashflowDate(localDateForDisplay(defaultDate, tz));
       setCashflowTime(formatTime(defaultDate, tz));
