@@ -215,6 +215,9 @@ export function PositionList({
         entryDate: c.entryDate,
         exitDate: c.exitDate,
         isOpen: false,
+        // Closed positions are flat — no current holding to fill from, so the
+        // quantity chip stays hidden for them.
+        quantity: null,
       })),
     ],
     [openPositionsRaw, closedPositionsRaw],

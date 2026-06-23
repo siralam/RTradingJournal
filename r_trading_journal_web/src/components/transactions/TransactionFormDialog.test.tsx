@@ -199,3 +199,130 @@ describe('TransactionFormDialog — cleared-remark + dividend-seed regressions',
     expect(arg.data.amount.toString()).toBe('12.5');
   });
 });
+
+describe('TransactionFormDialog — "fill quantity from holding" chip', () => {
+  beforeEach(() => mutateAsync.mockClear());
+
+  // The chip's accessible name is its visible text (label + number) — there is
+  // no aria-label override, so it matches what voice-control users would say.
+  const holdingChip = () =>
+    screen.queryByRole('button', { name: /transactions\.currentHolding/ });
+
+  const positionsHolding = (quantity: Decimal) => [
+    { ...positions[0], quantity },
+  ];
+
+  it('shows the chip for a BUY and fills the quantity with the holding on click', () => {
+    render(
+      <TransactionFormDialog
+        isOpen
+        onOpenChange={vi.fn()}
+        positions={positionsHolding(new Decimal('120')) as never}
+        tags={[]}
+        editingTransaction={editingTx}
+      />,
+    );
+
+    const chip = holdingChip();
+    expect(chip).not.toBeNull();
+    // Displays the holding number.
+    expect(chip).toHaveTextContent('120');
+    // Click-and-forget, not a toggle — no pressed state.
+    expect(chip).not.toHaveAttribute('aria-pressed');
+
+    fireEvent.click(chip!);
+    fireEvent.click(screen.getByRole('button', { name: 'common.update' }));
+
+    expect(mutateAsync).toHaveBeenCalledTimes(1);
+    const arg = mutateAsync.mock.calls[0][0] as {
+      data: { quantity: Decimal };
+    };
+    expect(arg.data.quantity.toString()).toBe('120');
+  });
+
+  it('shows the chip for a SELL as well', () => {
+    const sellTx = { ...editingTx, type: 'SELL' } as unknown as Transaction;
+    render(
+      <TransactionFormDialog
+        isOpen
+        onOpenChange={vi.fn()}
+        positions={positionsHolding(new Decimal('120')) as never}
+        tags={[]}
+        editingTransaction={sellTx}
+      />,
+    );
+    expect(holdingChip()).not.toBeNull();
+  });
+
+  it('fills the ABSOLUTE holding for a short position (negative quantity)', () => {
+    render(
+      <TransactionFormDialog
+        isOpen
+        onOpenChange={vi.fn()}
+        positions={positionsHolding(new Decimal('-120')) as never}
+        tags={[]}
+        editingTransaction={editingTx}
+      />,
+    );
+
+    const chip = holdingChip();
+    expect(chip).toHaveTextContent('120');
+
+    fireEvent.click(chip!);
+    fireEvent.click(screen.getByRole('button', { name: 'common.update' }));
+
+    const arg = mutateAsync.mock.calls[0][0] as {
+      data: { quantity: Decimal };
+    };
+    expect(arg.data.quantity.toString()).toBe('120');
+  });
+
+  it('displays the holding ungrouped + 8dp, but fills the EXACT full-precision value', () => {
+    render(
+      <TransactionFormDialog
+        isOpen
+        onOpenChange={vi.fn()}
+        positions={positionsHolding(new Decimal('12345.123456789')) as never}
+        tags={[]}
+        editingTransaction={editingTx}
+      />,
+    );
+
+    const chip = holdingChip();
+    // Matches how quantities render elsewhere (PositionTable / TransactionTable):
+    // no thousands grouping, capped at 8 decimals (ROUND_HALF_UP).
+    expect(chip).toHaveTextContent('12345.12345679');
+    expect(chip).not.toHaveTextContent('12,345');
+
+    fireEvent.click(chip!);
+    fireEvent.click(screen.getByRole('button', { name: 'common.update' }));
+
+    // The value WRITTEN is exact full precision — the display rounding must not
+    // leak into the stored quantity.
+    const arg = mutateAsync.mock.calls[0][0] as {
+      data: { quantity: Decimal };
+    };
+    expect(arg.data.quantity.toString()).toBe('12345.123456789');
+  });
+
+  it('hides the chip when the position has no current holding (absent / null / flat zero)', () => {
+    const noHolding = [
+      positions[0], // `quantity` field absent entirely
+      { ...positions[0], quantity: null }, // closed position (PositionList maps → null)
+      { ...positions[0], quantity: new Decimal('0') }, // flat
+    ];
+    for (const pos of noHolding) {
+      const { unmount } = render(
+        <TransactionFormDialog
+          isOpen
+          onOpenChange={vi.fn()}
+          positions={[pos] as never}
+          tags={[]}
+          editingTransaction={editingTx}
+        />,
+      );
+      expect(holdingChip()).toBeNull();
+      unmount();
+    }
+  });
+});

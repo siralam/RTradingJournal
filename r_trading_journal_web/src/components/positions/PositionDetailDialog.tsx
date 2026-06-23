@@ -691,6 +691,10 @@ export function PositionDetailDialog({
     entryDate: positionRecord?.entryDate ?? '',
     isOpen: position.isOpen,
     exitDate: positionRecord?.exitDate ?? null,
+    // Drives the "fill quantity from holding" chip. Real open holding for an
+    // open position; ZERO for a closed one (synthesized above) → the chip's
+    // own zero-check hides it.
+    quantity: position.quantity,
   };
 
   const isPositionOpen = position.isOpen;

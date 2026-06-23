@@ -555,7 +555,9 @@
     "openedAt": "Opened at {{date}}",
     "closedAt": "- Closed at {{date}}",
     "position": "Position",
-    "value": "Value"
+    "value": "Value",
+    "currentHolding": "Holding:",
+    "fillWithHolding": "Fill quantity with your current holding"
   },
   "cashflows": {
     "title": "Cashflows",

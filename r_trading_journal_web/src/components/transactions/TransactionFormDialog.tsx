@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import { CornerLeftDown } from 'lucide-react';
 import { Transaction, Tag, Position } from '../../types';
 
 /**
@@ -12,8 +13,19 @@ import { Transaction, Tag, Position } from '../../types';
 export type PositionForTxnForm = Pick<
   Position,
   'id' | 'ticker' | 'assetType' | 'tags' | 'entryDate' | 'currency'
-> & { isOpen: boolean; exitDate?: string | null };
+> & {
+  isOpen: boolean;
+  exitDate?: string | null;
+  /**
+   * Current open holding (signed; negative for shorts). Drives the
+   * "fill quantity from current holding" chip — clicking it sets the quantity
+   * input to the absolute value. Null/absent when there is no live holding to
+   * read (closed / flat positions), in which case the chip is hidden.
+   */
+  quantity?: Decimal | null;
+};
 import { Decimal, ZERO } from '../../utils/decimal';
+import { formatNumberClean } from '../../utils/calculations';
 import {
   useAddTransaction,
   useUpdateTransaction,
@@ -103,6 +115,21 @@ export function TransactionFormDialog({
       ? editingTransaction.positionId
       : selectedPosition;
     return positions.find((p) => p.id === posId)?.currency ?? null;
+  }, [selectedPosition, positions, editingTransaction]);
+
+  // Absolute current holding of the selected position, used by the "fill
+  // quantity from holding" chip. Resolved the same way as `selectedCurrency`
+  // (edit → the txn's fixed position; create → the picker). `null` when there
+  // is no real, non-zero holding to fill (no position selected, or a
+  // closed/flat position) — the chip is then hidden rather than fabricating 0
+  // (convention 14). Shorts store a negative quantity, so we take `.abs()`.
+  const holdingQuantity = useMemo(() => {
+    const posId = editingTransaction
+      ? editingTransaction.positionId
+      : selectedPosition;
+    const qty = positions.find((p) => p.id === posId)?.quantity ?? null;
+    if (qty == null || qty.isZero()) return null;
+    return qty.abs();
   }, [selectedPosition, positions, editingTransaction]);
   // Seeded on open by the effect below (now for create, stored value for edit);
   // unset until then.
@@ -318,7 +345,7 @@ export function TransactionFormDialog({
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
       <DialogContent
         ref={setDialogEl}
-        className="max-w-md max-h-[90vh] overflow-y-auto"
+        className="max-w-lg max-h-[90vh] overflow-y-auto"
       >
         <DialogHeader>
           <DialogTitle>
@@ -397,12 +424,40 @@ export function TransactionFormDialog({
           </div>
 
           {(type === 'BUY' || type === 'SELL') && (
-            <div className="grid grid-cols-2 gap-4">
+            // `items-end` keeps the two inputs bottom-aligned even when one
+            // label row grows taller than the other (e.g. the holding chip
+            // wraps below the label in a longer language).
+            <div className="grid grid-cols-2 gap-4 items-end">
               <div className="space-y-2">
-                <Label htmlFor="quantity">
-                  {t('transactions.quantity')}{' '}
-                  <span className="fg-destructive">*</span>
-                </Label>
+                <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                  <Label htmlFor="quantity">
+                    {t('transactions.quantity')}{' '}
+                    <span className="fg-destructive">*</span>
+                  </Label>
+                  {/* One-click fill: overrides the quantity with the position's
+                      absolute current holding. Click-and-forget (no toggle /
+                      pressed state); hidden when there is no holding to fill.
+                      `whitespace-nowrap` keeps the chip on one clean line; the
+                      row's `flex-wrap` drops the whole chip below the label when
+                      it can't fit beside it. */}
+                  {holdingQuantity != null && (
+                    <button
+                      type="button"
+                      onClick={() => setQuantity(holdingQuantity)}
+                      title={t('transactions.fillWithHolding')}
+                      className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-border px-2 py-[3px] text-[11px] font-medium leading-none transition-colors hover:border-border-strong hover:bg-surface-sunken"
+                    >
+                      <CornerLeftDown
+                        className="size-3 fg-muted"
+                        aria-hidden="true"
+                      />
+                      {t('transactions.currentHolding')}{' '}
+                      <span className="tabular-nums font-semibold">
+                        {formatNumberClean(holdingQuantity)}
+                      </span>
+                    </button>
+                  )}
+                </div>
                 <DecimalInput
                   id="quantity"
                   placeholder=""

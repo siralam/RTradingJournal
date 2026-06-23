@@ -555,7 +555,9 @@
     "openedAt": "開倉於 {{date}}",
     "closedAt": "- 已平倉於 {{date}}",
     "position": "持倉",
-    "value": "價值"
+    "value": "價值",
+    "currentHolding": "持倉：",
+    "fillWithHolding": "以目前持倉數量填入"
   },
   "cashflows": {
     "title": "現金流",
