@@ -118,16 +118,17 @@ export function TransactionFormDialog({
   }, [selectedPosition, positions, editingTransaction]);
 
   // Absolute current holding of the selected position, used by the "fill
-  // quantity from holding" chip. Resolved the same way as `selectedCurrency`
-  // (edit → the txn's fixed position; create → the picker). `null` when there
-  // is no real, non-zero holding to fill (no position selected, or a
-  // closed/flat position) — the chip is then hidden rather than fabricating 0
-  // (convention 14). Shorts store a negative quantity, so we take `.abs()`.
+  // quantity from holding" chip. CREATE-ONLY: on edit we never offer it,
+  // because the position's current net holding already reflects the very
+  // transaction being edited (and every later one), so filling it would be
+  // misleading. `null` when there is no real, non-zero holding to fill (no
+  // position selected, or a closed/flat position) — the chip is then hidden
+  // rather than fabricating 0 (convention 14). Shorts store a negative
+  // quantity, so we take `.abs()`.
   const holdingQuantity = useMemo(() => {
-    const posId = editingTransaction
-      ? editingTransaction.positionId
-      : selectedPosition;
-    const qty = positions.find((p) => p.id === posId)?.quantity ?? null;
+    if (editingTransaction) return null;
+    const qty =
+      positions.find((p) => p.id === selectedPosition)?.quantity ?? null;
     if (qty == null || qty.isZero()) return null;
     return qty.abs();
   }, [selectedPosition, positions, editingTransaction]);

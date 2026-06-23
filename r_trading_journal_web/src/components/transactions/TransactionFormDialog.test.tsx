@@ -3,11 +3,12 @@ import { render, screen, fireEvent, act } from '@testing-library/react';
 import { Decimal } from '../../utils/decimal';
 import type { Transaction } from '../../types';
 
-// Capture what the update mutation receives.
+// Capture what the add / update mutations receive.
 const mutateAsync = vi.fn().mockResolvedValue({});
+const addMutateAsync = vi.fn().mockResolvedValue({});
 
 vi.mock('../../hooks', () => ({
-  useAddTransaction: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useAddTransaction: () => ({ mutateAsync: addMutateAsync, isPending: false }),
   useUpdateTransaction: () => ({ mutateAsync, isPending: false }),
   useUserTimezone: () => 'UTC',
 }));
@@ -201,27 +202,46 @@ describe('TransactionFormDialog — cleared-remark + dividend-seed regressions',
 });
 
 describe('TransactionFormDialog — "fill quantity from holding" chip', () => {
-  beforeEach(() => mutateAsync.mockClear());
+  beforeEach(() => {
+    mutateAsync.mockClear();
+    addMutateAsync.mockClear();
+  });
 
   // The chip's accessible name is its visible text (label + number) — there is
   // no aria-label override, so it matches what voice-control users would say.
   const holdingChip = () =>
     screen.queryByRole('button', { name: /transactions\.currentHolding/ });
 
-  const positionsHolding = (quantity: Decimal) => [
+  const positionsHolding = (quantity: Decimal | null) => [
     { ...positions[0], quantity },
   ];
 
-  it('shows the chip for a BUY and fills the quantity with the holding on click', () => {
+  // The chip is CREATE-ONLY, so the tests drive the create form. `defaultPositionId`
+  // pre-selects the position (no Select picker interaction needed in jsdom).
+  const renderCreate = (pos: unknown[]) =>
     render(
       <TransactionFormDialog
         isOpen
         onOpenChange={vi.fn()}
-        positions={positionsHolding(new Decimal('120')) as never}
+        positions={pos as never}
         tags={[]}
-        editingTransaction={editingTx}
+        editingTransaction={null}
+        defaultPositionId="pos-zd"
       />,
     );
+
+  const setPrice = (value: string) => {
+    const priceEl = document.getElementById('price') as HTMLInputElement;
+    fireEvent.change(priceEl, { target: { value } });
+  };
+
+  const submitNew = () =>
+    fireEvent.click(
+      screen.getByRole('button', { name: 'transactions.addTitle' }),
+    );
+
+  it('shows the chip on a NEW BUY and fills the quantity with the holding on click', () => {
+    renderCreate(positionsHolding(new Decimal('120')));
 
     const chip = holdingChip();
     expect(chip).not.toBeNull();
@@ -231,62 +251,36 @@ describe('TransactionFormDialog — "fill quantity from holding" chip', () => {
     expect(chip).not.toHaveAttribute('aria-pressed');
 
     fireEvent.click(chip!);
-    fireEvent.click(screen.getByRole('button', { name: 'common.update' }));
+    setPrice('10');
+    submitNew();
 
-    expect(mutateAsync).toHaveBeenCalledTimes(1);
-    const arg = mutateAsync.mock.calls[0][0] as {
-      data: { quantity: Decimal };
-    };
-    expect(arg.data.quantity.toString()).toBe('120');
+    expect(addMutateAsync).toHaveBeenCalledTimes(1);
+    const arg = addMutateAsync.mock.calls[0][0] as { quantity: Decimal };
+    expect(arg.quantity.toString()).toBe('120');
   });
 
-  it('shows the chip for a SELL as well', () => {
-    const sellTx = { ...editingTx, type: 'SELL' } as unknown as Transaction;
-    render(
-      <TransactionFormDialog
-        isOpen
-        onOpenChange={vi.fn()}
-        positions={positionsHolding(new Decimal('120')) as never}
-        tags={[]}
-        editingTransaction={sellTx}
-      />,
-    );
+  it('shows the chip on a NEW SELL as well', () => {
+    renderCreate(positionsHolding(new Decimal('120')));
+    fireEvent.click(screen.getByRole('tab', { name: 'transactions.sell' }));
     expect(holdingChip()).not.toBeNull();
   });
 
   it('fills the ABSOLUTE holding for a short position (negative quantity)', () => {
-    render(
-      <TransactionFormDialog
-        isOpen
-        onOpenChange={vi.fn()}
-        positions={positionsHolding(new Decimal('-120')) as never}
-        tags={[]}
-        editingTransaction={editingTx}
-      />,
-    );
+    renderCreate(positionsHolding(new Decimal('-120')));
 
     const chip = holdingChip();
     expect(chip).toHaveTextContent('120');
 
     fireEvent.click(chip!);
-    fireEvent.click(screen.getByRole('button', { name: 'common.update' }));
+    setPrice('10');
+    submitNew();
 
-    const arg = mutateAsync.mock.calls[0][0] as {
-      data: { quantity: Decimal };
-    };
-    expect(arg.data.quantity.toString()).toBe('120');
+    const arg = addMutateAsync.mock.calls[0][0] as { quantity: Decimal };
+    expect(arg.quantity.toString()).toBe('120');
   });
 
   it('displays the holding ungrouped + 8dp, but fills the EXACT full-precision value', () => {
-    render(
-      <TransactionFormDialog
-        isOpen
-        onOpenChange={vi.fn()}
-        positions={positionsHolding(new Decimal('12345.123456789')) as never}
-        tags={[]}
-        editingTransaction={editingTx}
-      />,
-    );
+    renderCreate(positionsHolding(new Decimal('12345.123456789')));
 
     const chip = holdingChip();
     // Matches how quantities render elsewhere (PositionTable / TransactionTable):
@@ -295,14 +289,13 @@ describe('TransactionFormDialog — "fill quantity from holding" chip', () => {
     expect(chip).not.toHaveTextContent('12,345');
 
     fireEvent.click(chip!);
-    fireEvent.click(screen.getByRole('button', { name: 'common.update' }));
+    setPrice('10');
+    submitNew();
 
     // The value WRITTEN is exact full precision — the display rounding must not
     // leak into the stored quantity.
-    const arg = mutateAsync.mock.calls[0][0] as {
-      data: { quantity: Decimal };
-    };
-    expect(arg.data.quantity.toString()).toBe('12345.123456789');
+    const arg = addMutateAsync.mock.calls[0][0] as { quantity: Decimal };
+    expect(arg.quantity.toString()).toBe('12345.123456789');
   });
 
   it('hides the chip when the position has no current holding (absent / null / flat zero)', () => {
@@ -312,17 +305,24 @@ describe('TransactionFormDialog — "fill quantity from holding" chip', () => {
       { ...positions[0], quantity: new Decimal('0') }, // flat
     ];
     for (const pos of noHolding) {
-      const { unmount } = render(
-        <TransactionFormDialog
-          isOpen
-          onOpenChange={vi.fn()}
-          positions={[pos] as never}
-          tags={[]}
-          editingTransaction={editingTx}
-        />,
-      );
+      const { unmount } = renderCreate([pos]);
       expect(holdingChip()).toBeNull();
       unmount();
     }
+  });
+
+  it('does NOT show the chip when EDITING, even if the position has a holding', () => {
+    // The current net holding already reflects the edited txn, so offering it
+    // on edit would mislead — the chip is create-only.
+    render(
+      <TransactionFormDialog
+        isOpen
+        onOpenChange={vi.fn()}
+        positions={positionsHolding(new Decimal('120')) as never}
+        tags={[]}
+        editingTransaction={editingTx}
+      />,
+    );
+    expect(holdingChip()).toBeNull();
   });
 });
