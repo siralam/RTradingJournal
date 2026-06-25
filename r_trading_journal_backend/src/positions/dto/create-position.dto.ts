@@ -7,6 +7,7 @@ import {
   IsIn,
 } from 'class-validator';
 import { IsDecimalString } from '../../common/validators/is-decimal-string.validator';
+import { IsTargetNavPercent } from '../../common/validators/is-target-nav-percent.validator';
 import { ApiProperty } from '@nestjs/swagger';
 import { SUPPORTED_CURRENCIES } from '../../portfolio/constants';
 import { SUPPORTED_BENCHMARKS } from '../../common/benchmarks';
@@ -139,4 +140,16 @@ export class CreatePositionDto {
   @IsString()
   @IsIn(SUPPORTED_BENCHMARKS)
   benchmark?: string | null;
+
+  @ApiProperty({
+    description:
+      'Optional target allocation as a percent of NAV (decimal string, e.g. "12.34" = 12.34%). Between 0.01 and 100, at most 2 decimal places.',
+    type: String,
+    example: '12.34',
+    required: false,
+    nullable: true,
+  })
+  @IsOptional()
+  @IsTargetNavPercent()
+  targetNavPercent?: string | null;
 }

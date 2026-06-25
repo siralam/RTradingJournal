@@ -191,6 +191,7 @@ export class PositionsService {
         tags: dto.tags,
         remarks: dto.remarks ?? null,
         benchmark: dto.benchmark ?? null,
+        targetNavPercent: dto.targetNavPercent ?? null,
         cryptoAssetId: resolvedCryptoAsset?.id ?? null,
         canonicalSymbol: dto.canonicalSymbol ?? null,
         exchangeId: dto.exchangeId ?? null,
@@ -324,6 +325,8 @@ export class PositionsService {
     if (dto.tags !== undefined) updateData.tags = dto.tags;
     if (dto.remarks !== undefined) updateData.remarks = dto.remarks;
     if (dto.benchmark !== undefined) updateData.benchmark = dto.benchmark;
+    if (dto.targetNavPercent !== undefined)
+      updateData.targetNavPercent = dto.targetNavPercent;
 
     const updated = await this.prisma.position.update({
       where: { id },
@@ -462,6 +465,7 @@ function toResponseDto(p: Position): PositionResponseDto {
     exchangeId: p.exchangeId,
     canonicalSymbol: p.canonicalSymbol,
     benchmark: p.benchmark,
+    targetNavPercent: p.targetNavPercent?.toString() ?? null,
     createdAt: p.createdAt.toISOString(),
   };
 }

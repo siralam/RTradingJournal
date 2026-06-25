@@ -114,6 +114,15 @@ export class PositionResponseDto {
   benchmark: string | null;
 
   @ApiProperty({
+    description:
+      'Optional user-set target allocation as a percent of NAV (decimal string, e.g. "12.34" = 12.34%). Null when not set.',
+    type: String,
+    example: '12.34',
+    nullable: true,
+  })
+  targetNavPercent: string | null;
+
+  @ApiProperty({
     description: 'Position creation timestamp',
     example: '2024-01-15T10:30:00.000Z',
   })

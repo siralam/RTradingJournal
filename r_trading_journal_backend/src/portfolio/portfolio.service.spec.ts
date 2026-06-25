@@ -118,6 +118,7 @@ function makePositionRow(overrides: Record<string, unknown> = {}) {
     tags: [] as string[],
     remarks: null as string | null,
     benchmark: null as string | null,
+    targetNavPercent: null as Prisma.Decimal | null,
     cryptoAssetId: null,
     exchangeId: 'ex-us',
     canonicalSymbol: 'AAPL',

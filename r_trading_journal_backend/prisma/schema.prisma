@@ -382,6 +382,7 @@ model Position {
   tags                  String[]
   remarks               String?
   benchmark             String? // Optional comparison-benchmark ticker (whitelist in src/common/benchmarks.ts). Backfilled unconditionally by the daily cron.
+  targetNavPercent      Decimal? // Optional user-set target allocation as a percent of NAV (e.g. 12.34 = 12.34%). 0.01–100, ≤2 dp. Pure reference value — displayed beside the live percentOfNav; no calc depends on it.
   cryptoAssetId         String? // FK to CryptoAsset for CRYPTO positions. Null for STOCK.
   exchangeId            String? // FK to Exchange for STOCK positions
   canonicalSymbol       String? // Canonical exchange-qualified symbol (e.g. "AAPL", "AAPL.MX", "2330.TW"). Sent to providers as-is; per-provider translation, if needed, is owned by the provider class. Also the lookup key into StockAsset for the display name (see DECISIONS.md ADR-27).

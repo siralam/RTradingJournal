@@ -33,6 +33,7 @@ function makePosition(overrides: Partial<Record<string, unknown>> = {}) {
     tags: [],
     remarks: null,
     benchmark: null,
+    targetNavPercent: null,
     cryptoAssetId: null,
     exchangeId: 'ex-us',
     canonicalSymbol: 'AAPL',

@@ -32,6 +32,7 @@ export function toEnrichedPositionDto(
     canonicalSymbol: p.canonicalSymbol,
     assetName: p.assetName,
     benchmark: p.benchmark,
+    targetNavPercent: serializeDecimal(p.targetNavPercent),
     createdAt: p.createdAt,
 
     // Enriched fields.

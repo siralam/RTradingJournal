@@ -109,6 +109,7 @@ function makePositionRecord(overrides: Record<string, unknown> = {}) {
     tags: [],
     remarks: null,
     benchmark: null,
+    targetNavPercent: null,
     cryptoAssetId: null,
     exchangeId: 'ex-us',
     canonicalSymbol: 'AAPL',
@@ -240,6 +241,46 @@ describe('PositionsService', () => {
       )[0][0];
       expect(clearArg.data).toMatchObject({ benchmark: null });
       expect(clearResult.benchmark).toBeNull();
+    });
+
+    it('persists targetNavPercent on update (set + clear + omit)', async () => {
+      mockPrisma.position.findUnique.mockResolvedValue(makePositionRecord());
+
+      // set
+      mockPrisma.position.update.mockResolvedValue(
+        makePositionRecord({ targetNavPercent: new Prisma.Decimal('12.34') }),
+      );
+      const setResult = await service.update('pos-1', 'user-1', {
+        targetNavPercent: '12.34',
+      });
+      const setArg = (
+        mockPrisma.position.update.mock.calls as [Prisma.PositionUpdateArgs][]
+      )[0][0];
+      expect(setArg.data).toMatchObject({ targetNavPercent: '12.34' });
+      expect(setResult.targetNavPercent).toBe('12.34');
+
+      // explicit null clears
+      mockPrisma.position.update.mockClear();
+      mockPrisma.position.update.mockResolvedValue(
+        makePositionRecord({ targetNavPercent: null }),
+      );
+      const clearResult = await service.update('pos-1', 'user-1', {
+        targetNavPercent: null,
+      });
+      const clearArg = (
+        mockPrisma.position.update.mock.calls as [Prisma.PositionUpdateArgs][]
+      )[0][0];
+      expect(clearArg.data).toMatchObject({ targetNavPercent: null });
+      expect(clearResult.targetNavPercent).toBeNull();
+
+      // omission leaves the field untouched (the `!== undefined` guard)
+      mockPrisma.position.update.mockClear();
+      mockPrisma.position.update.mockResolvedValue(makePositionRecord());
+      await service.update('pos-1', 'user-1', { benchmark: 'SPY' });
+      const omitArg = (
+        mockPrisma.position.update.mock.calls as [Prisma.PositionUpdateArgs][]
+      )[0][0];
+      expect(omitArg.data).not.toHaveProperty('targetNavPercent');
     });
   });
 

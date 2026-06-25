@@ -36,6 +36,7 @@ export function toClosedPositionDto(
     // unknown / not yet fetched).
     assetName,
     benchmark: p.benchmark,
+    targetNavPercent: p.targetNavPercent?.toString() ?? null,
     createdAt: p.createdAt.toISOString(),
     lastTransactionDate: p.lastTransactionDate?.toISOString() ?? null,
     realisedPnl: serializeDecimal(p.realisedPnl),

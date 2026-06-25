@@ -68,6 +68,8 @@ export interface CalcPosition {
   /** Human-readable asset name shown under the symbol. Null when unknown. */
   assetName: string | null;
   benchmark: string | null;
+  /** User-set target allocation as a percent of NAV (e.g. 12.34 = 12.34%). Null when unset. Pure pass-through — no calc reads it. */
+  targetNavPercent: Decimal | null;
   createdAt: string;
   tags: string[];
   /** ISO 8601 string. Null when the position has no live transactions. */

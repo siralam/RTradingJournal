@@ -18,6 +18,7 @@ function makeClosedPosition(overrides: Partial<Position> = {}): Position {
     tags: [],
     remarks: null,
     benchmark: null,
+    targetNavPercent: null,
     cryptoAssetId: null,
     exchangeId: 'ex-us',
     canonicalSymbol: 'TSLA',

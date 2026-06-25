@@ -1195,6 +1195,7 @@ export class PortfolioService {
           // path so it doesn't pay for the lookup. Same pattern as benchmarks.
           assetName: null,
           benchmark: position.benchmark,
+          targetNavPercent: position.targetNavPercent,
           createdAt: position.createdAt.toISOString(),
           tags: position.tags,
           lastTransactionDate:
