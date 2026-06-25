@@ -4,6 +4,7 @@ import { OpenPosition, Tag } from '../../types';
 import { Card } from '../ds';
 import { cn } from '../ds-primitives/utils';
 import {
+  benchmarkDiffFraction,
   benchmarkReturnFraction,
   formatCurrency,
   formatNumberClean,
@@ -92,7 +93,7 @@ export const OpenPositionCard = memo(function OpenPositionCard({
           {renderDelta()}
         </CardStat>
 
-        <CardStat label={t('positions.vsBenchmark')} align="center">
+        <CardStat label={t('positions.performance')} align="center">
           {renderBenchmark()}
         </CardStat>
 
@@ -197,9 +198,11 @@ export const OpenPositionCard = memo(function OpenPositionCard({
     );
   }
 
-  // "vs Benchmark": the position's OWN return % on top, with the benchmark
-  // ticker + its window return beneath — mirrors the desktop column (no alpha
-  // diff). Muted gap when the live price (hence position return) is missing.
+  // "Performance": the position's OWN return % headline, then a sub line sharing
+  // the Δ vs benchmark (the alpha) and the benchmark's own return under its
+  // ticker — the desktop column's three figures reflowed for the card. Muted gap
+  // when the live price (hence position return) is missing; an unavailable Δ /
+  // benchmark return shows "--", never a fabricated 0.
   function renderBenchmark() {
     const posRet = positionReturnFraction(position);
     if (posRet === null) {
@@ -210,19 +213,34 @@ export const OpenPositionCard = memo(function OpenPositionCard({
       );
     }
     const benchRet = benchmarkReturnFraction(position);
+    const diff = benchmarkDiffFraction(position);
     const tone = posRet.gte(0) ? 'up' : 'down';
+    const diffTone =
+      diff === null
+        ? 'text-fg-muted'
+        : diff.gte(0)
+          ? 'fg-price-up'
+          : 'fg-price-down';
     return (
       <>
         <StatValue tone={tone}>
           {formatPercent(posRet.times(100), { showPositiveSign: true })}
         </StatValue>
         {position.benchmark ? (
-          <StatSub>
-            <span className="font-semibold">{position.benchmark}</span>{' '}
-            {benchRet !== null
-              ? formatPercent(benchRet.times(100), { showPositiveSign: true })
-              : '--'}
-          </StatSub>
+          <span className="flex flex-wrap items-baseline justify-center gap-x-2 gap-y-px text-[11px] font-medium tabular-nums">
+            <span className={cn('font-semibold', diffTone)}>
+              <span className="text-[9px] font-bold opacity-65">Δ</span>{' '}
+              {diff !== null
+                ? formatPercent(diff.times(100), { showPositiveSign: true })
+                : '--'}
+            </span>
+            <span className="text-fg-muted">
+              <span className="font-semibold">{position.benchmark}</span>{' '}
+              {benchRet !== null
+                ? formatPercent(benchRet.times(100), { showPositiveSign: true })
+                : '--'}
+            </span>
+          </span>
         ) : null}
       </>
     );

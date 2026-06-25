@@ -460,6 +460,8 @@
     "last": "最新",
     "lastTxn": "最後交易",
     "vsBenchmark": "對比基準",
+    "vsBenchmarkDelta": "對比基準（Δ）",
+    "perfSortHint": "排序：報酬率（↓ / ↑），再依對比基準差額 Δ（↓ / ↑）",
     "toggleDelta": "點擊切換 % / 金額",
     "percentNAV": "淨值佔比",
     "sizeR": "大小（R）",

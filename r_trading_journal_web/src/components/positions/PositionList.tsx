@@ -30,6 +30,7 @@ import {
   type DeltaMode,
 } from './PositionTable';
 import {
+  benchmarkDiffFraction,
   computeRValue,
   positionReturnFraction,
   toBaseCurrency,
@@ -327,6 +328,12 @@ export function PositionList({
           const r = positionReturnFraction(p);
           return r === null ? null : r.toNumber();
         }
+        case 'benchmarkDiff': {
+          // Δ = position% − benchmark%. Null (no benchmark / no price data) →
+          // sorts to the end via the null handling below.
+          const d = benchmarkDiffFraction(p);
+          return d === null ? null : d.toNumber();
+        }
         case 'percentOfNav':
           return p.percentOfNav.toNumber();
         case 'positionSizeInR':
@@ -361,6 +368,33 @@ export function PositionList({
       return;
     }
     setOpenSortDir((d) => (d === 'desc' ? 'asc' : 'desc'));
+  };
+
+  // The desktop "Performance" header is ONE control over TWO sort keys, cycling
+  // four states per click: position % desc → position % asc → Δ-vs-benchmark
+  // desc → Δ asc → loop. Entering from any other column starts at position %
+  // desc. (Mobile keeps the two keys as separate sort-menu options instead.)
+  const handleOpenPerfCycle = () => {
+    if (openSortBy === 'positionReturn') {
+      if (openSortDir === 'desc') {
+        setOpenSortDir('asc');
+      } else {
+        setOpenSortBy('benchmarkDiff');
+        setOpenSortDir('desc');
+      }
+      return;
+    }
+    if (openSortBy === 'benchmarkDiff') {
+      if (openSortDir === 'desc') {
+        setOpenSortDir('asc');
+      } else {
+        setOpenSortBy('positionReturn');
+        setOpenSortDir('desc');
+      }
+      return;
+    }
+    setOpenSortBy('positionReturn');
+    setOpenSortDir('desc');
   };
 
   // Open search + tag filter are live. Clearing selection on every change
@@ -632,7 +666,8 @@ export function PositionList({
     { value: 'lastTransactionDate', label: t('positions.sortLastTransaction') },
     { value: 'entryDate', label: t('positions.sortEntryDate') },
     { value: 'totalPnl', label: t('positions.totalPnl') },
-    { value: 'positionReturn', label: t('positions.vsBenchmark') },
+    { value: 'positionReturn', label: t('positions.performance') },
+    { value: 'benchmarkDiff', label: t('positions.vsBenchmarkDelta') },
     { value: 'percentOfNav', label: t('positions.percentNAV') },
     { value: 'positionSizeInR', label: t('positions.sizeR') },
   ];
@@ -793,6 +828,7 @@ export function PositionList({
                     sortBy={openSortBy}
                     sortDir={openSortDir}
                     onSortChange={handleOpenSortByChange}
+                    onPerfCycle={handleOpenPerfCycle}
                     deltaMode={deltaMode}
                     onToggleDeltaMode={toggleDeltaMode}
                   />

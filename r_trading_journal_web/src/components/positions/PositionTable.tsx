@@ -5,6 +5,7 @@ import { Decimal } from '../../utils/decimal';
 import { Checkbox } from '../ds-primitives/checkbox';
 import { Pill } from '../ds';
 import {
+  benchmarkDiffFraction,
   benchmarkReturnFraction,
   formatCurrency,
   formatNumberClean,
@@ -24,6 +25,7 @@ export type OpenPositionSortBy =
   | 'lastTransactionDate'
   | 'totalPnl'
   | 'positionReturn'
+  | 'benchmarkDiff'
   | 'percentOfNav'
   | 'positionSizeInR';
 export type OpenPositionSortDir = 'asc' | 'desc';
@@ -52,6 +54,12 @@ interface PositionTableProps {
   sortBy: OpenPositionSortBy | null;
   sortDir: OpenPositionSortDir;
   onSortChange: (sortBy: OpenPositionSortBy) => void;
+  /**
+   * The Performance header's own 4-state cycle (position % desc → asc → Δ desc →
+   * asc → loop). Separate from `onSortChange` because one header drives two sort
+   * keys (`positionReturn` + `benchmarkDiff`).
+   */
+  onPerfCycle: () => void;
   /** Global %/amount toggle for the "Last" delta — flips the whole column. */
   deltaMode: DeltaMode;
   onToggleDeltaMode: () => void;
@@ -72,6 +80,7 @@ export function PositionTable({
   sortBy,
   sortDir,
   onSortChange,
+  onPerfCycle,
   deltaMode,
   onToggleDeltaMode,
 }: PositionTableProps) {
@@ -104,6 +113,40 @@ export function PositionTable({
       {sortArrow(column)}
     </button>
   );
+
+  // Performance header: ONE header that cycles four sort states on each click
+  // (position % desc → asc → Δ-vs-benchmark desc → asc → loop, owned by the
+  // parent's `onPerfCycle`). The label itself names the active metric —
+  // "Performance" while sorting by the position's own return or when this column
+  // isn't the sort key, and "vs Benchmark" only while sorting by the Δ.
+  const perfHeader = () => {
+    const isPos = sortBy === 'positionReturn';
+    const isDiff = sortBy === 'benchmarkDiff';
+    const active = isPos || isDiff;
+    const label = isDiff
+      ? t('positions.vsBenchmark')
+      : t('positions.performance');
+    return (
+      <button
+        type="button"
+        onClick={onPerfCycle}
+        data-active={active ? 'true' : 'false'}
+        className="ds-th-sort ds-th-sort--right"
+        title={t('positions.perfSortHint')}
+      >
+        {label}
+        {active ? (
+          sortDir === 'asc' ? (
+            <ArrowUp className="h-3 w-3 text-primary" />
+          ) : (
+            <ArrowDown className="h-3 w-3 text-primary" />
+          )
+        ) : (
+          <ArrowUpDown className="h-3 w-3 opacity-40" />
+        )}
+      </button>
+    );
+  };
 
   // Split date header — Entry · Last txn. Active option shows the arrow;
   // clicking it flips direction, clicking the other swaps which date is the
@@ -165,8 +208,8 @@ export function PositionTable({
           <th className="text-right" style={{ width: 150 }}>
             {sortableHeader('totalPnl', t('positions.totalPnl'))}
           </th>
-          <th className="text-right" style={{ width: 116 }}>
-            {sortableHeader('positionReturn', t('positions.vsBenchmark'))}
+          <th className="text-right" style={{ width: 128 }}>
+            {perfHeader()}
           </th>
           <th className="text-right" style={{ width: 92 }}>
             {sortableHeader('percentOfNav', t('positions.percentNAV'))}
@@ -366,29 +409,65 @@ export function PositionTable({
     );
   }
 
-  // "vs Benchmark": the position's OWN return % (last vs entry) on top, with the
-  // benchmark ticker + its window return beneath for comparison — no diff/alpha.
-  // Muted gap when the live price (hence position return) is unavailable.
+  // "Performance" cell — three right-aligned figures (design's .perf-cell):
+  //   1) the position's OWN return % (last vs entry) — the anchor headline
+  //   2) Δ vs benchmark (the alpha) — position% − benchmark%
+  //   3) the benchmark's own window return, under its ticker
+  // Whichever metric the table is sorted by gets a soft primary pill so the cell
+  // agrees with the header label. Lines 2+3 only render when a benchmark is set;
+  // an unavailable Δ / benchmark return shows "--", never a fabricated 0.
   function renderBenchmark(position: Position) {
     const posRet = positionReturnFraction(position);
     if (posRet === null) {
       return <span className="text-fg-muted tabular-nums">--</span>;
     }
     const benchRet = benchmarkReturnFraction(position);
-    const tone = posRet.gte(0) ? 'fg-price-up' : 'fg-price-down';
+    const diff = benchmarkDiffFraction(position);
+    const posTone = posRet.gte(0) ? 'fg-price-up' : 'fg-price-down';
+    const diffTone =
+      diff === null
+        ? 'text-fg-muted'
+        : diff.gte(0)
+          ? 'fg-price-up'
+          : 'fg-price-down';
+    // Soft pill marking the active-sort metric (design's .sort-pos / .sort-diff).
+    const pill =
+      'rounded-[5px] bg-primary-soft px-1.5 py-px ring-1 ring-inset ring-primary/25';
     return (
       <div className="flex flex-col items-end gap-0.5 leading-tight tabular-nums">
-        <span className={cn('font-semibold', tone)}>
+        <span
+          className={cn(
+            'text-[13px] font-semibold tracking-[-0.005em]',
+            posTone,
+            sortBy === 'positionReturn' && pill,
+          )}
+        >
           {formatPercent(posRet.times(100), { showPositiveSign: true })}
         </span>
-        {position.benchmark ? (
-          <span className="text-[11px] text-fg-muted">
-            <span className="font-semibold">{position.benchmark}</span>{' '}
-            {benchRet !== null
-              ? formatPercent(benchRet.times(100), { showPositiveSign: true })
-              : '--'}
-          </span>
-        ) : null}
+        {position.benchmark && (
+          <>
+            <span
+              className={cn(
+                'inline-flex items-baseline gap-1 text-[11.5px] font-semibold tracking-[-0.005em]',
+                diffTone,
+                sortBy === 'benchmarkDiff' && pill,
+              )}
+            >
+              <span className="text-[9.5px] font-bold opacity-65">Δ</span>
+              {diff !== null
+                ? formatPercent(diff.times(100), { showPositiveSign: true })
+                : '--'}
+            </span>
+            <span className="inline-flex items-baseline gap-1.5 text-[10.5px] font-medium text-fg-muted">
+              <span className="text-[10px] font-bold uppercase tracking-[0.06em] opacity-85">
+                {position.benchmark}
+              </span>
+              {benchRet !== null
+                ? formatPercent(benchRet.times(100), { showPositiveSign: true })
+                : '--'}
+            </span>
+          </>
+        )}
       </div>
     );
   }

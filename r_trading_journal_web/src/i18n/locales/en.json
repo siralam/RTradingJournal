@@ -460,6 +460,8 @@
     "last": "Last",
     "lastTxn": "Last txn",
     "vsBenchmark": "vs Benchmark",
+    "vsBenchmarkDelta": "vs Benchmark (Δ)",
+    "perfSortHint": "Sort: return % (↓ / ↑), then Δ vs benchmark (↓ / ↑)",
     "toggleDelta": "Click to toggle % / amount",
     "percentNAV": "% NAV",
     "sizeR": "Size (R)",
