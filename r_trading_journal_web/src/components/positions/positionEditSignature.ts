@@ -12,6 +12,7 @@ export interface PositionEditableFields {
   initialStopLoss: Decimal | null;
   currentStopLoss: Decimal | null;
   benchmark: string | null;
+  targetNavPercent: Decimal | null;
   remarks: string;
 }
 
@@ -35,6 +36,7 @@ export function positionEditSignature(f: PositionEditableFields): string {
     f.initialStopLoss?.toString() ?? '',
     f.currentStopLoss?.toString() ?? '',
     f.benchmark ?? null,
+    f.targetNavPercent?.toString() ?? '',
     f.remarks,
   ]);
 }

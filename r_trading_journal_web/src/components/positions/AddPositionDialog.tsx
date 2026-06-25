@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { Tag, StockSymbolSearchMatch } from '../../types';
 import { Decimal, ZERO } from '../../utils/decimal';
+import { isValidTargetNavPercent } from '../../utils/positionTargetNav';
 import {
   useCreatePosition,
   useAddTransaction,
@@ -114,6 +115,9 @@ export function AddPositionDialog({
   const [transactionCost, setTransactionCost] = useState<Decimal | null>(ZERO);
   const [stopLossPrice, setStopLossPrice] = useState<Decimal | null>(null);
   const [benchmark, setBenchmark] = useState<string | null>(null);
+  const [targetNavPercent, setTargetNavPercent] = useState<Decimal | null>(
+    null,
+  );
   const [positionCurrency, setPositionCurrency] = useState(() =>
     localStorage.getItem('lastAssetType') === 'CRYPTO' ? 'USD' : currency,
   );
@@ -143,6 +147,7 @@ export function AddPositionDialog({
     setTransactionCost(ZERO);
     setStopLossPrice(null);
     setBenchmark(null);
+    setTargetNavPercent(null);
     setPositionCurrency(savedType === 'CRYPTO' ? 'USD' : currency);
     setNewPositionTags([]);
     setPositionRemarks('');
@@ -303,6 +308,13 @@ export function AddPositionDialog({
       dialog.error(t('positions.enterPrice'), t('positions.validationError'));
       return;
     }
+    if (!isValidTargetNavPercent(targetNavPercent)) {
+      dialog.error(
+        t('positions.targetNavInvalid'),
+        t('positions.validationError'),
+      );
+      return;
+    }
     const entryTimestamp = buildEntryTimestamp();
     if (!entryTimestamp) {
       dialog.error(
@@ -343,6 +355,10 @@ export function AddPositionDialog({
 
       if (benchmark) {
         positionData.benchmark = benchmark;
+      }
+
+      if (targetNavPercent !== null) {
+        positionData.targetNavPercent = targetNavPercent;
       }
 
       const newPosition =
@@ -658,17 +674,34 @@ export function AddPositionDialog({
               </p>
             </div>
 
-            <div>
-              {fieldLabel(t('positions.benchmark'))}
-              <BenchmarkSelect
-                id="benchmark"
-                value={benchmark}
-                onValueChange={setBenchmark}
-                triggerClassName="h-9 w-full"
-              />
-              <p className="mt-1.5 t-caption fg-muted">
-                {t('positions.benchmarkHint')}
-              </p>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                {fieldLabel(t('positions.benchmark'))}
+                <BenchmarkSelect
+                  id="benchmark"
+                  value={benchmark}
+                  onValueChange={setBenchmark}
+                  triggerClassName="h-9 w-full"
+                />
+                <p className="mt-1.5 t-caption fg-muted">
+                  {t('positions.benchmarkHint')}
+                </p>
+              </div>
+
+              <div>
+                {fieldLabel(t('positions.targetNav'))}
+                <DecimalInput
+                  id="targetNavPercent"
+                  placeholder=""
+                  value={targetNavPercent}
+                  onChange={(v) => setTargetNavPercent(v)}
+                  suffix="%"
+                  className="h-9 tabular-nums"
+                />
+                <p className="mt-1.5 t-caption fg-muted">
+                  {t('positions.targetNavHint')}
+                </p>
+              </div>
             </div>
 
             <div>

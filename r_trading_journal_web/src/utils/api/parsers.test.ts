@@ -63,6 +63,7 @@ const baseWirePosition: WirePositionRecord = {
   exchangeId: null,
   canonicalSymbol: null,
   benchmark: null,
+  targetNavPercent: null,
   createdAt: '2026-04-01T00:00:00.000Z',
 };
 
@@ -121,6 +122,15 @@ describe('parsePositionRecord — null preservation on stop loss fields', () => 
     });
     expect(pos.initialStopLoss?.toFixed()).toBe('140');
     expect(pos.currentStopLoss?.toFixed()).toBe('145.25');
+  });
+
+  it('preserves null on targetNavPercent, inflates to Decimal when present', () => {
+    expect(parsePositionRecord(baseWirePosition).targetNavPercent).toBeNull();
+    const pos = parsePositionRecord({
+      ...baseWirePosition,
+      targetNavPercent: '12.34',
+    });
+    expect(pos.targetNavPercent?.toFixed()).toBe('12.34');
   });
 });
 

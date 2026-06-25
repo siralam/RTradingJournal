@@ -18,6 +18,7 @@ import {
   Transaction,
 } from '../../types';
 import { Decimal, formatDecimal } from '../../utils/decimal';
+import { isValidTargetNavPercent } from '../../utils/positionTargetNav';
 import {
   formatCurrency,
   formatNumberClean,
@@ -401,6 +402,8 @@ export function PositionDetailDialog({
   const [editCurrentStopLoss, setEditCurrentStopLoss] =
     useState<Decimal | null>(null);
   const [editBenchmark, setEditBenchmark] = useState<string | null>(null);
+  const [editTargetNavPercent, setEditTargetNavPercent] =
+    useState<Decimal | null>(null);
   const [editRemarks, setEditRemarks] = useState('');
   // Signature of the edit fields at the moment of the last successful save (or
   // the value we optimistically committed). While the live edits still match
@@ -426,6 +429,7 @@ export function PositionDetailDialog({
       setEditInitialStopLoss(positionRecord.initialStopLoss);
       setEditCurrentStopLoss(positionRecord.currentStopLoss);
       setEditBenchmark(positionRecord.benchmark ?? null);
+      setEditTargetNavPercent(positionRecord.targetNavPercent);
       setEditRemarks(positionRecord.remarks ?? '');
       setSavedSignature(null);
       setIsDateEditing(false);
@@ -446,6 +450,7 @@ export function PositionDetailDialog({
         initialStopLoss: editInitialStopLoss,
         currentStopLoss: editCurrentStopLoss,
         benchmark: editBenchmark,
+        targetNavPercent: editTargetNavPercent,
         remarks: editRemarks,
       }),
     [
@@ -454,6 +459,7 @@ export function PositionDetailDialog({
       editInitialStopLoss,
       editCurrentStopLoss,
       editBenchmark,
+      editTargetNavPercent,
       editRemarks,
     ],
   );
@@ -467,6 +473,7 @@ export function PositionDetailDialog({
             initialStopLoss: positionRecord.initialStopLoss,
             currentStopLoss: positionRecord.currentStopLoss,
             benchmark: positionRecord.benchmark ?? null,
+            targetNavPercent: positionRecord.targetNavPercent,
             remarks: positionRecord.remarks ?? '',
           })
         : null,
@@ -604,12 +611,20 @@ export function PositionDetailDialog({
     setEditInitialStopLoss(positionRecord.initialStopLoss);
     setEditCurrentStopLoss(positionRecord.currentStopLoss);
     setEditBenchmark(positionRecord.benchmark ?? null);
+    setEditTargetNavPercent(positionRecord.targetNavPercent);
     setEditRemarks(positionRecord.remarks ?? '');
     setIsDateEditing(false);
   };
 
   const handleSave = async () => {
     if (!positionRecord) return;
+    if (!isValidTargetNavPercent(editTargetNavPercent)) {
+      dialog.error(
+        t('positions.targetNavInvalid'),
+        t('positions.validationError'),
+      );
+      return;
+    }
     // Mark the form clean immediately (the edits won't change while the button
     // is disabled). The button shows a spinner via `isPending`; once the save
     // resolves the form stays clean instead of flashing "unsaved" while the
@@ -623,6 +638,7 @@ export function PositionDetailDialog({
         initialStopLoss: editInitialStopLoss ?? null,
         currentStopLoss: editCurrentStopLoss ?? null,
         benchmark: editBenchmark,
+        targetNavPercent: editTargetNavPercent,
         remarks: editRemarks,
       };
       if (editEntryDateTime) {
@@ -990,19 +1006,36 @@ export function PositionDetailDialog({
         </p>
       </section>
 
-      {/* Benchmark */}
-      <section>
-        <div className={cn('ds-section-label', 'mb-2')}>
-          {t('positions.benchmark')}
+      {/* Benchmark + target allocation */}
+      <section className="grid grid-cols-2 gap-3">
+        <div>
+          <div className={cn('ds-section-label', 'mb-2')}>
+            {t('positions.benchmark')}
+          </div>
+          <BenchmarkSelect
+            value={editBenchmark}
+            onValueChange={setEditBenchmark}
+            triggerClassName="h-9 w-full"
+          />
+          <p className="t-caption fg-muted mt-2">
+            {t('positions.benchmarkHint')}
+          </p>
         </div>
-        <BenchmarkSelect
-          value={editBenchmark}
-          onValueChange={setEditBenchmark}
-          triggerClassName="h-9 w-full"
-        />
-        <p className="t-caption fg-muted mt-2">
-          {t('positions.benchmarkHint')}
-        </p>
+
+        <div>
+          <div className={cn('ds-section-label', 'mb-2')}>
+            {t('positions.targetNav')}
+          </div>
+          <DecimalInput
+            value={editTargetNavPercent}
+            onChange={(v) => setEditTargetNavPercent(v)}
+            suffix="%"
+            className="h-9 tabular-nums"
+          />
+          <p className="t-caption fg-muted mt-2">
+            {t('positions.targetNavHint')}
+          </p>
+        </div>
       </section>
 
       {/* Remarks */}

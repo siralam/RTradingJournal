@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { Input } from './input';
+import { cn } from './utils';
 import { Decimal, parseDecimal } from '../../utils/decimal';
 
 export interface DecimalInputProps extends Omit<
@@ -9,6 +10,12 @@ export interface DecimalInputProps extends Omit<
   value: Decimal | null;
   onChange: (value: Decimal | null, rawText: string) => void;
   allowNegative?: boolean;
+  /**
+   * Optional fixed adornment rendered at the right edge of the field (e.g. a
+   * "%" suffix). Non-interactive; the input reserves space for it. Mirrors the
+   * `.ds-input--leading` pattern used for leading icons.
+   */
+  suffix?: React.ReactNode;
 }
 
 // Characters users can type: digits, dot (decimal), comma (grouping — stripped immediately),
@@ -33,6 +40,8 @@ function DecimalInput({
   onChange,
   allowNegative = false,
   onBlur,
+  suffix,
+  className,
   ...props
 }: DecimalInputProps) {
   const inputPattern = allowNegative
@@ -94,7 +103,7 @@ function DecimalInput({
     onBlur?.(e);
   };
 
-  return (
+  const input = (
     <Input
       {...props}
       type="text"
@@ -103,7 +112,24 @@ function DecimalInput({
       value={text}
       onChange={handleChange}
       onBlur={handleBlur}
+      className={cn(suffix != null && 'ds-input--trailing', className)}
     />
+  );
+
+  if (suffix == null) return input;
+
+  return (
+    <div className="relative">
+      {input}
+      {/* Decorative unit adornment (e.g. "%"); aria-hidden so screen readers
+          don't double-announce a unit the field label already states. */}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 select-none text-sm text-fg-muted"
+      >
+        {suffix}
+      </span>
+    </div>
   );
 }
 

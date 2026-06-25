@@ -100,12 +100,14 @@ export const parsePositionRecord = (w: WirePositionRecord): PositionRecord => ({
   ...w,
   initialStopLoss: parseDecimal(w.initialStopLoss),
   currentStopLoss: parseDecimal(w.currentStopLoss),
+  targetNavPercent: parseDecimal(w.targetNavPercent),
 });
 
 export const parseOpenPosition = (w: WireOpenPosition): OpenPosition => ({
   ...w,
   initialStopLoss: parseDecimal(w.initialStopLoss),
   currentStopLoss: parseDecimal(w.currentStopLoss),
+  targetNavPercent: parseDecimal(w.targetNavPercent),
   quantity: parseDecimalOrZero(w.quantity),
   initialEntry: parseDecimal(w.initialEntry),
   avgEntry: parseDecimalOrZero(w.avgEntry),
@@ -130,6 +132,7 @@ export const parseClosedPosition = (w: WireClosedPosition): ClosedPosition => ({
   ...w,
   initialStopLoss: parseDecimal(w.initialStopLoss),
   currentStopLoss: parseDecimal(w.currentStopLoss),
+  targetNavPercent: parseDecimal(w.targetNavPercent),
   realisedPnl: parseDecimalOrZero(w.realisedPnl),
   // Nullable — null is a real "no legs yet" gap, never 0.
   avgEntryPrice: parseDecimal(w.avgEntryPrice),
@@ -344,9 +347,15 @@ export const serializeUserSettingsInput = (
 };
 
 export const serializePositionInput = (
-  p: Partial<Omit<PositionRecord, 'initialStopLoss' | 'currentStopLoss'>> & {
+  p: Partial<
+    Omit<
+      PositionRecord,
+      'initialStopLoss' | 'currentStopLoss' | 'targetNavPercent'
+    >
+  > & {
     initialStopLoss?: DecimalInput | null;
     currentStopLoss?: DecimalInput | null;
+    targetNavPercent?: DecimalInput | null;
   },
 ): Record<string, unknown> => {
   const body: Record<string, unknown> = { ...p };
@@ -357,6 +366,10 @@ export const serializePositionInput = (
   if ('currentStopLoss' in p)
     body.currentStopLoss = serializeDecimalOrNull(
       parseDecimal(p.currentStopLoss),
+    );
+  if ('targetNavPercent' in p)
+    body.targetNavPercent = serializeDecimalOrNull(
+      parseDecimal(p.targetNavPercent),
     );
   return body;
 };

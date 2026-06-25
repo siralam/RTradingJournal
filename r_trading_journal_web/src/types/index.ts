@@ -184,6 +184,12 @@ export interface PositionRecord {
    * Null when not set. Settable from the create / edit position dialogs.
    */
   benchmark: string | null;
+  /**
+   * Optional user-set target allocation as a percent of NAV (e.g. `12.34` =
+   * 12.34%). Null when not set. Settable from the create / edit position
+   * dialogs (0.01–100, ≤2 dp). Distinct from the live computed `percentOfNav`.
+   */
+  targetNavPercent: Decimal | null;
   createdAt: string;
 }
 

@@ -1274,6 +1274,10 @@ body {
   .ds-input--leading {
     padding-left: 30px;
   }
+  /* Reserves space for a trailing adornment overlay (e.g. a "%" suffix). */
+  .ds-input--trailing {
+    padding-right: 28px;
+  }
 
   /* ---- Textarea: multi-line variant of .ds-input ----------------------- */
   .ds-textarea {

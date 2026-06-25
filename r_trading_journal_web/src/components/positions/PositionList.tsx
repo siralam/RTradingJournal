@@ -336,6 +336,12 @@ export function PositionList({
         }
         case 'percentOfNav':
           return p.percentOfNav.toNumber();
+        case 'targetNavPercent':
+          // Raw user-set target allocation. Null (no target) → sorts to the
+          // end via the null handling below, never a fabricated 0.
+          return p.targetNavPercent === null
+            ? null
+            : p.targetNavPercent.toNumber();
         case 'positionSizeInR':
           return p.positionSizeInR === null
             ? null
@@ -394,6 +400,33 @@ export function PositionList({
       return;
     }
     setOpenSortBy('positionReturn');
+    setOpenSortDir('desc');
+  };
+
+  // The desktop "% NAV" header is ONE control over TWO sort keys, cycling four
+  // states per click: % of NAV desc → asc → target-allocation % desc → asc →
+  // loop. Entering from any other column starts at % of NAV desc. (Mobile keeps
+  // the two keys as separate sort-menu options instead.)
+  const handleOpenNavCycle = () => {
+    if (openSortBy === 'percentOfNav') {
+      if (openSortDir === 'desc') {
+        setOpenSortDir('asc');
+      } else {
+        setOpenSortBy('targetNavPercent');
+        setOpenSortDir('desc');
+      }
+      return;
+    }
+    if (openSortBy === 'targetNavPercent') {
+      if (openSortDir === 'desc') {
+        setOpenSortDir('asc');
+      } else {
+        setOpenSortBy('percentOfNav');
+        setOpenSortDir('desc');
+      }
+      return;
+    }
+    setOpenSortBy('percentOfNav');
     setOpenSortDir('desc');
   };
 
@@ -669,6 +702,7 @@ export function PositionList({
     { value: 'positionReturn', label: t('positions.performance') },
     { value: 'benchmarkDiff', label: t('positions.vsBenchmarkDelta') },
     { value: 'percentOfNav', label: t('positions.percentNAV') },
+    { value: 'targetNavPercent', label: t('positions.targetPercent') },
     { value: 'positionSizeInR', label: t('positions.sizeR') },
   ];
   const closedSortOptions: MobileSortOption<ClosedPositionSortBy>[] = [
@@ -829,6 +863,7 @@ export function PositionList({
                     sortDir={openSortDir}
                     onSortChange={handleOpenSortByChange}
                     onPerfCycle={handleOpenPerfCycle}
+                    onNavCycle={handleOpenNavCycle}
                     deltaMode={deltaMode}
                     onToggleDeltaMode={toggleDeltaMode}
                   />

@@ -1,5 +1,11 @@
 import { useTranslation } from 'react-i18next';
-import { ArrowDown, ArrowDownUp, ArrowUp, ArrowUpDown } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowDownUp,
+  ArrowUp,
+  ArrowUpDown,
+  Target,
+} from 'lucide-react';
 import { Position, Tag } from '../../types';
 import { Decimal } from '../../utils/decimal';
 import { Checkbox } from '../ds-primitives/checkbox';
@@ -27,6 +33,7 @@ export type OpenPositionSortBy =
   | 'positionReturn'
   | 'benchmarkDiff'
   | 'percentOfNav'
+  | 'targetNavPercent'
   | 'positionSizeInR';
 export type OpenPositionSortDir = 'asc' | 'desc';
 
@@ -60,6 +67,12 @@ interface PositionTableProps {
    * keys (`positionReturn` + `benchmarkDiff`).
    */
   onPerfCycle: () => void;
+  /**
+   * The %NAV header's own 4-state cycle (% NAV desc → asc → target % desc →
+   * asc → loop). Separate from `onSortChange` because one header drives two
+   * sort keys (`percentOfNav` + `targetNavPercent`).
+   */
+  onNavCycle: () => void;
   /** Global %/amount toggle for the "Last" delta — flips the whole column. */
   deltaMode: DeltaMode;
   onToggleDeltaMode: () => void;
@@ -81,6 +94,7 @@ export function PositionTable({
   sortDir,
   onSortChange,
   onPerfCycle,
+  onNavCycle,
   deltaMode,
   onToggleDeltaMode,
 }: PositionTableProps) {
@@ -133,6 +147,40 @@ export function PositionTable({
         data-active={active ? 'true' : 'false'}
         className="ds-th-sort ds-th-sort--right"
         title={t('positions.perfSortHint')}
+      >
+        {label}
+        {active ? (
+          sortDir === 'asc' ? (
+            <ArrowUp className="h-3 w-3 text-primary" />
+          ) : (
+            <ArrowDown className="h-3 w-3 text-primary" />
+          )
+        ) : (
+          <ArrowUpDown className="h-3 w-3 opacity-40" />
+        )}
+      </button>
+    );
+  };
+
+  // %NAV header: ONE header cycling four sort states per click (% of NAV desc →
+  // asc → target-allocation % desc → asc → loop, owned by the parent's
+  // `onNavCycle`). The label names the active metric — "% NAV" while sorting by
+  // the live allocation or when this column isn't the sort key, and "Target %"
+  // only while sorting by the user's target allocation.
+  const navHeader = () => {
+    const isNav = sortBy === 'percentOfNav';
+    const isTarget = sortBy === 'targetNavPercent';
+    const active = isNav || isTarget;
+    const label = isTarget
+      ? t('positions.targetPercent')
+      : t('positions.percentNAV');
+    return (
+      <button
+        type="button"
+        onClick={onNavCycle}
+        data-active={active ? 'true' : 'false'}
+        className="ds-th-sort ds-th-sort--right"
+        title={t('positions.navSortHint')}
       >
         {label}
         {active ? (
@@ -211,8 +259,8 @@ export function PositionTable({
           <th className="text-right" style={{ width: 128 }}>
             {perfHeader()}
           </th>
-          <th className="text-right" style={{ width: 92 }}>
-            {sortableHeader('percentOfNav', t('positions.percentNAV'))}
+          <th className="text-right" style={{ width: 104 }}>
+            {navHeader()}
           </th>
           <th className="text-right" style={{ width: 88 }}>
             {sortableHeader('positionSizeInR', t('positions.sizeR'))}
@@ -298,14 +346,7 @@ export function PositionTable({
                 {renderPnl(position.totalPnl, currency)}
               </td>
               <td className="text-right">{renderBenchmark(position)}</td>
-              <td className="text-right tabular-nums">
-                {formatDecimal(position.percentOfNav, {
-                  minDp: 2,
-                  maxDp: 2,
-                  grouping: false,
-                })}
-                %
-              </td>
+              <td className="text-right">{renderNav(position)}</td>
               <td className="text-right tabular-nums">
                 {position.positionSizeInR !== null
                   ? `${formatNumberClean(position.positionSizeInR, 2)}R`
@@ -403,6 +444,45 @@ export function PositionTable({
         {showSub && (
           <span className="text-[11px] text-fg-muted opacity-80">
             {formatCurrency(value, currency, { showPositiveSign: true })}
+          </span>
+        )}
+      </div>
+    );
+  }
+
+  // "% NAV" cell — the live allocation headline, then the user's target
+  // allocation beneath it (muted, with a target icon) when one is set. A target
+  // is a raw stored reference value, NOT computed; missing → the line is simply
+  // omitted (never a fabricated 0). Whichever metric the table is sorted by gets
+  // the soft primary pill so the cell agrees with the header label.
+  function renderNav(position: Position) {
+    const pill =
+      'rounded-[5px] bg-primary-soft px-1.5 py-px ring-1 ring-inset ring-primary/25';
+    const target = position.targetNavPercent;
+    return (
+      <div className="flex flex-col items-end gap-0.5 leading-tight tabular-nums">
+        <span className={cn('font-medium', sortBy === 'percentOfNav' && pill)}>
+          {formatDecimal(position.percentOfNav, {
+            minDp: 2,
+            maxDp: 2,
+            grouping: false,
+          })}
+          %
+        </span>
+        {target !== null && (
+          <span
+            className={cn(
+              'inline-flex items-center gap-1 text-[11px] text-fg-muted',
+              sortBy === 'targetNavPercent' && pill,
+            )}
+          >
+            <Target className="h-3 w-3 opacity-70" />
+            {formatDecimal(target, {
+              minDp: 2,
+              maxDp: 2,
+              grouping: false,
+            })}
+            %
           </span>
         )}
       </div>

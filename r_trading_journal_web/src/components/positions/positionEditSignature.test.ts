@@ -11,6 +11,7 @@ const base: PositionEditableFields = {
   initialStopLoss: new Decimal('140'),
   currentStopLoss: new Decimal('150'),
   benchmark: 'SPY',
+  targetNavPercent: new Decimal('12.34'),
   remarks: 'note',
 };
 
@@ -39,6 +40,9 @@ describe('positionEditSignature', () => {
       sig,
     );
     expect(positionEditSignature({ ...base, benchmark: 'QQQ' })).not.toBe(sig);
+    expect(
+      positionEditSignature({ ...base, targetNavPercent: new Decimal('20') }),
+    ).not.toBe(sig);
     expect(positionEditSignature({ ...base, tags: ['t-a'] })).not.toBe(sig);
     expect(
       positionEditSignature({
@@ -69,6 +73,7 @@ describe('positionEditSignature', () => {
       initialStopLoss: null,
       currentStopLoss: null,
       benchmark: null,
+      targetNavPercent: null,
     });
     const withZero = positionEditSignature({
       ...base,
