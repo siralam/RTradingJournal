@@ -227,7 +227,9 @@ export const OpenPositionCard = memo(function OpenPositionCard({
           {formatPercent(posRet.times(100), { showPositiveSign: true })}
         </StatValue>
         {position.benchmark ? (
-          <span className="flex flex-wrap items-baseline justify-center gap-x-2 gap-y-px text-[11px] font-medium tabular-nums">
+          // Δ and the benchmark always share ONE row (never wrap) — owner's
+          // explicit preference over the design's wrapping sub-line.
+          <span className="flex items-baseline justify-center gap-x-1.5 whitespace-nowrap text-[11px] font-medium tabular-nums">
             <span className={cn('font-semibold', diffTone)}>
               <span className="text-[9px] font-bold opacity-65">Δ</span>{' '}
               {diff !== null
