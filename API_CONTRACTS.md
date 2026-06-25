@@ -42,6 +42,13 @@ is a **fraction**, e.g. `"0.0095"` = 0.95%), null-not-0, and crypto has no absol
 `change`. The open tab matches the asset name **client-side** (contrast the closed tab,
 which resolves it server-side).
 
+`targetNavPercent` is the user's optional **target allocation** as a percent of NAV
+(decimal-string `"12.34"` = 12.34%, `0.01`–`100`, ≤2 dp; `null` when unset) — a raw
+stored reference value, NOT computed and NOT the live `percentOfNav`. It is present on
+every position-response shape (base DTO), but the web renders + sorts it only on the
+open tab (below the live `% NAV`; the `% NAV` header cycles `%NAV ↔ targetNavPercent`,
+nulls last). No backend calc reads it.
+
 ## `GET /positions/closed?sortBy=&sortDir=&page=&pageSize=&search=&filter=&dateFrom=&dateTo=`
 
 A lean indexed-Postgres query (no calc layer, no Redis) that filters/sorts/paginates
