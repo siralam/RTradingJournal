@@ -621,7 +621,7 @@ export class MarketDataService {
             'Symbol resolution timed out waiting for upstream rate-limit capacity.',
         });
       }
-    } else if (!this.rateLimiter.tryConsume()) {
+    } else if (!this.rateLimiter.tryConsume('search')) {
       this.logger.warn(
         `Rate limit exhausted; rejecting stock search for ${normalized}`,
       );
