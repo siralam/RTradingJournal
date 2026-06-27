@@ -6,28 +6,35 @@ import { apiClient } from './api/client';
 import type { StockSymbolSearchResponse } from '../types';
 
 // Response types
+//
+// Money/quantity fields cross the wire as decimal STRINGS (convention #9), and
+// the backend sends `null` (never a fabricated 0) when a field is genuinely
+// absent — so parse with `new Decimal(...)` and guard the nulls.
 export interface StockTickerData {
   ticker: string;
   assetType: 'STOCK';
-  open: number;
-  high: number;
-  low: number;
-  price: number;
-  volume: number;
-  latestTradingDay: string;
-  previousClose: number;
-  change: number;
-  changePercent: string;
+  open: string | null;
+  high: string | null;
+  low: string | null;
+  price: string | null;
+  volume: number | null;
+  latestTradingDay: string | null;
+  previousClose: string | null;
+  change: string | null;
+  // Decimal-string FRACTION ("0.0095" = 0.95%), null when unavailable.
+  changePercent: string | null;
 }
 
 export interface CryptoTickerData {
   ticker: string;
   assetType: 'CRYPTO';
-  name: string;
-  price: number;
-  bidPrice: number;
-  askPrice: number;
-  lastRefreshed: string;
+  name: string | null;
+  price: string | null;
+  bidPrice: string | null;
+  askPrice: string | null;
+  lastRefreshed: string | null;
+  // Decimal-string FRACTION (trailing-24h), null when unavailable.
+  changePercent: string | null;
 }
 
 export interface SymbolInfo {

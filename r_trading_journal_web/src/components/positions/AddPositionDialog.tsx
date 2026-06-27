@@ -13,11 +13,22 @@ import {
 } from 'lucide-react';
 import { Tag, StockSymbolSearchMatch } from '../../types';
 import { Decimal, ZERO } from '../../utils/decimal';
-import { isValidTargetNavPercent } from '../../utils/positionTargetNav';
+import {
+  estimatedQuantityForTarget,
+  isValidTargetNavPercent,
+} from '../../utils/positionTargetNav';
+import {
+  formatNumberClean,
+  formatPriceCompact,
+} from '../../utils/calculations';
 import {
   useCreatePosition,
   useAddTransaction,
   useUserTimezone,
+  usePortfolioMetrics,
+  useFxRates,
+  useStockQuote,
+  useCryptoQuote,
 } from '../../hooks';
 import { useDialog } from '../DialogProvider';
 import { cn } from '../ds-primitives/utils';
@@ -165,6 +176,70 @@ export function AddPositionDialog({
     setEntryDate(localDateForDisplay(defaultDate, tz));
     setTransactionTime(formatTime(defaultDate, tz));
   }, [isOpen, tz]);
+
+  // ── Live price + target-quantity estimate ─────────────────────────────────
+  // Once a symbol+exchange (incl. the auto-selected default) is chosen we fetch
+  // the live price, show it as a read-only reference under the entry price, and
+  // turn the Target NAV % into a live "Estimated quantity" hint. NAV, FX and the
+  // live price are all server-truth; if any is missing the field falls back to
+  // the static hint — never a fabricated estimate (convention 14).
+  const baseCcy = currency.toUpperCase();
+  const posCcy = positionCurrency.toUpperCase();
+  const metricsQuery = usePortfolioMetrics(isOpen);
+  const fxQuery = useFxRates(baseCcy, isOpen && posCcy !== baseCcy);
+  const stockQuote = useStockQuote(
+    assetType === 'STOCK' ? (selectedMatch?.canonicalSymbol ?? null) : null,
+    isOpen,
+  );
+  const cryptoQuote = useCryptoQuote(
+    assetType === 'CRYPTO' ? ticker || null : null,
+    assetType === 'CRYPTO' ? cryptoAssetId || null : null,
+    isOpen,
+  );
+
+  // A quote is "active" once there's enough selection to fetch one — and the
+  // predicate must MATCH each hook's own `enabled` gate so "active" never claims
+  // a fetch that isn't actually running (stock: a chosen exchange; crypto: both
+  // the ticker and the internal asset id, which are always set together).
+  const quoteActive =
+    assetType === 'STOCK'
+      ? selectedMatch !== null
+      : assetType === 'CRYPTO'
+        ? ticker !== '' && cryptoAssetId !== ''
+        : false;
+  const quoteLoading =
+    quoteActive &&
+    (assetType === 'STOCK' ? stockQuote.isLoading : cryptoQuote.isLoading);
+  const livePriceRaw =
+    assetType === 'STOCK'
+      ? stockQuote.data?.price
+      : assetType === 'CRYPTO'
+        ? cryptoQuote.data?.price
+        : undefined;
+  const livePrice: Decimal | null = (() => {
+    if (livePriceRaw === undefined || livePriceRaw === null) return null;
+    try {
+      const d = new Decimal(livePriceRaw);
+      return d.gt(0) ? d : null;
+    } catch {
+      return null;
+    }
+  })();
+
+  const targetEntered =
+    targetNavPercent !== null &&
+    isValidTargetNavPercent(targetNavPercent) &&
+    targetNavPercent.gt(0);
+  // `livePrice` is quoted in the position currency (stock exchange lock / crypto
+  // USD), so it matches the base→position FX target value — see the helper doc.
+  const estimatedQuantity = estimatedQuantityForTarget({
+    targetNavPercent,
+    navBase: metricsQuery.data?.nav ?? null,
+    livePrice,
+    positionCurrency: posCcy,
+    baseCurrency: baseCcy,
+    fxRates: fxQuery.data?.rates ?? null,
+  });
 
   const runSymbolSearch = async (symbol: string) => {
     const generation = ++searchGeneration.current;
@@ -699,7 +774,15 @@ export function AddPositionDialog({
                   className="h-9 tabular-nums"
                 />
                 <p className="mt-1.5 t-caption fg-muted">
-                  {t('positions.targetNavHint')}
+                  {targetEntered
+                    ? quoteLoading
+                      ? t('positions.estimating')
+                      : estimatedQuantity !== null
+                        ? t('positions.estimatedQuantity', {
+                            qty: formatNumberClean(estimatedQuantity),
+                          })
+                        : t('positions.targetNavHint')
+                    : t('positions.targetNavHint')}
                 </p>
               </div>
             </div>
@@ -792,6 +875,21 @@ export function AddPositionDialog({
                 onChange={(v) => setPrice(v)}
                 className="h-9 tabular-nums"
               />
+              {/* Live price reference (read-only) — does NOT prefill the entry
+                  price, which stays the user's actual fill. Unavailable →
+                  shown honestly, never a fabricated 0. */}
+              {quoteActive && (
+                <p className="mt-1.5 t-caption fg-muted">
+                  {quoteLoading
+                    ? t('positions.fetchingLivePrice')
+                    : livePrice !== null
+                      ? t('positions.livePriceRef', {
+                          price: formatPriceCompact(livePrice),
+                          currency: ccyCode,
+                        })
+                      : t('positions.livePriceUnavailable')}
+                </p>
+              )}
             </div>
           </div>
 

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { Decimal } from './decimal';
 import {
+  estimatedQuantityForTarget,
   isValidTargetNavPercent,
   targetDeltaLabel,
   targetQuantityDelta,
@@ -109,5 +110,69 @@ describe('targetDeltaLabel', () => {
     expect(targetDeltaLabel(d('0.00000005'), t)).toBe(
       'positions.fromTargetAbove|0.00000005',
     );
+  });
+});
+
+describe('estimatedQuantityForTarget', () => {
+  const d = (v: string) => new Decimal(v);
+  // rates[ccy] = base value of 1 unit of ccy (amount * rate = base).
+  const rates = { HKD: 0.128 };
+
+  const base = {
+    targetNavPercent: d('10'),
+    navBase: d('100000'),
+    livePrice: d('200'),
+    positionCurrency: 'USD',
+    baseCurrency: 'USD',
+    fxRates: null as Record<string, number> | null,
+  };
+
+  it('estimates units when the position currency IS the base (no FX needed)', () => {
+    // 10% of 100,000 = 10,000 USD ÷ 200 = 50 units
+    expect(estimatedQuantityForTarget(base)!.toString()).toBe('50');
+  });
+
+  it('converts base → position currency before dividing by the live price', () => {
+    // 10% of 100,000 USD = 10,000 USD → /0.128 = 78,125 HKD ÷ 250 HKD = 312.5
+    const qty = estimatedQuantityForTarget({
+      ...base,
+      positionCurrency: 'HKD',
+      livePrice: d('250'),
+      fxRates: rates,
+    });
+    expect(qty!.toString()).toBe('312.5');
+  });
+
+  it('returns null when FX is needed but unavailable', () => {
+    expect(
+      estimatedQuantityForTarget({
+        ...base,
+        positionCurrency: 'HKD',
+        fxRates: null,
+      }),
+    ).toBeNull();
+  });
+
+  it.each([
+    ['no target', { targetNavPercent: null }],
+    ['zero target', { targetNavPercent: new Decimal('0') }],
+    ['invalid target (>100)', { targetNavPercent: new Decimal('150') }],
+    ['NAV unavailable', { navBase: null }],
+    ['NAV is zero (first-run)', { navBase: new Decimal('0') }],
+    ['live price unavailable', { livePrice: null }],
+    ['live price zero', { livePrice: new Decimal('0') }],
+  ])('returns null when %s (never a fabricated estimate)', (_label, patch) => {
+    expect(estimatedQuantityForTarget({ ...base, ...patch })).toBeNull();
+  });
+
+  it('supports a fractional crypto estimate', () => {
+    // 5% of 50,000 = 2,500 USD ÷ 100,000 (BTC) = 0.025
+    const qty = estimatedQuantityForTarget({
+      ...base,
+      targetNavPercent: d('5'),
+      navBase: d('50000'),
+      livePrice: d('100000'),
+    });
+    expect(qty!.toString()).toBe('0.025');
   });
 });

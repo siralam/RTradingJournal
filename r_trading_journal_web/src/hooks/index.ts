@@ -67,7 +67,13 @@ export {
   useDeleteRecurringFXConversion,
   useRegenerateRecurringFXConversions,
 } from './useRecurringFXConversions';
-export { useBatchPrices, useCoins, useFxRates } from './useMarketData';
+export {
+  useBatchPrices,
+  useCoins,
+  useFxRates,
+  useStockQuote,
+  useCryptoQuote,
+} from './useMarketData';
 export { useUserTimezone } from './useUserTimezone';
 export {
   useLatestImportSession,

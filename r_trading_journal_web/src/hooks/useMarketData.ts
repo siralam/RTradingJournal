@@ -1,5 +1,11 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { getBatchPrices, fetchAllCoins, getFXRates } from '../utils/marketData';
+import {
+  getBatchPrices,
+  fetchAllCoins,
+  getFXRates,
+  getStockTicker,
+  getCryptoTicker,
+} from '../utils/marketData';
 import { queryKeys } from './queryKeys';
 
 export function useBatchPrices(
@@ -31,6 +37,42 @@ export function useFxRates(baseCurrency: string, enabled = true) {
     // The FxRate DB table (used for server-side sort order) only updates on
     // Redis cache miss, so sort order may lag display by up to 15 min.
     staleTime: 5 * 60 * 1000,
+  });
+}
+
+/**
+ * Live single-stock quote for an interactive lookup (e.g. the Add Position
+ * dialog estimate). Keyed by the canonical symbol so picking a different
+ * exchange refetches the right listing's price. Pass `null` while no symbol is
+ * selected. `retry: 0` — the dominant failures here are 503s (rate-limited or
+ * not-yet-cached), which an immediate retry can't fix and only adds upstream
+ * pressure; failing fast to the honest "unavailable" hint is the better UX.
+ */
+export function useStockQuote(symbol: string | null, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.ticker.stock(symbol ?? ''),
+    queryFn: () => getStockTicker(symbol as string),
+    enabled: enabled && !!symbol,
+    staleTime: 60 * 1000,
+    retry: 0,
+  });
+}
+
+/**
+ * Live single-crypto quote for an interactive lookup. Requires both the ticker
+ * and the internal `cryptoAssetId` (crypto tickers are not globally unique).
+ */
+export function useCryptoQuote(
+  ticker: string | null,
+  cryptoAssetId: string | null,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: queryKeys.ticker.crypto(ticker ?? '', cryptoAssetId ?? ''),
+    queryFn: () => getCryptoTicker(ticker as string, cryptoAssetId as string),
+    enabled: enabled && !!ticker && !!cryptoAssetId,
+    staleTime: 60 * 1000,
+    retry: 0,
   });
 }
 

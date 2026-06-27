@@ -1,5 +1,6 @@
 import { Decimal } from './decimal';
 import { formatNumberClean } from './calculations/numberDisplay';
+import { fromBaseCurrency } from './calculations/fxConversion';
 
 /**
  * Bounds for a position's optional target allocation (a percent of NAV). Kept
@@ -88,4 +89,57 @@ export function targetDeltaLabel(
   return delta.gt(0)
     ? t('positions.fromTargetAbove', { qty: mag })
     : t('positions.fromTargetBelow', { qty: mag });
+}
+
+/**
+ * How many units to BUY to open a position at `targetNavPercent` of the current
+ * NAV — the sizing estimate shown live in the Add Position dialog.
+ *
+ *   targetValueBase = navBase × targetNavPercent ÷ 100
+ *   targetValuePos  = targetValueBase converted base → position currency (FX)
+ *   estimatedQty    = targetValuePos ÷ livePrice
+ *
+ * IMPORTANT: `livePrice` MUST be quoted in `positionCurrency` (the caller
+ * guarantees this — stocks lock the currency to the matched exchange, crypto
+ * forces USD). There is NO second FX between the price and the value; if a
+ * future caller lets the two diverge this silently mis-sizes.
+ *
+ * Uses the CURRENT NAV (the new position is not yet added) — correct when the
+ * buy is funded from existing portfolio cash, which leaves NAV unchanged
+ * (cash → market value).
+ *
+ * Returns `null` (caller falls back to the static hint — never a fabricated
+ * estimate, convention 14) when any input is missing or non-positive: no/invalid
+ * target, NAV ≤ 0 (incl. first-run), live price ≤ 0 / unavailable, or FX missing.
+ */
+export function estimatedQuantityForTarget(args: {
+  targetNavPercent: Decimal | null;
+  navBase: Decimal | null;
+  livePrice: Decimal | null;
+  positionCurrency: string;
+  baseCurrency: string;
+  fxRates: Record<string, number> | null;
+}): Decimal | null {
+  const {
+    targetNavPercent,
+    navBase,
+    livePrice,
+    positionCurrency,
+    baseCurrency,
+    fxRates,
+  } = args;
+  if (targetNavPercent === null || !isValidTargetNavPercent(targetNavPercent))
+    return null;
+  if (!targetNavPercent.gt(0)) return null;
+  if (navBase === null || !navBase.gt(0)) return null;
+  if (livePrice === null || !livePrice.gt(0)) return null;
+  const targetValueBase = navBase.times(targetNavPercent).div(100);
+  const targetValuePos = fromBaseCurrency(
+    targetValueBase,
+    positionCurrency,
+    baseCurrency,
+    fxRates,
+  );
+  if (targetValuePos === null) return null;
+  return targetValuePos.div(livePrice);
 }
