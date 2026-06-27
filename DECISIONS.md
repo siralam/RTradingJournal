@@ -1692,3 +1692,60 @@ needed). **Residuals:** the trial is granted to the owner too (admin `$100` domi
 the wrong month (normal daily operation runs same-month — accepted); **only new signups** get the
 trial (no retroactive backfill); not abuse-hardened against delete-and-re-signup (accepted at owner
 scale).
+
+## ADR-45 — Symbol search resilience: a reserved Finnhub `search` lane + local-DB fallback + cold-start cache hydration
+
+- **Status:** Accepted (2026-06-27). Extends ADR-42 (Finnhub limiter); refines
+  ADR-27 (StockAsset name source). Code: `src/market-data/finnhub-rate-limiter.service.ts`,
+  `src/market-data/market-data.service.ts`, `src/market-data/market-data.controller.ts`,
+  `src/redis/redis.service.ts`.
+- **Context:** Users frequently saw "Symbol lookup failed. Please retry in a
+  moment." when typing a ticker. Interactive symbol search shared the `live`
+  Finnhub lane with on-demand quotes and the 60s price-refresh cron, which can
+  drain the 58/60s window — and on a full window search just threw 503. There was
+  no local fallback: `searchStockSymbols` only ever read Redis then Finnhub, and
+  the StockAsset write-through left `name` null (Yahoo-only, ADR-27), so the DB
+  held no usable search source. A cold restart left Redis empty, so every search
+  re-hit Finnhub until the cache re-warmed.
+- **Decision — three independent, composable measures:**
+  1. **A third `search` lane with a HARD reserve.** `SEARCH_RESERVE = 3` slots are
+     held back from BOTH non-search lanes UNCONDITIONALLY (not demand-gated like
+     `BG_RESERVE`) — search is non-blocking, so by the time it asks for a slot it
+     is too late to free one. The lane is the EXPLICIT interactive discriminant:
+     the `/market/stock-search` controller passes `{ lane: 'search' }`; the import
+     resolver's lanes (`live` no-deadline default / `background` with deadline) are
+     unchanged. This also fixed a latent bug where the import live-default was
+     consuming the search reserve. Background's worst-case floor under full
+     three-way contention drops from `BG_RESERVE` (29) to 26 — accepted.
+  2. **Resolution order Redis → Finnhub → local DB → error, INTERACTIVE-only.** On
+     the `search` lane, a missing slot OR a thrown Finnhub call degrades to the
+     local `StockAsset` master instead of failing the user. The DB fallback mirrors
+     Finnhub by matching symbol-prefix AND company-name, as a TWO-STEP query
+     (symbol matches fetched in their own budget first, then name matches fill the
+     remainder) so an exact/prefix hit is never crowded out by name noise. It is
+     **not** cached in Redis (a degraded snapshot must not block a fresh Finnhub
+     result for the 24h TTL), and an empty DB result RE-RAISES the rate-limit error
+     rather than fabricating an empty "no matches" (gap policy, ADR-06). The
+     `live`/`background` lanes keep provider-only behavior — an import must never
+     resolve a symbol from a possibly-stale local row.
+  3. **Eager name at write-through + cold-start hydration.** The Finnhub
+     write-through now seeds `StockAsset.name` from the search `description` as a
+     PROVISIONAL name (empty → null, never ""; refines ADR-27 — Yahoo remains the
+     canonical refresh source, this just fills it immediately), and fills the name
+     on pre-existing pending rows (skipped when every row was newly inserted). On a
+     cold boot `MarketDataService.onApplicationBootstrap` warms the query-keyed
+     cache from the DB (exact-symbol entries only — `stock_search:{SYMBOL}` →
+     single-match — since the cache is query-keyed but the DB symbol-keyed),
+     guarded to cold-start (`RedisService.hasKeyMatching` SCAN) and written with
+     `NX` so it never clobbers a live result.
+- **Scalability:** the DB fallback + hydration queries hit `stock_assets`, a
+  bounded GLOBAL listing master (not per-user); the name-substring match is an
+  accepted unindexed scan on the rare degraded path; hydration is capped (5000,
+  logged) and pipelined, off the request path. Fits the ~100k-user target.
+- **Rejected:** (a) a demand-gated search reserve (impossible for a non-blocking
+  lane — nothing waits to gate on); (b) inferring "interactive" from `lane !==
+  'background'` (the import live-default is also non-background — the lane must be
+  the explicit signal); (c) caching the DB-fallback result in Redis (would poison
+  the cache until the TTL once Finnhub recovers); (d) leaking "rate limited" to the
+  user (kept the generic "retry in a moment" copy — owner's choice; the planned
+  off-hours StockAsset hydration should make the degraded path rare in production).
