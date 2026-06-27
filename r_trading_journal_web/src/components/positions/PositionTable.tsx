@@ -26,6 +26,10 @@ import {
   toBaseCurrency,
 } from '../../utils/calculations';
 import { formatDecimal } from '../../utils/decimal';
+import {
+  targetDeltaLabel,
+  targetQuantityDelta,
+} from '../../utils/positionTargetNav';
 import { formatDate } from '../../utils/datetime';
 import { useUserTimezone } from '../../hooks';
 import { TagDisplay } from '../TagDisplay';
@@ -468,6 +472,20 @@ export function PositionTable({
       target !== null
         ? `${formatDecimal(target, { minDp: 2, maxDp: 2, grouping: false })}%`
         : null;
+    // How far the current quantity sits from target, in words ("8.10 above
+    // target" / "5.43 below target" / "On target"). `null` when not computable
+    // — the tooltip then shows only the target line, never a fabricated 0.
+    const deltaText =
+      target !== null
+        ? targetDeltaLabel(
+            targetQuantityDelta(
+              position.quantity,
+              position.percentOfNav,
+              position.targetNavPercent,
+            ),
+            t,
+          )
+        : null;
     return (
       <div className="flex flex-col items-end gap-0.5 leading-tight tabular-nums">
         <span className={cn('font-medium', sortBy === 'percentOfNav' && pill)}>
@@ -492,7 +510,16 @@ export function PositionTable({
               </span>
             </TooltipTrigger>
             <TooltipContent>
-              {t('positions.targetTooltip', { value: targetText })}
+              <div className="flex flex-col gap-0.5">
+                <span>
+                  {t('positions.targetTooltip', { value: targetText })}
+                </span>
+                {deltaText !== null && (
+                  <span className="tabular-nums text-primary-fg/75">
+                    {deltaText}
+                  </span>
+                )}
+              </div>
             </TooltipContent>
           </Tooltip>
         )}

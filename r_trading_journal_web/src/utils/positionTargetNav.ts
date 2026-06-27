@@ -1,4 +1,5 @@
 import { Decimal } from './decimal';
+import { formatNumberClean } from './calculations/numberDisplay';
 
 /**
  * Bounds for a position's optional target allocation (a percent of NAV). Kept
@@ -21,4 +22,70 @@ export function isValidTargetNavPercent(v: Decimal | null): boolean {
   if (v.lt(TARGET_NAV_PERCENT_MIN) || v.gt(TARGET_NAV_PERCENT_MAX))
     return false;
   return v.decimalPlaces() <= TARGET_NAV_PERCENT_MAX_DP;
+}
+
+/**
+ * How many UNITS the current quantity differs from the target allocation, for
+ * an open position. Returns `currentQty − targetQty`:
+ *   > 0  → above target (overweight; sell to rebalance)
+ *   < 0  → below target (underweight; buy to rebalance)
+ *
+ * Derived purely from the row's own fields — no NAV / FX / live-price lookup is
+ * needed, because the price and FX terms cancel between the target value and
+ * the current value (both share the same price + currency):
+ *   targetQty / currentQty = targetNavPercent / percentOfNav
+ *   ⇒ targetQty = currentQty × targetNavPercent ÷ percentOfNav
+ *
+ * Returns `null` (the caller omits the hint — never a fabricated 0) when the
+ * delta is not meaningful or computable:
+ *   - no target set,
+ *   - non-long position (`quantity ≤ 0`) — target NAV % is a long-allocation concept,
+ *   - `percentOfNav ≤ 0` (live-price gap, or non-positive NAV) — can't derive target qty.
+ */
+export function targetQuantityDelta(
+  quantity: Decimal,
+  percentOfNav: Decimal,
+  targetNavPercent: Decimal | null,
+): Decimal | null {
+  if (targetNavPercent === null) return null;
+  if (!quantity.gt(0)) return null;
+  if (!percentOfNav.gt(0)) return null;
+  const targetQty = quantity.times(targetNavPercent).div(percentOfNav);
+  return quantity.minus(targetQty);
+}
+
+/**
+ * Minimal translate signature satisfied by react-i18next's `t` and by test
+ * stubs — keeps this util free of an i18next type dependency.
+ */
+export type TargetDeltaTranslate = (
+  key: string,
+  options?: { qty: string },
+) => string;
+
+/**
+ * Build the human-readable rebalancing hint for a target-quantity `delta` — the
+ * SINGLE source of truth shared by the desktop tooltip and the mobile card, so
+ * the wording, the three i18n keys, and the "effectively flat" threshold never
+ * drift between the two views.
+ *
+ * `delta` is `currentQty − targetQty` from {@link targetQuantityDelta}:
+ *   > 0 → "{qty} above target", < 0 → "{qty} below target".
+ *
+ * "On target" is decided from the DISPLAY-rounded magnitude (what the user would
+ * actually see): when the delta rounds to "0" at display precision the position
+ * is effectively flat — a genuine "already balanced" result, not a fabricated 0.
+ *
+ * Returns `null` (caller omits the line) when `delta` is null (not computable).
+ */
+export function targetDeltaLabel(
+  delta: Decimal | null,
+  t: TargetDeltaTranslate,
+): string | null {
+  if (delta === null) return null;
+  const mag = formatNumberClean(delta.abs());
+  if (mag === '0') return t('positions.fromTargetOnTarget');
+  return delta.gt(0)
+    ? t('positions.fromTargetAbove', { qty: mag })
+    : t('positions.fromTargetBelow', { qty: mag });
 }

@@ -14,6 +14,10 @@ import {
   positionReturnFraction,
 } from '../../utils/calculations';
 import { formatDecimal } from '../../utils/decimal';
+import {
+  targetDeltaLabel,
+  targetQuantityDelta,
+} from '../../utils/positionTargetNav';
 import { formatDate } from '../../utils/datetime';
 import { useUserTimezone } from '../../hooks';
 import type { DeltaMode } from './PositionTable';
@@ -62,6 +66,18 @@ export const OpenPositionCard = memo(function OpenPositionCard({
   const currency = position.currency;
   const currentStop = position.currentStopLoss ?? position.initialStopLoss;
   const lastTxn = position.lastTransactionDate;
+
+  // Distance from the target allocation, in words ("8.10 above target" /
+  // "5.43 below target" / "On target") — the mobile equivalent of the desktop
+  // tooltip. `null` when not computable, so the line is simply omitted.
+  const targetDeltaText = targetDeltaLabel(
+    targetQuantityDelta(
+      position.quantity,
+      position.percentOfNav,
+      position.targetNavPercent,
+    ),
+    t,
+  );
 
   return (
     <Card
@@ -119,6 +135,12 @@ export const OpenPositionCard = memo(function OpenPositionCard({
                 grouping: false,
               })}
               %
+            </span>
+          )}
+          {/* Distance from target (rebalancing hint) — muted, only when set. */}
+          {targetDeltaText !== null && (
+            <span className="text-[11px] leading-tight tabular-nums text-fg-muted">
+              {targetDeltaText}
             </span>
           )}
           <StatSub>
