@@ -88,4 +88,67 @@ export class RedisService implements OnModuleDestroy {
       this.logger.error(`Redis SET error for key "${key}":`, err);
     }
   }
+
+  /**
+   * Whether ANY key matching `pattern` currently exists. Uses a non-blocking
+   * cursor SCAN, short-circuiting on the first match, so it stays cheap even on a
+   * large keyspace (never the blocking `KEYS`). Used for cold-start detection
+   * ("is this cache namespace warm?"). Unavailable Redis → false.
+   */
+  async hasKeyMatching(pattern: string): Promise<boolean> {
+    if (!this.isAvailable) return false;
+    try {
+      let cursor = '0';
+      do {
+        const [next, keys] = await this.client!.scan(
+          cursor,
+          'MATCH',
+          pattern,
+          'COUNT',
+          100,
+        );
+        if (keys.length > 0) return true;
+        cursor = next;
+      } while (cursor !== '0');
+      return false;
+    } catch (err) {
+      this.logger.error(`Redis SCAN error for pattern "${pattern}":`, err);
+      return false;
+    }
+  }
+
+  /**
+   * Pipelined multi-SET (one round-trip instead of N) with an optional per-entry
+   * TTL. Best-effort: a pipeline-level failure is logged, not thrown. Unavailable
+   * Redis → no-op. Use for bulk cache warming, not hot-path single writes.
+   *
+   * `opts.onlyIfAbsent` adds `NX` — each key is written only if it does not
+   * already exist. Use it for cache warming that must never clobber a value
+   * written concurrently by the live path.
+   */
+  async setMany(
+    entries: { key: string; value: string; ttlSeconds?: number }[],
+    opts?: { onlyIfAbsent?: boolean },
+  ): Promise<void> {
+    if (!this.isAvailable || entries.length === 0) return;
+    const nx = opts?.onlyIfAbsent === true;
+    try {
+      const pipeline = this.client!.pipeline();
+      for (const e of entries) {
+        if (e.ttlSeconds) {
+          if (nx) pipeline.set(e.key, e.value, 'EX', e.ttlSeconds, 'NX');
+          else pipeline.set(e.key, e.value, 'EX', e.ttlSeconds);
+        } else {
+          if (nx) pipeline.set(e.key, e.value, 'NX');
+          else pipeline.set(e.key, e.value);
+        }
+      }
+      await pipeline.exec();
+    } catch (err) {
+      this.logger.error(
+        `Redis pipeline SET error for ${entries.length} keys:`,
+        err,
+      );
+    }
+  }
 }

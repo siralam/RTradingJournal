@@ -14,6 +14,8 @@ import { StockRefreshService } from './stock-refresh.service';
 const mockRedis = {
   get: jest.fn(),
   set: jest.fn(),
+  hasKeyMatching: jest.fn().mockResolvedValue(false),
+  setMany: jest.fn().mockResolvedValue(undefined),
   isAvailable: true,
 };
 
@@ -1159,6 +1161,165 @@ describe('MarketDataService', () => {
           data: { name: 'APPLE INC' },
         });
       });
+    });
+  });
+
+  // ─── hydrateStockSearchCacheFromDb (boot hydration) ───────────────────────
+  describe('hydrateStockSearchCacheFromDb', () => {
+    const US_EXCHANGE = {
+      id: 'ex-us',
+      exchangeCode: 'US',
+      name: 'US Exchanges',
+      currency: 'USD',
+    };
+
+    it('cold start → warms exact-symbol entries (key = stock_search:{SYMBOL}, remaining TTL)', async () => {
+      mockRedis.hasKeyMatching.mockResolvedValueOnce(false);
+      mockPrisma.stockAsset.findMany.mockResolvedValueOnce([
+        {
+          canonicalSymbol: 'AAPL',
+          name: 'Apple Inc.',
+          updatedAt: new Date(Date.now() - 60_000), // 60s ago
+          exchange: US_EXCHANGE,
+        },
+      ]);
+
+      await service.hydrateStockSearchCacheFromDb();
+
+      expect(mockRedis.hasKeyMatching).toHaveBeenCalledWith('stock_search:*');
+      expect(mockRedis.setMany).toHaveBeenCalledTimes(1);
+      const setManyCalls = mockRedis.setMany.mock.calls as [
+        { key: string; value: string; ttlSeconds: number }[],
+        { onlyIfAbsent?: boolean }?,
+      ][];
+      const entries = setManyCalls[0][0];
+      // NX: hydration must not clobber an entry a live search wrote concurrently.
+      expect(setManyCalls[0][1]).toEqual({ onlyIfAbsent: true });
+      expect(entries).toHaveLength(1);
+      expect(entries[0].key).toBe('stock_search:AAPL');
+      const parsed = JSON.parse(entries[0].value) as {
+        query: string;
+        matches: unknown[];
+      };
+      expect(parsed).toEqual({
+        query: 'AAPL',
+        matches: [
+          {
+            canonicalSymbol: 'AAPL',
+            displaySymbol: 'AAPL',
+            description: 'Apple Inc.',
+            exchange: US_EXCHANGE,
+          },
+        ],
+      });
+      // Remaining TTL for a 60s-old row: just under the full 24h, never over.
+      expect(entries[0].ttlSeconds).toBeLessThanOrEqual(24 * 60 * 60);
+      expect(entries[0].ttlSeconds).toBeGreaterThan(24 * 60 * 60 - 600);
+    });
+
+    it('skips entirely when the search cache is already warm', async () => {
+      mockRedis.hasKeyMatching.mockResolvedValueOnce(true);
+
+      await service.hydrateStockSearchCacheFromDb();
+
+      expect(mockPrisma.stockAsset.findMany).not.toHaveBeenCalled();
+      expect(mockRedis.setMany).not.toHaveBeenCalled();
+    });
+
+    it('no-ops when Redis is unavailable (never touches the DB)', async () => {
+      mockRedis.isAvailable = false;
+      try {
+        await service.hydrateStockSearchCacheFromDb();
+        expect(mockRedis.hasKeyMatching).not.toHaveBeenCalled();
+        expect(mockPrisma.stockAsset.findMany).not.toHaveBeenCalled();
+      } finally {
+        mockRedis.isAvailable = true;
+      }
+    });
+
+    it('queries only fresh rows that have a name + exchange, newest first', async () => {
+      mockRedis.hasKeyMatching.mockResolvedValueOnce(false);
+      mockPrisma.stockAsset.findMany.mockResolvedValueOnce([]);
+
+      await service.hydrateStockSearchCacheFromDb();
+
+      const calls = mockPrisma.stockAsset.findMany.mock.calls as [
+        {
+          where: { updatedAt?: unknown; exchangeId?: unknown; name?: unknown };
+          orderBy: Record<string, unknown>;
+        },
+      ][];
+      const args = calls[0][0];
+      expect(args.where).toMatchObject({
+        exchangeId: { not: null },
+        name: { not: null },
+      });
+      expect(args.where.updatedAt).toHaveProperty('gt');
+      expect(args.orderBy).toEqual({ updatedAt: 'desc' });
+      // No fresh rows → nothing written.
+      expect(mockRedis.setMany).not.toHaveBeenCalled();
+    });
+
+    it('skips rows whose exchange FK is unresolved (defensive)', async () => {
+      mockRedis.hasKeyMatching.mockResolvedValueOnce(false);
+      mockPrisma.stockAsset.findMany.mockResolvedValueOnce([
+        {
+          canonicalSymbol: 'AAPL',
+          name: 'Apple Inc.',
+          updatedAt: new Date(),
+          exchange: US_EXCHANGE,
+        },
+        {
+          canonicalSymbol: 'GHOST',
+          name: 'Ghost',
+          updatedAt: new Date(),
+          exchange: null,
+        },
+      ]);
+
+      await service.hydrateStockSearchCacheFromDb();
+
+      const setManyCalls = mockRedis.setMany.mock.calls as [
+        { key: string }[],
+      ][];
+      const entries = setManyCalls[0][0];
+      expect(entries.map((e) => e.key)).toEqual(['stock_search:AAPL']);
+    });
+
+    it('floors the remaining TTL at 60s for a row aged near the 24h boundary', async () => {
+      mockRedis.hasKeyMatching.mockResolvedValueOnce(false);
+      mockPrisma.stockAsset.findMany.mockResolvedValueOnce([
+        {
+          canonicalSymbol: 'AAPL',
+          name: 'Apple Inc.',
+          // ~24h − 30s old → remaining (ttl − age) ≈ 30 → floored to 60.
+          updatedAt: new Date(Date.now() - (24 * 60 * 60 - 30) * 1000),
+          exchange: US_EXCHANGE,
+        },
+      ]);
+
+      await service.hydrateStockSearchCacheFromDb();
+
+      const setManyCalls = mockRedis.setMany.mock.calls as [
+        { ttlSeconds: number }[],
+      ][];
+      expect(setManyCalls[0][0][0].ttlSeconds).toBe(60);
+    });
+
+    it('onApplicationBootstrap defers hydration, then fires it after the delay', () => {
+      jest.useFakeTimers();
+      const spy = jest
+        .spyOn(service, 'hydrateStockSearchCacheFromDb')
+        .mockResolvedValue();
+      try {
+        service.onApplicationBootstrap();
+        expect(spy).not.toHaveBeenCalled(); // deferred, not immediate
+        jest.advanceTimersByTime(10_000);
+        expect(spy).toHaveBeenCalledTimes(1);
+      } finally {
+        spy.mockRestore();
+        jest.useRealTimers();
+      }
     });
   });
 });

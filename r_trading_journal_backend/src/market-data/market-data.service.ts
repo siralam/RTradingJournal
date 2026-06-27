@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Injectable,
   Logger,
+  OnApplicationBootstrap,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -96,7 +97,7 @@ interface ExchangeRateApiResponse {
 const REDIS_PRICE_PREFIX = 'price:';
 
 @Injectable()
-export class MarketDataService {
+export class MarketDataService implements OnApplicationBootstrap {
   private readonly logger = new Logger(MarketDataService.name);
 
   private static readonly SYMBOL_INFO_REDIS_PREFIX = 'symbol_info:';
@@ -110,6 +111,12 @@ export class MarketDataService {
   // is logged (never silent). Generous vs a typical picker — the common case
   // (a full ticker) matches only a handful of rows.
   private static readonly STOCK_SEARCH_DB_FALLBACK_LIMIT = 25;
+  // Boot hydration: warm the (query-keyed) search cache from the DB on a cold
+  // start. Bounded so boot stays cheap; the most-recently-updated rows win and
+  // anything dropped is logged. Deferred so Redis is connected + boot isn't
+  // blocked, and early enough to beat most user traffic.
+  private static readonly STOCK_SEARCH_HYDRATION_LIMIT = 5000;
+  private static readonly STOCK_SEARCH_HYDRATION_DELAY_MS = 10_000;
 
   constructor(
     private readonly redisService: RedisService,
@@ -119,6 +126,20 @@ export class MarketDataService {
     private readonly rateLimiter: FinnhubRateLimiterService,
     private readonly stockRefresh: StockRefreshService,
   ) {}
+
+  onApplicationBootstrap(): void {
+    // Warm the stock-search cache from the DB after a cold start. Deferred (so
+    // Redis is connected + boot isn't blocked) and fire-and-forget / best-effort.
+    const timer = setTimeout(() => {
+      void this.hydrateStockSearchCacheFromDb().catch((err) =>
+        this.logger.error(
+          `Stock-search hydration failed: ${err instanceof Error ? err.message : String(err)}`,
+        ),
+      );
+    }, MarketDataService.STOCK_SEARCH_HYDRATION_DELAY_MS);
+    // Don't let this one-shot warm-up timer keep the event loop alive at shutdown.
+    timer.unref();
+  }
 
   /**
    * Read stock ticker data from Redis (populated by TickerRefreshService).
@@ -897,20 +918,13 @@ export class MarketDataService {
     const matches: StockSymbolSearchMatchDto[] = [];
     for (const r of rows) {
       if (!r.exchange) continue; // defensive: FK could dangle (deleted exchange)
-      matches.push({
-        canonicalSymbol: r.canonicalSymbol,
-        // StockAsset stores no displaySymbol; the canonical form is an acceptable
-        // display for this degraded path.
-        displaySymbol: r.canonicalSymbol,
-        // name is the company description; fall back to the symbol if still pending.
-        description: r.name ?? r.canonicalSymbol,
-        exchange: {
-          id: r.exchange.id,
-          exchangeCode: r.exchange.exchangeCode,
-          name: r.exchange.name,
-          currency: r.exchange.currency,
-        },
-      });
+      matches.push(
+        MarketDataService.stockAssetToMatch(
+          r.canonicalSymbol,
+          r.name,
+          r.exchange,
+        ),
+      );
     }
     matches.sort(
       (a, b) =>
@@ -929,6 +943,117 @@ export class MarketDataService {
       `DB fallback served ${matches.length} match(es) for stock search: ${normalized}`,
     );
     return { query: normalized, matches };
+  }
+
+  /**
+   * Map a StockAsset row + its resolved Exchange to a search match DTO. Shared by
+   * the DB fallback and the boot hydration so the row→DTO shape (and the
+   * symbol-as-displaySymbol / name-pending→symbol fallbacks) lives in ONE place.
+   * Caller guarantees `exchange` is non-null.
+   */
+  private static stockAssetToMatch(
+    canonicalSymbol: string,
+    name: string | null,
+    exchange: {
+      id: string;
+      exchangeCode: string;
+      name: string;
+      currency: string;
+    },
+  ): StockSymbolSearchMatchDto {
+    return {
+      canonicalSymbol,
+      // StockAsset stores no displaySymbol; the canonical form is an acceptable
+      // display for this provider-less path.
+      displaySymbol: canonicalSymbol,
+      // name is the company description; fall back to the symbol if still pending.
+      description: name ?? canonicalSymbol,
+      exchange: {
+        id: exchange.id,
+        exchangeCode: exchange.exchangeCode,
+        name: exchange.name,
+        currency: exchange.currency,
+      },
+    };
+  }
+
+  /**
+   * Cold-start cache warming: on a fresh boot (no `stock_search:*` keys in Redis),
+   * pre-populate the query-keyed search cache from the StockAsset master so a
+   * re-search of an already-known ticker right after a restart serves from Redis
+   * without a Finnhub call. EXACT-symbol entries only — the cache is query-keyed
+   * while the DB is symbol-keyed, so a `stock_search:{SYMBOL}` → single-match entry
+   * warms the dominant "type the exact ticker" case; prefix / name searches after a
+   * cold start still go Finnhub → DB fallback.
+   *
+   * Only rows updated within the cache TTL AND carrying a name + exchange are
+   * warmed, so every entry is complete. Skipped entirely once any search key
+   * exists — a warm cache may hold richer multi-match results we must not clobber.
+   * Bounded + best-effort; nothing here is on a user-facing path.
+   */
+  async hydrateStockSearchCacheFromDb(): Promise<void> {
+    if (!this.redisService.isAvailable) return;
+    const prefix = MarketDataService.STOCK_SEARCH_REDIS_PREFIX;
+    if (await this.redisService.hasKeyMatching(`${prefix}*`)) {
+      this.logger.debug('Stock-search cache already warm — skipping hydration');
+      return;
+    }
+
+    const ttl = MarketDataService.STOCK_SEARCH_TTL;
+    const limit = MarketDataService.STOCK_SEARCH_HYDRATION_LIMIT;
+    const now = Date.now();
+    const cutoff = new Date(now - ttl * 1000);
+    // `updatedAt` is "row last touched" (the name-backfill cron also bumps it), so
+    // this is a recency proxy, not strict data-freshness — fine here: the warmed
+    // facts (symbol / name / exchange) are stable regardless of the row's age.
+    const rows = await this.prisma.stockAsset.findMany({
+      where: {
+        updatedAt: { gt: cutoff },
+        exchangeId: { not: null },
+        name: { not: null },
+      },
+      include: { exchange: true },
+      orderBy: { updatedAt: 'desc' },
+      take: limit,
+    });
+    if (rows.length === 0) return;
+    if (rows.length === limit) {
+      this.logger.warn(
+        `Stock-search hydration reached the ${limit}-row cap — older entries not warmed`,
+      );
+    }
+
+    const entries: { key: string; value: string; ttlSeconds: number }[] = [];
+    for (const r of rows) {
+      if (!r.exchange) continue; // defensive (exchangeId already filtered non-null)
+      const value: StockSymbolSearchResponseDto = {
+        query: r.canonicalSymbol,
+        matches: [
+          MarketDataService.stockAssetToMatch(
+            r.canonicalSymbol,
+            r.name,
+            r.exchange,
+          ),
+        ],
+      };
+      // Remaining TTL so a row last updated 23h ago expires ~1h from now (honours
+      // the < 24h freshness the rows were selected for), floored at 60s.
+      const ageSeconds = Math.floor((now - r.updatedAt.getTime()) / 1000);
+      const ttlSeconds = Math.max(60, ttl - ageSeconds);
+      entries.push({
+        key: `${prefix}${r.canonicalSymbol}`,
+        value: JSON.stringify(value),
+        ttlSeconds,
+      });
+    }
+    // NX: never clobber an entry a live search wrote in the tiny window between
+    // the cold-start check and here (the warm-cache guard handles the bulk case).
+    await this.redisService.setMany(entries, { onlyIfAbsent: true });
+    this.logger.log(
+      `Hydrated ${entries.length} stock-search cache entr${
+        entries.length === 1 ? 'y' : 'ies'
+      } from the DB`,
+    );
   }
 
   /**
