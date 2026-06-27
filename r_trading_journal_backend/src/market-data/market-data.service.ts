@@ -23,7 +23,10 @@ import {
   CoinGeckoProvider,
   CryptoAssetListEntry,
 } from './providers/coingecko.provider';
-import { FinnhubRateLimiterService } from './finnhub-rate-limiter.service';
+import {
+  FinnhubRateLimiterService,
+  RateLimitLane,
+} from './finnhub-rate-limiter.service';
 import { StockRefreshService } from './stock-refresh.service';
 import { serializeDecimal, percentToFraction } from '../common/decimal';
 
@@ -102,6 +105,11 @@ export class MarketDataService {
   private static readonly FX_RATES_TTL = 15 * 60; // 15 minutes
   private static readonly STOCK_SEARCH_REDIS_PREFIX = 'stock_search:';
   private static readonly STOCK_SEARCH_TTL = 24 * 60 * 60; // 24 hours
+  // Max rows the DB fallback returns when Finnhub is unavailable. Bounded so a
+  // broad query (e.g. a 1-char prefix) can't return the whole table; truncation
+  // is logged (never silent). Generous vs a typical picker — the common case
+  // (a full ticker) matches only a handful of rows.
+  private static readonly STOCK_SEARCH_DB_FALLBACK_LIMIT = 25;
 
   constructor(
     private readonly redisService: RedisService,
@@ -582,17 +590,26 @@ export class MarketDataService {
    * matches whose suffix maps to one of our Exchange rows. Cached in Redis for
    * 24 hours and rate-limited via the shared Finnhub bucket.
    *
-   * `rateLimit` picks the limiter lane. The default `live` lane is non-blocking:
-   * a full window throws 503 `FINNHUB_RATE_LIMITED` immediately (interactive
-   * symbol search — the user is waiting). The `background` lane WAITS up to
-   * `deadlineMs` for a free slot (CSV-import resolution), throwing 503
-   * `FINNHUB_RATE_LIMITED_TIMEOUT` only if the deadline elapses first — so a
-   * rate limit defers the call, it never fabricates a "symbol not found".
+   * `rateLimit.lane` picks the limiter lane AND the failure behaviour — the lane
+   * IS the interactive-vs-import discriminant (not an inferred proxy), so a future
+   * caller can't accidentally inherit interactive degradation:
+   *  - **`search`** — the interactive endpoint. Consumes the reserved search slot
+   *    (non-blocking) and, when Finnhub is unavailable (no slot OR a thrown
+   *    error), DEGRADES to the local `StockAsset` master (Redis → Finnhub → DB →
+   *    error) so the user isn't failed for a transient outage.
+   *  - **`live`** (default) — a plain non-blocking call with NO DB fallback: a
+   *    full window / Finnhub error throws straight through. (Import's no-deadline
+   *    path; it must resolve only from the authoritative provider, never a
+   *    possibly-stale local row.)
+   *  - **`background`** — WAITS up to `deadlineMs` for a slot (CSV-import
+   *    resolution), throwing 503 `FINNHUB_RATE_LIMITED_TIMEOUT` only if the
+   *    deadline elapses — a rate limit defers the call, never a "symbol not found".
+   *    No DB fallback (same reason as `live`).
    */
   async searchStockSymbols(
     query: string,
     rateLimit:
-      | { lane?: 'live' }
+      | { lane?: 'live' | 'search' }
       | { lane: 'background'; deadlineMs: number } = {
       lane: 'live',
     },
@@ -609,6 +626,11 @@ export class MarketDataService {
       return JSON.parse(cached) as StockSymbolSearchResponseDto;
     }
 
+    // The lane is the explicit interactive-vs-import discriminant: ONLY the
+    // `search` lane degrades to the local DB (Redis → Finnhub → DB → error).
+    const lane: RateLimitLane = rateLimit.lane ?? 'live';
+    const isInteractive = lane === 'search';
+
     if (rateLimit.lane === 'background') {
       const acquired = await this.rateLimiter.acquire(rateLimit.deadlineMs);
       if (!acquired) {
@@ -621,7 +643,16 @@ export class MarketDataService {
             'Symbol resolution timed out waiting for upstream rate-limit capacity.',
         });
       }
-    } else if (!this.rateLimiter.tryConsume('search')) {
+    } else if (!this.rateLimiter.tryConsume(lane)) {
+      if (isInteractive) {
+        // No reserved slot for interactive search → serve already-known symbols
+        // from the local StockAsset master instead of failing the user outright.
+        this.logger.warn(
+          `Finnhub slot unavailable; serving stock search from the DB for ${normalized}`,
+        );
+        return this.searchStockAssetsFromDb(normalized, query);
+      }
+      // Non-interactive (`live`): no DB fallback — fail through as before.
       this.logger.warn(
         `Rate limit exhausted; rejecting stock search for ${normalized}`,
       );
@@ -632,7 +663,20 @@ export class MarketDataService {
       });
     }
 
-    const matches = await this.finnhub.searchSymbols(normalized);
+    let matches: Awaited<ReturnType<FinnhubProvider['searchSymbols']>>;
+    try {
+      matches = await this.finnhub.searchSymbols(normalized);
+    } catch (error) {
+      // Interactive search degrades to the DB on a transient Finnhub failure
+      // (429 / timeout / 5xx); the other lanes re-throw so the import worker can
+      // retry rather than commit a DB-resolved symbol.
+      if (!isInteractive) throw error;
+      this.logger.warn(
+        `Finnhub search failed (${error instanceof Error ? error.message : String(error)}); ` +
+          `serving stock search from the DB for ${normalized}`,
+      );
+      return this.searchStockAssetsFromDb(normalized, query);
+    }
 
     // Whitelist of Finnhub "type" values we treat as stock-like: exchange-listed,
     // priced in fiat, and compatible with our quantity/price/cost model.
@@ -724,30 +768,167 @@ export class MarketDataService {
   }
 
   /**
-   * Create-only bulk insert of searched listings into StockAsset. `skipDuplicates`
-   * leaves existing rows untouched (never clobbers a backfilled `name`); the
-   * name stays null so the backfill sweep fills it. `exchangeId` + `currency`
-   * are the reference copy the import resolver reads.
+   * Write searched listings into the StockAsset master so the (rate-limited)
+   * Finnhub search becomes a one-time cost per symbol AND the local DB can serve
+   * the fallback search. Two steps, both on a Redis MISS only:
+   *  1. create-only bulk insert (`skipDuplicates`) of NEW symbols, seeded with the
+   *     Finnhub `description` as a PROVISIONAL name. The Yahoo name backfill later
+   *     upgrades it to a cleaner display form (ADR-27) — a descriptive overwrite,
+   *     not load-bearing. An empty Finnhub description is stored as NULL (the
+   *     pending marker, gap policy), never "".
+   *  2. fill-if-null for PRE-EXISTING rows still pending a name (e.g. created by a
+   *     position before its Yahoo fetch landed) — never clobbers an existing name.
+   * `exchangeId` + `currency` are the reference copy the import resolver reads.
+   * Best-effort: a failure never affects the search result the user is waiting on.
    */
   private async persistStockAssetsFromSearch(
     matches: StockSymbolSearchMatchDto[],
   ): Promise<void> {
     if (matches.length === 0) return;
+    const rows = matches.map((m) => ({
+      canonicalSymbol: m.canonicalSymbol,
+      name: m.description.trim() || null,
+      exchangeId: m.exchange.id,
+      currency: m.exchange.currency,
+    }));
     try {
-      await this.prisma.stockAsset.createMany({
-        data: matches.map((m) => ({
-          canonicalSymbol: m.canonicalSymbol,
-          exchangeId: m.exchange.id,
-          currency: m.exchange.currency,
-        })),
+      const { count } = await this.prisma.stockAsset.createMany({
+        data: rows,
         skipDuplicates: true,
       });
+      // Fill the name on PRE-EXISTING rows still pending (name IS NULL) without
+      // clobbering a resolved name. Skip entirely when every row was just inserted
+      // (count === rows.length) — those already carry their name from `create`, so
+      // there are no pre-existing rows to fill and we save N writes on the
+      // user-facing cache-miss path (the common "all-new-symbols" search).
+      if (count < rows.length) {
+        await Promise.all(
+          rows
+            .filter((r) => r.name !== null)
+            .map((r) =>
+              this.prisma.stockAsset.updateMany({
+                where: { canonicalSymbol: r.canonicalSymbol, name: null },
+                data: { name: r.name },
+              }),
+            ),
+        );
+      }
     } catch (error) {
       this.logger.warn(
         `StockAsset write-through failed for search results: ` +
           `${error instanceof Error ? error.message : String(error)}`,
       );
     }
+  }
+
+  /**
+   * Fallback symbol search served from the local StockAsset master when Finnhub
+   * is unavailable (rate-limited or erroring). Mirrors Finnhub by matching on BOTH
+   * the canonical symbol (prefix) AND the company name (substring, case-insensitive)
+   * so a name query like "apple" still resolves AAPL — no "why not this time?"
+   * surprise. Only rows with a resolved exchange are returnable: the DTO needs the
+   * exchange's id/code/name/currency and the frontend's supported-currency filter
+   * keys off it.
+   *
+   * NOT cached in Redis: a degraded snapshot must not block a fresh Finnhub result
+   * for up to the 24h TTL once the provider recovers. An empty DB result RE-RAISES
+   * the rate-limit error rather than returning an empty "no matches" — we genuinely
+   * could not check, so we must not assert the symbol does not exist (gap policy).
+   *
+   * The name substring match is an unindexed scan; ACCEPTED because `stock_assets`
+   * is a bounded GLOBAL listing master (not per-user) and this runs only on the
+   * rare degraded path (Finnhub down). Revisit only if the master grows by orders
+   * of magnitude.
+   */
+  private async searchStockAssetsFromDb(
+    normalized: string,
+    rawQuery: string,
+  ): Promise<StockSymbolSearchResponseDto> {
+    const limit = MarketDataService.STOCK_SEARCH_DB_FALLBACK_LIMIT;
+    const nameQuery = rawQuery.trim();
+
+    // Symbol matches (exact + prefix) are the highest relevance and are fetched
+    // FIRST with their own budget, so a flood of name-only matches can never crowd
+    // the symbol the user typed out of the capped result (mirrors Finnhub, where a
+    // symbol hit always outranks a description hit). Truncation here can only ever
+    // drop *other* symbol-prefix matches, never bury an exact hit under name noise.
+    const symbolRows = await this.prisma.stockAsset.findMany({
+      where: {
+        exchangeId: { not: null },
+        canonicalSymbol: { startsWith: normalized },
+      },
+      include: { exchange: true },
+      orderBy: { canonicalSymbol: 'asc' },
+      take: limit,
+    });
+
+    // Company-name matches fill any slots the symbol matches left free. Exclude
+    // rows already caught by the symbol prefix so the two sets never overlap.
+    const remaining = limit - symbolRows.length;
+    const nameRows =
+      nameQuery && remaining > 0
+        ? await this.prisma.stockAsset.findMany({
+            where: {
+              exchangeId: { not: null },
+              name: { contains: nameQuery, mode: 'insensitive' },
+              NOT: { canonicalSymbol: { startsWith: normalized } },
+            },
+            include: { exchange: true },
+            orderBy: { canonicalSymbol: 'asc' },
+            take: remaining,
+          })
+        : [];
+
+    const rows = [...symbolRows, ...nameRows];
+    if (rows.length === limit) {
+      // At the cap — further matches MAY exist beyond it (we don't over-fetch to
+      // tell exactly), so flag it rather than silently bounding coverage.
+      this.logger.warn(
+        `DB fallback search for "${normalized}" reached the ${limit}-row cap`,
+      );
+    }
+
+    const rank = (symbol: string): number => {
+      if (symbol === normalized) return 0; // exact symbol first
+      if (symbol.startsWith(normalized)) return 1; // then prefix matches
+      return 2; // then name-only matches
+    };
+
+    const matches: StockSymbolSearchMatchDto[] = [];
+    for (const r of rows) {
+      if (!r.exchange) continue; // defensive: FK could dangle (deleted exchange)
+      matches.push({
+        canonicalSymbol: r.canonicalSymbol,
+        // StockAsset stores no displaySymbol; the canonical form is an acceptable
+        // display for this degraded path.
+        displaySymbol: r.canonicalSymbol,
+        // name is the company description; fall back to the symbol if still pending.
+        description: r.name ?? r.canonicalSymbol,
+        exchange: {
+          id: r.exchange.id,
+          exchangeCode: r.exchange.exchangeCode,
+          name: r.exchange.name,
+          currency: r.exchange.currency,
+        },
+      });
+    }
+    matches.sort(
+      (a, b) =>
+        rank(a.canonicalSymbol) - rank(b.canonicalSymbol) ||
+        a.canonicalSymbol.localeCompare(b.canonicalSymbol),
+    );
+
+    if (matches.length === 0) {
+      throw new ServiceUnavailableException({
+        errorCode: 'FINNHUB_RATE_LIMITED',
+        message:
+          'Symbol search is temporarily unavailable. Please retry shortly.',
+      });
+    }
+    this.logger.debug(
+      `DB fallback served ${matches.length} match(es) for stock search: ${normalized}`,
+    );
+    return { query: normalized, matches };
   }
 
   /**

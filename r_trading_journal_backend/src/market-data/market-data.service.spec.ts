@@ -37,11 +37,14 @@ const mockPrisma = {
   },
   stockAsset: {
     createMany: jest.fn().mockResolvedValue({ count: 0 }),
+    updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+    findMany: jest.fn().mockResolvedValue([]),
   },
 };
 
 const mockRateLimiter = {
   tryConsume: jest.fn(),
+  acquire: jest.fn(),
 };
 
 const mockStockRefresh = {
@@ -548,13 +551,14 @@ describe('MarketDataService', () => {
       expect(mockFinnhub.searchSymbols).not.toHaveBeenCalled();
     });
 
-    it('throws ServiceUnavailableException with FINNHUB_RATE_LIMITED errorCode when rate limit exhausted', async () => {
+    it('rate-limited + empty DB → falls back to the DB, then throws FINNHUB_RATE_LIMITED (never a fabricated "no matches")', async () => {
       mockRedis.get.mockResolvedValueOnce(null);
       mockRateLimiter.tryConsume.mockReturnValueOnce(false);
+      mockPrisma.stockAsset.findMany.mockResolvedValueOnce([]); // nothing known locally
 
       let caught: unknown;
       try {
-        await service.searchStockSymbols('AAPL');
+        await service.searchStockSymbols('AAPL', { lane: 'search' });
       } catch (err) {
         caught = err;
       }
@@ -564,7 +568,33 @@ describe('MarketDataService', () => {
         caught as ServiceUnavailableException
       ).getResponse() as { errorCode: string };
       expect(response.errorCode).toBe('FINNHUB_RATE_LIMITED');
+      // Finnhub skipped (no slot); the DB WAS consulted; nothing cached on failure.
       expect(mockFinnhub.searchSymbols).not.toHaveBeenCalled();
+      // Both lookups run: symbol-prefix AND (since the prefix was empty) the
+      // company-name fill — so a name query still resolves even with no prefix hit.
+      expect(mockPrisma.stockAsset.findMany).toHaveBeenCalledTimes(2);
+      expect(mockRedis.set).not.toHaveBeenCalled();
+    });
+
+    it('the non-interactive `live` lane does NOT fall back to the DB — it throws FINNHUB_RATE_LIMITED (import must resolve from the provider only)', async () => {
+      mockRedis.get.mockResolvedValueOnce(null);
+      mockRateLimiter.tryConsume.mockReturnValueOnce(false);
+
+      let caught: unknown;
+      try {
+        await service.searchStockSymbols('AAPL', { lane: 'live' });
+      } catch (err) {
+        caught = err;
+      }
+
+      expect(caught).toBeInstanceOf(ServiceUnavailableException);
+      expect(
+        (caught as ServiceUnavailableException).getResponse(),
+      ).toMatchObject({ errorCode: 'FINNHUB_RATE_LIMITED' });
+      // No DB fallback for the live lane.
+      expect(mockPrisma.stockAsset.findMany).not.toHaveBeenCalled();
+      // The lane routes to the 'live' limiter slot, NOT the reserved 'search' one.
+      expect(mockRateLimiter.tryConsume).toHaveBeenCalledWith('live');
     });
 
     it('filters out non-allowed types (Warrant, Right, Bond)', async () => {
@@ -633,6 +663,7 @@ describe('MarketDataService', () => {
         {
           data: {
             canonicalSymbol: string;
+            name: string | null;
             exchangeId: string;
             currency: string;
           }[];
@@ -641,9 +672,20 @@ describe('MarketDataService', () => {
       ][];
       const args = createManyCalls[0][0];
       expect(args.skipDuplicates).toBe(true);
+      // Finnhub `description` is seeded as the provisional name (Yahoo upgrades it later).
       expect(args.data).toEqual([
-        { canonicalSymbol: 'AAPL', exchangeId: 'ex-us', currency: 'USD' },
-        { canonicalSymbol: 'AAPL.MX', exchangeId: 'ex-mx', currency: 'MXN' },
+        {
+          canonicalSymbol: 'AAPL',
+          name: 'APPLE INC',
+          exchangeId: 'ex-us',
+          currency: 'USD',
+        },
+        {
+          canonicalSymbol: 'AAPL.MX',
+          name: 'APPLE INC',
+          exchangeId: 'ex-mx',
+          currency: 'MXN',
+        },
       ]);
     });
 
@@ -821,6 +863,302 @@ describe('MarketDataService', () => {
         matches: { canonicalSymbol: string }[];
       };
       expect(parsed.matches[0].canonicalSymbol).toBe('AAPL');
+    });
+
+    // ── DB fallback + name write-through (Phase 2) ─────────────────────────
+    describe('DB fallback (Finnhub unavailable)', () => {
+      it('rate-limited + DB has the symbol → serves the DB match, no Finnhub, not cached', async () => {
+        mockRedis.get.mockResolvedValueOnce(null);
+        mockRateLimiter.tryConsume.mockReturnValueOnce(false);
+        mockPrisma.stockAsset.findMany.mockResolvedValueOnce([
+          {
+            canonicalSymbol: 'AAPL',
+            name: 'Apple Inc.',
+            exchange: US_EXCHANGE,
+          },
+        ]);
+
+        const result = await service.searchStockSymbols('AAPL', {
+          lane: 'search',
+        });
+
+        expect(mockFinnhub.searchSymbols).not.toHaveBeenCalled();
+        // The interactive endpoint consumes the RESERVED 'search' slot.
+        expect(mockRateLimiter.tryConsume).toHaveBeenCalledWith('search');
+        expect(result.matches).toEqual([
+          {
+            canonicalSymbol: 'AAPL',
+            displaySymbol: 'AAPL',
+            description: 'Apple Inc.',
+            exchange: US_EXCHANGE,
+          },
+        ]);
+        expect(mockRedis.set).not.toHaveBeenCalled(); // degraded result not cached
+      });
+
+      it('Finnhub throw (interactive) → degrades to the DB fallback', async () => {
+        mockRedis.get.mockResolvedValueOnce(null);
+        mockRateLimiter.tryConsume.mockReturnValueOnce(true);
+        mockFinnhub.searchSymbols.mockRejectedValueOnce(
+          new Error('Finnhub API error: 429'),
+        );
+        mockPrisma.stockAsset.findMany.mockResolvedValueOnce([
+          {
+            canonicalSymbol: 'AAPL',
+            name: 'Apple Inc.',
+            exchange: US_EXCHANGE,
+          },
+        ]);
+
+        const result = await service.searchStockSymbols('AAPL', {
+          lane: 'search',
+        });
+
+        expect(result.matches).toHaveLength(1);
+        expect(result.matches[0].canonicalSymbol).toBe('AAPL');
+        expect(mockRedis.set).not.toHaveBeenCalled();
+      });
+
+      it('matches by company name too (mirrors Finnhub): "apple" → finds AAPL', async () => {
+        mockRedis.get.mockResolvedValueOnce(null);
+        mockRateLimiter.tryConsume.mockReturnValueOnce(false);
+        // Symbol-prefix query (startsWith "APPLE") finds nothing; the name query does.
+        mockPrisma.stockAsset.findMany
+          .mockResolvedValueOnce([]) // step 1: symbol prefix
+          .mockResolvedValueOnce([
+            // step 2: company-name
+            {
+              canonicalSymbol: 'AAPL',
+              name: 'Apple Inc.',
+              exchange: US_EXCHANGE,
+            },
+          ]);
+
+        const result = await service.searchStockSymbols('apple', {
+          lane: 'search',
+        });
+
+        expect(result.matches[0].canonicalSymbol).toBe('AAPL');
+        const findManyCalls = mockPrisma.stockAsset.findMany.mock.calls as [
+          { where: Record<string, unknown> },
+        ][];
+        // step 1 = symbol prefix; step 2 = case-insensitive name substring (the mirror).
+        expect(findManyCalls[0][0].where).toMatchObject({
+          canonicalSymbol: { startsWith: 'APPLE' },
+        });
+        expect(findManyCalls[1][0].where).toMatchObject({
+          name: { contains: 'apple', mode: 'insensitive' },
+        });
+      });
+
+      it('orders results exact-symbol → prefix → name-only', async () => {
+        mockRedis.get.mockResolvedValueOnce(null);
+        mockRateLimiter.tryConsume.mockReturnValueOnce(false);
+        mockPrisma.stockAsset.findMany
+          .mockResolvedValueOnce([
+            // step 1: symbol prefix (DB returns in alphabetical order)
+            {
+              canonicalSymbol: 'AAPL',
+              name: 'Apple Inc.',
+              exchange: US_EXCHANGE,
+            }, // exact
+            {
+              canonicalSymbol: 'AAPL.MX',
+              name: 'Apple Mexico',
+              exchange: MX_EXCHANGE,
+            }, // prefix
+          ])
+          .mockResolvedValueOnce([
+            // step 2: name-only
+            {
+              canonicalSymbol: 'AA',
+              name: 'Mentions AAPL',
+              exchange: US_EXCHANGE,
+            },
+          ]);
+
+        const result = await service.searchStockSymbols('AAPL', {
+          lane: 'search',
+        });
+
+        expect(result.matches.map((m) => m.canonicalSymbol)).toEqual([
+          'AAPL',
+          'AAPL.MX',
+          'AA',
+        ]);
+      });
+
+      it('keeps the exact symbol even when name-only matches would fill the cap', async () => {
+        mockRedis.get.mockResolvedValueOnce(null);
+        mockRateLimiter.tryConsume.mockReturnValueOnce(false);
+        const nameFlood = Array.from({ length: 24 }, (_, i) => ({
+          canonicalSymbol: `AA${i}`, // sorts alphabetically BEFORE "AAPL"
+          name: 'Has AAPL in the name',
+          exchange: US_EXCHANGE,
+        }));
+        mockPrisma.stockAsset.findMany
+          .mockResolvedValueOnce([
+            // step 1: symbol prefix — the exact hit, fetched in its OWN budget
+            {
+              canonicalSymbol: 'AAPL',
+              name: 'Apple Inc.',
+              exchange: US_EXCHANGE,
+            },
+          ])
+          .mockResolvedValueOnce(nameFlood); // step 2: name-only fillers
+
+        const result = await service.searchStockSymbols('AAPL', {
+          lane: 'search',
+        });
+
+        // The exact symbol is never crowded out by the name flood — it ranks first.
+        expect(result.matches[0].canonicalSymbol).toBe('AAPL');
+        expect(result.matches).toHaveLength(25); // 1 exact + 24 fillers, at the cap
+      });
+
+      it('Finnhub throw (interactive) + empty DB → re-raises FINNHUB_RATE_LIMITED (never a fabricated empty)', async () => {
+        mockRedis.get.mockResolvedValueOnce(null);
+        mockRateLimiter.tryConsume.mockReturnValueOnce(true);
+        mockFinnhub.searchSymbols.mockRejectedValueOnce(
+          new Error('Finnhub API error: 503'),
+        );
+        // findMany defaults to [] for both the symbol and name lookups.
+
+        let caught: unknown;
+        try {
+          await service.searchStockSymbols('AAPL', { lane: 'search' });
+        } catch (err) {
+          caught = err;
+        }
+        expect(caught).toBeInstanceOf(ServiceUnavailableException);
+        expect(
+          (caught as ServiceUnavailableException).getResponse(),
+        ).toMatchObject({ errorCode: 'FINNHUB_RATE_LIMITED' });
+        expect(mockRedis.set).not.toHaveBeenCalled();
+      });
+
+      it('uses the symbol as description when the name is still pending (null)', async () => {
+        mockRedis.get.mockResolvedValueOnce(null);
+        mockRateLimiter.tryConsume.mockReturnValueOnce(false);
+        mockPrisma.stockAsset.findMany.mockResolvedValueOnce([
+          { canonicalSymbol: 'XYZ', name: null, exchange: US_EXCHANGE },
+        ]);
+
+        const result = await service.searchStockSymbols('XYZ', {
+          lane: 'search',
+        });
+        expect(result.matches[0].description).toBe('XYZ');
+      });
+
+      it('drops rows whose exchange FK is unresolved', async () => {
+        mockRedis.get.mockResolvedValueOnce(null);
+        mockRateLimiter.tryConsume.mockReturnValueOnce(false);
+        mockPrisma.stockAsset.findMany.mockResolvedValueOnce([
+          {
+            canonicalSymbol: 'AAPL',
+            name: 'Apple Inc.',
+            exchange: US_EXCHANGE,
+          },
+          { canonicalSymbol: 'GHOST', name: 'Ghost', exchange: null },
+        ]);
+
+        const result = await service.searchStockSymbols('AAPL', {
+          lane: 'search',
+        });
+        expect(result.matches.map((m) => m.canonicalSymbol)).toEqual(['AAPL']);
+      });
+
+      it('background lane re-throws a Finnhub failure (no DB fallback — import must retry)', async () => {
+        mockRedis.get.mockResolvedValueOnce(null);
+        mockRateLimiter.acquire.mockResolvedValueOnce(true);
+        mockFinnhub.searchSymbols.mockRejectedValueOnce(
+          new Error('Finnhub API error: 500'),
+        );
+
+        await expect(
+          service.searchStockSymbols('AAPL', {
+            lane: 'background',
+            deadlineMs: 1000,
+          }),
+        ).rejects.toThrow('Finnhub API error: 500');
+        expect(mockPrisma.stockAsset.findMany).not.toHaveBeenCalled();
+      });
+
+      it('background lane timeout (no slot) re-raises FINNHUB_RATE_LIMITED_TIMEOUT without touching the DB', async () => {
+        mockRedis.get.mockResolvedValueOnce(null);
+        mockRateLimiter.acquire.mockResolvedValueOnce(false); // deadline elapsed
+
+        let caught: unknown;
+        try {
+          await service.searchStockSymbols('AAPL', {
+            lane: 'background',
+            deadlineMs: 1000,
+          });
+        } catch (err) {
+          caught = err;
+        }
+        expect(caught).toBeInstanceOf(ServiceUnavailableException);
+        expect(
+          (caught as ServiceUnavailableException).getResponse(),
+        ).toMatchObject({ errorCode: 'FINNHUB_RATE_LIMITED_TIMEOUT' });
+        expect(mockPrisma.stockAsset.findMany).not.toHaveBeenCalled();
+        expect(mockFinnhub.searchSymbols).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('name write-through', () => {
+      it('seeds name=null for a blank Finnhub description; fill-if-null runs only for named rows', async () => {
+        mockRedis.get.mockResolvedValueOnce(null);
+        mockRateLimiter.tryConsume.mockReturnValueOnce(true);
+        mockFinnhub.searchSymbols.mockResolvedValueOnce([
+          {
+            symbol: 'AAPL',
+            displaySymbol: 'AAPL',
+            description: 'APPLE INC',
+            type: 'Common Stock',
+          },
+          {
+            symbol: 'NONAME',
+            displaySymbol: 'NONAME',
+            description: '   ',
+            type: 'Common Stock',
+          },
+        ]);
+        mockPrisma.exchange.findMany.mockResolvedValueOnce([US_EXCHANGE]);
+
+        await service.searchStockSymbols('AAPL');
+
+        const createCalls = mockPrisma.stockAsset.createMany.mock.calls as [
+          {
+            data: {
+              canonicalSymbol: string;
+              name: string | null;
+              exchangeId: string;
+              currency: string;
+            }[];
+          },
+        ][];
+        expect(createCalls[0][0].data).toEqual([
+          {
+            canonicalSymbol: 'AAPL',
+            name: 'APPLE INC',
+            exchangeId: 'ex-us',
+            currency: 'USD',
+          },
+          {
+            canonicalSymbol: 'NONAME',
+            name: null,
+            exchangeId: 'ex-us',
+            currency: 'USD',
+          },
+        ]);
+        // fill-if-null only fires for the row carrying a non-null name.
+        expect(mockPrisma.stockAsset.updateMany).toHaveBeenCalledTimes(1);
+        expect(mockPrisma.stockAsset.updateMany).toHaveBeenCalledWith({
+          where: { canonicalSymbol: 'AAPL', name: null },
+          data: { name: 'APPLE INC' },
+        });
+      });
     });
   });
 });

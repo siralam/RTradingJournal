@@ -104,7 +104,12 @@ export class MarketDataController {
   async searchStockSymbols(
     @Query('q') query: string,
   ): Promise<StockSymbolSearchResponseDto> {
-    return this.marketDataService.searchStockSymbols(query ?? '');
+    // The interactive endpoint uses the `search` lane: it consumes the reserved
+    // search slot and degrades to the local StockAsset master if Finnhub is
+    // unavailable, so a transient rate limit never hard-fails the user.
+    return this.marketDataService.searchStockSymbols(query ?? '', {
+      lane: 'search',
+    });
   }
 
   @Get('fx-rates')
