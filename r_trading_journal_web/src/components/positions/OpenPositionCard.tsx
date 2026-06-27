@@ -1,6 +1,6 @@
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Target } from 'lucide-react';
+import { Crosshair } from 'lucide-react';
 import { OpenPosition, Tag } from '../../types';
 import { Card } from '../ds';
 import { cn } from '../ds-primitives/utils';
@@ -112,7 +112,7 @@ export const OpenPositionCard = memo(function OpenPositionCard({
               a fabricated 0. */}
           {position.targetNavPercent !== null && (
             <span className="inline-flex items-center gap-1 text-[11px] tabular-nums text-fg-muted">
-              <Target className="h-3 w-3 opacity-70" />
+              <Crosshair className="h-3 w-3 opacity-70" />
               {formatDecimal(position.targetNavPercent, {
                 minDp: 2,
                 maxDp: 2,

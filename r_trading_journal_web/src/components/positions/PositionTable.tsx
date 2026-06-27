@@ -4,11 +4,16 @@ import {
   ArrowDownUp,
   ArrowUp,
   ArrowUpDown,
-  Target,
+  Crosshair,
 } from 'lucide-react';
 import { Position, Tag } from '../../types';
 import { Decimal } from '../../utils/decimal';
 import { Checkbox } from '../ds-primitives/checkbox';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '../ds-primitives/tooltip';
 import { Pill } from '../ds';
 import {
   benchmarkDiffFraction,
@@ -459,6 +464,10 @@ export function PositionTable({
     const pill =
       'rounded-[5px] bg-primary-soft px-1.5 py-px ring-1 ring-inset ring-primary/25';
     const target = position.targetNavPercent;
+    const targetText =
+      target !== null
+        ? `${formatDecimal(target, { minDp: 2, maxDp: 2, grouping: false })}%`
+        : null;
     return (
       <div className="flex flex-col items-end gap-0.5 leading-tight tabular-nums">
         <span className={cn('font-medium', sortBy === 'percentOfNav' && pill)}>
@@ -469,21 +478,23 @@ export function PositionTable({
           })}
           %
         </span>
-        {target !== null && (
-          <span
-            className={cn(
-              'inline-flex items-center gap-1 text-[11px] text-fg-muted',
-              sortBy === 'targetNavPercent' && pill,
-            )}
-          >
-            <Target className="h-3 w-3 opacity-70" />
-            {formatDecimal(target, {
-              minDp: 2,
-              maxDp: 2,
-              grouping: false,
-            })}
-            %
-          </span>
+        {targetText !== null && (
+          <Tooltip delayDuration={300}>
+            <TooltipTrigger asChild>
+              <span
+                className={cn(
+                  'inline-flex cursor-default items-center gap-1 text-[11px] text-fg-muted',
+                  sortBy === 'targetNavPercent' && pill,
+                )}
+              >
+                <Crosshair className="h-3 w-3 opacity-70" />
+                {targetText}
+              </span>
+            </TooltipTrigger>
+            <TooltipContent>
+              {t('positions.targetTooltip', { value: targetText })}
+            </TooltipContent>
+          </Tooltip>
         )}
       </div>
     );
@@ -513,6 +524,40 @@ export function PositionTable({
     // Soft pill marking the active-sort metric (design's .sort-pos / .sort-diff).
     const pill =
       'rounded-[5px] bg-primary-soft px-1.5 py-px ring-1 ring-inset ring-primary/25';
+    // The Δ figure, plus a hover tooltip spelling out the comparison in words
+    // ("+12.34% compared to SPY"). Only wrap a real Δ — an unavailable one ("--")
+    // gets no tooltip.
+    const diffText =
+      diff !== null
+        ? formatPercent(diff.times(100), { showPositiveSign: true })
+        : null;
+    const deltaSpan = (
+      <span
+        className={cn(
+          'inline-flex items-baseline gap-1 text-[11.5px] font-semibold tracking-[-0.005em]',
+          diffTone,
+          sortBy === 'benchmarkDiff' && pill,
+          diffText !== null && 'cursor-default',
+        )}
+      >
+        <span className="text-[9.5px] font-bold opacity-65">Δ</span>
+        {diffText ?? '--'}
+      </span>
+    );
+    const deltaNode =
+      diffText !== null ? (
+        <Tooltip delayDuration={300}>
+          <TooltipTrigger asChild>{deltaSpan}</TooltipTrigger>
+          <TooltipContent>
+            {t('positions.deltaTooltip', {
+              delta: diffText,
+              benchmark: position.benchmark,
+            })}
+          </TooltipContent>
+        </Tooltip>
+      ) : (
+        deltaSpan
+      );
     return (
       <div className="flex flex-col items-end gap-0.5 leading-tight tabular-nums">
         <span
@@ -526,18 +571,7 @@ export function PositionTable({
         </span>
         {position.benchmark && (
           <>
-            <span
-              className={cn(
-                'inline-flex items-baseline gap-1 text-[11.5px] font-semibold tracking-[-0.005em]',
-                diffTone,
-                sortBy === 'benchmarkDiff' && pill,
-              )}
-            >
-              <span className="text-[9.5px] font-bold opacity-65">Δ</span>
-              {diff !== null
-                ? formatPercent(diff.times(100), { showPositiveSign: true })
-                : '--'}
-            </span>
+            {deltaNode}
             <span className="inline-flex items-baseline gap-1.5 text-[10.5px] font-medium text-fg-muted">
               <span className="text-[10px] font-bold uppercase tracking-[0.06em] opacity-85">
                 {position.benchmark}
