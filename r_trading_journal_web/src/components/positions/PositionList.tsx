@@ -49,6 +49,7 @@ import { PositionDetailDialog } from './PositionDetailDialog';
 import { AddPositionDialog } from './AddPositionDialog';
 import { PositionBulkActions } from './PositionBulkActions';
 import { OpenPositionsSnapshot } from './OpenPositionsSnapshot';
+import { TargetAllocationValue } from './TargetAllocationValue';
 import { OpenPositionsTagFilter } from './OpenPositionsTagFilter';
 import {
   TransactionFormDialog,
@@ -559,6 +560,13 @@ export function PositionList({
     let unrealisedPnl: Decimal | null = new Decimal(0);
     let winners = 0;
     let losers = 0;
+    // Combined target tracker — summed over the positions that HAVE a target.
+    // `targetCurrent` is their live %NAV, `targetTotal` their target %NAV. Both
+    // are percentages already in base-currency terms (server-computed %NAV), so
+    // no FX is involved. Shown only when `targetedCount > 0`.
+    let targetCurrent = new Decimal(0);
+    let targetTotal = new Decimal(0);
+    let targetedCount = 0;
     const addInBase = (
       acc: Decimal | null,
       value: Decimal,
@@ -573,6 +581,11 @@ export function PositionList({
       else if (p.totalPnl.lt(0)) losers += 1;
       totalPnl = addInBase(totalPnl, p.totalPnl, p.currency);
       unrealisedPnl = addInBase(unrealisedPnl, p.unrealisedPnl, p.currency);
+      if (p.targetNavPercent !== null) {
+        targetedCount += 1;
+        targetCurrent = targetCurrent.add(p.percentOfNav);
+        targetTotal = targetTotal.add(p.targetNavPercent);
+      }
     }
     return {
       totalPnl,
@@ -580,6 +593,10 @@ export function PositionList({
       winners,
       losers,
       openCount: openPositionsRaw.length,
+      targetAllocation:
+        targetedCount > 0
+          ? { current: targetCurrent, target: targetTotal }
+          : null,
     };
   }, [openPositionsRaw, settings.currency, fxRates]);
 
@@ -765,8 +782,27 @@ export function PositionList({
                 winners={openSnapshot.winners}
                 losers={openSnapshot.losers}
                 baseCurrency={settings.currency}
+                targetAllocation={openSnapshot.targetAllocation}
               />
             </div>
+          )}
+
+          {/* Mobile has no snapshot bar (by design); surface just the combined
+              target tracker as a slim chip above the card list when set. */}
+          {!isOpenLoading && openSnapshot.targetAllocation !== null && (
+            <Card
+              flush
+              className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-[13px] md:hidden"
+            >
+              <span className="font-medium text-fg-muted">
+                {t('positions.targetNav')}
+              </span>
+              <TargetAllocationValue
+                current={openSnapshot.targetAllocation.current}
+                target={openSnapshot.targetAllocation.target}
+                className="text-[15px] font-semibold"
+              />
+            </Card>
           )}
 
           <div className="flex items-center gap-3">

@@ -3,6 +3,7 @@ import { Decimal } from '../../utils/decimal';
 import { formatCurrency } from '../../utils/calculations';
 import { Card } from '../ds';
 import { cn } from '../ds-primitives/utils';
+import { TargetAllocationValue } from './TargetAllocationValue';
 
 interface OpenPositionsSnapshotProps {
   /** Total market value of open holdings in base currency (server-computed). */
@@ -15,6 +16,13 @@ interface OpenPositionsSnapshotProps {
   winners: number;
   losers: number;
   baseCurrency: string;
+  /**
+   * Combined target tracker over the open positions that HAVE a target:
+   * `current` = their live %NAV summed, `target` = their target %NAV summed.
+   * `null` when no open position has a target — the stat is then omitted
+   * entirely rather than shown as a fabricated 0 / 0.
+   */
+  targetAllocation: { current: Decimal; target: Decimal } | null;
 }
 
 /**
@@ -32,6 +40,7 @@ export function OpenPositionsSnapshot({
   winners,
   losers,
   baseCurrency,
+  targetAllocation,
 }: OpenPositionsSnapshotProps) {
   const { t } = useTranslation();
 
@@ -100,6 +109,22 @@ export function OpenPositionsSnapshot({
           </span>
         </span>
       </Stat>
+
+      {/* Combined target tracker, pushed to the snapshot's remaining right-hand
+          space (the divider carries the `ml-auto`). Only when at least one open
+          position has a target set — otherwise omitted, never a 0 / 0. */}
+      {targetAllocation !== null && (
+        <>
+          <Divider className="ml-auto" />
+          <Stat label={t('positions.targetNav')}>
+            <TargetAllocationValue
+              current={targetAllocation.current}
+              target={targetAllocation.target}
+              className="text-[19px] font-semibold tracking-[-0.012em]"
+            />
+          </Stat>
+        </>
+      )}
     </Card>
   );
 }
@@ -139,6 +164,8 @@ function Value({
   );
 }
 
-function Divider() {
-  return <div className="w-px shrink-0 self-stretch bg-border" />;
+function Divider({ className }: { className?: string }) {
+  return (
+    <div className={cn('w-px shrink-0 self-stretch bg-border', className)} />
+  );
 }
