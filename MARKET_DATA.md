@@ -177,11 +177,31 @@ Read this file before changing market data refresh, provider routing, symbol loo
 ## Benchmark history read endpoint
 
 - `GET /market/benchmark-history?symbols=SPY,QQQ,BTC&from=&to=` serves the
-  daily close series for whitelisted benchmarks (`SUPPORTED_BENCHMARKS`)
-  straight from the backfilled `stock_price_history` / `crypto_price_history`
-  tables — **never a live provider call**. Backs the dashboard performance
-  chart. Contract details in `API_CONTRACTS.md`; decision record in
-  `DECISIONS.md` ADR-39.
+  daily close series for whitelisted benchmarks (`SUPPORTED_BENCHMARKS`) from
+  the backfilled `stock_price_history` / `crypto_price_history` tables — **never
+  a live *provider* call**. Backs the dashboard performance chart. Contract
+  details in `API_CONTRACTS.md`; decision record in `DECISIONS.md` ADR-39.
+- **Live intraday terminal (ADR-39 amendment).** When `to == today`,
+  `BenchmarkHistoryService.spliceLiveTerminal` appends a live today-point per
+  series, read from the **live Redis price cache** via the shared
+  `MarketDataService.getLiveBenchmarkPricesByKey` (`getBatchPriceDetails` with
+  `timeoutMs=0` → non-blocking; a missing price is simply absent), so the
+  chart's benchmark lines reach the same right edge as the live-NAV portfolio
+  line. Market open → it moves intraday; market closed → the live cache is the
+  reconciled last settled close (see the reconciliation section above), so the
+  line carries **flat through the weekend/holiday**. This is still a Redis read
+  of an already-fetched price, not a live provider fetch. Guards: (a) only series
+  with ≥1 settled close in the queried range get a point (no re-base base
+  otherwise); (b) the last settled close must be recent (≤ `LIVE_TERMINAL_MAX_STALE_DAYS`
+  = 7, the normal-market-gap tolerance) — a stale last close means the backfill
+  is behind, so splicing would jump across a data gap (this also avoids
+  appending onto a stale close that only exists in the frontend's pre-window
+  baseline buffer); (c) an already-landed settled today close is *replaced*
+  (never duplicated). No split adjustment is applied — `to == today` shares the
+  basis the historical closes are adjusted onto. The same
+  `getLiveBenchmarkPricesByKey` helper backs the per-position benchmark
+  window-end (`BenchmarkPriceService`) — one source of truth for live-benchmark
+  price resolution.
 - The controller + service live in `historical-data/`
   (`benchmark-history.controller.ts` / `benchmark-history.service.ts`), not
   `market-data/`, because `HistoricalDataModule` already imports

@@ -203,9 +203,12 @@ informational `pending` field for in-flight backfills (ADR-11).
 ## `GET /market/benchmark-history?symbols=&from=&to=`
 
 Daily benchmark close series backing the dashboard performance chart, served
-exclusively from the backfilled `stock_price_history` / `crypto_price_history`
-fact tables (never a live provider call — `DECISIONS.md` ADR-39; module placement
-+ split-adjustment rules in `MARKET_DATA.md` → "Benchmark history read endpoint").
+from the backfilled `stock_price_history` / `crypto_price_history` fact tables
+(never a live *provider* call — `DECISIONS.md` ADR-39; module placement +
+split-adjustment rules in `MARKET_DATA.md` → "Benchmark history read endpoint").
+When `to == today`, each series with settled history also carries a **live
+intraday terminal point** read from the live Redis price cache (ADR-39
+amendment) — see the `points` note below.
 
 - `symbols` — comma-separated, case-insensitive, validated against
   `SUPPORTED_BENCHMARKS` (`src/common/benchmarks.ts`); duplicates collapse,
@@ -220,7 +223,14 @@ fact tables (never a live provider call — `DECISIONS.md` ADR-39; module placem
   stock closes are split-adjusted onto the `to`-day basis, crypto closes are raw
   consolidated USD. Days with no stored close (weekend / holiday / backfill gap)
   are **absent** — never fabricated (ADR-06); a still-backfilling symbol simply
-  yields fewer or zero points.
+  yields fewer or zero points. When `to == today`, a series whose last settled
+  close is **recent** (≤ 7 days, the normal-market-gap tolerance) gets a final
+  **live** point dated today (Redis price; market open → moves intraday, market
+  closed → equals the reconciled last close so the line is flat to today); an
+  already-landed settled today close is *replaced*, not duplicated; a missing
+  live price, a still-cold series, or a stale last close (backfill behind) simply
+  gets no live point (line ends at its last settled close — never a jump across a
+  data gap). ADR-39 amendment.
 
 > The legacy `GET /market/benchmark/:symbol` (live-Finnhub float OHLCV) endpoint
 > is **gone** (ADR-39).
