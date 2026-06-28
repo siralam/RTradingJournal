@@ -6,20 +6,15 @@ const D = (v: string | number) => new Prisma.Decimal(v);
 
 const BTC_ASSET_ID = 'asset-btc-uuid';
 
-interface PriceDetail {
-  price: number;
-  change: number | null;
-  changePercent: number | null;
-}
-
-function rawPrices(
-  prices: Record<string, number>,
-): Record<string, PriceDetail> {
-  const out: Record<string, PriceDetail> = {};
-  for (const [k, price] of Object.entries(prices)) {
-    out[k] = { price, change: null, changePercent: null };
-  }
-  return out;
+/**
+ * Mirror MarketDataService.getLiveBenchmarkPricesByKey: a `{ key: price }` map
+ * (keyed by the resolved live key — stock → ticker, crypto → cryptoAssetId)
+ * becomes a `Map<key, Decimal>`.
+ */
+function liveMap(prices: Record<string, number>): Map<string, Prisma.Decimal> {
+  return new Map(
+    Object.entries(prices).map(([k, price]) => [k, new Prisma.Decimal(price)]),
+  );
 }
 
 function makeService(
@@ -54,9 +49,9 @@ function makeService(
     set: jest.fn().mockResolvedValue(undefined),
   };
   const marketData = {
-    getBatchPriceDetails: jest
+    getLiveBenchmarkPricesByKey: jest
       .fn()
-      .mockResolvedValue(rawPrices(opts.live ?? {})),
+      .mockResolvedValue(liveMap(opts.live ?? {})),
   };
   const historicalCache = new HistoricalPriceCache(
     prisma as unknown as ConstructorParameters<typeof HistoricalPriceCache>[0],
@@ -88,7 +83,7 @@ describe('BenchmarkPriceService', () => {
     );
     expect(result.get('p1')).toEqual({ atEntry: null, atWindowEnd: null });
     expect(prisma.stockPriceHistory.findMany).not.toHaveBeenCalled();
-    expect(marketData.getBatchPriceDetails).not.toHaveBeenCalled();
+    expect(marketData.getLiveBenchmarkPricesByKey).not.toHaveBeenCalled();
   });
 
   it('closed path: atEntry + atWindowEnd both from nearest-prior historical close', async () => {
@@ -122,7 +117,7 @@ describe('BenchmarkPriceService', () => {
     expect(result.get('c1')?.atEntry?.toString()).toBe('470');
     expect(result.get('c1')?.atWindowEnd?.toString()).toBe('490');
     // Closed path never reads live prices.
-    expect(marketData.getBatchPriceDetails).not.toHaveBeenCalled();
+    expect(marketData.getLiveBenchmarkPricesByKey).not.toHaveBeenCalled();
   });
 
   it('open path: prefers the live price for the window-end', async () => {

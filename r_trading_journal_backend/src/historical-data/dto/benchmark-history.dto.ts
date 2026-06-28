@@ -55,6 +55,10 @@ export class BenchmarkHistoryQueryDto {
  * returns, so the currency is irrelevant to the comparison (ADR-22). Stock
  * closes are split-adjusted onto the price basis effective at the requested
  * `to` day; crypto closes are raw (no splits).
+ *
+ * When the window ends today, the final point of a series with settled history
+ * is the **live** intraday price (Redis cache), so the chart's benchmark lines
+ * track the live portfolio line — see `BenchmarkHistoryService` (ADR-39).
  */
 export class BenchmarkHistoryPointDto {
   @ApiProperty({ description: 'UTC calendar day.', example: '2026-01-02' })
@@ -71,7 +75,9 @@ export class BenchmarkHistorySeriesDto {
   @ApiProperty({
     description:
       'Daily closes ascending by date. Days with no stored close (weekend, ' +
-      'holiday, backfill gap) are simply absent — never fabricated.',
+      'holiday, backfill gap) are simply absent — never fabricated. When the ' +
+      'window ends today, a series with settled history carries a live ' +
+      'intraday close as its final point (ADR-39).',
     type: [BenchmarkHistoryPointDto],
   })
   points: BenchmarkHistoryPointDto[];

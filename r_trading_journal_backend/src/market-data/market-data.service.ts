@@ -280,9 +280,10 @@ export class MarketDataService implements OnApplicationBootstrap {
    * If tickers are still missing after the timeout, throws ServiceUnavailableException
    * with errorCode 'PRICE_DATA_UNAVAILABLE' so callers never silently receive 0 prices.
    *
-   * Returns raw numbers (`PriceDetail`); the only consumer (the open-positions /
-   * NAV pass) does its own Decimal math and wire-serialization. The percent is
-   * the raw figure (0.95 = 0.95%), converted to a fraction by the consumer.
+   * Returns raw numbers (`PriceDetail`); consumers (the open-positions / NAV
+   * pass, and `getLiveBenchmarkPricesByKey`) do their own Decimal math and
+   * wire-serialization. The percent is the raw figure (0.95 = 0.95%), converted
+   * to a fraction by the consumer.
    */
   async getBatchPriceDetails(
     tickers: Array<{
@@ -294,6 +295,57 @@ export class MarketDataService implements OnApplicationBootstrap {
     timeoutMs = 0,
   ): Promise<Record<string, PriceDetail>> {
     return this.resolveBatchPriceDetails(tickers, timeoutMs);
+  }
+
+  /**
+   * Live prices for a set of **benchmark** symbols, keyed exactly the way
+   * {@link getBatchPriceDetails} keys its result (STOCK → ticker, CRYPTO →
+   * cryptoAssetId). The single source of truth for "live benchmark price by
+   * resolved key", shared by the per-position window-end
+   * (`BenchmarkPriceService`) and the performance-chart live terminal
+   * (`BenchmarkHistoryService`) — the two callers encode the same
+   * keying/float→Decimal invariant, so it lives here once (one invariant, two
+   * readers).
+   *
+   * Benchmark stocks are bare US tickers (`canonicalSymbol === ticker`).
+   * `timeoutMs = 0` → a non-blocking Redis read: a missing price is simply
+   * absent from the returned map (never a 503), so a reference indicator never
+   * breaks its caller. Returns a `Map<resolvedKey, Decimal>` the caller composes
+   * however it likes (value-returning, caller-agnostic).
+   */
+  async getLiveBenchmarkPricesByKey(
+    stockSymbols: Iterable<string>,
+    cryptoAssetIdBySymbol: ReadonlyMap<string, string>,
+  ): Promise<Map<string, Prisma.Decimal>> {
+    const entries: Array<{
+      assetType: 'STOCK' | 'CRYPTO';
+      ticker: string;
+      cryptoAssetId?: string;
+      canonicalSymbol?: string | null;
+    }> = [];
+    for (const symbol of stockSymbols) {
+      entries.push({
+        assetType: 'STOCK',
+        ticker: symbol,
+        canonicalSymbol: symbol,
+      });
+    }
+    for (const [symbol, assetId] of cryptoAssetIdBySymbol) {
+      entries.push({
+        assetType: 'CRYPTO',
+        ticker: symbol,
+        cryptoAssetId: assetId,
+      });
+    }
+
+    const live = new Map<string, Prisma.Decimal>();
+    if (entries.length === 0) return live;
+
+    const details = await this.getBatchPriceDetails(entries, 0);
+    for (const [key, detail] of Object.entries(details)) {
+      live.set(key, new Prisma.Decimal(detail.price));
+    }
+    return live;
   }
 
   /**

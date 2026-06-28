@@ -52,6 +52,7 @@ const mockPrisma = {
 
 const mockMarketData = {
   getBatchPriceDetails: jest.fn(),
+  getLiveBenchmarkPricesByKey: jest.fn(),
   getFXRates: jest.fn(),
 };
 
@@ -81,6 +82,16 @@ function rawPrices(
     out[key] = { price, change: null, changePercent: null };
   }
   return out;
+}
+
+/**
+ * Mirror MarketDataService.getLiveBenchmarkPricesByKey: a `{ key: price }` map
+ * (keyed by the resolved live key) becomes a `Map<key, Decimal>`.
+ */
+function liveBenchmarkMap(
+  prices: Record<string, number>,
+): Map<string, Prisma.Decimal> {
+  return new Map(Object.entries(prices).map(([k, v]) => [k, D(v)]));
 }
 
 const mockNavHistory = {
@@ -170,6 +181,7 @@ describe('PortfolioService', () => {
       Promise.resolve(keys.map(() => null)),
     );
     mockMarketData.getBatchPriceDetails.mockResolvedValue(rawPrices({}));
+    mockMarketData.getLiveBenchmarkPricesByKey.mockResolvedValue(new Map());
     mockMarketData.getFXRates.mockResolvedValue({ rates: { USD: 1 } });
     // Default: prior-year-end NAV is a §6.3 gap → ytdReturn / ytdPnl fall
     // back to "0", never perturbing unrelated metrics assertions.
@@ -640,7 +652,10 @@ describe('PortfolioService', () => {
       ]);
       // SPY has a live price now → it wins over the stale 2026-02-15 close.
       mockMarketData.getBatchPriceDetails.mockResolvedValue(
-        rawPrices({ AAPL: 100, SPY: 505 }),
+        rawPrices({ AAPL: 100 }),
+      );
+      mockMarketData.getLiveBenchmarkPricesByKey.mockResolvedValue(
+        liveBenchmarkMap({ SPY: 505 }),
       );
       mockPrisma.stockPriceHistory.findMany.mockResolvedValue([
         {
@@ -680,7 +695,10 @@ describe('PortfolioService', () => {
         }),
       ]);
       mockMarketData.getBatchPriceDetails.mockResolvedValue(
-        rawPrices({ AAPL: 100, SPY: 120 }),
+        rawPrices({ AAPL: 100 }),
+      );
+      mockMarketData.getLiveBenchmarkPricesByKey.mockResolvedValue(
+        liveBenchmarkMap({ SPY: 120 }),
       );
       mockPrisma.stockPriceHistory.findMany.mockResolvedValue([
         {

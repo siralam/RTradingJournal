@@ -507,6 +507,51 @@ describe('MarketDataService', () => {
     });
   });
 
+  // ─── getLiveBenchmarkPricesByKey ─────────────────────────────────────────────
+
+  describe('getLiveBenchmarkPricesByKey', () => {
+    it('returns a Decimal map keyed by resolved key (stock → ticker, crypto → assetId)', async () => {
+      // Resolve by Redis key, not call order, so the test does not assume the
+      // method builds stock entries before crypto.
+      const byKey: Record<string, string> = {
+        'price:STOCK:SPY': makeCachedEntry(480.5, 'STOCK', 'SPY'),
+        'price:STOCK:QQQ': makeCachedEntry(390.25, 'STOCK', 'QQQ'),
+        'price:CRYPTO:crypto-btc': makeCachedEntry(96000, 'CRYPTO', 'BTC'),
+      };
+      mockRedis.get.mockImplementation((key: string) =>
+        Promise.resolve(byKey[key] ?? null),
+      );
+
+      const result = await service.getLiveBenchmarkPricesByKey(
+        ['SPY', 'QQQ'],
+        new Map([['BTC', 'crypto-btc']]),
+      );
+
+      expect(result.get('SPY')?.toString()).toBe('480.5');
+      expect(result.get('QQQ')?.toString()).toBe('390.25');
+      expect(result.get('crypto-btc')?.toString()).toBe('96000');
+      expect([...result.keys()].sort()).toEqual(['QQQ', 'SPY', 'crypto-btc']);
+    });
+
+    it('omits a benchmark whose live price is missing (non-blocking, never throws)', async () => {
+      mockRedis.get.mockResolvedValue(null); // nothing cached
+
+      const result = await service.getLiveBenchmarkPricesByKey(
+        ['SPY'],
+        new Map(),
+      );
+
+      expect(result.size).toBe(0);
+    });
+
+    it('does no Redis read for empty input', async () => {
+      const result = await service.getLiveBenchmarkPricesByKey([], new Map());
+
+      expect(result.size).toBe(0);
+      expect(mockRedis.get).not.toHaveBeenCalled();
+    });
+  });
+
   // ─── searchStockSymbols ──────────────────────────────────────────────────────
 
   describe('searchStockSymbols', () => {

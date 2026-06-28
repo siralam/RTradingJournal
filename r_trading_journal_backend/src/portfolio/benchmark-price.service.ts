@@ -132,7 +132,10 @@ export class BenchmarkPriceService {
     const closes = await this.historicalPrices.getCloses(lookups);
 
     const liveByKey = opts.liveWindowEnd
-      ? await this.fetchLivePrices(stockSymbols, cryptoAssetIdBySymbol)
+      ? await this.marketData.getLiveBenchmarkPricesByKey(
+          stockSymbols,
+          cryptoAssetIdBySymbol,
+        )
       : new Map<string, Decimal>();
 
     const splitsByTicker = await this.loadSplits(
@@ -184,49 +187,6 @@ export class BenchmarkPriceService {
     }
 
     return result;
-  }
-
-  /**
-   * Live Redis prices for the benchmark set, keyed by the resolved history key
-   * (stock → symbol, crypto → cryptoAssetId). `timeoutMs = 0` so a momentarily
-   * missing benchmark is simply absent (graceful null) rather than a 503 — a
-   * reference indicator must never break the whole positions list.
-   */
-  private async fetchLivePrices(
-    stockSymbols: Set<string>,
-    cryptoAssetIdBySymbol: Map<string, string>,
-  ): Promise<Map<string, Decimal>> {
-    const live = new Map<string, Decimal>();
-    const entries: Array<{
-      assetType: 'STOCK' | 'CRYPTO';
-      ticker: string;
-      cryptoAssetId?: string;
-      canonicalSymbol?: string | null;
-    }> = [];
-    for (const s of stockSymbols) {
-      entries.push({ assetType: 'STOCK', ticker: s, canonicalSymbol: s });
-    }
-    for (const [symbol, assetId] of cryptoAssetIdBySymbol) {
-      entries.push({
-        assetType: 'CRYPTO',
-        ticker: symbol,
-        cryptoAssetId: assetId,
-      });
-    }
-    if (entries.length === 0) return live;
-
-    const details = await this.marketData.getBatchPriceDetails(entries);
-    // getBatchPriceDetails keys results by ticker (STOCK) / cryptoAssetId
-    // (CRYPTO) — the same resolved key the historical lookups use.
-    for (const s of stockSymbols) {
-      const d = details[s];
-      if (d != null) live.set(s, new Decimal(d.price));
-    }
-    for (const assetId of cryptoAssetIdBySymbol.values()) {
-      const d = details[assetId];
-      if (d != null) live.set(assetId, new Decimal(d.price));
-    }
-    return live;
   }
 
   /**

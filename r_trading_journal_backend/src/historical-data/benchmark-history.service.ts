@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { Decimal } from '@prisma/client/runtime/library';
 import { PrismaService } from '../prisma/prisma.service';
+import { MarketDataService } from '../market-data/market-data.service';
 import { isCryptoBenchmark, SupportedBenchmark } from '../common/benchmarks';
 import { parseDayParam } from '../common/day-param';
 import { isoDay } from '../common/nearest-prior-resolver';
@@ -13,16 +14,34 @@ import { BenchmarkHistorySeriesDto } from './dto/benchmark-history.dto';
 // accept the same windows.
 const MAX_RANGE_DAYS = 100 * 366;
 
+// A live today-point may only EXTEND a series whose last settled close is recent
+// (≤ this many calendar days stale). Beyond it the backfill is genuinely behind,
+// and splicing a live price would draw a misleading flat line with a jump across
+// the data gap — better to leave the honest gap (the line ends at its last
+// settled close). 7 = headroom over the longest regular market closure (~4
+// trading days), the same rationale as the chart's pre-window baseline buffer.
+const LIVE_TERMINAL_MAX_STALE_DAYS = 7;
+
 /**
  * Read path for daily benchmark close series, backing the dashboard
  * performance chart.
  *
- * Serves exclusively from the backfilled fact tables (`stock_price_history` /
- * `crypto_price_history`) — never a live provider call. The benchmark
- * whitelist is always discovered by the daily backfill regardless of holdings
- * (see `stock-backfiller.ts` / `crypto-backfiller.ts`), so in steady state the
- * data is present; a still-backfilling symbol simply yields fewer (or zero)
- * points — a genuine gap, never a fabricated value.
+ * Serves the settled history from the backfilled fact tables
+ * (`stock_price_history` / `crypto_price_history`). The benchmark whitelist is
+ * always discovered by the daily backfill regardless of holdings (see
+ * `stock-backfiller.ts` / `crypto-backfiller.ts`), so in steady state the data
+ * is present; a still-backfilling symbol simply yields fewer (or zero) points —
+ * a genuine gap, never a fabricated value.
+ *
+ * When the window ends **today**, each series that already has ≥1 settled close
+ * is given a live intraday terminal point read from the live Redis price cache
+ * (`getSeries` → {@link spliceLiveTerminal}), so the chart's benchmark lines
+ * reach the same right edge as the portfolio line (whose today-point is the
+ * live NAV). Market open → the point moves intraday; market closed → the live
+ * cache has been healed to the last settled close (ADR-36), so the line goes
+ * flat through the weekend/holiday — a real carry-forward, never a fabricated
+ * value. This is a Redis read of an already-fetched price, not a live provider
+ * call (`DECISIONS.md` ADR-39, amended).
  *
  * Stock closes are split-adjusted at compute time onto the price basis
  * effective at the requested `to` day (the stored raw close is immutable —
@@ -33,7 +52,10 @@ const MAX_RANGE_DAYS = 100 * 366;
  */
 @Injectable()
 export class BenchmarkHistoryService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly marketData: MarketDataService,
+  ) {}
 
   /**
    * Validate the `[from, to]` window (strict calendar dates, `from <= to`,
@@ -183,9 +205,84 @@ export class BenchmarkHistoryService {
       });
     }
 
+    // Live intraday terminal — only when the window ends today (a past `to`,
+    // e.g. a custom range, has no "today" to splice).
+    if (toDay === isoDay(new Date())) {
+      await this.spliceLiveTerminal(
+        unique,
+        pointsBySymbol,
+        stockSymbols,
+        cryptoAssetIdBySymbol,
+        toDay,
+      );
+    }
+
     return unique.map((symbol) => ({
       symbol,
       points: pointsBySymbol.get(symbol) ?? [],
     }));
+  }
+
+  /**
+   * Splice a live "today" close into each series that already has ≥1 settled
+   * close in the window. Live values are read from the Redis price cache via
+   * {@link MarketDataService.getBatchPriceDetails} (`timeoutMs = 0` →
+   * non-blocking, a missing price is simply absent, never a 503).
+   *
+   * No split adjustment is applied: `toDay === today`, so the live quote is
+   * already on the same basis the historical closes were split-adjusted onto.
+   *
+   * - **≥1 settled close required** — a series still backfilling (zero in-window
+   *   closes) has no prior close to re-base against, so it gets NO live point (a
+   *   lone today-point would render a misleading flat 0%). It stays a gap.
+   * - **Missing live price** — the series is left ending at its last settled
+   *   close (current behaviour), never a fabricated value.
+   * - **Replace, don't duplicate** — once today's settled close has landed in
+   *   the table, its row is overwritten with the live value rather than emitting
+   *   two points for the same day (mirrors the portfolio line's
+   *   `withLiveTerminal`).
+   * - **Stale series excluded** — a live today-point only EXTENDS a current
+   *   series; if the last settled close is older than a normal market gap
+   *   ({@link LIVE_TERMINAL_MAX_STALE_DAYS}) the backfill is behind, so splicing
+   *   would jump across a data gap — the line is left ending at its last close.
+   *
+   * Live prices come from the shared {@link MarketDataService.getLiveBenchmarkPricesByKey}
+   * (keyed STOCK → ticker, CRYPTO → cryptoAssetId), the single source of truth
+   * also used by the per-position window-end.
+   */
+  private async spliceLiveTerminal(
+    symbols: readonly SupportedBenchmark[],
+    pointsBySymbol: Map<string, Array<{ date: string; close: string }>>,
+    stockSymbols: readonly SupportedBenchmark[],
+    cryptoAssetIdBySymbol: ReadonlyMap<string, string>,
+    today: string,
+  ): Promise<void> {
+    const liveByKey = await this.marketData.getLiveBenchmarkPricesByKey(
+      stockSymbols,
+      cryptoAssetIdBySymbol,
+    );
+    if (liveByKey.size === 0) return;
+
+    const todayMs = Date.parse(`${today}T00:00:00.000Z`);
+    for (const symbol of symbols) {
+      const points = pointsBySymbol.get(symbol);
+      // No settled close in the queried range → no re-base base → no live point.
+      if (points === undefined || points.length === 0) continue;
+      const last = points[points.length - 1];
+      // Stale guard: only extend a current series (see the constant's comment).
+      const staleDays =
+        (todayMs - Date.parse(`${last.date}T00:00:00.000Z`)) / 86_400_000;
+      if (staleDays > LIVE_TERMINAL_MAX_STALE_DAYS) continue;
+
+      const key = isCryptoBenchmark(symbol)
+        ? cryptoAssetIdBySymbol.get(symbol)
+        : symbol;
+      const live = key === undefined ? undefined : liveByKey.get(key);
+      if (live === undefined) continue;
+      const close = serializeDecimal(live);
+      // Replace an already-landed settled today close; otherwise append.
+      if (last.date === today) last.close = close;
+      else points.push({ date: today, close });
+    }
   }
 }
