@@ -138,12 +138,17 @@ export function buildPerformanceSeries(
  * carry-forward, re-based on the first close at or before the first row.
  *
  * Carry-forward applies only WITHIN the series' known span: a weekend row
- * shows Friday's close because Monday's close proves the gap was a market
- * holiday, but rows AFTER the last available close are `null` — each chart
- * point is history, and a session that has not closed yet (today before the
- * US close, or a still-backfilling tail) has no benchmark fact to show. The
- * benchmark's line simply ends at its last close (up to a day shorter than
- * the portfolio's, whose today-point is a genuine live NAV).
+ * shows Friday's close because a later close proves the gap was a market
+ * holiday, but rows AFTER the series' last available close are `null` (a
+ * still-uncovered tail is an honest gap, never a fabricated duplicate).
+ *
+ * The server appends a LIVE today-point to a current series when the window
+ * ends today (ADR-39), so in the normal case the series' last close IS today
+ * and the line reaches the same right edge as the live-NAV portfolio line —
+ * flat across a weekend/holiday, moving intraday while the market is open.
+ * When the server supplies no today-point (a stale or still-backfilling
+ * series, or a past `to`), the line honestly ends at its last close and the
+ * legend reads that endpoint %.
  */
 function overlayBenchmark(
   rows: PerformanceChartRow[],

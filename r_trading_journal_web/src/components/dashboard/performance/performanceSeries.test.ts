@@ -267,9 +267,10 @@ describe('buildPerformanceSeries — benchmark overlay', () => {
   });
 
   it('ends the line at the last available close — no trailing carry-forward onto future rows', () => {
-    // Portfolio rows run through "today" (01-05) but the benchmark's last
-    // close is 01-04 (today's session has not closed): the 01-05 row is a
-    // gap, NOT a duplicate of 01-04. The legend still reads the endpoint %.
+    // The server supplied no today-point for this series (e.g. a stale or
+    // still-backfilling series, or a past `to`), so its last close is 01-04
+    // while the portfolio runs through 01-05: the 01-05 row is a gap, NOT a
+    // fabricated duplicate of 01-04. The legend still reads the endpoint %.
     const rows = buildPerformanceSeries(NAV3, [
       bench('SPY', [
         ['2026-01-03', 200],
@@ -280,6 +281,38 @@ describe('buildPerformanceSeries — benchmark overlay', () => {
     expect(rows[1].benchmarkPct['SPY']?.toFixed(6)).toBe('0.050000');
     expect(rows[2].benchmarkPct['SPY']).toBeNull();
     expect(benchmarkPeriodReturn(rows, 'SPY')?.toFixed(6)).toBe('0.050000');
+  });
+
+  it('carries a server-supplied live today-point to the chart right edge (ADR-39)', () => {
+    // The server appends a live close dated today (01-05) for a current series.
+    // It must flow straight through the overlay: the 01-05 row is non-null and
+    // reflects the live value, so the benchmark line reaches the same right
+    // edge as the (live-NAV) portfolio line instead of ending at 01-04.
+    const rows = buildPerformanceSeries(NAV3, [
+      bench('SPY', [
+        ['2026-01-03', 200],
+        ['2026-01-04', 210],
+        ['2026-01-05', 220], // live today-point spliced server-side
+      ]),
+    ]);
+    expect(rows[2].benchmarkPct['SPY']?.toFixed(6)).toBe('0.100000');
+    expect(benchmarkPeriodReturn(rows, 'SPY')?.toFixed(6)).toBe('0.100000');
+  });
+
+  it('stays flat through a weekend when the live today-point equals the last close (market closed)', () => {
+    // Market closed: the live today-point (01-05) equals Friday's 01-03 close
+    // (the reconciled last settled close), so the benchmark line is FLAT to
+    // today while the portfolio line may still move (e.g. live crypto). 01-04
+    // (Sun) carries 01-03 forward; 01-05 takes the equal live value → 0%.
+    const rows = buildPerformanceSeries(NAV3, [
+      bench('SPY', [
+        ['2026-01-03', 200],
+        ['2026-01-05', 200], // live today-point == last settled close
+      ]),
+    ]);
+    expect(rows[0].benchmarkPct['SPY']?.toFixed(6)).toBe('0.000000');
+    expect(rows[1].benchmarkPct['SPY']?.toFixed(6)).toBe('0.000000');
+    expect(rows[2].benchmarkPct['SPY']?.toFixed(6)).toBe('0.000000');
   });
 
   it('still carries a close across a MID-series gap (weekend proven by a later close)', () => {
