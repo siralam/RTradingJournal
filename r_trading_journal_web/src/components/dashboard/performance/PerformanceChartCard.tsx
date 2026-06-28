@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { X } from 'lucide-react';
 import {
@@ -12,7 +12,7 @@ import {
   YAxis,
 } from 'recharts';
 import type { CSSProperties } from 'react';
-import { useBenchmarkHistory, useNavHistory } from '../../../hooks';
+import { useBenchmarkHistory, useNavHistory, useTags } from '../../../hooks';
 import { formatPercent } from '../../../utils/calculations';
 import { Decimal, HUNDRED } from '../../../utils/decimal';
 import { Skeleton } from '../../ds-primitives/skeleton';
@@ -29,11 +29,13 @@ import {
 import {
   benchmarkPeriodReturn,
   buildPerformanceSeries,
+  dropEmptyBasketDays,
   portfolioPeriodReturn,
   withLiveTerminal,
   type PerformanceChartRow,
 } from './performanceSeries';
 import { RangeDropdown } from './RangeDropdown';
+import { TagPicker } from './TagPicker';
 import { usePerformanceChartState } from './usePerformanceChartState';
 
 interface PerformanceChartCardProps {
@@ -96,8 +98,27 @@ export function PerformanceChartCard({
   liveNav,
 }: PerformanceChartCardProps) {
   const { t, i18n } = useTranslation();
-  const { range, setRange, benchmarks, setBenchmarks } =
+  const { range, setRange, benchmarks, setBenchmarks, tag, setTag } =
     usePerformanceChartState();
+  const tagsQ = useTags();
+
+  // A persisted tag whose tag was deleted since last visit. Once the tag list
+  // has loaded and proves the id is gone, `effectiveTag` falls back to the
+  // whole portfolio so we never fire a 404-ing basket request (which would
+  // flash the error panel); the effect then clears the stored id for good.
+  const tagIsKnownInvalid =
+    tag !== null &&
+    tagsQ.data !== undefined &&
+    !tagsQ.data.some((tg) => tg.id === tag);
+  const effectiveTag = tagIsKnownInvalid ? null : tag;
+
+  useEffect(() => {
+    if (tagIsKnownInvalid) setTag(null);
+  }, [tagIsKnownInvalid, setTag]);
+
+  const activeTag = effectiveTag
+    ? (tagsQ.data?.find((tg) => tg.id === effectiveTag) ?? null)
+    : null;
 
   const chartWindow = useMemo(
     () =>
@@ -109,7 +130,8 @@ export function PerformanceChartCard({
     [range, currentYear],
   );
 
-  const navQ = useNavHistory(chartWindow.from, chartWindow.to);
+  // A tag switches the series to that tag's BASKET (heavier server recompute).
+  const navQ = useNavHistory(chartWindow.from, chartWindow.to, effectiveTag);
   // Pre-window buffer so the % re-base can anchor on the nearest-prior close
   // at the window start (weekends/holidays).
   const benchQ = useBenchmarkHistory(
@@ -118,14 +140,18 @@ export function PerformanceChartCard({
     chartWindow.to,
   );
 
-  const rows = useMemo(
-    () =>
-      buildPerformanceSeries(
-        withLiveTerminal(navQ.data?.data ?? [], todayUtcDay(), liveNav),
-        benchQ.data ?? [],
-      ),
-    [navQ.data, benchQ.data, liveNav],
-  );
+  const rows = useMemo(() => {
+    const navData = navQ.data?.data ?? [];
+    // Basket mode: do NOT splice in `liveNav` (that is the PORTFOLIO's live NAV,
+    // meaningless for a basket — the basket's last point is the settled close),
+    // and drop the empty days of a basket that exits (and possibly re-enters) so
+    // the line spans only held days instead of resetting to a flat 0% on the
+    // zero-crossing (ADR-37, a whole-portfolio-wipe rule, not a basket exit).
+    const prepared = effectiveTag
+      ? dropEmptyBasketDays(navData)
+      : withLiveTerminal(navData, todayUtcDay(), liveNav);
+    return buildPerformanceSeries(prepared, benchQ.data ?? []);
+  }, [navQ.data, benchQ.data, liveNav, effectiveTag]);
 
   // Recharts boundary — Decimals become numbers here, the Decimal row rides
   // along for the tooltip.
@@ -200,20 +226,31 @@ export function PerformanceChartCard({
 
   const legendItems = [
     {
+      // Main line. In basket mode it represents the tag (label = tag name) and
+      // its remove-X clears the tag back to the whole portfolio; otherwise it
+      // is the non-removable portfolio line.
       id: 'portfolio',
-      label: t('dashboard.myPortfolio'),
+      label: effectiveTag
+        ? (activeTag?.name ?? t('dashboard.byTag'))
+        : t('dashboard.myPortfolio'),
       color: PORTFOLIO_COLOR,
       pct: portfolioPeriodReturn(rows),
-      removable: false,
+      onRemove: effectiveTag ? () => setTag(null) : undefined,
+      removeLabel: t('dashboard.removeTagCompare'),
     },
     ...benchmarks.map((symbol, i) => ({
       id: symbol,
       label: symbol,
       color: BENCHMARK_SLOT_COLORS[i],
       pct: benchmarkPeriodReturn(rows, symbol),
-      removable: true,
+      onRemove: () => setBenchmarks(benchmarks.filter((s) => s !== symbol)),
+      removeLabel: t('dashboard.removeBenchmark', { symbol }),
     })),
   ];
+
+  const navLabel = effectiveTag
+    ? t('dashboard.tooltipBasketValue')
+    : t('dashboard.tooltipNav');
 
   const pending = navQ.data?.pending ?? [];
 
@@ -227,7 +264,9 @@ export function PerformanceChartCard({
     </div>
   ) : rows.length < 2 ? (
     <div className="pc-empty" role="status">
-      <span>{t('dashboard.chartEmpty')}</span>
+      <span>
+        {effectiveTag ? t('dashboard.basketEmpty') : t('dashboard.chartEmpty')}
+      </span>
       {pending.length > 0 && (
         <span className="pc-empty-sub">{t('dashboard.chartPending')}</span>
       )}
@@ -290,7 +329,11 @@ export function PerformanceChartCard({
             <Tooltip
               cursor={{ strokeWidth: 1, strokeDasharray: '3 3' }}
               content={
-                <ChartTooltip benchmarks={benchmarks} currency={currency} />
+                <ChartTooltip
+                  benchmarks={benchmarks}
+                  currency={currency}
+                  navLabel={navLabel}
+                />
               }
               wrapperStyle={{ outline: 'none' }}
               isAnimationActive={false}
@@ -355,16 +398,12 @@ export function PerformanceChartCard({
               <span className={`pc-legend-pct ${legendTone(item.pct)}`}>
                 {legendPct(item.pct)}
               </span>
-              {item.removable && (
+              {item.onRemove && (
                 <button
                   type="button"
                   className="pc-legend-remove"
-                  aria-label={t('dashboard.removeBenchmark', {
-                    symbol: item.label,
-                  })}
-                  onClick={() =>
-                    setBenchmarks(benchmarks.filter((s) => s !== item.id))
-                  }
+                  aria-label={item.removeLabel}
+                  onClick={item.onRemove}
                 >
                   <X size={12} strokeWidth={2.4} />
                 </button>
@@ -378,10 +417,34 @@ export function PerformanceChartCard({
             onChange={setRange}
             minDay={inceptionDate}
           />
+          <TagPicker
+            tags={tagsQ.data ?? []}
+            selected={effectiveTag}
+            onChange={setTag}
+          />
           <BenchmarkPicker selected={benchmarks} onChange={setBenchmarks} />
         </div>
       </header>
-      {body}
+      <div className="pc-body">
+        {body}
+        {/* Heavy basket / cold-window recompute: keep the (stale) chart OR empty
+         * state visible and overlay a spinner. Gated on isFetching but not
+         * isPending (first load shows the skeleton) and not isError (terminal).
+         * With keepPreviousData a tag/range switch never hits isPending, so
+         * without this the multi-second wait would look frozen — even when the
+         * prior state was the empty message. The fade-in is delayed in CSS, so
+         * a fast refetch never flashes. */}
+        {navQ.isFetching && !navQ.isPending && !navQ.isError && (
+          <div className="pc-loading-overlay" role="status" aria-live="polite">
+            <span className="pc-loading-spinner" aria-hidden="true" />
+            <span>
+              {effectiveTag
+                ? t('dashboard.basketComputing')
+                : t('dashboard.chartLoading')}
+            </span>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

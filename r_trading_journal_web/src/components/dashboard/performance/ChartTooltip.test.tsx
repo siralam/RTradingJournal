@@ -31,6 +31,7 @@ function renderTip(benchmarks: string[], overrides?: Partial<typeof row>) {
       payload={[{ payload: { row: { ...row, ...overrides } } }]}
       benchmarks={benchmarks}
       currency="USD"
+      navLabel="dashboard.tooltipNav"
     />,
   );
 }
@@ -98,6 +99,7 @@ describe('ChartTooltip', () => {
         payload={[]}
         benchmarks={[]}
         currency="USD"
+        navLabel="dashboard.tooltipNav"
       />,
     );
     expect(container.firstChild).toBeNull();

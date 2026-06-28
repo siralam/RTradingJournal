@@ -15,12 +15,15 @@ const navHistoryResult: {
   data: NavHistory | undefined;
   isPending: boolean;
   isError: boolean;
-} = { data: undefined, isPending: false, isError: false };
+  isFetching: boolean;
+} = { data: undefined, isPending: false, isError: false, isFetching: false };
 const benchHistoryResult: { data: BenchmarkHistorySeries[] | undefined } = {
   data: undefined,
 };
+type TagLite = { id: string; name: string; color: string; createdAt: string };
+const tagsResult: { data: TagLite[] | undefined } = { data: [] };
 const useNavHistoryMock = vi.fn(
-  (_from: string, _to: string) => navHistoryResult,
+  (_from: string, _to: string, _tag?: string | null) => navHistoryResult,
 );
 const useBenchmarkHistoryMock = vi.fn(
   (_symbols: readonly string[], _from: string, _to: string) =>
@@ -28,9 +31,11 @@ const useBenchmarkHistoryMock = vi.fn(
 );
 
 vi.mock('../../../hooks', () => ({
-  useNavHistory: (from: string, to: string) => useNavHistoryMock(from, to),
+  useNavHistory: (from: string, to: string, tag?: string | null) =>
+    useNavHistoryMock(from, to, tag),
   useBenchmarkHistory: (symbols: readonly string[], from: string, to: string) =>
     useBenchmarkHistoryMock(symbols, from, to),
+  useTags: () => tagsResult,
 }));
 
 import { PerformanceChartCard } from './PerformanceChartCard';
@@ -65,7 +70,9 @@ beforeEach(() => {
   navHistoryResult.data = undefined;
   navHistoryResult.isPending = false;
   navHistoryResult.isError = false;
+  navHistoryResult.isFetching = false;
   benchHistoryResult.data = undefined;
+  tagsResult.data = [];
   useNavHistoryMock.mockClear();
   useBenchmarkHistoryMock.mockClear();
 });
@@ -222,7 +229,8 @@ describe('PerformanceChartCard', () => {
       customTo: '2026-03-01',
     });
     const calls = useNavHistoryMock.mock.calls;
-    expect(calls[calls.length - 1]).toEqual(['2026-02-01', '2026-03-01']);
+    // 3rd arg = the compare-by-tag id (null = whole portfolio).
+    expect(calls[calls.length - 1]).toEqual(['2026-02-01', '2026-03-01', null]);
   });
 
   it('caps the Compare selection at 3', () => {
@@ -245,5 +253,70 @@ describe('PerformanceChartCard', () => {
     expect(
       JSON.parse(localStorage.getItem('rp-dash-perf-benchmarks') ?? '[]'),
     ).toEqual(['SPY', 'QQQ', 'IWM']);
+  });
+
+  it('selects a tag basket: switches the nav query, relabels the line, persists', () => {
+    tagsResult.data = [
+      { id: 't1', name: 'Growth', color: '#22c55e', createdAt: '2026-01-01' },
+    ];
+    setNavData([
+      navPoint('2026-01-02', 1000, 0),
+      navPoint('2026-01-03', 1100, 100),
+    ]);
+    const { container } = renderCard();
+
+    fireEvent.click(screen.getByText('dashboard.byTag'));
+    fireEvent.click(screen.getByText('Growth')); // the popover option
+
+    // The nav query is re-issued with the tag id as its 3rd arg.
+    const calls = useNavHistoryMock.mock.calls;
+    expect(calls[calls.length - 1][2]).toBe('t1');
+    // The main line is relabelled to the tag, and the pick persists.
+    const legend = within(container.querySelector('.pc-legend') as HTMLElement);
+    expect(legend.getByText('Growth')).toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem('rp-dash-perf-tag') ?? 'null')).toBe(
+      't1',
+    );
+  });
+
+  it('shows the basket-specific empty message when a tag basket has no holdings in range', () => {
+    tagsResult.data = [
+      { id: 't1', name: 'Growth', color: '#22c55e', createdAt: '2026-01-01' },
+    ];
+    localStorage.setItem('rp-dash-perf-tag', JSON.stringify('t1'));
+    navHistoryResult.data = { data: [], pending: [] };
+    renderCard();
+    expect(screen.getByText('dashboard.basketEmpty')).toBeInTheDocument();
+    expect(screen.queryByText('dashboard.chartEmpty')).not.toBeInTheDocument();
+  });
+
+  it('clears the tag back to the whole portfolio via the legend ×', () => {
+    tagsResult.data = [
+      { id: 't1', name: 'Growth', color: '#22c55e', createdAt: '2026-01-01' },
+    ];
+    localStorage.setItem('rp-dash-perf-tag', JSON.stringify('t1'));
+    setNavData([
+      navPoint('2026-01-02', 1000, 0),
+      navPoint('2026-01-03', 1100, 100),
+    ]);
+    renderCard();
+
+    fireEvent.click(screen.getByLabelText('dashboard.removeTagCompare'));
+    expect(
+      JSON.parse(localStorage.getItem('rp-dash-perf-tag') ?? 'null'),
+    ).toBeNull();
+    expect(screen.getByText('dashboard.myPortfolio')).toBeInTheDocument();
+  });
+
+  it('overlays a loading state during a refetch (stale chart stays visible)', () => {
+    setNavData([
+      navPoint('2026-01-02', 1000, 0),
+      navPoint('2026-01-03', 1100, 100),
+    ]);
+    navHistoryResult.isFetching = true;
+    renderCard();
+    // The chart is still rendered (not the skeleton) AND the overlay shows.
+    expect(screen.getByText('dashboard.chartLoading')).toBeInTheDocument();
+    expect(screen.getByText('dashboard.myPortfolio')).toBeInTheDocument();
   });
 });

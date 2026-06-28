@@ -4,6 +4,7 @@ import type { BenchmarkHistorySeries, NavHistoryPoint } from '../../../types';
 import {
   buildPerformanceSeries,
   benchmarkPeriodReturn,
+  dropEmptyBasketDays,
   portfolioPeriodReturn,
   withLiveTerminal,
 } from './performanceSeries';
@@ -380,5 +381,57 @@ describe('period-return helpers', () => {
     expect(portfolioPeriodReturn(rows)?.toFixed(2)).toBe('0.05');
     expect(benchmarkPeriodReturn(rows, 'QQQ')?.toFixed(2)).toBe('0.00');
     expect(benchmarkPeriodReturn(rows, 'SPY')).toBeNull();
+  });
+});
+
+describe('dropEmptyBasketDays — tag-basket exit handling', () => {
+  it('drops the trailing empty tail so a sold-out basket ends at the last held day', () => {
+    const kept = dropEmptyBasketDays([
+      nav('2026-01-01', 1000, 0),
+      nav('2026-01-02', 1100, 100),
+      // Basket fully sold on 01-03 → nav 0, realised pnl preserved as a const.
+      nav('2026-01-03', 0, 100),
+      nav('2026-01-04', 0, 100),
+    ]);
+    expect(kept.map((p) => p.date)).toEqual(['2026-01-01', '2026-01-02']);
+    // The line then ends at the last held day's return (no reset to flat 0%).
+    expect(
+      portfolioPeriodReturn(buildPerformanceSeries(kept, [])),
+    ).not.toBeNull();
+  });
+
+  it('drops an INTERIOR empty gap (full exit then re-entry) so the line links across, not resets', () => {
+    // Held +10% → fully sold (nav 0, pnl held) → re-bought at cost (nav 1000,
+    // pnl unchanged). Without dropping the interior 0 the chain would hit the
+    // zero-crossing reset and flatten to 0%, contradicting the tooltip P&L.
+    const points = [
+      nav('2026-01-01', 1000, 0),
+      nav('2026-01-02', 1100, 100), // +10%
+      nav('2026-01-03', 0, 100), // sold out (interior empty)
+      nav('2026-01-04', 1000, 100), // re-bought at cost — pnl unchanged
+      nav('2026-01-05', 1050, 150), // +5% on the new lot
+    ];
+    const kept = dropEmptyBasketDays(points);
+    expect(kept.map((p) => p.date)).toEqual([
+      '2026-01-01',
+      '2026-01-02',
+      '2026-01-04',
+      '2026-01-05',
+    ]);
+    const rows = buildPerformanceSeries(kept, []);
+    // Cumulative return is PRESERVED across the cash gap (1.10 × 1.05 − 1),
+    // not reset to ~0% — the prior gain is not discarded.
+    expect(portfolioPeriodReturn(rows)?.toFixed(4)).toBe('0.1550');
+  });
+
+  it('returns [] for an all-empty basket (e.g. all positions closed before the window)', () => {
+    expect(
+      dropEmptyBasketDays([nav('2026-01-01', 0, 50), nav('2026-01-02', 0, 50)]),
+    ).toEqual([]);
+  });
+
+  it('is a no-op when the basket is held every day (identity, no copy)', () => {
+    const pts = [nav('2026-01-01', 1000, 0), nav('2026-01-02', 1100, 100)];
+    expect(dropEmptyBasketDays(pts)).toBe(pts);
   });
 });

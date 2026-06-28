@@ -13,6 +13,12 @@ interface ChartTooltipProps {
   benchmarks: readonly string[];
   /** Portfolio base currency for NAV / P&L. */
   currency: string;
+  /**
+   * Label for the headline value row — "Portfolio · NAV" for the whole
+   * portfolio, or a basket-value label when a tag is selected (the `nav` is
+   * then the basket's market value, not portfolio NAV).
+   */
+  navLabel: string;
 }
 
 const sign = (v: Decimal | null): string =>
@@ -34,6 +40,7 @@ export function ChartTooltip({
   payload,
   benchmarks,
   currency,
+  navLabel,
 }: ChartTooltipProps) {
   const { t, i18n } = useTranslation();
   const row = payload?.[0]?.payload?.row;
@@ -53,7 +60,7 @@ export function ChartTooltip({
     <div className="pc-tip">
       <div className="pc-tip-date">{dateLabel}</div>
       <div className="pc-tip-portfolio">
-        <span className="pc-tip-pl-label">{t('dashboard.tooltipNav')}</span>
+        <span className="pc-tip-pl-label">{navLabel}</span>
         <div className="pc-tip-nav">{formatCurrency(row.nav, currency)}</div>
         <div className="pc-tip-portfolio-stats">
           <div className="pc-tip-row">

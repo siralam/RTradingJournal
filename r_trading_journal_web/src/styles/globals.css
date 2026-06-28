@@ -2330,6 +2330,28 @@ body {
   .pc-trig.is-open .pc-trig-chev {
     transform: rotate(180deg);
   }
+  /* A tag filter is active — subtle primary tint so it's clear the chart is
+   * showing a sub-basket, not the whole portfolio. */
+  .pc-trig.is-active {
+    border-color: var(--color-primary);
+    color: var(--color-primary);
+  }
+  .pc-trig.is-active .pc-trig-icon,
+  .pc-trig.is-active .pc-trig-value {
+    color: var(--color-primary);
+  }
+  /* The selected tag name can be long — truncate it inside the trigger. */
+  .pc-trig-value-tag {
+    max-width: 110px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  @media (max-width: 767px) {
+    .pc-trig-value-tag {
+      max-width: 84px;
+    }
+  }
 
   /* Floating popovers (range / compare) */
   .pc-pop-wrap {
@@ -2596,6 +2618,22 @@ body {
     text-decoration: none;
   }
 
+  /* Tag picker (compare by tag) — reuses the .pc-bm-* popover shell; the only
+   * extras are the per-tag colour dot and the "no tags yet" hint. */
+  .pc-tag-swatch {
+    flex-shrink: 0;
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+    box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.08);
+  }
+  .pc-tag-empty {
+    padding: 14px 12px;
+    text-align: center;
+    font-size: 11.5px;
+    color: var(--color-fg-muted);
+  }
+
   /* Legend strip */
   .pc-legend {
     display: flex;
@@ -2696,6 +2734,12 @@ body {
     color: var(--color-price-down);
   }
 
+  /* Chart body wrapper — relative so the loading overlay can cover whichever
+   * state renders (chart or empty), not just the chart canvas. */
+  .pc-body {
+    position: relative;
+  }
+
   /* Chart canvas */
   .pc-canvas {
     padding: 18px 16px 24px 16px;
@@ -2707,6 +2751,56 @@ body {
   @media (min-width: 768px) {
     .pc-canvas-inner {
       height: 380px;
+    }
+  }
+
+  /* Loading overlay for a heavy refetch (tag basket / cold window). Sits over
+   * the stale chart (`.pc-canvas` is position:relative). The fade-in is DELAYED
+   * so a fast refetch (which unmounts the overlay before the delay elapses)
+   * never flashes — only a genuinely slow recompute shows it. */
+  .pc-loading-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    align-items: center;
+    justify-content: center;
+    border-radius: inherit;
+    color: var(--color-fg-muted);
+    font-size: 12.5px;
+    font-weight: 500;
+    text-align: center;
+    background: color-mix(in oklch, var(--color-surface) 66%, transparent);
+    backdrop-filter: blur(1.5px);
+    opacity: 0;
+    animation: pc-overlay-in 160ms ease-out 240ms forwards;
+  }
+  @keyframes pc-overlay-in {
+    to {
+      opacity: 1;
+    }
+  }
+  .pc-loading-spinner {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    border: 2.5px solid var(--color-border);
+    border-top-color: var(--color-primary);
+    animation: pc-spin 720ms linear infinite;
+  }
+  @keyframes pc-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .pc-loading-overlay {
+      animation-delay: 0ms;
+    }
+    .pc-loading-spinner {
+      animation: none;
     }
   }
 

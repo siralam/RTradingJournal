@@ -220,6 +220,28 @@ export function withLiveTerminal(
   ];
 }
 
+/**
+ * Drop EVERY day on which a TAG BASKET holds nothing (NAV ≤ 0) — leading,
+ * interior, or trailing. A basket can fully exit mid-window (every tagged
+ * position sold) and re-enter later. `buildPerformanceSeries` treats a ≤0
+ * previous NAV as a zero-crossing RESET (ADR-37, meant for a whole-portfolio
+ * total-loss wipe); for a basket an exit is not a wipe, so that reset would
+ * wrongly flatten the line to 0% — and `windowPnl` would stay continuous,
+ * making the line disagree with its own tooltip. Keeping only the held days
+ * makes the chain link across a cash gap (its return there is ≈0% — bought
+ * back at cost), so the cumulative line is preserved and the line spans only
+ * days the basket actually held something. An all-empty basket → `[]` → the
+ * caller shows its empty state. The whole-portfolio line is NEVER passed
+ * through here (its ≤0 NAV is a genuine wipe the reset is meant to show).
+ * Referential identity is preserved when nothing is dropped.
+ */
+export function dropEmptyBasketDays(
+  points: readonly NavHistoryPoint[],
+): readonly NavHistoryPoint[] {
+  const hasEmpty = points.some((p) => !p.nav.gt(0));
+  return hasEmpty ? points.filter((p) => p.nav.gt(0)) : points;
+}
+
 /** Last row's portfolio % — the legend's period-return chip. */
 export function portfolioPeriodReturn(
   rows: readonly PerformanceChartRow[],
