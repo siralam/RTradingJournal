@@ -86,6 +86,15 @@ export class PortfolioController {
     required: false,
     description: 'Inclusive end day YYYY-MM-DD. Default: today (UTC).',
   })
+  @ApiQuery({
+    name: 'tag',
+    required: false,
+    description:
+      'Optional tag id. When present the series is the TAG BASKET (positions ' +
+      'carrying this tag) time-weighted return instead of the whole portfolio: ' +
+      'same `{ date, nav, pnl }` shape, but `nav` is the basket market value and ' +
+      'the return is price+FX only. A tag that is not the caller’s → 404.',
+  })
   @ApiResponse({
     status: 200,
     description: 'Daily NAV / P&L series',
@@ -95,13 +104,26 @@ export class PortfolioController {
     @Request() req: AuthenticatedRequest,
     @Query('from') from?: string,
     @Query('to') to?: string,
+    @Query('tag') tag?: string,
   ): Promise<NavHistoryResponseDto> {
     const { fromDate, toDate } = this.navHistoryService.resolveRange(from, to);
     const portfolioId = await this.portfolioService.getDefaultPortfolioId(
       req.user.id,
     );
+    // `pending` stays portfolio-wide (informational backfill hint); a basket's
+    // dependent keys are a subset, so the hint is at worst over-inclusive.
+    const dataPromise =
+      tag !== undefined && tag !== ''
+        ? this.navHistoryService.getBasketNavHistory(
+            req.user.id,
+            portfolioId,
+            tag,
+            fromDate,
+            toDate,
+          )
+        : this.navHistoryService.getNavHistory(portfolioId, fromDate, toDate);
     const [data, pending] = await Promise.all([
-      this.navHistoryService.getNavHistory(portfolioId, fromDate, toDate),
+      dataPromise,
       this.navHistoryService.getPendingBackfills(portfolioId),
     ]);
     return { data, pending };

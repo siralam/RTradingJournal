@@ -1,4 +1,8 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { serializeDecimal } from '../common/decimal';
@@ -15,6 +19,7 @@ import {
   sweepNavSeries,
   convertToBaseUsdPivot,
 } from './calculators/nav-sweep';
+import { BasketEvent, sweepBasketSeries } from './calculators/basket-sweep';
 import {
   transactionCashEffect,
   fxConversionEffects,
@@ -113,6 +118,62 @@ export class NavHistoryService {
     toDate: string,
   ): Promise<SerializedPoint[]> {
     const points = await this.getDailyPoints(portfolioId, fromDate, toDate);
+    return points.map((p) => ({
+      date: p.date,
+      nav: serializeDecimal(p.nav),
+      pnl: serializeDecimal(p.pnl),
+    }));
+  }
+
+  /**
+   * The tag-basket equity curve for `[fromDate, toDate]` (ADR-46): the subset of
+   * positions carrying `tagId`, valued daily into the same `{ date, nav, pnl }`
+   * shape as `getNavHistory` so the dashboard chart rebases it into a
+   * time-weighted % line with no new client math. NAV here is the basket's
+   * market value (Σ held tagged positions, base currency); pnl is value − net
+   * contribution (a BUY funds the basket, a SELL drains it).
+   *
+   * NOT served through the `nav_snapshot` store (that store is keyed per
+   * `(portfolio, base)`, not per tag): a basket series is recomputed on every
+   * request. Acceptable at the ~100-concurrent target for a deliberate user
+   * action; the browser's TanStack cache covers repeat views. A persistent
+   * per-tag store is a documented future optimisation (TODO.md).
+   *
+   * `userId` validates tag ownership: a tag that is not the caller's → 404
+   * (security through obscurity). A valid tag with no positions → an empty (but
+   * honest) series, never 404.
+   *
+   * Includes positions already CLOSED (the `tags` filter ignores
+   * `currentQuantity`): the sweep replays each position's full transaction
+   * history, so a position closed within the window contributes its return up to
+   * its sale, and a position closed before the window is a harmless constant pnl
+   * offset that cancels in the chart's rebasing. This is the "include
+   * closed-in-window" choice — no survivorship bias.
+   */
+  async getBasketNavHistory(
+    userId: string,
+    portfolioId: string,
+    tagId: string,
+    fromDate: string,
+    toDate: string,
+  ): Promise<SerializedPoint[]> {
+    const tag = await this.prisma.tag.findFirst({
+      where: { id: tagId, userId, deletedAt: null },
+      select: { id: true },
+    });
+    if (tag === null) {
+      throw new NotFoundException('Tag not found');
+    }
+
+    const baseCurrency = await this.getBaseCurrency(portfolioId);
+    const points = await this.computeBasketSeries(
+      this.prisma,
+      portfolioId,
+      baseCurrency,
+      tagId,
+      fromDate,
+      toDate,
+    );
     return points.map((p) => ({
       date: p.date,
       nav: serializeDecimal(p.nav),
@@ -747,28 +808,61 @@ export class NavHistoryService {
       }
     }
 
-    // Suffix-capable history load (design §6.5 — NAV snapshot store enabler).
-    //
-    // PRICE history (stock + crypto) is loaded only for the requested window
-    // `[fromDate, toDate]` PLUS one "seed" row per key — the latest close
-    // strictly before `fromDate`. The seed is what the nearest-prior resolver
-    // carries forward to value `fromDate` itself when the most recent actual
-    // close fell on a stale/holiday day before the window. This lets a *suffix*
-    // recompute load just the tail instead of dragging the whole
-    // inception→toDate price series (the snapshot store's whole point — and an
-    // incidental win for the existing 365-day equity curve, which used to
-    // over-load the entire pre-window history too).
-    //
-    // FX history is deliberately loaded in FULL (`<= toBound`, no lower bound
-    // and no seed). Reason: `netContribBase` (the pnl baseline) converts every
-    // external DEPOSIT/WITHDRAWAL at ITS OWN date's FX, and a flow can predate
-    // the window by years. A single seed row before `fromDate` would resolve
-    // such a past flow at the wrong (too-recent) rate — or, with no row on/
-    // before the flow date, null it and gap the entire suffix. FX is the small
-    // table (a handful of currencies; none for a USD-only portfolio), so
-    // loading it whole sidesteps that hazard at negligible cost. Persisting the
-    // netContribBase carry-in to also shrink the FX load is a documented future
-    // optimisation (see the NAV snapshot store ADR).
+    const { priceAt, fxUsdAt } = await this.loadHistoryResolvers(
+      db,
+      { stockKeys, cryptoKeys, fxCurrencies },
+      fromDate,
+      toDate,
+    );
+
+    return sweepNavSeries({
+      fromDate,
+      toDate,
+      baseCurrency,
+      positions: posMeta,
+      events,
+      priceAt,
+      fxUsdAt,
+    });
+  }
+
+  /**
+   * Build nearest-prior `priceAt` / `fxUsdAt` resolvers for a set of price keys
+   * and FX currencies over `[fromDate, toDate]` — the single, shared way both
+   * the portfolio sweep (`computeSeries`) and the tag-basket sweep
+   * (`computeBasketSeries`) load history, so the suffix-load-with-seed rule
+   * cannot drift between them.
+   *
+   * PRICE history (stock + crypto) is loaded only for the requested window
+   * `[fromDate, toDate]` PLUS one "seed" row per key — the latest close strictly
+   * before `fromDate`. The seed is what the nearest-prior resolver carries
+   * forward to value `fromDate` itself when the most recent actual close fell on
+   * a stale/holiday day before the window. This lets a *suffix* recompute load
+   * just the tail instead of dragging the whole inception→toDate price series.
+   *
+   * FX history is deliberately loaded in FULL (`<= toBound`, no lower bound and
+   * no seed). Reason: the pnl baseline (`netContribBase` for the portfolio, the
+   * basket contribution for a tag) converts each external flow at ITS OWN date's
+   * FX, and a flow can predate the window by years. A single seed row before
+   * `fromDate` would resolve such a past flow at the wrong (too-recent) rate —
+   * or, with no row on/before the flow date, null it and gap the entire suffix.
+   * FX is the small table (a handful of currencies; none for a USD-only
+   * portfolio), so loading it whole sidesteps that hazard at negligible cost.
+   */
+  private async loadHistoryResolvers(
+    db: Prisma.TransactionClient,
+    keys: {
+      stockKeys: Set<string>;
+      cryptoKeys: Set<string>;
+      fxCurrencies: Set<string>;
+    },
+    fromDate: string,
+    toDate: string,
+  ): Promise<{
+    priceAt: (key: string, day: string) => Decimal | null;
+    fxUsdAt: (currency: string, day: string) => Decimal | null;
+  }> {
+    const { stockKeys, cryptoKeys, fxCurrencies } = keys;
     const fromBound = new Date(`${fromDate}T00:00:00.000Z`);
     const toBound = new Date(`${toDate}T23:59:59.999Z`);
     const [stockRows, cryptoRows, fxRows, stockSeed, cryptoSeed] =
@@ -848,14 +942,144 @@ export class NavHistoryService {
       })),
     );
 
-    return sweepNavSeries({
+    return {
+      priceAt: (key, day) => priceResolver(key, day),
+      fxUsdAt: (currency, day) => fxResolver(currency, day),
+    };
+  }
+
+  /**
+   * The single-pass tag-basket sweep over `[fromDate, toDate]` for the positions
+   * carrying `tagId`. Mirrors `computeSeries` but trimmed to a basket's two flow
+   * kinds: a BUY funds it (+cost), a SELL drains it (−proceeds) — there is no
+   * cash, deposit/withdrawal, FX-conversion or PROFIT/COST. Contributions reuse
+   * `transactionCashEffect` (negated: cash that leaves the wallet on a BUY enters
+   * the basket) so the cost/fee formula cannot drift from the live portfolio.
+   * DIVIDEND/OTHERS realised income is excluded — a basket has no cash bucket to
+   * receive it, so the basket return is price+FX only, matching the benchmark
+   * lines (ADR-46).
+   */
+  private async computeBasketSeries(
+    db: Prisma.TransactionClient,
+    portfolioId: string,
+    baseCurrency: string,
+    tagId: string,
+    fromDate: string,
+    toDate: string,
+  ): Promise<NavHistoryPoint[]> {
+    const positions = await db.position.findMany({
+      where: { portfolioId, deletedAt: null, tags: { has: tagId } },
+      select: {
+        id: true,
+        ticker: true,
+        canonicalSymbol: true,
+        cryptoAssetId: true,
+        assetType: true,
+        currency: true,
+      },
+    });
+    if (positions.length === 0) return [];
+
+    const posMeta: SweepPositionMeta[] = positions.map((p) => ({
+      positionId: p.id,
+      priceKey:
+        p.assetType === 'CRYPTO'
+          ? (p.cryptoAssetId ?? p.ticker)
+          : (p.canonicalSymbol ?? p.ticker),
+      assetType: p.assetType,
+      currency: p.currency,
+    }));
+    const posById = new Map(posMeta.map((p) => [p.positionId, p]));
+    const positionIds = posMeta.map((p) => p.positionId);
+
+    const stockKeys = new Set<string>();
+    const cryptoKeys = new Set<string>();
+    const fxCurrencies = new Set<string>();
+    if (baseCurrency !== 'USD') fxCurrencies.add(baseCurrency);
+    for (const p of posMeta) {
+      if (p.assetType === 'CRYPTO') cryptoKeys.add(p.priceKey);
+      else stockKeys.add(p.priceKey);
+      // A position's currency is needed for its stock valuation AND its BUY/SELL
+      // contribution conversion (a USD-priced crypto whose contribution is
+      // recorded in a non-USD position currency needs it too).
+      if (p.currency !== 'USD') fxCurrencies.add(p.currency);
+    }
+
+    // These three reads depend only on the positions (not on each other), and
+    // this path recomputes on every request (no snapshot memoization), so batch
+    // them — mirrors `computeSeries`, which also batches its independent reads.
+    const [transactions, splits, resolvers] = await Promise.all([
+      db.transaction.findMany({
+        where: { positionId: { in: positionIds }, deletedAt: null },
+        select: {
+          positionId: true,
+          type: true,
+          date: true,
+          createdAt: true,
+          quantity: true,
+          price: true,
+          fees: true,
+          amount: true,
+        },
+      }),
+      stockKeys.size > 0
+        ? db.corporateAction.findMany({
+            where: { ticker: { in: [...stockKeys] }, type: 'SPLIT' },
+            select: { ticker: true, exDate: true, ratio: true },
+          })
+        : Promise.resolve([]),
+      this.loadHistoryResolvers(
+        db,
+        { stockKeys, cryptoKeys, fxCurrencies },
+        fromDate,
+        toDate,
+      ),
+    ]);
+
+    const events: BasketEvent[] = [];
+    for (const t of transactions) {
+      const meta = posById.get(t.positionId);
+      if (!meta) continue;
+      if ((t.type !== 'BUY' && t.type !== 'SELL') || !t.quantity || !t.price) {
+        continue;
+      }
+      const date = t.date.toISOString();
+      events.push({
+        kind: 'POSQTY',
+        date,
+        createdAt: t.createdAt.toISOString(),
+        positionId: t.positionId,
+        qtyDelta: t.type === 'BUY' ? t.quantity : t.quantity.negated(),
+      });
+      // Contribution = money into the basket. `transactionCashEffect` is the
+      // wallet delta (BUY −cost, SELL +proceeds); negate it → BUY +cost, SELL
+      // −proceeds, in the position's own currency (converted at own-date FX in
+      // the sweep). Fees are folded into cost/proceeds (a real cost) — so the
+      // basket return is price + FX **net of trading fees**.
+      events.push({
+        kind: 'CONTRIB',
+        date,
+        currency: meta.currency,
+        amount: transactionCashEffect(t).negated(),
+      });
+    }
+    for (const s of splits) {
+      events.push({
+        kind: 'SPLIT',
+        date: s.exDate.toISOString(),
+        priceKey: s.ticker,
+        ratio: s.ratio,
+      });
+    }
+
+    return sweepBasketSeries({
       fromDate,
       toDate,
       baseCurrency,
       positions: posMeta,
       events,
-      priceAt: (key, day) => priceResolver(key, day),
-      fxUsdAt: (currency, day) => fxResolver(currency, day),
+      priceAt: resolvers.priceAt,
+      fxUsdAt: resolvers.fxUsdAt,
     });
   }
 

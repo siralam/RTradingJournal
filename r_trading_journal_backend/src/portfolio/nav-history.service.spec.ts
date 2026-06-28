@@ -1,5 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { NavHistoryService } from './nav-history.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -11,6 +11,7 @@ const mockPrisma = {
   cashflow: { aggregate: jest.fn(), findMany: jest.fn() },
   fXConversion: { aggregate: jest.fn(), findMany: jest.fn() },
   position: { findMany: jest.fn() },
+  tag: { findFirst: jest.fn() },
   backfillState: { findMany: jest.fn() },
   corporateAction: { findMany: jest.fn() },
   portfolio: { findUniqueOrThrow: jest.fn() },
@@ -90,6 +91,7 @@ describe('NavHistoryService', () => {
       (fn: (tx: typeof mockPrisma) => unknown) => fn(mockPrisma),
     );
     mockPrisma.backfillState.findMany.mockResolvedValue([]);
+    mockPrisma.tag.findFirst.mockResolvedValue({ id: 'tag1' });
 
     const moduleRef: TestingModule = await Test.createTestingModule({
       providers: [
@@ -1180,6 +1182,158 @@ describe('NavHistoryService', () => {
       mockPrisma.fXConversion.aggregate.mockResolvedValue(minAgg(null));
 
       expect(await service.earliestEventDay('portfolio-1')).toBeNull();
+    });
+  });
+
+  describe('getBasketNavHistory (tag basket, not snapshot-stored)', () => {
+    it('throws 404 when the tag is not the caller’s (ownership guard)', async () => {
+      mockPrisma.tag.findFirst.mockResolvedValue(null);
+      await expect(
+        service.getBasketNavHistory(
+          'user-1',
+          'portfolio-1',
+          'foreign-tag',
+          '2026-01-01',
+          '2026-01-02',
+        ),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      // Never reaches the compute path.
+      expect(mockPrisma.position.findMany).not.toHaveBeenCalled();
+    });
+
+    it('returns an empty (honest) series for a valid tag with no positions', async () => {
+      mockPrisma.tag.findFirst.mockResolvedValue({ id: 'tag1' });
+      mockPrisma.position.findMany.mockResolvedValue([]);
+      const res = await service.getBasketNavHistory(
+        'user-1',
+        'portfolio-1',
+        'tag1',
+        '2026-01-01',
+        '2026-01-02',
+      );
+      expect(res).toEqual([]);
+    });
+
+    it('values the tagged basket daily (nav = market value, pnl = value − cost)', async () => {
+      mockPrisma.tag.findFirst.mockResolvedValue({ id: 'tag1' });
+      mockPrisma.position.findMany.mockResolvedValue([
+        {
+          id: 'p1',
+          ticker: 'AAA',
+          canonicalSymbol: 'AAA',
+          cryptoAssetId: null,
+          assetType: 'STOCK',
+          currency: 'USD',
+        },
+      ]);
+      mockPrisma.transaction.findMany.mockResolvedValue([
+        {
+          positionId: 'p1',
+          type: 'BUY',
+          date: new Date('2026-01-01T10:00:00.000Z'),
+          createdAt: new Date('2026-01-01T10:00:00.000Z'),
+          quantity: D(10),
+          price: D(100),
+          fees: D(0),
+          amount: D(0),
+        },
+      ]);
+      // Close 120 on 01-01; the resolver carries it forward to 01-02.
+      mockPrisma.stockPriceHistory.findMany.mockResolvedValue([
+        {
+          ticker: 'AAA',
+          date: new Date('2026-01-01T00:00:00.000Z'),
+          close: D(120),
+        },
+      ]);
+
+      const res = await service.getBasketNavHistory(
+        'user-1',
+        'portfolio-1',
+        'tag1',
+        '2026-01-01',
+        '2026-01-02',
+      );
+      // nav = 10×120 = 1200; contrib (BUY cost) = 1000 → pnl 200 on both days.
+      expect(res).toEqual([
+        { date: '2026-01-01', nav: '1200', pnl: '200' },
+        { date: '2026-01-02', nav: '1200', pnl: '200' },
+      ]);
+      // The tagged-position filter is applied server-side.
+      const [firstCall] = mockPrisma.position.findMany.mock.calls as [
+        { where: unknown },
+      ][];
+      expect(firstCall[0].where).toEqual({
+        portfolioId: 'portfolio-1',
+        deletedAt: null,
+        tags: { has: 'tag1' },
+      });
+    });
+
+    it('maps a BUY then SELL (with fees) to signed contributions — fee drag + realised pnl', async () => {
+      mockPrisma.tag.findFirst.mockResolvedValue({ id: 'tag1' });
+      mockPrisma.position.findMany.mockResolvedValue([
+        {
+          id: 'p1',
+          ticker: 'AAA',
+          canonicalSymbol: 'AAA',
+          cryptoAssetId: null,
+          assetType: 'STOCK',
+          currency: 'USD',
+        },
+      ]);
+      mockPrisma.transaction.findMany.mockResolvedValue([
+        {
+          positionId: 'p1',
+          type: 'BUY',
+          date: new Date('2026-01-01T10:00:00.000Z'),
+          createdAt: new Date('2026-01-01T10:00:00.000Z'),
+          quantity: D(10),
+          price: D(100),
+          fees: D(5),
+          amount: D(0),
+        },
+        {
+          positionId: 'p1',
+          type: 'SELL',
+          date: new Date('2026-01-03T10:00:00.000Z'),
+          createdAt: new Date('2026-01-03T10:00:00.000Z'),
+          quantity: D(10),
+          price: D(120),
+          fees: D(5),
+          amount: D(0),
+        },
+      ]);
+      mockPrisma.stockPriceHistory.findMany.mockResolvedValue([
+        {
+          ticker: 'AAA',
+          date: new Date('2026-01-01T00:00:00.000Z'),
+          close: D(100),
+        },
+        {
+          ticker: 'AAA',
+          date: new Date('2026-01-02T00:00:00.000Z'),
+          close: D(120),
+        },
+      ]);
+
+      const res = await service.getBasketNavHistory(
+        'user-1',
+        'portfolio-1',
+        'tag1',
+        '2026-01-01',
+        '2026-01-03',
+      );
+      // BUY contrib = cost+fees = 1005; SELL contrib = −(proceeds−fees) = −1195.
+      //  01-01: nav 1000, pnl 1000−1005 = −5 (fee drag, NOT fabricated 0).
+      //  01-02: nav 1200, pnl 1200−1005 = 195.
+      //  01-03: sold out → nav 0, contrib 1005−1195 = −190 → pnl 190
+      //         (= realised proceeds−cost net of both legs' fees).
+      expect(res).toEqual([
+        { date: '2026-01-01', nav: '1000', pnl: '-5' },
+        { date: '2026-01-02', nav: '1200', pnl: '195' },
+        { date: '2026-01-03', nav: '0', pnl: '190' },
+      ]);
     });
   });
 });
