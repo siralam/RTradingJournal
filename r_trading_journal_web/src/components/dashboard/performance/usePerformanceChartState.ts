@@ -8,6 +8,7 @@ import { isSupportedBenchmark, MAX_BENCHMARKS } from './benchmarkCatalog';
 
 const RANGE_KEY = 'rp-dash-perf-range';
 const BENCHMARKS_KEY = 'rp-dash-perf-benchmarks';
+const TAG_KEY = 'rp-dash-perf-tag';
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -68,14 +69,33 @@ function readBenchmarks(): string[] {
 }
 
 /**
- * The chart's user-tweakable state — timeframe (+ custom span) and the
- * compared benchmarks — persisted in localStorage like the KPI cards'
- * XIRR/TWRR picks. Stored values are validated on read (whitelist, day
- * shape, order); anything off falls back to the defaults (YTD, none).
+ * The selected tag id (basket comparison) or null (whole portfolio). The id
+ * cannot be validated here (the tag list is not known to this hook) — the
+ * consuming chart reconciles a stale/deleted id against the live tags and
+ * clears it. Stored as a JSON string id, or `null`.
+ */
+function readTag(): string | null {
+  try {
+    const raw = localStorage.getItem(TAG_KEY);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    return typeof parsed === 'string' && parsed.length > 0 ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The chart's user-tweakable state — timeframe (+ custom span), the compared
+ * benchmarks, and the optional compare-by-tag basket — persisted in
+ * localStorage like the KPI cards' XIRR/TWRR picks. Stored values are validated
+ * on read (whitelist, day shape, order); anything off falls back to the
+ * defaults (YTD, no benchmarks, whole-portfolio).
  */
 export function usePerformanceChartState() {
   const [range, setRange] = useState<ChartRangeState>(readRange);
   const [benchmarks, setBenchmarks] = useState<string[]>(readBenchmarks);
+  const [tag, setTag] = useState<string | null>(readTag);
 
   useEffect(() => {
     try {
@@ -93,5 +113,13 @@ export function usePerformanceChartState() {
     }
   }, [benchmarks]);
 
-  return { range, setRange, benchmarks, setBenchmarks };
+  useEffect(() => {
+    try {
+      localStorage.setItem(TAG_KEY, JSON.stringify(tag));
+    } catch {
+      // Storage unavailable (private mode) — the pick just won't persist.
+    }
+  }, [tag]);
+
+  return { range, setRange, benchmarks, setBenchmarks, tag, setTag };
 }

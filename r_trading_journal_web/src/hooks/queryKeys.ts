@@ -32,7 +32,10 @@ export const queryKeys = {
   },
   portfolio: {
     metrics: ['portfolio', 'metrics'] as const,
-    navHistory: (params: { from: string; to: string }) =>
+    // `tag` null = whole-portfolio series; a tag id = that tag's basket series.
+    // Both share the `['portfolio','navHistory']` prefix so a blanket
+    // invalidation still clears both.
+    navHistory: (params: { from: string; to: string; tag?: string | null }) =>
       ['portfolio', 'navHistory', params] as const,
   },
   benchmarkHistory: {
