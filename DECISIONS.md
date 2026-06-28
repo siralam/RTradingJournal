@@ -1750,3 +1750,90 @@ scale).
   the cache until the TTL once Finnhub recovers); (d) leaking "rate limited" to the
   user (kept the generic "retry in a moment" copy — owner's choice; the planned
   off-hours StockAsset hydration should make the degraded path rare in production).
+
+## ADR-46 — Compare-by-tag on the performance chart: a tag-basket time-weighted return, recomputed per request, sharing the portfolio chart's chaining
+
+- **Status:** Accepted (2026-06-29). Backend: `src/portfolio/calculators/basket-sweep.ts`
+  (`sweepBasketSeries`), `src/portfolio/nav-history.service.ts`
+  (`getBasketNavHistory` + the shared `loadHistoryResolvers` extraction),
+  `src/portfolio/portfolio.controller.ts` (`?tag=` branch). Frontend:
+  `src/components/dashboard/performance/` (`TagPicker.tsx`, `PerformanceChartCard.tsx`,
+  `performanceSeries.ts` `dropEmptyBasketDays`, `ChartTooltip.tsx` `navLabel`),
+  `useNavHistory`/`getNavHistory` tag param. Builds on ADR-37 (TWRR), ADR-38
+  (nav_snapshot store), ADR-39 (client-side TWRR chart line).
+- **Context:** Users wanted to compare a *subset* of positions (those carrying one
+  tag) against the benchmarks — "how is my defensive basket doing vs SPY?". NAV is
+  meaningless for a sub-basket; only the rebased % return is. The chart already
+  plots everything as % rebased to 0% (ADR-39), so a basket slots onto the same
+  axis. The design study (Claude Design) reasoned against a *mock* and concluded
+  the only blocker was data; but our real infra HAS daily per-position history
+  (TimescaleDB hypertables) and the `nav-sweep` engine already revalues every
+  position daily — so a synthesized series was never an option (it would violate
+  convention 14, never-fabricate). The feature is real backend computation.
+- **Decision:**
+  1. **Same `{date, nav, pnl}` DTO as the portfolio series**, served through the
+     SAME `GET /portfolio/nav/history` with an optional `?tag=<id>`. For a basket
+     `nav` = Σ tagged positions' market value in base (NO cash term), `pnl` = nav −
+     net contribution (a BUY funds the basket +cost, a SELL drains it −proceeds,
+     each at its own-date FX). Because the shape is identical, the frontend's
+     existing daily-linked TWRR chaining (`cum *= 1 + Δpnl/prevNav`, rebased) plots
+     it with no new chart math, and the basket line uses the IDENTICAL convention to
+     the portfolio line so the two are comparable.
+  2. **Return is price + FX, net of trading fees.** Dividends / realised cash income
+     are NOT modelled (a basket has no cash bucket to receive them) — deliberately,
+     so basket-vs-benchmark stays close to apples-to-apples (the benchmark lines are
+     price returns). Fees ARE folded into the contribution (a real cost), so the
+     basket carries a small fee drag the pure-price benchmark lacks. Consequence: a
+     basket and the whole-portfolio line (which DOES absorb realised income via
+     cash) are not perfectly comparable — accepted.
+  3. **Include positions closed within/before the window (no survivorship bias).**
+     The `tags` filter ignores `currentQuantity`; the sweep replays each position's
+     full transaction history. A position closed mid-window contributes its return
+     up to its sale; a position closed BEFORE the window is a harmless constant pnl
+     offset that cancels in the chart's `Δpnl` chaining + `windowPnl` rebasing.
+  4. **A separate `basket-sweep` calculator, not a flagged `sweepNavSeries`.** The
+     portfolio sweep bundles cash / deposits-withdrawals / FX-conversions /
+     PROFIT-COST into NAV; a basket has none of that. Forcing both through one
+     function would mean a cash/no-cash flag on the hot path (the wrong-abstraction
+     smell, technical-best-practises). Only the genuinely-invariant leaves are
+     shared: `convertToBaseUsdPivot` (FX) and a NEW `loadHistoryResolvers` helper
+     (the suffix-load-with-seed price/FX load, extracted from `computeSeries` so the
+     two sweeps can't drift).
+  5. **No persistent memoization for the basket series** — the `nav_snapshot` store
+     (ADR-38) is keyed per `(portfolio, base)`, not per tag, so a basket is
+     recomputed on every request. Acceptable at the ~100-concurrent target for a
+     deliberate user action; the browser's TanStack cache covers repeat views. A
+     persistent per-tag store is a documented future optimisation (TODO.md).
+  6. **Tag ownership 404.** `getBasketNavHistory(userId, …)` validates the tag is
+     the caller's (security through obscurity); a valid tag with no positions → an
+     empty (honest) series, never 404.
+  7. **Zero-NAV display is handled CLIENT-side, the backend stays honest.** A basket
+     can legitimately reach nav=0 (all positions closed, or fully sold then
+     re-bought). The backend emits real-0 days (never fabricated); the chart's
+     `dropEmptyBasketDays` (basket-only) drops EVERY held-nothing day
+     (leading/interior/trailing) so the chain links across a cash gap (≈0% return
+     there) instead of hitting the ADR-37 zero-crossing RESET — which is a
+     whole-portfolio total-loss semantic, wrong for a deliberate basket exit (and
+     would flatten the line while `windowPnl` stayed continuous, so the line would
+     disagree with its own tooltip). An all-empty basket → `[]` → a basket-specific
+     empty state. The whole-portfolio line is NEVER passed through this (its ≤0 NAV
+     is a genuine wipe the reset is meant to show). The basket also skips
+     `withLiveTerminal` (that splices the PORTFOLIO's live NAV, meaningless for a
+     basket — the basket's last point is the settled close).
+  8. **A delayed-fade loading overlay** (spinner + "Computing tag basket…") covers
+     the heavy recompute. `keepPreviousData` means a tag/range switch never hits the
+     first-load skeleton, so without it the multi-second wait looks frozen; the
+     overlay shows on `isFetching && !isPending && !isError` over the stale chart OR
+     the empty state, and its CSS fade-in is delayed ~240ms so a fast refetch never
+     flashes.
+- **Reconciliation anchor:** the basket's "today" nav equals the existing
+  "Exposure by tag" card value for that tag (verified locally: HK$608,905). Two
+  independent code paths agree → confidence the basket valuation is correct.
+- **Rejected:** (a) synthesizing a plausible daily series (Claude Design's
+  mock-era plan — violates never-fabricate, and unnecessary: the data exists);
+  (b) a value-weighted-constituent-return formulation (mathematically equivalent
+  but needs a different frontend code path + tooltip; the nav/pnl shape reuses the
+  battle-tested chaining verbatim); (c) flagging `sweepNavSeries` with a no-cash
+  mode (wrong abstraction); (d) trimming only the TRAILING empty tail (misses the
+  interior exit→re-entry case, which would still reset); (e) a per-tag snapshot
+  store (deferred — premature at MVP scale).

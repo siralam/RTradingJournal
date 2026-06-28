@@ -187,7 +187,7 @@ references to deleted tags are omitted. Mobile stacks each row into two lines
 positions query loads or errors (FX-unavailable 503s `/positions/open`) and when no
 open position carries a tag.
 
-## `GET /portfolio/nav/history?from=&to=`
+## `GET /portfolio/nav/history?from=&to=[&tag=]`
 
 Returns the daily equity curve `{ data: [{date,nav,pnl}], pending: [{key,since}] }` —
 single-pass `nav-sweep` (`DECISIONS.md` ADR-13a) served through the persistent
@@ -197,6 +197,25 @@ currency switch lazily recomputes the new base and can never serve another base'
 values — ADR-32's invariant; invalidation is date-scoped eviction on mutations +
 backfill facts, never a version bump), gap-never-fabricate-0 policy (ADR-06), and an
 informational `pending` field for in-flight backfills (ADR-11).
+
+**Optional `tag=<tagId>`** switches the series from the whole portfolio to that
+**tag's basket** (`DECISIONS.md` ADR-46) — the SAME `{date,nav,pnl}` DTO so a
+client renders both with one code path, but for a basket `nav` is the basket
+market value (Σ positions carrying the tag, in base currency, **no cash term**)
+and `pnl` is `nav − net contribution` (a BUY funds the basket `+cost`, a SELL
+drains it `−proceeds`, each converted at its own-date FX). The return is **price +
+FX, net of trading fees** — dividends / realised income are excluded (a basket has
+no cash bucket), so it stays close to apples-to-apples with the price-return
+`benchmark-history` lines. Includes positions **closed within/before the window**
+(no survivorship bias). A tag that is **not the caller's → 404** (security through
+obscurity); a valid tag with no positions → an empty (honest) series. The basket
+is **recomputed on every request** (the `nav_snapshot` store is per-`(portfolio,
+base)`, not per-tag — accepted MVP trade-off, ADR-46); `pending` stays
+portfolio-wide (informational, at worst over-inclusive for a basket). A basket can
+legitimately reach `nav=0` (all positions closed / fully sold) — the backend emits
+honest real-0 days; the client (`dropEmptyBasketDays`) drops held-nothing days so
+the line spans only held days (ADR-46), and the chart does NOT splice the
+portfolio's live NAV into a basket's terminal.
 
 > The legacy `GET /positions` aggregator is **gone**.
 
