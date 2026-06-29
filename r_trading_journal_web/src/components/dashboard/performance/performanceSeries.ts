@@ -55,12 +55,16 @@ export interface PerformanceChartRow {
  * window starts where the portfolio does, matching the spec's "snap to the
  * first available day".
  *
- * Benchmark lines — pure price re-base `close/baseClose − 1`, aligned onto
- * the portfolio's date axis by nearest-prior carry-forward (a stock's
- * weekend value is Friday's close). The baseline is the nearest-prior close
- * ≤ the window-start day (the fetch includes a pre-window buffer for this);
- * a series with no close until mid-window re-bases at its own first close
- * and is `null` before it.
+ * Benchmark lines — re-base `close/baseClose − 1`, aligned onto the
+ * portfolio's date axis by nearest-prior carry-forward (a stock's weekend
+ * value is Friday's close). The server now sends a **total-return** close
+ * (split-adjusted + dividends reinvested, ADR-47), so this re-base yields a
+ * total return that is comparable to the portfolio / tag-basket lines (which
+ * include journaled dividends, ADR-46) — the client math is unchanged, only
+ * the meaning of `close`. The baseline is the nearest-prior close ≤ the
+ * window-start day (the fetch includes a pre-window buffer for this); a series
+ * with no close until mid-window re-bases at its own first close and is `null`
+ * before it.
  */
 export function buildPerformanceSeries(
   navPoints: readonly NavHistoryPoint[],
