@@ -101,6 +101,44 @@ describe('YahooProvider.getDailyHistory date handling', () => {
     expect(hist.bars).toEqual([{ date: '2020-08-31', close: '129.04' }]);
     expect(hist.splits).toEqual([{ date: '2020-08-31', ratio: '4' }]);
   });
+
+  it('parses dividends with the exchange-local ex-date and a decimal-string amount', async () => {
+    const gmtoffset = -4 * 3600; // EDT
+    const barOpenUtc = Date.UTC(2024, 2, 15, 13, 30, 0) / 1000;
+    // ex-date 2024-03-15 00:00 EDT == 2024-03-15 04:00 UTC
+    const divLocalMidnightUtc = Date.UTC(2024, 2, 15, 4, 0, 0) / 1000;
+    const zeroDivUtc = Date.UTC(2024, 5, 21, 4, 0, 0) / 1000;
+
+    mockChart({
+      chart: {
+        result: [
+          {
+            meta: { currency: 'USD', gmtoffset },
+            timestamp: [barOpenUtc],
+            indicators: { quote: [{ close: [500.5] }] },
+            events: {
+              dividends: {
+                a: { date: divLocalMidnightUtc, amount: 1.62 },
+                // A 0-amount placeholder is not a real payout → skipped (never
+                // fabricate / never carry a 0 dividend into the TR factor).
+                b: { date: zeroDivUtc, amount: 0 },
+              },
+            },
+          },
+        ],
+      },
+    });
+
+    const hist = await provider.getDailyHistory(
+      'SPY',
+      new Date('2024-01-01'),
+      new Date('2024-12-31'),
+    );
+
+    expect(hist.dividends).toEqual([{ date: '2024-03-15', amount: '1.62' }]);
+    // No split events in this payload.
+    expect(hist.splits).toEqual([]);
+  });
 });
 
 /**

@@ -21,6 +21,7 @@ import {
   YahooProvider,
   DailyBar,
   SplitEvent,
+  DividendEvent,
 } from '../market-data/providers/yahoo.provider';
 import {
   SPLIT_INGESTED_EVENT,
@@ -30,7 +31,7 @@ import {
 } from './events';
 import { getStockBenchmarks } from '../common/benchmarks';
 
-const SPLIT_SOURCE = 'yahoo';
+const YAHOO_SOURCE = 'yahoo';
 
 /**
  * Stock price + split backfill. One Yahoo `v8/finance/chart` call yields raw
@@ -129,6 +130,23 @@ export class StockBackfiller implements AssetBackfiller {
 
     await this.upsertBars(key, currency, history.bars);
 
+    // Dividends (benchmark total return, ADR-47). Stored in the SEPARATE
+    // `dividend_history` table — NOT `corporate_actions` — so they never enter
+    // the SPLIT-only NAV sweep / position recompute, and cannot double-count a
+    // user's journaled DIVIDEND transactions. No domain event is emitted: a
+    // benchmark dividend changes no NAV and triggers no position recompute
+    // (positions use journaled dividends, not auto-ingested ones). Upserted
+    // alongside the bars so the quote currency is resolved and the reinvestment
+    // base (the raw closes) lands in the same pass. Asymmetry vs splits (which
+    // upsert BEFORE the empty-bars early-return): a dividend needs the resolved
+    // currency and has no reinvestment base without closes, so a bars-empty pass
+    // skips it — self-healing, since a later pass that returns bars re-upserts
+    // the same window idempotently (always true for the always-backfilled
+    // benchmark whitelist).
+    if (history.dividends.length > 0) {
+      await this.upsertDividends(key, currency, history.dividends);
+    }
+
     const dates = history.bars.map((b) => b.date).sort();
 
     // Announce settled closes so market-data can heal a stale live price (an
@@ -212,9 +230,30 @@ export class StockBackfiller implements AssetBackfiller {
     for (const s of splits) {
       await this.prisma.$executeRaw`
         INSERT INTO "corporate_actions" ("id", "ticker", "exDate", "type", "ratio", "source")
-        VALUES (${randomUUID()}, ${ticker}, ${s.date}::date, ${CorporateActionType.SPLIT}::"CorporateActionType", ${s.ratio}::numeric, ${SPLIT_SOURCE})
+        VALUES (${randomUUID()}, ${ticker}, ${s.date}::date, ${CorporateActionType.SPLIT}::"CorporateActionType", ${s.ratio}::numeric, ${YAHOO_SOURCE})
         ON CONFLICT ("ticker", "exDate", "type")
         DO UPDATE SET "ratio" = EXCLUDED."ratio", "source" = EXCLUDED."source"
+      `;
+    }
+  }
+
+  private async upsertDividends(
+    ticker: string,
+    currency: string,
+    dividends: DividendEvent[],
+  ): Promise<void> {
+    // Like splits: dividends are rare (≤ a few per ticker per backfill window),
+    // so one round trip each is negligible vs the chunked price upserts — not
+    // worth batching. Decimal contract: `d.amount` is already a plain decimal
+    // string from the provider layer — bound as a string and cast `::numeric`
+    // into numeric(65,30), never an IEEE-754 number. The raw close stays
+    // immutable (ADR-25); the dividend is reinvested at READ time (ADR-47).
+    for (const d of dividends) {
+      await this.prisma.$executeRaw`
+        INSERT INTO "dividend_history" ("ticker", "exDate", "amount", "currency", "source")
+        VALUES (${ticker}, ${d.date}::date, ${d.amount}::numeric, ${currency}, ${YAHOO_SOURCE})
+        ON CONFLICT ("ticker", "exDate")
+        DO UPDATE SET "amount" = EXCLUDED."amount", "currency" = EXCLUDED."currency", "source" = EXCLUDED."source"
       `;
     }
   }

@@ -24,6 +24,7 @@ function makeService(
       priceUsd: Prisma.Decimal;
     }>;
     splits?: Array<{ ticker: string; exDate: Date; ratio: Prisma.Decimal }>;
+    dividends?: Array<{ ticker: string; exDate: Date; amount: Prisma.Decimal }>;
     // Live Redis prices keyed by the resolved live key (stock → ticker,
     // crypto → cryptoAssetId), mirroring getLiveBenchmarkPricesByKey's keys.
     livePrices?: Record<string, number>;
@@ -41,6 +42,9 @@ function makeService(
     },
     corporateAction: {
       findMany: jest.fn().mockResolvedValue(opts.splits ?? []),
+    },
+    dividendHistory: {
+      findMany: jest.fn().mockResolvedValue(opts.dividends ?? []),
     },
   };
   // Mirrors MarketDataService.getLiveBenchmarkPricesByKey: builds a
@@ -235,6 +239,113 @@ describe('BenchmarkHistoryService', () => {
     });
   });
 
+  describe('getSeries — total return (dividends, ADR-47)', () => {
+    it('reinvests a dividend at the prior close, lifting subsequent closes', async () => {
+      // Flat price 100, a $2 dividend ex 01-06 → prior close 01-02 (100) → +2%.
+      const { service } = makeService({
+        stockRows: [
+          { ticker: 'SPY', date: new Date('2026-01-02'), close: D('100') },
+          { ticker: 'SPY', date: new Date('2026-01-06'), close: D('100') },
+        ],
+        dividends: [
+          { ticker: 'SPY', exDate: new Date('2026-01-06'), amount: D('2') },
+        ],
+      });
+      const series = await service.getSeries(
+        ['SPY'],
+        '2026-01-01',
+        '2026-01-31',
+      );
+      // Price is flat, so the +2% on/after the ex-date is purely the dividend.
+      expect(series[0].points).toEqual([
+        { date: '2026-01-02', close: '100' },
+        { date: '2026-01-06', close: '102' },
+      ]);
+    });
+
+    it('resolves an early-window dividend prior close from the pre-window buffer', async () => {
+      // Window starts Saturday 01-03; first trading day Monday 01-05 carries a
+      // dividend whose prior close is Friday 01-02 — BEFORE the window. The
+      // buffer load makes it resolvable; the buffer row itself is not emitted.
+      const { service } = makeService({
+        stockRows: [
+          { ticker: 'SPY', date: new Date('2026-01-02'), close: D('100') }, // buffer
+          { ticker: 'SPY', date: new Date('2026-01-05'), close: D('100') },
+        ],
+        dividends: [
+          { ticker: 'SPY', exDate: new Date('2026-01-05'), amount: D('2') },
+        ],
+      });
+      const series = await service.getSeries(
+        ['SPY'],
+        '2026-01-03',
+        '2026-01-31',
+      );
+      // Only the in-window day is emitted, lifted +2% via the buffered prior close.
+      // (Without the buffer the prior close would be null → dividend skipped → 100.)
+      expect(series[0].points).toEqual([{ date: '2026-01-05', close: '102' }]);
+    });
+
+    it('composes an in-window split AND dividend correctly (split-adjusted close × raw-yield factor)', async () => {
+      // Raw price is flat in pre-split terms (100, 100, then 50 after a 2:1
+      // split) AND a $2 dividend ex 01-05 (prior close 01-02 = 100 → +2%). The
+      // displayed TR close = split-adjusted close (÷ratio onto the to-day basis)
+      // × the dimensionless reinvestment factor. The factor rides RAW closes;
+      // the displayed close is split-adjusted — the two must compose so the line
+      // is FLAT at the split-adjusted level except for the +2% dividend step.
+      const { service } = makeService({
+        stockRows: [
+          { ticker: 'ARKK', date: new Date('2026-01-02'), close: D('100') },
+          { ticker: 'ARKK', date: new Date('2026-01-05'), close: D('100') },
+          { ticker: 'ARKK', date: new Date('2026-01-12'), close: D('50') }, // post 2:1
+        ],
+        splits: [
+          { ticker: 'ARKK', exDate: new Date('2026-01-12'), ratio: D('2') },
+        ],
+        dividends: [
+          { ticker: 'ARKK', exDate: new Date('2026-01-05'), amount: D('2') },
+        ],
+      });
+      const series = await service.getSeries(
+        ['ARKK'],
+        '2026-01-01',
+        '2026-01-31',
+      );
+      // 01-02: 100 ÷ 2 (split) × 1 (pre-dividend) = 50.
+      // 01-05: 100 ÷ 2 × 1.02 (dividend) = 51.
+      // 01-12: 50 ÷ 1 (split on this day excluded, half-open) × 1.02 = 51.
+      // → split-adjusted price flat at 50, lifted +2% from the ex-date onward.
+      expect(series[0].points).toEqual([
+        { date: '2026-01-02', close: '50' },
+        { date: '2026-01-05', close: '51' },
+        { date: '2026-01-12', close: '51' },
+      ]);
+    });
+
+    it('does not query dividend_history for a crypto-only request', async () => {
+      const { prisma, service } = makeService({
+        cryptoAssets: [{ id: BTC_ASSET_ID, symbol: 'BTC' }],
+        cryptoRows: [
+          {
+            cryptoAssetId: BTC_ASSET_ID,
+            date: new Date('2026-01-02'),
+            priceUsd: D('95000'),
+          },
+        ],
+      });
+      const series = await service.getSeries(
+        ['BTC'],
+        '2026-01-01',
+        '2026-01-31',
+      );
+      expect(series[0].points).toEqual([
+        { date: '2026-01-02', close: '95000' },
+      ]);
+      // No stock symbols → no dividend (or split) query.
+      expect(prisma.dividendHistory.findMany).not.toHaveBeenCalled();
+    });
+  });
+
   describe('getSeries — live intraday terminal (to === today)', () => {
     const from = shiftDay(TODAY, -30);
 
@@ -402,6 +513,41 @@ describe('BenchmarkHistoryService', () => {
         { date: preSplit, close: '25' }, // 100 ÷ 4 (pre-split, adjusted)
         { date: YESTERDAY, close: '30' }, // post-split, raw
         { date: TODAY, close: '32' }, // live, raw (NOT ÷ 4)
+      ]);
+    });
+
+    it('scales the live today-point by the total-return factor (ADR-47)', async () => {
+      // A $5 dividend ex (today-25) over a prior close of 100 → factor 1.05 for
+      // every day on/after the ex-date, including today's live point.
+      const priorDay = shiftDay(TODAY, -29);
+      const exDay = shiftDay(TODAY, -25);
+      const { service } = makeService({
+        stockRows: [
+          {
+            ticker: 'SPY',
+            date: new Date(`${priorDay}T00:00:00.000Z`),
+            close: D('100'),
+          },
+          {
+            ticker: 'SPY',
+            date: new Date(`${YESTERDAY}T00:00:00.000Z`),
+            close: D('100'),
+          },
+        ],
+        dividends: [
+          {
+            ticker: 'SPY',
+            exDate: new Date(`${exDay}T00:00:00.000Z`),
+            amount: D('5'),
+          },
+        ],
+        livePrices: { SPY: 200 },
+      });
+      const series = await service.getSeries(['SPY'], from, TODAY);
+      expect(series[0].points).toEqual([
+        { date: priorDay, close: '100' }, // before ex-date → factor 1
+        { date: YESTERDAY, close: '105' }, // on/after ex-date → ×1.05
+        { date: TODAY, close: '210' }, // live 200 ×1.05 (NOT raw 200)
       ]);
     });
 

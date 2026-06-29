@@ -882,6 +882,29 @@ model CorporateAction {
   @@map("corporate_actions")
 }
 
+// Per-share cash dividends, kept SEPARATE from `corporate_actions` (which holds
+// SPLIT ratios): a dividend is a different shape (an `amount` in a `currency`),
+// not a `ratio`, so co-locating would force two mutually-exclusive nullable
+// columns + relax the hot splits table's NOT NULL `ratio`. Used only by the
+// benchmark total-return read calculator (`common/total-return.ts`) — the raw
+// stored stock close stays immutable (ADR-25); dividends are reinvested at
+// read time (ADR-47). NOT consumed by the NAV sweep or position recompute
+// (those read SPLIT corporate actions only), so it never enters NAV/pnl and
+// cannot double-count the user's journaled DIVIDEND transactions. Regular
+// table (like `corporate_actions`), not a TimescaleDB hypertable — dividends
+// are sparse (≤ a handful per ticker per year).
+model DividendHistory {
+  ticker   String
+  exDate   DateTime @db.Date // ex-dividend date; reinvested at the prior trading close
+  amount   Decimal // per-share cash dividend, raw (unadjusted), in `currency`
+  currency String // quote currency of the instrument (mirrors stock_price_history)
+  source   String // e.g. yahoo
+
+  @@id([ticker, exDate])
+  @@index([ticker])
+  @@map("dividend_history")
+}
+
 model BackfillState {
   assetClass     BackfillAssetClass
   key            String // ticker / cryptoAssetId / quote-currency

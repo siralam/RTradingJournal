@@ -40,6 +40,11 @@ interface YahooSplitEvent {
   splitRatio?: string;
 }
 
+interface YahooDividendEvent {
+  date?: number;
+  amount?: number; // per-share cash dividend in the instrument's quote currency
+}
+
 interface YahooChartResponse {
   chart?: {
     result?: Array<{
@@ -48,6 +53,7 @@ interface YahooChartResponse {
       timestamp?: number[];
       events?: {
         splits?: Record<string, YahooSplitEvent>;
+        dividends?: Record<string, YahooDividendEvent>;
       };
     }> | null;
     error?: { code?: string; description?: string } | null;
@@ -72,11 +78,23 @@ export interface SplitEvent {
   ratio: string;
 }
 
+export interface DividendEvent {
+  /** ISO yyyy-mm-dd (exchange-local) — the ex-dividend date. */
+  date: string;
+  /**
+   * Per-share cash dividend in the instrument's quote currency, as a plain
+   * decimal **string** (decimal contract: never an IEEE-754 number into the
+   * numeric column). Yahoo's double is its own fidelity ceiling.
+   */
+  amount: string;
+}
+
 export interface DailyHistory {
   /** Quote currency from chart meta, or null if absent. */
   currency: string | null;
   bars: DailyBar[];
   splits: SplitEvent[];
+  dividends: DividendEvent[];
 }
 
 const FETCH_TIMEOUT_MS = 10_000;
@@ -226,12 +244,14 @@ export class YahooProvider implements MarketDataProvider {
   }
 
   /**
-   * Daily raw closes + split events + quote currency over [from, to] in a
-   * single `v8/finance/chart` call (`interval=1d&events=split`). Used by the
-   * historical backfill. `indicators.quote[0].close` is the unadjusted close
-   * (design stores raw prices; splits are applied on the quantity side).
-   * Returns empty bars/splits (currency null) when Yahoo has no data — never
-   * throws for an unknown/empty symbol so the backfiller can mark it cleanly.
+   * Daily raw closes + split events + dividend events + quote currency over
+   * [from, to] in a single `v8/finance/chart` call (`interval=1d&events=div|split`).
+   * Used by the historical backfill. `indicators.quote[0].close` is the
+   * unadjusted close (design stores raw prices; splits are applied on the
+   * quantity side; dividends are reinvested at read time for benchmark total
+   * return — ADR-47). Returns empty bars/splits/dividends (currency null) when
+   * Yahoo has no data — never throws for an unknown/empty symbol so the
+   * backfiller can mark it cleanly.
    */
   async getDailyHistory(
     symbol: string,
@@ -240,9 +260,11 @@ export class YahooProvider implements MarketDataProvider {
   ): Promise<DailyHistory> {
     const fromUnix = Math.floor(from.getTime() / 1000);
     const toUnix = Math.floor(to.getTime() / 1000);
+    // `div%7Csplit` = `div|split`: one call returns both dividend and split
+    // events alongside the raw bars (the `|` must be URL-encoded).
     const url =
       `${this.baseUrl}/v8/finance/chart/${encodeURIComponent(symbol)}` +
-      `?interval=1d&period1=${fromUnix}&period2=${toUnix}&events=split`;
+      `?interval=1d&period1=${fromUnix}&period2=${toUnix}&events=div%7Csplit`;
 
     const release = await this.acquireSlot();
     let response: Response;
@@ -263,7 +285,7 @@ export class YahooProvider implements MarketDataProvider {
     const result = data.chart?.result?.[0];
     if (!result) {
       this.logger.warn(`No Yahoo history for ${symbol}`);
-      return { currency: null, bars: [], splits: [] };
+      return { currency: null, bars: [], splits: [], dividends: [] };
     }
 
     const currency = result.meta?.currency ?? null;
@@ -308,7 +330,29 @@ export class YahooProvider implements MarketDataProvider {
       });
     }
 
-    return { currency, bars, splits };
+    const dividends: DividendEvent[] = [];
+    const dividendMap = result.events?.dividends ?? {};
+    for (const ev of Object.values(dividendMap)) {
+      // Require a finite positive amount. The `typeof` guards reject absent /
+      // non-numeric fields; the `> 0` check then drops Yahoo's occasional
+      // 0-amount placeholder rows AND any NaN/negative (NaN > 0 is false — the
+      // typeof check does NOT catch NaN, since typeof NaN === 'number'). A
+      // malformed amount is skipped, never fabricated.
+      if (typeof ev.date !== 'number' || typeof ev.amount !== 'number') {
+        continue;
+      }
+      if (!(ev.amount > 0)) continue;
+      dividends.push({
+        // Same gmtoffset shift as splits/bars → exchange-local ex-date, so the
+        // dividend aligns with its price bars (design §6.1).
+        date: unixToIsoDate(ev.date, gmtoffset),
+        // Normalise to a plain decimal string (no exponent); the double is
+        // Yahoo's own fidelity ceiling (decimal contract — never bind a float).
+        amount: new Prisma.Decimal(ev.amount).toFixed(),
+      });
+    }
+
+    return { currency, bars, splits, dividends };
   }
 
   private acquireSlot(): Promise<() => void> {

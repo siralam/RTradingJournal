@@ -1,12 +1,16 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { Decimal } from '@prisma/client/runtime/library';
 import { PrismaService } from '../prisma/prisma.service';
 import { MarketDataService } from '../market-data/market-data.service';
 import { isCryptoBenchmark, SupportedBenchmark } from '../common/benchmarks';
 import { parseDayParam } from '../common/day-param';
-import { isoDay } from '../common/nearest-prior-resolver';
+import {
+  buildNearestPriorResolver,
+  isoDay,
+} from '../common/nearest-prior-resolver';
 import { serializeDecimal } from '../common/decimal';
 import { cumulativeSplitRatio } from '../common/splits';
+import { buildTotalReturnFactor } from '../common/total-return';
 import { BenchmarkHistorySeriesDto } from './dto/benchmark-history.dto';
 
 // Same ~100y pathological-range guard as `GET /portfolio/nav/history` — the
@@ -21,6 +25,14 @@ const MAX_RANGE_DAYS = 100 * 366;
 // settled close). 7 = headroom over the longest regular market closure (~4
 // trading days), the same rationale as the chart's pre-window baseline buffer.
 const LIVE_TERMINAL_MAX_STALE_DAYS = 7;
+
+// Stock closes are loaded from this many calendar days BEFORE the window start
+// so the total-return calculator can resolve the prior close of a dividend whose
+// ex-date is the first in-window trading day (its prior trading day can fall
+// before `from` across a weekend/holiday). 10 comfortably covers the longest
+// regular market closure. Buffer rows feed the prior-close resolver only — they
+// are never emitted as chart points.
+const TR_PRIOR_CLOSE_BUFFER_DAYS = 10;
 
 /**
  * Read path for daily benchmark close series, backing the dashboard
@@ -43,15 +55,21 @@ const LIVE_TERMINAL_MAX_STALE_DAYS = 7;
  * value. This is a Redis read of an already-fetched price, not a live provider
  * call (`DECISIONS.md` ADR-39, amended).
  *
- * Stock closes are split-adjusted at compute time onto the price basis
- * effective at the requested `to` day (the stored raw close is immutable —
- * same rule as the per-position benchmark return, `DECISIONS.md` ADR-25/26).
- * Crypto closes are raw USD consolidated prices (no splits). The consumer
- * renders unit-less % returns, so per-symbol quote currency is irrelevant to
- * the comparison (ADR-22).
+ * Stock closes are **total-return** at compute time (`DECISIONS.md` ADR-47):
+ * the immutable raw close is split-adjusted onto the `to`-day basis (ADR-25/26,
+ * `cumulativeSplitRatio`) AND multiplied by a dividend-reinvestment factor
+ * (`common/total-return.ts`, `buildTotalReturnFactor`) so the line's % change
+ * includes reinvested dividends. This matches the dashboard's portfolio + tag-
+ * basket lines, which already include journaled dividends (ADR-46), so the
+ * comparison is total-return on both sides. The stored raw close stays
+ * immutable; both adjustments are read-time only. Crypto closes are raw USD
+ * consolidated prices (no splits, no dividends). The consumer renders unit-less
+ * % returns, so per-symbol quote currency is irrelevant (ADR-22).
  */
 @Injectable()
 export class BenchmarkHistoryService {
+  private readonly logger = new Logger(BenchmarkHistoryService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly marketData: MarketDataService,
@@ -98,6 +116,13 @@ export class BenchmarkHistoryService {
 
     const fromBound = new Date(`${fromDay}T00:00:00.000Z`);
     const toBound = new Date(`${toDay}T23:59:59.999Z`);
+    // Stock closes load from a pre-window buffer so the total-return calculator
+    // can resolve the prior close of a dividend whose ex-date is the first
+    // in-window trading day. Buffer rows feed the resolver only, never emitted.
+    const bufferBound = new Date(fromBound);
+    bufferBound.setUTCDate(
+      bufferBound.getUTCDate() - TR_PRIOR_CLOSE_BUFFER_DAYS,
+    );
 
     // Crypto benchmark symbol → canonical CryptoAsset id (ADR-23). Unresolved
     // (no row synced yet) → empty series for that symbol (a genuine gap).
@@ -111,12 +136,15 @@ export class BenchmarkHistoryService {
     }
     const cryptoAssetIds = [...cryptoAssetIdBySymbol.values()];
 
-    const [stockRows, cryptoRows, splitRows] = await Promise.all([
+    const [stockRows, cryptoRows, splitRows, dividendRows] = await Promise.all([
       stockSymbols.length > 0
         ? this.prisma.stockPriceHistory.findMany({
+            // `bufferBound` (not `fromBound`): include pre-window closes so an
+            // early-window dividend's prior close is resolvable. Pre-window rows
+            // are filtered out of the emitted points below.
             where: {
               ticker: { in: stockSymbols },
-              date: { gte: fromBound, lte: toBound },
+              date: { gte: bufferBound, lte: toBound },
             },
             select: { ticker: true, date: true, close: true },
             orderBy: { date: 'asc' },
@@ -155,6 +183,20 @@ export class BenchmarkHistoryService {
         : Promise.resolve(
             [] as Array<{ ticker: string; exDate: Date; ratio: Decimal }>,
           ),
+      // Dividends with ex-date in `(fromDay, toDay]` (total return, ADR-47).
+      // Half-open like splits: a dividend ON `fromDay` is part of the re-base
+      // baseline and excluded. Earlier dividends cancel in the chart's re-base.
+      stockSymbols.length > 0
+        ? this.prisma.dividendHistory.findMany({
+            where: {
+              ticker: { in: stockSymbols },
+              exDate: { gt: fromBound, lte: toBound },
+            },
+            select: { ticker: true, exDate: true, amount: true },
+          })
+        : Promise.resolve(
+            [] as Array<{ ticker: string; exDate: Date; amount: Decimal }>,
+          ),
     ]);
 
     const splitsByTicker = new Map<
@@ -167,6 +209,45 @@ export class BenchmarkHistoryService {
       splitsByTicker.set(r.ticker, list);
     }
 
+    // Per-ticker total-return factor (ADR-47). The nearest-prior RAW-close
+    // resolver is built over ALL loaded stock rows (incl. the pre-window
+    // buffer) so a dividend's prior close resolves even before `fromDay`.
+    const closeResolver = buildNearestPriorResolver(
+      stockRows.map((r) => ({
+        key: r.ticker,
+        day: isoDay(r.date),
+        value: r.close,
+      })),
+    );
+    const dividendsByTicker = new Map<
+      string,
+      Array<{ exDay: string; amount: Decimal }>
+    >();
+    for (const d of dividendRows) {
+      const list = dividendsByTicker.get(d.ticker) ?? [];
+      list.push({ exDay: isoDay(d.exDate), amount: d.amount });
+      dividendsByTicker.set(d.ticker, list);
+    }
+    const trByTicker = new Map<string, (day: string) => Decimal>();
+    let skippedDividends = 0;
+    for (const ticker of stockSymbols) {
+      const { factorAt, skipped } = buildTotalReturnFactor(
+        dividendsByTicker.get(ticker) ?? [],
+        (day) => closeResolver(ticker, day),
+        fromDay,
+      );
+      trByTicker.set(ticker, factorAt);
+      skippedDividends += skipped;
+    }
+    if (skippedDividends > 0) {
+      // Honest under-count, never a fabricated yield (ADR-06): a dividend whose
+      // prior close is missing is dropped from the TR factor. Expected-rare
+      // (deep benchmark backfill + the pre-window buffer); logged for ops.
+      this.logger.warn(
+        `Benchmark total-return: skipped ${skippedDividends} dividend(s) with no resolvable prior close — TR slightly understated for [${fromDay}, ${toDay}]`,
+      );
+    }
+
     const pointsBySymbol = new Map<
       string,
       Array<{ date: string; close: string }>
@@ -175,8 +256,11 @@ export class BenchmarkHistoryService {
 
     for (const row of stockRows) {
       const day = isoDay(row.date);
-      // Split-adjust the raw close onto the `toDay` basis (stored close stays
-      // immutable; adjustment is a compute-time concern — ADR-25/26).
+      // Buffer rows (before `fromDay`) feed the prior-close resolver only.
+      if (day < fromDay) continue;
+      // Total-return close (ADR-47): split-adjust the raw close onto the `toDay`
+      // basis (stored close stays immutable — ADR-25/26), then multiply by the
+      // dividend-reinvestment factor. Order is independent (both are multipliers).
       let close = row.close;
       const ratio = cumulativeSplitRatio(
         splitsByTicker.get(row.ticker) ?? [],
@@ -186,6 +270,8 @@ export class BenchmarkHistoryService {
       if (!ratio.isZero() && !ratio.equals(1)) {
         close = close.div(ratio);
       }
+      const trFactor = trByTicker.get(row.ticker);
+      if (trFactor) close = close.times(trFactor(day));
       pointsBySymbol.get(row.ticker)?.push({
         date: day,
         close: serializeDecimal(close),
@@ -214,6 +300,7 @@ export class BenchmarkHistoryService {
         stockSymbols,
         cryptoAssetIdBySymbol,
         toDay,
+        trByTicker,
       );
     }
 
@@ -229,8 +316,12 @@ export class BenchmarkHistoryService {
    * {@link MarketDataService.getBatchPriceDetails} (`timeoutMs = 0` →
    * non-blocking, a missing price is simply absent, never a 503).
    *
-   * No split adjustment is applied: `toDay === today`, so the live quote is
-   * already on the same basis the historical closes were split-adjusted onto.
+   * No split adjustment is applied (`toDay === today`, so the live quote is
+   * already on today's split basis), BUT today's **total-return factor IS**
+   * applied (ADR-47): in-window dividends are baked into every settled close via
+   * `factorAt(day)`, so the live today-point must be scaled by `factorAt(today)`
+   * to land on the same TR series — otherwise the right-edge point would drop
+   * back to a bare price level. Crypto benchmarks have no dividends (factor 1).
    *
    * - **≥1 settled close required** — a series still backfilling (zero in-window
    *   closes) has no prior close to re-base against, so it gets NO live point (a
@@ -256,6 +347,7 @@ export class BenchmarkHistoryService {
     stockSymbols: readonly SupportedBenchmark[],
     cryptoAssetIdBySymbol: ReadonlyMap<string, string>,
     today: string,
+    trByTicker: ReadonlyMap<string, (day: string) => Decimal>,
   ): Promise<void> {
     const liveByKey = await this.marketData.getLiveBenchmarkPricesByKey(
       stockSymbols,
@@ -279,7 +371,12 @@ export class BenchmarkHistoryService {
         : symbol;
       const live = key === undefined ? undefined : liveByKey.get(key);
       if (live === undefined) continue;
-      const close = serializeDecimal(live);
+      // Scale onto the total-return series (stocks; crypto has no factor → raw),
+      // so the live point matches the settled closes' TR basis.
+      const trFactor = trByTicker.get(symbol);
+      const close = serializeDecimal(
+        trFactor ? live.times(trFactor(today)) : live,
+      );
       // Replace an already-landed settled today close; otherwise append.
       if (last.date === today) last.close = close;
       else points.push({ date: today, close });

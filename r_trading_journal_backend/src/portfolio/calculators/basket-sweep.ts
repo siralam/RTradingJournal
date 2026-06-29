@@ -29,28 +29,51 @@ import {
  *             pair — a long leg +10% and an equal short leg +10% read as +10%
  *             (gross is 2× either leg), not +20%. This is the only consistent
  *             base without modelling margin; it is correct, not a magnitude bug.
- *   pnl(D)  = (signed Σ position value) − net contribution to date.
+ *   pnl(D)  = (signed Σ position value) + cumulative realised income
+ *             − net contribution to date.
  *             A short position is a NEGATIVE value (it gains as price falls); a
  *             BUY adds its cost (money into the basket), a SELL/short-open
  *             subtracts proceeds (money out), each converted to base at ITS OWN
  *             date's FX — the same external/internal split the portfolio pnl uses,
  *             so a buy enters at "weight 0" (cost lands in both value and
  *             contribution → pnl unchanged) and a close preserves realised pnl.
+ *             Realised cash income (journaled DIVIDEND/OTHERS) is added to pnl but
+ *             NOT to nav — see the return-semantics note below.
  *
  * Because the shape is the SAME `{ date, nav, pnl }` as `sweepNavSeries`, the
  * frontend's existing daily-linked TWRR chaining (`1 + Δpnl/prevNav`, rebased to
  * 0%) plots a basket line with no new client math — and the basket line uses the
  * identical convention to the portfolio line, so the two are comparable.
  *
- * Return semantics are **price + FX, net of trading fees** — dividends and other
- * realised cash income are NOT modelled (a basket has no cash to receive them
- * into), but a BUY/SELL's fees ARE folded into its contribution (a real cost), so
- * the basket carries a small fee drag the pure-price benchmark lines do not. This
- * is intentional: dividend exclusion keeps basket-vs-benchmark close to
- * apples-to-apples; including fees is simply more honest about the basket's own
- * cost. (The portfolio line, by contrast, also absorbs realised income via cash —
- * so a basket and the whole-portfolio line are not perfectly comparable.
- * Documented in ADR-46.)
+ * Return semantics are **total return: price + FX + journaled income, net of
+ * trading fees**. A position's journaled DIVIDEND/OTHERS transactions are summed
+ * into a single basket-level `cumulativeIncome` (an INCOME event) and added to
+ * pnl — a dividend pays cash that LEAVES the basket (no cash bucket to receive
+ * it), so it is captured as a running pnl gain rather than a value/contribution
+ * change. On a dividend day `Δpnl = ΔbasketValue + dividend` over the unchanged
+ * prior gross exposure, so the chained return for that day is the TOTAL return.
+ * A BUY/SELL's fees are folded into its contribution (a real cost), so the basket
+ * carries a small fee drag. Benchmark lines became total return too (auto-fetched
+ * reinvested dividends, ADR-47), so basket-vs-benchmark stays apples-to-apples.
+ *
+ * The basket and whole-portfolio lines now agree on income in *absolute* base
+ * amount (both fold the same `transactionCashEffect = +amount`), but NOT on the
+ * per-day *% bump*: the basket chains income over gross exposure (no cash) while
+ * the portfolio chains it over total NAV (cash included), so the same dividend
+ * moves each line by a different percentage. Income is accumulated at BASKET
+ * level, not per paying-position — a dividend from one (possibly already-flat)
+ * position lifts the return measured over the whole basket's exposure, mirroring
+ * how realised trading pnl is already attributed basket-wide.
+ *
+ * Limitations (both honest gaps, never fabricated): (1) **unjournaled** dividends
+ * are missed — a manual-journal limitation. (2) Income realised on a UTC day when
+ * the WHOLE basket holds nothing (gross exposure 0) has no exposure base for a
+ * time-weighted return; that day is a real `nav:0` row the client's
+ * `dropEmptyBasketDays` drops. If a held day follows (an exit→re-enter), the
+ * income survives into the next held day's chained step; a dividend journaled
+ * after a *final* exit (no later held day) is therefore not charted. See
+ * `TODO.md` ("Tag-basket income realised while the basket holds nothing") and
+ * ADR-46.
  *
  * Missing-data policy is identical to the NAV sweep (never fabricate a value): if
  * for a day D any *held* tagged position has no close on/before D, or a required
@@ -92,10 +115,28 @@ export type BasketContribEvent = {
   amount: Decimal;
 };
 
+/**
+ * Realised cash income on a basket position — a journaled DIVIDEND (or OTHERS)
+ * transaction, in `currency` (the position's currency). It is internal gain, not
+ * an external contribution: a dividend pays cash that LEAVES the basket (there is
+ * no cash bucket to receive it), so it is captured as a running **pnl** gain and
+ * never touches `nav` (the gross-exposure denominator) or the contribution
+ * baseline. Converted to base at its own date's FX. Mirrors how the portfolio
+ * sweep folds DIVIDEND/OTHERS into NAV/pnl (`transactionCashEffect = +amount`),
+ * so the basket line and the whole-portfolio line agree on journaled income.
+ */
+export type BasketIncomeEvent = {
+  kind: 'INCOME';
+  date: string;
+  currency: string;
+  amount: Decimal;
+};
+
 export type BasketEvent =
   | BasketSplitEvent
   | BasketQtyEvent
-  | BasketContribEvent;
+  | BasketContribEvent
+  | BasketIncomeEvent;
 
 export type BasketSweepInputs = {
   /** Inclusive UTC day range, `YYYY-MM-DD`. */
@@ -120,8 +161,9 @@ export type BasketSweepInputs = {
 
 const dayOf = (iso: string): string => iso.slice(0, 10);
 
-/** SPLIT before same-day txns; among POSQTY txns, createdAt order. CONTRIB is
- * order-independent within a day (net sum), so it ranks with the txns. */
+/** SPLIT before same-day txns; among POSQTY txns, createdAt order. CONTRIB and
+ * INCOME are order-independent within a day (net sums), so they rank with the
+ * txns. */
 function eventRank(e: BasketEvent): number {
   return e.kind === 'SPLIT' ? 0 : 1;
 }
@@ -171,11 +213,19 @@ export function sweepBasketSeries(input: BasketSweepInputs): NavHistoryPoint[] {
   }
 
   let netContribBase = ZERO;
+  // Running realised cash income (journaled DIVIDEND/OTHERS), in base. Added to
+  // pnl, never to nav — a dividend pays cash that leaves the basket, so it is a
+  // pnl gain on the (unchanged) gross-exposure denominator → that day's chained
+  // return is the TOTAL return, not just price+FX.
+  let cumulativeIncome = ZERO;
   // Sticky: set once a contribution cannot be converted at its own date. From
   // that flow's date forward the pnl baseline is unknown, so those days are
   // gapped rather than shown with a wrong pnl. Self-heals when the FX fact
   // arrives (the caller's date-scoped recompute).
   let contribBroken = false;
+  // Sticky twin for income: an income whose own-date FX is missing breaks the
+  // pnl baseline the same way (never fabricate by adding 0).
+  let incomeBroken = false;
 
   const toBase = (
     amount: Decimal,
@@ -193,6 +243,15 @@ export function sweepBasketSeries(input: BasketSweepInputs): NavHistoryPoint[] {
     }
     if (e.kind === 'POSQTY') {
       qty.set(e.positionId, (qty.get(e.positionId) ?? ZERO).plus(e.qtyDelta));
+      return;
+    }
+    if (e.kind === 'INCOME') {
+      // Realised cash income — a running pnl gain, converted at its own date. A
+      // missing rate breaks the pnl baseline (never fabricate by adding 0); from
+      // here on the day's pnl is unknown until the FX fact arrives.
+      const incomeBase = toBase(e.amount, e.currency, dayOf(e.date));
+      if (incomeBase === null) incomeBroken = true;
+      else cumulativeIncome = cumulativeIncome.plus(incomeBase);
       return;
     }
     // CONTRIB — convert at its own date; a missing rate breaks the baseline
@@ -222,9 +281,9 @@ export function sweepBasketSeries(input: BasketSweepInputs): NavHistoryPoint[] {
     let signedValue = ZERO;
     let grossExposure = ZERO;
     // A held position we cannot value makes the whole day unknown — gap it (never
-    // emit a partial/fabricated number). A broken contribution baseline likewise
-    // gaps the day's pnl.
-    let dayKnown = !contribBroken;
+    // emit a partial/fabricated number). A broken contribution OR income baseline
+    // likewise gaps the day's pnl.
+    let dayKnown = !contribBroken && !incomeBroken;
     for (const p of positions) {
       if (!dayKnown) break;
       const q = qty.get(p.positionId) ?? ZERO;
@@ -249,7 +308,9 @@ export function sweepBasketSeries(input: BasketSweepInputs): NavHistoryPoint[] {
       out.push({
         date: day,
         nav: grossExposure,
-        pnl: signedValue.minus(netContribBase),
+        // pnl = signed value + realised income − net contribution. Income lifts
+        // pnl (total return) but NOT nav (the gross-exposure denominator).
+        pnl: signedValue.plus(cumulativeIncome).minus(netContribBase),
       });
     }
   }

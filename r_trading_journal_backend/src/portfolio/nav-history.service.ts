@@ -959,9 +959,12 @@ export class NavHistoryService {
    * cash, deposit/withdrawal, FX-conversion or PROFIT/COST. Contributions reuse
    * `transactionCashEffect` (negated: cash that leaves the wallet on a BUY enters
    * the basket) so the cost/fee formula cannot drift from the live portfolio.
-   * DIVIDEND/OTHERS realised income is excluded — a basket has no cash bucket to
-   * receive it, so the basket return is price+FX only, matching the benchmark
-   * lines (ADR-46).
+   * DIVIDEND/OTHERS realised income IS included as an INCOME event (amount =
+   * `transactionCashEffect` = +amount, the same internal-gain treatment the
+   * portfolio sweep gives it) — added to pnl, never to the gross-exposure nav, so
+   * the basket return is TOTAL return (price + FX + journaled income, net of
+   * fees), matching the now-total-return benchmark lines (ADR-46 amendment /
+   * ADR-47). Unjournaled dividends remain a documented limitation.
    */
   private async computeBasketSeries(
     db: Prisma.TransactionClient,
@@ -1044,10 +1047,24 @@ export class NavHistoryService {
     for (const t of transactions) {
       const meta = posById.get(t.positionId);
       if (!meta) continue;
+      const date = t.date.toISOString();
+      if (t.type === 'DIVIDEND' || t.type === 'OTHERS') {
+        // Journaled realised income on a basket position. `transactionCashEffect`
+        // returns +amount for DIVIDEND/OTHERS — the SAME internal-gain treatment
+        // the portfolio sweep gives them (a non-external CASH delta into NAV) — so
+        // the basket total return cannot drift from the whole-portfolio line. It
+        // lands in pnl only (an INCOME event), never in the gross-exposure nav.
+        events.push({
+          kind: 'INCOME',
+          date,
+          currency: meta.currency,
+          amount: transactionCashEffect(t),
+        });
+        continue;
+      }
       if ((t.type !== 'BUY' && t.type !== 'SELL') || !t.quantity || !t.price) {
         continue;
       }
-      const date = t.date.toISOString();
       events.push({
         kind: 'POSQTY',
         date,

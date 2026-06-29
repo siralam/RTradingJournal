@@ -1335,5 +1335,188 @@ describe('NavHistoryService', () => {
         { date: '2026-01-03', nav: '0', pnl: '190' },
       ]);
     });
+
+    it('includes a journaled DIVIDEND as basket income (total return), nav untouched', async () => {
+      mockPrisma.tag.findFirst.mockResolvedValue({ id: 'tag1' });
+      mockPrisma.position.findMany.mockResolvedValue([
+        {
+          id: 'p1',
+          ticker: 'AAA',
+          canonicalSymbol: 'AAA',
+          cryptoAssetId: null,
+          assetType: 'STOCK',
+          currency: 'USD',
+        },
+      ]);
+      mockPrisma.transaction.findMany.mockResolvedValue([
+        {
+          positionId: 'p1',
+          type: 'BUY',
+          date: new Date('2026-01-01T10:00:00.000Z'),
+          createdAt: new Date('2026-01-01T10:00:00.000Z'),
+          quantity: D(10),
+          price: D(100),
+          fees: D(0),
+          amount: D(0),
+        },
+        {
+          positionId: 'p1',
+          type: 'DIVIDEND',
+          date: new Date('2026-01-02T10:00:00.000Z'),
+          createdAt: new Date('2026-01-02T10:00:00.000Z'),
+          quantity: null,
+          price: null,
+          fees: D(0),
+          amount: D(50),
+        },
+      ]);
+      // Flat close 100, carried forward → all pnl movement is the dividend.
+      mockPrisma.stockPriceHistory.findMany.mockResolvedValue([
+        {
+          ticker: 'AAA',
+          date: new Date('2026-01-01T00:00:00.000Z'),
+          close: D(100),
+        },
+      ]);
+
+      const res = await service.getBasketNavHistory(
+        'user-1',
+        'portfolio-1',
+        'tag1',
+        '2026-01-01',
+        '2026-01-03',
+      );
+      // nav = 10×100 = 1000 every day (a dividend pays OUT of the basket → never
+      // changes gross exposure). pnl: 01-01 0 (cost 1000, value 1000); +50 on
+      // the dividend day; held thereafter. The chained step on 01-02 is
+      // 1 + 50/1000 = +5% = the TOTAL (price+income) return.
+      expect(res).toEqual([
+        { date: '2026-01-01', nav: '1000', pnl: '0' },
+        { date: '2026-01-02', nav: '1000', pnl: '50' },
+        { date: '2026-01-03', nav: '1000', pnl: '50' },
+      ]);
+    });
+
+    it('treats an OTHERS transaction as income too (same internal-gain rule as DIVIDEND)', async () => {
+      mockPrisma.tag.findFirst.mockResolvedValue({ id: 'tag1' });
+      mockPrisma.position.findMany.mockResolvedValue([
+        {
+          id: 'p1',
+          ticker: 'AAA',
+          canonicalSymbol: 'AAA',
+          cryptoAssetId: null,
+          assetType: 'STOCK',
+          currency: 'USD',
+        },
+      ]);
+      mockPrisma.transaction.findMany.mockResolvedValue([
+        {
+          positionId: 'p1',
+          type: 'BUY',
+          date: new Date('2026-01-01T10:00:00.000Z'),
+          createdAt: new Date('2026-01-01T10:00:00.000Z'),
+          quantity: D(10),
+          price: D(100),
+          fees: D(0),
+          amount: D(0),
+        },
+        {
+          positionId: 'p1',
+          type: 'OTHERS',
+          date: new Date('2026-01-02T10:00:00.000Z'),
+          createdAt: new Date('2026-01-02T10:00:00.000Z'),
+          quantity: null,
+          price: null,
+          fees: D(0),
+          amount: D(50),
+        },
+      ]);
+      mockPrisma.stockPriceHistory.findMany.mockResolvedValue([
+        {
+          ticker: 'AAA',
+          date: new Date('2026-01-01T00:00:00.000Z'),
+          close: D(100),
+        },
+      ]);
+
+      const res = await service.getBasketNavHistory(
+        'user-1',
+        'portfolio-1',
+        'tag1',
+        '2026-01-01',
+        '2026-01-03',
+      );
+      // Identical to the DIVIDEND case — both are +amount internal gain.
+      expect(res).toEqual([
+        { date: '2026-01-01', nav: '1000', pnl: '0' },
+        { date: '2026-01-02', nav: '1000', pnl: '50' },
+        { date: '2026-01-03', nav: '1000', pnl: '50' },
+      ]);
+    });
+
+    it('treats a DIVIDEND carrying (malformed) quantity+price as income only — no POSQTY/CONTRIB leak', async () => {
+      mockPrisma.tag.findFirst.mockResolvedValue({ id: 'tag1' });
+      mockPrisma.position.findMany.mockResolvedValue([
+        {
+          id: 'p1',
+          ticker: 'AAA',
+          canonicalSymbol: 'AAA',
+          cryptoAssetId: null,
+          assetType: 'STOCK',
+          currency: 'USD',
+        },
+      ]);
+      mockPrisma.transaction.findMany.mockResolvedValue([
+        {
+          positionId: 'p1',
+          type: 'BUY',
+          date: new Date('2026-01-01T10:00:00.000Z'),
+          createdAt: new Date('2026-01-01T10:00:00.000Z'),
+          quantity: D(10),
+          price: D(100),
+          fees: D(0),
+          amount: D(0),
+        },
+        // A DIVIDEND that ALSO carries quantity+price (malformed input). The
+        // type branch routes it to INCOME (the `continue` guard) before the
+        // BUY/SELL block — so it produces +amount income, and the phantom
+        // quantity/price never become a POSQTY/CONTRIB. The load-bearing
+        // assertion is `pnl:50` (remove the income branch and the DIVIDEND
+        // falls through the next `!BUY && !SELL → continue` guard, yielding NO
+        // income → pnl stays 0); `nav:1000` additionally confirms the phantom
+        // 5 shares were not mis-routed into the running quantity.
+        {
+          positionId: 'p1',
+          type: 'DIVIDEND',
+          date: new Date('2026-01-02T10:00:00.000Z'),
+          createdAt: new Date('2026-01-02T10:00:00.000Z'),
+          quantity: D(5),
+          price: D(20),
+          fees: D(0),
+          amount: D(50),
+        },
+      ]);
+      mockPrisma.stockPriceHistory.findMany.mockResolvedValue([
+        {
+          ticker: 'AAA',
+          date: new Date('2026-01-01T00:00:00.000Z'),
+          close: D(100),
+        },
+      ]);
+
+      const res = await service.getBasketNavHistory(
+        'user-1',
+        'portfolio-1',
+        'tag1',
+        '2026-01-01',
+        '2026-01-02',
+      );
+      // Had the dividend leaked into POSQTY, nav would be 15×100 = 1500 and the
+      // contribution would shift; income-only keeps nav 1000 and adds +50 to pnl.
+      expect(res).toEqual([
+        { date: '2026-01-01', nav: '1000', pnl: '0' },
+        { date: '2026-01-02', nav: '1000', pnl: '50' },
+      ]);
+    });
   });
 });

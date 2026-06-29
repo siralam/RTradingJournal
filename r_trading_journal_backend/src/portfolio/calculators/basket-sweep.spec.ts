@@ -69,6 +69,11 @@ function sell(
   ];
 }
 
+/** INCOME: a journaled DIVIDEND/OTHERS payout (a running pnl gain, not nav). */
+function income(date: string, amount: number, currency = 'USD'): BasketEvent {
+  return { kind: 'INCOME', date, currency, amount: D(amount) };
+}
+
 describe('sweepBasketSeries', () => {
   it('returns empty when toDate precedes fromDate', () => {
     expect(run({ fromDate: '2026-02-01', toDate: '2026-01-01' })).toEqual([]);
@@ -296,6 +301,121 @@ describe('sweepBasketSeries', () => {
     // inverted this sign — gross exposure as nav keeps it correct.
     expect(res[1].nav.toString()).toBe('800');
     expect(res[1].pnl.toString()).toBe('200');
+  });
+
+  it('a journaled dividend lifts pnl by div/prevExposure that day, nav untouched', () => {
+    const res = run({
+      fromDate: '2026-01-01',
+      toDate: '2026-01-04',
+      positions: [POS('A', 'AAA')],
+      events: [
+        ...buy('A', '2026-01-01T10:00:00Z', 10, 100), // cost 1000
+        income('2026-01-03T10:00:00Z', 50), // $50 dividend mid-window
+      ],
+      // Flat price 100 throughout → all pnl movement is the dividend.
+      priceAt: () => D(100),
+    });
+    // nav is gross exposure (10×100) every day — a dividend pays OUT of the
+    // basket, so it never changes the denominator.
+    expect(res.map((p) => p.nav.toString())).toEqual([
+      '1000',
+      '1000',
+      '1000',
+      '1000',
+    ]);
+    // pnl: 0 until the dividend, then +50 (= signedValue 1000 + income 50 −
+    // contrib 1000), held thereafter.
+    expect(res.map((p) => p.pnl.toString())).toEqual(['0', '0', '50', '50']);
+    // The chained TWRR step on the dividend day is 1 + Δpnl/prevNav =
+    // 1 + 50/1000 = +5% = dividend ÷ prior gross exposure → TOTAL return.
+  });
+
+  it('converts a non-base dividend at its own-date FX (into pnl, not nav)', () => {
+    const res = run({
+      fromDate: '2026-01-01',
+      toDate: '2026-01-02',
+      baseCurrency: 'USD',
+      positions: [POS('A', 'AAA', 'STOCK', 'EUR')],
+      events: [
+        ...buy('A', '2026-01-01T10:00:00Z', 10, 100, 'EUR'), // contrib 1000 EUR
+        income('2026-01-02T10:00:00Z', 100, 'EUR'), // 100 EUR dividend
+      ],
+      priceAt: () => D(100), // 100 EUR/share
+      fxUsdAt: (currency) => (currency === 'EUR' ? D(2) : null), // 2 EUR per USD
+    });
+    // value 1000 EUR → 500 USD; contrib 1000 EUR → 500 USD.
+    // 01-01: nav 500, pnl 0.
+    expect(res[0].nav.toString()).toBe('500');
+    expect(res[0].pnl.toString()).toBe('0');
+    // 01-02: dividend 100 EUR → 50 USD added to pnl, nav (gross) stays 500.
+    expect(res[1].nav.toString()).toBe('500');
+    expect(res[1].pnl.toString()).toBe('50');
+  });
+
+  it('gaps every day from an income whose own-date FX is missing (sticky)', () => {
+    // Directly exercises the income-FX-gap path: a USD position (value needs no
+    // FX) plus an income in EUR whose rate is never available. In the live
+    // pipeline an income's currency is the position's currency, but the pure
+    // calculator must still refuse to fabricate a pnl when an income cannot be
+    // based.
+    const res = run({
+      fromDate: '2026-01-01',
+      toDate: '2026-01-03',
+      baseCurrency: 'USD',
+      positions: [POS('A', 'AAA', 'STOCK', 'USD')],
+      events: [
+        ...buy('A', '2026-01-01T10:00:00Z', 10, 100), // USD, no FX needed
+        income('2026-01-02T10:00:00Z', 50, 'EUR'), // EUR income, no rate
+      ],
+      priceAt: () => D(100),
+      fxUsdAt: () => null, // EUR rate never available
+    });
+    // 01-01 is fine (no income yet) → real 0 pnl. 01-02 onward: incomeBroken.
+    expect(res.map((p) => p.date)).toEqual(['2026-01-01']);
+    expect(res[0].nav.toString()).toBe('1000');
+    expect(res[0].pnl.toString()).toBe('0');
+  });
+
+  it('a dividend dated before the window is a constant pnl offset (cancels in rebasing)', () => {
+    const res = run({
+      fromDate: '2026-02-01',
+      toDate: '2026-02-02',
+      positions: [POS('A', 'AAA')],
+      events: [
+        ...buy('A', '2026-01-01T10:00:00Z', 10, 100), // cost 1000, pre-window
+        income('2026-01-15T10:00:00Z', 30), // pre-window dividend
+      ],
+      priceAt: () => D(100),
+    });
+    // value 1000, contrib 1000, income 30 (carried in on the first day) → pnl 30
+    // constant across the window. A constant offset cancels in the chart's
+    // windowPnl rebasing, so a pre-window dividend never lifts the in-window
+    // return — it only shifts the absolute pnl level.
+    expect(res[0].nav.toString()).toBe('1000');
+    expect(res[0].pnl.toString()).toBe('30');
+    expect(res[1].pnl.toString()).toBe('30');
+  });
+
+  it('accumulates multiple dividends across the window', () => {
+    const res = run({
+      fromDate: '2026-01-01',
+      toDate: '2026-01-04',
+      positions: [POS('A', 'AAA')],
+      events: [
+        ...buy('A', '2026-01-01T10:00:00Z', 10, 100), // cost 1000
+        income('2026-01-02T10:00:00Z', 20),
+        income('2026-01-03T10:00:00Z', 30),
+      ],
+      priceAt: () => D(100),
+    });
+    // pnl: 0, then +20, then +20+30 = 50, held. nav never moves with income.
+    expect(res.map((p) => p.pnl.toString())).toEqual(['0', '20', '50', '50']);
+    expect(res.map((p) => p.nav.toString())).toEqual([
+      '1000',
+      '1000',
+      '1000',
+      '1000',
+    ]);
   });
 
   it('a mixed long+short basket uses gross exposure (long+short notional) as nav', () => {
