@@ -384,6 +384,36 @@ describe('period-return helpers', () => {
   });
 });
 
+describe('buildPerformanceSeries — short basket (gross-exposure nav)', () => {
+  it('charts a short basket POSITIVE when it gains (price fell)', () => {
+    // The backend emits nav = gross exposure (≥0) so the chaining base never goes
+    // negative: a short basket valued 1000 gross whose pnl rises to +200 (price
+    // fell) chains to +20%, not −20%.
+    const rows = buildPerformanceSeries(
+      [nav('2026-01-01', 1000, 0), nav('2026-01-02', 800, 200)],
+      [],
+    );
+    expect(portfolioPeriodReturn(rows)?.toFixed(2)).toBe('0.20');
+  });
+
+  it('chains a short basket across days as its gross base shrinks (price keeps falling)', () => {
+    // Short 100→80→60 (gross 1000→800→600). Daily TWRR: +20% (100→80), then
+    // +25% (80→60). Chained 1.2 × 1.25 − 1 = +50%. Exercises the gross
+    // denominator EVOLVING across the window, which a single-day point can't.
+    const rows = buildPerformanceSeries(
+      [
+        nav('2026-01-01', 1000, 0),
+        nav('2026-01-02', 800, 200),
+        nav('2026-01-03', 600, 400),
+      ],
+      [],
+    );
+    expect(rows[1].dayPct?.toFixed(4)).toBe('0.2000'); // 200/1000
+    expect(rows[2].dayPct?.toFixed(4)).toBe('0.2500'); // 200/800
+    expect(portfolioPeriodReturn(rows)?.toFixed(4)).toBe('0.5000');
+  });
+});
+
 describe('dropEmptyBasketDays — tag-basket exit handling', () => {
   it('drops the trailing empty tail so a sold-out basket ends at the last held day', () => {
     const kept = dropEmptyBasketDays([
@@ -433,5 +463,17 @@ describe('dropEmptyBasketDays — tag-basket exit handling', () => {
   it('is a no-op when the basket is held every day (identity, no copy)', () => {
     const pts = [nav('2026-01-01', 1000, 0), nav('2026-01-02', 1100, 100)];
     expect(dropEmptyBasketDays(pts)).toBe(pts);
+  });
+
+  it('keeps held SHORT days (gross-positive nav) and drops only truly-empty days', () => {
+    // Gross-exposure nav (≥0) means a short or market-neutral day is gross > 0
+    // → kept; only a held-nothing day (gross 0) is dropped. (Under the old
+    // signed nav a short day was negative and would have been wrongly dropped.)
+    const kept = dropEmptyBasketDays([
+      nav('2026-01-01', 1000, 0), // short held
+      nav('2026-01-02', 0, 50), // fully closed → truly empty
+      nav('2026-01-03', 800, 200), // short re-held
+    ]);
+    expect(kept.map((p) => p.date)).toEqual(['2026-01-01', '2026-01-03']);
   });
 });

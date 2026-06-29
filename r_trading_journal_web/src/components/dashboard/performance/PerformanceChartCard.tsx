@@ -120,6 +120,11 @@ export function PerformanceChartCard({
     ? (tagsQ.data?.find((tg) => tg.id === effectiveTag) ?? null)
     : null;
 
+  // In basket mode the main line takes the TAG's own colour (it's full-opacity
+  // vs the benchmarks' 45%, so a hue clash stays distinguishable — and the
+  // legend names it). Falls back to the portfolio blue when no/unresolved tag.
+  const mainLineColor = activeTag?.color ?? PORTFOLIO_COLOR;
+
   const chartWindow = useMemo(
     () =>
       resolveChartWindow(range.timeframe, {
@@ -233,7 +238,7 @@ export function PerformanceChartCard({
       label: effectiveTag
         ? (activeTag?.name ?? t('dashboard.byTag'))
         : t('dashboard.myPortfolio'),
-      color: PORTFOLIO_COLOR,
+      color: mainLineColor,
       pct: portfolioPeriodReturn(rows),
       onRemove: effectiveTag ? () => setTag(null) : undefined,
       removeLabel: t('dashboard.removeTagCompare'),
@@ -249,7 +254,7 @@ export function PerformanceChartCard({
   ];
 
   const navLabel = effectiveTag
-    ? t('dashboard.tooltipBasketValue')
+    ? t('dashboard.tooltipBasketExposure')
     : t('dashboard.tooltipNav');
 
   const pending = navQ.data?.pending ?? [];
@@ -363,14 +368,14 @@ export function PerformanceChartCard({
             <Line
               type="monotone"
               dataKey="portfolioPct"
-              stroke={PORTFOLIO_COLOR}
+              stroke={mainLineColor}
               strokeWidth={2.25}
               dot={false}
               activeDot={{
                 r: 5,
                 strokeWidth: 2.5,
                 stroke: '#fff',
-                fill: PORTFOLIO_COLOR,
+                fill: mainLineColor,
               }}
               isAnimationActive={false}
               filter="url(#pc-line-shadow)"

@@ -312,7 +312,7 @@
     "tagEmpty": "No tags yet",
     "removeTagCompare": "Stop comparing this tag",
     "tooltipNav": "Portfolio · NAV",
-    "tooltipBasketValue": "Basket · value",
+    "tooltipBasketExposure": "Basket · exposure",
     "tooltipPnl": "P&L",
     "tooltipReturn": "Return",
     "tooltipDayChange": "1D change",
