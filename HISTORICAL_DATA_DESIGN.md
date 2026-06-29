@@ -606,7 +606,13 @@ lands (project rule: document the "good-enough at target scale" choice):
    gap. Mitigated by running backfill in off-hours; full prevention (same-tick
    split read / forward ex-dates) deferred.
 3. **Unjournaled dividends** show as a small uncompensated NAV dip — correct for a
-   manual journal; auto-dividend ingestion deferred.
+   manual journal; auto-dividend ingestion for **positions** remains deferred. (For
+   **benchmarks** this is now un-deferred: the daily backfill ingests benchmark
+   dividends into a separate `dividend_history` table and the benchmark-history
+   read endpoint serves a total-return series — split-adjusted close + reinvested
+   dividends — so the performance chart's benchmark lines are total return,
+   matching the dividend-inclusive portfolio / tag-basket lines. See `DECISIONS.md`
+   ADR-47. Positions still rely on the user's journaled `DIVIDEND` transactions.)
 4. **M&A / ticker change / delisting** not automated — user models them as manual
    SELL/BUY for now.
 5. **FX pivoted through USD** — cross rates derived as

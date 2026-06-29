@@ -133,9 +133,10 @@ Read this file before changing market data refresh, provider routing, symbol loo
   (`ALPHA_VANTAGE_API_KEY`, optional fallback for non-ECB currencies —
   currently dormant because every `SUPPORTED_CURRENCIES` entry is
   ECB-covered, see `DECISIONS.md` ADR-05). **Stock** Yahoo `chart`
-  (`interval=1d&events=split` — one call returns bars, splits, and
-  exchange tz; see `DECISIONS.md` ADR-13; reuses the live Yahoo
-  concurrency limiter). **Crypto** CryptoCompare `histoday`
+  (`interval=1d&events=div|split` — one call returns bars, splits,
+  dividends, and exchange tz; see `DECISIONS.md` ADR-13 + ADR-47
+  for the dividend parse; reuses the live Yahoo concurrency limiter).
+  **Crypto** CryptoCompare `histoday`
   (`CRYPTOCOMPARE_API_KEY` optional, raises rate limit) + Binance
   `klines` fallback (USDT≈USD).
 - **Decimal contract.** Provider values are carried as plain decimal
@@ -207,11 +208,18 @@ Read this file before changing market data refresh, provider routing, symbol loo
   `market-data/`, because `HistoricalDataModule` already imports
   `MarketDataModule` (Yahoo limiter reuse) — the reverse import would be a
   module cycle. The `/market` URL prefix is kept for API-surface grouping.
-- Stock closes are split-adjusted onto the requested `to`-day basis at
-  compute time (raw stored close stays immutable — same rule as the
-  per-position benchmark return, ADR-25/26, via the shared
-  `common/splits.ts#cumulativeSplitRatio`). Crypto closes are raw
-  consolidated USD. Gap days are simply absent — never fabricated.
+- Stock closes are **total-return** at compute time (ADR-47): the raw stored
+  close is split-adjusted onto the requested `to`-day basis (immutable raw close,
+  ADR-25/26, via `common/splits.ts#cumulativeSplitRatio`) AND multiplied by a
+  dividend-reinvestment factor (`common/total-return.ts#buildTotalReturnFactor`,
+  reinvest-at-ex-date-prior-close). Benchmark dividends are auto-ingested by the
+  daily backfill into the separate `dividend_history` table (NOT
+  `corporate_actions` — kept out of the SPLIT-only NAV sweep). The read loads a
+  small pre-window close buffer so an early-window dividend's prior close
+  resolves; the live today-point is scaled by the same factor. Crypto closes are
+  raw consolidated USD (no splits, no dividends). Gap days are simply absent —
+  never fabricated; a dividend with no resolvable prior close is skipped (honest
+  under-count, logged), never a fabricated yield.
 - The legacy `GET /market/benchmark/:symbol` endpoint (live Finnhub
   `stock/candle`, float OHLCV, errors swallowed to `[]`) was removed with
   ADR-39, along with the now-orphaned `getHistoricalData` method on the

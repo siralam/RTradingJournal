@@ -202,15 +202,19 @@ informational `pending` field for in-flight backfills (ADR-11).
 **tag's basket** (`DECISIONS.md` ADR-46) — the SAME `{date,nav,pnl}` DTO so a
 client renders both with one code path, but for a basket `nav` is the basket's
 **gross exposure** (Σ |positions carrying the tag|, in base currency, **no cash
-term**, always ≥ 0) and `pnl` is `(signed Σ value) − net contribution` (a BUY funds
-the basket `+cost`, a SELL/short-open drains it `−proceeds`, each at its own-date
-FX). Gross exposure is the chart's return denominator on purpose: a net-SHORT or
+term**, always ≥ 0) and `pnl` is `(signed Σ value) + cumulative journaled income −
+net contribution` (a BUY funds the basket `+cost`, a SELL/short-open drains it
+`−proceeds`, each at its own-date FX; a journaled DIVIDEND/OTHERS adds `+amount` to
+income). Gross exposure is the chart's return denominator on purpose: a net-SHORT or
 mixed long/short basket has a negative net value that would invert the chained
 return, so the absolute sum keeps it sign-correct (a short is a negative `pnl`-value
-that gains as price falls). Long-only baskets have gross == net. The return is **price +
-FX, net of trading fees** — dividends / realised income are excluded (a basket has
-no cash bucket), so it stays close to apples-to-apples with the price-return
-`benchmark-history` lines. Includes positions **closed within/before the window**
+that gains as price falls). Long-only baskets have gross == net. The return is
+**total return: price + FX + journaled income, net of trading fees** (ADR-46
+amendment) — a journaled DIVIDEND/OTHERS lifts `pnl` (never `nav`), so the basket is
+apples-to-apples with the now-total-return `benchmark-history` lines (ADR-47).
+Income realised on a day the whole basket holds nothing has no exposure base and is
+an honest gap (it lands on a dropped `nav=0` row — see ADR-46 / `TODO.md`).
+Includes positions **closed within/before the window**
 (no survivorship bias). A tag that is **not the caller's → 404** (security through
 obscurity); a valid tag with no positions → an empty (honest) series. The basket
 is **recomputed on every request** (the `nav_snapshot` store is per-`(portfolio,
@@ -243,8 +247,10 @@ amendment) — see the `points` note below.
 - Response `{ series: [{ symbol, points: [{ date, close }] }] }` in request
   order. `close` is a decimal **string** in the benchmark's own quote currency
   (the chart renders unit-less % returns, so currency is irrelevant — ADR-22);
-  stock closes are split-adjusted onto the `to`-day basis, crypto closes are raw
-  consolidated USD. Days with no stored close (weekend / holiday / backfill gap)
+  stock closes are **total-return** (split-adjusted onto the `to`-day basis +
+  dividends reinvested at read time, ADR-47), so the lines are apples-to-apples
+  with the dividend-inclusive portfolio / tag-basket lines; crypto closes are raw
+  consolidated USD (no splits, no dividends). Days with no stored close (weekend / holiday / backfill gap)
   are **absent** — never fabricated (ADR-06); a still-backfilling symbol simply
   yields fewer or zero points. When `to == today`, a series whose last settled
   close is **recent** (≤ 7 days, the normal-market-gap tolerance) gets a final

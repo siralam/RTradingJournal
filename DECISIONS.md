@@ -1761,6 +1761,24 @@ scale).
   `performanceSeries.ts` `dropEmptyBasketDays`, `ChartTooltip.tsx` `navLabel`),
   `useNavHistory`/`getNavHistory` tag param. Builds on ADR-37 (TWRR), ADR-38
   (nav_snapshot store), ADR-39 (client-side TWRR chart line).
+- **Amended 2026-06-29 (total return):** decision point 2 below ("price + FX,
+  dividends excluded") is **superseded**. The basket now includes the user's
+  **journaled DIVIDEND/OTHERS income** (an `INCOME` event in `basket-sweep.ts` →
+  added to `pnl`, never to the gross-exposure `nav`), so the basket line is
+  **total return** (price + FX + journaled income, net of fees). Benchmarks became
+  total return in the same release (**ADR-47**), so basket-vs-benchmark stays
+  apples-to-apples — the original "exclude dividends to match price-return
+  benchmarks" trade-off is no longer needed. The basket and the whole-portfolio
+  line agree on income in *absolute* base amount (both fold the same
+  `transactionCashEffect = +amount`) but NOT on the per-day *%* — the basket
+  chains income over gross exposure (no cash), the portfolio over total NAV (cash
+  included). Limitations (honest gaps, never fabricated): (a) **unjournaled**
+  dividends are missed (manual-journal; positions are NOT auto-dividend-ingested);
+  (b) income realised on a day the **whole basket holds nothing** (gross exposure
+  0) has no exposure base — it lands on a `nav:0` row the client's
+  `dropEmptyBasketDays` drops; it survives an exit→re-enter (lumped into the next
+  held day) but a dividend journaled after a *final* exit is not charted (see
+  `TODO.md`).
 - **Context:** Users wanted to compare a *subset* of positions (those carrying one
   tag) against the benchmarks — "how is my defensive basket doing vs SPY?". NAV is
   meaningless for a sub-basket; only the rebased % return is. The chart already
@@ -1789,13 +1807,22 @@ scale).
      consistent base without modelling margin. The tooltip headline reads
      "Basket · exposure" to match. (Added with the short-basket support; the
      original cut emitted signed net value and did not chart shorts.)
-  2. **Return is price + FX, net of trading fees.** Dividends / realised cash income
-     are NOT modelled (a basket has no cash bucket to receive them) — deliberately,
-     so basket-vs-benchmark stays close to apples-to-apples (the benchmark lines are
-     price returns). Fees ARE folded into the contribution (a real cost), so the
-     basket carries a small fee drag the pure-price benchmark lacks. Consequence: a
-     basket and the whole-portfolio line (which DOES absorb realised income via
-     cash) are not perfectly comparable — accepted.
+  2. **Return is total return: price + FX + journaled income, net of trading fees.**
+     *(Superseded the original "dividends excluded" cut — see the 2026-06-29
+     amendment above.)* A tagged position's journaled DIVIDEND/OTHERS transactions
+     are summed into a `cumulativeIncome` accumulator (`transactionCashEffect` =
+     +amount, the same internal-gain treatment the portfolio sweep gives them) and
+     added to `pnl` — NOT to `nav` (the gross-exposure denominator), because a
+     dividend pays cash that LEAVES the basket (no cash bucket). On a dividend day
+     `Δpnl = ΔbasketValue + dividend` over the unchanged prior gross exposure, so
+     that day's chained return is the TOTAL return. Fees ARE folded into the
+     contribution (a real cost), so the basket carries a small fee drag. The basket
+     matches the whole-portfolio line on *absolute* income but not the per-day %
+     (gross-exposure vs total-NAV denominator), and is comparable to the (now
+     total-return, ADR-47) benchmark lines. A missing dividend FX gaps the day the
+     same sticky way a broken contribution does (ADR-06 — never fabricate); income
+     realised while the basket holds nothing is an honest gap (see the amendment
+     above).
   3. **Include positions closed within/before the window (no survivorship bias).**
      The `tags` filter ignores `currentQuantity`; the sweep replays each position's
      full transaction history. A position closed mid-window contributes its return
@@ -1847,3 +1874,89 @@ scale).
   mode (wrong abstraction); (d) trimming only the TRAILING empty tail (misses the
   interior exit→re-entry case, which would still reset); (e) a per-tag snapshot
   store (deferred — premature at MVP scale).
+
+## ADR-47 — Total-return benchmarks: auto-ingested dividends reinvested at read time, stored in a separate `dividend_history` table
+
+- **Status:** Accepted (2026-06-29). Backend: `prisma/schema.prisma`
+  (`DividendHistory` model + `20260629000000_add_dividend_history` migration),
+  `src/market-data/providers/yahoo.provider.ts` (`getDailyHistory` now requests
+  `events=div|split` + parses `events.dividends`; new `DividendEvent` +
+  `DailyHistory.dividends`), `src/historical-data/stock-backfiller.ts`
+  (`upsertDividends`), `src/common/total-return.ts` (`buildTotalReturnFactor`,
+  the read-time reinvestment calculator), `src/historical-data/benchmark-history.service.ts`
+  (loads dividends + a pre-window close buffer, serves a total-return close,
+  scales the live terminal by the factor). Frontend: no code change — the chart
+  re-bases whatever `close` the server sends (the `{date,close}` DTO is
+  unchanged), so a total-return close yields a total return. Ships together with
+  the ADR-46 amendment (tag-basket journaled-dividend income) as one "total
+  return on both sides" feature. Un-defers `HISTORICAL_DATA_DESIGN.md` §9.3 for
+  benchmarks.
+- **Context:** The performance chart's benchmark lines were split-adjusted RAW
+  closes (price return), while the portfolio line (and, after ADR-46's amendment,
+  the tag-basket line) include journaled dividends. Comparing a dividend-inclusive
+  portfolio against price-return benchmarks understates the benchmark — unfair for
+  a dividend strategy (e.g. an SCHD bucket vs SPY). The owner wanted the fairest
+  comparison: total return on BOTH sides. The dividend data is already available
+  from Yahoo's chart API (`events=div|split` returns `events.dividends`) — no new
+  provider.
+- **Decision:**
+  1. **Separate `dividend_history` table, NOT a column on `corporate_actions`.**
+     (The handoff brief leaned toward a nullable `amount` column + a `DIVIDEND`
+     enum value on `corporate_actions`; the owner deferred to the recommendation.)
+     A dividend is a different shape (an `amount` in a `currency`, not a `ratio`),
+     and co-locating would (a) force `corporate_actions.ratio` nullable —
+     rippling `Decimal | null` through all five SPLIT readers on the HOT NAV-sweep
+     / position-recompute path (the exact critical path this change must not
+     destabilise) — and (b) relax a NOT NULL constraint on a hot, well-tested
+     table. A separate table touches ZERO existing read code. PK `(ticker,
+     exDate)`, regular table (like `corporate_actions`, not a hypertable —
+     dividends are sparse). **Load-bearing isolation invariant:** dividends live
+     OUTSIDE `corporate_actions`, so the NAV sweep + position recompute (which read
+     `type='SPLIT'` corporate actions only) never see them — a benchmark dividend
+     can never enter NAV/pnl or double-count a user's journaled `DIVIDEND`
+     transaction.
+  2. **Reinvest at the ex-date prior close (standard methodology).** The displayed
+     close is `splitAdjClose(t) × trFactor(t)`, where `trFactor(t) = Π` over
+     dividend ex-dates `e` in `(fromDay, t]` of `(1 + amount_e / priorClose(e))`,
+     `priorClose(e)` = nearest RAW close strictly before `e`. Half-open
+     `(fromDay, …]` mirrors `cumulativeSplitRatio`: a dividend on the chart's
+     re-base anchor day is baseline (excluded); earlier dividends cancel in the
+     re-base. Raw close stays immutable (ADR-25) — both the split adjustment and
+     the dividend reinvestment are read-time only.
+  3. **The TR calculator takes NO split input.** The yield `amount_e /
+     priorClose(e)` is dimensionless and split-basis-invariant whenever no split
+     falls strictly between the prior close and `e` (the normal case — adjacent
+     trading days; an earlier-in-window split leaves both values on the same
+     contemporaneous basis). The ONLY edge is a split sharing the EXACT ex-date,
+     which stays correct as long as the provider reports the dividend on the same
+     (pre-split) basis as the prior close — a negligible documented approximation
+     (HISTORICAL_DATA_DESIGN §9). So splits adjust only the displayed close; the TR
+     factor is split-free, and the two compose correctly (verified: across a normal
+     ex-date the daily factor is `priceReturn × (1 + div/prevClose)`).
+  4. **Pre-window close buffer.** The benchmark read loads stock closes from
+     `TR_PRIOR_CLOSE_BUFFER_DAYS = 10` before `from`, so a dividend whose ex-date
+     is the first in-window trading day can resolve its prior close (which may fall
+     before `from` across a weekend/holiday). Buffer rows feed the resolver only —
+     never emitted as points.
+  5. **Live terminal scaled by the factor.** When `to == today`, the live today-
+     point is multiplied by `factorAt(today)` so it lands on the same TR series as
+     the settled closes (which are already × their factor). Split adjustment is
+     still skipped for the live point (today's basis); the TR scaling is the new
+     part. Crypto benchmarks have no dividends (factor 1).
+  6. **Never fabricate (ADR-06).** A dividend whose prior close is missing or `≤ 0`
+     is SKIPPED from the factor (honest under-count, logged) — never given a
+     fabricated yield. Expected-rare given the deep benchmark backfill + the buffer.
+  7. **Benchmarks-only.** Positions are NOT auto-dividend-ingested — they keep using
+     the user's journaled `DIVIDEND` transactions (consistent with the rest of the
+     app; unjournaled position dividends remain a documented limitation,
+     HISTORICAL_DATA_DESIGN §9.3).
+- **Bonus / consequence:** making benchmarks total return also makes the EXISTING
+  whole-portfolio line's benchmark comparison fairer (the portfolio line already
+  includes journaled dividends), not just the tag-basket comparison.
+- **Rejected:** (a) a column on `corporate_actions` (the type ripple + hot-table
+  constraint relaxation in decision 1); (b) a new provider for dividends (Yahoo's
+  chart API already returns them); (c) split-adjusting the dividend amount inside
+  the TR calculator (unnecessary — the yield is basis-invariant in the normal
+  case, decision 3); (d) baking the reinvestment into the stored/cached close
+  (breaks the raw-close immutability invariant, ADR-25 — a later-ingested dividend
+  would force rewriting history); (e) auto-ingesting position dividends (decision 7).
