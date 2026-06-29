@@ -278,4 +278,40 @@ describe('sweepBasketSeries', () => {
     expect(res[3].nav.toString()).toBe('1100');
     expect(res[3].pnl.toString()).toBe('200');
   });
+
+  it('charts a SHORT basket: nav = |exposure|, pnl gains as price falls', () => {
+    const res = run({
+      fromDate: '2026-01-01',
+      toDate: '2026-01-02',
+      positions: [POS('A', 'AAA')],
+      // Short-open 10 @ 100 (qty −10, proceeds 1000 → contrib −1000).
+      events: sell('A', '2026-01-01T10:00:00Z', 10, 100),
+      priceAt: (_k, day) => (day >= '2026-01-02' ? D(80) : D(100)),
+    });
+    // 01-01: signed −1000, gross 1000; contrib −1000 → pnl 0; nav (gross) 1000.
+    expect(res[0].nav.toString()).toBe('1000');
+    expect(res[0].pnl.toString()).toBe('0');
+    // 01-02: price 80 → signed −800, gross 800; pnl −800 − (−1000) = 200 (the
+    // short PROFITS as price falls); nav 800. A negative net value would have
+    // inverted this sign — gross exposure as nav keeps it correct.
+    expect(res[1].nav.toString()).toBe('800');
+    expect(res[1].pnl.toString()).toBe('200');
+  });
+
+  it('a mixed long+short basket uses gross exposure (long+short notional) as nav', () => {
+    const res = run({
+      fromDate: '2026-01-02',
+      toDate: '2026-01-02',
+      positions: [POS('A', 'AAA'), POS('B', 'BBB')],
+      events: [
+        ...buy('A', '2026-01-01T10:00:00Z', 10, 100), // long, contrib +1000
+        ...sell('B', '2026-01-01T11:00:00Z', 5, 200), // short-open, contrib −1000
+      ],
+      priceAt: (key) => (key === 'AAA' ? D(110) : D(180)), // A +10%, B short +10%
+    });
+    // A signed +1100, B signed −900 → signedValue 200; gross 1100+900 = 2000.
+    // net contrib 1000 + (−1000) = 0 → pnl 200; nav (gross) 2000.
+    expect(res[0].nav.toString()).toBe('2000');
+    expect(res[0].pnl.toString()).toBe('200');
+  });
 });

@@ -129,9 +129,13 @@ export class NavHistoryService {
    * The tag-basket equity curve for `[fromDate, toDate]` (ADR-46): the subset of
    * positions carrying `tagId`, valued daily into the same `{ date, nav, pnl }`
    * shape as `getNavHistory` so the dashboard chart rebases it into a
-   * time-weighted % line with no new client math. NAV here is the basket's
-   * market value (Σ held tagged positions, base currency); pnl is value − net
-   * contribution (a BUY funds the basket, a SELL drains it).
+   * time-weighted % line with no new client math. `nav` here is the basket's
+   * **gross exposure** (Σ |held tagged position value|, base currency) — the
+   * chart's return denominator, always ≥ 0 so a net-SHORT or mixed long/short
+   * basket still charts with the correct sign; `pnl` is the SIGNED value − net
+   * contribution (a short is a negative value that gains as price falls; a BUY
+   * funds the basket, a SELL/short-open drains it). For a long-only basket gross
+   * == net, so it still reconciles with the Exposure-by-tag card.
    *
    * NOT served through the `nav_snapshot` store (that store is keyed per
    * `(portfolio, base)`, not per tag): a basket series is recomputed on every

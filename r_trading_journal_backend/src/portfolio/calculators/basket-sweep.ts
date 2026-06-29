@@ -18,14 +18,24 @@ import {
  * leaf, `convertToBaseUsdPivot`, is shared, so the two cannot drift on FX math.
  *
  * Per day D it emits `{ date, nav, pnl }` in base currency where:
- *   nav(D)  = Σ over tagged positions of (running qty × close@D → base).
- *             NO cash term — a basket holds positions, not cash.
- *   pnl(D)  = nav(D) − net contribution to date.
- *             A BUY adds its cost (money into the basket); a SELL subtracts its
- *             proceeds (money out), each converted to base at ITS OWN date's FX —
- *             the same external/internal split the portfolio pnl uses, so a buy
- *             enters at "weight 0" (cost lands in both nav and contribution → pnl
- *             unchanged) and a sell preserves the realised pnl across the flow.
+ *   nav(D)  = Σ over tagged positions of |running qty × close@D → base| — the
+ *             **gross exposure** (always ≥ 0). NO cash term — a basket holds
+ *             positions, not cash. It is the chart's return DENOMINATOR; using the
+ *             absolute sum (not the signed net value) keeps it positive and
+ *             sign-stable for a net-SHORT or mixed long/short basket, so the
+ *             client chaining (`Δpnl/prevNav`) yields the correct sign. For a
+ *             long-only basket gross == net, so the common case is unchanged.
+ *             Consequence: a return on GROSS exposure dilutes a market-neutral
+ *             pair — a long leg +10% and an equal short leg +10% read as +10%
+ *             (gross is 2× either leg), not +20%. This is the only consistent
+ *             base without modelling margin; it is correct, not a magnitude bug.
+ *   pnl(D)  = (signed Σ position value) − net contribution to date.
+ *             A short position is a NEGATIVE value (it gains as price falls); a
+ *             BUY adds its cost (money into the basket), a SELL/short-open
+ *             subtracts proceeds (money out), each converted to base at ITS OWN
+ *             date's FX — the same external/internal split the portfolio pnl uses,
+ *             so a buy enters at "weight 0" (cost lands in both value and
+ *             contribution → pnl unchanged) and a close preserves realised pnl.
  *
  * Because the shape is the SAME `{ date, nav, pnl }` as `sweepNavSeries`, the
  * frontend's existing daily-linked TWRR chaining (`1 + Δpnl/prevNav`, rebased to
@@ -200,10 +210,20 @@ export function sweepBasketSeries(input: BasketSweepInputs): NavHistoryPoint[] {
       cursor++;
     }
 
-    let nav = ZERO;
-    // A held position we cannot value makes the whole day's NAV unknown — gap it
-    // (never emit a partial/fabricated number). A broken contribution baseline
-    // likewise gaps the day's pnl.
+    // Two accumulators per day:
+    //  - signedValue = Σ (signed) position value → the P&L base (a short is a
+    //    NEGATIVE value, so it gains as price falls).
+    //  - grossExposure = Σ |position value| → the chart's return DENOMINATOR
+    //    (`nav`). Always ≥ 0, so a net-short or mixed long/short basket keeps a
+    //    positive, sign-stable base and the client chaining (`Δpnl/prevNav`)
+    //    yields the correct sign — without it a negative net value would invert
+    //    the return. For a LONG-only basket grossExposure == signedValue, so the
+    //    common case is unchanged (and still reconciles with the exposure card).
+    let signedValue = ZERO;
+    let grossExposure = ZERO;
+    // A held position we cannot value makes the whole day unknown — gap it (never
+    // emit a partial/fabricated number). A broken contribution baseline likewise
+    // gaps the day's pnl.
     let dayKnown = !contribBroken;
     for (const p of positions) {
       if (!dayKnown) break;
@@ -221,10 +241,17 @@ export function sweepBasketSeries(input: BasketSweepInputs): NavHistoryPoint[] {
         dayKnown = false;
         break;
       }
-      nav = nav.plus(inBase);
+      signedValue = signedValue.plus(inBase);
+      grossExposure = grossExposure.plus(inBase.abs());
     }
 
-    if (dayKnown) out.push({ date: day, nav, pnl: nav.minus(netContribBase) });
+    if (dayKnown) {
+      out.push({
+        date: day,
+        nav: grossExposure,
+        pnl: signedValue.minus(netContribBase),
+      });
+    }
   }
 
   return out;
