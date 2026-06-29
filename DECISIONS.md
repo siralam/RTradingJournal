@@ -1773,12 +1773,22 @@ scale).
 - **Decision:**
   1. **Same `{date, nav, pnl}` DTO as the portfolio series**, served through the
      SAME `GET /portfolio/nav/history` with an optional `?tag=<id>`. For a basket
-     `nav` = Σ tagged positions' market value in base (NO cash term), `pnl` = nav −
-     net contribution (a BUY funds the basket +cost, a SELL drains it −proceeds,
-     each at its own-date FX). Because the shape is identical, the frontend's
-     existing daily-linked TWRR chaining (`cum *= 1 + Δpnl/prevNav`, rebased) plots
-     it with no new chart math, and the basket line uses the IDENTICAL convention to
-     the portfolio line so the two are comparable.
+     `nav` = **gross exposure** = Σ |tagged position value| in base (NO cash term;
+     always ≥ 0), and `pnl` = (signed Σ value) − net contribution (a BUY funds the
+     basket +cost, a SELL/short-open drains it −proceeds, each at its own-date FX).
+     Because the shape is identical, the frontend's existing daily-linked TWRR
+     chaining (`cum *= 1 + Δpnl/prevNav`, rebased) plots it with no new chart math.
+     **Gross exposure (not signed net value) is the chart's denominator on purpose**
+     — a net-SHORT basket has a negative net value, which would INVERT the chained
+     return sign; the absolute sum keeps the base positive and sign-stable for long /
+     short / mixed baskets (a short is a negative `pnl`-value that gains as price
+     falls). For a long-only basket gross == net, so that common case is unchanged
+     and still reconciles with the Exposure-by-tag card (on settled days; the card
+     uses live intraday prices). A return on gross exposure dilutes a market-neutral
+     pair (long +10% / short +10% on equal legs reads +10%, not +20%) — the only
+     consistent base without modelling margin. The tooltip headline reads
+     "Basket · exposure" to match. (Added with the short-basket support; the
+     original cut emitted signed net value and did not chart shorts.)
   2. **Return is price + FX, net of trading fees.** Dividends / realised cash income
      are NOT modelled (a basket has no cash bucket to receive them) — deliberately,
      so basket-vs-benchmark stays close to apples-to-apples (the benchmark lines are

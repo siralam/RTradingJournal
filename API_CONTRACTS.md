@@ -200,10 +200,14 @@ informational `pending` field for in-flight backfills (ADR-11).
 
 **Optional `tag=<tagId>`** switches the series from the whole portfolio to that
 **tag's basket** (`DECISIONS.md` ADR-46) — the SAME `{date,nav,pnl}` DTO so a
-client renders both with one code path, but for a basket `nav` is the basket
-market value (Σ positions carrying the tag, in base currency, **no cash term**)
-and `pnl` is `nav − net contribution` (a BUY funds the basket `+cost`, a SELL
-drains it `−proceeds`, each converted at its own-date FX). The return is **price +
+client renders both with one code path, but for a basket `nav` is the basket's
+**gross exposure** (Σ |positions carrying the tag|, in base currency, **no cash
+term**, always ≥ 0) and `pnl` is `(signed Σ value) − net contribution` (a BUY funds
+the basket `+cost`, a SELL/short-open drains it `−proceeds`, each at its own-date
+FX). Gross exposure is the chart's return denominator on purpose: a net-SHORT or
+mixed long/short basket has a negative net value that would invert the chained
+return, so the absolute sum keeps it sign-correct (a short is a negative `pnl`-value
+that gains as price falls). Long-only baskets have gross == net. The return is **price +
 FX, net of trading fees** — dividends / realised income are excluded (a basket has
 no cash bucket), so it stays close to apples-to-apples with the price-return
 `benchmark-history` lines. Includes positions **closed within/before the window**
