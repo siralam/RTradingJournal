@@ -231,6 +231,8 @@ const baseWireOpen: WireOpenPosition = {
   totalPnl: '394.5',
   unrealisedPnl: '394.5',
   realisedPnl: '0',
+  journaledIncome: '12.5',
+  lifetimeCostBasis: '1500',
   percentOfNav: '12.34',
   riskInR: '0.85',
   positionSizeInR: '1.25',
@@ -251,6 +253,8 @@ describe('parseOpenPosition', () => {
     expect(open.totalPnl.toFixed()).toBe('394.5');
     expect(open.unrealisedPnl.toFixed()).toBe('394.5');
     expect(open.realisedPnl.toFixed()).toBe('0');
+    expect(open.journaledIncome.toFixed()).toBe('12.5');
+    expect(open.lifetimeCostBasis?.toFixed()).toBe('1500');
     expect(open.percentOfNav.toFixed()).toBe('12.34');
     expect(open.riskInR?.toFixed()).toBe('0.85');
     expect(open.positionSizeInR?.toFixed()).toBe('1.25');
@@ -301,6 +305,18 @@ describe('parseOpenPosition', () => {
     expect(open.benchmarkPriceAtWindowEnd).toBeNull();
     expect(open.benchmark).toBeNull();
     expect(open.lastTransactionDate).toBeNull();
+  });
+
+  it('preserves null on lifetimeCostBasis (pre-backfill aggregates) while journaledIncome stays a genuine 0', () => {
+    const open = parseOpenPosition({
+      ...baseWireOpen,
+      lifetimeCostBasis: null,
+      journaledIncome: '0',
+    });
+    // null denominator must survive as null (income term omitted, never /0)...
+    expect(open.lifetimeCostBasis).toBeNull();
+    // ...while a genuine "0" income is a real number, not a gap.
+    expect(open.journaledIncome.toFixed()).toBe('0');
   });
 
   // CRYPTO backend shape: no absolute `change` from the provider, but the

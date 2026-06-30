@@ -15,6 +15,9 @@ function pos(overrides: Partial<OpenPosition>): OpenPosition {
     avgEntry: new Decimal('50'),
     currentPrice: new Decimal('60'),
     quantity: new Decimal('10'),
+    journaledIncome: new Decimal('0'),
+    // Un-scaled buy-and-hold default: lifetime basis == current-lot basis (500).
+    lifetimeCostBasis: new Decimal('500'),
     ...overrides,
   } as OpenPosition;
 }
@@ -45,8 +48,65 @@ describe('benchmarkReturnFraction', () => {
 });
 
 describe('positionReturnFraction', () => {
-  it('computes (current − avgEntry) / avgEntry for a long', () => {
+  it('computes the price return (current − avgEntry) / avgEntry for a long with no income', () => {
     expect(positionReturnFraction(pos({}))?.toFixed()).toBe('0.2');
+  });
+
+  it('adds the journaled-income yield (total return) for a long', () => {
+    // price return 0.2 + income 25 / lifetimeCostBasis 500 = 0.05 → 0.25.
+    expect(
+      positionReturnFraction(
+        pos({ journaledIncome: new Decimal('25') }),
+      )?.toFixed(),
+    ).toBe('0.25');
+  });
+
+  it('uses the lifetime cost basis (not the current lot) for the income yield after a sell-down', () => {
+    // Sold down: current lot is avgEntry 50 × qty 10 = 500, but lifetime invested
+    // was 5000 (opened 100 @ 50). Income 100 must yield 100/5000 = 0.02, NOT the
+    // current-lot 100/500 = 0.2. price 0.2 + 0.02 = 0.22 (current-lot would be 0.4).
+    expect(
+      positionReturnFraction(
+        pos({
+          journaledIncome: new Decimal('100'),
+          lifetimeCostBasis: new Decimal('5000'),
+        }),
+      )?.toFixed(),
+    ).toBe('0.22');
+  });
+
+  it('omits the income term (no fabricated denominator) when lifetimeCostBasis is null', () => {
+    // Pre-backfill aggregates → null basis → price-only return, never income/0.
+    expect(
+      positionReturnFraction(
+        pos({ journaledIncome: new Decimal('25'), lifetimeCostBasis: null }),
+      )?.toFixed(),
+    ).toBe('0.2');
+  });
+
+  it('omits the income term (no divide-by-zero) when lifetimeCostBasis is a genuine 0', () => {
+    expect(
+      positionReturnFraction(
+        pos({
+          journaledIncome: new Decimal('25'),
+          lifetimeCostBasis: new Decimal('0'),
+        }),
+      )?.toFixed(),
+    ).toBe('0.2');
+  });
+
+  it('subtracts a negative income (short owing a dividend) from the return', () => {
+    // Short: avgEntry 50, price fell to 40 → +0.2 price return; owes a dividend
+    // (income −25) → −25 / 500 = −0.05 → 0.15.
+    expect(
+      positionReturnFraction(
+        pos({
+          quantity: new Decimal('-10'),
+          currentPrice: new Decimal('40'),
+          journaledIncome: new Decimal('-25'),
+        }),
+      )?.toFixed(),
+    ).toBe('0.15');
   });
 
   it('negates the ratio for a short (price fall = positive return)', () => {

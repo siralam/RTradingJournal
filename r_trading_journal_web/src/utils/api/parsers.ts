@@ -121,6 +121,11 @@ export const parseOpenPosition = (w: WireOpenPosition): OpenPosition => ({
   totalPnl: parseDecimalOrZero(w.totalPnl),
   unrealisedPnl: parseDecimalOrZero(w.unrealisedPnl),
   realisedPnl: parseDecimalOrZero(w.realisedPnl),
+  // Genuine 0 when the position has no income transactions (not a gap).
+  journaledIncome: parseDecimalOrZero(w.journaledIncome),
+  // Nullable — null until opening-leg aggregates are backfilled; preserve it so
+  // the income term is omitted rather than divided by a fabricated 0.
+  lifetimeCostBasis: parseDecimal(w.lifetimeCostBasis),
   percentOfNav: parseDecimalOrZero(w.percentOfNav),
   riskInR: parseDecimal(w.riskInR),
   positionSizeInR: parseDecimal(w.positionSizeInR),

@@ -383,6 +383,11 @@ export function PositionDetailDialog({
       totalPnl: c.realisedPnl,
       unrealisedPnl: ZERO,
       realisedPnl: c.realisedPnl,
+      // Closed-position normalization has no live cost basis (avgEntry 0), so the
+      // total-return helper short-circuits before reading these; 0/null keep the
+      // type satisfied without affecting any displayed value.
+      journaledIncome: ZERO,
+      lifetimeCostBasis: null,
       percentOfNav: ZERO,
       riskInR: null,
       positionSizeInR: null,
