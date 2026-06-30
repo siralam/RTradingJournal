@@ -704,8 +704,8 @@ delete the old entry — mark it `Superseded by ADR-N` and add the new ADR.
   2. **Compute-time split adjustment.** `atEntry` is split-adjusted at
      read time (stocks only): `adjustedAtEntry = rawAtEntry ÷
      cumulativeSplitRatio(benchmark, (entryDay, windowEndDay])`, the ratio
-     being the product of `CorporateAction.ratio` (type SPLIT; forward>1,
-     reverse<1) whose `exDate` lies strictly after the entry day and on or
+     being the product of `StockSplitHistory.ratio` (forward>1, reverse<1;
+     renamed from `CorporateAction` by ADR-48) whose `exDate` lies strictly after the entry day and on or
      before the window-end day. Half-open interval: a split on the entry
      day is already in the entry close (excluded); a split on the
      window-end day is in the window-end close (included). Window-end is
@@ -1900,21 +1900,21 @@ scale).
   from Yahoo's chart API (`events=div|split` returns `events.dividends`) — no new
   provider.
 - **Decision:**
-  1. **Separate `dividend_history` table, NOT a column on `corporate_actions`.**
-     (The handoff brief leaned toward a nullable `amount` column + a `DIVIDEND`
-     enum value on `corporate_actions`; the owner deferred to the recommendation.)
-     A dividend is a different shape (an `amount` in a `currency`, not a `ratio`),
-     and co-locating would (a) force `corporate_actions.ratio` nullable —
-     rippling `Decimal | null` through all five SPLIT readers on the HOT NAV-sweep
-     / position-recompute path (the exact critical path this change must not
-     destabilise) — and (b) relax a NOT NULL constraint on a hot, well-tested
-     table. A separate table touches ZERO existing read code. PK `(ticker,
-     exDate)`, regular table (like `corporate_actions`, not a hypertable —
-     dividends are sparse). **Load-bearing isolation invariant:** dividends live
-     OUTSIDE `corporate_actions`, so the NAV sweep + position recompute (which read
-     `type='SPLIT'` corporate actions only) never see them — a benchmark dividend
-     can never enter NAV/pnl or double-count a user's journaled `DIVIDEND`
-     transaction.
+  1. **Separate `dividend_history` table, NOT a column on the splits table.**
+     (The splits table was named `corporate_actions` at the time; it was renamed
+     `stock_split_history` immediately after — ADR-48. The handoff brief leaned
+     toward a nullable `amount` column + a `DIVIDEND` enum value on it; the owner
+     deferred to the recommendation.) A dividend is a different shape (an `amount`
+     in a `currency`, not a `ratio`), and co-locating would (a) force the splits
+     table's `ratio` nullable — rippling `Decimal | null` through all five SPLIT
+     readers on the HOT NAV-sweep / position-recompute path (the exact critical
+     path this change must not destabilise) — and (b) relax a NOT NULL constraint
+     on a hot, well-tested table. A separate table touches ZERO existing read
+     code. PK `(ticker, exDate)`, regular table (like `stock_split_history`, not a
+     hypertable — dividends are sparse). **Load-bearing isolation invariant:**
+     dividends live OUTSIDE `stock_split_history`, so the NAV sweep + position
+     recompute (which read splits only) never see them — a benchmark dividend can
+     never enter NAV/pnl or double-count a user's journaled `DIVIDEND` transaction.
   2. **Reinvest at the ex-date prior close (standard methodology).** The displayed
      close is `splitAdjClose(t) × trFactor(t)`, where `trFactor(t) = Π` over
      dividend ex-dates `e` in `(fromDay, t]` of `(1 + amount_e / priorClose(e))`,
@@ -1953,10 +1953,50 @@ scale).
 - **Bonus / consequence:** making benchmarks total return also makes the EXISTING
   whole-portfolio line's benchmark comparison fairer (the portfolio line already
   includes journaled dividends), not just the tag-basket comparison.
-- **Rejected:** (a) a column on `corporate_actions` (the type ripple + hot-table
+- **Rejected:** (a) a column on the splits table (the type ripple + hot-table
   constraint relaxation in decision 1); (b) a new provider for dividends (Yahoo's
   chart API already returns them); (c) split-adjusting the dividend amount inside
   the TR calculator (unnecessary — the yield is basis-invariant in the normal
   case, decision 3); (d) baking the reinvestment into the stored/cached close
   (breaks the raw-close immutability invariant, ADR-25 — a later-ingested dividend
   would force rewriting history); (e) auto-ingesting position dividends (decision 7).
+
+## ADR-48 — Rename `corporate_actions` → `stock_split_history`; drop the dead `type`/enum/id generality
+
+- **Status:** Accepted (2026-06-30). Backend: `prisma/schema.prisma`
+  (`CorporateAction` model → `StockSplitHistory`, `@@map("stock_split_history")`;
+  `CorporateActionType` enum removed), migration
+  `20260630000000_rename_corporate_actions_to_stock_split_history`, and every
+  reader/writer (`stock-backfiller`, `benchmark-history.service`,
+  `benchmark-price.service`, `nav-history.service` ×2, `position-hooks`,
+  `prisma-to-calc`). Follows ADR-47 (which put dividends in their own
+  `dividend_history` table). No frontend impact.
+- **Context:** The `corporate_actions` table was named for a category but shaped
+  for one member: it had a `ratio` (`NOT NULL`) column, a `type` discriminator
+  whose enum (`CorporateActionType`) only ever held `SPLIT`, and a surrogate `id`
+  nothing referenced. It only ever stored splits. ADR-47 established that a
+  different-shaped corporate action (a dividend = `amount` + `currency`, not a
+  `ratio`) gets its OWN table rather than nullable columns crammed in — i.e. one
+  entity per shape, not a generic table with mutually-exclusive nullable columns.
+  That makes the generic name + `type`/enum/`id` dead generality on the splits
+  table, and a generic name pointing at a split-only shape is actively
+  misleading.
+- **Decision:** Rename the table to `stock_split_history` (parallel to
+  `stock_price_history` / `dividend_history`) and strip the dead generality:
+  drop the `type` column + the `CorporateActionType` enum, drop the surrogate
+  `id`, and adopt the natural composite primary key `(ticker, exDate)` (same
+  shape as `dividend_history`). Every reader drops its now-pointless
+  `type: 'SPLIT'` filter. The migration is a pure `ALTER`/`RENAME` (no data
+  movement — splits stay put). Note the `@@unique([ticker, exDate, type])` was a
+  Prisma-created unique INDEX (not a constraint), so the migration `DROP INDEX`es
+  it (a `DROP CONSTRAINT` errors).
+- **Consequences:** The schema name now matches its contents; future corporate
+  actions (spin-offs, M&A, ticker changes — all deferred, all different shapes)
+  each get their own table by the ADR-47 precedent rather than a revived generic
+  table. The load-bearing isolation invariant from ADR-47 is unchanged and now
+  reads literally: the NAV sweep + position recompute read `stock_split_history`,
+  the benchmark TR reads `dividend_history`, and neither crosses.
+- **Rejected:** Keeping the generic `corporate_actions` name over a split-only
+  shape (the misleading status quo); a polymorphic single table for all corporate
+  actions (contradicts the ADR-47 per-shape-entity decision and would re-introduce
+  nullable-column generality).

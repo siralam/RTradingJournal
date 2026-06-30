@@ -41,7 +41,7 @@ during implementation without an explicit design change.
 
 1. **Split model = corporate-actions table, merged into the replay.**
    Splits are *not* a new `Transaction` type and *not* user-entered. A relational
-   `corporate_actions` table (provider-fed) is the source of truth. The position
+   `stock_split_history` table (provider-fed) is the source of truth. The position
    replay merges the transaction stream with the corporate-action stream, both
    sorted by date. Consequence kept in scope: the **existing write-hook replay**
    (`position-hooks` / `pnl-calculator`) must also consume corporate actions, and
@@ -88,7 +88,7 @@ during implementation without an explicit design change.
 8. **Production seeding = dump the fact tables from dev, restore into prod**
    (chosen over re-running the worker in prod). The four fact tables
    (`stock_price_history`, `crypto_price_history`, `fx_rate_history`,
-   `corporate_actions`) plus `backfill_state` are user-independent and portable;
+   `stock_split_history`) plus `backfill_state` are user-independent and portable;
    restoring them avoids re-spending provider rate budget and time on first
    deploy. Exact, repeatable procedure (including the TimescaleDB
    pre/post-restore steps) is documented in
@@ -142,16 +142,18 @@ ECB cross is accepted (§9).
 
 ### 3.2 New relational table
 
-**`corporate_actions`** (ordinary table, low volume — *not* a hypertable)
+**`stock_split_history`** (ordinary table, low volume — *not* a hypertable;
+originally `corporate_actions` with a `type`/enum/`id`, renamed + de-generalised
+once dividends got their own table — ADR-47 / ADR-48)
 | column | type | note |
 |---|---|---|
-| `id` | uuid | |
 | `ticker` | text | |
-| `exDate` | date | adjustment applies from this date forward |
-| `type` | enum | `SPLIT` (forward and reverse; reverse = ratio < 1) |
-| `ratio` | numeric(65,30) | `numerator / denominator` from provider |
+| `exDate` | date | the split applies from this date forward |
+| `ratio` | numeric(65,30) | `numerator / denominator` from provider (forward > 1, reverse < 1) |
 | `source` | text | e.g. `yahoo` |
-Unique `(ticker, exDate, type)` for idempotent ingestion.
+Composite PK `(ticker, exDate)` — one split per ticker per ex-date, idempotent
+ingestion. (Benchmark cash dividends live in a sibling `dividend_history` table,
+same shape with an `amount`/`currency` instead of `ratio` — ADR-47.)
 
 ### 3.3 Backfill bookkeeping
 
@@ -189,7 +191,7 @@ keys across all users.
 Backfill worker properties:
 
 - **Durable & idempotent.** All writes are upserts keyed by the table PK. Re-running
-  never duplicates. `corporate_actions` upsert on `(ticker, exDate, type)`.
+  never duplicates. `stock_split_history` upsert on `(ticker, exDate)`.
 - **Per-key watermark** in `backfill_state` — resume from `earliestFilled`,
   fill backwards toward the horizon; mark `EXHAUSTED` when the provider has no
   earlier data.
@@ -259,7 +261,7 @@ post-split shares realises `5×120 − 5×50 = 350` and leaves 15 shares. This i
 intentional and correct — the user's "5 @ 120" means 5 *post-split* shares.
 
 This is **not a tie-break assumption**. A split has no intraday time and
-none is stored (`corporate_actions.exDate` is date-only) because a split is
+none is stored (`stock_split_history.exDate` is date-only) because a split is
 not an intraday event — the exchange applies it as a pre-market adjustment
 effective at the open of the ex-date, so *every* trade during the ex-date
 session is already post-split. Transactions do carry a user-entered time,
@@ -273,7 +275,7 @@ something a timestamp would fix.
 
 `position-hooks` recompute of `currentQuantity` / `averageEntryPrice` /
 `realisedPnl` must replay the **merge of transactions + corporate actions** for
-the position's ticker, not transactions alone. Ingesting a new `corporate_actions`
+the position's ticker, not transactions alone. Ingesting a new `stock_split_history`
 row triggers a recompute of every open position holding that ticker (the
 recompute path already exists for transactions; this adds a second trigger).
 
@@ -292,7 +294,7 @@ the next transaction-write recompute or idempotent backfill tick self-heals).
 A new service does **one chronological pass** (not a per-day replay):
 
 1. Load the user's transactions, cashflows, FX conversions, and the relevant
-   `corporate_actions`, all sorted by date.
+   `stock_split_history`, all sorted by date.
 2. Sweep day by day, folding running per-position quantity (split-aware) and
    per-currency cash.
 3. At each day boundary value holdings using `stock_price_history` /
@@ -467,9 +469,9 @@ DB-derived so there are **zero write-path edits**:
   shift the version.
 - **Fact version** = `max(updatedAt)` + `count` over the `backfill_state` rows
   whose `key` is one of the portfolio's price/FX keys, plus the
-  `corporate_actions` `count` for the portfolio's stock tickers. So a
+  `stock_split_history` `count` for the portfolio's stock tickers. So a
   backfilled-earlier day (the worker updates `backfill_state.updatedAt`) or a
-  late-ingested split (a new `corporate_actions` row) correctly changes past
+  late-ingested split (a new `stock_split_history` row) correctly changes past
   NAV. Required because **past NAV legitimately changes** during the backfill
   window (§9.8): a day once valued with missing price/FX becomes correct once
   the fact arrives. The short-TTL alternative (§9.8) was considered and

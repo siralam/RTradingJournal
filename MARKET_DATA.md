@@ -214,7 +214,7 @@ Read this file before changing market data refresh, provider routing, symbol loo
   dividend-reinvestment factor (`common/total-return.ts#buildTotalReturnFactor`,
   reinvest-at-ex-date-prior-close). Benchmark dividends are auto-ingested by the
   daily backfill into the separate `dividend_history` table (NOT
-  `corporate_actions` — kept out of the SPLIT-only NAV sweep). The read loads a
+  `stock_split_history` — kept out of the split-only NAV sweep). The read loads a
   small pre-window close buffer so an early-window dividend's prior close
   resolves; the live today-point is scaled by the same factor. Crypto closes are
   raw consolidated USD (no splits, no dividends). Gap days are simply absent —
