@@ -96,15 +96,38 @@ export interface CalcPosition {
   totalPnl: Decimal;
   unrealisedPnl: Decimal;
   realisedPnl: Decimal;
+  /**
+   * Journaled income for the position = Σ of DIVIDEND + OTHERS transaction
+   * amounts (the position's own currency, signed). This is exactly the income
+   * component the pnl-calculator folds into `realisedPnl`, surfaced separately so
+   * the frontend can render the position's own return as a TOTAL return (price +
+   * income), apples-to-apples with the total-return benchmark. A genuine `0`
+   * (not a gap) when the position has no income transactions.
+   */
+  journaledIncome: Decimal;
+  /**
+   * Lifetime invested cost basis = `lifetimeAvgEntryPrice × |openedQuantity|`
+   * (position currency) — the correct denominator for the income yield, since
+   * `journaledIncome` is LIFETIME income (earned across all shares ever held),
+   * NOT just the current open lot. Dividing income by this (rather than the
+   * current-lot `avgEntry × |quantity|`) keeps the income yield correctly scaled
+   * after a partial sell-down. `null` until the opening legs have been aggregated
+   * (e.g. a pre-aggregate-backfill row) — the client then omits the income term
+   * (never fabricates a denominator).
+   */
+  lifetimeCostBasis: Decimal | null;
   percentOfNav: Decimal;
   riskInR: Decimal | null;
   positionSizeInR: Decimal | null;
   isOpen: boolean;
 
   /**
-   * Benchmark close price on the position's entry date (in the benchmark's
-   * native currency). Nearest-prior close. Null when no benchmark is set
-   * OR the benchmark series doesn't reach back to entry date.
+   * Entry-day benchmark close adjusted onto the window-end **total-return**
+   * basis (split-adjusted + dividend-reinvestment factor folded in, ADR-47), so
+   * `(atWindowEnd − atEntry)/atEntry` is a total return, not price-only. A
+   * synthetic adjusted basis, not a raw quoted price (the stored close stays
+   * immutable). Null when no benchmark is set OR the series doesn't reach the
+   * entry date.
    */
   benchmarkPriceAtEntry: Decimal | null;
   /**

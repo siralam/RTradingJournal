@@ -50,6 +50,8 @@ export function toEnrichedPositionDto(
     totalPnl: serializeDecimal(p.totalPnl),
     unrealisedPnl: serializeDecimal(p.unrealisedPnl),
     realisedPnl: serializeDecimal(p.realisedPnl),
+    journaledIncome: serializeDecimal(p.journaledIncome),
+    lifetimeCostBasis: serializeDecimal(p.lifetimeCostBasis),
     percentOfNav: serializeDecimal(p.percentOfNav),
     positionSizeInR: serializeDecimal(p.positionSizeInR),
     riskInR: serializeDecimal(p.riskInR),

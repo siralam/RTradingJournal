@@ -8,8 +8,13 @@ export interface DividendLike {
 
 const ONE = new Decimal(1);
 
-/** Step a `YYYY-MM-DD` string back one UTC calendar day. */
-function prevDay(day: string): string {
+/**
+ * Step a `YYYY-MM-DD` string back one UTC calendar day. Exported so callers that
+ * pre-resolve each dividend's prior close (e.g. the per-position benchmark path)
+ * request the EXACT day this calculator queries internally — keeping the two in
+ * lock-step (single source of truth for "the day before an ex-date").
+ */
+export function prevDay(day: string): string {
   const d = new Date(`${day}T00:00:00.000Z`);
   d.setUTCDate(d.getUTCDate() - 1);
   return d.toISOString().slice(0, 10);

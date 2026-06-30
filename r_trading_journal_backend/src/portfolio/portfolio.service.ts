@@ -1013,21 +1013,34 @@ export class PortfolioService {
       throw new NotFoundException(`Portfolio ${portfolioId} not found`);
     }
 
-    // Batch-load each open position's first BUY/SELL txn so initialEntry is
-    // accurate. One query, N rows, grouped client-side.
+    // Batch-load each open position's transactions so we can derive, in ONE
+    // query: (a) initialEntry = first BUY/SELL price, and (b) journaledIncome =
+    // Σ DIVIDEND + OTHERS amount (the income component the pnl-calculator folds
+    // into realisedPnl — surfaced separately for the total-return display).
     const firstTradeByPositionId = new Map<string, Transaction>();
+    const incomeByPositionId = new Map<string, Decimal>();
     if (positions.length > 0) {
       const trades = await this.prisma.transaction.findMany({
         where: {
           positionId: { in: positions.map((p) => p.id) },
-          type: { in: ['BUY', 'SELL'] },
           deletedAt: null,
         },
         orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
       });
       for (const t of trades) {
-        if (!firstTradeByPositionId.has(t.positionId)) {
-          firstTradeByPositionId.set(t.positionId, t);
+        if (t.type === 'BUY' || t.type === 'SELL') {
+          if (!firstTradeByPositionId.has(t.positionId)) {
+            firstTradeByPositionId.set(t.positionId, t);
+          }
+        } else if (t.type === 'DIVIDEND' || t.type === 'OTHERS') {
+          // Signed cash income — matches the pnl-calculator's realisedPnl
+          // treatment EXACTLY (`realisedPnl += txn.amount`). Explicit type match
+          // (not a catch-all `else`) so a future TransactionType is NOT silently
+          // folded into income, which would break that single-source invariant.
+          incomeByPositionId.set(
+            t.positionId,
+            (incomeByPositionId.get(t.positionId) ?? ZERO).plus(t.amount),
+          );
         }
       }
     }
@@ -1212,6 +1225,16 @@ export class PortfolioService {
           totalPnl: pnl.totalPnl,
           unrealisedPnl: pnl.unrealisedPnl,
           realisedPnl: position.realisedPnl,
+          journaledIncome: incomeByPositionId.get(position.id) ?? ZERO,
+          // Lifetime invested cost basis (income-yield denominator) — null until
+          // the opening-leg aggregates exist (pre-backfill row).
+          lifetimeCostBasis:
+            position.lifetimeAvgEntryPrice !== null &&
+            position.openedQuantity !== null
+              ? position.lifetimeAvgEntryPrice.times(
+                  position.openedQuantity.abs(),
+                )
+              : null,
           percentOfNav,
           riskInR,
           positionSizeInR,

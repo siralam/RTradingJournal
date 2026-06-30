@@ -27,6 +27,7 @@ function makeService(
       priceUsd: Prisma.Decimal;
     }>;
     splits?: Array<{ ticker: string; exDate: Date; ratio: Prisma.Decimal }>;
+    dividends?: Array<{ ticker: string; exDate: Date; amount: Prisma.Decimal }>;
     live?: Record<string, number>;
   } = {},
 ) {
@@ -42,6 +43,9 @@ function makeService(
     },
     stockSplitHistory: {
       findMany: jest.fn().mockResolvedValue(opts.splits ?? []),
+    },
+    dividendHistory: {
+      findMany: jest.fn().mockResolvedValue(opts.dividends ?? []),
     },
   };
   const redis = {
@@ -434,6 +438,435 @@ describe('BenchmarkPriceService', () => {
     expect(result.get('o1')?.atWindowEnd?.toString()).toBe('120');
   });
 
+  // ─── total return: dividend reinvestment (ADR-47) ──────────────────────────
+
+  it('total return: an in-window dividend lifts the benchmark return (atEntry divided by the TR factor)', async () => {
+    const { service } = makeService({
+      stockRows: [
+        // raw entry close
+        {
+          ticker: 'SPY',
+          date: new Date('2026-01-02T00:00:00.000Z'),
+          close: D('105'),
+        },
+        // prior close for the dividend (prevDay of the ex-date)
+        {
+          ticker: 'SPY',
+          date: new Date('2026-02-02T00:00:00.000Z'),
+          close: D('100'),
+        },
+        // window-end close
+        {
+          ticker: 'SPY',
+          date: new Date('2026-03-02T00:00:00.000Z'),
+          close: D('110'),
+        },
+      ],
+      dividends: [
+        // ex-date inside (entry, windowEnd]; prior close = 100 → factor 1.05.
+        {
+          ticker: 'SPY',
+          exDate: new Date('2026-02-03T00:00:00.000Z'),
+          amount: D('5'),
+        },
+      ],
+    });
+
+    const result = await service.fetchBenchmarkPrices(
+      [
+        {
+          id: 'c1',
+          benchmark: 'SPY',
+          entryDate: '2026-01-02T00:00:00.000Z',
+          windowEndDate: '2026-03-02T00:00:00.000Z',
+        },
+      ],
+      { liveWindowEnd: false },
+    );
+
+    // raw 105 ÷ 1.05 (= 1 + 5/100) = 100. Return = (110−100)/100 = 10% total
+    // return, vs (110−105)/105 = 4.76% price-only.
+    expect(result.get('c1')?.atEntry?.toString()).toBe('100');
+    expect(result.get('c1')?.atWindowEnd?.toString()).toBe('110');
+  });
+
+  it('total return: a dividend whose ex-date equals the entry day is excluded (baseline)', async () => {
+    const { service } = makeService({
+      stockRows: [
+        {
+          ticker: 'SPY',
+          date: new Date('2026-01-02T00:00:00.000Z'),
+          close: D('105'),
+        },
+        {
+          ticker: 'SPY',
+          date: new Date('2026-02-02T00:00:00.000Z'),
+          close: D('110'),
+        },
+      ],
+      dividends: [
+        // ex-date == entry day → part of the entry baseline, not reinvested.
+        {
+          ticker: 'SPY',
+          exDate: new Date('2026-01-02T00:00:00.000Z'),
+          amount: D('5'),
+        },
+      ],
+    });
+
+    const result = await service.fetchBenchmarkPrices(
+      [
+        {
+          id: 'c1',
+          benchmark: 'SPY',
+          entryDate: '2026-01-02T00:00:00.000Z',
+          windowEndDate: '2026-02-02T00:00:00.000Z',
+        },
+      ],
+      { liveWindowEnd: false },
+    );
+
+    // No dividend applied → atEntry stays the raw close.
+    expect(result.get('c1')?.atEntry?.toString()).toBe('105');
+  });
+
+  it('total return: compounds multiple in-window dividends (cumulative product)', async () => {
+    const { service } = makeService({
+      stockRows: [
+        {
+          ticker: 'SPY',
+          date: new Date('2026-01-02T00:00:00.000Z'),
+          close: D('110.25'),
+        },
+        {
+          ticker: 'SPY',
+          date: new Date('2026-02-02T00:00:00.000Z'),
+          close: D('100'),
+        },
+        {
+          ticker: 'SPY',
+          date: new Date('2026-03-02T00:00:00.000Z'),
+          close: D('100'),
+        },
+        {
+          ticker: 'SPY',
+          date: new Date('2026-04-02T00:00:00.000Z'),
+          close: D('120'),
+        },
+      ],
+      dividends: [
+        // two dividends, each prior close 100, amount 5 → 1.05 × 1.05 = 1.1025.
+        {
+          ticker: 'SPY',
+          exDate: new Date('2026-02-03T00:00:00.000Z'),
+          amount: D('5'),
+        },
+        {
+          ticker: 'SPY',
+          exDate: new Date('2026-03-03T00:00:00.000Z'),
+          amount: D('5'),
+        },
+      ],
+    });
+
+    const result = await service.fetchBenchmarkPrices(
+      [
+        {
+          id: 'c1',
+          benchmark: 'SPY',
+          entryDate: '2026-01-02T00:00:00.000Z',
+          windowEndDate: '2026-04-02T00:00:00.000Z',
+        },
+      ],
+      { liveWindowEnd: false },
+    );
+
+    // raw 110.25 ÷ 1.1025 = 100.
+    expect(result.get('c1')?.atEntry?.toString()).toBe('100');
+  });
+
+  it('total return: split and dividend adjustments compose into atEntry', async () => {
+    const { service } = makeService({
+      stockRows: [
+        {
+          ticker: 'SPY',
+          date: new Date('2026-01-02T00:00:00.000Z'),
+          close: D('420'),
+        },
+        // dividend prior close (post-split basis)
+        {
+          ticker: 'SPY',
+          date: new Date('2026-03-02T00:00:00.000Z'),
+          close: D('100'),
+        },
+        {
+          ticker: 'SPY',
+          date: new Date('2026-04-02T00:00:00.000Z'),
+          close: D('110'),
+        },
+      ],
+      splits: [
+        {
+          ticker: 'SPY',
+          exDate: new Date('2026-02-10T00:00:00.000Z'),
+          ratio: D('4'),
+        },
+      ],
+      dividends: [
+        {
+          ticker: 'SPY',
+          exDate: new Date('2026-03-03T00:00:00.000Z'),
+          amount: D('5'),
+        },
+      ],
+    });
+
+    const result = await service.fetchBenchmarkPrices(
+      [
+        {
+          id: 'c1',
+          benchmark: 'SPY',
+          entryDate: '2026-01-02T00:00:00.000Z',
+          windowEndDate: '2026-04-02T00:00:00.000Z',
+        },
+      ],
+      { liveWindowEnd: false },
+    );
+
+    // raw 420 ÷ 4 (split) ÷ 1.05 (dividend) = 100.
+    expect(result.get('c1')?.atEntry?.toString()).toBe('100');
+    expect(result.get('c1')?.atWindowEnd?.toString()).toBe('110');
+  });
+
+  it('open path: total return applies with the live window-end price', async () => {
+    const { service } = makeService({
+      stockRows: [
+        {
+          ticker: 'SPY',
+          date: new Date('2026-01-02T00:00:00.000Z'),
+          close: D('105'),
+        },
+        {
+          ticker: 'SPY',
+          date: new Date('2026-02-02T00:00:00.000Z'),
+          close: D('100'),
+        },
+      ],
+      dividends: [
+        {
+          ticker: 'SPY',
+          exDate: new Date('2026-02-03T00:00:00.000Z'),
+          amount: D('5'),
+        },
+      ],
+      live: { SPY: 110 },
+    });
+
+    const result = await service.fetchBenchmarkPrices(
+      [
+        {
+          id: 'o1',
+          benchmark: 'SPY',
+          entryDate: '2026-01-02T00:00:00.000Z',
+          windowEndDate: new Date().toISOString(),
+        },
+      ],
+      { liveWindowEnd: true },
+    );
+
+    // raw 105 ÷ 1.05 = 100 entry; live 110 window-end → 10% total return.
+    expect(result.get('o1')?.atEntry?.toString()).toBe('100');
+    expect(result.get('o1')?.atWindowEnd?.toString()).toBe('110');
+  });
+
+  it('total return: includes a dividend whose ex-date equals the window-end day', async () => {
+    const { service } = makeService({
+      stockRows: [
+        {
+          ticker: 'SPY',
+          date: new Date('2026-01-02T00:00:00.000Z'),
+          close: D('105'),
+        },
+        // prior close = prevDay(windowEnd ex-date)
+        {
+          ticker: 'SPY',
+          date: new Date('2026-03-01T00:00:00.000Z'),
+          close: D('100'),
+        },
+        {
+          ticker: 'SPY',
+          date: new Date('2026-03-02T00:00:00.000Z'),
+          close: D('110'),
+        },
+      ],
+      dividends: [
+        // ex-date == window-end day (inclusive upper bound).
+        {
+          ticker: 'SPY',
+          exDate: new Date('2026-03-02T00:00:00.000Z'),
+          amount: D('5'),
+        },
+      ],
+    });
+
+    const result = await service.fetchBenchmarkPrices(
+      [
+        {
+          id: 'c1',
+          benchmark: 'SPY',
+          entryDate: '2026-01-02T00:00:00.000Z',
+          windowEndDate: '2026-03-02T00:00:00.000Z',
+        },
+      ],
+      { liveWindowEnd: false },
+    );
+
+    // prior close 100 → factor 1.05; raw 105 ÷ 1.05 = 100.
+    expect(result.get('c1')?.atEntry?.toString()).toBe('100');
+    expect(result.get('c1')?.atWindowEnd?.toString()).toBe('110');
+  });
+
+  it('total return: excludes a dividend whose ex-date is after the window end', async () => {
+    const { service } = makeService({
+      stockRows: [
+        {
+          ticker: 'SPY',
+          date: new Date('2026-01-02T00:00:00.000Z'),
+          close: D('100'),
+        },
+        {
+          ticker: 'SPY',
+          date: new Date('2026-02-02T00:00:00.000Z'),
+          close: D('110'),
+        },
+      ],
+      dividends: [
+        // ex-date AFTER the window end → must not leak into the factor.
+        {
+          ticker: 'SPY',
+          exDate: new Date('2026-03-02T00:00:00.000Z'),
+          amount: D('5'),
+        },
+      ],
+    });
+
+    const result = await service.fetchBenchmarkPrices(
+      [
+        {
+          id: 'c1',
+          benchmark: 'SPY',
+          entryDate: '2026-01-02T00:00:00.000Z',
+          windowEndDate: '2026-02-02T00:00:00.000Z',
+        },
+      ],
+      { liveWindowEnd: false },
+    );
+
+    expect(result.get('c1')?.atEntry?.toString()).toBe('100');
+  });
+
+  it('total return: reinvests at the carry-forward prior close when prevDay is a non-trading day', async () => {
+    const { service } = makeService({
+      stockRows: [
+        {
+          ticker: 'SPY',
+          date: new Date('2026-01-02T00:00:00.000Z'),
+          close: D('105'),
+        },
+        // No row on prevDay(ex)=2026-02-08; nearest-prior is 2026-02-06.
+        {
+          ticker: 'SPY',
+          date: new Date('2026-02-06T00:00:00.000Z'),
+          close: D('100'),
+        },
+        {
+          ticker: 'SPY',
+          date: new Date('2026-03-02T00:00:00.000Z'),
+          close: D('110'),
+        },
+      ],
+      dividends: [
+        {
+          ticker: 'SPY',
+          exDate: new Date('2026-02-09T00:00:00.000Z'),
+          amount: D('5'),
+        },
+      ],
+    });
+
+    const result = await service.fetchBenchmarkPrices(
+      [
+        {
+          id: 'c1',
+          benchmark: 'SPY',
+          entryDate: '2026-01-02T00:00:00.000Z',
+          windowEndDate: '2026-03-02T00:00:00.000Z',
+        },
+      ],
+      { liveWindowEnd: false },
+    );
+
+    // carry-forward prior close 100 → factor 1.05; raw 105 ÷ 1.05 = 100.
+    expect(result.get('c1')?.atEntry?.toString()).toBe('100');
+  });
+
+  it('total return: keeps per-position dividend windows isolated for the same benchmark', async () => {
+    const { service } = makeService({
+      stockRows: [
+        {
+          ticker: 'SPY',
+          date: new Date('2026-01-02T00:00:00.000Z'),
+          close: D('105'), // p1 entry (raw)
+        },
+        {
+          ticker: 'SPY',
+          date: new Date('2026-02-02T00:00:00.000Z'),
+          close: D('100'), // dividend prior close
+        },
+        {
+          ticker: 'SPY',
+          date: new Date('2026-02-15T00:00:00.000Z'),
+          close: D('102'), // p2 entry (raw) — AFTER the dividend ex-date
+        },
+        {
+          ticker: 'SPY',
+          date: new Date('2026-03-02T00:00:00.000Z'),
+          close: D('110'), // shared window end
+        },
+      ],
+      dividends: [
+        {
+          ticker: 'SPY',
+          exDate: new Date('2026-02-03T00:00:00.000Z'),
+          amount: D('5'),
+        },
+      ],
+    });
+
+    const result = await service.fetchBenchmarkPrices(
+      [
+        {
+          id: 'p1',
+          benchmark: 'SPY',
+          entryDate: '2026-01-02T00:00:00.000Z',
+          windowEndDate: '2026-03-02T00:00:00.000Z',
+        },
+        {
+          id: 'p2',
+          benchmark: 'SPY',
+          entryDate: '2026-02-15T00:00:00.000Z',
+          windowEndDate: '2026-03-02T00:00:00.000Z',
+        },
+      ],
+      { liveWindowEnd: false },
+    );
+
+    // p1's window contains the dividend → 105 ÷ 1.05 = 100.
+    expect(result.get('p1')?.atEntry?.toString()).toBe('100');
+    // p2 entered AFTER the ex-date → dividend excluded → raw 102 unchanged.
+    expect(result.get('p2')?.atEntry?.toString()).toBe('102');
+  });
+
   it('resolves a crypto benchmark by symbol and never split-adjusts it', async () => {
     const { prisma, service } = makeService({
       cryptoAssets: [{ id: BTC_ASSET_ID, symbol: 'BTC' }],
@@ -459,8 +892,9 @@ describe('BenchmarkPriceService', () => {
     );
 
     expect(result.get('b1')?.atEntry?.toString()).toBe('60000');
-    // Crypto never queries stock splits / stock history.
+    // Crypto never queries stock splits / dividends / stock history.
     expect(prisma.stockSplitHistory.findMany).not.toHaveBeenCalled();
+    expect(prisma.dividendHistory.findMany).not.toHaveBeenCalled();
     expect(prisma.stockPriceHistory.findMany).not.toHaveBeenCalled();
   });
 

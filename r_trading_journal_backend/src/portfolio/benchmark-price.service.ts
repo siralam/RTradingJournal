@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { Decimal } from '@prisma/client/runtime/library';
 import { PrismaService } from '../prisma/prisma.service';
 import { MarketDataService } from '../market-data/market-data.service';
@@ -11,6 +11,8 @@ import {
 import { isCryptoBenchmark } from '../common/benchmarks';
 import { isoDay } from '../common/nearest-prior-resolver';
 import { cumulativeSplitRatio } from '../common/splits';
+import { buildTotalReturnFactor, prevDay } from '../common/total-return';
+import type { DividendLike } from '../common/total-return';
 
 /**
  * Per-position input for `BenchmarkPriceService.fetchBenchmarkPrices`.
@@ -30,11 +32,17 @@ export interface BenchmarkPriceInputPosition {
 
 export interface BenchmarkPrices {
   /**
-   * Entry-day close, **split-adjusted onto the window-end price basis** for
-   * stock benchmarks (raw, unadjusted, for crypto — no splits). So
-   * `(atWindowEnd − atEntry) / atEntry` is a clean price return across any
-   * corporate split in the window. `null` when no close exists on/before the
-   * entry day — never a fabricated 0.
+   * Entry-day close adjusted onto the window-end **total-return** basis for
+   * stock benchmarks: split-adjusted (corporate splits in the window) AND
+   * lowered by the cumulative dividend-reinvestment factor (ADR-47), so
+   * `(atWindowEnd − atEntry) / atEntry` is a clean **total return** (price +
+   * reinvested dividends) — apples-to-apples with the total-return chart
+   * benchmark lines. Crypto = raw, unadjusted (no splits, no dividends).
+   *
+   * NOTE: this is therefore a *synthetic adjusted basis*, NOT a raw quoted
+   * price — corporate-action + dividend adjustment is folded in at compute time
+   * while the stored/cached close stays immutable (ADR-25). `null` when no close
+   * exists on/before the entry day — never a fabricated 0.
    */
   atEntry: Decimal | null;
   atWindowEnd: Decimal | null;
@@ -48,9 +56,11 @@ const EMPTY: BenchmarkPrices = { atEntry: null, atWindowEnd: null };
  *
  * Resolution rules (per position, keyed by id):
  *   - **atEntry** = nearest-prior **raw** close ≤ entry day (via the shared
- *     {@link HistoricalPriceCache}), then split-adjusted onto the window-end
- *     basis at compute time (stocks only). The cached close stays immutable —
- *     corporate-action adjustment never touches it.
+ *     {@link HistoricalPriceCache}), then adjusted onto the window-end
+ *     **total-return** basis at compute time (stocks only): split-adjusted, then
+ *     lowered by the cumulative dividend-reinvestment factor over the window so
+ *     the rendered % return is a total return (ADR-47), not price-only. The
+ *     cached close stays immutable — adjustment never touches it.
  *   - **atWindowEnd (open)** = the **live** Redis price for the benchmark, so
  *     the window matches the position's own live `currentPrice`. Falls back to
  *     the nearest-prior historical close at "now" when the live price is
@@ -66,6 +76,8 @@ const EMPTY: BenchmarkPrices = { atEntry: null, atWindowEnd: null };
  */
 @Injectable()
 export class BenchmarkPriceService {
+  private readonly logger = new Logger(BenchmarkPriceService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly historicalPrices: HistoricalPriceCache,
@@ -114,20 +126,54 @@ export class BenchmarkPriceService {
     const endDayOf = (p: BenchmarkPriceInputPosition): string =>
       opts.liveWindowEnd ? todayIso : isoDay(new Date(p.windowEndDate));
 
-    // Historical lookups: atEntry for every position; window-end for the closed
-    // path, and as the live-miss fallback for the open path.
+    // Latest stock window-end day across the input — bounds the splits +
+    // dividends loads (over-fetching a few extra rows is harmless; the
+    // per-position window filter below is exact).
+    let maxStockDay = todayIso;
+    for (const p of positions) {
+      if (!p.benchmark || isCryptoBenchmark(p.benchmark)) continue;
+      const end = endDayOf(p);
+      if (end > maxStockDay) maxStockDay = end;
+    }
+
+    // Splits (basis) + dividends (total return, ADR-47) for the stock
+    // benchmarks, both batched into one query each.
+    const [splitsByTicker, dividendsByTicker] = await Promise.all([
+      this.loadSplits(stockSymbols, maxStockDay),
+      this.loadDividends(stockSymbols, maxStockDay),
+    ]);
+
+    // Per-position in-window dividends `(entryDay, endDay]`, computed once and
+    // reused for the prior-close lookups here AND the TR factor at compute time.
+    const windowDivsByPos = new Map<string, DividendLike[]>();
+
+    // Historical lookups: atEntry + window-end per position, PLUS each in-window
+    // dividend's prior close (`prevDay` of the ex-date). Pre-requesting those
+    // days means they resolve off the SAME batched getCloses range query (their
+    // days are ≤ the window-end already in the batch) — no extra round-trips.
     const lookups: HistoricalCloseLookup[] = [];
     for (const p of positions) {
       if (!p.benchmark) continue;
       const key = resolvedKey(p.benchmark);
       if (key === undefined) continue;
       const assetClass = assetClassOf(p.benchmark);
-      lookups.push({
-        assetClass,
-        key,
-        day: isoDay(new Date(p.entryDate)),
-      });
-      lookups.push({ assetClass, key, day: endDayOf(p) });
+      const entryDay = isoDay(new Date(p.entryDate));
+      const endDay = endDayOf(p);
+      lookups.push({ assetClass, key, day: entryDay });
+      lookups.push({ assetClass, key, day: endDay });
+      if (assetClass === 'STOCK') {
+        // Half-open `(entryDay, endDay]`: a dividend ON the entry day is part of
+        // the entry baseline (mirrors a split on the entry day), excluded.
+        const windowDivs = (dividendsByTicker.get(p.benchmark) ?? []).filter(
+          (d) => d.exDay > entryDay && d.exDay <= endDay,
+        );
+        if (windowDivs.length > 0) {
+          windowDivsByPos.set(p.id, windowDivs);
+          for (const d of windowDivs) {
+            lookups.push({ assetClass, key, day: prevDay(d.exDay) });
+          }
+        }
+      }
     }
     const closes = await this.historicalPrices.getCloses(lookups);
 
@@ -138,12 +184,7 @@ export class BenchmarkPriceService {
         )
       : new Map<string, Decimal>();
 
-    const splitsByTicker = await this.loadSplits(
-      stockSymbols,
-      positions,
-      todayIso,
-    );
-
+    let skippedDividends = 0;
     for (const p of positions) {
       if (!p.benchmark) {
         result.set(p.id, EMPTY);
@@ -169,10 +210,12 @@ export class BenchmarkPriceService {
         ? (liveByKey.get(key) ?? histAtWindowEnd)
         : histAtWindowEnd;
 
-      // Split-adjust the raw entry close onto the window-end basis (stocks only;
-      // crypto has no splits). The cached/stored close stays immutable.
+      // Adjust the raw entry close onto the window-end total-return basis (stocks
+      // only; crypto has neither splits nor dividends). The cached/stored close
+      // stays immutable — both adjustments are folded into `atEntry` here.
       let atEntry = rawAtEntry;
       if (atEntry !== null && assetClass === 'STOCK') {
+        // 1) Split basis.
         const ratio = cumulativeSplitRatio(
           splitsByTicker.get(p.benchmark) ?? [],
           entryDay,
@@ -181,36 +224,77 @@ export class BenchmarkPriceService {
         if (!ratio.isZero() && !ratio.equals(1)) {
           atEntry = atEntry.div(ratio);
         }
+
+        // 2) Dividend reinvestment (ADR-47): lower the entry basis by the
+        // cumulative TR factor so the frontend's `(end − entry)/entry` reads as a
+        // total return. Prior closes resolve from the same batched getCloses
+        // result; a dividend with no resolvable prior close is skipped (ADR-06),
+        // never fabricated.
+        //
+        // Accepted approximation (rare, self-healing): the dividend factor is
+        // bounded by CALENDAR days (entryDay, endDay], but the entry/window-end
+        // PRICES are nearest-prior closes whose real dates can fall outside that
+        // span, so the two can momentarily disagree by one dividend:
+        //  - window-end side (over-count): when `atWindowEnd` is a CARRY-FORWARD
+        //    close earlier than endDay (open path with the live price momentarily
+        //    missing, or the unwired closed path on a weekend/holiday), a dividend
+        //    ex in that gap is reinvested while the still-cum-dividend price hasn't
+        //    dropped.
+        //  - entry side (under-count, rarer): when `atEntry` resolves to a close
+        //    BEFORE entryDay (a multi-day price gap) and a dividend goes ex in
+        //    (resolvedEntryClose, entryDay], the half-open `> entryDay` filter
+        //    drops it though the cum-dividend entry close hasn't dropped either.
+        // Both mirror the ADR-47 live-terminal stance; a precise fix needs the
+        // resolved close's DATE (getCloses returns only the value). See TODO.md.
+        const windowDivs = windowDivsByPos.get(p.id);
+        if (windowDivs) {
+          const { factorAt, skipped } = buildTotalReturnFactor(
+            windowDivs,
+            (day) =>
+              closes.get(historicalLookupKey({ assetClass, key, day })) ?? null,
+            entryDay,
+          );
+          skippedDividends += skipped;
+          const trFactor = factorAt(endDay);
+          if (!trFactor.equals(1)) {
+            atEntry = atEntry.div(trFactor);
+          }
+        }
       }
 
       result.set(p.id, { atEntry, atWindowEnd });
+    }
+
+    if (skippedDividends > 0) {
+      // Defensive only (ADR-06: never a fabricated yield). Unlike the chart —
+      // where a bounded pre-window buffer can legitimately fall short — this path
+      // requests each prior close UNBOUNDED via getCloses, and a non-null
+      // `atEntry` already guarantees a close ≤ entryDay (hence ≤ every in-window
+      // ex-date). So this branch only fires on a transient stale-gap cache race,
+      // not a real data shortfall; logged for visibility, not as a routine signal.
+      this.logger.warn(
+        `Per-position benchmark total-return: skipped ${skippedDividends} dividend(s) with no resolvable prior close — TR slightly understated`,
+      );
     }
 
     return result;
   }
 
   /**
-   * Batch-load SPLIT corporate actions for the stock benchmarks, grouped by
-   * ticker. Bounded by the latest window-end day across the input (over-fetching
-   * a few extra rows is harmless — the per-position window filter is exact).
+   * Batch-load split history for the stock benchmarks, grouped by ticker.
+   * `maxDay` (the latest window-end day across the input) bounds the query —
+   * over-fetching a few extra rows is harmless; the per-position window filter is
+   * exact.
    */
   private async loadSplits(
     stockSymbols: Set<string>,
-    positions: readonly BenchmarkPriceInputPosition[],
-    todayIso: string,
+    maxDay: string,
   ): Promise<Map<string, Array<{ exDay: string; ratio: Decimal }>>> {
     const byTicker = new Map<
       string,
       Array<{ exDay: string; ratio: Decimal }>
     >();
     if (stockSymbols.size === 0) return byTicker;
-
-    let maxDay = todayIso;
-    for (const p of positions) {
-      if (!p.benchmark || isCryptoBenchmark(p.benchmark)) continue;
-      const end = isoDay(new Date(p.windowEndDate));
-      if (end > maxDay) maxDay = end;
-    }
 
     const rows = await this.prisma.stockSplitHistory.findMany({
       where: {
@@ -222,6 +306,34 @@ export class BenchmarkPriceService {
     for (const r of rows) {
       const list = byTicker.get(r.ticker) ?? [];
       list.push({ exDay: isoDay(r.exDate), ratio: r.ratio });
+      byTicker.set(r.ticker, list);
+    }
+    return byTicker;
+  }
+
+  /**
+   * Batch-load benchmark dividend history for the stock benchmarks, grouped by
+   * ticker (total-return calc, ADR-47). Mirrors {@link loadSplits} one-for-one:
+   * same `maxDay` bound, same one-query shape. Crypto benchmarks have no
+   * dividend history, so only stock symbols are queried.
+   */
+  private async loadDividends(
+    stockSymbols: Set<string>,
+    maxDay: string,
+  ): Promise<Map<string, DividendLike[]>> {
+    const byTicker = new Map<string, DividendLike[]>();
+    if (stockSymbols.size === 0) return byTicker;
+
+    const rows = await this.prisma.dividendHistory.findMany({
+      where: {
+        ticker: { in: [...stockSymbols] },
+        exDate: { lte: new Date(`${maxDay}T23:59:59.999Z`) },
+      },
+      select: { ticker: true, exDate: true, amount: true },
+    });
+    for (const r of rows) {
+      const list = byTicker.get(r.ticker) ?? [];
+      list.push({ exDay: isoDay(r.exDate), amount: r.amount });
       byTicker.set(r.ticker, list);
     }
     return byTicker;

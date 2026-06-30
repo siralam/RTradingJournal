@@ -48,6 +48,9 @@ const mockPrisma = {
   stockSplitHistory: {
     findMany: jest.fn(),
   },
+  dividendHistory: {
+    findMany: jest.fn(),
+  },
 };
 
 const mockMarketData = {
@@ -136,6 +139,10 @@ function makePositionRow(overrides: Record<string, unknown> = {}) {
     currentQuantity: D(10),
     averageEntryPrice: D(150),
     realisedPnl: D(0),
+    // Lifetime opening-leg aggregates (nullable columns). Default to a simple
+    // un-scaled lot so lifetimeCostBasis = averageEntryPrice × currentQuantity.
+    lifetimeAvgEntryPrice: D(150) as Prisma.Decimal | null,
+    openedQuantity: D(10) as Prisma.Decimal | null,
     lastTransactionDate: new Date('2026-02-01T00:00:00.000Z'),
     deletedAt: null,
     createdAt: new Date('2026-02-01T00:00:00.000Z'),
@@ -151,6 +158,31 @@ function makeBalance(currency: string, amount: string | number) {
     amount: D(amount),
     createdAt: new Date(),
     updatedAt: new Date(),
+  };
+}
+
+function makeIncomeTxn(
+  id: string,
+  positionId: string,
+  type: 'DIVIDEND' | 'OTHERS',
+  amount: string,
+) {
+  return {
+    id,
+    positionId,
+    type,
+    ticker: 'AAPL',
+    assetType: 'STOCK',
+    date: new Date('2026-02-10T00:00:00.000Z'),
+    quantity: null,
+    price: null,
+    fees: D(0),
+    amount: D(amount),
+    tags: [],
+    remarks: null,
+    deletedAt: null,
+    createdAt: new Date('2026-02-10T00:00:00.000Z'),
+    portfolioId: 'portfolio-1',
   };
 }
 
@@ -177,6 +209,7 @@ describe('PortfolioService', () => {
     mockPrisma.cryptoAsset.findMany.mockResolvedValue([]);
     mockPrisma.stockAsset.findMany.mockResolvedValue([]);
     mockPrisma.stockSplitHistory.findMany.mockResolvedValue([]);
+    mockPrisma.dividendHistory.findMany.mockResolvedValue([]);
     mockRedis.mget.mockImplementation((keys: string[]) =>
       Promise.resolve(keys.map(() => null)),
     );
@@ -361,6 +394,203 @@ describe('PortfolioService', () => {
       // 1200 / 2000 × 100 = 60
       expect(aapl.percentOfNav.toString()).toBe('60');
       expect(aapl.isOpen).toBe(true);
+      // No income transactions → journaledIncome is a genuine 0 (not a gap).
+      expect(aapl.journaledIncome.toString()).toBe('0');
+    });
+
+    it('sums DIVIDEND + OTHERS into journaledIncome and keeps initialEntry from the first BUY/SELL', async () => {
+      mockPrisma.position.findMany.mockResolvedValue([
+        makePositionRow({
+          id: 'pos-1',
+          ticker: 'AAPL',
+          currentQuantity: D(10),
+          averageEntryPrice: D(100),
+          realisedPnl: D(0),
+        }),
+      ]);
+      mockPrisma.balance.findMany.mockResolvedValue([makeBalance('USD', 800)]);
+      mockPrisma.transaction.findMany.mockResolvedValue([
+        {
+          id: 't1',
+          positionId: 'pos-1',
+          type: 'BUY',
+          ticker: 'AAPL',
+          assetType: 'STOCK',
+          date: new Date('2026-01-02T00:00:00.000Z'),
+          quantity: D(10),
+          price: D(100),
+          fees: D(0),
+          amount: D(0),
+          tags: [],
+          remarks: null,
+          deletedAt: null,
+          createdAt: new Date('2026-01-02T00:00:00.000Z'),
+          portfolioId: 'portfolio-1',
+        },
+        {
+          id: 't2',
+          positionId: 'pos-1',
+          type: 'DIVIDEND',
+          ticker: 'AAPL',
+          assetType: 'STOCK',
+          date: new Date('2026-02-10T00:00:00.000Z'),
+          quantity: null,
+          price: null,
+          fees: D(0),
+          amount: D('12.5'),
+          tags: [],
+          remarks: null,
+          deletedAt: null,
+          createdAt: new Date('2026-02-10T00:00:00.000Z'),
+          portfolioId: 'portfolio-1',
+        },
+        {
+          id: 't3',
+          positionId: 'pos-1',
+          type: 'OTHERS',
+          ticker: 'AAPL',
+          assetType: 'STOCK',
+          date: new Date('2026-03-01T00:00:00.000Z'),
+          quantity: null,
+          price: null,
+          fees: D(0),
+          amount: D('2.5'),
+          tags: [],
+          remarks: null,
+          deletedAt: null,
+          createdAt: new Date('2026-03-01T00:00:00.000Z'),
+          portfolioId: 'portfolio-1',
+        },
+      ]);
+      mockMarketData.getBatchPriceDetails.mockResolvedValue(
+        rawPrices({ AAPL: 120 }),
+      );
+
+      const [aapl] = await service.getOpenPositions('portfolio-1');
+      // 12.5 (DIVIDEND) + 2.5 (OTHERS) = 15; BUY/SELL contribute nothing here.
+      expect(aapl.journaledIncome.toString()).toBe('15');
+      // initialEntry still resolves from the first BUY (not the DIVIDEND row).
+      expect(aapl.initialEntry?.toString()).toBe('100');
+    });
+
+    it('treats a negative OTHERS as a signed income reduction', async () => {
+      mockPrisma.position.findMany.mockResolvedValue([
+        makePositionRow({
+          id: 'pos-1',
+          ticker: 'AAPL',
+          currentQuantity: D(10),
+          averageEntryPrice: D(100),
+          realisedPnl: D(0),
+        }),
+      ]);
+      mockPrisma.balance.findMany.mockResolvedValue([makeBalance('USD', 800)]);
+      mockPrisma.transaction.findMany.mockResolvedValue([
+        makeIncomeTxn('t1', 'pos-1', 'DIVIDEND', '10'),
+        makeIncomeTxn('t2', 'pos-1', 'OTHERS', '-4'),
+      ]);
+      mockMarketData.getBatchPriceDetails.mockResolvedValue(
+        rawPrices({ AAPL: 120 }),
+      );
+
+      const [aapl] = await service.getOpenPositions('portfolio-1');
+      // 10 + (−4) = 6 — signed, matching the pnl-calculator.
+      expect(aapl.journaledIncome.toString()).toBe('6');
+    });
+
+    it('keeps journaledIncome isolated per position (no cross-position bleed)', async () => {
+      mockPrisma.position.findMany.mockResolvedValue([
+        makePositionRow({
+          id: 'pos-1',
+          ticker: 'AAPL',
+          currentQuantity: D(10),
+          averageEntryPrice: D(100),
+        }),
+        makePositionRow({
+          id: 'pos-2',
+          ticker: 'MSFT',
+          currentQuantity: D(5),
+          averageEntryPrice: D(200),
+        }),
+      ]);
+      mockPrisma.balance.findMany.mockResolvedValue([makeBalance('USD', 800)]);
+      mockPrisma.transaction.findMany.mockResolvedValue([
+        makeIncomeTxn('t1', 'pos-1', 'DIVIDEND', '12'),
+      ]);
+      mockMarketData.getBatchPriceDetails.mockResolvedValue(
+        rawPrices({ AAPL: 120, MSFT: 210 }),
+      );
+
+      const result = await service.getOpenPositions('portfolio-1');
+      const p1 = result.find((p) => p.id === 'pos-1');
+      const p2 = result.find((p) => p.id === 'pos-2');
+      expect(p1?.journaledIncome.toString()).toBe('12');
+      // pos-2 has no income txn → genuine 0, not pos-1's dividend.
+      expect(p2?.journaledIncome.toString()).toBe('0');
+    });
+
+    it('queries income transactions with the deletedAt:null soft-delete filter', async () => {
+      mockPrisma.position.findMany.mockResolvedValue([
+        makePositionRow({
+          id: 'pos-1',
+          ticker: 'AAPL',
+          currentQuantity: D(10),
+        }),
+      ]);
+      mockPrisma.balance.findMany.mockResolvedValue([makeBalance('USD', 800)]);
+      mockMarketData.getBatchPriceDetails.mockResolvedValue(
+        rawPrices({ AAPL: 120 }),
+      );
+
+      await service.getOpenPositions('portfolio-1');
+      // The income/initialEntry trades query must exclude soft-deleted rows.
+      const tradesArg = (
+        mockPrisma.transaction.findMany.mock.calls as [
+          { where: Record<string, unknown> },
+        ][]
+      )[0][0];
+      expect(tradesArg.where).toMatchObject({ deletedAt: null });
+    });
+
+    it('exposes lifetimeCostBasis = lifetimeAvgEntryPrice × |openedQuantity| for the income-yield denominator', async () => {
+      mockPrisma.position.findMany.mockResolvedValue([
+        makePositionRow({
+          id: 'pos-1',
+          ticker: 'AAPL',
+          currentQuantity: D(10),
+          averageEntryPrice: D(100),
+          lifetimeAvgEntryPrice: D(100),
+          openedQuantity: D(100), // sold down from 100 → 10
+        }),
+      ]);
+      mockPrisma.balance.findMany.mockResolvedValue([makeBalance('USD', 800)]);
+      mockMarketData.getBatchPriceDetails.mockResolvedValue(
+        rawPrices({ AAPL: 120 }),
+      );
+
+      const [aapl] = await service.getOpenPositions('portfolio-1');
+      // 100 × |100| = 10000 (lifetime invested), NOT the current-lot 100 × 10.
+      expect(aapl.lifetimeCostBasis?.toString()).toBe('10000');
+    });
+
+    it('leaves lifetimeCostBasis null when the opening-leg aggregates are not yet backfilled', async () => {
+      mockPrisma.position.findMany.mockResolvedValue([
+        makePositionRow({
+          id: 'pos-1',
+          ticker: 'AAPL',
+          currentQuantity: D(10),
+          averageEntryPrice: D(100),
+          lifetimeAvgEntryPrice: null,
+          openedQuantity: null,
+        }),
+      ]);
+      mockPrisma.balance.findMany.mockResolvedValue([makeBalance('USD', 800)]);
+      mockMarketData.getBatchPriceDetails.mockResolvedValue(
+        rawPrices({ AAPL: 120 }),
+      );
+
+      const [aapl] = await service.getOpenPositions('portfolio-1');
+      // Never fabricate a denominator (ADR-06) → null, client omits income term.
+      expect(aapl.lifetimeCostBasis).toBeNull();
     });
 
     it('carries the live absolute + fraction change from the price detail', async () => {

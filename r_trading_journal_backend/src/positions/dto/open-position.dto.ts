@@ -112,6 +112,23 @@ export class OpenPositionResponseDto extends PositionResponseDto {
 
   @ApiProperty({
     description:
+      'Journaled income = Σ of DIVIDEND + OTHERS transaction amounts in the position currency (signed). This is the income component already inside realisedPnl, surfaced separately so the client can render the position’s own return as a TOTAL return (price + income), apples-to-apples with the total-return benchmark. A genuine "0" (not a gap) when the position has no income transactions.',
+    type: String,
+    example: '12.50',
+  })
+  journaledIncome: string;
+
+  @ApiProperty({
+    description:
+      'Lifetime invested cost basis = lifetimeAvgEntryPrice × |openedQuantity| in the position currency — the correct denominator for the income yield, because journaledIncome is LIFETIME income (across all shares ever held), not just the current open lot. The client computes the income contribution as journaledIncome ÷ lifetimeCostBasis so it stays correctly scaled after a partial sell-down. Null until the opening-leg aggregates exist (pre-backfill row); the client then omits the income term rather than fabricating a denominator.',
+    type: String,
+    nullable: true,
+    example: '15000',
+  })
+  lifetimeCostBasis: string | null;
+
+  @ApiProperty({
+    description:
       'marketValueInBase / NAV × 100. Returned as a percent value (e.g. "12.34" means 12.34%). Zero when NAV ≤ 0.',
     type: String,
     example: '12.34',
@@ -153,7 +170,7 @@ export class OpenPositionResponseDto extends PositionResponseDto {
 
   @ApiProperty({
     description:
-      "Benchmark close price on the position's entry date, in the benchmark's native currency (decimal string). Nearest-prior close — a weekend / holiday entry resolves to the most recent available close. Null when no benchmark is set OR the benchmark series does not reach back to the entry date.",
+      "Entry-day benchmark close adjusted onto the window-end TOTAL-RETURN basis (decimal string): split-adjusted AND lowered by the window's cumulative dividend-reinvestment factor (ADR-47), so `(benchmarkPriceAtWindowEnd − benchmarkPriceAtEntry)/benchmarkPriceAtEntry` is a total return (price + reinvested dividends), apples-to-apples with the total-return chart benchmark lines. A synthetic adjusted basis, NOT a raw quoted price (the stored close stays immutable). Nearest-prior close base — a weekend / holiday entry resolves to the most recent available close. Null when no benchmark is set OR the benchmark series does not reach back to the entry date.",
     type: String,
     example: '450.12',
     nullable: true,

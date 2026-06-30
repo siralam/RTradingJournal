@@ -41,7 +41,7 @@ export class ClosedPositionResponseDto extends PositionResponseDto {
 
   @ApiProperty({
     description:
-      "Benchmark close price on the position's entry date, in the benchmark's native currency (decimal string). Nearest-prior close. Null when no benchmark is set OR the benchmark series does not reach back to the entry date.",
+      "CURRENTLY ALWAYS NULL: the closed read path does not populate benchmark prices (the redesigned closed view dropped that column), so this field is not wired today. The shape is retained for parity with the open DTO and a possible future wiring. If/when populated it would be the entry-day benchmark close adjusted onto the window-end TOTAL-RETURN basis (split-adjusted AND lowered by the window's dividend-reinvestment factor, ADR-47), a synthetic adjusted basis (decimal string), not a raw quoted price.",
     type: String,
     example: '450.12',
     nullable: true,
@@ -50,7 +50,7 @@ export class ClosedPositionResponseDto extends PositionResponseDto {
 
   @ApiProperty({
     description:
-      "Benchmark close price on the position's `lastTransactionDate` (the day the position closed). Nearest-prior close. Null when no benchmark is set OR the benchmark series does not reach back to the window end.",
+      "CURRENTLY ALWAYS NULL (see `benchmarkPriceAtEntry`): the closed read path does not populate benchmark prices. If/when wired it would be the nearest-prior benchmark close on the position's `lastTransactionDate`.",
     type: String,
     example: '478.20',
     nullable: true,
