@@ -1961,6 +1961,42 @@ scale).
   (breaks the raw-close immutability invariant, ADR-25 — a later-ingested dividend
   would force rewriting history); (e) auto-ingesting position dividends (decision 7).
 
+- **Amendment (per-position benchmark → total return, both sides):** the per-position
+  benchmark comparison (`benchmarkPriceAtEntry`/`benchmarkPriceAtWindowEnd` on
+  `GET /positions/open|closed`, the open-tab "Performance" column) was extended to
+  total return on BOTH sides so the Δ (alpha) stays apples-to-apples.
+  1. **Benchmark side** — `BenchmarkPriceService.fetchBenchmarkPrices` now folds the
+     same `buildTotalReturnFactor` into `atEntry` (divide), exactly as the existing
+     split adjustment does, so `(atWindowEnd − atEntry)/atEntry` becomes a total
+     return. The per-position path stays on the cached `HistoricalPriceCache.getCloses`
+     route: each in-window dividend's `prevDay(exDate)` prior close is **pre-requested
+     into the same batched lookup** (those days are ≤ window-end, already inside the
+     existing range query → zero extra DB round-trips); `prevDay` was exported from
+     `common/total-return.ts` so the pre-requested day matches what the factor queries.
+     `loadDividends` mirrors `loadSplits` one-for-one (one batched query).
+  2. **Position side** — the position's own displayed return adds its journaled income.
+     New `OpenPositionResponseDto.journaledIncome` (Σ DIVIDEND + OTHERS `amount` —
+     exactly the income component the pnl-calculator folds into `realisedPnl`, summed
+     in `loadPortfolioState` by broadening the existing first-trade query to all types;
+     it can't be read off `realisedPnl`, which also holds realised TRADING gains). The
+     client computes `priceReturn + journaledIncome ÷ lifetimeCostBasis`. Note the income
+     term includes `OTHERS` (matching `realisedPnl`'s books), which has no benchmark
+     analog — so for a position with large `OTHERS` adjustments the Δ is income-vs-dividend,
+     not strictly dividend-vs-dividend (accepted: consistent with the position's own P&L,
+     and the field is honestly labelled "DIVIDEND + OTHERS").
+  3. **Income denominator = `lifetimeCostBasis`** (`lifetimeAvgEntryPrice × |openedQuantity|`,
+     also new on the open DTO), NOT the current-lot `avgEntry × |quantity|`: income is
+     LIFETIME, so the current lot over-states the yield after a partial sell-down
+     (sold 90% → ~10×). Exact for an un-scaled buy-and-hold; `null` (income term
+     omitted, never a fabricated denominator) until the opening-leg aggregates exist.
+  - **Accepted residuals (TODO P3, all rare / self-healing):** (i) a window-end-day
+    dividend over-count + a symmetric entry-side under-count when the resolved
+    close's date falls outside the calendar `(entryDay, endDay]` span (a precise fix
+    needs `getCloses` to return the resolved date, not just the value); (ii) for a
+    heavily-scaled position, the income yield (lifetime basis) is summed with a
+    current-lot price return — a mild mixed-basis approximation; the fully-correct
+    metric is a per-position money-weighted return (deferred).
+
 ## ADR-48 — Rename `corporate_actions` → `stock_split_history`; drop the dead `type`/enum/id generality
 
 - **Status:** Accepted (2026-06-30). Backend: `prisma/schema.prisma`

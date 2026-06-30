@@ -49,6 +49,21 @@ every position-response shape (base DTO), but the web renders + sorts it only on
 open tab (below the live `% NAV`; the `% NAV` header cycles `%NAV ↔ targetNavPercent`,
 nulls last). No backend calc reads it.
 
+**Total-return benchmark comparison (ADR-47).** The open-tab "Performance" column shows
+the position's own return, the Δ vs benchmark, and the benchmark's own return — all
+**total returns** (price + dividends) so the Δ is apples-to-apples. The wire fields are
+raw values; the client composes the percentages (convention 15):
+- `benchmarkPriceAtEntry` is the entry close adjusted onto the window-end **total-return**
+  basis (split-adjusted AND lowered by the window's dividend-reinvestment factor) so
+  `(benchmarkPriceAtWindowEnd − benchmarkPriceAtEntry)/benchmarkPriceAtEntry` is a total
+  return. A synthetic adjusted basis, not a raw quoted price; null-not-0.
+- `journaledIncome` (decimal-string, genuine `"0"` when none — never a gap) = Σ DIVIDEND +
+  OTHERS transaction amount in the position currency; `lifetimeCostBasis` (decimal-string,
+  **null** until opening-leg aggregates exist) = `lifetimeAvgEntryPrice × |openedQuantity|`.
+  The client's position total return = `priceReturn + journaledIncome ÷ lifetimeCostBasis`
+  (income term omitted when `lifetimeCostBasis` is null). The lifetime basis (not the
+  current lot) keeps the income yield correct after a partial sell-down.
+
 ## `GET /positions/closed?sortBy=&sortDir=&page=&pageSize=&search=&filter=&dateFrom=&dateTo=`
 
 A lean indexed-Postgres query (no calc layer, no Redis) that filters/sorts/paginates
