@@ -7,12 +7,12 @@
  * consumers → historical-data (they import this contract), never the reverse.
  */
 
-/** Emitted after one or more corporate-action SPLIT rows are ingested. */
+/** Emitted after one or more stock SPLIT rows are ingested. */
 export const SPLIT_INGESTED_EVENT = 'historical.split.ingested';
 
 export interface SplitIngestedEvent {
   /**
-   * The corporate_actions ticker key the split was written under
+   * The stock_split_history ticker key the split was written under
    * (`canonicalSymbol ?? ticker`). Consumers match positions on this.
    */
   ticker: string;

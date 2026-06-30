@@ -40,7 +40,7 @@ function makeService(
     cryptoAsset: {
       findMany: jest.fn().mockResolvedValue(opts.cryptoAssets ?? []),
     },
-    corporateAction: {
+    stockSplitHistory: {
       findMany: jest.fn().mockResolvedValue(opts.splits ?? []),
     },
     dividendHistory: {
@@ -174,12 +174,11 @@ describe('BenchmarkHistoryService', () => {
     it('only loads splits with exDate inside (from, to]', async () => {
       const { prisma, service } = makeService({ stockRows: [] });
       await service.getSeries(['SPY'], '2026-01-01', '2026-01-31');
-      const calls = prisma.corporateAction.findMany.mock.calls as [
-        Prisma.CorporateActionFindManyArgs,
+      const calls = prisma.stockSplitHistory.findMany.mock.calls as [
+        Prisma.StockSplitHistoryFindManyArgs,
       ][];
       expect(calls).toHaveLength(1);
       expect(calls[0][0].where).toMatchObject({
-        type: 'SPLIT',
         exDate: {
           gt: new Date('2026-01-01T00:00:00.000Z'),
           lte: new Date('2026-01-31T23:59:59.999Z'),

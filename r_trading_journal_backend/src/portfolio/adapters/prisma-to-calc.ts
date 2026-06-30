@@ -1,4 +1,4 @@
-import { Transaction, CorporateAction } from '@prisma/client';
+import { Transaction, StockSplitHistory } from '@prisma/client';
 import { CalcTransaction, CalcSplit, CalcEvent } from '../calculators/types';
 
 /**
@@ -24,8 +24,8 @@ export function toCalcTransaction(t: Transaction): CalcTransaction {
   };
 }
 
-/** Adapter from a Prisma `CorporateAction` (SPLIT) row into `CalcSplit`. */
-export function toCalcSplit(ca: CorporateAction): CalcSplit {
+/** Adapter from a Prisma `StockSplitHistory` row into `CalcSplit`. */
+export function toCalcSplit(ca: StockSplitHistory): CalcSplit {
   return {
     type: 'SPLIT',
     ticker: ca.ticker,

@@ -119,10 +119,10 @@ describe('StockBackfiller', () => {
       // 1 bar-chunk upsert + 1 dividend upsert (no split).
       expect(mockPrisma.$executeRaw).toHaveBeenCalledTimes(2);
       const flat = JSON.stringify(mockPrisma.$executeRaw.mock.calls);
-      // Lands in dividend_history (NOT corporate_actions), amount bound verbatim
-      // with the ::numeric / ::date casts (decimal contract).
+      // Lands in dividend_history (NOT the stock_split_history table), amount
+      // bound verbatim with the ::numeric / ::date casts (decimal contract).
       expect(flat).toContain('dividend_history');
-      expect(flat).not.toContain('corporate_actions');
+      expect(flat).not.toContain('stock_split_history');
       expect(flat).toContain('1.62');
       expect(flat).toContain('::numeric');
       expect(flat).toContain('::date');
@@ -205,8 +205,10 @@ describe('StockBackfiller', () => {
       await service.backfillKey('XYZ', FRESH);
 
       const calls = mockPrisma.$executeRaw.mock.calls as Array<unknown[]>;
-      // The split upsert binds ratio 0.125 verbatim (no inversion).
+      // The split upsert targets stock_split_history and binds ratio 0.125
+      // verbatim (no inversion).
       const flat = JSON.stringify(calls);
+      expect(flat).toContain('stock_split_history');
       expect(flat).toContain('0.125');
     });
 

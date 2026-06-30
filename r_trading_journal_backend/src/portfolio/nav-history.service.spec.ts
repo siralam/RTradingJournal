@@ -13,7 +13,7 @@ const mockPrisma = {
   position: { findMany: jest.fn() },
   tag: { findFirst: jest.fn() },
   backfillState: { findMany: jest.fn() },
-  corporateAction: { findMany: jest.fn() },
+  stockSplitHistory: { findMany: jest.fn() },
   portfolio: { findUniqueOrThrow: jest.fn() },
   stockPriceHistory: { findMany: jest.fn() },
   cryptoPriceHistory: { findMany: jest.fn() },
@@ -71,7 +71,7 @@ describe('NavHistoryService', () => {
     // path anchor an inception day via `setEarliest(...)`.
     setEarliest(null);
     mockPrisma.position.findMany.mockResolvedValue([]);
-    mockPrisma.corporateAction.findMany.mockResolvedValue([]);
+    mockPrisma.stockSplitHistory.findMany.mockResolvedValue([]);
     mockPrisma.portfolio.findUniqueOrThrow.mockResolvedValue({
       currency: 'USD',
     });

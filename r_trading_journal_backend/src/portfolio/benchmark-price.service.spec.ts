@@ -40,7 +40,7 @@ function makeService(
     cryptoAsset: {
       findMany: jest.fn().mockResolvedValue(opts.cryptoAssets ?? []),
     },
-    corporateAction: {
+    stockSplitHistory: {
       findMany: jest.fn().mockResolvedValue(opts.splits ?? []),
     },
   };
@@ -459,8 +459,8 @@ describe('BenchmarkPriceService', () => {
     );
 
     expect(result.get('b1')?.atEntry?.toString()).toBe('60000');
-    // Crypto never queries corporate actions / stock history.
-    expect(prisma.corporateAction.findMany).not.toHaveBeenCalled();
+    // Crypto never queries stock splits / stock history.
+    expect(prisma.stockSplitHistory.findMany).not.toHaveBeenCalled();
     expect(prisma.stockPriceHistory.findMany).not.toHaveBeenCalled();
   });
 

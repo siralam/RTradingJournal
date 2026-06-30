@@ -172,10 +172,9 @@ export class BenchmarkHistoryService {
       // close: anything earlier is already baked into every in-window raw
       // close (post-split basis), anything later is outside the comparison.
       stockSymbols.length > 0
-        ? this.prisma.corporateAction.findMany({
+        ? this.prisma.stockSplitHistory.findMany({
             where: {
               ticker: { in: stockSymbols },
-              type: 'SPLIT',
               exDate: { gt: fromBound, lte: toBound },
             },
             select: { ticker: true, exDate: true, ratio: true },

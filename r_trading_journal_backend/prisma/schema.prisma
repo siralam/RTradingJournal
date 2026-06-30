@@ -817,10 +817,6 @@ model RecurringFXConversion {
 // require the partitioning column (`date`) in the primary key, hence the
 // composite PKs below. These tables hold user-independent market facts only.
 
-enum CorporateActionType {
-  SPLIT // forward and reverse; reverse split = ratio < 1
-}
-
 enum BackfillAssetClass {
   STOCK
   CRYPTO
@@ -869,30 +865,34 @@ model FxRateHistory {
   @@map("fx_rate_history")
 }
 
-model CorporateAction {
-  id     String              @id @default(uuid())
+// Per-ticker stock split events. Sibling of `dividend_history` (the two splits
+// of the former generic `corporate_actions` table, which only ever held SPLIT
+// rows — the generic name + a `type` discriminator + a surrogate `id` were dead
+// generality, removed). A forward split has `ratio > 1`, a reverse split
+// `ratio < 1`. Applied on the QUANTITY side at read/replay time; the raw stored
+// close stays immutable (ADR-25). Natural composite PK `(ticker, exDate)`.
+// Regular table (not a hypertable) — splits are sparse.
+model StockSplitHistory {
   ticker String
-  exDate DateTime            @db.Date // adjustment applies from this date forward
-  type   CorporateActionType
-  ratio  Decimal // numerator / denominator from provider
+  exDate DateTime @db.Date // ex-date; the split applies from this day forward
+  ratio  Decimal // numerator / denominator from provider (forward > 1, reverse < 1)
   source String // e.g. yahoo
 
-  @@unique([ticker, exDate, type])
+  @@id([ticker, exDate])
   @@index([ticker])
-  @@map("corporate_actions")
+  @@map("stock_split_history")
 }
 
-// Per-share cash dividends, kept SEPARATE from `corporate_actions` (which holds
-// SPLIT ratios): a dividend is a different shape (an `amount` in a `currency`),
-// not a `ratio`, so co-locating would force two mutually-exclusive nullable
-// columns + relax the hot splits table's NOT NULL `ratio`. Used only by the
-// benchmark total-return read calculator (`common/total-return.ts`) — the raw
-// stored stock close stays immutable (ADR-25); dividends are reinvested at
-// read time (ADR-47). NOT consumed by the NAV sweep or position recompute
-// (those read SPLIT corporate actions only), so it never enters NAV/pnl and
-// cannot double-count the user's journaled DIVIDEND transactions. Regular
-// table (like `corporate_actions`), not a TimescaleDB hypertable — dividends
-// are sparse (≤ a handful per ticker per year).
+// Per-share cash dividends, kept SEPARATE from `stock_split_history` (which
+// holds split ratios): a dividend is a different shape (an `amount` in a
+// `currency`), not a `ratio`, so co-locating would force two mutually-exclusive
+// nullable columns. Used only by the benchmark total-return read calculator
+// (`common/total-return.ts`) — the raw stored stock close stays immutable
+// (ADR-25); dividends are reinvested at read time (ADR-47). NOT consumed by the
+// NAV sweep or position recompute (those read `stock_split_history` only), so it
+// never enters NAV/pnl and cannot double-count the user's journaled DIVIDEND
+// transactions. Regular table (like `stock_split_history`), not a TimescaleDB
+// hypertable — dividends are sparse (≤ a handful per ticker per year).
 model DividendHistory {
   ticker   String
   exDate   DateTime @db.Date // ex-dividend date; reinvested at the prior trading close

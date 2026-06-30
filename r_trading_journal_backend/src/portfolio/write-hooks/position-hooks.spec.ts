@@ -70,10 +70,8 @@ function makeTxn(overrides: Partial<Record<string, unknown>>) {
 
 function makeSplit(overrides: Partial<Record<string, unknown>>) {
   return {
-    id: 'ca-x',
     ticker: 'AAPL',
     exDate: new Date('2026-06-01T00:00:00.000Z'),
-    type: 'SPLIT',
     ratio: D(1),
     source: 'yahoo',
     ...overrides,
@@ -93,13 +91,13 @@ function makeTx(
     transaction: {
       findMany: jest.fn().mockResolvedValue(txns),
     },
-    corporateAction: {
+    stockSplitHistory: {
       findMany: jest.fn().mockResolvedValue(splits),
     },
   } as unknown as Prisma.TransactionClient & {
     position: { update: jest.Mock };
     transaction: { findMany: jest.Mock };
-    corporateAction: { findMany: jest.Mock };
+    stockSplitHistory: { findMany: jest.Mock };
   };
 }
 
@@ -524,7 +522,7 @@ describe('recomputePositionDenormalized', () => {
       expect((data.openedQuantity as Prisma.Decimal).toString()).toBe('20');
     });
 
-    it('only queries corporate_actions for STOCK; CRYPTO skips splits', async () => {
+    it('only queries stock_split_history for STOCK; CRYPTO skips splits', async () => {
       const tx = makeTx(
         makePosition({ assetType: 'CRYPTO', cryptoAssetId: 'btc' }),
         [],
@@ -533,12 +531,12 @@ describe('recomputePositionDenormalized', () => {
       await recomputePositionDenormalized(tx, 'pos-1');
 
       const caMock = (
-        tx as unknown as { corporateAction: { findMany: jest.Mock } }
-      ).corporateAction.findMany;
+        tx as unknown as { stockSplitHistory: { findMany: jest.Mock } }
+      ).stockSplitHistory.findMany;
       expect(caMock).not.toHaveBeenCalled();
     });
 
-    it('matches corporate_actions on canonicalSymbol ?? ticker', async () => {
+    it('matches stock_split_history on canonicalSymbol ?? ticker', async () => {
       const tx = makeTx(
         makePosition({ ticker: 'TSMC', canonicalSymbol: '2330.TW' }),
         [],
@@ -547,12 +545,12 @@ describe('recomputePositionDenormalized', () => {
       await recomputePositionDenormalized(tx, 'pos-1');
 
       const caWhere = (
-        (tx as unknown as { corporateAction: { findMany: jest.Mock } })
-          .corporateAction.findMany.mock.calls as [
+        (tx as unknown as { stockSplitHistory: { findMany: jest.Mock } })
+          .stockSplitHistory.findMany.mock.calls as [
           { where: Record<string, unknown> },
         ][]
       )[0][0].where;
-      expect(caWhere).toMatchObject({ ticker: '2330.TW', type: 'SPLIT' });
+      expect(caWhere).toMatchObject({ ticker: '2330.TW' });
     });
   });
 });

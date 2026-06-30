@@ -45,7 +45,7 @@ const mockPrisma = {
   stockAsset: {
     findMany: jest.fn(),
   },
-  corporateAction: {
+  stockSplitHistory: {
     findMany: jest.fn(),
   },
 };
@@ -176,7 +176,7 @@ describe('PortfolioService', () => {
     mockPrisma.cryptoPriceHistory.findMany.mockResolvedValue([]);
     mockPrisma.cryptoAsset.findMany.mockResolvedValue([]);
     mockPrisma.stockAsset.findMany.mockResolvedValue([]);
-    mockPrisma.corporateAction.findMany.mockResolvedValue([]);
+    mockPrisma.stockSplitHistory.findMany.mockResolvedValue([]);
     mockRedis.mget.mockImplementation((keys: string[]) =>
       Promise.resolve(keys.map(() => null)),
     );
@@ -709,7 +709,7 @@ describe('PortfolioService', () => {
       ]);
       // 4-for-1 forward split after entry → raw 480 entry close ÷ 4 = 120,
       // comparable to the post-split live price of 120 (0% return).
-      mockPrisma.corporateAction.findMany.mockResolvedValue([
+      mockPrisma.stockSplitHistory.findMany.mockResolvedValue([
         {
           ticker: 'SPY',
           exDate: new Date('2026-02-10T00:00:00.000Z'),

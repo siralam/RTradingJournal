@@ -1,10 +1,5 @@
-import { randomUUID } from 'crypto';
 import { Injectable, Logger } from '@nestjs/common';
-import {
-  BackfillAssetClass,
-  CorporateActionType,
-  Prisma,
-} from '@prisma/client';
+import { BackfillAssetClass, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   AssetBackfiller,
@@ -131,8 +126,8 @@ export class StockBackfiller implements AssetBackfiller {
     await this.upsertBars(key, currency, history.bars);
 
     // Dividends (benchmark total return, ADR-47). Stored in the SEPARATE
-    // `dividend_history` table — NOT `corporate_actions` — so they never enter
-    // the SPLIT-only NAV sweep / position recompute, and cannot double-count a
+    // `dividend_history` table — NOT the `stock_split_history` table — so they
+    // never enter the split-only NAV sweep / position recompute, and cannot double-count a
     // user's journaled DIVIDEND transactions. No domain event is emitted: a
     // benchmark dividend changes no NAV and triggers no position recompute
     // (positions use journaled dividends, not auto-ingested ones). Upserted
@@ -229,9 +224,9 @@ export class StockBackfiller implements AssetBackfiller {
     // chunked price upserts — not worth batching.
     for (const s of splits) {
       await this.prisma.$executeRaw`
-        INSERT INTO "corporate_actions" ("id", "ticker", "exDate", "type", "ratio", "source")
-        VALUES (${randomUUID()}, ${ticker}, ${s.date}::date, ${CorporateActionType.SPLIT}::"CorporateActionType", ${s.ratio}::numeric, ${YAHOO_SOURCE})
-        ON CONFLICT ("ticker", "exDate", "type")
+        INSERT INTO "stock_split_history" ("ticker", "exDate", "ratio", "source")
+        VALUES (${ticker}, ${s.date}::date, ${s.ratio}::numeric, ${YAHOO_SOURCE})
+        ON CONFLICT ("ticker", "exDate")
         DO UPDATE SET "ratio" = EXCLUDED."ratio", "source" = EXCLUDED."source"
       `;
     }

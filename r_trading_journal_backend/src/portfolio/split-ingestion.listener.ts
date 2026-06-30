@@ -16,7 +16,7 @@ import { recomputePositionDenormalized } from './write-hooks/position-hooks';
  * refresh its denormalized columns (quantity / average cost) so the
  * open-positions view reflects the split immediately, not only on the user's
  * next trade. Each position is recomputed in its own transaction (the
- * recompute re-reads the now-current corporate_actions). Best-effort: one
+ * recompute re-reads the now-current stock_split_history). Best-effort: one
  * position failing is logged and does not block the others — the next
  * transaction-write recompute or the next idempotent backfill tick self-heals.
  *
@@ -35,7 +35,7 @@ export class SplitIngestionListener {
   async onSplitIngested(event: SplitIngestedEvent): Promise<void> {
     const key = event.ticker;
     try {
-      // `key` is the corporate_actions ticker = `canonicalSymbol ?? ticker`;
+      // `key` is the stock_split_history ticker = `canonicalSymbol ?? ticker`;
       // match positions on either form (legacy rows have null canonicalSymbol).
       const positions = await this.prisma.position.findMany({
         where: {

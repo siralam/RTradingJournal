@@ -49,15 +49,12 @@ export async function recomputePositionDenormalized(
     }),
   ]);
 
-  // Splits only apply to STOCK positions. Match the corporate-action ticker
-  // the backfiller writes under: canonicalSymbol when present, else ticker.
+  // Splits only apply to STOCK positions. Match the split ticker the backfiller
+  // writes under: canonicalSymbol when present, else ticker.
   const splits =
     position.assetType === 'STOCK'
-      ? await tx.corporateAction.findMany({
-          where: {
-            ticker: position.canonicalSymbol ?? position.ticker,
-            type: 'SPLIT',
-          },
+      ? await tx.stockSplitHistory.findMany({
+          where: { ticker: position.canonicalSymbol ?? position.ticker },
         })
       : [];
 

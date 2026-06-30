@@ -212,10 +212,9 @@ export class BenchmarkPriceService {
       if (end > maxDay) maxDay = end;
     }
 
-    const rows = await this.prisma.corporateAction.findMany({
+    const rows = await this.prisma.stockSplitHistory.findMany({
       where: {
         ticker: { in: [...stockSymbols] },
-        type: 'SPLIT',
         exDate: { lte: new Date(`${maxDay}T23:59:59.999Z`) },
       },
       select: { ticker: true, exDate: true, ratio: true },

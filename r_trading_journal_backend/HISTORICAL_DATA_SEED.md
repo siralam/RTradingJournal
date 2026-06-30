@@ -17,7 +17,8 @@ for every deployment:
 | `stock_price_history` | raw daily closes per ticker |
 | `crypto_price_history` | daily USD prices per crypto asset |
 | `fx_rate_history` | USD-pivoted daily FX rates |
-| `corporate_actions` | splits / reverse splits |
+| `stock_split_history` | splits / reverse splits |
+| `dividend_history` | benchmark per-share cash dividends (total-return calc) |
 | `backfill_state` | per-key watermark + status |
 
 `backfill_state` is included on purpose: carrying it over tells the production
@@ -47,7 +48,8 @@ pg_dump "$DEV_DATABASE_URL" \
   --table=stock_price_history \
   --table=crypto_price_history \
   --table=fx_rate_history \
-  --table=corporate_actions \
+  --table=stock_split_history \
+  --table=dividend_history \
   --table=backfill_state \
   -Fc -f historical_seed.dump
 ```
@@ -81,7 +83,8 @@ psql "$PROD_DATABASE_URL" -c "
   SELECT 'stock'  t, count(*) FROM stock_price_history
   UNION ALL SELECT 'crypto', count(*) FROM crypto_price_history
   UNION ALL SELECT 'fx',     count(*) FROM fx_rate_history
-  UNION ALL SELECT 'ca',     count(*) FROM corporate_actions
+  UNION ALL SELECT 'splits', count(*) FROM stock_split_history
+  UNION ALL SELECT 'divs',   count(*) FROM dividend_history
   UNION ALL SELECT 'state',  count(*) FROM backfill_state;"
 ```
 

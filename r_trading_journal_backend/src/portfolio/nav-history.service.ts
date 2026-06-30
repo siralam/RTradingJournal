@@ -798,8 +798,8 @@ export class NavHistoryService {
     }
 
     if (stockKeys.size > 0) {
-      const splits = await db.corporateAction.findMany({
-        where: { ticker: { in: [...stockKeys] }, type: 'SPLIT' },
+      const splits = await db.stockSplitHistory.findMany({
+        where: { ticker: { in: [...stockKeys] } },
         select: { ticker: true, exDate: true, ratio: true },
       });
       for (const s of splits) {
@@ -1030,8 +1030,8 @@ export class NavHistoryService {
         },
       }),
       stockKeys.size > 0
-        ? db.corporateAction.findMany({
-            where: { ticker: { in: [...stockKeys] }, type: 'SPLIT' },
+        ? db.stockSplitHistory.findMany({
+            where: { ticker: { in: [...stockKeys] } },
             select: { ticker: true, exDate: true, ratio: true },
           })
         : Promise.resolve([]),
