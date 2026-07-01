@@ -12,6 +12,7 @@ import { FinnhubRateLimiterService } from './finnhub-rate-limiter.service';
 import { ExchangeSeedService } from './exchange-seed.service';
 import { StockAssetService } from './stock-asset.service';
 import { StockAssetBackfillService } from './stock-asset-backfill.service';
+import { HkexEnumerationService } from './hkex/hkex-enumeration.service';
 import { LivePriceReconcileListener } from './live-price-reconcile.listener';
 
 @Module({
@@ -28,6 +29,7 @@ import { LivePriceReconcileListener } from './live-price-reconcile.listener';
     ExchangeSeedService,
     StockAssetService,
     StockAssetBackfillService,
+    HkexEnumerationService,
     LivePriceReconcileListener,
   ],
   controllers: [MarketDataController],
