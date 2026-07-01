@@ -35,6 +35,33 @@ interface FinnhubProfileResponse {
 }
 
 const FETCH_TIMEOUT_MS = 10_000;
+// The bulk symbol-list response is large (the whole US universe, ~25-30k rows,
+// a few MB), so it gets a longer read budget than a single-symbol call.
+const LIST_FETCH_TIMEOUT_MS = 30_000;
+
+/**
+ * One row of the Finnhub `/stock/symbol?exchange=…` bulk listing. Richer than a
+ * `/search` match — it carries `currency` + `mic` (primary-exchange MIC), which
+ * the daily universe enumeration (ADR-49) uses.
+ *
+ * Only `symbol` (the identity) is guaranteed non-empty. Every OTHER field is
+ * nullable: Finnhub emits `mic: ""` / `currency: ""` for OTC / not-fully-listed
+ * rows, and can omit `description`. Those empties are normalized to `null` (the
+ * "unavailable" marker — never a fabricated sentinel, CLAUDE.md convention #14),
+ * so a nameless row is INGESTED with `name = null` (the ADR-27 backfill-pending
+ * marker, refined later by Yahoo) rather than dropped — the enumeration wants
+ * coverage. `type` defaults to `""` when omitted so it simply fails the
+ * caller's stock-like whitelist. The caller filters by `type` + maps to our
+ * Exchange table.
+ */
+export interface StockSymbolListing {
+  symbol: string; // Canonical exchange-qualified symbol, e.g. "AAPL" (non-empty)
+  displaySymbol: string | null; // Human-friendly form; null when omitted/empty
+  description: string | null; // Company name; null when omitted/empty
+  type: string; // e.g. "Common Stock", "ETP" (same vocabulary as /search); "" when omitted
+  currency: string | null; // Trading currency, e.g. "USD"; null when omitted/empty
+  mic: string | null; // Primary exchange MIC, e.g. "XNGS"; null when omitted/empty
+}
 
 @Injectable()
 export class FinnhubProvider implements MarketDataProvider {
@@ -165,5 +192,61 @@ export class FinnhubProvider implements MarketDataProvider {
         description: r.description as string,
         type: r.type as string,
       }));
+  }
+
+  /**
+   * Bulk-list every symbol on an exchange via `/stock/symbol?exchange=…`. One
+   * call returns the whole universe with `symbol` / `description` (name) /
+   * `currency` / `mic` / `type`. Free tier covers `exchange=US` only (non-US
+   * exchanges require a paid plan — see ADR-49). Returns raw rows; the caller
+   * filters by `type` and maps to our Exchange table.
+   *
+   * The caller is responsible for consuming a rate-limiter slot BEFORE calling
+   * this (the `bulk` lane) — the provider stays limiter-agnostic, mirroring
+   * `searchSymbols` / `getQuote`.
+   */
+  async listSymbols(exchange: string): Promise<StockSymbolListing[]> {
+    if (!this.apiKey) {
+      throw new Error('Finnhub API key not configured');
+    }
+
+    const url = `${this.baseUrl}/stock/symbol?exchange=${encodeURIComponent(exchange)}&token=${this.apiKey}`;
+    const response = await fetch(url, {
+      signal: AbortSignal.timeout(LIST_FETCH_TIMEOUT_MS),
+    });
+
+    if (!response.ok) {
+      throw new Error(`Finnhub API error: ${response.status}`);
+    }
+
+    const data = (await response.json()) as Array<{
+      symbol?: string;
+      displaySymbol?: string;
+      description?: string;
+      type?: string;
+      currency?: string;
+      mic?: string;
+    }>;
+
+    // A non-empty string is the only usable value; empty / omitted → null (the
+    // "unavailable" marker, never a fabricated sentinel — CLAUDE.md #14).
+    const strOrNull = (v: unknown): string | null =>
+      typeof v === 'string' && v.trim() !== '' ? v : null;
+
+    return (
+      (Array.isArray(data) ? data : [])
+        // Only the identity `symbol` is required; a missing name/type/currency is
+        // fine (a nameless symbol is still a valid StockAsset row, ADR-27).
+        .filter((r) => typeof r.symbol === 'string' && r.symbol.trim() !== '')
+        .map((r) => ({
+          symbol: (r.symbol as string).trim(),
+          displaySymbol: strOrNull(r.displaySymbol),
+          description: strOrNull(r.description),
+          // "" (not null) so the row simply fails the caller's stock-like filter.
+          type: typeof r.type === 'string' ? r.type : '',
+          currency: strOrNull(r.currency),
+          mic: strOrNull(r.mic),
+        }))
+    );
   }
 }

@@ -29,10 +29,10 @@ const BG_POLL_MIN_MS = 25;
 const BG_POLL_MAX_MS = 1_000;
 
 /** Which priority lane a Finnhub call belongs to. */
-export type RateLimitLane = 'live' | 'background' | 'search';
+export type RateLimitLane = 'live' | 'background' | 'search' | 'bulk';
 
 /**
- * Shared, app-wide Finnhub rate limiter with three priority lanes over ONE 58/60s
+ * Shared, app-wide Finnhub rate limiter with four priority lanes over ONE 58/60s
  * sliding window (the real Finnhub quota is global, so all callers share it).
  *
  * - **`search`** — the interactive user-typed symbol search. Non-blocking, but
@@ -50,16 +50,27 @@ export type RateLimitLane = 'live' | 'background' | 'search';
  *   future job). `acquire()` WAITS for a free slot instead of failing, up to a
  *   caller-supplied deadline. Also held to `MAX − SEARCH_RESERVE` (it must not
  *   eat the search floor); within that it bursts when live is idle.
+ * - **`bulk`** — the LOWEST-priority lane: the daily off-hours US symbol-universe
+ *   enumeration (ADR-49). Non-blocking, and it yields to EVERY other lane — it may
+ *   consume only genuinely idle capacity beyond BOTH reserves (the non-reserved
+ *   pool it SHARES with `live`, `MAX − SEARCH_RESERVE − BG_RESERVE` = 26, must
+ *   have room — so bulk's own ceiling is 26 minus whatever live/background are
+ *   already using) AND never while a background consumer is waiting. So it can
+ *   never delay a live quote, an import resolution, or an interactive search. It
+ *   runs on a quiet off-hours window (US closed) and is ~1 call per day, so the
+ *   cap is a guarantee, not a routine constraint.
  *
  * Per-lane window usage is counted SEPARATELY so the caps above are exact. Under
- * full THREE-way contention the split settles at: live = `MAX − BG_RESERVE` (29),
- * search = `SEARCH_RESERVE` (3), background = the remainder of the non-search
- * budget = `(MAX − SEARCH_RESERVE) − (MAX − BG_RESERVE)` = `BG_RESERVE − SEARCH_RESERVE`
- * (26). NOTE: the search reserve therefore lowers background's old worst-case
- * floor from `BG_RESERVE` (29) to 26 — an accepted trade (3 slots off the top for
- * interactive search; import still gets 26/min). Single-threaded Node makes every
- * check-then-consume atomic; `acquire` is the only async path and re-checks on
- * each wake.
+ * full THREE-way contention (live/search/background) the split settles at: live =
+ * `MAX − BG_RESERVE` (29), search = `SEARCH_RESERVE` (3), background = the
+ * remainder of the non-search budget = `(MAX − SEARCH_RESERVE) − (MAX − BG_RESERVE)`
+ * = `BG_RESERVE − SEARCH_RESERVE` (26). NOTE: the search reserve therefore lowers
+ * background's old worst-case floor from `BG_RESERVE` (29) to 26 — an accepted
+ * trade (3 slots off the top for interactive search; import still gets 26/min).
+ * `bulk` sits UNDER all of that: it draws only from the non-reserved 26-slot pool
+ * it shares with `live`, and only when no background job waits. Single-threaded
+ * Node makes every check-then-consume atomic; `acquire` is the only async path and
+ * re-checks on each wake.
  *
  * NOTE: multiple background acquirers share the lane by independent polling
  * (rough FIFO, not a strict queue). Adequate for the handful of concurrent
@@ -73,6 +84,7 @@ export class FinnhubRateLimiterService {
   private readonly liveStamps: number[] = [];
   private readonly backgroundStamps: number[] = [];
   private readonly searchStamps: number[] = [];
+  private readonly bulkStamps: number[] = [];
   // How many background acquirers are currently waiting. > 0 arms the live
   // reserve (the demand gate).
   private bgWaiters = 0;
@@ -80,9 +92,10 @@ export class FinnhubRateLimiterService {
   /**
    * Non-blocking token consume. Returns true if a token was taken, false if the
    * lane is at capacity. `live` is the default so existing call sites are
-   * unchanged. All lanes honour the global `MAX`; the two non-`search` lanes also
-   * hold back the `SEARCH_RESERVE` floor; and `live` additionally yields the
-   * `BG_RESERVE` to a waiting background consumer.
+   * unchanged. All lanes honour the global `MAX`; every non-`search` lane holds
+   * back the `SEARCH_RESERVE` floor; `live` additionally yields the `BG_RESERVE`
+   * to a waiting background consumer; and `bulk` (lowest priority) yields BOTH
+   * reserves and stands down entirely while a background consumer waits.
    */
   tryConsume(lane: RateLimitLane = 'live'): boolean {
     const now = Date.now();
@@ -124,12 +137,28 @@ export class FinnhubRateLimiterService {
       return false;
     }
 
+    if (
+      lane === 'bulk' &&
+      (this.bgWaiters > 0 ||
+        this.nonSearch() >= MAX_CALLS - SEARCH_RESERVE - BG_RESERVE)
+    ) {
+      // The lowest-priority lane may take ONLY the non-reserved capacity beyond
+      // both the search floor and the background reserve, and never while a
+      // background consumer is waiting — so the daily off-hours enumeration can
+      // never delay a live quote, an import resolution, or an interactive search.
+      // `nonSearch()` counts `bulk` too, so this self-caps a bursting bulk job at
+      // the 26-slot non-reserved pool it shares with `live`.
+      return false;
+    }
+
     const stamps =
       lane === 'search'
         ? this.searchStamps
         : lane === 'live'
           ? this.liveStamps
-          : this.backgroundStamps;
+          : lane === 'bulk'
+            ? this.bulkStamps
+            : this.backgroundStamps;
     stamps.push(now);
     return true;
   }
@@ -162,6 +191,7 @@ export class FinnhubRateLimiterService {
       this.liveStamps,
       this.backgroundStamps,
       this.searchStamps,
+      this.bulkStamps,
     ]) {
       while (stamps.length > 0 && stamps[0] <= cutoff) stamps.shift();
     }
@@ -171,13 +201,19 @@ export class FinnhubRateLimiterService {
     return (
       this.liveStamps.length +
       this.backgroundStamps.length +
-      this.searchStamps.length
+      this.searchStamps.length +
+      this.bulkStamps.length
     );
   }
 
-  /** In-window usage of the two non-`search` lanes — what the search floor caps. */
+  /** In-window usage of every non-`search` lane — what the search floor caps
+   * (includes `bulk` so the lowest-priority lane can never erode the floor). */
   private nonSearch(): number {
-    return this.liveStamps.length + this.backgroundStamps.length;
+    return (
+      this.liveStamps.length +
+      this.backgroundStamps.length +
+      this.bulkStamps.length
+    );
   }
 
   /** Sleep until the oldest in-window call expires (a slot frees), clamped and
@@ -191,6 +227,7 @@ export class FinnhubRateLimiterService {
       this.liveStamps[0] ?? Infinity,
       this.backgroundStamps[0] ?? Infinity,
       this.searchStamps[0] ?? Infinity,
+      this.bulkStamps[0] ?? Infinity,
     );
     const untilFree = Number.isFinite(oldest)
       ? oldest + WINDOW_MS - now

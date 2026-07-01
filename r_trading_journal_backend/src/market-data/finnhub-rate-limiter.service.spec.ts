@@ -312,4 +312,74 @@ describe('FinnhubRateLimiterService', () => {
       jest.useRealTimers();
     });
   });
+
+  describe('bulk lane — lowest priority (ADR-49 off-hours enumeration)', () => {
+    // The non-reserved pool bulk shares with live: MAX − SEARCH_RESERVE − BG_RESERVE.
+    const BULK_POOL = MAX - SEARCH_RESERVE - BG_RESERVE; // 26
+
+    it('consumes on an idle window', () => {
+      expect(service.tryConsume('bulk')).toBe(true);
+    });
+
+    it('caps its burst at the non-reserved pool (26) when live/background are idle — holds BOTH reserves back', () => {
+      let granted = 0;
+      for (let i = 0; i < MAX; i++) if (service.tryConsume('bulk')) granted++;
+      expect(granted).toBe(BULK_POOL);
+    });
+
+    it('never starves live: live keeps its BG-reserve floor after bulk maxes the pool', () => {
+      for (let i = 0; i < BULK_POOL; i++) {
+        expect(service.tryConsume('bulk')).toBe(true);
+      }
+      // Live still takes the rest of the non-search budget (55 − 26 = 29 = BG_RESERVE).
+      let live = 0;
+      for (let i = 0; i < MAX; i++) if (service.tryConsume('live')) live++;
+      expect(live).toBe(NON_SEARCH_CAP - BULK_POOL);
+    });
+
+    it('never starves search: the search floor survives bulk + live saturating the non-search budget', () => {
+      for (let i = 0; i < BULK_POOL; i++) service.tryConsume('bulk'); // 26
+      for (let i = 0; i < BG_RESERVE; i++) service.tryConsume('live'); // 29 → nonSearch 55
+      let search = 0;
+      for (let i = 0; i < MAX; i++) if (service.tryConsume('search')) search++;
+      expect(search).toBe(SEARCH_RESERVE);
+    });
+
+    it('stands down entirely while a background consumer is waiting, even with idle capacity', async () => {
+      jest.useFakeTimers({ now: new Date('2026-01-01T00:00:00.000Z') });
+
+      // Park a background waiter behind a full window (bgWaiters > 0).
+      fillWindow();
+      const waiting = service.acquire(5 * 60_000);
+
+      // Free the entire window so there is plenty of idle capacity...
+      jest.setSystemTime(new Date('2026-01-01T00:01:00.500Z'));
+      // ...but bulk must refuse every slot while the background job waits.
+      let bulk = 0;
+      for (let i = 0; i < MAX; i++) if (service.tryConsume('bulk')) bulk++;
+      expect(bulk).toBe(0);
+
+      // Let the parked background acquire resolve so no timer leaks.
+      jest.runOnlyPendingTimers();
+      await waiting;
+
+      jest.useRealTimers();
+    });
+
+    it('resumes once the last background waiter leaves', async () => {
+      jest.useFakeTimers({ now: new Date('2026-01-01T00:00:00.000Z') });
+      for (let i = 0; i < NON_SEARCH_CAP; i++) service.tryConsume('live');
+
+      // A background acquirer times out and disarms the reserve.
+      const pending = service.acquire(5_000);
+      await jest.advanceTimersByTimeAsync(6_000);
+      await expect(pending).resolves.toBe(false);
+
+      // Window slides past the live stamps; bulk can take the pool again.
+      jest.setSystemTime(new Date('2026-01-01T00:01:01.000Z'));
+      expect(service.tryConsume('bulk')).toBe(true);
+
+      jest.useRealTimers();
+    });
+  });
 });

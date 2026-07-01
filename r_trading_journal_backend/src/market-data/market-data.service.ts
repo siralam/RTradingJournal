@@ -29,6 +29,7 @@ import {
   RateLimitLane,
 } from './finnhub-rate-limiter.service';
 import { StockRefreshService } from './stock-refresh.service';
+import { isStockLikeType } from './stock-symbol-types';
 import { serializeDecimal, percentToFraction } from '../common/decimal';
 
 interface CachedStockPrice {
@@ -751,35 +752,10 @@ export class MarketDataService implements OnApplicationBootstrap {
       return this.searchStockAssetsFromDb(normalized, query);
     }
 
-    // Whitelist of Finnhub "type" values we treat as stock-like: exchange-listed,
-    // priced in fiat, and compatible with our quantity/price/cost model.
-    const ALLOWED_TYPES = new Set([
-      'Common Stock',
-      'Equity', // Finnhub catch-all for equities
-      'Preferred Stock',
-      'REIT',
-      'ETP', // Exchange Traded Products (ETFs, tracker funds)
-      'ETN', // Exchange Traded Notes
-      'ADR', // American Depositary Receipt
-      'GDR', // Global Depositary Receipt
-      'Canadian DR', // Canadian depositary receipt
-      'SDR', // Swedish Depositary Receipt
-      'NVDR', // Non-Voting Depositary Receipt (Thailand)
-      'CDI', // CHESS Depositary Interest (Australia)
-      'Receipt', // Generic depositary receipt
-      'NY Reg Shrs', // NY-registered ordinary shares (e.g. ASML, Unilever NV)
-      'Dutch Cert', // Dutch certificates
-      'Foreign Sh.', // Foreign-listed ordinary shares
-      'Savings Share', // Italian savings shares
-      'Stapled Security', // Stapled securities (AU/SG REIT-style)
-      'Unit', // Trust / MLP units
-      'Ltd Part', // Limited partnership units
-      'MLP', // Master Limited Partnership
-      'Royalty Trust',
-      'Tracking Stock',
-      'Closed-End Fund', // Trades like equity on exchange
-    ]);
-    const commonStocks = matches.filter((m) => ALLOWED_TYPES.has(m.type));
+    // Filter to stock-like listings via the shared whitelist (the SAME set the
+    // daily universe enumeration uses — ADR-49), so search and enumeration can
+    // never drift on "what counts as a stock".
+    const commonStocks = matches.filter((m) => isStockLikeType(m.type));
 
     // Build a map of suffix → exchange row, including the empty suffix (US default).
     const exchanges = await this.prisma.exchange.findMany();
