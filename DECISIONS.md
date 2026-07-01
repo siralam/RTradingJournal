@@ -1697,10 +1697,9 @@ scale).
 ## ADR-45 — Symbol search resilience: a reserved Finnhub `search` lane + local-DB fallback + cold-start cache hydration
 
 - **Status:** Accepted (2026-06-27). Extends ADR-42 (Finnhub limiter); refines
-  ADR-27 (StockAsset name source). **Resolution ORDER (Redis → Finnhub → DB → error)
-  superseded by ADR-49** — flipped DB-first (Redis → DB → Finnhub) once the daily
-  enumeration pre-populates the universe; the `search` lane + reserve, the DB
-  fallback, and cold-start hydration all remain in force. Code:
+  ADR-27 (StockAsset name source). (ADR-49 later made the DB **fallback** complete
+  for US via off-hours enumeration, but keeps this Finnhub-first ORDER — a DB-first
+  flip was tried and reverted, see ADR-49.) Code:
   `src/market-data/finnhub-rate-limiter.service.ts`,
   `src/market-data/market-data.service.ts`, `src/market-data/market-data.controller.ts`,
   `src/redis/redis.service.ts`.
@@ -2043,29 +2042,27 @@ scale).
 
 ---
 
-## ADR-49 — Daily off-hours bulk enumeration of the US stock universe + DB-first symbol search (a lowest-priority Finnhub `bulk` lane)
+## ADR-49 — Daily off-hours bulk enumeration of the US stock universe → a complete US fallback for Finnhub-first search (a lowest-priority Finnhub `bulk` lane)
 
 - **Status:** Accepted (2026-07-01). Extends ADR-42 (Finnhub limiter) + ADR-45
-  (search resilience); **supersedes ADR-45's resolution ORDER** (Redis → Finnhub
-  → DB → error) with a DB-first order once the universe is pre-populated. Refines
-  ADR-27 (StockAsset name is nullable-pending). Rolled out across phases: the
-  `bulk` lane + provider `listSymbols` + shared type whitelist first, then the
-  daily enumeration cron, the `pg_trgm` index, and the DB-first search flip. Code:
+  (search resilience — **keeps its Finnhub-first order**). Refines ADR-27
+  (StockAsset name is nullable-pending). Rolled out as: the `bulk` lane + provider
+  `listSymbols` + shared type whitelist, the daily enumeration cron, and a
+  `pg_trgm` index. **A DB-first search flip was implemented then REVERTED** — see
+  the Decision/Rejected notes below. Code:
   `src/market-data/finnhub-rate-limiter.service.ts`,
   `src/market-data/providers/finnhub.provider.ts`,
   `src/market-data/stock-symbol-types.ts`,
-  `src/market-data/stock-asset-backfill.service.ts`,
-  `src/market-data/market-data.service.ts`, a `pg_trgm` Prisma migration.
+  `src/market-data/stock-asset-backfill.service.ts`, a `pg_trgm` Prisma migration.
 - **Context:** `StockAsset` rows were created on-demand only (interactive-search
   write-through, position create, import commit). Each brand-new symbol a user
-  searched cost a Finnhub `/search` call, and interactive search resolved Redis →
-  Finnhub → DB. Beyond a single user this drains the shared 58/60s Finnhub window
-  (the exact pain ADR-45 mitigated but did not remove). The `StockAsset` master
-  was too sparse to be the primary search source — only already-touched symbols
-  were in it. Finnhub's `/stock/symbol?exchange=US` returns the WHOLE US universe
-  (symbol/description/currency/mic/type) in ONE free-tier call, but was never used
-  because on-demand was sufficient for one user.
-- **Decision — pre-populate the universe off-hours, then serve search from the DB:**
+  searched cost a Finnhub `/search` call. Beyond a single user this drains the
+  shared 58/60s Finnhub window (the pain ADR-45 mitigated but did not remove), and
+  when the window IS exhausted ADR-45 degrades to a **sparse** DB (only
+  already-touched symbols). Finnhub's `/stock/symbol?exchange=US` returns the WHOLE
+  US universe (symbol/description/currency/mic/type) in ONE free-tier call.
+- **Decision — pre-populate the universe off-hours to make the search FALLBACK
+  complete for US, WITHOUT changing the Finnhub-first order:**
   1. **Daily bulk enumeration.** A daily job (`22:00 UTC` — US cash session
      closed, HK ~06:00 asleep, clear of the 03:00–04:33 UTC cron cluster + the
      backfill `:02` slots) calls `/stock/symbol?exchange=US`, filters to
@@ -2073,9 +2070,9 @@ scale).
      interactive search uses — extracted to `stock-symbol-types.ts` so the two
      paths never drift), maps to the seeded `US` Exchange row (currency `USD`),
      and is **insert-only** via `createMany({ skipDuplicates: true })` — existing
-     rows untouched, so the existing daily Yahoo name-refresh cron keeps refining
-     names. **US-only** (Finnhub free-tier bulk-lists US only; non-US needs a paid
-     plan — HK deferred to a TODO, HKEX securities list). Home:
+     rows untouched, so the daily Yahoo name-refresh cron keeps refining names.
+     **US-only** (Finnhub free-tier bulk-lists US only; non-US needs a paid plan —
+     HK deferred to a TODO, HKEX securities list). Home:
      `StockAssetBackfillService` (already owns StockAsset reconcile + name refresh).
   2. **A new lowest-priority `bulk` lane.** The enumeration's Finnhub call runs on
      a 4th limiter lane UNDER live/background/search: non-blocking, it takes only
@@ -2084,56 +2081,46 @@ scale).
      (`bgWaiters > 0`). So the ~1 call/day can never delay a live quote, an import
      resolution, or an interactive search. `nonSearch()` now counts `bulk` so the
      search floor and the live/background caps account for it.
-  3. **DB-first interactive search.** Once the universe is pre-populated, the
-     `search` lane resolves Redis → local `StockAsset` DB → Finnhub: a DB hit
-     returns WITHOUT touching Finnhub (removing the rate-limit pressure), and only
-     a genuine DB **miss** (a fresh IPO not yet enumerated) falls through to the
-     existing Finnhub search + write-through. Supersedes ADR-45's Finnhub-first
-     ORDER; ADR-45's `search` reserve, the degraded-DB fallback, and cold-start
-     hydration all stay in force. **No staleness gate**: the daily insert-only
-     sync keeps the DB ≤1 day behind and `StockAsset` facts (name/currency/
-     exchange) are stable, so "a few days behind" never matters — a MISS is the
-     only fallback trigger.
-  4. **`pg_trgm` GIN index on `StockAsset.name`.** DB-first makes the
-     case-insensitive name substring match the HOT path (was a rare degraded path
-     over a tiny table) and the table grows to ~10k US rows, so a trigram GIN
-     index keeps `name ILIKE '%term%'` fast.
-- **Consequences:** interactive search serves almost entirely from Redis/DB;
-  Finnhub is hit only for genuinely-new symbols. The `bulk` lane makes the
+  3. **Search stays Finnhub-first (ADR-45 unchanged); the enumerated DB is now a
+     COMPLETE US fallback.** `search` still resolves Redis → Finnhub → local DB →
+     error. The enumeration's payoff is the DEGRADED path: when Finnhub is
+     unavailable (rate-limited/down — the high-load "more users → we hit the limit"
+     case), the DB fallback now resolves **any US symbol** instead of only
+     previously-searched ones. **A DB-first flip (Redis → DB → Finnhub) was built
+     and reverted** — a US-only DB cannot be trusted as complete, so a DB hit would
+     short-circuit and hide the non-US home listing that Finnhub would surface
+     (e.g. name-searching "tencent" → the US ADR `TCEHY` masks `0700.HK`). There is
+     no reliable way to batch the FULL global universe the app supports (Finnhub
+     free = US only; global = a paid vendor or a fragile per-exchange patchwork),
+     which is exactly why real-time Finnhub search was the original design.
+  4. **`pg_trgm` GIN index on `StockAsset.name`.** The DB fallback's
+     case-insensitive name substring match (`name ILIKE '%term%'`) now runs over
+     ~10k US rows, so a trigram GIN index keeps that degraded path fast (schema-
+     declared `type: Gin` + `gin_trgm_ops`, Prisma-managed — no ADR-16 drift).
+- **Consequences:** the **degraded** fallback (Finnhub unavailable) now returns any
+  US symbol instead of a sparse set — graceful survival under rate-limit pressure;
+  the normal path is unchanged (Finnhub-first, so full global coverage + no
+  shadowing). Non-US symbols during a Finnhub outage still won't resolve (the DB
+  holds only US) — acceptable, degraded path only. The `bulk` lane makes the
   enumeration invisible to every user-facing path. **Accepted residuals:** (a) a
   bulk slot consumed just before an import waiter arrives lingers ≤60s, transiently
   lowering background's floor by ≤1 (bulk is ~1 call/day; the sliding window can't
   retro-evict) — revisit only if `bulk` ever becomes multi-call; (b) delisted
   symbols are never removed (insert-only) — harmless, they just stop pricing;
-  (c) the newest listings can be ≤1 day + the 24h search-Redis-TTL stale — accepted
-  given the daily sync + the IPO miss-fallback; (d) enumeration makes the `StockAsset`
-  table ~10-12k rows on day one, so the daily Yahoo name-refresh sweep
-  (`refreshAll`, 500/day) now rotates the WHOLE universe over ~3-4 weeks instead of
-  a tiny held-set over days — enumerated rows carry a Finnhub `description` name
-  immediately (never blank), so this is only **cosmetic name latency** (the
-  ALL-CAPS Finnhub form upgrades to Yahoo's display form, and a company rename
-  propagates, over ~weeks). This latency is PRE-EXISTING for search-seeded symbols
-  (the write-through already seeds the Finnhub name and `registerFromPosition`
-  won't re-fetch a non-null name); enumeration only widens the rotation. Accepted
-  as cosmetic; a held-symbol-priority name refresh is a possible future refinement
-  if it ever matters. (e) **Non-US listing shadowing on NAME/prefix collisions.**
-  Because the universe is US-only but DB-first returns on ANY non-empty DB match
-  (and caches it 24h), an UNqualified NAME or symbol-prefix query that matches an
-  enumerated US listing hides a non-US home-market listing that ADR-45's
-  Finnhub-first order would have surfaced — e.g. "tencent" → the enumerated US ADR
-  `TCEHY` masks `0700.HK`; typing "ASML" → US `ASML` masks `ASML.AS`. Bounded:
-  **symbol-QUALIFIED** non-US searches (`0700.HK`, `2330.TW`) still MISS the US DB
-  and fall through to Finnhub, so a user who knows the ticker is unaffected; only a
-  by-company-NAME (or bare-prefix) search for a dual-listed name is shadowed. This
-  is the deliberate cost of DB-first under a US-only universe (the "return on any
-  hit" rule assumes DB-authoritative-complete, true only for US). **Self-resolves
-  when the HK universe is enumerated** (TODO P2 — both listings then live in the DB
-  and both surface). Accepted for the US-centric early stage; if it bites before HK
-  lands, the mitigation is to keep DB-first for symbol matches but union Finnhub for
-  name-only matches (at the cost of some name-search rate-limit relief).
+  (c) enumeration makes the `StockAsset` table ~10-12k rows on day one, so the daily
+  Yahoo name-refresh sweep (`refreshAll`, 500/day) now rotates the WHOLE universe
+  over ~3-4 weeks instead of a tiny held-set over days — enumerated rows carry a
+  Finnhub `description` name immediately (never blank), so this is only **cosmetic
+  name latency** (the ALL-CAPS Finnhub form upgrades to Yahoo's display form, and a
+  company rename propagates, over ~weeks). PRE-EXISTING for search-seeded symbols
+  (the write-through already seeds the Finnhub name and `registerFromPosition` won't
+  re-fetch a non-null name); enumeration only widens the rotation. Accepted as
+  cosmetic; a held-symbol-priority name refresh is a possible future refinement.
 - **Rejected:** per-symbol enrichment throttled over many windows (thousands of
   calls, weeks to populate — the bulk endpoint returns everything in one call);
   weekly cadence + a `>5-day` staleness gate (daily is cheap and removes both the
   gate AND the "every Friday everything falls back to Finnhub" cliff a per-row age
-  gate would cause); keeping Finnhub-first search (leaves the rate-limit pain);
-  sourcing HK from Finnhub (paid-tier only).
+  gate would cause); **DB-first search** (built in an earlier phase, then reverted —
+  a US-only DB isn't authoritative-complete, so DB-first shadows non-US listings on
+  name/prefix collisions; revisit ONLY if a complete global symbol source is ever
+  adopted); sourcing HK from Finnhub (paid-tier only).
