@@ -1,4 +1,4 @@
-import { YahooProvider } from './yahoo.provider';
+import { YahooProvider, toYahooSymbol } from './yahoo.provider';
 
 /**
  * Focused regression for getDailyHistory's exchange-local date handling.
@@ -195,5 +195,91 @@ describe('YahooProvider.getQuote change figures', () => {
     // and the two fields must agree (both null), avoiding divide-by-zero.
     expect(quote.change).toBeNull();
     expect(quote.changePercent).toBeNull();
+  });
+});
+
+/**
+ * HK numeric codes are stored leading-zero-STRIPPED (`700.HK`), but Yahoo's chart
+ * API only resolves the 4-digit padded form (`0700.HK`) — verified live: the
+ * stripped sub-1000 codes 404. The provider must translate the canonical key to
+ * Yahoo's convention or the biggest HK blue-chips (Tencent 700, HSBC 5, HKEX 388)
+ * are discoverable but unpriceable.
+ */
+describe('toYahooSymbol', () => {
+  it('zero-pads a sub-1000 HK code to 4 digits', () => {
+    expect(toYahooSymbol('700.HK')).toBe('0700.HK'); // Tencent
+    expect(toYahooSymbol('5.HK')).toBe('0005.HK'); // HSBC
+    expect(toYahooSymbol('1.HK')).toBe('0001.HK'); // CK Hutchison
+    expect(toYahooSymbol('388.HK')).toBe('0388.HK'); // HKEX
+  });
+
+  it('leaves a 4-or-more-digit HK code unchanged', () => {
+    expect(toYahooSymbol('9988.HK')).toBe('9988.HK');
+    expect(toYahooSymbol('2828.HK')).toBe('2828.HK');
+    expect(toYahooSymbol('80700.HK')).toBe('80700.HK'); // 5-digit RMB counter
+  });
+
+  it('returns non-HK symbols unchanged', () => {
+    expect(toYahooSymbol('AAPL')).toBe('AAPL');
+    expect(toYahooSymbol('2330.TW')).toBe('2330.TW');
+    expect(toYahooSymbol('VOD.L')).toBe('VOD.L');
+    expect(toYahooSymbol('BRK.B')).toBe('BRK.B');
+  });
+});
+
+describe('YahooProvider HK symbol padding (integration)', () => {
+  let provider: YahooProvider;
+
+  beforeEach(() => {
+    provider = new YahooProvider();
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('queries Yahoo with the padded HK symbol for getQuote', async () => {
+    const spy = jest.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () =>
+        Promise.resolve({
+          chart: { result: [{ meta: { regularMarketPrice: 320 } }] },
+        }),
+    } as Response);
+
+    await provider.getQuote('700.HK');
+
+    const calledUrl = (spy.mock.calls[0] as [string, unknown])[0];
+    expect(calledUrl).toContain('/chart/0700.HK?');
+    expect(calledUrl).not.toContain('/chart/700.HK?');
+  });
+
+  it('queries Yahoo with the padded HK symbol for getDailyHistory', async () => {
+    const spy = jest.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () =>
+        Promise.resolve({
+          chart: {
+            result: [
+              {
+                meta: { currency: 'HKD' },
+                timestamp: [],
+                indicators: { quote: [{ close: [] }] },
+              },
+            ],
+          },
+        }),
+    } as Response);
+
+    await provider.getDailyHistory(
+      '5.HK',
+      new Date('2024-01-01'),
+      new Date('2024-12-31'),
+    );
+
+    const calledUrl = (spy.mock.calls[0] as [string, unknown])[0];
+    expect(calledUrl).toContain('/chart/0005.HK?');
   });
 });

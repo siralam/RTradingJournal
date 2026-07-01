@@ -100,6 +100,25 @@ export interface DailyHistory {
 const FETCH_TIMEOUT_MS = 10_000;
 const MAX_CONCURRENT_REQUESTS = 5;
 
+/**
+ * Translate the app's canonical symbol into Yahoo's chart-API convention.
+ *
+ * HK numeric codes are stored leading-zero-STRIPPED (`700.HK`, `5.HK`, `1.HK`) —
+ * the form Finnhub search + CSV import + manual entry all produce, so the asset
+ * master stays duplicate-free. But Yahoo's chart API only resolves the **4-digit
+ * zero-padded** form: `700.HK` / `5.HK` / `1.HK` 404, while `0700.HK` / `0005.HK`
+ * / `0001.HK` — and any code already ≥ 4 digits (`9988.HK`, the `80700.HK` RMB
+ * counter) — resolve. So pad the numeric part to a minimum of 4 digits for `.HK`
+ * symbols. Every other symbol (US bare, `2330.TW`, `VOD.L`, crypto) is returned
+ * unchanged — this is the per-provider translation of the shared canonical key
+ * the `MarketDataProvider` contract prescribes (each provider owns its own
+ * ticker convention).
+ */
+export function toYahooSymbol(canonical: string): string {
+  const m = /^(\d+)\.HK$/.exec(canonical);
+  return m ? `${m[1].padStart(4, '0')}.HK` : canonical;
+}
+
 @Injectable()
 export class YahooProvider implements MarketDataProvider {
   private readonly logger = new Logger(YahooProvider.name);
@@ -116,7 +135,7 @@ export class YahooProvider implements MarketDataProvider {
 
   async getQuote(ticker: string): Promise<QuoteData> {
     const url =
-      `${this.baseUrl}/v8/finance/chart/${encodeURIComponent(ticker)}` +
+      `${this.baseUrl}/v8/finance/chart/${encodeURIComponent(toYahooSymbol(ticker))}` +
       `?interval=1d&range=1d`;
 
     const release = await this.acquireSlot();
@@ -204,7 +223,7 @@ export class YahooProvider implements MarketDataProvider {
     // search.
     try {
       const url =
-        `${this.baseUrl}/v8/finance/chart/${encodeURIComponent(ticker)}` +
+        `${this.baseUrl}/v8/finance/chart/${encodeURIComponent(toYahooSymbol(ticker))}` +
         `?interval=1d&range=1d`;
 
       const release = await this.acquireSlot();
@@ -263,7 +282,7 @@ export class YahooProvider implements MarketDataProvider {
     // `div%7Csplit` = `div|split`: one call returns both dividend and split
     // events alongside the raw bars (the `|` must be URL-encoded).
     const url =
-      `${this.baseUrl}/v8/finance/chart/${encodeURIComponent(symbol)}` +
+      `${this.baseUrl}/v8/finance/chart/${encodeURIComponent(toYahooSymbol(symbol))}` +
       `?interval=1d&period1=${fromUnix}&period2=${toUnix}&events=div%7Csplit`;
 
     const release = await this.acquireSlot();

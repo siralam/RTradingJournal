@@ -15,10 +15,13 @@
 /**
  * Strip leading zeros from a PURELY-NUMERIC base ("0700.HK" → "700.HK",
  * "0700" → "700", "00001.HK" → "1.HK"). Numeric-exchange codes (HK, etc.) are not
- * zero-significant and the asset master / provider store the unpadded form, so a
- * zero-padded input must normalise to find — and display as — the real instrument.
- * A non-numeric base ("AAPL", "VOD.L", "BRK.B") is returned unchanged. At least
- * one digit is kept ("0.HK" stays "0.HK").
+ * zero-significant, so the asset master + Finnhub search + import + manual entry all
+ * store this ONE unpadded canonical form (→ no duplicate assets), and a zero-padded
+ * input must normalise to find — and display as — the real instrument. (Yahoo's chart
+ * API is the exception: it wants the 4-digit-padded `.HK` form, so `YahooProvider`
+ * re-pads at query time via `toYahooSymbol` — per-provider translation, not a change to
+ * this canonical form.) A non-numeric base ("AAPL", "VOD.L", "BRK.B") is returned
+ * unchanged. At least one digit is kept ("0.HK" stays "0.HK").
  */
 export function normalizeNumericTicker(symbol: string): string {
   const dot = symbol.indexOf('.');
