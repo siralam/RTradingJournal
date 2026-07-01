@@ -2116,7 +2116,21 @@ scale).
   (the write-through already seeds the Finnhub name and `registerFromPosition`
   won't re-fetch a non-null name); enumeration only widens the rotation. Accepted
   as cosmetic; a held-symbol-priority name refresh is a possible future refinement
-  if it ever matters.
+  if it ever matters. (e) **Non-US listing shadowing on NAME/prefix collisions.**
+  Because the universe is US-only but DB-first returns on ANY non-empty DB match
+  (and caches it 24h), an UNqualified NAME or symbol-prefix query that matches an
+  enumerated US listing hides a non-US home-market listing that ADR-45's
+  Finnhub-first order would have surfaced — e.g. "tencent" → the enumerated US ADR
+  `TCEHY` masks `0700.HK`; typing "ASML" → US `ASML` masks `ASML.AS`. Bounded:
+  **symbol-QUALIFIED** non-US searches (`0700.HK`, `2330.TW`) still MISS the US DB
+  and fall through to Finnhub, so a user who knows the ticker is unaffected; only a
+  by-company-NAME (or bare-prefix) search for a dual-listed name is shadowed. This
+  is the deliberate cost of DB-first under a US-only universe (the "return on any
+  hit" rule assumes DB-authoritative-complete, true only for US). **Self-resolves
+  when the HK universe is enumerated** (TODO P2 — both listings then live in the DB
+  and both surface). Accepted for the US-centric early stage; if it bites before HK
+  lands, the mitigation is to keep DB-first for symbol matches but union Finnhub for
+  name-only matches (at the cost of some name-search rate-limit relief).
 - **Rejected:** per-symbol enrichment throttled over many windows (thousands of
   calls, weeks to populate — the bulk endpoint returns everything in one call);
   weekly cadence + a `>5-day` staleness gate (daily is cheap and removes both the
