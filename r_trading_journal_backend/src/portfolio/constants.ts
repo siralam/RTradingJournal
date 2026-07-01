@@ -1,5 +1,5 @@
 // Supported portfolio currencies. Mirrors the frontend `CURRENCY_CODES` list
-// in `src/components/ui/currency-select.tsx`. On portfolio creation, one
+// in `src/components/ds-primitives/currency-select.tsx`. On portfolio creation, one
 // zero-amount Balance row is eagerly inserted per currency so write hooks
 // never need a getOrCreate in the hot path.
 //
@@ -14,6 +14,7 @@ export const SUPPORTED_CURRENCIES = [
   'AUD',
   'CAD',
   'CHF',
+  'CNY',
   'EUR',
   'GBP',
   'HKD',

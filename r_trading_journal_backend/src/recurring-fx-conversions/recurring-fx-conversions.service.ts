@@ -438,7 +438,7 @@ export class RecurringFxConversionsService {
     //
     // This resolves INSIDE the tx on purpose: `getFXRates` is Redis-backed and
     // kept warm by the market-data refresh job, so the common case is a sub-ms
-    // cache read (only ~8 currencies exist). The cron wraps each template in its
+    // cache read (only ~9 currencies exist). The cron wraps each template in its
     // own short tx; the rare cold-cache external fetch holding a tx briefly is an
     // accepted trade-off vs. the stale-currency edge a pre-tx resolve would add
     // (the fresh rfc read in the tx is authoritative for the currency pair).

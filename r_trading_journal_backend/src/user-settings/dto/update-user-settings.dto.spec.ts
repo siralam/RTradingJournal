@@ -13,12 +13,12 @@ import { UpdateUserSettingsDto } from './update-user-settings.dto';
  * `src/common/utils/timezone.spec.ts` and
  * `src/common/validators/is-iana-timezone.validator.spec.ts`.
  */
-describe('UpdateUserSettingsDto — timezone field', () => {
-  async function errors(payload: Record<string, unknown>) {
-    const instance = plainToInstance(UpdateUserSettingsDto, payload);
-    return validate(instance);
-  }
+async function errors(payload: Record<string, unknown>) {
+  const instance = plainToInstance(UpdateUserSettingsDto, payload);
+  return validate(instance);
+}
 
+describe('UpdateUserSettingsDto — timezone field', () => {
   it('accepts a valid IANA timezone', async () => {
     expect(await errors({ timezone: 'Asia/Hong_Kong' })).toEqual([]);
     expect(await errors({ timezone: 'UTC' })).toEqual([]);
@@ -43,6 +43,24 @@ describe('UpdateUserSettingsDto — timezone field', () => {
   });
 
   it('treats missing timezone as optional (no error)', async () => {
+    expect(await errors({})).toEqual([]);
+  });
+});
+
+describe('UpdateUserSettingsDto — currency field', () => {
+  it('accepts a supported base currency (incl. the newly-added CNY)', async () => {
+    expect(await errors({ currency: 'USD' })).toEqual([]);
+    expect(await errors({ currency: 'CNY' })).toEqual([]);
+  });
+
+  it('rejects an unsupported base currency with the isIn constraint', async () => {
+    const errs = await errors({ currency: 'XYZ' });
+    expect(errs).toHaveLength(1);
+    expect(errs[0].property).toBe('currency');
+    expect(Object.keys(errs[0].constraints ?? {})).toContain('isIn');
+  });
+
+  it('treats missing currency as optional (no error)', async () => {
     expect(await errors({})).toEqual([]);
   });
 });

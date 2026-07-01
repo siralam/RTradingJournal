@@ -44,7 +44,7 @@ export class FxBackfiller implements AssetBackfiller {
    * "first cashflow in a never-used currency waits up to 6h before the
    * dashboard un-gaps" UX hole — and required prime-on-create hooks on
    * every cashflow / FX-conversion path to close it. Because the
-   * `SUPPORTED_CURRENCIES` list is small (8 majors, all ECB-published →
+   * `SUPPORTED_CURRENCIES` list is small (9 majors, all ECB-published →
    * all Frankfurter-supported, no rate-limited Alpha Vantage fallback
    * needed), preemptively keeping every non-USD pair populated is cheaper
    * than maintaining demand-driven priming everywhere. Storage cost is

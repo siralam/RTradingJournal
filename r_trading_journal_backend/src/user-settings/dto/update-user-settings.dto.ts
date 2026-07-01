@@ -12,16 +12,18 @@ import { IsDecimalString } from '../../common/validators/is-decimal-string.valid
 import { IsIanaTimezone } from '../../common/validators/is-iana-timezone.validator';
 import { ApiProperty } from '@nestjs/swagger';
 import { DISPLAY_NAME_ALLOWED_RE, DISPLAY_NAME_MAX_LENGTH } from '../constants';
+import { SUPPORTED_CURRENCIES } from '../../portfolio/constants';
 
 export class UpdateUserSettingsDto {
   @ApiProperty({
     description: 'Base currency for the portfolio',
     example: 'USD',
-    enum: ['USD', 'EUR', 'GBP', 'JPY', 'CAD', 'AUD', 'CHF', 'HKD'],
+    enum: [...SUPPORTED_CURRENCIES],
     required: false,
   })
   @IsOptional()
   @IsString()
+  @IsIn(SUPPORTED_CURRENCIES)
   currency?: string;
 
   @ApiProperty({

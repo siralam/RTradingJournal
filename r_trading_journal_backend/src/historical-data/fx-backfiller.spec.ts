@@ -61,6 +61,7 @@ describe('FxBackfiller', () => {
         'AUD',
         'CAD',
         'CHF',
+        'CNY',
         'EUR',
         'GBP',
         'HKD',
