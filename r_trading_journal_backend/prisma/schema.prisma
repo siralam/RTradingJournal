@@ -495,6 +495,12 @@ model StockAsset {
   exchange Exchange? @relation(fields: [exchangeId], references: [id])
 
   @@index([exchangeId])
+  // Trigram GIN index for the DB-first symbol search's case-insensitive company
+  // NAME substring match (`name ILIKE '%term%'`) — the hot path once the daily
+  // enumeration pre-populates ~10k US rows (ADR-49). Declared in-schema (type/ops
+  // are GA — no preview feature) so Prisma MANAGES it and never drift-drops it
+  // (ADR-16). The `pg_trgm` EXTENSION it needs is created in the migration SQL.
+  @@index([name(ops: raw("gin_trgm_ops"))], type: Gin, map: "idx_stock_asset_name_trgm")
   @@map("stock_assets")
 }
 
