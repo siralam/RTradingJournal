@@ -2106,7 +2106,17 @@ scale).
   retro-evict) — revisit only if `bulk` ever becomes multi-call; (b) delisted
   symbols are never removed (insert-only) — harmless, they just stop pricing;
   (c) the newest listings can be ≤1 day + the 24h search-Redis-TTL stale — accepted
-  given the daily sync + the IPO miss-fallback.
+  given the daily sync + the IPO miss-fallback; (d) enumeration makes the `StockAsset`
+  table ~10-12k rows on day one, so the daily Yahoo name-refresh sweep
+  (`refreshAll`, 500/day) now rotates the WHOLE universe over ~3-4 weeks instead of
+  a tiny held-set over days — enumerated rows carry a Finnhub `description` name
+  immediately (never blank), so this is only **cosmetic name latency** (the
+  ALL-CAPS Finnhub form upgrades to Yahoo's display form, and a company rename
+  propagates, over ~weeks). This latency is PRE-EXISTING for search-seeded symbols
+  (the write-through already seeds the Finnhub name and `registerFromPosition`
+  won't re-fetch a non-null name); enumeration only widens the rotation. Accepted
+  as cosmetic; a held-symbol-priority name refresh is a possible future refinement
+  if it ever matters.
 - **Rejected:** per-symbol enrichment throttled over many windows (thousands of
   calls, weeks to populate — the bulk endpoint returns everything in one call);
   weekly cadence + a `>5-day` staleness gate (daily is cheap and removes both the
