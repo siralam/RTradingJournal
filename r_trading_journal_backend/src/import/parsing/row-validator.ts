@@ -19,7 +19,7 @@ import type {
   StagedImportRow,
   StagedRowError,
 } from './import-row.types';
-import { normalizeNumericTicker } from './symbol';
+import { normalizeNumericTicker } from '../../common/symbol';
 
 const SUPPORTED_CURRENCY_SET = new Set<string>(SUPPORTED_CURRENCIES);
 

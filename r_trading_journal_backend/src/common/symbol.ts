@@ -1,8 +1,15 @@
 /**
- * Pure symbol canonicalisation helpers for the import pipeline. Applied in the
- * row validator (the single point where a symbol is canonicalised), so the
- * normalised form flows through the preview display, grouping, resolution, and
- * commit uniformly.
+ * Pure, framework-free symbol-canonicalisation helper shared across modules.
+ * It is the SINGLE source of truth for the canonical (unpadded) form of a
+ * numeric exchange code, so every producer of a `canonicalSymbol` agrees:
+ *   - the import pipeline's row validator (the one point where a user-entered
+ *     symbol is canonicalised, flowing through preview / grouping / resolution
+ *     / commit), and
+ *   - the HKEX universe enumeration (market-data), which must emit the exact
+ *     same form as import / manual entry or it would create duplicate assets
+ *     ("0700.HK" and "700.HK" are two different `canonicalSymbol` strings).
+ * Lives in `common/` so both the (higher-layer) import module and the
+ * (lower-layer) market-data module can depend on it without a cycle.
  */
 
 /**
