@@ -598,10 +598,10 @@ describe('MarketDataService', () => {
       expect(mockFinnhub.searchSymbols).not.toHaveBeenCalled();
     });
 
-    it('search lane: DB miss + no Finnhub slot → throws FINNHUB_RATE_LIMITED (never a fabricated "no matches")', async () => {
+    it('rate-limited + empty DB → falls back to the DB, then throws FINNHUB_RATE_LIMITED (never a fabricated "no matches")', async () => {
       mockRedis.get.mockResolvedValueOnce(null);
+      mockRateLimiter.tryConsume.mockReturnValueOnce(false);
       mockPrisma.stockAsset.findMany.mockResolvedValueOnce([]); // nothing known locally
-      mockRateLimiter.tryConsume.mockReturnValueOnce(false); // …and no slot to check Finnhub
 
       let caught: unknown;
       try {
@@ -615,11 +615,11 @@ describe('MarketDataService', () => {
         caught as ServiceUnavailableException
       ).getResponse() as { errorCode: string };
       expect(response.errorCode).toBe('FINNHUB_RATE_LIMITED');
-      // DB-first: the DB is consulted FIRST (both lookups run: symbol-prefix AND the
-      // company-name fill), it misses, and with no slot to reach Finnhub we throw —
-      // never a fabricated empty. Finnhub never called; nothing cached on failure.
-      expect(mockPrisma.stockAsset.findMany).toHaveBeenCalledTimes(2);
+      // Finnhub skipped (no slot); the DB WAS consulted; nothing cached on failure.
       expect(mockFinnhub.searchSymbols).not.toHaveBeenCalled();
+      // Both lookups run: symbol-prefix AND (since the prefix was empty) the
+      // company-name fill — so a name query still resolves even with no prefix hit.
+      expect(mockPrisma.stockAsset.findMany).toHaveBeenCalledTimes(2);
       expect(mockRedis.set).not.toHaveBeenCalled();
     });
 
@@ -912,10 +912,11 @@ describe('MarketDataService', () => {
       expect(parsed.matches[0].canonicalSymbol).toBe('AAPL');
     });
 
-    // ── DB-first search + name write-through (ADR-49) ──────────────────────
-    describe('DB-first search (ADR-49)', () => {
-      it('DB hit → serves the DB match WITHOUT Finnhub OR consuming a slot, and caches it', async () => {
+    // ── DB fallback + name write-through (Phase 2) ─────────────────────────
+    describe('DB fallback (Finnhub unavailable)', () => {
+      it('rate-limited + DB has the symbol → serves the DB match, no Finnhub, not cached', async () => {
         mockRedis.get.mockResolvedValueOnce(null);
+        mockRateLimiter.tryConsume.mockReturnValueOnce(false);
         mockPrisma.stockAsset.findMany.mockResolvedValueOnce([
           {
             canonicalSymbol: 'AAPL',
@@ -928,10 +929,9 @@ describe('MarketDataService', () => {
           lane: 'search',
         });
 
-        // The whole point of ADR-49: a known symbol never touches Finnhub and
-        // never consumes a rate-limit slot — it short-circuits at the DB.
         expect(mockFinnhub.searchSymbols).not.toHaveBeenCalled();
-        expect(mockRateLimiter.tryConsume).not.toHaveBeenCalled();
+        // The interactive endpoint consumes the RESERVED 'search' slot.
+        expect(mockRateLimiter.tryConsume).toHaveBeenCalledWith('search');
         expect(result.matches).toEqual([
           {
             canonicalSymbol: 'AAPL',
@@ -940,40 +940,35 @@ describe('MarketDataService', () => {
             exchange: US_EXCHANGE,
           },
         ]);
-        // DB-first hits ARE cached (unlike the old degraded path) so repeats skip
-        // even the DB.
-        expect(mockRedis.set).toHaveBeenCalledWith(
-          'stock_search:AAPL',
-          expect.any(String),
-          24 * 60 * 60,
-        );
+        expect(mockRedis.set).not.toHaveBeenCalled(); // degraded result not cached
       });
 
-      it('DB miss → falls through to Finnhub (search lane) and returns its result', async () => {
+      it('Finnhub throw (interactive) → degrades to the DB fallback', async () => {
         mockRedis.get.mockResolvedValueOnce(null);
-        // findMany defaults to [] → DB miss.
         mockRateLimiter.tryConsume.mockReturnValueOnce(true);
-        mockFinnhub.searchSymbols.mockResolvedValueOnce([
+        mockFinnhub.searchSymbols.mockRejectedValueOnce(
+          new Error('Finnhub API error: 429'),
+        );
+        mockPrisma.stockAsset.findMany.mockResolvedValueOnce([
           {
-            symbol: 'NEWIPO',
-            displaySymbol: 'NEWIPO',
-            description: 'New IPO Inc',
-            type: 'Common Stock',
+            canonicalSymbol: 'AAPL',
+            name: 'Apple Inc.',
+            exchange: US_EXCHANGE,
           },
         ]);
-        mockPrisma.exchange.findMany.mockResolvedValueOnce([US_EXCHANGE]);
 
-        const result = await service.searchStockSymbols('NEWIPO', {
+        const result = await service.searchStockSymbols('AAPL', {
           lane: 'search',
         });
 
-        expect(mockRateLimiter.tryConsume).toHaveBeenCalledWith('search');
-        expect(mockFinnhub.searchSymbols).toHaveBeenCalledWith('NEWIPO');
-        expect(result.matches[0].canonicalSymbol).toBe('NEWIPO');
+        expect(result.matches).toHaveLength(1);
+        expect(result.matches[0].canonicalSymbol).toBe('AAPL');
+        expect(mockRedis.set).not.toHaveBeenCalled();
       });
 
       it('matches by company name too (mirrors Finnhub): "apple" → finds AAPL', async () => {
         mockRedis.get.mockResolvedValueOnce(null);
+        mockRateLimiter.tryConsume.mockReturnValueOnce(false);
         // Symbol-prefix query (startsWith "APPLE") finds nothing; the name query does.
         mockPrisma.stockAsset.findMany
           .mockResolvedValueOnce([]) // step 1: symbol prefix
@@ -1005,6 +1000,7 @@ describe('MarketDataService', () => {
 
       it('orders results exact-symbol → prefix → name-only', async () => {
         mockRedis.get.mockResolvedValueOnce(null);
+        mockRateLimiter.tryConsume.mockReturnValueOnce(false);
         mockPrisma.stockAsset.findMany
           .mockResolvedValueOnce([
             // step 1: symbol prefix (DB returns in alphabetical order)
@@ -1041,6 +1037,7 @@ describe('MarketDataService', () => {
 
       it('keeps the exact symbol even when name-only matches would fill the cap', async () => {
         mockRedis.get.mockResolvedValueOnce(null);
+        mockRateLimiter.tryConsume.mockReturnValueOnce(false);
         const nameFlood = Array.from({ length: 24 }, (_, i) => ({
           canonicalSymbol: `AA${i}`, // sorts alphabetically BEFORE "AAPL"
           name: 'Has AAPL in the name',
@@ -1089,6 +1086,7 @@ describe('MarketDataService', () => {
 
       it('uses the symbol as description when the name is still pending (null)', async () => {
         mockRedis.get.mockResolvedValueOnce(null);
+        mockRateLimiter.tryConsume.mockReturnValueOnce(false);
         mockPrisma.stockAsset.findMany.mockResolvedValueOnce([
           { canonicalSymbol: 'XYZ', name: null, exchange: US_EXCHANGE },
         ]);
@@ -1101,6 +1099,7 @@ describe('MarketDataService', () => {
 
       it('drops rows whose exchange FK is unresolved', async () => {
         mockRedis.get.mockResolvedValueOnce(null);
+        mockRateLimiter.tryConsume.mockReturnValueOnce(false);
         mockPrisma.stockAsset.findMany.mockResolvedValueOnce([
           {
             canonicalSymbol: 'AAPL',

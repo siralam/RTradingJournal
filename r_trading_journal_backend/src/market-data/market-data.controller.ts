@@ -104,10 +104,9 @@ export class MarketDataController {
   async searchStockSymbols(
     @Query('q') query: string,
   ): Promise<StockSymbolSearchResponseDto> {
-    // The interactive endpoint uses the `search` lane: DB-first (ADR-49) — it
-    // resolves the pre-populated local StockAsset master before Finnhub, so a
-    // known symbol never consumes a Finnhub slot; only a genuine DB miss (a fresh
-    // IPO / non-US symbol) falls through to the reserved-slot Finnhub call.
+    // The interactive endpoint uses the `search` lane: it consumes the reserved
+    // search slot and degrades to the local StockAsset master if Finnhub is
+    // unavailable, so a transient rate limit never hard-fails the user.
     return this.marketDataService.searchStockSymbols(query ?? '', {
       lane: 'search',
     });
