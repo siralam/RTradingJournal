@@ -11,6 +11,7 @@ export const CURRENCY_CODES = [
   'AUD',
   'CAD',
   'CHF',
+  'CNY',
   'EUR',
   'GBP',
   'HKD',

@@ -82,6 +82,6 @@ describe('filterSupportedExchanges', () => {
   });
 
   it('returns an empty array when nothing is supported', () => {
-    expect(filterSupportedExchanges([match('TWD'), match('CNY')])).toEqual([]);
+    expect(filterSupportedExchanges([match('TWD'), match('SGD')])).toEqual([]);
   });
 });
