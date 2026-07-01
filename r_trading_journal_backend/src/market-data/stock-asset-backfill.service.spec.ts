@@ -2,9 +2,14 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { StockAssetBackfillService } from './stock-asset-backfill.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { StockAssetService } from './stock-asset.service';
+import { FinnhubProvider } from './providers/finnhub.provider';
+import { FinnhubRateLimiterService } from './finnhub-rate-limiter.service';
 
 const mockPrisma = {
   $queryRaw: jest.fn(),
+  exchange: {
+    findUnique: jest.fn(),
+  },
   stockAsset: {
     createMany: jest.fn(),
     findMany: jest.fn(),
@@ -16,22 +21,40 @@ const mockStockAsset = {
   fetchAndStoreName: jest.fn(),
 };
 
+const mockFinnhub = {
+  isConfigured: true,
+  listSymbols: jest.fn(),
+};
+
+const mockRateLimiter = {
+  tryConsume: jest.fn(),
+};
+
 describe('StockAssetBackfillService', () => {
   let service: StockAssetBackfillService;
 
   beforeEach(async () => {
     jest.clearAllMocks();
     mockPrisma.$queryRaw.mockResolvedValue([]);
+    mockPrisma.exchange.findUnique.mockResolvedValue({
+      id: 'ex-us',
+      currency: 'USD',
+    });
     mockPrisma.stockAsset.createMany.mockResolvedValue({ count: 0 });
     mockPrisma.stockAsset.findMany.mockResolvedValue([]);
     mockPrisma.stockAsset.updateMany.mockResolvedValue({ count: 0 });
     mockStockAsset.fetchAndStoreName.mockResolvedValue(true);
+    mockFinnhub.isConfigured = true;
+    mockFinnhub.listSymbols.mockResolvedValue([]);
+    mockRateLimiter.tryConsume.mockReturnValue(true);
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         StockAssetBackfillService,
         { provide: PrismaService, useValue: mockPrisma },
         { provide: StockAssetService, useValue: mockStockAsset },
+        { provide: FinnhubProvider, useValue: mockFinnhub },
+        { provide: FinnhubRateLimiterService, useValue: mockRateLimiter },
       ],
     }).compile();
 
@@ -170,5 +193,227 @@ describe('StockAssetBackfillService', () => {
 
     // reconcile's query ran only for the first sweep; the second was skipped.
     expect(mockPrisma.$queryRaw).toHaveBeenCalledTimes(1);
+  });
+
+  describe('enumerateUsUniverse (ADR-49 daily US universe)', () => {
+    type CreateManyArg = {
+      data: {
+        canonicalSymbol: string;
+        name: string | null;
+        exchangeId: string | null;
+        currency: string | null;
+      }[];
+      skipDuplicates: boolean;
+    };
+    const createManyArg = (call = 0): CreateManyArg =>
+      (mockPrisma.stockAsset.createMany.mock.calls as [CreateManyArg][])[
+        call
+      ][0];
+
+    it('filters to stock-like types, maps to US rows, and inserts with skipDuplicates', async () => {
+      mockFinnhub.listSymbols.mockResolvedValue([
+        {
+          symbol: 'AAPL',
+          displaySymbol: 'AAPL',
+          description: 'Apple Inc',
+          type: 'Common Stock',
+          currency: 'USD',
+          mic: 'XNGS',
+        },
+        {
+          symbol: 'SPY',
+          displaySymbol: 'SPY',
+          description: '  SPDR S&P 500  ', // whitespace → trimmed
+          type: 'ETP',
+          currency: 'USD',
+          mic: 'ARCX',
+        },
+        {
+          symbol: 'NONAME',
+          displaySymbol: 'NONAME',
+          description: null, // nameless → still ingested (name=null, ADR-27)
+          type: 'Common Stock',
+          currency: 'USD',
+          mic: 'XNYS',
+        },
+        {
+          symbol: 'BOND1',
+          displaySymbol: 'BOND1',
+          description: 'Some Bond',
+          type: 'Bond', // NOT stock-like → dropped
+          currency: 'USD',
+          mic: 'XNYS',
+        },
+      ]);
+      mockPrisma.stockAsset.createMany.mockResolvedValue({ count: 3 });
+
+      await service.enumerateUsUniverse();
+
+      expect(mockRateLimiter.tryConsume).toHaveBeenCalledWith('bulk');
+      expect(mockFinnhub.listSymbols).toHaveBeenCalledWith('US');
+      const arg = createManyArg();
+      expect(arg.skipDuplicates).toBe(true);
+      expect(arg.data).toEqual([
+        {
+          canonicalSymbol: 'AAPL',
+          name: 'Apple Inc',
+          exchangeId: 'ex-us',
+          currency: 'USD',
+        },
+        {
+          canonicalSymbol: 'SPY',
+          name: 'SPDR S&P 500', // trimmed
+          exchangeId: 'ex-us',
+          currency: 'USD', // from the US Exchange row, not the listing
+        },
+        {
+          canonicalSymbol: 'NONAME',
+          name: null, // nameless kept as the pending marker
+          exchangeId: 'ex-us',
+          currency: 'USD',
+        },
+      ]);
+    });
+
+    it('skips (no fetch) when FINNHUB_API_KEY is not configured', async () => {
+      mockFinnhub.isConfigured = false;
+
+      await service.enumerateUsUniverse();
+
+      expect(mockRateLimiter.tryConsume).not.toHaveBeenCalled();
+      expect(mockFinnhub.listSymbols).not.toHaveBeenCalled();
+      expect(mockPrisma.stockAsset.createMany).not.toHaveBeenCalled();
+    });
+
+    it('skips (no fetch) when the US Exchange row is not seeded', async () => {
+      mockPrisma.exchange.findUnique.mockResolvedValue(null);
+
+      await service.enumerateUsUniverse();
+
+      expect(mockRateLimiter.tryConsume).not.toHaveBeenCalled();
+      expect(mockFinnhub.listSymbols).not.toHaveBeenCalled();
+    });
+
+    it('does NOT fetch when no bulk slot frees within the bounded wait', async () => {
+      jest.useFakeTimers({ now: new Date('2026-07-01T22:00:00.000Z') });
+      mockRateLimiter.tryConsume.mockReturnValue(false); // lane never yields
+
+      const pending = service.enumerateUsUniverse();
+      // Drive the poll loop past the 2-minute deadline without ever granting.
+      await jest.advanceTimersByTimeAsync(2 * 60_000 + 5_000);
+      await pending;
+
+      expect(mockFinnhub.listSymbols).not.toHaveBeenCalled();
+      expect(mockPrisma.stockAsset.createMany).not.toHaveBeenCalled();
+
+      jest.useRealTimers();
+    });
+
+    it('does not insert when the fetch throws (best-effort, self-heals tomorrow)', async () => {
+      mockFinnhub.listSymbols.mockRejectedValue(new Error('429'));
+
+      await expect(service.enumerateUsUniverse()).resolves.toBeUndefined();
+      expect(mockPrisma.stockAsset.createMany).not.toHaveBeenCalled();
+    });
+
+    it('chunks the insert so a large universe never overruns the bind-parameter ceiling', async () => {
+      // 5001 stock-like listings → 2 createMany calls (chunk = 5000).
+      const listings = Array.from({ length: 5001 }, (_, i) => ({
+        symbol: `SYM${i}`,
+        displaySymbol: `SYM${i}`,
+        description: `Name ${i}`,
+        type: 'Common Stock',
+        currency: 'USD',
+        mic: 'XNYS',
+      }));
+      mockFinnhub.listSymbols.mockResolvedValue(listings);
+      mockPrisma.stockAsset.createMany.mockImplementation(
+        (args: { data: unknown[] }) =>
+          Promise.resolve({ count: args.data.length }),
+      );
+
+      await service.enumerateUsUniverse();
+
+      expect(mockPrisma.stockAsset.createMany).toHaveBeenCalledTimes(2);
+      expect(createManyArg(0).data).toHaveLength(5000);
+      expect(createManyArg(1).data).toHaveLength(1);
+    });
+
+    const AAPL_LISTING = {
+      symbol: 'AAPL',
+      displaySymbol: 'AAPL',
+      description: 'Apple Inc',
+      type: 'Common Stock',
+      currency: 'USD',
+      mic: 'XNGS',
+    };
+
+    it('runs independently of a name-refresh sweep (own guard, not isProcessing)', async () => {
+      // A hung sweep holds `isProcessing`; enumeration must NOT be blocked by it.
+      let release!: () => void;
+      mockPrisma.stockAsset.findMany.mockReturnValue(
+        new Promise((resolve) => {
+          release = () => resolve([]);
+        }),
+      );
+      mockFinnhub.listSymbols.mockResolvedValue([AAPL_LISTING]);
+
+      const sweep = service.sweep(STARTUP); // holds isProcessing (hung findMany)
+      await service.enumerateUsUniverse(); // proceeds despite the running sweep
+      release();
+      await sweep;
+
+      expect(mockFinnhub.listSymbols).toHaveBeenCalledWith('US');
+      expect(mockPrisma.stockAsset.createMany).toHaveBeenCalled();
+    });
+
+    it('is re-entrancy-guarded — a concurrent enumeration is skipped', async () => {
+      // Hang the first run's fetch so its `isEnumerating` flag stays set.
+      let release!: (rows: unknown[]) => void;
+      mockFinnhub.listSymbols.mockReturnValue(
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+      );
+
+      const first = service.enumerateUsUniverse();
+      // Let `first` advance through findUnique + acquireBulkSlot to the hung fetch.
+      await new Promise((r) => setImmediate(r));
+      expect(mockFinnhub.listSymbols).toHaveBeenCalledTimes(1);
+
+      // isEnumerating is still set (fetch hung) → the second run is skipped.
+      await service.enumerateUsUniverse();
+      expect(mockFinnhub.listSymbols).toHaveBeenCalledTimes(1);
+
+      release([]);
+      await first;
+    });
+
+    it('resets its guard after a successful run (a later enumeration runs again)', async () => {
+      mockFinnhub.listSymbols.mockResolvedValue([AAPL_LISTING]);
+
+      await service.enumerateUsUniverse();
+      await service.enumerateUsUniverse(); // guard reset → runs again, not skipped
+
+      expect(mockFinnhub.listSymbols).toHaveBeenCalledTimes(2);
+    });
+
+    it('acquires the bulk slot on a later poll when the lane is briefly busy', async () => {
+      jest.useFakeTimers({ now: new Date('2026-07-01T22:00:00.000Z') });
+      // Busy for the first two polls, then a slot frees.
+      mockRateLimiter.tryConsume
+        .mockReturnValueOnce(false)
+        .mockReturnValueOnce(false)
+        .mockReturnValue(true);
+      mockFinnhub.listSymbols.mockResolvedValue([AAPL_LISTING]);
+
+      const pending = service.enumerateUsUniverse();
+      await jest.advanceTimersByTimeAsync(3_000 * 2 + 100); // two 3s polls
+      await pending;
+
+      expect(mockFinnhub.listSymbols).toHaveBeenCalledWith('US');
+
+      jest.useRealTimers();
+    });
   });
 });

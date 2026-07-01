@@ -2,6 +2,12 @@ import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { PrismaService } from '../prisma/prisma.service';
 import { StockAssetService } from './stock-asset.service';
+import {
+  FinnhubProvider,
+  StockSymbolListing,
+} from './providers/finnhub.provider';
+import { FinnhubRateLimiterService } from './finnhub-rate-limiter.service';
+import { isStockLikeType } from './stock-symbol-types';
 
 // Let the app finish booting before the first sweep (mirrors the historical
 // BackfillService) — also satisfies the "names appear a few minutes after a
@@ -18,6 +24,23 @@ const FILL_BATCH = 50;
 // cosmetic company rename. Sequential Yahoo calls, so this bounds the daily
 // run's duration too.
 const REFRESH_BATCH = 500;
+
+// US-universe enumeration (ADR-49). The seeded Exchange whose full symbol list
+// the daily off-hours job pulls. Finnhub's free tier bulk-lists US only.
+const ENUMERATION_EXCHANGE_CODE = 'US';
+// The daily enumeration is ONE `/stock/symbol` call on the lowest-priority
+// `bulk` lane. On a quiet off-hours window it lands immediately; a concurrent
+// import could momentarily hold the lane, so poll briefly for a slot before
+// giving up. No partial state on give-up — the createMany is idempotent and
+// tomorrow's run self-heals.
+const BULK_SLOT_MAX_WAIT_MS = 2 * 60_000;
+const BULK_SLOT_POLL_MS = 3_000;
+// Chunk the insert so a growing universe never approaches Postgres's 65535
+// bind-parameter ceiling. Prisma binds ~7 params per row here (the 4 supplied
+// columns PLUS the client-generated `id` and the `createdAt`/`updatedAt`
+// defaults), so 5000 rows ≈ 35k params — comfortably under the ceiling. If you
+// raise this, budget ~7 params/row, NOT 4.
+const ENUMERATION_INSERT_CHUNK = 5_000;
 
 /**
  * Background maintenance for `StockAsset` display names, modeled on
@@ -45,11 +68,20 @@ const REFRESH_BATCH = 500;
 @Injectable()
 export class StockAssetBackfillService implements OnModuleInit {
   private readonly logger = new Logger(StockAssetBackfillService.name);
+  // Guards the name-refresh sweep against re-entry (a slow sweep + the next tick).
   private isProcessing = false;
+  // Separate re-entry guard for the daily enumeration. Deliberately NOT shared
+  // with `isProcessing`: the two jobs are disjoint (enumeration INSERTs new rows,
+  // the sweep UPDATEs existing ones — MVCC-safe to interleave) and hit DIFFERENT
+  // providers (Finnhub `bulk` lane vs Yahoo), so mutual exclusion would be a false
+  // coupling that silently cancels one job for a day if their schedules ever meet.
+  private isEnumerating = false;
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly stockAsset: StockAssetService,
+    private readonly finnhub: FinnhubProvider,
+    private readonly rateLimiter: FinnhubRateLimiterService,
   ) {}
 
   onModuleInit() {
@@ -73,6 +105,19 @@ export class StockAssetBackfillService implements OnModuleInit {
   @Cron('33 4 * * *', { timeZone: 'UTC' })
   async handleDailyMaintenance() {
     await this.sweep({ reconcile: true, refreshAll: true });
+  }
+
+  // Daily 22:00 UTC — the off-hours US symbol-universe enumeration (ADR-49). The
+  // US cash session is closed, HK is ~06:00 (asleep), and this is clear of the
+  // 03:00–04:33 UTC daily-cron cluster + the historical-backfill :02 slots. Pulls
+  // the WHOLE US universe in ONE `/stock/symbol` call on the lowest-priority
+  // `bulk` lane and inserts newly-listed symbols; existing rows are untouched, so
+  // the name-refresh sweep (04:33) keeps names current on top. This is what lets
+  // interactive symbol search resolve DB-first (ADR-49) and stop hammering
+  // Finnhub for every never-before-seen ticker.
+  @Cron('0 22 * * *', { timeZone: 'UTC' })
+  async handleDailyEnumeration() {
+    await this.enumerateUsUniverse();
   }
 
   /**
@@ -185,5 +230,121 @@ export class StockAssetBackfillService implements OnModuleInit {
     this.logger.log(
       `StockAsset name ${refreshAll ? 'refresh' : 'fill'}: ${named}/${rows.length} named (batch)`,
     );
+  }
+
+  /**
+   * Pull the whole US symbol universe from Finnhub `/stock/symbol?exchange=US`
+   * (ONE bulk call on the lowest-priority `bulk` lane) and INSERT any newly-listed
+   * symbols into `StockAsset`. INSERT-ONLY (`createMany skipDuplicates`): existing
+   * rows are never touched, so the name-refresh sweep keeps names current and a
+   * re-run is idempotent. Rows are filtered to stock-like `type`s (the shared
+   * `STOCK_LIKE_TYPES` whitelist) and mapped to the seeded `US` Exchange; a
+   * nameless listing is still ingested (`name = null`, the ADR-27 pending marker,
+   * refined later by Yahoo). Best-effort: any failure logs and returns — the
+   * daily cadence self-heals, and the on-demand search still fills gaps for a
+   * brand-new IPO before the next run.
+   *
+   * Re-entrancy is guarded by its OWN `isEnumerating` flag (not the sweep's
+   * `isProcessing`) so it can run independently of the name-refresh sweep — the
+   * two are disjoint and MVCC-safe to interleave.
+   */
+  async enumerateUsUniverse(): Promise<void> {
+    if (this.isEnumerating) {
+      this.logger.debug('US enumeration already running — skipping this tick');
+      return;
+    }
+    if (!this.finnhub.isConfigured) {
+      this.logger.warn(
+        'FINNHUB_API_KEY not configured — skipping US universe enumeration',
+      );
+      return;
+    }
+    this.isEnumerating = true;
+    try {
+      const exchange = await this.prisma.exchange.findUnique({
+        where: { exchangeCode: ENUMERATION_EXCHANGE_CODE },
+        select: { id: true, currency: true },
+      });
+      if (!exchange) {
+        this.logger.error(
+          `Exchange "${ENUMERATION_EXCHANGE_CODE}" is not seeded — cannot enumerate the US universe`,
+        );
+        return;
+      }
+
+      if (!(await this.acquireBulkSlot())) {
+        this.logger.warn(
+          'Could not acquire a bulk Finnhub slot for US enumeration — skipping (tomorrow self-heals)',
+        );
+        return;
+      }
+
+      let listings: StockSymbolListing[];
+      try {
+        listings = await this.finnhub.listSymbols(ENUMERATION_EXCHANGE_CODE);
+      } catch (err) {
+        this.logger.error(
+          `US universe enumeration fetch failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        return;
+      }
+
+      const rows = listings
+        .filter((l) => isStockLikeType(l.type))
+        .map((l) => ({
+          canonicalSymbol: l.symbol,
+          // Trim to null (empty → the ADR-27 pending marker), mirroring the
+          // search write-through; the Yahoo refresh upgrades it later.
+          name: l.description?.trim() || null,
+          exchangeId: exchange.id,
+          // US listings quote in the exchange currency; StockAsset.currency is a
+          // descriptive reference copy (Position.currency stays authoritative).
+          currency: exchange.currency,
+        }));
+
+      if (rows.length === 0) {
+        this.logger.warn(
+          'US universe enumeration returned no stock-like symbols',
+        );
+        return;
+      }
+
+      let inserted = 0;
+      for (let i = 0; i < rows.length; i += ENUMERATION_INSERT_CHUNK) {
+        const { count } = await this.prisma.stockAsset.createMany({
+          data: rows.slice(i, i + ENUMERATION_INSERT_CHUNK),
+          skipDuplicates: true,
+        });
+        inserted += count;
+      }
+      this.logger.log(
+        `US universe enumeration: ${inserted} new StockAsset row(s) from ${rows.length} stock-like listings`,
+      );
+    } catch (err) {
+      this.logger.error(
+        `US universe enumeration failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    } finally {
+      this.isEnumerating = false;
+    }
+  }
+
+  /**
+   * Poll the lowest-priority `bulk` lane for a slot up to a bounded wait. Returns
+   * false if no slot frees in time (the enumeration is then skipped — the daily
+   * cadence self-heals). Non-blocking `tryConsume` per attempt so the bulk lane's
+   * yield-to-everyone semantics hold.
+   */
+  private async acquireBulkSlot(): Promise<boolean> {
+    const deadline = Date.now() + BULK_SLOT_MAX_WAIT_MS;
+    for (;;) {
+      if (this.rateLimiter.tryConsume('bulk')) return true;
+      if (Date.now() >= deadline) return false;
+      await this.sleep(BULK_SLOT_POLL_MS);
+    }
+  }
+
+  private sleep(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
   }
 }
