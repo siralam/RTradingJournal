@@ -111,7 +111,7 @@ export class MarketDataService implements OnApplicationBootstrap {
   // broad query (e.g. a 1-char prefix) can't return the whole table; truncation
   // is logged (never silent). Generous vs a typical picker — the common case
   // (a full ticker) matches only a handful of rows.
-  private static readonly STOCK_SEARCH_DB_FALLBACK_LIMIT = 25;
+  private static readonly STOCK_SEARCH_DB_LIMIT = 25;
   // Boot hydration: warm the (query-keyed) search cache from the DB on a cold
   // start. Bounded so boot stays cheap; the most-recently-updated rows win and
   // anything dropped is logged. Deferred so Redis is connected + boot isn't
@@ -667,11 +667,15 @@ export class MarketDataService implements OnApplicationBootstrap {
    * `rateLimit.lane` picks the limiter lane AND the failure behaviour — the lane
    * IS the interactive-vs-import discriminant (not an inferred proxy), so a future
    * caller can't accidentally inherit interactive degradation:
-   *  - **`search`** — the interactive endpoint. Consumes the reserved search slot
-   *    (non-blocking) and, when Finnhub is unavailable (no slot OR a thrown
-   *    error), DEGRADES to the local `StockAsset` master (Redis → Finnhub → DB →
-   *    error) so the user isn't failed for a transient outage.
-   *  - **`live`** (default) — a plain non-blocking call with NO DB fallback: a
+   *  - **`search`** — the interactive endpoint, resolved **DB-first** (Redis →
+   *    local `StockAsset` DB → Finnhub → error, ADR-49). The daily enumeration
+   *    pre-populates the US universe, so a DB hit returns WITHOUT touching Finnhub
+   *    (that's what removes the rate-limit pressure); only a genuine DB **miss** (a
+   *    fresh IPO / a non-US symbol not yet written-through) consumes the reserved
+   *    search slot and falls through to Finnhub. If the DB misses AND Finnhub is
+   *    unavailable (no slot OR a thrown error) it throws — we genuinely could not
+   *    check, so we never assert "no such symbol" (gap policy).
+   *  - **`live`** (default) — a plain non-blocking call with NO DB step: a
    *    full window / Finnhub error throws straight through. (Import's no-deadline
    *    path; it must resolve only from the authoritative provider, never a
    *    possibly-stale local row.)
@@ -700,10 +704,32 @@ export class MarketDataService implements OnApplicationBootstrap {
       return JSON.parse(cached) as StockSymbolSearchResponseDto;
     }
 
-    // The lane is the explicit interactive-vs-import discriminant: ONLY the
-    // `search` lane degrades to the local DB (Redis → Finnhub → DB → error).
+    // The lane is the explicit interactive-vs-import discriminant. ONLY the
+    // `search` lane is DB-first (Redis → DB → Finnhub → error, ADR-49); the import
+    // lanes (`live`/`background`) go straight to the authoritative provider.
     const lane: RateLimitLane = rateLimit.lane ?? 'live';
     const isInteractive = lane === 'search';
+
+    // DB-FIRST (ADR-49): serve interactive search from the pre-populated local
+    // master before ever touching Finnhub. A hit is cached and returned — Finnhub
+    // is only reached on a genuine miss (a fresh IPO / a non-US symbol not yet
+    // written-through), which is what stops interactive search from draining the
+    // rate-limit window.
+    if (isInteractive) {
+      const dbMatches = await this.queryStockAssetsFromDb(normalized, query);
+      if (dbMatches.length > 0) {
+        const dbResult: StockSymbolSearchResponseDto = {
+          query: normalized,
+          matches: dbMatches,
+        };
+        await this.cacheSearchResult(redisKey, dbResult);
+        this.logger.debug(
+          `DB-first served ${dbMatches.length} match(es) for stock search: ${normalized}`,
+        );
+        return dbResult;
+      }
+      // DB miss → fall through to Finnhub below.
+    }
 
     if (rateLimit.lane === 'background') {
       const acquired = await this.rateLimiter.acquire(rateLimit.deadlineMs);
@@ -718,15 +744,9 @@ export class MarketDataService implements OnApplicationBootstrap {
         });
       }
     } else if (!this.rateLimiter.tryConsume(lane)) {
-      if (isInteractive) {
-        // No reserved slot for interactive search → serve already-known symbols
-        // from the local StockAsset master instead of failing the user outright.
-        this.logger.warn(
-          `Finnhub slot unavailable; serving stock search from the DB for ${normalized}`,
-        );
-        return this.searchStockAssetsFromDb(normalized, query);
-      }
-      // Non-interactive (`live`): no DB fallback — fail through as before.
+      // Interactive reaches here only AFTER a DB miss, so there is no local row to
+      // serve and no slot to check Finnhub — we genuinely cannot resolve, so throw
+      // (never assert "no such symbol" from an unchecked state, gap policy).
       this.logger.warn(
         `Rate limit exhausted; rejecting stock search for ${normalized}`,
       );
@@ -741,15 +761,20 @@ export class MarketDataService implements OnApplicationBootstrap {
     try {
       matches = await this.finnhub.searchSymbols(normalized);
     } catch (error) {
-      // Interactive search degrades to the DB on a transient Finnhub failure
-      // (429 / timeout / 5xx); the other lanes re-throw so the import worker can
-      // retry rather than commit a DB-resolved symbol.
-      if (!isInteractive) throw error;
+      // Interactive already missed the DB above, so a Finnhub failure leaves us
+      // unable to resolve → surface the outage rather than a fabricated empty.
+      // (429 / timeout / 5xx.) The import lanes re-throw the same way.
       this.logger.warn(
-        `Finnhub search failed (${error instanceof Error ? error.message : String(error)}); ` +
-          `serving stock search from the DB for ${normalized}`,
+        `Finnhub search failed for ${normalized}: ${error instanceof Error ? error.message : String(error)}`,
       );
-      return this.searchStockAssetsFromDb(normalized, query);
+      if (isInteractive) {
+        throw new ServiceUnavailableException({
+          errorCode: 'FINNHUB_RATE_LIMITED',
+          message:
+            'Symbol search is temporarily unavailable. Please retry shortly.',
+        });
+      }
+      throw error;
     }
 
     // Filter to stock-like listings via the shared whitelist (the SAME set the
@@ -798,11 +823,7 @@ export class MarketDataService implements OnApplicationBootstrap {
       });
     }
 
-    await this.redisService.set(
-      redisKey,
-      JSON.stringify(result),
-      MarketDataService.STOCK_SEARCH_TTL,
-    );
+    await this.cacheSearchResult(redisKey, result);
 
     // Universal write-through: persist every resolved listing into the
     // StockAsset master so the (provider-rate-limited) Finnhub search becomes a
@@ -871,29 +892,26 @@ export class MarketDataService implements OnApplicationBootstrap {
   }
 
   /**
-   * Fallback symbol search served from the local StockAsset master when Finnhub
-   * is unavailable (rate-limited or erroring). Mirrors Finnhub by matching on BOTH
-   * the canonical symbol (prefix) AND the company name (substring, case-insensitive)
-   * so a name query like "apple" still resolves AAPL — no "why not this time?"
-   * surprise. Only rows with a resolved exchange are returnable: the DTO needs the
+   * Query the local `StockAsset` master for symbols matching `normalized` /
+   * `rawQuery`. Mirrors Finnhub by matching on BOTH the canonical symbol (prefix)
+   * AND the company name (substring, case-insensitive, served by the `pg_trgm` GIN
+   * index for ≥3-char terms — ADR-49), so a name query like "apple" still resolves
+   * AAPL. Only rows with a resolved exchange are returnable: the DTO needs the
    * exchange's id/code/name/currency and the frontend's supported-currency filter
    * keys off it.
    *
-   * NOT cached in Redis: a degraded snapshot must not block a fresh Finnhub result
-   * for up to the 24h TTL once the provider recovers. An empty DB result RE-RAISES
-   * the rate-limit error rather than returning an empty "no matches" — we genuinely
-   * could not check, so we must not assert the symbol does not exist (gap policy).
-   *
-   * The name substring match is an unindexed scan; ACCEPTED because `stock_assets`
-   * is a bounded GLOBAL listing master (not per-user) and this runs only on the
-   * rare degraded path (Finnhub down). Revisit only if the master grows by orders
-   * of magnitude.
+   * Returns the matches (possibly EMPTY) — it never throws and never caches. The
+   * CALLER decides what an empty result means: the DB-first primary path
+   * (interactive search, ADR-49) falls through to Finnhub on empty; there is no
+   * longer a separate "Finnhub down → degrade to DB" path, because the DB is now
+   * checked FIRST. An empty result is a genuine "not in our master yet", NOT an
+   * assertion the symbol doesn't exist (that stays with Finnhub / gap policy).
    */
-  private async searchStockAssetsFromDb(
+  private async queryStockAssetsFromDb(
     normalized: string,
     rawQuery: string,
-  ): Promise<StockSymbolSearchResponseDto> {
-    const limit = MarketDataService.STOCK_SEARCH_DB_FALLBACK_LIMIT;
+  ): Promise<StockSymbolSearchMatchDto[]> {
+    const limit = MarketDataService.STOCK_SEARCH_DB_LIMIT;
     const nameQuery = rawQuery.trim();
 
     // Symbol matches (exact + prefix) are the highest relevance and are fetched
@@ -933,7 +951,7 @@ export class MarketDataService implements OnApplicationBootstrap {
       // At the cap — further matches MAY exist beyond it (we don't over-fetch to
       // tell exactly), so flag it rather than silently bounding coverage.
       this.logger.warn(
-        `DB fallback search for "${normalized}" reached the ${limit}-row cap`,
+        `DB search for "${normalized}" reached the ${limit}-row cap`,
       );
     }
 
@@ -960,22 +978,32 @@ export class MarketDataService implements OnApplicationBootstrap {
         a.canonicalSymbol.localeCompare(b.canonicalSymbol),
     );
 
-    if (matches.length === 0) {
-      throw new ServiceUnavailableException({
-        errorCode: 'FINNHUB_RATE_LIMITED',
-        message:
-          'Symbol search is temporarily unavailable. Please retry shortly.',
-      });
+    return matches;
+  }
+
+  /** Cache a completed search result under its query key (24h TTL). Best-effort:
+   * used by both the DB-first primary path and the Finnhub path so the write lives
+   * in one place. Never throws — a cache-write failure must not fail the search. */
+  private async cacheSearchResult(
+    redisKey: string,
+    result: StockSymbolSearchResponseDto,
+  ): Promise<void> {
+    try {
+      await this.redisService.set(
+        redisKey,
+        JSON.stringify(result),
+        MarketDataService.STOCK_SEARCH_TTL,
+      );
+    } catch (err) {
+      this.logger.warn(
+        `Failed to cache stock search result for ${redisKey}: ${err instanceof Error ? err.message : String(err)}`,
+      );
     }
-    this.logger.debug(
-      `DB fallback served ${matches.length} match(es) for stock search: ${normalized}`,
-    );
-    return { query: normalized, matches };
   }
 
   /**
    * Map a StockAsset row + its resolved Exchange to a search match DTO. Shared by
-   * the DB fallback and the boot hydration so the row→DTO shape (and the
+   * the DB-first query and the boot hydration so the row→DTO shape (and the
    * symbol-as-displaySymbol / name-pending→symbol fallbacks) lives in ONE place.
    * Caller guarantees `exchange` is non-null.
    */
