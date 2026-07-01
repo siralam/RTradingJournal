@@ -2140,8 +2140,18 @@ scale).
   INSERT-ONLY** (`createMany skipDuplicates`, chunked 5000) into `StockAsset`. Crucially
   it uses **NO Finnhub / no rate-limiter / no `bulk` lane** — those are Finnhub-specific;
   HK is a plain HTTPS `fetch` (bounded by a timeout + a size cap), so it can't affect
-  any Finnhub lane. HK stocks already **price via Yahoo** (any dot-suffix symbol routes
-  to Yahoo), so the enumeration only fills the master; pricing is unchanged.
+  any Finnhub lane. HK stocks **price via Yahoo** (any dot-suffix symbol routes to Yahoo),
+  so the enumeration only fills the master — BUT with a caveat this ADR's whole-task review
+  caught: Yahoo's chart API resolves ONLY the **4-digit zero-padded** HK form (`0700.HK`),
+  NOT the stored stripped form (`700.HK` / `5.HK` / `1.HK` **404**, verified live), so the
+  sub-1000 blue-chips (Tencent 700, HSBC 5, HKEX 388, CK Hutchison 1) were unpriceable. This
+  was a **pre-existing latent bug** (import + manual + search-add all store the stripped form)
+  that the enumeration would have amplified to the whole HK universe. Fixed at the correct
+  layer — the `YahooProvider` now translates the canonical key at query time via
+  `toYahooSymbol` (pad the numeric part to ≥4 digits for `.HK`; every other symbol unchanged),
+  applied to all three Yahoo URL builds (quote, symbol-info/name-refresh, daily-history). The
+  stored canonical form stays STRIPPED (Finnhub/import/manual agree → no duplicate assets);
+  each provider owns its own ticker convention (the `MarketDataProvider` contract).
 - **Parsing — a bespoke, dependency-free path (exceljs can't read this file):** HKEX's
   sheet XML uses an `x:` namespace PREFIX on every element + a stale `<dimension>`, which
   makes **both** `exceljs` code paths throw (`reading 'sheets'`). So: `hkex-zip.ts`
