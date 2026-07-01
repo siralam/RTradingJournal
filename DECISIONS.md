@@ -2124,3 +2124,81 @@ scale).
   a US-only DB isn't authoritative-complete, so DB-first shadows non-US listings on
   name/prefix collisions; revisit ONLY if a complete global symbol source is ever
   adopted); sourcing HK from Finnhub (paid-tier only).
+
+## ADR-50 — Daily off-hours enumeration of the HKEX universe from HKEX's own `ListOfSecurities.xlsx` + CNY as a supported currency
+
+- **Context:** ADR-49 made the DB search fallback complete for **US** only (Finnhub's
+  free tier bulk-lists US only). Most early users hold **HK + US**, so the natural
+  next step is to extend the complete fallback to HK. Finnhub can't provide it for
+  free, but **HKEX publishes the whole securities universe itself** — a free, daily,
+  no-auth `ListOfSecurities.xlsx` at hkex.com.hk. This is the authoritative, complete
+  HK source; using it also side-steps the "US-only DB shadows non-US" reason ADR-49
+  reverted DB-first (search stays Finnhub-first — this only enriches the fallback).
+- **Decision:** a NEW `HkexEnumerationService` (`market-data/hkex/`), the HK sibling of
+  ADR-49's US job, running `@Cron('0 9 * * *', UTC)` = **17:00 HKT** (after the HK close
+  + closing auction, clear of the other market-data crons). It **downloads → parses →
+  INSERT-ONLY** (`createMany skipDuplicates`, chunked 5000) into `StockAsset`. Crucially
+  it uses **NO Finnhub / no rate-limiter / no `bulk` lane** — those are Finnhub-specific;
+  HK is a plain HTTPS `fetch` (bounded by a timeout + a size cap), so it can't affect
+  any Finnhub lane. HK stocks already **price via Yahoo** (any dot-suffix symbol routes
+  to Yahoo), so the enumeration only fills the master; pricing is unchanged.
+- **Parsing — a bespoke, dependency-free path (exceljs can't read this file):** HKEX's
+  sheet XML uses an `x:` namespace PREFIX on every element + a stale `<dimension>`, which
+  makes **both** `exceljs` code paths throw (`reading 'sheets'`). So: `hkex-zip.ts`
+  extracts one entry with Node's `zlib.inflateRawSync` + a hand-rolled central-directory
+  walk; `hkex-list.parser.ts` parses the sheet by **header-driven** (label-mapped, NOT
+  positional) regex scanning and **throws loudly on format drift** (missing header/column,
+  or a shared-string cell in a read column — never a silent-wrong value; the real file
+  uses shared strings only for the junk title rows above the header, which are tolerated).
+- **Shared ZIP invariant (single source of truth):** the safety-critical EOCD location
+  (comment-validated) + ZIP64 detection are extracted to `common/zip-central-directory.ts`
+  and used by **both** ZIP readers — `import/ai/zip-inspect.ts` (the untrusted-upload
+  bomb-guard) and `hkex-zip.ts` — so they cannot drift. Only that fixed-by-spec slice is
+  shared; the per-entry WALK stays per-reader because the actions differ (sum-declared-size
+  vs find-by-name-then-inflate) and DECOMPRESSION stays out of the bomb-guard (its
+  never-inflate invariant). `zip-inspect` was refactored to delegate — behaviour-preserving,
+  its 12 security tests unchanged.
+- **Scope + massage:** keep Category ∈ {Equity, ETP, REIT} (~3,224 rows: 2801 + 412 + 11);
+  drop warrants/CBBCs/debt. **Keep BOTH counters of a dual-listed stock** (the 86 RMB
+  counters `80xxx` alongside the HKD primary) — they are separate single-currency symbols
+  sharing one underlying, exactly like an ADR vs local listing (`BABA`/`9988.HK`), which
+  the app already treats as distinct assets. Canonical symbol via the SHARED
+  `normalizeNumericTicker` (MOVED `import/parsing/symbol.ts` → `common/symbol.ts` so import
+  + enumeration agree): `00700` → `700.HK`, `80700` → `80700.HK` — matches import /
+  manual-entry forms so no duplicate assets. Currency from the file's "Trading Currency"
+  column (`HKD`/`USD`/`RMB`→`CNY`); English `name` from the file (`null` if blank).
+- **CNY (linked task):** the ~86 RMB counters need **CNY**, which the app didn't support.
+  Added to `SUPPORTED_CURRENCIES` (the single list that cascades to every `@IsIn` DTO, the
+  preemptive FX backfill set, portfolio-creation balance seeding, and the frontend
+  `CURRENCY_CODES` + i18n). CNY is ECB-published → Frankfurter covers both live + historical
+  FX with no new provider. A data migration backfills a zero-amount CNY `Balance` row for
+  every EXISTING portfolio (the write-hooks do a bare `update({increment})` assuming the row
+  exists; new portfolios get it automatically). Also added the previously-missing
+  `@IsIn(SUPPORTED_CURRENCIES)` on the base-currency PATCH field (was Swagger-doc-only).
+- **Consequences / accepted residuals:** (a) enumerated HK rows carry the file's English
+  name IMMEDIATELY (better than the US path's `null`) — a PROVISIONAL name exactly like
+  ADR-49's Finnhub `description`: the daily `refreshAll` name-refresh sweep (shared with US,
+  `where:{}` over ALL rows, `fetchAndStoreName` overwrites with any non-empty Yahoo name)
+  then replaces the HKEX ALL-CAPS short form with Yahoo's display form (e.g. "TENCENT" →
+  "Tencent Holdings Limited"). Fresh HK rows carry `nameCheckedAt=null` so they sort
+  NULLS-FIRST and, at `REFRESH_BATCH=500/day` over ~3,224 rows, ALL are Yahoo-refreshed
+  within ⌈3224÷500⌉ ≈ 7 days — so names are never blank (latency, not blankness) and
+  steady-state names are Yahoo's, NOT the file's. ONE-TIME cost: on the first run those
+  ~3,224 null-`nameCheckedAt` rows jump to the front of the 500/day rotation, briefly
+  delaying the US universe's rename-rotation by ~a week — accepted (renames are rare +
+  cosmetic; a one-time blip, then HK rotates normally alongside US). (b) The same company
+  appears twice in the master (`700.HK` + `80700.HK`), so a "Tencent" search returns both —
+  intended (ADR-like). (c) Delisted symbols are never removed (insert-only) — harmless. (d)
+  The download size cap is a post-hoc guard (a trusted source is already buffered by fetch);
+  acceptable for HKEX-over-HTTPS. (e) Any bespoke xlsx/XML parse is fragile if HKEX changes
+  the format — mitigated by header-driven mapping + loud throws (a drift logs an error and
+  skips the day, never ingests garbage).
+- **Rejected:** exceljs (can't read the file); a third-party xlsx/zip dependency (Node
+  built-ins suffice for a trusted file); a global throw on any shared-string cell (breaks
+  the real file's junk rows); sharing the whole ZIP walk across both readers (the per-entry
+  actions differ + decompression must stay out of the bomb-guard); dropping the RMB counters
+  (they're legitimate separate instruments); DB-first search (unchanged from ADR-49 — still
+  reverted; US-only-plus-HK is still not the full global universe).
+- **Extends** ADR-49 (US enumeration), ADR-45 (search resilience / Finnhub-first order,
+  unchanged), ADR-27 (`StockAsset.name`), ADR-42 (limiter — untouched by HK). Backend-only
+  except the CNY frontend catalog + i18n. US-only bulk lane unchanged; HK adds no lane.
