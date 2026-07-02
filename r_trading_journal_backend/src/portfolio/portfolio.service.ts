@@ -1053,7 +1053,13 @@ export class PortfolioService {
           if (!firstTradeByPositionId.has(t.positionId)) {
             firstTradeByPositionId.set(t.positionId, t);
           }
-          lastTradeByPositionId.set(t.positionId, t);
+          // Only a priced-and-quantified trade is a price OBSERVATION — the
+          // SAME predicate the historical series builder applies to its
+          // anchors (`buildCustomPriceResolvers`), so the live terminal and
+          // the stored today row can never pick different trades.
+          if (t.quantity && t.price) {
+            lastTradeByPositionId.set(t.positionId, t);
+          }
         } else if (t.type === 'DIVIDEND' || t.type === 'OTHERS') {
           // Signed cash income — matches the pnl-calculator's realisedPnl
           // treatment EXACTLY (`realisedPnl += txn.amount`). Explicit type match
@@ -1119,14 +1125,29 @@ export class PortfolioService {
       let priceChange: Decimal | null = null;
       let priceChangePercent: Decimal | null = null;
       if (position.assetType === 'CUSTOM') {
-        // Manual price, falling back to the last BUY/SELL trade price (the
-        // most recent real observation — never a fabricated 0). change /
-        // changePercent stay null: there is no daily-close concept for a
-        // manually-priced asset.
-        currentPrice =
-          position.manualPrice ??
-          lastTradeByPositionId.get(position.id)?.price ??
-          null;
+        // The LATEST-day real observation wins: the manual price, unless a
+        // BUY/SELL trade is dated on a LATER UTC day (a trade logged after
+        // the last manual re-price is newer information); the manual price
+        // wins a same-day tie. This is exactly the historical series' final
+        // anchor (flat carry-forward), so live NAV and the stored today
+        // snapshot row agree. Never a fabricated 0 — null only when the
+        // position has neither observation. change / changePercent stay
+        // null: there is no daily-close concept for a manually-priced asset.
+        const lastTrade = lastTradeByPositionId.get(position.id);
+        const lastTradePrice = lastTrade?.price ?? null;
+        if (
+          position.manualPrice !== null &&
+          position.manualPriceUpdatedAt !== null
+        ) {
+          currentPrice =
+            lastTrade !== undefined &&
+            lastTradePrice !== null &&
+            isoDay(lastTrade.date) > isoDay(position.manualPriceUpdatedAt)
+              ? lastTradePrice
+              : position.manualPrice;
+        } else {
+          currentPrice = lastTradePrice;
+        }
       } else {
         const priceKey =
           position.assetType === 'CRYPTO' && position.cryptoAssetId

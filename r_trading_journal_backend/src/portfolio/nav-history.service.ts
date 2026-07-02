@@ -21,6 +21,10 @@ import {
 } from './calculators/nav-sweep';
 import { BasketEvent, sweepBasketSeries } from './calculators/basket-sweep';
 import {
+  CustomPriceAnchor,
+  buildCustomPriceSeries,
+} from './calculators/custom-price';
+import {
   transactionCashEffect,
   fxConversionEffects,
 } from './write-hooks/cash-effect';
@@ -60,6 +64,90 @@ function sweepPriceKey(p: {
   if (p.assetType === 'CRYPTO') return p.cryptoAssetId ?? p.ticker;
   if (p.assetType === 'CUSTOM') return p.id;
   return p.canonicalSymbol ?? p.ticker;
+}
+
+/**
+ * Build the per-position synthetic price series for every CUSTOM position
+ * (ADR-51), keyed by the position id — exactly the `sweepPriceKey` a CUSTOM
+ * position carries, so `withCustomPrices` can route the sweep's `priceAt`
+ * lookups to it. Anchors: each priced BUY/SELL at its UTC day (chronological,
+ * so the latest same-day trade is the day's observation), then the manual
+ * price at its `manualPriceUpdatedAt` day LAST — the user's explicit price
+ * wins a same-day tie (the manual-price eviction rule in
+ * `PositionsService.updateManualPrice` relies on this tie direction).
+ */
+function buildCustomPriceResolvers(
+  positions: Array<{
+    id: string;
+    assetType: string;
+    manualPrice: Decimal | null;
+    manualPriceUpdatedAt: Date | null;
+  }>,
+  transactions: Array<{
+    positionId: string;
+    type: string;
+    date: Date;
+    createdAt: Date;
+    quantity: Decimal | null;
+    price: Decimal | null;
+  }>,
+): Map<string, (day: string) => Decimal | null> {
+  const series = new Map<string, (day: string) => Decimal | null>();
+  const customs = positions.filter((p) => p.assetType === 'CUSTOM');
+  if (customs.length === 0) return series;
+
+  const customIds = new Set(customs.map((p) => p.id));
+  const tradesByPosition = new Map<
+    string,
+    { date: Date; createdAt: Date; price: Decimal }[]
+  >();
+  for (const t of transactions) {
+    // Same guard as the sweep's POSQTY events: only a priced BUY/SELL is a
+    // real observation (DIVIDEND/OTHERS are amount-based, never prices).
+    if (!customIds.has(t.positionId)) continue;
+    if ((t.type !== 'BUY' && t.type !== 'SELL') || !t.quantity || !t.price) {
+      continue;
+    }
+    const list = tradesByPosition.get(t.positionId) ?? [];
+    list.push({ date: t.date, createdAt: t.createdAt, price: t.price });
+    tradesByPosition.set(t.positionId, list);
+  }
+
+  for (const p of customs) {
+    const trades = (tradesByPosition.get(p.id) ?? []).sort(
+      (a, b) =>
+        a.date.getTime() - b.date.getTime() ||
+        a.createdAt.getTime() - b.createdAt.getTime(),
+    );
+    const anchors: CustomPriceAnchor[] = trades.map((t) => ({
+      day: isoDay(t.date),
+      price: t.price,
+    }));
+    if (p.manualPrice !== null && p.manualPriceUpdatedAt !== null) {
+      anchors.push({
+        day: isoDay(p.manualPriceUpdatedAt),
+        price: p.manualPrice,
+      });
+    }
+    series.set(p.id, buildCustomPriceSeries(anchors));
+  }
+  return series;
+}
+
+/**
+ * Route `priceAt` lookups for CUSTOM keys (position ids) to their synthetic
+ * series; everything else falls through to the history-table resolver.
+ * Identity when the portfolio has no CUSTOM positions.
+ */
+function withCustomPrices(
+  custom: Map<string, (day: string) => Decimal | null>,
+  base: (key: string, day: string) => Decimal | null,
+): (key: string, day: string) => Decimal | null {
+  if (custom.size === 0) return base;
+  return (key, day) => {
+    const customSeries = custom.get(key);
+    return customSeries ? customSeries(day) : base(key, day);
+  };
 }
 /** ISO `YYYY-MM-DD` strings sort lexically, so min/max is a plain compare. */
 const minDay = (a: string, b: string): string => (a < b ? a : b);
@@ -689,6 +777,9 @@ export class NavHistoryService {
             cryptoAssetId: true,
             assetType: true,
             currency: true,
+            // CUSTOM synthetic-series anchor (ADR-51); null for STOCK/CRYPTO.
+            manualPrice: true,
+            manualPriceUpdatedAt: true,
           },
         }),
         db.transaction.findMany({
@@ -846,7 +937,10 @@ export class NavHistoryService {
       baseCurrency,
       positions: posMeta,
       events,
-      priceAt,
+      priceAt: withCustomPrices(
+        buildCustomPriceResolvers(positions, transactions),
+        priceAt,
+      ),
       fxUsdAt,
     });
   }
@@ -1004,6 +1098,9 @@ export class NavHistoryService {
         cryptoAssetId: true,
         assetType: true,
         currency: true,
+        // CUSTOM synthetic-series anchor (ADR-51); null for STOCK/CRYPTO.
+        manualPrice: true,
+        manualPriceUpdatedAt: true,
       },
     });
     if (positions.length === 0) return [];
@@ -1118,7 +1215,10 @@ export class NavHistoryService {
       baseCurrency,
       positions: posMeta,
       events,
-      priceAt: resolvers.priceAt,
+      priceAt: withCustomPrices(
+        buildCustomPriceResolvers(positions, transactions),
+        resolvers.priceAt,
+      ),
       fxUsdAt: resolvers.fxUsdAt,
     });
   }

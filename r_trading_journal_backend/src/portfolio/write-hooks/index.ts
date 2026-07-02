@@ -18,4 +18,5 @@ export {
   evictNavSnapshotsFrom,
   earliestAffectedDay,
   acquirePortfolioSnapshotLock,
+  customAnchorReachBackDate,
 } from './nav-snapshot-evict';

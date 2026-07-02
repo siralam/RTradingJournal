@@ -599,6 +599,48 @@ describe('PortfolioService', () => {
         expect(mockMarketData.getBatchPriceDetails).not.toHaveBeenCalled();
       });
 
+      it('a trade dated on a LATER UTC day than the manual anchor wins (newer observation)', async () => {
+        mockPrisma.position.findMany.mockResolvedValue([
+          makeCustomPositionRow({
+            currentQuantity: D(10),
+            averageEntryPrice: D(100),
+            manualPrice: D(90),
+            manualPriceUpdatedAt: new Date('2026-03-01T10:00:00.000Z'),
+          }),
+        ]);
+        mockPrisma.balance.findMany.mockResolvedValue([
+          makeBalance('USD', 800),
+        ]);
+        mockPrisma.transaction.findMany.mockResolvedValue([
+          makeTrade('t1', 'custom-1', 'BUY', '2026-04-15T00:00:00.000Z', '95'),
+        ]);
+
+        const [custom] = await service.getOpenPositions('portfolio-1');
+        // The 04-15 trade is a newer observation than the 03-01 manual price
+        // — same rule as the historical series' flat-carry terminal.
+        expect(custom.currentPrice?.toString()).toBe('95');
+      });
+
+      it('the manual price wins a SAME-day tie with a trade', async () => {
+        mockPrisma.position.findMany.mockResolvedValue([
+          makeCustomPositionRow({
+            currentQuantity: D(10),
+            averageEntryPrice: D(100),
+            manualPrice: D(90),
+            manualPriceUpdatedAt: new Date('2026-03-01T18:00:00.000Z'),
+          }),
+        ]);
+        mockPrisma.balance.findMany.mockResolvedValue([
+          makeBalance('USD', 800),
+        ]);
+        mockPrisma.transaction.findMany.mockResolvedValue([
+          makeTrade('t1', 'custom-1', 'BUY', '2026-03-01T09:00:00.000Z', '95'),
+        ]);
+
+        const [custom] = await service.getOpenPositions('portfolio-1');
+        expect(custom.currentPrice?.toString()).toBe('90');
+      });
+
       it('falls back to the LAST BUY/SELL trade price when no manual price is set', async () => {
         mockPrisma.position.findMany.mockResolvedValue([
           makeCustomPositionRow({
@@ -651,6 +693,7 @@ describe('PortfolioService', () => {
             currentQuantity: D(2),
             averageEntryPrice: D(50),
             manualPrice: D(60),
+            manualPriceUpdatedAt: new Date('2026-06-01T00:00:00.000Z'),
           }),
         ]);
         mockPrisma.balance.findMany.mockResolvedValue([
@@ -682,6 +725,7 @@ describe('PortfolioService', () => {
             ticker: 'AAPL',
             currentQuantity: D(1),
             manualPrice: D(10),
+            manualPriceUpdatedAt: new Date('2026-06-01T00:00:00.000Z'),
           }),
         ]);
         mockPrisma.balance.findMany.mockResolvedValue([

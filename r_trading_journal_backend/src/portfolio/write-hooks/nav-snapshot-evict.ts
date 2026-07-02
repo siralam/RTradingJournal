@@ -17,6 +17,49 @@ export function earliestAffectedDay(dates: Date[]): string {
 }
 
 /**
+ * ADR-51 reach-back for transaction mutations on a CUSTOM position.
+ *
+ * A CUSTOM position's historical price is interpolated through its own
+ * BUY/SELL anchors, so a trade at day T is a BEND POINT: mutating it also
+ * reshapes the PRECEDING segment `(prevAnchor, T)` — days that lie BEFORE the
+ * mutated transaction's own date and are therefore missed by the generic
+ * "evict from the txn date" rule (which is correct for market-priced
+ * STOCK/CRYPTO, where a trade never changes earlier days' prices).
+ *
+ * Returns the extra date to fold into `earliestAffectedDay`: the latest
+ * surviving BUY/SELL strictly before the UTC day of `earliestMutatedDate`
+ * (day-granular, matching the interpolation model and the manual-price
+ * endpoint's eviction bound), falling back to the position's `entryDate`.
+ * `null` for STOCK/CRYPTO (no reach-back needed).
+ *
+ * Call AFTER the mutation inside the same `$transaction`, so archived rows
+ * are already excluded and the surviving anchor set is the one the next
+ * sweep will see. Applied to EVERY txn mutation on a CUSTOM position —
+ * a DIVIDEND/OTHERS mutation is not an anchor change, but the slightly
+ * earlier eviction day is harmless and one uniform rule beats a
+ * type-branched one.
+ */
+export async function customAnchorReachBackDate(
+  tx: Tx,
+  position: { id: string; assetType: string; entryDate: Date },
+  earliestMutatedDate: Date,
+): Promise<Date | null> {
+  if (position.assetType !== 'CUSTOM') return null;
+  const dayStart = new Date(`${isoDay(earliestMutatedDate)}T00:00:00.000Z`);
+  const prev = await tx.transaction.findFirst({
+    where: {
+      positionId: position.id,
+      deletedAt: null,
+      type: { in: ['BUY', 'SELL'] },
+      date: { lt: dayStart },
+    },
+    orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+    select: { date: true },
+  });
+  return prev?.date ?? position.entryDate;
+}
+
+/**
  * Acquire the per-portfolio, transaction-scoped Postgres advisory lock that
  * serializes a read-path NAV recompute against a write-path eviction.
  *

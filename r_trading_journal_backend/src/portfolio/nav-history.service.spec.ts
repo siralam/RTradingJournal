@@ -237,6 +237,199 @@ describe('NavHistoryService', () => {
     expect(res).toEqual([{ date: '2026-01-01', nav: '1100', pnl: '100' }]);
   });
 
+  describe('CUSTOM positions (ADR-51 synthetic price series)', () => {
+    const customPosition = (overrides: Record<string, unknown> = {}) => ({
+      id: 'custom-1',
+      ticker: 'MYASSET',
+      canonicalSymbol: null,
+      cryptoAssetId: null,
+      assetType: 'CUSTOM',
+      currency: 'USD',
+      manualPrice: null,
+      manualPriceUpdatedAt: null,
+      ...overrides,
+    });
+    const buy = (
+      positionId: string,
+      iso: string,
+      quantity: number,
+      price: number,
+    ) => ({
+      positionId,
+      type: 'BUY',
+      date: new Date(iso),
+      createdAt: new Date(iso),
+      quantity: D(quantity),
+      price: D(price),
+      fees: D(0),
+      amount: D(quantity * price),
+    });
+
+    it('interpolates the portfolio NAV between the trade anchor and the manual anchor — no whole-day gap', async () => {
+      setEarliest('2026-01-01');
+      installStatefulStore();
+      mockPrisma.position.findMany.mockResolvedValue([
+        customPosition({
+          manualPrice: D(12),
+          manualPriceUpdatedAt: new Date('2026-01-03T09:00:00.000Z'),
+        }),
+      ]);
+      mockPrisma.transaction.findMany.mockResolvedValue([
+        buy('custom-1', '2026-01-01T10:00:00.000Z', 5, 10),
+      ]);
+      mockPrisma.cashflow.findMany.mockResolvedValue([
+        {
+          type: 'DEPOSIT',
+          currency: 'USD',
+          amount: D(100),
+          date: new Date('2026-01-01T00:00:00.000Z'),
+        },
+      ]);
+
+      const res = await service.getNavHistory(
+        'pf1',
+        '2026-01-01',
+        '2026-01-03',
+      );
+
+      // Anchors: (01-01, 10 — the BUY) → (01-03, 12 — the manual price).
+      // Holding value 50 → 55 (interpolated 11) → 60; cash 100 − 50 = 50.
+      // Contribution = 100 deposit → pnl = NAV − 100.
+      expect(res).toEqual([
+        { date: '2026-01-01', nav: '100', pnl: '0' },
+        { date: '2026-01-02', nav: '105', pnl: '5' },
+        { date: '2026-01-03', nav: '110', pnl: '10' },
+      ]);
+      // No history table is ever consulted for a CUSTOM-only portfolio.
+      expect(mockPrisma.stockPriceHistory.findMany).not.toHaveBeenCalled();
+      expect(mockPrisma.stockSplitHistory.findMany).not.toHaveBeenCalled();
+    });
+
+    it('carries the last anchor flat forward (a stale manual price never drifts)', async () => {
+      setEarliest('2026-01-01');
+      installStatefulStore();
+      mockPrisma.position.findMany.mockResolvedValue([
+        customPosition({
+          manualPrice: D(20),
+          manualPriceUpdatedAt: new Date('2026-01-02T00:00:00.000Z'),
+        }),
+      ]);
+      mockPrisma.transaction.findMany.mockResolvedValue([
+        buy('custom-1', '2026-01-01T00:00:00.000Z', 1, 10),
+      ]);
+
+      const res = await service.getNavHistory(
+        'pf1',
+        '2026-01-01',
+        '2026-01-04',
+      );
+
+      // Value 10 → 20, then flat 20, 20. Cash −10 (unfunded buy).
+      expect(res).toEqual([
+        { date: '2026-01-01', nav: '0', pnl: '0' },
+        { date: '2026-01-02', nav: '10', pnl: '10' },
+        { date: '2026-01-03', nav: '10', pnl: '10' },
+        { date: '2026-01-04', nav: '10', pnl: '10' },
+      ]);
+    });
+
+    it('a CUSTOM ticker colliding with a real stock symbol inherits neither its closes nor its splits', async () => {
+      // Real AAPL stock + a CUSTOM position the user also named "AAPL",
+      // held through an AAPL 2:1 split. The split must double ONLY the
+      // stock's quantity; the CUSTOM position keeps its own trade-anchored
+      // flat price (100) and quantity (10).
+      mockPrisma.tag.findFirst.mockResolvedValue({ id: 'tag1' });
+      mockPrisma.position.findMany.mockResolvedValue([
+        {
+          id: 'stock-1',
+          ticker: 'AAPL',
+          canonicalSymbol: 'AAPL',
+          cryptoAssetId: null,
+          assetType: 'STOCK',
+          currency: 'USD',
+          manualPrice: null,
+          manualPriceUpdatedAt: null,
+        },
+        customPosition({ id: 'custom-1', ticker: 'AAPL' }),
+      ]);
+      mockPrisma.transaction.findMany.mockResolvedValue([
+        buy('stock-1', '2026-01-01T00:00:00.000Z', 10, 100),
+        buy('custom-1', '2026-01-01T00:00:00.000Z', 10, 100),
+      ]);
+      mockPrisma.stockSplitHistory.findMany.mockResolvedValue([
+        {
+          ticker: 'AAPL',
+          exDate: new Date('2026-01-02T00:00:00.000Z'),
+          ratio: D(2),
+        },
+      ]);
+      mockPrisma.stockPriceHistory.findMany.mockResolvedValue([
+        {
+          ticker: 'AAPL',
+          date: new Date('2026-01-01T00:00:00.000Z'),
+          close: D(100),
+        },
+        {
+          ticker: 'AAPL',
+          date: new Date('2026-01-02T00:00:00.000Z'),
+          close: D(50), // post-split close
+        },
+      ]);
+
+      const res = await service.getBasketNavHistory(
+        'user-1',
+        'portfolio-1',
+        'tag1',
+        '2026-01-01',
+        '2026-01-02',
+      );
+
+      // 01-01: stock 10×100 + custom 10×100 = 2000.
+      // 01-02: stock 20×50 (split applied) + custom 10×100 (untouched) = 2000.
+      // A leaked split/close would make the custom leg 20×100 or 10×50.
+      expect(res).toEqual([
+        { date: '2026-01-01', nav: '2000', pnl: '0' },
+        { date: '2026-01-02', nav: '2000', pnl: '0' },
+      ]);
+      // Only the STOCK key is looked up in the history tables.
+      const splitWhere = (
+        mockPrisma.stockSplitHistory.findMany.mock.calls as [
+          { where: { ticker: { in: string[] } } },
+        ][]
+      )[0][0].where;
+      expect(splitWhere.ticker.in).toEqual(['AAPL']);
+    });
+
+    it('a trade-only CUSTOM position (no manual price yet) is valued at its trade anchors', async () => {
+      mockPrisma.tag.findFirst.mockResolvedValue({ id: 'tag1' });
+      mockPrisma.position.findMany.mockResolvedValue([customPosition()]);
+      mockPrisma.transaction.findMany.mockResolvedValue([
+        buy('custom-1', '2026-01-01T00:00:00.000Z', 10, 100),
+        buy('custom-1', '2026-01-05T00:00:00.000Z', 10, 120),
+      ]);
+
+      const res = await service.getBasketNavHistory(
+        'user-1',
+        'portfolio-1',
+        'tag1',
+        '2026-01-01',
+        '2026-01-05',
+      );
+
+      // Price interpolates 100 → 120 across the two BUY anchors; quantity
+      // steps 10 → 20 on 01-05. Contributions: 1000, then +1200 (10 × 120).
+      // 01-05: nav = 20 × 120 = 2400, pnl = 2400 − 2200 = 200 (the first
+      // lot's +20/share gain — the fresh lot contributes zero).
+      expect(res).toEqual([
+        { date: '2026-01-01', nav: '1000', pnl: '0' },
+        { date: '2026-01-02', nav: '1050', pnl: '50' },
+        { date: '2026-01-03', nav: '1100', pnl: '100' },
+        { date: '2026-01-04', nav: '1150', pnl: '150' },
+        { date: '2026-01-05', nav: '2400', pnl: '200' },
+      ]);
+    });
+  });
+
   describe('suffix-capable history load (P2)', () => {
     it('seeds the resolver with the latest close strictly before the window', async () => {
       // The window has NO in-range close (the tail load returns []); the day

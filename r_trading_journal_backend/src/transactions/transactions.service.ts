@@ -16,6 +16,7 @@ import {
   reverseTransactionFromBalance,
   evictNavSnapshotsFrom,
   earliestAffectedDay,
+  customAnchorReachBackDate,
 } from '../portfolio/write-hooks';
 import {
   CreateTransactionDto,
@@ -283,11 +284,14 @@ export class TransactionsService {
       // close) — see CLAUDE.md soft-delete note + spec §write-path-contract.
       await recomputePositionDenormalized(tx, position.id);
 
-      // Invalidate the NAV snapshot store from this txn's date forward.
+      // Invalidate the NAV snapshot store from this txn's date forward — for
+      // a CUSTOM position the trade is an interpolation anchor, so also reach
+      // back to the previous anchor (the preceding segment reshapes, ADR-51).
+      const reachBack = await customAnchorReachBackDate(tx, position, row.date);
       await evictNavSnapshotsFrom(
         tx,
         portfolioId,
-        earliestAffectedDay([row.date]),
+        earliestAffectedDay([row.date, ...(reachBack ? [reachBack] : [])]),
       );
 
       return { row, currency: position.currency };
@@ -354,11 +358,23 @@ export class TransactionsService {
       await recomputePositionDenormalized(tx, position.id);
 
       // Edit → evict from the EARLIER of the old and new date (a moved date
-      // changes NAV from whichever is earlier).
+      // changes NAV from whichever is earlier). CUSTOM: also reach back to
+      // the anchor before that day (the preceding segment reshapes, ADR-51).
+      const earliestMutated =
+        existing.date < next.date ? existing.date : next.date;
+      const reachBack = await customAnchorReachBackDate(
+        tx,
+        position,
+        earliestMutated,
+      );
       await evictNavSnapshotsFrom(
         tx,
         portfolioId,
-        earliestAffectedDay([existing.date, next.date]),
+        earliestAffectedDay([
+          existing.date,
+          next.date,
+          ...(reachBack ? [reachBack] : []),
+        ]),
       );
 
       return { row: next, currency: position.currency };
@@ -390,10 +406,17 @@ export class TransactionsService {
       // cascade-archive). Reverses Balance impact + sets deletedAt.
       await archiveTransactionsForPosition(tx, position, [existing]);
       await recomputePositionDenormalized(tx, position.id);
+      // CUSTOM: a removed trade anchor re-straightens the line toward the
+      // NEXT anchor from the PREVIOUS one — reach back to it (ADR-51).
+      const reachBack = await customAnchorReachBackDate(
+        tx,
+        position,
+        existing.date,
+      );
       await evictNavSnapshotsFrom(
         tx,
         portfolioId,
-        earliestAffectedDay([existing.date]),
+        earliestAffectedDay([existing.date, ...(reachBack ? [reachBack] : [])]),
       );
     });
   }
@@ -435,11 +458,24 @@ export class TransactionsService {
         await recomputePositionDenormalized(tx, positionId);
       }
 
-      // Evict from the earliest date across all removed txns.
+      // Evict from the earliest date across all removed txns. CUSTOM
+      // positions additionally reach back one anchor per position (the
+      // preceding interpolation segment reshapes, ADR-51).
+      const evictionDates = existing.map((t) => t.date);
+      for (const [positionId, txnsForPosition] of byPositionId) {
+        const position = positionById.get(positionId);
+        if (!position) continue;
+        const reachBack = await customAnchorReachBackDate(
+          tx,
+          position,
+          txnsForPosition.map((t) => t.date).reduce((m, d) => (d < m ? d : m)),
+        );
+        if (reachBack) evictionDates.push(reachBack);
+      }
       await evictNavSnapshotsFrom(
         tx,
         portfolioId,
-        earliestAffectedDay(existing.map((t) => t.date)),
+        earliestAffectedDay(evictionDates),
       );
 
       return { deleted: existing.length };

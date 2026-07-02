@@ -41,11 +41,9 @@ export type SweepPositionMeta = {
   /**
    * Price-history lookup key: canonicalSymbol ?? ticker (STOCK),
    * cryptoAssetId (CRYPTO), or the position id (CUSTOM — per-position
-   * synthetic series; the id can never collide with a real stock ticker, so a
-   * free-text CUSTOM ticker like "AAPL" never picks up AAPL's closes/splits).
-   * The CUSTOM synthetic resolver is not landed yet (ADR-51 phase note):
-   * until then `priceAt(id, day)` is always null and a held CUSTOM position
-   * gaps the whole-day NAV via the unpriceable-holding rule.
+   * synthetic series built by `buildCustomPriceResolvers`; the id can never
+   * collide with a real stock ticker, so a free-text CUSTOM ticker like
+   * "AAPL" never picks up AAPL's closes/splits).
    */
   priceKey: string;
   assetType: 'STOCK' | 'CRYPTO' | 'CUSTOM';
