@@ -6,7 +6,8 @@ export type TypeBadgeVariant =
   | 'DIVIDEND'
   | 'OTHERS'
   | 'STOCK'
-  | 'CRYPTO';
+  | 'CRYPTO'
+  | 'CUSTOM';
 
 const STYLES: Record<TypeBadgeVariant, string> = {
   BUY: 'bg-green-50 text-green-700',
@@ -15,6 +16,7 @@ const STYLES: Record<TypeBadgeVariant, string> = {
   OTHERS: 'bg-gray-100 text-gray-600',
   STOCK: 'bg-indigo-50 text-indigo-700',
   CRYPTO: 'bg-amber-50 text-amber-700',
+  CUSTOM: 'bg-teal-50 text-teal-700',
 };
 
 interface TypeBadgeProps {

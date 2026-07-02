@@ -33,6 +33,7 @@ import {
 import { formatDate } from '../../utils/datetime';
 import { useUserTimezone } from '../../hooks';
 import { TagDisplay } from '../TagDisplay';
+import { ManualPriceEditor } from './ManualPriceEditor';
 import { cn } from '../ds-primitives/utils';
 
 export type OpenPositionSortBy =
@@ -345,9 +346,19 @@ export function PositionTable({
               </td>
               <td className="text-right">
                 <div className="flex flex-col items-end leading-tight">
-                  <span className="font-medium tabular-nums">
-                    {formatPriceCompact(position.currentPrice)}
-                  </span>
+                  {position.assetType === 'CUSTOM' ? (
+                    // Manually-priced (ADR-51): the price cell edits in place.
+                    <ManualPriceEditor
+                      positionId={position.id}
+                      currentPrice={position.currentPrice}
+                      displayClassName="font-medium"
+                      inputClassName="w-24 text-right"
+                    />
+                  ) : (
+                    <span className="font-medium tabular-nums">
+                      {formatPriceCompact(position.currentPrice)}
+                    </span>
+                  )}
                   {renderDelta(position, currency)}
                 </div>
               </td>

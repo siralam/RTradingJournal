@@ -101,6 +101,8 @@ export const parsePositionRecord = (w: WirePositionRecord): PositionRecord => ({
   initialStopLoss: parseDecimal(w.initialStopLoss),
   currentStopLoss: parseDecimal(w.currentStopLoss),
   targetNavPercent: parseDecimal(w.targetNavPercent),
+  // Null = never set (CUSTOM falls back to the last trade price server-side).
+  manualPrice: parseDecimal(w.manualPrice),
 });
 
 export const parseOpenPosition = (w: WireOpenPosition): OpenPosition => ({
@@ -108,6 +110,7 @@ export const parseOpenPosition = (w: WireOpenPosition): OpenPosition => ({
   initialStopLoss: parseDecimal(w.initialStopLoss),
   currentStopLoss: parseDecimal(w.currentStopLoss),
   targetNavPercent: parseDecimal(w.targetNavPercent),
+  manualPrice: parseDecimal(w.manualPrice),
   quantity: parseDecimalOrZero(w.quantity),
   initialEntry: parseDecimal(w.initialEntry),
   avgEntry: parseDecimalOrZero(w.avgEntry),
@@ -138,6 +141,7 @@ export const parseClosedPosition = (w: WireClosedPosition): ClosedPosition => ({
   initialStopLoss: parseDecimal(w.initialStopLoss),
   currentStopLoss: parseDecimal(w.currentStopLoss),
   targetNavPercent: parseDecimal(w.targetNavPercent),
+  manualPrice: parseDecimal(w.manualPrice),
   realisedPnl: parseDecimalOrZero(w.realisedPnl),
   // Nullable — null is a real "no legs yet" gap, never 0.
   avgEntryPrice: parseDecimal(w.avgEntryPrice),
@@ -352,10 +356,17 @@ export const serializeUserSettingsInput = (
 };
 
 export const serializePositionInput = (
+  // manualPrice / manualPriceUpdatedAt are excluded entirely: the manual price
+  // is only settable through its dedicated endpoint (NAV eviction rides it),
+  // never through generic create/update.
   p: Partial<
     Omit<
       PositionRecord,
-      'initialStopLoss' | 'currentStopLoss' | 'targetNavPercent'
+      | 'initialStopLoss'
+      | 'currentStopLoss'
+      | 'targetNavPercent'
+      | 'manualPrice'
+      | 'manualPriceUpdatedAt'
     >
   > & {
     initialStopLoss?: DecimalInput | null;

@@ -18,6 +18,7 @@ import {
   Transaction,
 } from '../../types';
 import { Decimal, formatDecimal } from '../../utils/decimal';
+import { ManualPriceEditor } from './ManualPriceEditor';
 import { isValidTargetNavPercent } from '../../utils/positionTargetNav';
 import {
   formatCurrency,
@@ -794,13 +795,25 @@ export function PositionDetailDialog({
             <StatVal value={formatPriceCompact(position.avgEntry)} />
           </StatCard>
           <StatCard label={t('positions.currentPrice')}>
-            <StatVal
-              value={
-                isPositionOpen && position.currentPrice !== null
-                  ? formatPriceCompact(position.currentPrice)
-                  : '--'
-              }
-            />
+            {isPositionOpen && position.assetType === 'CUSTOM' ? (
+              // Manually-priced (ADR-51): the current-price box edits in
+              // place — the mobile path to price updates (cards open this
+              // dialog; the table's inline cell is desktop-only).
+              <ManualPriceEditor
+                positionId={position.id}
+                currentPrice={position.currentPrice}
+                displayClassName="text-[15px] font-semibold"
+                inputClassName="w-28"
+              />
+            ) : (
+              <StatVal
+                value={
+                  isPositionOpen && position.currentPrice !== null
+                    ? formatPriceCompact(position.currentPrice)
+                    : '--'
+                }
+              />
+            )}
           </StatCard>
           <StatCard label={t('positions.initialEntry')}>
             <StatVal

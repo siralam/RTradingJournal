@@ -5,13 +5,14 @@ import {
   XIcon,
   TrendingUpIcon,
   CoinsIcon,
+  ShapesIcon,
   LockIcon,
   SearchIcon,
   InfoIcon,
   ChevronDownIcon,
   LineChartIcon,
 } from 'lucide-react';
-import { Tag, StockSymbolSearchMatch } from '../../types';
+import { AssetType, Tag, StockSymbolSearchMatch } from '../../types';
 import { Decimal, ZERO } from '../../utils/decimal';
 import {
   estimatedQuantityForTarget,
@@ -98,13 +99,17 @@ export function AddPositionDialog({
     createPositionMutation.isPending || addTransactionMutation.isPending;
   const isMobile = useIsMobile();
 
-  const [assetType, setAssetType] = useState<'STOCK' | 'CRYPTO' | ''>(() => {
+  const [assetType, setAssetType] = useState<AssetType | ''>(() => {
     const saved = localStorage.getItem('lastAssetType');
-    return saved === 'STOCK' || saved === 'CRYPTO' ? saved : '';
+    return saved === 'STOCK' || saved === 'CRYPTO' || saved === 'CUSTOM'
+      ? saved
+      : '';
   });
   const [ticker, setTicker] = useState('');
   const [cryptoAssetId, setCryptoAssetId] = useState('');
   const [selectedCoinDisplay, setSelectedCoinDisplay] = useState('');
+  // CUSTOM only — the free-text display name (no asset master to resolve from).
+  const [customName, setCustomName] = useState('');
 
   // Stock symbol search state
   const [searchStatus, setSearchStatus] = useState<SearchStatus>('idle');
@@ -138,11 +143,15 @@ export function AddPositionDialog({
 
   const resetForm = () => {
     const saved = localStorage.getItem('lastAssetType');
-    const savedType = saved === 'STOCK' || saved === 'CRYPTO' ? saved : '';
+    const savedType =
+      saved === 'STOCK' || saved === 'CRYPTO' || saved === 'CUSTOM'
+        ? saved
+        : '';
     setAssetType(savedType);
     setTicker('');
     setCryptoAssetId('');
     setSelectedCoinDisplay('');
+    setCustomName('');
     setSearchStatus('idle');
     setMatches([]);
     setSelectedMatch(null);
@@ -217,6 +226,9 @@ export function AddPositionDialog({
         ? cryptoQuote.data?.price
         : undefined;
   const livePrice: Decimal | null = (() => {
+    // CUSTOM has no live quote — the user's own entry price IS the current
+    // observation, so the target-quantity estimate uses it directly.
+    if (assetType === 'CUSTOM') return price?.gt(0) ? price : null;
     if (livePriceRaw === undefined || livePriceRaw === null) return null;
     try {
       const d = new Decimal(livePriceRaw);
@@ -303,19 +315,21 @@ export function AddPositionDialog({
     void runSymbolSearch(upper);
   };
 
-  const handleAssetTypeChange = (newAssetType: 'STOCK' | 'CRYPTO') => {
+  const handleAssetTypeChange = (newAssetType: AssetType) => {
     setAssetType(newAssetType);
     localStorage.setItem('lastAssetType', newAssetType);
     setTicker('');
     setCryptoAssetId('');
     setSelectedCoinDisplay('');
+    setCustomName('');
     setMatches([]);
     setSelectedMatch(null);
     setSearchStatus('idle');
     setShowAllExchanges(false);
     lastSearchedSymbol.current = '';
     searchGeneration.current++;
-    // Crypto prices come from CoinGecko in USD; stock defaults back to user's base currency
+    // Crypto prices come from CoinGecko in USD; stock and custom default back
+    // to the user's base currency (custom stays freely editable).
     setPositionCurrency(newAssetType === 'CRYPTO' ? 'USD' : currency);
   };
 
@@ -336,7 +350,7 @@ export function AddPositionDialog({
       );
       return;
     }
-    if (assetType === 'STOCK' && !ticker.trim()) {
+    if ((assetType === 'STOCK' || assetType === 'CUSTOM') && !ticker.trim()) {
       dialog.error(t('positions.enterTicker'), t('positions.validationError'));
       return;
     }
@@ -404,10 +418,14 @@ export function AddPositionDialog({
       const fees = transactionCost ?? ZERO;
       const entryIso = entryTimestamp.toISOString();
 
+      // A CUSTOM ticker is free text — preserve the user's exact casing;
+      // STOCK/CRYPTO tickers stay uppercased symbols.
+      const submittedTicker =
+        assetType === 'CUSTOM' ? ticker.trim() : ticker.toUpperCase();
       const positionData: Parameters<
         typeof createPositionMutation.mutateAsync
       >[0] = {
-        ticker: ticker.toUpperCase(),
+        ticker: submittedTicker,
         assetType,
         currency: positionCurrency.toUpperCase() || currency,
         entryDate: entryIso,
@@ -422,6 +440,10 @@ export function AddPositionDialog({
 
       if (assetType === 'CRYPTO' && cryptoAssetId) {
         positionData.cryptoAssetId = cryptoAssetId;
+      }
+
+      if (assetType === 'CUSTOM' && customName.trim()) {
+        positionData.customName = customName.trim();
       }
 
       if (stopLossPrice && stopLossPrice.gt(0)) {
@@ -441,7 +463,7 @@ export function AddPositionDialog({
 
       await addTransactionMutation.mutateAsync({
         type: transactionType,
-        ticker: ticker.toUpperCase(),
+        ticker: submittedTicker,
         assetType,
         date: entryIso,
         quantity,
@@ -463,9 +485,10 @@ export function AddPositionDialog({
     }
   };
 
-  const hasAssetType = assetType === 'STOCK' || assetType === 'CRYPTO';
+  const hasAssetType = assetType !== '';
   const stockReady = assetType === 'STOCK' && selectedMatch !== null;
-  const revealRest = assetType === 'CRYPTO' || stockReady;
+  const revealRest =
+    assetType === 'CRYPTO' || assetType === 'CUSTOM' || stockReady;
   const ccyCode = positionCurrency.toUpperCase();
   const visibleMatches = showAllExchanges
     ? matches
@@ -486,7 +509,7 @@ export function AddPositionDialog({
       : t('positions.txLockedSubDefault');
 
   const assetPill = (
-    value: 'STOCK' | 'CRYPTO',
+    value: AssetType,
     icon: React.ReactNode,
     label: string,
   ) => (
@@ -495,14 +518,14 @@ export function AddPositionDialog({
       onClick={() => handleAssetTypeChange(value)}
       aria-selected={assetType === value}
       className={cn(
-        'flex h-10 items-center justify-center gap-2 rounded-md border t-label-lg transition-colors',
+        'flex h-10 min-w-0 items-center justify-center gap-2 rounded-md border px-2 t-label-lg transition-colors',
         assetType === value
           ? 'border-border bg-surface text-fg shadow-sm'
           : 'border-transparent bg-surface-sunken text-fg-muted hover:bg-surface-sunken/60 hover:text-fg',
       )}
     >
       <span className={assetType === value ? 'text-primary' : ''}>{icon}</span>
-      {label}
+      <span className="truncate">{label}</span>
     </button>
   );
 
@@ -533,7 +556,7 @@ export function AddPositionDialog({
       <div className="space-y-4">
         <div>
           {fieldLabel(t('positions.assetType'), true)}
-          <div className="grid grid-cols-2 gap-1.5">
+          <div className="grid grid-cols-3 gap-1.5">
             {assetPill(
               'STOCK',
               <TrendingUpIcon className="size-3.5" />,
@@ -543,6 +566,11 @@ export function AddPositionDialog({
               'CRYPTO',
               <CoinsIcon className="size-3.5" />,
               t('positions.crypto'),
+            )}
+            {assetPill(
+              'CUSTOM',
+              <ShapesIcon className="size-3.5" />,
+              t('positions.custom'),
             )}
           </div>
         </div>
@@ -582,6 +610,39 @@ export function AddPositionDialog({
               value={selectedCoinDisplay}
             />
           </div>
+        )}
+
+        {assetType === 'CUSTOM' && (
+          <>
+            <div>
+              {fieldLabel(t('positions.symbol'), true)}
+              <Input
+                id="customTicker"
+                placeholder={t('positions.customTickerPlaceholder')}
+                value={ticker}
+                onChange={(e) => handleTickerChange(e.target.value)}
+                maxLength={50}
+                className="h-9"
+              />
+              <p className="mt-1.5 t-caption fg-muted">
+                {t('positions.customTickerHint')}
+              </p>
+            </div>
+            <div>
+              {fieldLabel(t('positions.name'))}
+              <Input
+                id="customName"
+                placeholder={t('positions.customNamePlaceholder')}
+                value={customName}
+                onChange={(e) => setCustomName(e.target.value)}
+                maxLength={200}
+                className="h-9"
+              />
+              <p className="mt-1.5 t-caption fg-muted">
+                {t('positions.customNameHint')}
+              </p>
+            </div>
+          </>
         )}
 
         {assetType === 'STOCK' && (
@@ -888,6 +949,13 @@ export function AddPositionDialog({
                           currency: ccyCode,
                         })
                       : t('positions.livePriceUnavailable')}
+                </p>
+              )}
+              {/* CUSTOM has no live quote: this fill price doubles as the
+                  position's current price until the user updates it manually. */}
+              {assetType === 'CUSTOM' && (
+                <p className="mt-1.5 t-caption fg-muted">
+                  {t('positions.customPriceHint')}
                 </p>
               )}
             </div>

@@ -66,6 +66,7 @@ export {
   getPositionsPaginated,
   createPosition,
   updatePosition,
+  updateManualPrice,
   deletePosition,
   bulkDeletePositions,
   nukeAllPositions,

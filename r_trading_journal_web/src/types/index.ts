@@ -1,11 +1,17 @@
 import { Decimal } from '../utils/decimal';
 
+/**
+ * Position asset type. `CUSTOM` = a manually-priced holding with no
+ * market-data provider (ADR-51): free-text ticker, user-set price.
+ */
+export type AssetType = 'STOCK' | 'CRYPTO' | 'CUSTOM';
+
 export interface Transaction {
   id: string;
   positionId: string;
   type: 'BUY' | 'SELL' | 'DIVIDEND' | 'OTHERS';
   ticker: string;
-  assetType: 'STOCK' | 'CRYPTO';
+  assetType: AssetType;
   /**
    * The owning position's currency (entity-level amounts are shown in this
    * currency, never converted). Resolved server-side; null when unknown.
@@ -167,7 +173,7 @@ export interface PositionRecord {
   id: string;
   portfolioId: string;
   ticker: string;
-  assetType: 'STOCK' | 'CRYPTO';
+  assetType: AssetType;
   exchange: string;
   currency: string;
   entryDate: string;
@@ -179,6 +185,23 @@ export interface PositionRecord {
   cryptoAssetId: string | null;
   exchangeId: string | null;
   canonicalSymbol: string | null;
+  /**
+   * Free-text display name for CUSTOM positions (no asset master exists for
+   * them — `assetName` resolves from this). Null for STOCK/CRYPTO and when
+   * the user set no name; never an empty string.
+   */
+  customName: string | null;
+  /**
+   * Latest user-set manual price (CUSTOM only). Null for STOCK/CRYPTO and
+   * when never set — `currentPrice` then falls back to the last BUY/SELL
+   * trade price server-side. Never fabricated.
+   */
+  manualPrice: Decimal | null;
+  /**
+   * When the manual price was last updated (ISO, server-set). Null when
+   * `manualPrice` is null.
+   */
+  manualPriceUpdatedAt: string | null;
   /**
    * Optional comparison-benchmark ticker (one of `SUPPORTED_BENCHMARKS`).
    * Null when not set. Settable from the create / edit position dialogs.

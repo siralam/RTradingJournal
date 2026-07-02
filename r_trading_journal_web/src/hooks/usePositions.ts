@@ -11,10 +11,12 @@ import {
   getPositionsPaginated,
   createPosition,
   updatePosition,
+  updateManualPrice,
   deletePosition,
   bulkDeletePositions,
   type ClosedPositionsQuery,
 } from '../utils/api';
+import { Decimal } from '../utils/decimal';
 import { queryKeys } from './queryKeys';
 
 // ─── New server-aggregated reads ────────────────────────────────────────────
@@ -99,6 +101,27 @@ export function useUpdatePosition() {
       queryClient.invalidateQueries({ queryKey: queryKeys.positions.all });
       queryClient.invalidateQueries({ queryKey: queryKeys.portfolio.metrics });
       queryClient.invalidateQueries({ queryKey: queryKeys.batchPrices.all });
+    },
+  });
+}
+
+/**
+ * Set a CUSTOM position's manual price (ADR-51). Invalidates the open list +
+ * metrics (the price re-values NAV) AND the nav-history series — the server
+ * evicts the reshaped historical segment, so the performance chart must
+ * refetch rather than serve its cached curve.
+ */
+export function useUpdateManualPrice() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, price }: { id: string; price: Decimal }) =>
+      updateManualPrice(id, price),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.positions.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.portfolio.metrics });
+      queryClient.invalidateQueries({
+        queryKey: ['portfolio', 'navHistory'],
+      });
     },
   });
 }

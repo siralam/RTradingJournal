@@ -1,4 +1,5 @@
 import { OpenPosition, ClosedPosition, PositionRecord } from '../../types';
+import { Decimal } from '../decimal';
 import { apiClient, PaginatedResponse } from './client';
 import {
   WireOpenPosition,
@@ -107,6 +108,25 @@ export async function updatePosition(
     method: 'PUT',
     body: serializePositionInput(data),
   });
+  return parsePositionRecord(raw);
+}
+
+/**
+ * Set a CUSTOM position's manual price (ADR-51). Dedicated endpoint — the
+ * server stamps `manualPriceUpdatedAt` and evicts the reshaped historical NAV
+ * segment in the same transaction. Never part of the generic update.
+ */
+export async function updateManualPrice(
+  id: string,
+  price: Decimal,
+): Promise<PositionRecord> {
+  const raw = await apiClient<WirePositionRecord>(
+    `/positions/${id}/manual-price`,
+    {
+      method: 'PATCH',
+      body: { price: price.toFixed() },
+    },
+  );
   return parsePositionRecord(raw);
 }
 

@@ -17,6 +17,7 @@ export {
   usePositionsPaginated,
   useCreatePosition,
   useUpdatePosition,
+  useUpdateManualPrice,
   useDeletePosition,
   useBulkDeletePositions,
 } from './usePositions';

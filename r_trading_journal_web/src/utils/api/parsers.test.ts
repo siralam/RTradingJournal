@@ -62,6 +62,9 @@ const baseWirePosition: WirePositionRecord = {
   cryptoAssetId: null,
   exchangeId: null,
   canonicalSymbol: null,
+  customName: null,
+  manualPrice: null,
+  manualPriceUpdatedAt: null,
   benchmark: null,
   targetNavPercent: null,
   createdAt: '2026-04-01T00:00:00.000Z',
@@ -131,6 +134,18 @@ describe('parsePositionRecord — null preservation on stop loss fields', () => 
       targetNavPercent: '12.34',
     });
     expect(pos.targetNavPercent?.toFixed()).toBe('12.34');
+  });
+
+  it('preserves null on manualPrice (never-set ≠ 0), inflates to Decimal when present', () => {
+    expect(parsePositionRecord(baseWirePosition).manualPrice).toBeNull();
+    const pos = parsePositionRecord({
+      ...baseWirePosition,
+      assetType: 'CUSTOM',
+      manualPrice: '105.5',
+      manualPriceUpdatedAt: '2026-07-01T00:00:00.000Z',
+    });
+    expect(pos.manualPrice?.toFixed()).toBe('105.5');
+    expect(pos.manualPriceUpdatedAt).toBe('2026-07-01T00:00:00.000Z');
   });
 });
 
