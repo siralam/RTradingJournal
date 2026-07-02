@@ -113,6 +113,9 @@ function makePositionRecord(overrides: Record<string, unknown> = {}) {
     cryptoAssetId: null,
     exchangeId: 'ex-us',
     canonicalSymbol: 'AAPL',
+    customName: null,
+    manualPrice: null,
+    manualPriceUpdatedAt: null,
     currentQuantity: new Prisma.Decimal(0),
     averageEntryPrice: new Prisma.Decimal(0),
     realisedPnl: new Prisma.Decimal(0),
@@ -625,6 +628,157 @@ describe('PositionsService', () => {
       );
       expect(mockPrisma.position.create).not.toHaveBeenCalled();
       expect(mockCryptoRefresh.primeCacheForAsset).not.toHaveBeenCalled();
+    });
+  });
+
+  // ─── create — CUSTOM positions (ADR-51: no provider, manual pricing) ────────
+
+  describe('create — CUSTOM asset type', () => {
+    function makeCustomDto(overrides: Record<string, unknown> = {}) {
+      return makeCreateDto({
+        assetType: AssetType.CUSTOM,
+        ticker: 'MYASSET',
+        exchangeId: undefined,
+        canonicalSymbol: undefined,
+        ...overrides,
+      });
+    }
+
+    function makeCustomRecord(overrides: Record<string, unknown> = {}) {
+      return makePositionRecord({
+        assetType: 'CUSTOM',
+        ticker: 'MYASSET',
+        exchange: '',
+        exchangeId: null,
+        canonicalSymbol: null,
+        ...overrides,
+      });
+    }
+
+    it('creates without touching Finnhub, CoinGecko, StockAsset, or the backfill primer', async () => {
+      mockPrisma.position.create.mockResolvedValue(makeCustomRecord());
+
+      await service.create('user-1', makeCustomDto());
+
+      expect(mockStockRefresh.primeCacheIfMissing).not.toHaveBeenCalled();
+      expect(mockCryptoRefresh.primeCacheForAsset).not.toHaveBeenCalled();
+      expect(mockStockAsset.registerFromPosition).not.toHaveBeenCalled();
+      expect(mockBackfillService.primeKey).not.toHaveBeenCalled();
+    });
+
+    it('stores the trimmed customName and never sets manualPrice at create', async () => {
+      mockPrisma.position.create.mockResolvedValue(
+        makeCustomRecord({ customName: 'My asset' }),
+      );
+
+      const result = await service.create(
+        'user-1',
+        makeCustomDto({ customName: '  My asset  ' }),
+      );
+
+      const createArg = (
+        mockPrisma.position.create.mock.calls as [Prisma.PositionCreateArgs][]
+      )[0][0];
+      expect(createArg.data).toMatchObject({
+        assetType: 'CUSTOM',
+        ticker: 'MYASSET',
+        customName: 'My asset',
+        cryptoAssetId: null,
+        canonicalSymbol: null,
+        exchangeId: null,
+      });
+      expect(createArg.data).not.toHaveProperty('manualPrice');
+      expect(createArg.data).not.toHaveProperty('manualPriceUpdatedAt');
+      expect(result.customName).toBe('My asset');
+    });
+
+    it('collapses a whitespace-only customName to null (never an empty string)', async () => {
+      mockPrisma.position.create.mockResolvedValue(makeCustomRecord());
+
+      await service.create('user-1', makeCustomDto({ customName: '   ' }));
+
+      const createArg = (
+        mockPrisma.position.create.mock.calls as [Prisma.PositionCreateArgs][]
+      )[0][0];
+      expect(createArg.data.customName).toBeNull();
+    });
+
+    it('rejects exchange fields on CUSTOM positions', async () => {
+      await expectBadRequestErrorCode(
+        () =>
+          service.create(
+            'user-1',
+            makeCustomDto({ exchangeId: 'ex-us', canonicalSymbol: 'MYASSET' }),
+          ),
+        'EXCHANGE_FIELDS_NOT_ALLOWED',
+      );
+      expect(mockPrisma.position.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects cryptoAssetId on CUSTOM positions', async () => {
+      await expectBadRequestErrorCode(
+        () =>
+          service.create(
+            'user-1',
+            makeCustomDto({ cryptoAssetId: 'crypto-btc' }),
+          ),
+        'CRYPTO_ASSET_NOT_ALLOWED',
+      );
+      expect(mockPrisma.position.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects customName on non-CUSTOM positions (create + update)', async () => {
+      await expectBadRequestErrorCode(
+        () => service.create('user-1', makeCreateDto({ customName: 'A name' })),
+        'CUSTOM_NAME_NOT_ALLOWED',
+      );
+      expect(mockPrisma.position.create).not.toHaveBeenCalled();
+
+      mockPrisma.position.findUnique.mockResolvedValue(makePositionRecord());
+      await expectBadRequestErrorCode(
+        () => service.update('pos-1', 'user-1', { customName: 'A name' }),
+        'CUSTOM_NAME_NOT_ALLOWED',
+      );
+      expect(mockPrisma.position.update).not.toHaveBeenCalled();
+    });
+
+    it('updates and clears customName on a CUSTOM position', async () => {
+      mockPrisma.position.findUnique.mockResolvedValue(makeCustomRecord());
+
+      mockPrisma.position.update.mockResolvedValue(
+        makeCustomRecord({ customName: 'Renamed' }),
+      );
+      const setResult = await service.update('pos-1', 'user-1', {
+        customName: '  Renamed ',
+      });
+      const setArg = (
+        mockPrisma.position.update.mock.calls as [Prisma.PositionUpdateArgs][]
+      )[0][0];
+      expect(setArg.data).toMatchObject({ customName: 'Renamed' });
+      expect(setResult.customName).toBe('Renamed');
+
+      // Explicit null clears (emptiness-is-not-absence: null ≠ omitted).
+      mockPrisma.position.update.mockClear();
+      mockPrisma.position.update.mockResolvedValue(
+        makeCustomRecord({ customName: null }),
+      );
+      const clearResult = await service.update('pos-1', 'user-1', {
+        customName: null,
+      });
+      const clearArg = (
+        mockPrisma.position.update.mock.calls as [Prisma.PositionUpdateArgs][]
+      )[0][0];
+      expect(clearArg.data).toMatchObject({ customName: null });
+      expect(clearResult.customName).toBeNull();
+
+      // Omission leaves the field untouched.
+      mockPrisma.position.update.mockClear();
+      mockPrisma.position.update.mockResolvedValue(makeCustomRecord());
+      await service.update('pos-1', 'user-1', { remarks: 'note' });
+      const omitArg = (
+        mockPrisma.position.update.mock.calls as [Prisma.PositionUpdateArgs][]
+      )[0][0];
+      expect(omitArg.data).not.toHaveProperty('customName');
     });
   });
 

@@ -8,7 +8,7 @@ import { Decimal } from './decimal';
  * Prisma into these types.
  */
 
-export type AssetType = 'STOCK' | 'CRYPTO';
+export type AssetType = 'STOCK' | 'CRYPTO' | 'CUSTOM';
 
 export type TransactionType = 'BUY' | 'SELL' | 'DIVIDEND' | 'OTHERS';
 
@@ -65,6 +65,19 @@ export interface CalcPosition {
   cryptoAssetId: string | null;
   exchangeId: string | null;
   canonicalSymbol: string | null;
+  /**
+   * Free-text display name for CUSTOM positions (no asset master exists for
+   * them). Null for STOCK/CRYPTO and when the user set no name.
+   */
+  customName: string | null;
+  /**
+   * Latest user-set manual price (CUSTOM only). Null for STOCK/CRYPTO and
+   * when never set — `currentPrice` then falls back to the last BUY/SELL
+   * transaction price.
+   */
+  manualPrice: Decimal | null;
+  /** ISO 8601. When the manual price was last updated (CUSTOM only). */
+  manualPriceUpdatedAt: string | null;
   /** Human-readable asset name shown under the symbol. Null when unknown. */
   assetName: string | null;
   benchmark: string | null;

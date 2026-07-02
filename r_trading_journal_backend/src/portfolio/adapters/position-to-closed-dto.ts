@@ -32,8 +32,12 @@ export function toClosedPositionDto(
     cryptoAssetId: p.cryptoAssetId,
     exchangeId: p.exchangeId,
     canonicalSymbol: p.canonicalSymbol,
+    customName: p.customName,
+    manualPrice: serializeDecimal(p.manualPrice),
+    manualPriceUpdatedAt: p.manualPriceUpdatedAt?.toISOString() ?? null,
     // Resolved from the asset master by the caller (gap-safe — null when
-    // unknown / not yet fetched).
+    // unknown / not yet fetched). For CUSTOM the caller resolves it from the
+    // row's own customName.
     assetName,
     benchmark: p.benchmark,
     targetNavPercent: p.targetNavPercent?.toString() ?? null,

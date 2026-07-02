@@ -38,10 +38,18 @@ import { Decimal, ZERO } from './decimal';
 
 export type SweepPositionMeta = {
   positionId: string;
-  /** Price-history lookup key: canonicalSymbol ?? ticker (STOCK) or cryptoAssetId (CRYPTO). */
+  /**
+   * Price-history lookup key: canonicalSymbol ?? ticker (STOCK),
+   * cryptoAssetId (CRYPTO), or the position id (CUSTOM — per-position
+   * synthetic series; the id can never collide with a real stock ticker, so a
+   * free-text CUSTOM ticker like "AAPL" never picks up AAPL's closes/splits).
+   * The CUSTOM synthetic resolver is not landed yet (ADR-51 phase note):
+   * until then `priceAt(id, day)` is always null and a held CUSTOM position
+   * gaps the whole-day NAV via the unpriceable-holding rule.
+   */
   priceKey: string;
-  assetType: 'STOCK' | 'CRYPTO';
-  /** Quote currency of a STOCK position. Ignored for CRYPTO (priced in USD). */
+  assetType: 'STOCK' | 'CRYPTO' | 'CUSTOM';
+  /** Quote currency of a STOCK/CUSTOM position. Ignored for CRYPTO (priced in USD). */
   currency: string;
 };
 

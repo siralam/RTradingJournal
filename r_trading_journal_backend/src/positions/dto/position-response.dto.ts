@@ -107,6 +107,31 @@ export class PositionResponseDto {
 
   @ApiProperty({
     description:
+      'Free-text display name for CUSTOM positions (no asset master exists for them). Null for STOCK/CRYPTO and when the user set no name — never an empty string.',
+    example: 'Vintage watch collection',
+    nullable: true,
+  })
+  customName: string | null;
+
+  @ApiProperty({
+    description:
+      'Latest user-set manual price (decimal string, CUSTOM only). Null for STOCK/CRYPTO and when never set — read paths then fall back to the last BUY/SELL transaction price.',
+    type: String,
+    example: '105.5',
+    nullable: true,
+  })
+  manualPrice: string | null;
+
+  @ApiProperty({
+    description:
+      'When the manual price was last updated (ISO 8601, CUSTOM only). Server-set; null when manualPrice is null.',
+    example: '2026-07-02T10:30:00.000Z',
+    nullable: true,
+  })
+  manualPriceUpdatedAt: string | null;
+
+  @ApiProperty({
+    description:
       'Optional comparison-benchmark ticker (one of the supported benchmarks). Null when not set.',
     example: 'SPY',
     nullable: true,

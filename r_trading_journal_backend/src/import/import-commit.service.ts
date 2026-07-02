@@ -294,7 +294,9 @@ export class ImportCommitService {
     // Only newly-created positions need priming — merged ones were primed at
     // their own creation.
     primeTargets.push({
-      assetType: position.assetType,
+      // The staged symbol's narrow 'STOCK' | 'CRYPTO' — import never stages
+      // CUSTOM (row validation rejects it), while the DB row's enum is wider.
+      assetType: symbol.assetType,
       ticker: position.ticker,
       canonicalSymbol: position.canonicalSymbol,
       exchangeId: position.exchangeId,

@@ -4,6 +4,7 @@ import {
   IsOptional,
   IsArray,
   IsIn,
+  MaxLength,
 } from 'class-validator';
 import { IsDecimalString } from '../../common/validators/is-decimal-string.validator';
 import { IsTargetNavPercent } from '../../common/validators/is-target-nav-percent.validator';
@@ -59,6 +60,21 @@ export class UpdatePositionDto {
   @IsOptional()
   @IsString()
   remarks?: string;
+
+  // `@IsOptional` short-circuits on BOTH undefined (omit) and null (explicit
+  // clear), so a cleared name reaches the service as null — never silently
+  // dropped (emptiness-is-not-absence).
+  @ApiProperty({
+    description:
+      'Free-text display name (CUSTOM positions only — rejected for STOCK/CRYPTO). Pass null to clear.',
+    example: 'Vintage watch collection',
+    required: false,
+    nullable: true,
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  customName?: string | null;
 
   // `@IsOptional` short-circuits on BOTH undefined (omit benchmark) and null
   // (explicit clear), so neither needs its own decorator. A string value runs

@@ -189,6 +189,7 @@ export class TransactionsService {
               ticker: true,
               canonicalSymbol: true,
               cryptoAssetId: true,
+              customName: true,
             },
           })
         : [];

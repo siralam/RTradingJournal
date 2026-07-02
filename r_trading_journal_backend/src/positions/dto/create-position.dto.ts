@@ -5,6 +5,7 @@ import {
   IsOptional,
   IsArray,
   IsIn,
+  MaxLength,
 } from 'class-validator';
 import { IsDecimalString } from '../../common/validators/is-decimal-string.validator';
 import { IsTargetNavPercent } from '../../common/validators/is-target-nav-percent.validator';
@@ -17,10 +18,12 @@ export { AssetType };
 
 export class CreatePositionDto {
   @ApiProperty({
-    description: 'Stock ticker or crypto symbol',
+    description:
+      'Stock ticker, crypto symbol, or (for CUSTOM) a free-text identifier chosen by the user.',
     example: 'AAPL',
   })
   @IsString()
+  @MaxLength(50)
   ticker: string;
 
   @ApiProperty({
@@ -127,6 +130,17 @@ export class CreatePositionDto {
   @IsOptional()
   @IsString()
   cryptoAssetId?: string;
+
+  @ApiProperty({
+    description:
+      'Free-text display name (CUSTOM only — STOCK/CRYPTO names resolve from the asset masters). Shown under the ticker like an asset-master name.',
+    example: 'Vintage watch collection',
+    required: false,
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  customName?: string;
 
   @ApiProperty({
     description:

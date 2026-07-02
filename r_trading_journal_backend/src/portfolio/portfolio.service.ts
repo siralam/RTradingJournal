@@ -206,6 +206,7 @@ export class PortfolioService {
       canonicalSymbol: string | null;
       ticker: string;
       cryptoAssetId: string | null;
+      customName: string | null;
     }>,
   ): Promise<Map<string, string | null>> {
     return this.resolveAssetNames(positions);
@@ -218,6 +219,8 @@ export class PortfolioService {
       canonicalSymbol: string | null;
       ticker: string;
       cryptoAssetId: string | null;
+      // CUSTOM positions carry their name on the row itself (no asset master).
+      customName: string | null;
     }>,
     seed?: {
       stockNames?: ReadonlyMap<string, string | null>;
@@ -237,7 +240,9 @@ export class PortfolioService {
         if (p.cryptoAssetId && !seedCrypto?.has(p.cryptoAssetId)) {
           cryptoIds.add(p.cryptoAssetId);
         }
-      } else {
+      } else if (p.assetType !== 'CUSTOM') {
+        // CUSTOM never contributes a master lookup key: its free-text ticker
+        // could collide with a real StockAsset symbol and pick up a foreign name.
         const key = p.canonicalSymbol ?? p.ticker;
         if (key && !seedStock?.has(key)) stockKeys.add(key);
       }
@@ -282,6 +287,8 @@ export class PortfolioService {
           p.id,
           p.cryptoAssetId ? cryptoNameFor(p.cryptoAssetId) : null,
         );
+      } else if (p.assetType === 'CUSTOM') {
+        names.set(p.id, p.customName);
       } else {
         const key = p.canonicalSymbol ?? p.ticker;
         names.set(p.id, key ? stockNameFor(key) : null);
@@ -407,6 +414,14 @@ export class PortfolioService {
                 mode: 'insensitive' as const,
               },
             },
+            // CUSTOM positions' display name lives on the row (no asset
+            // master), so name search matches it directly here.
+            {
+              customName: {
+                contains: trimmedSearch,
+                mode: 'insensitive' as const,
+              },
+            },
             ...nameMatchOr,
           ],
         }
@@ -478,6 +493,7 @@ export class PortfolioService {
             p.ticker ILIKE ${'%' + trimmedSearch + '%'}
             OR p."assetType"::text ILIKE ${'%' + trimmedSearch + '%'}
             OR p.remarks ILIKE ${'%' + trimmedSearch + '%'}
+            OR p."customName" ILIKE ${'%' + trimmedSearch + '%'}
             ${nameMatchSql}
           )`
         : Prisma.sql``;
@@ -1018,6 +1034,11 @@ export class PortfolioService {
     // Σ DIVIDEND + OTHERS amount (the income component the pnl-calculator folds
     // into realisedPnl — surfaced separately for the total-return display).
     const firstTradeByPositionId = new Map<string, Transaction>();
+    // Last BUY/SELL per position — the CUSTOM-asset price fallback: when no
+    // manual price has been set yet, the most recent trade price is the last
+    // real observation (never a fabricated 0). Iteration is date-asc, so a
+    // plain overwrite keeps the latest.
+    const lastTradeByPositionId = new Map<string, Transaction>();
     const incomeByPositionId = new Map<string, Decimal>();
     if (positions.length > 0) {
       const trades = await this.prisma.transaction.findMany({
@@ -1032,6 +1053,7 @@ export class PortfolioService {
           if (!firstTradeByPositionId.has(t.positionId)) {
             firstTradeByPositionId.set(t.positionId, t);
           }
+          lastTradeByPositionId.set(t.positionId, t);
         } else if (t.type === 'DIVIDEND' || t.type === 'OTHERS') {
           // Signed cash income — matches the pnl-calculator's realisedPnl
           // treatment EXACTLY (`realisedPnl += txn.amount`). Explicit type match
@@ -1056,12 +1078,19 @@ export class PortfolioService {
     const needsFx =
       currenciesInUse.size > 1 || !currenciesInUse.has(baseCurrency);
 
-    const tickerEntries = positions.map((p) => ({
-      ticker: p.ticker,
-      assetType: p.assetType,
-      canonicalSymbol: p.canonicalSymbol,
-      ...(p.cryptoAssetId ? { cryptoAssetId: p.cryptoAssetId } : {}),
-    }));
+    // CUSTOM positions never reach the market-data layer — no Redis key, no
+    // provider, no self-heal. Their price resolves locally below.
+    const tickerEntries = positions
+      .filter(
+        (p): p is typeof p & { assetType: 'STOCK' | 'CRYPTO' } =>
+          p.assetType !== 'CUSTOM',
+      )
+      .map((p) => ({
+        ticker: p.ticker,
+        assetType: p.assetType,
+        canonicalSymbol: p.canonicalSymbol,
+        ...(p.cryptoAssetId ? { cryptoAssetId: p.cryptoAssetId } : {}),
+      }));
     const [currentPrices, fxRates] = await Promise.all([
       tickerEntries.length > 0
         ? this.marketData.getBatchPriceDetails(tickerEntries)
@@ -1086,20 +1115,33 @@ export class PortfolioService {
     };
     const partials: PositionPartial[] = positions.map((position) => {
       const fxRate = requireFxRate(fxRates, position.currency, baseCurrency);
-      const priceKey =
-        position.assetType === 'CRYPTO' && position.cryptoAssetId
-          ? position.cryptoAssetId
-          : position.ticker;
-      const detail = currentPrices[priceKey];
-      const currentPrice =
-        detail !== undefined ? new Decimal(detail.price) : null;
-      const priceChange =
-        detail?.change != null ? new Decimal(detail.change) : null;
-      // changePercent crosses the wire as a fraction (0.0095 = 0.95%).
-      const priceChangePercent =
-        detail?.changePercent != null
-          ? percentToFraction(new Decimal(detail.changePercent))
-          : null;
+      let currentPrice: Decimal | null;
+      let priceChange: Decimal | null = null;
+      let priceChangePercent: Decimal | null = null;
+      if (position.assetType === 'CUSTOM') {
+        // Manual price, falling back to the last BUY/SELL trade price (the
+        // most recent real observation — never a fabricated 0). change /
+        // changePercent stay null: there is no daily-close concept for a
+        // manually-priced asset.
+        currentPrice =
+          position.manualPrice ??
+          lastTradeByPositionId.get(position.id)?.price ??
+          null;
+      } else {
+        const priceKey =
+          position.assetType === 'CRYPTO' && position.cryptoAssetId
+            ? position.cryptoAssetId
+            : position.ticker;
+        const detail = currentPrices[priceKey];
+        currentPrice = detail !== undefined ? new Decimal(detail.price) : null;
+        priceChange =
+          detail?.change != null ? new Decimal(detail.change) : null;
+        // changePercent crosses the wire as a fraction (0.0095 = 0.95%).
+        priceChangePercent =
+          detail?.changePercent != null
+            ? percentToFraction(new Decimal(detail.changePercent))
+            : null;
+      }
       const marketValue =
         currentPrice !== null
           ? position.currentQuantity.times(currentPrice)
@@ -1203,6 +1245,10 @@ export class PortfolioService {
           cryptoAssetId: position.cryptoAssetId,
           exchangeId: position.exchangeId,
           canonicalSymbol: position.canonicalSymbol,
+          customName: position.customName,
+          manualPrice: position.manualPrice,
+          manualPriceUpdatedAt:
+            position.manualPriceUpdatedAt?.toISOString() ?? null,
           // Resolved from the asset master by `getOpenPositions` (the only caller
           // that returns these to the API) — kept null on the NAV-only metrics
           // path so it doesn't pay for the lookup. Same pattern as benchmarks.

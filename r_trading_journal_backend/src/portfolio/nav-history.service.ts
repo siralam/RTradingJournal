@@ -42,6 +42,25 @@ function shiftIsoDay(day: string, delta: number): string {
 }
 const nextIsoDay = (day: string): string => shiftIsoDay(day, 1);
 const prevIsoDay = (day: string): string => shiftIsoDay(day, -1);
+
+/**
+ * Sweep price-history lookup key per asset type (SweepPositionMeta.priceKey):
+ * STOCK → canonicalSymbol ?? ticker, CRYPTO → cryptoAssetId (?? ticker for a
+ * legacy row missing the FK), CUSTOM → the position id — a per-position
+ * synthetic-series key that can never collide with a real stock ticker, so a
+ * free-text CUSTOM ticker like "AAPL" never inherits AAPL's closes or splits.
+ */
+function sweepPriceKey(p: {
+  id: string;
+  assetType: string;
+  ticker: string;
+  canonicalSymbol: string | null;
+  cryptoAssetId: string | null;
+}): string {
+  if (p.assetType === 'CRYPTO') return p.cryptoAssetId ?? p.ticker;
+  if (p.assetType === 'CUSTOM') return p.id;
+  return p.canonicalSymbol ?? p.ticker;
+}
 /** ISO `YYYY-MM-DD` strings sort lexically, so min/max is a plain compare. */
 const minDay = (a: string, b: string): string => (a < b ? a : b);
 const maxDay = (a: string, b: string): string => (a > b ? a : b);
@@ -579,9 +598,11 @@ export class NavHistoryService {
     for (const p of positions) {
       if (p.assetType === 'CRYPTO') {
         if (p.cryptoAssetId) backfillKeys.add(p.cryptoAssetId);
-      } else {
+      } else if (p.assetType === 'STOCK') {
         backfillKeys.add(p.canonicalSymbol ?? p.ticker);
       }
+      // CUSTOM has no provider-backfilled price key; its currency (below)
+      // still rides the FX backfill like any other position's.
       backfillKeys.add(p.currency);
     }
     return [...backfillKeys];
@@ -703,10 +724,7 @@ export class NavHistoryService {
 
     const posMeta: SweepPositionMeta[] = positions.map((p) => ({
       positionId: p.id,
-      priceKey:
-        p.assetType === 'CRYPTO'
-          ? (p.cryptoAssetId ?? p.ticker)
-          : (p.canonicalSymbol ?? p.ticker),
+      priceKey: sweepPriceKey(p),
       assetType: p.assetType,
       currency: p.currency,
     }));
@@ -719,7 +737,10 @@ export class NavHistoryService {
     for (const p of posMeta) {
       if (p.assetType === 'CRYPTO') cryptoKeys.add(p.priceKey);
       else {
-        stockKeys.add(p.priceKey);
+        // CUSTOM contributes no history-table key (its per-position series is
+        // synthesized from its own transactions + manual price), but its
+        // currency still needs FX like a stock's.
+        if (p.assetType === 'STOCK') stockKeys.add(p.priceKey);
         if (p.currency !== 'USD') fxCurrencies.add(p.currency);
       }
     }
@@ -989,10 +1010,7 @@ export class NavHistoryService {
 
     const posMeta: SweepPositionMeta[] = positions.map((p) => ({
       positionId: p.id,
-      priceKey:
-        p.assetType === 'CRYPTO'
-          ? (p.cryptoAssetId ?? p.ticker)
-          : (p.canonicalSymbol ?? p.ticker),
+      priceKey: sweepPriceKey(p),
       assetType: p.assetType,
       currency: p.currency,
     }));
@@ -1005,10 +1023,11 @@ export class NavHistoryService {
     if (baseCurrency !== 'USD') fxCurrencies.add(baseCurrency);
     for (const p of posMeta) {
       if (p.assetType === 'CRYPTO') cryptoKeys.add(p.priceKey);
-      else stockKeys.add(p.priceKey);
-      // A position's currency is needed for its stock valuation AND its BUY/SELL
-      // contribution conversion (a USD-priced crypto whose contribution is
-      // recorded in a non-USD position currency needs it too).
+      else if (p.assetType === 'STOCK') stockKeys.add(p.priceKey);
+      // CUSTOM adds no history-table key (per-position synthetic series).
+      // A position's currency is needed for its stock/custom valuation AND its
+      // BUY/SELL contribution conversion (a USD-priced crypto whose
+      // contribution is recorded in a non-USD position currency needs it too).
       if (p.currency !== 'USD') fxCurrencies.add(p.currency);
     }
 

@@ -7,6 +7,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { Position, Prisma } from '@prisma/client';
+import { serializeDecimal } from '../common/decimal';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   AssetType,
@@ -50,13 +51,20 @@ export class PositionsService {
 
     let resolvedExchangeName: string | null = null;
     let resolvedCryptoAsset: { id: string; symbol: string } | null = null;
+    if (dto.assetType !== AssetType.CRYPTO && dto.cryptoAssetId) {
+      throw new BadRequestException({
+        errorCode: 'CRYPTO_ASSET_NOT_ALLOWED',
+        message: 'cryptoAssetId is only valid for CRYPTO positions.',
+      });
+    }
+    if (dto.assetType !== AssetType.CUSTOM && dto.customName !== undefined) {
+      throw new BadRequestException({
+        errorCode: 'CUSTOM_NAME_NOT_ALLOWED',
+        message:
+          'customName is only valid for CUSTOM positions — STOCK/CRYPTO names resolve from the asset masters.',
+      });
+    }
     if (dto.assetType === AssetType.STOCK) {
-      if (dto.cryptoAssetId) {
-        throw new BadRequestException({
-          errorCode: 'CRYPTO_ASSET_NOT_ALLOWED',
-          message: 'cryptoAssetId is only valid for CRYPTO positions.',
-        });
-      }
       if (!dto.exchangeId || !dto.canonicalSymbol) {
         throw new BadRequestException({
           errorCode: 'MISSING_EXCHANGE_RESOLUTION',
@@ -195,6 +203,16 @@ export class PositionsService {
         cryptoAssetId: resolvedCryptoAsset?.id ?? null,
         canonicalSymbol: dto.canonicalSymbol ?? null,
         exchangeId: dto.exchangeId ?? null,
+        // Trimmed-empty collapses to null on purpose: a whitespace-only name is
+        // "no name", and customName must never be an empty string (schema doc).
+        customName:
+          dto.assetType === AssetType.CUSTOM
+            ? dto.customName?.trim() || null
+            : null,
+        // manualPrice / manualPriceUpdatedAt deliberately NOT settable at
+        // create: the entry transaction supplies the first observed price
+        // (the read-path fallback), and every later update goes through the
+        // dedicated manual-price endpoint so eviction always runs.
       },
     });
 
@@ -273,6 +291,9 @@ export class PositionsService {
     // and the §6.6-part-2 `pending` field surfaces the in-flight backfill,
     // so the worst-case UX is "building history" for <1 minute — accepted.
     // Do NOT reintroduce a defensive FX prime here on that grounds.
+    // CUSTOM positions have no provider and no backfill key — they fall
+    // through both branches on purpose (historical prices are interpolated
+    // from the position's own transactions + manual price at sweep time).
     const warmupOptions = { syncTimeoutMs: PRIME_SYNC_TIMEOUT_MS };
     if (position.assetType === 'CRYPTO' && position.cryptoAssetId) {
       await this.backfillService.primeKey(
@@ -316,6 +337,18 @@ export class PositionsService {
     }
 
     const updateData: Prisma.PositionUpdateInput = {};
+    if (dto.customName !== undefined) {
+      if (position.assetType !== 'CUSTOM') {
+        throw new BadRequestException({
+          errorCode: 'CUSTOM_NAME_NOT_ALLOWED',
+          message:
+            'customName is only valid for CUSTOM positions — STOCK/CRYPTO names resolve from the asset masters.',
+        });
+      }
+      // null (or a whitespace-only string) clears the name — never stored as
+      // an empty string.
+      updateData.customName = dto.customName?.trim() || null;
+    }
     if (dto.entryDate !== undefined)
       updateData.entryDate = new Date(dto.entryDate);
     if (dto.initialStopLoss !== undefined)
@@ -464,6 +497,9 @@ function toResponseDto(p: Position): PositionResponseDto {
     cryptoAssetId: p.cryptoAssetId,
     exchangeId: p.exchangeId,
     canonicalSymbol: p.canonicalSymbol,
+    customName: p.customName,
+    manualPrice: serializeDecimal(p.manualPrice),
+    manualPriceUpdatedAt: p.manualPriceUpdatedAt?.toISOString() ?? null,
     benchmark: p.benchmark,
     targetNavPercent: p.targetNavPercent?.toString() ?? null,
     createdAt: p.createdAt.toISOString(),

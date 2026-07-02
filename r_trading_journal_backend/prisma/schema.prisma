@@ -10,6 +10,10 @@ datasource db {
 enum AssetType {
   STOCK
   CRYPTO
+  // Manually-priced asset with no market-data provider (ADR-51). Identity is
+  // the free-text ticker (+ optional customName); pricing comes from
+  // Position.manualPrice with the last BUY/SELL transaction price as fallback.
+  CUSTOM
 }
 
 enum TransactionType {
@@ -383,9 +387,13 @@ model Position {
   remarks               String?
   benchmark             String? // Optional comparison-benchmark ticker (whitelist in src/common/benchmarks.ts). Backfilled unconditionally by the daily cron.
   targetNavPercent      Decimal? // Optional user-set target allocation as a percent of NAV (e.g. 12.34 = 12.34%). 0.01–100, ≤2 dp. Pure reference value — displayed beside the live percentOfNav; no calc depends on it.
-  cryptoAssetId         String? // FK to CryptoAsset for CRYPTO positions. Null for STOCK.
-  exchangeId            String? // FK to Exchange for STOCK positions
-  canonicalSymbol       String? // Canonical exchange-qualified symbol (e.g. "AAPL", "AAPL.MX", "2330.TW"). Sent to providers as-is; per-provider translation, if needed, is owned by the provider class. Also the lookup key into StockAsset for the display name (see DECISIONS.md ADR-27).
+  cryptoAssetId         String? // FK to CryptoAsset for CRYPTO positions. Null for STOCK/CUSTOM.
+  exchangeId            String? // FK to Exchange for STOCK positions. Null for CRYPTO/CUSTOM.
+  canonicalSymbol       String? // Canonical exchange-qualified symbol (e.g. "AAPL", "AAPL.MX", "2330.TW"). Sent to providers as-is; per-provider translation, if needed, is owned by the provider class. Also the lookup key into StockAsset for the display name (see DECISIONS.md ADR-27). Null for CRYPTO/CUSTOM.
+  // CUSTOM-asset manual pricing (ADR-51). All three are null for STOCK/CRYPTO.
+  manualPrice           Decimal? // Latest user-set price (CUSTOM only). Null = never set — read paths fall back to the last BUY/SELL transaction price (a real observation, never a fabricated 0).
+  manualPriceUpdatedAt  DateTime? // Server-set to now() on every manual-price update; NOT user-editable. Anchor day of the final segment of the piecewise-linear historical price line.
+  customName            String? // Free-text display name for CUSTOM positions (no asset master exists for them). Never an empty string — null means "no name".
   // Denormalized columns — maintained by Transaction write hooks. See spec.
   currentQuantity       Decimal   @default(0)
   averageEntryPrice     Decimal   @default(0) // Running avg cost of the CURRENT open lot — resets to 0 when flat. NOT the lifetime VWAP below.

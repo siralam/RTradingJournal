@@ -136,6 +136,9 @@ function makePositionRow(overrides: Record<string, unknown> = {}) {
     cryptoAssetId: null,
     exchangeId: 'ex-us',
     canonicalSymbol: 'AAPL',
+    customName: null as string | null,
+    manualPrice: null as Prisma.Decimal | null,
+    manualPriceUpdatedAt: null as Date | null,
     currentQuantity: D(10),
     averageEntryPrice: D(150),
     realisedPnl: D(0),
@@ -526,6 +529,171 @@ describe('PortfolioService', () => {
       expect(p1?.journaledIncome.toString()).toBe('12');
       // pos-2 has no income txn → genuine 0, not pos-1's dividend.
       expect(p2?.journaledIncome.toString()).toBe('0');
+    });
+
+    // ─── CUSTOM positions (ADR-51: manual price, no provider) ───────────────
+
+    function makeCustomPositionRow(overrides: Record<string, unknown> = {}) {
+      return makePositionRow({
+        id: 'custom-1',
+        ticker: 'MYASSET',
+        assetType: 'CUSTOM',
+        exchange: '',
+        exchangeId: null,
+        canonicalSymbol: null,
+        customName: 'My asset',
+        ...overrides,
+      });
+    }
+
+    function makeTrade(
+      id: string,
+      positionId: string,
+      type: 'BUY' | 'SELL',
+      date: string,
+      price: string,
+      quantity = '10',
+    ) {
+      return {
+        id,
+        positionId,
+        type,
+        ticker: 'MYASSET',
+        assetType: 'CUSTOM',
+        date: new Date(date),
+        quantity: D(quantity),
+        price: D(price),
+        fees: D(0),
+        amount: D(0),
+        tags: [],
+        remarks: null,
+        deletedAt: null,
+        createdAt: new Date(date),
+        portfolioId: 'portfolio-1',
+      };
+    }
+
+    describe('CUSTOM positions', () => {
+      it('prices from manualPrice, keeps change/changePercent null, and never hits market-data', async () => {
+        mockPrisma.position.findMany.mockResolvedValue([
+          makeCustomPositionRow({
+            currentQuantity: D(10),
+            averageEntryPrice: D(100),
+            manualPrice: D(120),
+            manualPriceUpdatedAt: new Date('2026-07-01T00:00:00.000Z'),
+          }),
+        ]);
+        mockPrisma.balance.findMany.mockResolvedValue([
+          makeBalance('USD', 800),
+        ]);
+
+        const [custom] = await service.getOpenPositions('portfolio-1');
+        expect(custom.currentPrice?.toString()).toBe('120');
+        expect(custom.marketValue.toString()).toBe('1200');
+        // No daily-close concept for a manually-priced asset — always null.
+        expect(custom.priceChange).toBeNull();
+        expect(custom.priceChangePercent).toBeNull();
+        expect(custom.manualPrice?.toString()).toBe('120');
+        expect(custom.manualPriceUpdatedAt).toBe('2026-07-01T00:00:00.000Z');
+        // CUSTOM-only portfolio → the market-data layer is never consulted.
+        expect(mockMarketData.getBatchPriceDetails).not.toHaveBeenCalled();
+      });
+
+      it('falls back to the LAST BUY/SELL trade price when no manual price is set', async () => {
+        mockPrisma.position.findMany.mockResolvedValue([
+          makeCustomPositionRow({
+            currentQuantity: D(10),
+            averageEntryPrice: D(100),
+            manualPrice: null,
+          }),
+        ]);
+        mockPrisma.balance.findMany.mockResolvedValue([
+          makeBalance('USD', 800),
+        ]);
+        mockPrisma.transaction.findMany.mockResolvedValue([
+          makeTrade('t1', 'custom-1', 'BUY', '2026-01-02T00:00:00.000Z', '100'),
+          makeTrade('t2', 'custom-1', 'BUY', '2026-03-02T00:00:00.000Z', '110'),
+        ]);
+
+        const [custom] = await service.getOpenPositions('portfolio-1');
+        // The most recent observation (the 110 BUY), not the first.
+        expect(custom.currentPrice?.toString()).toBe('110');
+        expect(custom.marketValue.toString()).toBe('1100');
+        expect(custom.manualPrice).toBeNull();
+      });
+
+      it('leaves currentPrice null (gap, never 0) when there is no manual price and no trade', async () => {
+        mockPrisma.position.findMany.mockResolvedValue([
+          makeCustomPositionRow({
+            currentQuantity: D(0),
+            averageEntryPrice: D(0),
+            manualPrice: null,
+          }),
+        ]);
+        mockPrisma.balance.findMany.mockResolvedValue([
+          makeBalance('USD', 800),
+        ]);
+
+        const [custom] = await service.getOpenPositions('portfolio-1');
+        expect(custom.currentPrice).toBeNull();
+        expect(custom.marketValue.toString()).toBe('0');
+      });
+
+      it('excludes CUSTOM from the market-data batch but still prices STOCK siblings', async () => {
+        mockPrisma.position.findMany.mockResolvedValue([
+          makePositionRow({
+            id: 'pos-1',
+            ticker: 'AAPL',
+            currentQuantity: D(10),
+            averageEntryPrice: D(100),
+          }),
+          makeCustomPositionRow({
+            currentQuantity: D(2),
+            averageEntryPrice: D(50),
+            manualPrice: D(60),
+          }),
+        ]);
+        mockPrisma.balance.findMany.mockResolvedValue([
+          makeBalance('USD', 800),
+        ]);
+        mockMarketData.getBatchPriceDetails.mockResolvedValue(
+          rawPrices({ AAPL: 120 }),
+        );
+
+        const result = await service.getOpenPositions('portfolio-1');
+        const entries = (
+          mockMarketData.getBatchPriceDetails.mock.calls as [
+            { ticker: string }[],
+          ][]
+        )[0][0];
+        expect(entries.map((e) => e.ticker)).toEqual(['AAPL']);
+        expect(
+          result.find((p) => p.id === 'custom-1')?.currentPrice?.toString(),
+        ).toBe('60');
+        expect(
+          result.find((p) => p.id === 'pos-1')?.currentPrice?.toString(),
+        ).toBe('120');
+      });
+
+      it('resolves assetName from the row customName, never from the StockAsset master', async () => {
+        mockPrisma.position.findMany.mockResolvedValue([
+          makeCustomPositionRow({
+            // Free-text ticker colliding with a real stock symbol on purpose.
+            ticker: 'AAPL',
+            currentQuantity: D(1),
+            manualPrice: D(10),
+          }),
+        ]);
+        mockPrisma.balance.findMany.mockResolvedValue([
+          makeBalance('USD', 800),
+        ]);
+
+        const [custom] = await service.getOpenPositions('portfolio-1');
+        expect(custom.assetName).toBe('My asset');
+        // The master lookup is never consulted for a CUSTOM ticker — a
+        // collision with a real symbol must not pick up a foreign name.
+        expect(mockPrisma.stockAsset.findMany).not.toHaveBeenCalled();
+      });
     });
 
     it('queries income transactions with the deletedAt:null soft-delete filter', async () => {
@@ -1582,6 +1750,7 @@ describe('PortfolioService', () => {
           { ticker: { contains: 'cry', mode: 'insensitive' } },
           { assetType: { in: ['CRYPTO'] } },
           { remarks: { contains: 'cry', mode: 'insensitive' } },
+          { customName: { contains: 'cry', mode: 'insensitive' } },
         ],
       });
 
