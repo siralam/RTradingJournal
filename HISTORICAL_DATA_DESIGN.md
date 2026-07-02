@@ -301,6 +301,14 @@ A new service does **one chronological pass** (not a per-day replay):
    `crypto_price_history` for that date, convert to base currency via
    `fx_rate_history` (USD pivot), add cash → that day's `{ date, nav, pnl }`.
 
+**CUSTOM positions (ADR-51)** never touch the fact tables or the backfill
+worker: their per-day price is a synthetic piecewise-linear series through the
+position's own BUY/SELL prices + the user's manual price anchor, built at
+sweep time (`calculators/custom-price.ts`, routed by position-id `priceKey` via
+`withCustomPrices` in `nav-history.service.ts`). No backfill key, no splits, no
+provider — the same missing-data gap policy below still applies before the
+position's first anchor.
+
 Complexity O(events + days × positions); cold path. Cache + invalidation rules
 are specified in §6.5.
 

@@ -45,11 +45,12 @@ which resolves it server-side).
 **CUSTOM positions (ADR-51).** Every position-response shape (base DTO) carries
 `customName` (free-text display name, null for STOCK/CRYPTO — `assetName` resolves from
 it, never from an asset master), `manualPrice` (decimal-string, null when never set) and
-`manualPriceUpdatedAt` (ISO, server-set). For CUSTOM rows `currentPrice` =
-`manualPrice ?? last BUY/SELL transaction price` (a real observation — null only when the
-position has neither), `change`/`changePercent` are **always null** (no daily-close
-concept), and no market-data lookup happens. All three new fields are null for
-STOCK/CRYPTO.
+`manualPriceUpdatedAt` (ISO, server-set). For CUSTOM rows `currentPrice` is the
+**latest-day real observation**: the manual price, unless a BUY/SELL trade is dated on a
+later UTC day (manual wins a same-day tie); the last trade price when no manual price was
+ever set; null only when the position has neither. `change`/`changePercent` are **always
+null** (no daily-close concept), and no market-data lookup happens. All three new fields
+are null for STOCK/CRYPTO.
 
 ## `PATCH /positions/:id/manual-price`
 

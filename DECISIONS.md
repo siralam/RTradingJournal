@@ -2235,14 +2235,19 @@ scale).
   view/edit/delete management UI, one typo'd backdated point would silently corrupt
   history with no way to fix it. Trade-off accepted: updating the manual price rewrites
   the historical segment since the last transaction anchor (below).
-- **Decision — current price resolution (read path):** `manualPrice ?? last BUY/SELL
-  transaction price ?? null`. The transaction fallback is a REAL observation (the user
-  actually traded at that price), so a fresh CUSTOM position values at its entry price
-  immediately — this is not a fabricated sentinel (ADR-06 compliant). DIVIDEND/OTHERS are
-  amount-based, never price observations. `change`/`changePercent` are **always null**
-  (no daily-close concept) — the UI renders `--` exactly like crypto's null absolute
-  change. CUSTOM positions are **excluded from the market-data batch** (no Redis key, no
-  provider, no self-heal, no backfill priming, no StockAsset registration).
+- **Decision — current price resolution (read path):** the **latest-day real
+  observation** — the manual price, unless a BUY/SELL trade is dated on a LATER UTC day
+  (a trade logged after the last manual re-price is newer information); the manual price
+  wins a same-day tie; the plain last-trade price when no manual price was ever set;
+  `null` only when the position has neither. This is exactly the historical series' final
+  anchor under flat carry-forward, so live NAV and the stored today `nav_snapshot` row
+  can never disagree. The trade fallback is a REAL observation (the user actually traded
+  at that price), so a fresh CUSTOM position values at its entry price immediately — not
+  a fabricated sentinel (ADR-06 compliant). DIVIDEND/OTHERS are amount-based, never price
+  observations. `change`/`changePercent` are **always null** (no daily-close concept) —
+  the UI renders `--` exactly like crypto's null absolute change. CUSTOM positions are
+  **excluded from the market-data batch** (no Redis key, no provider, no self-heal, no
+  backfill priming, no StockAsset registration).
 - **Decision — historical price = piecewise-linear through the position's own
   observations:** anchors are every BUY/SELL transaction `(UTC day, price)` plus, if set,
   `(manualPriceUpdatedAt UTC day, manualPrice)`; same-day tie → the manual price wins
@@ -2254,14 +2259,12 @@ scale).
   a synthetic per-position resolver fed to the NAV sweep + basket sweep; **nothing is
   written to the `*_history` tables**. The sweep `priceKey` for CUSTOM is the **position
   id** (unique, collision-proof against real tickers in the shared price/split resolver
-  maps); `valueCurrency` is the position's own currency (like STOCK).
-  **⚠️ Phase status (remove this note when the resolver commit lands):** as of the Phase-1
-  commit only the sweep SAFETY changes exist (priceKey = id, split/history/backfill-key
-  exclusions); the interpolation resolver itself lands in a follow-up commit of this same
-  series. Until then a **held** CUSTOM position has no historical price at all, and the
-  sweep's unpriceable-holding rule gaps the **entire day's NAV** (the whole portfolio
-  series, not just the one position) for every day it is held — do not surface CUSTOM to
-  users on a build between those two commits.
+  maps); `valueCurrency` is the position's own currency (like STOCK). The interpolation
+  math is the pure calculator `calculators/custom-price.ts` (`buildCustomPriceSeries`);
+  the adapter (`buildCustomPriceResolvers` + `withCustomPrices` in
+  `nav-history.service.ts`) shapes each CUSTOM position's trades + manual anchor into a
+  per-position-id series and routes the sweep's `priceAt` lookups to it, falling through
+  to the history-table resolver for every other key.
 - **Decision — manual price update is a NAV-affecting mutation:** a dedicated
   `PATCH /positions/:id/manual-price` endpoint (404 on non-owned/missing, 400
   `MANUAL_PRICE_NOT_ALLOWED` on an owned non-CUSTOM — the caller can already see the
@@ -2275,7 +2278,16 @@ scale).
   strictly-before-the-DAY, not before-the-instant: interpolation is day-granular and a
   same-day tie is won by the manual anchor, so a trade sharing the old anchor's UTC day
   was MASKED by it — bounding by the instant would stop at that masked trade and leave
-  the truly reshaped earlier days un-evicted (stale NAV). Deliberately
+  the truly reshaped earlier days un-evicted (stale NAV). **The same reach-back applies
+  to TRANSACTION mutations on a CUSTOM position** (`customAnchorReachBackDate` in
+  `write-hooks/nav-snapshot-evict.ts`, folded into all four txn write paths): a BUY/SELL
+  is an interpolation BEND POINT, so creating/editing/deleting one at day T also reshapes
+  the preceding segment `(prevAnchor, T)` — days BEFORE the txn date that the generic
+  evict-from-txn-date rule (correct for market-priced assets) would miss, leaving
+  non-self-healing stale snapshot rows (CUSTOM has no backfill facts to re-evict them).
+  Uniformly applied to every txn mutation on a CUSTOM position (a DIVIDEND/OTHERS
+  mutation over-evicts by a few days — harmless, and one rule beats a type-branched
+  one). Deliberately
   NOT part of the generic position PATCH: the eviction
   side-effect must be impossible to skip. `manualPrice` is NOT settable at create (the
   entry transaction already supplies the first observed price).
