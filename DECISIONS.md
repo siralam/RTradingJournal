@@ -2212,3 +2212,68 @@ scale).
 - **Extends** ADR-49 (US enumeration), ADR-45 (search resilience / Finnhub-first order,
   unchanged), ADR-27 (`StockAsset.name`), ADR-42 (limiter — untouched by HK). Backend-only
   except the CNY frontend catalog + i18n. US-only bulk lane unchanged; HK adds no lane.
+
+## ADR-51 — CUSTOM asset type: manually-priced positions with a single manual price + piecewise txn-anchored historical interpolation
+
+- **Context:** some holdings have no market-data provider at all (private funds, physical
+  assets, unlisted shares, collectibles). The journal previously supported only STOCK and
+  CRYPTO, both of which hard-depend on a provider for live + historical prices. Users need
+  to track such holdings even if pricing must be manual.
+- **Decision — identity:** a third `AssetType` value `CUSTOM`. Identity is the **free-text
+  `ticker`** plus an optional free-text **`customName`** column on `Position` (no asset
+  master exists — `StockAsset`/`CryptoAsset` are provider-backed concepts; a per-user
+  free-text master would add a table for zero sharing value). `canonicalSymbol` /
+  `exchangeId` / `cryptoAssetId` are all null and **rejected** by create/update validation.
+  `resolveAssetNames` returns `customName` directly and **never consults the StockAsset
+  master for a CUSTOM ticker** — a free-text ticker like "AAPL" must not pick up the real
+  AAPL's name (or, in the sweep, its closes/splits — see the priceKey rule below).
+  Currency stays restricted to `SUPPORTED_CURRENCIES` (FX bridging into base is unchanged).
+- **Decision — single manual price, NOT dated price points:** `Position.manualPrice`
+  (nullable Decimal) + `Position.manualPriceUpdatedAt` (server-set to `now()` on every
+  update, not user-editable). A dated-price-points table (piecewise through user-entered
+  historical points) was CONSIDERED AND REJECTED by the owner: without a full
+  view/edit/delete management UI, one typo'd backdated point would silently corrupt
+  history with no way to fix it. Trade-off accepted: updating the manual price rewrites
+  the historical segment since the last transaction anchor (below).
+- **Decision — current price resolution (read path):** `manualPrice ?? last BUY/SELL
+  transaction price ?? null`. The transaction fallback is a REAL observation (the user
+  actually traded at that price), so a fresh CUSTOM position values at its entry price
+  immediately — this is not a fabricated sentinel (ADR-06 compliant). DIVIDEND/OTHERS are
+  amount-based, never price observations. `change`/`changePercent` are **always null**
+  (no daily-close concept) — the UI renders `--` exactly like crypto's null absolute
+  change. CUSTOM positions are **excluded from the market-data batch** (no Redis key, no
+  provider, no self-heal, no backfill priming, no StockAsset registration).
+- **Decision — historical price = piecewise-linear through the position's own
+  observations:** anchors are every BUY/SELL transaction `(UTC day, price)` plus, if set,
+  `(manualPriceUpdatedAt UTC day, manualPrice)`; same-day tie → the manual price wins
+  (later intent). Between anchors: linear interpolation per day; after the last anchor:
+  flat carry-forward (a month-old manual price does NOT keep drifting); before the first
+  anchor the position holds nothing anyway. Knowingly inaccurate for volatile assets —
+  accepted as the honest best-effort for a provider-less asset (the alternative, gapping
+  the whole NAV history, is strictly worse for the portfolio-level series). Implemented as
+  a synthetic per-position resolver fed to the NAV sweep + basket sweep; **nothing is
+  written to the `*_history` tables**. The sweep `priceKey` for CUSTOM is the **position
+  id** (unique, collision-proof against real tickers in the shared price/split resolver
+  maps); `valueCurrency` is the position's own currency (like STOCK).
+  **⚠️ Phase status (remove this note when the resolver commit lands):** as of the Phase-1
+  commit only the sweep SAFETY changes exist (priceKey = id, split/history/backfill-key
+  exclusions); the interpolation resolver itself lands in a follow-up commit of this same
+  series. Until then a **held** CUSTOM position has no historical price at all, and the
+  sweep's unpriceable-holding rule gaps the **entire day's NAV** (the whole portfolio
+  series, not just the one position) for every day it is held — do not surface CUSTOM to
+  users on a build between those two commits.
+- **Decision — manual price update is a NAV-affecting mutation:** a dedicated
+  `PATCH /positions/:id/manual-price` endpoint (404 on non-owned or non-CUSTOM), running
+  in a `$transaction` with `evictNavSnapshotsFrom(last BUY/SELL day, else earliest
+  activity day)` — the segment from the last surviving anchor to today is the only part
+  whose shape changes. Deliberately NOT part of the generic position PATCH: the eviction
+  side-effect must be impossible to skip. `manualPrice` is NOT settable at create (the
+  entry transaction already supplies the first observed price).
+- **Deferred (TODO.md):** CSV/AI import of CUSTOM rows (import REJECTS `assetType=custom`
+  with a row error rather than silently defaulting it to STOCK); a manual-price staleness
+  indicator ("as of {date}") in the UI; a price-history management UI (would reopen the
+  dated-price-points decision above with the safety rail it lacked).
+- **Consequences:** benchmark comparison stays available for CUSTOM (unit-less % return,
+  type-independent). Split ingestion, off-hours close reconciliation, asset-sync crons,
+  and the search/enumeration jobs all ignore CUSTOM (no provider key ever matches).
+  Closed CUSTOM positions need nothing special (realisedPnl is txn-derived).

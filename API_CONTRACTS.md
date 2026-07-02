@@ -42,6 +42,15 @@ is a **fraction**, e.g. `"0.0095"` = 0.95%), null-not-0, and crypto has no absol
 `change`. The open tab matches the asset name **client-side** (contrast the closed tab,
 which resolves it server-side).
 
+**CUSTOM positions (ADR-51).** Every position-response shape (base DTO) carries
+`customName` (free-text display name, null for STOCK/CRYPTO — `assetName` resolves from
+it, never from an asset master), `manualPrice` (decimal-string, null when never set) and
+`manualPriceUpdatedAt` (ISO, server-set). For CUSTOM rows `currentPrice` =
+`manualPrice ?? last BUY/SELL transaction price` (a real observation — null only when the
+position has neither), `change`/`changePercent` are **always null** (no daily-close
+concept), and no market-data lookup happens. All three new fields are null for
+STOCK/CRYPTO.
+
 `targetNavPercent` is the user's optional **target allocation** as a percent of NAV
 (decimal-string `"12.34"` = 12.34%, `0.01`–`100`, ≤2 dp; `null` when unset) — a raw
 stored reference value, NOT computed and NOT the live `percentOfNav`. It is present on
@@ -76,12 +85,12 @@ A lean indexed-Postgres query (no calc layer, no Redis) that filters/sorts/pagin
   (ADR-30).
 - `search` covers ticker / assetType / remarks **and the asset name** (resolves
   `StockAsset` / `CryptoAsset` name ILIKE matches → folds the matching symbols/ids into
-  the query; ADR-27 follow-up).
+  the query, plus a direct `customName` ILIKE for CUSTOM positions; ADR-27 follow-up).
 
 Returns the per-position **lifetime aggregates** `avgEntryPrice` / `avgExitPrice` /
 `openedQuantity` (decimal-string, null-not-0) plus `assetName` (resolved server-side from
-the asset master — `StockAsset` / `CryptoAsset`, never stored on `Position`; null when
-unknown). The closed query does **NOT** compute benchmark prices (the redesigned view
+the asset master — `StockAsset` / `CryptoAsset`, never stored on `Position`; for CUSTOM
+it is the row's own `customName`; null when unknown). The closed query does **NOT** compute benchmark prices (the redesigned view
 dropped that column). See `DECISIONS.md` ADR-26.
 
 **Web closed tab** sends all of these as query params (search debounced; the date-range
