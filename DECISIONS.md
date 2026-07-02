@@ -2263,10 +2263,20 @@ scale).
   series, not just the one position) for every day it is held — do not surface CUSTOM to
   users on a build between those two commits.
 - **Decision — manual price update is a NAV-affecting mutation:** a dedicated
-  `PATCH /positions/:id/manual-price` endpoint (404 on non-owned or non-CUSTOM), running
-  in a `$transaction` with `evictNavSnapshotsFrom(last BUY/SELL day, else earliest
-  activity day)` — the segment from the last surviving anchor to today is the only part
-  whose shape changes. Deliberately NOT part of the generic position PATCH: the eviction
+  `PATCH /positions/:id/manual-price` endpoint (404 on non-owned/missing, 400
+  `MANUAL_PRICE_NOT_ALLOWED` on an owned non-CUSTOM — the caller can already see the
+  position, so 404-obscurity buys nothing and 400 is honest; price ≥ 0, a genuine "0" is
+  a real value), running in a `$transaction` with `evictNavSnapshotsFrom(day of the last
+  BUY/SELL **strictly before the PREVIOUS manual anchor's UTC day** (`manualPriceUpdatedAt`,
+  "now" when none), else the position's entryDate)`. Why that day and not simply "the last
+  trade": removing the old anchor reshapes the segment that led INTO it — which starts
+  at the trade anchor before the old anchor's day — while adding the new anchor at
+  "now" only reshapes after the last trade (never earlier than that bound). And why
+  strictly-before-the-DAY, not before-the-instant: interpolation is day-granular and a
+  same-day tie is won by the manual anchor, so a trade sharing the old anchor's UTC day
+  was MASKED by it — bounding by the instant would stop at that masked trade and leave
+  the truly reshaped earlier days un-evicted (stale NAV). Deliberately
+  NOT part of the generic position PATCH: the eviction
   side-effect must be impossible to skip. `manualPrice` is NOT settable at create (the
   entry transaction already supplies the first observed price).
 - **Deferred (TODO.md):** CSV/AI import of CUSTOM rows (import REJECTS `assetType=custom`

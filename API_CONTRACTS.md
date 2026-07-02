@@ -51,6 +51,17 @@ position has neither), `change`/`changePercent` are **always null** (no daily-cl
 concept), and no market-data lookup happens. All three new fields are null for
 STOCK/CRYPTO.
 
+## `PATCH /positions/:id/manual-price`
+
+Body `{ price: string }` (plain decimal string, ≥ 0 — a genuine `"0"` is a real value for
+a worthless asset). CUSTOM positions only. In ONE transaction: sets `manualPrice`, stamps
+`manualPriceUpdatedAt = now()` (server-set — no user "as of" date by design, ADR-51), and
+runs the NAV-snapshot eviction for the reshaped historical segment (from the last BUY/SELL
+strictly before the previous manual anchor's UTC day — ADR-51 has the reasoning). Returns
+the updated `PositionResponseDto`.
+Errors: 404 (missing / not owned / soft-deleted), 400 `MANUAL_PRICE_NOT_ALLOWED`
+(owned but not CUSTOM), 400 `INVALID_MANUAL_PRICE` (negative).
+
 `targetNavPercent` is the user's optional **target allocation** as a percent of NAV
 (decimal-string `"12.34"` = 12.34%, `0.01`–`100`, ≤2 dp; `null` when unset) — a raw
 stored reference value, NOT computed and NOT the live `percentOfNav`. It is present on
