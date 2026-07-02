@@ -13,6 +13,7 @@ import {
   AssetType,
   CreatePositionDto,
   UpdatePositionDto,
+  UpdateManualPriceDto,
   PositionResponseDto,
 } from './dto';
 import { StockRefreshService } from '../market-data/stock-refresh.service';
@@ -25,6 +26,7 @@ import {
   evictNavSnapshotsFrom,
   earliestAffectedDay,
 } from '../portfolio/write-hooks';
+import { isoDay } from '../common/nearest-prior-resolver';
 import {
   BackfillService,
   PRIME_SYNC_TIMEOUT_MS,
@@ -367,6 +369,94 @@ export class PositionsService {
     });
 
     return toResponseDto(updated);
+  }
+
+  /**
+   * Set the manual price of a CUSTOM position (ADR-51). A dedicated endpoint —
+   * deliberately NOT a field on the generic update — because the manual price
+   * participates in historical NAV (the final interpolation segment), so
+   * changing it is a NAV-affecting mutation whose snapshot eviction must be
+   * impossible to skip.
+   *
+   * Eviction day: re-anchoring the manual price reshapes the interpolation
+   * line from the trade anchor immediately BEFORE the previous manual anchor
+   * (removing the old anchor bends the segment that led into it; adding the
+   * new anchor at "now" only reshapes after the last trade, which is never
+   * earlier). The interpolation is DAY-granular and a same-UTC-day tie is won
+   * by the manual anchor (ADR-51), so a trade sharing the old anchor's UTC
+   * day was MASKED by it — the preceding segment starts at the last trade
+   * STRICTLY BEFORE that day, not merely before the anchor instant. So: last
+   * BUY/SELL strictly before the UTC day of the previous
+   * `manualPriceUpdatedAt` ("now" when no anchor existed yet) — falling back
+   * to the position's `entryDate` when no such trade exists (a conservative
+   * earlier bound; a trade-less position has quantity 0 forever, so the
+   * eviction is then a harmless no-op day).
+   */
+  async updateManualPrice(
+    id: string,
+    userId: string,
+    dto: UpdateManualPriceDto,
+  ): Promise<PositionResponseDto> {
+    const portfolioId = await this.portfolio.getDefaultPortfolioId(userId);
+
+    if (new Prisma.Decimal(dto.price).isNegative()) {
+      throw new BadRequestException({
+        errorCode: 'INVALID_MANUAL_PRICE',
+        message: 'Manual price cannot be negative.',
+      });
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const position = await tx.position.findUnique({ where: { id } });
+      if (
+        !position ||
+        position.portfolioId !== portfolioId ||
+        position.deletedAt !== null
+      ) {
+        throw new NotFoundException(`Position with ID ${id} not found`);
+      }
+      if (position.assetType !== AssetType.CUSTOM) {
+        throw new BadRequestException({
+          errorCode: 'MANUAL_PRICE_NOT_ALLOWED',
+          message:
+            'Manual price is only valid for CUSTOM positions — STOCK/CRYPTO prices come from market data.',
+        });
+      }
+
+      const now = new Date();
+      const previousAnchor = position.manualPriceUpdatedAt ?? now;
+      // Strictly before the anchor's UTC DAY (not its instant): a same-day
+      // trade is masked by the manual anchor in the day-granular model, so
+      // the reshaped segment reaches back past it. See the method doc.
+      const previousAnchorDayStart = new Date(
+        `${isoDay(previousAnchor)}T00:00:00.000Z`,
+      );
+      const lastTradeBeforeAnchor = await tx.transaction.findFirst({
+        where: {
+          positionId: id,
+          deletedAt: null,
+          type: { in: ['BUY', 'SELL'] },
+          date: { lt: previousAnchorDayStart },
+        },
+        orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+        select: { date: true },
+      });
+
+      const updated = await tx.position.update({
+        where: { id },
+        data: { manualPrice: dto.price, manualPriceUpdatedAt: now },
+      });
+
+      await evictNavSnapshotsFrom(
+        tx,
+        portfolioId,
+        earliestAffectedDay([
+          lastTradeBeforeAnchor?.date ?? position.entryDate,
+        ]),
+      );
+
+      return toResponseDto(updated);
+    });
   }
 
   async delete(id: string, userId: string): Promise<void> {

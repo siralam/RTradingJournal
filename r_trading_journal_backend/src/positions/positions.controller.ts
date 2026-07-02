@@ -3,6 +3,7 @@ import {
   Get,
   Post,
   Put,
+  Patch,
   Delete,
   Body,
   Param,
@@ -29,6 +30,7 @@ import { toClosedPositionDto } from '../portfolio/adapters/position-to-closed-dt
 import {
   CreatePositionDto,
   UpdatePositionDto,
+  UpdateManualPriceDto,
   BulkDeletePositionsDto,
   PositionResponseDto,
   OpenPositionResponseDto,
@@ -150,6 +152,32 @@ export class PositionsController {
     @Body() updatePositionDto: UpdatePositionDto,
   ): Promise<PositionResponseDto> {
     return this.positionsService.update(id, req.user.id, updatePositionDto);
+  }
+
+  @Patch(':id/manual-price')
+  @ApiOperation({
+    summary: 'Set the manual price of a CUSTOM position',
+    description:
+      'CUSTOM positions only (ADR-51). Updates manualPrice, stamps ' +
+      'manualPriceUpdatedAt = now, and evicts NAV snapshots for the reshaped ' +
+      'historical segment — all in one transaction.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Manual price updated',
+    type: PositionResponseDto,
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Not a CUSTOM position, or invalid price',
+  })
+  @ApiResponse({ status: 404, description: 'Position not found' })
+  async updateManualPrice(
+    @Request() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() dto: UpdateManualPriceDto,
+  ): Promise<PositionResponseDto> {
+    return this.positionsService.updateManualPrice(id, req.user.id, dto);
   }
 
   @Delete(':id')

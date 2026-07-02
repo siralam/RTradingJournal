@@ -6,3 +6,4 @@ export * from './closed-position.dto';
 export * from './paginated-closed-positions.dto';
 export * from './closed-positions-query.dto';
 export * from './bulk-delete.dto';
+export * from './update-manual-price.dto';

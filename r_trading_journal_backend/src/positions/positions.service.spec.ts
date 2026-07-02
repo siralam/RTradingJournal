@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import {
   BadRequestException,
   InternalServerErrorException,
+  NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -47,6 +48,17 @@ const mockPrisma = {
   cryptoProviderMapping: {
     findFirst: jest.fn(),
   },
+  transaction: {
+    findFirst: jest.fn(),
+  },
+  // The real `evictNavSnapshotsFrom` runs against this same mock as the tx
+  // (same pattern as nav-fact-eviction.listener.spec): lock + watermark via
+  // `$executeRaw`, row eviction via `navSnapshot.deleteMany`.
+  navSnapshot: {
+    deleteMany: jest.fn(),
+  },
+  $executeRaw: jest.fn(),
+  $transaction: jest.fn(),
 };
 
 const US_EXCHANGE_ROW = {
@@ -161,6 +173,10 @@ describe('PositionsService', () => {
       enqueued: true,
       warmedSync: false,
     });
+    mockPrisma.transaction.findFirst.mockResolvedValue(null);
+    mockPrisma.$transaction.mockImplementation(
+      async (fn: (tx: typeof mockPrisma) => Promise<unknown>) => fn(mockPrisma),
+    );
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -779,6 +795,155 @@ describe('PositionsService', () => {
         mockPrisma.position.update.mock.calls as [Prisma.PositionUpdateArgs][]
       )[0][0];
       expect(omitArg.data).not.toHaveProperty('customName');
+    });
+  });
+
+  // ─── manual price (PATCH /positions/:id/manual-price — ADR-51 phase 2) ─────
+
+  describe('updateManualPrice', () => {
+    function makeCustomHolding(overrides: Record<string, unknown> = {}) {
+      return makePositionRecord({
+        assetType: 'CUSTOM',
+        ticker: 'MYASSET',
+        exchange: '',
+        exchangeId: null,
+        canonicalSymbol: null,
+        entryDate: new Date('2026-01-10T00:00:00.000Z'),
+        ...overrides,
+      });
+    }
+
+    function evictedDays(): Date[] {
+      return (
+        mockPrisma.navSnapshot.deleteMany.mock.calls as [
+          { where: { date: { gte: Date } } },
+        ][]
+      ).map((c) => c[0].where.date.gte);
+    }
+
+    it('updates manualPrice, stamps manualPriceUpdatedAt, and evicts from the last trade day', async () => {
+      mockPrisma.position.findUnique.mockResolvedValue(makeCustomHolding());
+      mockPrisma.transaction.findFirst.mockResolvedValue({
+        date: new Date('2026-03-05T14:00:00.000Z'),
+      });
+      mockPrisma.position.update.mockResolvedValue(
+        makeCustomHolding({
+          manualPrice: new Prisma.Decimal('120.5'),
+          manualPriceUpdatedAt: new Date('2026-07-03T00:00:00.000Z'),
+        }),
+      );
+
+      const result = await service.updateManualPrice('pos-1', 'user-1', {
+        price: '120.5',
+      });
+
+      const updateArg = (
+        mockPrisma.position.update.mock.calls as [Prisma.PositionUpdateArgs][]
+      )[0][0];
+      expect(updateArg.data.manualPrice).toBe('120.5');
+      expect(updateArg.data.manualPriceUpdatedAt).toBeInstanceOf(Date);
+      expect(result.manualPrice).toBe('120.5');
+      expect(result.manualPriceUpdatedAt).toBe('2026-07-03T00:00:00.000Z');
+      // Eviction from the last BUY/SELL day (the reshaped segment's start).
+      expect(evictedDays()).toEqual([new Date('2026-03-05T00:00:00.000Z')]);
+    });
+
+    it('bounds the trade-anchor lookup by the PREVIOUS manual anchor, not "now"', async () => {
+      // A trade placed AFTER the previous manual anchor: removing the old
+      // anchor reshapes the segment leading into it, which starts at the last
+      // trade BEFORE that anchor — the lookup must be bounded by it.
+      const previousAnchor = new Date('2026-04-01T15:30:00.000Z');
+      mockPrisma.position.findUnique.mockResolvedValue(
+        makeCustomHolding({
+          manualPrice: new Prisma.Decimal('100'),
+          manualPriceUpdatedAt: previousAnchor,
+        }),
+      );
+      mockPrisma.transaction.findFirst.mockResolvedValue({
+        date: new Date('2026-02-01T00:00:00.000Z'),
+      });
+      mockPrisma.position.update.mockResolvedValue(makeCustomHolding());
+
+      await service.updateManualPrice('pos-1', 'user-1', { price: '110' });
+
+      const findFirstArg = (
+        mockPrisma.transaction.findFirst.mock.calls as [
+          Prisma.TransactionFindFirstArgs,
+        ][]
+      )[0][0];
+      // Strictly before the anchor's UTC DAY start — a trade on the anchor's
+      // own day is masked by the manual anchor (day-granular tie rule) and
+      // must not shrink the eviction window.
+      expect(findFirstArg.where).toMatchObject({
+        positionId: 'pos-1',
+        deletedAt: null,
+        type: { in: ['BUY', 'SELL'] },
+        date: { lt: new Date('2026-04-01T00:00:00.000Z') },
+      });
+      expect(evictedDays()).toEqual([new Date('2026-02-01T00:00:00.000Z')]);
+    });
+
+    it('falls back to the entryDate day when the position has no trades', async () => {
+      mockPrisma.position.findUnique.mockResolvedValue(makeCustomHolding());
+      mockPrisma.transaction.findFirst.mockResolvedValue(null);
+      mockPrisma.position.update.mockResolvedValue(makeCustomHolding());
+
+      await service.updateManualPrice('pos-1', 'user-1', { price: '50' });
+
+      expect(evictedDays()).toEqual([new Date('2026-01-10T00:00:00.000Z')]);
+    });
+
+    it('accepts a genuine 0 price (a worthless asset is a real value)', async () => {
+      mockPrisma.position.findUnique.mockResolvedValue(makeCustomHolding());
+      mockPrisma.position.update.mockResolvedValue(
+        makeCustomHolding({ manualPrice: new Prisma.Decimal(0) }),
+      );
+
+      const result = await service.updateManualPrice('pos-1', 'user-1', {
+        price: '0',
+      });
+      expect(result.manualPrice).toBe('0');
+    });
+
+    it('rejects a negative price', async () => {
+      await expectBadRequestErrorCode(
+        () => service.updateManualPrice('pos-1', 'user-1', { price: '-1' }),
+        'INVALID_MANUAL_PRICE',
+      );
+      expect(mockPrisma.position.update).not.toHaveBeenCalled();
+    });
+
+    it('rejects non-CUSTOM positions with MANUAL_PRICE_NOT_ALLOWED', async () => {
+      mockPrisma.position.findUnique.mockResolvedValue(makePositionRecord());
+
+      await expectBadRequestErrorCode(
+        () => service.updateManualPrice('pos-1', 'user-1', { price: '10' }),
+        'MANUAL_PRICE_NOT_ALLOWED',
+      );
+      expect(mockPrisma.position.update).not.toHaveBeenCalled();
+      expect(mockPrisma.navSnapshot.deleteMany).not.toHaveBeenCalled();
+    });
+
+    it('404s on a missing, foreign, or soft-deleted position', async () => {
+      mockPrisma.position.findUnique.mockResolvedValue(null);
+      await expect(
+        service.updateManualPrice('missing', 'user-1', { price: '10' }),
+      ).rejects.toThrow(NotFoundException);
+
+      mockPrisma.position.findUnique.mockResolvedValue(
+        makeCustomHolding({ portfolioId: 'someone-elses' }),
+      );
+      await expect(
+        service.updateManualPrice('pos-1', 'user-1', { price: '10' }),
+      ).rejects.toThrow(NotFoundException);
+
+      mockPrisma.position.findUnique.mockResolvedValue(
+        makeCustomHolding({ deletedAt: new Date() }),
+      );
+      await expect(
+        service.updateManualPrice('pos-1', 'user-1', { price: '10' }),
+      ).rejects.toThrow(NotFoundException);
+      expect(mockPrisma.position.update).not.toHaveBeenCalled();
     });
   });
 
