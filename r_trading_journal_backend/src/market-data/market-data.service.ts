@@ -763,6 +763,23 @@ export class MarketDataService implements OnApplicationBootstrap {
       exchanges.map((e) => [e.exchangeCode.toUpperCase(), e]),
     );
 
+    // Per-symbol trading currency where the master knows it (populated by the HK
+    // enumeration + the write-through). Finnhub search returns NO currency, and a
+    // symbol's currency can differ from its exchange's nominal one (HK RMB
+    // dual-counters trade in CNY, not HKD; some HK listings trade in USD) — so
+    // prefer StockAsset.currency, falling back to the exchange default for a symbol
+    // not yet in the master.
+    const symbolList = commonStocks.map((m) => m.symbol);
+    const assetCurrencyRows = symbolList.length
+      ? await this.prisma.stockAsset.findMany({
+          where: { canonicalSymbol: { in: symbolList } },
+          select: { canonicalSymbol: true, currency: true },
+        })
+      : [];
+    const currencyBySymbol = new Map(
+      assetCurrencyRows.map((a) => [a.canonicalSymbol, a.currency]),
+    );
+
     const result: StockSymbolSearchResponseDto = {
       query: normalized,
       matches: [],
@@ -793,7 +810,7 @@ export class MarketDataService implements OnApplicationBootstrap {
           id: exchange.id,
           exchangeCode: exchange.exchangeCode,
           name: exchange.name,
-          currency: exchange.currency,
+          currency: currencyBySymbol.get(m.symbol) ?? exchange.currency,
         },
       });
     }
@@ -950,6 +967,7 @@ export class MarketDataService implements OnApplicationBootstrap {
         MarketDataService.stockAssetToMatch(
           r.canonicalSymbol,
           r.name,
+          r.currency,
           r.exchange,
         ),
       );
@@ -982,6 +1000,7 @@ export class MarketDataService implements OnApplicationBootstrap {
   private static stockAssetToMatch(
     canonicalSymbol: string,
     name: string | null,
+    assetCurrency: string | null,
     exchange: {
       id: string;
       exchangeCode: string;
@@ -1000,7 +1019,12 @@ export class MarketDataService implements OnApplicationBootstrap {
         id: exchange.id,
         exchangeCode: exchange.exchangeCode,
         name: exchange.name,
-        currency: exchange.currency,
+        // The per-symbol trading currency (StockAsset.currency) is preferred over
+        // the exchange's nominal currency — they DIFFER for dual-counter securities
+        // (e.g. the HK RMB counter 80700.HK trades in CNY, not the HK exchange's
+        // HKD, and USD-traded HK listings in USD). Falls back to the exchange
+        // currency only when the master has none (null).
+        currency: assetCurrency ?? exchange.currency,
       },
     };
   }
@@ -1060,6 +1084,7 @@ export class MarketDataService implements OnApplicationBootstrap {
           MarketDataService.stockAssetToMatch(
             r.canonicalSymbol,
             r.name,
+            r.currency,
             r.exchange,
           ),
         ],

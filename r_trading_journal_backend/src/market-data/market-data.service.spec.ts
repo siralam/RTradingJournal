@@ -567,6 +567,14 @@ describe('MarketDataService', () => {
       name: 'Bolsa Mexicana',
       currency: 'MXN',
     };
+    // HK exchange's nominal currency is HKD, but an RMB dual-counter (80xxx) or a
+    // USD-traded HK listing has a DIFFERENT per-symbol StockAsset.currency.
+    const HK_EXCHANGE = {
+      id: 'ex-hk',
+      exchangeCode: 'HK',
+      name: 'Hong Kong Stock Exchange',
+      currency: 'HKD',
+    };
 
     it('returns empty result and makes no upstream calls for empty or whitespace query', async () => {
       const result = await service.searchStockSymbols('   ');
@@ -679,6 +687,91 @@ describe('MarketDataService', () => {
 
       expect(result.matches).toHaveLength(1);
       expect(result.matches[0].canonicalSymbol).toBe('AAPL');
+    });
+
+    it('Finnhub path: a match carries the per-symbol StockAsset.currency (HK RMB counter → CNY, not the exchange HKD)', async () => {
+      mockRedis.get.mockResolvedValueOnce(null);
+      mockRateLimiter.tryConsume.mockReturnValueOnce(true);
+      mockFinnhub.searchSymbols.mockResolvedValueOnce([
+        {
+          symbol: '80700.HK',
+          displaySymbol: '80700.HK',
+          description: 'TENCENT-R',
+          type: 'Common Stock',
+        },
+      ]);
+      mockPrisma.exchange.findMany.mockResolvedValueOnce([HK_EXCHANGE]);
+      // the currency lookup finds the RMB counter as CNY in the master
+      mockPrisma.stockAsset.findMany.mockResolvedValueOnce([
+        { canonicalSymbol: '80700.HK', currency: 'CNY' },
+      ]);
+
+      const result = await service.searchStockSymbols('80700');
+
+      expect(result.matches).toHaveLength(1);
+      expect(result.matches[0].exchange.currency).toBe('CNY');
+    });
+
+    it('Finnhub path: falls back to the exchange currency for a symbol not yet in the master', async () => {
+      mockRedis.get.mockResolvedValueOnce(null);
+      mockRateLimiter.tryConsume.mockReturnValueOnce(true);
+      mockFinnhub.searchSymbols.mockResolvedValueOnce([
+        {
+          symbol: '700.HK',
+          displaySymbol: '700.HK',
+          description: 'TENCENT',
+          type: 'Common Stock',
+        },
+      ]);
+      mockPrisma.exchange.findMany.mockResolvedValueOnce([HK_EXCHANGE]);
+      mockPrisma.stockAsset.findMany.mockResolvedValueOnce([]); // not in the master yet
+
+      const result = await service.searchStockSymbols('700');
+
+      expect(result.matches[0].exchange.currency).toBe('HKD');
+    });
+
+    it('DB fallback: a match uses StockAsset.currency (CNY), not the exchange HKD', async () => {
+      mockRedis.get.mockResolvedValueOnce(null);
+      mockRateLimiter.tryConsume.mockReturnValueOnce(false); // rate-limited → DB fallback
+      mockPrisma.stockAsset.findMany
+        .mockResolvedValueOnce([
+          {
+            canonicalSymbol: '80700.HK',
+            name: 'TENCENT-R',
+            currency: 'CNY',
+            exchange: HK_EXCHANGE,
+          },
+        ])
+        .mockResolvedValueOnce([]); // name query
+
+      const result = await service.searchStockSymbols('80700.HK', {
+        lane: 'search',
+      });
+
+      expect(result.matches).toHaveLength(1);
+      expect(result.matches[0].exchange.currency).toBe('CNY');
+    });
+
+    it('DB fallback: falls back to the exchange currency when StockAsset.currency is null', async () => {
+      mockRedis.get.mockResolvedValueOnce(null);
+      mockRateLimiter.tryConsume.mockReturnValueOnce(false);
+      mockPrisma.stockAsset.findMany
+        .mockResolvedValueOnce([
+          {
+            canonicalSymbol: '5.HK',
+            name: 'HSBC',
+            currency: null,
+            exchange: HK_EXCHANGE,
+          },
+        ])
+        .mockResolvedValueOnce([]);
+
+      const result = await service.searchStockSymbols('5.HK', {
+        lane: 'search',
+      });
+
+      expect(result.matches[0].exchange.currency).toBe('HKD');
     });
 
     it('writes resolved listings through to StockAsset (create-only) on a cache miss', async () => {
