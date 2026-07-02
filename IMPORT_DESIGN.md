@@ -120,6 +120,10 @@ model ImportSession {
   (`DIRECTION_SIGN_CONFLICT`).
 - `price` ≥ 0, `fees` ≥ 0 (default `0`), `currency` ∈ `SUPPORTED_CURRENCIES`
   (default `USD`), `assetType` `stock` | `crypto` (default `stock`).
+  `custom` (a real asset type, ADR-51) is **rejected with its own row error**
+  `CUSTOM_ASSET_IMPORT_UNSUPPORTED` — never silently defaulted to `stock`
+  (which would run symbol resolution against a free-text ticker) and never
+  the generic invalid-type error (import support is deferred, `TODO.md` P3).
 - Upload: **`multipart/form-data`** — a `file` part plus `timezone` +
   `positionMatching` fields (`@fastify/multipart`, registered in `main.ts`).
   Limits: file ≤ **10 MiB** (rejected at the transport layer before buffering)
