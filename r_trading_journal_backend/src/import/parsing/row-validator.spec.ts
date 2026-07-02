@@ -295,6 +295,20 @@ describe('validateImportRows — price / fees / currency / assetType', () => {
     expect(row.errors[0].code).toBe(ImportRowError.INVALID_ASSET_TYPE);
   });
 
+  it('rejects assetType=custom with its own code — never silently defaults to STOCK (ADR-51)', () => {
+    for (const raw of ['custom', 'CUSTOM', 'Custom']) {
+      const row = validateOne({ ...VALID, assetType: raw });
+      expect(row.assetType).toBeNull();
+      expect(row.errors).toEqual([
+        {
+          code: ImportRowError.CUSTOM_ASSET_IMPORT_UNSUPPORTED,
+          field: 'assetType',
+          value: raw,
+        },
+      ]);
+    }
+  });
+
   it('accumulates multiple errors on one row', () => {
     const row = validateOne({
       date: 'nope',

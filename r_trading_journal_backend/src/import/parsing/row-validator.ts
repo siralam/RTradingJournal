@@ -197,6 +197,19 @@ function resolveAssetType(
   if (!raw) return DEFAULT_IMPORT_ASSET_TYPE;
   const upper = raw.toUpperCase();
   if (upper === 'STOCK' || upper === 'CRYPTO') return upper;
+  if (upper === 'CUSTOM') {
+    // A real asset type (ADR-51) that import doesn't support yet — reject
+    // loudly with its own code rather than defaulting to STOCK (which would
+    // run symbol resolution against a free-text ticker) or the generic
+    // invalid-type error (which would wrongly tell the user the type doesn't
+    // exist). Deferred support: TODO.md.
+    errors.push({
+      code: ImportRowError.CUSTOM_ASSET_IMPORT_UNSUPPORTED,
+      field: 'assetType',
+      value: raw,
+    });
+    return null;
+  }
   errors.push({
     code: ImportRowError.INVALID_ASSET_TYPE,
     field: 'assetType',

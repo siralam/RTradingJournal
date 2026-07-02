@@ -111,6 +111,12 @@ export const ImportRowError = {
   NEGATIVE_FEES: 'NEGATIVE_FEES',
   INVALID_CURRENCY: 'INVALID_CURRENCY',
   INVALID_ASSET_TYPE: 'INVALID_ASSET_TYPE',
+  // `assetType=custom` is a REAL asset type (ADR-51) that import does not
+  // support yet (no symbol resolution to run, and a manually-priced position
+  // needs the user's intent for its name/price) — a dedicated code so the UI
+  // can explain "not importable yet" instead of "not a valid type"
+  // (deferred: TODO.md).
+  CUSTOM_ASSET_IMPORT_UNSUPPORTED: 'CUSTOM_ASSET_IMPORT_UNSUPPORTED',
   INVALID_DIRECTION: 'INVALID_DIRECTION',
   // A BUY/LONG `direction` is paired with a negative `quantity` — the word says
   // buy but the sign says sell, so the intent is contradictory. (A SELL/SHORT
