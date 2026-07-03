@@ -20,3 +20,4 @@ export {
   acquirePortfolioSnapshotLock,
   customAnchorReachBackDate,
 } from './nav-snapshot-evict';
+export { syncCustomManualPriceFromTrade } from './custom-price-sync';

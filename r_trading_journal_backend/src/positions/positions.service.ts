@@ -425,11 +425,16 @@ export class PositionsService {
 
       const now = new Date();
       const previousAnchor = position.manualPriceUpdatedAt ?? now;
-      // Strictly before the anchor's UTC DAY (not its instant): a same-day
+      // The anchor can sit in the FUTURE (the trade write-through stamps the
+      // TXN date, and transaction dates are not future-guarded). Both ends'
+      // segments reshape — the removed old anchor's AND the new "now"
+      // anchor's — so the reach-back reference is the EARLIER of the two.
+      const evictionRef = previousAnchor < now ? previousAnchor : now;
+      // Strictly before the reference's UTC DAY (not its instant): a same-day
       // trade is masked by the manual anchor in the day-granular model, so
       // the reshaped segment reaches back past it. See the method doc.
       const previousAnchorDayStart = new Date(
-        `${isoDay(previousAnchor)}T00:00:00.000Z`,
+        `${isoDay(evictionRef)}T00:00:00.000Z`,
       );
       const lastTradeBeforeAnchor = await tx.transaction.findFirst({
         where: {

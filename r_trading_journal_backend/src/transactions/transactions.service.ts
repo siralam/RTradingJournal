@@ -17,6 +17,7 @@ import {
   evictNavSnapshotsFrom,
   earliestAffectedDay,
   customAnchorReachBackDate,
+  syncCustomManualPriceFromTrade,
 } from '../portfolio/write-hooks';
 import {
   CreateTransactionDto,
@@ -284,14 +285,29 @@ export class TransactionsService {
       // close) — see CLAUDE.md soft-delete note + spec §write-path-contract.
       await recomputePositionDenormalized(tx, position.id);
 
+      // CUSTOM write-through (ADR-51): the latest trade observation also
+      // updates the stored manualPrice, so the "last known price" the user
+      // sees is never out of step with the trade they just logged.
+      const sync = await syncCustomManualPriceFromTrade(tx, position, row);
+
       // Invalidate the NAV snapshot store from this txn's date forward — for
       // a CUSTOM position the trade is an interpolation anchor, so also reach
       // back to the previous anchor (the preceding segment reshapes, ADR-51).
+      // A sync that moved the manual anchor off its old day un-masks any
+      // same-day trade there, so the old anchor's own reach-back is folded in
+      // too (same masked-trade rule as the manual-price endpoint).
       const reachBack = await customAnchorReachBackDate(tx, position, row.date);
+      const syncReachBack = sync.previousAnchorDate
+        ? await customAnchorReachBackDate(tx, position, sync.previousAnchorDate)
+        : null;
       await evictNavSnapshotsFrom(
         tx,
         portfolioId,
-        earliestAffectedDay([row.date, ...(reachBack ? [reachBack] : [])]),
+        earliestAffectedDay([
+          row.date,
+          ...(reachBack ? [reachBack] : []),
+          ...(syncReachBack ? [syncReachBack] : []),
+        ]),
       );
 
       return { row, currency: position.currency };
@@ -357,9 +373,23 @@ export class TransactionsService {
 
       await recomputePositionDenormalized(tx, position.id);
 
+      // CUSTOM write-through (ADR-51): the edited trade — in its NEW state —
+      // syncs the stored manualPrice when it is the latest observation. When
+      // the edited trade WAS the anchor source (pre-edit date == anchor), the
+      // anchor is re-derived from the now-latest observation instead, so
+      // backdating that trade can't orphan its old synced price.
+      const anchorWasThisTrade =
+        position.manualPriceUpdatedAt !== null &&
+        existing.date.getTime() === position.manualPriceUpdatedAt.getTime();
+      const sync = await syncCustomManualPriceFromTrade(tx, position, next, {
+        rederiveFromLatest: anchorWasThisTrade,
+      });
+
       // Edit → evict from the EARLIER of the old and new date (a moved date
       // changes NAV from whichever is earlier). CUSTOM: also reach back to
-      // the anchor before that day (the preceding segment reshapes, ADR-51).
+      // the anchor before that day (the preceding segment reshapes, ADR-51),
+      // and — when the sync moved the manual anchor — before the OLD anchor
+      // day too (its same-day trade gets un-masked).
       const earliestMutated =
         existing.date < next.date ? existing.date : next.date;
       const reachBack = await customAnchorReachBackDate(
@@ -367,6 +397,9 @@ export class TransactionsService {
         position,
         earliestMutated,
       );
+      const syncReachBack = sync.previousAnchorDate
+        ? await customAnchorReachBackDate(tx, position, sync.previousAnchorDate)
+        : null;
       await evictNavSnapshotsFrom(
         tx,
         portfolioId,
@@ -374,6 +407,7 @@ export class TransactionsService {
           existing.date,
           next.date,
           ...(reachBack ? [reachBack] : []),
+          ...(syncReachBack ? [syncReachBack] : []),
         ]),
       );
 
