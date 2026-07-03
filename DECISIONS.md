@@ -2248,6 +2248,29 @@ scale).
   the UI renders `--` exactly like crypto's null absolute change. CUSTOM positions are
   **excluded from the market-data batch** (no Redis key, no provider, no self-heal, no
   backfill priming, no StockAsset registration).
+  **Amendment — trade write-through (owner request, 2026-07-03):** the stored
+  `manualPrice` is not only user-set: a BUY/SELL **written** to a CUSTOM position that is
+  its LATEST observation auto-updates `manualPrice`/`manualPriceUpdatedAt`
+  (`write-hooks/custom-price-sync.ts`, wired into the txn create + update paths), so the
+  stored "last known price" is always the value the read paths resolve — the user never
+  sees a current price out of step with the trade they just logged. "Latest" is checked
+  against BOTH every other surviving BUY/SELL (a **backdated insert is skipped**) AND the
+  current manual anchor (a trade older than an explicit re-price never clobbers it); ties
+  go to the new write; the anchor is stamped with the TRANSACTION's date (the observation
+  instant — the manual endpoint still stamps "now"; consequently the anchor can sit in
+  the FUTURE for a future-dated trade, so the manual endpoint's eviction reference is
+  the EARLIER of the old anchor and "now"). **Editing the anchor-source trade** (its
+  pre-edit date equals the anchor instant — the sync's stamp, so an exact match means
+  the anchor came from that trade) instead RE-DERIVES the anchor from the now-latest
+  observation: without this, backdating that trade would orphan its old synced price
+  (the skip-if-older guard would misfire and the user would see a price no observation
+  supports). A sync that moves the anchor also folds the OLD anchor day's reach-back
+  into the eviction (moving off the old day un-masks any same-day trade there — the
+  standing masked-trade rule). Deliberately NOT run on delete: removing a trade record
+  does not un-know the last known price (the synced value survives as the standing
+  anchor; a wrong one is one click away in the price editor). With the write-through in
+  place, the latest-day read rule above degenerates to "manualPrice" — it stays as the
+  self-consistent fallback for rows written before this amendment.
 - **Decision — historical price = piecewise-linear through the position's own
   observations:** anchors are every BUY/SELL transaction `(UTC day, price)` plus, if set,
   `(manualPriceUpdatedAt UTC day, manualPrice)`; same-day tie → the manual price wins

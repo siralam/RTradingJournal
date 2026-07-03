@@ -48,9 +48,12 @@ it, never from an asset master), `manualPrice` (decimal-string, null when never 
 `manualPriceUpdatedAt` (ISO, server-set). For CUSTOM rows `currentPrice` is the
 **latest-day real observation**: the manual price, unless a BUY/SELL trade is dated on a
 later UTC day (manual wins a same-day tie); the last trade price when no manual price was
-ever set; null only when the position has neither. `change`/`changePercent` are **always
-null** (no daily-close concept), and no market-data lookup happens. All three new fields
-are null for STOCK/CRYPTO.
+ever set; null only when the position has neither. Note `manualPrice` is ALSO
+**auto-written by trade writes** (ADR-51 amendment): creating/editing a BUY/SELL that is
+the position's latest observation syncs it (backdated inserts skipped; deletes never
+un-sync), so in practice `currentPrice === manualPrice`. `change`/`changePercent` are
+**always null** (no daily-close concept), and no market-data lookup happens. All three
+new fields are null for STOCK/CRYPTO.
 
 ## `PATCH /positions/:id/manual-price`
 
