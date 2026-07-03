@@ -202,7 +202,8 @@
     "help": "Help",
     "privacy": "Privacy",
     "terms": "Terms",
-    "importData": "Import data"
+    "importData": "Import data",
+    "admin": "Admin"
   },
   "header": {
     "account": "Account",
@@ -216,7 +217,8 @@
     "navigate": "Navigate",
     "addMore": "Add more",
     "maskAmounts": "Hide amounts",
-    "showAmounts": "Show amounts"
+    "showAmounts": "Show amounts",
+    "adminPanel": "Admin panel"
   },
   "notifications": {
     "title": "Notifications",
@@ -1298,5 +1300,50 @@
     "placeholder": "Select a time zone…",
     "searchPlaceholder": "Search time zones…",
     "empty": "No time zone found."
+  },
+  "admin": {
+    "title": "Admin panel",
+    "tabUsers": "Users",
+    "searchPlaceholder": "Search by email or name…",
+    "colUser": "User",
+    "colSignedUp": "Signed up",
+    "colRoles": "Roles",
+    "noRoles": "No roles",
+    "noUsersTitle": "No users found",
+    "noUsersDesc": "No accounts exist yet.",
+    "noUsersSearchDesc": "No user matches this search.",
+    "userDetailTitle": "User detail",
+    "sectionAccount": "Account",
+    "fieldName": "Name",
+    "fieldEmail": "Email",
+    "fieldSignedUp": "Signed up",
+    "fieldProviders": "Sign-in methods",
+    "providerPassword": "Password",
+    "providerGoogle": "Google",
+    "lockedUntil": "Login locked until {{date}}",
+    "unlock": "Unlock",
+    "unlockConfirm": "Clear the login lockout for {{user}}?",
+    "sectionRoles": "Roles",
+    "roleExpired": "Expired",
+    "grantedOn": "Granted {{date}}",
+    "expiresOn": "Expires {{date}}",
+    "neverExpires": "Never expires",
+    "unassignRole": "Remove role",
+    "unassignConfirm": "Remove the role “{{role}}” from {{user}}?",
+    "trialEnds": "Trial ends {{date}} (removed by the daily sweep)",
+    "selectRole": "Select a role…",
+    "expiryPlaceholder": "Expiry (optional)",
+    "expiryHint": "Leave the expiry empty for a grant that never expires. A chosen date expires at the end of that day.",
+    "assign": "Assign",
+    "sectionAiUsage": "AI usage",
+    "aiSpentOfCap": "{{month}}: {{spent}} of {{cap}} used",
+    "resetAiUsage": "Reset usage",
+    "resetAiUsageConfirm": "Reset this month's AI usage for {{user}} to zero?",
+    "sectionDanger": "Danger zone",
+    "signOutSessions": "Sign out all sessions",
+    "signOutSessionsSelf": "Sign out all sessions (this is you)",
+    "signOutSessionsConfirm": "Sign {{user}} out of every session and revoke their trusted devices? They will need to sign in again.",
+    "signOutSessionsSelfConfirm": "This is YOUR account — you will be signed out of this session too. Continue?",
+    "actionFailed": "The action failed. Please try again."
   }
 }

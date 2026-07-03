@@ -1,0 +1,187 @@
+import {
+  AdminAiUsageRow,
+  AdminRole,
+  AdminUserDetail,
+  AdminUserListItem,
+  EntitlementCatalogEntry,
+} from '../../types';
+import { Decimal, parseDecimalOrZero } from '../decimal';
+import { apiClient, PaginatedResponse } from './client';
+import {
+  WireAdminAiUsageRow,
+  WireAdminUserDetail,
+  parseAdminAiUsageRow,
+  parseAdminUserDetail,
+} from './parsers';
+
+/**
+ * Admin-only API (ADR-44 admin-panel amendment; contract in
+ * API_CONTRACTS.md → Admin). Every endpoint 404s for non-admins — the
+ * `isAdmin` flag on user settings only gates the UI shell.
+ */
+
+export interface AdminUsersQuery {
+  page?: number;
+  pageSize?: number;
+  search?: string;
+}
+
+export function getAdminUsers({
+  page = 1,
+  pageSize = 50,
+  search,
+}: AdminUsersQuery = {}): Promise<PaginatedResponse<AdminUserListItem>> {
+  return apiClient('/admin/users', {
+    params: { page, pageSize, ...(search ? { search } : {}) },
+  });
+}
+
+export async function getAdminUserDetail(id: string): Promise<AdminUserDetail> {
+  const raw = await apiClient<WireAdminUserDetail>(
+    `/admin/users/${encodeURIComponent(id)}`,
+  );
+  return parseAdminUserDetail(raw);
+}
+
+// ── Roles ────────────────────────────────────────────────────────────────────
+
+export function getAdminRoles(): Promise<AdminRole[]> {
+  return apiClient('/admin/roles');
+}
+
+export function createAdminRole(data: {
+  name: string;
+  label?: string;
+  entitlements: Record<string, string | boolean>;
+}): Promise<AdminRole> {
+  return apiClient('/admin/roles', { method: 'POST', body: data });
+}
+
+/** PUT-replace: name is immutable; label + entitlements are replaced. */
+export function updateAdminRole(
+  id: string,
+  data: {
+    label?: string;
+    entitlements: Record<string, string | boolean>;
+  },
+): Promise<AdminRole> {
+  return apiClient(`/admin/roles/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: data,
+  });
+}
+
+export function deleteAdminRole(id: string): Promise<void> {
+  return apiClient(`/admin/roles/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export function getEntitlementCatalog(): Promise<EntitlementCatalogEntry[]> {
+  return apiClient('/admin/entitlement-catalog');
+}
+
+// ── Role assignment ─────────────────────────────────────────────────────────
+
+export function assignAdminRole(
+  userId: string,
+  data: { roleId: string; expiresAt?: string | null },
+): Promise<unknown> {
+  return apiClient(`/admin/users/${encodeURIComponent(userId)}/roles`, {
+    method: 'POST',
+    body: data,
+  });
+}
+
+export function unassignAdminRole(
+  userId: string,
+  roleId: string,
+): Promise<void> {
+  return apiClient(
+    `/admin/users/${encodeURIComponent(userId)}/roles/${encodeURIComponent(roleId)}`,
+    { method: 'DELETE' },
+  );
+}
+
+// ── Remediation ─────────────────────────────────────────────────────────────
+
+export function unlockAdminUser(userId: string): Promise<void> {
+  return apiClient(`/admin/users/${encodeURIComponent(userId)}/unlock`, {
+    method: 'POST',
+  });
+}
+
+export function signOutAdminUserSessions(userId: string): Promise<void> {
+  return apiClient(
+    `/admin/users/${encodeURIComponent(userId)}/sign-out-sessions`,
+    { method: 'POST' },
+  );
+}
+
+export function resetAdminUserAiUsage(userId: string): Promise<void> {
+  return apiClient(
+    `/admin/users/${encodeURIComponent(userId)}/reset-ai-usage`,
+    { method: 'POST' },
+  );
+}
+
+// ── AI usage report ─────────────────────────────────────────────────────────
+
+export interface AdminAiUsageQuery {
+  /** UTC calendar month "YYYY-MM"; omit for the current month. */
+  month?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface AdminAiUsagePage {
+  month: string;
+  totalSpentUsd: Decimal;
+  data: AdminAiUsageRow[];
+  pagination: PaginatedResponse<never>['pagination'];
+}
+
+interface WireAdminAiUsagePage {
+  month: string;
+  totalSpentUsd: string;
+  data: WireAdminAiUsageRow[];
+  pagination: PaginatedResponse<never>['pagination'];
+}
+
+export async function getAdminAiUsage({
+  month,
+  page = 1,
+  pageSize = 50,
+}: AdminAiUsageQuery = {}): Promise<AdminAiUsagePage> {
+  const raw = await apiClient<WireAdminAiUsagePage>('/admin/ai-usage', {
+    params: { page, pageSize, ...(month ? { month } : {}) },
+  });
+  return {
+    ...raw,
+    totalSpentUsd: parseDecimalOrZero(raw.totalSpentUsd),
+    data: raw.data.map(parseAdminAiUsageRow),
+  };
+}
+
+// ── Announcements ───────────────────────────────────────────────────────────
+
+export interface AnnouncementContent {
+  title?: string;
+  body: string;
+}
+
+export interface AnnouncementInput {
+  audience: 'all' | 'user';
+  /** Required when audience is "user". */
+  userId?: string;
+  en: AnnouncementContent;
+  /** zh-TW recipients fall back to `en` when omitted. */
+  zhTW?: AnnouncementContent;
+  url?: string;
+}
+
+export function sendAdminAnnouncement(
+  data: AnnouncementInput,
+): Promise<{ recipientCount: number }> {
+  return apiClient('/admin/announcements', { method: 'POST', body: data });
+}

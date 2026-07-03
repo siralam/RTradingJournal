@@ -202,7 +202,8 @@
     "help": "說明",
     "privacy": "隱私權",
     "terms": "服務條款",
-    "importData": "匯入資料"
+    "importData": "匯入資料",
+    "admin": "管理"
   },
   "header": {
     "account": "帳戶",
@@ -216,7 +217,8 @@
     "navigate": "導覽",
     "addMore": "新增其他",
     "maskAmounts": "隱藏金額",
-    "showAmounts": "顯示金額"
+    "showAmounts": "顯示金額",
+    "adminPanel": "管理後台"
   },
   "notifications": {
     "title": "通知",
@@ -1298,5 +1300,50 @@
     "placeholder": "選擇時區…",
     "searchPlaceholder": "搜尋時區…",
     "empty": "找不到時區。"
+  },
+  "admin": {
+    "title": "管理後台",
+    "tabUsers": "使用者",
+    "searchPlaceholder": "以電子郵件或名稱搜尋…",
+    "colUser": "使用者",
+    "colSignedUp": "註冊日期",
+    "colRoles": "角色",
+    "noRoles": "沒有角色",
+    "noUsersTitle": "找不到使用者",
+    "noUsersDesc": "目前還沒有任何帳號。",
+    "noUsersSearchDesc": "沒有符合搜尋條件的使用者。",
+    "userDetailTitle": "使用者詳情",
+    "sectionAccount": "帳號",
+    "fieldName": "名稱",
+    "fieldEmail": "電子郵件",
+    "fieldSignedUp": "註冊時間",
+    "fieldProviders": "登入方式",
+    "providerPassword": "密碼",
+    "providerGoogle": "Google",
+    "lockedUntil": "登入鎖定至 {{date}}",
+    "unlock": "解除鎖定",
+    "unlockConfirm": "要解除 {{user}} 的登入鎖定嗎？",
+    "sectionRoles": "角色",
+    "roleExpired": "已過期",
+    "grantedOn": "授予於 {{date}}",
+    "expiresOn": "到期於 {{date}}",
+    "neverExpires": "永不過期",
+    "unassignRole": "移除角色",
+    "unassignConfirm": "要從 {{user}} 移除角色「{{role}}」嗎？",
+    "trialEnds": "試用期於 {{date}} 結束（由每日排程移除）",
+    "selectRole": "選擇角色…",
+    "expiryPlaceholder": "到期日（選填）",
+    "expiryHint": "到期日留空表示永久授予；選擇日期後，授權將於該日結束時到期。",
+    "assign": "指派",
+    "sectionAiUsage": "AI 用量",
+    "aiSpentOfCap": "{{month}}：已使用 {{spent}}／上限 {{cap}}",
+    "resetAiUsage": "重設用量",
+    "resetAiUsageConfirm": "要將 {{user}} 本月的 AI 用量歸零嗎？",
+    "sectionDanger": "危險操作",
+    "signOutSessions": "登出所有工作階段",
+    "signOutSessionsSelf": "登出所有工作階段（這是你自己）",
+    "signOutSessionsConfirm": "要將 {{user}} 從所有工作階段登出並撤銷其信任裝置嗎？該使用者需要重新登入。",
+    "signOutSessionsSelfConfirm": "這是「你自己」的帳號——你目前的工作階段也會被登出。要繼續嗎？",
+    "actionFailed": "操作失敗，請再試一次。"
   }
 }

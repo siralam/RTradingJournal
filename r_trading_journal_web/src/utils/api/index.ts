@@ -149,3 +149,28 @@ export type { CreateCsvImportInput, CreateAiSessionInput } from './import';
 // LLM (AI chat)
 export { getLlmModels, sendLlmChat } from './llm';
 export type { SendLlmChatInput } from './llm';
+
+// Admin panel (ADR-44 amendment)
+export {
+  getAdminUsers,
+  getAdminUserDetail,
+  getAdminRoles,
+  createAdminRole,
+  updateAdminRole,
+  deleteAdminRole,
+  getEntitlementCatalog,
+  assignAdminRole,
+  unassignAdminRole,
+  unlockAdminUser,
+  signOutAdminUserSessions,
+  resetAdminUserAiUsage,
+  getAdminAiUsage,
+  sendAdminAnnouncement,
+} from './admin';
+export type {
+  AdminUsersQuery,
+  AdminAiUsageQuery,
+  AdminAiUsagePage,
+  AnnouncementInput,
+  AnnouncementContent,
+} from './admin';
