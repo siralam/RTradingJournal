@@ -608,6 +608,45 @@ use `staleTime: 0`; the create/commit mutations seed only the per-id session
 cache, never `import.latest` (kept as pure server truth). Desktop-only (mobile
 guard).
 
+## Admin — `GET /admin/users` · `GET /admin/users/:id` · `GET /admin/roles` · `GET /admin/entitlement-catalog`
+
+Admin-only surface backing the `/admin` web panel (`DECISIONS.md` ADR-44 + its
+admin-panel amendment). Every `/admin/*` endpoint is guarded by `JwtAuthGuard`
++ `AdminGuard` (the composed `access.admin` entitlement) and returns **404**
+for non-admins (existence-hiding, same policy as unauthorised resource access).
+The web nav entry is gated by `isAdmin` on `GET /user/settings` — a cosmetic
+flag only; the server guard is the real gate.
+
+- `GET /admin/users?page=&pageSize=&search=` — paginated user list (standard
+  `{ data, pagination }` envelope, `pageSize` capped at 200), sorted
+  `createdAt` **desc** (newest signup first). `search` = case-insensitive
+  substring match on **email OR name**. Row shape:
+  `{ id, email, name, createdAt, roles: [{ roleId, name, label, grantedAt, expiresAt }] }`
+  (`expiresAt` null = never expires; expired grants are still listed so the
+  admin can see + re-grant). This **replaced** the earlier exact-email lookup
+  (`?email=`) — search covers it.
+- `GET /admin/users/:id` — per-user detail, "account + usage" scope:
+  the list-row fields plus `hasPassword` (false = federated-only account),
+  `identityProviders` (e.g. `["google"]`), `lockedUntil` (raw instant, locked
+  iff in the future; null = never locked/cleared), `trialEndsAt` (server-computed
+  trial grant + 14d, null when no trial role; may briefly be in the past before
+  the daily sweep), and `aiUsage: { periodMonth, spentUsd, capUsd }` — decimal
+  strings; `spentUsd` `"0"` is genuine (no ledger row = no spend). Exposing
+  cap+spend here is the deliberate admin-boundary exception to ADR-44's
+  non-transparency. Note: `capUsd` composes **unexpired** roles only (the
+  resolver's rule), while the `roles` list deliberately includes expired grants
+  (for see-and-re-grant) — an expired role shown in the list does NOT
+  contribute to `capUsd`. **Never** exposes password hashes / token material /
+  any portfolio content.
+- `GET /admin/roles` — all roles `{ id, name, label, entitlements }` (the raw
+  stored ability map). CRUD via `POST /admin/roles`, `PUT /admin/roles/:id`
+  (name immutable), `DELETE /admin/roles/:id` (admin role undeletable);
+  assignment via `POST /admin/users/:userId/roles` (`{ roleId, expiresAt? }`,
+  past expiry rejected) and `DELETE /admin/users/:userId/roles/:roleId`.
+- `GET /admin/entitlement-catalog` — the code-side catalog
+  `[{ key, type, compose, default }]`; the role editor is **generated from
+  this** so the web UI never hardcodes entitlement keys.
+
 ## Shared web building blocks
 
 - **`DataPagination`** — numbered pages + first/prev/next/last + rows-per-page selector;

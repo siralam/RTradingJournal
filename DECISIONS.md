@@ -1694,6 +1694,35 @@ the wrong month (normal daily operation runs same-month — accepted); **only ne
 trial (no retroactive backfill); not abuse-hardened against delete-and-re-signup (accepted at owner
 scale).
 
+**Amendment (admin-panel read surface, 2026-07-04).** The deferred admin panel started landing; its
+read side reshaped this ADR's API surface:
+- **`GET /admin/users` became a paginated, searchable list** (`page`/`pageSize`≤200/`search` —
+  case-insensitive substring on email OR name, newest signup first), **replacing** the exact-email
+  lookup (`?email=`). A breaking contract change made freely: no UI consumed the old endpoint (only
+  the owner's raw HTTP calls) and search subsumes it. Role assignments now carry `grantedAt`
+  (`UserRole.createdAt`) everywhere they are returned.
+- **`GET /admin/users/:id`** (new, `AdminUsersService`) — "account + usage" detail: `hasPassword`,
+  `identityProviders`, raw `lockedUntil`, roles, server-computed `trialEndsAt` (grant + 14d,
+  mirroring `TrialExpiryService` — the client never learns the constant), and
+  `aiUsage { periodMonth, spentUsd, capUsd }`. **This narrows the non-transparency choice
+  deliberately**: "cap and spend stay server-internal" holds at the USER boundary; the ADMIN
+  boundary is the bill-payer, who could already read the ledger via SQL. Scope guard: no portfolio
+  content, never any security material (the password column is read solely to derive
+  `hasPassword`).
+- **`GET /admin/entitlement-catalog`** (new) — read-only projection of the code catalog
+  (`[{ key, type, compose, default }]`) so the panel's role editor is GENERATED from the catalog: a
+  new entitlement key added in code appears in the UI with no web change, and the UI can never
+  offer a key the validator would reject.
+- **`isAdmin: boolean` on `GET /user/settings`** — gates only the admin nav entry. Cosmetic by
+  design: the AdminGuard (404 for non-admins) stays the real gate, and the flag reveals nothing
+  about other users. On the settings-UPDATE response it is computed best-effort post-transaction
+  (same degrade-to-false principle as `reachedAiUsageCap` there — a read blip must not fail a
+  committed write; a transient `false` merely hides the nav entry until the next read).
+- **Residual (accepted):** the list's `search` runs an unindexed leading-wildcard ILIKE over
+  `User.email`/`User.name` (+ an unindexed `createdAt` sort) — a table scan at the ~100k-user
+  target. Accepted because the admin surface has a single low-concurrency actor (the owner);
+  revisit (pg_trgm GIN like `stock_assets.name`, ADR-49) only if admin access ever widens.
+
 ## ADR-45 — Symbol search resilience: a reserved Finnhub `search` lane + local-DB fallback + cold-start cache hydration
 
 - **Status:** Accepted (2026-06-27). Extends ADR-42 (Finnhub limiter); refines
