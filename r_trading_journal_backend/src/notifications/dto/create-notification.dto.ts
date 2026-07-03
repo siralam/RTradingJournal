@@ -13,6 +13,13 @@ import { ApiProperty } from '@nestjs/swagger';
 // rejected so the click-through never becomes an unvalidated navigation sink.
 export const NOTIFICATION_URL_PATTERN = /^(\/(?!\/)|https?:\/\/)/;
 
+// Content length caps — the single source for EVERY producer-facing input
+// (this dev endpoint + the admin announcement composer), so the announcement
+// contract can never silently diverge from the notification contract.
+export const NOTIFICATION_TITLE_MAX = 200;
+export const NOTIFICATION_BODY_MAX = 1000;
+export const NOTIFICATION_URL_MAX = 2048;
+
 /**
  * Body of the DEV-ONLY `POST /notifications` self-create endpoint (the
  * Developer Tools widget). Production producers do not use this — they call
@@ -27,7 +34,7 @@ export class CreateNotificationDto {
   @IsOptional()
   @IsString()
   @IsNotEmpty()
-  @MaxLength(200)
+  @MaxLength(NOTIFICATION_TITLE_MAX)
   title?: string;
 
   @ApiProperty({
@@ -36,7 +43,7 @@ export class CreateNotificationDto {
   })
   @IsString()
   @IsNotEmpty()
-  @MaxLength(1000)
+  @MaxLength(NOTIFICATION_BODY_MAX)
   body: string;
 
   @ApiProperty({
@@ -48,7 +55,7 @@ export class CreateNotificationDto {
   @IsOptional()
   @IsString()
   @IsNotEmpty()
-  @MaxLength(2048)
+  @MaxLength(NOTIFICATION_URL_MAX)
   @Matches(NOTIFICATION_URL_PATTERN, {
     message:
       'url must be an app-internal route path (starting with "/") or an absolute http(s) URL',

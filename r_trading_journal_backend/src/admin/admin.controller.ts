@@ -18,6 +18,7 @@ import { AdminGuard } from './admin.guard';
 import { RolesService } from './roles.service';
 import { AdminUsersService } from './admin-users.service';
 import { AdminAiUsageService } from './admin-ai-usage.service';
+import { AdminAnnouncementsService } from './admin-announcements.service';
 import { CreateRoleDto } from './dto/create-role.dto';
 import { UpdateRoleDto } from './dto/update-role.dto';
 import { AssignRoleDto } from './dto/assign-role.dto';
@@ -31,6 +32,10 @@ import {
   AdminAiUsageQueryDto,
   AdminAiUsageResponseDto,
 } from './dto/admin-ai-usage.dto';
+import {
+  AnnouncementResultDto,
+  CreateAnnouncementDto,
+} from './dto/create-announcement.dto';
 
 /**
  * Admin-only user inspection + role management (DECISIONS.md ADR-44). Guarded
@@ -46,6 +51,7 @@ export class AdminController {
     private readonly roles: RolesService,
     private readonly adminUsers: AdminUsersService,
     private readonly adminAiUsage: AdminAiUsageService,
+    private readonly announcements: AdminAnnouncementsService,
   ) {}
 
   @Get('entitlement-catalog')
@@ -145,6 +151,15 @@ export class AdminController {
   })
   async resetAiUsage(@Param('id') id: string): Promise<void> {
     await this.adminUsers.resetAiUsage(id);
+  }
+
+  @Post('announcements')
+  @ApiOperation({
+    summary:
+      'Send an announcement notification to one user or every user (en + optional zh-TW variant)',
+  })
+  announce(@Body() dto: CreateAnnouncementDto): Promise<AnnouncementResultDto> {
+    return this.announcements.announce(dto);
   }
 
   @Post('users/:userId/roles')

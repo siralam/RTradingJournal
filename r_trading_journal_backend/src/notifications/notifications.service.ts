@@ -64,4 +64,26 @@ export class NotificationsService {
     });
     return toWire(created);
   }
+
+  /**
+   * Batch producer insert — ONE `createMany` statement for a set of
+   * already-rendered rows (the announcement fan-out chunks its recipients and
+   * calls this per chunk). Same ADR-40 contract as `createForUser`: content
+   * must be rendered in each recipient's language BEFORE it gets here.
+   * Returns the inserted count.
+   */
+  async createForUsers(
+    inputs: Array<{ userId: string } & CreateNotificationInput>,
+  ): Promise<number> {
+    if (inputs.length === 0) return 0;
+    const result = await this.prisma.notification.createMany({
+      data: inputs.map((i) => ({
+        userId: i.userId,
+        title: i.title ?? null,
+        body: i.body,
+        url: i.url ?? null,
+      })),
+    });
+    return result.count;
+  }
 }

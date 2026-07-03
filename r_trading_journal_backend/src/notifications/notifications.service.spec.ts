@@ -13,6 +13,7 @@ describe('NotificationsService', () => {
       findMany: jest.fn(),
       updateMany: jest.fn(),
       create: jest.fn(),
+      createMany: jest.fn(),
     },
   };
 
@@ -155,6 +156,32 @@ describe('NotificationsService', () => {
           url: '/transactions',
         },
       });
+    });
+  });
+
+  describe('createForUsers', () => {
+    it('inserts all rows in ONE createMany with explicit nulls and returns the count', async () => {
+      prismaMock.notification.createMany.mockResolvedValue({ count: 2 });
+
+      const count = await service.createForUsers([
+        { userId: 'u1', body: 'Hello' },
+        { userId: 'u2', title: 'Notice', body: '你好', url: '/settings' },
+      ]);
+
+      expect(count).toBe(2);
+      expect(prismaMock.notification.createMany).toHaveBeenCalledTimes(1);
+      expect(prismaMock.notification.createMany).toHaveBeenCalledWith({
+        data: [
+          { userId: 'u1', title: null, body: 'Hello', url: null },
+          { userId: 'u2', title: 'Notice', body: '你好', url: '/settings' },
+        ],
+      });
+    });
+
+    it('no-ops on an empty input without touching the DB', async () => {
+      const count = await service.createForUsers([]);
+      expect(count).toBe(0);
+      expect(prismaMock.notification.createMany).not.toHaveBeenCalled();
     });
   });
 });
