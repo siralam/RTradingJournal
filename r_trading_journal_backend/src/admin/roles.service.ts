@@ -8,13 +8,17 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { validateEntitlements } from '../entitlements/entitlements.catalog';
+import {
+  ENTITLEMENT_CATALOG,
+  validateEntitlements,
+} from '../entitlements/entitlements.catalog';
 import { ADMIN_ROLE_NAME, SEED_ROLES, TRIAL_ROLE_NAME } from './role-defs';
 import { CreateRoleDto } from './dto/create-role.dto';
 import { UpdateRoleDto } from './dto/update-role.dto';
 import { AssignRoleDto } from './dto/assign-role.dto';
 import { RoleResponseDto } from './dto/role-response.dto';
 import { AdminUserResponseDto } from './dto/admin-user-response.dto';
+import { EntitlementCatalogEntryDto } from './dto/entitlement-catalog.dto';
 
 /** A role row as selected for the response DTO. */
 type RoleRow = {
@@ -31,6 +35,7 @@ type UserWithRolesRow = {
   name: string;
   roles: {
     roleId: string;
+    createdAt: Date;
     expiresAt: Date | null;
     role: { name: string; label: string | null };
   }[];
@@ -200,6 +205,20 @@ export class RolesService {
 
   // --- admin API: role CRUD ------------------------------------------------
 
+  /**
+   * Read-only projection of the code catalog for the panel's role editor.
+   * Explicit field-by-field mapping (not a spread) so a future field added to
+   * `EntitlementDef` never leaks to the wire without a deliberate choice here.
+   */
+  getEntitlementCatalog(): EntitlementCatalogEntryDto[] {
+    return ENTITLEMENT_CATALOG.map((d) => ({
+      key: d.key,
+      type: d.type,
+      compose: d.compose,
+      default: d.default,
+    }));
+  }
+
   async listRoles(): Promise<RoleResponseDto[]> {
     const roles = await this.prisma.role.findMany({
       orderBy: { name: 'asc' },
@@ -271,16 +290,8 @@ export class RolesService {
     await this.prisma.role.delete({ where: { id } });
   }
 
-  // --- admin API: user lookup + assignment ---------------------------------
-
-  async findUserWithRoles(email: string): Promise<AdminUserResponseDto> {
-    const user = await this.prisma.user.findFirst({
-      where: { email: { equals: email, mode: 'insensitive' } },
-      select: this.userWithRolesSelect(),
-    });
-    if (!user) throw new NotFoundException('User not found');
-    return this.toUserResponse(user);
-  }
+  // --- admin API: role assignment -------------------------------------------
+  // (User inspection — the paginated list + detail — lives in AdminUsersService.)
 
   async assignRole(
     userId: string,
@@ -352,6 +363,7 @@ export class RolesService {
       roles: {
         select: {
           roleId: true,
+          createdAt: true,
           expiresAt: true,
           role: { select: { name: true, label: true } },
         },
@@ -377,6 +389,7 @@ export class RolesService {
         roleId: r.roleId,
         name: r.role.name,
         label: r.role.label,
+        grantedAt: r.createdAt.toISOString(),
         expiresAt: r.expiresAt ? r.expiresAt.toISOString() : null,
       })),
     };

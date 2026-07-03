@@ -11,6 +11,12 @@ export class AdminUserRoleDto {
   label: string | null;
 
   @ApiProperty({
+    description: 'When the role was granted (UserRole.createdAt).',
+    example: '2026-06-01T12:00:00.000Z',
+  })
+  grantedAt: string;
+
+  @ApiProperty({
     description: 'Null means the grant never expires.',
     example: null,
     nullable: true,

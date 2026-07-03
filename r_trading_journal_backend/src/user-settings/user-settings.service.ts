@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { PortfolioService } from '../portfolio/portfolio.service';
 import { AiUsageService } from '../entitlements/ai-usage.service';
+import { EntitlementsService } from '../entitlements/entitlements.service';
 import { DEFAULT_PORTFOLIO_NAME } from '../portfolio/constants';
 import {
   normalizeIanaTimezone,
@@ -31,20 +32,23 @@ export class UserSettingsService {
     private prisma: PrismaService,
     private portfolio: PortfolioService,
     private aiUsage: AiUsageService,
+    private entitlements: EntitlementsService,
   ) {}
 
   async getSettings(
     userId: string,
     email: string,
   ): Promise<UserSettingsResponseDto> {
-    const [settings, defaultPortfolio, reachedAiUsageCap] = await Promise.all([
-      this.prisma.userSettings.findUnique({ where: { userId } }),
-      this.prisma.portfolio.findFirst({
-        where: { userId, name: DEFAULT_PORTFOLIO_NAME },
-        select: { currency: true, rPercentage: true },
-      }),
-      this.aiUsage.hasReachedCap(userId),
-    ]);
+    const [settings, defaultPortfolio, reachedAiUsageCap, isAdmin] =
+      await Promise.all([
+        this.prisma.userSettings.findUnique({ where: { userId } }),
+        this.prisma.portfolio.findFirst({
+          where: { userId, name: DEFAULT_PORTFOLIO_NAME },
+          select: { currency: true, rPercentage: true },
+        }),
+        this.aiUsage.hasReachedCap(userId),
+        this.entitlements.hasAdminAccess(userId),
+      ]);
 
     if (!settings || !defaultPortfolio) {
       throw new NotFoundException(`Settings not found for user ${userId}`);
@@ -57,6 +61,7 @@ export class UserSettingsService {
       displayName: resolveDisplayName(settings.displayName, email),
       timezone: settings.timezone,
       reachedAiUsageCap,
+      isAdmin,
     };
   }
 
@@ -146,18 +151,24 @@ export class UserSettingsService {
       };
     });
 
-    // Computed outside the write tx — an independent read of the AI-usage
-    // ledger + role entitlements (a settings update never changes it). This is
-    // an advisory UI flag, so a read blip must NOT fail an already-COMMITTED
-    // settings write (same best-effort principle as LLM metering) — degrade to
-    // false; the 429 cap gate stays the real backstop.
+    // Computed outside the write tx — independent reads of the AI-usage
+    // ledger + role entitlements (a settings update never changes either).
+    // These are advisory UI flags, so a read blip must NOT fail an
+    // already-COMMITTED settings write (same best-effort principle as LLM
+    // metering) — degrade to false; the 429 cap gate / AdminGuard stay the
+    // real backstops. A transient false `isAdmin` only hides the admin nav
+    // entry until the next settings read.
     let reachedAiUsageCap = false;
+    let isAdmin = false;
     try {
-      reachedAiUsageCap = await this.aiUsage.hasReachedCap(userId);
+      [reachedAiUsageCap, isAdmin] = await Promise.all([
+        this.aiUsage.hasReachedCap(userId),
+        this.entitlements.hasAdminAccess(userId),
+      ]);
     } catch {
-      // ignore — the committed write succeeded; the flag refreshes on next read.
+      // ignore — the committed write succeeded; the flags refresh on next read.
     }
-    return { ...result, reachedAiUsageCap };
+    return { ...result, reachedAiUsageCap, isAdmin };
   }
 }
 

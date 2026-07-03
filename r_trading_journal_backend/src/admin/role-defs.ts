@@ -23,6 +23,12 @@ export const ADMIN_ROLE_NAME = 'admin';
  */
 export const TRIAL_ROLE_NAME = 'trial';
 export const TRIAL_DURATION_DAYS = 14;
+/**
+ * The trial window as a millisecond span — the single source both the expiry
+ * sweep (cutoff = now − span) and the admin detail view (end = grant + span)
+ * derive from, so the two inverse computations can never drift.
+ */
+export const TRIAL_DURATION_MS = TRIAL_DURATION_DAYS * 24 * 60 * 60 * 1000;
 
 export interface SeedRole {
   name: string;

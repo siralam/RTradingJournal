@@ -16,23 +16,40 @@ import type { AuthenticatedRequest } from '../common/types/authenticated-request
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { AdminGuard } from './admin.guard';
 import { RolesService } from './roles.service';
+import { AdminUsersService } from './admin-users.service';
 import { CreateRoleDto } from './dto/create-role.dto';
 import { UpdateRoleDto } from './dto/update-role.dto';
 import { AssignRoleDto } from './dto/assign-role.dto';
 import { RoleResponseDto } from './dto/role-response.dto';
 import { AdminUserResponseDto } from './dto/admin-user-response.dto';
+import { AdminUsersQueryDto } from './dto/admin-users-query.dto';
+import { PaginatedAdminUsersDto } from './dto/admin-user-list.dto';
+import { AdminUserDetailDto } from './dto/admin-user-detail.dto';
+import { EntitlementCatalogEntryDto } from './dto/entitlement-catalog.dto';
 
 /**
- * Admin-only role management (DECISIONS.md ADR-44). Guarded by JwtAuthGuard +
- * AdminGuard (`access.admin` entitlement). The admin FRONTEND panel is deferred
- * — these endpoints back it and are usable directly (HTTP) in the meantime.
+ * Admin-only user inspection + role management (DECISIONS.md ADR-44). Guarded
+ * by JwtAuthGuard + AdminGuard (`access.admin` entitlement — non-admins get
+ * 404). Backs the `/admin` web panel.
  */
 @ApiTags('admin')
 @Controller('admin')
 @UseGuards(JwtAuthGuard, AdminGuard)
 @ApiBearerAuth('JWT-auth')
 export class AdminController {
-  constructor(private readonly roles: RolesService) {}
+  constructor(
+    private readonly roles: RolesService,
+    private readonly adminUsers: AdminUsersService,
+  ) {}
+
+  @Get('entitlement-catalog')
+  @ApiOperation({
+    summary:
+      'The code-side entitlement catalog (keys, types, compose rules, floors) — drives the role editor',
+  })
+  getEntitlementCatalog(): EntitlementCatalogEntryDto[] {
+    return this.roles.getEntitlementCatalog();
+  }
 
   @Get('roles')
   @ApiOperation({ summary: 'List all roles + their entitlements' })
@@ -68,9 +85,21 @@ export class AdminController {
   }
 
   @Get('users')
-  @ApiOperation({ summary: 'Look up a user by email + the roles they hold' })
-  findUser(@Query('email') email: string): Promise<AdminUserResponseDto> {
-    return this.roles.findUserWithRoles(email);
+  @ApiOperation({
+    summary: 'Paginated user list (search = email/name substring)',
+  })
+  listUsers(
+    @Query() query: AdminUsersQueryDto,
+  ): Promise<PaginatedAdminUsersDto> {
+    return this.adminUsers.listUsers(query);
+  }
+
+  @Get('users/:id')
+  @ApiOperation({
+    summary: 'Per-user detail: account, providers, roles, trial, AI usage',
+  })
+  getUserDetail(@Param('id') id: string): Promise<AdminUserDetailDto> {
+    return this.adminUsers.getUserDetail(id);
   }
 
   @Post('users/:userId/roles')

@@ -44,6 +44,31 @@ function makeTx() {
 }
 
 describe('RolesService', () => {
+  describe('getEntitlementCatalog', () => {
+    it('projects exactly { key, type, compose, default } per catalog entry — nothing more', () => {
+      const { service } = makeService();
+      const entries = service.getEntitlementCatalog();
+      expect(entries.length).toBeGreaterThan(0);
+      for (const entry of entries) {
+        // Sorted keys → a future EntitlementDef field can never silently
+        // leak onto the wire without this assertion changing.
+        expect(Object.keys(entry).sort()).toEqual([
+          'compose',
+          'default',
+          'key',
+          'type',
+        ]);
+      }
+      const cap = entries.find((e) => e.key === 'ai.monthlyUsdCap');
+      expect(cap).toEqual({
+        key: 'ai.monthlyUsdCap',
+        type: 'decimal',
+        compose: 'max',
+        default: '0.20',
+      });
+    });
+  });
+
   describe('getAdminEmails', () => {
     it('returns [] when ADMIN_EMAILS is unset/empty', () => {
       expect(makeService('').service.getAdminEmails()).toEqual([]);
@@ -337,6 +362,7 @@ describe('RolesService', () => {
 
     it('upserts with a future expiry and DOES update expiresAt/assignedBy', async () => {
       const { service, prisma } = makeService();
+      const grantedAt = new Date('2026-06-01T12:00:00.000Z');
       // 1st findUnique = existence check; 2nd = the post-write reload.
       prisma.user.findUnique
         .mockResolvedValueOnce({ id: 'u1' })
@@ -344,12 +370,19 @@ describe('RolesService', () => {
           id: 'u1',
           email: 'a@b.com',
           name: 'a',
-          roles: [],
+          roles: [
+            {
+              roleId: 'r1',
+              createdAt: grantedAt,
+              expiresAt: null,
+              role: { name: 'vip', label: 'VIP' },
+            },
+          ],
         });
       prisma.role.findUnique.mockResolvedValue({ id: 'r1' });
       prisma.userRole.upsert.mockResolvedValue({});
       const future = '2099-01-01T00:00:00.000Z';
-      await service.assignRole(
+      const res = await service.assignRole(
         'u1',
         { roleId: 'r1', expiresAt: future },
         'adm',
@@ -363,39 +396,17 @@ describe('RolesService', () => {
         assignedBy: 'adm',
         expiresAt: new Date(future),
       });
-    });
-  });
-
-  describe('findUserWithRoles', () => {
-    it('404s when the email matches no user', async () => {
-      const { service, prisma } = makeService();
-      prisma.user.findFirst.mockResolvedValue(null);
-      await expect(
-        service.findUserWithRoles('nobody@example.com'),
-      ).rejects.toBeInstanceOf(NotFoundException);
-    });
-
-    it('maps the user + held roles (expiry as ISO or null)', async () => {
-      const { service, prisma } = makeService();
-      prisma.user.findFirst.mockResolvedValue({
-        id: 'u1',
-        email: 'a@b.com',
-        name: 'a',
-        roles: [
-          {
-            roleId: 'r1',
-            expiresAt: null,
-            role: { name: 'vip', label: 'VIP' },
-          },
-        ],
-      });
-      const res = await service.findUserWithRoles('A@B.com');
-      expect(res).toEqual({
-        id: 'u1',
-        email: 'a@b.com',
-        name: 'a',
-        roles: [{ roleId: 'r1', name: 'vip', label: 'VIP', expiresAt: null }],
-      });
+      // The post-write reload maps the held roles (grantedAt/expiresAt as
+      // ISO or null) — the same mapping every admin user response uses.
+      expect(res.roles).toEqual([
+        {
+          roleId: 'r1',
+          name: 'vip',
+          label: 'VIP',
+          grantedAt: grantedAt.toISOString(),
+          expiresAt: null,
+        },
+      ]);
     });
   });
 });

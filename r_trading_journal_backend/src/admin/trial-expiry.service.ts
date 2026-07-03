@@ -2,9 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { PrismaService } from '../prisma/prisma.service';
 import { AiUsageService } from '../entitlements/ai-usage.service';
-import { TRIAL_DURATION_DAYS, TRIAL_ROLE_NAME } from './role-defs';
-
-const DAY_MS = 24 * 60 * 60 * 1000;
+import { TRIAL_DURATION_MS, TRIAL_ROLE_NAME } from './role-defs';
 
 /**
  * Auto-expires the `trial` role (ADR-44 trial addendum). This is the SOLE actor
@@ -46,7 +44,7 @@ export class TrialExpiryService {
    * `now` is injectable so tests trip the window without manipulating the clock.
    */
   async sweep(now: Date = new Date()): Promise<number> {
-    const cutoff = new Date(now.getTime() - TRIAL_DURATION_DAYS * DAY_MS);
+    const cutoff = new Date(now.getTime() - TRIAL_DURATION_MS);
     // Bounded in practice: `@@index([roleId])` on UserRole narrows to trial rows,
     // and trial rows are short-lived (this sweep deletes them at ~14 days), so the
     // live set is ~the last 14 days of signups, not cumulative. A

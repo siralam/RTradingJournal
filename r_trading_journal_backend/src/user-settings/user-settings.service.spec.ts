@@ -8,6 +8,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { PortfolioService } from '../portfolio/portfolio.service';
 import { AiUsageService } from '../entitlements/ai-usage.service';
+import { EntitlementsService } from '../entitlements/entitlements.service';
 
 describe('resolveDisplayName', () => {
   it('returns the stored value when set', () => {
@@ -186,6 +187,10 @@ describe('shiftRecurringSchedulesForUser', () => {
             provide: AiUsageService,
             useValue: { hasReachedCap: jest.fn().mockResolvedValue(false) },
           },
+          {
+            provide: EntitlementsService,
+            useValue: { hasAdminAccess: jest.fn().mockResolvedValue(false) },
+          },
         ],
       }).compile();
       const service = moduleRef.get<UserSettingsService>(UserSettingsService);
@@ -274,8 +279,8 @@ describe('shiftRecurringSchedulesForUser', () => {
   });
 });
 
-describe('UserSettingsService.getSettings — reachedAiUsageCap', () => {
-  function build(reached: boolean) {
+describe('UserSettingsService.getSettings — reachedAiUsageCap + isAdmin', () => {
+  function build(reached: boolean, isAdmin = false) {
     const prisma = {
       userSettings: {
         findUnique: jest.fn().mockResolvedValue({
@@ -292,10 +297,14 @@ describe('UserSettingsService.getSettings — reachedAiUsageCap', () => {
       },
     };
     const aiUsage = { hasReachedCap: jest.fn().mockResolvedValue(reached) };
+    const entitlements = {
+      hasAdminAccess: jest.fn().mockResolvedValue(isAdmin),
+    };
     const service = new UserSettingsService(
       prisma as unknown as PrismaService,
       {} as unknown as PortfolioService,
       aiUsage as unknown as AiUsageService,
+      entitlements as unknown as EntitlementsService,
     );
     return { service };
   }
@@ -310,5 +319,17 @@ describe('UserSettingsService.getSettings — reachedAiUsageCap', () => {
     const { service } = build(false);
     const dto = await service.getSettings('u1', 'a@b.com');
     expect(dto.reachedAiUsageCap).toBe(false);
+  });
+
+  it('surfaces isAdmin=true from the composed access.admin entitlement', async () => {
+    const { service } = build(false, true);
+    const dto = await service.getSettings('u1', 'a@b.com');
+    expect(dto.isAdmin).toBe(true);
+  });
+
+  it('surfaces isAdmin=false for a regular user', async () => {
+    const { service } = build(false, false);
+    const dto = await service.getSettings('u1', 'a@b.com');
+    expect(dto.isAdmin).toBe(false);
   });
 });

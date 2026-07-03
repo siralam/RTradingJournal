@@ -44,4 +44,13 @@ export class UserSettingsResponseDto {
     example: false,
   })
   reachedAiUsageCap: boolean;
+
+  @ApiProperty({
+    description:
+      'Whether the user holds the `access.admin` entitlement. Only gates the ' +
+      'admin nav entry in the UI — the admin API stays server-guarded ' +
+      '(AdminGuard, 404 for non-admins) regardless of this flag.',
+    example: false,
+  })
+  isAdmin: boolean;
 }
