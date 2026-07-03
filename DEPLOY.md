@@ -96,6 +96,45 @@ curl -so /dev/null -w '%{http_code}\n' http://localhost:3001/    # API  -> 200 (
 
 Open `http://<droplet-ip>/` in a browser.
 
+## 4b. Going live with the dev data (owner requirement)
+
+The dev database holds the owner's REAL journal — production must start FROM
+it, not empty. Do this ONCE, at go-live, on a **fresh** `pgdata` volume and
+BEFORE the api container has ever started (so the restored `_prisma_migrations`
+rows are the only history; `migrate deploy` then only applies migrations newer
+than the dump). The restored history is trustworthy: dev↔migrations schema
+equivalence was proven and the recorded checksums resynced on 2026-07-03
+(`npm run verify:migration-checksums` in the backend keeps guarding it).
+
+```sh
+# 0. On the DEV machine — take a FRESH dump at go-live time (the standing
+#    safety copies live in ~/Backups/r_trading_journal/<date>/):
+docker exec postgres pg_dump -U postgres -Fc -f /tmp/rtj.dump r_trading_journal
+docker cp postgres:/tmp/rtj.dump ./rtj.dump && scp rtj.dump root@<droplet>:/root/
+
+# 1. On the droplet — start ONLY postgres (compose creates the empty DB):
+docker compose up -d postgres
+
+# 2. Full restore with the TimescaleDB bracketing (extension version must
+#    match the dev dump's — both use the pinned timescale image):
+docker cp /root/rtj.dump $(docker compose ps -q postgres):/tmp/rtj.dump
+docker compose exec -T postgres psql -X -U postgres -d r_trading_journal \
+  -c "CREATE EXTENSION IF NOT EXISTS timescaledb" \
+  -c "SELECT timescaledb_pre_restore();"
+docker compose exec -T postgres pg_restore -U postgres -d r_trading_journal \
+  --no-owner --no-privileges /tmp/rtj.dump
+docker compose exec -T postgres psql -X -U postgres -d r_trading_journal \
+  -c "SELECT timescaledb_post_restore();"
+
+# 3. Now bring up the rest — migrate deploy sees the history as applied:
+docker compose up -d --build
+```
+
+If `pg_dump`/`pg_restore` major versions differ between dev and prod, dump
+with the prod server's `pg_dump` (or fall back to plain `-Fp` SQL) — same note
+as `r_trading_journal_backend/HISTORICAL_DATA_SEED.md`, which stays the
+procedure for the narrower fact-tables-only seed.
+
 ## 5. Redeploy (new code)
 
 ```sh
