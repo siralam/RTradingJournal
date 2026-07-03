@@ -1722,6 +1722,23 @@ read side reshaped this ADR's API surface:
   `User.email`/`User.name` (+ an unindexed `createdAt` sort) — a table scan at the ~100k-user
   target. Accepted because the admin surface has a single low-concurrency actor (the owner);
   revisit (pg_trgm GIN like `stock_assets.name`, ADR-49) only if admin access ever widens.
+- **`GET /admin/ai-usage`** (month spend report) + three **remediation actions** (unlock /
+  sign-out-sessions / reset-ai-usage). Notable choices: (a) a past month's `capUsd` is **null**,
+  never today's cap against yesterday's spend (historical caps aren't stored — ADR-06 spirit:
+  don't fabricate a comparison); (b) page caps resolve via a new
+  `EntitlementsService.resolveEffectiveBatch` (ONE query per page; `resolveEffective` now
+  delegates to it so the expiry rule stays single-sourced); (c) the admin sign-out performs the
+  SAME two writes as the user-facing `/auth/sign-out-other-sessions` (watermark bump +
+  trusted-device revoke, ADR-34) but **directly on Prisma inside AdminUsersService** — AdminModule
+  must not import AuthModule (documented one-way dependency: AuthModule imports AdminModule for
+  signup grants), so the tiny write pair is duplicated with a cross-reference comment rather than
+  forcing a module cycle; and there is NO fresh-JWT reissue (the target isn't the caller — an
+  admin targeting themselves signs themselves out, UI warns); (d) reset-ai-usage deletes the
+  current-month ledger row (identical to the trial-expiry reset; same benign in-flight-call
+  residual class). Second accepted-scan residual: `AiUsageLedger` has no `periodMonth`-leading
+  index (the unique is `(userId, periodMonth)`), so the month report scans a table that grows
+  ~users×months — same single-admin-actor acceptance as above, but the more likely future revisit
+  since it grows monthly.
 
 ## ADR-45 — Symbol search resilience: a reserved Finnhub `search` lane + local-DB fallback + cold-start cache hydration
 

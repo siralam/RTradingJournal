@@ -646,6 +646,24 @@ flag only; the server guard is the real gate.
 - `GET /admin/entitlement-catalog` — the code-side catalog
   `[{ key, type, compose, default }]`; the role editor is **generated from
   this** so the web UI never hardcodes entitlement keys.
+- `GET /admin/ai-usage?month=&page=&pageSize=` — AI spend report for a UTC
+  calendar month (`YYYY-MM`, default current). Standard pagination envelope
+  plus `month` and `totalSpentUsd` (whole-month total across ALL users — the
+  owner's OpenRouter-bill proxy; `"0"` genuine for an empty month). Rows =
+  users **with a ledger row** that month (no row = no spend = not listed),
+  sorted spend desc: `{ userId, email, name, spentUsd, capUsd }`. `capUsd` is
+  the composed effective cap for the **current month only** — for a past
+  month it is `null` (historical caps are not stored; reporting today's cap
+  against last month's spend would fabricate a comparison). Caps for a page
+  resolve in ONE batched query (`resolveEffectiveBatch`).
+- **Remediation actions** (all POST, 204, 404 on unknown user):
+  `POST /admin/users/:id/unlock` (clear `lockedUntil` + failed-attempt
+  counter) · `POST /admin/users/:id/sign-out-sessions` (bump
+  `sessionsRevokedAt` + soft-revoke ALL active trusted devices in one
+  transaction — the same pair as the user-facing flow, ADR-34; NO fresh-JWT
+  reissue, so an admin targeting themselves signs themselves out — the UI
+  warns) · `POST /admin/users/:id/reset-ai-usage` (delete the current-month
+  ledger row — the same reset the trial-expiry sweep performs).
 
 ## Shared web building blocks
 
