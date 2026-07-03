@@ -13,6 +13,7 @@ import { formatNumberClean, formatPriceCompact } from '../utils/calculations';
 import { formatCurrency, ZERO } from '../utils/decimal';
 import { formatDate, formatTime } from '../utils/datetime';
 import { useUserTimezone } from '../hooks';
+import { useMasking } from '../masking-context';
 
 interface TransactionCardProps {
   transaction: Transaction;
@@ -36,6 +37,7 @@ export const TransactionCard = memo(function TransactionCard({
 }: TransactionCardProps) {
   const { t } = useTranslation();
   const tz = useUserTimezone() ?? 'UTC';
+  const { mask } = useMasking();
 
   const { type, currency } = transaction;
   const isDividend = type === 'DIVIDEND';
@@ -62,7 +64,7 @@ export const TransactionCard = memo(function TransactionCard({
           tags={tags}
         />
         <span className="shrink-0 text-[16px] font-bold leading-tight tracking-[-0.01em] tabular-nums">
-          {money(value)}
+          {mask(money(value))}
         </span>
       </div>
 
@@ -73,18 +75,18 @@ export const TransactionCard = memo(function TransactionCard({
           <StatValue>
             {isDividend || transaction.quantity == null
               ? '—'
-              : formatNumberClean(transaction.quantity)}
+              : mask(formatNumberClean(transaction.quantity))}
           </StatValue>
         </CardStat>
         <CardStat label={t('transactions.price')} align="center">
           <StatValue>
             {isDividend || transaction.price == null
               ? '—'
-              : formatPriceCompact(transaction.price)}
+              : mask(formatPriceCompact(transaction.price))}
           </StatValue>
         </CardStat>
         <CardStat label={t('common.fees')} align="right">
-          <StatValue>{money(transaction.fees)}</StatValue>
+          <StatValue>{mask(money(transaction.fees))}</StatValue>
         </CardStat>
       </div>
 

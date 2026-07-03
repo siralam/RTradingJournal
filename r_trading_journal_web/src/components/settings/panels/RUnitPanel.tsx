@@ -13,6 +13,7 @@ import { Field } from '../Field';
 import { SettingsShimmer } from '../../LoadingShimmers';
 import { formatCurrency } from '../../../utils/calculations';
 import { ZERO } from '../../../utils/decimal';
+import { useMasking } from '../../../masking-context';
 
 export function RUnitPanel() {
   const settingsQuery = useUserSettings();
@@ -36,6 +37,7 @@ function RUnitPanelInner({
 }) {
   const { t } = useTranslation();
   const dialog = useDialog();
+  const { mask } = useMasking();
   const metricsQuery = usePortfolioMetrics();
   const updateSettings = useUpdateUserSettings();
   const [rPct, setRPct] = useState<Decimal | null>(serverPct);
@@ -90,11 +92,11 @@ function RUnitPanelInner({
             {t('settings.currentRValue')}
           </div>
           <div className="mt-0.5 text-xl font-semibold tabular-nums text-fg">
-            {formatCurrency(rValue, currency)}
+            {mask(formatCurrency(rValue, currency))}
           </div>
           <div className="mt-1 text-xs text-fg-muted">
             {t('settings.basedOnNav', {
-              nav: formatCurrency(nav, currency),
+              nav: mask(formatCurrency(nav, currency)),
               percentage: (rPct ?? ZERO).toString(),
             })}
           </div>

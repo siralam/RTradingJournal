@@ -20,6 +20,7 @@ import {
 } from '../../utils/positionTargetNav';
 import { formatDate } from '../../utils/datetime';
 import { useUserTimezone } from '../../hooks';
+import { useMasking } from '../../masking-context';
 import type { DeltaMode } from './PositionTable';
 import {
   CardActions,
@@ -62,6 +63,7 @@ export const OpenPositionCard = memo(function OpenPositionCard({
 }: OpenPositionCardProps) {
   const { t } = useTranslation();
   const tz = useUserTimezone() ?? 'UTC';
+  const { mask, masked } = useMasking();
 
   const currency = position.currency;
   const currentStop = position.currentStopLoss ?? position.initialStopLoss;
@@ -137,8 +139,9 @@ export const OpenPositionCard = memo(function OpenPositionCard({
               %
             </span>
           )}
-          {/* Distance from target (rebalancing hint) — muted, only when set. */}
-          {targetDeltaText !== null && (
+          {/* Distance from target (rebalancing hint) — muted, only when set.
+              The delta is a quantity — hidden while amounts are masked. */}
+          {targetDeltaText !== null && !masked && (
             <span className="text-[11px] leading-tight tabular-nums text-fg-muted">
               {targetDeltaText}
             </span>
@@ -156,10 +159,10 @@ export const OpenPositionCard = memo(function OpenPositionCard({
       {/* Qty · Cost · Stop */}
       <div className="flex flex-wrap gap-x-3.5 gap-y-1 text-xs">
         <MetaItem label={t('positions.qty')}>
-          {formatNumberClean(position.quantity)}
+          {mask(formatNumberClean(position.quantity))}
         </MetaItem>
         <MetaItem label={t('positions.cost')}>
-          {formatPriceCompact(position.avgEntry)}
+          {mask(formatPriceCompact(position.avgEntry))}
         </MetaItem>
         <MetaItem label={t('positions.currStop')}>
           {currentStop ? formatPriceCompact(currentStop) : '--'}

@@ -9,6 +9,7 @@ import { TagExposureCard } from './TagExposureCard';
 import { PerformanceChartCard } from './performance/PerformanceChartCard';
 import { useReturnMethod, type ReturnMethod } from './useReturnMethod';
 import { useRelativeTime } from './useRelativeTime';
+import { useMasking } from '../../masking-context';
 
 interface DashboardProps {
   metrics: PortfolioMetrics;
@@ -51,6 +52,7 @@ export function Dashboard({
   tags = [],
 }: DashboardProps) {
   const { t, i18n } = useTranslation();
+  const { mask } = useMasking();
   const [ytdMethod, setYtdMethod] = useReturnMethod('rp-dash-ytd-method');
   const [incepMethod, setIncepMethod] = useReturnMethod('rp-dash-incep-method');
   const relativeTime = useRelativeTime(updatedAt);
@@ -62,9 +64,10 @@ export function Dashboard({
   // FX-rates-unavailable degrades every base-currency figure to `--` (the
   // formatters render null as `--`); gaps stay gaps, never fabricated 0s.
   const gapped = <T,>(v: T | null): T | null => (fxRatesMissing ? null : v);
-  const money = (v: Decimal | null) => formatCurrency(gapped(v), currency);
+  const money = (v: Decimal | null) =>
+    mask(formatCurrency(gapped(v), currency));
   const signedMoney = (v: Decimal | null) =>
-    formatCurrency(gapped(v), currency, { showPositiveSign: true });
+    mask(formatCurrency(gapped(v), currency, { showPositiveSign: true }));
 
   const ytdReturn = gapped(
     ytdMethod === 'xirr' ? metrics.ytdReturn : metrics.ytdReturnTwr,

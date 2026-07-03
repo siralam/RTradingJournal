@@ -63,6 +63,7 @@ import { applyLanguagePreference } from './utils/language';
 // ---------------------------------------------------------------------------
 
 import { AuthContext, useAuthContext } from './auth-context';
+import { MaskingProvider } from './masking-context';
 
 // ---------------------------------------------------------------------------
 // Route metadata for mobile page title
@@ -412,9 +413,11 @@ export default function App() {
 
   return (
     <AuthContext.Provider value={auth}>
-      <DialogProvider>
-        <RouterProvider router={router} />
-      </DialogProvider>
+      <MaskingProvider>
+        <DialogProvider>
+          <RouterProvider router={router} />
+        </DialogProvider>
+      </MaskingProvider>
     </AuthContext.Provider>
   );
 }

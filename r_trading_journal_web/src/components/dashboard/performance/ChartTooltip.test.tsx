@@ -11,6 +11,7 @@ vi.mock('react-i18next', () => ({
 }));
 
 import { ChartTooltip } from './ChartTooltip';
+import { MaskingProvider } from '../../../masking-context';
 
 const D = (v: string | number) => new Decimal(v);
 
@@ -26,13 +27,15 @@ const row: PerformanceChartRow = {
 
 function renderTip(benchmarks: string[], overrides?: Partial<typeof row>) {
   return render(
-    <ChartTooltip
-      active
-      payload={[{ payload: { row: { ...row, ...overrides } } }]}
-      benchmarks={benchmarks}
-      currency="USD"
-      navLabel="dashboard.tooltipNav"
-    />,
+    <MaskingProvider>
+      <ChartTooltip
+        active
+        payload={[{ payload: { row: { ...row, ...overrides } } }]}
+        benchmarks={benchmarks}
+        currency="USD"
+        navLabel="dashboard.tooltipNav"
+      />
+    </MaskingProvider>,
   );
 }
 
@@ -94,13 +97,15 @@ describe('ChartTooltip', () => {
 
   it('renders nothing when inactive or without a row', () => {
     const { container } = render(
-      <ChartTooltip
-        active={false}
-        payload={[]}
-        benchmarks={[]}
-        currency="USD"
-        navLabel="dashboard.tooltipNav"
-      />,
+      <MaskingProvider>
+        <ChartTooltip
+          active={false}
+          payload={[]}
+          benchmarks={[]}
+          currency="USD"
+          navLabel="dashboard.tooltipNav"
+        />
+      </MaskingProvider>,
     );
     expect(container.firstChild).toBeNull();
   });

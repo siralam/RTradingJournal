@@ -20,6 +20,7 @@ import { cn } from '../ds-primitives/utils';
 import { formatCurrency } from '../../utils/decimal';
 import { formatDate } from '../../utils/datetime';
 import { useUserTimezone } from '../../hooks';
+import { useMasking } from '../../masking-context';
 
 interface RecurringCashflowCardProps {
   recurring: RecurringCashflow;
@@ -43,6 +44,7 @@ export const RecurringCashflowCard = memo(function RecurringCashflowCard({
 }: RecurringCashflowCardProps) {
   const { t } = useTranslation();
   const tz = useUserTimezone() ?? 'UTC';
+  const { mask } = useMasking();
 
   const isInflow = rec.type === 'DEPOSIT' || rec.type === 'PROFIT';
   const signed = isInflow ? rec.amount : rec.amount.negated();
@@ -77,7 +79,9 @@ export const RecurringCashflowCard = memo(function RecurringCashflowCard({
               isInflow ? 'fg-price-up' : 'fg-price-down',
             )}
           >
-            {formatCurrency(signed, rec.currency, { showPositiveSign: true })}
+            {mask(
+              formatCurrency(signed, rec.currency, { showPositiveSign: true }),
+            )}
           </span>
         </div>
 

@@ -9,6 +9,7 @@ import { cn } from './ds-primitives/utils';
 import { formatCurrency } from '../utils/decimal';
 import { formatDate, formatTime } from '../utils/datetime';
 import { useUserTimezone } from '../hooks';
+import { useMasking } from '../masking-context';
 
 interface CashflowCardProps {
   cashflow: Cashflow;
@@ -32,6 +33,7 @@ export const CashflowCard = memo(function CashflowCard({
 }: CashflowCardProps) {
   const { t } = useTranslation();
   const tz = useUserTimezone() ?? 'UTC';
+  const { mask } = useMasking();
 
   const isInflow = cashflow.type === 'DEPOSIT' || cashflow.type === 'PROFIT';
   const signed = isInflow ? cashflow.amount : cashflow.amount.negated();
@@ -56,9 +58,11 @@ export const CashflowCard = memo(function CashflowCard({
             isInflow ? 'fg-price-up' : 'fg-price-down',
           )}
         >
-          {formatCurrency(signed, cashflow.currency, {
-            showPositiveSign: true,
-          })}
+          {mask(
+            formatCurrency(signed, cashflow.currency, {
+              showPositiveSign: true,
+            }),
+          )}
         </span>
       </div>
 

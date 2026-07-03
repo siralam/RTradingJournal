@@ -39,6 +39,7 @@ import {
   defaultEntryTime,
 } from '../../utils/datetime';
 import { useDialog } from '../DialogProvider';
+import { useMasking } from '../../masking-context';
 import { Button } from '../ds-primitives/button';
 import { DecimalInput } from '../ds-primitives/decimal-input';
 import { Label } from '../ds-primitives/label';
@@ -101,6 +102,7 @@ export function TransactionFormDialog({
   const { t } = useTranslation();
   const tz = useUserTimezone() ?? 'UTC';
   const dialog = useDialog();
+  const { mask } = useMasking();
   const addMutation = useAddTransaction();
   const updateMutation = useUpdateTransaction();
   const isSubmitting = addMutation.isPending || updateMutation.isPending;
@@ -453,8 +455,10 @@ export function TransactionFormDialog({
                         aria-hidden="true"
                       />
                       {t('transactions.currentHolding')}{' '}
+                      {/* Informational display (not an input) → masked like
+                          every other quantity; the fill action still works. */}
                       <span className="tabular-nums font-semibold">
-                        {formatNumberClean(holdingQuantity)}
+                        {mask(formatNumberClean(holdingQuantity))}
                       </span>
                     </button>
                   )}

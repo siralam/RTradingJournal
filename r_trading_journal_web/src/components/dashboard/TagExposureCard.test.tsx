@@ -13,6 +13,7 @@ vi.mock('react-i18next', () => ({
 }));
 
 import { TagExposureCard } from './TagExposureCard';
+import { MaskingProvider } from '../../masking-context';
 
 const D = (v: string) => new Decimal(v);
 
@@ -35,7 +36,9 @@ const POSITIONS: TagExposureInput[] = [
 describe('TagExposureCard', () => {
   it('renders one overlapping row per tag: chip · count · bar · 0dp value · 1dp %', () => {
     const { container } = render(
-      <TagExposureCard positions={POSITIONS} tags={TAGS} currency="HKD" />,
+      <MaskingProvider>
+        <TagExposureCard positions={POSITIONS} tags={TAGS} currency="HKD" />
+      </MaskingProvider>,
     );
 
     expect(screen.getByText('dashboard.exposureByTag')).toBeInTheDocument();
@@ -72,13 +75,15 @@ describe('TagExposureCard', () => {
 
   it('renders nothing when no open position carries a known tag', () => {
     const { container } = render(
-      <TagExposureCard
-        positions={[
-          { tags: [], marketValueInBase: D('500'), percentOfNav: D('5') },
-        ]}
-        tags={TAGS}
-        currency="HKD"
-      />,
+      <MaskingProvider>
+        <TagExposureCard
+          positions={[
+            { tags: [], marketValueInBase: D('500'), percentOfNav: D('5') },
+          ]}
+          tags={TAGS}
+          currency="HKD"
+        />
+      </MaskingProvider>,
     );
     expect(container).toBeEmptyDOMElement();
   });

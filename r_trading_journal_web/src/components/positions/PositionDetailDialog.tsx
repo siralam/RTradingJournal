@@ -39,6 +39,7 @@ import {
   localDateForDisplay,
 } from '../../utils/datetime';
 import { useDialog } from '../DialogProvider';
+import { useMasking } from '../../masking-context';
 import {
   TransactionFormDialog,
   type PositionForTxnForm,
@@ -190,6 +191,7 @@ function TxRow({
   onDelete: (tx: Transaction) => void;
 }) {
   const { t } = useTranslation();
+  const { mask } = useMasking();
   const hasQtyPrice =
     (tx.type === 'BUY' || tx.type === 'SELL') && tx.quantity && tx.price;
   const totalAmount =
@@ -275,11 +277,11 @@ function TxRow({
             {hasQtyPrice && tx.quantity && tx.price ? (
               <div className="mt-1 text-[12.5px] tabular-nums">
                 <span className="font-semibold">
-                  {formatNumberClean(tx.quantity)}
+                  {mask(formatNumberClean(tx.quantity))}
                 </span>
                 <span className="fg-muted"> × </span>
                 <span className="font-semibold">
-                  {formatNumberClean(tx.price)}
+                  {mask(formatNumberClean(tx.price))}
                 </span>
               </div>
             ) : (
@@ -291,20 +293,22 @@ function TxRow({
             )}
             {tx.fees.gt(0) && (
               <div className="t-caption fg-muted mt-0.5">
-                {t('common.fees')} {formatNumberClean(tx.fees)}
+                {t('common.fees')} {mask(formatNumberClean(tx.fees))}
               </div>
             )}
           </div>
         </div>
         <div className="text-right shrink-0">
           <div className="text-[13.5px] font-semibold tabular-nums">
-            {totalAmountBase
-              ? formatCurrency(totalAmountBase, baseCurrency)
-              : formatCurrency(totalAmount, positionCurrency)}
+            {mask(
+              totalAmountBase
+                ? formatCurrency(totalAmountBase, baseCurrency)
+                : formatCurrency(totalAmount, positionCurrency),
+            )}
           </div>
           {totalAmountBase && (
             <div className="t-caption fg-muted tabular-nums mt-0.5">
-              {formatCurrency(totalAmount, positionCurrency)}
+              {mask(formatCurrency(totalAmount, positionCurrency))}
             </div>
           )}
         </div>
@@ -356,6 +360,7 @@ export function PositionDetailDialog({
   const { t } = useTranslation();
   const tz = useUserTimezone() ?? 'UTC';
   const dialog = useDialog();
+  const { mask } = useMasking();
   const updatePositionMutation = useUpdatePosition();
   const deletePositionMutation = useDeletePosition();
   const deleteTransactionMutation = useDeleteTransaction();
@@ -795,12 +800,14 @@ export function PositionDetailDialog({
           <StatCard label={t('positions.quantity')}>
             <StatVal
               value={
-                isPositionOpen ? formatNumberClean(position.quantity) : '--'
+                isPositionOpen
+                  ? mask(formatNumberClean(position.quantity))
+                  : '--'
               }
             />
           </StatCard>
           <StatCard label={t('positions.avgEntry')}>
-            <StatVal value={formatPriceCompact(position.avgEntry)} />
+            <StatVal value={mask(formatPriceCompact(position.avgEntry))} />
           </StatCard>
           <StatCard
             label={t('positions.currentPrice')}
@@ -829,7 +836,7 @@ export function PositionDetailDialog({
             <StatVal
               value={
                 position.initialEntry
-                  ? formatPriceCompact(position.initialEntry)
+                  ? mask(formatPriceCompact(position.initialEntry))
                   : '--'
               }
             />
@@ -837,9 +844,11 @@ export function PositionDetailDialog({
           <StatCard label={t('positions.marketValue')}>
             {isPositionOpen ? (
               <>
-                <StatVal value={fmtPrimary(position.marketValue)} />
+                <StatVal value={mask(fmtPrimary(position.marketValue))} />
                 {hasDualCurrency && (
-                  <StatSub value={fmtSecondary(position.marketValue) ?? ''} />
+                  <StatSub
+                    value={mask(fmtSecondary(position.marketValue) ?? '')}
+                  />
                 )}
               </>
             ) : (
@@ -849,9 +858,9 @@ export function PositionDetailDialog({
           <StatCard label={t('positions.costBasis')}>
             {costBasis ? (
               <>
-                <StatVal value={fmtPrimary(costBasis)} />
+                <StatVal value={mask(fmtPrimary(costBasis))} />
                 {hasDualCurrency && (
-                  <StatSub value={fmtSecondary(costBasis) ?? ''} />
+                  <StatSub value={mask(fmtSecondary(costBasis) ?? '')} />
                 )}
               </>
             ) : (
@@ -881,7 +890,9 @@ export function PositionDetailDialog({
             {isPositionOpen ? (
               <>
                 <StatVal
-                  value={`${pnlSign(position.unrealisedPnl)}${fmtPrimary(position.unrealisedPnl)}`}
+                  value={mask(
+                    `${pnlSign(position.unrealisedPnl)}${fmtPrimary(position.unrealisedPnl)}`,
+                  )}
                   className={
                     position.unrealisedPnl.gte(0)
                       ? 'fg-price-up'
@@ -891,7 +902,9 @@ export function PositionDetailDialog({
                 <StatSub
                   value={[
                     hasDualCurrency
-                      ? `${pnlSign(position.unrealisedPnl)}${fmtSecondary(position.unrealisedPnl)}`
+                      ? mask(
+                          `${pnlSign(position.unrealisedPnl)}${fmtSecondary(position.unrealisedPnl)}`,
+                        )
                       : null,
                     unrealisedPct
                       ? `${pnlSign(position.unrealisedPnl)}${formatDecimal(unrealisedPct, { minDp: 2, maxDp: 2, grouping: false })}%`
@@ -923,7 +936,9 @@ export function PositionDetailDialog({
             }
           >
             <StatVal
-              value={`${pnlSign(position.realisedPnl)}${fmtPrimary(position.realisedPnl)}`}
+              value={mask(
+                `${pnlSign(position.realisedPnl)}${fmtPrimary(position.realisedPnl)}`,
+              )}
               className={
                 position.realisedPnl.gt(0)
                   ? 'fg-price-up'
@@ -934,7 +949,9 @@ export function PositionDetailDialog({
             />
             {hasDualCurrency && (
               <StatSub
-                value={`${pnlSign(position.realisedPnl)}${fmtSecondary(position.realisedPnl) ?? ''}`}
+                value={mask(
+                  `${pnlSign(position.realisedPnl)}${fmtSecondary(position.realisedPnl) ?? ''}`,
+                )}
                 className={
                   position.realisedPnl.gt(0)
                     ? 'fg-price-up'
@@ -954,13 +971,13 @@ export function PositionDetailDialog({
             {dividendTotal.gt(0) ? (
               <>
                 <StatVal
-                  value={`+${fmtPrimary(dividendTotal)}`}
+                  value={mask(`+${fmtPrimary(dividendTotal)}`)}
                   className="fg-dividends"
                 />
                 {hasDualCurrency && (
                   <StatSub
                     value={[
-                      `+${fmtSecondary(dividendTotal)}`,
+                      mask(`+${fmtSecondary(dividendTotal)}`),
                       `${txCounts.DIVIDEND} ${t('positions.payments')}`,
                     ].join(' · ')}
                   />
@@ -1190,12 +1207,15 @@ export function PositionDetailDialog({
   const totalPnlColor = position.totalPnl.gte(0)
     ? 'fg-price-up'
     : 'fg-price-down';
-  const totalPnlPrimary =
+  const totalPnlPrimary = mask(
     hasDualCurrency && impliedFxRate
       ? `${pnlSign(position.totalPnl)}${formatCurrency(position.totalPnl.mul(impliedFxRate), baseCurrency)}`
-      : `${pnlSign(position.totalPnl)}${formatCurrency(position.totalPnl, positionCurrency)}`;
+      : `${pnlSign(position.totalPnl)}${formatCurrency(position.totalPnl, positionCurrency)}`,
+  );
   const totalPnlSecondary = hasDualCurrency
-    ? `${pnlSign(position.totalPnl)}${formatCurrency(position.totalPnl, positionCurrency)}`
+    ? mask(
+        `${pnlSign(position.totalPnl)}${formatCurrency(position.totalPnl, positionCurrency)}`,
+      )
     : null;
 
   return (

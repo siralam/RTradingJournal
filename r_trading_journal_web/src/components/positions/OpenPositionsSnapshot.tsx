@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { Decimal } from '../../utils/decimal';
 import { formatCurrency } from '../../utils/calculations';
+import { useMasking } from '../../masking-context';
 import { Card } from '../ds';
 import { cn } from '../ds-primitives/utils';
 import { TargetAllocationValue } from './TargetAllocationValue';
@@ -43,16 +44,19 @@ export function OpenPositionsSnapshot({
   targetAllocation,
 }: OpenPositionsSnapshotProps) {
   const { t } = useTranslation();
+  const { mask } = useMasking();
 
   return (
     <Card flush className="flex items-stretch overflow-x-auto">
       <Stat label={t('positions.snapshotMarketValue')}>
         <Value>
           {marketExposure !== null
-            ? formatCurrency(marketExposure, baseCurrency, {
-                minDp: 0,
-                maxDp: 0,
-              })
+            ? mask(
+                formatCurrency(marketExposure, baseCurrency, {
+                  minDp: 0,
+                  maxDp: 0,
+                }),
+              )
             : '--'}
         </Value>
       </Stat>
@@ -64,11 +68,13 @@ export function OpenPositionsSnapshot({
           tone={totalPnl === null ? undefined : totalPnl.gte(0) ? 'up' : 'down'}
         >
           {totalPnl !== null
-            ? formatCurrency(totalPnl, baseCurrency, {
-                minDp: 0,
-                maxDp: 0,
-                showPositiveSign: true,
-              })
+            ? mask(
+                formatCurrency(totalPnl, baseCurrency, {
+                  minDp: 0,
+                  maxDp: 0,
+                  showPositiveSign: true,
+                }),
+              )
             : '--'}
         </Value>
       </Stat>
@@ -86,11 +92,13 @@ export function OpenPositionsSnapshot({
           }
         >
           {unrealisedPnl !== null
-            ? formatCurrency(unrealisedPnl, baseCurrency, {
-                minDp: 0,
-                maxDp: 0,
-                showPositiveSign: true,
-              })
+            ? mask(
+                formatCurrency(unrealisedPnl, baseCurrency, {
+                  minDp: 0,
+                  maxDp: 0,
+                  showPositiveSign: true,
+                }),
+              )
             : '--'}
         </Value>
       </Stat>

@@ -20,6 +20,7 @@ vi.mock('./performance/PerformanceChartCard', () => ({
 }));
 
 import { Dashboard } from './Dashboard';
+import { MaskingProvider } from '../../masking-context';
 
 const D = (v: string) => new Decimal(v);
 
@@ -43,12 +44,14 @@ const METRICS: PortfolioMetrics = {
 
 function renderDashboard(over: Partial<Parameters<typeof Dashboard>[0]> = {}) {
   return render(
-    <Dashboard
-      metrics={METRICS}
-      currency="USD"
-      updatedAt={Date.now()}
-      {...over}
-    />,
+    <MaskingProvider>
+      <Dashboard
+        metrics={METRICS}
+        currency="USD"
+        updatedAt={Date.now()}
+        {...over}
+      />
+    </MaskingProvider>,
   );
 }
 
@@ -127,5 +130,28 @@ describe('Dashboard', () => {
     renderDashboard({ updatedAt: 0 });
     // Both the page-head chip and the NAV sub-line show the gap.
     expect(screen.getAllByText('--')).toHaveLength(2);
+  });
+
+  it('masks every money figure as **** (keeping percentages) when masking is on', () => {
+    localStorage.setItem('rtj.maskAmounts', 'true');
+    const { container } = renderDashboard();
+    const values = [...container.querySelectorAll('.ds-stat-value')].map(
+      (el) => el.textContent,
+    );
+    // All four KPI money values masked; the currency chip stays.
+    expect(values).toEqual(['****USD', '****USD', '****USD', '****USD']);
+    // Percentages stay visible; the cash sub-line money is masked.
+    expect(screen.getByText('+15.20%')).toBeInTheDocument();
+    expect(screen.getByText('76.1%')).toBeInTheDocument();
+    expect(screen.queryByText('$30,000.00')).toBeNull();
+  });
+
+  it('keeps -- (gap) visible while masked — a gap is never disguised as a hidden value', () => {
+    localStorage.setItem('rtj.maskAmounts', 'true');
+    const { container } = renderDashboard({ fxRatesMissing: true });
+    const values = [...container.querySelectorAll('.ds-stat-value')].map(
+      (el) => el.textContent,
+    );
+    expect(values).toEqual(['--USD', '--USD', '--USD', '--USD']);
   });
 });

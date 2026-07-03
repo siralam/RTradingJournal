@@ -14,6 +14,7 @@ import { cn } from '../ds-primitives/utils';
 import { formatCurrency } from '../../utils/decimal';
 import { formatDate, formatTime } from '../../utils/datetime';
 import { useUserTimezone } from '../../hooks';
+import { useMasking } from '../../masking-context';
 
 interface FXConversionTableProps {
   fxConversions: FXConversion[];
@@ -45,6 +46,7 @@ export function FXConversionTable({
 }: FXConversionTableProps) {
   const { t } = useTranslation();
   const tz = useUserTimezone() ?? 'UTC';
+  const { mask } = useMasking();
 
   const dash = <span className="text-fg-muted">—</span>;
 
@@ -127,9 +129,11 @@ export function FXConversionTable({
 
               {/* From (outflow leg) — toned down, in its own currency. */}
               <td className="fg-price-down text-right font-semibold tabular-nums">
-                {formatCurrency(fx.fromAmount.negated(), fx.fromCurrency, {
-                  showPositiveSign: true,
-                })}
+                {mask(
+                  formatCurrency(fx.fromAmount.negated(), fx.fromCurrency, {
+                    showPositiveSign: true,
+                  }),
+                )}
               </td>
 
               <td className="text-center">
@@ -139,9 +143,11 @@ export function FXConversionTable({
               {/* To (inflow leg) — toned up, in its own currency. Left-aligned
                   so it sits next to the arrow (see the header note). */}
               <td className="fg-price-up font-semibold tabular-nums">
-                {formatCurrency(fx.toAmount, fx.toCurrency, {
-                  showPositiveSign: true,
-                })}
+                {mask(
+                  formatCurrency(fx.toAmount, fx.toCurrency, {
+                    showPositiveSign: true,
+                  }),
+                )}
               </td>
 
               {/* Cost is a fee magnitude (the column header gives context), so
@@ -150,9 +156,11 @@ export function FXConversionTable({
                   from the now left-aligned To column. */}
               <td className="pl-8 text-right tabular-nums text-fg-subtle">
                 {hasCost
-                  ? formatCurrency(
-                      fx.transactionCost,
-                      fx.transactionCostCurrency,
+                  ? mask(
+                      formatCurrency(
+                        fx.transactionCost,
+                        fx.transactionCostCurrency,
+                      ),
                     )
                   : dash}
               </td>

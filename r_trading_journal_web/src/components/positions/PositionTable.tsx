@@ -32,6 +32,7 @@ import {
 } from '../../utils/positionTargetNav';
 import { formatDate } from '../../utils/datetime';
 import { useUserTimezone } from '../../hooks';
+import { useMasking } from '../../masking-context';
 import { TagDisplay } from '../TagDisplay';
 import { ManualPriceEditor } from './ManualPriceEditor';
 import { cn } from '../ds-primitives/utils';
@@ -110,6 +111,7 @@ export function PositionTable({
 }: PositionTableProps) {
   const { t } = useTranslation();
   const tz = useUserTimezone() ?? 'UTC';
+  const { mask, masked } = useMasking();
 
   const sortArrow = (column: OpenPositionSortBy) => {
     if (column !== sortBy) {
@@ -339,10 +341,10 @@ export function PositionTable({
                 </div>
               </td>
               <td className="text-right tabular-nums">
-                {formatNumberClean(position.quantity)}
+                {mask(formatNumberClean(position.quantity))}
               </td>
               <td className="text-right tabular-nums">
-                {formatPriceCompact(position.avgEntry)}
+                {mask(formatPriceCompact(position.avgEntry))}
               </td>
               <td className="text-right">
                 <div className="flex flex-col items-end leading-tight">
@@ -459,11 +461,11 @@ export function PositionTable({
     return (
       <div className="flex flex-col items-end gap-0.5 leading-tight tabular-nums">
         <span className={cn('font-semibold', tone)}>
-          {formatCurrency(mainVal, mainCcy, { showPositiveSign: true })}
+          {mask(formatCurrency(mainVal, mainCcy, { showPositiveSign: true }))}
         </span>
         {showSub && (
           <span className="text-[11px] text-fg-muted opacity-80">
-            {formatCurrency(value, currency, { showPositiveSign: true })}
+            {mask(formatCurrency(value, currency, { showPositiveSign: true }))}
           </span>
         )}
       </div>
@@ -525,7 +527,8 @@ export function PositionTable({
                 <span>
                   {t('positions.targetTooltip', { value: targetText })}
                 </span>
-                {deltaText !== null && (
+                {/* The delta is a quantity — hidden while amounts are masked. */}
+                {deltaText !== null && !masked && (
                   <span className="tabular-nums text-primary-fg/75">
                     {deltaText}
                   </span>

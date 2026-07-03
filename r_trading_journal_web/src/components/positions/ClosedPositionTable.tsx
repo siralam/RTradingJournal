@@ -16,6 +16,7 @@ import {
 } from '../../utils/calculations';
 import { formatDate } from '../../utils/datetime';
 import { useUserTimezone } from '../../hooks';
+import { useMasking } from '../../masking-context';
 import { TagDisplay } from '../TagDisplay';
 import { cn } from '../ds-primitives/utils';
 
@@ -68,6 +69,7 @@ export function ClosedPositionTable({
 }: ClosedPositionTableProps) {
   const { t } = useTranslation();
   const tz = useUserTimezone() ?? 'UTC';
+  const { mask } = useMasking();
 
   const sortArrow = (column: ClosedPositionSortBy) => {
     if (column !== sortBy) {
@@ -220,7 +222,7 @@ export function ClosedPositionTable({
     return (
       <div className="flex flex-col gap-px leading-tight">
         <span className="text-[12.5px] font-medium tabular-nums text-fg">
-          {formatPriceCompact(price)}
+          {mask(formatPriceCompact(price))}
         </span>
         <span className="text-[11px] tabular-nums text-fg-muted">
           {isoDate ? formatDate(new Date(isoDate), tz) : '--'}
@@ -240,11 +242,11 @@ export function ClosedPositionTable({
     return (
       <div className="flex flex-col items-end gap-0.5 leading-tight tabular-nums">
         <span className={cn('font-semibold', tone)}>
-          {formatCurrency(mainVal, mainCcy, { showPositiveSign: true })}
+          {mask(formatCurrency(mainVal, mainCcy, { showPositiveSign: true }))}
         </span>
         {showSub && (
           <span className="text-[11px] text-fg-muted opacity-80">
-            {formatCurrency(value, currency, { showPositiveSign: true })}
+            {mask(formatCurrency(value, currency, { showPositiveSign: true }))}
           </span>
         )}
       </div>

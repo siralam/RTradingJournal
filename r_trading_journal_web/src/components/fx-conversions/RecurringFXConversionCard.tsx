@@ -20,6 +20,7 @@ import { cn } from '../ds-primitives/utils';
 import { formatCurrency } from '../../utils/decimal';
 import { formatDate } from '../../utils/datetime';
 import { useUserTimezone } from '../../hooks';
+import { useMasking } from '../../masking-context';
 
 interface RecurringFXConversionCardProps {
   recurring: RecurringFXConversion;
@@ -45,6 +46,7 @@ export const RecurringFXConversionCard = memo(
   }: RecurringFXConversionCardProps) {
     const { t } = useTranslation();
     const tz = useUserTimezone() ?? 'UTC';
+    const { mask } = useMasking();
 
     const hasTags = rec.tags.length > 0;
     const hasCost = rec.transactionCost.gt(0);
@@ -67,9 +69,11 @@ export const RecurringFXConversionCard = memo(
           <div className="flex items-start justify-between gap-3">
             <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
               <span className="fg-price-down text-[15px] font-bold leading-tight tabular-nums">
-                {formatCurrency(rec.fromAmount.negated(), rec.fromCurrency, {
-                  showPositiveSign: true,
-                })}
+                {mask(
+                  formatCurrency(rec.fromAmount.negated(), rec.fromCurrency, {
+                    showPositiveSign: true,
+                  }),
+                )}
               </span>
               <ArrowRight className="h-3.5 w-3.5 shrink-0 text-fg-muted" />
               <span className="text-[15px] font-bold uppercase leading-tight tracking-wide text-fg-subtle">
@@ -88,9 +92,11 @@ export const RecurringFXConversionCard = memo(
           {hasCost && (
             <p className="mt-2 text-[13px] text-fg-subtle">
               {t('fxConversions.costLabel', {
-                amount: formatCurrency(
-                  rec.transactionCost,
-                  rec.transactionCostCurrency,
+                amount: mask(
+                  formatCurrency(
+                    rec.transactionCost,
+                    rec.transactionCostCurrency,
+                  ),
                 ),
               })}
             </p>

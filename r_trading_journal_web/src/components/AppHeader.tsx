@@ -15,6 +15,7 @@ import {
 } from './headerAddActions';
 import { NotificationBell } from './NotificationBell';
 import { useAuthProfile, useUserSettings } from '../hooks';
+import { useMasking } from '../masking-context';
 import {
   LayoutDashboard,
   Briefcase,
@@ -32,6 +33,8 @@ import {
   Menu,
   X,
   Code,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 
 const IS_DEV = import.meta.env.DEV;
@@ -113,6 +116,33 @@ function DesktopTabs() {
         </NavLink>
       ))}
     </nav>
+  );
+}
+
+// ── Amount-masking toggle ───────────────────────────────────────────────────
+
+function MaskToggle() {
+  const { t } = useTranslation();
+  const { masked, toggleMasked } = useMasking();
+  return (
+    <button
+      type="button"
+      aria-label={t(masked ? 'header.showAmounts' : 'header.maskAmounts')}
+      aria-pressed={masked}
+      title={t(masked ? 'header.showAmounts' : 'header.maskAmounts')}
+      onClick={toggleMasked}
+      className={`inline-flex items-center justify-center w-9 h-9 rounded-lg border border-border bg-surface transition-colors hover:bg-surface-sunken ${
+        masked
+          ? 'text-primary hover:text-primary'
+          : 'text-fg-muted hover:text-fg'
+      }`}
+    >
+      {masked ? (
+        <EyeOff className="w-[18px] h-[18px]" />
+      ) : (
+        <Eye className="w-[18px] h-[18px]" />
+      )}
+    </button>
   );
 }
 
@@ -578,6 +608,7 @@ export function AppHeader({
         <div className="flex md:hidden items-center justify-between w-full">
           <Brand />
           <div className="flex items-center gap-2">
+            <MaskToggle />
             <NotificationBell />
             <button
               type="button"
@@ -608,6 +639,7 @@ export function AppHeader({
         </div>
         <div className="hidden md:flex items-center gap-2">
           <NewMenu onShowImport={onShowImport} />
+          <MaskToggle />
           <NotificationBell />
           <MemberMenu onLogout={onLogout} />
         </div>

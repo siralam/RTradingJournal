@@ -18,6 +18,7 @@ import {
 import { formatCurrency } from '../../utils/decimal';
 import { formatDate } from '../../utils/datetime';
 import { useUserTimezone } from '../../hooks';
+import { useMasking } from '../../masking-context';
 
 interface RecurringFXConversionTableProps {
   recurring: RecurringFXConversion[];
@@ -44,6 +45,7 @@ export function RecurringFXConversionTable({
 }: RecurringFXConversionTableProps) {
   const { t } = useTranslation();
   const tz = useUserTimezone() ?? 'UTC';
+  const { mask } = useMasking();
 
   // End condition → pill (shared decision; pill chrome local). NEVER = neutral
   // "Never ends"; dated / count = amber (warning) with a short label.
@@ -122,12 +124,14 @@ export function RecurringFXConversionTable({
                 <div className="flex flex-col items-end gap-px leading-tight">
                   <span className="flex items-center justify-end gap-1.5">
                     <span className="fg-price-down font-semibold tabular-nums">
-                      {formatCurrency(
-                        rec.fromAmount.negated(),
-                        rec.fromCurrency,
-                        {
-                          showPositiveSign: true,
-                        },
+                      {mask(
+                        formatCurrency(
+                          rec.fromAmount.negated(),
+                          rec.fromCurrency,
+                          {
+                            showPositiveSign: true,
+                          },
+                        ),
                       )}
                     </span>
                     <ArrowRight className="h-3 w-3 shrink-0 text-fg-muted" />
@@ -141,9 +145,11 @@ export function RecurringFXConversionTable({
                   {hasCost && (
                     <span className="text-[11px] font-medium text-fg-muted">
                       {t('fxConversions.costLabel', {
-                        amount: formatCurrency(
-                          rec.transactionCost,
-                          rec.transactionCostCurrency,
+                        amount: mask(
+                          formatCurrency(
+                            rec.transactionCost,
+                            rec.transactionCostCurrency,
+                          ),
                         ),
                       })}
                     </span>

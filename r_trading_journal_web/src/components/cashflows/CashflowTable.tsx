@@ -8,6 +8,7 @@ import { cn } from '../ds-primitives/utils';
 import { formatCurrency } from '../../utils/decimal';
 import { formatDate, formatTime } from '../../utils/datetime';
 import { useUserTimezone } from '../../hooks';
+import { useMasking } from '../../masking-context';
 
 interface CashflowTableProps {
   cashflows: Cashflow[];
@@ -39,6 +40,7 @@ export function CashflowTable({
 }: CashflowTableProps) {
   const { t } = useTranslation();
   const tz = useUserTimezone() ?? 'UTC';
+  const { mask } = useMasking();
 
   const dash = <span className="text-fg-muted">—</span>;
 
@@ -159,9 +161,11 @@ export function CashflowTable({
                   isInflow ? 'fg-price-up' : 'fg-price-down',
                 )}
               >
-                {formatCurrency(signed, cashflow.currency, {
-                  showPositiveSign: true,
-                })}
+                {mask(
+                  formatCurrency(signed, cashflow.currency, {
+                    showPositiveSign: true,
+                  }),
+                )}
               </td>
 
               <td onClick={(e) => e.stopPropagation()}>

@@ -15,6 +15,7 @@ import {
 } from '../../utils/calculations';
 import { formatDate } from '../../utils/datetime';
 import { useUserTimezone } from '../../hooks';
+import { useMasking } from '../../masking-context';
 import {
   CardActions,
   CardIdentity,
@@ -55,6 +56,7 @@ export const ClosedPositionCard = memo(function ClosedPositionCard({
 }: ClosedPositionCardProps) {
   const { t } = useTranslation();
   const tz = useUserTimezone() ?? 'UTC';
+  const { mask } = useMasking();
 
   const days = holdingDays(position);
 
@@ -85,7 +87,9 @@ export const ClosedPositionCard = memo(function ClosedPositionCard({
       {/* Entry → Exit flow */}
       <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2.5 border-t border-border pt-[11px]">
         <CardStat label={t('positions.entry')}>
-          <StatValue>{formatPriceCompact(position.avgEntryPrice)}</StatValue>
+          <StatValue>
+            {mask(formatPriceCompact(position.avgEntryPrice))}
+          </StatValue>
           <StatSub>{formatDate(new Date(position.entryDate), tz)}</StatSub>
         </CardStat>
 
@@ -99,7 +103,9 @@ export const ClosedPositionCard = memo(function ClosedPositionCard({
         </div>
 
         <CardStat label={t('positions.exit')} align="right">
-          <StatValue>{formatPriceCompact(position.avgExitPrice)}</StatValue>
+          <StatValue>
+            {mask(formatPriceCompact(position.avgExitPrice))}
+          </StatValue>
           <StatSub>
             {position.lastTransactionDate
               ? formatDate(new Date(position.lastTransactionDate), tz)

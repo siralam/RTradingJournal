@@ -4,6 +4,7 @@ import { formatCurrency, formatPercent } from '../../../utils/calculations';
 import { Decimal, HUNDRED } from '../../../utils/decimal';
 import { BENCHMARK_SLOT_COLORS } from './benchmarkCatalog';
 import type { PerformanceChartRow } from './performanceSeries';
+import { useMasking } from '../../../masking-context';
 
 interface ChartTooltipProps {
   // Recharts injects these into the custom `content` element.
@@ -43,6 +44,7 @@ export function ChartTooltip({
   navLabel,
 }: ChartTooltipProps) {
   const { t, i18n } = useTranslation();
+  const { mask } = useMasking();
   const row = payload?.[0]?.payload?.row;
   if (!active || !row) return null;
 
@@ -61,16 +63,20 @@ export function ChartTooltip({
       <div className="pc-tip-date">{dateLabel}</div>
       <div className="pc-tip-portfolio">
         <span className="pc-tip-pl-label">{navLabel}</span>
-        <div className="pc-tip-nav">{formatCurrency(row.nav, currency)}</div>
+        <div className="pc-tip-nav">
+          {mask(formatCurrency(row.nav, currency))}
+        </div>
         <div className="pc-tip-portfolio-stats">
           <div className="pc-tip-row">
             <span className="pc-tip-row-label">
               {t('dashboard.tooltipPnl')}
             </span>
             <span className={`pc-tip-row-value ${sign(row.windowPnl)}`}>
-              {formatCurrency(row.windowPnl, currency, {
-                showPositiveSign: true,
-              })}
+              {mask(
+                formatCurrency(row.windowPnl, currency, {
+                  showPositiveSign: true,
+                }),
+              )}
             </span>
           </div>
           <div className="pc-tip-row">
@@ -88,9 +94,11 @@ export function ChartTooltip({
             <span className={`pc-tip-row-value ${sign(row.dayPnl)}`}>
               {row.dayPnl === null
                 ? '--'
-                : `${formatCurrency(row.dayPnl, currency, {
-                    showPositiveSign: true,
-                  })}${row.dayPct === null ? '' : ` (${pct(row.dayPct)})`}`}
+                : `${mask(
+                    formatCurrency(row.dayPnl, currency, {
+                      showPositiveSign: true,
+                    }),
+                  )}${row.dayPct === null ? '' : ` (${pct(row.dayPct)})`}`}
             </span>
           </div>
         </div>

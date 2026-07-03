@@ -6,6 +6,7 @@ import { Decimal } from '../../utils/decimal';
 import { Pill } from '../ds';
 import { TagDisplay } from '../TagDisplay';
 import { formatCurrency, toBaseCurrency } from '../../utils/calculations';
+import { useMasking } from '../../masking-context';
 import { cn } from '../ds-primitives/utils';
 
 /**
@@ -83,6 +84,7 @@ export function CardPnl({
   baseCurrency: string;
   fxRates: Record<string, number> | null;
 }) {
+  const { mask } = useMasking();
   const base = toBaseCurrency(value, currency, baseCurrency, fxRates);
   const showSub = currency !== baseCurrency && base !== null;
   const mainVal = base ?? value;
@@ -96,11 +98,11 @@ export function CardPnl({
           toneClass(tone),
         )}
       >
-        {formatCurrency(mainVal, mainCcy, { showPositiveSign: true })}
+        {mask(formatCurrency(mainVal, mainCcy, { showPositiveSign: true }))}
       </span>
       {showSub && (
         <span className="text-[11.5px] font-medium text-fg-muted">
-          {formatCurrency(value, currency, { showPositiveSign: true })}
+          {mask(formatCurrency(value, currency, { showPositiveSign: true }))}
         </span>
       )}
     </div>

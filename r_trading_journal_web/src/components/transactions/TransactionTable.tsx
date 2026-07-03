@@ -13,6 +13,7 @@ import {
 import { formatCurrency, ZERO } from '../../utils/decimal';
 import { formatDate, formatTime } from '../../utils/datetime';
 import { useUserTimezone } from '../../hooks';
+import { useMasking } from '../../masking-context';
 
 interface TransactionTableProps {
   transactions: Transaction[];
@@ -44,6 +45,7 @@ export function TransactionTable({
 }: TransactionTableProps) {
   const { t } = useTranslation();
   const tz = useUserTimezone() ?? 'UTC';
+  const { mask } = useMasking();
 
   // Entity-level amounts stay in the position's own currency (convention 10).
   // Fall back to a plain number when the currency is somehow unknown rather
@@ -180,24 +182,24 @@ export function TransactionTable({
               <td className="text-right tabular-nums">
                 {txn.type === 'DIVIDEND' || txn.quantity == null
                   ? dash
-                  : formatNumberClean(txn.quantity)}
+                  : mask(formatNumberClean(txn.quantity))}
               </td>
 
               <td className="text-right tabular-nums">
                 {txn.type === 'DIVIDEND' || txn.price == null
                   ? dash
-                  : formatPriceCompact(txn.price)}
+                  : mask(formatPriceCompact(txn.price))}
               </td>
 
               {/* value + fee are money totals → own-currency symbol, and a
                   genuine 0 renders as "0" (convention 14 / sibling precedent),
                   never an em-dash. */}
               <td className="text-right font-medium tabular-nums">
-                {money(value, txn.currency)}
+                {mask(money(value, txn.currency))}
               </td>
 
               <td className="text-right tabular-nums text-fg-muted">
-                {money(txn.fees, txn.currency)}
+                {mask(money(txn.fees, txn.currency))}
               </td>
 
               <td onClick={(e) => e.stopPropagation()}>

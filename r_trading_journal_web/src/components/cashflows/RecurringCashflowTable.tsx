@@ -19,6 +19,7 @@ import { cn } from '../ds-primitives/utils';
 import { formatCurrency } from '../../utils/decimal';
 import { formatDate } from '../../utils/datetime';
 import { useUserTimezone } from '../../hooks';
+import { useMasking } from '../../masking-context';
 
 interface RecurringCashflowTableProps {
   recurring: RecurringCashflow[];
@@ -44,6 +45,7 @@ export function RecurringCashflowTable({
 }: RecurringCashflowTableProps) {
   const { t } = useTranslation();
   const tz = useUserTimezone() ?? 'UTC';
+  const { mask } = useMasking();
 
   // Amount cadence sub ("/ month"). When interval > 1 the amount is per
   // OCCURRENCE = per N units, so we say "/ 3 months" (NOT "/ month") to stay
@@ -175,9 +177,11 @@ export function RecurringCashflowTable({
                       isInflow ? 'fg-price-up' : 'fg-price-down',
                     )}
                   >
-                    {formatCurrency(signed, rec.currency, {
-                      showPositiveSign: true,
-                    })}
+                    {mask(
+                      formatCurrency(signed, rec.currency, {
+                        showPositiveSign: true,
+                      }),
+                    )}
                   </span>
                   <span className="text-[11px] font-medium text-fg-muted">
                     {cadence(rec)}

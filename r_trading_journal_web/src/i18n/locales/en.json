@@ -214,7 +214,9 @@
     "openMenu": "Open menu",
     "closeMenu": "Close menu",
     "navigate": "Navigate",
-    "addMore": "Add more"
+    "addMore": "Add more",
+    "maskAmounts": "Hide amounts",
+    "showAmounts": "Show amounts"
   },
   "notifications": {
     "title": "Notifications",

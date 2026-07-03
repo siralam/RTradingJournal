@@ -7,6 +7,7 @@ import { TagDisplay } from '../TagDisplay';
 import { formatCurrency } from '../../utils/decimal';
 import { formatDate, formatTime } from '../../utils/datetime';
 import { useUserTimezone } from '../../hooks';
+import { useMasking } from '../../masking-context';
 
 interface FXConversionCardProps {
   fxConversion: FXConversion;
@@ -30,6 +31,7 @@ export const FXConversionCard = memo(function FXConversionCard({
 }: FXConversionCardProps) {
   const { t } = useTranslation();
   const tz = useUserTimezone() ?? 'UTC';
+  const { mask } = useMasking();
 
   const hasTags = fx.tags.length > 0;
   const hasCost = fx.transactionCost.gt(0);
@@ -40,15 +42,19 @@ export const FXConversionCard = memo(function FXConversionCard({
       <div className="flex min-w-0 flex-col gap-1.5">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span className="fg-price-down text-[15px] font-bold leading-tight tracking-[-0.01em] tabular-nums">
-            {formatCurrency(fx.fromAmount.negated(), fx.fromCurrency, {
-              showPositiveSign: true,
-            })}
+            {mask(
+              formatCurrency(fx.fromAmount.negated(), fx.fromCurrency, {
+                showPositiveSign: true,
+              }),
+            )}
           </span>
           <ArrowRight className="h-3.5 w-3.5 shrink-0 text-fg-muted" />
           <span className="fg-price-up text-[15px] font-bold leading-tight tracking-[-0.01em] tabular-nums">
-            {formatCurrency(fx.toAmount, fx.toCurrency, {
-              showPositiveSign: true,
-            })}
+            {mask(
+              formatCurrency(fx.toAmount, fx.toCurrency, {
+                showPositiveSign: true,
+              }),
+            )}
           </span>
         </div>
         {fx.recurringFXConversionId && (
@@ -66,9 +72,8 @@ export const FXConversionCard = memo(function FXConversionCard({
       {hasCost && (
         <p className="text-[13px] text-fg-subtle">
           {t('fxConversions.costLabel', {
-            amount: formatCurrency(
-              fx.transactionCost,
-              fx.transactionCostCurrency,
+            amount: mask(
+              formatCurrency(fx.transactionCost, fx.transactionCostCurrency),
             ),
           })}
         </p>

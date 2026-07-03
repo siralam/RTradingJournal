@@ -8,6 +8,7 @@ import {
   type TagExposureInput,
   type TagExposureRow,
 } from './tagExposure';
+import { useMasking } from '../../masking-context';
 
 interface TagExposureCardProps {
   positions: readonly TagExposureInput[];
@@ -24,6 +25,7 @@ function TagExposureRowItem({
   currency: string;
 }) {
   const { t } = useTranslation();
+  const { mask } = useMasking();
   const { fill } = resolveTagColors(row.tag.color, row.tag.name);
   return (
     <div className="ds-tag-exposure-row">
@@ -41,7 +43,7 @@ function TagExposureRowItem({
         className="ds-tag-exposure-bar"
       />
       <span className="ds-tag-exposure-value">
-        {formatCurrency(row.value, currency, { minDp: 0, maxDp: 0 })}
+        {mask(formatCurrency(row.value, currency, { minDp: 0, maxDp: 0 }))}
       </span>
       <span className="ds-tag-exposure-pct">
         {formatPercent(row.percentOfNav, {

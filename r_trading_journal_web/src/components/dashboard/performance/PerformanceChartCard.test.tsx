@@ -39,6 +39,7 @@ vi.mock('../../../hooks', () => ({
 }));
 
 import { PerformanceChartCard } from './PerformanceChartCard';
+import { MaskingProvider } from '../../../masking-context';
 
 const D = (v: string | number) => new Decimal(v);
 
@@ -55,13 +56,18 @@ function setNavData(points: ReturnType<typeof navPoint>[], pending = []) {
 }
 
 function renderCard(liveNav: Decimal | null = null) {
+  // MaskingProvider: the embedded ChartTooltip calls useMasking(). jsdom never
+  // activates the tooltip today, but a test that forces it active must not
+  // crash on a missing provider.
   return render(
-    <PerformanceChartCard
-      currentYear={2026}
-      inceptionDate="2024-03-12"
-      currency="USD"
-      liveNav={liveNav}
-    />,
+    <MaskingProvider>
+      <PerformanceChartCard
+        currentYear={2026}
+        inceptionDate="2024-03-12"
+        currency="USD"
+        liveNav={liveNav}
+      />
+    </MaskingProvider>,
   );
 }
 

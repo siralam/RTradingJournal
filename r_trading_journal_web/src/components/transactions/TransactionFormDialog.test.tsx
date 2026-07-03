@@ -28,6 +28,11 @@ vi.mock('react-i18next', () => ({
 vi.mock('../TagSelector', () => ({ TagSelector: () => null }));
 
 import { TransactionFormDialog } from './TransactionFormDialog';
+import { MaskingProvider } from '../../masking-context';
+
+// The dialog reads useMasking() (holding-quantity chip); RTL's wrapper option
+// applies the provider to the initial render AND every rerender.
+const withMasking = { wrapper: MaskingProvider };
 
 const editingTx: Transaction = {
   id: 'txn-zd',
@@ -70,6 +75,7 @@ describe('TransactionFormDialog — edit submits the changed date (repro)', () =
         tags={[]}
         editingTransaction={editingTx}
       />,
+      withMasking,
     );
 
     // Sanity: the date input pre-fills with the original calendar date.
@@ -107,7 +113,7 @@ describe('TransactionFormDialog — edit submits the changed date (repro)', () =
         editingTransaction={editingTx}
       />
     );
-    const { rerender } = render(renderProps(positions));
+    const { rerender } = render(renderProps(positions), withMasking);
 
     const dateInput = screen.getByPlaceholderText(
       'YYYY-MM-DD',
@@ -149,6 +155,7 @@ describe('TransactionFormDialog — cleared-remark + dividend-seed regressions',
         tags={[]}
         editingTransaction={withRemark}
       />,
+      withMasking,
     );
 
     const remarksEl = document.getElementById('remarks') as HTMLTextAreaElement;
@@ -184,6 +191,7 @@ describe('TransactionFormDialog — cleared-remark + dividend-seed regressions',
         tags={[]}
         editingTransaction={dividendTx}
       />,
+      withMasking,
     );
 
     const amountEl = document.getElementById(
@@ -228,6 +236,7 @@ describe('TransactionFormDialog — "fill quantity from holding" chip', () => {
         editingTransaction={null}
         defaultPositionId="pos-zd"
       />,
+      withMasking,
     );
 
   const setPrice = (value: string) => {
@@ -322,6 +331,7 @@ describe('TransactionFormDialog — "fill quantity from holding" chip', () => {
         tags={[]}
         editingTransaction={editingTx}
       />,
+      withMasking,
     );
     expect(holdingChip()).toBeNull();
   });
