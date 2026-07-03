@@ -137,7 +137,8 @@ export function useUpdateAdminRole() {
       ...data
     }: {
       id: string;
-      label?: string;
+      /** Null explicitly clears the label (PUT-replace). */
+      label?: string | null;
       entitlements: Record<string, string | boolean>;
     }) => updateAdminRole(id, data),
     onSuccess: invalidate,

@@ -57,11 +57,15 @@ export function createAdminRole(data: {
   return apiClient('/admin/roles', { method: 'POST', body: data });
 }
 
-/** PUT-replace: name is immutable; label + entitlements are replaced. */
+/**
+ * PUT-replace: name is immutable; label + entitlements are replaced. `label:
+ * null` EXPLICITLY clears the label (never rely on omission to clear — the
+ * omit-≠-clear convention; the backend accepts null via @IsOptional).
+ */
 export function updateAdminRole(
   id: string,
   data: {
-    label?: string;
+    label?: string | null;
     entitlements: Record<string, string | boolean>;
   },
 ): Promise<AdminRole> {

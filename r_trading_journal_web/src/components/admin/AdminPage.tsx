@@ -11,6 +11,7 @@ import {
 import { ErrorState } from '../ErrorState';
 import { errorReferenceCode } from '../../utils/api';
 import { UsersTab } from './UsersTab';
+import { RolesTab } from './RolesTab';
 
 /**
  * The admin panel (`/admin`). The `isAdmin` gate here is COSMETIC — every
@@ -55,9 +56,13 @@ export function AdminPage() {
       <Tabs defaultValue="users">
         <TabsList>
           <TabsTrigger value="users">{t('admin.tabUsers')}</TabsTrigger>
+          <TabsTrigger value="roles">{t('admin.tabRoles')}</TabsTrigger>
         </TabsList>
         <TabsContent value="users" className="mt-4">
           <UsersTab />
+        </TabsContent>
+        <TabsContent value="roles" className="mt-4">
+          <RolesTab />
         </TabsContent>
       </Tabs>
     </div>
