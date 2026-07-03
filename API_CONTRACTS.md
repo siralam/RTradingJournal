@@ -404,12 +404,14 @@ Deliberately minimal — no pagination, no filters, no per-item endpoints.
   rendered in the recipient's `preferredLanguage` at creation time (ADR-40).
 - `POST /notifications/mark-all-read` — flips every unread, non-deleted
   notification of the user to read; returns 204. Called when the popup opens.
-- There is **no production create endpoint** — rows are inserted by internal
-  producers via `NotificationsService.createForUser`. The **first real producer
-  is the data-import completion notification** (ADR-41 / see Import below);
-  more may follow. `POST /notifications` (create a notification addressed to
-  yourself) exists **in development only** — it backs the Developer Tools
-  "fire a notification" widget and returns 404 when `NODE_ENV=production`.
+- There is **no production self-create endpoint** — rows are inserted by
+  internal producers via `NotificationsService.createForUser` /
+  `createForUsers` (batch). Producers so far: **data-import completion**
+  (ADR-41 / see Import below) and **admin announcements**
+  (`POST /admin/announcements`, admin-only — see Admin below). `POST
+  /notifications` (create a notification addressed to yourself) exists **in
+  development only** — it backs the Developer Tools "fire a notification"
+  widget and returns 404 when `NODE_ENV=production`.
 
 **Web header bell** (`NotificationBell.tsx`, desktop between the "+ New" CTA
 and the avatar; mobile between the brand and the hamburger): red dot while any
@@ -664,6 +666,15 @@ flag only; the server guard is the real gate.
   reissue, so an admin targeting themselves signs themselves out — the UI
   warns) · `POST /admin/users/:id/reset-ai-usage` (delete the current-month
   ledger row — the same reset the trial-expiry sweep performs).
+- `POST /admin/announcements` — body
+  `{ audience: 'all' | 'user', userId?, en: { title?, body }, zhTW?: { title?, body }, url? }`
+  (`userId` required iff `audience='user'`; content limits mirror the
+  notification contract — title ≤200 never empty, body ≤1000; `url` shares
+  `NOTIFICATION_URL_PATTERN`). Delivers through the notification bell,
+  rendered per recipient's `preferredLanguage` at creation time (ADR-40
+  amendment): zh-TW users get `zhTW` when provided, everyone else (and the
+  zh-TW users when it's omitted) gets `en`. Returns `{ recipientCount }`;
+  404 on an unknown single target.
 
 ## Shared web building blocks
 

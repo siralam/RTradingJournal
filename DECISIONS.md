@@ -1271,6 +1271,22 @@ delete the old entry — mark it `Superseded by ADR-N` and add the new ADR.
   (scope without a producer to justify it); (d) wiring the recurring-entry
   producer now (owner chose infrastructure-only v1).
 
+**Amendment (admin announcements, 2026-07-04).** The **second** real producer (after ADR-41's
+import-completion): `POST /admin/announcements` (AdminGuard) sends an admin-composed notification
+to one user or ALL users via a new batch `NotificationsService.createForUsers` (one `createMany`
+per 1000-recipient chunk, id-cursor paging). The render-at-creation-time contract drove the
+compose shape: the admin supplies **both language variants** (`en` required, `zhTW` optional) and
+the fan-out picks per recipient's `preferredLanguage`, falling back to `en` — content stays raw
+strings, no i18n-key indirection added. The `url` (shared across variants) enforces the SAME
+`NOTIFICATION_URL_PATTERN` contract as the dev endpoint, so the producer can't become the
+navigation-sink exception. Fan-out is synchronous in the request (~100 statements at the 100k
+target, rare owner-initiated action — async job deferred until it's slow in practice); it is also
+**non-atomic across chunks** — a mid-fan-out DB error leaves earlier chunks delivered, and an
+admin retry re-sends to those recipients (duplicate notifications, not data corruption). Both
+residuals are owned by the deferred async-job design. No announcement audit trail (accepted at
+owner scale; the admin-actions audit log is a TODO.md P3). Recipient rendering XSS-checked: the
+web bell renders `title`/`body` via React text interpolation, never `dangerouslySetInnerHTML`.
+
 ## ADR-41 — Data import: server-side ImportSession convergence, canonical rows (never AI-generated CSV), sync preview / async exactly-once commit through the write hooks
 
 - **Status:** Accepted (2026-06-13). Full design: `IMPORT_DESIGN.md`.
