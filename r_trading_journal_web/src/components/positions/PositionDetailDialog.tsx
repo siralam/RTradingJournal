@@ -18,7 +18,7 @@ import {
   Transaction,
 } from '../../types';
 import { Decimal, formatDecimal } from '../../utils/decimal';
-import { ManualPriceEditor } from './ManualPriceEditor';
+import { ManualPriceStatInput } from './ManualPriceEditor';
 import { isValidTargetNavPercent } from '../../utils/positionTargetNav';
 import {
   formatCurrency,
@@ -704,20 +704,28 @@ export function PositionDetailDialog({
 
   if (!position) return null;
 
-  const positionForTxnForm: PositionForTxnForm = {
-    id: positionRecord?.id ?? position.id,
-    ticker: position.ticker,
-    assetType: position.assetType,
-    currency: positionRecord?.currency ?? position.currency,
-    tags: editTags,
-    entryDate: positionRecord?.entryDate ?? '',
-    isOpen: position.isOpen,
-    exitDate: positionRecord?.exitDate ?? null,
-    // Drives the "fill quantity from holding" chip. Real open holding for an
-    // open position; ZERO for a closed one (synthesized above) → the chip's
-    // own zero-check hides it.
-    quantity: position.quantity,
-  };
+  // Built only from a LIVE record — `positionRecord` goes null the moment the
+  // position leaves the query data (deleted while the dialog is mid-close, or
+  // closed onto a page the closed list isn't showing). Fabricating fields for
+  // a gone record (e.g. entryDate '') crashes the txn form's date formatting
+  // (convention 14: never a sentinel for a missing value) — render nothing
+  // instead.
+  const positionForTxnForm: PositionForTxnForm | null = positionRecord
+    ? {
+        id: positionRecord.id,
+        ticker: position.ticker,
+        assetType: position.assetType,
+        currency: positionRecord.currency,
+        tags: editTags,
+        entryDate: positionRecord.entryDate,
+        isOpen: position.isOpen,
+        exitDate: positionRecord.exitDate ?? null,
+        // Drives the "fill quantity from holding" chip. Real open holding for
+        // an open position; ZERO for a closed one (synthesized above) → the
+        // chip's own zero-check hides it.
+        quantity: position.quantity,
+      }
+    : null;
 
   const isPositionOpen = position.isOpen;
   const exchange = positionRecord?.exchange ?? '';
@@ -794,16 +802,18 @@ export function PositionDetailDialog({
           <StatCard label={t('positions.avgEntry')}>
             <StatVal value={formatPriceCompact(position.avgEntry)} />
           </StatCard>
-          <StatCard label={t('positions.currentPrice')}>
+          <StatCard
+            label={t('positions.currentPrice')}
+            editable={isPositionOpen && position.assetType === 'CUSTOM'}
+          >
             {isPositionOpen && position.assetType === 'CUSTOM' ? (
               // Manually-priced (ADR-51): the current-price box edits in
-              // place — the mobile path to price updates (cards open this
-              // dialog; the table's inline cell is desktop-only).
-              <ManualPriceEditor
+              // place, styled like the risk-section stop-loss fields — the
+              // mobile path to price updates (cards open this dialog; the
+              // table's inline cell is desktop-only).
+              <ManualPriceStatInput
                 positionId={position.id}
                 currentPrice={position.currentPrice}
-                displayClassName="text-[15px] font-semibold"
-                inputClassName="w-28"
               />
             ) : (
               <StatVal
@@ -1414,14 +1424,16 @@ export function PositionDetailDialog({
         </DialogContent>
       </Dialog>
 
-      <TransactionFormDialog
-        isOpen={isEditTxOpen}
-        onOpenChange={setIsEditTxOpen}
-        positions={[positionForTxnForm]}
-        tags={tags}
-        editingTransaction={editingTx}
-        defaultPositionId={positionForTxnForm.id}
-      />
+      {positionForTxnForm && (
+        <TransactionFormDialog
+          isOpen={isEditTxOpen}
+          onOpenChange={setIsEditTxOpen}
+          positions={[positionForTxnForm]}
+          tags={tags}
+          editingTransaction={editingTx}
+          defaultPositionId={positionForTxnForm.id}
+        />
+      )}
     </>
   );
 }

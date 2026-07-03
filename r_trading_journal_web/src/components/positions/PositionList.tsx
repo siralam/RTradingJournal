@@ -704,6 +704,15 @@ export function PositionList({
     }
   };
 
+  // The dialog must see LIVE query data — its manual-price editor commits
+  // while it stays open, and a stale snapshot would show the pre-commit price
+  // (and swallow a re-type of the old value as "unchanged"). The click-time
+  // snapshot is only the fallback for a row that left the current query page.
+  const viewPosition = viewingPosition
+    ? (openPositionsRaw.find((p) => p.id === viewingPosition.id) ??
+      closedPositionsRaw.find((p) => p.id === viewingPosition.id) ??
+      viewingPosition)
+    : null;
   const viewRecord = viewingPosition
     ? (getPositionRecordById(viewingPosition.id) ?? null)
     : null;
@@ -1149,7 +1158,7 @@ export function PositionList({
       <PositionDetailDialog
         isOpen={isDetailDialogOpen}
         onOpenChange={setIsDetailDialogOpen}
-        position={viewingPosition}
+        position={viewPosition}
         positionRecord={viewRecord}
         tags={tags}
         entryDateTime={viewEntryDateTime}
