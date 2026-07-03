@@ -23,18 +23,39 @@ export class EntitlementsService {
   async resolveEffective(
     userId: string,
   ): Promise<Map<string, EntitlementValue>> {
+    const batch = await this.resolveEffectiveBatch([userId]);
+    // The batch resolver returns an entry for every requested id (floor
+    // entitlements when the user holds no roles), so this is always present.
+    return batch.get(userId) as Map<string, EntitlementValue>;
+  }
+
+  /**
+   * Batch variant: effective entitlements for MANY users in ONE query (used
+   * by the admin AI-usage view so a page of rows doesn't fan out N role
+   * lookups). Single source of the expiry rule — `resolveEffective` delegates
+   * here. Every requested id gets an entry (floor when no roles held).
+   */
+  async resolveEffectiveBatch(
+    userIds: string[],
+  ): Promise<Map<string, Map<string, EntitlementValue>>> {
+    if (userIds.length === 0) return new Map();
     const now = new Date();
     const rows = await this.prisma.userRole.findMany({
       where: {
-        userId,
+        userId: { in: userIds },
         OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
       },
-      select: { role: { select: { entitlements: true } } },
+      select: { userId: true, role: { select: { entitlements: true } } },
     });
-    const roleEntitlements = rows.map(
-      (r) => (r.role.entitlements ?? {}) as Record<string, unknown>,
+    const grouped = new Map<string, Record<string, unknown>[]>();
+    for (const row of rows) {
+      const list = grouped.get(row.userId) ?? [];
+      list.push((row.role.entitlements ?? {}) as Record<string, unknown>);
+      grouped.set(row.userId, list);
+    }
+    return new Map(
+      userIds.map((id) => [id, composeEntitlements(grouped.get(id) ?? [])]),
     );
-    return composeEntitlements(roleEntitlements);
   }
 
   /** The user's effective monthly AI spend cap, in USD. */

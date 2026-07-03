@@ -8,7 +8,16 @@ import { AdminUsersQueryDto } from './dto/admin-users-query.dto';
 
 function makeService() {
   const prisma = {
-    user: { count: jest.fn(), findMany: jest.fn(), findUnique: jest.fn() },
+    user: {
+      count: jest.fn(),
+      findMany: jest.fn(),
+      findUnique: jest.fn(),
+      update: jest.fn(),
+    },
+    trustedDevice: { updateMany: jest.fn() },
+    aiUsageLedger: { deleteMany: jest.fn() },
+    // Array form: resolves the already-constructed operation promises.
+    $transaction: jest.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
   };
   const entitlements = {
     getAiMonthlyCapUsd: jest.fn().mockResolvedValue(new Prisma.Decimal('1')),
@@ -191,5 +200,92 @@ describe('AdminUsersService.getUserDetail', () => {
     );
     const res = await service.getUserDetail('u1');
     expect(res.trialEndsAt).toBeNull();
+  });
+});
+
+function p2025(): Prisma.PrismaClientKnownRequestError {
+  return new Prisma.PrismaClientKnownRequestError('P2025', {
+    code: 'P2025',
+    clientVersion: 'test',
+  });
+}
+
+describe('AdminUsersService remediation actions', () => {
+  describe('unlockUser', () => {
+    it('clears lockedUntil AND the failed-attempt counter', async () => {
+      const { service, prisma } = makeService();
+      prisma.user.update.mockResolvedValue({});
+      await service.unlockUser('u1');
+      const [args] = (
+        prisma.user.update.mock.calls as [Prisma.UserUpdateArgs][]
+      )[0];
+      expect(args.where).toEqual({ id: 'u1' });
+      expect(args.data).toEqual({ lockedUntil: null, failedLoginAttempts: 0 });
+    });
+
+    it('404s on an unknown user (P2025)', async () => {
+      const { service, prisma } = makeService();
+      prisma.user.update.mockRejectedValue(p2025());
+      await expect(service.unlockUser('missing')).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+    });
+  });
+
+  describe('signOutAllSessions', () => {
+    it('bumps sessionsRevokedAt AND revokes active trusted devices with the SAME instant', async () => {
+      const { service, prisma } = makeService();
+      prisma.user.update.mockResolvedValue({});
+      prisma.trustedDevice.updateMany.mockResolvedValue({ count: 2 });
+      await service.signOutAllSessions('u1');
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      const [updateArgs] = (
+        prisma.user.update.mock.calls as [Prisma.UserUpdateArgs][]
+      )[0];
+      const [revokeArgs] = (
+        prisma.trustedDevice.updateMany.mock.calls as [
+          Prisma.TrustedDeviceUpdateManyArgs,
+        ][]
+      )[0];
+      expect(updateArgs.where).toEqual({ id: 'u1' });
+      const watermark = updateArgs.data.sessionsRevokedAt;
+      expect(watermark).toBeInstanceOf(Date);
+      // Only ACTIVE devices are touched (already-revoked rows keep their instant).
+      expect(revokeArgs.where).toEqual({ userId: 'u1', revokedAt: null });
+      expect(revokeArgs.data).toEqual({ revokedAt: watermark });
+    });
+
+    it('404s on an unknown user (P2025 from the update)', async () => {
+      const { service, prisma } = makeService();
+      prisma.user.update.mockRejectedValue(p2025());
+      prisma.trustedDevice.updateMany.mockResolvedValue({ count: 0 });
+      await expect(
+        service.signOutAllSessions('missing'),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+  });
+
+  describe('resetAiUsage', () => {
+    it('deletes ONLY the current-month ledger row', async () => {
+      const { service, prisma } = makeService();
+      prisma.user.findUnique.mockResolvedValue({ id: 'u1' });
+      prisma.aiUsageLedger.deleteMany.mockResolvedValue({ count: 1 });
+      await service.resetAiUsage('u1');
+      const [args] = (
+        prisma.aiUsageLedger.deleteMany.mock.calls as [
+          Prisma.AiUsageLedgerDeleteManyArgs,
+        ][]
+      )[0];
+      expect(args.where).toEqual({ userId: 'u1', periodMonth: '2026-07' });
+    });
+
+    it('404s on an unknown user without touching the ledger', async () => {
+      const { service, prisma } = makeService();
+      prisma.user.findUnique.mockResolvedValue(null);
+      await expect(service.resetAiUsage('missing')).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      expect(prisma.aiUsageLedger.deleteMany).not.toHaveBeenCalled();
+    });
   });
 });

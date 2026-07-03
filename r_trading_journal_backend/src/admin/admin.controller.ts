@@ -17,6 +17,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { AdminGuard } from './admin.guard';
 import { RolesService } from './roles.service';
 import { AdminUsersService } from './admin-users.service';
+import { AdminAiUsageService } from './admin-ai-usage.service';
 import { CreateRoleDto } from './dto/create-role.dto';
 import { UpdateRoleDto } from './dto/update-role.dto';
 import { AssignRoleDto } from './dto/assign-role.dto';
@@ -26,6 +27,10 @@ import { AdminUsersQueryDto } from './dto/admin-users-query.dto';
 import { PaginatedAdminUsersDto } from './dto/admin-user-list.dto';
 import { AdminUserDetailDto } from './dto/admin-user-detail.dto';
 import { EntitlementCatalogEntryDto } from './dto/entitlement-catalog.dto';
+import {
+  AdminAiUsageQueryDto,
+  AdminAiUsageResponseDto,
+} from './dto/admin-ai-usage.dto';
 
 /**
  * Admin-only user inspection + role management (DECISIONS.md ADR-44). Guarded
@@ -40,6 +45,7 @@ export class AdminController {
   constructor(
     private readonly roles: RolesService,
     private readonly adminUsers: AdminUsersService,
+    private readonly adminAiUsage: AdminAiUsageService,
   ) {}
 
   @Get('entitlement-catalog')
@@ -100,6 +106,45 @@ export class AdminController {
   })
   getUserDetail(@Param('id') id: string): Promise<AdminUserDetailDto> {
     return this.adminUsers.getUserDetail(id);
+  }
+
+  @Get('ai-usage')
+  @ApiOperation({
+    summary:
+      'AI spend report for a UTC month: per-user rows + month total (caps only for the current month)',
+  })
+  getAiUsage(
+    @Query() query: AdminAiUsageQueryDto,
+  ): Promise<AdminAiUsageResponseDto> {
+    return this.adminAiUsage.getMonthUsage(query);
+  }
+
+  @Post('users/:id/unlock')
+  @HttpCode(204)
+  @ApiOperation({
+    summary: 'Clear a login lockout (lockedUntil + failed-attempt counter)',
+  })
+  async unlockUser(@Param('id') id: string): Promise<void> {
+    await this.adminUsers.unlockUser(id);
+  }
+
+  @Post('users/:id/sign-out-sessions')
+  @HttpCode(204)
+  @ApiOperation({
+    summary:
+      'Force-sign-out ALL of a user’s sessions (JWT watermark + trusted-device revoke)',
+  })
+  async signOutSessions(@Param('id') id: string): Promise<void> {
+    await this.adminUsers.signOutAllSessions(id);
+  }
+
+  @Post('users/:id/reset-ai-usage')
+  @HttpCode(204)
+  @ApiOperation({
+    summary: 'Zero the user’s current-month AI spend (delete the ledger row)',
+  })
+  async resetAiUsage(@Param('id') id: string): Promise<void> {
+    await this.adminUsers.resetAiUsage(id);
   }
 
   @Post('users/:userId/roles')

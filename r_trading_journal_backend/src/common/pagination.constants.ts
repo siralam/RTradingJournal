@@ -17,3 +17,6 @@ export const MAX_FX_CONVERSION_PAGE_SIZE = 200;
 
 /** Same rationale as above, for the admin `GET /admin/users` list. */
 export const MAX_ADMIN_USER_PAGE_SIZE = 200;
+
+/** Same rationale as above, for the admin `GET /admin/ai-usage` report. */
+export const MAX_ADMIN_AI_USAGE_PAGE_SIZE = 200;

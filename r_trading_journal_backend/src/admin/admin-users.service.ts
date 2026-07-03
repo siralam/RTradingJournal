@@ -143,6 +143,85 @@ export class AdminUsersService {
     };
   }
 
+  // --- remediation actions ---------------------------------------------------
+
+  /**
+   * Clear a login lockout: reset `lockedUntil` + the failed-attempt counter so
+   * the user gets a fresh 5-strike budget immediately (mirrors what a
+   * successful login does — see the User model comments).
+   */
+  async unlockUser(userId: string): Promise<void> {
+    try {
+      await this.prisma.user.update({
+        where: { id: userId },
+        data: { lockedUntil: null, failedLoginAttempts: 0 },
+      });
+    } catch (e) {
+      if (
+        e instanceof Prisma.PrismaClientKnownRequestError &&
+        e.code === 'P2025'
+      ) {
+        throw new NotFoundException('User not found');
+      }
+      throw e;
+    }
+  }
+
+  /**
+   * Force-sign-out ALL of a user's sessions: bump the `sessionsRevokedAt`
+   * watermark (JwtStrategy rejects every earlier-issued JWT) AND soft-revoke
+   * every active trusted-device row — the same pair the user-facing
+   * `/auth/sign-out-other-sessions` remediation performs (a surviving
+   * TrustedDevice row would defeat the watermark; see ADR-34).
+   *
+   * The two writes are done directly on Prisma rather than through
+   * AuthService / TrustedDeviceService because AdminModule must not import
+   * AuthModule (documented one-way dependency — AuthModule imports AdminModule
+   * for the signup-path role grants). Unlike the user-facing flow there is NO
+   * fresh-JWT reissue: the target is not the caller. An admin targeting
+   * THEMSELVES revokes their own session too (the UI warns).
+   */
+  async signOutAllSessions(userId: string): Promise<void> {
+    const now = new Date();
+    try {
+      await this.prisma.$transaction([
+        this.prisma.user.update({
+          where: { id: userId },
+          data: { sessionsRevokedAt: now },
+        }),
+        this.prisma.trustedDevice.updateMany({
+          where: { userId, revokedAt: null },
+          data: { revokedAt: now },
+        }),
+      ]);
+    } catch (e) {
+      if (
+        e instanceof Prisma.PrismaClientKnownRequestError &&
+        e.code === 'P2025'
+      ) {
+        throw new NotFoundException('User not found');
+      }
+      throw e;
+    }
+  }
+
+  /**
+   * Zero the user's CURRENT-month AI spend by deleting the ledger row — the
+   * same reset `TrialExpiryService` performs at trial end (an in-flight AI
+   * call around the reset can leave a few cents of residual spend; benign,
+   * same accepted class as ADR-44's soft-cap overshoot).
+   */
+  async resetAiUsage(userId: string): Promise<void> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true },
+    });
+    if (!user) throw new NotFoundException('User not found');
+    await this.prisma.aiUsageLedger.deleteMany({
+      where: { userId, periodMonth: this.aiUsage.periodMonth() },
+    });
+  }
+
   private toRoleDto(r: UserRoleRow): AdminUserRoleDto {
     return {
       roleId: r.roleId,

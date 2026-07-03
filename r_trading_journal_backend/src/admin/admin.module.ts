@@ -3,6 +3,7 @@ import { PrismaModule } from '../prisma/prisma.module';
 import { EntitlementsModule } from '../entitlements/entitlements.module';
 import { RolesService } from './roles.service';
 import { AdminUsersService } from './admin-users.service';
+import { AdminAiUsageService } from './admin-ai-usage.service';
 import { AdminBootstrapService } from './admin-bootstrap.service';
 import { TrialExpiryService } from './trial-expiry.service';
 import { AdminGuard } from './admin.guard';
@@ -26,6 +27,7 @@ import { AdminController } from './admin.controller';
   providers: [
     RolesService,
     AdminUsersService,
+    AdminAiUsageService,
     AdminBootstrapService,
     TrialExpiryService,
     AdminGuard,
