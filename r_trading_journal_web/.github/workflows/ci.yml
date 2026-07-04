@@ -50,3 +50,6 @@ jobs:
       # since this job only verifies the image builds, not runtime config.
       - name: Build Docker image
         run: docker build --build-arg VITE_API_BASE=http://ci.local -t rtj-web:ci .
+
+      - name: Build Docker image (admin app)
+        run: docker build -f Dockerfile.admin --build-arg VITE_API_BASE=http://ci.local -t rtj-admin:ci .
