@@ -60,6 +60,15 @@ The backend CSV route (phases B1–B7) and the **web CSV import UI (W1/W2)** are
 
 ## P3
 
+- **Wildcard TLS for the admin subdomain (ADR-52).** The Let's Encrypt
+  certificate for `admin.<domain>` appears in public Certificate
+  Transparency logs, so the subdomain's *existence* is discoverable (the
+  knock-gate still 404s everyone without the cookie). Hardening: switch
+  Caddy to a wildcard `*.yourdomain.com` certificate via the DNS-01
+  challenge (needs a DNS-provider API token + the Caddy DNS plugin
+  image). **Why P3**: defense-in-depth cosmetics — discovery yields a
+  404 wall, and the real access control is JWT + AdminGuard.
+
 - **Admin-actions audit log (ADR-44 admin panel).** Admin mutations (role assign/unassign, role CRUD, unlock, force sign-out, AI-usage reset, announcements) currently leave no durable trail beyond `UserRole.assignedBy` and app logs. Add an `AdminAuditLog` table (actor, action, target, payload snapshot, timestamp) written inside each admin mutation's transaction, plus a read-only panel tab. Wants its own small design pass (what to snapshot, retention). **Why P3**: single-admin (owner-only) surface today — the actor is always the owner, so the log's value starts when a second admin ever exists or when forensic "what did I change last month" questions arise.
 
 - **CSV/AI import support for CUSTOM positions (ADR-51).** Import currently rejects `assetType=custom` rows with the dedicated `CUSTOM_ASSET_IMPORT_UNSUPPORTED` row error (never silently defaulted to STOCK). Supporting it means: the row validator accepts CUSTOM (skipping symbol resolution entirely — there is nothing to resolve), the symbol-group/merge-target logic gains a CUSTOM branch (match by ticker + currency on the user's own CUSTOM positions), commit creates positions with null identity FKs, and the preview UI explains that the position will be manually priced. **Why P3**: manual holdings are few by nature; adding them by hand via the add-position dialog is cheap, and the import pipeline's resolution machinery is the feature's riskiest surface to extend.

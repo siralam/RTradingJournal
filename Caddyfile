@@ -6,3 +6,47 @@
 	encode gzip
 	reverse_proxy web:80
 }
+
+# ── Admin console (ADR-52) ─────────────────────────────────────────────
+# Secret-cookie knock-gate: every request 404s unless the gate cookie is
+# present, so the admin HTML/JS is never served to a guesser — no basic-
+# auth 401 challenge advertising that something exists here. Bookmark the
+# knock URL once per device:
+#   https://admin.yourdomain.com/gate/<ADMIN_GATE_SECRET>
+# It sets the cookie (1 year) and redirects to /. Rotate ADMIN_GATE_SECRET
+# in .env to revoke all knocked devices. Defense-in-depth only — the real
+# access control stays the backend JWT + AdminGuard (404 for non-admins).
+# Default ADMIN_SITE_ADDRESS=:81 is never published by compose, so this
+# whole block is inert until configured. To go live set in .env:
+#   ADMIN_SITE_ADDRESS=admin.yourdomain.com
+#   ADMIN_GATE_SECRET=$(openssl rand -hex 32)
+# and add the admin origin to CORS_ORIGINS (see .env.example).
+{$ADMIN_SITE_ADDRESS} {
+	encode gzip
+
+	# Fail-closed: if the secret is still the committed placeholder (or
+	# somehow empty), the WHOLE site 404s — a real admin address with the
+	# default secret must never serve the gate, because the knock URL for
+	# the placeholder is public knowledge (it is in this repo). {$VARS}
+	# are substituted at config load, so this compiles to a constant
+	# per-deploy verdict.
+	@insecureSecret expression `"{$ADMIN_GATE_SECRET}" == "change-me-long-random-hex" || "{$ADMIN_GATE_SECRET}" == ""`
+	handle @insecureSecret {
+		respond 404
+	}
+
+	@knock path /gate/{$ADMIN_GATE_SECRET}
+	handle @knock {
+		header Set-Cookie "rtj_admin_gate={$ADMIN_GATE_SECRET}; Path=/; Max-Age=31536000; Secure; HttpOnly; SameSite=Strict"
+		redir * / 302
+	}
+
+	@gated header Cookie *rtj_admin_gate={$ADMIN_GATE_SECRET}*
+	handle @gated {
+		reverse_proxy admin:80
+	}
+
+	handle {
+		respond 404
+	}
+}

@@ -161,6 +161,56 @@ domain:
    - `CORS_ORIGINS=https://yourdomain.com`
 4. `docker compose up -d --build`
 
+## 6b. Admin console (`admin.<domain>`, ADR-52)
+
+The admin panel is a **separate SPA** (`r_trading_journal_web/admin/`,
+its own `Dockerfile.admin` + `admin` compose service) served only through
+a Caddy **secret-cookie knock-gate**: every request to the admin origin
+returns **404** unless the gate cookie is present, so the admin HTML/JS is
+never served to anyone who merely guesses the subdomain. It is **disabled
+by default** (`ADMIN_SITE_ADDRESS=:81`, an address compose never
+publishes).
+
+To enable it (requires the domain upgrade in §6 first):
+
+1. DNS: point `admin.yourdomain.com` at the Droplet IP.
+2. In `.env`:
+   - `ADMIN_SITE_ADDRESS=admin.yourdomain.com`
+   - `ADMIN_GATE_SECRET=$(openssl rand -hex 32)`
+   - append the admin origin to `CORS_ORIGINS`:
+     `CORS_ORIGINS=https://yourdomain.com,https://admin.yourdomain.com`
+3. Google sign-in only: add `https://admin.yourdomain.com` to the OAuth
+   client's **Authorized JavaScript origins** in Google Cloud Console
+   (without it the Google button fails with an OAuth policy error; the
+   email flow still works).
+4. `docker compose up -d --build`
+5. On each of YOUR devices, visit the knock URL once and bookmark it:
+   `https://admin.yourdomain.com/gate/<ADMIN_GATE_SECRET>`
+   It sets a 1-year cookie and redirects to the login screen. Log in with
+   your normal account (same JWT auth as the user app).
+
+Notes:
+
+- **Revoking access**: rotate `ADMIN_GATE_SECRET` in `.env` and
+  `docker compose up -d caddy` — every previously-knocked device is out.
+  The gate is defense-in-depth; the real access control is the backend
+  JWT + AdminGuard (404 for non-admins) either way.
+- **Fail-closed**: if `ADMIN_GATE_SECRET` is still the committed
+  placeholder (`change-me-long-random-hex`) or empty, Caddy 404s the
+  whole admin site — setting only the address can never expose the gate
+  behind a publicly-known knock URL.
+- **Secret-in-URL residual**: the knock secret is part of the bookmark
+  URL, so it lives in your own browser history/bookmarks (it is never
+  logged server-side and never reaches the admin container — the knock
+  handler intercepts it and redirects before any page loads). Treat the
+  bookmark like a key; rotating the secret invalidates old ones.
+- **Certificate Transparency caveat**: the Let's Encrypt certificate for
+  `admin.yourdomain.com` appears in public CT logs, so the subdomain's
+  *existence* is discoverable. Everyone still gets 404s without the
+  cookie. If that bothers you, the hardening upgrade is a wildcard
+  certificate via Caddy's DNS challenge (needs a DNS-provider API token)
+  — tracked in `TODO.md`, not built.
+
 ## 7. Backups (not automated — do this)
 
 The entire database lives in the `pgdata` volume. At minimum, take periodic

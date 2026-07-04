@@ -122,6 +122,25 @@ services:
       api:
         condition: service_healthy
 
+  # The separate admin-console SPA (ADR-52). Reachable ONLY through the
+  # Caddy knock-gate site block — no host port, and the gate 404s every
+  # request without the secret cookie. Disabled by default: the gate's
+  # site address defaults to :81, which Caddy never publishes.
+  admin:
+    build:
+      context: ./r_trading_journal_web
+      dockerfile: Dockerfile.admin
+      args:
+        VITE_API_BASE: ${VITE_API_BASE:?set VITE_API_BASE in .env}
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 64M
+    depends_on:
+      api:
+        condition: service_healthy
+
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
@@ -131,8 +150,14 @@ services:
           memory: 64M
     depends_on:
       - web
+      - admin
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+      # Admin knock-gate (ADR-52). :81 is deliberately unreachable (never
+      # published) => the admin surface stays OFF until you set a real
+      # admin.<domain> address + a strong secret in .env.
+      ADMIN_SITE_ADDRESS: ${ADMIN_SITE_ADDRESS:-:81}
+      ADMIN_GATE_SECRET: ${ADMIN_GATE_SECRET:-change-me-long-random-hex}
     ports:
       - "80:80"
       - "443:443"
