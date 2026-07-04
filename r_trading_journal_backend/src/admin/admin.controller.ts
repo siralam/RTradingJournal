@@ -106,11 +106,11 @@ export class AdminController {
     return this.adminUsers.listUsers(query);
   }
 
-  @Get('users/:id')
+  @Get('users/:userId')
   @ApiOperation({
     summary: 'Per-user detail: account, providers, roles, trial, AI usage',
   })
-  getUserDetail(@Param('id') id: string): Promise<AdminUserDetailDto> {
+  getUserDetail(@Param('userId') id: string): Promise<AdminUserDetailDto> {
     return this.adminUsers.getUserDetail(id);
   }
 
@@ -125,31 +125,31 @@ export class AdminController {
     return this.adminAiUsage.getMonthUsage(query);
   }
 
-  @Post('users/:id/unlock')
+  @Post('users/:userId/unlock')
   @HttpCode(204)
   @ApiOperation({
     summary: 'Clear a login lockout (lockedUntil + failed-attempt counter)',
   })
-  async unlockUser(@Param('id') id: string): Promise<void> {
+  async unlockUser(@Param('userId') id: string): Promise<void> {
     await this.adminUsers.unlockUser(id);
   }
 
-  @Post('users/:id/sign-out-sessions')
+  @Post('users/:userId/sign-out-sessions')
   @HttpCode(204)
   @ApiOperation({
     summary:
       'Force-sign-out ALL of a user’s sessions (JWT watermark + trusted-device revoke)',
   })
-  async signOutSessions(@Param('id') id: string): Promise<void> {
+  async signOutSessions(@Param('userId') id: string): Promise<void> {
     await this.adminUsers.signOutAllSessions(id);
   }
 
-  @Post('users/:id/reset-ai-usage')
+  @Post('users/:userId/reset-ai-usage')
   @HttpCode(204)
   @ApiOperation({
     summary: 'Zero the user’s current-month AI spend (delete the ledger row)',
   })
-  async resetAiUsage(@Param('id') id: string): Promise<void> {
+  async resetAiUsage(@Param('userId') id: string): Promise<void> {
     await this.adminUsers.resetAiUsage(id);
   }
 
