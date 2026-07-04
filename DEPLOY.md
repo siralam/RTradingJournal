@@ -183,6 +183,14 @@ To enable it (requires the domain upgrade in §6 first):
    client's **Authorized JavaScript origins** in Google Cloud Console
    (without it the Google button fails with an OAuth policy error; the
    email flow still works).
+3b. Cloudflare Turnstile: the email login flow mints a CAPTCHA token on
+   the admin origin too, and the backend rejects a missing token in
+   prod. Turnstile hostnames cover their subdomains automatically, so if
+   the widget lists `yourdomain.com` you are already covered — but if
+   you listed only specific subdomains (e.g. `www.yourdomain.com`), add
+   `admin.yourdomain.com` to the widget's hostname list in the
+   Cloudflare dashboard. Verify by completing one email login on the
+   admin origin.
 4. `docker compose up -d --build`
 5. On each of YOUR devices, visit the knock URL once and bookmark it:
    `https://admin.yourdomain.com/gate/<ADMIN_GATE_SECRET>`
