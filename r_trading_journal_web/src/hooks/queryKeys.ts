@@ -119,18 +119,4 @@ export const queryKeys = {
   llm: {
     models: ['llm', 'models'] as const,
   },
-  admin: {
-    /** Prefix key — admin mutations invalidate this whole subtree. */
-    all: ['admin'] as const,
-    users: (params: { page: number; pageSize: number; search: string }) =>
-      ['admin', 'users', params] as const,
-    userDetail: (id: string) => ['admin', 'user', id] as const,
-    roles: ['admin', 'roles'] as const,
-    entitlementCatalog: ['admin', 'entitlementCatalog'] as const,
-    aiUsage: (params: {
-      month: string | null;
-      page: number;
-      pageSize: number;
-    }) => ['admin', 'aiUsage', params] as const,
-  },
 };

@@ -31,6 +31,13 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Build (admin app)
+        run: npm run build:admin
+
+      # ADR-52: the user bundle must contain zero admin bytes.
+      - name: Verify bundle isolation
+        run: npm run verify:bundle-isolation
+
       - name: Test
         run: npm test
 

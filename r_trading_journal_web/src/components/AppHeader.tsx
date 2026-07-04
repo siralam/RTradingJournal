@@ -35,7 +35,6 @@ import {
   Code,
   Eye,
   EyeOff,
-  ShieldCheck,
 } from 'lucide-react';
 
 const IS_DEV = import.meta.env.DEV;
@@ -279,17 +278,6 @@ function MemberMenu({ onLogout }: MemberMenuProps) {
       icon: Settings,
       onClick: () => go('/settings'),
     },
-    // Cosmetic gate only — the /admin API 404s for non-admins regardless.
-    ...(settingsQuery.data?.isAdmin
-      ? [
-          {
-            id: 'admin',
-            label: t('header.adminPanel'),
-            icon: ShieldCheck,
-            onClick: () => go('/admin'),
-          },
-        ]
-      : []),
     ...(IS_DEV
       ? [
           {
@@ -474,8 +462,6 @@ function MobileDrawer({
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  // Already populated by AuthenticatedLayout — no extra request.
-  const settingsQuery = useUserSettings();
 
   const primaryId = primaryAddActionForPath(pathname);
   const primary = ADD_ACTIONS[primaryId];
@@ -581,13 +567,6 @@ function MobileDrawer({
               label={t('header.otherSettings')}
               onClick={() => go('/settings')}
             />
-            {settingsQuery.data?.isAdmin && (
-              <DrawerItem
-                icon={ShieldCheck}
-                label={t('header.adminPanel')}
-                onClick={() => go('/admin')}
-              />
-            )}
             {IS_DEV && (
               <DrawerItem
                 icon={Code}

@@ -1,0 +1,12 @@
+/*
+ * Admin app CSS entry. Reuses the user app's full design system (tokens,
+ * fonts, component styles) and — critically — registers the SHARED `src/`
+ * tree as a Tailwind source: Tailwind v4 auto-detects sources from the
+ * Vite root (`admin/`), so without the explicit @source it would only
+ * scan admin code and miss utility classes used solely by shared
+ * components (e.g. the OnboardingCard layout classes).
+ */
+@import '../../src/styles/globals.css';
+
+@source '../../src';
+@source '.';

@@ -1,19 +1,19 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pencil, Plus, ShieldOff, Trash2 } from 'lucide-react';
-import { AdminRole } from '../../types';
+import { AdminRole } from '../types';
 import {
   useAdminRoles,
   useDeleteAdminRole,
   useEntitlementCatalog,
-} from '../../hooks';
-import { Button } from '../ds-primitives/button';
-import { Badge } from '../ds-primitives/badge';
-import { Card } from '../ds';
-import { ErrorState } from '../ErrorState';
-import { EmptyState } from '../EmptyState';
-import { errorReferenceCode } from '../../utils/api';
-import { useDialog } from '../DialogProvider';
+} from '../useAdmin';
+import { Button } from '@/components/ds-primitives/button';
+import { Badge } from '@/components/ds-primitives/badge';
+import { Card } from '@/components/ds';
+import { ErrorState } from '@/components/ErrorState';
+import { EmptyState } from '@/components/EmptyState';
+import { errorReferenceCode } from '@/utils/api';
+import { useDialog } from '@/components/DialogProvider';
 import { RoleFormDialog } from './RoleFormDialog';
 import { entitlementLabel } from './entitlementLabel';
 

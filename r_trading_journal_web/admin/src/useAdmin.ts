@@ -19,9 +19,9 @@ import {
   unassignAdminRole,
   unlockAdminUser,
   updateAdminRole,
-} from '../utils/api';
-import type { AnnouncementInput } from '../utils/api';
-import { queryKeys } from './queryKeys';
+} from './api';
+import type { AnnouncementInput } from './api';
+import { adminQueryKeys } from './queryKeys';
 
 /**
  * Admin panel data hooks (ADR-44 amendment). Queries are enabled by the
@@ -36,7 +36,7 @@ export function useAdminUsers(
   enabled = true,
 ) {
   return useQuery({
-    queryKey: queryKeys.admin.users(params),
+    queryKey: adminQueryKeys.users(params),
     queryFn: () =>
       getAdminUsers({
         page: params.page,
@@ -50,7 +50,7 @@ export function useAdminUsers(
 
 export function useAdminUserDetail(id: string | null) {
   return useQuery({
-    queryKey: queryKeys.admin.userDetail(id ?? ''),
+    queryKey: adminQueryKeys.userDetail(id ?? ''),
     queryFn: () => getAdminUserDetail(id ?? ''),
     enabled: !!id,
   });
@@ -58,7 +58,7 @@ export function useAdminUserDetail(id: string | null) {
 
 export function useAdminRoles(enabled = true) {
   return useQuery({
-    queryKey: queryKeys.admin.roles,
+    queryKey: adminQueryKeys.roles,
     queryFn: getAdminRoles,
     enabled,
   });
@@ -66,7 +66,7 @@ export function useAdminRoles(enabled = true) {
 
 export function useEntitlementCatalog(enabled = true) {
   return useQuery({
-    queryKey: queryKeys.admin.entitlementCatalog,
+    queryKey: adminQueryKeys.entitlementCatalog,
     queryFn: getEntitlementCatalog,
     enabled,
     // The catalog is code-side and only changes with a deploy.
@@ -79,7 +79,7 @@ export function useAdminAiUsage(
   enabled = true,
 ) {
   return useQuery({
-    queryKey: queryKeys.admin.aiUsage(params),
+    queryKey: adminQueryKeys.aiUsage(params),
     queryFn: () =>
       getAdminAiUsage({
         month: params.month ?? undefined,
@@ -93,7 +93,7 @@ export function useAdminAiUsage(
 
 function useInvalidateAdmin() {
   const queryClient = useQueryClient();
-  return () => queryClient.invalidateQueries({ queryKey: queryKeys.admin.all });
+  return () => queryClient.invalidateQueries({ queryKey: adminQueryKeys.all });
 }
 
 export function useAssignAdminRole() {

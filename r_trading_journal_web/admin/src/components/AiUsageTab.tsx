@@ -1,25 +1,25 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BarChart3, RotateCcw } from 'lucide-react';
-import { useAdminAiUsage, useResetAdminUserAiUsage } from '../../hooks';
-import { AdminAiUsageRow } from '../../types';
-import { Button } from '../ds-primitives/button';
-import { Badge } from '../ds-primitives/badge';
+import { useAdminAiUsage, useResetAdminUserAiUsage } from '../useAdmin';
+import { AdminAiUsageRow } from '../types';
+import { Button } from '@/components/ds-primitives/button';
+import { Badge } from '@/components/ds-primitives/badge';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '../ds-primitives/select';
-import { Card } from '../ds';
-import { DataPagination } from '../DataPagination';
-import { ErrorState } from '../ErrorState';
-import { EmptyState } from '../EmptyState';
-import { errorReferenceCode } from '../../utils/api';
-import { formatCurrency } from '../../utils/decimal';
-import { useDialog } from '../DialogProvider';
-import { useMasking } from '../../masking-context';
+} from '@/components/ds-primitives/select';
+import { Card } from '@/components/ds';
+import { DataPagination } from '@/components/DataPagination';
+import { ErrorState } from '@/components/ErrorState';
+import { EmptyState } from '@/components/EmptyState';
+import { errorReferenceCode } from '@/utils/api';
+import { formatCurrency } from '@/utils/decimal';
+import { useDialog } from '@/components/DialogProvider';
+import { useMasking } from '@/masking-context';
 
 const DEFAULT_PAGE_SIZE = 25;
 const MONTH_CHOICES = 12;

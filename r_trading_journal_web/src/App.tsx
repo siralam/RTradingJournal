@@ -25,7 +25,6 @@ import { PasswordPanel } from './components/settings/panels/PasswordPanel';
 import { ConnectionsPanel } from './components/settings/panels/ConnectionsPanel';
 import { TimezonePanel } from './components/settings/panels/TimezonePanel';
 import { DeveloperToolsPage } from './components/DeveloperToolsPage';
-import { AdminPage } from './components/admin/AdminPage';
 import { DialogProvider } from './components/DialogProvider';
 import { ImportPage } from './components/import/ImportPage';
 import { AppHeader } from './components/AppHeader';
@@ -41,7 +40,6 @@ import {
   AlertTriangle,
   Code,
   Upload,
-  ShieldCheck,
 } from 'lucide-react';
 
 const IS_DEV = import.meta.env.DEV;
@@ -104,10 +102,6 @@ const ROUTE_META: Record<string, { icon: React.ReactNode; labelKey: string }> =
     '/developer-tools': {
       icon: <Code className="w-5 h-5" />,
       labelKey: 'nav.developerTools',
-    },
-    '/admin': {
-      icon: <ShieldCheck className="w-5 h-5" />,
-      labelKey: 'nav.admin',
     },
   };
 
@@ -390,9 +384,6 @@ const router = createBrowserRouter([
           { path: 'timezone', element: <TimezonePanel /> },
         ],
       },
-      // Always registered; AdminPage redirects non-admins home and every
-      // /admin API call is server-guarded (404) regardless.
-      { path: 'admin', element: <AdminPage /> },
       ...(IS_DEV
         ? [{ path: 'developer-tools', element: <DeveloperToolsPage /> }]
         : []),

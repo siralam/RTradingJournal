@@ -29,7 +29,11 @@
     /* Vitest globals + jest-dom matchers */
     "types": ["vitest/globals", "@testing-library/jest-dom", "vite/client"]
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx"],
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "admin/src/**/*.ts",
+    "admin/src/**/*.tsx"
+  ],
   "exclude": ["node_modules"]
 }
-

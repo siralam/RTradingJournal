@@ -4,9 +4,9 @@ import {
   AdminUserDetail,
   AdminUserListItem,
   EntitlementCatalogEntry,
-} from '../../types';
-import { Decimal, parseDecimalOrZero } from '../decimal';
-import { apiClient, PaginatedResponse } from './client';
+} from './types';
+import { Decimal, parseDecimalOrZero } from '@/utils/decimal';
+import { apiClient, PaginatedResponse } from '@/utils/api/client';
 import {
   WireAdminAiUsageRow,
   WireAdminUserDetail,

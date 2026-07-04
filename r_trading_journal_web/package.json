@@ -84,12 +84,15 @@
   },
   "scripts": {
     "dev": "vite",
+    "dev:admin": "vite --config vite.admin.config.ts",
     "build": "vite build",
+    "build:admin": "vite build --config vite.admin.config.ts",
+    "verify:bundle-isolation": "node scripts/verify-bundle-isolation.mjs",
     "test": "vitest run --passWithNoTests",
     "test:watch": "vitest",
-    "format": "prettier --write \"src/**/*.{ts,tsx,css,json}\"",
-    "format:check": "prettier --check \"src/**/*.{ts,tsx,css,json}\"",
-    "lint": "eslint \"src/**/*.{ts,tsx}\"",
-    "lint:fix": "eslint \"src/**/*.{ts,tsx}\" --fix"
+    "format": "prettier --write \"src/**/*.{ts,tsx,css,json}\" \"admin/src/**/*.{ts,tsx,css,json}\"",
+    "format:check": "prettier --check \"src/**/*.{ts,tsx,css,json}\" \"admin/src/**/*.{ts,tsx,css,json}\"",
+    "lint": "eslint \"src/**/*.{ts,tsx}\" \"admin/src/**/*.{ts,tsx}\"",
+    "lint:fix": "eslint \"src/**/*.{ts,tsx}\" \"admin/src/**/*.{ts,tsx}\" --fix"
   }
 }

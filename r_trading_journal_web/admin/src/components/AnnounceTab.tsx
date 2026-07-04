@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Megaphone, Search, X } from 'lucide-react';
-import { useAdminUsers, useSendAdminAnnouncement } from '../../hooks';
-import { AdminUserListItem } from '../../types';
-import { Button } from '../ds-primitives/button';
-import { Input } from '../ds-primitives/input';
-import { Label } from '../ds-primitives/label';
-import { Textarea } from '../ds-primitives/textarea';
-import { Segmented } from '../ds';
-import { useDialog } from '../DialogProvider';
+import { useAdminUsers, useSendAdminAnnouncement } from '../useAdmin';
+import { AdminUserListItem } from '../types';
+import { Button } from '@/components/ds-primitives/button';
+import { Input } from '@/components/ds-primitives/input';
+import { Label } from '@/components/ds-primitives/label';
+import { Textarea } from '@/components/ds-primitives/textarea';
+import { Segmented } from '@/components/ds';
+import { useDialog } from '@/components/DialogProvider';
 
 // Mirrors the backend notification contract (NOTIFICATION_* constants +
 // NOTIFICATION_URL_PATTERN in create-notification.dto.ts) so an over-limit /

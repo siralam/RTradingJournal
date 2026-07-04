@@ -1,16 +1,17 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Search, Users, X } from 'lucide-react';
-import { useAdminUsers, useUserTimezone } from '../../hooks';
-import { AdminUserListItem } from '../../types';
-import { Input } from '../ds-primitives/input';
-import { Badge } from '../ds-primitives/badge';
-import { Card } from '../ds';
-import { DataPagination } from '../DataPagination';
-import { ErrorState } from '../ErrorState';
-import { EmptyState } from '../EmptyState';
-import { errorReferenceCode } from '../../utils/api';
-import { formatDate } from '../../utils/datetime';
+import { useUserTimezone } from '@/hooks';
+import { useAdminUsers } from '../useAdmin';
+import { AdminUserListItem } from '../types';
+import { Input } from '@/components/ds-primitives/input';
+import { Badge } from '@/components/ds-primitives/badge';
+import { Card } from '@/components/ds';
+import { DataPagination } from '@/components/DataPagination';
+import { ErrorState } from '@/components/ErrorState';
+import { EmptyState } from '@/components/EmptyState';
+import { errorReferenceCode } from '@/utils/api';
+import { formatDate } from '@/utils/datetime';
 import { isExpired } from './adminTime';
 import { UserDetailDialog } from './UserDetailDialog';
 

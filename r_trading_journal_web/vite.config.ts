@@ -13,9 +13,7 @@ export default defineConfig({
     },
   },
   optimizeDeps: {
-    include: [
-      'date-fns',
-    ],
+    include: ['date-fns'],
   },
   build: {
     target: 'esnext',
@@ -30,6 +28,9 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['./src/setupTests.ts'],
     css: true,
-    include: ['src/**/*.{test,spec}.{ts,tsx}'],
+    include: [
+      'src/**/*.{test,spec}.{ts,tsx}',
+      'admin/src/**/*.{test,spec}.{ts,tsx}',
+    ],
   },
 });

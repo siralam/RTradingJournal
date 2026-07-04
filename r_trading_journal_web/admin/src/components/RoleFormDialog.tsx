@@ -1,21 +1,21 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AdminRole, EntitlementCatalogEntry } from '../../types';
+import { AdminRole, EntitlementCatalogEntry } from '../types';
 import {
   Dialog,
   DialogContent,
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '../ds-primitives/dialog';
-import { Button } from '../ds-primitives/button';
-import { Input } from '../ds-primitives/input';
-import { Label } from '../ds-primitives/label';
-import { Switch } from '../ds-primitives/switch';
-import { DecimalInput } from '../ds-primitives/decimal-input';
-import { useCreateAdminRole, useUpdateAdminRole } from '../../hooks';
-import { useDialog } from '../DialogProvider';
-import { Decimal, parseDecimal, serializeDecimal } from '../../utils/decimal';
+} from '@/components/ds-primitives/dialog';
+import { Button } from '@/components/ds-primitives/button';
+import { Input } from '@/components/ds-primitives/input';
+import { Label } from '@/components/ds-primitives/label';
+import { Switch } from '@/components/ds-primitives/switch';
+import { DecimalInput } from '@/components/ds-primitives/decimal-input';
+import { useCreateAdminRole, useUpdateAdminRole } from '../useAdmin';
+import { useDialog } from '@/components/DialogProvider';
+import { Decimal, parseDecimal, serializeDecimal } from '@/utils/decimal';
 import { entitlementLabel } from './entitlementLabel';
 
 interface RoleFormDialogProps {

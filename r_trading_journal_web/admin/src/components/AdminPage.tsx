@@ -1,24 +1,25 @@
-import { Navigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { ShieldCheck } from 'lucide-react';
-import { useUserSettings } from '../../hooks';
+import { ShieldCheck, ShieldOff } from 'lucide-react';
+import { useUserSettings } from '@/hooks';
 import {
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
-} from '../ds-primitives/tabs';
-import { ErrorState } from '../ErrorState';
-import { errorReferenceCode } from '../../utils/api';
+} from '@/components/ds-primitives/tabs';
+import { ErrorState } from '@/components/ErrorState';
+import { errorReferenceCode } from '@/utils/api';
 import { UsersTab } from './UsersTab';
 import { RolesTab } from './RolesTab';
 import { AiUsageTab } from './AiUsageTab';
 import { AnnounceTab } from './AnnounceTab';
 
 /**
- * The admin panel (`/admin`). The `isAdmin` gate here is COSMETIC — every
- * `/admin/*` API call is guarded server-side (404 for non-admins); this shell
- * just avoids rendering a page of failing requests for a curious visitor.
+ * The admin panel (the admin app's single screen). The `isAdmin` gate here
+ * is COSMETIC — every `/admin/*` API call is guarded server-side (404 for
+ * non-admins); this shell just avoids rendering a page of failing requests
+ * for a signed-in non-admin (only reachable behind the production
+ * knock-gate anyway, ADR-52).
  */
 export function AdminPage() {
   const { t } = useTranslation();
@@ -42,8 +43,18 @@ export function AdminPage() {
       />
     );
   }
+  // No user-app "home" exists on this origin, so a non-admin gets a plain
+  // dead-end screen instead of a redirect.
   if (settingsQuery.data && !settingsQuery.data.isAdmin) {
-    return <Navigate to="/" replace />;
+    return (
+      <div className="py-16 flex flex-col items-center text-center gap-2">
+        <ShieldOff className="w-8 h-8 text-fg-muted" />
+        <p className="text-sm font-medium text-fg">
+          {t('admin.notAdminTitle')}
+        </p>
+        <p className="text-sm text-fg-muted">{t('admin.notAdminBody')}</p>
+      </div>
+    );
   }
 
   return (

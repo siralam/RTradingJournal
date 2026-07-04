@@ -9,41 +9,40 @@ import {
   RotateCcw,
   X,
 } from 'lucide-react';
+import { useAuthProfile, useUserTimezone } from '@/hooks';
 import {
   useAdminRoles,
   useAdminUserDetail,
   useAssignAdminRole,
-  useAuthProfile,
   useResetAdminUserAiUsage,
   useSignOutAdminUserSessions,
   useUnassignAdminRole,
   useUnlockAdminUser,
-  useUserTimezone,
-} from '../../hooks';
-import { AdminUserDetail, AdminUserRole } from '../../types';
+} from '../useAdmin';
+import { AdminUserDetail, AdminUserRole } from '../types';
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
-} from '../ds-primitives/dialog';
-import { Button } from '../ds-primitives/button';
-import { Badge } from '../ds-primitives/badge';
+} from '@/components/ds-primitives/dialog';
+import { Button } from '@/components/ds-primitives/button';
+import { Badge } from '@/components/ds-primitives/badge';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '../ds-primitives/select';
-import { DateTimePicker } from '../ds-primitives/date-time-picker';
-import { SectionLabel } from '../ds';
-import { ErrorState } from '../ErrorState';
-import { errorReferenceCode } from '../../utils/api';
-import { formatCurrency } from '../../utils/decimal';
-import { formatDate, formatDateTime } from '../../utils/datetime';
-import { useDialog } from '../DialogProvider';
-import { useMasking } from '../../masking-context';
+} from '@/components/ds-primitives/select';
+import { DateTimePicker } from '@/components/ds-primitives/date-time-picker';
+import { SectionLabel } from '@/components/ds';
+import { ErrorState } from '@/components/ErrorState';
+import { errorReferenceCode } from '@/utils/api';
+import { formatCurrency } from '@/utils/decimal';
+import { formatDate, formatDateTime } from '@/utils/datetime';
+import { useDialog } from '@/components/DialogProvider';
+import { useMasking } from '@/masking-context';
 import { isExpired, isLockedNow } from './adminTime';
 
 interface UserDetailDialogProps {
