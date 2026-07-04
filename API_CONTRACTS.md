@@ -676,6 +676,18 @@ flag only; the server guard is the real gate.
   zh-TW users when it's omitted) gets `en`. Returns `{ recipientCount }`;
   404 on an unknown single target.
 
+**Web page** — `/admin` (`src/components/admin/`, desktop + mobile, en+zh-TW):
+tabs **Users** (debounced search + paginated list → detail dialog with role
+assign/unassign — expiry stored as END of the chosen day, admin-local — and
+the remediation actions) · **Roles** (catalog-generated editor: empty decimal
+= key omitted → server floor; label cleared via explicit `null`; admin role
+undeletable) · **AI usage** (month picker over the last 12 UTC months, masked
+spend/cap, past-month cap renders `--` never a number, per-row reset on the
+current month only) · **Announce** (en required + optional zh-TW variant,
+client-mirrored limits + URL pattern, confirm-before-send). AI money renders
+through `mask()`; nav entries (desktop member menu + mobile drawer) appear
+only when `isAdmin`.
+
 ## Shared web building blocks
 
 - **`DataPagination`** — numbered pages + first/prev/next/last + rows-per-page selector;
