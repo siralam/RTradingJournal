@@ -141,9 +141,9 @@ export interface UserSettings {
    */
   reachedAiUsageCap: boolean;
   /**
-   * Whether the user holds the admin entitlement. Gates ONLY the admin nav
-   * entry + the /admin page shell — the backend AdminGuard (404 for
-   * non-admins) stays the real gate.
+   * Whether the user holds the admin entitlement. Consumed only by the
+   * separate admin app's shell (ADR-52) — the user app ignores it, and the
+   * backend AdminGuard (404 for non-admins) stays the real gate.
    */
   isAdmin: boolean;
   preferredLanguage?: string | null;
