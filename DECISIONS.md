@@ -2384,3 +2384,65 @@ read side reshaped this ADR's API surface:
   type-independent). Split ingestion, off-hours close reconciliation, asset-sync crons,
   and the search/enumeration jobs all ignore CUSTOM (no provider key ever matches).
   Closed CUSTOM positions need nothing special (realisedPnl is txn-derived).
+
+## ADR-52 — Admin console as a separate same-repo SPA on its own origin, behind a Caddy secret-cookie knock-gate
+
+- **Context:** the admin panel (ADR-44 amendment) first shipped as a hidden `/admin`
+  route inside the user SPA. Server-side access was already correct (`AdminGuard`,
+  404 for non-admins), but the packaging failed the owner's "completely invisible"
+  goal: the admin components, endpoint strings, and all `admin.*` i18n strings shipped
+  in every user's JS bundle — free reconnaissance for anyone reading the source. The
+  owner's requirements: only the owner can access; decoupled from the user app; a
+  guesser of the admin URL sees a 404.
+- **Decision — packaging:** a **second Vite app in the same `r_trading_journal_web`
+  repo**: own root (`admin/` — `index.html` + `admin/src/`), own config
+  (`vite.admin.config.ts`: `root: 'admin'`, separate `cacheDir`, `outDir:
+  'build-admin'`, dev port 3002, `envDir` = repo root), own module graph. Shared code
+  (design system, api client, auth flow, i18n infra, formatters) is imported from
+  `src/` via the `@` alias — no package extraction, no component duplication. Admin-
+  only api/hooks/types/parsers/queryKeys MOVED out of the shared barrels into
+  `admin/src/` so the user app's module graph structurally cannot reference them.
+  Rejected alternatives: **lazy-chunking inside the user SPA** (the "admin never
+  enters the main chunk" invariant is invisible and regresses silently under ordinary
+  refactoring; the chunk URL is still referenced from the main bundle) and a **fully
+  separate repo/backend/auth** (duplicates the data layer and creates a second, less-
+  hardened credential system for a one-admin app).
+- **Decision — isolation is guarded, not remembered:** `npm run
+  verify:bundle-isolation` (CI step after both builds) greps canary strings —
+  admin endpoint paths + an admin i18n key — and fails if any appears in `build/`
+  (user app) or is MISSING from `build-admin/` (bidirectional, like the partial-index
+  guard: the present-check stops canary rot). An accidental future
+  `import ... from '../../admin/src/...'` in user code becomes a loud CI failure.
+- **Decision — same JWT auth, no second credential system:** the admin app reuses the
+  shared `OnboardingCard` + `useAuth` flow against the same API; the token lives in
+  the admin origin's own localStorage. The existing auth stack (lockout,
+  anti-enumeration, trusted devices, watermarks — ADR-33/34) is the most hardened
+  door in the app; a bespoke admin login would start from zero. Consequence accepted:
+  the signup path is technically reachable on the admin origin (it creates a normal
+  no-role user who then hits the dead-end screen; the knock-gate hides the origin
+  from everyone else anyway).
+- **Decision — production serving (knock-gate):** `admin.<domain>` (one DNS A record,
+  same droplet) → a Caddy site block that returns **404 for every request unless a
+  secret cookie is present**; the owner bookmarks a secret knock URL
+  (`/gate/<ADMIN_GATE_SECRET>`) that sets the cookie and redirects to `/`. Requests
+  failing the gate never reach the admin HTML/JS — invisibility is structural, and
+  unlike basic-auth there is no 401 challenge advertising that something exists. The
+  admin bundle ships as its own nginx container (`Dockerfile.admin`); default
+  `ADMIN_SITE_ADDRESS=:81` (an unpublished container port) keeps the whole surface
+  OFF until explicitly configured.
+- **i18n split:** the `admin` subtree moved out of the shared locale JSONs into
+  `admin/src/locales/`; the admin app calls `addResourceBundle` on the SHARED i18n
+  singleton (same language detection + storage key), so shared namespaces
+  (`common.*`) keep working and the user bundle never ships admin strings.
+- **Tailwind caveat (load-bearing):** Tailwind v4 auto-detects sources from the Vite
+  root, so the admin build only scanned `admin/` and silently dropped utilities used
+  solely by shared components (the login card rendered unstyled-wide). Fix:
+  `admin/src/styles.css` imports the shared `globals.css` and explicitly registers
+  `@source '../../src'`. Any future second-app-in-repo must repeat this.
+- **Known residuals:** (1) the Let's Encrypt certificate for `admin.<domain>` lands in
+  public Certificate Transparency logs, so the subdomain's *existence* is
+  discoverable — the knock-gate still 404s everyone; a wildcard cert via DNS-challenge
+  is the documented future hardening if that bothers the owner. (2) The knock cookie
+  is a static shared secret — rotate `ADMIN_GATE_SECRET` in `.env` to revoke. Both
+  acceptable: the gate is defense-in-depth on top of JWT + `AdminGuard`, not the
+  primary lock.

@@ -612,12 +612,14 @@ guard).
 
 ## Admin — `GET /admin/users` · `GET /admin/users/:id` · `GET /admin/roles` · `GET /admin/entitlement-catalog`
 
-Admin-only surface backing the `/admin` web panel (`DECISIONS.md` ADR-44 + its
-admin-panel amendment). Every `/admin/*` endpoint is guarded by `JwtAuthGuard`
+Admin-only surface backing the **separate admin web app**
+(`r_trading_journal_web/admin/`, its own Vite build served on its own origin
+— `DECISIONS.md` ADR-44 + its admin-panel amendment, repackaged out of the
+user SPA by ADR-52). Every `/admin/*` endpoint is guarded by `JwtAuthGuard`
 + `AdminGuard` (the composed `access.admin` entitlement) and returns **404**
 for non-admins (existence-hiding, same policy as unauthorised resource access).
-The web nav entry is gated by `isAdmin` on `GET /user/settings` — a cosmetic
-flag only; the server guard is the real gate.
+`isAdmin` on `GET /user/settings` is consumed only by the admin app's shell —
+a cosmetic flag; the server guard is the real gate.
 
 - `GET /admin/users?page=&pageSize=&search=` — paginated user list (standard
   `{ data, pagination }` envelope, `pageSize` capped at 200), sorted
@@ -676,17 +678,23 @@ flag only; the server guard is the real gate.
   zh-TW users when it's omitted) gets `en`. Returns `{ recipientCount }`;
   404 on an unknown single target.
 
-**Web page** — `/admin` (`src/components/admin/`, desktop + mobile, en+zh-TW):
-tabs **Users** (debounced search + paginated list → detail dialog with role
-assign/unassign — expiry stored as END of the chosen day, admin-local — and
-the remediation actions) · **Roles** (catalog-generated editor: empty decimal
-= key omitted → server floor; label cleared via explicit `null`; admin role
-undeletable) · **AI usage** (month picker over the last 12 UTC months, masked
-spend/cap, past-month cap renders `--` never a number, per-row reset on the
-current month only) · **Announce** (en required + optional zh-TW variant,
-client-mirrored limits + URL pattern, confirm-before-send). AI money renders
-through `mask()`; nav entries (desktop member menu + mobile drawer) appear
-only when `isAdmin`.
+**Web app** — the separate admin console (`r_trading_journal_web/admin/`,
+ADR-52; desktop + mobile, en+zh-TW). Own Vite root/entry (`npm run
+dev:admin` on port 3002, `npm run build:admin` → `build-admin/`), shared
+design system + api client + auth imported from `src/` via the `@` alias;
+the user bundle contains zero admin bytes (CI-enforced by `npm run
+verify:bundle-isolation`). Same JWT auth (shared `OnboardingCard` flow, the
+token lives in the admin origin's own localStorage); a signed-in non-admin
+gets a dead-end screen. One panel, tabs **Users** (debounced search +
+paginated list → detail dialog with role assign/unassign — expiry stored as
+END of the chosen day, admin-local — and the remediation actions) · **Roles**
+(catalog-generated editor: empty decimal = key omitted → server floor; label
+cleared via explicit `null`; admin role undeletable) · **AI usage** (month
+picker over the last 12 UTC months, masked spend/cap, past-month cap renders
+`--` never a number, per-row reset on the current month only) · **Announce**
+(en required + optional zh-TW variant, client-mirrored limits + URL pattern,
+confirm-before-send). AI money renders through `mask()`. The user app has NO
+admin nav entry or route.
 
 ## Shared web building blocks
 
