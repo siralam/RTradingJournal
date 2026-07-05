@@ -115,7 +115,8 @@ export const ImportRowError = {
   // support yet (no symbol resolution to run, and a manually-priced position
   // needs the user's intent for its name/price) — a dedicated code so the UI
   // can explain "not importable yet" instead of "not a valid type"
-  // (deferred: TODO.md).
+  // (deferred indefinitely — manual holdings are added via the add-position
+  // dialog).
   CUSTOM_ASSET_IMPORT_UNSUPPORTED: 'CUSTOM_ASSET_IMPORT_UNSUPPORTED',
   INVALID_DIRECTION: 'INVALID_DIRECTION',
   // A BUY/LONG `direction` is paired with a negative `quantity` — the word says

@@ -245,7 +245,7 @@ export class BenchmarkPriceService {
         //    (resolvedEntryClose, entryDay], the half-open `> entryDay` filter
         //    drops it though the cum-dividend entry close hasn't dropped either.
         // Both mirror the ADR-47 live-terminal stance; a precise fix needs the
-        // resolved close's DATE (getCloses returns only the value). See TODO.md.
+        // resolved close's DATE (getCloses returns only the value).
         const windowDivs = windowDivsByPos.get(p.id);
         if (windowDivs) {
           const { factorAt, skipped } = buildTotalReturnFactor(

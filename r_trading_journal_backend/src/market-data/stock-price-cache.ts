@@ -10,7 +10,8 @@
  * NOTE: the *record shape* (`CachedStockPrice`) is deliberately NOT centralised
  * here yet — the existing read interface (`MarketDataService`) and the writer's
  * object literal already diverge (the reader omits `assetType` / `updatedAt`).
- * Reconciling them into one canonical type is tracked in `TODO.md`.
+ * Reconciling them into one canonical type is a deferred cleanup (stable
+ * shape, low drift risk) — do it on the next touch of these interfaces.
  */
 
 /** 7 days. A long safety TTL re-applied on every write — not a freshness gate

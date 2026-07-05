@@ -71,9 +71,9 @@ import {
  * time-weighted return; that day is a real `nav:0` row the client's
  * `dropEmptyBasketDays` drops. If a held day follows (an exit→re-enter), the
  * income survives into the next held day's chained step; a dividend journaled
- * after a *final* exit (no later held day) is therefore not charted. See
- * `TODO.md` ("Tag-basket income realised while the basket holds nothing") and
- * ADR-46.
+ * after a *final* exit (no later held day) is therefore not charted — an
+ * accepted residual (the "correct" % for income on zero exposure is genuinely
+ * ill-defined). See ADR-46.
  *
  * Missing-data policy is identical to the NAV sweep (never fabricate a value): if
  * for a day D any *held* tagged position has no close on/before D, or a required

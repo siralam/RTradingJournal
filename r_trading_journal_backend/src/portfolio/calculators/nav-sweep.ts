@@ -20,7 +20,7 @@ import { Decimal, ZERO } from './decimal';
  *           flow into `pnl`. Trade/FX cash is internal NAV growth, likewise
  *           not a contribution. Same external/internal split as the live
  *           XIRR metric. (`pnl` here is the *cumulative* curve; a per-day
- *           delta P&L is a separate future metric — see TODO.md.)
+ *           delta P&L would be a separate metric, currently unplanned.)
  *
  * Missing-data policy (design §9.8 — eventually-consistent backfill window):
  * a fabricated value must never be shown. If, for a day D, any *held*

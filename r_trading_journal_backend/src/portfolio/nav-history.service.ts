@@ -248,7 +248,8 @@ export class NavHistoryService {
    * `(portfolio, base)`, not per tag): a basket series is recomputed on every
    * request. Acceptable at the ~100-concurrent target for a deliberate user
    * action; the browser's TanStack cache covers repeat views. A persistent
-   * per-tag store is a documented future optimisation (TODO.md).
+   * per-tag store is a possible future optimisation (ADR-46 records the
+   * per-request decision).
    *
    * `userId` validates tag ownership: a tag that is not the caller's → 404
    * (security through obscurity). A valid tag with no positions → an empty (but

@@ -202,7 +202,8 @@ function resolveAssetType(
     // loudly with its own code rather than defaulting to STOCK (which would
     // run symbol resolution against a free-text ticker) or the generic
     // invalid-type error (which would wrongly tell the user the type doesn't
-    // exist). Deferred support: TODO.md.
+    // exist). Import support is deferred indefinitely — manual holdings are
+    // added via the add-position dialog.
     errors.push({
       code: ImportRowError.CUSTOM_ASSET_IMPORT_UNSUPPORTED,
       field: 'assetType',
