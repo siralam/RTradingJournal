@@ -2504,3 +2504,57 @@ read side reshaped this ADR's API surface:
   data backfills are dead weight on an empty DB); `prisma/seed.ts` for the
   benchmark rows (two seeds — boot code + prisma seed — for two rows wasn't
   worth a new mechanism; revisit if reference seeds multiply).
+
+## ADR-54 — Lowercase `User.email` invariant: normalize at every layer + a DB CHECK constraint
+
+- **Status:** Accepted (2026-07-05, closed-alpha launch prep — closes the former TODO.md P1).
+- **Context:** Phase 9 added `@Transform` trim+lowercase on every email-carrying
+  auth DTO, but pre-Phase-8 accounts (legacy `/users/signup`) could hold a
+  mixed-case `User.email`. Such a row is unreachable by the lowercased login
+  lookup — the user silently fails to sign in. The dev DB (the seed for prod,
+  DEPLOY.md §4b) was verified clean (0 mixed-case rows, no `LOWER(email)`
+  collisions), but the invariant needed automation, not a go-live checklist step.
+- **Decision — enforce at three layers:**
+  1. **Ingress (already present):** DTO `@Transform` trim+lowercase on login /
+     signup / forgot-password / email-status / OTP verify+resend;
+     `GoogleAuthService` lowercases the ID-token email itself.
+  2. **Service defense-in-depth:** `UsersService.create` normalizes on write
+     (duplicate check, stored row, and the derived display name all use the
+     normalized value); `UsersService.findByEmail` and
+     `PasswordResetService.requestReset` trim+lowercase the lookup key. A
+     future caller that skips the DTO layer can neither store a mixed-case
+     row nor miss an existing one.
+  3. **DB backstop:** migration `20260705120000_lowercase_user_email` runs the
+     backfill `UPDATE` (no-op on the clean dev DB; a hypothetical restored
+     snapshot with a post-lowercase collision fails loudly on the `email`
+     UNIQUE index instead of silently merging accounts) and adds
+     `CONSTRAINT "User_email_lowercase_check" CHECK (email = LOWER(email))` —
+     a bugged write path fails loudly rather than storing a row that silently
+     breaks that user's sign-in.
+- **Prisma-visibility note + the guard it earned:** CHECK constraints, like
+  partial indexes, cannot be declared in `schema.prisma` — but unlike partial
+  indexes they are **ignored by Prisma's differ entirely**: verified
+  empirically (`prisma migrate diff --from-url <dev DB> --to-schema-datamodel`
+  → empty diff with the constraint in place), so a future `prisma migrate dev`
+  will NOT propose a `DROP` (no ADR-16 drift-drop vector). The differ
+  blindness cuts the other way, though: an ADR-53-style **migration squash
+  would omit the constraint silently** — a `migrate diff` equivalence proof
+  between two databases cannot see check constraints at all. So the
+  bidirectional guard file (`prisma/partial-index-guard.sql`, run by
+  `npm run verify:partial-indexes` + integration-smoke CI) gained a second DO
+  block registering raw-SQL CHECK constraints by name — same
+  missing/unregistered two-way check as the partial indexes.
+- **Accepted residual (Unicode case-fold divergence):** the app normalizes
+  with JS `.toLowerCase()` while the constraint asserts Postgres
+  `email = LOWER(email)` — two different case-folding implementations.
+  `@IsEmail()` permits UTF-8 local parts, so a rare Unicode character whose JS
+  fold differs from libc `LOWER()` (Turkish dotted-I family) could pass the
+  app layer yet fail the constraint → a loud 500 on signup instead of a
+  stored row. Accepted: real-world email local parts are ASCII, and the
+  failure mode is loud-and-early, never silent corruption (ADR-06 spirit).
+- **Rejected:** `citext` / a functional unique index on `LOWER(email)` (allows
+  mixed-case storage and pushes normalization to every reader — the app-level
+  contract is simpler: the column IS lowercase); convert-at-login rehash-style
+  lazy backfill (leaves the broken-login window open until touched); keeping it
+  a manual go-live SQL step (violates "automate invariants, don't rely on
+  memory").

@@ -13,7 +13,7 @@ When an item is done, remove it from this file.
 
 ## P1
 
-- **Backfill lowercase `User.email` rows + lowercase guard in `usersService.findByEmail`**. Phase 9 added a `@Transform` on `LoginDto.email` that trims+lowercases at the controller boundary, but pre-Phase-8 accounts created via the legacy `/users/signup` may have email stored in mixed case (`User.email` is `@unique` but the old DTO didn't normalize). Affected users would silently fail to sign in — `findByEmail(lowercased)` returns null against a `User@Example.com` row. **Action before go-live** (the prod DB is seeded from the dev DB — `DEPLOY.md` §4b): (1) run `SELECT id, email FROM "User" WHERE email != LOWER(email)` against the DB being promoted; (2) if any rows, run a one-off `UPDATE "User" SET email = LOWER(email) WHERE email != LOWER(email)` (defensive: check `SELECT LOWER(email), COUNT(*) FROM "User" GROUP BY 1 HAVING COUNT(*) > 1` for unique-collisions first); (3) add a `.toLowerCase()` in `usersService.findByEmail` as defense-in-depth (still absent as of 2026-07-05). Same applies to `password-reset.service.ts` requestReset and any future email-keyed lookup. **Why P1**: trivial to overlook during deploy and silently breaks legitimate users on their first sign-in attempt.
+(none — all P1 items are done)
 
 ## P2
 
