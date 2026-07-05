@@ -38,9 +38,15 @@ export class UsersService {
    * `/auth/signup` deliberately doesn't collect a name field.
    */
   async create(createUserDto: CreateUserDto): Promise<User> {
+    // Normalize on write: `User.email` must always be stored lowercase (the
+    // DB CHECK constraint enforces it), so a future caller that skips the
+    // DTO-level @Transform can't store a mixed-case row that would be
+    // unreachable by the lowercased login lookup.
+    const email = createUserDto.email.trim().toLowerCase();
+
     // Check if user already exists
     const existingUser = await this.prisma.user.findUnique({
-      where: { email: createUserDto.email },
+      where: { email },
     });
 
     if (existingUser) {
@@ -53,9 +59,7 @@ export class UsersService {
     // Default display name from email local-part. `'user@example.com' →
     // 'user'`. The email format is already validated by the caller's DTO
     // (or by us downstream) so the indexOf('@') is guaranteed to be ≥ 1.
-    const name =
-      createUserDto.name ??
-      createUserDto.email.slice(0, createUserDto.email.indexOf('@'));
+    const name = createUserDto.name ?? email.slice(0, email.indexOf('@'));
 
     // Seed the journal timezone from the browser tz captured at sign-up (the
     // one sanctioned browser-tz use; ADR-31). Invalid / absent → null → the
@@ -67,7 +71,7 @@ export class UsersService {
     return this.prisma.$transaction(async (tx) => {
       const created = await tx.user.create({
         data: {
-          email: createUserDto.email,
+          email,
           password: hashedPassword,
           name,
         },
@@ -105,8 +109,11 @@ export class UsersService {
   }
 
   async findByEmail(email: string) {
+    // Defense-in-depth: `User.email` is stored lowercase (enforced by the DB
+    // CHECK constraint), so trim+lowercase the lookup key here too — a caller
+    // that bypasses the DTO-level @Transform must not silently miss the row.
     return this.prisma.user.findUnique({
-      where: { email },
+      where: { email: email.trim().toLowerCase() },
     });
   }
 

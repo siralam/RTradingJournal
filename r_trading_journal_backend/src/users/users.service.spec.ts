@@ -84,3 +84,74 @@ describe('UsersService.create — journal timezone seeding', () => {
     expect(settingsData()).not.toHaveProperty('timezone');
   });
 });
+
+/**
+ * Lowercase-email invariant (defense-in-depth): `User.email` is stored
+ * lowercase (DB CHECK constraint); the service must normalize on both the
+ * write and the lookup so a caller that bypasses the DTO-level @Transform
+ * can neither store a mixed-case row nor miss an existing one.
+ */
+describe('UsersService — lowercase email invariant', () => {
+  let service: UsersService;
+
+  type TxClient = {
+    user: { create: jest.Mock };
+    userSettings: { create: jest.Mock };
+    portfolio: { create: jest.Mock };
+  };
+  const prisma = {
+    user: { findUnique: jest.fn(), create: jest.fn() },
+    userSettings: { create: jest.fn() },
+    portfolio: { create: jest.fn() },
+    $transaction: jest.fn(),
+  };
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    prisma.user.findUnique.mockResolvedValue(null);
+    prisma.user.create.mockResolvedValue({ id: 'u1', email: 'a@b.com' });
+    prisma.userSettings.create.mockResolvedValue({});
+    prisma.portfolio.create.mockResolvedValue({});
+    prisma.$transaction.mockImplementation((fn: (t: TxClient) => unknown) =>
+      fn(prisma as unknown as TxClient),
+    );
+    const moduleRef: TestingModule = await Test.createTestingModule({
+      providers: [
+        UsersService,
+        { provide: PrismaService, useValue: prisma },
+        { provide: RolesService, useValue: { grantSignupRoles: jest.fn() } },
+      ],
+    }).compile();
+    service = moduleRef.get(UsersService);
+  });
+
+  it('create stores the email trimmed + lowercased', async () => {
+    await service.create({ email: '  User@Example.COM ', password: 'Pw0rd!x' });
+    const createArgs = (
+      prisma.user.create.mock.calls as [{ data: { email: string } }][]
+    )[0][0];
+    expect(createArgs.data.email).toBe('user@example.com');
+  });
+
+  it('create checks duplicates against the lowercased email', async () => {
+    await service.create({ email: 'User@Example.COM', password: 'Pw0rd!x' });
+    expect(prisma.user.findUnique).toHaveBeenCalledWith({
+      where: { email: 'user@example.com' },
+    });
+  });
+
+  it('create derives the default display name from the normalized email', async () => {
+    await service.create({ email: 'User@Example.COM', password: 'Pw0rd!x' });
+    const createArgs = (
+      prisma.user.create.mock.calls as [{ data: { name: string } }][]
+    )[0][0];
+    expect(createArgs.data.name).toBe('user');
+  });
+
+  it('findByEmail lowercases the lookup key', async () => {
+    await service.findByEmail('  User@Example.COM ');
+    expect(prisma.user.findUnique).toHaveBeenCalledWith({
+      where: { email: 'user@example.com' },
+    });
+  });
+});

@@ -35,8 +35,11 @@ export class PasswordResetService {
    * a matching user exists. `requesterIp` is recorded for audit only.
    */
   async requestReset(email: string, requesterIp?: string): Promise<void> {
+    // Defense-in-depth: `User.email` is stored lowercase (DB CHECK
+    // constraint), so trim+lowercase the lookup key even though the
+    // ForgotPasswordDto @Transform already normalizes it.
     const user = await this.prisma.user.findUnique({
-      where: { email },
+      where: { email: email.trim().toLowerCase() },
       include: { settings: { select: { preferredLanguage: true } } },
     });
     if (!user) {

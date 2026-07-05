@@ -143,6 +143,17 @@ describe('PasswordResetService', () => {
       expect(mailArg.ttlMinutes).toBe(30);
     });
 
+    it('lowercases the lookup email (defense-in-depth behind the DTO transform)', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue(null);
+
+      await service.requestReset('  Alice@Example.COM ');
+
+      const findCalls = mockPrisma.user.findUnique.mock.calls as [
+        { where: { email: string } },
+      ][];
+      expect(findCalls[0][0].where.email).toBe('alice@example.com');
+    });
+
     it('defaults to English when the user has no preferred language', async () => {
       mockPrisma.user.findUnique.mockResolvedValue({
         id: 'user-1',

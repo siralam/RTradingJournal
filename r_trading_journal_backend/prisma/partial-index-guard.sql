@@ -21,6 +21,13 @@
 -- Run locally:  npm run verify:partial-indexes      (backend repo)
 -- Adding a partial index? Add its name to `expected` below in the same change.
 --
+-- The second DO block below guards raw-SQL CHECK constraints the same way
+-- (ADR-54). Their drift vector is different: Prisma's differ IGNORES check
+-- constraints (verified — `prisma migrate dev` will NOT generate a DROP), but
+-- that same invisibility means an ADR-53-style migration squash would omit one
+-- silently — a `migrate diff` equivalence proof between two databases cannot
+-- see check constraints at all. This guard is the only automated net for that.
+--
 -- psql must run this with `-v ON_ERROR_STOP=1` so a RAISE EXCEPTION exits non-zero.
 -- ============================================================================
 
@@ -79,5 +86,61 @@ BEGIN
   END IF;
 
   RAISE NOTICE 'Partial-index guard OK — all % registered partial indexes present.',
+    array_length(expected, 1);
+END $$;
+
+-- ============================================================================
+-- CHECK-constraint guard  (DECISIONS.md ADR-54)
+-- ============================================================================
+
+DO $$
+DECLARE
+  -- Every CHECK constraint created in raw migration SQL. KEEP IN SYNC with the
+  -- migrations (the reverse check below fails the build if you forget).
+  expected text[] := ARRAY[
+    'User_email_lowercase_check'
+  ];
+  -- CHECK constraints actually present on public-schema tables. contype 'c'
+  -- is real CHECK constraints only (NOT NULL is not contype 'c'); TimescaleDB
+  -- chunk constraints live in _timescaledb_internal and are excluded by the
+  -- public-schema filter.
+  actual       text[];
+  missing      text[];
+  unregistered text[];
+BEGIN
+  SELECT COALESCE(array_agg(c.conname ORDER BY c.conname), ARRAY[]::text[])
+    INTO actual
+  FROM pg_constraint c
+  JOIN pg_namespace n ON n.oid = c.connamespace
+  WHERE n.nspname = 'public'
+    AND c.contype = 'c';
+
+  SELECT array_agg(e ORDER BY e) INTO missing
+  FROM unnest(expected) AS e
+  WHERE e <> ALL (actual);
+
+  SELECT array_agg(a ORDER BY a) INTO unregistered
+  FROM unnest(actual) AS a
+  WHERE a <> ALL (expected);
+
+  IF missing IS NOT NULL THEN
+    RAISE EXCEPTION 'CHECK-constraint guard FAILED — expected constraint(s) MISSING: %', missing
+      USING HINT =
+        'These are created in raw migration SQL and are invisible to both the '
+        'Prisma schema AND `prisma migrate diff` — a migration squash rebuilt '
+        'without them proves "equivalent" while silently dropping them. '
+        'Re-add each in a migration (ALTER TABLE ... ADD CONSTRAINT ... CHECK). '
+        'See DECISIONS.md ADR-54.';
+  END IF;
+
+  IF unregistered IS NOT NULL THEN
+    RAISE EXCEPTION 'CHECK-constraint guard list is STALE — unregistered constraint(s): %', unregistered
+      USING HINT =
+        'A CHECK constraint was added without registering it. Add its name to '
+        'the `expected` array in prisma/partial-index-guard.sql so it is '
+        'guarded against a silent squash-drop too.';
+  END IF;
+
+  RAISE NOTICE 'CHECK-constraint guard OK — all % registered check constraints present.',
     array_length(expected, 1);
 END $$;
