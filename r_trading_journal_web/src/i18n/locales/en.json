@@ -1151,7 +1151,6 @@
       "unresolved": "Unresolved",
       "unresolvedHint": "could not be matched — its rows will be skipped",
       "currencyMismatchHint": "listed in {{actual}}, not {{currency}} — its rows will be skipped",
-      "currencyMismatchPence": "priced in pence (GBp), not pounds ({{currency}}) — London-listed stocks aren't supported yet, so its rows will be skipped",
       "skipped": "Skipped",
       "skippedHint": "all its rows have errors — nothing to import"
     },
