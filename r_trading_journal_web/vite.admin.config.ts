@@ -16,7 +16,11 @@ export default defineConfig({
   // Keep the pre-bundle cache separate from the user app's so both dev
   // servers can run at the same time.
   cacheDir: '../node_modules/.vite-admin',
-  publicDir: false,
+  // Serve/copy the admin console's own static assets (favicon, PWA icons,
+  // manifest) from `admin/public/`. Kept separate from the user app's
+  // `public/` so no user-app-only asset (e.g. sample-transactions.csv) leaks
+  // into the admin build.
+  publicDir: 'public',
   plugins: [tailwindcss(), react()],
   resolve: {
     extensions: ['.js', '.jsx', '.ts', '.tsx', '.json'],

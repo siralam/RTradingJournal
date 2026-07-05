@@ -5,7 +5,8 @@ import {
   RouterProvider,
 } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Eye, EyeOff, LogOut, ShieldCheck, TrendingUp } from 'lucide-react';
+import { Eye, EyeOff, LogOut, TrendingUp } from 'lucide-react';
+import { BrandMark } from '@/components/ds';
 import { OnboardingCard } from '@/components/auth/OnboardingCard';
 import { DialogProvider } from '@/components/DialogProvider';
 import { Button } from '@/components/ds-primitives/button';
@@ -70,7 +71,7 @@ function AdminShell() {
       <header className="sticky top-0 z-40 bg-surface border-b border-border">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <ShieldCheck className="w-5 h-5 text-primary shrink-0" />
+            <BrandMark size={20} className="text-primary shrink-0" />
             <span className="text-sm font-semibold text-fg truncate">
               {t('app.name')}
             </span>

@@ -82,9 +82,7 @@ export function FirstRunDashboard() {
       <div className="fr-hero">
         <div className="fr-hero-intro">
           <span className="fr-eyebrow">
-            <span className="fr-mark">
-              <BrandMark size={17} />
-            </span>
+            <BrandMark size={20} />
             {t('dashboard.firstRun.eyebrow', { app: appName })}
           </span>
           <h1 className="fr-title">{t('dashboard.firstRun.headline')}</h1>
