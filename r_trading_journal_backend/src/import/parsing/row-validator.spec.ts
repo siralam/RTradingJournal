@@ -289,6 +289,53 @@ describe('validateImportRows — price / fees / currency / assetType', () => {
     expect(row.errors[0].code).toBe(ImportRowError.INVALID_CURRENCY);
   });
 
+  it('accepts the GBp pence token: currency stages as GBP, price + fees ÷100 exactly', () => {
+    const row = validateOne({
+      ...VALID,
+      symbol: 'VOD.L',
+      price: '431.7',
+      fees: '150',
+      currency: 'GBp',
+    });
+    expect(row.errors).toEqual([]);
+    expect(row.currency).toBe('GBP');
+    // Exact Decimal division — 431.7p is exactly £4.317, no float drift.
+    expect(row.price).toBe('4.317');
+    expect(row.fees).toBe('1.5');
+  });
+
+  it('treats the GBX spelling as pence too (any casing)', () => {
+    for (const token of ['GBX', 'gbx']) {
+      const row = validateOne({
+        ...VALID,
+        price: '250',
+        currency: token,
+      });
+      expect(row.errors).toEqual([]);
+      expect(row.currency).toBe('GBP');
+      expect(row.price).toBe('2.5');
+    }
+  });
+
+  it('does NOT scale real pounds — GBP/gbp casings are pounds, not pence', () => {
+    // Uppercased, 'GBp' is indistinguishable from real pounds, so only the
+    // exact 'GBp' casing (and GBX) may trigger the ÷100. A silent 100× error
+    // hides behind this distinction.
+    for (const token of ['GBP', 'gbp', 'Gbp']) {
+      const row = validateOne({ ...VALID, price: '431.7', currency: token });
+      expect(row.errors).toEqual([]);
+      expect(row.currency).toBe('GBP');
+      expect(row.price).toBe('431.7');
+    }
+  });
+
+  it('a pence row with an invalid price stays flagged (no scaling of nothing)', () => {
+    const row = validateOne({ ...VALID, price: '-1', currency: 'GBp' });
+    expect(row.price).toBeNull();
+    expect(row.errors[0].code).toBe(ImportRowError.NEGATIVE_PRICE);
+    expect(row.currency).toBe('GBP');
+  });
+
   it('flags an invalid asset type', () => {
     const row = validateOne({ ...VALID, assetType: 'bond' });
     expect(row.assetType).toBeNull();

@@ -20,6 +20,7 @@ import type {
   StagedRowError,
 } from './import-row.types';
 import { normalizeNumericTicker } from '../../common/symbol';
+import { isPenceQuote, PENCE_PER_POUND } from '../../common/pence-quote';
 
 const SUPPORTED_CURRENCY_SET = new Set<string>(SUPPORTED_CURRENCIES);
 
@@ -65,8 +66,14 @@ function validateRow(
     get('direction'),
     errors,
   );
-  const price = resolvePrice(get('price'), errors);
-  const fees = resolveFees(get('fees'), errors);
+  // GBp/GBX (pence sterling) is accepted as an explicit unit token and
+  // normalized away at this parse boundary: the currency stages as GBP and
+  // the row's money fields (price, fees) divide by 100 exactly once, so the
+  // preview and everything downstream only ever see pounds (see
+  // common/pence-quote.ts — a second ÷100 anywhere is a silent 100× error).
+  const pence = isPenceQuote(get('currency'));
+  const price = scalePenceToPounds(resolvePrice(get('price'), errors), pence);
+  const fees = scalePenceToPounds(resolveFees(get('fees'), errors), pence);
   const currency = resolveCurrency(get('currency'), errors);
   const remarks = get('remarks') ?? null;
 
@@ -346,11 +353,25 @@ function resolveFees(
   return raw;
 }
 
+/** Exact pence→pounds division (Decimal, never float) for a pence-token row. */
+function scalePenceToPounds(
+  value: string | null,
+  pence: boolean,
+): string | null {
+  if (!pence || value === null) return value;
+  return new Prisma.Decimal(value).div(PENCE_PER_POUND).toFixed();
+}
+
 function resolveCurrency(
   raw: string | undefined,
   errors: StagedRowError[],
 ): string | null {
   if (!raw) return DEFAULT_IMPORT_CURRENCY;
+  // A pence token (GBp/GBX) declares a quotation unit, not a currency: the
+  // row stages as real pounds (validateRow scales the money fields). Checked
+  // BEFORE the uppercase below — uppercased, 'GBp' is indistinguishable from
+  // genuine pounds.
+  if (isPenceQuote(raw)) return 'GBP';
   const upper = raw.toUpperCase();
   if (!SUPPORTED_CURRENCY_SET.has(upper)) {
     errors.push({

@@ -41,7 +41,7 @@ Column rules:
 - quantity  REQUIRED. Plain decimal, no thousands separators (10, 0.5, 1500.25). Must not be 0.
 - price     REQUIRED. Unit price, plain decimal, >= 0.
 - fees      Optional. Commission / transaction cost, plain decimal >= 0. Use 0 if none.
-- currency  Optional. One of: ${SUPPORTED_CURRENCIES.join(', ')}. Default USD.
+- currency  Optional. One of: ${SUPPORTED_CURRENCIES.join(', ')}. Default USD. Also accepted: GBX (pence sterling) for London stocks quoted in pence — see the pence rule below.
 - direction Optional. One of: buy, sell, long, short. If you cannot tell, leave it blank and put the side into the SIGN of quantity (a negative quantity = a sell).
 - assetType Optional. One of: STOCK, CRYPTO. Default STOCK.
 - remarks   Optional. A short note from the source row, if any.
@@ -50,6 +50,7 @@ Column rules:
 - The input almost certainly contains noise: section headers, totals/subtotals, blank lines, unrelated columns, free text. Extract ONLY genuine transaction rows; ignore the noise.
 - Map source columns to the target columns even when the names differ ("Trade Date" -> date, "Ticker"/"Instrument" -> symbol, "Shares"/"Units" -> quantity, "Comm" -> fees).
 - Do NOT silently drop a row just because one value looks unsupported (e.g. an unusual currency). Output it as best you can; the app validates every row afterwards and flags the problem so the user can decide. Only drop rows that are clearly NOT transactions.
+- London (LSE) rows quoted in pence (often labelled GBp or GBX in the source): copy the pence numbers EXACTLY as shown and set currency to GBX. NEVER divide or multiply prices by 100 yourself — the app converts pence to pounds. If the source already shows pounds, use GBP. (Always write GBX for pence, never GBp: uppercase GBP means pounds, so the pence marker must be a token that cannot be confused with it.)
 - Output EVERY transaction row you find. Do not summarise, truncate, or add total rows.
 - Quote any field that contains a comma. Never add a thousands separator to a number.
 
