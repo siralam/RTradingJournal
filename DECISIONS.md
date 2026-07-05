@@ -2446,3 +2446,61 @@ read side reshaped this ADR's API surface:
   is a static shared secret — rotate `ADMIN_GATE_SECRET` in `.env` to revoke. Both
   acceptable: the gate is defense-in-depth on top of JWT + `AdminGuard`, not the
   primary lock.
+
+## ADR-53 — Migration squash: 55 incremental migrations replaced by one hand-assembled baseline
+
+- **Status:** Accepted (2026-07-05, closed-alpha launch prep).
+- **Context:** ~55 Prisma migrations had accumulated (2026-04-10 → 2026-07-02),
+  many carrying hand-written SQL invisible to `schema.prisma`. The squash had a
+  narrow safe window: while the owner is the only user, a fresh database can be
+  built from a clean baseline; after the first alpha user lands, prod can never
+  be wiped and any history rewrite forces live-DB reconciliation. Done now,
+  deliberately before the first production deploy (TODO.md P1).
+- **Decision — hand-assembled baseline, not a naive regen:** every migration was
+  grepped for hand-written SQL (`INSERT`/`UPDATE`/`DELETE`/`create_hypertable`/
+  `EXTENSION`/partial `CREATE INDEX ... WHERE`) and classified. The baseline
+  (`prisma/migrations/20260705000000_squashed_baseline/`) = the
+  `prisma migrate diff --from-empty --to-schema-datamodel` DDL, plus a
+  hand-written head/tail carrying everything Prisma cannot express (ADR-16):
+  - **Extensions** `timescaledb`, `pg_trgm` (needed by the generated
+    `idx_stock_asset_name_trgm` GIN index, so extensions precede the DDL),
+    `pgcrypto` (kept for environment parity; PG17 has `gen_random_uuid()`).
+  - **Hypertable conversions** for `stock_price_history`, `crypto_price_history`,
+    `fx_rate_history`, `nav_snapshot`.
+  - **The 7 partial indexes** (unchanged names — `prisma/partial-index-guard.sql`
+    needed no edit).
+  - **The BTC/ETH benchmark `crypto_assets` seed**, re-expressed as its *net
+    effect* after ADR-23/24 (neutral UUID ids, one row per symbol,
+    `ON CONFLICT ("symbol") DO NOTHING`) rather than the historical
+    `crypto_benchmark_*` fixed-id rows that the symbol-identity migration later
+    rewrote. It is a warm-start, not a correctness requirement — the crypto
+    backfiller already tolerates absent benchmark rows (skip-and-retry).
+- **Decision — data migrations dropped, not carried:** backfills over
+  pre-existing rows (`portfolio_balance_redesign` derives Portfolio/Balance from
+  Users, provider-agnostic/symbol-identity crypto repoints, `passwordChangedAt`
+  backfill, recurring watermark seeds, CNY balance backfill) are no-ops on an
+  empty database and were deliberately excluded. Base roles are seeded in code
+  at boot (`AdminBootstrapService`, ADR-44), so no role seed belongs in SQL.
+- **Verification (fresh-replay equivalence):** the baseline was deployed to a
+  scratch database on the same PG17/TimescaleDB server, then proven equivalent
+  to the real dev DB: `prisma migrate diff` between the two URLs → empty;
+  `pg_indexes` name sets identical (covers the partial indexes Prisma
+  introspection ignores); same 4 hypertables; partial-index guard green; seed
+  rows present.
+- **Dev-DB reconciliation (real data, never wiped):** pg_dump backup →
+  `DELETE FROM "_prisma_migrations"` → `prisma migrate resolve --applied
+  20260705000000_squashed_baseline` → `migrate status` clean →
+  `verify:migration-checksums` green. A fresh prod DB simply deploys the
+  baseline; the go-live dev-dump restore (DEPLOY.md §4b) also restores the
+  now-single-row `_prisma_migrations`, so both paths stay consistent.
+- **Consequences:** the pre-squash history survives only in git (pre-squash
+  commits). ADR-16 behavior is unchanged: a future `prisma migrate dev` will
+  still propose DROPs for the 7 partial indexes — the bidirectional guard still
+  catches that. The "never edit an applied migration" rule now applies to the
+  baseline file itself.
+- **Rejected:** naive `rm -rf migrations && prisma migrate dev` regen (silently
+  loses hypertables + seeds); carrying the historical seed/data migrations
+  verbatim (fixed-id benchmark rows no longer match the post-ADR-23 model, and
+  data backfills are dead weight on an empty DB); `prisma/seed.ts` for the
+  benchmark rows (two seeds — boot code + prisma seed — for two rows wasn't
+  worth a new mechanism; revisit if reference seeds multiply).
