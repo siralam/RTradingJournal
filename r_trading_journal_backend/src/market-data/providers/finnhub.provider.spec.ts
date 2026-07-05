@@ -233,3 +233,49 @@ describe('FinnhubProvider.listSymbols', () => {
     );
   });
 });
+
+/**
+ * getSymbolInfo currency-label hygiene: a pence label (GBp/GBX) from the
+ * profile2 endpoint must collapse to GBP before it can reach the symbol-info
+ * Redis cache or the StockAsset master — GBp never leaves a provider.
+ */
+describe('FinnhubProvider.getSymbolInfo pence label', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  function makeProvider(): FinnhubProvider {
+    const config = {
+      get: jest.fn().mockReturnValue('test-api-key'),
+    } as unknown as ConfigService;
+    return new FinnhubProvider(config);
+  }
+
+  it('normalizes a GBp profile currency to GBP', async () => {
+    jest.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () =>
+        Promise.resolve({
+          currency: 'GBp',
+          exchange: 'LONDON STOCK EXCHANGE',
+          name: 'Vodafone Group Plc',
+        }),
+    } as Response);
+
+    const info = await makeProvider().getSymbolInfo('VOD.L');
+
+    expect(info.currency).toBe('GBP');
+    expect(info.exchange).toBe('LONDON STOCK EXCHANGE');
+  });
+
+  it('leaves a real ISO currency untouched', async () => {
+    jest.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({ currency: 'USD', exchange: 'NASDAQ' }),
+    } as Response);
+
+    const info = await makeProvider().getSymbolInfo('AAPL');
+
+    expect(info.currency).toBe('USD');
+  });
+});

@@ -6,6 +6,11 @@ import {
   SymbolInfoResult,
 } from './market-data-provider.interface';
 import { InvalidStockSymbolError } from '../errors/invalid-stock-symbol.error';
+import {
+  isPenceQuote,
+  normalizeQuoteCurrency,
+  PENCE_PER_POUND,
+} from '../../common/pence-quote';
 
 interface YahooChartMeta {
   currency?: string;
@@ -105,37 +110,20 @@ export interface DailyHistory {
 const FETCH_TIMEOUT_MS = 10_000;
 const MAX_CONCURRENT_REQUESTS = 5;
 
-/**
- * LSE pence normalization — the single GBp→GBP choke point.
- *
- * The London Stock Exchange quotes most equities in **pence sterling** (Yahoo
- * labels the meta currency `"GBp"`; `"GBX"` is the other common spelling),
- * while the app's money pipeline only knows real ISO currencies. GBp is not a
- * currency — it is a quotation unit fixed at exactly 100 per GBP — so every
- * pence price is divided by 100 HERE, before it leaves the provider, and the
- * reported currency becomes `GBP`. Nothing downstream (Redis quote cache,
- * `stock_price_history`, `dividend_history`, NAV sweep, import resolution)
- * ever sees a pence value, and nothing else may apply this division again: a
- * second ÷100 anywhere is a silent 100× error.
- *
- * The check is per-response metadata, NEVER a `.L` suffix heuristic — the LSE
- * also hosts GBP-, USD- and EUR-quoted listings (many ETFs, internationals).
- * Split ratios are unit-free and are NOT scaled.
- *
- * Accepted residual: on the rare occasion Yahoo mislabels GBp↔GBP for an
- * instrument, the affected fetch is 100× off until the next fetch self-corrects;
- * there is deliberately no stored pence flag to reconcile against.
- */
-const PENCE_PER_POUND = 100;
-
-function isPenceQuote(currency: string | null | undefined): boolean {
-  return currency === 'GBp' || currency?.toUpperCase() === 'GBX';
-}
-
-/** Provider-reported quote currency with the pence unit collapsed to GBP. */
-function normalizeQuoteCurrency(currency: string | null): string | null {
-  return isPenceQuote(currency) ? 'GBP' : currency;
-}
+// LSE pence normalization — this provider is the single GBp→GBP PRICE choke
+// point: every money value in a pence-quoted (GBp/GBX) response divides by
+// PENCE_PER_POUND exactly once before leaving the provider, and the reported
+// currency becomes GBP. Nothing downstream (Redis quote cache,
+// stock_price_history, dividend_history, NAV sweep, import resolution) ever
+// sees a pence value, and nothing else may apply this division again: a
+// second ÷100 anywhere is a silent 100× error. Split ratios are unit-free
+// and are NOT scaled. Rationale + the GBp-vs-GBX matching rules live in
+// common/pence-quote.ts.
+//
+// Accepted residual: on the rare occasion Yahoo mislabels GBp↔GBP for an
+// instrument, the affected fetch is 100× off until the next fetch
+// self-corrects; there is deliberately no stored pence flag to reconcile
+// against.
 
 /**
  * Translate the app's canonical symbol into Yahoo's chart-API convention.

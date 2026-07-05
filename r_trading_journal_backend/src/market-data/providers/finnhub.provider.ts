@@ -7,6 +7,7 @@ import {
   SymbolSearchMatch,
 } from './market-data-provider.interface';
 import { InvalidStockSymbolError } from '../errors/invalid-stock-symbol.error';
+import { normalizeQuoteCurrency } from '../../common/pence-quote';
 
 interface FinnhubQuoteResponse {
   c: number; // current price
@@ -141,7 +142,10 @@ export class FinnhubProvider implements MarketDataProvider {
       return {
         ticker,
         exchange: data.exchange || null,
-        currency: data.currency || null,
+        // Pence label (GBp/GBX) collapses to GBP — GBp must never leave a
+        // provider (see common/pence-quote.ts). Label only: Finnhub's free tier
+        // cannot quote non-US symbols, so no pence PRICE can arrive here.
+        currency: normalizeQuoteCurrency(data.currency || null),
         name: data.name || null,
       };
     } catch (error) {

@@ -89,7 +89,10 @@ export const EXCHANGE_SEED: ExchangeSeedRecord[] = [
   { exchangeCode: 'KL', name: 'Bursa Malaysia', currency: 'MYR' },
   { exchangeCode: 'KQ', name: 'KOSDAQ', currency: 'KRW' },
   { exchangeCode: 'KS', name: 'Korea Stock Exchange', currency: 'KRW' },
-  { exchangeCode: 'L', name: 'London Stock Exchange', currency: 'GBp' },
+  // LSE quotes mostly in pence, but GBp is a quotation unit the app
+  // normalizes away at ingress (see common/pence-quote.ts) — the exchange's nominal
+  // currency is real pounds. Migration 20260705* fixed pre-existing rows.
+  { exchangeCode: 'L', name: 'London Stock Exchange', currency: 'GBP' },
   { exchangeCode: 'LS', name: 'Euronext Lisbon', currency: 'EUR' },
   { exchangeCode: 'MC', name: 'Bolsa de Madrid', currency: 'EUR' },
   { exchangeCode: 'ME', name: 'Moscow Exchange', currency: 'RUB' },
