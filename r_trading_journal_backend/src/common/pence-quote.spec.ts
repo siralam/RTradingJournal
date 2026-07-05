@@ -1,3 +1,5 @@
+import * as fs from 'fs';
+import * as path from 'path';
 import {
   isPenceQuote,
   normalizeQuoteCurrency,
@@ -40,5 +42,45 @@ describe('pence-quote', () => {
 
   it('the pound is exactly 100 pence', () => {
     expect(PENCE_PER_POUND).toBe(100);
+  });
+});
+
+/**
+ * Structural guard for the exactly-once ÷100 invariant ("automate invariants,
+ * don't rely on memory"): pence PRICES may be divided at exactly TWO ingress
+ * boundaries — the Yahoo provider (provider data) and the import row-validator
+ * (user-declared pence tokens). Any new file consuming PENCE_PER_POUND is a
+ * potential second division of an already-normalized value (a silent 100×
+ * error) and must be a conscious, reviewed decision: if legitimate, add it to
+ * the allow-list below WITH a comment explaining why it cannot double-divide.
+ */
+describe('exactly-once division guard', () => {
+  it('only the blessed ingress files reference PENCE_PER_POUND', () => {
+    const srcRoot = path.resolve(__dirname, '..');
+    const allowed = new Set([
+      'common/pence-quote.ts',
+      'common/pence-quote.spec.ts',
+      'market-data/providers/yahoo.provider.ts', // provider-data ingress
+      'import/parsing/row-validator.ts', // user pence-token ingress
+    ]);
+
+    const offenders: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          walk(full);
+        } else if (entry.name.endsWith('.ts')) {
+          const rel = path.relative(srcRoot, full).split(path.sep).join('/');
+          if (allowed.has(rel)) continue;
+          if (fs.readFileSync(full, 'utf8').includes('PENCE_PER_POUND')) {
+            offenders.push(rel);
+          }
+        }
+      }
+    };
+    walk(srcRoot);
+
+    expect(offenders).toEqual([]);
   });
 });
