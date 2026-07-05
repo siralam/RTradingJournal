@@ -120,6 +120,14 @@ model ImportSession {
   (`DIRECTION_SIGN_CONFLICT`).
 - `price` ≥ 0, `fees` ≥ 0 (default `0`), `currency` ∈ `SUPPORTED_CURRENCIES`
   (default `USD`), `assetType` `stock` | `crypto` (default `stock`).
+  **Pence tokens**: `GBX` (any casing) or the exact-case `GBp` are accepted as
+  an explicit London pence declaration — the row stages as `GBP` with `price` +
+  `fees` divided by 100 exactly once at the parse boundary (exact Decimal
+  division; `common/pence-quote.ts`), so the preview shows real pounds.
+  All-caps `GBP` always means pounds (uppercased, `GBp` is indistinguishable
+  from it — a pence file mislabelled `GBP` stages unscaled; the preview is the
+  human catch). The AI-extraction prompt instructs the model to pass pence
+  through verbatim and emit the casing-robust `GBX` marker, never `GBp`.
   `custom` (a real asset type, ADR-51) is **rejected with its own row error**
   `CUSTOM_ASSET_IMPORT_UNSUPPORTED` — never silently defaulted to `stock`
   (which would run symbol resolution against a free-text ticker) and never
