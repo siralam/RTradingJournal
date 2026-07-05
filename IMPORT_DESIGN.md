@@ -123,7 +123,8 @@ model ImportSession {
   `custom` (a real asset type, ADR-51) is **rejected with its own row error**
   `CUSTOM_ASSET_IMPORT_UNSUPPORTED` — never silently defaulted to `stock`
   (which would run symbol resolution against a free-text ticker) and never
-  the generic invalid-type error (import support is deferred, `TODO.md` P3).
+  the generic invalid-type error (import support is deferred indefinitely —
+  manual holdings are few by nature and are added via the add-position dialog).
 - Upload: **`multipart/form-data`** — a `file` part plus `timezone` +
   `positionMatching` fields (`@fastify/multipart`, registered in `main.ts`).
   Limits: file ≤ **10 MiB** (rejected at the transport layer before buffering)
