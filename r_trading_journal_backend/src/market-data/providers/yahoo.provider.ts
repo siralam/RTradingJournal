@@ -90,7 +90,12 @@ export interface DividendEvent {
 }
 
 export interface DailyHistory {
-  /** Quote currency from chart meta, or null if absent. */
+  /**
+   * Quote currency from chart meta, or null if absent. Pence-quoted (GBp/GBX)
+   * responses are normalized before this leaves the provider: currency reads
+   * `GBP` and every close/dividend amount is already ÷100 — `GBp` never
+   * crosses this boundary.
+   */
   currency: string | null;
   bars: DailyBar[];
   splits: SplitEvent[];
@@ -99,6 +104,38 @@ export interface DailyHistory {
 
 const FETCH_TIMEOUT_MS = 10_000;
 const MAX_CONCURRENT_REQUESTS = 5;
+
+/**
+ * LSE pence normalization — the single GBp→GBP choke point.
+ *
+ * The London Stock Exchange quotes most equities in **pence sterling** (Yahoo
+ * labels the meta currency `"GBp"`; `"GBX"` is the other common spelling),
+ * while the app's money pipeline only knows real ISO currencies. GBp is not a
+ * currency — it is a quotation unit fixed at exactly 100 per GBP — so every
+ * pence price is divided by 100 HERE, before it leaves the provider, and the
+ * reported currency becomes `GBP`. Nothing downstream (Redis quote cache,
+ * `stock_price_history`, `dividend_history`, NAV sweep, import resolution)
+ * ever sees a pence value, and nothing else may apply this division again: a
+ * second ÷100 anywhere is a silent 100× error.
+ *
+ * The check is per-response metadata, NEVER a `.L` suffix heuristic — the LSE
+ * also hosts GBP-, USD- and EUR-quoted listings (many ETFs, internationals).
+ * Split ratios are unit-free and are NOT scaled.
+ *
+ * Accepted residual: on the rare occasion Yahoo mislabels GBp↔GBP for an
+ * instrument, the affected fetch is 100× off until the next fetch self-corrects;
+ * there is deliberately no stored pence flag to reconcile against.
+ */
+const PENCE_PER_POUND = 100;
+
+function isPenceQuote(currency: string | null | undefined): boolean {
+  return currency === 'GBp' || currency?.toUpperCase() === 'GBX';
+}
+
+/** Provider-reported quote currency with the pence unit collapsed to GBP. */
+function normalizeQuoteCurrency(currency: string | null): string | null {
+  return isPenceQuote(currency) ? 'GBP' : currency;
+}
 
 /**
  * Translate the app's canonical symbol into Yahoo's chart-API convention.
@@ -175,20 +212,25 @@ export class YahooProvider implements MarketDataProvider {
       throw new InvalidStockSymbolError(ticker);
     }
 
+    // Pence-quoted (GBp/GBX) responses are normalized to GBP at this single
+    // choke point — every money field below divides by the same divisor
+    // exactly once (see the PENCE_PER_POUND note above).
+    const divisor = isPenceQuote(meta.currency) ? PENCE_PER_POUND : 1;
+
     const bar = result.indicators?.quote?.[0];
     const lastIndex = bar?.close ? bar.close.length - 1 : -1;
     const openFromBar =
       lastIndex >= 0 && typeof bar?.open?.[lastIndex] === 'number'
-        ? bar.open[lastIndex]
+        ? bar.open[lastIndex] / divisor
         : null;
 
-    const price = meta.regularMarketPrice;
+    const price = meta.regularMarketPrice / divisor;
     // The genuine prior close from Yahoo, or null when neither field is present.
     const priorClose =
       typeof meta.previousClose === 'number'
-        ? meta.previousClose
+        ? meta.previousClose / divisor
         : typeof meta.chartPreviousClose === 'number'
-          ? meta.chartPreviousClose
+          ? meta.chartPreviousClose / divisor
           : null;
     // `previousClose` (numeric field) keeps its legacy fallback-to-price
     // behaviour for the single-ticker DTO. `change` / `changePercent` are
@@ -208,8 +250,14 @@ export class YahooProvider implements MarketDataProvider {
       ticker,
       price,
       open: openFromBar ?? price,
-      high: meta.regularMarketDayHigh ?? price,
-      low: meta.regularMarketDayLow ?? price,
+      high:
+        typeof meta.regularMarketDayHigh === 'number'
+          ? meta.regularMarketDayHigh / divisor
+          : price,
+      low:
+        typeof meta.regularMarketDayLow === 'number'
+          ? meta.regularMarketDayLow / divisor
+          : price,
       previousClose,
       change,
       changePercent,
@@ -250,7 +298,8 @@ export class YahooProvider implements MarketDataProvider {
       return {
         ticker,
         exchange: meta.fullExchangeName ?? meta.exchangeName ?? null,
-        currency: meta.currency ?? null,
+        // Pence unit collapsed to GBP — GBp must never leave the provider.
+        currency: normalizeQuoteCurrency(meta.currency ?? null),
         name: meta.longName ?? meta.shortName ?? null,
       };
     } catch (error) {
@@ -307,7 +356,13 @@ export class YahooProvider implements MarketDataProvider {
       return { currency: null, bars: [], splits: [], dividends: [] };
     }
 
-    const currency = result.meta?.currency ?? null;
+    // Pence-quoted (GBp/GBX) history is normalized to GBP at this single
+    // choke point: closes and dividend amounts divide by 100 exactly once,
+    // split ratios are unit-free and untouched, and the reported currency
+    // becomes GBP (see the PENCE_PER_POUND note above).
+    const rawCurrency = result.meta?.currency ?? null;
+    const pence = isPenceQuote(rawCurrency);
+    const currency = pence ? 'GBP' : rawCurrency;
     // Yahoo timestamps are epoch seconds; daily bars are at exchange-local
     // market open and split events at exchange-local midnight. Shifting by the
     // exchange gmtoffset before formatting yields the correct *exchange-local*
@@ -322,11 +377,13 @@ export class YahooProvider implements MarketDataProvider {
     for (let i = 0; i < timestamps.length; i++) {
       const c = closes[i];
       if (c == null) continue;
+      const close = new Prisma.Decimal(c);
       bars.push({
         date: unixToIsoDate(timestamps[i], gmtoffset),
         // Normalise to a plain decimal string (no exponent); the double is
-        // Yahoo's own fidelity ceiling.
-        close: new Prisma.Decimal(c).toFixed(),
+        // Yahoo's own fidelity ceiling. Pence closes become GBP here (exact
+        // decimal division — never float).
+        close: (pence ? close.div(PENCE_PER_POUND) : close).toFixed(),
       });
     }
 
@@ -361,13 +418,15 @@ export class YahooProvider implements MarketDataProvider {
         continue;
       }
       if (!(ev.amount > 0)) continue;
+      const amount = new Prisma.Decimal(ev.amount);
       dividends.push({
         // Same gmtoffset shift as splits/bars → exchange-local ex-date, so the
         // dividend aligns with its price bars (design §6.1).
         date: unixToIsoDate(ev.date, gmtoffset),
         // Normalise to a plain decimal string (no exponent); the double is
         // Yahoo's own fidelity ceiling (decimal contract — never bind a float).
-        amount: new Prisma.Decimal(ev.amount).toFixed(),
+        // Pence dividend amounts become GBP here, same divisor as the closes.
+        amount: (pence ? amount.div(PENCE_PER_POUND) : amount).toFixed(),
       });
     }
 

@@ -227,6 +227,253 @@ describe('toYahooSymbol', () => {
   });
 });
 
+/**
+ * GBp→GBP pence normalization — the single provider choke point. LSE
+ * pence-quoted responses (meta.currency === 'GBp', or the 'GBX' spelling)
+ * must be divided by exactly 100 exactly once before leaving the provider,
+ * and the reported currency must read 'GBP'; GBP/USD/EUR-quoted LSE listings
+ * must NOT be scaled (the check is response metadata, never the .L suffix).
+ * A regression here is a silent 100× error across NAV, history, and imports.
+ */
+describe('YahooProvider GBp pence normalization', () => {
+  let provider: YahooProvider;
+
+  beforeEach(() => {
+    provider = new YahooProvider();
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  function mockChart(body: unknown) {
+    jest.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve(body),
+    } as Response);
+  }
+
+  it('getQuote divides every money field by 100 for a GBp-quoted listing', async () => {
+    mockChart({
+      chart: {
+        result: [
+          {
+            meta: {
+              currency: 'GBp',
+              regularMarketPrice: 431.7,
+              previousClose: 400,
+              regularMarketDayHigh: 440,
+              regularMarketDayLow: 420,
+            },
+            indicators: { quote: [{ open: [425], close: [431.7] }] },
+          },
+        ],
+      },
+    });
+
+    const quote = await provider.getQuote('VOD.L');
+
+    expect(quote.price).toBeCloseTo(4.317, 10);
+    expect(quote.open).toBeCloseTo(4.25, 10);
+    expect(quote.high).toBeCloseTo(4.4, 10);
+    expect(quote.low).toBeCloseTo(4.2, 10);
+    expect(quote.previousClose).toBeCloseTo(4, 10);
+    expect(quote.change).toBeCloseTo(0.317, 10);
+    // Percent change is unit-invariant — same figure as the pence inputs.
+    expect(quote.changePercent).toBeCloseTo(7.925, 10);
+  });
+
+  it('getQuote does NOT scale a pounds-quoted (GBP) London listing', async () => {
+    mockChart({
+      chart: {
+        result: [
+          {
+            // e.g. a GBP-denominated LSE ETF — same exchange, real pounds.
+            meta: { currency: 'GBP', regularMarketPrice: 12.5 },
+          },
+        ],
+      },
+    });
+
+    const quote = await provider.getQuote('VWRP.L');
+
+    expect(quote.price).toBe(12.5);
+  });
+
+  it('getQuote scales the chartPreviousClose fallback under pence', async () => {
+    mockChart({
+      chart: {
+        result: [
+          {
+            meta: {
+              currency: 'GBp',
+              regularMarketPrice: 431.7,
+              // No `previousClose` — the chartPreviousClose fallback must go
+              // through the same divisor as every other money field.
+              chartPreviousClose: 400,
+            },
+          },
+        ],
+      },
+    });
+
+    const quote = await provider.getQuote('VOD.L');
+
+    expect(quote.previousClose).toBeCloseTo(4, 10);
+    expect(quote.change).toBeCloseTo(0.317, 10);
+  });
+
+  it('getQuote with no prior close under pence: scaled price fallback, null change', async () => {
+    mockChart({
+      chart: {
+        result: [
+          {
+            meta: { currency: 'GBp', regularMarketPrice: 431.7 },
+          },
+        ],
+      },
+    });
+
+    const quote = await provider.getQuote('VOD.L');
+
+    // The legacy fallback-to-price previousClose must be the SCALED price
+    // (a pence previousClose next to a pounds price would be a 100× skew).
+    expect(quote.previousClose).toBeCloseTo(4.317, 10);
+    // No genuine baseline → change figures stay null, never fabricated.
+    expect(quote.change).toBeNull();
+    expect(quote.changePercent).toBeNull();
+  });
+
+  it('getQuote falls back to the scaled price when high/low are absent under pence', async () => {
+    mockChart({
+      chart: {
+        result: [
+          {
+            meta: { currency: 'GBp', regularMarketPrice: 431.7 },
+          },
+        ],
+      },
+    });
+
+    const quote = await provider.getQuote('VOD.L');
+
+    expect(quote.high).toBeCloseTo(4.317, 10);
+    expect(quote.low).toBeCloseTo(4.317, 10);
+    expect(quote.open).toBeCloseTo(4.317, 10);
+  });
+
+  it('getDailyHistory divides closes and dividends by 100, leaves split ratios, reports GBP', async () => {
+    const gmtoffset = 3600; // BST
+    const barOpenUtc = Date.UTC(2024, 2, 15, 8, 0, 0) / 1000;
+    const divUtc = Date.UTC(2024, 2, 15, 0, 0, 0) / 1000 - gmtoffset;
+    const splitUtc = divUtc;
+
+    mockChart({
+      chart: {
+        result: [
+          {
+            meta: { currency: 'GBp', gmtoffset },
+            timestamp: [barOpenUtc],
+            indicators: { quote: [{ close: [431.7] }] },
+            events: {
+              dividends: { a: { date: divUtc, amount: 2.5 } },
+              splits: { x: { date: splitUtc, numerator: 2, denominator: 1 } },
+            },
+          },
+        ],
+      },
+    });
+
+    const hist = await provider.getDailyHistory(
+      'VOD.L',
+      new Date('2024-01-01'),
+      new Date('2024-12-31'),
+    );
+
+    // GBp never crosses the provider boundary.
+    expect(hist.currency).toBe('GBP');
+    // Exact decimal division — 431.7p is exactly £4.317, no float drift.
+    expect(hist.bars).toEqual([{ date: '2024-03-15', close: '4.317' }]);
+    expect(hist.dividends).toEqual([{ date: '2024-03-15', amount: '0.025' }]);
+    // Split ratios are unit-free and must NOT be scaled.
+    expect(hist.splits).toEqual([{ date: '2024-03-15', ratio: '2' }]);
+  });
+
+  it('getDailyHistory treats the GBX spelling as pence too', async () => {
+    mockChart({
+      chart: {
+        result: [
+          {
+            meta: { currency: 'GBX' },
+            timestamp: [Date.UTC(2024, 0, 2, 8, 0, 0) / 1000],
+            indicators: { quote: [{ close: [250] }] },
+          },
+        ],
+      },
+    });
+
+    const hist = await provider.getDailyHistory(
+      'BP.L',
+      new Date('2024-01-01'),
+      new Date('2024-12-31'),
+    );
+
+    expect(hist.currency).toBe('GBP');
+    expect(hist.bars).toEqual([{ date: '2024-01-02', close: '2.5' }]);
+  });
+
+  it('getDailyHistory leaves a genuine GBP (pounds) history untouched', async () => {
+    mockChart({
+      chart: {
+        result: [
+          {
+            meta: { currency: 'GBP' },
+            timestamp: [Date.UTC(2024, 0, 2, 8, 0, 0) / 1000],
+            indicators: { quote: [{ close: [12.5] }] },
+            events: {
+              dividends: {
+                a: { date: Date.UTC(2024, 0, 2) / 1000, amount: 0.3 },
+              },
+            },
+          },
+        ],
+      },
+    });
+
+    const hist = await provider.getDailyHistory(
+      'VWRP.L',
+      new Date('2024-01-01'),
+      new Date('2024-12-31'),
+    );
+
+    expect(hist.currency).toBe('GBP');
+    expect(hist.bars).toEqual([{ date: '2024-01-02', close: '12.5' }]);
+    expect(hist.dividends).toEqual([{ date: '2024-01-02', amount: '0.3' }]);
+  });
+
+  it('getSymbolInfo reports GBP (never GBp) for a pence-quoted listing', async () => {
+    mockChart({
+      chart: {
+        result: [
+          {
+            meta: {
+              currency: 'GBp',
+              fullExchangeName: 'LSE',
+              longName: 'Vodafone Group Plc',
+            },
+          },
+        ],
+      },
+    });
+
+    const info = await provider.getSymbolInfo('VOD.L');
+
+    expect(info.currency).toBe('GBP');
+    expect(info.exchange).toBe('LSE');
+  });
+});
+
 describe('YahooProvider HK symbol padding (integration)', () => {
   let provider: YahooProvider;
 
