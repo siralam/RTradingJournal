@@ -375,8 +375,9 @@ The real flow (owner-clarified): **file-first**, reusing the CSV preview/commit.
   **Preview/commit reuse:** the AI session DTO is a **superset** of `ImportSessionResponseDto`
   (+ files + messages) so the right pane reuses the same `ImportReview`; **Confirm** = the shared,
   source-blind `POST /import/sessions/:id/commit`. The W2 web split-view wiring is A2.
-- Per-user cost/rate caps are a pre-closed-alpha GATE (ADR-43 / `TODO.md` P1), deferred — this
-  endpoint (full file text re-sent per turn + up to 300k output tokens) is the worst case.
+- The per-user monthly **cost** cap is enforced (ADR-44); a per-user **rate** cap was removed from
+  the roadmap (2026-07-05) — this endpoint (full file text re-sent per turn + up to 300k output
+  tokens) remains the heaviest AI surface.
 
 ## 11. Frontend (W1 — SHIPPED; CSV route)
 

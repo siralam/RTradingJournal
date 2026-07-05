@@ -585,7 +585,7 @@ cross-tenant session id is a 404.
 
 **v1 scope**: BUY/SELL only; imported BUYs reduce cash like any transaction
 (negative balances allowed — the frontend warns the user to add their past
-deposits). The AI route is a later phase (`TODO.md` P1.5).
+deposits). The AI route is built — see the `/import/ai/*` endpoints above (ADR-43).
 
 **Web composition (W2 — `src/components/import/`)**: the `/import` route
 (`ImportPage`) is a **single state machine driven purely by the server session**
