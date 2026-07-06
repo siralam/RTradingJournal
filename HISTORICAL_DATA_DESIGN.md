@@ -216,10 +216,11 @@ Backfill worker properties:
 ## 5. Scheduler Redesign
 
 - **Market-hours gating.** Live stock price refresh runs only inside the
-  approximate trading window of the ticker's quote currency. Outside the window
-  the refresh tick is skipped (load reduction). Approximation: currency → a
-  coarse daily open/close window; **holidays are not modelled**, currency is a
-  proxy for exchange (§9).
+  approximate trading window of the ticker's exchange (the canonical symbol's
+  suffix; quote currency only as the legacy fallback — ADR-55 superseded the
+  original currency-as-proxy design). Outside the window the refresh tick is
+  skipped (load reduction). Approximation: exchange → a coarse daily open/close
+  window; **holidays are not modelled** (§9).
 - **Per-market schedulers.** Distinct schedulers per market group so e.g. US and
   HK windows are independent. Crypto: unchanged 24/7 refresh (no gating, no
   splits). **FX: its own scheduler** (forex weekends ≈ flat; fine to skip).
@@ -608,9 +609,10 @@ missing-data policy (§6.3) is unchanged (gap, never 0).
 Document each of these in `CLAUDE.md` / `MARKET_DATA.md` when the relevant code
 lands (project rule: document the "good-enough at target scale" choice):
 
-1. **Market hours approximated from quote currency**; holidays not modelled,
-   currency is a proxy for exchange. Effect: a few wasted/skipped refresh ticks
-   around holidays. Acceptable at target scale.
+1. **Market hours approximated from the listing's exchange** (the canonical
+   symbol's suffix; originally from quote currency — superseded by ADR-55,
+   currency does not identify the venue); holidays not modelled. Effect: a few
+   wasted/skipped refresh ticks around holidays. Acceptable at target scale.
 2. **Price/split timing gap.** If a split's price effect reaches the live feed
    before its corporate action is ingested, a position can briefly show a phantom
    gap. Mitigated by running backfill in off-hours; full prevention (same-tick

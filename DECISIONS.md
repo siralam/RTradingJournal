@@ -2558,3 +2558,157 @@ read side reshaped this ADR's API surface:
   lazy backfill (leaves the broken-login window open until touched); keeping it
   a manual go-live SQL step (violates "automate invariants, don't rely on
   memory").
+
+## ADR-55 — Market hours keyed by the listing's exchange (symbol suffix), not its quote currency; wrap-aware live trading-day
+
+- **Status:** Accepted (2026-07-06 — closes the former TODO.md P2 market-hours
+  item and subsumes the former P4 midnight-wrapping no-regress edge).
+- **Context:** `market-hours.ts` mapped a position's **quote currency** to a
+  trading session (USD → US hours, HKD → HK hours). But currency does not
+  identify the venue: LSE hosts USD- and EUR-quoted listings, HKEX has
+  USD-quoted listings and CNY dual-counters (`80700.HK`). Every such listing
+  got the WRONG session — the live refresh ran while its real market was
+  closed and slept while it was open, and `LivePriceReconcileListener`'s
+  Guard 1 inherited the same wrong window. A systematic mismatch for whole
+  listing classes (the shipped GBp/London support made USD/EUR-quoted LSE
+  tickers reachable), not an edge case.
+- **Decision — exchange-first, currency as the legacy fallback:**
+  1. **The canonical symbol's suffix is the venue identity** — new shared
+     `exchangeCodeFromSymbol` in `common/symbol.ts` ("AAPL" → `US`,
+     "700.HK" → `HK`; extracted from `MarketDataService.parseSuffix`, which now
+     delegates by deletion). The symbol search derives `StockAsset.exchangeId`
+     from this suffix and the ADR-49/50 enumerations write venues that agree
+     with it, so a DB lookup through `StockAsset → Exchange` would be a
+     round-trip returning the suffix already in hand; `market-hours.ts` stays a
+     pure function with no DB dependency. **Known divergence:** dotted US
+     class-share symbols (`BRK.B` → `B`, `MKC.V` → `V`) — the dot is a share
+     class, not a venue, and the US enumeration stores the authoritative
+     `exchangeId = US` for them. Harmless here (the class letters in real use
+     hit the currency fallback or the identical-hours `V`/TSX-Venture window);
+     end-to-end support for these listings landed the same day as **ADR-56**,
+     which makes the stored venue authoritative everywhere the distinction
+     matters — market-hours deliberately keeps the pure suffix+currency
+     resolution since both readings yield the correct window.
+  2. `isStockMarketOpen(canonicalSymbol, currency, now)` resolves
+     `EXCHANGE_WINDOWS[suffix]` first — **every seeded `Exchange.exchangeCode`
+     (~60) has a window**, grouped into shared regional session constants
+     (US_ET, EUROPE_CET/EET, LONDON_WET, GERMAN_REGIONAL, TOKYO, …) — and
+     falls back to the old `CURRENCY_WINDOWS` only for legacy rows with no
+     canonical symbol (or an unseeded suffix). Unresolvable → err OPEN, as
+     before. `MarketWindow` gained `weekend: 'FRI_SAT'` for the
+     Sunday–Thursday venues (Tadawul, Qatar, Tel Aviv), which the old model
+     wrongly closed on their trading Sunday. The weekend gate is judged on the
+     UTC day the **session belongs to** (the same `belongsToNextUtcDay`
+     attribution rule as `liveTradingDayUtc` in point 4), not the raw clock
+     day — a wrapping market's Monday session starting Sunday ~22:00 UTC is
+     OPEN (prices no longer resume 1–2h late every Monday), and its
+     Friday-23:00-UTC pre-midnight arm (already Saturday locally) is CLOSED.
+  3. `isExchangeOpen(exchangeCode, now)` for callers gating on a venue
+     directly — the backfill's "defer STOCK pulls during the US session"
+     check (`isStockMarketOpen('USD')` → `isExchangeOpen('US')`).
+  4. **Wrap-aware live trading-day (the former P4):** Guard 2 of the reconcile
+     heal compared the live snapshot's raw UTC day against the settled bar's
+     trading day, which under-counts by one for a price captured in the
+     pre-midnight arm of a midnight-wrapping session (summer ASX, NZX) — in
+     the window before that session's bar lands, the heal could roll a fresh
+     intraday price back to the PRIOR session's settled close. New
+     `liveTradingDayUtc(updatedAt, canonicalSymbol, currency)`: for a wrapping
+     window, a stamp with `minutes ≥ openMin` belongs to the NEXT UTC day's
+     bar. Deliberately conservative for pad-only wraps (Tokyo/Korea, whose
+     real sessions start after 00:00 UTC): a pre-midnight stamp there is a
+     pre-open fetch already carrying the prior close, so the heal it defers is
+     a no-op — deferral can never regress, only postpone an idempotent write.
+- **Consequences:** cross-currency listings refresh during their real session
+  and reconcile against the right closed-window; the reconcile no-regress
+  guard is sound for wrapping markets (regression test: a Mon-23:45-UTC
+  `BHP.AX` snapshot is not rolled back to Monday's close). Holidays/half-days
+  remain unmodelled and DST remains absorbed by wide windows (the ADR-level
+  coarseness is unchanged — this fixes *which* window, not window precision).
+- **Rejected:** resolving the venue via `StockAsset.exchangeId` at the call
+  sites (adds a DB join to the hot refresh rebuild for information the suffix
+  already carries for every supported listing class; revisited only if dotted
+  US class shares are ever supported — see the point-1 divergence note); a
+  real per-exchange trading calendar with holidays (out of proportion at
+  target scale — the model stays a load-reduction heuristic that errs open).
+
+## ADR-56 — Dotted US class shares (`BRK.B`) supported end-to-end via venue-authoritative resolution
+
+- **Status:** Accepted (2026-07-06 — owner-directed after finding `BRK.B`
+  unsearchable; supersedes the same-day TODO deferral).
+- **Context:** Finnhub's US notation uses a dot for SHARE CLASSES (`BRK.B`,
+  `MKC.V`, `LGF.A`) — the same separator every venue suffix uses (`VOD.L`).
+  The codebase treated "dot = exchange suffix" everywhere, so such listings
+  were unsupported end-to-end: (a) search mapped matches to exchanges by
+  suffix, so suffix `B` matched no Exchange row and the match was silently
+  dropped from the picker; (b) quote routing sent any dotted symbol to Yahoo,
+  which wants dash notation (`BRK-B`) that `toYahooSymbol` didn't produce —
+  validation 404'd and position creation was rejected; (c) the historical
+  backfill sent the dotted key to Yahoo's chart API with the same 404. A real
+  `BRK.B` holder could not use the app.
+- **Decision — the stored venue is authoritative; the string decides only
+  what it can prove:**
+  1. **New `market-data/symbol-venue.ts`** — the one place that knows the
+     class-share/venue distinction. `isUsClassShareSymbol` (a SINGLE-letter
+     dot-suffix that is no seeded exchange code is a share class — exact,
+     because the seed mirrors Finnhub's full venue-suffix vocabulary, except
+     the one collision `V` = TSX Venture, which only the stored venue can
+     disambiguate); `usesFinnhubQuote` (stored venue wins; string fallback:
+     no dot ⇒ Finnhub, class-share dot ⇒ Finnhub — its native notation —
+     venue dot ⇒ Yahoo); `usClassShareDashForm`; `hasVenueSuffix`.
+  2. **Search:** venue per match = stored `StockAsset.exchange` (the ADR-49
+     US enumeration writes `exchangeId = US` for every US listing incl.
+     dotted class shares — the SAME query that already fetched per-symbol
+     currency now also selects the exchange) → suffix → the string-provable
+     class-share rule (⇒ US) → drop (multi-letter preferred-share suffixes
+     stay unsupported/dropped, as before). Fixes the import route's provider
+     fallback too (it calls the same `searchStockSymbols`); import's
+     local-master path already joined `exchange` and needed nothing.
+  3. **Live quotes:** `StockRefreshService` routes via `usesFinnhubQuote`.
+     The refresh queue rebuild batch-fetches stored venues for dotted symbols
+     (one indexed query per rebuild); the prime path (`primeCacheIfMissing`)
+     resolves the venue itself with one indexed lookup — public signature
+     unchanged, so all callers (position create, import commit, off-hours
+     self-heal) inherit the fix. Finnhub accepts `BRK.B` natively — no Yahoo
+     translation needed on this path.
+  4. **Historical backfill:** `toYahooSymbol` translates the string-provable
+     class shares to Yahoo's dash form (`BRK.B` → `BRK-B`) inside the
+     provider (covers all three Yahoo URL builds); the `V`-collision case is
+     resolved by the backfiller (`resolveYahooQuerySymbol`: stored venue US +
+     a dot ⇒ pass the dash form as the QUERY symbol), while every stored fact
+     (`stock_price_history`/splits/dividends/events, the backfill key) keeps
+     the canonical dotted form.
+  5. **Market hours (ADR-55):** no change needed — `BRK.B` falls through to
+     the USD currency window and `MKC.V`'s suffix collision lands on the
+     TSX-Venture window, which is the identical `US_ET` session (Toronto
+     trades Eastern Time).
+- **Consequences:** `BRK.B` is searchable, creatable, live-priced (Finnhub),
+  and history-backfilled (Yahoo dash form) with zero schema changes. `MKC.V`
+  works fully once the US enumeration has stamped its `StockAsset` row with
+  the US venue (a row first created by the SEARCH write-through carries the
+  suffix-derived TSX-Venture venue, which does NOT work — mis-routes to Yahoo
+  → 404 → position creation rejected; the code-review round surfaced that
+  insert-only writes would keep it wrong forever, so the enumeration gained a
+  **venue reconciliation**: every dotted row it lists gets `exchangeId` +
+  the currency reference copy corrected to US via chunked `updateMany` —
+  names untouched, bare symbols excluded, so a wrong first-writer venue
+  self-heals within one daily run). The `V` collision is the worked example,
+  but every single-letter seeded code (`F`, `L`, `T`, `V`) collides the same
+  way — `V` is just the one with a known real instrument; layer 1 (stored
+  venue) disambiguates them all identically. **Accepted residuals:** (a)
+  in the window before the next enumeration run, a first-searched `MKC.V`
+  shows TSX-Venture metadata in the picker and cannot be added (heals within
+  ≤24h); (b) US **preferred** shares (multi-letter suffixes, `BML.PRG`) stay
+  unsupported — different Yahoo mapping, no demand; (c) a `V`-collision class
+  share whose no-history backfill row went EXHAUSTED pre-reconciliation is
+  never re-claimed by cadence (`latestFilled` null) — self-heals on re-prime
+  only; (d) the theoretical string collision "a US class share and a real
+  TSX-Venture listing share the same `X.V` string" cannot be represented at
+  all (`canonicalSymbol` is globally UNIQUE) — the reconciliation biases such
+  a row to US, matching the venue-authoritative rule.
+- **Rejected:** treating any unrecognized suffix as US (a future venue would
+  silently mis-file as a US listing — wrong data beats missing data is false
+  here); canonicalising class shares to the dash form (Finnhub, the primary
+  US provider AND the enumeration source, uses dots — the translation belongs
+  at the Yahoo boundary); threading `exchangeCode` through every
+  `primeCacheIfMissing` caller (the service owns Prisma; one indexed lookup
+  on the rare prime path keeps the public contract stable).
