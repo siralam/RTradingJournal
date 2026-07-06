@@ -153,12 +153,24 @@ domain:
 
 1. DNS: point `yourdomain.com` and `api.yourdomain.com` at the Droplet IP.
 2. Front the API with Caddy on the `api.` subdomain (add an
-   `api.yourdomain.com { reverse_proxy api:3001 }` block to `Caddyfile`;
-   drop the `api` host port publish if you no longer want it public).
+   `api.yourdomain.com { reverse_proxy api:3001 }` block to `Caddyfile`)
+   AND remove the `api` service's `ports:` publish from
+   `docker-compose.yml`. Removing the direct port is **mandatory** once you
+   set `TRUST_PROXY=true` in step 3: Caddy's X-Forwarded-For sanitization
+   only protects traffic that goes THROUGH Caddy — a still-published
+   `:3001` would let an attacker hit Fastify directly with a forged header
+   and bypass the per-IP auth rate limits (ADR-58).
 3. In `.env`:
    - `SITE_ADDRESS=yourdomain.com`  (Caddy auto-provisions Let's Encrypt TLS)
    - `VITE_API_BASE=https://api.yourdomain.com`
    - `CORS_ORIGINS=https://yourdomain.com`
+   - `TRUST_PROXY=true` — now that Caddy fronts the API, Fastify must read
+     the real client IP from X-Forwarded-For (Caddy sanitizes the incoming
+     header by default, so it is safe to trust). Without it every request's
+     `req.ip` becomes the Caddy container IP and the per-IP auth rate
+     limits (ADR-57) collapse into one shared bucket. NEVER set this while
+     the API port is still published directly (step 2) — a direct client
+     could then forge the header and bypass the throttle.
 4. `docker compose up -d --build`
 
 ## 6b. Admin console (`admin.<domain>`, ADR-52)

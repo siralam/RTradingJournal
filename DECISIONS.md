@@ -2712,3 +2712,108 @@ read side reshaped this ADR's API surface:
   at the Yahoo boundary); threading `exchangeCode` through every
   `primeCacheIfMissing` caller (the service owns Prisma; one indexed lookup
   on the rare prime path keeps the public contract stable).
+
+## ADR-57 — Throttler counters in Redis with an in-memory fallback (never fail closed, never fail open)
+
+- **Status:** Accepted (2026-07-07 — closes the TODO.md P2 item).
+- **Context:** `@nestjs/throttler` guarded the auth surface (`/auth/login`,
+  `/auth/forgot-password`, OTP, change-password, …) with its default
+  in-process `Map` storage. Two consequences: (a) counters reset on every
+  api restart, so each deploy handed an attacker a fresh budget; (b) a
+  second `api` container behind Caddy would keep its own counters, doubling
+  the effective limits per added instance. Redis was already wired
+  (`RedisModule`), but the project's Redis is deliberately OPTIONAL —
+  `REDIS_URL` unset in dev, reconnect-forever on outage — while the
+  throttler storage sits inside a guard: an `increment()` that throws turns
+  every login attempt into a 500.
+- **Decision:** `ResilientThrottlerStorage`
+  (`src/redis/resilient-throttler-storage.ts`, provided/exported by the
+  global `RedisModule`, passed as `storage` via
+  `ThrottlerModule.forRootAsync`):
+  1. **Redis path** — delegates to `@nest-lab/throttler-storage-redis`
+     (the adapter the throttler docs point to; one atomic Lua script over a
+     hits key + block key, race-free across instances). It is handed the
+     EXISTING `RedisService` ioredis connection via a new `nativeClient`
+     getter — no second connection; the adapter never disconnects a
+     connection it didn't create, so `RedisService` keeps sole lifecycle
+     ownership.
+  2. **Fallback path** — when there is no client (`REDIS_URL` unset) or the
+     connection isn't `ready`, or when the Redis increment throws
+     mid-flight, delegate to a privately-constructed built-in
+     `ThrottlerStorageService` (in-memory). The wrapper forwards
+     `onApplicationShutdown` to it (manually-constructed → Nest won't call
+     its hook) so its per-hit timeouts are cleared.
+  3. Throttle policies themselves are unchanged (`short` 10/60s,
+     `sustained` 5/15min + per-route `@Throttle` overrides).
+- **Consequences:** Limits survive deploys and are correct across future
+  horizontal scaling; dev keeps working with zero config; a Redis outage
+  degrades to exactly today's single-instance baseline (per-instance
+  limits), never a lockout, never unlimited. Keys are namespaced
+  `throttle:` inside the wrapper so counters are identifiable among the
+  cache keys sharing the Redis DB; they assume that DB keeps Redis's
+  default `noeviction` policy (the compose stack sets no `maxmemory`
+  policy) — if the cache DB ever moves to an `allkeys-*` eviction policy,
+  counters could be silently evicted under memory pressure and must move
+  to their own DB/policy first. **Accepted residuals:** (a) counters
+  restart when availability flips (Redis and memory don't share state, and
+  the per-call store decision is never latched) — each flip grants a fresh
+  window, so an attacker who can INDUCE repeated flips (e.g. pushing Redis
+  into its timeout envelope) gets repeated fresh windows, not just one;
+  accepted because the alternative on this surface is fail-closed login
+  lockout, and each store still enforces its own limit at all times;
+  (b) while degraded, multi-instance limits multiply per instance and the
+  in-memory store grows one entry + timer per distinct tracker key with no
+  cap beyond TTL expiry (today's single-instance baseline).
+- **Rejected:** **fail closed** (Redis down → 429/503 — strongest against
+  attackers timing an outage, but a Redis flap locks every user out of
+  login); **fail open** (Redis down → unthrottled — an attacker who can
+  degrade Redis gets an unlimited credential-stuffing window); **hand-rolled
+  Lua storage** (no new dependency, but we'd own the atomicity/block-window
+  correctness the maintained adapter already encodes); **a dedicated second
+  Redis connection for the throttler** (nothing gained at our scale; the
+  shared connection's `maxRetriesPerRequest: 3` already fails fast into the
+  fallback during an outage).
+
+## ADR-58 — `trustProxy` is opt-in via `TRUST_PROXY`, default off (X-Forwarded-For is attacker-controlled without a proxy)
+
+- **Status:** Accepted (2026-07-07 — surfaced by the ADR-57 code review).
+- **Context:** `main.ts` hardcoded `new FastifyAdapter({ trustProxy: true })`,
+  with a comment claiming Caddy fronts the API in production. It doesn't —
+  the compose stack publishes the api container's port directly
+  (`${API_PORT:-3001}:3001`, DEPLOY.md's no-domain state), so there is NO
+  proxy in the API path. `trustProxy: true` makes Fastify take the
+  left-most `X-Forwarded-For` entry as `req.ip`, and that header is fully
+  client-controllable when the client reaches Fastify directly: an attacker
+  could rotate a fake XFF per request and get a fresh per-IP rate-limit
+  bucket every time — bypassing the login/OTP/reset throttles entirely
+  (Redis-backed or not, ADR-57) and poisoning any IP-based audit trail.
+- **Decision:** `trustProxy` is driven by a new `TRUST_PROXY` env var,
+  parsed by `src/common/trust-proxy.ts`: unset/`false` → `false` (the
+  default — correct for local dev and for the current direct-published
+  port), `true` → trust all hops, a bare integer → hop count, anything
+  else → comma-separated address/CIDR list. The compose file passes it
+  through (default empty); `.env.example` + DEPLOY.md §6 instruct setting
+  `TRUST_PROXY=true` at the same moment Caddy starts fronting the API
+  (Caddy sanitizes client-supplied XFF by default, so trusting it there is
+  safe) — and never while the port is still published directly: the
+  sanitization only covers traffic that transits Caddy, so removing the
+  compose `ports:` publish is a MANDATORY part of that same step (a
+  still-reachable direct port reopens the forgery hole this ADR closes).
+- **Consequences:** Today's deployment loses nothing (no proxy → the header
+  was absent for legitimate traffic; `req.ip` stays the socket peer — the
+  real client IP under iptables DNAT port-forwarding; with Docker's
+  userland proxy enabled every external client instead appears as the
+  bridge gateway IP, collapsing per-IP limits into one bucket — a
+  pre-existing condition in EITHER trust mode, worth verifying on the
+  production daemon) and the forgery hole is closed.
+  The cost is one coupled deployment step: whoever adds the
+  `api.yourdomain.com` Caddy block MUST also set `TRUST_PROXY=true`, or
+  every request's `req.ip` becomes the Caddy container IP and the per-IP
+  limits collapse into one shared bucket (throttling everyone as one user —
+  loud and quickly noticed, vs. the silent bypass the old default allowed).
+- **Rejected:** keeping `trustProxy: true` until the Caddy switch (leaves
+  the bypass open in the current topology for zero benefit); `NODE_ENV`-
+  based inference (the trust decision tracks the network topology, not the
+  build mode); trusting a fixed compose-network CIDR (compose assigns
+  subnets dynamically; an env var the operator sets when the topology
+  actually changes is honest about who knows the truth).

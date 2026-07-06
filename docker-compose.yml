@@ -105,6 +105,15 @@ services:
       COINGECKO_API_KEY: ${COINGECKO_API_KEY}
       ALPHA_VANTAGE_API_KEY: ${ALPHA_VANTAGE_API_KEY}
       CRYPTOCOMPARE_API_KEY: ${CRYPTOCOMPARE_API_KEY}
+      # X-Forwarded-For trust for req.ip (feeds the per-IP auth rate
+      # limits — ADR-57). Leave unset while the API port is published
+      # directly (no proxy in the API path): trusting the header there
+      # would let any client forge a fresh req.ip per request. Set to
+      # "true" only once Caddy fronts the API (api.<domain> block) AND
+      # the ports: publish below is removed — Caddy's X-Forwarded-For
+      # sanitization only covers traffic that transits Caddy (ADR-58,
+      # DEPLOY.md §6).
+      TRUST_PROXY: ${TRUST_PROXY:-}
     ports:
       - "${API_PORT:-3001}:3001"
 
