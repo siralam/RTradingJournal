@@ -275,6 +275,69 @@ describe('StockAssetBackfillService', () => {
       ]);
     });
 
+    it('venue-corrects dotted listed rows to US, including null-venue rows (ADR-56)', async () => {
+      mockFinnhub.listSymbols.mockResolvedValue([
+        {
+          symbol: 'MKC.V', // NYSE class share the search write-through may have mis-filed as TSX Venture
+          displaySymbol: 'MKC.V',
+          description: 'McCormick & Co',
+          type: 'Common Stock',
+          currency: 'USD',
+          mic: 'XNYS',
+        },
+        {
+          symbol: 'AAPL', // bare — must NOT be part of the venue correction
+          displaySymbol: 'AAPL',
+          description: 'Apple Inc',
+          type: 'Common Stock',
+          currency: 'USD',
+          mic: 'XNGS',
+        },
+      ]);
+      mockPrisma.stockAsset.createMany.mockResolvedValue({ count: 0 });
+      mockPrisma.stockAsset.updateMany.mockResolvedValue({ count: 1 });
+
+      await service.enumerateUsUniverse();
+
+      expect(mockPrisma.stockAsset.updateMany).toHaveBeenCalledTimes(1);
+      const arg = (
+        mockPrisma.stockAsset.updateMany.mock.calls as [
+          {
+            where: {
+              canonicalSymbol: { in: string[] };
+              OR: unknown[];
+            };
+            data: { exchangeId: string; currency: string };
+          },
+        ][]
+      )[0][0];
+      expect(arg.where.canonicalSymbol.in).toEqual(['MKC.V']); // dotted only
+      // NULL-venue rows must be corrected too (Prisma `not` alone excludes NULL).
+      expect(arg.where.OR).toEqual([
+        { exchangeId: null },
+        { exchangeId: { not: 'ex-us' } },
+      ]);
+      expect(arg.data).toEqual({ exchangeId: 'ex-us', currency: 'USD' });
+    });
+
+    it('makes no venue-correction query when the universe has no dotted symbols', async () => {
+      mockFinnhub.listSymbols.mockResolvedValue([
+        {
+          symbol: 'AAPL',
+          displaySymbol: 'AAPL',
+          description: 'Apple Inc',
+          type: 'Common Stock',
+          currency: 'USD',
+          mic: 'XNGS',
+        },
+      ]);
+      mockPrisma.stockAsset.createMany.mockResolvedValue({ count: 1 });
+
+      await service.enumerateUsUniverse();
+
+      expect(mockPrisma.stockAsset.updateMany).not.toHaveBeenCalled();
+    });
+
     it('skips (no fetch) when FINNHUB_API_KEY is not configured', async () => {
       mockFinnhub.isConfigured = false;
 

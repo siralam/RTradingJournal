@@ -14,6 +14,12 @@ const mockPrisma = {
   position: {
     findMany: jest.fn(),
   },
+  // Venue lookups for dotted symbols (ADR-56). Default: no StockAsset row →
+  // the string heuristic routes.
+  stockAsset: {
+    findUnique: jest.fn().mockResolvedValue(null),
+    findMany: jest.fn().mockResolvedValue([]),
+  },
 };
 
 const mockRedis = {
@@ -307,6 +313,56 @@ describe('StockRefreshService', () => {
       const result = await service.primeCacheIfMissing('2828', '2828.HK');
 
       expect(result).toBe<PrimeCacheOutcome>('FETCH_ERROR');
+    });
+  });
+
+  describe('primeCacheIfMissing — dotted US class shares (ADR-56)', () => {
+    it('routes a string-provable class share (BRK.B, no asset row) to Finnhub', async () => {
+      mockRedis.get.mockResolvedValue(null);
+      mockRateLimiter.tryConsume.mockReturnValue(true);
+      mockFinnhub.getQuote.mockResolvedValue(
+        makeQuote({ ticker: 'BRK.B', price: 412.3 }),
+      );
+
+      const result = await service.primeCacheIfMissing('BRK.B', 'BRK.B');
+
+      expect(result).toBe<PrimeCacheOutcome>('CACHED');
+      expect(mockFinnhub.getQuote).toHaveBeenCalledWith('BRK.B');
+      expect(mockYahoo.getQuote).not.toHaveBeenCalled();
+    });
+
+    it('routes a venue-suffix-colliding class share (MKC.V) to Finnhub via the STORED venue', async () => {
+      mockRedis.get.mockResolvedValue(null);
+      mockRateLimiter.tryConsume.mockReturnValue(true);
+      // The string reads as TSX Venture; only the stored venue reveals NYSE.
+      mockPrisma.stockAsset.findUnique.mockResolvedValueOnce({
+        exchange: { exchangeCode: 'US' },
+      });
+      mockFinnhub.getQuote.mockResolvedValue(
+        makeQuote({ ticker: 'MKC.V', price: 71.9 }),
+      );
+
+      const result = await service.primeCacheIfMissing('MKC.V', 'MKC.V');
+
+      expect(result).toBe<PrimeCacheOutcome>('CACHED');
+      expect(mockFinnhub.getQuote).toHaveBeenCalledWith('MKC.V');
+      expect(mockYahoo.getQuote).not.toHaveBeenCalled();
+    });
+
+    it('a dotted symbol with a stored NON-US venue still routes to Yahoo', async () => {
+      mockRedis.get.mockResolvedValue(null);
+      mockPrisma.stockAsset.findUnique.mockResolvedValueOnce({
+        exchange: { exchangeCode: 'V' },
+      });
+      mockYahoo.getQuote.mockResolvedValue(
+        makeQuote({ ticker: 'ABC.V', price: 3.1 }),
+      );
+
+      const result = await service.primeCacheIfMissing('ABC.V', 'ABC.V');
+
+      expect(result).toBe<PrimeCacheOutcome>('CACHED');
+      expect(mockYahoo.getQuote).toHaveBeenCalledWith('ABC.V');
+      expect(mockFinnhub.getQuote).not.toHaveBeenCalled();
     });
   });
 

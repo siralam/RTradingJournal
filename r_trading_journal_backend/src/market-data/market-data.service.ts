@@ -31,6 +31,8 @@ import {
 import { StockRefreshService } from './stock-refresh.service';
 import { isStockLikeType } from './stock-symbol-types';
 import { serializeDecimal, percentToFraction } from '../common/decimal';
+import { exchangeCodeFromSymbol } from '../common/symbol';
+import { isUsClassShareSymbol } from './symbol-venue';
 
 interface CachedStockPrice {
   ticker: string;
@@ -447,13 +449,14 @@ export class MarketDataService implements OnApplicationBootstrap {
     // during off-hours that the gated background refresh will not touch until
     // the market reopens) or after a Redis restart/flush — without this it
     // would show `--` for hours. primeCacheIfMissing already coalesces
-    // concurrent calls and respects the Finnhub rate limiter, so this cannot
-    // stampede upstream. The ticker itself is a reliable Finnhub/Yahoo routing
-    // proxy (a dot suffix ⇒ non-US ⇒ Yahoo). Errors are swallowed here — the
-    // polling/throw logic below remains the single source of truth for the
-    // response. canonicalSymbol is the authoritative Finnhub-vs-Yahoo router
-    // (a non-US position can have ticker "VOD" but canonicalSymbol "VOD.L");
-    // fall back to ticker only when the caller did not supply it.
+    // concurrent calls, respects the Finnhub rate limiter, and resolves the
+    // stored venue itself for provider routing (ADR-56), so this cannot
+    // stampede upstream or mis-route a dotted US class share. Errors are
+    // swallowed here — the polling/throw logic below remains the single
+    // source of truth for the response. canonicalSymbol carries the venue
+    // information (a non-US position can have ticker "VOD" but
+    // canonicalSymbol "VOD.L"); fall back to ticker only when the caller did
+    // not supply it.
     for (const entry of missingTickers) {
       if (entry.assetType !== 'STOCK') continue;
       void this.stockRefresh
@@ -763,21 +766,40 @@ export class MarketDataService implements OnApplicationBootstrap {
       exchanges.map((e) => [e.exchangeCode.toUpperCase(), e]),
     );
 
-    // Per-symbol trading currency where the master knows it (populated by the HK
-    // enumeration + the write-through). Finnhub search returns NO currency, and a
-    // symbol's currency can differ from its exchange's nominal one (HK RMB
-    // dual-counters trade in CNY, not HKD; some HK listings trade in USD) — so
-    // prefer StockAsset.currency, falling back to the exchange default for a symbol
-    // not yet in the master.
+    // Per-symbol master data where known (populated by the enumerations + the
+    // write-through). Finnhub search returns NO currency, and a symbol's
+    // currency can differ from its exchange's nominal one (HK RMB dual-counters
+    // trade in CNY, not HKD; some HK listings trade in USD) — so prefer
+    // StockAsset.currency, falling back to the exchange default for a symbol
+    // not yet in the master. The stored VENUE is likewise authoritative
+    // (ADR-56): for a dotted US class share ("BRK.B", "MKC.V") the suffix is a
+    // share class, not an exchange code, so only the master (the ADR-49 US
+    // enumeration stores `exchangeId = US` for them) can place it correctly.
     const symbolList = commonStocks.map((m) => m.symbol);
-    const assetCurrencyRows = symbolList.length
+    const assetRows = symbolList.length
       ? await this.prisma.stockAsset.findMany({
           where: { canonicalSymbol: { in: symbolList } },
-          select: { canonicalSymbol: true, currency: true },
+          select: {
+            canonicalSymbol: true,
+            currency: true,
+            exchange: {
+              select: {
+                id: true,
+                exchangeCode: true,
+                name: true,
+                currency: true,
+              },
+            },
+          },
         })
       : [];
     const currencyBySymbol = new Map(
-      assetCurrencyRows.map((a) => [a.canonicalSymbol, a.currency]),
+      assetRows.map((a) => [a.canonicalSymbol, a.currency]),
+    );
+    const assetExchangeBySymbol = new Map(
+      assetRows
+        .filter((a) => a.exchange !== null)
+        .map((a) => [a.canonicalSymbol, a.exchange]),
     );
 
     const result: StockSymbolSearchResponseDto = {
@@ -787,15 +809,26 @@ export class MarketDataService implements OnApplicationBootstrap {
 
     // Finnhub can return the same canonical symbol more than once (e.g. "META"
     // appears as both "META PLATFORMS INC-CLASS A" and "Meta Platforms Inc").
-    // Since the exchange is derived purely from the symbol's suffix, equal
-    // canonical symbols are the same selectable listing — keep the first only,
-    // so the picker doesn't show co-selecting duplicate rows.
+    // A canonical symbol names exactly one listing, so equal canonical symbols
+    // are the same selectable row — keep the first only, so the picker doesn't
+    // show co-selecting duplicates.
     const seenSymbols = new Set<string>();
     for (const m of commonStocks) {
-      const suffix = this.parseSuffix(m.symbol);
-      const exchange = exchangeBySuffix.get(suffix);
+      // Venue resolution (ADR-56): stored master venue first (authoritative —
+      // disambiguates "MKC.V" NYSE class share from TSX Venture), then the
+      // suffix, then the string-provable US class-share rule ("BRK.B": a
+      // single-letter suffix that is no seeded venue code is a share class,
+      // and Finnhub's venue-suffix vocabulary IS the seed). Nothing matches →
+      // drop, as before (e.g. multi-letter preferred-share suffixes).
+      const storedExchange = assetExchangeBySymbol.get(m.symbol);
+      const exchange =
+        storedExchange ??
+        exchangeBySuffix.get(exchangeCodeFromSymbol(m.symbol)) ??
+        (isUsClassShareSymbol(m.symbol)
+          ? exchangeBySuffix.get('US')
+          : undefined);
       if (!exchange) {
-        // No matching exchange in our table — drop silently.
+        // No resolvable venue — drop silently.
         continue;
       }
       if (seenSymbols.has(m.symbol)) {
@@ -1107,17 +1140,5 @@ export class MarketDataService implements OnApplicationBootstrap {
         entries.length === 1 ? 'y' : 'ies'
       } from the DB`,
     );
-  }
-
-  /**
-   * Extract the exchange suffix from a canonical symbol.
-   * "AAPL" → "US" (no dot = default to US).
-   * "AAPL.MX" → "MX".
-   * "2330.TW" → "TW".
-   */
-  private parseSuffix(symbol: string): string {
-    const dotIndex = symbol.lastIndexOf('.');
-    if (dotIndex === -1) return 'US';
-    return symbol.slice(dotIndex + 1).toUpperCase();
   }
 }

@@ -11,6 +11,7 @@ import {
   normalizeQuoteCurrency,
   PENCE_PER_POUND,
 } from '../../common/pence-quote';
+import { isUsClassShareSymbol, usClassShareDashForm } from '../symbol-venue';
 
 interface YahooChartMeta {
   currency?: string;
@@ -134,14 +135,25 @@ const MAX_CONCURRENT_REQUESTS = 5;
  * zero-padded** form: `700.HK` / `5.HK` / `1.HK` 404, while `0700.HK` / `0005.HK`
  * / `0001.HK` — and any code already ≥ 4 digits (`9988.HK`, the `80700.HK` RMB
  * counter) — resolve. So pad the numeric part to a minimum of 4 digits for `.HK`
- * symbols. Every other symbol (US bare, `2330.TW`, `VOD.L`, crypto) is returned
+ * symbols.
+ *
+ * US class shares are stored in Finnhub's dot notation (`BRK.B`) but Yahoo
+ * wants the dash form (`BRK-B`) — translated when the string itself proves the
+ * suffix is a share class, not a venue (ADR-56). The `V` collision (`MKC.V`,
+ * NYSE class share vs TSX Venture's suffix) is string-undecidable; the
+ * historical backfiller resolves it from the stored venue and passes the dash
+ * form in directly (already-dashed symbols pass through unchanged here).
+ *
+ * Every other symbol (US bare, `2330.TW`, `VOD.L`, crypto) is returned
  * unchanged — this is the per-provider translation of the shared canonical key
  * the `MarketDataProvider` contract prescribes (each provider owns its own
  * ticker convention).
  */
 export function toYahooSymbol(canonical: string): string {
   const m = /^(\d+)\.HK$/.exec(canonical);
-  return m ? `${m[1].padStart(4, '0')}.HK` : canonical;
+  if (m) return `${m[1].padStart(4, '0')}.HK`;
+  if (isUsClassShareSymbol(canonical)) return usClassShareDashForm(canonical);
+  return canonical;
 }
 
 @Injectable()

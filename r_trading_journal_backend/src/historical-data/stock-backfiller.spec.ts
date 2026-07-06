@@ -11,6 +11,9 @@ import { getStockBenchmarks } from '../common/benchmarks';
 
 const mockPrisma = {
   position: { findMany: jest.fn(), findFirst: jest.fn() },
+  // Venue lookup for a venue-suffixed key that could hide a US class share
+  // (ADR-56). Default: no StockAsset row → key sent to Yahoo unchanged.
+  stockAsset: { findUnique: jest.fn().mockResolvedValue(null) },
   $executeRaw: jest.fn(),
 };
 
@@ -83,6 +86,72 @@ describe('StockBackfiller', () => {
   });
 
   describe('backfillKey', () => {
+    it('queries Yahoo with the dash form for a venue-resolved US class share, storing under the key (ADR-56)', async () => {
+      // "MKC.V" reads as TSX Venture from the string; the stored venue (US)
+      // reveals a NYSE class share, so Yahoo must be asked for "MKC-V" while
+      // every stored fact + event keeps the canonical key "MKC.V".
+      mockPrisma.stockAsset.findUnique.mockResolvedValueOnce({
+        exchange: { exchangeCode: 'US' },
+      });
+      mockYahoo.getDailyHistory.mockResolvedValue(
+        hist({
+          currency: 'USD',
+          bars: [{ date: '2026-07-01', close: '71.9' }],
+        }),
+      );
+
+      await service.backfillKey('MKC.V', FRESH);
+
+      expect(mockYahoo.getDailyHistory).toHaveBeenCalledWith(
+        'MKC-V',
+        expect.any(Date),
+        expect.any(Date),
+      );
+      // The bar upsert binds the canonical key, not the Yahoo query form.
+      const upsertCall = mockPrisma.$executeRaw.mock.calls[0] as unknown[];
+      expect(JSON.stringify(upsertCall)).toContain('MKC.V');
+      expect(JSON.stringify(upsertCall)).not.toContain('MKC-V');
+    });
+
+    it('sends a venue-suffixed key with NO StockAsset row to Yahoo unchanged', async () => {
+      // Default mock: stockAsset.findUnique resolves null (no master row) —
+      // the venue is unknown, so the key must pass through untranslated.
+      mockYahoo.getDailyHistory.mockResolvedValue(
+        hist({
+          currency: 'CAD',
+          bars: [{ date: '2026-07-01', close: '3.1' }],
+        }),
+      );
+
+      await service.backfillKey('ABC.V', FRESH);
+
+      expect(mockYahoo.getDailyHistory).toHaveBeenCalledWith(
+        'ABC.V',
+        expect.any(Date),
+        expect.any(Date),
+      );
+    });
+
+    it('sends a venue-suffixed key with a non-US stored venue to Yahoo unchanged', async () => {
+      mockPrisma.stockAsset.findUnique.mockResolvedValueOnce({
+        exchange: { exchangeCode: 'HK' },
+      });
+      mockYahoo.getDailyHistory.mockResolvedValue(
+        hist({
+          currency: 'HKD',
+          bars: [{ date: '2026-07-01', close: '350' }],
+        }),
+      );
+
+      await service.backfillKey('700.HK', FRESH);
+
+      expect(mockYahoo.getDailyHistory).toHaveBeenCalledWith(
+        '700.HK',
+        expect.any(Date),
+        expect.any(Date),
+      );
+    });
+
     it('upserts bars + splits and reports the run range', async () => {
       mockYahoo.getDailyHistory.mockResolvedValue(
         hist({

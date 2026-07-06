@@ -31,3 +31,27 @@ export function normalizeNumericTicker(symbol: string): string {
   const stripped = base.replace(/^0+/, '') || '0';
   return stripped + suffix;
 }
+
+/**
+ * Extract the exchange code from a canonical symbol's suffix. The suffix is
+ * the venue identity across the codebase (`Exchange.exchangeCode`, seeded in
+ * `market-data/exchanges.seed.ts`): the symbol search derives
+ * `StockAsset.exchangeId` from it, and the US/HKEX enumerations write venues
+ * that agree with it — so parsing the symbol and reading the DB relation
+ * match without a DB round-trip.
+ *   "AAPL"    → "US" (no dot = US exchanges, per the seed's special entry)
+ *   "700.HK"  → "HK"
+ *   "2330.TW" → "TW"
+ * Known divergence: dotted US CLASS-SHARE symbols ("BRK.B" → "B", "MKC.V" →
+ * "V") — the dot there is a share class, not a venue, so this parse disagrees
+ * with the US enumeration's stored `exchangeId`. Venue-sensitive callers
+ * resolve the stored venue first and use `market-data/symbol-venue.ts` for
+ * the string-provable class-share rule (ADR-56); market-hours needs neither
+ * (its currency fallback / the identical-hours `V` window already yield the
+ * correct session).
+ */
+export function exchangeCodeFromSymbol(symbol: string): string {
+  const dotIndex = symbol.lastIndexOf('.');
+  if (dotIndex === -1) return 'US';
+  return symbol.slice(dotIndex + 1).toUpperCase();
+}

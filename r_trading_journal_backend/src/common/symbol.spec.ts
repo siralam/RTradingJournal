@@ -1,4 +1,4 @@
-import { normalizeNumericTicker } from './symbol';
+import { normalizeNumericTicker, exchangeCodeFromSymbol } from './symbol';
 
 describe('normalizeNumericTicker', () => {
   it('strips leading zeros from a purely-numeric base, with or without a suffix', () => {
@@ -18,5 +18,18 @@ describe('normalizeNumericTicker', () => {
   it('keeps at least one digit', () => {
     expect(normalizeNumericTicker('0.HK')).toBe('0.HK');
     expect(normalizeNumericTicker('000')).toBe('0');
+  });
+});
+
+describe('exchangeCodeFromSymbol', () => {
+  it('maps a dotless symbol to US (the seed special entry)', () => {
+    expect(exchangeCodeFromSymbol('AAPL')).toBe('US');
+  });
+
+  it('returns the uppercased suffix after the LAST dot', () => {
+    expect(exchangeCodeFromSymbol('700.HK')).toBe('HK');
+    expect(exchangeCodeFromSymbol('2330.TW')).toBe('TW');
+    expect(exchangeCodeFromSymbol('VOD.L')).toBe('L');
+    expect(exchangeCodeFromSymbol('vod.l')).toBe('L');
   });
 });

@@ -121,6 +121,36 @@ describe('LivePriceReconcileListener', () => {
     expect(healed.updatedAt).toBe('2026-06-05T00:00:00.000Z');
   });
 
+  it('no-regress is wrap-aware: a pre-midnight ASX snapshot is NOT rolled back to the prior session (former TODO P4)', async () => {
+    // ASX window wraps UTC midnight (22:00–07:00). A live price stamped Mon
+    // 06-08 23:45 UTC was captured mid-session of TUESDAY's (06-09) trading
+    // day, but its raw UTC calendar day is still Monday. With Monday's settled
+    // bar already ingested, a raw-UTC-day comparison (06-08 >= 06-08) would
+    // heal — rolling the fresh Tuesday intraday price back to Monday's close.
+    // The wrap-aware trading day (06-09 > 06-08) must suppress the heal.
+    jest.setSystemTime(new Date('2026-06-09T10:00:00.000Z')); // Tue 10:00 UTC — ASX closed
+    mockRedis.get.mockResolvedValue(
+      JSON.stringify({
+        ticker: 'BHP.AX',
+        assetType: 'STOCK',
+        price: 45.1,
+        updatedAt: '2026-06-08T23:45:00.000Z', // Mon 23:45 UTC = Tue's ASX session
+      }),
+    );
+    mockPrisma.$queryRaw.mockResolvedValue([
+      row('2026-06-08', '44.2'), // Monday's settled close
+      row('2026-06-05', '44.0'),
+    ]);
+
+    await listener.onCloseIngested({
+      ticker: 'BHP.AX',
+      currency: 'AUD',
+      earliestDay: '2026-06-01',
+    });
+
+    expect(mockRedis.set).not.toHaveBeenCalled();
+  });
+
   it('no-regress: never rolls a newer live day back to an older settled close', async () => {
     jest.setSystemTime(TUE_OFF_HOURS);
     // Live price already reflects Tue 06-09; latest settled close is only Mon.

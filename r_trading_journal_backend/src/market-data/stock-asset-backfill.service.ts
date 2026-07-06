@@ -111,10 +111,11 @@ export class StockAssetBackfillService implements OnModuleInit {
   // US cash session is closed, HK is ~06:00 (asleep), and this is clear of the
   // 03:00–04:33 UTC daily-cron cluster + the historical-backfill :02 slots. Pulls
   // the WHOLE US universe in ONE `/stock/symbol` call on the lowest-priority
-  // `bulk` lane and inserts newly-listed symbols; existing rows are untouched, so
-  // the name-refresh sweep (04:33) keeps names current on top. This is what lets
-  // interactive symbol search resolve DB-first (ADR-49) and stop hammering
-  // Finnhub for every never-before-seen ticker.
+  // `bulk` lane and inserts newly-listed symbols; existing NAMES are untouched
+  // (the 04:33 name-refresh sweep owns them), while dotted rows get the ADR-56
+  // venue reconciliation (see `enumerateUsUniverse`). This is what makes the
+  // ADR-45 DB search fallback complete for US and stops hammering Finnhub for
+  // every never-before-seen ticker.
   @Cron('0 22 * * *', { timeZone: 'UTC' })
   async handleDailyEnumeration() {
     await this.enumerateUsUniverse();
@@ -235,14 +236,18 @@ export class StockAssetBackfillService implements OnModuleInit {
   /**
    * Pull the whole US symbol universe from Finnhub `/stock/symbol?exchange=US`
    * (ONE bulk call on the lowest-priority `bulk` lane) and INSERT any newly-listed
-   * symbols into `StockAsset`. INSERT-ONLY (`createMany skipDuplicates`): existing
-   * rows are never touched, so the name-refresh sweep keeps names current and a
-   * re-run is idempotent. Rows are filtered to stock-like `type`s (the shared
-   * `STOCK_LIKE_TYPES` whitelist) and mapped to the seeded `US` Exchange; a
-   * nameless listing is still ingested (`name = null`, the ADR-27 pending marker,
-   * refined later by Yahoo). Best-effort: any failure logs and returns — the
-   * daily cadence self-heals, and the on-demand search still fills gaps for a
-   * brand-new IPO before the next run.
+   * symbols into `StockAsset` (`createMany skipDuplicates` — names of existing
+   * rows are never touched, so the name-refresh sweep keeps them current and a
+   * re-run is idempotent). The ONE non-insert write is the ADR-56 venue
+   * reconciliation: dotted rows the enumeration lists get their `exchangeId`
+   * (+ currency reference copy) corrected to US, healing a class-share row the
+   * search write-through first stored under its suffix-derived venue. Rows are
+   * filtered to stock-like `type`s (the shared `STOCK_LIKE_TYPES` whitelist)
+   * and mapped to the seeded `US` Exchange; a nameless listing is still
+   * ingested (`name = null`, the ADR-27 pending marker, refined later by
+   * Yahoo). Best-effort: any failure logs and returns — the daily cadence
+   * self-heals, and the on-demand search still fills gaps for a brand-new IPO
+   * before the next run.
    *
    * Re-entrancy is guarded by its OWN `isEnumerating` flag (not the sweep's
    * `isProcessing`) so it can run independently of the name-refresh sweep — the
@@ -317,8 +322,41 @@ export class StockAssetBackfillService implements OnModuleInit {
         });
         inserted += count;
       }
+
+      // Venue reconciliation (ADR-56): a DOTTED US class share ("MKC.V") whose
+      // row was first created by the search write-through carries the wrong
+      // suffix-derived venue (TSX Venture) — and insert-only writes would keep
+      // it wrong forever, leaving that symbol un-addable (mis-routed to Yahoo
+      // → 404 at position creation). The enumeration is the authoritative "is
+      // US" source, so it corrects the venue (and the currency reference copy)
+      // of any dotted row it lists. Scoped to dotted symbols only: bare
+      // symbols always resolved US anyway, and this must never touch rows the
+      // enumeration does not list. Names stay untouched (the Yahoo refresh
+      // owns them).
+      const dottedSymbols = rows
+        .filter((r) => r.canonicalSymbol.includes('.'))
+        .map((r) => r.canonicalSymbol);
+      let venueCorrected = 0;
+      for (let i = 0; i < dottedSymbols.length; i += ENUMERATION_INSERT_CHUNK) {
+        const { count } = await this.prisma.stockAsset.updateMany({
+          where: {
+            canonicalSymbol: {
+              in: dottedSymbols.slice(i, i + ENUMERATION_INSERT_CHUNK),
+            },
+            // `not` alone excludes NULL rows (SQL semantics) — a dotted row
+            // with no venue at all must be corrected too, hence the OR.
+            OR: [{ exchangeId: null }, { exchangeId: { not: exchange.id } }],
+          },
+          data: { exchangeId: exchange.id, currency: exchange.currency },
+        });
+        venueCorrected += count;
+      }
+
       this.logger.log(
-        `US universe enumeration: ${inserted} new StockAsset row(s) from ${rows.length} stock-like listings`,
+        `US universe enumeration: ${inserted} new StockAsset row(s) from ${rows.length} stock-like listings` +
+          (venueCorrected > 0
+            ? `, ${venueCorrected} dotted row(s) venue-corrected to US`
+            : ''),
       );
     } catch (err) {
       this.logger.error(

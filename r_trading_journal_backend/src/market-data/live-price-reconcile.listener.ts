@@ -5,7 +5,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { CLOSE_INGESTED_EVENT } from '../historical-data/events';
 import type { CloseIngestedEvent } from '../historical-data/events';
-import { isStockMarketOpen } from './market-hours';
+import { isStockMarketOpen, liveTradingDayUtc } from './market-hours';
 import { isoDay } from '../common/nearest-prior-resolver';
 import {
   STOCK_PRICE_CACHE_TTL_SECONDS,
@@ -48,17 +48,23 @@ interface CachedStockPrice {
  * them this listener reconciles the live cache to the latest settled close,
  * subject to two guards:
  *
- *   1. **Market closed** — `isStockMarketOpen(currency)` must be false. During a
- *      session (and its 2h post-close grace) the live refresh holds the freshest
- *      intraday price; overwriting it with a settled close would roll the price
- *      backwards. Only off-hours is the settled close the most current value.
+ *   1. **Market closed** — `isStockMarketOpen(ticker, currency)` must be false
+ *      (session resolved from the ticker's exchange suffix, currency only as
+ *      the legacy fallback — ADR-55). During a session (and its 2h post-close
+ *      grace) the live refresh holds the freshest intraday price; overwriting
+ *      it with a settled close would roll the price backwards. Only off-hours
+ *      is the settled close the most current value.
  *   2. **No regress** — the latest settled-close date must be ≥ the live price's
- *      own trading day (`isoDay(updatedAt)`). Guards the gap where a market has
- *      closed for the day but the backfill has not yet ingested *today's* close:
- *      we must not replace today's (still-fresh, captured during grace) live
- *      price with yesterday's settled close. A snapshot with no `updatedAt` (the
- *      live writer always sets it; only some other/legacy writer would not) has
- *      an unknown trading day, so the no-regress guard cannot run — the safe
+ *      own trading day (`liveTradingDayUtc(updatedAt, …)` — wrap-aware: for a
+ *      midnight-wrapping session a price captured in the pre-midnight arm
+ *      belongs to the NEXT UTC day's bar, so the raw UTC day would under-count
+ *      by one and let this heal regress a fresh intraday price to the prior
+ *      session's close). Guards the gap where a market has closed for the day
+ *      but the backfill has not yet ingested *today's* close: we must not
+ *      replace today's (still-fresh, captured during grace) live price with
+ *      yesterday's settled close. A snapshot with no `updatedAt` (the live
+ *      writer always sets it; only some other/legacy writer would not) has an
+ *      unknown trading day, so the no-regress guard cannot run — the safe
  *      default there is to NOT heal.
  *
  * Only an **existing** live key is touched — a ticker nobody holds (and that is
@@ -85,7 +91,9 @@ export class LivePriceReconcileListener {
     const { ticker, currency } = event;
     try {
       // Guard 1 — during a session + grace the live refresh owns the price.
-      if (isStockMarketOpen(currency)) return;
+      // `ticker` is the canonicalSymbol when resolved (the event contract), so
+      // its suffix identifies the exchange; currency is the legacy fallback.
+      if (isStockMarketOpen(ticker, currency)) return;
 
       // Only heal an existing live key; never materialise one for an unheld
       // ticker.
@@ -117,9 +125,15 @@ export class LivePriceReconcileListener {
       const latest = rows[0];
       const latestDay = isoDay(latest.date);
 
-      // Guard 2 — never roll the live price back to an older trading day than it
-      // already reflects. (`updatedAt` presence is enforced above.)
-      const liveDay = isoDay(new Date(live.updatedAt));
+      // Guard 2 — never roll the live price back to an older trading day than
+      // it already reflects. (`updatedAt` presence is enforced above.)
+      // Wrap-aware: for a midnight-wrapping session, a snapshot stamped in the
+      // pre-midnight arm belongs to the NEXT UTC day's bar (see market-hours).
+      const liveDay = liveTradingDayUtc(
+        new Date(live.updatedAt),
+        ticker,
+        currency,
+      );
       if (latestDay < liveDay) return;
 
       const settledClose = latest.close.toNumber();

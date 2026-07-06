@@ -7,7 +7,7 @@ import {
   Prisma,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { isStockMarketOpen } from '../market-data/market-hours';
+import { isExchangeOpen } from '../market-data/market-hours';
 import { AssetBackfiller, DAY_MS } from './asset-backfiller.interface';
 import { FxBackfiller } from './fx-backfiller';
 import { StockBackfiller } from './stock-backfiller';
@@ -246,7 +246,7 @@ export class BackfillService implements OnModuleInit {
     // skipped STOCK rows keep the oldest `updatedAt` and would re-fill the
     // bounded batch every tick, starving FX/CRYPTO for the whole session.
     // FX/CRYPTO are never gated (FX has no rate-limited primary; crypto 24/7).
-    const deferStock = isStockMarketOpen('USD', now);
+    const deferStock = isExchangeOpen('US', now);
 
     return this.prisma.backfillState.findMany({
       where: {

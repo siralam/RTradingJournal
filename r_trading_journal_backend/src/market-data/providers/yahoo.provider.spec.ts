@@ -219,11 +219,23 @@ describe('toYahooSymbol', () => {
     expect(toYahooSymbol('80700.HK')).toBe('80700.HK'); // 5-digit RMB counter
   });
 
-  it('returns non-HK symbols unchanged', () => {
+  it('returns bare and venue-suffixed symbols unchanged', () => {
     expect(toYahooSymbol('AAPL')).toBe('AAPL');
     expect(toYahooSymbol('2330.TW')).toBe('2330.TW');
     expect(toYahooSymbol('VOD.L')).toBe('VOD.L');
-    expect(toYahooSymbol('BRK.B')).toBe('BRK.B');
+  });
+
+  it('translates string-provable US class shares to Yahoo dash form (ADR-56)', () => {
+    expect(toYahooSymbol('BRK.B')).toBe('BRK-B');
+    expect(toYahooSymbol('LGF.A')).toBe('LGF-A');
+    // `V` collides with TSX Venture's venue code — string-undecidable, left
+    // unchanged here (the backfiller resolves it from the stored venue and
+    // passes the dash form in directly).
+    expect(toYahooSymbol('MKC.V')).toBe('MKC.V');
+    // Already-dashed (venue-resolved) symbols pass through.
+    expect(toYahooSymbol('MKC-V')).toBe('MKC-V');
+    // Multi-letter non-venue suffixes (preferred shares) are NOT translated.
+    expect(toYahooSymbol('BML.PRG')).toBe('BML.PRG');
   });
 });
 

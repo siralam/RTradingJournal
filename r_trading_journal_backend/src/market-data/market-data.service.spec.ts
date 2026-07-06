@@ -731,6 +731,75 @@ describe('MarketDataService', () => {
       expect(result.matches[0].exchange.currency).toBe('HKD');
     });
 
+    it('Finnhub path: a US class share (BRK.B) resolves to the US exchange via the string rule (ADR-56)', async () => {
+      mockRedis.get.mockResolvedValueOnce(null);
+      mockRateLimiter.tryConsume.mockReturnValueOnce(true);
+      mockFinnhub.searchSymbols.mockResolvedValueOnce([
+        {
+          symbol: 'BRK.B',
+          displaySymbol: 'BRK.B',
+          description: 'BERKSHIRE HATHAWAY INC-CL B',
+          type: 'Common Stock',
+        },
+      ]);
+      mockPrisma.exchange.findMany.mockResolvedValueOnce([US_EXCHANGE]);
+      mockPrisma.stockAsset.findMany.mockResolvedValueOnce([]); // not enumerated yet
+
+      const result = await service.searchStockSymbols('BRK.B');
+
+      // Suffix "B" is no venue code — the single-letter class-share rule
+      // places the listing on US instead of silently dropping it.
+      expect(result.matches).toHaveLength(1);
+      expect(result.matches[0].canonicalSymbol).toBe('BRK.B');
+      expect(result.matches[0].exchange.exchangeCode).toBe('US');
+      // The write-through persists the resolved US venue (a REAL Exchange row
+      // id, so the import resolver / DB fallback can serve it later).
+      const writeThrough = (
+        mockPrisma.stockAsset.createMany.mock.calls as [
+          { data: { canonicalSymbol: string; exchangeId: string }[] },
+        ][]
+      )[0][0];
+      expect(writeThrough.data).toEqual([
+        expect.objectContaining({
+          canonicalSymbol: 'BRK.B',
+          exchangeId: 'ex-us',
+        }),
+      ]);
+    });
+
+    it('Finnhub path: the stored master venue beats the suffix (MKC.V is NYSE, not TSX Venture)', async () => {
+      const V_EXCHANGE = {
+        id: 'ex-v',
+        exchangeCode: 'V',
+        name: 'TSX Venture Exchange',
+        currency: 'CAD',
+      };
+      mockRedis.get.mockResolvedValueOnce(null);
+      mockRateLimiter.tryConsume.mockReturnValueOnce(true);
+      mockFinnhub.searchSymbols.mockResolvedValueOnce([
+        {
+          symbol: 'MKC.V',
+          displaySymbol: 'MKC.V',
+          description: 'MCCORMICK & CO INC',
+          type: 'Common Stock',
+        },
+      ]);
+      mockPrisma.exchange.findMany.mockResolvedValueOnce([
+        US_EXCHANGE,
+        V_EXCHANGE,
+      ]);
+      // The ADR-49 enumeration stored the authoritative US venue.
+      mockPrisma.stockAsset.findMany.mockResolvedValueOnce([
+        { canonicalSymbol: 'MKC.V', currency: 'USD', exchange: US_EXCHANGE },
+      ]);
+
+      const result = await service.searchStockSymbols('MKC.V');
+
+      expect(result.matches).toHaveLength(1);
+      expect(result.matches[0].exchange.exchangeCode).toBe('US');
+      expect(result.matches[0].exchange.currency).toBe('USD');
+    });
+
     it('DB fallback: a match uses StockAsset.currency (CNY), not the exchange HKD', async () => {
       mockRedis.get.mockResolvedValueOnce(null);
       mockRateLimiter.tryConsume.mockReturnValueOnce(false); // rate-limited → DB fallback

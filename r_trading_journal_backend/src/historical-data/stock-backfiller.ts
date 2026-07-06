@@ -25,6 +25,10 @@ import {
   CloseIngestedEvent,
 } from './events';
 import { getStockBenchmarks } from '../common/benchmarks';
+import {
+  hasVenueSuffix,
+  usClassShareDashForm,
+} from '../market-data/symbol-venue';
 
 const YAHOO_SOURCE = 'yahoo';
 
@@ -80,7 +84,15 @@ export class StockBackfiller implements AssetBackfiller {
         )
       : BACKFILL_HORIZON;
 
-    const history = await this.yahoo.getDailyHistory(key, from, today);
+    // The Yahoo QUERY symbol can differ from the storage key: a dotted US
+    // class share whose suffix collides with a venue code ("MKC.V" — NYSE
+    // class share, `V` = TSX Venture) is string-undecidable, so the stored
+    // venue decides and the dash form Yahoo wants is passed in directly
+    // (ADR-56). Storage (bars/splits/dividends/events) always uses `key`.
+    // The non-colliding class shares ("BRK.B") need nothing here —
+    // `toYahooSymbol` inside the provider translates them from the string.
+    const querySymbol = await this.resolveYahooQuerySymbol(key);
+    const history = await this.yahoo.getDailyHistory(querySymbol, from, today);
 
     // Splits are idempotent and rare — always upsert whatever Yahoo returned
     // for the window, independent of whether price bars exist. Ingesting a
@@ -174,6 +186,25 @@ export class StockBackfiller implements AssetBackfiller {
       latestFilled: runLatest,
       exhausted,
     };
+  }
+
+  /**
+   * The symbol to send Yahoo for `key`. Only a venue-suffixed key can hide a
+   * US class share (ADR-56 `V` collision), so only that shape pays the one
+   * indexed StockAsset lookup: stored venue `US` + a dot ⇒ Yahoo's dash form.
+   * Everything else returns the key unchanged (`toYahooSymbol` handles the
+   * string-provable translations — HK padding, non-colliding class shares).
+   */
+  private async resolveYahooQuerySymbol(key: string): Promise<string> {
+    if (!hasVenueSuffix(key)) return key;
+    const asset = await this.prisma.stockAsset.findUnique({
+      where: { canonicalSymbol: key },
+      select: { exchange: { select: { exchangeCode: true } } },
+    });
+    if (asset?.exchange?.exchangeCode === 'US') {
+      return usClassShareDashForm(key);
+    }
+    return key;
   }
 
   private async fallbackCurrency(key: string): Promise<string | null> {

@@ -8,6 +8,7 @@ import { FinnhubRateLimiterService } from './finnhub-rate-limiter.service';
 import { InvalidStockSymbolError } from './errors/invalid-stock-symbol.error';
 import type { MarketDataProvider } from './providers/market-data-provider.interface';
 import { isStockMarketOpen } from './market-hours';
+import { usesFinnhubQuote } from './symbol-venue';
 import { getStockBenchmarks } from '../common/benchmarks';
 import {
   STOCK_PRICE_CACHE_TTL_SECONDS,
@@ -18,6 +19,13 @@ interface StockEntry {
   ticker: string;
   canonicalSymbol?: string | null;
   currency?: string | null;
+  /**
+   * The listing's stored venue (`StockAsset.exchange.exchangeCode`), when
+   * known — the authoritative Finnhub-vs-Yahoo router (ADR-56: the string
+   * alone cannot tell "MKC.V" NYSE class share from a TSX Venture listing).
+   * Absent → `usesFinnhubQuote` falls back to the string heuristic.
+   */
+  exchangeCode?: string | null;
 }
 
 const MAX_CONCURRENT_REFRESHES = 5;
@@ -93,7 +101,10 @@ export class StockRefreshService implements OnModuleInit {
 
       while (this.queue.length > 0) {
         const entry = this.queue[0];
-        const usesFinnhub = this.shouldUseFinnhub(entry.canonicalSymbol);
+        const usesFinnhub = usesFinnhubQuote(
+          entry.canonicalSymbol,
+          entry.exchangeCode,
+        );
 
         if (usesFinnhub) {
           if (!this.finnhub.isConfigured) {
@@ -163,10 +174,11 @@ export class StockRefreshService implements OnModuleInit {
    * Validate a stock ticker and write its price to Redis immediately. Called
    * synchronously during position creation before the DB insert.
    *
-   * Routing: symbols containing a dot (e.g. "2828.HK", "VOD.L") are resolved
-   * via Yahoo Finance; plain symbols (e.g. "AAPL") go to Finnhub. Finnhub's
-   * free tier returns 403 for non-US `/quote` calls, so Yahoo is required to
-   * cover those exchanges during development.
+   * Routing: the stored venue decides Finnhub (US) vs Yahoo (everything
+   * else) when known; otherwise the string heuristic — plain symbols
+   * ("AAPL") and US class shares ("BRK.B") go to Finnhub, venue-suffixed
+   * symbols ("2828.HK", "VOD.L") to Yahoo (ADR-56). Finnhub's free tier
+   * returns 403 for non-US `/quote` calls, which is why the split exists.
    *
    * The Redis key always uses the user-facing ticker.
    *
@@ -202,7 +214,8 @@ export class StockRefreshService implements OnModuleInit {
       return 'ALREADY_CACHED';
     }
 
-    const usesFinnhub = this.shouldUseFinnhub(canonicalSymbol);
+    const exchangeCode = await this.lookupVenue(canonicalSymbol);
+    const usesFinnhub = usesFinnhubQuote(canonicalSymbol, exchangeCode);
 
     if (usesFinnhub) {
       if (!this.finnhub.isConfigured) {
@@ -220,7 +233,7 @@ export class StockRefreshService implements OnModuleInit {
     }
 
     try {
-      await this.fetchAndCache({ ticker, canonicalSymbol });
+      await this.fetchAndCache({ ticker, canonicalSymbol, exchangeCode });
       return 'CACHED';
     } catch (error) {
       if (error instanceof InvalidStockSymbolError) {
@@ -266,17 +279,49 @@ export class StockRefreshService implements OnModuleInit {
           ticker: symbol,
           canonicalSymbol: symbol,
           currency: 'USD',
+          exchangeCode: 'US',
         });
+      }
+    }
+
+    // Stored venues for the dotted symbols (the only ones whose provider
+    // routing the string can't fully decide — ADR-56); one indexed query for
+    // the whole queue. A symbol with no StockAsset row keeps the heuristic.
+    const dottedSymbols = Array.from(byTicker.values())
+      .filter((e) => e.exchangeCode == null && e.canonicalSymbol?.includes('.'))
+      .map((e) => e.canonicalSymbol as string);
+    if (dottedSymbols.length > 0) {
+      const assets = await this.prisma.stockAsset.findMany({
+        where: { canonicalSymbol: { in: dottedSymbols } },
+        select: {
+          canonicalSymbol: true,
+          exchange: { select: { exchangeCode: true } },
+        },
+      });
+      const venueBySymbol = new Map(
+        assets.map((a) => [
+          a.canonicalSymbol,
+          a.exchange?.exchangeCode ?? null,
+        ]),
+      );
+      for (const entry of byTicker.values()) {
+        if (entry.exchangeCode == null && entry.canonicalSymbol) {
+          entry.exchangeCode = venueBySymbol.get(entry.canonicalSymbol) ?? null;
+        }
       }
     }
 
     // Market-hours gating (design §5): only enqueue tickers whose market is
     // approximately open now. Closed-market tickers are re-evaluated on the
     // next rebuild (~every cycle), so they resume automatically when the
-    // market opens. Unknown currencies err open (see market-hours.ts).
+    // market opens. The session comes from the canonical symbol's exchange
+    // suffix (quote currency is only the legacy-row fallback — ADR-55);
+    // unresolvable listings err open (see market-hours.ts).
     const now = new Date();
     const all = Array.from(byTicker.values());
-    this.queue = all.filter((e) => isStockMarketOpen(e.currency, now));
+    this.queue = all.filter((e) =>
+      isStockMarketOpen(e.canonicalSymbol, e.currency, now),
+    );
     this.totalTickersInCycle = this.queue.length;
     this.tickersRefreshedInCycle = 0;
 
@@ -290,8 +335,9 @@ export class StockRefreshService implements OnModuleInit {
   private async fetchAndCache(entry: StockEntry): Promise<void> {
     const redisKey = stockPriceCacheKey(entry.ticker);
     const querySymbol = entry.canonicalSymbol ?? entry.ticker;
-    const provider: MarketDataProvider = this.shouldUseFinnhub(
+    const provider: MarketDataProvider = usesFinnhubQuote(
       entry.canonicalSymbol,
+      entry.exchangeCode,
     )
       ? this.finnhub
       : this.yahoo;
@@ -318,16 +364,21 @@ export class StockRefreshService implements OnModuleInit {
   }
 
   /**
-   * Routing rule: Finnhub covers US symbols (no suffix, e.g. "AAPL"). Any
-   * symbol with a dot suffix (e.g. "2828.HK", "VOD.L") is considered non-US
-   * and goes through Yahoo. Finnhub's free plan returns 403 on non-US quotes,
-   * which is why the split exists.
-   *
-   * If canonicalSymbol is null/undefined we conservatively assume US/Finnhub —
-   * legacy positions predate the symbol-resolution flow and are mostly US.
+   * The stored venue for a dotted canonical symbol — the one case the string
+   * can't fully route (ADR-56: "MKC.V" is a NYSE class share, not TSX
+   * Venture). Bare/absent symbols skip the query (US by convention). Runs on
+   * the rare prime path (position create / cache self-heal), so one indexed
+   * lookup is negligible; a missing row returns null and the caller falls
+   * back to the string heuristic.
    */
-  private shouldUseFinnhub(canonicalSymbol?: string | null): boolean {
-    if (!canonicalSymbol) return true;
-    return !canonicalSymbol.includes('.');
+  private async lookupVenue(
+    canonicalSymbol?: string | null,
+  ): Promise<string | null> {
+    if (!canonicalSymbol?.includes('.')) return null;
+    const asset = await this.prisma.stockAsset.findUnique({
+      where: { canonicalSymbol },
+      select: { exchange: { select: { exchangeCode: true } } },
+    });
+    return asset?.exchange?.exchangeCode ?? null;
   }
 }
