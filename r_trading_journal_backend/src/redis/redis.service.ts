@@ -56,6 +56,18 @@ export class RedisService implements OnModuleDestroy {
     return this.client !== null && this.client.status === 'ready';
   }
 
+  /**
+   * Raw ioredis connection for infrastructure adapters that need direct
+   * client access (currently only the throttler's Redis storage). `null`
+   * when REDIS_URL is not configured. Callers must handle unavailability
+   * themselves — check `isAvailable` before commands and catch command
+   * errors — and must never close the connection (this service owns its
+   * lifecycle).
+   */
+  get nativeClient(): Redis | null {
+    return this.client;
+  }
+
   async get(key: string): Promise<string | null> {
     if (!this.isAvailable) return null;
     try {

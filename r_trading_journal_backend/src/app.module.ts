@@ -21,6 +21,7 @@ import { MarketDataModule } from './market-data/market-data.module';
 import { HistoricalDataModule } from './historical-data/historical-data.module';
 import { PortfolioModule } from './portfolio/portfolio.module';
 import { RedisModule } from './redis/redis.module';
+import { ResilientThrottlerStorage } from './redis/resilient-throttler-storage';
 import { MailModule } from './mail/mail.module';
 import { ImportModule } from './import/import.module';
 import { LlmModule } from './llm/llm.module';
@@ -37,13 +38,21 @@ import { AdminModule } from './admin/admin.module';
     // Rate-limit registry. The guard is opt-in per controller (see
     // AuthController) — registering it here only makes the named
     // throttlers available, it does NOT activate global throttling.
-    ThrottlerModule.forRoot({
-      throttlers: [
-        // Burst guard: short, tight window for hot endpoints.
-        { name: 'short', ttl: seconds(60), limit: 10 },
-        // Sustained guard: longer window for password-reset enumeration.
-        { name: 'sustained', ttl: seconds(15 * 60), limit: 5 },
-      ],
+    // Counters live in Redis (restart-proof, multi-instance correct) with an
+    // in-memory fallback when Redis is unavailable — see
+    // ResilientThrottlerStorage. RedisModule is @Global, so the storage is
+    // injectable here without an imports entry.
+    ThrottlerModule.forRootAsync({
+      inject: [ResilientThrottlerStorage],
+      useFactory: (storage: ResilientThrottlerStorage) => ({
+        throttlers: [
+          // Burst guard: short, tight window for hot endpoints.
+          { name: 'short', ttl: seconds(60), limit: 10 },
+          // Sustained guard: longer window for password-reset enumeration.
+          { name: 'sustained', ttl: seconds(15 * 60), limit: 5 },
+        ],
+        storage,
+      }),
     }),
     RedisModule,
     PrismaModule,
