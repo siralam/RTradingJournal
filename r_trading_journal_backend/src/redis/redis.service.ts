@@ -19,10 +19,15 @@ export class RedisService implements OnModuleDestroy {
 
     this.client = new Redis(redisUrl, {
       maxRetriesPerRequest: 3,
-      retryStrategy(times) {
-        if (times > 3) return null;
-        return Math.min(times * 200, 2000);
-      },
+      // Reconnect FOREVER with capped backoff. Returning null here would END
+      // the connection permanently — observed 2026-07-06: a redis-container
+      // restart outlasted the former 3-attempt (~1.2s) budget, leaving the
+      // api cache-dead until a manual restart (every GET null → prices
+      // frozen, NAV degraded to cash-only; every fetched price's SET no-oped,
+      // so each read re-primed upstream and burned the Finnhub live lane).
+      // Individual commands still fail fast while down (maxRetriesPerRequest
+      // + the isAvailable guard); only the CONNECTION must never give up.
+      retryStrategy: (times) => Math.min(times * 200, 5_000),
       lazyConnect: true,
     });
 
