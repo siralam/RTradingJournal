@@ -226,7 +226,9 @@ export class AuthController {
       email: dto.email,
       captchaToken: dto.captchaToken,
       cookie,
-      // req.ip is the real client IP because main.ts enables trustProxy.
+      // req.ip is the real client IP in both trust modes: with TRUST_PROXY
+      // off (the default) it is the socket peer; behind a sanitizing proxy
+      // with TRUST_PROXY set it is the forwarded client address (ADR-58).
       // Pass it (not raw X-Forwarded-For) to Turnstile — see the design
       // doc's note about Turnstile silently rejecting comma-list IPs.
       remoteIp: req.ip,

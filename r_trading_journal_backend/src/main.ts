@@ -8,18 +8,22 @@ import fastifyMultipart from '@fastify/multipart';
 import { ValidationPipe } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
+import { parseTrustProxy } from './common/trust-proxy';
 import { MAX_UPLOAD_BYTES } from './import/import.constants';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestFastifyApplication>(
     AppModule,
-    // trustProxy: required so Fastify honours X-Forwarded-For from the Caddy
-    // reverse proxy in production (see DEPLOY.md). Without it, `req.ip`
-    // returns the proxy's container IP for every request — which collapses
-    // @nestjs/throttler's per-IP rate limits into a single global limit and
-    // makes audit logs useless. Safe in dev (no proxy → header absent → real
-    // remote address is used).
-    new FastifyAdapter({ trustProxy: true }),
+    // trustProxy decides whether `req.ip` honours X-Forwarded-For — which
+    // feeds the per-IP auth rate limits and audit logs. Default is OFF: the
+    // current deployment publishes the api port directly (no proxy in the
+    // API path — see DEPLOY.md), so trusting the header would let any
+    // client forge a fresh req.ip per request and bypass the throttler.
+    // When a sanitizing reverse proxy (e.g. Caddy) fronts the API, set
+    // TRUST_PROXY — accepted forms in common/trust-proxy.ts.
+    new FastifyAdapter({
+      trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
+    }),
   );
 
   // Register cookie parser. Used by the onboarding flow's trusted-device
