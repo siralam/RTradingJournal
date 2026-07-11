@@ -2817,3 +2817,67 @@ read side reshaped this ADR's API surface:
   build mode); trusting a fixed compose-network CIDR (compose assigns
   subnets dynamically; an env var the operator sets when the topology
   actually changes is honest about who knows the truth).
+
+## ADR-59 — bcrypt cost 12 for passwords (single `BCRYPT_COST` constant) + rehash-on-login; OTP codes stay at cost 10
+
+- **Status:** Accepted (2026-07-11 — closes the TODO.md P2 item).
+- **Context:** Password hashing ran at bcrypt cost 10 in three places
+  (signup in `UsersService.create`, change-password and reset-password in
+  `PasswordResetService`), plus the login timing pad. OWASP (2023+)
+  guidance is ≥12 for bcrypt. Cost is baked into each stored hash, so a
+  bump only affects NEW hashes — existing users would stay at 10
+  indefinitely unless something re-hashes them.
+- **Decision:**
+  1. **One constant** — `src/auth/bcrypt.constants.ts` exports
+     `BCRYPT_COST = 12`; all three password hash sites and the
+     `TIMING_PAD_HASH` read it. No env var: the cost is a security
+     invariant reviewed in code, not an operator tunable.
+  2. **Rehash-on-login** — after a successful `bcrypt.compare` in
+     `AuthService.validateUser`, if `bcrypt.getRounds(storedHash) <
+     BCRYPT_COST` the just-verified plaintext is re-hashed at the current
+     cost and written back, merged into the same conditional UPDATE that
+     clears failure state. The write deliberately does NOT bump
+     `passwordChangedAt`: the secret is unchanged, and bumping the
+     session-invalidation watermark would sign out every session of a
+     user who merely logged in. The write is **hash-guarded** (`updateMany
+     where { id, password: verifiedHash }`), not a blind update: two
+     bcrypt ops (~500ms) sit between the user read and the write, so a
+     concurrent password change/reset committing inside that window would
+     otherwise be silently clobbered by a re-hash of the OLD plaintext
+     (reverting the change while its `passwordChangedAt` bump survives —
+     in the compromised-account scenario, an attacker logging in with the
+     stolen old password during the victim's reset could revert the
+     reset). Matching on the exact verified hash turns the race into a
+     0-row no-op; losing the piggybacked lockout-state reset in that rare
+     case is benign (the next successful login redoes it).
+  3. **Email-OTP hashing stays at cost 10** (its own local constant, with
+     a comment). A 6-digit code is defended by the 5-attempt row lock +
+     10-minute TTL (ADR-34), not by hash cost, and OTP hashes are
+     minted/compared on unauthenticated endpoints whose per-IP CPU
+     (denial-of-wallet) budgets in `auth.controller.ts` are calibrated to
+     ~60ms per bcrypt operation — cost 12 would quadruple attacker-driven
+     CPU for zero real security gain.
+  4. **Timing pad at cost 12** — the pad must match the terminal state.
+     Accepted migration residual: a not-yet-rehashed cost-10 user
+     compares faster (~60ms) than the pad (~250ms), so "exists with a
+     stale hash" is transiently timing-distinguishable from "doesn't
+     exist"; the population converges to 12 as users log in.
+- **Consequences:** Signup / login / password-change latency gains
+  ~200ms per bcrypt operation (~60ms → ~250ms on modern x86) —
+  acceptable at the ~100-concurrent scale target. Existing hashes
+  upgrade lazily and invisibly; a user who never logs in again keeps a
+  cost-10 hash (harmless — compare reads the cost from the hash).
+  The unauthenticated login/signup denial-of-wallet envelopes grow ~4×
+  with the cost: `/auth/login` (10/min/IP) worst-cases at ~2.5s
+  attacker-driven bcrypt CPU per IP-minute (~5s on the one-time legacy
+  rehash login, which runs two ops), `/auth/signup` (5/min/IP) at
+  ~1.25s — still bounded by the same per-IP throttles and accepted at
+  the scale target. The OTP endpoints' envelopes are unchanged (see 3).
+  The OTP cost-10 divergence is guarded by a spec assertion
+  (`email-otp.service.spec.ts` asserts `getRounds === 10`), per the
+  "automate invariants, don't rely on memory" rule.
+- **Rejected:** an env-var cost (invites silent weakening and
+  dev/prod drift); a batch re-hash migration (impossible — hashing needs
+  the plaintext, which only the user has); bumping the OTP cost to match
+  (see 3); forcing a password reset on legacy-hash users (hostile UX for
+  zero gain at this threat level).
