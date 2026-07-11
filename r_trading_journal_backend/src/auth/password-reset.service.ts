@@ -12,8 +12,8 @@ import { MailService } from '../mail/mail.service';
 import { GoogleAuthService } from './google-auth.service';
 import { TrustedDeviceService } from './trusted-device/trusted-device.service';
 import { resolveLocale } from '../mail/templates/locale';
+import { BCRYPT_COST } from './bcrypt.constants';
 
-const BCRYPT_SALT_ROUNDS = 10;
 const TOKEN_BYTES = 32;
 const TOKEN_TTL_MS = 30 * 60 * 1000; // 30 minutes
 
@@ -151,7 +151,7 @@ export class PasswordResetService {
         }
       }
 
-      const hashedPassword = await bcrypt.hash(newPassword, BCRYPT_SALT_ROUNDS);
+      const hashedPassword = await bcrypt.hash(newPassword, BCRYPT_COST);
 
       await tx.user.update({
         where: { id: record.userId },
@@ -274,7 +274,7 @@ export class PasswordResetService {
       }
     }
 
-    const hashedPassword = await bcrypt.hash(newPassword, BCRYPT_SALT_ROUNDS);
+    const hashedPassword = await bcrypt.hash(newPassword, BCRYPT_COST);
 
     await this.prisma.$transaction(async (tx) => {
       await tx.user.update({

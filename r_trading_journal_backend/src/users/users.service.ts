@@ -7,6 +7,7 @@ import * as bcrypt from 'bcrypt';
 import type { User } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { RolesService } from '../admin/roles.service';
+import { BCRYPT_COST } from '../auth/bcrypt.constants';
 import { CreateUserDto } from './dto/create-user.dto';
 import { normalizeIanaTimezone } from '../common/utils/timezone';
 import {
@@ -54,7 +55,10 @@ export class UsersService {
     }
 
     // Hash password
-    const hashedPassword = await bcrypt.hash(createUserDto.password, 10);
+    const hashedPassword = await bcrypt.hash(
+      createUserDto.password,
+      BCRYPT_COST,
+    );
 
     // Default display name from email local-part. `'user@example.com' →
     // 'user'`. The email format is already validated by the caller's DTO

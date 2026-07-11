@@ -17,7 +17,8 @@ import {
   ONBOARDING_TOKEN_EXPIRES_IN,
 } from './onboarding-tokens';
 import { PrismaService } from '../prisma/prisma.service';
-import { type TrustedDevice, User } from '@prisma/client';
+import { Prisma, type TrustedDevice, User } from '@prisma/client';
+import { BCRYPT_COST } from './bcrypt.constants';
 import { CaptchaService } from './captcha/captcha.service';
 import { GoogleAuthService } from './google-auth.service';
 import { TrustedDeviceService } from './trusted-device/trusted-device.service';
@@ -63,8 +64,8 @@ const LOGIN_LOCK_DURATION_MS = 120 * 1000;
 
 /**
  * Pre-baked bcrypt hash used to equalise login wall-clock between the
- * "user exists" branch (real bcrypt compare, ~60ms at cost 10) and
- * the "user not found / locked" branches (would otherwise return
+ * "user exists" branch (real bcrypt compare, ~250ms at BCRYPT_COST 12)
+ * and the "user not found / locked" branches (would otherwise return
  * before any bcrypt cost). Without this pad, an attacker timing
  * `/auth/login` against random emails can split "exists, not locked"
  * (slow) from "doesn't exist OR locked" (fast). This closes the
@@ -74,10 +75,21 @@ const LOGIN_LOCK_DURATION_MS = 120 * 1000;
  * is guaranteed canonical (a hand-built hash string might be
  * format-fragile against future bcrypt library version tightening,
  * silently re-opening the side-channel). The plaintext is irrelevant
- * — we never check the result, only that the cost-10 work happens
+ * — we never check the result, only that the BCRYPT_COST work happens
  * on every `bcrypt.compare`.
+ *
+ * Migration residual: a user whose stored hash is still cost 10
+ * (pre-ADR-59, not yet upgraded by rehash-on-login) compares faster
+ * (~60ms) than this cost-12 pad, so "exists with a stale hash" is
+ * transiently distinguishable from "doesn't exist". Accepted: the
+ * population converges to cost 12 on each user's next successful
+ * login, and the pad must match the terminal state, not the shrinking
+ * legacy one.
  */
-const TIMING_PAD_HASH = bcrypt.hashSync('timing-pad-never-compared', 10);
+const TIMING_PAD_HASH = bcrypt.hashSync(
+  'timing-pad-never-compared',
+  BCRYPT_COST,
+);
 
 /**
  * Pseudo-userId used when the orchestrator runs `trustedDevices.validate`
@@ -161,7 +173,7 @@ export class AuthService {
     if (!user) {
       // Timing-pad: equalise wall-clock with the wrong-password branch
       // (which does a real bcrypt compare). Without this, an attacker
-      // can split "user exists" (~60ms) from "user doesn't exist"
+      // can split "user exists" (~250ms) from "user doesn't exist"
       // (~1ms) by request timing. Discard the result — we never want
       // the dummy hash to authenticate anyone.
       await bcrypt.compare(password, TIMING_PAD_HASH);
@@ -182,12 +194,35 @@ export class AuthService {
 
     const isPasswordValid = await bcrypt.compare(password, user.password);
     if (isPasswordValid) {
+      const data: Prisma.UserUpdateManyMutationInput = {};
       // Reset failure state only when something was set — the common
       // case (zero failures, no lock) needs no DB write.
       if (user.failedLoginAttempts > 0 || user.lockedUntil) {
-        await this.prisma.user.update({
-          where: { id: user.id },
-          data: { failedLoginAttempts: 0, lockedUntil: null },
+        data.failedLoginAttempts = 0;
+        data.lockedUntil = null;
+      }
+      // Rehash-on-login (ADR-59): transparently upgrade hashes minted
+      // before the BCRYPT_COST bump (cost 10) using the just-verified
+      // plaintext. Deliberately does NOT bump passwordChangedAt — the
+      // secret is unchanged, and bumping the watermark would invalidate
+      // every session of a user who merely logged in (JwtStrategy
+      // rejects tokens whose iat predates it).
+      if (bcrypt.getRounds(user.password) < BCRYPT_COST) {
+        data.password = await bcrypt.hash(password, BCRYPT_COST);
+      }
+      if (Object.keys(data).length > 0) {
+        // Guarded write, not a blind update: two bcrypt ops (~500ms)
+        // sit between the findByEmail read and this write, so a
+        // concurrent password change/reset can commit inside the
+        // window — a blind update would then clobber the NEW hash
+        // with a re-hash of the OLD plaintext, silently reverting the
+        // change while its passwordChangedAt bump survives. Matching
+        // on the exact hash we verified turns that race into a 0-row
+        // no-op. Losing the lockout-state reset alongside is benign —
+        // the next successful login redoes it.
+        await this.prisma.user.updateMany({
+          where: { id: user.id, password: user.password },
+          data,
         });
       }
       return { kind: 'ok', user };

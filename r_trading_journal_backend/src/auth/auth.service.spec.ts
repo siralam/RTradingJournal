@@ -9,6 +9,7 @@ import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import type { User } from '@prisma/client';
 import { AuthService } from './auth.service';
+import { BCRYPT_COST } from './bcrypt.constants';
 import { UsersService } from '../users/users.service';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { PrismaService } from '../prisma/prisma.service';
@@ -207,12 +208,16 @@ describe('AuthService.signOutOtherSessions', () => {
 describe('AuthService.validateUser', () => {
   let service: AuthService;
   const mockUsers = { findByEmail: jest.fn() };
-  // Phase 9 validateUser writes to prisma.user.update on failure/success
-  // transitions (increment counter, set/clear lockedUntil). Wire the
-  // mock here.
+  // Phase 9 validateUser writes to prisma.user.update on failure
+  // transitions (increment counter, set lockedUntil) and to the
+  // hash-guarded prisma.user.updateMany on success transitions
+  // (clear failure state, ADR-59 rehash). Wire both mocks here.
   const mockPrisma = {
     userIdentity: { findMany: jest.fn() },
-    user: { update: jest.fn() },
+    user: {
+      update: jest.fn(),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+    },
   };
 
   beforeEach(async () => {
@@ -350,8 +355,9 @@ describe('AuthService.validateUser', () => {
     const r = await service.validateUser('a@b.c', 'Right!');
 
     expect(r.kind).toBe('ok');
-    // Stale lockedUntil cleared on success.
-    const updateCalls = mockPrisma.user.update.mock.calls as [
+    // Stale lockedUntil cleared on success (via the hash-guarded
+    // updateMany success-path write).
+    const updateCalls = mockPrisma.user.updateMany.mock.calls as [
       { data: { failedLoginAttempts: number; lockedUntil: Date | null } },
     ][];
     expect(updateCalls[0][0].data.lockedUntil).toBeNull();
@@ -359,14 +365,50 @@ describe('AuthService.validateUser', () => {
 
   it('does not write to the DB on a clean success (no failures, no lock)', async () => {
     // Common case: user types the right password on the first try with
-    // a clean account. We don't want an extra UPDATE per login.
-    const stored = await bcrypt.hash('Right!', 4);
+    // a clean account. We don't want an extra UPDATE per login. The
+    // stored hash must be at the CURRENT cost here — a lower-cost hash
+    // would legitimately trigger the rehash-on-login write.
+    const stored = await bcrypt.hash('Right!', BCRYPT_COST);
     mockUsers.findByEmail.mockResolvedValue(makeUser({ password: stored }));
 
     const r = await service.validateUser('a@b.c', 'Right!');
 
     expect(r.kind).toBe('ok');
     expect(mockPrisma.user.update).not.toHaveBeenCalled();
+    expect(mockPrisma.user.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('transparently re-hashes a legacy lower-cost hash on successful login without bumping passwordChangedAt', async () => {
+    // ADR-59 rehash-on-login: a pre-bump (cost < BCRYPT_COST) hash is
+    // upgraded using the just-verified plaintext. The write must NOT
+    // touch passwordChangedAt — the secret is unchanged, and bumping
+    // the watermark would kill every session of a user who merely
+    // logged in.
+    const stored = await bcrypt.hash('Right!', 4);
+    mockUsers.findByEmail.mockResolvedValue(makeUser({ password: stored }));
+
+    const r = await service.validateUser('a@b.c', 'Right!');
+
+    expect(r.kind).toBe('ok');
+    const updateCalls = mockPrisma.user.updateMany.mock.calls as [
+      {
+        where: { id: string; password: string };
+        data: Record<string, unknown>;
+      },
+    ][];
+    expect(updateCalls).toHaveLength(1);
+    // TOCTOU guard: the write must match on the exact hash that was
+    // verified, so a concurrent password change/reset committed during
+    // the ~500ms bcrypt window turns this into a 0-row no-op instead
+    // of being clobbered by a re-hash of the OLD plaintext.
+    expect(updateCalls[0][0].where).toEqual({ id: 'u1', password: stored });
+    const data = updateCalls[0][0].data;
+    expect(data.passwordChangedAt).toBeUndefined();
+    // Clean account — no failure-state fields ride along.
+    expect(data.failedLoginAttempts).toBeUndefined();
+    const newHash = data.password as string;
+    expect(bcrypt.getRounds(newHash)).toBe(BCRYPT_COST);
+    await expect(bcrypt.compare('Right!', newHash)).resolves.toBe(true);
   });
 
   it('clears a stale (past) lockedUntil on intermediate failures', async () => {
