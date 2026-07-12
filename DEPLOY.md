@@ -231,23 +231,89 @@ Notes:
   certificate via Caddy's DNS challenge (needs a DNS-provider API token)
   — tracked in `TODO.md`, not built.
 
-## 7. Backups (not automated — do this)
+## 7. Backups (automated — `scripts/pg-backup.sh` + host cron, ADR-60)
 
-The entire database lives in the `pgdata` volume. At minimum, take periodic
-DigitalOcean Droplet snapshots. Better, a scheduled logical dump:
+The entire database lives in the `pgdata` volume; `scripts/pg-backup.sh` is
+the automated backup for it. One run: `pg_dump -Fc` out of the `postgres`
+container → GPG symmetric AES-256 encryption → decrypt sanity check → upload
+to DigitalOcean Spaces (any S3-compatible endpoint) → tiered retention prune
+(newest **7 daily / 4 weekly / 12 monthly** remote artifacts; the weekly /
+monthly copies are threshold-based server-side promotions — roughly one per
+7 days and the first run of each calendar month — so a run missed on the
+calendar boundary self-heals on the next run) → an
+optional healthchecks.io success ping. Local copies (newest 3) stay in
+`/var/backups/r_trading_journal` for quick same-Droplet restores. All
+configuration comes from the repo-root `.env` (see `.env.example`
+§ "Automated Postgres backups"); the script parses it key-by-key and never
+sources it.
+
+### One-time setup (on the Droplet)
+
+1. **Create the Space + key**: DO console → Spaces → create a bucket (keep
+   it private — the default); API → Spaces Keys → generate an access key
+   pair.
+2. **Create the alert check** (recommended): https://healthchecks.io (free)
+   → new check, schedule "every 1 day", grace ~2 h → copy the ping URL.
+   This is the dead-man's switch: you get an email when the daily ping goes
+   missing, however the backup died.
+3. **Fill `.env`**: `BACKUP_S3_ENDPOINT` / `BACKUP_S3_BUCKET` /
+   `BACKUP_S3_ACCESS_KEY` / `BACKUP_S3_SECRET_KEY` /
+   `BACKUP_GPG_PASSPHRASE` (generate with `openssl rand -hex 32`) /
+   `BACKUP_HEALTHCHECK_URL`. **Store a copy of the GPG passphrase
+   off-Droplet (password manager) — without it every backup is
+   unreadable.**
+4. **Install the aws CLI** (the only non-default dependency; `gpg`, `curl`,
+   `flock` ship with Ubuntu):
+
+   ```sh
+   apt-get install -y awscli    # v1 or v2 both work (only s3 cp/ls/rm used)
+   ```
+
+5. **Run once by hand and verify**:
+
+   ```sh
+   /root/r_trading_journal/scripts/pg-backup.sh
+   # expect: "OK: rtj-<stamp>.dump.gpg (<size>) uploaded; retention ..."
+   # then check the object exists in the Space and the healthcheck went green
+   ```
+
+6. **Install the cron line** (`crontab -e` as root; the script takes its own
+   lock, so overlap is safe):
+
+   ```
+   17 3 * * * /root/r_trading_journal/scripts/pg-backup.sh >> /var/log/rtj-backup.log 2>&1
+   ```
+
+   03:17 sits clear of the app's own crons (cron uses the server's local
+   time — UTC on a default Droplet; the script's own date math is always
+   UTC either way). The log grows a few lines per day — harmless for years,
+   but truncate it occasionally or drop a logrotate stanza for it if you
+   want it bounded. Keep Droplet snapshots enabled too — they are the
+   independent second layer (and the only one covering Caddy TLS state
+   etc.).
+
+### Restore
 
 ```sh
-docker compose exec -T postgres \
-  pg_dump -U postgres r_trading_journal | gzip > backup-$(date +%F).sql.gz
+# 1. Fetch + decrypt (prompts for BACKUP_GPG_PASSPHRASE;
+#    <prefix> = BACKUP_S3_PREFIX, default pg-backups):
+aws --endpoint-url <BACKUP_S3_ENDPOINT> s3 cp \
+  s3://<bucket>/<prefix>/daily/rtj-<stamp>.dump.gpg .
+gpg -d rtj-<stamp>.dump.gpg > rtj.dump
+
+# 2. Restore into a FRESH pgdata volume exactly like the §4b go-live
+#    procedure, steps 1–3 (same -Fc artifact): start only postgres, then
+#    timescaledb_pre_restore() → pg_restore --no-owner --no-privileges →
+#    timescaledb_post_restore(), then `docker compose up -d --build`.
 ```
 
-**Hypertable restore.** A plain `pg_restore` of this dump back into a fresh
-TimescaleDB instance is **wrong** unless you bracket it with
-`SELECT timescaledb_pre_restore();` before and `SELECT
-timescaledb_post_restore();` after — Timescale's hypertables need the helpers
-to rebuild their internal chunk catalog. The full procedure is in
-`r_trading_journal_backend/HISTORICAL_DATA_SEED.md` (it documents seeding
-the fact tables from dev to prod, same mechanics).
+**Hypertable restore warning.** A plain `pg_restore` into a fresh
+TimescaleDB instance is **wrong** without the
+`timescaledb_pre_restore()` / `timescaledb_post_restore()` bracketing —
+Timescale's hypertables need the helpers to rebuild their internal chunk
+catalog. Same mechanics as `r_trading_journal_backend/HISTORICAL_DATA_SEED.md`.
 
-Wire that into a host `cron` job and copy the dumps off the Droplet (e.g. to
-DigitalOcean Spaces). Automating this is intentionally deferred — see `TODO.md`.
+**Drill it**: after go-live, and roughly quarterly, restore the latest
+artifact into a scratch container and eyeball a couple of tables — the
+decrypt sanity check inside the script proves the artifact is a real dump,
+but only a restore proves the whole chain.

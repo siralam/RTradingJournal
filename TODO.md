@@ -17,7 +17,7 @@ When an item is done, remove it from this file.
 
 ## P2
 
-- **Automated Postgres backups for the Droplet deployment.** The compose stack keeps all DB state in the `pgdata` volume; there is currently no automated backup, and production will hold real user journal data from day one. Minimum at go-live: enable DigitalOcean Droplet snapshots (already recommended in `DEPLOY.md`). Then automate properly: a host `cron` running the documented `pg_dump | gzip` and shipping the artifacts off-Droplet (e.g. DigitalOcean Spaces) with a retention policy. **Why P2**: everything else in this file is recoverable; lost user data is not. Promoted from "nice to have" the moment real users' data lands on the Droplet.
+(none — all P2 items are done)
 
 ## P3
 
