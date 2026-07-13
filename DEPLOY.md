@@ -2,7 +2,9 @@
 
 This is the single-VM deployment path: one Droplet runs the whole stack
 (`caddy`, `web`, `api`, `postgres`, `redis`) via `docker compose`. Postgres
-and Redis are containers; the `pgdata` volume is the only persistent state.
+and Redis are containers; the `pgdata` volume holds the only irreplaceable
+state (user data — `redisdata` is a rebuildable cache, `caddy_data` /
+`caddy_config` hold re-provisionable TLS material).
 
 ## 1. Create the Droplet
 
@@ -240,9 +242,10 @@ to DigitalOcean Spaces (any S3-compatible endpoint) → tiered retention prune
 (newest **7 daily / 4 weekly / 12 monthly** remote artifacts; the weekly /
 monthly copies are threshold-based server-side promotions — roughly one per
 7 days and the first run of each calendar month — so a run missed on the
-calendar boundary self-heals on the next run) → an
-optional healthchecks.io success ping. Local copies (newest 3) stay in
-`/var/backups/r_trading_journal` for quick same-Droplet restores. All
+calendar boundary self-heals on the next run) → optional healthchecks.io
+pings (`/start` on begin, plain on success, `/fail` on any error). Local
+copies (newest 3) stay in `/var/backups/r_trading_journal` for quick
+same-Droplet restores. All
 configuration comes from the repo-root `.env` (see `.env.example`
 § "Automated Postgres backups"); the script parses it key-by-key and never
 sources it.
@@ -251,7 +254,10 @@ sources it.
 
 1. **Create the Space + key**: DO console → Spaces → create a bucket (keep
    it private — the default); API → Spaces Keys → generate an access key
-   pair.
+   pair. Note the Space's **region**: `BACKUP_S3_ENDPOINT` in `.env` must
+   use the same region (the `.env.example` value is `sgp1` — change it if
+   your Space lives elsewhere; a mismatch fails the step-5 run with a
+   bucket-not-found error).
 2. **Create the alert check** (recommended): https://healthchecks.io (free)
    → new check, schedule "every 1 day", grace ~2 h → copy the ping URL.
    This is the dead-man's switch: you get an email when the daily ping goes
@@ -266,7 +272,7 @@ sources it.
    `flock` ship with Ubuntu):
 
    ```sh
-   apt-get install -y awscli    # v1 or v2 both work (only s3 cp/ls/rm used)
+   apt-get update && apt-get install -y awscli   # v1 or v2 both work (only s3 cp/ls/rm used)
    ```
 
 5. **Run once by hand and verify**:
@@ -294,12 +300,27 @@ sources it.
 
 ### Restore
 
+If the Droplet itself is gone, first rebuild the stack per §1–3 (clone with
+submodules, fresh `.env`) — §4b below assumes a compose project exists. You
+need two things from off-Droplet storage: the **GPG passphrase** (your
+password-manager copy) and **Spaces credentials** — the old access key died
+with the Droplet's `.env`, but keys are not data: generate a fresh pair in
+the DO console (API → Spaces Keys) any time.
+
 ```sh
-# 1. Fetch + decrypt (prompts for BACKUP_GPG_PASSPHRASE;
-#    <prefix> = BACKUP_S3_PREFIX, default pg-backups):
+# 0. Give the aws CLI credentials (the backup script exports these from
+#    .env itself; a bare CLI does not):
+export AWS_ACCESS_KEY_ID=<spaces access key>
+export AWS_SECRET_ACCESS_KEY=<spaces secret key>
+export AWS_DEFAULT_REGION=us-east-1   # required by the CLI; Spaces ignores it
+
+# 1. Pick, fetch + decrypt (prompts for BACKUP_GPG_PASSPHRASE;
+#    <prefix> = BACKUP_S3_PREFIX, default pg-backups). Decrypt to
+#    /root/rtj.dump — the exact path §4b's docker cp consumes:
+aws --endpoint-url <BACKUP_S3_ENDPOINT> s3 ls s3://<bucket>/<prefix>/daily/
 aws --endpoint-url <BACKUP_S3_ENDPOINT> s3 cp \
-  s3://<bucket>/<prefix>/daily/rtj-<stamp>.dump.gpg .
-gpg -d rtj-<stamp>.dump.gpg > rtj.dump
+  s3://<bucket>/<prefix>/daily/rtj-<stamp>.dump.gpg /root/
+gpg -d /root/rtj-<stamp>.dump.gpg > /root/rtj.dump
 
 # 2. Restore into a FRESH pgdata volume exactly like the §4b go-live
 #    procedure, steps 1–3 (same -Fc artifact): start only postgres, then
