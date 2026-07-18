@@ -613,6 +613,103 @@ describe('NavHistoryService', () => {
     });
   });
 
+  describe('CRYPTO position currency FX (P1 regression)', () => {
+    // A CRYPTO position's price is USD-quoted, but its BUY emits a CASH event
+    // in the POSITION currency (EUR here). Valuing that cash balance needs
+    // EUR FX history — the old key-collection loop only added the currency in
+    // the non-CRYPTO branch, so EUR was never loaded, `toBase` resolved null,
+    // and the WHOLE day gapped (empty series) — durably, via the snapshot
+    // store. Fixture: BUY 1 BTC @ 45000 EUR (cash −45000 EUR), BTC close
+    // 60000 USD on 2026-03-02, EUR 0.9 per USD → nav 60000 − 50000 = 10000.
+    const installEurCryptoFixture = () => {
+      mockPrisma.position.findMany.mockResolvedValue([
+        {
+          id: 'p1',
+          ticker: 'BTC',
+          canonicalSymbol: null,
+          cryptoAssetId: 'btc-id',
+          assetType: 'CRYPTO',
+          currency: 'EUR',
+        },
+      ]);
+      mockPrisma.transaction.findMany.mockResolvedValue([
+        {
+          positionId: 'p1',
+          type: 'BUY',
+          date: new Date('2026-02-25T00:00:00Z'),
+          createdAt: new Date('2026-02-25T00:00:00Z'),
+          quantity: D(1),
+          price: D(45000), // EUR — leaves a −45000 EUR cash balance
+          fees: D(0),
+          amount: D(45000),
+        },
+      ]);
+      mockPrisma.cryptoPriceHistory.findMany.mockResolvedValue([
+        {
+          cryptoAssetId: 'btc-id',
+          date: new Date('2026-03-02T00:00:00Z'),
+          priceUsd: D(60000),
+        },
+      ]);
+      mockPrisma.fxRateHistory.findMany.mockResolvedValue([
+        {
+          quote: 'EUR',
+          date: new Date('2026-03-01T00:00:00Z'),
+          rate: D('0.9'), // EUR per 1 USD
+        },
+      ]);
+    };
+
+    it('loads FX history for a non-USD CRYPTO position currency (day is valued, not gapped)', async () => {
+      installEurCryptoFixture();
+
+      const res = await service.getNavHistory(
+        'pf1',
+        '2026-03-02',
+        '2026-03-02',
+      );
+
+      // The FX load must actually request the crypto position's currency.
+      const fxWhere = (
+        mockPrisma.fxRateHistory.findMany.mock.calls as [
+          { where: { quote: { in: string[] } } },
+        ][]
+      )[0][0].where;
+      expect(fxWhere.quote.in).toContain('EUR');
+
+      // BTC 1 × 60000 USD; cash −45000 EUR ÷ 0.9 = −50000 USD → nav 10000.
+      // No external flows → pnl = nav. Without the EUR FX series the day
+      // would gap and the series would be [].
+      expect(res).toEqual([{ date: '2026-03-02', nav: '10000', pnl: '10000' }]);
+    });
+
+    it('persists the day as a REAL snapshot row through the store path (the durable half)', async () => {
+      // Same fixture, but through the memoizing `getDailyPoints` recompute
+      // (real inception → cold-build): the valued day must land in
+      // `nav_snapshot` as an actual row — under the old code it was a gap
+      // that the advancing `computedThrough` watermark memoized FOREVER
+      // (the FX facts already exist, so no ingestion event would ever evict).
+      installEurCryptoFixture();
+      setEarliest('2026-02-25');
+      const stored = installStatefulStore();
+
+      const res = await service.getNavHistory(
+        'pf1',
+        '2026-03-02',
+        '2026-03-02',
+      );
+
+      // Served from the freshly-persisted store rows, correctly valued.
+      expect(res).toEqual([{ date: '2026-03-02', nav: '10000', pnl: '10000' }]);
+      // Persisted as a real row (03-02 only — the pre-close days 02-25..03-01
+      // have no BTC close on/before and stay honest §6.3 gaps).
+      expect(
+        stored.map((r) => ({ day: r.date.toISOString().slice(0, 10) })),
+      ).toEqual([{ day: '2026-03-02' }]);
+      expect(stored[0].nav.toString()).toBe('10000');
+    });
+  });
+
   describe('getDailyPoints (NAV snapshot store, P3)', () => {
     const asStr = (pts: { date: string; nav: { toString(): string } }[]) =>
       pts.map((p) => ({ date: p.date, nav: p.nav.toString() }));

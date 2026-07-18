@@ -67,6 +67,45 @@ function sweepPriceKey(p: {
 }
 
 /**
+ * The history-table series a set of sweep positions requires — the ONE place
+ * encoding "which history series does this position need", shared by the
+ * portfolio sweep (`computeSeries`) and the tag-basket sweep
+ * (`computeBasketSeries`) so the rule cannot drift between them:
+ *   - CRYPTO → its `priceKey` in the crypto price series (USD-quoted);
+ *   - STOCK  → its `priceKey` in the stock price series;
+ *   - CUSTOM → no history-table price key (its per-position series is
+ *     synthesized from its own transactions + manual price);
+ *   - EVERY non-USD position currency → that currency's FX series,
+ *     regardless of asset type: crypto prices are USD-quoted, but a crypto
+ *     position's transactions (BUY/SELL/DIVIDEND/OTHERS alike) emit CASH
+ *     events in the POSITION currency, and valuing that cash balance needs
+ *     the FX series. A missing FX series nulls `toBase` and gaps the
+ *     whole day — durable in the snapshot-memoized portfolio sweep.
+ * Seeded with the base currency (every base conversion needs it); the
+ * returned sets are mutable — `computeSeries` keeps adding the cashflow /
+ * FX-conversion currencies it alone sweeps.
+ */
+function collectSweepHistoryKeys(
+  posMeta: SweepPositionMeta[],
+  baseCurrency: string,
+): {
+  stockKeys: Set<string>;
+  cryptoKeys: Set<string>;
+  fxCurrencies: Set<string>;
+} {
+  const stockKeys = new Set<string>();
+  const cryptoKeys = new Set<string>();
+  const fxCurrencies = new Set<string>();
+  if (baseCurrency !== 'USD') fxCurrencies.add(baseCurrency);
+  for (const p of posMeta) {
+    if (p.assetType === 'CRYPTO') cryptoKeys.add(p.priceKey);
+    else if (p.assetType === 'STOCK') stockKeys.add(p.priceKey);
+    if (p.currency !== 'USD') fxCurrencies.add(p.currency);
+  }
+  return { stockKeys, cryptoKeys, fxCurrencies };
+}
+
+/**
  * Build the per-position synthetic price series for every CUSTOM position
  * (ADR-51), keyed by the position id — exactly the `sweepPriceKey` a CUSTOM
  * position carries, so `withCustomPrices` can route the sweep's `priceAt`
@@ -822,20 +861,10 @@ export class NavHistoryService {
     }));
     const posById = new Map(posMeta.map((p) => [p.positionId, p]));
 
-    const stockKeys = new Set<string>();
-    const cryptoKeys = new Set<string>();
-    const fxCurrencies = new Set<string>();
-    if (baseCurrency !== 'USD') fxCurrencies.add(baseCurrency);
-    for (const p of posMeta) {
-      if (p.assetType === 'CRYPTO') cryptoKeys.add(p.priceKey);
-      else {
-        // CUSTOM contributes no history-table key (its per-position series is
-        // synthesized from its own transactions + manual price), but its
-        // currency still needs FX like a stock's.
-        if (p.assetType === 'STOCK') stockKeys.add(p.priceKey);
-        if (p.currency !== 'USD') fxCurrencies.add(p.currency);
-      }
-    }
+    const { stockKeys, cryptoKeys, fxCurrencies } = collectSweepHistoryKeys(
+      posMeta,
+      baseCurrency,
+    );
 
     const events: SweepEvent[] = [];
 
@@ -1115,19 +1144,10 @@ export class NavHistoryService {
     const posById = new Map(posMeta.map((p) => [p.positionId, p]));
     const positionIds = posMeta.map((p) => p.positionId);
 
-    const stockKeys = new Set<string>();
-    const cryptoKeys = new Set<string>();
-    const fxCurrencies = new Set<string>();
-    if (baseCurrency !== 'USD') fxCurrencies.add(baseCurrency);
-    for (const p of posMeta) {
-      if (p.assetType === 'CRYPTO') cryptoKeys.add(p.priceKey);
-      else if (p.assetType === 'STOCK') stockKeys.add(p.priceKey);
-      // CUSTOM adds no history-table key (per-position synthetic series).
-      // A position's currency is needed for its stock/custom valuation AND its
-      // BUY/SELL contribution conversion (a USD-priced crypto whose
-      // contribution is recorded in a non-USD position currency needs it too).
-      if (p.currency !== 'USD') fxCurrencies.add(p.currency);
-    }
+    const { stockKeys, cryptoKeys, fxCurrencies } = collectSweepHistoryKeys(
+      posMeta,
+      baseCurrency,
+    );
 
     // These three reads depend only on the positions (not on each other), and
     // this path recomputes on every request (no snapshot memoization), so batch

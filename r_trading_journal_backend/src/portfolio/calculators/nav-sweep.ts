@@ -47,7 +47,15 @@ export type SweepPositionMeta = {
    */
   priceKey: string;
   assetType: 'STOCK' | 'CRYPTO' | 'CUSTOM';
-  /** Quote currency of a STOCK/CUSTOM position. Ignored for CRYPTO (priced in USD). */
+  /**
+   * The position's quote currency. Prices a STOCK/CUSTOM holding (CRYPTO
+   * closes are USD-quoted instead) — but it is NEVER ignorable, for any asset
+   * type: every transaction type (BUY/SELL/DIVIDEND/OTHERS) emits its CASH
+   * event denominated in this currency, so the sweep needs its FX series to
+   * value the resulting cash balance
+   * (`collectSweepHistoryKeys` collects it unconditionally; a missing FX
+   * series gaps the whole day).
+   */
   currency: string;
 };
 
