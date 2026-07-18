@@ -281,9 +281,16 @@ export class MarketDataService implements OnApplicationBootstrap {
    * For CRYPTO entries, `cryptoAssetId` is required and the Redis key is
    * `price:CRYPTO:{cryptoAssetId}`.
    *
-   * When timeoutMs > 0, polls Redis for missing tickers up to that duration.
-   * If tickers are still missing after the timeout, throws ServiceUnavailableException
-   * with errorCode 'PRICE_DATA_UNAVAILABLE' so callers never silently receive 0 prices.
+   * When timeoutMs > 0, polls Redis for missing tickers up to that duration
+   * (the fire-and-forget self-heal primes below typically land within the
+   * window, so a cold cache resolves without an error). Tickers still missing
+   * at the deadline follow `onMissing`:
+   *   - 'throw' (default): ServiceUnavailableException with errorCode
+   *     'PRICE_DATA_UNAVAILABLE' so callers never silently receive 0 prices.
+   *   - 'omit': the missing keys are simply absent from the returned map —
+   *     for callers that surface the gap structurally themselves (the
+   *     open-positions list nulls the affected fields instead of failing the
+   *     whole request; the metrics path re-checks completeness and throws).
    *
    * Returns raw numbers (`PriceDetail`); consumers (the open-positions / NAV
    * pass, and `getLiveBenchmarkPricesByKey`) do their own Decimal math and
@@ -298,8 +305,9 @@ export class MarketDataService implements OnApplicationBootstrap {
       canonicalSymbol?: string | null;
     }>,
     timeoutMs = 0,
+    onMissing: 'throw' | 'omit' = 'throw',
   ): Promise<Record<string, PriceDetail>> {
-    return this.resolveBatchPriceDetails(tickers, timeoutMs);
+    return this.resolveBatchPriceDetails(tickers, timeoutMs, onMissing);
   }
 
   /**
@@ -394,6 +402,7 @@ export class MarketDataService implements OnApplicationBootstrap {
       canonicalSymbol?: string | null;
     }>,
     timeoutMs = 0,
+    onMissing: 'throw' | 'omit' = 'throw',
   ): Promise<Record<string, PriceDetail>> {
     const prices: Record<string, PriceDetail> = {};
     let missingTickers = [...tickers];
@@ -525,14 +534,25 @@ export class MarketDataService implements OnApplicationBootstrap {
       }
 
       if (missingTickers.length > 0) {
-        this.logger.error(
-          `Price still missing after ${timeoutMs}ms for: ${missingTickers.map((t) => t.ticker).join(', ')}`,
+        const missingList = missingTickers.map((t) => t.ticker).join(', ');
+        if (onMissing === 'throw') {
+          this.logger.error(
+            `Price still missing after ${timeoutMs}ms for: ${missingList}`,
+          );
+          throw new ServiceUnavailableException({
+            errorCode: 'PRICE_DATA_UNAVAILABLE',
+            tickers: missingTickers.map((t) => t.ticker),
+            message: 'Price data not yet available. Please retry shortly.',
+          });
+        }
+        // 'omit': the missing keys stay absent from the map so the caller can
+        // surface the gap structurally (never a fabricated 0). This is an
+        // anticipated, handled outcome — e.g. a delisted ticker the user has
+        // not closed yet re-misses on EVERY list load — so it logs at warn,
+        // not error (steady-state ERROR spam would drown real alerts).
+        this.logger.warn(
+          `Price still missing after ${timeoutMs}ms for: ${missingList} (omitted from batch result)`,
         );
-        throw new ServiceUnavailableException({
-          errorCode: 'PRICE_DATA_UNAVAILABLE',
-          tickers: missingTickers.map((t) => t.ticker),
-          message: 'Price data not yet available. Please retry shortly.',
-        });
       }
     }
 

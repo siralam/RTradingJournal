@@ -103,8 +103,8 @@ describe('applyTransactionToPnl — SELL', () => {
     expect(pnl.isOpen).toBe(true);
     expect(pnl.avgEntry.toFixed()).toBe('99.5');
     // marketValue = -10 * 90 = -900; unrealised = -900 - (-995) = 95
-    expect(pnl.marketValue.toFixed()).toBe('-900');
-    expect(pnl.unrealisedPnl.toFixed()).toBe('95');
+    expect(pnl.marketValue?.toFixed()).toBe('-900');
+    expect(pnl.unrealisedPnl?.toFixed()).toBe('95');
   });
 });
 
@@ -182,31 +182,36 @@ describe('derivePnl', () => {
     acc = applyTransactionToPnl(acc, buy('10', '100'));
     const pnl = derivePnl(acc, D(150));
     expect(pnl.isOpen).toBe(true);
-    expect(pnl.marketValue.toFixed()).toBe('1500');
+    expect(pnl.marketValue?.toFixed()).toBe('1500');
     expect(pnl.avgEntry.toFixed()).toBe('100');
-    expect(pnl.unrealisedPnl.toFixed()).toBe('500');
-    expect(pnl.totalPnl.toFixed()).toBe('500');
+    expect(pnl.unrealisedPnl?.toFixed()).toBe('500');
+    expect(pnl.totalPnl?.toFixed()).toBe('500');
   });
 
-  it('currentPrice=null yields zero marketValue + zero unrealisedPnl (cannot mark-to-market without a price)', () => {
+  it('currentPrice=null on an OPEN position yields null marketValue/unrealised/totalPnl (never a fabricated 0)', () => {
     let acc = emptyAccumulator('AAPL', 'STOCK');
     acc = applyTransactionToPnl(acc, buy('10', '100'));
     const pnl = derivePnl(acc, null);
-    expect(pnl.marketValue.toFixed()).toBe('0');
-    expect(pnl.unrealisedPnl.toFixed()).toBe('0');
-    // totalPnl falls back to realisedPnl (0 here since no SELL has happened).
-    expect(pnl.totalPnl.toFixed()).toBe('0');
+    // Mark-to-market is unknowable without a price — a 0 here would silently
+    // understate NAV / P&L (convention 14).
+    expect(pnl.marketValue).toBeNull();
+    expect(pnl.unrealisedPnl).toBeNull();
+    expect(pnl.totalPnl).toBeNull();
+    expect(pnl.avgEntry.toFixed()).toBe('100');
+    expect(pnl.isOpen).toBe(true);
   });
 
-  it('currentPrice=null still surfaces realised P&L via totalPnl', () => {
-    // Price flicker offline must not erase historical realised P&L.
+  it('currentPrice=null does not erase realised P&L — it stays on the accumulator while totalPnl is null', () => {
     // BUY 10 @ 100, SELL 5 @ 120 (realised 100), price now unavailable.
+    // totalPnl includes an unknowable unrealised leg → null; the realised
+    // component is still served via the position's own realisedPnl field.
     let acc = emptyAccumulator('AAPL', 'STOCK');
     acc = applyTransactionToPnl(acc, buy('10', '100'));
     acc = applyTransactionToPnl(acc, sell('5', '120'));
     const pnl = derivePnl(acc, null);
-    expect(pnl.unrealisedPnl.toFixed()).toBe('0');
-    expect(pnl.totalPnl.toFixed()).toBe('100');
+    expect(pnl.unrealisedPnl).toBeNull();
+    expect(pnl.totalPnl).toBeNull();
+    expect(acc.realisedPnl.toFixed()).toBe('100');
   });
 
   it('closed position (quantity=0) has no avgEntry/unrealised, totalPnl=realised', () => {
@@ -216,8 +221,19 @@ describe('derivePnl', () => {
     const pnl = derivePnl(acc, D(500));
     expect(pnl.isOpen).toBe(false);
     expect(pnl.avgEntry.toFixed()).toBe('0');
-    expect(pnl.unrealisedPnl.toFixed()).toBe('0');
-    expect(pnl.totalPnl.toFixed()).toBe('200');
+    expect(pnl.unrealisedPnl?.toFixed()).toBe('0');
+    expect(pnl.totalPnl?.toFixed()).toBe('200');
+  });
+
+  it('closed position with currentPrice=null still yields genuine zeros (no price needed when flat)', () => {
+    let acc = emptyAccumulator('AAPL', 'STOCK');
+    acc = applyTransactionToPnl(acc, buy('10', '100'));
+    acc = applyTransactionToPnl(acc, sell('10', '120'));
+    const pnl = derivePnl(acc, null);
+    expect(pnl.isOpen).toBe(false);
+    expect(pnl.marketValue?.toFixed()).toBe('0');
+    expect(pnl.unrealisedPnl?.toFixed()).toBe('0');
+    expect(pnl.totalPnl?.toFixed()).toBe('200');
   });
 });
 

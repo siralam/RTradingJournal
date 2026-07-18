@@ -104,10 +104,19 @@ export interface CalcPosition {
    * when unavailable — never 0.
    */
   priceChangePercent: Decimal | null;
-  marketValue: Decimal;
-  marketValueInBase: Decimal;
-  totalPnl: Decimal;
-  unrealisedPnl: Decimal;
+  /**
+   * `marketValue` / `marketValueInBase` / `totalPnl` / `unrealisedPnl` are
+   * `null` when THIS position has no current price (live Redis miss that the
+   * poll window didn't heal, or a CUSTOM position with no observation yet) —
+   * mark-to-market is unknowable, and a fabricated 0 would silently understate
+   * the row (convention 14). The metrics endpoint refuses to aggregate in that
+   * state (503 PRICE_DATA_UNAVAILABLE); the open-positions list serves the
+   * gap structurally instead so it stays usable as the remedy surface.
+   */
+  marketValue: Decimal | null;
+  marketValueInBase: Decimal | null;
+  totalPnl: Decimal | null;
+  unrealisedPnl: Decimal | null;
   realisedPnl: Decimal;
   /**
    * Journaled income for the position = Σ of DIVIDEND + OTHERS transaction
@@ -129,7 +138,15 @@ export interface CalcPosition {
    * (never fabricates a denominator).
    */
   lifetimeCostBasis: Decimal | null;
-  percentOfNav: Decimal;
+  /**
+   * `percentOfNav` / `riskInR` / `positionSizeInR` are NAV-derived, so they are
+   * `null` on EVERY row (not just the affected one) while any open position in
+   * the portfolio is missing a price — the NAV denominator (and the R value
+   * derived from it) is unknowable, and a partial-NAV figure would be a wrong
+   * number, not an approximation. `riskInR` / `positionSizeInR` are also null
+   * for their pre-existing per-row reasons (no stop set, no entry price, …).
+   */
+  percentOfNav: Decimal | null;
   riskInR: Decimal | null;
   positionSizeInR: Decimal | null;
   isOpen: boolean;

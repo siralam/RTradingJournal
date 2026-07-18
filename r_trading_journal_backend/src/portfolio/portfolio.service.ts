@@ -29,6 +29,18 @@ const DEFAULT_PORTFOLIO_CACHE_MAX = 10_000;
 const DEFAULT_PORTFOLIO_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
 
 /**
+ * How long the shared portfolio-state loader lets `getBatchPriceDetails` poll
+ * Redis for prices missing on the first read. The batch call fires the
+ * read-side self-heal primes (stock + crypto) before polling, and those
+ * typically land within ~1-2s, so a cold cache (Redis restart, brand-new
+ * ticker) resolves to CORRECT data after a short wait instead of instantly
+ * serving a fabricated-0 NAV or failing. 3s caps the added tail latency on
+ * the dashboard / open-positions requests; a price still missing after it is
+ * treated as a genuine gap (metrics → 503, list → structural nulls).
+ */
+const PRICE_POLL_TIMEOUT_MS = 3_000;
+
+/**
  * Resolve `currency`'s FX rate against `baseCurrency` from the provider map.
  *
  * Strict per-currency: when `currency` is non-base AND missing from `rates`,
@@ -585,6 +597,24 @@ export class PortfolioService {
 
   async getPortfolioMetrics(portfolioId: string): Promise<PortfolioMetrics> {
     const state = await this.loadPortfolioState(portfolioId);
+
+    // FX-parity fail-loud: a held position with no current price makes NAV /
+    // exposure / every derived metric unknowable — refuse to serve a
+    // partial-NAV headline (convention 14), exactly like a missing FX rate.
+    // The loader already gave the self-heal primes a poll window, so this
+    // fires only on a genuine gap; the frontend shows the price-unavailable
+    // banner + `--` placeholders. The open-positions list deliberately does
+    // NOT take this path — it is the surface where the user fixes the dead
+    // ticker (set a manual price / close the position), so it must stay up.
+    if (state.missingPriceTickers.length > 0) {
+      throw new ServiceUnavailableException({
+        errorCode: 'PRICE_DATA_UNAVAILABLE',
+        tickers: state.missingPriceTickers,
+        message:
+          'Live price data is unavailable for one or more held positions. Please retry shortly.',
+      });
+    }
+
     let { fxRates } = state;
     const { baseCurrency, cashBalance, marketExposure, nav } = state;
 
@@ -1000,8 +1030,16 @@ export class PortfolioService {
     openPositions: CalcPosition[];
     fxRates: Record<string, number>;
     cashBalance: Decimal;
+    /**
+     * `marketExposure` / `nav` are PARTIAL (priced rows only) whenever
+     * `missingPriceTickers` is non-empty — callers must check it before
+     * serving either value. `getPortfolioMetrics` fails loud (503
+     * PRICE_DATA_UNAVAILABLE, FX-parity); `getOpenPositions` never exposes
+     * them (its NAV-derived per-position fields are already nulled row-wise).
+     */
     marketExposure: Decimal;
     nav: Decimal;
+    missingPriceTickers: string[];
   }> {
     // `Balance` is intentionally NOT soft-deletable (eager-seeded at signup;
     // never user-deletable; rows are mutated in place by the write hooks).
@@ -1097,9 +1135,17 @@ export class PortfolioService {
         canonicalSymbol: p.canonicalSymbol,
         ...(p.cryptoAssetId ? { cryptoAssetId: p.cryptoAssetId } : {}),
       }));
+    // Poll-with-omit: give the self-heal primes a short window to close a cold
+    // cache, then take whatever resolved. Missing prices are surfaced
+    // structurally below (never a fabricated 0) — the metrics caller fails
+    // loud on them, the open-positions caller serves nulls.
     const [currentPrices, fxRates] = await Promise.all([
       tickerEntries.length > 0
-        ? this.marketData.getBatchPriceDetails(tickerEntries)
+        ? this.marketData.getBatchPriceDetails(
+            tickerEntries,
+            PRICE_POLL_TIMEOUT_MS,
+            'omit',
+          )
         : Promise.resolve({} as Record<string, PriceDetail>),
       needsFx
         ? this.fetchFXRates(baseCurrency).then((r) => r.rates)
@@ -1116,8 +1162,10 @@ export class PortfolioService {
       priceChange: Decimal | null;
       priceChangePercent: Decimal | null;
       fxRate: Decimal;
-      marketValue: Decimal;
-      marketValueInBase: Decimal;
+      // Null when currentPrice is null — mark-to-market is unknowable without
+      // a price; a fabricated 0 would silently understate NAV (convention 14).
+      marketValue: Decimal | null;
+      marketValueInBase: Decimal | null;
     };
     const partials: PositionPartial[] = positions.map((position) => {
       const fxRate = requireFxRate(fxRates, position.currency, baseCurrency);
@@ -1166,7 +1214,7 @@ export class PortfolioService {
       const marketValue =
         currentPrice !== null
           ? position.currentQuantity.times(currentPrice)
-          : ZERO;
+          : null;
       return {
         position,
         currentPrice,
@@ -1174,9 +1222,26 @@ export class PortfolioService {
         priceChangePercent,
         fxRate,
         marketValue,
-        marketValueInBase: marketValue.times(fxRate),
+        marketValueInBase:
+          marketValue !== null ? marketValue.times(fxRate) : null,
       };
     });
+
+    // Positions whose current price is unknown (live Redis miss the poll
+    // window didn't heal, or a CUSTOM position with no observation yet).
+    // While this is non-empty, marketExposure / NAV — and everything derived
+    // from them — cannot be computed honestly: the metrics caller fails loud
+    // (503 PRICE_DATA_UNAVAILABLE), and the per-position NAV-derived fields
+    // below are null on every row.
+    // De-duped: two open positions on the same symbol report the ticker once.
+    const missingPriceTickers = [
+      ...new Set(
+        partials
+          .filter((x) => x.currentPrice === null)
+          .map((x) => x.position.ticker),
+      ),
+    ];
+    const pricesComplete = missingPriceTickers.length === 0;
 
     const cashBalance = balances.reduce(
       (sum, b) =>
@@ -1185,8 +1250,14 @@ export class PortfolioService {
         ),
       ZERO,
     );
+    // NOTE: when `missingPriceTickers` is non-empty this sum — and the nav /
+    // rValue derived from it — is PARTIAL (priced rows only). It is never
+    // served: the metrics caller throws before using it, and every
+    // NAV-derived per-position field below is gated to null. Summed here
+    // anyway so the complete case stays a single pass.
     const marketExposure = partials.reduce(
-      (sum, x) => sum.plus(x.marketValueInBase),
+      (sum, x) =>
+        x.marketValueInBase !== null ? sum.plus(x.marketValueInBase) : sum,
       ZERO,
     );
     const nav = cashBalance.plus(marketExposure);
@@ -1233,24 +1304,34 @@ export class PortfolioService {
         const stopForRisk: Decimal | null =
           position.currentStopLoss ?? position.initialStopLoss;
 
-        const riskInR = computeRiskInR(
-          currentPrice,
-          stopForRisk,
-          position.currentQuantity,
-          fxRate,
-          rValue,
-        );
-        const positionSizeInR = computePositionSizeInR(
-          initialEntry,
-          initialStopLoss,
-          position.currentQuantity,
-          fxRate,
-          rValue,
-        );
+        // NAV-derived fields are null on EVERY row while any position's price
+        // is missing: rValue / the NAV denominator are unknowable, and a
+        // partial-NAV figure would be a wrong number, not an approximation.
+        const riskInR = pricesComplete
+          ? computeRiskInR(
+              currentPrice,
+              stopForRisk,
+              position.currentQuantity,
+              fxRate,
+              rValue,
+            )
+          : null;
+        const positionSizeInR = pricesComplete
+          ? computePositionSizeInR(
+              initialEntry,
+              initialStopLoss,
+              position.currentQuantity,
+              fxRate,
+              rValue,
+            )
+          : null;
 
-        const percentOfNav = nav.gt(0)
-          ? marketValueInBase.div(nav).times(HUNDRED)
-          : ZERO;
+        const percentOfNav =
+          !pricesComplete || marketValueInBase === null
+            ? null
+            : nav.gt(0)
+              ? marketValueInBase.div(nav).times(HUNDRED)
+              : ZERO;
 
         return {
           id: position.id,
@@ -1322,6 +1403,7 @@ export class PortfolioService {
       cashBalance,
       marketExposure,
       nav,
+      missingPriceTickers,
     };
   }
 

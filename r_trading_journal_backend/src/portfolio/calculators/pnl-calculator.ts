@@ -26,10 +26,16 @@ export interface PositionAccumulator {
 }
 
 export interface PnlResult {
-  marketValue: Decimal;
+  /**
+   * `marketValue` / `unrealisedPnl` / `totalPnl` are `null` when the position
+   * is open but no current price is available — mark-to-market is unknowable
+   * without a price, and a fabricated 0 would silently understate NAV
+   * (convention 14). A closed accumulator (quantity 0) yields genuine zeros.
+   */
+  marketValue: Decimal | null;
   avgEntry: Decimal;
-  unrealisedPnl: Decimal;
-  totalPnl: Decimal;
+  unrealisedPnl: Decimal | null;
+  totalPnl: Decimal | null;
   isOpen: boolean;
 }
 
@@ -258,21 +264,31 @@ export function applyEventToPnl(
  * Derive display-facing pnl metrics from an accumulator + current price.
  *
  * `currentPrice = null` means "no live price available" (e.g. Redis miss for
- * a freshly-added ticker). In that case marketValue AND unrealisedPnl both
- * fall to 0 — we cannot compute mark-to-market P&L without a price, and
- * reporting `-totalCost` (the value of marking the holding to zero) is
- * misleading. totalPnl falls back to just acc.realisedPnl.
+ * a freshly-added ticker). For an OPEN position that makes mark-to-market
+ * unknowable, so `marketValue`, `unrealisedPnl` and `totalPnl` are `null` —
+ * never a fabricated 0 (which would silently understate NAV / P&L), and never
+ * `-totalCost` (marking the holding to zero is equally misleading). A CLOSED
+ * accumulator (quantity 0) needs no price: marketValue / unrealisedPnl are
+ * genuine zeros and totalPnl is just the realised P&L.
  */
 export function derivePnl(
   acc: PositionAccumulator,
   currentPrice: Decimal | null,
 ): PnlResult {
   const isOpen = !acc.quantity.isZero();
+  const avgEntry = isOpen ? acc.totalCost.div(acc.quantity) : ZERO;
+  if (isOpen && currentPrice === null) {
+    return {
+      marketValue: null,
+      avgEntry,
+      unrealisedPnl: null,
+      totalPnl: null,
+      isOpen,
+    };
+  }
   const marketValue =
     currentPrice !== null ? acc.quantity.times(currentPrice) : ZERO;
-  const avgEntry = isOpen ? acc.totalCost.div(acc.quantity) : ZERO;
-  const unrealisedPnl =
-    isOpen && currentPrice !== null ? marketValue.minus(acc.totalCost) : ZERO;
+  const unrealisedPnl = isOpen ? marketValue.minus(acc.totalCost) : ZERO;
   const totalPnl = unrealisedPnl.plus(acc.realisedPnl);
   return { marketValue, avgEntry, unrealisedPnl, totalPnl, isOpen };
 }

@@ -389,13 +389,13 @@ describe('PortfolioService', () => {
       expect(result).toHaveLength(1);
       const aapl = result[0];
       expect(aapl.id).toBe('pos-1');
-      expect(aapl.marketValue.toString()).toBe('1200');
-      expect(aapl.marketValueInBase.toString()).toBe('1200');
+      expect(aapl.marketValue?.toString()).toBe('1200');
+      expect(aapl.marketValueInBase?.toString()).toBe('1200');
       // unrealised = 1200 - (10 × 100) = 200; total = 200 + 0 realised
-      expect(aapl.unrealisedPnl.toString()).toBe('200');
-      expect(aapl.totalPnl.toString()).toBe('200');
+      expect(aapl.unrealisedPnl?.toString()).toBe('200');
+      expect(aapl.totalPnl?.toString()).toBe('200');
       // 1200 / 2000 × 100 = 60
-      expect(aapl.percentOfNav.toString()).toBe('60');
+      expect(aapl.percentOfNav?.toString()).toBe('60');
       expect(aapl.isOpen).toBe(true);
       // No income transactions → journaledIncome is a genuine 0 (not a gap).
       expect(aapl.journaledIncome.toString()).toBe('0');
@@ -589,7 +589,7 @@ describe('PortfolioService', () => {
 
         const [custom] = await service.getOpenPositions('portfolio-1');
         expect(custom.currentPrice?.toString()).toBe('120');
-        expect(custom.marketValue.toString()).toBe('1200');
+        expect(custom.marketValue?.toString()).toBe('1200');
         // No daily-close concept for a manually-priced asset — always null.
         expect(custom.priceChange).toBeNull();
         expect(custom.priceChangePercent).toBeNull();
@@ -660,7 +660,7 @@ describe('PortfolioService', () => {
         const [custom] = await service.getOpenPositions('portfolio-1');
         // The most recent observation (the 110 BUY), not the first.
         expect(custom.currentPrice?.toString()).toBe('110');
-        expect(custom.marketValue.toString()).toBe('1100');
+        expect(custom.marketValue?.toString()).toBe('1100');
         expect(custom.manualPrice).toBeNull();
       });
 
@@ -678,7 +678,8 @@ describe('PortfolioService', () => {
 
         const [custom] = await service.getOpenPositions('portfolio-1');
         expect(custom.currentPrice).toBeNull();
-        expect(custom.marketValue.toString()).toBe('0');
+        // No observation at all → mark-to-market unknowable, null not 0.
+        expect(custom.marketValue).toBeNull();
       });
 
       it('excludes CUSTOM from the market-data batch but still prices STOCK siblings', async () => {
@@ -882,11 +883,11 @@ describe('PortfolioService', () => {
       });
 
       const [pos] = await service.getOpenPositions('portfolio-1');
-      expect(pos.marketValue.toString()).toBe('6000');
-      expect(pos.marketValueInBase.toString()).toBe('780');
+      expect(pos.marketValue?.toString()).toBe('6000');
+      expect(pos.marketValueInBase?.toString()).toBe('780');
     });
 
-    it('handles missing current price (Redis miss) → marketValue=0, percentOfNav=0', async () => {
+    it('missing current price (Redis miss) → structural nulls, never a fabricated 0', async () => {
       mockPrisma.position.findMany.mockResolvedValue([
         makePositionRow({
           id: 'pos-1',
@@ -899,10 +900,71 @@ describe('PortfolioService', () => {
 
       const [pos] = await service.getOpenPositions('portfolio-1');
       expect(pos.currentPrice).toBeNull();
-      expect(pos.marketValue.toString()).toBe('0');
-      expect(pos.percentOfNav.toString()).toBe('0');
-      // unrealisedPnl is 0 when currentPrice is null
-      expect(pos.unrealisedPnl.toString()).toBe('0');
+      expect(pos.marketValue).toBeNull();
+      expect(pos.marketValueInBase).toBeNull();
+      expect(pos.unrealisedPnl).toBeNull();
+      expect(pos.totalPnl).toBeNull();
+      expect(pos.percentOfNav).toBeNull();
+    });
+
+    it('missing price on ONE position nulls the NAV-derived fields on EVERY row (partial NAV is never served)', async () => {
+      mockPrisma.position.findMany.mockResolvedValue([
+        makePositionRow({
+          id: 'pos-priced',
+          ticker: 'AAPL',
+          currentQuantity: D(10),
+          averageEntryPrice: D(100),
+          currentStopLoss: D(90),
+          initialStopLoss: D(90),
+        }),
+        makePositionRow({
+          id: 'pos-unpriced',
+          ticker: 'GONE',
+          currentQuantity: D(5),
+          averageEntryPrice: D(40),
+        }),
+      ]);
+      mockPrisma.balance.findMany.mockResolvedValue([makeBalance('USD', 800)]);
+      // Only AAPL resolves.
+      mockMarketData.getBatchPriceDetails.mockResolvedValue(
+        rawPrices({ AAPL: 120 }),
+      );
+
+      const result = await service.getOpenPositions('portfolio-1');
+      const priced = result.find((p) => p.id === 'pos-priced');
+      const unpriced = result.find((p) => p.id === 'pos-unpriced');
+      // The priced row keeps its own-currency mark-to-market fields…
+      expect(priced?.currentPrice?.toString()).toBe('120');
+      expect(priced?.marketValue?.toString()).toBe('1200');
+      expect(priced?.marketValueInBase?.toString()).toBe('1200');
+      expect(priced?.unrealisedPnl?.toString()).toBe('200');
+      // …but every NAV-derived field is null: the NAV denominator (and the R
+      // value derived from it) is unknowable while GONE has no price.
+      expect(priced?.percentOfNav).toBeNull();
+      expect(priced?.riskInR).toBeNull();
+      expect(priced?.positionSizeInR).toBeNull();
+      expect(unpriced?.marketValue).toBeNull();
+      expect(unpriced?.percentOfNav).toBeNull();
+    });
+
+    it('passes the poll window + omit mode to getBatchPriceDetails (self-heal gets a chance, list never 503s)', async () => {
+      mockPrisma.position.findMany.mockResolvedValue([
+        makePositionRow({
+          id: 'pos-1',
+          currentQuantity: D(10),
+          averageEntryPrice: D(100),
+        }),
+      ]);
+      mockMarketData.getBatchPriceDetails.mockResolvedValue(
+        rawPrices({ AAPL: 120 }),
+      );
+
+      await service.getOpenPositions('portfolio-1');
+      expect(mockMarketData.getBatchPriceDetails).toHaveBeenCalledWith(
+        expect.any(Array),
+        3000,
+        'omit',
+      );
     });
 
     it('multi-position-per-ticker: two open positions on the same ticker each appear independently', async () => {
@@ -1229,23 +1291,27 @@ describe('PortfolioService', () => {
       const token = result.find((p) => p.id === 'pos-token-btc');
 
       expect(native?.currentPrice?.toString()).toBe('95000');
-      expect(native?.marketValue.toString()).toBe('95000');
+      expect(native?.marketValue?.toString()).toBe('95000');
       expect(token?.currentPrice?.toString()).toBe('0.01');
-      expect(token?.marketValue.toString()).toBe('10');
-      expect(mockMarketData.getBatchPriceDetails).toHaveBeenCalledWith([
-        {
-          ticker: 'BTC',
-          assetType: 'CRYPTO',
-          canonicalSymbol: 'AAPL',
-          cryptoAssetId: 'crypto-bitcoin',
-        },
-        {
-          ticker: 'BTC',
-          assetType: 'CRYPTO',
-          canonicalSymbol: 'AAPL',
-          cryptoAssetId: 'crypto-btc-token',
-        },
-      ]);
+      expect(token?.marketValue?.toString()).toBe('10');
+      expect(mockMarketData.getBatchPriceDetails).toHaveBeenCalledWith(
+        [
+          {
+            ticker: 'BTC',
+            assetType: 'CRYPTO',
+            canonicalSymbol: 'AAPL',
+            cryptoAssetId: 'crypto-bitcoin',
+          },
+          {
+            ticker: 'BTC',
+            assetType: 'CRYPTO',
+            canonicalSymbol: 'AAPL',
+            cryptoAssetId: 'crypto-btc-token',
+          },
+        ],
+        3000,
+        'omit',
+      );
     });
 
     it('throws ServiceUnavailableException with FX_RATES_UNAVAILABLE when getFXRates rejects', async () => {
@@ -1293,7 +1359,7 @@ describe('PortfolioService', () => {
 
       // …the request still succeeds because no FX is needed.
       const [pos] = await service.getOpenPositions('portfolio-1');
-      expect(pos.marketValueInBase.toString()).toBe('1100');
+      expect(pos.marketValueInBase?.toString()).toBe('1100');
       expect(mockMarketData.getFXRates).not.toHaveBeenCalled();
     });
 
@@ -1317,9 +1383,9 @@ describe('PortfolioService', () => {
 
       const [pos] = await service.getOpenPositions('portfolio-1');
       expect(pos.quantity.toString()).toBe('-10');
-      expect(pos.marketValue.toString()).toBe('-900');
-      expect(pos.unrealisedPnl.toString()).toBe('100');
-      expect(pos.totalPnl.toString()).toBe('100');
+      expect(pos.marketValue?.toString()).toBe('-900');
+      expect(pos.unrealisedPnl?.toString()).toBe('100');
+      expect(pos.totalPnl?.toString()).toBe('100');
       expect(pos.isOpen).toBe(true);
     });
 
@@ -1979,6 +2045,65 @@ describe('PortfolioService', () => {
       // NAV = 500 + 1200 = 1700
       expect(m.marketExposure.toString()).toBe('1200');
       expect(m.nav.toString()).toBe('1700');
+    });
+
+    it('throws 503 PRICE_DATA_UNAVAILABLE (with the tickers) when a held position has no live price — never a partial NAV', async () => {
+      mockPrisma.position.findMany.mockResolvedValue([
+        makePositionRow({
+          id: 'pos-1',
+          ticker: 'AAPL',
+          currentQuantity: D(10),
+          averageEntryPrice: D(100),
+        }),
+        makePositionRow({
+          id: 'pos-2',
+          ticker: 'GONE',
+          currentQuantity: D(5),
+          averageEntryPrice: D(40),
+        }),
+      ]);
+      mockPrisma.balance.findMany.mockResolvedValue([makeBalance('USD', 500)]);
+      // Only AAPL resolves — GONE stays missing after the poll window.
+      mockMarketData.getBatchPriceDetails.mockResolvedValue(
+        rawPrices({ AAPL: 120 }),
+      );
+
+      await expect(
+        service.getPortfolioMetrics('portfolio-1'),
+      ).rejects.toMatchObject({
+        response: {
+          errorCode: 'PRICE_DATA_UNAVAILABLE',
+          tickers: ['GONE'],
+        },
+      });
+    });
+
+    it('throws 503 PRICE_DATA_UNAVAILABLE for a CUSTOM position with no observation (no manual price, no priced trade)', async () => {
+      mockPrisma.position.findMany.mockResolvedValue([
+        makePositionRow({
+          id: 'pos-custom',
+          ticker: 'MYFUND',
+          assetType: 'CUSTOM',
+          canonicalSymbol: null,
+          exchangeId: null,
+          currentQuantity: D(10),
+          averageEntryPrice: D(100),
+          manualPrice: null,
+          manualPriceUpdatedAt: null,
+        }),
+      ]);
+      mockPrisma.balance.findMany.mockResolvedValue([makeBalance('USD', 500)]);
+
+      await expect(
+        service.getPortfolioMetrics('portfolio-1'),
+      ).rejects.toMatchObject({
+        response: {
+          errorCode: 'PRICE_DATA_UNAVAILABLE',
+          tickers: ['MYFUND'],
+        },
+      });
+      // CUSTOM never reaches the market-data layer — the gap is local.
+      expect(mockMarketData.getBatchPriceDetails).not.toHaveBeenCalled();
     });
 
     it('totalPnl = NAV − Σ lifetime flows at date-FX (NAV-identity)', async () => {

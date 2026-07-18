@@ -76,32 +76,39 @@ export class OpenPositionResponseDto extends PositionResponseDto {
 
   @ApiProperty({
     description:
-      'Current market value (quantity × currentPrice) in the position currency. Zero when currentPrice is null or the position is closed.',
+      'Current market value (quantity × currentPrice) in the position currency. Null when currentPrice is null — mark-to-market is unknowable without a price, never fabricated as 0.',
     type: String,
     example: '18945.00',
+    nullable: true,
   })
-  marketValue: string;
+  marketValue: string | null;
 
   @ApiProperty({
-    description: 'Market value converted to the user’s base currency via FX.',
+    description:
+      'Market value converted to the user’s base currency via FX. Null when currentPrice is null.',
     type: String,
     example: '18945.00',
+    nullable: true,
   })
-  marketValueInBase: string;
+  marketValueInBase: string | null;
 
   @ApiProperty({
-    description: 'Total P&L (realised + unrealised) in the position currency.',
+    description:
+      'Total P&L (realised + unrealised) in the position currency. Null when currentPrice is null (the unrealised leg is unknowable).',
     type: String,
     example: '3715.00',
+    nullable: true,
   })
-  totalPnl: string;
+  totalPnl: string | null;
 
   @ApiProperty({
-    description: 'Unrealised P&L in the position currency.',
+    description:
+      'Unrealised P&L in the position currency. Null when currentPrice is null.',
     type: String,
     example: '3715.00',
+    nullable: true,
   })
-  unrealisedPnl: string;
+  unrealisedPnl: string | null;
 
   @ApiProperty({
     description: 'Realised P&L from closed portions in the position currency.',
@@ -129,15 +136,16 @@ export class OpenPositionResponseDto extends PositionResponseDto {
 
   @ApiProperty({
     description:
-      'marketValueInBase / NAV × 100. Returned as a percent value (e.g. "12.34" means 12.34%). Zero when NAV ≤ 0.',
+      'marketValueInBase / NAV × 100. Returned as a percent value (e.g. "12.34" means 12.34%). Zero when NAV ≤ 0. Null while ANY open position in the portfolio is missing a current price — the NAV denominator is unknowable, so a partial-NAV figure is never served (on any row).',
     type: String,
     example: '12.34',
+    nullable: true,
   })
-  percentOfNav: string;
+  percentOfNav: string | null;
 
   @ApiProperty({
     description:
-      'Position size expressed in R units (computed from initial entry, initial stop loss, quantity, FX, and the NAV-derived R value). Null when any required input is missing.',
+      'Position size expressed in R units (computed from initial entry, initial stop loss, quantity, FX, and the NAV-derived R value). Null when any required input is missing, and on every row while any open position is missing a current price (the NAV-derived R value is unknowable).',
     type: String,
     example: '1.25',
     nullable: true,
@@ -146,7 +154,7 @@ export class OpenPositionResponseDto extends PositionResponseDto {
 
   @ApiProperty({
     description:
-      'Current open risk in R units (uses currentStopLoss). Null when any required input is missing.',
+      'Current open risk in R units (uses currentStopLoss). Null when any required input is missing, and on every row while any open position is missing a current price (the NAV-derived R value is unknowable).',
     type: String,
     example: '0.85',
     nullable: true,

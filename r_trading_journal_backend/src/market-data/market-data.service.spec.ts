@@ -541,6 +541,65 @@ describe('MarketDataService', () => {
         jest.useRealTimers();
       });
     });
+
+    describe("onMissing='omit' — polls but returns partial instead of throwing", () => {
+      it('returns the resolved subset and omits the still-missing ticker after the deadline', async () => {
+        jest.useFakeTimers();
+
+        // AAPL warm, MSFT never appears.
+        mockRedis.get.mockImplementation((key: string) =>
+          Promise.resolve(
+            key === 'price:STOCK:AAPL'
+              ? JSON.stringify({ price: 120, change: 1, changePercent: 0.5 })
+              : null,
+          ),
+        );
+
+        const callPromise = service.getBatchPriceDetails(
+          [
+            { assetType: 'STOCK', ticker: 'AAPL' },
+            { assetType: 'STOCK', ticker: 'MSFT' },
+          ],
+          1_000,
+          'omit',
+        );
+        await jest.advanceTimersByTimeAsync(1_500);
+        const result = await callPromise;
+
+        expect(result.AAPL?.price).toBe(120);
+        expect(result.MSFT).toBeUndefined();
+
+        jest.useRealTimers();
+      });
+
+      it('still polls: a ticker that appears mid-window is returned, not omitted', async () => {
+        jest.useFakeTimers();
+
+        let ready = false;
+        mockRedis.get.mockImplementation(() =>
+          Promise.resolve(
+            ready
+              ? JSON.stringify({ price: 99, change: null, changePercent: null })
+              : null,
+          ),
+        );
+
+        const callPromise = service.getBatchPriceDetails(
+          [{ assetType: 'STOCK', ticker: 'AAPL' }],
+          2_000,
+          'omit',
+        );
+        // First poll cycle misses; the price lands before the second.
+        await jest.advanceTimersByTimeAsync(400);
+        ready = true;
+        await jest.advanceTimersByTimeAsync(1_800);
+        const result = await callPromise;
+
+        expect(result.AAPL?.price).toBe(99);
+
+        jest.useRealTimers();
+      });
+    });
   });
 
   // ─── getLiveBenchmarkPricesByKey ─────────────────────────────────────────────
