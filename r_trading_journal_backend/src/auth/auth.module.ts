@@ -7,6 +7,7 @@ import { AuthController } from './auth.controller';
 import { GoogleAuthService } from './google-auth.service';
 import { PasswordResetService } from './password-reset.service';
 import { JwtStrategy } from './strategies/jwt.strategy';
+import { resolveJwtSecret } from './jwt-secret';
 import { UsersModule } from '../users/users.module';
 import { AdminModule } from '../admin/admin.module';
 import { TrustedDeviceModule } from './trusted-device/trusted-device.module';
@@ -26,7 +27,7 @@ import { EmailOtpModule } from './email-otp/email-otp.module';
       useFactory: (configService: ConfigService) => {
         const expiresIn = configService.get<string>('JWT_EXPIRATION') ?? '7d';
         return {
-          secret: configService.get<string>('JWT_SECRET') ?? 'default-secret',
+          secret: resolveJwtSecret(configService.get<string>('JWT_SECRET')),
           signOptions: {
             expiresIn: expiresIn as `${number}${'s' | 'm' | 'h' | 'd'}`,
           },

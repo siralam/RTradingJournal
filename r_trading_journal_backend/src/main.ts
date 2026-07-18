@@ -56,6 +56,12 @@ async function bootstrap() {
         '`openssl rand -hex 32` and set in your environment.',
     );
   }
+  // JWT_SECRET — the most critical secret (session + onboarding token
+  // signing key) — has the same production fail-fast, but it lives in
+  // src/auth/jwt-secret.ts so it fires at AuthModule init for every
+  // entrypoint, not just this bootstrap. Unset / empty / placeholder in
+  // production already threw inside NestFactory.create above.
+  //
   // Same gate for TURNSTILE_SECRET: empty would silently disable CAPTCHA
   // and defeat the onboarding anti-enumeration design.
   if (
