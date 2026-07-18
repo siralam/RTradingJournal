@@ -2,6 +2,10 @@ import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { CoinGeckoProvider } from './providers/coingecko.provider';
 
+// Deferred first run: let the app finish booting (bind the port) before the
+// initial refresh — same pattern as BackfillService / StockAssetBackfillService.
+const FIRST_RUN_DELAY_MS = 30_000;
+
 @Injectable()
 export class CryptoAssetRefreshService implements OnModuleInit {
   private readonly logger = new Logger(CryptoAssetRefreshService.name);
@@ -9,9 +13,15 @@ export class CryptoAssetRefreshService implements OnModuleInit {
 
   constructor(private readonly coingecko: CoinGeckoProvider) {}
 
-  async onModuleInit(): Promise<void> {
-    this.logger.log('Starting initial ranked crypto asset refresh...');
-    await this.refresh();
+  onModuleInit(): void {
+    // Fire-and-forget: never block bootstrap on CoinGecko's paged ranked-list
+    // sync (keyless CoinGecko under sustained 429 can take many minutes) —
+    // previously-ranked assets stay in Postgres, so the selectable list keeps
+    // working while the sync catches up.
+    setTimeout(() => {
+      this.logger.log('Starting initial ranked crypto asset refresh...');
+      void this.refresh();
+    }, FIRST_RUN_DELAY_MS);
   }
 
   @Cron('0 3 * * *')

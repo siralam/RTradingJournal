@@ -29,6 +29,9 @@ interface StockEntry {
 }
 
 const MAX_CONCURRENT_REFRESHES = 5;
+// Deferred first run: let the app finish booting (bind the port) before the
+// initial refresh — same pattern as BackfillService / StockAssetBackfillService.
+const FIRST_RUN_DELAY_MS = 30_000;
 // The live-price cache key + TTL are the shared contract in `stock-price-cache.ts`
 // (single source of truth — the writer here and the reconcile healer must agree
 // byte-for-byte). While a ticker is held the background refresh rewrites it
@@ -62,7 +65,7 @@ export class StockRefreshService implements OnModuleInit {
     private readonly rateLimiter: FinnhubRateLimiterService,
   ) {}
 
-  async onModuleInit() {
+  onModuleInit() {
     // Yahoo needs no configuration and serves all non-US tickers even without
     // a Finnhub key, so the refresh cycle always runs.
     if (!this.finnhub.isConfigured) {
@@ -70,8 +73,13 @@ export class StockRefreshService implements OnModuleInit {
         'FinnhubProvider not configured — US stock refresh disabled (non-US stocks still refresh via Yahoo)',
       );
     }
-    this.logger.log('Starting initial stock refresh...');
-    await this.tick();
+    // Fire-and-forget: never block bootstrap on upstream providers — Redis
+    // keeps its price keys across api restarts and read paths self-heal on
+    // cache miss, so blocking `app.listen()` here buys no correctness.
+    setTimeout(() => {
+      this.logger.log('Starting initial stock refresh...');
+      void this.tick();
+    }, FIRST_RUN_DELAY_MS);
   }
 
   @Interval(60_000)
@@ -165,6 +173,13 @@ export class StockRefreshService implements OnModuleInit {
           `Stock tick done: ${fetched} fetched, ${this.queue.length} remaining in queue`,
         );
       }
+    } catch (error) {
+      // Per-ticker fetch errors are caught per task above; this guards the
+      // shared steps (queue rebuild DB queries) — a transient failure must
+      // not become an unhandled rejection, it just retries next interval.
+      this.logger.error(
+        `Stock refresh tick failed: ${error instanceof Error ? error.message : error}`,
+      );
     } finally {
       this.isProcessing = false;
     }

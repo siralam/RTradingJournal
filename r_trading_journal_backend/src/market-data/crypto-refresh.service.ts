@@ -8,6 +8,9 @@ import { getCryptoBenchmarks } from '../common/benchmarks';
 const REDIS_PRICE_TTL = 15 * 60; // 15 minutes (3× the refresh interval for resilience)
 const REDIS_PREFIX = 'price:';
 const REFRESH_INTERVAL_MS = 300_000; // 5 minutes
+// Deferred first run: let the app finish booting (bind the port) before the
+// initial refresh — same pattern as BackfillService / StockAssetBackfillService.
+const FIRST_RUN_DELAY_MS = 30_000;
 
 @Injectable()
 export class CryptoRefreshService implements OnModuleInit {
@@ -20,9 +23,14 @@ export class CryptoRefreshService implements OnModuleInit {
     private readonly coingecko: CoinGeckoProvider,
   ) {}
 
-  async onModuleInit() {
-    this.logger.log('Starting initial crypto refresh...');
-    await this.tick();
+  onModuleInit() {
+    // Fire-and-forget: never block bootstrap on CoinGecko — Redis keeps its
+    // price keys across api restarts and the 5-min interval self-heals, so
+    // blocking `app.listen()` here buys no correctness.
+    setTimeout(() => {
+      this.logger.log('Starting initial crypto refresh...');
+      void this.tick();
+    }, FIRST_RUN_DELAY_MS);
   }
 
   @Interval(REFRESH_INTERVAL_MS)

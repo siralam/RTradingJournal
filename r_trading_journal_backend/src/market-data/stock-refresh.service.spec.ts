@@ -415,4 +415,50 @@ describe('StockRefreshService', () => {
       expect(mockFinnhub.getQuote).toHaveBeenCalledTimes(2);
     });
   });
+
+  // ─── non-blocking boot (deferred first run) ──────────────────────────────────
+
+  describe('onModuleInit — deferred fire-and-forget first run', () => {
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('does not run the initial tick synchronously during bootstrap', () => {
+      jest.useFakeTimers();
+      const tickSpy = jest.spyOn(service, 'tick').mockResolvedValue();
+
+      service.onModuleInit();
+
+      expect(tickSpy).not.toHaveBeenCalled();
+    });
+
+    it('runs the initial tick after the first-run delay elapses', () => {
+      jest.useFakeTimers();
+      const tickSpy = jest.spyOn(service, 'tick').mockResolvedValue();
+
+      service.onModuleInit();
+      jest.advanceTimersByTime(30_000);
+
+      expect(tickSpy).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('tick — internal error handling', () => {
+    it('swallows a transient DB error from the queue rebuild instead of rejecting', async () => {
+      mockPrisma.position.findMany.mockRejectedValue(new Error('db not ready'));
+
+      await expect(service.tick()).resolves.toBeUndefined();
+    });
+
+    it('releases the isProcessing lock after an error so the next tick runs', async () => {
+      mockPrisma.position.findMany
+        .mockRejectedValueOnce(new Error('db not ready'))
+        .mockResolvedValue([]);
+
+      await service.tick();
+      await service.tick();
+
+      expect(mockPrisma.position.findMany).toHaveBeenCalledTimes(2);
+    });
+  });
 });
