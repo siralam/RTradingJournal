@@ -10,7 +10,7 @@ export class TagsService {
 
   async findAll(userId: string) {
     const tags = await this.prisma.tag.findMany({
-      where: { userId },
+      where: { userId, deletedAt: null },
       orderBy: { createdAt: 'desc' },
     });
 
@@ -42,16 +42,12 @@ export class TagsService {
   }
 
   async update(id: string, userId: string, updateTagDto: UpdateTagDto) {
-    // Verify ownership
+    // Verify ownership; a soft-deleted tag is treated as not found.
     const tag = await this.prisma.tag.findUnique({
       where: { id },
     });
 
-    if (!tag) {
-      throw new NotFoundException(`Tag with ID ${id} not found`);
-    }
-
-    if (tag.userId !== userId) {
+    if (!tag || tag.userId !== userId || tag.deletedAt !== null) {
       throw new NotFoundException(`Tag with ID ${id} not found`);
     }
 
@@ -80,22 +76,21 @@ export class TagsService {
   }
 
   async delete(id: string, userId: string): Promise<void> {
-    // Verify ownership
+    // Verify ownership; deleting an already-deleted tag is not found (idempotent-ish 404).
     const tag = await this.prisma.tag.findUnique({
       where: { id },
     });
 
-    if (!tag) {
+    if (!tag || tag.userId !== userId || tag.deletedAt !== null) {
       throw new NotFoundException(`Tag with ID ${id} not found`);
     }
 
-    if (tag.userId !== userId) {
-      throw new NotFoundException(`Tag with ID ${id} not found`);
-    }
-
-    // Delete tag
-    await this.prisma.tag.delete({
+    // Soft-delete: archive the row, keep user content recoverable (convention 13 / ADR-09).
+    // Position/transaction `tags String[]` entries keep the id; reads resolve tags via
+    // GET /tags so a deleted tag simply stops rendering.
+    await this.prisma.tag.update({
       where: { id },
+      data: { deletedAt: new Date() },
     });
   }
 }
