@@ -54,7 +54,11 @@ Read this file before changing market data refresh, provider routing, symbol loo
   effectively never expires; the long TTL only auto-reaps orphan keys for
   tickers nobody holds anymore. Off-hours the last fetched price persists
   instead of expiring and re-fetching the same unchanged value.
-- Crypto prices: 10 minutes.
+- Crypto prices: 7 days, same safety-TTL contract as stocks (freshness is the
+  cached `updatedAt`, governed by the 5-minute refresh interval; the TTL only
+  auto-reaps orphan keys for assets nobody holds anymore). The long TTL lets
+  the last-known real price survive backend downtime instead of expiring into
+  a `--` gap until the next successful refresh tick.
 - Symbol info: 30 days.
 - FX rates: 15 minutes.
 - CoinGecko symbol map: 1 hour (legacy helper for symbol-based price fallbacks).
@@ -98,16 +102,28 @@ Read this file before changing market data refresh, provider routing, symbol loo
   open at rebuild time; closed-market tickers are re-evaluated on the next
   rebuild (~each cycle) and resume automatically when the market opens. This
   is a load-reduction heuristic, not a trading calendar.
-- **Off-hours read self-heal:** `MarketDataService.getBatchPrices()` is still
-  Redis-first, but any **STOCK** entry absent from Redis now triggers an
-  on-demand `StockRefreshService.primeCacheIfMissing` (market-hours bypassed).
-  Because the price cache has a long (7d) TTL this only fires for a ticker
-  that was never primed — a brand-new position added during off-hours that the
-  gated background refresh will not touch until the market reopens, or after a
-  Redis restart/flush — without it the user would see `--` for hours. `primeCacheIfMissing` coalesces concurrent calls and respects the
-  Finnhub rate limiter, so the hot read path cannot stampede upstream.
+- **Read self-heal (both asset types):** `MarketDataService.getBatchPrices()`
+  is still Redis-first, but any entry absent from Redis triggers an on-demand
+  fire-and-forget prime. **STOCK** misses go through
+  `StockRefreshService.primeCacheIfMissing` (market-hours bypassed) — with the
+  long (7d) TTL this only fires for a ticker never primed (brand-new position
+  added off-hours) or after a Redis restart/flush; without it the user would
+  see `--` for hours. **CRYPTO** misses are batched into ONE
+  `CryptoRefreshService.primeCacheForAssets` call (one `/simple/price` request
+  for all missing assets) — the typical trigger is a key that expired during
+  backend downtime under the pre-2026-07 15-min TTL era, or a Redis flush;
+  without it crypto waits up to 5 min for the background cron (whose whole
+  tick fails on a single CoinGecko 429). Both prime paths coalesce concurrent
+  calls (per-ticker / per-asset in-flight maps); the stock path additionally
+  respects the Finnhub rate limiter, while the crypto path — which has no
+  hard upstream limiter — pauses itself for a 60s cooldown after a failed
+  fetch so a CoinGecko 429 storm is not prolonged by per-request re-fires.
 - `isForexActive(now)` — forex approximated as closed all UTC Sat/Sun.
 - Crypto refresh is unchanged: 24/7, no gating.
+- **Crypto boot stagger:** the two CoinGecko consumers defer their first runs
+  off `onModuleInit` (non-blocking boot) at staggered delays — price tick 30s,
+  ranked-asset sync 90s — so the 4-page ranked sync (which retries 429s
+  aggressively) cannot starve the first price tick on the keyless tier.
 
 ## Off-hours live-price reconciliation (heal a stale Redis price)
 
