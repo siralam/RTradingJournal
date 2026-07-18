@@ -451,8 +451,12 @@ export function PositionTable({
   // A P&L value rendered as base-currency main line + position-currency sub
   // line. FX-missing falls back to the local value as the main line (never
   // dropped, never a fabricated conversion). Used for both Total and
-  // Unrealised P&L columns.
-  function renderPnl(value: Decimal, currency: string) {
+  // Unrealised P&L columns. Null = no current price → the unrealised leg is
+  // unknowable → a muted gap, never a fabricated 0.
+  function renderPnl(value: Decimal | null, currency: string) {
+    if (value === null) {
+      return <span className="text-fg-muted tabular-nums">--</span>;
+    }
     const base = toBaseCurrency(value, currency, baseCurrency, fxRates);
     const showSub = currency !== baseCurrency && base !== null;
     const mainVal = base ?? value;
@@ -502,12 +506,20 @@ export function PositionTable({
     return (
       <div className="flex flex-col items-end gap-0.5 leading-tight tabular-nums">
         <span className={cn('font-medium', sortBy === 'percentOfNav' && pill)}>
-          {formatDecimal(position.percentOfNav, {
-            minDp: 2,
-            maxDp: 2,
-            grouping: false,
-          })}
-          %
+          {/* Null while any position's live price is missing (NAV unknowable)
+              — a bare muted gap, not "--%". */}
+          {position.percentOfNav !== null ? (
+            <>
+              {formatDecimal(position.percentOfNav, {
+                minDp: 2,
+                maxDp: 2,
+                grouping: false,
+              })}
+              %
+            </>
+          ) : (
+            '--'
+          )}
         </span>
         {targetText !== null && (
           <Tooltip delayDuration={300}>

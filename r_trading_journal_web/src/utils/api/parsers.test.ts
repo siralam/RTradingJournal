@@ -263,14 +263,14 @@ describe('parseOpenPosition', () => {
     expect(open.quantity.toFixed()).toBe('10');
     expect(open.avgEntry.toFixed()).toBe('150');
     expect(open.currentPrice?.toFixed()).toBe('189.45');
-    expect(open.marketValue.toFixed()).toBe('1894.5');
-    expect(open.marketValueInBase.toFixed()).toBe('1894.5');
-    expect(open.totalPnl.toFixed()).toBe('394.5');
-    expect(open.unrealisedPnl.toFixed()).toBe('394.5');
+    expect(open.marketValue?.toFixed()).toBe('1894.5');
+    expect(open.marketValueInBase?.toFixed()).toBe('1894.5');
+    expect(open.totalPnl?.toFixed()).toBe('394.5');
+    expect(open.unrealisedPnl?.toFixed()).toBe('394.5');
     expect(open.realisedPnl.toFixed()).toBe('0');
     expect(open.journaledIncome.toFixed()).toBe('12.5');
     expect(open.lifetimeCostBasis?.toFixed()).toBe('1500');
-    expect(open.percentOfNav.toFixed()).toBe('12.34');
+    expect(open.percentOfNav?.toFixed()).toBe('12.34');
     expect(open.riskInR?.toFixed()).toBe('0.85');
     expect(open.positionSizeInR?.toFixed()).toBe('1.25');
     expect(open.initialEntry?.toFixed()).toBe('150');
@@ -302,6 +302,25 @@ describe('parseOpenPosition', () => {
     expect(open.positionSizeInR).toBeNull();
     expect(open.initialEntry).toBeNull();
     expect(open.currentStopLoss).toBeNull();
+  });
+
+  it('preserves null on the mark-to-market + NAV-derived fields (live-price gap, never 0)', () => {
+    const open = parseOpenPosition({
+      ...baseWireOpen,
+      currentPrice: null,
+      marketValue: null,
+      marketValueInBase: null,
+      totalPnl: null,
+      unrealisedPnl: null,
+      percentOfNav: null,
+    });
+    expect(open.marketValue).toBeNull();
+    expect(open.marketValueInBase).toBeNull();
+    expect(open.totalPnl).toBeNull();
+    expect(open.unrealisedPnl).toBeNull();
+    expect(open.percentOfNav).toBeNull();
+    // The realised leg is price-independent and stays a genuine value.
+    expect(open.realisedPnl.toFixed()).toBe('0');
   });
 
   it('preserves null on change / changePercent / benchmark prices (gap-never-0)', () => {

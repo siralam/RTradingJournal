@@ -317,6 +317,9 @@ export function PositionList({
             ? new Date(p.lastTransactionDate).getTime()
             : null;
         case 'totalPnl': {
+          // Null (no current price → P&L unknowable) sorts to the end like
+          // every other unavailable key, never as a fabricated 0.
+          if (p.totalPnl === null) return null;
           const base = toBaseCurrency(
             p.totalPnl,
             p.currency,
@@ -336,7 +339,8 @@ export function PositionList({
           return d === null ? null : d.toNumber();
         }
         case 'percentOfNav':
-          return p.percentOfNav.toNumber();
+          // Null while any live price is missing (NAV unknowable) → end.
+          return p.percentOfNav === null ? null : p.percentOfNav.toNumber();
         case 'targetNavPercent':
           // Raw user-set target allocation. Null (no target) → sorts to the
           // end via the null handling below, never a fabricated 0.
@@ -564,7 +568,10 @@ export function PositionList({
     // `targetCurrent` is their live %NAV, `targetTotal` their target %NAV. Both
     // are percentages already in base-currency terms (server-computed %NAV), so
     // no FX is involved. Shown only when `targetedCount > 0`.
-    let targetCurrent = new Decimal(0);
+    // `targetCurrent` degrades to null when any targeted position's %NAV is
+    // null (live-price gap → NAV denominator unknowable) — the tracker then
+    // shows a gap for the live side, never a partial sum.
+    let targetCurrent: Decimal | null = new Decimal(0);
     let targetTotal = new Decimal(0);
     let targetedCount = 0;
     const addInBase = (
@@ -577,13 +584,25 @@ export function PositionList({
       return base === null ? null : acc.add(base);
     };
     for (const p of openPositionsRaw) {
-      if (p.totalPnl.gt(0)) winners += 1;
-      else if (p.totalPnl.lt(0)) losers += 1;
-      totalPnl = addInBase(totalPnl, p.totalPnl, p.currency);
-      unrealisedPnl = addInBase(unrealisedPnl, p.unrealisedPnl, p.currency);
+      // Null P&L (no current price) counts as neither winner nor loser —
+      // the same "neither" bucket a flat (0) position already occupies.
+      if (p.totalPnl !== null && p.totalPnl.gt(0)) winners += 1;
+      else if (p.totalPnl !== null && p.totalPnl.lt(0)) losers += 1;
+      // A null P&L makes the aggregate unknowable → the whole sum gaps out.
+      totalPnl =
+        p.totalPnl === null
+          ? null
+          : addInBase(totalPnl, p.totalPnl, p.currency);
+      unrealisedPnl =
+        p.unrealisedPnl === null
+          ? null
+          : addInBase(unrealisedPnl, p.unrealisedPnl, p.currency);
       if (p.targetNavPercent !== null) {
         targetedCount += 1;
-        targetCurrent = targetCurrent.add(p.percentOfNav);
+        targetCurrent =
+          targetCurrent !== null && p.percentOfNav !== null
+            ? targetCurrent.add(p.percentOfNav)
+            : null;
         targetTotal = targetTotal.add(p.targetNavPercent);
       }
     }

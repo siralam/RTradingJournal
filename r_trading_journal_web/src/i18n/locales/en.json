@@ -288,6 +288,7 @@
     "cash": "Cash",
     "exposureByTag": "Exposure by tag",
     "exposureByTagNote": "% of NAV · positions can carry multiple tags, so rows overlap",
+    "exposureByTagUnavailable": "Live prices are unavailable for some positions, so tag exposure can't be computed right now.",
     "positionCount": "{{count}} pos",
     "performance": "Portfolio performance",
     "myPortfolio": "My portfolio",
@@ -1285,6 +1286,8 @@
   },
   "errors": {
     "fxRatesUnavailable": "FX rates are currently unavailable. Cross-currency portfolio metrics may be inaccurate.",
+    "priceDataUnavailable": "Live prices are currently unavailable for some of your positions. NAV and related metrics can't be computed until prices are available again.",
+    "priceDataUnavailableFor": "Live prices are currently unavailable for: {{tickers}}. NAV and related metrics can't be computed until prices are available again.",
     "loadFailedTitle": "Couldn't load this content",
     "loadFailedDesc": "Something went wrong while loading. Check your connection and try again.",
     "tryAgain": "Try again",

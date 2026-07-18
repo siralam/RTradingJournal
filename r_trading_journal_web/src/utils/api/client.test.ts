@@ -1,5 +1,12 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { ApiError, apiClient, errorReferenceCode } from './client';
+import {
+  ApiError,
+  apiClient,
+  errorReferenceCode,
+  isFxRatesUnavailableError,
+  isPriceDataUnavailableError,
+  priceDataUnavailableTickers,
+} from './client';
 
 describe('errorReferenceCode', () => {
   it('returns undefined for non-ApiError values', () => {
@@ -64,6 +71,56 @@ describe('errorReferenceCode', () => {
   it('ignores a non-object details body and falls back to the status', () => {
     const err = new ApiError(400, 'Bad Request', 'plain string body');
     expect(errorReferenceCode(err)).toBe('400');
+  });
+});
+
+describe('503 error-code detectors', () => {
+  const fxErr = new ApiError(503, 'FX rates unavailable', {
+    errorCode: 'FX_RATES_UNAVAILABLE',
+    statusCode: 503,
+  });
+  const priceErr = new ApiError(503, 'Price data unavailable', {
+    errorCode: 'PRICE_DATA_UNAVAILABLE',
+    tickers: ['GONE', 'AAPL'],
+    statusCode: 503,
+  });
+
+  it('each detector matches only its own errorCode', () => {
+    expect(isFxRatesUnavailableError(fxErr)).toBe(true);
+    expect(isFxRatesUnavailableError(priceErr)).toBe(false);
+    expect(isPriceDataUnavailableError(priceErr)).toBe(true);
+    expect(isPriceDataUnavailableError(fxErr)).toBe(false);
+  });
+
+  it('neither detector matches a non-503, a non-ApiError, or a missing errorCode', () => {
+    const plain503 = new ApiError(503, 'down', { statusCode: 503 });
+    const wrongStatus = new ApiError(500, 'boom', {
+      errorCode: 'PRICE_DATA_UNAVAILABLE',
+    });
+    for (const detect of [
+      isFxRatesUnavailableError,
+      isPriceDataUnavailableError,
+    ]) {
+      expect(detect(plain503)).toBe(false);
+      expect(detect(wrongStatus)).toBe(false);
+      expect(detect(new Error('nope'))).toBe(false);
+      expect(detect(undefined)).toBe(false);
+    }
+  });
+
+  it('priceDataUnavailableTickers extracts the ticker list, else an empty array', () => {
+    expect(priceDataUnavailableTickers(priceErr)).toEqual(['GONE', 'AAPL']);
+    expect(priceDataUnavailableTickers(fxErr)).toEqual([]);
+    // Malformed payloads (missing / non-string entries) degrade safely.
+    const malformed = new ApiError(503, 'x', {
+      errorCode: 'PRICE_DATA_UNAVAILABLE',
+      tickers: ['OK', 42, null],
+    });
+    expect(priceDataUnavailableTickers(malformed)).toEqual(['OK']);
+    const noTickers = new ApiError(503, 'x', {
+      errorCode: 'PRICE_DATA_UNAVAILABLE',
+    });
+    expect(priceDataUnavailableTickers(noTickers)).toEqual([]);
   });
 });
 

@@ -1806,6 +1806,17 @@ body {
     white-space: nowrap;
   }
 
+  /* Unavailable state: a live price is missing, so the tag sums cannot be
+   * computed honestly — the card keeps its shell and says so instead of
+   * showing wrong numbers (never a fabricated 0). */
+  .ds-tag-exposure-unavailable {
+    margin: 0;
+    padding: 10px 0 4px;
+    font-family: var(--font-ui);
+    font-size: 12.5px;
+    color: var(--color-fg-muted);
+  }
+
   /* ---- Date-range filter (closed-positions toolbar) ------------------- */
   .ds-daterange {
     display: inline-flex;

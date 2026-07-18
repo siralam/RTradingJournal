@@ -118,12 +118,20 @@ export const OpenPositionCard = memo(function OpenPositionCard({
 
         <CardStat label={t('positions.percentNAV')} align="right">
           <StatValue>
-            {formatDecimal(position.percentOfNav, {
-              minDp: 2,
-              maxDp: 2,
-              grouping: false,
-            })}
-            %
+            {/* Null while any position's live price is missing (NAV
+                unknowable) — a bare muted gap, not "--%". */}
+            {position.percentOfNav !== null ? (
+              <>
+                {formatDecimal(position.percentOfNav, {
+                  minDp: 2,
+                  maxDp: 2,
+                  grouping: false,
+                })}
+                %
+              </>
+            ) : (
+              '--'
+            )}
           </StatValue>
           {/* User's target allocation (muted, with a target icon) under the
               live %NAV — only when set; a missing target shows nothing, never

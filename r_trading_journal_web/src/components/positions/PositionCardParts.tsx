@@ -71,7 +71,8 @@ export function CardIdentity({
  * The lead P&L figure (right-aligned): base-currency main line + the
  * position-currency sub line. FX-missing falls back to the local value as the
  * main line — never dropped, never a fabricated conversion. Used for the open
- * card's total P&L and the closed card's realised P&L.
+ * card's total P&L and the closed card's realised P&L. `null` (open card, no
+ * current price → unrealised leg unknowable) renders a muted gap, never 0.
  */
 export function CardPnl({
   value,
@@ -79,12 +80,21 @@ export function CardPnl({
   baseCurrency,
   fxRates,
 }: {
-  value: Decimal;
+  value: Decimal | null;
   currency: string;
   baseCurrency: string;
   fxRates: Record<string, number> | null;
 }) {
   const { mask } = useMasking();
+  if (value === null) {
+    return (
+      <div className="flex shrink-0 flex-col items-end gap-px leading-tight tabular-nums">
+        <span className="text-[16px] font-bold tracking-[-0.01em] text-fg-muted">
+          --
+        </span>
+      </div>
+    );
+  }
   const base = toBaseCurrency(value, currency, baseCurrency, fxRates);
   const showSub = currency !== baseCurrency && base !== null;
   const mainVal = base ?? value;

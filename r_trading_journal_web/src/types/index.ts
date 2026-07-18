@@ -297,10 +297,15 @@ export interface OpenPosition extends PositionRecord, WithAssetName {
    * STOCK = vs previous close, CRYPTO = trailing-24h. Null when unavailable.
    */
   changePercent: Decimal | null;
-  marketValue: Decimal;
-  marketValueInBase: Decimal;
-  totalPnl: Decimal;
-  unrealisedPnl: Decimal;
+  /**
+   * Null when the position has no current price (live price gap / CUSTOM with
+   * no observation) — mark-to-market is unknowable, never a fabricated 0.
+   * Rendered as `--`.
+   */
+  marketValue: Decimal | null;
+  marketValueInBase: Decimal | null;
+  totalPnl: Decimal | null;
+  unrealisedPnl: Decimal | null;
   realisedPnl: Decimal;
   /**
    * Journaled income = Σ of DIVIDEND + OTHERS transaction amounts in the
@@ -318,7 +323,12 @@ export interface OpenPosition extends PositionRecord, WithAssetName {
    * omitted rather than divided by a fabricated denominator.
    */
   lifetimeCostBasis: Decimal | null;
-  percentOfNav: Decimal;
+  /**
+   * Null on EVERY row (not just the affected one) while any open position is
+   * missing a current price — the NAV denominator (and the R value derived
+   * from it) is unknowable, so a partial-NAV figure is never served.
+   */
+  percentOfNav: Decimal | null;
   riskInR: Decimal | null;
   positionSizeInR: Decimal | null;
   isOpen: boolean;

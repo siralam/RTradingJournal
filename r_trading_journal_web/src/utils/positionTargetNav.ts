@@ -41,16 +41,17 @@ export function isValidTargetNavPercent(v: Decimal | null): boolean {
  * delta is not meaningful or computable:
  *   - no target set,
  *   - non-long position (`quantity ≤ 0`) — target NAV % is a long-allocation concept,
- *   - `percentOfNav ≤ 0` (live-price gap, or non-positive NAV) — can't derive target qty.
+ *   - `percentOfNav` null (server withheld it — a live-price gap makes the NAV
+ *     denominator unknowable) or ≤ 0 (non-positive NAV) — can't derive target qty.
  */
 export function targetQuantityDelta(
   quantity: Decimal,
-  percentOfNav: Decimal,
+  percentOfNav: Decimal | null,
   targetNavPercent: Decimal | null,
 ): Decimal | null {
   if (targetNavPercent === null) return null;
   if (!quantity.gt(0)) return null;
-  if (!percentOfNav.gt(0)) return null;
+  if (percentOfNav === null || !percentOfNav.gt(0)) return null;
   const targetQty = quantity.times(targetNavPercent).div(percentOfNav);
   return quantity.minus(targetQty);
 }

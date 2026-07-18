@@ -69,12 +69,23 @@ export function TagExposureCard({
   currency,
 }: TagExposureCardProps) {
   const { t } = useTranslation();
+  // `null` = a live price is missing, so the tag sums are not computable
+  // (the server serves null mark-to-market, never a fabricated 0).
   const rows = useMemo(
     () => computeTagExposure(positions, tags),
     [positions, tags],
   );
 
-  if (rows.length === 0) return null;
+  if (rows !== null && rows.length === 0) return null;
+  // In the unavailable state, only show the card shell when it would have had
+  // content — i.e. at least one open position carries a known (live) tag.
+  if (rows === null) {
+    const tagIds = new Set(tags.map((tag) => tag.id));
+    const hasTaggedPositions = positions.some((p) =>
+      p.tags.some((id) => tagIds.has(id)),
+    );
+    if (!hasTaggedPositions) return null;
+  }
 
   return (
     <Card
@@ -91,11 +102,21 @@ export function TagExposureCard({
           {t('dashboard.exposureByTagNote')}
         </span>
       </div>
-      <div className="ds-tag-exposure-rows">
-        {rows.map((row) => (
-          <TagExposureRowItem key={row.tag.id} row={row} currency={currency} />
-        ))}
-      </div>
+      {rows === null ? (
+        <p className="ds-tag-exposure-unavailable">
+          {t('dashboard.exposureByTagUnavailable')}
+        </p>
+      ) : (
+        <div className="ds-tag-exposure-rows">
+          {rows.map((row) => (
+            <TagExposureRowItem
+              key={row.tag.id}
+              row={row}
+              currency={currency}
+            />
+          ))}
+        </div>
+      )}
     </Card>
   );
 }

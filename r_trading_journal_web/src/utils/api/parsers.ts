@@ -119,17 +119,21 @@ export const parseOpenPosition = (w: WireOpenPosition): OpenPosition => ({
   // gap (provider miss, crypto absolute) never collapses to a fabricated 0.
   change: parseDecimal(w.change),
   changePercent: parseDecimal(w.changePercent),
-  marketValue: parseDecimalOrZero(w.marketValue),
-  marketValueInBase: parseDecimalOrZero(w.marketValueInBase),
-  totalPnl: parseDecimalOrZero(w.totalPnl),
-  unrealisedPnl: parseDecimalOrZero(w.unrealisedPnl),
+  // Nullable mark-to-market fields — null means "no current price" (a real
+  // gap the UI renders as `--`), never collapsed to a fabricated 0.
+  marketValue: parseDecimal(w.marketValue),
+  marketValueInBase: parseDecimal(w.marketValueInBase),
+  totalPnl: parseDecimal(w.totalPnl),
+  unrealisedPnl: parseDecimal(w.unrealisedPnl),
   realisedPnl: parseDecimalOrZero(w.realisedPnl),
   // Genuine 0 when the position has no income transactions (not a gap).
   journaledIncome: parseDecimalOrZero(w.journaledIncome),
   // Nullable — null until opening-leg aggregates are backfilled; preserve it so
   // the income term is omitted rather than divided by a fabricated 0.
   lifetimeCostBasis: parseDecimal(w.lifetimeCostBasis),
-  percentOfNav: parseDecimalOrZero(w.percentOfNav),
+  // Null on every row while any open position is missing a price (the NAV
+  // denominator is unknowable) — preserve the gap.
+  percentOfNav: parseDecimal(w.percentOfNav),
   riskInR: parseDecimal(w.riskInR),
   positionSizeInR: parseDecimal(w.positionSizeInR),
   benchmarkPriceAtEntry: parseDecimal(w.benchmarkPriceAtEntry),

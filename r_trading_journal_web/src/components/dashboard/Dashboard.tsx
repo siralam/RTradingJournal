@@ -20,6 +20,12 @@ interface DashboardProps {
   updatedAt?: number;
   fxRatesMissing?: boolean;
   /**
+   * Price twin of `fxRatesMissing`: the metrics 503'd with
+   * PRICE_DATA_UNAVAILABLE (a held position has no live price), so every
+   * base-currency aggregate degrades to `--` the same way.
+   */
+  priceDataMissing?: boolean;
+  /**
    * Open positions feeding the exposure-by-tag section. `null` while the
    * query is loading or errored (incl. FX 503) — the section stays hidden
    * rather than showing partial numbers.
@@ -48,6 +54,7 @@ export function Dashboard({
   isLoading,
   updatedAt,
   fxRatesMissing = false,
+  priceDataMissing = false,
   openPositions = null,
   tags = [],
 }: DashboardProps) {
@@ -61,9 +68,11 @@ export function Dashboard({
     return <DashboardShimmer />;
   }
 
-  // FX-rates-unavailable degrades every base-currency figure to `--` (the
-  // formatters render null as `--`); gaps stay gaps, never fabricated 0s.
-  const gapped = <T,>(v: T | null): T | null => (fxRatesMissing ? null : v);
+  // FX-rates-unavailable / price-data-unavailable degrade every base-currency
+  // figure to `--` (the formatters render null as `--`); gaps stay gaps,
+  // never fabricated 0s.
+  const metricsGapped = fxRatesMissing || priceDataMissing;
+  const gapped = <T,>(v: T | null): T | null => (metricsGapped ? null : v);
   const money = (v: Decimal | null) =>
     mask(formatCurrency(gapped(v), currency));
   const signedMoney = (v: Decimal | null) =>
@@ -214,7 +223,7 @@ export function Dashboard({
           currentYear={metrics.currentYear}
           inceptionDate={metrics.inceptionDate}
           currency={currency}
-          liveNav={fxRatesMissing ? null : metrics.nav}
+          liveNav={metricsGapped ? null : metrics.nav}
         />
       </section>
 

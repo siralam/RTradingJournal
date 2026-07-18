@@ -87,4 +87,41 @@ describe('TagExposureCard', () => {
     );
     expect(container).toBeEmptyDOMElement();
   });
+
+  it('shows the unavailable note (no rows) when a live-price gap nulls a mark-to-market value', () => {
+    const { container } = render(
+      <MaskingProvider>
+        <TagExposureCard
+          positions={[
+            // Gap row: the server withholds mark-to-market + %NAV (null on
+            // EVERY row while any price is missing).
+            { tags: ['t1'], marketValueInBase: null, percentOfNav: null },
+            { tags: ['t2'], marketValueInBase: D('100'), percentOfNav: null },
+          ]}
+          tags={TAGS}
+          currency="HKD"
+        />
+      </MaskingProvider>,
+    );
+    expect(screen.getByText('dashboard.exposureByTag')).toBeInTheDocument();
+    expect(
+      screen.getByText('dashboard.exposureByTagUnavailable'),
+    ).toBeInTheDocument();
+    expect(container.querySelectorAll('.ds-tag-exposure-row')).toHaveLength(0);
+  });
+
+  it('renders nothing in the gap state when no position carries a known tag anyway', () => {
+    const { container } = render(
+      <MaskingProvider>
+        <TagExposureCard
+          positions={[
+            { tags: [], marketValueInBase: null, percentOfNav: null },
+          ]}
+          tags={TAGS}
+          currency="HKD"
+        />
+      </MaskingProvider>,
+    );
+    expect(container).toBeEmptyDOMElement();
+  });
 });

@@ -33,11 +33,24 @@ export interface TagExposureRow {
  * Both money and percent come from the same /positions/open response
  * (FX conversion and the NAV divisor are server-side), so the columns are
  * internally consistent — no client-side FX or NAV math happens here.
+ *
+ * Returns `null` when any open position is missing its mark-to-market value
+ * (live price gap — the server serves null, never a fabricated 0). A tag sum
+ * over a null row would silently understate that tag, and `percentOfNav` is
+ * null on every row in that state anyway (partial NAV is never served), so
+ * the card shows its unavailable state instead of wrong numbers.
  */
 export function computeTagExposure(
   positions: readonly TagExposureInput[],
   tags: Tag[],
-): TagExposureRow[] {
+): TagExposureRow[] | null {
+  if (
+    positions.some(
+      (p) => p.marketValueInBase === null || p.percentOfNav === null,
+    )
+  ) {
+    return null;
+  }
   const tagById = new Map(tags.map((tag) => [tag.id, tag]));
   const byTag = new Map<
     string,
@@ -45,6 +58,9 @@ export function computeTagExposure(
   >();
 
   for (const position of positions) {
+    const { marketValueInBase, percentOfNav } = position;
+    // Unreachable after the completeness guard above — narrows the types.
+    if (marketValueInBase === null || percentOfNav === null) continue;
     for (const tagId of position.tags) {
       const tag = tagById.get(tagId);
       if (!tag) continue;
@@ -55,8 +71,8 @@ export function computeTagExposure(
         percentOfNav: ZERO,
       };
       row.positionCount += 1;
-      row.value = row.value.plus(position.marketValueInBase);
-      row.percentOfNav = row.percentOfNav.plus(position.percentOfNav);
+      row.value = row.value.plus(marketValueInBase);
+      row.percentOfNav = row.percentOfNav.plus(percentOfNav);
       byTag.set(tagId, row);
     }
   }

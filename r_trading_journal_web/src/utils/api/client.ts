@@ -141,17 +141,48 @@ export async function apiClient<T>(
  * for unrelated outages.
  */
 export function isFxRatesUnavailableError(error: unknown): boolean {
-  if (!(error instanceof ApiError) || error.status !== 503) return false;
+  return errorCodeOf(error) === 'FX_RATES_UNAVAILABLE';
+}
+
+// --- Price-unavailable detection ---
+
+/**
+ * Returns true when the error is the backend's `PRICE_DATA_UNAVAILABLE` 503 —
+ * the metrics endpoint refused to serve a NAV computed with a missing live
+ * price (a held position's price is absent even after the server's self-heal
+ * poll window). The FX twin of {@link isFxRatesUnavailableError}: same
+ * banner-plus-`--` degradation, different copy.
+ */
+export function isPriceDataUnavailableError(error: unknown): boolean {
+  return errorCodeOf(error) === 'PRICE_DATA_UNAVAILABLE';
+}
+
+/**
+ * The tickers named by a `PRICE_DATA_UNAVAILABLE` 503, for the banner copy.
+ * Empty array when the error is anything else (or the payload is malformed) —
+ * the caller then shows the generic no-ticker variant of the message.
+ */
+export function priceDataUnavailableTickers(error: unknown): string[] {
+  if (!isPriceDataUnavailableError(error)) return [];
+  const details = (error as ApiError).details as { tickers?: unknown };
+  return Array.isArray(details.tickers)
+    ? details.tickers.filter((t): t is string => typeof t === 'string')
+    : [];
+}
+
+/** Shared 503 `errorCode` extraction for the two detectors above. */
+function errorCodeOf(error: unknown): string | undefined {
+  if (!(error instanceof ApiError) || error.status !== 503) return undefined;
   const details = error.details;
   if (
     details &&
     typeof details === 'object' &&
     'errorCode' in details &&
-    (details as { errorCode?: unknown }).errorCode === 'FX_RATES_UNAVAILABLE'
+    typeof (details as { errorCode?: unknown }).errorCode === 'string'
   ) {
-    return true;
+    return (details as { errorCode: string }).errorCode;
   }
-  return false;
+  return undefined;
 }
 
 // --- User-safe error reference ---

@@ -553,7 +553,12 @@ export function PositionDetailDialog({
     if (fxRates && fxRates[positionCurrency] !== undefined) {
       return new Decimal(fxRates[positionCurrency]);
     }
-    if (position.isOpen && position.marketValue.gt(0)) {
+    if (
+      position.isOpen &&
+      position.marketValue !== null &&
+      position.marketValueInBase !== null &&
+      position.marketValue.gt(0)
+    ) {
       return position.marketValueInBase.div(position.marketValue);
     }
     return null;
@@ -740,13 +745,14 @@ export function PositionDetailDialog({
       ? position.quantity.mul(position.avgEntry)
       : null;
 
+  // Null P&L (no current price) keeps the % a gap too — never a fabricated 0.
   const totalPnlPct =
-    costBasis && costBasis.gt(0)
+    costBasis && costBasis.gt(0) && position.totalPnl !== null
       ? position.totalPnl.div(costBasis).mul(100)
       : null;
 
   const unrealisedPct =
-    costBasis && costBasis.gt(0)
+    costBasis && costBasis.gt(0) && position.unrealisedPnl !== null
       ? position.unrealisedPnl.div(costBasis).mul(100)
       : null;
 
@@ -780,12 +786,20 @@ export function PositionDetailDialog({
             {isPositionOpen && (
               <>
                 <span className="font-semibold fg tabular-nums">
-                  {formatDecimal(position.percentOfNav, {
-                    minDp: 2,
-                    maxDp: 2,
-                    grouping: false,
-                  })}
-                  %
+                  {/* Null while any live price is missing (NAV unknowable) —
+                      a bare gap, not "--%". */}
+                  {position.percentOfNav !== null ? (
+                    <>
+                      {formatDecimal(position.percentOfNav, {
+                        minDp: 2,
+                        maxDp: 2,
+                        grouping: false,
+                      })}
+                      %
+                    </>
+                  ) : (
+                    '--'
+                  )}
                 </span>
                 <span>{t('common.percentOfNav')}</span>
                 <span className="w-px h-3 bg-border" />
@@ -842,7 +856,9 @@ export function PositionDetailDialog({
             />
           </StatCard>
           <StatCard label={t('positions.marketValue')}>
-            {isPositionOpen ? (
+            {/* Null marketValue = no current price → mark-to-market unknowable
+                → gap, never a fabricated 0. */}
+            {isPositionOpen && position.marketValue !== null ? (
               <>
                 <StatVal value={mask(fmtPrimary(position.marketValue))} />
                 {hasDualCurrency && (
@@ -880,14 +896,15 @@ export function PositionDetailDialog({
           <StatCard
             label={t('positions.unrealised')}
             highlight={
-              isPositionOpen
+              // Null (no current price) gets no tone — it is a gap, not a 0.
+              isPositionOpen && position.unrealisedPnl !== null
                 ? position.unrealisedPnl.gte(0)
                   ? 'priceUp'
                   : 'priceDown'
                 : undefined
             }
           >
-            {isPositionOpen ? (
+            {isPositionOpen && position.unrealisedPnl !== null ? (
               <>
                 <StatVal
                   value={mask(
@@ -1203,20 +1220,28 @@ export function PositionDetailDialog({
     </div>
   );
 
-  // Total P&L display values
-  const totalPnlColor = position.totalPnl.gte(0)
-    ? 'fg-price-up'
-    : 'fg-price-down';
-  const totalPnlPrimary = mask(
-    hasDualCurrency && impliedFxRate
-      ? `${pnlSign(position.totalPnl)}${formatCurrency(position.totalPnl.mul(impliedFxRate), baseCurrency)}`
-      : `${pnlSign(position.totalPnl)}${formatCurrency(position.totalPnl, positionCurrency)}`,
-  );
-  const totalPnlSecondary = hasDualCurrency
-    ? mask(
-        `${pnlSign(position.totalPnl)}${formatCurrency(position.totalPnl, positionCurrency)}`,
-      )
-    : null;
+  // Total P&L display values. Null (no current price → unrealised leg
+  // unknowable) renders a muted gap with no tone, never a fabricated 0.
+  const totalPnlColor =
+    position.totalPnl === null
+      ? 'fg-muted'
+      : position.totalPnl.gte(0)
+        ? 'fg-price-up'
+        : 'fg-price-down';
+  const totalPnlPrimary =
+    position.totalPnl === null
+      ? '--'
+      : mask(
+          hasDualCurrency && impliedFxRate
+            ? `${pnlSign(position.totalPnl)}${formatCurrency(position.totalPnl.mul(impliedFxRate), baseCurrency)}`
+            : `${pnlSign(position.totalPnl)}${formatCurrency(position.totalPnl, positionCurrency)}`,
+        );
+  const totalPnlSecondary =
+    hasDualCurrency && position.totalPnl !== null
+      ? mask(
+          `${pnlSign(position.totalPnl)}${formatCurrency(position.totalPnl, positionCurrency)}`,
+        )
+      : null;
 
   return (
     <>
@@ -1341,7 +1366,7 @@ export function PositionDetailDialog({
                 >
                   {totalPnlPrimary}
                 </div>
-                {totalPnlPct && (
+                {totalPnlPct && position.totalPnl !== null && (
                   <div
                     className={cn(
                       'text-[14px] font-semibold tabular-nums mt-0.5',

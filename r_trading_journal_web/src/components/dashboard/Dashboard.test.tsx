@@ -126,6 +126,15 @@ describe('Dashboard', () => {
     expect(container.querySelectorAll('.ds-stat-value--pos')).toHaveLength(0);
   });
 
+  it('degrades every figure to -- when live price data is unavailable (FX-parity)', () => {
+    const { container } = renderDashboard({ priceDataMissing: true });
+    const values = [...container.querySelectorAll('.ds-stat-value')].map(
+      (el) => el.textContent,
+    );
+    expect(values).toEqual(['--USD', '--USD', '--USD', '--USD']);
+    expect(container.querySelectorAll('.ds-stat-value--pos')).toHaveLength(0);
+  });
+
   it('shows -- for the fetch time when the data has never loaded', () => {
     renderDashboard({ updatedAt: 0 });
     // Both the page-head chip and the NAV sub-line show the gap.

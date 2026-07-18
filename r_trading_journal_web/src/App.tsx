@@ -52,7 +52,11 @@ import {
 } from './hooks';
 import { PortfolioMetrics } from './types';
 import { ZERO } from './utils/decimal';
-import { isFxRatesUnavailableError } from './utils/api';
+import {
+  isFxRatesUnavailableError,
+  isPriceDataUnavailableError,
+  priceDataUnavailableTickers,
+} from './utils/api';
 import { applyLanguagePreference } from './utils/language';
 
 // ---------------------------------------------------------------------------
@@ -120,6 +124,11 @@ function AuthenticatedLayout() {
   // `needsFXRates` heuristic anymore.
   const metricsQuery = usePortfolioMetrics(isAuthenticated);
   const fxRatesMissing = isFxRatesUnavailableError(metricsQuery.error);
+  // Price twin of the FX banner: the metrics endpoint refuses to serve a NAV
+  // computed with a missing live price (503 PRICE_DATA_UNAVAILABLE, names the
+  // tickers). The positions list stays up — it serves the gap as `--` rows.
+  const priceDataMissing = isPriceDataUnavailableError(metricsQuery.error);
+  const missingPriceTickers = priceDataUnavailableTickers(metricsQuery.error);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const navigate = useNavigate();
 
@@ -166,6 +175,18 @@ function AuthenticatedLayout() {
           <div className="mb-4 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
             <AlertTriangle className="h-4 w-4 shrink-0" />
             <span>{t('errors.fxRatesUnavailable')}</span>
+          </div>
+        )}
+        {priceDataMissing && (
+          <div className="mb-4 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span>
+              {missingPriceTickers.length > 0
+                ? t('errors.priceDataUnavailableFor', {
+                    tickers: missingPriceTickers.join(', '),
+                  })
+                : t('errors.priceDataUnavailable')}
+            </span>
           </div>
         )}
 
@@ -284,6 +305,7 @@ function DashboardPage() {
       isLoading={metricsQuery.isLoading || settingsQuery.isLoading}
       updatedAt={metricsQuery.dataUpdatedAt}
       fxRatesMissing={isFxRatesUnavailableError(metricsQuery.error)}
+      priceDataMissing={isPriceDataUnavailableError(metricsQuery.error)}
       openPositions={
         openPositionsQuery.isError ? null : (openPositionsQuery.data ?? null)
       }

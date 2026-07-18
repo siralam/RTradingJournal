@@ -288,6 +288,7 @@
     "cash": "現金",
     "exposureByTag": "按標籤曝險",
     "exposureByTagNote": "佔 NAV % · 持倉可帶多個標籤，各列因此會重疊",
+    "exposureByTagUnavailable": "部分持倉目前無法取得即時價格，暫時無法計算標籤曝險。",
     "positionCount": "{{count}} 筆",
     "performance": "投資組合績效",
     "myPortfolio": "我的投資組合",
@@ -1285,6 +1286,8 @@
   },
   "errors": {
     "fxRatesUnavailable": "目前無法取得匯率資料，跨幣別的投資組合指標可能不準確。",
+    "priceDataUnavailable": "部分持倉目前無法取得即時價格，在價格恢復之前無法計算 NAV 及相關指標。",
+    "priceDataUnavailableFor": "以下持倉目前無法取得即時價格：{{tickers}}。在價格恢復之前無法計算 NAV 及相關指標。",
     "loadFailedTitle": "無法載入內容",
     "loadFailedDesc": "載入時發生問題。請檢查您的網絡連線後再試一次。",
     "tryAgain": "再試一次",

@@ -23,7 +23,7 @@ interface OpenPositionsSnapshotProps {
    * `null` when no open position has a target — the stat is then omitted
    * entirely rather than shown as a fabricated 0 / 0.
    */
-  targetAllocation: { current: Decimal; target: Decimal } | null;
+  targetAllocation: { current: Decimal | null; target: Decimal } | null;
 }
 
 /**

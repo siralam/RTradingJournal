@@ -22,7 +22,11 @@ export function TargetAllocationValue({
   target,
   className,
 }: {
-  current: Decimal;
+  /**
+   * Live combined %NAV — `null` when a live-price gap makes the NAV
+   * denominator unknowable (rendered as a gap, never a partial sum).
+   */
+  current: Decimal | null;
   target: Decimal;
   className?: string;
 }) {
@@ -33,7 +37,7 @@ export function TargetAllocationValue({
         className,
       )}
     >
-      <span>{fmtPercent(current)}</span>
+      <span>{current !== null ? fmtPercent(current) : '--'}</span>
       <span className="font-normal text-fg-muted/50">/</span>
       <span className="inline-flex items-center gap-1 text-fg-muted">
         <Crosshair className="h-[0.7em] w-[0.7em] opacity-70" />

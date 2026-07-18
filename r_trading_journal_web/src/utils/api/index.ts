@@ -5,6 +5,8 @@ export {
   getAccessToken,
   onUnauthorized,
   isFxRatesUnavailableError,
+  isPriceDataUnavailableError,
+  priceDataUnavailableTickers,
   errorReferenceCode,
 } from './client';
 export type { PaginatedResponse } from './client';
