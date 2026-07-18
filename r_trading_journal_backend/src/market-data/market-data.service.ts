@@ -108,6 +108,13 @@ export class MarketDataService implements OnApplicationBootstrap {
   private static readonly SYMBOL_INFO_TTL = 30 * 24 * 60 * 60; // 30 days
   private static readonly FX_RATES_REDIS_PREFIX = 'fx_rates:';
   private static readonly FX_RATES_TTL = 15 * 60; // 15 minutes
+  // Bounds the on-demand ExchangeRate-API fetch. This call sits on the
+  // /portfolio/nav cache-miss path and inside the recurring-FX generator's
+  // per-template $transaction, both of which assume it is brief — a hung
+  // provider must fail fast (FX_RATES_UNAVAILABLE / deferred tick) instead
+  // of stalling a dashboard load or holding the transaction's DB connection
+  // for minutes.
+  private static readonly FX_RATES_FETCH_TIMEOUT_MS = 10_000;
   private static readonly STOCK_SEARCH_REDIS_PREFIX = 'stock_search:';
   private static readonly STOCK_SEARCH_TTL = 24 * 60 * 60; // 24 hours
   // Max rows the DB fallback returns when Finnhub is unavailable. Bounded so a
@@ -637,7 +644,9 @@ export class MarketDataService implements OnApplicationBootstrap {
     }
 
     const url = `https://open.er-api.com/v6/latest/${upperBase}`;
-    const response = await fetch(url);
+    const response = await fetch(url, {
+      signal: AbortSignal.timeout(MarketDataService.FX_RATES_FETCH_TIMEOUT_MS),
+    });
 
     if (!response.ok) {
       throw new Error(

@@ -1624,4 +1624,44 @@ describe('MarketDataService', () => {
       }
     });
   });
+
+  describe('getFXRates', () => {
+    let fetchSpy: jest.SpyInstance;
+
+    beforeEach(() => {
+      fetchSpy = jest.spyOn(global, 'fetch');
+    });
+
+    afterEach(() => {
+      fetchSpy.mockRestore();
+    });
+
+    it('passes an abort signal to the provider fetch (bounded, never hangs)', async () => {
+      mockRedis.get.mockResolvedValue(null);
+      fetchSpy.mockResolvedValue({
+        ok: true,
+        json: () =>
+          Promise.resolve({ result: 'success', rates: { USD: 1, EUR: 0.5 } }),
+      } as unknown as Response);
+
+      await service.getFXRates('usd');
+
+      const [url, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe('https://open.er-api.com/v6/latest/USD');
+      expect(init.signal).toBeInstanceOf(AbortSignal);
+    });
+
+    it('propagates a timeout abort as a thrown error (callers map to 503 / deferred tick)', async () => {
+      mockRedis.get.mockResolvedValue(null);
+      // What undici throws when AbortSignal.timeout fires.
+      fetchSpy.mockRejectedValue(
+        new DOMException('The operation timed out.', 'TimeoutError'),
+      );
+
+      await expect(service.getFXRates('USD')).rejects.toThrow(
+        'The operation timed out.',
+      );
+      expect(mockRedis.set).not.toHaveBeenCalled();
+    });
+  });
 });
