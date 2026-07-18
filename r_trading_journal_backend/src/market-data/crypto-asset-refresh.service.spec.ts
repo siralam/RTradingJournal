@@ -42,8 +42,13 @@ describe('CryptoAssetRefreshService', () => {
       const refreshSpy = jest.spyOn(service, 'refresh').mockResolvedValue();
 
       service.onModuleInit();
-      jest.advanceTimersByTime(30_000);
 
+      // Staggered after CryptoRefreshService's 30s first price tick — the two
+      // share the CoinGecko quota, so the ranked sync must not fire with it.
+      jest.advanceTimersByTime(30_000);
+      expect(refreshSpy).not.toHaveBeenCalled();
+
+      jest.advanceTimersByTime(60_000);
       expect(refreshSpy).toHaveBeenCalledTimes(1);
     });
   });

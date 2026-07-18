@@ -4,7 +4,11 @@ import { CoinGeckoProvider } from './providers/coingecko.provider';
 
 // Deferred first run: let the app finish booting (bind the port) before the
 // initial refresh — same pattern as BackfillService / StockAssetBackfillService.
-const FIRST_RUN_DELAY_MS = 30_000;
+// Deliberately staggered AFTER CryptoRefreshService's 30s first price tick:
+// both hit CoinGecko, and on the keyless tier a concurrent 4-page ranked sync
+// (which retries 429s aggressively) can starve the price tick users actually
+// wait on after a boot.
+const FIRST_RUN_DELAY_MS = 90_000;
 
 @Injectable()
 export class CryptoAssetRefreshService implements OnModuleInit {

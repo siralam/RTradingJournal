@@ -10,6 +10,7 @@ import { CoinGeckoProvider } from './providers/coingecko.provider';
 import { PrismaService } from '../prisma/prisma.service';
 import { FinnhubRateLimiterService } from './finnhub-rate-limiter.service';
 import { StockRefreshService } from './stock-refresh.service';
+import { CryptoRefreshService } from './crypto-refresh.service';
 
 const mockRedis = {
   get: jest.fn(),
@@ -51,6 +52,10 @@ const mockRateLimiter = {
 
 const mockStockRefresh = {
   primeCacheIfMissing: jest.fn().mockResolvedValue('CACHED'),
+};
+
+const mockCryptoRefresh = {
+  primeCacheForAssets: jest.fn().mockResolvedValue(undefined),
 };
 
 function makeCachedEntry(
@@ -122,6 +127,7 @@ describe('MarketDataService', () => {
         { provide: PrismaService, useValue: mockPrisma },
         { provide: FinnhubRateLimiterService, useValue: mockRateLimiter },
         { provide: StockRefreshService, useValue: mockStockRefresh },
+        { provide: CryptoRefreshService, useValue: mockCryptoRefresh },
       ],
     }).compile();
 
@@ -365,7 +371,7 @@ describe('MarketDataService', () => {
         expect(mockStockRefresh.primeCacheIfMissing).not.toHaveBeenCalled();
       });
 
-      it('does not prime CRYPTO misses', async () => {
+      it('primes CRYPTO misses through the batched crypto self-heal, not the stock path', async () => {
         mockRedis.get.mockResolvedValue(null);
 
         await service.getBatchPriceDetails([
@@ -373,6 +379,36 @@ describe('MarketDataService', () => {
         ]);
 
         expect(mockStockRefresh.primeCacheIfMissing).not.toHaveBeenCalled();
+        expect(mockCryptoRefresh.primeCacheForAssets).toHaveBeenCalledWith([
+          { ticker: 'BTC', cryptoAssetId: 'btc-id' },
+        ]);
+      });
+
+      it('batches ALL missing cryptos into one prime call', async () => {
+        mockRedis.get.mockResolvedValue(null);
+
+        await service.getBatchPriceDetails([
+          { assetType: 'CRYPTO', ticker: 'BTC', cryptoAssetId: 'btc-id' },
+          { assetType: 'CRYPTO', ticker: 'ETH', cryptoAssetId: 'eth-id' },
+        ]);
+
+        expect(mockCryptoRefresh.primeCacheForAssets).toHaveBeenCalledTimes(1);
+        expect(mockCryptoRefresh.primeCacheForAssets).toHaveBeenCalledWith([
+          { ticker: 'BTC', cryptoAssetId: 'btc-id' },
+          { ticker: 'ETH', cryptoAssetId: 'eth-id' },
+        ]);
+      });
+
+      it('does not prime a CRYPTO already warm in Redis', async () => {
+        mockRedis.get.mockResolvedValue(
+          makeCachedEntry(60000, 'CRYPTO', 'BTC'),
+        );
+
+        await service.getBatchPriceDetails([
+          { assetType: 'CRYPTO', ticker: 'BTC', cryptoAssetId: 'btc-id' },
+        ]);
+
+        expect(mockCryptoRefresh.primeCacheForAssets).not.toHaveBeenCalled();
       });
     });
 

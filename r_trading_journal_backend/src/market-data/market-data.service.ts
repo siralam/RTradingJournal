@@ -29,6 +29,7 @@ import {
   RateLimitLane,
 } from './finnhub-rate-limiter.service';
 import { StockRefreshService } from './stock-refresh.service';
+import { CryptoRefreshService } from './crypto-refresh.service';
 import { isStockLikeType } from './stock-symbol-types';
 import { serializeDecimal, percentToFraction } from '../common/decimal';
 import { exchangeCodeFromSymbol } from '../common/symbol';
@@ -128,6 +129,7 @@ export class MarketDataService implements OnApplicationBootstrap {
     private readonly prisma: PrismaService,
     private readonly rateLimiter: FinnhubRateLimiterService,
     private readonly stockRefresh: StockRefreshService,
+    private readonly cryptoRefresh: CryptoRefreshService,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -464,6 +466,27 @@ export class MarketDataService implements OnApplicationBootstrap {
           entry.ticker,
           entry.canonicalSymbol ?? entry.ticker,
         )
+        .catch(() => undefined);
+    }
+
+    // Same self-heal for CRYPTO, in ONE batched CoinGecko call. Crypto has no
+    // market-hours gating, so a miss here means the key was never primed or
+    // expired during backend downtime — without this the dashboard waits up to
+    // 5 min for the background cron (and its tick fails whole on a single 429).
+    // primeCacheForAssets never throws, coalesces per-asset in-flight primes,
+    // and pauses itself for a cooldown after a failed fetch. NOTE: unlike the
+    // stock leg above there is NO hard upstream rate limiter on the crypto
+    // path — the coalescing collapses concurrent same-asset calls and the
+    // cooldown bounds sequential re-fires to ~1/min while CoinGecko is down,
+    // but distinct cold assets across request waves still fetch unthrottled.
+    const missingCrypto = missingTickers.flatMap((entry) =>
+      entry.assetType === 'CRYPTO' && entry.cryptoAssetId
+        ? [{ ticker: entry.ticker, cryptoAssetId: entry.cryptoAssetId }]
+        : [],
+    );
+    if (missingCrypto.length > 0) {
+      void this.cryptoRefresh
+        .primeCacheForAssets(missingCrypto)
         .catch(() => undefined);
     }
 
