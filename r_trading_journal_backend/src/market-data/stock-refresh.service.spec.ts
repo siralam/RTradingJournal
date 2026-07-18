@@ -461,4 +461,19 @@ describe('StockRefreshService', () => {
       expect(mockPrisma.position.findMany).toHaveBeenCalledTimes(2);
     });
   });
+
+  describe('tick — queue rebuild discovery query', () => {
+    it('excludes soft-deleted positions from ticker discovery (convention 13)', async () => {
+      mockPrisma.position.findMany.mockResolvedValue([]);
+      mockFinnhub.getQuote.mockResolvedValue(makeQuote());
+
+      await service.tick();
+
+      expect(mockPrisma.position.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { assetType: 'STOCK', deletedAt: null },
+        }),
+      );
+    });
+  });
 });

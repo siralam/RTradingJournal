@@ -268,7 +268,7 @@ export class StockRefreshService implements OnModuleInit {
     // Pull all stock positions and dedupe by ticker; prefer any row that has a
     // resolved canonicalSymbol (legacy rows without one fall back to ticker).
     const positions = await this.prisma.position.findMany({
-      where: { assetType: 'STOCK' },
+      where: { assetType: 'STOCK', deletedAt: null },
       select: { ticker: true, canonicalSymbol: true, currency: true },
     });
 
