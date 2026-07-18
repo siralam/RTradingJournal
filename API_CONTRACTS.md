@@ -42,6 +42,20 @@ is a **fraction**, e.g. `"0.0095"` = 0.95%), null-not-0, and crypto has no absol
 `change`. The open tab matches the asset name **client-side** (contrast the closed tab,
 which resolves it server-side).
 
+**Missing live price = structural nulls, never a fabricated 0 (ADR-61).** When a
+position has no current price (live Redis miss that outlived the server's short poll
+window, or a CUSTOM row with no observation), that row's `marketValue` /
+`marketValueInBase` / `totalPnl` / `unrealisedPnl` are **`null`** (`string | null` on
+the wire — mark-to-market is unknowable; `realisedPnl` stays a real value), and the
+NAV-derived fields `percentOfNav` / `riskInR` / `positionSizeInR` are **`null` on
+EVERY row** (the NAV denominator is unknowable, so a partial-NAV figure is never
+served on any row). This endpoint deliberately does NOT 503 in that state — it is the
+remedy surface where the user closes the dead ticker or sets a CUSTOM manual price —
+while `GET /portfolio/nav` fails loud (see below). The web renders each null as an
+unmasked `--` (a gap is never disguised), sorts nulls last, and gaps out any client
+aggregate that would include a null addend (snapshot P&L sums, tag exposure,
+combined target tracker).
+
 **CUSTOM positions (ADR-51).** Every position-response shape (base DTO) carries
 `customName` (free-text display name, null for STOCK/CRYPTO — `assetName` resolves from
 it, never from an asset master), `manualPrice` (decimal-string, null when never set) and
@@ -143,6 +157,15 @@ the unsuffixed money-weighted pair (same windows, base currency). All other fiel
 non-null decimal strings (the P&L **value** fields `ytdPnl` / `totalPnl` keep `"0"` on a
 gap). Clients MUST null-guard the four rates (render `--`).
 
+**Fail-loud on a missing live price (ADR-61, FX parity).** When any open position has
+no current price after the server's poll window (which lets the read-side self-heal
+primes land — cold caches typically resolve in-request with no error), the endpoint
+returns **503 `{ errorCode: 'PRICE_DATA_UNAVAILABLE', tickers: [...] }`** instead of
+serving a NAV computed with a fabricated 0 — exactly like the existing
+`FX_RATES_UNAVAILABLE` policy. `tickers` names the affected symbols (de-duped) so the
+banner can tell the user what to fix. The web treats it as the FX twin: a second amber
+layout banner (listing the tickers) + every dashboard figure `--`.
+
 `hasTransactions` is a plain **boolean** — `true` when the portfolio has at least one
 non-soft-deleted `Transaction`, computed server-side via a single indexed
 `transaction.findFirst` on the direct `portfolioId` column. A raw domain fact, NOT the UI
@@ -163,7 +186,8 @@ inception (signed `totalPnl`; corner micro XIRR/TWRR toggle picking
 toggle picking `ytdReturn` vs `ytdReturnTwr`; method caption), Exposure
 (`marketExposure` headline; sub: `exposurePercent` (1dp, unsigned) of NAV ·
 `cashBalance`). Method picks persist in localStorage (`rp-dash-ytd-method` /
-`rp-dash-incep-method`). FX-unavailable (503) → every figure `--`.
+`rp-dash-incep-method`). FX-unavailable or price-data-unavailable (503) → every
+figure `--`.
 
 **First-run takeover:** when `hasTransactions` is `false` (brand-new user), `DashboardPage`
 replaces the entire KPI row + performance chart + tag card with the onboarding takeover
@@ -224,7 +248,11 @@ counts once per tag — deliberately not summing to NAV). Untagged positions and
 references to deleted tags are omitted. Mobile stacks each row into two lines
 (chip/count/value/% above a full-width bar). The card hides entirely while the
 positions query loads or errors (FX-unavailable 503s `/positions/open`) and when no
-open position carries a tag.
+open position carries a tag. On a **live-price gap** (`/positions/open` succeeds but
+serves null `marketValueInBase` / `percentOfNav` — ADR-61) the client computation
+returns null and the card keeps its shell with an "exposure unavailable" note (only
+when tagged positions exist) — a tag sum over a null row would silently understate
+that tag, so no rows are shown.
 
 ## `GET /portfolio/nav/history?from=&to=[&tag=]`
 

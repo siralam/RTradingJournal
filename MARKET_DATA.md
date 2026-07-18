@@ -118,6 +118,18 @@ Read this file before changing market data refresh, provider routing, symbol loo
   respects the Finnhub rate limiter, while the crypto path — which has no
   hard upstream limiter — pauses itself for a 60s cooldown after a failed
   fetch so a CoinGecko 429 storm is not prolonged by per-request re-fires.
+- **Poll window + missing-price semantics (ADR-61):** `getBatchPriceDetails`
+  accepts `timeoutMs` (poll Redis every 500ms so the fire-and-forget primes
+  above can land in-request) and `onMissing: 'throw' | 'omit'`, which only
+  applies when `timeoutMs > 0` — `'throw'` (default) raises 503
+  `PRICE_DATA_UNAVAILABLE` for tickers still missing at the deadline;
+  `'omit'` leaves them absent from the returned map. With the default
+  `timeoutMs = 0` a miss is always silently omitted (the pre-existing
+  non-blocking contract the benchmark readers rely on). The shared
+  portfolio-state loader (`GET /portfolio/nav` + `GET /positions/open`) polls
+  3s with `'omit'`, then the metrics endpoint fails loud on any still-missing
+  price while the positions list serves structural nulls — a missing price
+  is never a fabricated 0 anywhere on the read path.
 - `isForexActive(now)` — forex approximated as closed all UTC Sat/Sun.
 - Crypto refresh is unchanged: 24/7, no gating.
 - **Crypto boot stagger:** the two CoinGecko consumers defer their first runs
