@@ -38,10 +38,22 @@ Read this file before changing market data refresh, provider routing, symbol loo
 
 - `CryptoAssetRefreshService` uses CoinGecko `/coins/markets` on startup and daily at 03:00 server time to upsert the top 1,000 assets by market cap into Postgres and cache the selectable list in Redis. Requests are spaced across pages; HTTP 429 triggers delayed retries. Assets that previously ranked remain in Postgres so the selectable list can grow beyond 1,000 over time. To re-sync without starting the HTTP server, run `npm run ranked-crypto:populate` from `r_trading_journal_backend/`.
 - `/market/coins` is frontend-facing and reads the ranked selectable list from Redis first, then Postgres as a cold-cache fallback. It must not call CoinGecko on request.
-- `CryptoRefreshService` uses `CoinGeckoProvider` for prices of user-held crypto positions.
+- `CryptoRefreshService` refreshes prices for user-held crypto positions (plus
+  the BTC/ETH benchmarks) through `CryptoLivePriceRouter` (`ADR-62`) — a
+  priority-ordered registry of live-price-capable providers
+  (`LIVE_CRYPTO_PRICE_PROVIDERS` in `market-data.module.ts`; currently only
+  `CoinGeckoProvider`). The router resolves assets via `CryptoProviderMapping`
+  generically: one batch call per provider, falling through to the next mapped
+  provider when a provider throws or omits a quote; an unpriceable asset stays
+  absent — never a fabricated price. The router's `isLivePriceable` ("some
+  registered live provider has a mapping") is the SAME rule backing the
+  `CRYPTO_ASSET_NOT_PRICEABLE` gates in position-create and the import symbol
+  resolver, so the gates cannot drift from what the live path can price.
+  Adding/swapping a live provider = one `LiveCryptoPriceProvider` adapter + one
+  registry entry.
 - Positions store `cryptoAssetId`, an internal provider-agnostic FK to `CryptoAsset`.
 - CoinGecko-specific IDs live in `CryptoProviderMapping` rows with `provider = "coingecko"`.
-- Prices come from one batch call to `/simple/price` covering all mapped crypto assets.
+- CoinGecko prices come from one batch call to `/simple/price` covering all mapped crypto assets.
 - CoinGecko provides consolidated cross-exchange USD prices.
 - `/market/coins` returns internal asset IDs plus symbol/name/rank/image for the frontend selector, sorted with the current top-ranked assets first.
 - Crypto refresh interval: `@Interval(300_000)`.
@@ -112,8 +124,8 @@ Read this file before changing market data refresh, provider routing, symbol loo
   `CryptoRefreshService.primeCacheForAssets` call (one `/simple/price` request
   for all missing assets) — the typical trigger is a key that expired during
   backend downtime under the pre-2026-07 15-min TTL era, or a Redis flush;
-  without it crypto waits up to 5 min for the background cron (whose whole
-  tick fails on a single CoinGecko 429). Both prime paths coalesce concurrent
+  without it crypto waits up to 5 min for the background cron (a single
+  CoinGecko 429 fails that provider's whole batch). Both prime paths coalesce concurrent
   calls (per-ticker / per-asset in-flight maps); the stock path additionally
   respects the Finnhub rate limiter, while the crypto path — which has no
   hard upstream limiter — pauses itself for a 60s cooldown after a failed
