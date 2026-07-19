@@ -22,6 +22,7 @@ import { calculateXirr, XirrCashflow } from './calculators/xirr-calculator';
 import { calculateTwrr, TwrrFlow } from './calculators/twrr-calculator';
 import { NavHistoryService } from './nav-history.service';
 import { isoDay } from '../common/nearest-prior-resolver';
+import { resolveAssetNameMatches } from '../common/asset-name-search';
 import { DEFAULT_PORTFOLIO_NAME } from './constants';
 import { BenchmarkPriceService } from './benchmark-price.service';
 
@@ -357,30 +358,25 @@ export class PortfolioService {
     // keys/ids once here and fold them into BOTH query paths below. A position's
     // StockAsset key is `canonicalSymbol ?? ticker`, so the match is precise:
     // canonicalSymbol IN (...) plus the null-canonicalSymbol→ticker fallback.
+    // The lookup is capped + truncation-logged (see resolveAssetNameMatches)
+    // so a broad term can't fan thousands of symbols into the IN clauses below.
     let nameStockSymbols: string[] = [];
     let nameCryptoIds: string[] = [];
-    // Request-scoped name cache: the lookup below already fetches the matching
+    // Request-scoped name cache: the lookup already fetches the matching
     // symbols' names, so we seed `resolveAssetNames` with them (it reads through
     // — never copies/retains) to skip re-querying the page rows that matched by
     // name. Local to this call → GC'd when the request returns; no leak.
-    const seededStockNames = new Map<string, string | null>();
-    const seededCryptoNames = new Map<string, string | null>();
+    let seededStockNames = new Map<string, string | null>();
+    let seededCryptoNames = new Map<string, string | null>();
     if (trimmedSearch) {
-      const [stockHits, cryptoHits] = await Promise.all([
-        this.prisma.stockAsset.findMany({
-          where: { name: { contains: trimmedSearch, mode: 'insensitive' } },
-          select: { canonicalSymbol: true, name: true },
-        }),
-        this.prisma.cryptoAsset.findMany({
-          where: { name: { contains: trimmedSearch, mode: 'insensitive' } },
-          select: { id: true, name: true },
-        }),
-      ]);
-      nameStockSymbols = stockHits.map((s) => s.canonicalSymbol);
-      nameCryptoIds = cryptoHits.map((c) => c.id);
-      for (const s of stockHits)
-        seededStockNames.set(s.canonicalSymbol, s.name);
-      for (const c of cryptoHits) seededCryptoNames.set(c.id, c.name);
+      const nameMatches = await resolveAssetNameMatches(
+        this.prisma,
+        trimmedSearch,
+      );
+      nameStockSymbols = nameMatches.stockSymbols;
+      nameCryptoIds = nameMatches.cryptoIds;
+      seededStockNames = nameMatches.stockNames;
+      seededCryptoNames = nameMatches.cryptoNames;
     }
     const nameSeed = {
       stockNames: seededStockNames,

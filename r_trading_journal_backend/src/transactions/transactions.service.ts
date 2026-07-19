@@ -9,6 +9,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { PortfolioService } from '../portfolio/portfolio.service';
 import { buildDateRangeFilter } from '../common/date-range-filter';
+import { resolveAssetNameMatches } from '../common/asset-name-search';
 import {
   applyTransactionToBalance,
   archiveTransactionsForPosition,
@@ -80,23 +81,18 @@ export class TransactionsService {
         : [];
 
     // The asset (company) name lives on the StockAsset / CryptoAsset master,
-    // not on Transaction. Resolve the positions whose name matches and fold
-    // their ids into the OR (positionId IN …) — robust against ticker /
-    // canonicalSymbol normalisation differences. Mirrors getClosedPositions.
+    // not on Transaction. Resolve the matching keys via the shared capped +
+    // truncation-logged lookup (the same one getClosedPositions uses, so the
+    // two endpoints' name-search semantics and fan-out bound stay identical),
+    // then fold the matching positions' ids into the OR (positionId IN …) —
+    // robust against ticker / canonicalSymbol normalisation differences.
     const nameMatchOr: Prisma.TransactionWhereInput[] = [];
     if (trimmedSearch) {
-      const [stockHits, cryptoHits] = await Promise.all([
-        this.prisma.stockAsset.findMany({
-          where: { name: { contains: trimmedSearch, mode: 'insensitive' } },
-          select: { canonicalSymbol: true },
-        }),
-        this.prisma.cryptoAsset.findMany({
-          where: { name: { contains: trimmedSearch, mode: 'insensitive' } },
-          select: { id: true },
-        }),
-      ]);
-      const stockSymbols = stockHits.map((s) => s.canonicalSymbol);
-      const cryptoIds = cryptoHits.map((c) => c.id);
+      // The name maps the helper also returns are unused here.
+      const { stockSymbols, cryptoIds } = await resolveAssetNameMatches(
+        this.prisma,
+        trimmedSearch,
+      );
       if (stockSymbols.length > 0 || cryptoIds.length > 0) {
         const nameMatchPositionWhere: Prisma.PositionWhereInput[] = [];
         if (stockSymbols.length > 0) {
