@@ -71,9 +71,11 @@ export class RecurringCashflowsService {
 
     const countMap = new Map<string, number>();
     if (afterCountIds.length > 0) {
+      // portfolioId scope: quota counts must only ever see this portfolio's
+      // rows, so a row forged to point at a foreign template can't skew them.
       const rows = await this.prisma.cashflow.groupBy({
         by: ['recurringCashflowId'],
-        where: { recurringCashflowId: { in: afterCountIds } },
+        where: { recurringCashflowId: { in: afterCountIds }, portfolioId },
         _count: { id: true },
       });
       for (const row of rows) {
@@ -150,7 +152,7 @@ export class RecurringCashflowsService {
         const totalGenerated =
           created.endType === 'AFTER_COUNT'
             ? await tx.cashflow.count({
-                where: { recurringCashflowId: created.id },
+                where: { recurringCashflowId: created.id, portfolioId },
               })
             : generated;
 
@@ -387,7 +389,7 @@ export class RecurringCashflowsService {
     let alreadyGenerated = 0;
     if (rc.endType === 'AFTER_COUNT') {
       alreadyGenerated = await tx.cashflow.count({
-        where: { recurringCashflowId: rc.id },
+        where: { recurringCashflowId: rc.id, portfolioId: rc.portfolioId },
       });
     }
 

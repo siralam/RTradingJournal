@@ -139,7 +139,9 @@ export class CashflowsService {
           amount: dto.amount,
           remarks: dto.remarks ?? null,
           tags: dto.tags,
-          recurringCashflowId: dto.recurringCashflowId ?? null,
+          // Linkage to a recurring template is generator-internal only — the
+          // public API can never set it (multi-tenancy quota integrity).
+          recurringCashflowId: null,
         },
       });
       await applyCashflowToBalance(tx, created);
@@ -178,9 +180,6 @@ export class CashflowsService {
       if (dto.amount !== undefined) updateData.amount = dto.amount;
       if (dto.remarks !== undefined) updateData.remarks = dto.remarks;
       if (dto.tags !== undefined) updateData.tags = dto.tags;
-      if (dto.recurringCashflowId !== undefined) {
-        updateData.recurringCashflowId = dto.recurringCashflowId;
-      }
 
       // Reverse the old impact, write the change, then apply the new impact.
       // Using the raw "existing" / "next" rows keeps cash-effect math in one

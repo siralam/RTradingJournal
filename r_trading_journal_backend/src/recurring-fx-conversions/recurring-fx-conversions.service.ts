@@ -90,9 +90,11 @@ export class RecurringFxConversionsService {
 
     const countMap = new Map<string, number>();
     if (afterCountIds.length > 0) {
+      // portfolioId scope: quota counts must only ever see this portfolio's
+      // rows, so a row forged to point at a foreign template can't skew them.
       const grouped = await this.prisma.fXConversion.groupBy({
         by: ['recurringFXConversionId'],
-        where: { recurringFXConversionId: { in: afterCountIds } },
+        where: { recurringFXConversionId: { in: afterCountIds }, portfolioId },
         _count: { id: true },
       });
       for (const g of grouped) {
@@ -178,7 +180,7 @@ export class RecurringFxConversionsService {
         const totalGenerated =
           row.endType === 'AFTER_COUNT'
             ? await tx.fXConversion.count({
-                where: { recurringFXConversionId: row.id },
+                where: { recurringFXConversionId: row.id, portfolioId },
               })
             : generated;
 
@@ -403,7 +405,10 @@ export class RecurringFxConversionsService {
     let count = 0;
     if (rfc.endType === 'AFTER_COUNT') {
       count = await tx.fXConversion.count({
-        where: { recurringFXConversionId: rfc.id },
+        where: {
+          recurringFXConversionId: rfc.id,
+          portfolioId: rfc.portfolioId,
+        },
       });
     }
 

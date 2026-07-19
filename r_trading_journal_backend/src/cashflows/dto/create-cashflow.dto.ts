@@ -64,14 +64,4 @@ export class CreateCashflowDto {
   @IsArray()
   @IsString({ each: true })
   tags: string[] = [];
-
-  @ApiProperty({
-    description:
-      'ID of the recurring cashflow that generated this (if applicable)',
-    example: '507f1f77bcf86cd799439011',
-    required: false,
-  })
-  @IsOptional()
-  @IsString()
-  recurringCashflowId?: string;
 }

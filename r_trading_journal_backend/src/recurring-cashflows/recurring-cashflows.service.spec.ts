@@ -29,6 +29,7 @@ const tx = {
   cashflow: {
     createMany: jest.fn(),
     count: jest.fn(),
+    groupBy: jest.fn(),
   },
   balance: {
     update: jest.fn(),
@@ -183,6 +184,12 @@ describe('RecurringCashflowsService', () => {
       )[0][0].data;
       expect(created).toHaveLength(2);
 
+      // The create-time AFTER_COUNT total is portfolio-scoped, like every
+      // other quota count.
+      expect(tx.cashflow.count).toHaveBeenCalledWith({
+        where: { recurringCashflowId: 'rc-1', portfolioId: 'portfolio-1' },
+      });
+
       jest.useRealTimers();
     });
 
@@ -289,6 +296,28 @@ describe('RecurringCashflowsService', () => {
       expect(tx.cashflow.createMany).not.toHaveBeenCalled();
     });
 
+    it('scopes the seed count to the template portfolio (a row forged to point at a foreign template cannot skew the quota)', async () => {
+      const rc = makeRc({
+        endType: 'AFTER_COUNT',
+        endCount: 12,
+        lastGeneratedDate: new Date('2026-04-01T00:00:00.000Z'),
+      });
+      tx.cashflow.count.mockResolvedValue(4);
+
+      await (
+        service as unknown as RecurringCashflowsServiceInternals
+      ).generateCashflowsForRecurring(
+        mockPrisma,
+        rc,
+        new Date('2026-05-15T00:00:00.000Z'),
+        'UTC',
+      );
+
+      expect(tx.cashflow.count).toHaveBeenCalledWith({
+        where: { recurringCashflowId: 'rc-1', portfolioId: 'portfolio-1' },
+      });
+    });
+
     it('generates up to remaining slots across multiple regenerate calls', async () => {
       const baseRc = makeRc({ endType: 'AFTER_COUNT', endCount: 6 });
 
@@ -336,6 +365,26 @@ describe('RecurringCashflowsService', () => {
         'UTC',
       );
       expect(gen3).toBe(0);
+    });
+  });
+
+  describe('findAll: AFTER_COUNT quota scope', () => {
+    it('portfolio-scopes the batched groupBy count', async () => {
+      tx.recurringCashflow.findMany.mockResolvedValue([
+        makeRc({ endType: 'AFTER_COUNT', endCount: 5 }),
+      ]);
+      tx.cashflow.groupBy.mockResolvedValue([]);
+
+      await service.findAll('user-1');
+
+      expect(tx.cashflow.groupBy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            recurringCashflowId: { in: ['rc-1'] },
+            portfolioId: 'portfolio-1',
+          },
+        }),
+      );
     });
   });
 

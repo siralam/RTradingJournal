@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { Prisma } from '@prisma/client';
 import { CashflowsService } from './cashflows.service';
+import { UpdateCashflowDto } from './dto/update-cashflow.dto';
 import { PrismaService } from '../prisma/prisma.service';
 import { PortfolioService } from '../portfolio/portfolio.service';
 
@@ -321,5 +322,79 @@ describe('CashflowsService — filter / sort / date range', () => {
       { date: 'asc' },
       { createdAt: 'asc' },
     ]);
+  });
+});
+
+/**
+ * The recurring-template linkage is generator-internal: the public API must
+ * never be able to set `recurringCashflowId` (a forged link would corrupt the
+ * template's AFTER_COUNT quota and fake scheduler provenance). The DTOs no
+ * longer expose the field (forbidNonWhitelisted → 400); these tests pin the
+ * service-level defence in depth behind that.
+ */
+describe('CashflowsService — recurring linkage is server-controlled', () => {
+  let service: CashflowsService;
+
+  const row = {
+    id: 'cf-1',
+    portfolioId: 'portfolio-1',
+    type: 'DEPOSIT',
+    date: new Date('2026-01-15T00:00:00.000Z'),
+    currency: 'USD',
+    amount: D(100),
+    remarks: null,
+    tags: [],
+    recurringCashflowId: null,
+    deletedAt: null,
+    createdAt: new Date('2026-01-15T00:00:00.000Z'),
+    updatedAt: new Date('2026-01-15T00:00:00.000Z'),
+  };
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    mockPortfolio.getDefaultPortfolioId.mockResolvedValue('portfolio-1');
+    tx.balance.update.mockResolvedValue({});
+
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        CashflowsService,
+        { provide: PrismaService, useValue: mockPrisma },
+        { provide: PortfolioService, useValue: mockPortfolio },
+      ],
+    }).compile();
+
+    service = module.get<CashflowsService>(CashflowsService);
+  });
+
+  it('create always writes recurringCashflowId: null', async () => {
+    tx.cashflow.create.mockResolvedValue(row);
+
+    await service.create('user-1', {
+      type: 'DEPOSIT',
+      date: '2026-01-15T00:00:00.000Z',
+      currency: 'USD',
+      amount: '100',
+      tags: [],
+    });
+
+    const args = (
+      tx.cashflow.create.mock.calls as [Prisma.CashflowCreateArgs][]
+    )[0][0];
+    expect(args.data.recurringCashflowId).toBeNull();
+  });
+
+  it('update never touches recurringCashflowId, even for a forged payload that bypassed DTO validation', async () => {
+    tx.cashflow.findUnique.mockResolvedValue(row);
+    tx.cashflow.update.mockResolvedValue(row);
+
+    await service.update('cf-1', 'user-1', {
+      amount: '200',
+      recurringCashflowId: 'rc-forged',
+    } as UpdateCashflowDto);
+
+    const args = (
+      tx.cashflow.update.mock.calls as [Prisma.CashflowUpdateArgs][]
+    )[0][0];
+    expect(args.data).not.toHaveProperty('recurringCashflowId');
   });
 });

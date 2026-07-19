@@ -119,6 +119,43 @@ describe('RecurringFxConversionsService — timezone-aware occurrence advancemen
     );
   });
 
+  it('scopes the AFTER_COUNT seed count to the template portfolio (a row forged to point at a foreign template cannot skew the quota)', async () => {
+    const rfc = makeRfc({ endType: 'AFTER_COUNT', endCount: 5 });
+
+    await (
+      service as unknown as RecurringFxConversionsServiceInternals
+    ).generateFXConversionsForRecurring(
+      mockPrisma,
+      rfc,
+      new Date('2026-03-20T00:00:00.000Z'),
+      'UTC',
+    );
+
+    expect(tx.fXConversion.count).toHaveBeenCalledWith({
+      where: { recurringFXConversionId: 'rfc-1', portfolioId: 'portfolio-1' },
+    });
+  });
+
+  it('portfolio-scopes the create-time AFTER_COUNT total count', async () => {
+    await service.create('user-1', {
+      fromCurrency: 'USD',
+      fromAmount: '100',
+      toCurrency: 'HKD',
+      transactionCostCurrency: 'USD',
+      transactionCost: '0',
+      tags: [],
+      frequency: 'MONTHLY',
+      interval: 1,
+      startDate: '2026-01-01T00:00:00.000Z',
+      endType: 'AFTER_COUNT',
+      endCount: 5,
+    });
+
+    expect(tx.fXConversion.count).toHaveBeenCalledWith({
+      where: { recurringFXConversionId: 'rfc-1', portfolioId: 'portfolio-1' },
+    });
+  });
+
   it('derives each generated occurrence toAmount from the latest FX rate', async () => {
     mockPortfolio.convertAmount.mockResolvedValue(new Prisma.Decimal('781.5'));
     const rfc = makeRfc({
@@ -505,6 +542,19 @@ describe('RecurringFxConversionsService — findAll remainingCount', () => {
     ]);
 
     const result = await service.findAll('user-1');
+
+    // Quota counts are portfolio-scoped: a row forged to point at a foreign
+    // template must never skew them.
+    expect(tx.fXConversion.groupBy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          recurringFXConversionId: {
+            in: ['ac-3-of-5', 'ac-untouched', 'ac-overrun'],
+          },
+          portfolioId: 'portfolio-1',
+        },
+      }),
+    );
 
     // 5 − 2 generated = 3 remaining.
     expect(result.find((r) => r.id === 'ac-3-of-5')!.remainingCount).toBe(3);

@@ -156,7 +156,9 @@ export class FxConversionsService {
           transactionCost: dto.transactionCost,
           remarks: dto.remarks ?? null,
           tags: dto.tags,
-          recurringFXConversionId: dto.recurringFXConversionId ?? null,
+          // Linkage to a recurring template is generator-internal only — the
+          // public API can never set it (multi-tenancy quota integrity).
+          recurringFXConversionId: null,
         },
       });
       await applyFXConversionToBalance(tx, row);
@@ -201,8 +203,6 @@ export class FxConversionsService {
         updateData.transactionCost = dto.transactionCost;
       if (dto.remarks !== undefined) updateData.remarks = dto.remarks;
       if (dto.tags !== undefined) updateData.tags = dto.tags;
-      if (dto.recurringFXConversionId !== undefined)
-        updateData.recurringFXConversionId = dto.recurringFXConversionId;
 
       // Reverse-then-apply: collapses any combination of currency/amount/cost
       // changes into one consistent path with no special-cases.
