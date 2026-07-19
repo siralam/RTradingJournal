@@ -5,6 +5,8 @@ import { MarketDataController } from './market-data.controller';
 import { FinnhubProvider } from './providers/finnhub.provider';
 import { YahooProvider } from './providers/yahoo.provider';
 import { CoinGeckoProvider } from './providers/coingecko.provider';
+import { LIVE_CRYPTO_PRICE_PROVIDERS } from './providers/live-crypto-price-provider.interface';
+import { CryptoLivePriceRouter } from './crypto-live-price.router';
 import { StockRefreshService } from './stock-refresh.service';
 import { CryptoRefreshService } from './crypto-refresh.service';
 import { CryptoAssetRefreshService } from './crypto-asset-refresh.service';
@@ -22,6 +24,14 @@ import { LivePriceReconcileListener } from './live-price-reconcile.listener';
     FinnhubProvider,
     YahooProvider,
     CoinGeckoProvider,
+    {
+      // Priority-ordered live crypto price registry (ADR-62): the ONE place
+      // to add or reorder live-price-capable crypto providers.
+      provide: LIVE_CRYPTO_PRICE_PROVIDERS,
+      useFactory: (coingecko: CoinGeckoProvider) => [coingecko],
+      inject: [CoinGeckoProvider],
+    },
+    CryptoLivePriceRouter,
     MarketDataService,
     StockRefreshService,
     CryptoRefreshService,
@@ -37,6 +47,7 @@ import { LivePriceReconcileListener } from './live-price-reconcile.listener';
     MarketDataService,
     StockRefreshService,
     CryptoRefreshService,
+    CryptoLivePriceRouter,
     CryptoAssetRefreshService,
     ExchangeSeedService,
     YahooProvider,

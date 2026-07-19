@@ -1,8 +1,12 @@
+import { Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { CryptoRefreshService } from './crypto-refresh.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
-import { CoinGeckoProvider } from './providers/coingecko.provider';
+import {
+  CryptoLivePriceRouter,
+  LiveCryptoPriceResult,
+} from './crypto-live-price.router';
 
 const mockPrisma = {
   position: {
@@ -11,10 +15,6 @@ const mockPrisma = {
   cryptoAsset: {
     findMany: jest.fn(),
   },
-  cryptoProviderMapping: {
-    findMany: jest.fn(),
-    findFirst: jest.fn(),
-  },
 };
 
 const mockRedis = {
@@ -22,9 +22,18 @@ const mockRedis = {
   set: jest.fn(),
 };
 
-const mockCoingecko = {
-  getBatchPrices: jest.fn(),
+const mockRouter = {
+  fetchPrices: jest.fn(),
 };
+
+function routed(overrides: Partial<LiveCryptoPriceResult> = {}) {
+  return {
+    prices: {},
+    unmapped: [],
+    failedProviders: [],
+    ...overrides,
+  } satisfies LiveCryptoPriceResult;
+}
 
 describe('CryptoRefreshService', () => {
   let service: CryptoRefreshService;
@@ -34,17 +43,16 @@ describe('CryptoRefreshService', () => {
 
     mockPrisma.position.findMany.mockResolvedValue([]);
     mockPrisma.cryptoAsset.findMany.mockResolvedValue([]);
-    mockPrisma.cryptoProviderMapping.findMany.mockResolvedValue([]);
     mockRedis.get.mockResolvedValue(null);
     mockRedis.set.mockResolvedValue(undefined);
-    mockCoingecko.getBatchPrices.mockResolvedValue({});
+    mockRouter.fetchPrices.mockResolvedValue(routed());
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         CryptoRefreshService,
         { provide: PrismaService, useValue: mockPrisma },
         { provide: RedisService, useValue: mockRedis },
-        { provide: CoinGeckoProvider, useValue: mockCoingecko },
+        { provide: CryptoLivePriceRouter, useValue: mockRouter },
       ],
     }).compile();
 
@@ -77,23 +85,24 @@ describe('CryptoRefreshService', () => {
   });
 
   describe('primeCacheForAssets — batched read-path self-heal', () => {
-    it('fetches all uncached assets in one batched provider call and writes each with the 7-day safety TTL', async () => {
+    it('fetches all uncached assets in one routed batch and writes each with the 7-day safety TTL', async () => {
       mockRedis.get.mockResolvedValue(null);
-      mockPrisma.cryptoProviderMapping.findMany.mockResolvedValue([
-        { cryptoAssetId: 'btc-id', providerAssetId: 'bitcoin' },
-        { cryptoAssetId: 'eth-id', providerAssetId: 'ethereum' },
-      ]);
-      mockCoingecko.getBatchPrices.mockResolvedValue({
-        'btc-id': { price: 60000, change24h: 1.2 },
-        'eth-id': { price: 3000, change24h: null },
-      });
+      mockRouter.fetchPrices.mockResolvedValue(
+        routed({
+          prices: {
+            'btc-id': { price: 60000, change24h: 1.2 },
+            'eth-id': { price: 3000, change24h: null },
+          },
+        }),
+      );
 
       await service.primeCacheForAssets([
         { ticker: 'BTC', cryptoAssetId: 'btc-id' },
         { ticker: 'ETH', cryptoAssetId: 'eth-id' },
       ]);
 
-      expect(mockCoingecko.getBatchPrices).toHaveBeenCalledTimes(1);
+      expect(mockRouter.fetchPrices).toHaveBeenCalledTimes(1);
+      expect(mockRouter.fetchPrices).toHaveBeenCalledWith(['btc-id', 'eth-id']);
       expect(mockRedis.set).toHaveBeenCalledWith(
         'price:CRYPTO:btc-id',
         expect.stringContaining('"price":60000'),
@@ -113,13 +122,15 @@ describe('CryptoRefreshService', () => {
         { ticker: 'BTC', cryptoAssetId: 'btc-id' },
       ]);
 
-      expect(mockCoingecko.getBatchPrices).not.toHaveBeenCalled();
+      expect(mockRouter.fetchPrices).not.toHaveBeenCalled();
       expect(mockRedis.set).not.toHaveBeenCalled();
     });
 
     it('warns and skips an asset with no provider mapping without throwing', async () => {
       mockRedis.get.mockResolvedValue(null);
-      mockPrisma.cryptoProviderMapping.findMany.mockResolvedValue([]);
+      mockRouter.fetchPrices.mockResolvedValue(
+        routed({ unmapped: ['xyz-id'] }),
+      );
 
       await expect(
         service.primeCacheForAssets([
@@ -127,17 +138,12 @@ describe('CryptoRefreshService', () => {
         ]),
       ).resolves.toBeUndefined();
 
-      expect(mockCoingecko.getBatchPrices).not.toHaveBeenCalled();
+      expect(mockRedis.set).not.toHaveBeenCalled();
     });
 
-    it('never rejects on a provider error', async () => {
+    it('never rejects when the routed fetch itself throws (e.g. DB error)', async () => {
       mockRedis.get.mockResolvedValue(null);
-      mockPrisma.cryptoProviderMapping.findMany.mockResolvedValue([
-        { cryptoAssetId: 'btc-id', providerAssetId: 'bitcoin' },
-      ]);
-      mockCoingecko.getBatchPrices.mockRejectedValue(
-        new Error('CoinGecko API error: 429'),
-      );
+      mockRouter.fetchPrices.mockRejectedValue(new Error('db not ready'));
 
       await expect(
         service.primeCacheForAssets([
@@ -146,15 +152,10 @@ describe('CryptoRefreshService', () => {
       ).resolves.toBeUndefined();
     });
 
-    it('coalesces a concurrent prime for the same asset into one provider call', async () => {
+    it('coalesces a concurrent prime for the same asset into one routed fetch', async () => {
       mockRedis.get.mockResolvedValue(null);
-      mockPrisma.cryptoProviderMapping.findMany.mockResolvedValue([
-        { cryptoAssetId: 'btc-id', providerAssetId: 'bitcoin' },
-      ]);
-      let resolveFetch!: (
-        v: Record<string, { price: number; change24h: number | null }>,
-      ) => void;
-      mockCoingecko.getBatchPrices.mockReturnValue(
+      let resolveFetch!: (v: LiveCryptoPriceResult) => void;
+      mockRouter.fetchPrices.mockReturnValue(
         new Promise((resolve) => {
           resolveFetch = resolve;
         }),
@@ -163,51 +164,51 @@ describe('CryptoRefreshService', () => {
       const p1 = service.primeCacheForAssets([
         { ticker: 'BTC', cryptoAssetId: 'btc-id' },
       ]);
-      // Let p1 pass its Redis check and reach the in-flight provider fetch
+      // Let p1 pass its Redis check and reach the in-flight routed fetch
       // before the second caller arrives.
       await new Promise<void>((resolve) => process.nextTick(resolve));
       const p2 = service.primeCacheForAssets([
         { ticker: 'BTC', cryptoAssetId: 'btc-id' },
       ]);
 
-      resolveFetch({ 'btc-id': { price: 60000, change24h: null } });
+      resolveFetch(
+        routed({ prices: { 'btc-id': { price: 60000, change24h: null } } }),
+      );
       await Promise.all([p1, p2]);
 
-      expect(mockCoingecko.getBatchPrices).toHaveBeenCalledTimes(1);
+      expect(mockRouter.fetchPrices).toHaveBeenCalledTimes(1);
       expect(mockRedis.set).toHaveBeenCalledTimes(1);
     });
 
-    it('pauses self-heal fetches for the cooldown after a failed prime, then resumes', async () => {
+    it('pauses self-heal fetches for the cooldown after a provider failure, then resumes', async () => {
       jest.useFakeTimers();
       try {
         mockRedis.get.mockResolvedValue(null);
-        mockPrisma.cryptoProviderMapping.findMany.mockResolvedValue([
-          { cryptoAssetId: 'btc-id', providerAssetId: 'bitcoin' },
-        ]);
-        mockCoingecko.getBatchPrices.mockRejectedValueOnce(
-          new Error('CoinGecko API error: 429'),
+        // A downed provider surfaces as failedProviders, not a rejection.
+        mockRouter.fetchPrices.mockResolvedValueOnce(
+          routed({ failedProviders: ['coingecko'] }),
         );
 
         await service.primeCacheForAssets([
           { ticker: 'BTC', cryptoAssetId: 'btc-id' },
         ]);
-        expect(mockCoingecko.getBatchPrices).toHaveBeenCalledTimes(1);
+        expect(mockRouter.fetchPrices).toHaveBeenCalledTimes(1);
 
         // Within the cooldown: doomed re-fires are suppressed entirely.
         await service.primeCacheForAssets([
           { ticker: 'BTC', cryptoAssetId: 'btc-id' },
         ]);
-        expect(mockCoingecko.getBatchPrices).toHaveBeenCalledTimes(1);
+        expect(mockRouter.fetchPrices).toHaveBeenCalledTimes(1);
 
         // After the cooldown elapses the self-heal fetches again.
         jest.setSystemTime(Date.now() + 60_001);
-        mockCoingecko.getBatchPrices.mockResolvedValue({
-          'btc-id': { price: 60000, change24h: null },
-        });
+        mockRouter.fetchPrices.mockResolvedValue(
+          routed({ prices: { 'btc-id': { price: 60000, change24h: null } } }),
+        );
         await service.primeCacheForAssets([
           { ticker: 'BTC', cryptoAssetId: 'btc-id' },
         ]);
-        expect(mockCoingecko.getBatchPrices).toHaveBeenCalledTimes(2);
+        expect(mockRouter.fetchPrices).toHaveBeenCalledTimes(2);
       } finally {
         jest.useRealTimers();
       }
@@ -215,23 +216,75 @@ describe('CryptoRefreshService', () => {
 
     it('primeCacheForAsset delegates to the batch path (position-create parity)', async () => {
       mockRedis.get.mockResolvedValue(null);
-      mockPrisma.cryptoProviderMapping.findMany.mockResolvedValue([
-        { cryptoAssetId: 'btc-id', providerAssetId: 'bitcoin' },
-      ]);
-      mockCoingecko.getBatchPrices.mockResolvedValue({
-        'btc-id': { price: 60000, change24h: 1.2 },
-      });
+      mockRouter.fetchPrices.mockResolvedValue(
+        routed({ prices: { 'btc-id': { price: 60000, change24h: 1.2 } } }),
+      );
 
       await service.primeCacheForAsset('BTC', 'btc-id');
 
-      expect(mockCoingecko.getBatchPrices).toHaveBeenCalledWith([
-        { cryptoAssetId: 'btc-id', providerAssetId: 'bitcoin' },
-      ]);
+      expect(mockRouter.fetchPrices).toHaveBeenCalledWith(['btc-id']);
       expect(mockRedis.set).toHaveBeenCalledTimes(1);
     });
   });
 
-  describe('tick — internal error handling', () => {
+  describe('tick — routed refresh', () => {
+    it('writes routed quotes for held assets and skips assets without one', async () => {
+      mockPrisma.position.findMany.mockResolvedValue([
+        { ticker: 'BTC', cryptoAssetId: 'btc-id' },
+        { ticker: 'XYZ', cryptoAssetId: 'xyz-id' },
+      ]);
+      mockRouter.fetchPrices.mockResolvedValue(
+        routed({
+          prices: { 'btc-id': { price: 60000, change24h: 1.2 } },
+          unmapped: ['xyz-id'],
+        }),
+      );
+
+      await service.tick();
+
+      expect(mockRouter.fetchPrices).toHaveBeenCalledWith(['btc-id', 'xyz-id']);
+      expect(mockRedis.set).toHaveBeenCalledTimes(1);
+      expect(mockRedis.set).toHaveBeenCalledWith(
+        'price:CRYPTO:btc-id',
+        expect.stringContaining('"price":60000'),
+        604800,
+      );
+    });
+
+    it('unions the crypto benchmarks into the refresh set', async () => {
+      mockPrisma.position.findMany.mockResolvedValue([]);
+      mockPrisma.cryptoAsset.findMany.mockResolvedValue([
+        { id: 'btc-id', symbol: 'BTC' },
+        { id: 'eth-id', symbol: 'ETH' },
+      ]);
+
+      await service.tick();
+
+      expect(mockRouter.fetchPrices).toHaveBeenCalledWith(['btc-id', 'eth-id']);
+    });
+
+    it('logs a provider outage during the scheduled refresh at ERROR level', async () => {
+      const errorSpy = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      try {
+        mockPrisma.position.findMany.mockResolvedValue([
+          { ticker: 'BTC', cryptoAssetId: 'btc-id' },
+        ]);
+        mockRouter.fetchPrices.mockResolvedValue(
+          routed({ failedProviders: ['coingecko'] }),
+        );
+
+        await service.tick();
+
+        expect(errorSpy).toHaveBeenCalledWith(
+          expect.stringContaining('coingecko'),
+        );
+      } finally {
+        errorSpy.mockRestore();
+      }
+    });
+
     it('swallows a transient DB error from asset discovery instead of rejecting', async () => {
       mockPrisma.position.findMany.mockRejectedValue(new Error('db not ready'));
 

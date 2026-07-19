@@ -2,7 +2,8 @@ import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
-import { CoinGeckoProvider } from './providers/coingecko.provider';
+import { CryptoLivePriceRouter } from './crypto-live-price.router';
+import { LiveCryptoQuote } from './providers/live-crypto-price-provider.interface';
 import { getCryptoBenchmarks } from '../common/benchmarks';
 
 // 7-day orphan-reap safety TTL, mirroring the stock cache contract
@@ -31,23 +32,24 @@ export class CryptoRefreshService implements OnModuleInit {
   // Per-asset in-flight prime coalescing (see primeCacheForAssets).
   private readonly inFlightPrime = new Map<string, Promise<void>>();
   // After a failed prime, suppress further self-heal fetches until this
-  // instant. CoinGecko 429s are per-IP quota, not per-asset, so one global
-  // cooldown is correct: during a rate-limit storm every read-path re-fire is
-  // doomed AND eats the same quota the 5-min cron needs to recover — backing
-  // off shortens the storm instead of prolonging it. NOT a hard rate limiter
-  // (there is none on the crypto path, unlike the stock path's Finnhub
-  // limiter); the cron tick bypasses this entirely.
+  // instant. Live-crypto rate limits (e.g. CoinGecko 429s) are per-IP quota,
+  // not per-asset, so one global cooldown is correct: during a rate-limit
+  // storm every read-path re-fire is doomed AND eats the same quota the 5-min
+  // cron needs to recover — backing off shortens the storm instead of
+  // prolonging it. NOT a hard rate limiter (there is none on the crypto path,
+  // unlike the stock path's Finnhub limiter); the cron tick bypasses this
+  // entirely.
   private primeBackoffUntilMs = 0;
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly redis: RedisService,
-    private readonly coingecko: CoinGeckoProvider,
+    private readonly livePrices: CryptoLivePriceRouter,
   ) {}
 
   onModuleInit() {
-    // Fire-and-forget: never block bootstrap on CoinGecko — Redis keeps its
-    // price keys across api restarts and the 5-min interval self-heals, so
+    // Fire-and-forget: never block bootstrap on a price provider — Redis keeps
+    // its price keys across api restarts and the 5-min interval self-heals, so
     // blocking `app.listen()` here buys no correctness.
     setTimeout(() => {
       this.logger.log('Starting initial crypto refresh...');
@@ -68,49 +70,41 @@ export class CryptoRefreshService implements OnModuleInit {
 
     this.isProcessing = true;
     try {
-      const { withMapping, withoutMapping } =
-        await this.getUniqueCryptoAssets();
+      const assets = await this.getUniqueCryptoAssets();
 
-      if (withMapping.length === 0 && withoutMapping.length === 0) {
+      if (assets.size === 0) {
         this.logger.debug('No crypto tickers to refresh');
         return;
       }
 
-      if (withoutMapping.length > 0) {
+      const { prices, unmapped, failedProviders } =
+        await this.livePrices.fetchPrices([...assets.keys()]);
+
+      if (unmapped.length > 0) {
         this.logger.warn(
-          `${withoutMapping.length} CRYPTO asset(s) lack a CoinGecko provider mapping`,
+          `${unmapped.length} CRYPTO asset(s) lack a live-price provider mapping`,
+        );
+      }
+      if (failedProviders.length > 0) {
+        // Keep a provider outage during the scheduled refresh visible at
+        // ERROR level (the router's own log is only a WARN) — operators/alerts
+        // keyed on refresh failures must not go silent.
+        this.logger.error(
+          `Crypto refresh failed for provider(s) ${failedProviders.join(', ')}`,
         );
       }
 
       let cached = 0;
-
-      if (withMapping.length > 0) {
-        const prices = await this.coingecko.getBatchPrices(withMapping);
-        for (const asset of withMapping) {
-          const quote = prices[asset.cryptoAssetId];
-          if (quote != null) {
-            const redisKey = `${REDIS_PREFIX}CRYPTO:${asset.cryptoAssetId}`;
-            const value = {
-              ticker: asset.ticker,
-              assetType: 'CRYPTO',
-              price: quote.price,
-              // Trailing-24h change percent; null when CoinGecko omits it.
-              changePercent: quote.change24h,
-              updatedAt: new Date().toISOString(),
-            };
-            await this.redis.set(
-              redisKey,
-              JSON.stringify(value),
-              REDIS_PRICE_TTL,
-            );
-            cached++;
-          }
+      for (const [cryptoAssetId, ticker] of assets) {
+        const quote = prices[cryptoAssetId];
+        if (quote != null) {
+          await this.writeQuote(cryptoAssetId, ticker, quote);
+          cached++;
         }
       }
 
-      const total = withMapping.length + withoutMapping.length;
       this.logger.log(
-        `Crypto refresh complete: ${cached}/${total} assets priced`,
+        `Crypto refresh complete: ${cached}/${assets.size} assets priced`,
       );
     } catch (error) {
       this.logger.error(
@@ -139,7 +133,8 @@ export class CryptoRefreshService implements OnModuleInit {
 
   /**
    * Batch prime for the read-path self-heal: fetch every uncached asset in ONE
-   * CoinGecko `/simple/price` call. Assets already being primed by a concurrent
+   * routed batch (one call per live provider that still has unpriced assets —
+   * see `CryptoLivePriceRouter`). Assets already being primed by a concurrent
    * caller are awaited, not re-fetched (per-asset in-flight coalescing, the
    * crypto twin of `StockRefreshService.inFlightPrime`), and after a failed
    * fetch the self-heal pauses for PRIME_FAILURE_COOLDOWN_MS so a 429 storm is
@@ -191,62 +186,49 @@ export class CryptoRefreshService implements OnModuleInit {
     assets: Map<string, string>, // cryptoAssetId → ticker
   ): Promise<void> {
     try {
-      const uncached: Array<{ cryptoAssetId: string; ticker: string }> = [];
-      for (const [cryptoAssetId, ticker] of assets) {
+      const uncached: string[] = [];
+      for (const cryptoAssetId of assets.keys()) {
         const cached = await this.redis.get(
           `${REDIS_PREFIX}CRYPTO:${cryptoAssetId}`,
         );
-        if (!cached) uncached.push({ cryptoAssetId, ticker });
+        if (!cached) uncached.push(cryptoAssetId);
       }
       if (uncached.length === 0) return;
 
-      const mappings = await this.prisma.cryptoProviderMapping.findMany({
-        where: {
-          provider: 'coingecko',
-          cryptoAssetId: { in: uncached.map((a) => a.cryptoAssetId) },
-        },
-        select: { cryptoAssetId: true, providerAssetId: true },
-      });
-      const mappingByAssetId = new Map(
-        mappings.map((m) => [m.cryptoAssetId, m.providerAssetId]),
-      );
+      const { prices, unmapped, failedProviders } =
+        await this.livePrices.fetchPrices(uncached);
 
-      const withMapping: Array<{
-        cryptoAssetId: string;
-        providerAssetId: string;
-      }> = [];
-      for (const { cryptoAssetId, ticker } of uncached) {
-        const providerAssetId = mappingByAssetId.get(cryptoAssetId);
-        if (providerAssetId) {
-          withMapping.push({ cryptoAssetId, providerAssetId });
-        } else {
-          this.logger.warn(
-            `Cannot prime cache for ${ticker} (${cryptoAssetId}) — missing CoinGecko mapping`,
-          );
-        }
+      for (const cryptoAssetId of unmapped) {
+        this.logger.warn(
+          `Cannot prime cache for ${assets.get(cryptoAssetId)} (${cryptoAssetId}) — no live-price provider mapping`,
+        );
       }
-      if (withMapping.length === 0) return;
 
-      const prices = await this.coingecko.getBatchPrices(withMapping);
-      for (const { cryptoAssetId } of withMapping) {
+      for (const cryptoAssetId of uncached) {
         const quote = prices[cryptoAssetId];
         if (quote != null) {
-          const value = {
-            ticker: assets.get(cryptoAssetId),
-            assetType: 'CRYPTO',
-            price: quote.price,
-            // Trailing-24h change percent; null when CoinGecko omits it.
-            changePercent: quote.change24h,
-            updatedAt: new Date().toISOString(),
-          };
-          await this.redis.set(
-            `${REDIS_PREFIX}CRYPTO:${cryptoAssetId}`,
-            JSON.stringify(value),
-            REDIS_PRICE_TTL,
+          await this.writeQuote(
+            cryptoAssetId,
+            assets.get(cryptoAssetId)!,
+            quote,
           );
         }
       }
+
+      if (failedProviders.length > 0) {
+        // A provider was down for this fetch (the router already logged it).
+        // Pause the self-heal so a rate-limit storm is not prolonged.
+        // Accepted nuance: this keys on "a provider threw", not "assets were
+        // left unpriced" — with >1 registered provider a blip that a fallback
+        // fully healed still pauses the self-heal for one cooldown. Cheap and
+        // safe: the cron tick bypasses the cooldown entirely.
+        this.primeBackoffUntilMs = Date.now() + PRIME_FAILURE_COOLDOWN_MS;
+        this.logger.warn(
+          `Failed to prime crypto price cache for ${[...assets.values()].join(', ')} (self-heal paused ${PRIME_FAILURE_COOLDOWN_MS / 1000}s): provider(s) ${failedProviders.join(', ')} unavailable`,
+        );
+      }
     } catch (error) {
+      // Unexpected (e.g. DB error resolving mappings) — same cooldown contract.
       this.primeBackoffUntilMs = Date.now() + PRIME_FAILURE_COOLDOWN_MS;
       this.logger.warn(
         `Failed to prime crypto price cache for ${[...assets.values()].join(', ')} (self-heal paused ${PRIME_FAILURE_COOLDOWN_MS / 1000}s): ${error instanceof Error ? error.message : error}`,
@@ -254,22 +236,38 @@ export class CryptoRefreshService implements OnModuleInit {
     }
   }
 
-  private async getUniqueCryptoAssets(): Promise<{
-    withMapping: Array<{
-      ticker: string;
-      cryptoAssetId: string;
-      providerAssetId: string;
-    }>;
-    withoutMapping: string[];
-  }> {
+  private async writeQuote(
+    cryptoAssetId: string,
+    ticker: string,
+    quote: LiveCryptoQuote,
+  ): Promise<void> {
+    const value = {
+      ticker,
+      assetType: 'CRYPTO',
+      price: quote.price,
+      // Trailing-24h change percent; null when the provider omits it.
+      changePercent: quote.change24h,
+      updatedAt: new Date().toISOString(),
+    };
+    await this.redis.set(
+      `${REDIS_PREFIX}CRYPTO:${cryptoAssetId}`,
+      JSON.stringify(value),
+      REDIS_PRICE_TTL,
+    );
+  }
+
+  /**
+   * Unique held CRYPTO assets (id → ticker), unioned with the crypto
+   * benchmarks. Provider mapping resolution happens in the router — this
+   * discovery is mapping-agnostic.
+   */
+  private async getUniqueCryptoAssets(): Promise<Map<string, string>> {
     const positions = await this.prisma.position.findMany({
       where: { assetType: 'CRYPTO', deletedAt: null },
       select: { ticker: true, cryptoAssetId: true },
     });
 
     const uniqueAssets = new Map<string, string>();
-    const withoutMapping: string[] = [];
-
     for (const pos of positions) {
       if (pos.cryptoAssetId && !uniqueAssets.has(pos.cryptoAssetId)) {
         uniqueAssets.set(pos.cryptoAssetId, pos.ticker);
@@ -279,7 +277,7 @@ export class CryptoRefreshService implements OnModuleInit {
     // Always refresh the crypto benchmarks (BTC/ETH), regardless of holdings —
     // the open-positions benchmark window-end reads the live price. Resolve the
     // symbol to its canonical CryptoAsset id (ADR-23); a symbol with no row yet
-    // (CoinGecko ranked sync hasn't populated it) is simply skipped → null
+    // (the ranked asset sync hasn't populated it) is simply skipped → null
     // prices downstream, never fabricated.
     const benchmarkSymbols = getCryptoBenchmarks();
     if (benchmarkSymbols.length > 0) {
@@ -294,32 +292,6 @@ export class CryptoRefreshService implements OnModuleInit {
       }
     }
 
-    const mappings = await this.prisma.cryptoProviderMapping.findMany({
-      where: {
-        provider: 'coingecko',
-        cryptoAssetId: { in: [...uniqueAssets.keys()] },
-      },
-      select: { cryptoAssetId: true, providerAssetId: true },
-    });
-    const mappingByAssetId = new Map(
-      mappings.map((m) => [m.cryptoAssetId, m.providerAssetId]),
-    );
-
-    const withMapping: Array<{
-      ticker: string;
-      cryptoAssetId: string;
-      providerAssetId: string;
-    }> = [];
-
-    for (const [cryptoAssetId, ticker] of uniqueAssets) {
-      const providerAssetId = mappingByAssetId.get(cryptoAssetId);
-      if (providerAssetId) {
-        withMapping.push({ ticker, cryptoAssetId, providerAssetId });
-      } else {
-        withoutMapping.push(cryptoAssetId);
-      }
-    }
-
-    return { withMapping, withoutMapping };
+    return uniqueAssets;
   }
 }

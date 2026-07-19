@@ -14,6 +14,7 @@ import {
   PrimeCacheOutcome,
 } from '../market-data/stock-refresh.service';
 import { CryptoRefreshService } from '../market-data/crypto-refresh.service';
+import { CryptoLivePriceRouter } from '../market-data/crypto-live-price.router';
 import { StockAssetService } from '../market-data/stock-asset.service';
 import { InvalidStockSymbolError } from '../market-data/errors/invalid-stock-symbol.error';
 import { BackfillService } from '../historical-data/backfill.service';
@@ -45,9 +46,6 @@ const mockPrisma = {
   cryptoAsset: {
     findUnique: jest.fn(),
   },
-  cryptoProviderMapping: {
-    findFirst: jest.fn(),
-  },
   transaction: {
     findFirst: jest.fn(),
   },
@@ -74,6 +72,10 @@ const mockStockRefresh = {
 
 const mockCryptoRefresh = {
   primeCacheForAsset: jest.fn().mockResolvedValue(undefined),
+};
+
+const mockCryptoLivePrices = {
+  isLivePriceable: jest.fn(),
 };
 
 const mockStockAsset = {
@@ -165,9 +167,7 @@ describe('PositionsService', () => {
       id: 'crypto-btc',
       symbol: 'BTC',
     });
-    mockPrisma.cryptoProviderMapping.findFirst.mockResolvedValue({
-      id: 'mapping-btc',
-    });
+    mockCryptoLivePrices.isLivePriceable.mockResolvedValue(true);
 
     mockBackfillService.primeKey.mockResolvedValue({
       enqueued: true,
@@ -184,6 +184,7 @@ describe('PositionsService', () => {
         { provide: PrismaService, useValue: mockPrisma },
         { provide: StockRefreshService, useValue: mockStockRefresh },
         { provide: CryptoRefreshService, useValue: mockCryptoRefresh },
+        { provide: CryptoLivePriceRouter, useValue: mockCryptoLivePrices },
         { provide: StockAssetService, useValue: mockStockAsset },
         { provide: PortfolioService, useValue: mockPortfolio },
         { provide: BackfillService, useValue: mockBackfillService },
@@ -625,8 +626,8 @@ describe('PositionsService', () => {
       expect(mockCryptoRefresh.primeCacheForAsset).not.toHaveBeenCalled();
     });
 
-    it('throws CRYPTO_ASSET_NOT_PRICEABLE when the asset lacks a CoinGecko mapping', async () => {
-      mockPrisma.cryptoProviderMapping.findFirst.mockResolvedValue(null);
+    it('throws CRYPTO_ASSET_NOT_PRICEABLE when no live provider has a mapping for the asset', async () => {
+      mockCryptoLivePrices.isLivePriceable.mockResolvedValue(false);
 
       await expectBadRequestErrorCode(
         () =>

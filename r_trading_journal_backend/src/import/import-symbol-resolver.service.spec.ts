@@ -9,18 +9,15 @@ import { ImportResolutionError } from './import.constants';
 
 type StockAssetDelegate = { findMany: jest.Mock };
 type CryptoAssetDelegate = { findUnique: jest.Mock };
-type MappingDelegate = { findFirst: jest.Mock };
 type PositionDelegate = { findFirst: jest.Mock };
 
 function makeResolver() {
   const stockAsset: StockAssetDelegate = { findMany: jest.fn() };
   const cryptoAsset: CryptoAssetDelegate = { findUnique: jest.fn() };
-  const cryptoProviderMapping: MappingDelegate = { findFirst: jest.fn() };
   const position: PositionDelegate = { findFirst: jest.fn() };
   const prisma = {
     stockAsset,
     cryptoAsset,
-    cryptoProviderMapping,
     position,
   } as unknown as ConstructorParameters<typeof ImportSymbolResolver>[0];
 
@@ -29,14 +26,23 @@ function makeResolver() {
     searchStockSymbols,
   } as unknown as ConstructorParameters<typeof ImportSymbolResolver>[1];
 
-  const resolver = new ImportSymbolResolver(prisma, marketData);
+  const isLivePriceable = jest.fn().mockResolvedValue(true);
+  const cryptoLivePrices = {
+    isLivePriceable,
+  } as unknown as ConstructorParameters<typeof ImportSymbolResolver>[2];
+
+  const resolver = new ImportSymbolResolver(
+    prisma,
+    marketData,
+    cryptoLivePrices,
+  );
   return {
     resolver,
     stockAsset,
     cryptoAsset,
-    cryptoProviderMapping,
     position,
     searchStockSymbols,
+    isLivePriceable,
   };
 }
 
@@ -423,7 +429,7 @@ describe('ImportSymbolResolver — CRYPTO', () => {
   it('resolves a known, priceable crypto asset', async () => {
     const h = makeResolver();
     h.cryptoAsset.findUnique.mockResolvedValue({ id: 'ca-btc' });
-    h.cryptoProviderMapping.findFirst.mockResolvedValue({ id: 'map-1' });
+    h.isLivePriceable.mockResolvedValue(true);
 
     const map = await h.resolver.resolve(
       'pf-1',
@@ -448,10 +454,10 @@ describe('ImportSymbolResolver — CRYPTO', () => {
     );
   });
 
-  it('flags CRYPTO_ASSET_NOT_PRICEABLE when no CoinGecko mapping exists', async () => {
+  it('flags CRYPTO_ASSET_NOT_PRICEABLE when no live provider has a mapping', async () => {
     const h = makeResolver();
     h.cryptoAsset.findUnique.mockResolvedValue({ id: 'ca-btc' });
-    h.cryptoProviderMapping.findFirst.mockResolvedValue(null);
+    h.isLivePriceable.mockResolvedValue(false);
 
     const map = await h.resolver.resolve(
       'pf-1',

@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { AssetType, ImportPositionMatching } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { MarketDataService } from '../market-data/market-data.service';
+import { CryptoLivePriceRouter } from '../market-data/crypto-live-price.router';
 import { ImportResolutionError } from './import.constants';
 import type { StagedImportSymbol } from './parsing/import-row.types';
 
@@ -57,6 +58,7 @@ export class ImportSymbolResolver {
   constructor(
     private readonly prisma: PrismaService,
     private readonly marketData: MarketDataService,
+    private readonly cryptoLivePrices: CryptoLivePriceRouter,
   ) {}
 
   async resolve(
@@ -234,13 +236,11 @@ export class ImportSymbolResolver {
       return { ...base, error: ImportResolutionError.UNKNOWN_CRYPTO_SYMBOL };
     }
 
-    // A position is only priceable with a CoinGecko mapping (mirrors
-    // PositionsService.create's CRYPTO_ASSET_NOT_PRICEABLE guard).
-    const mapping = await this.prisma.cryptoProviderMapping.findFirst({
-      where: { provider: 'coingecko', cryptoAssetId: asset.id },
-      select: { id: true },
-    });
-    if (!mapping) {
+    // A position is only priceable when some registered live provider has a
+    // mapping for the asset — the same shared rule PositionsService.create's
+    // CRYPTO_ASSET_NOT_PRICEABLE guard uses (CryptoLivePriceRouter, ADR-62).
+    const priceable = await this.cryptoLivePrices.isLivePriceable(asset.id);
+    if (!priceable) {
       return {
         ...base,
         error: ImportResolutionError.CRYPTO_ASSET_NOT_PRICEABLE,

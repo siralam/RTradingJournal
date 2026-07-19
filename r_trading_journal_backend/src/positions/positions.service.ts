@@ -18,6 +18,7 @@ import {
 } from './dto';
 import { StockRefreshService } from '../market-data/stock-refresh.service';
 import { CryptoRefreshService } from '../market-data/crypto-refresh.service';
+import { CryptoLivePriceRouter } from '../market-data/crypto-live-price.router';
 import { StockAssetService } from '../market-data/stock-asset.service';
 import { InvalidStockSymbolError } from '../market-data/errors/invalid-stock-symbol.error';
 import { PortfolioService } from '../portfolio/portfolio.service';
@@ -40,6 +41,7 @@ export class PositionsService {
     private readonly prisma: PrismaService,
     private readonly stockRefresh: StockRefreshService,
     private readonly cryptoRefresh: CryptoRefreshService,
+    private readonly cryptoLivePrices: CryptoLivePriceRouter,
     private readonly stockAsset: StockAssetService,
     private readonly portfolio: PortfolioService,
     private readonly backfillService: BackfillService,
@@ -109,17 +111,13 @@ export class PositionsService {
           message: `Unknown cryptoAssetId: ${dto.cryptoAssetId}`,
         });
       }
-      const providerMapping = await this.prisma.cryptoProviderMapping.findFirst(
-        {
-          where: { provider: 'coingecko', cryptoAssetId: cryptoAsset.id },
-          select: { id: true },
-        },
+      const priceable = await this.cryptoLivePrices.isLivePriceable(
+        cryptoAsset.id,
       );
-      if (!providerMapping) {
+      if (!priceable) {
         throw new BadRequestException({
           errorCode: 'CRYPTO_ASSET_NOT_PRICEABLE',
-          message:
-            'Selected crypto asset does not have a CoinGecko price mapping.',
+          message: 'Selected crypto asset has no live price source mapping.',
         });
       }
       resolvedCryptoAsset = cryptoAsset;

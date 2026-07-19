@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { RedisService } from '../../redis/redis.service';
 import { PrismaService } from '../../prisma/prisma.service';
+import type { LiveCryptoPriceProvider } from './live-crypto-price-provider.interface';
 
 export interface CryptoPrice {
   ticker: string;
@@ -39,7 +40,8 @@ interface CoinMarketEntry {
 
 const FETCH_TIMEOUT_MS = 10_000;
 const BASE_URL = 'https://api.coingecko.com/api/v3';
-const COINGECKO_PROVIDER = 'coingecko';
+/** `CryptoProviderMapping.provider` value for CoinGecko rows. */
+export const COINGECKO_PROVIDER = 'coingecko';
 const RANKED_ASSET_REDIS_KEY = 'coingecko:ranked_crypto_assets';
 const MARKET_ASSET_PAGE_SIZE = 250;
 const MARKET_ASSET_PAGES = 4; // 1,000 ranked assets
@@ -50,8 +52,9 @@ const MARKET_FETCH_429_BACKOFF_MS = 25_000;
 const MARKET_FETCH_TIMEOUT_MS = 60_000;
 
 @Injectable()
-export class CoinGeckoProvider {
+export class CoinGeckoProvider implements LiveCryptoPriceProvider {
   private readonly logger = new Logger(CoinGeckoProvider.name);
+  readonly providerKey = COINGECKO_PROVIDER;
   private readonly apiKey: string | undefined;
 
   constructor(
