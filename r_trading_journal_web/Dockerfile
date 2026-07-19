@@ -18,6 +18,14 @@ RUN npm run build
 FROM nginx:1.27-alpine AS runtime
 
 COPY nginx.conf /etc/nginx/conf.d/default.conf
+
+# The CSP's connect-src must allow the (cross-origin) API; the shared
+# script bakes the origin from the build arg and verifies the result
+# (rationale + guards documented in the script itself).
+ARG VITE_API_BASE
+COPY scripts/docker-bake-csp.sh /tmp/docker-bake-csp.sh
+RUN sh /tmp/docker-bake-csp.sh && rm /tmp/docker-bake-csp.sh
+
 # vite.config.ts sets build.outDir to "build"
 COPY --from=builder /app/build /usr/share/nginx/html
 
