@@ -84,6 +84,12 @@ export function RecurringFXConversionFormDialog({
   // edit); unset until then.
   const [startDate, setStartDate] = useState<Date | null>(null);
   const [startTime, setStartTime] = useState('');
+  // True while a picker displays text that isn't the committed value — the
+  // form must not submit then, or it would save the stale last-good date/time
+  // behind the (rejected) text the user sees.
+  const [startDateInvalid, setStartDateInvalid] = useState(false);
+  const [startTimeInvalid, setStartTimeInvalid] = useState(false);
+  const [endDateInvalid, setEndDateInvalid] = useState(false);
   const [endType, setEndType] = useState<'NEVER' | 'AFTER_COUNT' | 'ON_DATE'>(
     'NEVER',
   );
@@ -150,6 +156,7 @@ export function RecurringFXConversionFormDialog({
   }, [isOpen, editingRecurring, currency, tz]);
 
   const isFormValid = () => {
+    if (startDateInvalid || startTimeInvalid) return false;
     if (!startDate || !fromCurrency || !fromAmount || fromAmount.lte(0))
       return false;
     if (!toCurrency) return false;
@@ -162,7 +169,9 @@ export function RecurringFXConversionFormDialog({
     if (!interval || parseInt(interval) <= 0) return false;
     if (endType === 'AFTER_COUNT' && (!endCount || parseInt(endCount) <= 0))
       return false;
-    if (endType === 'ON_DATE' && !endDate) return false;
+    // endDateInvalid only matters while the end-date picker is shown: it can
+    // stay stale-true after the picker unmounts on an endType switch.
+    if (endType === 'ON_DATE' && (endDateInvalid || !endDate)) return false;
     return true;
   };
 
@@ -394,6 +403,7 @@ export function RecurringFXConversionFormDialog({
               <DateTimePicker
                 value={startDate}
                 onChange={(newValue) => setStartDate(newValue)}
+                onInvalidChange={setStartDateInvalid}
               />
             </div>
             <div className="space-y-2">
@@ -401,6 +411,7 @@ export function RecurringFXConversionFormDialog({
               <TimePicker
                 value={startTime}
                 onChange={setStartTime}
+                onInvalidChange={setStartTimeInvalid}
                 portalContainer={dialogEl}
               />
             </div>
@@ -473,6 +484,7 @@ export function RecurringFXConversionFormDialog({
               <DateTimePicker
                 value={endDate}
                 onChange={(newValue) => setEndDate(newValue)}
+                onInvalidChange={setEndDateInvalid}
               />
             </div>
           )}

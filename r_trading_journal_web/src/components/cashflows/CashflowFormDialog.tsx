@@ -65,6 +65,11 @@ export function CashflowFormDialog({
 
   const [cashflowDate, setCashflowDate] = useState<Date | null>(null);
   const [cashflowTime, setCashflowTime] = useState<string>(''); // seeded on open
+  // True while a picker displays text that isn't the committed value — the
+  // form must not submit then, or it would save the stale last-good date/time
+  // behind the (rejected) text the user sees.
+  const [dateInvalid, setDateInvalid] = useState(false);
+  const [timeInvalid, setTimeInvalid] = useState(false);
   const [type, setType] = useState<
     'DEPOSIT' | 'WITHDRAWAL' | 'COST' | 'PROFIT'
   >('DEPOSIT');
@@ -101,6 +106,8 @@ export function CashflowFormDialog({
 
   const isFormValid = () => {
     return (
+      !dateInvalid &&
+      !timeInvalid &&
       cashflowDate &&
       cashflowTime &&
       type &&
@@ -205,6 +212,7 @@ export function CashflowFormDialog({
               <DateTimePicker
                 value={cashflowDate}
                 onChange={(newValue) => setCashflowDate(newValue)}
+                onInvalidChange={setDateInvalid}
               />
             </div>
             <div className="space-y-2">
@@ -214,6 +222,7 @@ export function CashflowFormDialog({
               <TimePicker
                 value={cashflowTime}
                 onChange={setCashflowTime}
+                onInvalidChange={setTimeInvalid}
                 portalContainer={dialogEl}
               />
             </div>

@@ -138,6 +138,11 @@ export function TransactionFormDialog({
   // unset until then.
   const [transactionDate, setTransactionDate] = useState<Date | null>(null);
   const [transactionTime, setTransactionTime] = useState<string>('');
+  // True while a picker displays text that isn't the committed value — the
+  // form must not submit then, or it would save the stale last-good date/time
+  // behind the (rejected) text the user sees.
+  const [dateInvalid, setDateInvalid] = useState(false);
+  const [timeInvalid, setTimeInvalid] = useState(false);
   const [quantity, setQuantity] = useState<Decimal | null>(null);
   const [price, setPrice] = useState<Decimal | null>(null);
   const [fees, setFees] = useState<Decimal | null>(ZERO);
@@ -226,6 +231,7 @@ export function TransactionFormDialog({
   };
 
   const isFormValid = () => {
+    if (dateInvalid || timeInvalid) return false;
     if (!selectedPosition || !type || !transactionDate || !transactionTime)
       return false;
     if (type === 'BUY' || type === 'SELL') {
@@ -542,6 +548,7 @@ export function TransactionFormDialog({
               <DateTimePicker
                 value={transactionDate}
                 onChange={(newValue) => setTransactionDate(newValue)}
+                onInvalidChange={setDateInvalid}
               />
             </div>
             <div className="space-y-2">
@@ -551,6 +558,7 @@ export function TransactionFormDialog({
               <TimePicker
                 value={transactionTime}
                 onChange={setTransactionTime}
+                onInvalidChange={setTimeInvalid}
                 portalContainer={dialogEl}
               />
             </div>

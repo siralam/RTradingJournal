@@ -10,6 +10,12 @@ import { Popover, PopoverAnchor, PopoverContent } from './popover';
 interface TimePickerProps {
   value: string;
   onChange: (time: string) => void;
+  /** Fires whenever the displayed text starts/stops being a committed valid
+   *  time. While true, the parent's last-good `value` differs from what the
+   *  user sees — forms must treat themselves as invalid or they will submit
+   *  stale data behind the visible (rejected) input. Reported per keystroke,
+   *  not on blur, so a direct click on Submit can never race the flag. */
+  onInvalidChange?: (invalid: boolean) => void;
   disabled?: boolean;
   className?: string;
   /** Pass the DialogContent DOM node when used inside a Radix Dialog so the
@@ -40,6 +46,7 @@ const MINUTES = [
 function TimePicker({
   value,
   onChange,
+  onInvalidChange,
   disabled,
   className,
   portalContainer,
@@ -53,6 +60,7 @@ function TimePicker({
   const hourColRef = React.useRef<HTMLDivElement>(null);
   const minuteColRef = React.useRef<HTMLDivElement>(null);
   const inputValueRef = React.useRef(inputValue);
+  const valueRef = React.useRef(value);
   const openRef = React.useRef(open);
   const blurTimeoutRef = React.useRef<ReturnType<typeof setTimeout>>(undefined);
   const skipNextFocusRef = React.useRef(false);
@@ -64,9 +72,17 @@ function TimePicker({
   const selectedMinute = TIME_RE.test(value) ? value.slice(3, 5) : null;
 
   React.useEffect(() => {
+    valueRef.current = value;
     setInputValue(value);
     setError(null);
   }, [value]);
+
+  // Any parseable text has already been committed via onChange, so "doesn't
+  // parse" is exactly "display ≠ data".
+  const inputInvalid = !TIME_RE.test(inputValue);
+  React.useEffect(() => {
+    onInvalidChange?.(inputInvalid);
+  }, [inputInvalid, onInvalidChange]);
 
   React.useEffect(() => {
     return () => {
@@ -93,6 +109,11 @@ function TimePicker({
       setError(null);
     } else if (val.trim()) {
       setError(t('validation.invalidTimeFormat'));
+    } else {
+      // Emptied then left: an empty required time has no meaning, so restore
+      // the last committed value — display and data agree again.
+      setInputValue(valueRef.current);
+      setError(null);
     }
   };
 

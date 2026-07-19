@@ -58,6 +58,11 @@ export function FXConversionFormDialog({
 
   const [fxDate, setFXDate] = useState<Date | null>(null);
   const [fxTime, setFXTime] = useState<string>(''); // seeded on open
+  // True while a picker displays text that isn't the committed value — the
+  // form must not submit then, or it would save the stale last-good date/time
+  // behind the (rejected) text the user sees.
+  const [dateInvalid, setDateInvalid] = useState(false);
+  const [timeInvalid, setTimeInvalid] = useState(false);
   const [fromCurrency, setFromCurrency] = useState(currency);
   const [fromAmount, setFromAmount] = useState<Decimal | null>(null);
   const [toCurrency, setToCurrency] = useState('');
@@ -102,6 +107,8 @@ export function FXConversionFormDialog({
 
   const isFormValid = () => {
     return (
+      !dateInvalid &&
+      !timeInvalid &&
       fxDate &&
       fxTime &&
       fromCurrency &&
@@ -236,6 +243,7 @@ export function FXConversionFormDialog({
               <DateTimePicker
                 value={fxDate}
                 onChange={(newValue) => setFXDate(newValue)}
+                onInvalidChange={setDateInvalid}
               />
             </div>
             <div className="space-y-2">
@@ -243,6 +251,7 @@ export function FXConversionFormDialog({
               <TimePicker
                 value={fxTime}
                 onChange={setFXTime}
+                onInvalidChange={setTimeInvalid}
                 portalContainer={dialogEl}
               />
             </div>

@@ -125,6 +125,11 @@ export function AddPositionDialog({
   // Seeded on open by the [isOpen, tz] effect below; unset until then.
   const [entryDate, setEntryDate] = useState<Date | null>(null);
   const [transactionTime, setTransactionTime] = useState('');
+  // True while a picker displays text that isn't the committed value — the
+  // form must not submit then, or it would save the stale last-good date/time
+  // behind the (rejected) text the user sees.
+  const [entryDateInvalid, setEntryDateInvalid] = useState(false);
+  const [transactionTimeInvalid, setTransactionTimeInvalid] = useState(false);
   const [transactionType, setTransactionType] = useState<'BUY' | 'SELL'>('BUY');
   const [quantity, setQuantity] = useState<Decimal | null>(null);
   const [price, setPrice] = useState<Decimal | null>(null);
@@ -400,6 +405,22 @@ export function AddPositionDialog({
     if (!isValidTargetNavPercent(targetNavPercent)) {
       dialog.error(
         t('positions.targetNavInvalid'),
+        t('positions.validationError'),
+      );
+      return;
+    }
+    // The pickers hold rejected text the user still sees — submitting now
+    // would silently use the stale last-good date/time instead.
+    if (entryDateInvalid) {
+      dialog.error(
+        t('validation.invalidDateFormat'),
+        t('positions.validationError'),
+      );
+      return;
+    }
+    if (transactionTimeInvalid) {
+      dialog.error(
+        t('validation.invalidTimeFormat'),
         t('positions.validationError'),
       );
       return;
@@ -793,6 +814,7 @@ export function AddPositionDialog({
               <DateTimePicker
                 value={entryDate}
                 onChange={(newValue) => setEntryDate(newValue)}
+                onInvalidChange={setEntryDateInvalid}
               />
             </div>
 
@@ -966,6 +988,7 @@ export function AddPositionDialog({
             <DialogTimePicker
               value={transactionTime}
               onChange={setTransactionTime}
+              onInvalidChange={setTransactionTimeInvalid}
             />
           </div>
 

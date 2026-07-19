@@ -13,6 +13,13 @@ import { Input } from './input';
 interface DateTimePickerProps {
   value: Date | null;
   onChange: (date: Date | null) => void;
+  /** Fires whenever the displayed text starts/stops matching the committed
+   *  `value`. While true, what the user sees differs from what the parent
+   *  holds — forms must treat themselves as invalid or they will submit
+   *  stale data behind the (rejected or not-yet-committed) input. Covers
+   *  unparseable text AND an emptied field whose onChange(null) clear only
+   *  commits on the delayed blur handler. */
+  onInvalidChange?: (invalid: boolean) => void;
   placeholder?: string;
   disabled?: boolean;
   className?: string;
@@ -20,9 +27,16 @@ interface DateTimePickerProps {
   autoOpen?: boolean;
 }
 
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function parsesAsDate(val: string): boolean {
+  return DATE_RE.test(val) && isValid(parse(val, 'yyyy-MM-dd', new Date()));
+}
+
 function DateTimePicker({
   value,
   onChange,
+  onInvalidChange,
   placeholder = 'YYYY-MM-DD',
   disabled = false,
   className,
@@ -49,6 +63,18 @@ function DateTimePicker({
     setError(null);
   }, [value]);
 
+  // Parseable text has already been committed via onChange, so unparseable
+  // text is "display ≠ data". Empty text is "display ≠ data" too until its
+  // onChange(null) fires from the delayed blur handler — a Submit click can
+  // land inside that window, so an emptied field must gate while `value`
+  // still holds the old date. Once the clear commits, empty === null and the
+  // flag drops (the parent's own required-date check takes over).
+  const inputInvalid =
+    inputValue.trim() === '' ? value !== null : !parsesAsDate(inputValue);
+  React.useEffect(() => {
+    onInvalidChange?.(inputInvalid);
+  }, [inputInvalid, onInvalidChange]);
+
   React.useEffect(() => {
     return () => {
       if (blurTimeoutRef.current) clearTimeout(blurTimeoutRef.current);
@@ -61,13 +87,8 @@ function DateTimePicker({
       setError(null);
       return;
     }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(val)) {
-      setError(t('validation.invalidDateFormat'));
-      return;
-    }
-    const parsed = parse(val, 'yyyy-MM-dd', new Date());
-    if (isValid(parsed)) {
-      onChange(parsed);
+    if (parsesAsDate(val)) {
+      onChange(parse(val, 'yyyy-MM-dd', new Date()));
       setError(null);
     } else {
       setError(t('validation.invalidDateFormat'));
@@ -78,7 +99,7 @@ function DateTimePicker({
     const val = e.target.value;
     setInputValue(val);
     if (error) setError(null);
-    if (/^\d{4}-\d{2}-\d{2}$/.test(val)) {
+    if (DATE_RE.test(val)) {
       validateAndApply(val);
     }
   };
