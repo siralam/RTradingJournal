@@ -28,6 +28,11 @@ jobs:
       - name: Format check
         run: npx prettier --check "src/**/*.ts" "test/**/*.ts"
 
+      # A committed NUL byte turns a source file "binary" for grep/file(1),
+      # silently hiding it from content searches (happened once).
+      - name: NUL-byte guard
+        run: npm run verify:no-nul-bytes
+
       - name: Typecheck
         run: npx tsc --noEmit
 
