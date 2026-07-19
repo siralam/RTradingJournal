@@ -41,16 +41,30 @@ Read this file before changing market data refresh, provider routing, symbol loo
 - `CryptoRefreshService` refreshes prices for user-held crypto positions (plus
   the BTC/ETH benchmarks) through `CryptoLivePriceRouter` (`ADR-62`) — a
   priority-ordered registry of live-price-capable providers
-  (`LIVE_CRYPTO_PRICE_PROVIDERS` in `market-data.module.ts`; currently only
-  `CoinGeckoProvider`). The router resolves assets via `CryptoProviderMapping`
-  generically: one batch call per provider, falling through to the next mapped
-  provider when a provider throws or omits a quote; an unpriceable asset stays
-  absent — never a fabricated price. The router's `isLivePriceable` ("some
-  registered live provider has a mapping") is the SAME rule backing the
+  (`LIVE_CRYPTO_PRICE_PROVIDERS` in `market-data.module.ts`; currently
+  `CoinGeckoProvider` → `BinanceLivePriceProvider`). The router resolves assets
+  via `CryptoProviderMapping` generically: one batch call per provider, falling
+  through to the next provider when one throws or omits a quote; an unpriceable
+  asset stays absent — never a fabricated price. The router's `isLivePriceable`
+  ("some registered live provider has a MAPPING") is the SAME rule backing the
   `CRYPTO_ASSET_NOT_PRICEABLE` gates in position-create and the import symbol
-  resolver, so the gates cannot drift from what the live path can price.
-  Adding/swapping a live provider = one `LiveCryptoPriceProvider` adapter + one
-  registry entry.
+  resolver. Adding/swapping a live provider = one `LiveCryptoPriceProvider`
+  adapter + one registry entry.
+- **Binance live fallback (ADR-62 amendment).** Keyless. Addressing mirrors the
+  historical backfiller's §3.4 pattern: a `provider = 'binance'` mapping row
+  wins (its `providerAssetId` IS the pair), else the pair is **derived** from
+  the canonical symbol (`BTC` → `BTCUSDT`; USDT≈USD, the same accepted
+  approximation as crypto history) — the symbol query is lazy, so the common
+  CoinGecko-prices-everything path never pays it. Requests are **per pair**
+  (`/api/v3/ticker/24hr?symbol=`, pool of 5, 10s timeout) — NOT the
+  `?symbols=[...]` batch form, which 400s wholesale when ANY pair is unlisted
+  and derived pairs aren't guaranteed listed. Only HTTP 400 counts as
+  "not listed" (quote-absent); 429/418/5xx are provider-down (throw →
+  `failedProviders` → prime cooldown). The create/import gate stays
+  **mapping-only** — a derived pair is unverifiable at gate time, so derivation
+  may heal prices but never admits a position (fetch ⊇ gate, one-directional).
+  CoinGecko deliberately has no derivation (symbol lookup re-opens the ADR-23
+  shared-symbol impostor ambiguity).
 - Positions store `cryptoAssetId`, an internal provider-agnostic FK to `CryptoAsset`.
 - CoinGecko-specific IDs live in `CryptoProviderMapping` rows with `provider = "coingecko"`.
 - CoinGecko prices come from one batch call to `/simple/price` covering all mapped crypto assets.
