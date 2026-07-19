@@ -31,6 +31,8 @@ export default defineConfig({
     include: [
       'src/**/*.{test,spec}.{ts,tsx}',
       'admin/src/**/*.{test,spec}.{ts,tsx}',
+      // Local ESLint rules (plain JS, outside the app source trees).
+      'eslint-rules/**/*.{test,spec}.mjs',
     ],
   },
 });

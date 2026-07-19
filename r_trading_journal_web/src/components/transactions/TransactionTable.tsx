@@ -49,11 +49,12 @@ export function TransactionTable({
 
   // Entity-level amounts stay in the position's own currency (convention 10).
   // Fall back to a plain number when the currency is somehow unknown rather
-  // than mislabelling it.
+  // than mislabelling it. Masked here so every caller gets the privacy toggle
+  // for free.
   const money = (
     value: Parameters<typeof formatNumberClean>[0],
     ccy: string | null,
-  ) => (ccy ? formatCurrency(value, ccy) : formatNumberClean(value));
+  ) => mask(ccy ? formatCurrency(value, ccy) : formatNumberClean(value));
 
   const dash = <span className="text-fg-muted">—</span>;
 
@@ -195,11 +196,11 @@ export function TransactionTable({
                   genuine 0 renders as "0" (convention 14 / sibling precedent),
                   never an em-dash. */}
               <td className="text-right font-medium tabular-nums">
-                {mask(money(value, txn.currency))}
+                {money(value, txn.currency)}
               </td>
 
               <td className="text-right tabular-nums text-fg-muted">
-                {mask(money(txn.fees, txn.currency))}
+                {money(txn.fees, txn.currency)}
               </td>
 
               <td onClick={(e) => e.stopPropagation()}>

@@ -80,36 +80,45 @@ describe('targetDeltaLabel', () => {
     options ? `${key}|${options.qty}` : key;
 
   it('returns null when the delta is not computable', () => {
-    expect(targetDeltaLabel(null, t)).toBeNull();
+    expect(targetDeltaLabel(null, t, false)).toBeNull();
   });
 
   it('picks the "above target" key with the magnitude when delta > 0', () => {
-    expect(targetDeltaLabel(d('40'), t)).toBe('positions.fromTargetAbove|40');
+    expect(targetDeltaLabel(d('40'), t, false)).toBe(
+      'positions.fromTargetAbove|40',
+    );
   });
 
   it('picks the "below target" key with the magnitude when delta < 0', () => {
-    expect(targetDeltaLabel(d('-150'), t)).toBe(
+    expect(targetDeltaLabel(d('-150'), t, false)).toBe(
       'positions.fromTargetBelow|150',
     );
   });
 
   it('picks "On target" for an exact-zero delta', () => {
-    expect(targetDeltaLabel(d('0'), t)).toBe('positions.fromTargetOnTarget');
+    expect(targetDeltaLabel(d('0'), t, false)).toBe(
+      'positions.fromTargetOnTarget',
+    );
   });
 
   it('picks "On target" when the delta rounds to 0 at display precision', () => {
     // Below the 8-dp display floor → renders as "0" → effectively flat, not a
     // fabricated 0. The boundary lives only here, so it must be tested.
-    expect(targetDeltaLabel(d('0.000000004'), t)).toBe(
+    expect(targetDeltaLabel(d('0.000000004'), t, false)).toBe(
       'positions.fromTargetOnTarget',
     );
   });
 
   it('still labels a delta that survives display rounding', () => {
     // 0.00000005 rounds to "0.00000005" (within 8 dp) → a real "above" hint.
-    expect(targetDeltaLabel(d('0.00000005'), t)).toBe(
+    expect(targetDeltaLabel(d('0.00000005'), t, false)).toBe(
       'positions.fromTargetAbove|0.00000005',
     );
+  });
+
+  it('returns null while amounts are masked — the delta is a quantity, so the whole hint is suppressed, never "**** above target"', () => {
+    expect(targetDeltaLabel(d('40'), t, true)).toBeNull();
+    expect(targetDeltaLabel(d('0'), t, true)).toBeNull();
   });
 });
 

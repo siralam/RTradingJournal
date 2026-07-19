@@ -17,6 +17,10 @@ import type { ReactNode } from 'react';
  *
  * Percentages, R multiples, and live market prices (public data) stay
  * visible — they don't reveal the portfolio's absolute size.
+ *
+ * Every money/quantity formatter call must wrap its output in `mask(...)` or
+ * in the identity marker `keepVisible(...)` (`src/utils/masking.ts`) — the
+ * `rtj/require-masking-annotation` ESLint rule enforces this.
  */
 
 const STORAGE_KEY = 'rtj.maskAmounts';

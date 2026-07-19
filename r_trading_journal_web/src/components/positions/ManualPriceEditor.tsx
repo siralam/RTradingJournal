@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { PencilIcon } from 'lucide-react';
 import { Decimal } from '../../utils/decimal';
 import { formatPriceCompact } from '../../utils/calculations';
+import { keepVisible } from '../../utils/masking';
 import { useUpdateManualPrice } from '../../hooks';
 import { useDialog } from '../DialogProvider';
 import { DecimalInput } from '../ds-primitives/decimal-input';
@@ -120,7 +121,9 @@ export function ManualPriceEditor({
         displayClassName,
       )}
     >
-      <span className="tabular-nums">{formatPriceCompact(currentPrice)}</span>
+      <span className="tabular-nums">
+        {keepVisible(formatPriceCompact(currentPrice))}
+      </span>
       <PencilIcon className="size-3 shrink-0 fg-muted opacity-50 transition-opacity group-hover:opacity-100" />
     </button>
   );

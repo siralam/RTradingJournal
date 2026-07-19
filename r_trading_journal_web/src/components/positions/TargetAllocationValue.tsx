@@ -1,9 +1,10 @@
 import { Crosshair } from 'lucide-react';
 import { Decimal, formatDecimal } from '../../utils/decimal';
+import { keepVisible } from '../../utils/masking';
 import { cn } from '../ds-primitives/utils';
 
 const fmtPercent = (v: Decimal) =>
-  `${formatDecimal(v, { minDp: 2, maxDp: 2, grouping: false })}%`;
+  `${keepVisible(formatDecimal(v, { minDp: 2, maxDp: 2, grouping: false }))}%`;
 
 /**
  * Combined target-allocation tracker value — the live % of NAV held by the open

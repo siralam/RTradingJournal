@@ -33,6 +33,7 @@ import {
 import { formatDate } from '../../utils/datetime';
 import { useUserTimezone } from '../../hooks';
 import { useMasking } from '../../masking-context';
+import { keepVisible } from '../../utils/masking';
 import { TagDisplay } from '../TagDisplay';
 import { ManualPriceEditor } from './ManualPriceEditor';
 import { cn } from '../ds-primitives/utils';
@@ -358,7 +359,7 @@ export function PositionTable({
                     />
                   ) : (
                     <span className="font-medium tabular-nums">
-                      {formatPriceCompact(position.currentPrice)}
+                      {keepVisible(formatPriceCompact(position.currentPrice))}
                     </span>
                   )}
                   {renderDelta(position, currency)}
@@ -371,11 +372,13 @@ export function PositionTable({
               <td className="text-right">{renderNav(position)}</td>
               <td className="text-right tabular-nums">
                 {position.positionSizeInR !== null
-                  ? `${formatNumberClean(position.positionSizeInR, 2)}R`
+                  ? `${keepVisible(formatNumberClean(position.positionSizeInR, 2))}R`
                   : '--'}
               </td>
               <td className="text-right tabular-nums">
-                {currentStop ? formatPriceCompact(currentStop) : '--'}
+                {currentStop
+                  ? keepVisible(formatPriceCompact(currentStop))
+                  : '--'}
               </td>
               <td onClick={(e) => e.stopPropagation()}>
                 <button
@@ -412,9 +415,13 @@ export function PositionTable({
       text = formatPercent(cp.times(100), { showPositiveSign: true });
       hasValue = true;
     } else if (position.change !== null) {
-      text = formatCurrency(position.change, currency, {
-        showPositiveSign: true,
-      });
+      // Day change stays visible while masked — it doesn't reveal the
+      // portfolio's absolute size.
+      text = keepVisible(
+        formatCurrency(position.change, currency, {
+          showPositiveSign: true,
+        }),
+      );
       hasValue = true;
     } else {
       text = '--';
@@ -487,11 +494,13 @@ export function PositionTable({
     const target = position.targetNavPercent;
     const targetText =
       target !== null
-        ? `${formatDecimal(target, { minDp: 2, maxDp: 2, grouping: false })}%`
+        ? `${keepVisible(formatDecimal(target, { minDp: 2, maxDp: 2, grouping: false }))}%`
         : null;
     // How far the current quantity sits from target, in words ("8.10 above
     // target" / "5.43 below target" / "On target"). `null` when not computable
-    // — the tooltip then shows only the target line, never a fabricated 0.
+    // OR while amounts are masked (the delta is a quantity; the helper owns
+    // that gate) — the tooltip then shows only the target line, never a
+    // fabricated 0.
     const deltaText =
       target !== null
         ? targetDeltaLabel(
@@ -501,6 +510,7 @@ export function PositionTable({
               position.targetNavPercent,
             ),
             t,
+            masked,
           )
         : null;
     return (
@@ -510,11 +520,13 @@ export function PositionTable({
               — a bare muted gap, not "--%". */}
           {position.percentOfNav !== null ? (
             <>
-              {formatDecimal(position.percentOfNav, {
-                minDp: 2,
-                maxDp: 2,
-                grouping: false,
-              })}
+              {keepVisible(
+                formatDecimal(position.percentOfNav, {
+                  minDp: 2,
+                  maxDp: 2,
+                  grouping: false,
+                }),
+              )}
               %
             </>
           ) : (
@@ -539,8 +551,9 @@ export function PositionTable({
                 <span>
                   {t('positions.targetTooltip', { value: targetText })}
                 </span>
-                {/* The delta is a quantity — hidden while amounts are masked. */}
-                {deltaText !== null && !masked && (
+                {/* Already null while amounts are masked (the helper owns the
+                    gate — the delta is a quantity). */}
+                {deltaText !== null && (
                   <span className="tabular-nums text-primary-fg/75">
                     {deltaText}
                   </span>

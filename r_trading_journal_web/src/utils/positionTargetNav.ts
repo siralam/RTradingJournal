@@ -1,6 +1,7 @@
 import { Decimal } from './decimal';
 import { formatNumberClean } from './calculations/numberDisplay';
 import { fromBaseCurrency } from './calculations/fxConversion';
+import { keepVisible } from './masking';
 
 /**
  * Bounds for a position's optional target allocation (a percent of NAV). Kept
@@ -78,14 +79,22 @@ export type TargetDeltaTranslate = (
  * actually see): when the delta rounds to "0" at display precision the position
  * is effectively flat — a genuine "already balanced" result, not a fabricated 0.
  *
- * Returns `null` (caller omits the line) when `delta` is null (not computable).
+ * Returns `null` (caller omits the line) when `delta` is null (not computable),
+ * or when `masked` is true — the delta is a QUANTITY, so while amounts are
+ * masked the whole hint is suppressed (never rendered as "**** above target").
+ * The privacy gate lives here, in the single source of truth, so no consumer
+ * has to remember it.
  */
 export function targetDeltaLabel(
   delta: Decimal | null,
   t: TargetDeltaTranslate,
+  masked: boolean,
 ): string | null {
   if (delta === null) return null;
-  const mag = formatNumberClean(delta.abs());
+  if (masked) return null;
+  // keepVisible: only reachable while amounts are unmasked (gate above) — and
+  // the on-target check below needs the raw digits.
+  const mag = keepVisible(formatNumberClean(delta.abs()));
   if (mag === '0') return t('positions.fromTargetOnTarget');
   return delta.gt(0)
     ? t('positions.fromTargetAbove', { qty: mag })

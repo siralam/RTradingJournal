@@ -40,6 +40,7 @@ import {
 } from '../../utils/datetime';
 import { useDialog } from '../DialogProvider';
 import { useMasking } from '../../masking-context';
+import { keepVisible } from '../../utils/masking';
 import {
   TransactionFormDialog,
   type PositionForTxnForm,
@@ -756,17 +757,19 @@ export function PositionDetailDialog({
       ? position.unrealisedPnl.div(costBasis).mul(100)
       : null;
 
-  // Helpers to format a monetary value in one or two currencies
+  // Helpers to format a monetary value in one or two currencies. Masked here
+  // (per-call-site annotation); callers that compose the result into a larger
+  // string re-mask the whole thing — idempotent, `mask('****')` is `'****'`.
   function fmtPrimary(posVal: Decimal): string {
     if (hasDualCurrency && impliedFxRate) {
-      return formatCurrency(posVal.mul(impliedFxRate), baseCurrency);
+      return mask(formatCurrency(posVal.mul(impliedFxRate), baseCurrency));
     }
-    return formatCurrency(posVal, positionCurrency);
+    return mask(formatCurrency(posVal, positionCurrency));
   }
 
   function fmtSecondary(posVal: Decimal): string | null {
     if (!hasDualCurrency) return null;
-    return formatCurrency(posVal, positionCurrency);
+    return mask(formatCurrency(posVal, positionCurrency));
   }
 
   function pnlSign(val: Decimal): string {
@@ -790,11 +793,13 @@ export function PositionDetailDialog({
                       a bare gap, not "--%". */}
                   {position.percentOfNav !== null ? (
                     <>
-                      {formatDecimal(position.percentOfNav, {
-                        minDp: 2,
-                        maxDp: 2,
-                        grouping: false,
-                      })}
+                      {keepVisible(
+                        formatDecimal(position.percentOfNav, {
+                          minDp: 2,
+                          maxDp: 2,
+                          grouping: false,
+                        }),
+                      )}
                       %
                     </>
                   ) : (
@@ -840,7 +845,7 @@ export function PositionDetailDialog({
               <StatVal
                 value={
                   isPositionOpen && position.currentPrice !== null
-                    ? formatPriceCompact(position.currentPrice)
+                    ? keepVisible(formatPriceCompact(position.currentPrice))
                     : '--'
                 }
               />
@@ -924,7 +929,7 @@ export function PositionDetailDialog({
                         )
                       : null,
                     unrealisedPct
-                      ? `${pnlSign(position.unrealisedPnl)}${formatDecimal(unrealisedPct, { minDp: 2, maxDp: 2, grouping: false })}%`
+                      ? `${pnlSign(position.unrealisedPnl)}${keepVisible(formatDecimal(unrealisedPct, { minDp: 2, maxDp: 2, grouping: false }))}%`
                       : null,
                   ]
                     .filter(Boolean)
@@ -1039,7 +1044,7 @@ export function PositionDetailDialog({
               <StatVal
                 value={
                   livePositionSizeInR !== null
-                    ? formatNumberClean(livePositionSizeInR, 2)
+                    ? keepVisible(formatNumberClean(livePositionSizeInR, 2))
                     : '--'
                 }
               />
@@ -1053,7 +1058,7 @@ export function PositionDetailDialog({
               <StatVal
                 value={
                   isPositionOpen && liveCurrentRiskInR !== null
-                    ? formatNumberClean(liveCurrentRiskInR, 2)
+                    ? keepVisible(formatNumberClean(liveCurrentRiskInR, 2))
                     : '--'
                 }
               />
@@ -1374,11 +1379,13 @@ export function PositionDetailDialog({
                     )}
                   >
                     {pnlSign(position.totalPnl)}
-                    {formatDecimal(totalPnlPct, {
-                      minDp: 2,
-                      maxDp: 2,
-                      grouping: false,
-                    })}
+                    {keepVisible(
+                      formatDecimal(totalPnlPct, {
+                        minDp: 2,
+                        maxDp: 2,
+                        grouping: false,
+                      }),
+                    )}
                     %
                   </div>
                 )}

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Check } from 'lucide-react';
 import type { ImportRow } from '../../types';
 import { formatDecimal } from '../../utils/decimal';
+import { keepVisible } from '../../utils/masking';
 import { formatDate, formatTime } from '../../utils/datetime';
 import { Pill } from '../ds/Pill';
 import { cn } from '../ds-primitives/utils';
@@ -44,7 +45,9 @@ function SideBadge({ type }: { type: ImportRow['type'] }) {
 }
 
 function num(value: Parameters<typeof formatDecimal>[0]): string {
-  return formatDecimal(value, { maxDp: 8 });
+  // Import staging surface: the preview echoes what the uploaded file already
+  // shows on screen, so amounts stay visible like form inputs do.
+  return keepVisible(formatDecimal(value, { maxDp: 8 }));
 }
 
 function PreviewRow({ row, timezone }: { row: ImportRow; timezone: string }) {

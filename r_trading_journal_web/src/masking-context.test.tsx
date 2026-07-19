@@ -5,6 +5,7 @@ import {
   maskFormattedAmount,
   useMasking,
 } from './masking-context';
+import { keepVisible } from './utils/masking';
 
 function Probe() {
   const { masked, toggleMasked, mask } = useMasking();
@@ -33,6 +34,14 @@ describe('maskFormattedAmount', () => {
   it("passes '--' (unavailable) and '' (nothing rendered) through — a gap is never disguised as a hidden value", () => {
     expect(maskFormattedAmount('--')).toBe('--');
     expect(maskFormattedAmount('')).toBe('');
+  });
+});
+
+describe('keepVisible', () => {
+  it('is identity — it only marks an explicit public-data decision', () => {
+    expect(keepVisible('$1,234.50')).toBe('$1,234.50');
+    expect(keepVisible('--')).toBe('--');
+    expect(keepVisible('')).toBe('');
   });
 });
 

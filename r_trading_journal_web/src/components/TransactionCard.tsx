@@ -47,9 +47,10 @@ export const TransactionCard = memo(function TransactionCard({
       : transaction.amount;
 
   // Own-currency formatting; fall back to a plain number if the currency is
-  // somehow unknown rather than mislabelling it.
+  // somehow unknown rather than mislabelling it. Masked here so every caller
+  // gets the privacy toggle for free.
   const money = (v: Parameters<typeof formatNumberClean>[0]) =>
-    currency ? formatCurrency(v, currency) : formatNumberClean(v);
+    mask(currency ? formatCurrency(v, currency) : formatNumberClean(v));
 
   return (
     <Card flush className="flex flex-col gap-3 px-[15px] py-3.5">
@@ -64,7 +65,7 @@ export const TransactionCard = memo(function TransactionCard({
           tags={tags}
         />
         <span className="shrink-0 text-[16px] font-bold leading-tight tracking-[-0.01em] tabular-nums">
-          {mask(money(value))}
+          {money(value)}
         </span>
       </div>
 
@@ -86,7 +87,7 @@ export const TransactionCard = memo(function TransactionCard({
           </StatValue>
         </CardStat>
         <CardStat label={t('common.fees')} align="right">
-          <StatValue>{mask(money(transaction.fees))}</StatValue>
+          <StatValue>{money(transaction.fees)}</StatValue>
         </CardStat>
       </div>
 

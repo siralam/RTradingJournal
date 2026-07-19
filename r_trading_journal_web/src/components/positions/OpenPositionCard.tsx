@@ -21,6 +21,7 @@ import {
 import { formatDate } from '../../utils/datetime';
 import { useUserTimezone } from '../../hooks';
 import { useMasking } from '../../masking-context';
+import { keepVisible } from '../../utils/masking';
 import type { DeltaMode } from './PositionTable';
 import {
   CardActions,
@@ -71,7 +72,8 @@ export const OpenPositionCard = memo(function OpenPositionCard({
 
   // Distance from the target allocation, in words ("8.10 above target" /
   // "5.43 below target" / "On target") — the mobile equivalent of the desktop
-  // tooltip. `null` when not computable, so the line is simply omitted.
+  // tooltip. `null` when not computable OR while amounts are masked (the delta
+  // is a quantity; the helper owns that gate), so the line is simply omitted.
   const targetDeltaText = targetDeltaLabel(
     targetQuantityDelta(
       position.quantity,
@@ -79,6 +81,7 @@ export const OpenPositionCard = memo(function OpenPositionCard({
       position.targetNavPercent,
     ),
     t,
+    masked,
   );
 
   return (
@@ -108,7 +111,9 @@ export const OpenPositionCard = memo(function OpenPositionCard({
       {/* Stat grid — Last · vs Benchmark · % NAV (desktop columns, reflowed) */}
       <div className="grid grid-cols-3 gap-2.5 border-t border-border pt-[11px]">
         <CardStat label={t('positions.last')}>
-          <StatValue>{formatPriceCompact(position.currentPrice)}</StatValue>
+          <StatValue>
+            {keepVisible(formatPriceCompact(position.currentPrice))}
+          </StatValue>
           {renderDelta()}
         </CardStat>
 
@@ -122,11 +127,13 @@ export const OpenPositionCard = memo(function OpenPositionCard({
                 unknowable) — a bare muted gap, not "--%". */}
             {position.percentOfNav !== null ? (
               <>
-                {formatDecimal(position.percentOfNav, {
-                  minDp: 2,
-                  maxDp: 2,
-                  grouping: false,
-                })}
+                {keepVisible(
+                  formatDecimal(position.percentOfNav, {
+                    minDp: 2,
+                    maxDp: 2,
+                    grouping: false,
+                  }),
+                )}
                 %
               </>
             ) : (
@@ -139,17 +146,19 @@ export const OpenPositionCard = memo(function OpenPositionCard({
           {position.targetNavPercent !== null && (
             <span className="inline-flex items-center gap-1 text-[11px] tabular-nums text-fg-muted">
               <Crosshair className="h-3 w-3 opacity-70" />
-              {formatDecimal(position.targetNavPercent, {
-                minDp: 2,
-                maxDp: 2,
-                grouping: false,
-              })}
+              {keepVisible(
+                formatDecimal(position.targetNavPercent, {
+                  minDp: 2,
+                  maxDp: 2,
+                  grouping: false,
+                }),
+              )}
               %
             </span>
           )}
           {/* Distance from target (rebalancing hint) — muted, only when set.
-              The delta is a quantity — hidden while amounts are masked. */}
-          {targetDeltaText !== null && !masked && (
+              Already null while amounts are masked (the helper owns the gate). */}
+          {targetDeltaText !== null && (
             <span className="text-[11px] leading-tight tabular-nums text-fg-muted">
               {targetDeltaText}
             </span>
@@ -157,7 +166,9 @@ export const OpenPositionCard = memo(function OpenPositionCard({
           <StatSub>
             {position.positionSizeInR !== null
               ? t('positions.sizeRShort', {
-                  value: formatNumberClean(position.positionSizeInR, 2),
+                  value: keepVisible(
+                    formatNumberClean(position.positionSizeInR, 2),
+                  ),
                 })
               : '--'}
           </StatSub>
@@ -173,7 +184,7 @@ export const OpenPositionCard = memo(function OpenPositionCard({
           {mask(formatPriceCompact(position.avgEntry))}
         </MetaItem>
         <MetaItem label={t('positions.currStop')}>
-          {currentStop ? formatPriceCompact(currentStop) : '--'}
+          {currentStop ? keepVisible(formatPriceCompact(currentStop)) : '--'}
         </MetaItem>
       </div>
 
@@ -213,9 +224,13 @@ export const OpenPositionCard = memo(function OpenPositionCard({
       text = formatPercent(cp.times(100), { showPositiveSign: true });
       hasValue = true;
     } else if (position.change !== null) {
-      text = formatCurrency(position.change, currency, {
-        showPositiveSign: true,
-      });
+      // Day change stays visible while masked — it doesn't reveal the
+      // portfolio's absolute size.
+      text = keepVisible(
+        formatCurrency(position.change, currency, {
+          showPositiveSign: true,
+        }),
+      );
       hasValue = true;
     } else {
       text = '--';

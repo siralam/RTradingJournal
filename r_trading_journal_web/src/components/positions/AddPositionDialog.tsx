@@ -18,6 +18,7 @@ import {
   estimatedQuantityForTarget,
   isValidTargetNavPercent,
 } from '../../utils/positionTargetNav';
+import { keepVisible } from '../../utils/masking';
 import {
   formatNumberClean,
   formatPriceCompact,
@@ -862,7 +863,11 @@ export function AddPositionDialog({
                       ? t('positions.estimating')
                       : estimatedQuantity !== null
                         ? t('positions.estimatedQuantity', {
-                            qty: formatNumberClean(estimatedQuantity),
+                            // Form-surface sizing hint derived from the user's
+                            // own live input — visible like the inputs are.
+                            qty: keepVisible(
+                              formatNumberClean(estimatedQuantity),
+                            ),
                           })
                         : t('positions.targetNavHint')
                     : t('positions.targetNavHint')}
@@ -967,7 +972,7 @@ export function AddPositionDialog({
                     ? t('positions.fetchingLivePrice')
                     : livePrice !== null
                       ? t('positions.livePriceRef', {
-                          price: formatPriceCompact(livePrice),
+                          price: keepVisible(formatPriceCompact(livePrice)),
                           currency: ccyCode,
                         })
                       : t('positions.livePriceUnavailable')}
