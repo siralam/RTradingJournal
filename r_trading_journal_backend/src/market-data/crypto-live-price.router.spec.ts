@@ -11,6 +11,9 @@ const mockPrisma = {
     findMany: jest.fn(),
     findFirst: jest.fn(),
   },
+  cryptoAsset: {
+    findMany: jest.fn(),
+  },
 };
 
 type FakeProvider = LiveCryptoPriceProvider & { getBatchPrices: jest.Mock };
@@ -19,6 +22,15 @@ function fakeProvider(providerKey: string): FakeProvider {
   return {
     providerKey,
     getBatchPrices: jest.fn().mockResolvedValue({}),
+  };
+}
+
+/** A fake fallback provider with the symbol-derived-default capability. */
+function fakeDeriveProvider(providerKey: string): FakeProvider {
+  return {
+    ...fakeProvider(providerKey),
+    deriveProviderAssetId: (symbol: string) =>
+      symbol ? `${symbol.toUpperCase()}USDT` : null,
   };
 }
 
@@ -40,6 +52,7 @@ describe('CryptoLivePriceRouter', () => {
     jest.clearAllMocks();
     mockPrisma.cryptoProviderMapping.findMany.mockResolvedValue([]);
     mockPrisma.cryptoProviderMapping.findFirst.mockResolvedValue(null);
+    mockPrisma.cryptoAsset.findMany.mockResolvedValue([]);
   });
 
   describe('isLivePriceable — the shared create/import gate rule', () => {
@@ -246,6 +259,123 @@ describe('CryptoLivePriceRouter', () => {
         'btc-id': { price: 60000, change24h: null },
       });
       expect(result.unmapped).toEqual([]);
+    });
+
+    it('never queries symbols when no registered provider derives ids', async () => {
+      const alpha = fakeProvider('alpha');
+      const router = await makeRouter([alpha]);
+      mockPrisma.cryptoProviderMapping.findMany.mockResolvedValue([]);
+
+      await router.fetchPrices(['xyz-id']);
+
+      expect(mockPrisma.cryptoAsset.findMany).not.toHaveBeenCalled();
+    });
+
+    it('routes an entirely unmapped asset via a derive-capable provider instead of reporting it unmapped', async () => {
+      const alpha = fakeProvider('alpha');
+      const beta = fakeDeriveProvider('beta');
+      const router = await makeRouter([alpha, beta]);
+      mockPrisma.cryptoProviderMapping.findMany.mockResolvedValue([]);
+      mockPrisma.cryptoAsset.findMany.mockResolvedValue([
+        { id: 'doge-id', symbol: 'DOGE' },
+      ]);
+      beta.getBatchPrices.mockResolvedValue({
+        'doge-id': { price: 0.1, change24h: null },
+      });
+
+      const result = await router.fetchPrices(['doge-id']);
+
+      expect(alpha.getBatchPrices).not.toHaveBeenCalled();
+      expect(beta.getBatchPrices).toHaveBeenCalledWith([
+        { cryptoAssetId: 'doge-id', providerAssetId: 'DOGEUSDT' },
+      ]);
+      expect(result.prices['doge-id']).toEqual({ price: 0.1, change24h: null });
+      expect(result.unmapped).toEqual([]);
+    });
+
+    it('prefers a mapping row over derivation and skips the symbol query when nothing needs deriving', async () => {
+      const beta = fakeDeriveProvider('beta');
+      const router = await makeRouter([beta]);
+      mockPrisma.cryptoProviderMapping.findMany.mockResolvedValue([
+        {
+          cryptoAssetId: 'doge-id',
+          provider: 'beta',
+          providerAssetId: 'XDOGEBUSD',
+        },
+      ]);
+      beta.getBatchPrices.mockResolvedValue({
+        'doge-id': { price: 0.1, change24h: null },
+      });
+
+      await router.fetchPrices(['doge-id']);
+
+      expect(mockPrisma.cryptoAsset.findMany).not.toHaveBeenCalled();
+      expect(beta.getBatchPrices).toHaveBeenCalledWith([
+        { cryptoAssetId: 'doge-id', providerAssetId: 'XDOGEBUSD' },
+      ]);
+    });
+
+    it('heals a primary-provider failure through a derive-capable fallback', async () => {
+      const alpha = fakeProvider('alpha');
+      const beta = fakeDeriveProvider('beta');
+      const router = await makeRouter([alpha, beta]);
+      mockPrisma.cryptoProviderMapping.findMany.mockResolvedValue([
+        {
+          cryptoAssetId: 'btc-id',
+          provider: 'alpha',
+          providerAssetId: 'bitcoin',
+        },
+      ]);
+      mockPrisma.cryptoAsset.findMany.mockResolvedValue([
+        { id: 'btc-id', symbol: 'BTC' },
+      ]);
+      alpha.getBatchPrices.mockRejectedValue(new Error('alpha down: 429'));
+      beta.getBatchPrices.mockResolvedValue({
+        'btc-id': { price: 60000, change24h: 1.2 },
+      });
+
+      const result = await router.fetchPrices(['btc-id']);
+
+      expect(beta.getBatchPrices).toHaveBeenCalledWith([
+        { cryptoAssetId: 'btc-id', providerAssetId: 'BTCUSDT' },
+      ]);
+      expect(result.prices['btc-id']).toEqual({ price: 60000, change24h: 1.2 });
+      expect(result.failedProviders).toEqual(['alpha']);
+    });
+
+    it('does not report an asset unmapped when its derived pair simply is not listed', async () => {
+      const beta = fakeDeriveProvider('beta');
+      const router = await makeRouter([beta]);
+      mockPrisma.cryptoProviderMapping.findMany.mockResolvedValue([]);
+      mockPrisma.cryptoAsset.findMany.mockResolvedValue([
+        { id: 'obscure-id', symbol: 'OBSCURE' },
+      ]);
+      // Provider was asked but does not list the derived pair → quote absent.
+      beta.getBatchPrices.mockResolvedValue({});
+
+      const result = await router.fetchPrices(['obscure-id']);
+
+      expect(beta.getBatchPrices).toHaveBeenCalledWith([
+        { cryptoAssetId: 'obscure-id', providerAssetId: 'OBSCUREUSDT' },
+      ]);
+      // Addressed-but-unlisted: absent from prices, NOT "unmapped".
+      expect(result.prices).toEqual({});
+      expect(result.unmapped).toEqual([]);
+    });
+
+    it('still reports an asset unmapped when derivation yields nothing for it', async () => {
+      const beta = fakeDeriveProvider('beta');
+      const router = await makeRouter([beta]);
+      mockPrisma.cryptoProviderMapping.findMany.mockResolvedValue([]);
+      // Asset row exists but with a blank symbol → derive returns null.
+      mockPrisma.cryptoAsset.findMany.mockResolvedValue([
+        { id: 'ghost-id', symbol: '' },
+      ]);
+
+      const result = await router.fetchPrices(['ghost-id']);
+
+      expect(beta.getBatchPrices).not.toHaveBeenCalled();
+      expect(result.unmapped).toEqual(['ghost-id']);
     });
 
     it('propagates a DB error instead of masking it as a provider failure', async () => {

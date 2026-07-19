@@ -5,6 +5,7 @@ import { MarketDataController } from './market-data.controller';
 import { FinnhubProvider } from './providers/finnhub.provider';
 import { YahooProvider } from './providers/yahoo.provider';
 import { CoinGeckoProvider } from './providers/coingecko.provider';
+import { BinanceLivePriceProvider } from './providers/binance-live.provider';
 import { LIVE_CRYPTO_PRICE_PROVIDERS } from './providers/live-crypto-price-provider.interface';
 import { CryptoLivePriceRouter } from './crypto-live-price.router';
 import { StockRefreshService } from './stock-refresh.service';
@@ -24,12 +25,18 @@ import { LivePriceReconcileListener } from './live-price-reconcile.listener';
     FinnhubProvider,
     YahooProvider,
     CoinGeckoProvider,
+    BinanceLivePriceProvider,
     {
       // Priority-ordered live crypto price registry (ADR-62): the ONE place
-      // to add or reorder live-price-capable crypto providers.
+      // to add or reorder live-price-capable crypto providers. CoinGecko is
+      // primary (id-keyed, mapping-backed); Binance is the keyless fallback
+      // (mapping override else symbol-derived USDT pair).
       provide: LIVE_CRYPTO_PRICE_PROVIDERS,
-      useFactory: (coingecko: CoinGeckoProvider) => [coingecko],
-      inject: [CoinGeckoProvider],
+      useFactory: (
+        coingecko: CoinGeckoProvider,
+        binance: BinanceLivePriceProvider,
+      ) => [coingecko, binance],
+      inject: [CoinGeckoProvider, BinanceLivePriceProvider],
     },
     CryptoLivePriceRouter,
     MarketDataService,

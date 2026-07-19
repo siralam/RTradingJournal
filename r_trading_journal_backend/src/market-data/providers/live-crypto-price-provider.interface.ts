@@ -26,6 +26,19 @@ export interface LiveCryptoPriceProvider {
   getBatchPrices(
     coins: Array<{ cryptoAssetId: string; providerAssetId: string }>,
   ): Promise<Record<string, LiveCryptoQuote>>;
+  /**
+   * Optional symbol-derived default id, mirroring the historical backfiller's
+   * mapping-override-else-derived pattern (`crypto-backfiller.resolveSymbols`,
+   * design §3.4): when an asset has NO mapping row for this provider, the
+   * router derives the provider id from the canonical `CryptoAsset.symbol`
+   * (e.g. Binance: `BTC` → `BTCUSDT`). Only implement this where the derived
+   * lookup is unambiguous on the provider's side — CoinGecko deliberately does
+   * NOT (its symbol lookup re-opens the ADR-23 shared-symbol impostor
+   * ambiguity, ADR-62). A derived id may name an instrument the provider does
+   * not actually list; `getBatchPrices` must treat that as quote-absent, never
+   * an error that fails the batch.
+   */
+  deriveProviderAssetId?: (symbol: string) => string | null;
 }
 
 /**
