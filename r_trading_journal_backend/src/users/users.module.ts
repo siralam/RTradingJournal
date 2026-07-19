@@ -10,8 +10,9 @@ import { AdminModule } from '../admin/admin.module';
 // etc. Add a controller back here when a `/users/<userId>/...`
 // resource surface materialises.
 //
-// AdminModule is imported for RolesService so create() can grant the owner
-// (ADMIN_EMAILS) the admin role on signup (ADR-44).
+// AdminModule is imported for RolesService so seedAccountDefaults() can grant
+// the signup roles — `trial` for everyone, `admin` for an owner email
+// (ADMIN_EMAILS) — on both signup paths (ADR-44).
 @Module({
   imports: [PrismaModule, AdminModule],
   providers: [UsersService],

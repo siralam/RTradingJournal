@@ -9,7 +9,6 @@ import { PasswordResetService } from './password-reset.service';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { resolveJwtSecret } from './jwt-secret';
 import { UsersModule } from '../users/users.module';
-import { AdminModule } from '../admin/admin.module';
 import { TrustedDeviceModule } from './trusted-device/trusted-device.module';
 import { CaptchaModule } from './captcha/captcha.module';
 import { EmailOtpModule } from './email-otp/email-otp.module';
@@ -17,7 +16,6 @@ import { EmailOtpModule } from './email-otp/email-otp.module';
 @Module({
   imports: [
     UsersModule,
-    AdminModule,
     PassportModule,
     TrustedDeviceModule,
     CaptchaModule,

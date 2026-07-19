@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
-import type { User } from '@prisma/client';
+import type { Prisma, User } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { RolesService } from '../admin/roles.service';
 import { BCRYPT_COST } from '../auth/bcrypt.constants';
@@ -25,10 +25,79 @@ export class UsersService {
   ) {}
 
   /**
-   * Atomically seed a new account: User + UserSettings + default
-   * Portfolio + zero Balance rows per supported currency. The eager
-   * Balance rows let every later write hook update an existing row
-   * instead of needing a get-or-create.
+   * Seed a fully-formed account inside the CALLER's transaction: User +
+   * UserSettings + default Portfolio + zero Balance rows per supported
+   * currency + the signup default roles (ADR-44). This is THE single
+   * definition of "what a new account consists of" — composed by both
+   * signup paths (`UsersService.create` and the Google new-user branch in
+   * `GoogleAuthService.resolveSignIn`), the same value-returning,
+   * caller-composes shape as the write hooks. The eager Balance rows let
+   * every later write hook update an existing row instead of needing a
+   * get-or-create — a missing Balance row is a hard failure later.
+   *
+   * - `email` is expected pre-normalized, but the helper re-normalizes
+   *   (trim + lowercase) as defense-in-depth — the DB CHECK constraint
+   *   rejects mixed case, and a future caller (e.g. a new identity
+   *   provider) must not turn that into a raw 500.
+   * - `password` is a bcrypt hash, or `null` for a federated-only account
+   *   (hashing stays caller-side).
+   * - `timezone` is the RAW browser tz captured at sign-up (the one
+   *   sanctioned browser-tz use; ADR-31) — canonicalised here.
+   *   Invalid / absent → omitted → the schema's UTC default. Never
+   *   fabricate a tz.
+   */
+  async seedAccountDefaults(
+    tx: Prisma.TransactionClient,
+    params: {
+      email: string;
+      password: string | null;
+      name: string;
+      timezone?: string;
+    },
+  ): Promise<User> {
+    const email = params.email.trim().toLowerCase();
+    const created = await tx.user.create({
+      data: {
+        email,
+        password: params.password,
+        name: params.name,
+      },
+    });
+
+    const timezone = normalizeIanaTimezone(params.timezone);
+    await tx.userSettings.create({
+      data: {
+        userId: created.id,
+        ...(timezone ? { timezone } : {}),
+      },
+    });
+
+    await tx.portfolio.create({
+      data: {
+        userId: created.id,
+        name: DEFAULT_PORTFOLIO_NAME,
+        currency: DEFAULT_PORTFOLIO_CURRENCY,
+        rPercentage: DEFAULT_R_PERCENTAGE,
+        balances: {
+          create: SUPPORTED_CURRENCIES.map((currency) => ({
+            currency,
+            amount: '0',
+          })),
+        },
+      },
+    });
+
+    // Grant the signup default roles: `trial` (everyone — $1/14-day AI cap)
+    // plus `admin` if this is an owner email (ADR-44).
+    await this.roles.grantSignupRoles(tx, created.id, created.email);
+
+    return created;
+  }
+
+  /**
+   * Email/password signup: duplicate-email check + password hashing, then
+   * the shared account seeding (`seedAccountDefaults`) in one atomic
+   * transaction.
    *
    * Returns the raw Prisma `User` so callers that need to sign a JWT
    * (`AuthService.signup`) or build an auth response don't have to
@@ -65,51 +134,14 @@ export class UsersService {
     // (or by us downstream) so the indexOf('@') is guaranteed to be ≥ 1.
     const name = createUserDto.name ?? email.slice(0, email.indexOf('@'));
 
-    // Seed the journal timezone from the browser tz captured at sign-up (the
-    // one sanctioned browser-tz use; ADR-31). Invalid / absent → null → the
-    // schema's UTC default. Never fabricate a tz.
-    const timezone = normalizeIanaTimezone(createUserDto.timezone);
-
-    // Create user, default UserSettings, default Portfolio, and zero Balance
-    // rows per supported currency atomically.
-    return this.prisma.$transaction(async (tx) => {
-      const created = await tx.user.create({
-        data: {
-          email,
-          password: hashedPassword,
-          name,
-        },
-      });
-
-      await tx.userSettings.create({
-        data: {
-          userId: created.id,
-          ...(timezone ? { timezone } : {}),
-        },
-      });
-
-      await tx.portfolio.create({
-        data: {
-          userId: created.id,
-          name: DEFAULT_PORTFOLIO_NAME,
-          currency: DEFAULT_PORTFOLIO_CURRENCY,
-          rPercentage: DEFAULT_R_PERCENTAGE,
-          balances: {
-            create: SUPPORTED_CURRENCIES.map((currency) => ({
-              currency,
-              amount: '0',
-            })),
-          },
-        },
-      });
-
-      // Grant the signup default roles: `trial` (everyone — $1/14-day AI cap)
-      // plus `admin` if this is an owner email (ADR-44). Composed into this
-      // creation transaction.
-      await this.roles.grantSignupRoles(tx, created.id, created.email);
-
-      return created;
-    });
+    return this.prisma.$transaction((tx) =>
+      this.seedAccountDefaults(tx, {
+        email,
+        password: hashedPassword,
+        name,
+        timezone: createUserDto.timezone,
+      }),
+    );
   }
 
   async findByEmail(email: string) {

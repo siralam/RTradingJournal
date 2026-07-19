@@ -9,13 +9,16 @@ import {
 import { Prisma } from '@prisma/client';
 import { GoogleAuthService, GOOGLE_PROVIDER } from './google-auth.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { RolesService } from '../admin/roles.service';
+import { UsersService } from '../users/users.service';
 
-// RolesService.grantSignupRoles runs inside the new-user $transaction; stub it
-// so the DI graph resolves and the signup role grant is a no-op here.
-const rolesProvider = () => ({
-  provide: RolesService,
-  useValue: { grantSignupRoles: jest.fn() },
+// UsersService.seedAccountDefaults runs inside the new-user $transaction; stub
+// it so the DI graph resolves and the seeding internals (covered by
+// users.service.spec.ts) are a no-op here. These tests assert the delegation
+// params + the tx-composed UserIdentity link instead.
+const mockSeedAccountDefaults = jest.fn();
+const usersProvider = () => ({
+  provide: UsersService,
+  useValue: { seedAccountDefaults: mockSeedAccountDefaults },
 });
 
 // google-auth-library is mocked module-wide so we can drive verifyIdToken
@@ -59,6 +62,9 @@ describe('GoogleAuthService', () => {
 
   beforeEach(async () => {
     jest.clearAllMocks();
+    // clearAllMocks does NOT drain a mockResolvedValueOnce queue — reset
+    // explicitly so an unconsumed seed result can never leak across tests.
+    mockSeedAccountDefaults.mockReset();
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         GoogleAuthService,
@@ -70,7 +76,7 @@ describe('GoogleAuthService', () => {
               k === 'GOOGLE_CLIENT_ID' ? 'test-client-id' : undefined,
           },
         },
-        rolesProvider(),
+        usersProvider(),
       ],
     }).compile();
     service = module.get(GoogleAuthService);
@@ -142,7 +148,7 @@ describe('GoogleAuthService', () => {
       expect(prisma.userIdentity.create).not.toHaveBeenCalled();
     });
 
-    it('creates a new user when no match exists and email is verified', async () => {
+    it('creates a new user via the shared seeding helper, linking the identity in the same tx', async () => {
       mockVerifyIdToken.mockResolvedValueOnce(
         mockTicket({
           sub: 'google-sub-4',
@@ -153,36 +159,46 @@ describe('GoogleAuthService', () => {
       );
       prisma.userIdentity.findUnique.mockResolvedValueOnce(null);
       prisma.user.findUnique.mockResolvedValueOnce(null);
-      type TxClient = {
-        user: { create: jest.Mock };
-        userSettings: { create: jest.Mock };
-        portfolio: { create: jest.Mock };
-        userIdentity: { create: jest.Mock };
-      };
+      type TxClient = { userIdentity: { create: jest.Mock } };
       const tx: TxClient = {
-        user: {
-          create: jest
-            .fn()
-            .mockResolvedValueOnce({ id: 'u4', email: 'new@b.c' }),
-        },
-        userSettings: { create: jest.fn().mockResolvedValueOnce({}) },
-        portfolio: { create: jest.fn().mockResolvedValueOnce({}) },
         userIdentity: { create: jest.fn().mockResolvedValueOnce({}) },
       };
       prisma.$transaction.mockImplementationOnce(
         (fn: (t: TxClient) => Promise<unknown>) => fn(tx),
       );
+      mockSeedAccountDefaults.mockResolvedValueOnce({
+        id: 'u4',
+        email: 'new@b.c',
+      });
 
       const user = await service.signInOrSignUp('tok');
       expect(user.id).toBe('u4');
+      // The helper receives the federated shape: null password (the account
+      // has no local credential until the user sets one) + the Google name.
+      expect(mockSeedAccountDefaults).toHaveBeenCalledWith(tx, {
+        email: 'new@b.c',
+        password: null,
+        name: 'New',
+        timezone: undefined,
+      });
+      // The identity link is composed into the SAME transaction, so a failed
+      // link rolls the whole account creation back.
+      expect(tx.userIdentity.create).toHaveBeenCalledWith({
+        data: {
+          userId: 'u4',
+          provider: GOOGLE_PROVIDER,
+          providerUserId: 'google-sub-4',
+          email: 'new@b.c',
+        },
+      });
     });
 
-    it('does NOT seed UserSettings.preferredLanguage from Google’s locale claim on signup', async () => {
+    it('does NOT seed a preferred language from Google’s locale claim on signup', async () => {
       // Deliberate decoupling: the user's Google-account language is their
-      // choice for Google, not for this app. We always create UserSettings
-      // without preferredLanguage and let the user pick later. Even when
-      // Google sends a locale that matches a supported value ("zh-TW"), we
-      // still skip it — consistency over convenience.
+      // choice for Google, not for this app. Even when Google sends a locale
+      // that matches a supported value ("zh-TW"), nothing locale-derived may
+      // reach the seeding helper — the UserSettings column default (NULL)
+      // stays the source of truth and the user picks explicitly later.
       mockVerifyIdToken.mockResolvedValueOnce(
         mockTicket({
           sub: 'google-sub-locale',
@@ -194,91 +210,59 @@ describe('GoogleAuthService', () => {
       );
       prisma.userIdentity.findUnique.mockResolvedValueOnce(null);
       prisma.user.findUnique.mockResolvedValueOnce(null);
-      type TxClient = {
-        user: { create: jest.Mock };
-        userSettings: { create: jest.Mock };
-        portfolio: { create: jest.Mock };
-        userIdentity: { create: jest.Mock };
-      };
-      const userSettingsCreate = jest.fn().mockResolvedValueOnce({});
+      type TxClient = { userIdentity: { create: jest.Mock } };
       const tx: TxClient = {
-        user: {
-          create: jest
-            .fn()
-            .mockResolvedValueOnce({ id: 'u-zh', email: 'zh@b.c' }),
-        },
-        userSettings: { create: userSettingsCreate },
-        portfolio: { create: jest.fn().mockResolvedValueOnce({}) },
         userIdentity: { create: jest.fn().mockResolvedValueOnce({}) },
       };
       prisma.$transaction.mockImplementationOnce(
         (fn: (t: TxClient) => Promise<unknown>) => fn(tx),
       );
+      mockSeedAccountDefaults.mockResolvedValueOnce({
+        id: 'u-zh',
+        email: 'zh@b.c',
+      });
 
       await service.signInOrSignUp('tok');
 
-      const calls = userSettingsCreate.mock.calls as [
-        { data: Record<string, unknown> },
-      ][];
-      // preferredLanguage must not appear in the create payload at all —
-      // not even as null. The column default (NULL) is the source of truth.
-      expect(calls[0][0].data).not.toHaveProperty('preferredLanguage');
+      // Exact-match on the params object: the locale claim must not ride
+      // along under any key.
+      expect(mockSeedAccountDefaults).toHaveBeenCalledWith(tx, {
+        email: 'zh@b.c',
+        password: null,
+        name: 'Z',
+        timezone: undefined,
+      });
     });
 
     // ── browser-tz-at-signup (the one sanctioned browser-tz use) ──
-    type TxClient = {
-      user: { create: jest.Mock };
-      userSettings: { create: jest.Mock };
-      portfolio: { create: jest.Mock };
-      userIdentity: { create: jest.Mock };
-    };
-    const seedCreateTx = (): jest.Mock => {
-      const userSettingsCreate = jest.fn().mockResolvedValueOnce({});
-      const tx: TxClient = {
-        user: {
-          create: jest
-            .fn()
-            .mockResolvedValueOnce({ id: 'u-new', email: 'new@b.c' }),
-        },
-        userSettings: { create: userSettingsCreate },
-        portfolio: { create: jest.fn().mockResolvedValueOnce({}) },
-        userIdentity: { create: jest.fn().mockResolvedValueOnce({}) },
-      };
-      prisma.$transaction.mockImplementationOnce(
-        (fn: (t: TxClient) => Promise<unknown>) => fn(tx),
-      );
-      return userSettingsCreate;
-    };
-    const settingsData = (m: jest.Mock): Record<string, unknown> =>
-      (m.mock.calls[0] as [{ data: Record<string, unknown> }])[0].data;
-
-    it('seeds (canonicalised) UserSettings.timezone from the browser tz on new-account create', async () => {
+    it('passes the RAW browser tz through to the seeding helper on new-account create', async () => {
+      // Canonicalisation (US/Eastern → America/New_York) and the
+      // invalid-tz-→-omit rule live INSIDE seedAccountDefaults and are
+      // asserted in users.service.spec.ts; this path's job is only to hand
+      // the raw value over, untouched, on the create branch.
       mockVerifyIdToken.mockResolvedValueOnce(
         mockTicket({ sub: 'g-tz', email: 'new@b.c', email_verified: true }),
       );
       prisma.userIdentity.findUnique.mockResolvedValueOnce(null);
       prisma.user.findUnique.mockResolvedValueOnce(null);
-      const userSettingsCreate = seedCreateTx();
+      type TxClient = { userIdentity: { create: jest.Mock } };
+      const tx: TxClient = {
+        userIdentity: { create: jest.fn().mockResolvedValueOnce({}) },
+      };
+      prisma.$transaction.mockImplementationOnce(
+        (fn: (t: TxClient) => Promise<unknown>) => fn(tx),
+      );
+      mockSeedAccountDefaults.mockResolvedValueOnce({
+        id: 'u-new',
+        email: 'new@b.c',
+      });
 
       await service.signInOrSignUp('tok', 'US/Eastern');
 
-      // US/Eastern canonicalises to America/New_York.
-      expect(settingsData(userSettingsCreate).timezone).toBe(
-        'America/New_York',
+      expect(mockSeedAccountDefaults).toHaveBeenCalledWith(
+        tx,
+        expect.objectContaining({ timezone: 'US/Eastern' }),
       );
-    });
-
-    it('omits timezone (→ UTC default) when the supplied browser tz is invalid', async () => {
-      mockVerifyIdToken.mockResolvedValueOnce(
-        mockTicket({ sub: 'g-bad', email: 'new@b.c', email_verified: true }),
-      );
-      prisma.userIdentity.findUnique.mockResolvedValueOnce(null);
-      prisma.user.findUnique.mockResolvedValueOnce(null);
-      const userSettingsCreate = seedCreateTx();
-
-      await service.signInOrSignUp('tok', 'Not/AZone');
-
-      expect(settingsData(userSettingsCreate)).not.toHaveProperty('timezone');
     });
 
     it('never overwrites the journal tz of a returning (already-linked) user', async () => {
@@ -293,8 +277,10 @@ describe('GoogleAuthService', () => {
       const user = await service.signInOrSignUp('tok', 'Asia/Hong_Kong');
 
       expect(user.id).toBe('u-ex');
-      // Existing-identity path returns before opening the create transaction.
+      // Existing-identity path returns before opening the create transaction —
+      // the seeding helper (which owns tz seeding) is never reached.
       expect(prisma.$transaction).not.toHaveBeenCalled();
+      expect(mockSeedAccountDefaults).not.toHaveBeenCalled();
     });
 
     it('throws 503 when GOOGLE_CLIENT_ID is unset', async () => {
@@ -306,7 +292,7 @@ describe('GoogleAuthService', () => {
             provide: ConfigService,
             useValue: { get: () => undefined },
           },
-          rolesProvider(),
+          usersProvider(),
         ],
       }).compile();
       const unconfigured = module.get(GoogleAuthService);
@@ -464,7 +450,7 @@ describe('GoogleAuthService', () => {
           GoogleAuthService,
           { provide: PrismaService, useValue: prisma },
           { provide: ConfigService, useValue: { get: () => undefined } },
-          rolesProvider(),
+          usersProvider(),
         ],
       }).compile();
       await expect(

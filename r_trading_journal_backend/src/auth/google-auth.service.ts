@@ -10,14 +10,7 @@ import { ConfigService } from '@nestjs/config';
 import { OAuth2Client, type TokenPayload } from 'google-auth-library';
 import { Prisma, User } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { RolesService } from '../admin/roles.service';
-import {
-  DEFAULT_PORTFOLIO_CURRENCY,
-  DEFAULT_PORTFOLIO_NAME,
-  DEFAULT_R_PERCENTAGE,
-  SUPPORTED_CURRENCIES,
-} from '../portfolio/constants';
-import { normalizeIanaTimezone } from '../common/utils/timezone';
+import { UsersService } from '../users/users.service';
 
 export const GOOGLE_PROVIDER = 'google';
 
@@ -38,7 +31,7 @@ export class GoogleAuthService {
   constructor(
     private readonly config: ConfigService,
     private readonly prisma: PrismaService,
-    private readonly roles: RolesService,
+    private readonly users: UsersService,
   ) {
     // Treat unset OR empty-string the same — both mean "not configured".
     const id = this.config.get<string>('GOOGLE_CLIENT_ID') ?? '';
@@ -96,8 +89,9 @@ export class GoogleAuthService {
    *   3. Else if a User exists with this email but the email is NOT verified
    *      by Google — refuse to auto-link (security: an unverified Google
    *      email must not take over an existing local account).
-   *   4. Else — create a new User (no password) plus default UserSettings,
-   *      Portfolio, and Balance rows, mirroring UsersService.create.
+   *   4. Else — create a new User (no password) via the shared account
+   *      seeding helper (`UsersService.seedAccountDefaults`), plus the
+   *      UserIdentity link.
    *
    * Race safety: steps 2 and 4 each wrap their writes in a `$transaction`,
    * and the whole pipeline is retried once on `P2002` (unique-constraint
@@ -213,8 +207,8 @@ export class GoogleAuthService {
       return existingUser;
     }
 
-    // 4. New user — create the same default rows as the email/password signup
-    // path so the rest of the app sees a fully-formed account.
+    // 4. New user — same fully-formed account as the email/password signup
+    // path, via the shared seeding helper.
     if (!emailVerified) {
       // Defensive: Google should not issue an ID token without a verified
       // email in practice, but if it does, do not silently create an account.
@@ -223,40 +217,16 @@ export class GoogleAuthService {
       );
     }
 
-    // Seed the journal tz from the browser tz captured at sign-up (only on
-    // create — never overwrite a returning user). Invalid/absent → null → the
-    // schema's UTC default.
-    const normalizedTimezone = normalizeIanaTimezone(timezone);
-
     const created = await this.prisma.$transaction(async (tx) => {
-      const user = await tx.user.create({
-        data: {
-          email,
-          password: null,
-          name,
-        },
-      });
-
-      await tx.userSettings.create({
-        data: {
-          userId: user.id,
-          ...(normalizedTimezone ? { timezone: normalizedTimezone } : {}),
-        },
-      });
-
-      await tx.portfolio.create({
-        data: {
-          userId: user.id,
-          name: DEFAULT_PORTFOLIO_NAME,
-          currency: DEFAULT_PORTFOLIO_CURRENCY,
-          rPercentage: DEFAULT_R_PERCENTAGE,
-          balances: {
-            create: SUPPORTED_CURRENCIES.map((currency) => ({
-              currency,
-              amount: '0',
-            })),
-          },
-        },
+      // Shared seeding: User (no password) + UserSettings + default
+      // Portfolio/Balances + signup roles. The raw browser tz rides along
+      // (only on this create branch — never overwrite a returning user;
+      // ADR-31) and is canonicalised inside the helper.
+      const user = await this.users.seedAccountDefaults(tx, {
+        email,
+        password: null,
+        name,
+        timezone,
       });
 
       await tx.userIdentity.create({
@@ -267,10 +237,6 @@ export class GoogleAuthService {
           email,
         },
       });
-
-      // Grant the signup default roles: `trial` (everyone — $1/14-day AI cap)
-      // plus `admin` if this is an owner email (ADR-44).
-      await this.roles.grantSignupRoles(tx, user.id, email);
 
       return user;
     });
