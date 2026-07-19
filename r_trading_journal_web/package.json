@@ -88,6 +88,7 @@
     "build": "vite build",
     "build:admin": "vite build --config vite.admin.config.ts",
     "verify:bundle-isolation": "node scripts/verify-bundle-isolation.mjs",
+    "verify:no-nul-bytes": "node scripts/verify-no-nul-bytes.mjs",
     "test": "vitest run --passWithNoTests",
     "test:watch": "vitest",
     "format": "prettier --write \"src/**/*.{ts,tsx,css,json}\" \"admin/src/**/*.{ts,tsx,css,json}\"",

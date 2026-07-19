@@ -28,6 +28,11 @@ jobs:
       - name: Format check
         run: npm run format:check
 
+      # A committed NUL byte turns a source file "binary" for grep/file(1),
+      # silently hiding it from content searches (happened once, backend).
+      - name: NUL-byte guard
+        run: npm run verify:no-nul-bytes
+
       - name: Build
         run: npm run build
 
