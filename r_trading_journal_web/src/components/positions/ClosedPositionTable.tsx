@@ -71,6 +71,15 @@ export function ClosedPositionTable({
   const tz = useUserTimezone() ?? 'UTC';
   const { mask } = useMasking();
 
+  // WAI-ARIA sort state for a sortable <th>: the active column announces its
+  // direction, the rest stay "none" (sortable, not sorted).
+  const ariaSort = (column: ClosedPositionSortBy) =>
+    sortBy === column
+      ? sortDir === 'asc'
+        ? ('ascending' as const)
+        : ('descending' as const)
+      : ('none' as const);
+
   const sortArrow = (column: ClosedPositionSortBy) => {
     if (column !== sortBy) {
       return <ArrowUpDown className="h-3 w-3 opacity-40" />;
@@ -111,14 +120,21 @@ export function ClosedPositionTable({
             />
           </th>
           <th>{t('positions.position')}</th>
-          <th style={{ width: 124 }}>
+          <th style={{ width: 124 }} aria-sort={ariaSort('entryDate')}>
             {sortableHeader('entryDate', t('positions.entry'))}
           </th>
-          <th style={{ width: 124 }}>
+          <th
+            style={{ width: 124 }}
+            aria-sort={ariaSort('lastTransactionDate')}
+          >
             {sortableHeader('lastTransactionDate', t('positions.exit'))}
           </th>
           <th style={{ width: 76 }}>{t('positions.days')}</th>
-          <th className="text-right" style={{ width: 160 }}>
+          <th
+            className="text-right"
+            style={{ width: 160 }}
+            aria-sort={ariaSort('realisedPnl')}
+          >
             {sortableHeader('realisedPnl', t('positions.realisedPnl'), 'right')}
           </th>
           <th className="text-right" style={{ width: 100 }}>

@@ -62,7 +62,10 @@ export function FXConversionTable({
               onCheckedChange={(checked) => onSelectAllChange(!!checked)}
             />
           </th>
-          <th style={{ width: 116 }}>
+          <th
+            style={{ width: 116 }}
+            aria-sort={sortDir === 'asc' ? 'ascending' : 'descending'}
+          >
             <button
               type="button"
               onClick={onSortToggle}

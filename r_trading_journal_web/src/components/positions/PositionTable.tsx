@@ -114,6 +114,17 @@ export function PositionTable({
   const tz = useUserTimezone() ?? 'UTC';
   const { mask, masked } = useMasking();
 
+  // WAI-ARIA sort state for a sortable <th>: the active column announces its
+  // direction, the rest stay "none" (sortable, not sorted). For the two
+  // cycle headers / the split date header, the <th> reflects whichever of its
+  // keys is active.
+  const ariaSort = (...columns: OpenPositionSortBy[]) =>
+    sortBy !== null && columns.includes(sortBy)
+      ? sortDir === 'asc'
+        ? ('ascending' as const)
+        : ('descending' as const)
+      : ('none' as const);
+
   const sortArrow = (column: OpenPositionSortBy) => {
     if (column !== sortBy) {
       return <ArrowUpDown className="h-3 w-3 opacity-40" />;
@@ -160,6 +171,10 @@ export function PositionTable({
         data-active={active ? 'true' : 'false'}
         className="ds-th-sort ds-th-sort--right"
         title={t('positions.perfSortHint')}
+        // The 4-state cycle is invisible to a screen reader (the title hint is
+        // hover-only), so the accessible name spells it out alongside the
+        // current metric.
+        aria-label={`${label} — ${t('positions.perfSortHint')}`}
       >
         {label}
         {active ? (
@@ -194,6 +209,8 @@ export function PositionTable({
         data-active={active ? 'true' : 'false'}
         className="ds-th-sort ds-th-sort--right"
         title={t('positions.navSortHint')}
+        // Same 4-state cycle as the Performance header — announce it.
+        aria-label={`${label} — ${t('positions.navSortHint')}`}
       >
         {label}
         {active ? (
@@ -225,6 +242,9 @@ export function PositionTable({
         onClick={() => onSortChange(column)}
         data-active={sortBy === column ? 'true' : 'false'}
         className="ds-th-sort"
+        // One <th> carries two sort keys, so its aria-sort alone can't say
+        // WHICH date it refers to — aria-current marks the active key.
+        aria-current={sortBy === column || undefined}
       >
         {label}
         {sortBy === column &&
@@ -261,21 +281,42 @@ export function PositionTable({
               onCheckedChange={(checked) => onSelectAllChange(!!checked)}
             />
           </th>
-          <th style={{ width: 132 }}>{dateHeader()}</th>
+          <th
+            style={{ width: 132 }}
+            aria-sort={ariaSort('entryDate', 'lastTransactionDate')}
+          >
+            {dateHeader()}
+          </th>
           <th>{t('positions.ticker')}</th>
           <th className="text-right">{t('positions.qty')}</th>
           <th className="text-right">{t('positions.cost')}</th>
           <th className="text-right">{t('positions.last')}</th>
-          <th className="text-right" style={{ width: 150 }}>
+          <th
+            className="text-right"
+            style={{ width: 150 }}
+            aria-sort={ariaSort('totalPnl')}
+          >
             {sortableHeader('totalPnl', t('positions.totalPnl'))}
           </th>
-          <th className="text-right" style={{ width: 128 }}>
+          <th
+            className="text-right"
+            style={{ width: 128 }}
+            aria-sort={ariaSort('positionReturn', 'benchmarkDiff')}
+          >
             {perfHeader()}
           </th>
-          <th className="text-right" style={{ width: 104 }}>
+          <th
+            className="text-right"
+            style={{ width: 104 }}
+            aria-sort={ariaSort('percentOfNav', 'targetNavPercent')}
+          >
             {navHeader()}
           </th>
-          <th className="text-right" style={{ width: 88 }}>
+          <th
+            className="text-right"
+            style={{ width: 88 }}
+            aria-sort={ariaSort('positionSizeInR')}
+          >
             {sortableHeader('positionSizeInR', t('positions.sizeR'))}
           </th>
           <th className="text-right" style={{ width: 84 }}>
