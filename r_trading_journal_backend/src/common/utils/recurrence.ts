@@ -63,7 +63,11 @@ export interface CollectDueOccurrencesResult {
   hitRunCap: boolean;
   /** True when the watermark fast-forward exceeded its defensive cap. */
   hitSkipCap: boolean;
-  /** Grid points skipped by the watermark fast-forward (diagnostic). */
+  /**
+   * Diagnostic: iterations spent fast-forwarding past the watermark. On the
+   * O(1) resume path this is only the short fine-walk (0..~8); on the exact
+   * fallback walk it is the full grid-skip count.
+   */
   skipIterations: number;
 }
 
@@ -109,6 +113,21 @@ export function collectDueOccurrences(
   };
 }
 
+const MS_PER_DAY = 86_400_000;
+
+// How many grid steps the arithmetic jump backs off before the watermark.
+// Grid instants deviate from exact `calendar days × 24h` multiples only by
+// zone-offset differences (IANA offsets span −12h..+14h, so at most ~26h ≈ 2
+// daily steps, and far less within any single zone's history); 3 steps is a
+// comfortable margin.
+const JUMP_MARGIN_STEPS = 3;
+
+type FastForwardResult = {
+  occurrence: Date;
+  iterations: number;
+  hitSkipCap: boolean;
+};
+
 /**
  * The first grid occurrence to (potentially) generate. Occurrences are
  * anchored on `startDate` and advance by the template's interval. When a
@@ -120,18 +139,27 @@ export function collectDueOccurrences(
  * directly — keeps the occurrence grid aligned even when the watermark is an
  * arbitrary boundary instant (the "now" seeded at create for future-only
  * templates) rather than an on-grid occurrence.
+ *
+ * Cost: `tryResumeFromWatermark` makes the steady state O(1) for DAILY/WEEKLY
+ * (the frequencies where a walk from `startDate` grows with template age);
+ * the walk below remains the exact fallback. MONTHLY/YEARLY always use the
+ * walk — it is already cheap (≤ ~120 iterations per decade).
  */
 function firstOccurrenceAfterWatermark(
   template: RecurrenceTemplate,
   timezone: string,
   maxSkipIterations: number,
-): { occurrence: Date; iterations: number; hitSkipCap: boolean } {
+): FastForwardResult {
   let occurrence = new Date(template.startDate);
   let iterations = 0;
   let hitSkipCap = false;
 
   if (template.lastGeneratedDate) {
     const watermark = new Date(template.lastGeneratedDate);
+
+    const resumed = tryResumeFromWatermark(template, timezone, watermark);
+    if (resumed) return resumed;
+
     while (occurrence <= watermark) {
       occurrence = nextOccurrence(occurrence, template, timezone);
       if (++iterations > maxSkipIterations) {
@@ -142,6 +170,82 @@ function firstOccurrenceAfterWatermark(
   }
 
   return { occurrence, iterations, hitSkipCap };
+}
+
+/**
+ * O(1) fast-forward for DAILY/WEEKLY templates: jump arithmetically to a grid
+ * point a few steps before the watermark, fine-walk up to it, and — ONLY if
+ * some grid point equals the watermark exactly — resume with the next one.
+ *
+ * The exact-match requirement is the safety latch. A watermark written by
+ * generation is the last emitted occurrence, i.e. exactly on the grid, so the
+ * fast path covers every template after its first emission. Everything else
+ * returns null and takes the exact `startDate` walk instead:
+ *
+ * - Boundary watermarks — the off-grid "now" seeded at create for future-only
+ *   templates (one walk at most: the first emission puts the template on-grid).
+ * - DST-morphed grids: an occurrence landing in a DST *skipped* hour makes
+ *   `instantFromZoneParts` re-anchor the iterated grid's wall-clock, so the
+ *   true grid permanently diverges (≤ ~1h) from the jump-computed one. The
+ *   mismatch makes such templates (time-of-day inside a skipped hour — rare)
+ *   keep the exact walk instead of risking a same-day duplicate emission.
+ * - A `startDate` edited after occurrences were emitted (watermark from the
+ *   old grid is off the new grid).
+ *
+ * Why an exact match is sufficient: `nextOccurrence` is a pure function of
+ * the instant, so once some grid point equals the watermark to the millisecond
+ * the resumed value `next(watermark)` is byte-identical to what the exact walk
+ * would return — regardless of how the jump reached it. A divergence would
+ * need a watermark that is NOT an emitted occurrence of the true iterated grid
+ * yet coincides ms-exactly with a jump-grid point of a *morphed* template —
+ * i.e. a create-time "now" seed colliding with a foreign grid instant to the
+ * millisecond. Not a reachable state in practice.
+ *
+ * MONTHLY/YEARLY are excluded because day-of-month clamping is sticky under
+ * iteration (Jan 31 → Feb 28 → Mar 28 …), so a single arithmetic jump lands
+ * on a different grid; their walks are cheap enough to keep.
+ */
+function tryResumeFromWatermark(
+  template: RecurrenceTemplate,
+  timezone: string,
+  watermark: Date,
+): FastForwardResult | null {
+  const unit = frequencyToCalendarUnit(template.frequency);
+  if (unit !== 'day' && unit !== 'week') return null;
+
+  const daysPerStep = template.interval * (unit === 'week' ? 7 : 1);
+  const stepMs = daysPerStep * MS_PER_DAY;
+  if (stepMs <= 0) return null; // defensive: DTO validation enforces interval ≥ 1
+
+  const stepsBehind =
+    Math.floor((watermark.getTime() - template.startDate.getTime()) / stepMs) -
+    JUMP_MARGIN_STEPS;
+  // Young template (or watermark before startDate): the plain walk is cheap.
+  if (stepsBehind <= 0) return null;
+
+  let occurrence = advanceInZone(
+    template.startDate,
+    stepsBehind * daysPerStep,
+    'day',
+    timezone,
+  );
+  // Margin assumption broken (would only happen under an extreme historic
+  // offset rewrite) — let the exact walk decide.
+  if (occurrence > watermark) return null;
+
+  let iterations = 0;
+  const maxFineWalk = JUMP_MARGIN_STEPS + 5;
+  while (occurrence < watermark) {
+    occurrence = nextOccurrence(occurrence, template, timezone);
+    if (++iterations > maxFineWalk) return null;
+  }
+  if (occurrence.getTime() !== watermark.getTime()) return null;
+
+  return {
+    occurrence: nextOccurrence(occurrence, template, timezone),
+    iterations,
+    hitSkipCap: false,
+  };
 }
 
 function nextOccurrence(
