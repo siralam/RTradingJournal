@@ -101,6 +101,15 @@ services:
       # inside the email body. Unset → email contains the raw token
       # only (no clickable URL).
       WEB_BASE_URL: ${WEB_BASE_URL}
+      # OpenRouter key for the llm/ module (AI import route, ADR-43).
+      # Unset → GET /llm/models + POST /llm/chat return 503; the CSV
+      # import route is unaffected.
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY}
+      # Comma-separated owner emails (case-insensitive). Each is
+      # auto-granted the admin role at boot and on signup (ADR-44) —
+      # unset → the deployment has NO admin: the /admin API 404s for
+      # everyone and the admin console is unusable even if enabled.
+      ADMIN_EMAILS: ${ADMIN_EMAILS}
       FINNHUB_API_KEY: ${FINNHUB_API_KEY}
       COINGECKO_API_KEY: ${COINGECKO_API_KEY}
       ALPHA_VANTAGE_API_KEY: ${ALPHA_VANTAGE_API_KEY}

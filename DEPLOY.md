@@ -56,6 +56,9 @@ Edit `.env`:
   bundles at build time (blank → the Google button is hidden).
 - `FINNHUB_API_KEY` / `COINGECKO_API_KEY` — optional; market-data features
   degrade gracefully if blank.
+- `OPENROUTER_API_KEY` — optional; powers the AI import route (the `llm/`
+  module, ADR-43). Blank → `GET /llm/models` + `POST /llm/chat` return 503
+  and the "Import with AI" flow is unavailable; CSV import is unaffected.
 - `ADMIN_EMAILS` — comma-separated owner emails (case-insensitive). Each is
   auto-granted the `admin` role at boot + on signup, unlocking the `/admin`
   role-management API and the highest AI usage cap (ADR-44). **Set this to your

@@ -13,8 +13,6 @@ When an item is done, remove it from this file.
 
 ## P1
 
-- **`docker-compose.yml` never passes `OPENROUTER_API_KEY` and `ADMIN_EMAILS` to the api container — AI import 503s and NO account is ever granted admin in prod.** The `api` service's `environment:` block omits both, so even when the operator sets them in the Droplet `.env` (as `DEPLOY.md` §3 instructs for `ADMIN_EMAILS`), the values never reach the container. Consequences: the `llm/` module boots keyless → `GET /llm/models` + `POST /llm/chat` return 503 (AI import route dead; CSV route unaffected); and the ADR-44 admin auto-grant (boot + signup) sees an empty `ADMIN_EMAILS` → the deployment has **no admin at all** — the `/admin` API 404s for everyone and the admin console (ADR-52) is useless even if enabled. Invisible locally because local dev runs the backend outside compose with a full env. **Fix**: add `OPENROUTER_API_KEY: ${OPENROUTER_API_KEY}` and `ADMIN_EMAILS: ${ADMIN_EMAILS}` to the api service's `environment:` block; also add an `ADMIN_EMAILS=` entry to `.env.example` (currently missing there entirely — `DEPLOY.md` §3 references it but the template never prompts for it). Parent-repo-only change. **Verify**: `docker compose config` shows both vars on the api service; at runtime, sign in with an `ADMIN_EMAILS` address and `GET /user/settings` returns `"isAdmin": true`, and `GET /llm/models` returns a model list instead of 503.
-
 ## P2
 
 ## P3
