@@ -47,6 +47,13 @@ Edit `.env`:
   - `VITE_API_BASE=http://<droplet-ip>:3001`
   - `CORS_ORIGINS=http://<droplet-ip>`
   - `SITE_ADDRESS=:80`  (Caddy serves plain HTTP on the IP)
+- `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET` — both required in prod. The
+  secret gates the backend's captcha verification; the site key is ALSO
+  baked into the web + admin bundles at build time — leave it blank and the
+  SPA sends no captcha token, which the backend then rejects (email
+  signup/login breaks end-to-end).
+- `GOOGLE_CLIENT_ID` — required for Google sign-in; also baked into the
+  bundles at build time (blank → the Google button is hidden).
 - `FINNHUB_API_KEY` / `COINGECKO_API_KEY` — optional; market-data features
   degrade gracefully if blank.
 - `ADMIN_EMAILS` — comma-separated owner emails (case-insensitive). Each is
@@ -144,8 +151,9 @@ git pull --recurse-submodules
 docker compose up -d --build
 ```
 
-`VITE_API_BASE` is baked into the web bundle at build time, so changing it
-requires a `--build` (already implied above).
+`VITE_API_BASE`, `TURNSTILE_SITE_KEY`, and `GOOGLE_CLIENT_ID` are baked into
+the web + admin bundles at build time, so changing any of them requires a
+`--build` (already implied above).
 
 ## 6. Adding a domain later (HTTP → auto-HTTPS)
 

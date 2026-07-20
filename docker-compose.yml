@@ -122,6 +122,13 @@ services:
       context: ./r_trading_journal_web
       args:
         VITE_API_BASE: ${VITE_API_BASE:?set VITE_API_BASE in .env}
+        # Baked into the bundle at build time (public-by-design values;
+        # reuse the backend's env names). Empty-safe so the CI smoke
+        # build works without a .env — but a prod backend (with
+        # TURNSTILE_SECRET set) rejects the captcha-less onboarding an
+        # empty site key produces, so set both in the Droplet .env.
+        VITE_TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
+        VITE_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
     restart: unless-stopped
     deploy:
       resources:
@@ -141,6 +148,10 @@ services:
       dockerfile: Dockerfile.admin
       args:
         VITE_API_BASE: ${VITE_API_BASE:?set VITE_API_BASE in .env}
+        # Same login flows on the admin origin (DEPLOY.md §6b) — the
+        # admin bundle needs both values too.
+        VITE_TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
+        VITE_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
     restart: unless-stopped
     deploy:
       resources:

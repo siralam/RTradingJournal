@@ -35,6 +35,15 @@ jobs:
           POSTGRES_DB=r_trading_journal
           JWT_SECRET=ci-smoke-secret
           JWT_EXPIRATION=7d
+          # COOKIE_SECRET + both Turnstile values are compose-required
+          # (:?); the smoke never exercises onboarding, so dummies are
+          # fine. TURNSTILE_SITE_KEY + GOOGLE_CLIENT_ID also feed the
+          # web/admin build args (VITE_*) — the bundle-bake step below
+          # asserts these exact values land in the built assets.
+          COOKIE_SECRET=ci-smoke-cookie-secret
+          TURNSTILE_SITE_KEY=ci-smoke-site-key
+          TURNSTILE_SECRET=ci-smoke-turnstile-secret
+          GOOGLE_CLIENT_ID=ci-smoke-google-client-id
           VITE_API_BASE=http://localhost:3001
           CORS_ORIGINS=http://localhost
           API_PORT=3001
@@ -45,6 +54,24 @@ jobs:
 
       - name: Build images
         run: docker compose build
+
+      # Vite inlines import.meta.env.VITE_* at build time, so a VITE_ var
+      # that is not threaded through Dockerfile ARG/ENV + compose
+      # build.args silently becomes undefined in the bundle — local dev
+      # (env outside Docker) and a booting stack both stay green. This
+      # already shipped one prod-breaking bug (captcha-less onboarding a
+      # prod backend rejects), so assert the baked values are really in
+      # the built assets of BOTH SPA images.
+      - name: Assert build-time vars are baked into the bundles
+        run: |
+          set -a; . ./.env; set +a
+          for svc in web admin; do
+            for val in "$TURNSTILE_SITE_KEY" "$GOOGLE_CLIENT_ID"; do
+              docker compose run --rm --no-deps --entrypoint sh "$svc" \
+                -c "grep -rq $val /usr/share/nginx/html/assets" \
+                || { echo "$val missing from $svc bundle"; exit 1; }
+            done
+          done
 
       - name: Start stack
         run: docker compose up -d
