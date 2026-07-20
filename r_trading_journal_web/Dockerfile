@@ -8,6 +8,15 @@ WORKDIR /app
 ARG VITE_API_BASE
 ENV VITE_API_BASE=$VITE_API_BASE
 
+# Both public-by-design identifiers, also baked in at build time. Empty →
+# the bundle degrades like local dev without them: no-op Turnstile widget
+# (which a prod backend with TURNSTILE_SECRET set REJECTS — email
+# onboarding breaks) and a hidden Google sign-in button.
+ARG VITE_TURNSTILE_SITE_KEY
+ENV VITE_TURNSTILE_SITE_KEY=$VITE_TURNSTILE_SITE_KEY
+ARG VITE_GOOGLE_CLIENT_ID
+ENV VITE_GOOGLE_CLIENT_ID=$VITE_GOOGLE_CLIENT_ID
+
 COPY package.json package-lock.json ./
 RUN npm ci
 
