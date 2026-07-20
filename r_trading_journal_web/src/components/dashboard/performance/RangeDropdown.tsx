@@ -35,7 +35,15 @@ export function RangeDropdown({ value, onChange, minDay }: RangeDropdownProps) {
   const { t, i18n } = useTranslation();
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   useCloseOnOutside(wrap, open, () => setOpen(false));
+
+  // Same Escape treatment as the Compare / by-tag pickers: close AND return
+  // focus to the trigger (focus may sit on a date input inside the popover).
+  const closeAndRefocus = () => {
+    setOpen(false);
+    trigger.current?.focus();
+  };
 
   const [draftFrom, setDraftFrom] = useState(value.customFrom);
   const [draftTo, setDraftTo] = useState(value.customTo);
@@ -64,6 +72,7 @@ export function RangeDropdown({ value, onChange, minDay }: RangeDropdownProps) {
     <div className="pc-pop-wrap" ref={wrap}>
       <button
         type="button"
+        ref={trigger}
         className={`pc-trig${open ? ' is-open' : ''}`}
         onClick={() => {
           setDraftFrom(value.customFrom);
@@ -82,7 +91,13 @@ export function RangeDropdown({ value, onChange, minDay }: RangeDropdownProps) {
       </button>
 
       {open && (
-        <div className="pc-pop" role="menu">
+        <div
+          className="pc-pop"
+          role="menu"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') closeAndRefocus();
+          }}
+        >
           <div className="pc-tf-list">
             {CHART_TIMEFRAMES.map((preset) => (
               <button

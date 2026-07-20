@@ -2539,6 +2539,10 @@ body {
   .pc-bm-item:hover {
     background: var(--color-surface-sunken);
   }
+  .pc-bm-item:focus-visible {
+    outline: none;
+    box-shadow: var(--shadow-focus-ring);
+  }
   .pc-bm-item.is-disabled {
     opacity: 0.4;
     cursor: not-allowed;

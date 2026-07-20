@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Check, ChevronDown, Plus } from 'lucide-react';
 import {
@@ -7,6 +7,7 @@ import {
   MAX_BENCHMARKS,
 } from './benchmarkCatalog';
 import { useCloseOnOutside } from './useCloseOnOutside';
+import { useListboxNav } from './useListboxNav';
 
 interface BenchmarkPickerProps {
   /** Selected symbols in selection order (order = slot color). */
@@ -18,12 +19,16 @@ interface BenchmarkPickerProps {
  * The chart's "Compare" multi-select (design `pc-bm-pop`): the curated
  * 9-symbol whitelist with friendly name + kind badge, max 3 picks. A
  * selected entry's checkbox takes its slot color; unselected entries grey
- * out at the cap.
+ * out at the cap. Keyboard: `useListboxNav` roving focus over the options;
+ * Escape closes and returns focus to the trigger.
  */
 export function BenchmarkPicker({ selected, onChange }: BenchmarkPickerProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const titleId = useId();
+  const listId = useId();
   useCloseOnOutside(wrap, open, () => setOpen(false));
 
   const atMax = selected.length >= MAX_BENCHMARKS;
@@ -36,14 +41,32 @@ export function BenchmarkPicker({ selected, onChange }: BenchmarkPickerProps) {
     }
   };
 
+  const firstSelected = BENCHMARK_CATALOG.findIndex((entry) =>
+    selected.includes(entry.symbol),
+  );
+  const { getOptionProps } = useListboxNav({
+    open,
+    count: BENCHMARK_CATALOG.length,
+    initialIndex: firstSelected === -1 ? 0 : firstSelected,
+    isDisabled: (i) => !selected.includes(BENCHMARK_CATALOG[i].symbol) && atMax,
+    onActivate: (i) => toggle(BENCHMARK_CATALOG[i].symbol),
+  });
+
+  const closeAndRefocus = () => {
+    setOpen(false);
+    trigger.current?.focus();
+  };
+
   return (
     <div className="pc-pop-wrap" ref={wrap}>
       <button
         type="button"
+        ref={trigger}
         className={`pc-trig${open ? ' is-open' : ''}`}
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         aria-haspopup="listbox"
+        aria-controls={open ? listId : undefined}
       >
         <span className="pc-trig-icon">
           <Plus size={13} strokeWidth={2.4} />
@@ -56,15 +79,30 @@ export function BenchmarkPicker({ selected, onChange }: BenchmarkPickerProps) {
       </button>
 
       {open && (
-        <div className="pc-pop pc-bm-pop" role="listbox" aria-multiselectable>
+        <div
+          className="pc-pop pc-bm-pop"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') closeAndRefocus();
+          }}
+        >
           <div className="pc-bm-head">
-            <div className="pc-bm-title">{t('dashboard.compareAgainst')}</div>
+            <div className="pc-bm-title" id={titleId}>
+              {t('dashboard.compareAgainst')}
+            </div>
             <div className={`pc-bm-counter${atMax ? ' is-max' : ''}`}>
               {selected.length} / {MAX_BENCHMARKS}
             </div>
           </div>
-          <div className="pc-bm-list">
-            {BENCHMARK_CATALOG.map((entry) => {
+          {/* The listbox is the option list only — head/foot stay outside so
+              every child of the listbox is an option. */}
+          <div
+            className="pc-bm-list"
+            id={listId}
+            role="listbox"
+            aria-multiselectable
+            aria-labelledby={titleId}
+          >
+            {BENCHMARK_CATALOG.map((entry, i) => {
               const on = selected.includes(entry.symbol);
               const slot = selected.indexOf(entry.symbol);
               const disabled = !on && atMax;
@@ -85,6 +123,7 @@ export function BenchmarkPicker({ selected, onChange }: BenchmarkPickerProps) {
                   role="option"
                   aria-selected={on}
                   aria-disabled={disabled || undefined}
+                  {...getOptionProps(i)}
                 >
                   <span className="pc-bm-cb">
                     {on && <Check size={12} strokeWidth={3} />}
