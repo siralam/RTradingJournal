@@ -19,9 +19,10 @@ import {
   earliestAffectedDay,
 } from '../portfolio/write-hooks';
 import {
-  advanceInZone,
-  frequencyToCalendarUnit,
-} from '../common/utils/timezone';
+  collectDueOccurrences,
+  MAX_GENERATE_PER_RUN,
+  MAX_SKIP_ITERATIONS,
+} from '../common/utils/recurrence';
 import { getUserTimezone } from '../common/utils/user-timezone';
 import { CreateRecurringFXConversionDto } from './dto/create-recurring-fx-conversion.dto';
 import { UpdateRecurringFXConversionDto } from './dto/update-recurring-fx-conversion.dto';
@@ -58,10 +59,9 @@ export interface RecurringFXConversionResponseDto {
 type Tx = Prisma.TransactionClient;
 
 // See RecurringCashflowsService for the rationale behind these bounds — the
-// two services share the same scheduler design (DECISIONS.md ADR-28).
+// two services share the same scheduler design (DECISIONS.md ADR-28). The
+// walk-level bounds live with the shared walk in `common/utils/recurrence.ts`.
 const MAX_TEMPLATES_PER_PORTFOLIO = 100;
-const MAX_GENERATE_PER_RUN = 5000;
-const MAX_SKIP_ITERATIONS = 500_000;
 const SCAN_BATCH_SIZE = 200;
 
 @Injectable()
@@ -414,20 +414,22 @@ export class RecurringFxConversionsService {
 
     // Collect the due occurrence DATES first, so we only fetch the FX rate when
     // something is actually due (and never inside the row-building loop).
-    const dates: Date[] = [];
-    let currentDate = this.firstOccurrenceAfterWatermark(rfc, timezone);
-
-    while (currentDate <= upToDate) {
-      if (this.shouldStopGenerating(rfc, currentDate, count)) break;
-      if (dates.length >= MAX_GENERATE_PER_RUN) {
-        this.logger.warn(
-          `Recurring FX conversion ${rfc.id}: hit per-run cap of ${MAX_GENERATE_PER_RUN}; remaining occurrences continue on the next tick.`,
-        );
-        break;
-      }
-      dates.push(new Date(currentDate));
-      count++;
-      currentDate = this.getNextOccurrence(currentDate, rfc, timezone);
+    // Walk/stop rules live in `common/utils/recurrence.ts` (shared with the
+    // cashflow twin).
+    const { dates, hitRunCap, hitSkipCap } = collectDueOccurrences(
+      rfc,
+      timezone,
+      { seedCount: count, upTo: upToDate },
+    );
+    if (hitSkipCap) {
+      this.logger.warn(
+        `Recurring FX conversion ${rfc.id}: watermark fast-forward exceeded ${MAX_SKIP_ITERATIONS} iterations; check interval/startDate.`,
+      );
+    }
+    if (hitRunCap) {
+      this.logger.warn(
+        `Recurring FX conversion ${rfc.id}: hit per-run cap of ${MAX_GENERATE_PER_RUN}; remaining occurrences continue on the next tick.`,
+      );
     }
 
     if (dates.length === 0) return 0;
@@ -513,63 +515,6 @@ export class RecurringFxConversionsService {
     );
 
     return rows.length;
-  }
-
-  /**
-   * First grid occurrence to (potentially) generate. See the matching method
-   * in RecurringCashflowsService for the full rationale: occurrences anchor on
-   * `startDate`; a watermark fast-forwards past handled occurrences; a null
-   * watermark starts at `startDate` so a future-dated template still fires.
-   */
-  private firstOccurrenceAfterWatermark(
-    rfc: RecurringFXConversion,
-    timezone: string,
-  ): Date {
-    let occ = new Date(rfc.startDate);
-    if (rfc.lastGeneratedDate) {
-      const watermark = new Date(rfc.lastGeneratedDate);
-      let iterations = 0;
-      while (occ <= watermark) {
-        occ = this.getNextOccurrence(occ, rfc, timezone);
-        if (++iterations > MAX_SKIP_ITERATIONS) {
-          this.logger.warn(
-            `Recurring FX conversion ${rfc.id}: watermark fast-forward exceeded ${MAX_SKIP_ITERATIONS} iterations; check interval/startDate.`,
-          );
-          break;
-        }
-      }
-    }
-    return occ;
-  }
-
-  private getNextOccurrence(
-    currentDate: Date,
-    rfc: RecurringFXConversion,
-    timezone: string,
-  ): Date {
-    return advanceInZone(
-      currentDate,
-      rfc.interval,
-      frequencyToCalendarUnit(rfc.frequency),
-      timezone,
-    );
-  }
-
-  private shouldStopGenerating(
-    rfc: RecurringFXConversion,
-    currentDate: Date,
-    count: number,
-  ): boolean {
-    switch (rfc.endType) {
-      case 'NEVER':
-        return false;
-      case 'AFTER_COUNT':
-        return count >= (rfc.endCount ?? 0);
-      case 'ON_DATE':
-        return rfc.endDate !== null && currentDate > new Date(rfc.endDate);
-      default:
-        return false;
-    }
   }
 }
 

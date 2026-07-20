@@ -14,9 +14,10 @@ import {
   earliestAffectedDay,
 } from '../portfolio/write-hooks';
 import {
-  advanceInZone,
-  frequencyToCalendarUnit,
-} from '../common/utils/timezone';
+  collectDueOccurrences,
+  MAX_GENERATE_PER_RUN,
+  MAX_SKIP_ITERATIONS,
+} from '../common/utils/recurrence';
 import { getUserTimezone } from '../common/utils/user-timezone';
 import {
   CreateRecurringCashflowDto,
@@ -30,16 +31,6 @@ type Tx = Prisma.TransactionClient;
 // scheduled-generation scan fan-out and the shift-on-TZ-change loop (CLAUDE.md
 // §11). Enforced at create time. See DECISIONS.md ADR-28.
 const MAX_TEMPLATES_PER_PORTFOLIO = 100;
-
-// Safety bound: never emit more than this many occurrences for one template in
-// a single run. A longer catch-up simply continues on the next tick (the
-// watermark advances to the last emitted occurrence), so nothing is lost — it
-// just protects one transaction from a pathological flood.
-const MAX_GENERATE_PER_RUN = 5000;
-
-// Defensive cap on the watermark fast-forward walk (grid points skipped before
-// the first occurrence we emit). ~1370 years of daily occurrences.
-const MAX_SKIP_ITERATIONS = 500_000;
 
 // Templates scanned per page by the scheduled global generation.
 const SCAN_BATCH_SIZE = 200;
@@ -132,9 +123,17 @@ export class RecurringCashflowsService {
           },
         });
 
+        // backfillFromStartDate → the row was created with a NULL watermark, so
+        // the scheduler's own generator materialises every occurrence from
+        // startDate up to now (same unified path the FX twin uses).
         let generated = 0;
         if (dto.backfillFromStartDate) {
-          generated = await this.backfillCashflows(tx, created, timezone);
+          generated = await this.generateCashflowsForRecurring(
+            tx,
+            created,
+            now,
+            timezone,
+          );
         } else if (created.startDate <= now) {
           // No backfill requested: seed the generation watermark to "now" so
           // the scheduler only ever materialises occurrences AFTER creation
@@ -353,30 +352,9 @@ export class RecurringCashflowsService {
   // ===========================================================================
 
   /**
-   * Generate cashflows from `startDate` up to now and apply the cumulative
-   * Balance impact in one update. Returns the number of rows created.
-   */
-  private async backfillCashflows(
-    tx: Tx,
-    rc: RecurringCashflow,
-    timezone: string,
-  ): Promise<number> {
-    const now = new Date();
-    const rows = this.buildOccurrences(
-      rc,
-      new Date(rc.startDate),
-      now,
-      0,
-      timezone,
-    );
-    if (rows.length === 0) return 0;
-    await this.persistGeneratedCashflows(tx, rc, rows);
-    return rows.length;
-  }
-
-  /**
    * Generate cashflows from the watermark up to `upToDate` and apply the
-   * cumulative Balance impact. Returns the number of rows created.
+   * cumulative Balance impact. Returns the number of rows created. Walk/stop
+   * rules live in `common/utils/recurrence.ts` (shared with the FX twin).
    */
   private async generateCashflowsForRecurring(
     tx: Tx,
@@ -393,85 +371,35 @@ export class RecurringCashflowsService {
       });
     }
 
-    const firstOccurrence = this.firstOccurrenceAfterWatermark(rc, timezone);
-    const rows = this.buildOccurrences(
+    const { dates, hitRunCap, hitSkipCap } = collectDueOccurrences(
       rc,
-      firstOccurrence,
-      upToDate,
-      alreadyGenerated,
       timezone,
+      { seedCount: alreadyGenerated, upTo: upToDate },
     );
-    if (rows.length === 0) return 0;
+    if (hitSkipCap) {
+      this.logger.warn(
+        `Recurring cashflow ${rc.id}: watermark fast-forward exceeded ${MAX_SKIP_ITERATIONS} iterations; check interval/startDate.`,
+      );
+    }
+    if (hitRunCap) {
+      this.logger.warn(
+        `Recurring cashflow ${rc.id}: hit per-run cap of ${MAX_GENERATE_PER_RUN}; remaining occurrences continue on the next tick.`,
+      );
+    }
+    if (dates.length === 0) return 0;
+
+    const rows: Prisma.CashflowCreateManyInput[] = dates.map((date) => ({
+      portfolioId: rc.portfolioId,
+      type: rc.type,
+      date,
+      currency: rc.currency,
+      amount: rc.amount,
+      remarks: rc.remarks,
+      tags: rc.tags,
+      recurringCashflowId: rc.id,
+    }));
     await this.persistGeneratedCashflows(tx, rc, rows);
     return rows.length;
-  }
-
-  /**
-   * The first grid occurrence to (potentially) generate. Occurrences are
-   * anchored on `startDate` and advance by the template's interval. When a
-   * watermark exists we fast-forward past every occurrence at or before it
-   * (those are already handled); when it is null we start at `startDate`
-   * itself (so a future-dated template still fires its very first occurrence).
-   *
-   * Anchoring on `startDate` — rather than advancing from the watermark
-   * directly — keeps the occurrence grid aligned even when the watermark is an
-   * arbitrary boundary instant (the "now" seeded at create / by the rollout
-   * migration) rather than an on-grid occurrence.
-   */
-  private firstOccurrenceAfterWatermark(
-    rc: RecurringCashflow,
-    timezone: string,
-  ): Date {
-    let occ = new Date(rc.startDate);
-    if (rc.lastGeneratedDate) {
-      const watermark = new Date(rc.lastGeneratedDate);
-      let iterations = 0;
-      while (occ <= watermark) {
-        occ = this.getNextOccurrence(occ, rc, timezone);
-        if (++iterations > MAX_SKIP_ITERATIONS) {
-          this.logger.warn(
-            `Recurring cashflow ${rc.id}: watermark fast-forward exceeded ${MAX_SKIP_ITERATIONS} iterations; check interval/startDate.`,
-          );
-          break;
-        }
-      }
-    }
-    return occ;
-  }
-
-  private buildOccurrences(
-    rc: RecurringCashflow,
-    startInclusive: Date,
-    endInclusive: Date,
-    seedCount: number,
-    timezone: string,
-  ): Prisma.CashflowCreateManyInput[] {
-    const rows: Prisma.CashflowCreateManyInput[] = [];
-    let currentDate = new Date(startInclusive);
-    let count = seedCount;
-
-    while (currentDate <= endInclusive) {
-      if (this.shouldStopGenerating(rc, currentDate, count)) break;
-      if (rows.length >= MAX_GENERATE_PER_RUN) {
-        this.logger.warn(
-          `Recurring cashflow ${rc.id}: hit per-run cap of ${MAX_GENERATE_PER_RUN}; remaining occurrences continue on the next tick.`,
-        );
-        break;
-      }
-      rows.push({
-        portfolioId: rc.portfolioId,
-        type: rc.type,
-        date: new Date(currentDate),
-        currency: rc.currency,
-        amount: rc.amount,
-        remarks: rc.remarks,
-        tags: rc.tags,
-        recurringCashflowId: rc.id,
-      });
-      count++;
-      currentDate = this.getNextOccurrence(currentDate, rc, timezone);
-    }
-    return rows;
   }
 
   /**
@@ -512,36 +440,6 @@ export class RecurringCashflowsService {
       rc.portfolioId,
       earliestAffectedDay(rows.map((r) => new Date(r.date))),
     );
-  }
-
-  private getNextOccurrence(
-    currentDate: Date,
-    rc: RecurringCashflow,
-    timezone: string,
-  ): Date {
-    return advanceInZone(
-      currentDate,
-      rc.interval,
-      frequencyToCalendarUnit(rc.frequency),
-      timezone,
-    );
-  }
-
-  private shouldStopGenerating(
-    rc: RecurringCashflow,
-    currentDate: Date,
-    count: number,
-  ): boolean {
-    switch (rc.endType) {
-      case 'NEVER':
-        return false;
-      case 'AFTER_COUNT':
-        return count >= (rc.endCount ?? 0);
-      case 'ON_DATE':
-        return rc.endDate !== null && currentDate > new Date(rc.endDate);
-      default:
-        return false;
-    }
   }
 }
 
