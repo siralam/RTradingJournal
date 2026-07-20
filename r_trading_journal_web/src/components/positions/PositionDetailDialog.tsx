@@ -569,14 +569,15 @@ export function PositionDetailDialog({
   // Effective R unit (money per 1R, in the POSITION's currency) used to show
   // live-updating R values while editing stops. Math lives in `deriveRUnit`
   // (positionRPreview.ts) so the currency-conversion rules are unit-tested.
-  // NOTE this back-calc is APPROXIMATE after scaling — see that helper's doc and
-  // TODO.md ("Consolidate R-unit computation").
+  // Back-calculated from `initialEntry` — the SAME basis the server uses for
+  // `positionSizeInR` — so this is exact, not an approximation, even once
+  // avgEntry has drifted from initialEntry after scaling in/out.
   const derivedRUnit = useMemo((): Decimal | null => {
     if (!position) return null;
     return deriveRUnit({
       positionSizeInR: position.positionSizeInR,
       initialStopLoss: positionRecord?.initialStopLoss ?? null,
-      avgEntry: position.avgEntry,
+      initialEntry: position.initialEntry,
       quantity: position.quantity,
       nav: nav ?? null,
       rPercentage,
@@ -598,14 +599,13 @@ export function PositionDetailDialog({
   // server positionSizeInR in the open-positions table: a negative
   // livePositionSizeInR means the stop is on the wrong side of entry (no defined
   // downside risk at that stop), and a negative liveCurrentRiskInR means the
-  // price has already moved past the stop. (Magnitude can drift from the table
-  // value after scaling — see the derivedRUnit approximation note above.)
+  // price has already moved past the stop.
   const livePositionSizeInR = useMemo((): Decimal | null => {
     if (!position) return null;
     return computeLivePositionSizeInR({
       derivedRUnit,
       initialStopLoss: editInitialStopLoss,
-      avgEntry: position.avgEntry,
+      initialEntry: position.initialEntry,
       quantity: position.quantity,
     });
   }, [derivedRUnit, editInitialStopLoss, position]);

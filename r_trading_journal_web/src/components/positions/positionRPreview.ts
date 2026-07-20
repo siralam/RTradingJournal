@@ -15,11 +15,14 @@ import { Decimal } from '../../utils/decimal';
  *
  * Two paths:
  *  1. Accurate back-calc: when the server already computed `positionSizeInR`
- *     (needs a real stored stop), invert it against (avgEntry − stop) × qty.
- *     This cancels the server's FX, so the result is already in position
- *     currency. (APPROXIMATE after scaling — see the dialog comment / TODO.md
- *     "Consolidate R-unit computation"; magnitude drifts once avgEntry ≠
- *     initialEntry. Behaviour preserved verbatim from the inline version.)
+ *     (needs a real stored stop), invert it against (initialEntry − stop) ×
+ *     qty — the SAME basis the server used (`computePositionSizeInR` in
+ *     `r-calculator.ts` is keyed on `initialEntry`, not the running average).
+ *     That basis match makes the (initialEntry − stop) × qty term cancel
+ *     exactly against the server's own numerator, so this is EXACT — not an
+ *     approximation — regardless of how much the position has scaled in/out
+ *     since (avgEntry drifting away from initialEntry no longer matters,
+ *     because avgEntry is never part of this formula).
  *  2. NAV fallback: for a position with no stored stop yet, derive the R value
  *     from NAV × rPercentage% (BASE currency) and convert it into the position
  *     currency via `impliedFxRate` (base-per-unit-of-position-currency).
@@ -32,13 +35,15 @@ import { Decimal } from '../../utils/decimal';
  * legitimate same-currency case; that case is handled separately (factor of 1)
  * and is distinguished here by comparing the currencies directly.
  *
- * A money-per-1R is intrinsically positive, hence the `unit.gt(0)` guard on the
- * accurate path (a non-positive unit is meaningless → null → preview blanks).
+ * A money-per-1R is intrinsically positive, hence the `unit.gt(0)` guard on
+ * the accurate path — with the basis now matching the server's exactly, this
+ * is a defensive guard against degenerate/malformed inputs rather than a
+ * sign-mismatch catch (it should never actually trip in practice).
  */
 export function deriveRUnit(params: {
   positionSizeInR: Decimal | null;
   initialStopLoss: Decimal | null;
-  avgEntry: Decimal;
+  initialEntry: Decimal | null;
   quantity: Decimal;
   nav: Decimal | null;
   rPercentage: Decimal;
@@ -49,7 +54,7 @@ export function deriveRUnit(params: {
   const {
     positionSizeInR,
     initialStopLoss,
-    avgEntry,
+    initialEntry,
     quantity,
     nav,
     rPercentage,
@@ -58,13 +63,13 @@ export function deriveRUnit(params: {
     impliedFxRate,
   } = params;
 
-  if (positionSizeInR && initialStopLoss) {
+  if (positionSizeInR && initialStopLoss && initialEntry) {
     // `Decimal` is a truthy object, so guard a 0 size explicitly: dividing by it
     // yields a non-finite Decimal (decimal.js does not throw), which would leak
     // Infinity into the preview instead of a clean gap (convention 14). A 0 size
     // (stop exactly at entry) has no meaningful R unit → null.
     if (quantity.isZero() || positionSizeInR.isZero()) return null;
-    const riskAmount = avgEntry.minus(initialStopLoss).times(quantity);
+    const riskAmount = initialEntry.minus(initialStopLoss).times(quantity);
     const unit = riskAmount.div(positionSizeInR);
     return unit.gt(0) ? unit : null;
   }
@@ -84,17 +89,22 @@ export function deriveRUnit(params: {
 /**
  * Intended position size in R for the (possibly edited) initial stop.
  * Signed: a negative value means the stop sits on the wrong side of entry.
+ *
+ * Uses `initialEntry`, matching the server's `computePositionSizeInR` basis
+ * (see `r-calculator.ts`) — NOT `avgEntry` — so this is the same "size at
+ * entry" measure the server will persist on save, unaffected by any scaling
+ * in/out that has since moved the running average away from initialEntry.
  */
 export function computeLivePositionSizeInR(params: {
   derivedRUnit: Decimal | null;
   initialStopLoss: Decimal | null;
-  avgEntry: Decimal;
+  initialEntry: Decimal | null;
   quantity: Decimal;
 }): Decimal | null {
-  const { derivedRUnit, initialStopLoss, avgEntry, quantity } = params;
-  if (!derivedRUnit || !initialStopLoss) return null;
+  const { derivedRUnit, initialStopLoss, initialEntry, quantity } = params;
+  if (!derivedRUnit || !initialStopLoss || !initialEntry) return null;
   if (quantity.isZero()) return null;
-  const riskAmount = avgEntry.minus(initialStopLoss).times(quantity);
+  const riskAmount = initialEntry.minus(initialStopLoss).times(quantity);
   return riskAmount.div(derivedRUnit);
 }
 
