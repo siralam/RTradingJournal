@@ -16,7 +16,7 @@ jobs:
     steps:
       # Parent repo checked out with the default job token (always has
       # access to itself); submodules are NOT fetched here.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           submodules: false
 
