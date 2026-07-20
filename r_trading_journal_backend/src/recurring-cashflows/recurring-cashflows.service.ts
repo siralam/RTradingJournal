@@ -18,6 +18,7 @@ import {
   MAX_GENERATE_PER_RUN,
   MAX_SKIP_ITERATIONS,
 } from '../common/utils/recurrence';
+import { scanRecurringTemplates } from '../common/utils/recurring-scan';
 import { getUserTimezone } from '../common/utils/user-timezone';
 import {
   CreateRecurringCashflowDto,
@@ -31,9 +32,6 @@ type Tx = Prisma.TransactionClient;
 // scheduled-generation scan fan-out and the shift-on-TZ-change loop (CLAUDE.md
 // §11). Enforced at create time. See DECISIONS.md ADR-28.
 const MAX_TEMPLATES_PER_PORTFOLIO = 100;
-
-// Templates scanned per page by the scheduled global generation.
-const SCAN_BATCH_SIZE = 200;
 
 @Injectable()
 export class RecurringCashflowsService {
@@ -291,59 +289,44 @@ export class RecurringCashflowsService {
    * Walk every active, non-deleted template in id-ordered batches and generate
    * its due occurrences. Each template runs in its own $transaction so one
    * failure is isolated (logged + counted) instead of rolling back the batch.
+   * Pagination/isolation loop shared with the FX twin via
+   * `common/utils/recurring-scan.ts`.
    */
   async generateDueForAllTemplates(
     now: Date = new Date(),
   ): Promise<{ processed: number; generated: number; failed: number }> {
-    let cursor: string | null = null;
-    let processed = 0;
-    let generated = 0;
-    let failed = 0;
-
-    for (;;) {
-      // Explicit annotation: the Prisma type-graph (deeper since the StockAsset
-      // ↔ Exchange relation landed) tips this nested-select + cursor-spread
-      // findMany into a TS7022 circular-`any` inference without it.
-      const batch: { id: string; portfolio: { userId: string } }[] =
-        await this.prisma.recurringCashflow.findMany({
+    const result = await scanRecurringTemplates({
+      fetchBatch: (cursor, batchSize) =>
+        this.prisma.recurringCashflow.findMany({
           where: { isActive: true, deletedAt: null },
           orderBy: { id: 'asc' },
-          take: SCAN_BATCH_SIZE,
+          take: batchSize,
           ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
           select: { id: true, portfolio: { select: { userId: true } } },
-        });
-      if (batch.length === 0) break;
-      cursor = batch[batch.length - 1].id;
-
-      for (const row of batch) {
-        processed++;
-        try {
-          generated += await this.prisma.$transaction(async (tx) => {
-            const rc = await tx.recurringCashflow.findUnique({
-              where: { id: row.id },
-            });
-            if (!rc || !rc.isActive || rc.deletedAt) return 0;
-            const timezone = await getUserTimezone(tx, row.portfolio.userId);
-            return this.generateCashflowsForRecurring(tx, rc, now, timezone);
+        }),
+      generateForTemplate: (row) =>
+        this.prisma.$transaction(async (tx) => {
+          const rc = await tx.recurringCashflow.findUnique({
+            where: { id: row.id },
           });
-        } catch (err) {
-          failed++;
-          this.logger.error(
-            `Recurring cashflow ${row.id} generation failed`,
-            err instanceof Error ? err.stack : String(err),
-          );
-        }
-      }
+          if (!rc || !rc.isActive || rc.deletedAt) return 0;
+          const timezone = await getUserTimezone(tx, row.portfolio.userId);
+          return this.generateCashflowsForRecurring(tx, rc, now, timezone);
+        }),
+      onTemplateError: (row, err) => {
+        this.logger.error(
+          `Recurring cashflow ${row.id} generation failed`,
+          err instanceof Error ? err.stack : String(err),
+        );
+      },
+    });
 
-      if (batch.length < SCAN_BATCH_SIZE) break;
-    }
-
-    if (generated > 0 || failed > 0) {
+    if (result.generated > 0 || result.failed > 0) {
       this.logger.log(
-        `Recurring cashflows: processed=${processed} generated=${generated} failed=${failed}`,
+        `Recurring cashflows: processed=${result.processed} generated=${result.generated} failed=${result.failed}`,
       );
     }
-    return { processed, generated, failed };
+    return result;
   }
 
   // ===========================================================================
