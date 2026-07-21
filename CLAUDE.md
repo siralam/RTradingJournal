@@ -91,6 +91,7 @@ r_trading_journal/          ← you are here (parent workspace)
 - **Pagination**: query params `page` (default 1) and `pageSize` (default 50). Response shape: `{ data: T[], pagination: { page, pageSize, totalItems, totalPages } }`
 - **Bulk deletes**: `POST /{resource}/bulk-delete` with body `{ ids: string[] }`
 - **Lint/format gates (CI)**: backend CI runs ESLint (`recommendedTypeChecked`, `--max-warnings 0`) + Prettier before typecheck/build/test; run `npm run lint` + `npm run format` locally first. Established conventions (no `any` / Prisma generated types, `import type` for `AuthenticatedRequest`, JSON-boundary casts, `??` not `||`, typed Jest mocks) → `.agent/rules/conventions.md`
+- **Real-DB integration suite** (`test/integration/`, `npm run test:integration`, own CI job): provisions a throwaway `rtj_itest_<random>` database on the local/CI Postgres (timescale image required — migrations create hypertables), runs `prisma migrate deploy` against it, executes `*.int-spec.ts` with real services + real `$transaction` semantics, then drops the DB. Never touches the dev DB (hard `rtj_itest_` prefix guards at create/connect/drop). Kept out of `npm test` so the unit job stays hermetic. Covers the write-hooks reconciliation + rollback contract; new integration tests (import fixture replay, onboarding scenarios) should build on the same harness (`test/integration/harness.ts`)
 
 ### Key Environment Variables
 
