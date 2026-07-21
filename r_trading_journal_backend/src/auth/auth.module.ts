@@ -3,6 +3,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { AuthService } from './auth.service';
+import { AuthCleanupService } from './auth-cleanup.service';
 import { AuthController } from './auth.controller';
 import { GoogleAuthService } from './google-auth.service';
 import { PasswordResetService } from './password-reset.service';
@@ -36,6 +37,7 @@ import { EmailOtpModule } from './email-otp/email-otp.module';
   ],
   providers: [
     AuthService,
+    AuthCleanupService,
     GoogleAuthService,
     PasswordResetService,
     JwtStrategy,
