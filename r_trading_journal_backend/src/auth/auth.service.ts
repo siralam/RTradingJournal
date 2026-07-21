@@ -305,6 +305,8 @@ export class AuthService {
    */
   async loginViaGoogle(input: {
     user: User;
+    /** Incoming `r_tj_td` cookie, if any — its row is revoked once replaced. */
+    cookie?: string | null;
     userAgent?: string | null;
   }): Promise<{
     auth: AuthResponseDto;
@@ -314,6 +316,8 @@ export class AuthService {
       input.user.id,
       input.userAgent ?? null,
     );
+    // Same replaced-row hygiene as `signIn` — see `revokeReplacedDevice`.
+    await this.revokeReplacedDevice(input.cookie, input.user.id);
     return {
       auth: this.buildAuthResponse(input.user, this.signToken(input.user)),
       trustedDeviceCookie,
@@ -408,10 +412,54 @@ export class AuthService {
       user.id,
       userAgent ?? null,
     );
+    // The controller overwrites the browser cookie with the fresh value, so
+    // the row behind the incoming cookie can never validate again — revoke it
+    // now instead of letting it linger for its remaining TTL.
+    await this.revokeReplacedDevice(cookie, user.id);
     return {
       auth: this.buildAuthResponse(user, this.signToken(user)),
       trustedDeviceCookie,
     };
+  }
+
+  /**
+   * Best-effort revoke of the trusted-device row a login just replaced.
+   *
+   * Every successful login mints a fresh row and overwrites the browser's
+   * `r_tj_td` cookie, so the row behind the incoming cookie is permanently
+   * orphaned — no browser holds its raw token any more. Revoking it keeps the
+   * per-user row count flat (~one live row per browser) instead of one per
+   * login; `AuthCleanupService` then deletes revoked rows after 7 days.
+   *
+   * Deliberately NOT a userAgent-based de-dup: modern UA strings are frozen,
+   * so two different machines running the same browser/OS share one UA — a
+   * UA match would revoke a *different* device's live trust and force it back
+   * through email OTP. Only the exact replaced row is safe to kill.
+   *
+   * `revokeByCookie` is userId-guarded, so on a shared browser a cookie
+   * belonging to a different account no-ops here (that orphan ages out via
+   * the daily cleanup instead — we cannot revoke rows across accounts on the
+   * strength of an id prefix alone, the cookie's token hash is not verified
+   * on this path).
+   *
+   * Fire-and-tolerate: the login already succeeded and the fresh cookie is
+   * already minted, so a transient DB failure here must not surface as a
+   * login error. Accepted residual: if the HTTP response is lost after this
+   * commit, the browser keeps the now-revoked old cookie and the user gets
+   * one extra OTP challenge on the next visit — rare and benign.
+   */
+  private async revokeReplacedDevice(
+    cookie: string | null | undefined,
+    userId: string,
+  ): Promise<void> {
+    if (!cookie) return;
+    try {
+      await this.trustedDevices.revokeByCookie(cookie, userId);
+    } catch (err) {
+      this.logger.warn(
+        `Failed to revoke replaced trusted-device row for userId=${userId}: ${(err as Error).message}`,
+      );
+    }
   }
 
   /**

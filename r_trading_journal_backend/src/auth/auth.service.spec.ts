@@ -1677,6 +1677,65 @@ describe('AuthService.signIn', () => {
 
     expect(mockJwt.verify).not.toHaveBeenCalled();
   });
+
+  it('revokes the replaced trusted-device row after minting the fresh one', async () => {
+    mockTrustedDevices.validate.mockResolvedValue({ id: 'old-device' });
+    mockTrustedDevices.mint.mockResolvedValue('new-device.rawtoken');
+    mockJwt.sign.mockReturnValue('session.jwt');
+
+    await service.signIn({
+      user,
+      cookie: 'old-device.rawtoken',
+      loginToken: null,
+      userAgent: null,
+    });
+
+    // The controller overwrites the browser cookie with the fresh value,
+    // so the old row is orphaned — it must be revoked, and only AFTER the
+    // fresh mint succeeded (never leave the user with zero live trust).
+    expect(mockTrustedDevices.revokeByCookie).toHaveBeenCalledWith(
+      'old-device.rawtoken',
+      'u1',
+    );
+    const mintOrder = mockTrustedDevices.mint.mock.invocationCallOrder[0];
+    const revokeOrder =
+      mockTrustedDevices.revokeByCookie.mock.invocationCallOrder[0];
+    expect(mintOrder).toBeLessThan(revokeOrder);
+  });
+
+  it('does not attempt a replaced-row revoke when no cookie came in (loginToken path)', async () => {
+    mockJwt.verify.mockReturnValue({ sub: 'u1', email: 'a@b.c' });
+    mockTrustedDevices.mint.mockResolvedValue('new-device.token');
+    mockJwt.sign.mockReturnValue('session.jwt');
+
+    await service.signIn({
+      user,
+      cookie: null,
+      loginToken: 'step.up.jwt',
+      userAgent: null,
+    });
+
+    expect(mockTrustedDevices.revokeByCookie).not.toHaveBeenCalled();
+  });
+
+  it('still signs the user in when the replaced-row revoke fails (best-effort)', async () => {
+    mockTrustedDevices.validate.mockResolvedValue({ id: 'old-device' });
+    mockTrustedDevices.mint.mockResolvedValue('new-device.rawtoken');
+    mockTrustedDevices.revokeByCookie.mockRejectedValue(new Error('db hiccup'));
+    mockJwt.sign.mockReturnValue('session.jwt');
+
+    const result = await service.signIn({
+      user,
+      cookie: 'old-device.rawtoken',
+      loginToken: null,
+      userAgent: null,
+    });
+
+    // The login already succeeded and the fresh cookie is minted — a
+    // failed cleanup of the orphaned row must never surface as an error.
+    expect(result.auth.accessToken).toBe('session.jwt');
+    expect(result.trustedDeviceCookie).toBe('new-device.rawtoken');
+  });
 });
 
 // Phase 10 loginViaGoogle: mints a trusted-device cookie + signs a session
@@ -1740,6 +1799,35 @@ describe('AuthService.loginViaGoogle', () => {
     await service.loginViaGoogle({ user, userAgent: null });
 
     expect(mockTrustedDevices.mint).toHaveBeenCalledWith('g-user', null);
+  });
+
+  it('revokes the replaced trusted-device row when the request carried a cookie', async () => {
+    mockTrustedDevices.mint.mockResolvedValue('fresh.token');
+    mockJwt.sign.mockReturnValue('jwt');
+    const user = makeUser({ id: 'g-user' });
+
+    await service.loginViaGoogle({
+      user,
+      cookie: 'old-device.rawtoken',
+      userAgent: null,
+    });
+
+    // Same replaced-row hygiene as signIn: the browser cookie is being
+    // overwritten, so the old row (if it belongs to this user) is revoked.
+    expect(mockTrustedDevices.revokeByCookie).toHaveBeenCalledWith(
+      'old-device.rawtoken',
+      'g-user',
+    );
+  });
+
+  it('skips the replaced-row revoke when no cookie came in', async () => {
+    mockTrustedDevices.mint.mockResolvedValue('tok');
+    mockJwt.sign.mockReturnValue('jwt');
+    const user = makeUser({ id: 'g-user' });
+
+    await service.loginViaGoogle({ user, userAgent: null });
+
+    expect(mockTrustedDevices.revokeByCookie).not.toHaveBeenCalled();
   });
 });
 

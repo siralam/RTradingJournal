@@ -178,6 +178,7 @@ export class AuthController {
     const { auth, trustedDeviceCookie } = await this.authService.loginViaGoogle(
       {
         user,
+        cookie: req.cookies[TRUSTED_DEVICE_COOKIE],
         userAgent: this.extractCappedUserAgent(req),
       },
     );

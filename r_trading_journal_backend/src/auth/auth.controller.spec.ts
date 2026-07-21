@@ -361,6 +361,7 @@ describe('AuthController.googleLogin — cookie-write wiring', () => {
     } as unknown as Parameters<AuthController['googleLogin']>[2];
     const req = {
       headers: { 'user-agent': 'Mozilla/5.0 (TestRunner)' },
+      cookies: { r_tj_td: 'old-device.rawtoken' },
     } as unknown as Parameters<AuthController['googleLogin']>[1];
     const mockGoogleAuth = {
       signInOrSignUp: jest
@@ -399,6 +400,9 @@ describe('AuthController.googleLogin — cookie-write wiring', () => {
     );
     expect(mockAuthService.loginViaGoogle).toHaveBeenCalledWith({
       user: { id: 'g-user', email: 'g@example.com' },
+      // Incoming cookie threaded through so the service can revoke the
+      // row the fresh mint replaces.
+      cookie: 'old-device.rawtoken',
       userAgent: 'Mozilla/5.0 (TestRunner)',
     });
     expect(setCookieMock).toHaveBeenCalledTimes(1);
