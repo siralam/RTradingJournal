@@ -1,9 +1,9 @@
-import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import { Injectable, Logger, OnApplicationShutdown } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Redis from 'ioredis';
 
 @Injectable()
-export class RedisService implements OnModuleDestroy {
+export class RedisService implements OnApplicationShutdown {
   private readonly logger = new Logger(RedisService.name);
   private readonly client: Redis | null;
 
@@ -46,7 +46,10 @@ export class RedisService implements OnModuleDestroy {
       );
   }
 
-  async onModuleDestroy() {
+  // onApplicationShutdown, NOT onModuleDestroy: destroy hooks run before
+  // the HTTP server closes, so quitting there would break in-flight
+  // requests during the shutdown drain. This hook runs after the drain.
+  async onApplicationShutdown() {
     if (this.client) {
       await this.client.quit();
     }

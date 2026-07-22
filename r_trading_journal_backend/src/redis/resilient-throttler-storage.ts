@@ -85,7 +85,7 @@ export class ResilientThrottlerStorage
   // The in-memory storage schedules setTimeout callbacks per hit; since we
   // construct it manually Nest won't call its lifecycle hook, so forward the
   // shutdown to clear them. The Redis storage needs no teardown here — the
-  // shared connection is quit by RedisService.onModuleDestroy.
+  // shared connection is quit by RedisService.onApplicationShutdown.
   onApplicationShutdown(): void {
     this.memoryStorage.onApplicationShutdown();
   }

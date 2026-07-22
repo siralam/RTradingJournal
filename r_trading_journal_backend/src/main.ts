@@ -5,7 +5,7 @@ import {
 } from '@nestjs/platform-fastify';
 import fastifyCookie from '@fastify/cookie';
 import fastifyMultipart from '@fastify/multipart';
-import { ValidationPipe } from '@nestjs/common';
+import { ShutdownSignal, ValidationPipe } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 import { parseTrustProxy } from './common/trust-proxy';
@@ -25,6 +25,17 @@ async function bootstrap() {
       trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
     }),
   );
+
+  // Graceful shutdown on SIGTERM (docker compose stop/restart) and SIGINT
+  // (local Ctrl+C) — an explicit list so dev-tooling signals like SIGUSR2
+  // are not intercepted. The container entrypoint `exec`s node as PID 1,
+  // and PID 1 ignores signals it has no handler for — without this, docker
+  // waits the full stop grace period (10s default) and then SIGKILLs,
+  // dropping in-flight responses and never running the Prisma/Redis
+  // disconnect hooks (they live in onApplicationShutdown so they fire only
+  // AFTER the HTTP server has stopped accepting and drained in-flight
+  // requests). Docker's grace period bounds the drain.
+  app.enableShutdownHooks([ShutdownSignal.SIGTERM, ShutdownSignal.SIGINT]);
 
   // Register cookie parser. Used by the onboarding flow's trusted-device
   // cookie (`r_tj_td`) — see ONBOARDING_REVAMP_PROGRESS.md. `secret` enables
