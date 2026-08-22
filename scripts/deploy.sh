@@ -22,6 +22,15 @@
 # carries no variant suffix.
 set -euo pipefail
 
+# Everything runs inside this brace group so bash parses the WHOLE file before
+# executing any of it. `git pull` below can rewrite this very file — any
+# deploy that changes deploy.sh does — and bash otherwise reads a script
+# incrementally by byte offset: after the rewrite it resumes at a stale offset
+# in the new file and simply STOPS, exiting 0 with the deploy half done. CI
+# would report success having deployed nothing. Verified behaviour, not
+# theory; the closing brace is at the end of the file.
+{
+
 TAG="${1:?usage: deploy.sh <image-tag> [expected-variant]}"
 EXPECTED_VARIANT="${2:-}"
 
@@ -173,3 +182,6 @@ docker compose up -d --remove-orphans
 docker image prune -f
 
 echo "deploy.sh: deployed IMAGE_TAG=${TAG} (variant ${variant})"
+
+exit 0
+}
