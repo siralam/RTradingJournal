@@ -1,11 +1,24 @@
 # Single-Droplet deployment stack.
 #
-# Routing note: the backend serves Swagger at /api, so we cannot path-split
-# web vs API behind one hostname without a collision. Until a domain exists
-# the API is published directly on host port ${API_PORT} and the SPA talks
-# to http://<droplet-ip>:${API_PORT} (set via VITE_API_BASE). Once a domain
-# is added, the recommended upgrade is an api.<domain> subdomain reverse-
-# proxied + TLS-terminated by Caddy — see DEPLOY.md.
+# Routing note: the backend serves Swagger at /api, so web and API cannot
+# path-split behind one hostname without colliding. Two states, both
+# supported (DEPLOY.md §6):
+#   * No domain yet — the API is published directly on host port ${API_PORT}
+#     with API_BIND_ADDR=0.0.0.0, and the SPA talks to
+#     http://<droplet-ip>:${API_PORT} (set via VITE_API_BASE).
+#   * With a domain (the upgrade) — the API gets its own api.<domain>
+#     subdomain, reverse-proxied + TLS-terminated by Caddy
+#     (API_SITE_ADDRESS), and its container port goes back to the loopback
+#     default so Caddy is the only way in. See the api service's `ports:`.
+#
+# Two image states as well (DEPLOY.md §4):
+#   * Registry mode — IMAGE_TAG (the parent-repo commit SHA) and
+#     IMAGE_VARIANT (staging|prod) are set in .env, and the droplet only
+#     ever PULLS what CI built. Never `--build` in this mode: it would
+#     re-tag locally-built bits with the CI SHA.
+#   * Build-on-box mode — both unset, images tag :local and are built from
+#     the `build:` blocks below. This is what local dev and the
+#     integration-smoke CI use.
 
 services:
   # Memory limits are conservative starting points for a small (~2 GB)
@@ -52,6 +65,13 @@ services:
       retries: 5
 
   api:
+    # Environment-independent image: nothing is baked in at build time, so the
+    # deploy workflow promotes ONE tag to production rather than rebuilding
+    # for it. Tags are mutable, so that promotion is only as strong as "nobody
+    # re-ran the build for this SHA" — the residual is recorded in DEPLOY.md
+    # §8. Local dev and the integration-smoke CI still `docker compose build`,
+    # which tags the result with this name at :local.
+    image: ghcr.io/siralam/rportfolio-api:${IMAGE_TAG:-local}
     build:
       context: ./r_trading_journal_backend
     restart: unless-stopped
@@ -115,18 +135,30 @@ services:
       ALPHA_VANTAGE_API_KEY: ${ALPHA_VANTAGE_API_KEY}
       CRYPTOCOMPARE_API_KEY: ${CRYPTOCOMPARE_API_KEY}
       # X-Forwarded-For trust for req.ip (feeds the per-IP auth rate
-      # limits — ADR-57). Leave unset while the API port is published
-      # directly (no proxy in the API path): trusting the header there
-      # would let any client forge a fresh req.ip per request. Set to
-      # "true" only once Caddy fronts the API (api.<domain> block) AND
-      # the ports: publish below is removed — Caddy's X-Forwarded-For
-      # sanitization only covers traffic that transits Caddy (ADR-58,
-      # DEPLOY.md §6).
+      # limits — ADR-57). Leave unset while the API port is reachable
+      # from outside the droplet (API_BIND_ADDR=0.0.0.0): trusting the
+      # header there would let any client forge a fresh req.ip per
+      # request. Set to "true" only once Caddy fronts the API
+      # (API_SITE_ADDRESS set) AND the publish below is on loopback (the
+      # default) — Caddy's X-Forwarded-For sanitization only covers
+      # traffic that transits Caddy (ADR-58, DEPLOY.md §6).
       TRUST_PROXY: ${TRUST_PROXY:-}
+    # Bound to loopback by default: from the domain upgrade onward Caddy
+    # fronts the API on api.<domain>, and a publicly reachable :3001 would let
+    # a client hit Fastify directly with a forged X-Forwarded-For and bypass
+    # the per-IP auth rate limits once TRUST_PROXY=true (ADR-58). Loopback
+    # still allows `curl localhost:3001` on the droplet for debugging, and the
+    # integration-smoke CI (same host as the runner) is unaffected. Set
+    # API_BIND_ADDR=0.0.0.0 only for the pre-domain state where the SPA talks
+    # to http://<droplet-ip>:3001 directly and TRUST_PROXY is unset.
     ports:
-      - "${API_PORT:-3001}:3001"
+      - "${API_BIND_ADDR:-127.0.0.1}:${API_PORT:-3001}:3001"
 
   web:
+    # Tag carries an environment suffix because VITE_API_BASE (and the other
+    # VITE_* values) are inlined into the bundle at build time — staging and
+    # production need different bundles from the same commit.
+    image: ghcr.io/siralam/rportfolio-web:${IMAGE_TAG:-local}-${IMAGE_VARIANT:-local}
     build:
       context: ./r_trading_journal_web
       args:
@@ -152,6 +184,8 @@ services:
   # request without the secret cookie. Disabled by default: the gate's
   # site address defaults to :81, which Caddy never publishes.
   admin:
+    # Same build-time bake as `web`, so same per-environment tag.
+    image: ghcr.io/siralam/rportfolio-admin:${IMAGE_TAG:-local}-${IMAGE_VARIANT:-local}
     build:
       context: ./r_trading_journal_web
       dockerfile: Dockerfile.admin
@@ -187,6 +221,10 @@ services:
       # admin.<domain> address + a strong secret in .env.
       ADMIN_SITE_ADDRESS: ${ADMIN_SITE_ADDRESS:-:81}
       ADMIN_GATE_SECRET: ${ADMIN_GATE_SECRET:-change-me-long-random-hex}
+      # API on its own subdomain. :82 is deliberately unreachable (never
+      # published) => the Caddyfile block is inert until you set a real
+      # api.<domain> address in .env.
+      API_SITE_ADDRESS: ${API_SITE_ADDRESS:-:82}
     ports:
       - "80:80"
       - "443:443"

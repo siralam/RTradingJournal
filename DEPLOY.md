@@ -13,7 +13,7 @@ state (user data — `redisdata` is a rebuildable cache, `caddy_data` /
 - Install Docker Engine + the Compose plugin (Docker's official `get.docker.com`
   script, or DigitalOcean's Docker Marketplace image).
 
-## 2. Get the code (with submodules)
+## 2. Get the code
 
 ```sh
 git clone --recurse-submodules <parent-repo-url> r_trading_journal
@@ -25,6 +25,11 @@ If you cloned without `--recurse-submodules`:
 ```sh
 git submodule update --init --recursive
 ```
+
+The submodules are only needed to **build** images on the box. A droplet
+driven by the CI pipeline (§8) pulls prebuilt images and needs nothing but
+the parent repo — clone it without `--recurse-submodules` there. Which mode a
+droplet is in is decided by `.env`; see §4.
 
 ## 3. Create the `.env`
 
@@ -43,10 +48,13 @@ Edit `.env`:
   must match what `api` connects with.
 - `JWT_SECRET` — generate with `openssl rand -base64 48` (not embedded
   in a URL, so base64 is fine here).
-- **No domain yet (current state):** find the Droplet's public IP, then set
+- **No domain yet:** find the Droplet's public IP, then set
   - `VITE_API_BASE=http://<droplet-ip>:3001`
   - `CORS_ORIGINS=http://<droplet-ip>`
   - `SITE_ADDRESS=:80`  (Caddy serves plain HTTP on the IP)
+  - `API_BIND_ADDR=0.0.0.0` — the browser talks to the API container's
+    published port directly in this state, so it must not stay on the
+    loopback default. Leave `TRUST_PROXY` unset while this is true (§6).
 - `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET` — both required in prod. The
   secret gates the backend's captcha verification; the site key is ALSO
   baked into the web + admin bundles at build time — leave it blank and the
@@ -65,9 +73,60 @@ Edit `.env`:
   own email** — there is no admin otherwise (the dev `admin@admin.com` account
   was removed). Unset → the app runs with no admins.
 
+- `IMAGE_VARIANT` — **required on a CI-driven droplet**: `staging` or `prod`.
+  It selects which SPA bundle this host runs, and `scripts/deploy.sh` refuses
+  to deploy without it. Leave it unset only in build-on-box mode (§4).
+  `IMAGE_TAG` is written by `scripts/deploy.sh` — do not set it by hand.
+
 `.env` is git-ignored — it never leaves the Droplet.
 
 ## 4. First deploy
+
+**Two modes, decided by `.env`.** Every `docker compose` instruction below
+depends on which one this droplet is in:
+
+| | Registry mode (§8, what the droplets run) | Build-on-box mode (bootstrap, local, CI smoke) |
+|---|---|---|
+| `.env` | `IMAGE_TAG` + `IMAGE_VARIANT` set | both unset |
+| Images | pulled from GHCR, built by CI | built here, tagged `:local` |
+| Needs submodules | no | yes |
+| Deploy command | `scripts/deploy.sh <sha>` | `docker compose up -d --build` |
+
+**Never run `--build` in registry mode.** With `IMAGE_TAG=<sha>` set, a build
+re-tags the locally-built result as `ghcr.io/siralam/rportfolio-api:<sha>` —
+the CI tag name, different bits. Compose's default pull policy then treats
+that tag as present and never re-fetches it, so the droplet keeps running
+code no CI run ever produced, under a SHA claiming otherwise.
+
+### 4a-i. First deploy — registry mode (the droplets)
+
+The droplet cannot build: it has no submodules. It needs registry access and
+an image tag that CI has already pushed.
+
+```sh
+# 1. Authenticate to GHCR. The packages are private, so an unauthenticated
+#    pull fails with a misleading "manifest unknown". Use a GitHub personal
+#    access token with the read:packages scope:
+echo <GITHUB_PAT> | docker login ghcr.io -u <github-username> --password-stdin
+
+# 2. Tell this droplet which SPA bundle it runs. scripts/deploy.sh refuses to
+#    run without it, and it is NOT in .env.example's fill-in list by accident:
+echo 'IMAGE_VARIANT=staging' >> .env     # or prod, on the production droplet
+
+# 3. Deploy. Normally CI does this for you — push to main and let the
+#    workflow run (§8). To do it by hand, pass a SHA whose images CI has
+#    already pushed; IMAGE_TAG is written into .env by the script:
+scripts/deploy.sh <sha>
+```
+
+`scripts/deploy.sh` must live at a path the workflow can address; the
+workflow hard-codes `/root/r_trading_journal/scripts/deploy.sh`, so clone the
+parent repo to `/root/r_trading_journal` on both droplets (§2).
+
+### 4a-ii. First deploy — build-on-box mode
+
+Requires the submodules (§2). `IMAGE_TAG` and `IMAGE_VARIANT` must both be
+unset, so the images resolve to `:local`:
 
 ```sh
 docker compose up -d --build
@@ -138,8 +197,12 @@ docker compose exec -T postgres pg_restore -U postgres -d r_trading_journal \
 docker compose exec -T postgres psql -X -U postgres -d r_trading_journal \
   -c "SELECT timescaledb_post_restore();"
 
-# 3. Now bring up the rest — migrate deploy sees the history as applied:
-docker compose up -d --build
+# 3. Now bring up the rest — migrate deploy sees the history as applied.
+#    Registry mode (the real go-live path): the droplet has no submodules to
+#    build from, so bring the stack up from the CI-built images instead —
+#    approve the production deploy in the Actions run, which runs
+#    scripts/deploy.sh for you. Build-on-box mode: add --build here.
+docker compose up -d
 ```
 
 If `pg_dump`/`pg_restore` major versions differ between dev and prod, dump
@@ -149,14 +212,31 @@ procedure for the narrower fact-tables-only seed.
 
 ## 5. Redeploy (new code)
 
+**Registry mode — the normal path.** Push to `main`; CI builds the images and
+deploys them (§8). Nothing is run by hand on the droplet. To redeploy a
+specific commit (a rollback, say):
+
+```sh
+ssh root@<droplet-ip> /root/r_trading_journal/scripts/deploy.sh <sha>
+```
+
+**Build-on-box mode only:**
+
 ```sh
 git pull --recurse-submodules
 docker compose up -d --build
 ```
 
-`VITE_API_BASE`, `TURNSTILE_SITE_KEY`, and `GOOGLE_CLIENT_ID` are baked into
-the web + admin bundles at build time, so changing any of them requires a
-`--build` (already implied above).
+`VITE_API_BASE`, `VITE_TURNSTILE_SITE_KEY`, and `VITE_GOOGLE_CLIENT_ID` are
+inlined into the web + admin bundles at build time, so changing any of them
+means a rebuild. **In registry mode those bundles are built by CI, not from
+this droplet's `.env`** — the values come from the workflow's `env:` block and
+the repository variables (§8). Editing `VITE_API_BASE` in a registry-mode
+`.env` changes nothing that is served; it only satisfies compose's
+required-variable check. The same is true of `TURNSTILE_SITE_KEY` and
+`GOOGLE_CLIENT_ID` as *build args* — but their backend uses
+(`TURNSTILE_SECRET` verification, `GOOGLE_CLIENT_ID` token audience) are read
+from `.env` at runtime and do still matter here.
 
 ## 6. Adding a domain later (HTTP → auto-HTTPS)
 
@@ -165,16 +245,22 @@ hostname by path without colliding. The recommended upgrade once you own a
 domain:
 
 1. DNS: point `yourdomain.com` and `api.yourdomain.com` at the Droplet IP.
-2. Front the API with Caddy on the `api.` subdomain (add an
-   `api.yourdomain.com { reverse_proxy api:3001 }` block to `Caddyfile`)
-   AND remove the `api` service's `ports:` publish from
-   `docker-compose.yml`. Removing the direct port is **mandatory** once you
-   set `TRUST_PROXY=true` in step 3: Caddy's X-Forwarded-For sanitization
-   only protects traffic that goes THROUGH Caddy — a still-published
-   `:3001` would let an attacker hit Fastify directly with a forged header
-   and bypass the per-IP auth rate limits (ADR-58).
+2. Front the API with Caddy on the `api.` subdomain: the `Caddyfile`
+   already has the block, gated on `API_SITE_ADDRESS` (default `:82`, an
+   address compose never publishes, so it is inert until you set a real
+   one). **Delete the `API_BIND_ADDR=0.0.0.0` line that §3 had you add** —
+   with it gone the bind returns to its `127.0.0.1` default and the `api`
+   container's own port is reachable only from the droplet itself. Confirm
+   with `docker compose config | grep host_ip`, which must print
+   `127.0.0.1`. Loopback-only is **mandatory** once you set
+   `TRUST_PROXY=true` in step 3:
+   Caddy's X-Forwarded-For sanitization only protects traffic that goes
+   THROUGH Caddy — a publicly published `:3001` would let an attacker hit
+   Fastify directly with a forged header and bypass the per-IP auth rate
+   limits (ADR-58).
 3. In `.env`:
    - `SITE_ADDRESS=yourdomain.com`  (Caddy auto-provisions Let's Encrypt TLS)
+   - `API_SITE_ADDRESS=api.yourdomain.com`
    - `VITE_API_BASE=https://api.yourdomain.com`
    - `CORS_ORIGINS=https://yourdomain.com`
    - `TRUST_PROXY=true` — now that Caddy fronts the API, Fastify must read
@@ -182,9 +268,18 @@ domain:
      header by default, so it is safe to trust). Without it every request's
      `req.ip` becomes the Caddy container IP and the per-IP auth rate
      limits (ADR-57) collapse into one shared bucket. NEVER set this while
-     the API port is still published directly (step 2) — a direct client
-     could then forge the header and bypass the throttle.
-4. `docker compose up -d --build`
+     the API port is publicly published (`API_BIND_ADDR=0.0.0.0`) — a
+     direct client could then forge the header and bypass the throttle.
+4. Rebuild the SPA bundle — `VITE_API_BASE` is inlined at build time, so no
+   droplet-side command can apply it.
+   - **Registry mode**: change the origins in the workflow's `env:` block and
+     the two `environment.url:` literals (§8), push, and let CI rebuild and
+     deploy. `scripts/deploy.sh` alone only pulls and restarts; it would
+     leave the SPA pointing at the old origin.
+   - **Build-on-box mode**: `docker compose up -d --build`.
+   The Caddy and backend side of the change (`SITE_ADDRESS`,
+   `API_SITE_ADDRESS`, `CORS_ORIGINS`, `TRUST_PROXY`) is read from `.env` at
+   run time and applies on the next `docker compose up -d`.
 
 ## 6b. Admin console (`admin.<domain>`, ADR-52)
 
@@ -216,7 +311,9 @@ To enable it (requires the domain upgrade in §6 first):
    `admin.yourdomain.com` to the widget's hostname list in the
    Cloudflare dashboard. Verify by completing one email login on the
    admin origin.
-4. `docker compose up -d --build`
+4. `docker compose up -d` — only `.env` and the Caddy config changed, so no
+   rebuild is involved. (The admin SPA itself is already built and running;
+   it was simply unreachable.)
 5. On each of YOUR devices, visit the knock URL once and bookmark it:
    `https://admin.yourdomain.com/gate/<ADMIN_GATE_SECRET>`
    It sets a 1-year cookie and redirects to the login screen. Log in with
@@ -326,8 +423,11 @@ sources it.
 
 ### Restore
 
-If the Droplet itself is gone, first rebuild the stack per §1–3 (clone with
-submodules, fresh `.env`) — §4b below assumes a compose project exists. You
+If the Droplet itself is gone, first rebuild the stack per §1–3 and §4a-i —
+clone the parent repo to `/root/r_trading_journal` (no submodules), log in to
+GHCR, and write a fresh `.env` **including `IMAGE_VARIANT`**, so the recovered
+box comes back in registry mode and CI can deploy to it. §4b above assumes a
+compose project exists. You
 need two things from off-Droplet storage: the **GPG passphrase** (your
 password-manager copy) and **object-storage credentials** — the old access
 key died with the Droplet's `.env`, but keys are not data: generate a fresh
@@ -352,7 +452,8 @@ gpg -d /root/rtj-<stamp>.dump.gpg > /root/rtj.dump
 # 2. Restore into a FRESH pgdata volume exactly like the §4b go-live
 #    procedure, steps 1–3 (same -Fc artifact): start only postgres, then
 #    timescaledb_pre_restore() → pg_restore --no-owner --no-privileges →
-#    timescaledb_post_restore(), then `docker compose up -d --build`.
+#    timescaledb_post_restore(), then `docker compose up -d`
+#    (add --build only in build-on-box mode — see §4).
 ```
 
 **Hypertable restore warning.** A plain `pg_restore` into a fresh
@@ -365,3 +466,142 @@ catalog. Same mechanics as `r_trading_journal_backend/HISTORICAL_DATA_SEED.md`.
 artifact into a scratch container and eyeball a couple of tables — the
 decrypt sanity check inside the script proves the artifact is a real dump,
 but only a restore proves the whole chain.
+
+## 8. CI/CD — build once, deploy twice (`.github/workflows/deploy.yml`)
+
+A push to `main` (normally a submodule pointer bump) runs the **Deploy**
+workflow. It builds every image from the pinned submodule commits, deploys
+them to staging automatically, then waits for your approval before giving
+production the **same** tag.
+
+```
+preflight ─┬─ build-api   1 image,  environment-independent
+           └─ build-spa   4 images: {web,admin} × {staging,prod}
+                    └─ deploy-staging → smoke → [approval] → deploy-production → smoke
+```
+
+(`smoke` is a step inside each deploy job, not a separately re-runnable job.)
+
+- **The api image is promoted, not rebuilt.** Nothing environment-specific is
+  baked into it, so production runs the image staging validated. The web +
+  admin images must be built per environment because `VITE_API_BASE` and the
+  other `VITE_*` values are inlined into the bundle at build time — but all
+  four still come from one commit and one CI run.
+- **`preflight`** fails the run when `TURNSTILE_SITE_KEY` or
+  `GOOGLE_CLIENT_ID` is unset. An unset GitHub variable renders as an *empty
+  string*, which would silently ship a captcha-less bundle a production
+  backend rejects.
+- **`build-spa` then asserts the built artefact**, not just the inputs: it
+  greps each pushed image's assets for that variant's API origin, site key and
+  client ID. A `VITE_*` value that is not threaded all the way through
+  `Dockerfile` `ARG`/`ENV` arrives as a perfectly non-empty build arg and
+  still never reaches the bundle — which is exactly how the captcha-less build
+  shipped once before.
+- **Migrations run on container start** (the backend's `docker-entrypoint.sh`
+  runs `prisma migrate deploy`), so staging rehearses every migration against
+  its own database before production sees it.
+- **Concurrency is scoped per environment** (`deploy-staging` /
+  `deploy-production`), not workflow-wide. A single shared group would let a
+  production approval left pending — GitHub waits up to 30 days — block every
+  later staging deploy behind it. Queued runs are **not** guaranteed to land in
+  commit order, so after pushing twice in quick succession, confirm the SHA the
+  deploy log reports rather than assuming the newer one won.
+- Both deploy jobs are guarded by `if: github.ref == 'refs/heads/main'`, so a
+  `workflow_dispatch` from a feature branch builds and pushes images but never
+  touches a droplet. **The run still reports success with those jobs skipped**,
+  so read the job graph rather than just the green tick after dispatching from
+  a branch.
+
+Image tags: `ghcr.io/siralam/rportfolio-api:<sha>` and
+`ghcr.io/siralam/rportfolio-{web,admin}:<sha>-{staging,prod}`. On the droplet,
+`IMAGE_TAG` and `IMAGE_VARIANT` in `.env` select which ones run.
+
+### The domains live in the workflow file
+
+`deploy.yml`'s `env:` block holds the four origins
+(`PROD_WEB_ORIGIN`, `PROD_API_ORIGIN`, `STAGING_WEB_ORIGIN`,
+`STAGING_API_ORIGIN`) and `REGISTRY_NAMESPACE`. They are **not** repository
+variables: an unset variable renders as an empty string, and a half-empty
+origin would be baked into a bundle without complaint. Changing domain means
+editing that block — the settings table below alone is not enough.
+
+### What `scripts/deploy.sh` requires of a droplet
+
+CI's only action on the box is `scripts/deploy.sh <sha> <variant>`. It refuses
+to run — visibly, from inside the remote SSH step — unless all of these hold:
+
+1. The parent repo is cloned at **`/root/r_trading_journal`** (the workflow
+   hard-codes that path) and is on a branch that fast-forwards.
+2. `.env` exists and sets `IMAGE_VARIANT=staging` or `IMAGE_VARIANT=prod`,
+   matching the variant the workflow passes for that host.
+3. `TRUST_PROXY` and the API's published bind address are a safe pair — the
+   ADR-58 coupling. The values are read back from `docker compose config`, so
+   the check sees exactly what the containers will get.
+4. The droplet is logged in to GHCR (§4a-i) and every `ghcr.io` image in the
+   resolved config is present after the pull.
+
+`IMAGE_TAG` is written to `.env` only *after* the pull and those checks
+succeed, so a failed deploy never leaves `.env` describing images the host
+does not have.
+
+### Required repository settings
+
+| Where | Name | Value |
+|---|---|---|
+| Secrets → Actions | `SUBMODULES_TOKEN` | PAT with read access to the two private submodules (already used by the integration smoke) |
+| Variables → Actions | `TURNSTILE_SITE_KEY` | Turnstile **site** key (public by design → a variable, not a secret) |
+| Variables → Actions | `GOOGLE_CLIENT_ID` | OAuth Web client ID (public by design) |
+| Environments → `staging` | `DEPLOY_HOST` / `DEPLOY_SSH_KEY` | staging droplet IP / its deploy private key. No protection rules |
+| Environments → `production` | `DEPLOY_HOST` / `DEPLOY_SSH_KEY` | production droplet IP / its deploy private key. **Required reviewers → yourself** |
+
+`DEPLOY_HOST` and `DEPLOY_SSH_KEY` are deliberately **environment** secrets
+rather than repository secrets: the same names resolve to different values per
+environment, so the staging key cannot reach the production droplet. Mint a
+separate keypair per droplet, and keep both separate from your personal key so
+either can be revoked alone:
+
+```sh
+ssh-keygen -t ed25519 -N '' -f ~/.ssh/rtj_deploy_staging -C rtj-deploy-staging
+ssh-keygen -t ed25519 -N '' -f ~/.ssh/rtj_deploy_prod    -C rtj-deploy-prod
+ssh-copy-id -i ~/.ssh/rtj_deploy_staging.pub root@<STAGING_IP>
+ssh-copy-id -i ~/.ssh/rtj_deploy_prod.pub    root@<PROD_IP>
+```
+
+> **Plan caveat.** Required reviewers on a **private** repository need GitHub
+> Pro. On the Free plan the protection-rule section is locked, and
+> `deploy-production` would then run automatically right after staging — with
+> no gate at all. If you are on Free, either upgrade, or move
+> `deploy-production` into its own `workflow_dispatch`-only workflow taking
+> the SHA as an input (the images for that SHA already exist, so it stays a
+> promote, not a rebuild).
+
+### Rollback
+
+Redeploy a known-good SHA — the images are still in GHCR:
+
+```sh
+ssh root@<droplet-ip> /root/r_trading_journal/scripts/deploy.sh <good-sha> prod
+```
+
+**This rolls back the images, not the configuration.** `deploy.sh` runs
+`git pull --ff-only`, so `docker-compose.yml`, the `Caddyfile` and the script
+itself come from whatever `main` points at *now* — not from `<good-sha>`. If
+the rollback spans a compose or Caddyfile change, check that commit out on the
+droplet first. The script prints the repo's actual head whenever it differs
+from the tag being deployed, so the CI log always shows which config was
+applied.
+
+This also does **not** roll back database migrations. A migration that must be
+undone needs the §7 backup restore, which is why staging runs every migration
+first.
+
+### Accepted residual: tags are mutable
+
+Both deploys address images by tag (`<sha>`), not by digest. Re-running the
+workflow for a commit rebuilds and overwrites those tags, and builds are not
+bit-reproducible (base-image drift, dependency resolution). So if you re-run a
+build **while a production approval is pending**, production will pull bytes
+staging never validated, with no signal that anything changed. Pinning
+digests end-to-end would remove this; it is not worth the machinery for a
+single-operator project. Practical rule: do not re-run a build while an
+approval is outstanding — approve or reject first.

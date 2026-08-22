@@ -7,6 +7,27 @@
 	reverse_proxy web:80
 }
 
+# ── API (api.<domain>) ─────────────────────────────────────────────────
+# Web and API cannot share one hostname: the backend owns /api for Swagger,
+# so a path split would collide. The API gets its own subdomain instead,
+# with Caddy terminating TLS and sanitizing X-Forwarded-For — which is what
+# makes TRUST_PROXY=true safe for the per-IP auth rate limits (ADR-58).
+# That safety has a VERSION FLOOR: Caddy >= 2.7 with `trusted_proxies` unset
+# REPLACES a client-supplied X-Forwarded-For with the real peer address.
+# Older Caddy APPENDED to it, and the backend's trustProxy:true takes the
+# LEFTMOST entry — so on pre-2.7 a client could forge req.ip straight
+# through this proxy. docker-compose.yml pins the floating `caddy:2-alpine`
+# tag, so if you ever pin an older one, re-check this.
+# Default API_SITE_ADDRESS=:82 is never published by compose, so this block
+# is inert until you set a real address in .env:
+#   API_SITE_ADDRESS=api.yourdomain.com
+# The api container's own port stays bound to loopback (see docker-compose
+# .yml), so this proxy is the only public path to it.
+{$API_SITE_ADDRESS} {
+	encode gzip
+	reverse_proxy api:3001
+}
+
 # ── Admin console (ADR-52) ─────────────────────────────────────────────
 # Secret-cookie knock-gate: every request 404s unless the gate cookie is
 # present, so the admin HTML/JS is never served to a guesser — no basic-
