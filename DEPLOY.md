@@ -249,7 +249,8 @@ Notes:
 The entire database lives in the `pgdata` volume; `scripts/pg-backup.sh` is
 the automated backup for it. One run: `pg_dump -Fc` out of the `postgres`
 container → GPG symmetric AES-256 encryption → decrypt sanity check → upload
-to DigitalOcean Spaces (any S3-compatible endpoint) → tiered retention prune
+to off-Droplet object storage (Cloudflare R2 by default; any S3-compatible
+endpoint works) → tiered retention prune
 (newest **7 daily / 4 weekly / 12 monthly** remote artifacts; the weekly /
 monthly copies are threshold-based server-side promotions — roughly one per
 7 days and the first run of each calendar month — so a run missed on the
@@ -263,18 +264,32 @@ sources it.
 
 ### One-time setup (on the Droplet)
 
-1. **Create the Space + key**: DO console → Spaces → create a bucket (keep
-   it private — the default); API → Spaces Keys → generate an access key
-   pair. Note the Space's **region**: `BACKUP_S3_ENDPOINT` in `.env` must
-   use the same region (the `.env.example` value is `sgp1` — change it if
-   your Space lives elsewhere; a mismatch fails the step-5 run with a
-   bucket-not-found error).
+1. **Create the bucket + key**: the default destination is **Cloudflare R2**
+   (free tier ~10 GB, no egress fees — orders of magnitude more than this
+   workload needs). Cloudflare dashboard → R2 → create a bucket, keep it
+   **private** (the default) → *Manage R2 API Tokens* → create an
+   **S3-compatible** access key pair scoped to that bucket. The endpoint is
+   `https://<account-id>.r2.cloudflarestorage.com`.
+
+   Nothing is R2-specific — "S3" throughout this section names the wire
+   **protocol**, not Amazon. DigitalOcean Spaces
+   (`https://sgp1.digitaloceanspaces.com`, $5/mo minimum) or Amazon S3
+   (`https://s3.<region>.amazonaws.com`, pay-per-use) drop in by changing
+   `BACKUP_S3_ENDPOINT` + the key pair. R2 and Spaces ignore
+   `BACKUP_S3_REGION`; **Amazon S3 does not** — it signs with that value and
+   rejects a mismatch against the bucket's real region, so set it there.
+
+   Switching provider later is cheap: the artifacts are ordinary files, so
+   point `.env` at the new bucket and the tiers refill within a retention
+   window (or `aws s3 sync` the old bucket across first if you want the
+   history immediately).
 2. **Create the alert check** (recommended): https://healthchecks.io (free)
    → new check, schedule "every 1 day", grace ~2 h → copy the ping URL.
    This is the dead-man's switch: you get an email when the daily ping goes
    missing, however the backup died.
 3. **Fill `.env`**: `BACKUP_S3_ENDPOINT` / `BACKUP_S3_BUCKET` /
    `BACKUP_S3_ACCESS_KEY` / `BACKUP_S3_SECRET_KEY` /
+   `BACKUP_S3_REGION` (only needed on Amazon S3; default `auto`) /
    `BACKUP_GPG_PASSPHRASE` (generate with `openssl rand -hex 32`) /
    `BACKUP_HEALTHCHECK_URL`. **Store a copy of the GPG passphrase
    off-Droplet (password manager) — without it every backup is
@@ -291,7 +306,7 @@ sources it.
    ```sh
    /root/r_trading_journal/scripts/pg-backup.sh
    # expect: "OK: rtj-<stamp>.dump.gpg (<size>) uploaded; retention ..."
-   # then check the object exists in the Space and the healthcheck went green
+   # then check the object exists in the bucket and the healthcheck went green
    ```
 
 6. **Install the cron line** (`crontab -e` as root; the script takes its own
@@ -314,16 +329,17 @@ sources it.
 If the Droplet itself is gone, first rebuild the stack per §1–3 (clone with
 submodules, fresh `.env`) — §4b below assumes a compose project exists. You
 need two things from off-Droplet storage: the **GPG passphrase** (your
-password-manager copy) and **Spaces credentials** — the old access key died
-with the Droplet's `.env`, but keys are not data: generate a fresh pair in
-the DO console (API → Spaces Keys) any time.
+password-manager copy) and **object-storage credentials** — the old access
+key died with the Droplet's `.env`, but keys are not data: generate a fresh
+pair in the provider's console (R2 → Manage R2 API Tokens) any time.
 
 ```sh
 # 0. Give the aws CLI credentials (the backup script exports these from
 #    .env itself; a bare CLI does not):
-export AWS_ACCESS_KEY_ID=<spaces access key>
-export AWS_SECRET_ACCESS_KEY=<spaces secret key>
-export AWS_DEFAULT_REGION=us-east-1   # required by the CLI; Spaces ignores it
+export AWS_ACCESS_KEY_ID=<access key>
+export AWS_SECRET_ACCESS_KEY=<secret key>
+export AWS_DEFAULT_REGION=auto   # required by the CLI; R2/Spaces ignore the
+                                 # value, Amazon S3 needs the bucket's region
 
 # 1. Pick, fetch + decrypt (prompts for BACKUP_GPG_PASSPHRASE;
 #    <prefix> = BACKUP_S3_PREFIX, default pg-backups). Decrypt to

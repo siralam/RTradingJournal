@@ -12,7 +12,7 @@
 #   3. Sanity-check the artifact decrypts back to a custom-format dump
 #      header (PGDMP magic — catches a wrong passphrase / not-a-dump
 #      artifact; it is NOT a full restore test, see DEPLOY.md §7 drill).
-#   4. Upload to an S3-compatible bucket (DigitalOcean Spaces by default)
+#   4. Upload to an S3-compatible bucket (Cloudflare R2 by default)
 #      under <prefix>/daily/; also server-side-copy to <prefix>/weekly/
 #      when the newest weekly artifact is >6 days old (i.e. roughly one
 #      per week) and to <prefix>/monthly/ on the first run of each
@@ -24,6 +24,13 @@
 #      to the newest KEEP_LOCAL.
 #   6. Ping the optional healthchecks.io URL (/start on begin, bare on
 #      success, /fail on any error) so a silently-dead cron gets noticed.
+#
+# "S3" here means the S3 wire PROTOCOL, not Amazon. The protocol is a
+# de-facto standard implemented by Cloudflare R2, DigitalOcean Spaces,
+# Backblaze B2, MinIO and Amazon S3 alike; the `aws` CLI is used purely as a
+# well-tested client for it and every request goes to BACKUP_S3_ENDPOINT.
+# Nothing here is provider-specific — switching provider is three .env
+# values (endpoint, access key, secret key) plus BACKUP_S3_REGION.
 #
 # All configuration comes from the compose stack's .env in the repo root
 # (see .env.example § "Automated Postgres backups"). The file is parsed
@@ -101,6 +108,8 @@ S3_ENDPOINT="$(env_get BACKUP_S3_ENDPOINT)"
 S3_BUCKET="$(env_get BACKUP_S3_BUCKET)"
 S3_PREFIX="$(env_get BACKUP_S3_PREFIX)"
 S3_PREFIX="${S3_PREFIX:-pg-backups}"
+S3_REGION="$(env_get BACKUP_S3_REGION)"
+S3_REGION="${S3_REGION:-auto}"
 GPG_PASSPHRASE="$(env_get BACKUP_GPG_PASSPHRASE)"
 HC_URL="$(env_get BACKUP_HEALTHCHECK_URL)"
 LOCAL_DIR="$(env_get BACKUP_LOCAL_DIR)"
@@ -132,11 +141,14 @@ for cmd in docker aws gpg curl flock; do
 done
 
 # aws CLI reads credentials from the environment — never from argv (argv is
-# visible in `ps`). Spaces ignores the region but the CLI requires one.
+# visible in `ps`). The CLI always requires a region: R2 and Spaces ignore
+# its value, but Amazon S3 signs with it and rejects a mismatch against the
+# bucket's real region — hence BACKUP_S3_REGION. Default `auto` is R2's
+# convention and is accepted by every provider that ignores the field.
 export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
 AWS_ACCESS_KEY_ID="$(env_get BACKUP_S3_ACCESS_KEY)"
 AWS_SECRET_ACCESS_KEY="$(env_get BACKUP_S3_SECRET_KEY)"
-export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-us-east-1}"
+export AWS_DEFAULT_REGION="$S3_REGION"
 
 s3() { aws --endpoint-url "$S3_ENDPOINT" s3 "$@"; }
 
