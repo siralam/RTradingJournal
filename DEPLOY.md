@@ -113,8 +113,9 @@ echo <GITHUB_PAT> | docker login ghcr.io -u <github-username> --password-stdin
 #    run without it, and it is NOT in .env.example's fill-in list by accident:
 echo 'IMAGE_VARIANT=staging' >> .env     # or prod, on the production droplet
 
-# 3. Deploy. Normally CI does this for you — push to main and let the
-#    workflow run (§8). To do it by hand, pass a SHA whose images CI has
+# 3. Deploy. Normally CI does this for you: a push to main deploys STAGING
+#    automatically, and production is the manual "Promote to production"
+#    workflow (§8). To do it by hand, pass a SHA whose images CI has
 #    already pushed; IMAGE_TAG is written into .env by the script:
 scripts/deploy.sh <sha>
 ```
@@ -199,9 +200,9 @@ docker compose exec -T postgres psql -X -U postgres -d r_trading_journal \
 
 # 3. Now bring up the rest — migrate deploy sees the history as applied.
 #    Registry mode (the real go-live path): the droplet has no submodules to
-#    build from, so bring the stack up from the CI-built images instead —
-#    approve the production deploy in the Actions run, which runs
-#    scripts/deploy.sh for you. Build-on-box mode: add --build here.
+#    build from, so bring the stack up from the CI-built images instead — run
+#    Actions -> "Promote to production" with the SHA staging validated, which
+#    runs scripts/deploy.sh for you (§8). Build-on-box mode: add --build here.
 docker compose up -d
 ```
 
@@ -213,8 +214,10 @@ procedure for the narrower fact-tables-only seed.
 ## 5. Redeploy (new code)
 
 **Registry mode — the normal path.** Push to `main`; CI builds the images and
-deploys them (§8). Nothing is run by hand on the droplet. To redeploy a
-specific commit (a rollback, say):
+deploys them to **staging** automatically. Production is a separate manual step
+— Actions → *Promote to production*, with the SHA staging validated (§8).
+Nothing is run by hand on the droplet. To redeploy a specific commit from the
+droplet itself (only if Actions is unavailable):
 
 ```sh
 ssh root@<droplet-ip> /root/r_trading_journal/scripts/deploy.sh <sha>
@@ -272,10 +275,10 @@ domain:
      direct client could then forge the header and bypass the throttle.
 4. Rebuild the SPA bundle — `VITE_API_BASE` is inlined at build time, so no
    droplet-side command can apply it.
-   - **Registry mode**: change the origins in the workflow's `env:` block and
-     the two `environment.url:` literals (§8), push, and let CI rebuild and
-     deploy. `scripts/deploy.sh` alone only pulls and restarts; it would
-     leave the SPA pointing at the old origin.
+   - **Registry mode**: change the origins in the `env:` block of BOTH
+     workflows (§8), push, and let CI rebuild and deploy. `scripts/deploy.sh`
+     alone only pulls and restarts; it would leave the SPA pointing at the old
+     origin.
    - **Build-on-box mode**: `docker compose up -d --build`.
    The Caddy and backend side of the change (`SITE_ADDRESS`,
    `API_SITE_ADDRESS`, `CORS_ORIGINS`, `TRUST_PROXY`) is read from `.env` at
@@ -467,17 +470,22 @@ artifact into a scratch container and eyeball a couple of tables — the
 decrypt sanity check inside the script proves the artifact is a real dump,
 but only a restore proves the whole chain.
 
-## 8. CI/CD — build once, deploy twice (`.github/workflows/deploy.yml`)
+## 8. CI/CD — build once, deploy twice (`deploy.yml` + `promote.yml`)
 
 A push to `main` (normally a submodule pointer bump) runs the **Deploy**
-workflow. It builds every image from the pinned submodule commits, deploys
-them to staging automatically, then waits for your approval before giving
-production the **same** tag.
+workflow. It builds every image from the pinned submodule commits and deploys
+them to staging automatically. Production is a **separate manual workflow**
+(`promote.yml`) that you run with the SHA staging validated — it re-deploys
+those exact images and never rebuilds.
 
 ```
-preflight ─┬─ build-api   1 image,  environment-independent
-           └─ build-spa   4 images: {web,admin} × {staging,prod}
-                    └─ deploy-staging → smoke → [approval] → deploy-production → smoke
+Deploy (push to main)
+  preflight ─┬─ build-api   1 image,  environment-independent
+             └─ build-spa   4 images: {web,admin} × {staging,prod}
+                      └─ deploy-staging → smoke
+
+Promote to production (workflow_dispatch, you type the SHA)
+  promote → smoke
 ```
 
 (`smoke` is a step inside each deploy job, not a separately re-runnable job.)
@@ -500,21 +508,57 @@ preflight ─┬─ build-api   1 image,  environment-independent
 - **Migrations run on container start** (the backend's `docker-entrypoint.sh`
   runs `prisma migrate deploy`), so staging rehearses every migration against
   its own database before production sees it.
-- **Concurrency is scoped per environment** (`deploy-staging` /
-  `deploy-production`), not workflow-wide. A single shared group would let a
-  production approval left pending — GitHub waits up to 30 days — block every
-  later staging deploy behind it. Queued runs are **not** guaranteed to land in
-  commit order, so after pushing twice in quick succession, confirm the SHA the
-  deploy log reports rather than assuming the newer one won.
-- Both deploy jobs are guarded by `if: github.ref == 'refs/heads/main'`, so a
-  `workflow_dispatch` from a feature branch builds and pushes images but never
-  touches a droplet. **The run still reports success with those jobs skipped**,
-  so read the job graph rather than just the green tick after dispatching from
-  a branch.
+- **Concurrency is scoped per environment** (`deploy-staging` in `deploy.yml`,
+  `deploy-production` in `promote.yml`), not workflow-wide, so a promote and a
+  staging deploy never wait on each other. Queued runs are **not** guaranteed
+  to land in commit order, so after pushing twice in quick succession, confirm
+  the SHA the deploy log reports rather than assuming the newer one won.
+- `deploy-staging` is guarded by `if: github.ref == 'refs/heads/main'`, so a
+  `workflow_dispatch` of **Deploy** from a feature branch builds and pushes
+  images but never touches a droplet. **The run still reports success with that
+  job skipped**, so read the job graph rather than just the green tick after
+  dispatching from a branch. `promote.yml` enforces the
+  equivalent for its *payload* — it refuses any SHA that is not an ancestor of
+  `main` — and separately fails the run if it was dispatched from any ref other
+  than `main`. Both of those checks live inside the file being dispatched, so
+  they constrain mistakes rather than an actor with write access; with the
+  `production` environment carrying no protection rules on the Free plan
+  (below), nothing outside that file constrains it.
 
 Image tags: `ghcr.io/siralam/rportfolio-api:<sha>` and
 `ghcr.io/siralam/rportfolio-{web,admin}:<sha>-{staging,prod}`. On the droplet,
 `IMAGE_TAG` and `IMAGE_VARIANT` in `.env` select which ones run.
+
+### Production is promoted by hand — and why
+
+GitHub's own approval gate is an **Environment protection rule** (Settings →
+Environments → *Required reviewers*), and on a **private** repository those
+rules require GitHub **Pro**. On the Free plan the section does not exist —
+verified: the REST API answers `422 … ensure the billing plan supports the
+required reviewers protection rule`. The same 422 comes back for a
+*deployment branch policy* with no reviewers at all, so the entire
+protection-rule family is unavailable here — not just the approval gate. A
+`deploy-production` job inside `deploy.yml` would therefore run unattended
+right after staging, with nothing stopping it. That is the opposite of what
+build-once/deploy-twice is for, so production was moved out into `promote.yml`
+instead:
+
+```
+Actions → Promote to production → Run workflow → paste the SHA
+```
+
+The SHA to paste is printed in the summary of the Deploy run that deployed
+staging ("Staging now runs `<sha>`"). Before touching the droplet, the promote
+run rejects a SHA that is not a full 40-character hex string, that is not an
+ancestor of `main`, or whose images are not in GHCR — the set is read out of `docker-compose.yml` rather than listed in the workflow — so a
+mistyped or unbuilt SHA fails in CI with production untouched.
+
+**The honest trade-off**: the stop is now a habit, not an enforced rule.
+Nothing checks that you actually read the staging smoke result before
+promoting, and nothing prevents promoting a SHA that staging never ran (only
+that it *was built* and *is on main*). If this project ever moves to Pro, the
+cleaner arrangement is to fold production back into `deploy.yml` as a gated
+job and delete `promote.yml`.
 
 ### The domains live in the workflow file
 
@@ -524,6 +568,19 @@ Image tags: `ghcr.io/siralam/rportfolio-api:<sha>` and
 variables: an unset variable renders as an empty string, and a half-empty
 origin would be baked into a bundle without complaint. Changing domain means
 editing that block — the settings table below alone is not enough.
+
+`promote.yml` needs the two production origins too, and keeps its own copies so
+the file reads on its own. It does **not** copy `REGISTRY_NAMESPACE`: its image
+set is derived from `docker-compose.yml`, so it never reads that value, and
+asserting one nothing consumes would block a release over an irrelevant fact. A guard step then asserts each copy still appears
+verbatim in `deploy.yml`'s block, and fails the run otherwise — so the two
+files cannot drift apart silently. Changing domain means editing both `env:`
+blocks; the `environment.url:` keys reference those values rather than
+repeating them, so nothing else needs touching.
+
+That guard runs only on the release path, which is the latest useful moment to
+learn about it: a half-updated domain still builds green and still deploys
+staging green, and is caught when you try to promote.
 
 ### What `scripts/deploy.sh` requires of a droplet
 
@@ -552,7 +609,7 @@ does not have.
 | Variables → Actions | `TURNSTILE_SITE_KEY` | Turnstile **site** key (public by design → a variable, not a secret) |
 | Variables → Actions | `GOOGLE_CLIENT_ID` | OAuth Web client ID (public by design) |
 | Environments → `staging` | `DEPLOY_HOST` / `DEPLOY_SSH_KEY` | staging droplet IP / its deploy private key. No protection rules |
-| Environments → `production` | `DEPLOY_HOST` / `DEPLOY_SSH_KEY` | production droplet IP / its deploy private key. **Required reviewers → yourself** |
+| Environments → `production` | `DEPLOY_HOST` / `DEPLOY_SSH_KEY` | production droplet IP / its deploy private key. No protection rules — see the promote section above |
 
 `DEPLOY_HOST` and `DEPLOY_SSH_KEY` are deliberately **environment** secrets
 rather than repository secrets: the same names resolve to different values per
@@ -567,41 +624,52 @@ ssh-copy-id -i ~/.ssh/rtj_deploy_staging.pub root@<STAGING_IP>
 ssh-copy-id -i ~/.ssh/rtj_deploy_prod.pub    root@<PROD_IP>
 ```
 
-> **Plan caveat.** Required reviewers on a **private** repository need GitHub
-> Pro. On the Free plan the protection-rule section is locked, and
-> `deploy-production` would then run automatically right after staging — with
-> no gate at all. If you are on Free, either upgrade, or move
-> `deploy-production` into its own `workflow_dispatch`-only workflow taking
-> the SHA as an input (the images for that SHA already exist, so it stays a
-> promote, not a rebuild).
-
 ### Rollback
 
-Redeploy a known-good SHA — the images are still in GHCR:
+Redeploy a known-good SHA — the images are still in GHCR. Normally: **Actions
+→ Promote to production → Run workflow** with the older SHA, which runs the
+same checks as any promote. By hand, if Actions is unavailable:
 
 ```sh
 ssh root@<droplet-ip> /root/r_trading_journal/scripts/deploy.sh <good-sha> prod
 ```
 
-**This rolls back the images, not the configuration.** `deploy.sh` runs
-`git pull --ff-only`, so `docker-compose.yml`, the `Caddyfile` and the script
-itself come from whatever `main` points at *now* — not from `<good-sha>`. If
-the rollback spans a compose or Caddyfile change, check that commit out on the
-droplet first. The script prints the repo's actual head whenever it differs
-from the tag being deployed, so the CI log always shows which config was
-applied.
+**This rolls back the images, not the configuration** — see the skew note
+below, which applies to every promote, not only to rollbacks.
 
 This also does **not** roll back database migrations. A migration that must be
 undone needs the §7 backup restore, which is why staging runs every migration
 first.
 
+### Accepted residual: config comes from main's head, images from the SHA
+
+`deploy.sh` runs `git pull --ff-only`, so `docker-compose.yml`, the `Caddyfile`
+and the script itself come from whatever `main` points at **now** — while the
+containers run the images tagged `<sha>`. Those two coincided while production
+was a job in the same run as staging. **With hand promotion they routinely do
+not**: promoting `<sha>` after `main` has moved on is the normal case, not a
+rollback edge, so production gets newer infrastructure config against older
+application images.
+
+Usually harmless — compose and Caddy changes are normally backward-compatible
+with an older image — but not always: a compose change that renames a service,
+adds a required env var, or changes a port expects the image that shipped with
+it. Both sides now say so out loud: the promote run emits a warning naming both
+commits, and `deploy.sh` prints the droplet's actual head whenever it differs
+from the tag. **Before promoting a SHA that is not `main`'s head, read the
+commit range for compose / Caddyfile / `deploy.sh` changes.** Pinning config to
+the deployed SHA was rejected: `deploy.sh` would have to check out an older
+copy of *itself* mid-run, which is the self-rewrite hazard its brace-group
+wrapper exists to survive.
+
 ### Accepted residual: tags are mutable
 
 Both deploys address images by tag (`<sha>`), not by digest. Re-running the
-workflow for a commit rebuilds and overwrites those tags, and builds are not
-bit-reproducible (base-image drift, dependency resolution). So if you re-run a
-build **while a production approval is pending**, production will pull bytes
-staging never validated, with no signal that anything changed. Pinning
-digests end-to-end would remove this; it is not worth the machinery for a
-single-operator project. Practical rule: do not re-run a build while an
-approval is outstanding — approve or reject first.
+Deploy workflow for a commit rebuilds and overwrites those tags, and builds are
+not bit-reproducible (base-image drift, dependency resolution). So if you
+re-run a build **between staging going green and promoting that SHA**,
+production will pull bytes staging never validated, with no signal that
+anything changed. Pinning digests end-to-end would remove this; it is not worth
+the machinery for a single-operator project. Practical rule: do not re-run a
+build for a SHA you are about to promote — promote first, then re-run if you
+still need to.

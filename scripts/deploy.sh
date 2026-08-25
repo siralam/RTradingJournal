@@ -39,8 +39,15 @@ die() { echo "deploy.sh: $*" >&2; exit 1; }
 # The tag is substituted into .env and then interpolated by compose, so keep
 # it to characters that are safe in both. A commit SHA always qualifies;
 # anything else is a caller mistake worth failing loudly on.
-printf '%s' "$TAG" | grep -Eq '^[A-Za-z0-9._-]+$' \
-  || die "refusing tag '$TAG' — expected [A-Za-z0-9._-]+"
+#
+# A `case` test, NOT `grep -Eq '^[A-Za-z0-9._-]+$'`: grep is line-oriented, so
+# `^`/`$` anchor to line boundaries and `-q` succeeds if ANY line matches — a
+# multi-line argument whose first line is clean would pass, and $TAG then
+# reaches sed and .env. CI is the only caller today and it validates first, but
+# a whole-string test costs nothing and does not depend on that staying true.
+case "$TAG" in
+  '' | *[!A-Za-z0-9._-]*) die "refusing tag '$TAG' — expected one or more of [A-Za-z0-9._-]" ;;
+esac
 
 cd "$(dirname "$0")/.."
 
@@ -139,7 +146,14 @@ case "$trust_proxy" in
 esac
 # --------------------------------------------------------------------------
 
-docker compose pull api web admin
+# Every service, not a hardcoded `api web admin`: the verification loop below
+# derives its list from the resolved config, so a hardcoded pull list could go
+# out of step with it — a newly added ghcr.io service would be verified but
+# never pulled, and the deploy would die here on the droplet AFTER the
+# `git pull --ff-only` above had already applied the new compose file. The
+# other services (postgres, redis, caddy) are pinned public tags, so pulling
+# them is a no-op after the first deploy.
+docker compose pull
 
 # Confirm the pull actually landed every application image. Compose has varied
 # across v2 releases in whether it pulls services that also declare a `build:`
