@@ -470,6 +470,76 @@ artifact into a scratch container and eyeball a couple of tables — the
 decrypt sanity check inside the script proves the artifact is a real dump,
 but only a restore proves the whole chain.
 
+## 7b. Postgres tuning + hypertable chunk maintenance (ADR-64)
+
+The `postgres` service pins `max_locks_per_transaction`, `max_connections` and
+`shared_buffers` as `-c` flags on its compose `command:`. **Do not remove
+them.** The image auto-tunes itself from available RAM on first init only, so
+without the pin a 512M-capped container and a dev machine silently end up with
+different settings — that gap caused an outage where every dashboard request
+failed with `out of shared memory`. The flags outrank both `postgresql.conf`
+and `postgresql.auto.conf`, so they apply to the existing data volume too.
+
+> **During an incident, `ALTER SYSTEM SET` on these three settings does
+> nothing.** That same precedence means `ALTER SYSTEM SET
+> max_locks_per_transaction = …` followed by a restart is silently overridden
+> by the compose flag — you will change the value, restart, see no effect, and
+> lose time. To change any of the three, edit `docker-compose.yml` and
+> `docker compose up -d postgres`. (`ALTER SYSTEM` still works normally for
+> every setting *not* pinned there.)
+
+Hypertable chunks are 1 year (`chunk_time_interval`). Migration
+`20260827000000_hypertable_chunk_interval_1_year` sets this, but it governs
+**only chunks created after it runs** — it does not re-chunk existing data. A
+database that predates it keeps its old 7-day chunks and needs a one-off:
+
+```bash
+scripts/rechunk-hypertables.sh --dry-run   # preflight + chunk counts, changes nothing
+scripts/rechunk-hypertables.sh             # stops api, backs up, rechunks, restarts api
+```
+
+**Order matters: the pinned `max_locks_per_transaction` must already be in
+effect before you run this.** The script is the most lock-hungry operation in
+the system — its `pg_dump` alone locks every chunk relation in one transaction
+(roughly one lock per chunk — `pg_dump` takes `ACCESS SHARE` per relation and
+does not lock indexes separately), on top of each table's scan plus `TRUNCATE`,
+which do cost heap + one-per-index.
+On a host still running the old setting it would fail with the very error it
+exists to prevent. Its preflight refuses to start in that case rather than
+discovering it halfway through, so `--dry-run` is a safe way to check.
+
+The same exposure applies to `scripts/pg-backup.sh`: its nightly `pg_dump` has
+always needed roughly one lock per chunk plus the ordinary tables — about
+3,900 against the pre-fix ceiling of 3,200 — so it was at or past the limit
+too. Widening the chunks fixes the backup
+path too.
+
+It dumps to `/root/rechunk-backups/` first and refuses to continue unless that
+dump is a valid custom-format archive. It stops the `api` container because
+`TRUNCATE` takes `ACCESS EXCLUSIVE` — expect a short, deliberate outage. Roll
+back using the RESTORE procedure in §4b, which brackets `pg_restore` with
+`timescaledb_pre_restore()` / `timescaledb_post_restore()`; the script prints
+the path of its dump and points back here. Do not improvise a
+`pg_restore --clean` into the running database instead — on a TimescaleDB
+database that path is not what this project has rehearsed.
+
+**Sanity check any time — run the guard against this database.** It is the same
+file integration CI runs, and it checks two separate things: that every
+hypertable has a deliberately-chosen interval (not the inherited 7-day
+default), and that no hypertable is above 500 chunks. Nothing runs it against
+production automatically, so this is the manual trigger:
+
+```bash
+docker compose exec -T postgres psql -U postgres -d r_trading_journal \
+  -v ON_ERROR_STOP=1 \
+  < r_trading_journal_backend/prisma/chunk-interval-guard.sql
+```
+
+Two NOTICEs and exit 0 means healthy. A `Chunk-COUNT guard FAILED` is the
+specific signal that the interval is right but the OLD chunks are still there —
+i.e. the migration ran but `rechunk-hypertables.sh` has not. Healthy is tens of
+chunks per hypertable; thousands is the outage condition.
+
 ## 8. CI/CD — build once, deploy twice (`deploy.yml` + `promote.yml`)
 
 A push to `main` (normally a submodule pointer bump) runs the **Deploy**

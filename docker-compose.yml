@@ -29,13 +29,52 @@ services:
     # pg17 matches the local dev DB (avoids a prod/dev major-version skew and
     # the pg17→pg16 dump/restore that skew would force). Hypertables for the
     # historical price/FX tables are created by a raw-SQL step in the Prisma
-    # migration (see HISTORICAL_DATA_DESIGN.md §3.1). Not yet deployed to prod,
-    # so this image bump needs no production data migration.
+    # migration (see HISTORICAL_DATA_DESIGN.md §3.1).
     image: timescale/timescaledb:2.17.2-pg17
     restart: unless-stopped
+    # Tuning is PINNED here rather than left to the image's tuner. The image
+    # ships `001_timescaledb_tune.sh` in /docker-entrypoint-initdb.d/, which
+    # runs ONCE on first init and sizes settings from the RAM the container can
+    # see. The same image therefore produced max_connections=100 /
+    # shared_buffers=1959MB on a dev machine but max_connections=25 /
+    # shared_buffers=128MB inside this 512M-capped container — a silent,
+    # per-volume divergence that no file in this repo recorded.
+    #
+    # That divergence caused a production outage: the lock table is sized
+    # `max_locks_per_transaction * max_connections`, so prod had 128*25=3200
+    # lock slots while a single unpruned scan of a hypertable needed
+    # 1391 chunks * 3 relations = 4173. Every dashboard/chart request failed
+    # with `out of shared memory` (SQLSTATE 53200). See DECISIONS.md ADR-64.
+    #
+    # Command-line `-c` flags override BOTH postgresql.conf and
+    # postgresql.auto.conf, so these hold even on a volume whose baked-in conf
+    # was tuned differently — including the existing production volume.
+    command:
+      - postgres
+      # Lock-table headroom for TimescaleDB chunk locking. Chunks are locked at
+      # PLAN time (heap + one lock per index), independent of rows actually
+      # read, so this must cover the worst-case chunk count a query can touch,
+      # not the data volume. 1024*25 = 25600 slots. Costs ~7MB of shared
+      # memory. ADR-64 also raises chunk_time_interval so the requirement stays
+      # far below this ceiling; the headroom is the safety net, not the fix.
+      - -c
+      - max_locks_per_transaction=1024
+      # Pinned so the lock-table size above is deterministic (it is a product of
+      # the two). 1 vCPU droplet, ~12 connections in use at steady state.
+      - -c
+      - max_connections=25
+      # 25% of the 512M container limit — the conventional ratio, and the value
+      # this container had already settled on.
+      - -c
+      - shared_buffers=128MB
     deploy:
       resources:
         limits:
+          # Not raised despite the outage touching memory: the limits below
+          # already total 1728M of this droplet's 1967M. Raising this one would
+          # over-commit the host and turn a contained cgroup OOM into a host
+          # OOM, where the kernel picks the victim. ADR-64 cuts the per-backend
+          # relcache bloat instead, which is what actually drove memory here.
           memory: 512M
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}

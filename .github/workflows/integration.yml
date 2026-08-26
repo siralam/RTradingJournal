@@ -103,6 +103,22 @@ jobs:
             psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 \
             < r_trading_journal_backend/prisma/partial-index-guard.sql
 
+      # Assert every hypertable has a deliberately-chosen chunk_time_interval
+      # rather than TimescaleDB's 7-day default. Same invisible-to-Prisma drift
+      # class as the guard above: a new hypertable whose create_hypertable()
+      # omits the interval, or a migration squash that drops the
+      # set_chunk_time_interval() calls, would silently reintroduce the chunk
+      # explosion that caused the ADR-64 outage. The file's second block (a
+      # chunk-COUNT ceiling) cannot fire here — this database is freshly
+      # migrated and empty — and is run manually against a live DB per
+      # DEPLOY.md 7b.
+      - name: Chunk-interval guard
+        run: |
+          set -a; . ./.env; set +a
+          docker compose exec -T postgres \
+            psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 \
+            < r_trading_journal_backend/prisma/chunk-interval-guard.sql
+
       - name: Dump logs on failure
         if: failure()
         run: docker compose logs --no-color
