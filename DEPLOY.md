@@ -530,9 +530,13 @@ default), and that no hypertable is above 500 chunks. Nothing runs it against
 production automatically, so this is the manual trigger:
 
 ```bash
-docker compose exec -T postgres psql -U postgres -d r_trading_journal \
-  -v ON_ERROR_STOP=1 \
-  < r_trading_journal_backend/prisma/chunk-interval-guard.sql
+# Read the guard out of the api IMAGE, not the working tree: a CI-driven
+# droplet clones the parent repo WITHOUT submodules (§2), so
+# r_trading_journal_backend/ does not exist there — but the api image ships
+# prisma/, so the file is always present and always matches the running SHA.
+docker compose exec -T api cat prisma/chunk-interval-guard.sql \
+  | docker compose exec -T postgres psql -U postgres -d r_trading_journal \
+      -v ON_ERROR_STOP=1
 ```
 
 Two NOTICEs and exit 0 means healthy. A `Chunk-COUNT guard FAILED` is the
