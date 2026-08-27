@@ -344,6 +344,52 @@ Notes:
   certificate via Caddy's DNS challenge (needs a DNS-provider API token)
   — tracked in `TODO.md`, not built.
 
+## 6c. Request timing + log retention (ADR-65)
+
+The `api` container writes **one log line per HTTP request** — method, route
+pattern, status, duration — plus a `SLOW` line at/above a threshold and an
+`ABORTED` line when a client disconnects mid-request (the "user gave up and
+hit F5 again" case, which a normal access log misses entirely). This is the
+data you use to answer "why was that request slow" instead of guessing.
+
+Read it with:
+
+```bash
+docker compose logs api | grep RequestTiming          # everything
+docker compose logs api | grep -E 'SLOW|ABORTED'      # just the interesting ones
+```
+
+The line carries the **route pattern** (`/positions/:id`), never the raw URL,
+so ids, query strings and tokens cannot reach the logs.
+
+Two knobs, both `.env` + `docker compose up -d api` (no redeploy):
+
+| Variable | Values | Meaning |
+|---|---|---|
+| `REQUEST_TIMING` | `all` (default) · `slow` · `off` | how much is logged. `off` also accepts `none`/`no`/`false`/`0`/`disabled` |
+| `REQUEST_TIMING_SLOW_MS` | `0 < ms <= 60000`, default `1000` | the `SLOW` threshold. Out-of-range values warn and fall back |
+
+**If request logging ever becomes a problem mid-incident**, set
+`REQUEST_TIMING=slow` — it keeps the slow and long-abort lines and drops the
+routine ones. `off` only if you must; you lose the signal entirely.
+
+**Log retention.** Docker's `json-file` driver is unbounded by default, so
+every service pins `max-size`/`max-file` — the `api` at 50m×5 (~250 MB,
+~1.25M lines), the rest at 10m×3. Without those caps the request lines would
+grow forever on the same filesystem as `pgdata`. Two consequences worth
+knowing: that ring is the api container's **only** log buffer, so a burst of
+request lines also evicts exception traces you might want to correlate
+against; and the container `HEALTHCHECK` polls `/` every 15s, so roughly
+5,760 lines/day are the probe rather than user traffic — discount that when
+judging the line rate.
+
+**`Server-Timing` is never sent by this deployment.** The header exposes
+server handling time to any caller, which would be a clean timing oracle
+against the deliberately padded auth paths, so it is emitted only when
+`NODE_ENV` is `development`/`test`. Staging and production both run
+`NODE_ENV=production`. If you ever see that header from a deployed box,
+something is badly misconfigured — ADR-65.
+
 ## 7. Backups (automated — `scripts/pg-backup.sh` + host cron, ADR-60)
 
 The entire database lives in the `pgdata` volume; `scripts/pg-backup.sh` is
