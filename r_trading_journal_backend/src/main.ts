@@ -9,6 +9,12 @@ import { ShutdownSignal, ValidationPipe } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 import { parseTrustProxy } from './common/trust-proxy';
+import {
+  allowServerTimingHeader,
+  parseRequestTimingMode,
+  parseSlowRequestMs,
+  registerRequestTiming,
+} from './common/request-timing';
 import { MAX_UPLOAD_BYTES } from './import/import.constants';
 
 async function bootstrap() {
@@ -24,6 +30,38 @@ async function bootstrap() {
     new FastifyAdapter({
       trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
     }),
+  );
+
+  const isProduction = process.env.NODE_ENV === 'production';
+
+  // Per-request duration log (+ a Server-Timing header in local dev/test only).
+  // Registered here, before any route is defined, so its hooks apply to the
+  // whole instance — Fastify only runs a hook against routes registered AFTER
+  // it. That covers every Nest route, preflight OPTIONS, the multipart size
+  // limit and throttler 429s; truly pre-routing failures (malformed HTTP,
+  // oversized headers) are handled below Fastify's hook layer and are NOT.
+  //
+  // The header is gated because the API port is internet-reachable and the
+  // value is a network-noise-free read of server handling time — a clean
+  // oracle against the deliberately timing-padded auth paths (ADR-65). The
+  // gate is an allow-list of known non-production environments, NOT
+  // `!== 'production'`, so an unset or mis-cased NODE_ENV fails CLOSED. The
+  // boot-time warning below exists because an armed oracle must never be a
+  // silent state — the same defense-in-depth the COOKIE_SECRET /
+  // TURNSTILE_SECRET gates below apply to compose's own `${VAR:?}` guards.
+  const emitServerTimingHeader = allowServerTimingHeader(process.env.NODE_ENV);
+  if (emitServerTimingHeader) {
+    console.warn(
+      `[RequestTiming] Server-Timing header is ENABLED (NODE_ENV=${process.env.NODE_ENV ?? '<unset>'}). ` +
+        'This exposes server handling time to any caller and must never be on ' +
+        'for an internet-reachable deployment — see DECISIONS.md ADR-65.',
+    );
+  }
+  registerRequestTiming(
+    app.getHttpAdapter().getInstance(),
+    parseRequestTimingMode(process.env.REQUEST_TIMING),
+    parseSlowRequestMs(process.env.REQUEST_TIMING_SLOW_MS),
+    emitServerTimingHeader,
   );
 
   // Graceful shutdown on SIGTERM (docker compose stop/restart) and SIGINT
@@ -99,7 +137,6 @@ async function bootstrap() {
   // Enable CORS for frontend. Origins are env-driven so the deployed
   // instance can allow its public domain without a code change; falls
   // back to local dev ports when CORS_ORIGINS is unset.
-  const isProduction = process.env.NODE_ENV === 'production';
   const corsOrigins = (process.env.CORS_ORIGINS ?? '')
     .split(',')
     .map((o) => o.trim())
@@ -124,6 +161,13 @@ async function bootstrap() {
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization'],
+    // Server-Timing carries the server-side handling duration. Without this
+    // the browser hides it from cross-origin responses, and the web app is
+    // always cross-origin to the API (separate hosts — see CORS_ORIGINS).
+    // A no-op wherever the header is not sent at all, which is everywhere
+    // except local dev/test (ADR-65) — staging included, since it runs the
+    // same compose file with NODE_ENV=production.
+    exposedHeaders: ['Server-Timing'],
   });
 
   app.useGlobalPipes(
@@ -163,7 +207,12 @@ async function bootstrap() {
 
   // Do not expose the full API surface publicly in production. The API
   // port is reachable from the internet on the Droplet, so Swagger is
-  // dev/staging only.
+  // LOCAL-DEV only — staging runs the same compose file with
+  // NODE_ENV=production (also baked into the Dockerfile), so it does not get
+  // Swagger either. NOTE this gate is fail-OPEN on an unset NODE_ENV, unlike
+  // the Server-Timing gate above; the inconsistency is deliberate for now and
+  // recorded in DECISIONS.md ADR-65 + TODO.md (inverting it here would break
+  // local dev, which runs with NODE_ENV unset).
   if (!isProduction) {
     const document = SwaggerModule.createDocument(app, config);
     SwaggerModule.setup('api', app, document, {
