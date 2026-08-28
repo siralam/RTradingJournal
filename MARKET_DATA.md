@@ -95,6 +95,49 @@ Read this file before changing market data refresh, provider routing, symbol loo
 - ExchangeRate-API (`open.er-api.com`) provides FX rates.
 - It is free, requires no API key, and supports 161+ currencies.
 - The backend proxies rates through `GET /market/fx-rates?base={currency}`.
+- **Pre-warmed, not lazily filled** (ADR-66). `FxRefreshService` refreshes
+  `fx_rates:<base>` every **5 minutes** against the 15-minute TTL, for the base
+  currencies actually in use (`distinct Portfolio.currency`). The margin is
+  deliberate: two consecutive failed ticks still leave a valid key. It calls
+  `refreshFXRates`, which always fetches and rewrites — going through
+  `getFXRates` would find the still-valid key, return early, and let it expire
+  anyway.
+- **Cold-cache READ fetches are single-flighted** per base currency, so the two
+  concurrent dashboard endpoints that both need FX cause one provider call, not
+  two. (`refreshFXRates` — the pre-warm tick — deliberately does not join that
+  map: it must always fetch to reset the TTL, and it is the recovery probe.)
+- **A failed fetch backs off for 60s** per base, so a sustained outage does not
+  make every request pay the full 10s provider timeout. The tick bypasses the
+  backoff and clears it on success.
+- **Last-known-good fallback.** If the provider fails, callers that pass
+  `allowStale` may get the `FxRate` table's rates. Gates, all measured on the
+  **newest** `updatedAt` (a durable record of last successful provider contact
+  — deliberately *not* cache absence, since `RedisService.get` returns "missing"
+  for a broken Redis just as it does for an expired key):
+  - the outage must have lasted at least **15 min** — below that it is a
+    transient blip and the request stays loud, which is what stops a one-second
+    provider hiccup showing an outage banner while Redis is down;
+  - it must be under **24h** — past that an honest gap beats a plausible wrong
+    NAV;
+  - only rows from the newest write batch are served: upserts never delete, so
+    a currency the provider drops would otherwise keep a frozen `updatedAt` and
+    permanently disable the fallback for that base;
+  - a stored `0` (the in-band "provider omitted this currency" sentinel) is
+    dropped, never served as a rate.
+
+  Otherwise the gap surfaces as before (503 `FX_RATES_UNAVAILABLE`).
+  `allowStale` is an explicit lane: the read paths
+  (`/portfolio/nav`, `/positions/open`) opt in; `convertAmount` (recurring FX
+  generation) and this proxy endpoint do **not**, because they would bake a
+  stale rate into a permanent record. The response carries `asOf` + `stale`, and
+  `GET /portfolio/nav` forwards them as `fxRatesAsOf` / `fxRatesStale` so the UI
+  can say so.
+- **`asOf` is the PROVIDER's publication time** (`time_last_update_unix`,
+  persisted as `FxRate.providerAsOf`), never our fetch time. The open endpoint
+  republishes roughly daily, so a rate fetched seconds ago can carry a quote
+  ~24h old — stamping the fetch time would show the user a wrong age. Absent →
+  `null`, never invented. `FxRate.updatedAt` is the separate "when did we last
+  reach the provider" fact that drives the gates above.
 
 ## Market-hours gating (live refresh)
 

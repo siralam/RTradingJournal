@@ -163,8 +163,11 @@ primes land — cold caches typically resolve in-request with no error), the end
 returns **503 `{ errorCode: 'PRICE_DATA_UNAVAILABLE', tickers: [...] }`** instead of
 serving a NAV computed with a fabricated 0 — exactly like the existing
 `FX_RATES_UNAVAILABLE` policy. `tickers` names the affected symbols (de-duped) so the
-banner can tell the user what to fix. The web treats it as the FX twin: a second amber
-layout banner (listing the tickers) + every dashboard figure `--`.
+banner can tell the user what to fix. The web treats it as the FX twin: a second warning
+`AnnouncementBanner` in the layout stack (listing the tickers) + every dashboard figure
+`--`. Both layout banners render through the shared `AnnouncementBanner(s)` DS primitive,
+which is theme-aware — the inline markup they replaced used raw Tailwind amber classes
+and stayed light-amber in dark mode.
 
 `hasTransactions` is a plain **boolean** — `true` when the portfolio has at least one
 non-soft-deleted `Transaction`, computed server-side via a single indexed
@@ -174,8 +177,25 @@ succeeded) && !hasTransactions` to swap the dashboard for the first-run / onboar
 takeover (see web composition below). A cash-only portfolio (deposits but no trades) is
 still `false`.
 
-**Web page composition (Dashboard, redesigned):** page head ("Dashboard" + a
-client-side "last fetched {relative}" chip from the metrics query's `dataUpdatedAt`) +
+`fxRatesAsOf` / `fxRatesStale` describe the **provenance of the FX rates** behind every
+base-currency figure in the response (ADR-66). `fxRatesAsOf` is an ISO 8601 instant —
+when the FX **provider published** the quote (its own `time_last_update_unix`, not our
+fetch time; those differ by up to ~24h because the open endpoint republishes daily) — or
+`null` when no FX was needed (single-currency portfolio) or the vintage is unknown; it is
+never a fabricated timestamp. `fxRatesStale`
+is `true` when the rates came from the server's last-known-good store because the live
+provider was unavailable; this is only reachable after a sustained outage, since the rate
+cache lives 15 minutes and is pre-warmed every 5. Both are raw server facts, not display
+strings (convention #15) — the client decides whether and how to surface them. The web
+renders a warning `AnnouncementBanner` in `AuthenticatedLayout`'s single announcement
+stack (so every route spending the degraded rates says so, not just the dashboard), using
+the time-bearing copy when `fxRatesAsOf` is present and time-less copy when it is `null`.
+
+**Web page composition (Dashboard, redesigned):** the page head (a client-side "last fetched {relative}" chip from the metrics query's
+`dataUpdatedAt`; there is deliberately no **visible** page title — the nav names the page
+on desktop and `AuthenticatedLayout` renders the heading on mobile, so a visible one was
+duplication. An `sr-only` `<h1>` remains: removing the element outright left the page with
+no top-level heading at any breakpoint) +
 four `StatCard` KPI tiles (desktop 4-across, mobile 2×2; on mobile the sub-line
 captions wrap whole onto the next line instead of truncating): NAV (sub: "Last fetched
 {relative}" — fetch time, deliberately NOT the spec's "EOD"; the value is live-priced
