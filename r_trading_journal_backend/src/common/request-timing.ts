@@ -1,5 +1,10 @@
 import { Logger } from '@nestjs/common';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import {
+  beginRequestSpans,
+  formatSpans,
+  type SpanStore,
+} from './request-spans';
 
 /**
  * Per-request duration logging, plus a `Server-Timing` response header OUTSIDE
@@ -53,6 +58,10 @@ export type RequestTimingMode = 'all' | 'slow' | 'off';
  */
 const OFF_SYNONYMS = new Set(['off', 'none', 'no', 'false', '0', 'disabled']);
 
+/** The mirror set, so a boolean flag can reject garbage instead of treating
+ * "not off" as "on" — see {@link parseCollectSpans}. */
+const ON_SYNONYMS = new Set(['on', 'all', 'yes', 'true', '1', 'enabled']);
+
 export function parseRequestTimingMode(
   raw: string | undefined,
 ): RequestTimingMode {
@@ -62,6 +71,25 @@ export function parseRequestTimingMode(
   if (OFF_SYNONYMS.has(value)) return 'off';
   logger.warn(`Ignoring invalid REQUEST_TIMING="${raw}" — using "all".`);
   return 'all';
+}
+
+/**
+ * Parse `REQUEST_TIMING_SPANS`. Defaults to ON: the per-phase breakdown is the
+ * whole reason the total is actionable, and a total with no breakdown sends the
+ * operator back to guessing. The off switch exists because the spans ride on
+ * AsyncLocalStorage, whose cost — small, but not zero, and paid on every
+ * request — is the kind of thing worth being able to drop without a redeploy.
+ */
+export function parseCollectSpans(raw: string | undefined): boolean {
+  const value = (raw ?? '').trim().toLowerCase();
+  if (value.length === 0) return true;
+  if (OFF_SYNONYMS.has(value)) return false;
+  if (ON_SYNONYMS.has(value)) return true;
+  // Warn like the sibling parsers do. Without this, `REQUEST_TIMING_SPANS=of`
+  // (a typo for `off`) silently resolves to ON — the operator believes they
+  // disabled the collector and it is still running.
+  logger.warn(`Ignoring invalid REQUEST_TIMING_SPANS="${raw}" — using "on".`);
+  return true;
 }
 
 /**
@@ -110,7 +138,22 @@ export function routeLabel(request: FastifyRequest): string {
  */
 const START_NS = Symbol('requestTimingStartNs');
 
-type TimedRequest = FastifyRequest & { [START_NS]?: bigint | null };
+/**
+ * The request's span store, captured in `onRequest`.
+ *
+ * Stashed on the request rather than read from AsyncLocalStorage at log time
+ * because `onResponse` and `onRequestAbort` run on a DIFFERENT async context
+ * than the handler — Node's http server emits `finish`/`close` from the socket,
+ * not from the continuation `enterWith` bound. Reading the ALS store there
+ * returns `undefined`, so every breakdown would be silently empty; the
+ * request object is the one thing both contexts share.
+ */
+const SPANS = Symbol('requestTimingSpans');
+
+type TimedRequest = FastifyRequest & {
+  [START_NS]?: bigint | null;
+  [SPANS]?: SpanStore | null;
+};
 
 /** Elapsed ms since the `onRequest` stamp, or `null` if it is missing. */
 function elapsedMs(request: FastifyRequest): number | null {
@@ -155,6 +198,7 @@ export function registerRequestTiming(
   mode: RequestTimingMode,
   slowRequestMs: number,
   emitServerTimingHeader: boolean,
+  collectSpans = true,
 ): void {
   if (mode === 'off' && !emitServerTimingHeader) return;
 
@@ -163,11 +207,18 @@ export function registerRequestTiming(
   // request — overhead added to the very path being measured, by the thing
   // measuring it. `decorateRequest` is Fastify's documented way to avoid that.
   instance.decorateRequest(START_NS as unknown as string, null);
+  instance.decorateRequest(SPANS as unknown as string, null);
 
   instance.addHook(
     'onRequest',
     (request: FastifyRequest, _reply: FastifyReply, done: () => void) => {
       (request as TimedRequest)[START_NS] = process.hrtime.bigint();
+      // Bind the phase-timing store for the rest of this request. Done in the
+      // FIRST hook so guards and pipes are inside it too — a slow JWT verify
+      // is a latency cause like any other.
+      if (collectSpans) {
+        (request as TimedRequest)[SPANS] = beginRequestSpans();
+      }
       done();
     },
   );
@@ -221,7 +272,8 @@ export function registerRequestTiming(
       const durationMs = elapsedMs(request);
       write(
         durationMs,
-        `${stamp()} ${request.method} ${routeLabel(request)} ${reply.statusCode} ${formatMs(durationMs)}`,
+        `${stamp()} ${request.method} ${routeLabel(request)} ${reply.statusCode} ${formatMs(durationMs)}` +
+          formatSpans((request as TimedRequest)[SPANS] ?? undefined),
       );
       done();
     },
@@ -246,8 +298,11 @@ export function registerRequestTiming(
       const notable =
         mode === 'all' || durationMs === null || durationMs >= slowRequestMs;
       if (notable) {
+        // The breakdown matters MOST here: an aborted request is one the user
+        // gave up on, and the phase it died in is the whole question.
         logger.warn(
-          `ABORTED ${stamp()} ${request.method} ${routeLabel(request)} ${formatMs(durationMs)}`,
+          `ABORTED ${stamp()} ${request.method} ${routeLabel(request)} ${formatMs(durationMs)}` +
+            formatSpans((request as TimedRequest)[SPANS] ?? undefined),
         );
       }
       done();

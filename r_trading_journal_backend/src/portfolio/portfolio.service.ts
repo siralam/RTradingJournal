@@ -25,6 +25,7 @@ import { isoDay } from '../common/nearest-prior-resolver';
 import { resolveAssetNameMatches } from '../common/asset-name-search';
 import { DEFAULT_PORTFOLIO_NAME } from './constants';
 import { BenchmarkPriceService } from './benchmark-price.service';
+import { timeSpan } from '../common/request-spans';
 
 const DEFAULT_PORTFOLIO_CACHE_MAX = 10_000;
 const DEFAULT_PORTFOLIO_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
@@ -1070,18 +1071,22 @@ export class PortfolioService {
     // No `deletedAt: null` filter needed here. If a future migration adds
     // soft-delete to Balance, this query needs the filter — flag the
     // omission explicitly so the next reader doesn't assume it's a bug.
-    const [portfolio, positions, balances] = await Promise.all([
-      this.prisma.portfolio.findUnique({ where: { id: portfolioId } }),
-      this.prisma.position.findMany({
-        where: {
-          portfolioId,
-          deletedAt: null,
-          currentQuantity: { not: 0 },
-        },
-        orderBy: { entryDate: 'desc' },
-      }),
-      this.prisma.balance.findMany({ where: { portfolioId } }),
-    ]);
+    const [portfolio, positions, balances] = await timeSpan(
+      'db.portfolio',
+      () =>
+        Promise.all([
+          this.prisma.portfolio.findUnique({ where: { id: portfolioId } }),
+          this.prisma.position.findMany({
+            where: {
+              portfolioId,
+              deletedAt: null,
+              currentQuantity: { not: 0 },
+            },
+            orderBy: { entryDate: 'desc' },
+          }),
+          this.prisma.balance.findMany({ where: { portfolioId } }),
+        ]),
+    );
 
     // Defence-in-depth: even though `getDefaultPortfolioId` upstream throws
     // NotFound on a missing portfolio, the cached id could go stale once the
@@ -1103,13 +1108,15 @@ export class PortfolioService {
     const lastTradeByPositionId = new Map<string, Transaction>();
     const incomeByPositionId = new Map<string, Decimal>();
     if (positions.length > 0) {
-      const trades = await this.prisma.transaction.findMany({
-        where: {
-          positionId: { in: positions.map((p) => p.id) },
-          deletedAt: null,
-        },
-        orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
-      });
+      const trades = await timeSpan('db.trades', () =>
+        this.prisma.transaction.findMany({
+          where: {
+            positionId: { in: positions.map((p) => p.id) },
+            deletedAt: null,
+          },
+          orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
+        }),
+      );
       for (const t of trades) {
         if (t.type === 'BUY' || t.type === 'SELL') {
           if (!firstTradeByPositionId.has(t.positionId)) {
@@ -1163,25 +1170,32 @@ export class PortfolioService {
     // cache, then take whatever resolved. Missing prices are surfaced
     // structurally below (never a fabricated 0) — the metrics caller fails
     // loud on them, the open-positions caller serves nulls.
-    const [currentPrices, fxResponse] = await Promise.all([
-      tickerEntries.length > 0
-        ? this.marketData.getBatchPriceDetails(
-            tickerEntries,
-            PRICE_POLL_TIMEOUT_MS,
-            'omit',
-          )
-        : Promise.resolve({} as Record<string, PriceDetail>),
-      needsFx
-        ? this.fetchFXRates(baseCurrency)
-        : // Single-currency portfolio: no provider call, so nothing can be
-          // stale and there is no observation time to report.
-          Promise.resolve({
-            base: baseCurrency,
-            rates: { [baseCurrency]: 1 },
-            asOf: null,
-            stale: false,
-          }),
-    ]);
+    // `market.wait` is the PARENT of the prices/FX phases below. They are
+    // sibling branches of this one `Promise.all`, so their spans OVERLAP:
+    // reading them additively would invent work (a 2.1s request can honestly
+    // log `prices.wait=2000ms fx.fetch=1900ms`). The parent carries the real
+    // wall-clock contribution; the children say which branch dominated it.
+    const [currentPrices, fxResponse] = await timeSpan('market.wait', () =>
+      Promise.all([
+        tickerEntries.length > 0
+          ? this.marketData.getBatchPriceDetails(
+              tickerEntries,
+              PRICE_POLL_TIMEOUT_MS,
+              'omit',
+            )
+          : Promise.resolve({} as Record<string, PriceDetail>),
+        needsFx
+          ? this.fetchFXRates(baseCurrency)
+          : // Single-currency portfolio: no provider call, so nothing can be
+            // stale and there is no observation time to report.
+            Promise.resolve({
+              base: baseCurrency,
+              rates: { [baseCurrency]: 1 },
+              asOf: null,
+              stale: false,
+            }),
+      ]),
+    );
     const fxRates = fxResponse.rates;
 
     // First pass: marketValueInBase per position → marketExposure → NAV.

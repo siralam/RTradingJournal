@@ -11,6 +11,7 @@ import { AppModule } from './app.module';
 import { parseTrustProxy } from './common/trust-proxy';
 import {
   allowServerTimingHeader,
+  parseCollectSpans,
   parseRequestTimingMode,
   parseSlowRequestMs,
   registerRequestTiming,
@@ -62,6 +63,7 @@ async function bootstrap() {
     parseRequestTimingMode(process.env.REQUEST_TIMING),
     parseSlowRequestMs(process.env.REQUEST_TIMING_SLOW_MS),
     emitServerTimingHeader,
+    parseCollectSpans(process.env.REQUEST_TIMING_SPANS),
   );
 
   // Graceful shutdown on SIGTERM (docker compose stop/restart) and SIGINT

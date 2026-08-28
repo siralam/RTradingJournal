@@ -29,6 +29,7 @@ import {
   RateLimitLane,
 } from './finnhub-rate-limiter.service';
 import { StockRefreshService } from './stock-refresh.service';
+import { timeSpan } from '../common/request-spans';
 import { CryptoRefreshService } from './crypto-refresh.service';
 import { isStockLikeType } from './stock-symbol-types';
 import { serializeDecimal, percentToFraction } from '../common/decimal';
@@ -664,11 +665,8 @@ export class MarketDataService implements OnApplicationBootstrap {
     // `GET /positions/open` and `GET /portfolio/nav`, and a per-ticker `get`
     // loop costs one Redis round-trip per holding, on both endpoints, on every
     // dashboard refresh.
-    missingTickers = await this.readCachedPrices(
-      tickers,
-      redisKeyFor,
-      resultKeyFor,
-      prices,
+    missingTickers = await timeSpan('prices.cache', () =>
+      this.readCachedPrices(tickers, redisKeyFor, resultKeyFor, prices),
     );
 
     // Self-heal: any STOCK missing from Redis is fetched on demand, bypassing
@@ -762,14 +760,36 @@ export class MarketDataService implements OnApplicationBootstrap {
       }
 
       let stillAwaited = awaited;
-      const deadline = Date.now() + timeoutMs;
-      while (stillAwaited.length > 0 && Date.now() < deadline) {
-        await this.sleep(500);
-        stillAwaited = await this.readCachedPrices(
-          stillAwaited,
-          redisKeyFor,
-          resultKeyFor,
-          prices,
+      const pollStartedAt = Date.now();
+      const deadline = pollStartedAt + timeoutMs;
+      // The single biggest latency contributor a dashboard refresh can hit:
+      // up to `timeoutMs` of 500ms sleeps waiting for a background prime. It
+      // is timed as its own phase, and the tickers that never resolve are
+      // NAMED below — a `prices.poll=2000ms` line that does not say WHICH
+      // ticker cost the two seconds just moves the guessing one level down.
+      await timeSpan('prices.wait', async () => {
+        while (stillAwaited.length > 0 && Date.now() < deadline) {
+          await this.sleep(500);
+          stillAwaited = await this.readCachedPrices(
+            stillAwaited,
+            redisKeyFor,
+            resultKeyFor,
+            prices,
+          );
+        }
+      });
+      if (stillAwaited.length > 0) {
+        // Capped like the chronic-skip line above — bounded log cardinality.
+        const named = stillAwaited.slice(0, 5).map((t) => t.ticker);
+        // The MEASURED elapsed time, not the configured `timeoutMs`: the loop
+        // tests the deadline before sleeping, so the real wait runs up to one
+        // ~500ms sleep past it. Logging the setting as though it were the
+        // measurement would misreport the very number this line exists to give.
+        this.logger.warn(
+          `Price poll gave up after ${Date.now() - pollStartedAt}ms on ` +
+            `${stillAwaited.length} ticker(s): ` +
+            named.join(', ') +
+            (stillAwaited.length > named.length ? ', …' : ''),
         );
       }
 
@@ -916,7 +936,13 @@ export class MarketDataService implements OnApplicationBootstrap {
     const upperBase = baseCurrency.toUpperCase();
     const redisKey = `${MarketDataService.FX_RATES_REDIS_PREFIX}${upperBase}`;
 
-    const cached = await this.redisService.get(redisKey);
+    // `fx.lookup` = the Redis GET itself, hit or miss. Named for what it
+    // MEASURES rather than for an outcome: a label meaning "served from Redis"
+    // that also appeared on a miss would send a reader to the wrong hypothesis
+    // when it shows up next to `fx.fetch`.
+    const cached = await timeSpan('fx.lookup', () =>
+      this.redisService.get(redisKey),
+    );
     if (cached) {
       this.logger.debug(`Redis cache hit for FX rates: ${upperBase}`);
       const parsed = JSON.parse(cached) as Partial<FXRateResponseDto> &
@@ -945,7 +971,9 @@ export class MarketDataService implements OnApplicationBootstrap {
     const backoffUntil = this.fxFetchBackoffUntil.get(upperBase) ?? 0;
     if (Date.now() < backoffUntil && !this.inFlightFxFetch.has(upperBase)) {
       if (opts.allowStale === true) {
-        const fallback = await this.lastKnownGoodFXRates(upperBase);
+        const fallback = await timeSpan('fx.stale', () =>
+          this.lastKnownGoodFXRates(upperBase),
+        );
         if (fallback !== null) return fallback;
       }
       throw new Error(
@@ -957,14 +985,20 @@ export class MarketDataService implements OnApplicationBootstrap {
     // joiner must go through the same fallback handling below — returning the
     // shared promise directly would let a caller that opted into `allowStale`
     // receive the raw rejection just because it arrived second.
-    const pending =
-      this.inFlightFxFetch.get(upperBase) ??
-      this.startFXRatesFetch(upperBase, redisKey);
+    const inFlight = this.inFlightFxFetch.get(upperBase);
+    // `fx.join` vs `fx.fetch` is the difference between "the provider is slow"
+    // and "we call the provider too often": a single-flighted call is paid once
+    // but WAITED ON by every concurrent request, so without this split N
+    // joiners look like N slow provider calls.
+    const label = inFlight === undefined ? 'fx.fetch' : 'fx.join';
+    const pending = inFlight ?? this.startFXRatesFetch(upperBase, redisKey);
     try {
-      return await pending;
+      return await timeSpan(label, () => pending);
     } catch (err) {
       if (opts.allowStale === true) {
-        const fallback = await this.lastKnownGoodFXRates(upperBase);
+        const fallback = await timeSpan('fx.stale', () =>
+          this.lastKnownGoodFXRates(upperBase),
+        );
         if (fallback !== null) return fallback;
       }
       throw err;

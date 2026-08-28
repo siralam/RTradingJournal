@@ -11,7 +11,9 @@ import {
   parseSlowRequestMs,
   registerRequestTiming,
   routeLabel,
+  parseCollectSpans,
 } from './request-timing';
+import { timeSpan } from './request-spans';
 
 describe('parseSlowRequestMs', () => {
   it('defaults when unset or blank', () => {
@@ -133,6 +135,7 @@ describe('registerRequestTiming (against a real Fastify instance)', () => {
       mode?: 'all' | 'slow' | 'off';
       slowMs?: number;
       header?: boolean;
+      spans?: boolean;
     } = {},
   ) => {
     // `forceCloseConnections` so `app.close()` does not wait out undici's
@@ -144,6 +147,7 @@ describe('registerRequestTiming (against a real Fastify instance)', () => {
       opts.mode ?? 'all',
       opts.slowMs ?? DEFAULT_SLOW_REQUEST_MS,
       opts.header ?? true,
+      opts.spans ?? true,
     );
     app.get('/positions/:id', () => ({ ok: true }));
     app.get('/boom', () => {
@@ -335,4 +339,118 @@ describe('registerRequestTiming (against a real Fastify instance)', () => {
     ).toHaveLength(0);
     await app.close();
   }, 10_000);
+});
+
+describe('phase spans reach the log line (end-to-end, real Fastify)', () => {
+  // The load-bearing assumption of request-spans.ts: `onResponse` runs on a
+  // DIFFERENT async context than the handler, so the store is stashed on the
+  // request object rather than read back out of AsyncLocalStorage at log time.
+  // If that were wrong, every breakdown would silently be empty — the failure
+  // would look like "this route does no work" rather than like a bug.
+  const buildWithSpans = async (spans: boolean) => {
+    const app = Fastify({ forceCloseConnections: true });
+    registerRequestTiming(app, 'all', DEFAULT_SLOW_REQUEST_MS, false, spans);
+    app.get('/spanned', async () => {
+      await timeSpan('db.trades', () => new Promise((r) => setTimeout(r, 5)));
+      return { ok: true };
+    });
+    await app.ready();
+    return app;
+  };
+
+  it('includes the phase breakdown for a normal response', async () => {
+    const lines: string[] = [];
+    const spy = jest
+      .spyOn(Logger.prototype, 'log')
+      .mockImplementation((msg: unknown) => void lines.push(String(msg)));
+    const app = await buildWithSpans(true);
+    try {
+      await app.inject({ method: 'GET', url: '/spanned' });
+    } finally {
+      await app.close();
+      spy.mockRestore();
+    }
+    const line = lines.find((l) => l.includes('/spanned'));
+    expect(line).toBeDefined();
+    expect(line).toContain('db.trades=');
+    expect(line).toMatch(/db\.trades=\d+\.\d+ms/);
+  });
+
+  it('omits the breakdown entirely when span collection is off', async () => {
+    const lines: string[] = [];
+    const spy = jest
+      .spyOn(Logger.prototype, 'log')
+      .mockImplementation((msg: unknown) => void lines.push(String(msg)));
+    const app = await buildWithSpans(false);
+    try {
+      await app.inject({ method: 'GET', url: '/spanned' });
+    } finally {
+      await app.close();
+      spy.mockRestore();
+    }
+    const line = lines.find((l) => l.includes('/spanned'));
+    expect(line).toBeDefined();
+    // No phases recorded → no ` | ` suffix at all, rather than an empty one.
+    expect(line).not.toContain(' | ');
+  });
+});
+
+describe('parseCollectSpans', () => {
+  it('defaults ON when unset — the breakdown is what makes the total useful', () => {
+    expect(parseCollectSpans(undefined)).toBe(true);
+    expect(parseCollectSpans('')).toBe(true);
+  });
+
+  it('honours every off spelling the sibling parsers accept', () => {
+    for (const v of ['off', 'none', 'no', 'false', '0', 'disabled', 'OFF']) {
+      expect(parseCollectSpans(v)).toBe(false);
+    }
+  });
+
+  it('warns on an unrecognised value instead of silently reading it as ON', () => {
+    // `=of` is a typo for `off`. Treating "not off" as "on" would leave the
+    // operator believing they disabled the collector while it still runs.
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+    try {
+      expect(parseCollectSpans('of')).toBe(true);
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('REQUEST_TIMING_SPANS="of"'),
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});
+
+describe('spans over a REAL socket (not app.inject)', () => {
+  // `inject` dispatches in-process from the test\'s own async context, which is
+  // the one transport where the enterWith/onResponse context split is least
+  // likely to be exercised. A real listen + fetch goes through an actual
+  // net.Socket + HTTPParser, which is what production uses.
+  it('carries the breakdown through a real HTTP request', async () => {
+    const lines: string[] = [];
+    const spy = jest
+      .spyOn(Logger.prototype, 'log')
+      .mockImplementation((msg: unknown) => void lines.push(String(msg)));
+    const app = Fastify({ forceCloseConnections: true });
+    registerRequestTiming(app, 'all', DEFAULT_SLOW_REQUEST_MS, false, true);
+    app.get('/real', async () => {
+      await timeSpan('db.trades', () => new Promise((r) => setTimeout(r, 5)));
+      return { ok: true };
+    });
+    await app.listen({ port: 0, host: '127.0.0.1' });
+    const addr = app.server.address();
+    const port = typeof addr === 'object' && addr !== null ? addr.port : 0;
+    try {
+      await fetch(`http://127.0.0.1:${port}/real`);
+      // onResponse fires after the socket finishes; give it a tick.
+      await new Promise((r) => setTimeout(r, 30));
+    } finally {
+      await app.close();
+      spy.mockRestore();
+    }
+    const line = lines.find((l) => l.includes('/real'));
+    expect(line).toBeDefined();
+    expect(line).toMatch(/db\.trades=\d+\.\dms/);
+  });
 });

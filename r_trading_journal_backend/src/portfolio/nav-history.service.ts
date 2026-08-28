@@ -1,3 +1,4 @@
+import { timeSpan } from '../common/request-spans';
 import {
   BadRequestException,
   Injectable,
@@ -464,6 +465,21 @@ export class NavHistoryService {
    * frontier origin stays anchored at `earliestEventDay`.
    */
   async getDailyPoints(
+    portfolioId: string,
+    from: string,
+    to: string,
+  ): Promise<NavHistoryPoint[]> {
+    // Timed as one phase from the OUTSIDE rather than around the recompute
+    // branch inside: the operator question is "did the NAV store cost this
+    // request time", and a slow LOOKUP (cold page cache, lock wait) is just as
+    // much an answer as a slow recompute. The many early returns below also
+    // make a single outer wrapper the only placement that cannot miss a path.
+    return timeSpan('nav.snapshot', () =>
+      this.getDailyPointsInner(portfolioId, from, to),
+    );
+  }
+
+  private async getDailyPointsInner(
     portfolioId: string,
     from: string,
     to: string,
