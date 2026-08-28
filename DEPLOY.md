@@ -577,9 +577,9 @@ runs one `api` container per droplet, and staging and production each have their
 own `postgres`, so the pinned `max_connections=25` serves that single pool plus
 `psql` and the nightly `pg_dump` — keep the pool comfortably under it.
 `DB_POOL_TIMEOUT` (default 20s) is how long a query waits for a free connection
-before failing with Prisma `P2024`; it is intentionally shorter than the 30s
-`nav_snapshot` transaction, so saturation fails fast rather than queueing behind
-one long holder.
+before failing with Prisma `P2024` — double Prisma's own 10s default, but still
+shorter than the 30s `nav_snapshot` transaction, so saturation fails rather than
+queueing behind one long holder.
 
 **Sanity check any time — run the guard against this database.** It is the same
 file integration CI runs, and it checks two separate things: that every

@@ -87,8 +87,9 @@ Read this file before changing market data refresh, provider routing, symbol loo
   a `--` gap until the next successful refresh tick.
 - Symbol info: 30 days.
 - FX rates: 15 minutes.
-- Live-price **negative** markers (`price_miss:*`): 1 hour, renewed while the
-  ticker keeps failing. The value is the epoch-ms instant it FIRST failed, and
+- Live-price **negative** markers (`price_miss:*`): 15 minutes, renewed on every
+  request where the ticker is still missing — short on purpose, so a marker
+  cannot outlive the failure that created it. The value is the epoch-ms instant it FIRST failed, and
   the wait is only skipped once that is **more than 5 minutes** ago — a single
   expired poll means "slow" (rate-limited prime, provider cooldown, mass-cold
   cache), not "unpriceable", and skipping on it would turn a slow success into

@@ -168,9 +168,11 @@ services:
       # without queueing.
       #
       # pool_timeout is how long a query waits for a free connection before
-      # erroring (Prisma P2024). NOTE it is deliberately shorter than the
-      # nav_snapshot recompute's 30s transaction: under genuine saturation we
-      # want to fail fast rather than pile up requests behind one long holder.
+      # erroring (Prisma P2024). It is DOUBLE Prisma's own 10s default — the
+      # larger pool makes the queue far shorter, so waiting a little longer is
+      # cheap — but still shorter than the nav_snapshot recompute's 30s
+      # transaction, so genuine saturation fails rather than piling every
+      # request up behind one long holder.
       DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-r_trading_journal}?connection_limit=${DB_CONNECTION_LIMIT:-10}&pool_timeout=${DB_POOL_TIMEOUT:-20}
       REDIS_URL: redis://redis:6379
       PORT: 3001
