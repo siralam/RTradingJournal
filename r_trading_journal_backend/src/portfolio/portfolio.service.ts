@@ -656,6 +656,14 @@ export class PortfolioService {
     // currencies may add new entries for the live `xirrFlows` series below.
     // If any are non-base AND missing from `fxRates`, refetch with the wider
     // scope. Cheap (provider's own short-TTL cache absorbs the double-call).
+    //
+    // NOTE the "wider scope" framing is aspirational: `getFXRates` takes no
+    // scope argument and the provider returns every currency regardless, so on
+    // a cache hit this returns byte-identical rates and `requireFxRate` still
+    // throws below. It only does real work in the narrow window where the
+    // Redis key expires between the two calls. Kept (harmless, and it is the
+    // one path that would benefit if the provider ever became scope-aware),
+    // but do not read it as a working fallback for a missing currency.
     const widerMissing = cashflows.filter(
       (c) => c.currency !== baseCurrency && fxRates[c.currency] === undefined,
     );

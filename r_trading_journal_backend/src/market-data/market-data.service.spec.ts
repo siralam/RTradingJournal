@@ -4,6 +4,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { MarketDataService } from './market-data.service';
+import { FX_REFRESH_INTERVAL_MS } from './fx-refresh.service';
 import { RedisService } from '../redis/redis.service';
 import { FinnhubProvider } from './providers/finnhub.provider';
 import { CoinGeckoProvider } from './providers/coingecko.provider';
@@ -672,6 +673,25 @@ describe('MarketDataService', () => {
           'DEAD',
           'DEAD',
         );
+      });
+
+      it("uses a TTL short enough that a recovered ticker's marker lapses", async () => {
+        // The marker is only renewed while the ticker is still missing, so a
+        // SHORT ttl is what stops it outliving the failure. With a long one, a
+        // single whole-batch hiccup would stamp every holding and, an hour
+        // later, deny a genuinely-cold ticker its poll on the first miss.
+        mockRedis.get.mockResolvedValue(null);
+
+        await service.getBatchPriceDetails(
+          [{ assetType: 'STOCK', ticker: 'DEAD' }],
+          600,
+          'omit',
+        );
+
+        const [[entries]] = mockRedis.setMany.mock.calls as [
+          { key: string; ttlSeconds: number }[],
+        ][];
+        expect(entries[0].ttlSeconds).toBeLessThanOrEqual(15 * 60);
       });
 
       it('records a marker after waiting in vain, so the next request is fast', async () => {
@@ -1940,6 +1960,26 @@ describe('MarketDataService', () => {
         'The operation timed out.',
       );
       expect(mockRedis.set).not.toHaveBeenCalled();
+    });
+
+    it('backs off for as long as the pre-warm tick, so only ONE thing probes', async () => {
+      // The tick bypasses the backoff and clears it on success, so it is THE
+      // recovery probe. A shorter backoff would re-arm a doomed 10s fetch on a
+      // user's critical path between ticks.
+      mockRedis.get.mockResolvedValue(null);
+      mockPrisma.fxRate.findMany.mockResolvedValue([]);
+      fetchSpy.mockRejectedValue(new Error('provider down'));
+
+      await expect(service.getFXRates('USD')).rejects.toThrow();
+      // Still backing off at just under the tick interval.
+      jest
+        .spyOn(Date, 'now')
+        .mockReturnValue(Date.now() + FX_REFRESH_INTERVAL_MS - 5_000);
+      await expect(service.getFXRates('USD')).rejects.toThrow(
+        /backing off after a recent failure/,
+      );
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      jest.spyOn(Date, 'now').mockRestore();
     });
 
     it('coalesces concurrent cold-cache callers into ONE provider fetch', async () => {

@@ -170,12 +170,21 @@ export class MarketDataService implements OnApplicationBootstrap {
    *
    * Skipping the wait never blocks recovery, because the poll only ever READS:
    * the price key is written by the background self-heal primes, which still
-   * fire for skipped tickers. So the marker's TTL is refreshed while a ticker
-   * stays chronic (no need to re-pay the poll to rediscover a dead symbol),
-   * and recovery arrives through the price key instead.
+   * fire for skipped tickers. So the marker is renewed while a ticker keeps
+   * failing (no need to re-pay the poll to rediscover a dead symbol), and
+   * recovery arrives through the price key instead.
+   *
+   * The TTL is deliberately SHORT, because it is what ties a marker's lifetime
+   * to the condition it describes. A marker is only renewed on a request where
+   * the ticker is still missing, so once a ticker recovers its marker simply
+   * lapses. With a long TTL it would instead outlive the failure: one
+   * whole-batch hiccup (a transient `mget` error returns all-nulls) stamps
+   * every held ticker, and an hour later any of them that legitimately went
+   * cold would be judged chronic on its FIRST miss and denied its poll —
+   * reintroducing the slow-200-becomes-503 regression by another route.
    */
   private static readonly PRICE_MISS_PREFIX = 'price_miss:';
-  private static readonly PRICE_MISS_TTL = 60 * 60; // 1 hour
+  private static readonly PRICE_MISS_TTL = 15 * 60; // 15 minutes
   /**
    * How long a ticker must have been failing before we stop waiting for it.
    * Generous on purpose: the Finnhub limiter queue and the CoinGecko
@@ -214,10 +223,15 @@ export class MarketDataService implements OnApplicationBootstrap {
    * the fallback. Without it, a sustained outage makes EVERY request pay the
    * full 10s timeout — the degraded path would be far slower than the cliff
    * this whole change set exists to remove. Mirrors the crypto self-heal's
-   * `PRIME_FAILURE_COOLDOWN_MS`. The pre-warm tick bypasses it, so recovery is
-   * still detected within one tick.
+   * `PRIME_FAILURE_COOLDOWN_MS`.
+   *
+   * Matched to `FxRefreshService`'s tick interval on purpose: the tick is THE
+   * recovery probe (it bypasses this backoff and clears it on success), so the
+   * read path has no reason to probe as well. A shorter backoff would simply
+   * re-arm a doomed 10s fetch on a user's critical path between ticks —
+   * exactly the cost this exists to remove, at a fraction of the frequency.
    */
-  private static readonly FX_FETCH_BACKOFF_MS = 60_000;
+  private static readonly FX_FETCH_BACKOFF_MS = 5 * 60_000;
   /**
    * Rows from one `syncFxRatesToDb` batch share a single `NOW()`. Anything
    * older than the newest row by more than this is an ORPHAN — a currency the
@@ -590,7 +604,7 @@ export class MarketDataService implements OnApplicationBootstrap {
       // one. Treat it as absent rather than as "failing since epoch 0", which
       // would instantly make the ticker chronic.
       if (!Number.isFinite(parsed) || parsed <= 0) return;
-      firstFailedAt.set(priceResultKey(entry), parsed);
+      firstFailedAt.set(this.missMarkerKey(entry), parsed);
     });
     return firstFailedAt;
   }
@@ -609,7 +623,7 @@ export class MarketDataService implements OnApplicationBootstrap {
     await this.redisService.setMany(
       entries.map((e) => ({
         key: this.missMarkerKey(e),
-        value: String(firstFailedAt.get(priceResultKey(e)) ?? now),
+        value: String(firstFailedAt.get(this.missMarkerKey(e)) ?? now),
         ttlSeconds: MarketDataService.PRICE_MISS_TTL,
       })),
     );
@@ -726,7 +740,7 @@ export class MarketDataService implements OnApplicationBootstrap {
       const now = Date.now();
       const firstFailedAt = await this.readMissMarkers(missingTickers);
       const isChronic = (e: PriceKeyParts) => {
-        const since = firstFailedAt.get(resultKeyFor(e));
+        const since = firstFailedAt.get(this.missMarkerKey(e));
         return (
           since !== undefined &&
           now - since >= MarketDataService.PRICE_MISS_CHRONIC_AFTER_MS
