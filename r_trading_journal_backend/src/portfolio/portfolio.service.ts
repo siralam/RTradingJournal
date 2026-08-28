@@ -25,7 +25,7 @@ import { isoDay } from '../common/nearest-prior-resolver';
 import { resolveAssetNameMatches } from '../common/asset-name-search';
 import { DEFAULT_PORTFOLIO_NAME } from './constants';
 import { BenchmarkPriceService } from './benchmark-price.service';
-import { timeSpan } from '../common/request-spans';
+import { timeSpan, timeSpanSync } from '../common/request-spans';
 
 const DEFAULT_PORTFOLIO_CACHE_MAX = 10_000;
 const DEFAULT_PORTFOLIO_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
@@ -168,17 +168,21 @@ export class PortfolioService {
     // `currentPrice` (with a historical nearest-prior-close fallback on a
     // momentary live miss). See `benchmark-price.service.ts`.
     const nowIso = new Date().toISOString();
+    // These two run concurrently, so like `market.wait` their spans overlap
+    // and must not be read additively.
     const [benchmarkPrices, assetNames] = await Promise.all([
-      this.benchmarkPriceService.fetchBenchmarkPrices(
-        state.openPositions.map((p) => ({
-          id: p.id,
-          benchmark: p.benchmark,
-          entryDate: p.entryDate,
-          windowEndDate: nowIso,
-        })),
-        { liveWindowEnd: true },
+      timeSpan('benchmark', () =>
+        this.benchmarkPriceService.fetchBenchmarkPrices(
+          state.openPositions.map((p) => ({
+            id: p.id,
+            benchmark: p.benchmark,
+            entryDate: p.entryDate,
+            windowEndDate: nowIso,
+          })),
+          { liveWindowEnd: true },
+        ),
       ),
-      this.resolveAssetNames(state.openPositions),
+      timeSpan('assetNames', () => this.resolveAssetNames(state.openPositions)),
     ]);
     const enriched: CalcPosition[] = state.openPositions.map((p) => {
       const prices = benchmarkPrices.get(p.id);
@@ -637,20 +641,22 @@ export class PortfolioService {
     // first-run takeover (`hasTransactions`). `Transaction.portfolioId` is a
     // direct indexed column, so `findFirst` short-circuits on the first row (no
     // join, no full scan); parallelising it adds no extra latency.
-    const [cashflows, firstTransaction] = await Promise.all([
-      this.prisma.cashflow.findMany({
-        where: {
-          portfolioId,
-          deletedAt: null,
-          type: { in: ['DEPOSIT', 'WITHDRAWAL'] },
-        },
-        select: { type: true, currency: true, amount: true, date: true },
-      }),
-      this.prisma.transaction.findFirst({
-        where: { portfolioId, deletedAt: null },
-        select: { id: true },
-      }),
-    ]);
+    const [cashflows, firstTransaction] = await timeSpan('db.flows', () =>
+      Promise.all([
+        this.prisma.cashflow.findMany({
+          where: {
+            portfolioId,
+            deletedAt: null,
+            type: { in: ['DEPOSIT', 'WITHDRAWAL'] },
+          },
+          select: { type: true, currency: true, amount: true, date: true },
+        }),
+        this.prisma.transaction.findFirst({
+          where: { portfolioId, deletedAt: null },
+          select: { id: true },
+        }),
+      ]),
+    );
     const hasTransactions = firstTransaction !== null;
 
     // The loader's FX scope only covered open positions + balances. Cashflow
@@ -699,7 +705,7 @@ export class PortfolioService {
     // hit, so `xirr` and `projectedAnnualReturn` always tell a consistent
     // story regardless of which terminal date is used.
     const resolveXirr = (flows: XirrCashflow[]): Decimal => {
-      const rate = calculateXirr(flows);
+      const rate = timeSpanSync('calc.xirr', () => calculateXirr(flows));
       if (rate) return rate.times(HUNDRED);
       // Total-loss special case: NAV is zero/negative AND every external flow
       // is a deposit (no withdrawals returned any capital). Mathematically
@@ -733,7 +739,7 @@ export class PortfolioService {
       periodMs: number,
       terminalNav: Decimal,
     ): Decimal => {
-      const annualised = calculateXirr(flows);
+      const annualised = timeSpanSync('calc.xirr', () => calculateXirr(flows));
       if (annualised !== null) {
         const onePlusR = new Decimal(1).plus(annualised);
         if (onePlusR.lte(0)) return new Decimal(-100);
@@ -1008,24 +1014,28 @@ export class PortfolioService {
     const inception =
       lifetimeFlows === null
         ? null
-        : calculateTwrr({
-            points: [...histBeforeToday, terminal],
-            flows: lifetimeFlows.items.map(toFlow),
-          });
+        : timeSpanSync('calc.twrr', () =>
+            calculateTwrr({
+              points: [...histBeforeToday, terminal],
+              flows: lifetimeFlows.items.map(toFlow),
+            }),
+          );
 
     // YTD: anchor explicitly at the prior-year-end close (windowed-return
     // baseline rule), then the intra-year daily points, then the live terminal.
     const ytd =
       ytdFlows === null || openingNav === null
         ? null
-        : calculateTwrr({
-            points: [
-              { day: openingIso, nav: openingNav },
-              ...histBeforeToday.filter((pt) => pt.day > openingIso),
-              terminal,
-            ],
-            flows: ytdFlows.items.map(toFlow),
-          });
+        : timeSpanSync('calc.twrr', () =>
+            calculateTwrr({
+              points: [
+                { day: openingIso, nav: openingNav },
+                ...histBeforeToday.filter((pt) => pt.day > openingIso),
+                terminal,
+              ],
+              flows: ytdFlows.items.map(toFlow),
+            }),
+          );
 
     return { ytd, inception };
   }

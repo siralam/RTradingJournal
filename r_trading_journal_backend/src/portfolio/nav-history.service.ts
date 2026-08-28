@@ -558,57 +558,72 @@ export class NavHistoryService {
       // FIRST cold build of a long-lived portfolio sweeps inception→to on this
       // single (locked) connection; the per-portfolio key bounds contention to
       // same-portfolio callers.
-      await this.prisma.$transaction(
-        async (tx) => {
-          await acquirePortfolioSnapshotLock(tx, portfolioId);
+      await timeSpan('nav.recompute', () =>
+        this.prisma.$transaction(
+          async (tx) => {
+            await acquirePortfolioSnapshotLock(tx, portfolioId);
 
-          const earliestLocked = await this.earliestEventDayOn(tx, portfolioId);
-          if (earliestLocked === null || to < earliestLocked) return;
-          const metaLocked = await tx.navSnapshotMeta.findUnique({
-            where: { portfolioId_baseCurrency: { portfolioId, baseCurrency } },
-            select: { computedThrough: true },
-          });
-          const frontierLocked =
-            metaLocked === null ? null : isoDay(metaLocked.computedThrough);
-          // A concurrent recompute may already have extended past `to`.
-          if (frontierLocked !== null && to <= frontierLocked) return;
+            const earliestLocked = await this.earliestEventDayOn(
+              tx,
+              portfolioId,
+            );
+            if (earliestLocked === null || to < earliestLocked) return;
+            const metaLocked = await tx.navSnapshotMeta.findUnique({
+              where: {
+                portfolioId_baseCurrency: { portfolioId, baseCurrency },
+              },
+              select: { computedThrough: true },
+            });
+            const frontierLocked =
+              metaLocked === null ? null : isoDay(metaLocked.computedThrough);
+            // A concurrent recompute may already have extended past `to`.
+            if (frontierLocked !== null && to <= frontierLocked) return;
 
-          // `recomputeStart` = first not-yet-computed day, clamped to
-          // `earliestLocked` so the recompute never dips into (and memoizes)
-          // pre-inception days — those stay out of the table and are served as
-          // real 0s by the pre-inception slice.
-          const recomputeStart = maxDay(
-            frontierLocked === null
-              ? earliestLocked
-              : nextIsoDay(frontierLocked),
-            earliestLocked,
-          );
-          const fresh = await this.computeSeries(
-            tx,
-            portfolioId,
-            baseCurrency,
-            recomputeStart,
-            to,
-          );
-          await this.persistSnapshots(tx, portfolioId, baseCurrency, fresh, to);
-        },
-        { timeout: 30_000 },
+            // `recomputeStart` = first not-yet-computed day, clamped to
+            // `earliestLocked` so the recompute never dips into (and memoizes)
+            // pre-inception days — those stay out of the table and are served as
+            // real 0s by the pre-inception slice.
+            const recomputeStart = maxDay(
+              frontierLocked === null
+                ? earliestLocked
+                : nextIsoDay(frontierLocked),
+              earliestLocked,
+            );
+            const fresh = await this.computeSeries(
+              tx,
+              portfolioId,
+              baseCurrency,
+              recomputeStart,
+              to,
+            );
+            await this.persistSnapshots(
+              tx,
+              portfolioId,
+              baseCurrency,
+              fresh,
+              to,
+            );
+          },
+          { timeout: 30_000 },
+        ),
       );
     }
 
     const memoFrom = maxDay(from, earliest);
-    const rows = await this.prisma.navSnapshot.findMany({
-      where: {
-        portfolioId,
-        baseCurrency,
-        date: {
-          gte: new Date(`${memoFrom}T00:00:00.000Z`),
-          lte: new Date(`${to}T00:00:00.000Z`),
+    const rows = await timeSpan('nav.read', () =>
+      this.prisma.navSnapshot.findMany({
+        where: {
+          portfolioId,
+          baseCurrency,
+          date: {
+            gte: new Date(`${memoFrom}T00:00:00.000Z`),
+            lte: new Date(`${to}T00:00:00.000Z`),
+          },
         },
-      },
-      select: { date: true, nav: true, pnl: true },
-      orderBy: { date: 'asc' },
-    });
+        select: { date: true, nav: true, pnl: true },
+        orderBy: { date: 'asc' },
+      }),
+    );
     const memoSlice: NavHistoryPoint[] = rows.map((r) => ({
       date: isoDay(r.date),
       nav: r.nav,

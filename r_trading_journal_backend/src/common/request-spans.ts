@@ -55,7 +55,23 @@ export type SpanLabel =
   | 'fx.fetch' // this request drove the FX provider call
   | 'fx.join' // this request WAITED on someone else's FX call
   | 'fx.stale' // last-known-good fallback from the FxRate table
-  | 'nav.snapshot'; // nav_snapshot read-through (lookup or recompute)
+  | 'nav.snapshot' // nav_snapshot read-through, whole call (parent of the next three)
+  // Sub-phases of `nav.snapshot`, so a slow NAV read says WHY. `nav.recompute`
+  // is the locked transaction that sweeps the missing tail — note `to` is
+  // usually TODAY, so the first request of each UTC day necessarily recomputes;
+  // `nav.read` is the plain row read-back that a warm call should be.
+  | 'nav.recompute'
+  | 'nav.read'
+  | 'nav.preslice'
+  // `/positions/open`'s post-load work. `benchmark` resolves split-adjusted
+  // total-return factors from historical closes (ADR-47).
+  | 'benchmark'
+  | 'assetNames'
+  // `/portfolio/nav`'s post-load work: the flow/cashflow queries, and the two
+  // iterative solvers, which are pure CPU on a 1-vCPU box.
+  | 'db.flows'
+  | 'calc.xirr'
+  | 'calc.twrr';
 
 interface SpanTotal {
   totalMs: number;
@@ -152,6 +168,26 @@ export async function timeSpan<T>(
     return await fn();
   } finally {
     store.open.delete(label);
+    recordSpan(label, Number(process.hrtime.bigint() - startNs) / 1e6);
+  }
+}
+
+/**
+ * The synchronous twin of {@link timeSpan}, for CPU-bound work.
+ *
+ * A separate function rather than letting `timeSpan` accept a sync callback:
+ * wrapping synchronous work in a promise would insert a microtask boundary
+ * into the measured path, so the instrument would change the scheduling of the
+ * very code it measures. Same `finally` semantics — a throw is still recorded,
+ * and re-thrown untouched.
+ */
+export function timeSpanSync<T>(label: SpanLabel, fn: () => T): T {
+  const store = storage.getStore();
+  if (store === undefined) return fn();
+  const startNs = process.hrtime.bigint();
+  try {
+    return fn();
+  } finally {
     recordSpan(label, Number(process.hrtime.bigint() - startNs) / 1e6);
   }
 }
