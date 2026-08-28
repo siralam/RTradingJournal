@@ -50,6 +50,14 @@ const PRICE_POLL_TIMEOUT_MS = 3_000;
  * JPY) would otherwise misreport JPY-denominated NAV / P&L as if 1 JPY = 1
  * USD. The frontend already handles this error code (banner + `--`
  * placeholders) so failing loud is the correct behaviour.
+ *
+ * A rate of **0 counts as missing**, not as a rate. `getFXRates` encodes a
+ * provider-omitted currency in-band as `0` (it stores `1/rate` and cannot
+ * invert zero), so without this check that currency's holdings would be valued
+ * at exactly 0 and folded silently into NAV — a fabricated zero in the
+ * headline number, which is the convention-14 / ADR-06 failure this function
+ * exists to prevent. `convertAmount` already defends against the same
+ * encoding; the two consumers must not disagree. No real FX rate is 0.
  */
 const requireFxRate = (
   rates: Record<string, number>,
@@ -58,7 +66,7 @@ const requireFxRate = (
 ): Decimal => {
   if (currency === baseCurrency) return new Decimal(1);
   const rate = rates[currency];
-  if (rate === undefined) {
+  if (rate === undefined || rate === 0) {
     throw new ServiceUnavailableException({
       errorCode: 'FX_RATES_UNAVAILABLE',
       message: `FX rate for ${currency} (against base ${baseCurrency}) is unavailable. Portfolio metrics cannot be computed accurately. Please retry shortly.`,
@@ -611,7 +619,7 @@ export class PortfolioService {
       });
     }
 
-    let { fxRates } = state;
+    let { fxRates, fxRatesAsOf, fxRatesStale } = state;
     const { baseCurrency, cashBalance, marketExposure, nav } = state;
 
     // DEPOSIT/WITHDRAWAL feed the live `xirr` / `projectedAnnualReturn` series
@@ -652,7 +660,13 @@ export class PortfolioService {
       (c) => c.currency !== baseCurrency && fxRates[c.currency] === undefined,
     );
     if (widerMissing.length > 0) {
-      fxRates = (await this.fetchFXRates(baseCurrency)).rates;
+      // The re-fetch replaces the rates, so it must also replace their
+      // provenance — otherwise the response could report a fresh `asOf` for
+      // rates that actually came from the last-known-good store (or vice versa).
+      const wider = await this.fetchFXRates(baseCurrency);
+      fxRates = wider.rates;
+      fxRatesAsOf = wider.asOf;
+      fxRatesStale = wider.stale;
     }
 
     const now = new Date();
@@ -933,6 +947,8 @@ export class PortfolioService {
       exposurePercent,
       cashBalance,
       hasTransactions,
+      fxRatesAsOf,
+      fxRatesStale,
     };
   }
 
@@ -1036,6 +1052,10 @@ export class PortfolioService {
     marketExposure: Decimal;
     nav: Decimal;
     missingPriceTickers: string[];
+    /** When the FX rates used were observed; null = none needed / unknown. */
+    fxRatesAsOf: string | null;
+    /** True = served from last-known-good because the live provider was down. */
+    fxRatesStale: boolean;
   }> {
     // `Balance` is intentionally NOT soft-deletable (eager-seeded at signup;
     // never user-deletable; rows are mutated in place by the write hooks).
@@ -1135,7 +1155,7 @@ export class PortfolioService {
     // cache, then take whatever resolved. Missing prices are surfaced
     // structurally below (never a fabricated 0) — the metrics caller fails
     // loud on them, the open-positions caller serves nulls.
-    const [currentPrices, fxRates] = await Promise.all([
+    const [currentPrices, fxResponse] = await Promise.all([
       tickerEntries.length > 0
         ? this.marketData.getBatchPriceDetails(
             tickerEntries,
@@ -1144,9 +1164,17 @@ export class PortfolioService {
           )
         : Promise.resolve({} as Record<string, PriceDetail>),
       needsFx
-        ? this.fetchFXRates(baseCurrency).then((r) => r.rates)
-        : Promise.resolve<Record<string, number>>({ [baseCurrency]: 1 }),
+        ? this.fetchFXRates(baseCurrency)
+        : // Single-currency portfolio: no provider call, so nothing can be
+          // stale and there is no observation time to report.
+          Promise.resolve({
+            base: baseCurrency,
+            rates: { [baseCurrency]: 1 },
+            asOf: null,
+            stale: false,
+          }),
     ]);
+    const fxRates = fxResponse.rates;
 
     // First pass: marketValueInBase per position → marketExposure → NAV.
     // Also carry each position's live change figures (absolute + fraction
@@ -1396,6 +1424,8 @@ export class PortfolioService {
       baseCurrency,
       openPositions,
       fxRates,
+      fxRatesAsOf: fxResponse.asOf,
+      fxRatesStale: fxResponse.stale,
       cashBalance,
       marketExposure,
       nav,
@@ -1409,7 +1439,17 @@ export class PortfolioService {
 
   private async fetchFXRates(baseCurrency: string) {
     try {
-      return await this.marketData.getFXRates(baseCurrency);
+      // `allowStale` is an explicit LANE, not an inferred proxy: these are the
+      // READ paths (dashboard metrics, open-positions list), where a
+      // last-known-good rate during a sustained provider outage beats blanking
+      // every base-currency figure — and the response carries `stale`/`asOf`
+      // so the UI can say so. The WRITE paths deliberately do NOT opt in:
+      // `convertAmount` (recurring FX generation) and the `/market/fx-rates`
+      // proxy would bake a stale rate into a persistent record, so they keep
+      // failing loud / deferring.
+      return await this.marketData.getFXRates(baseCurrency, {
+        allowStale: true,
+      });
     } catch {
       throw new ServiceUnavailableException({
         errorCode: 'FX_RATES_UNAVAILABLE',

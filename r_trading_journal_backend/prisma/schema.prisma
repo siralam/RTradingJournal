@@ -787,7 +787,18 @@ model FxRate {
   base      String
   currency  String
   rate      Decimal  @db.Decimal(30, 15)
+  // When WE last wrote the row (i.e. last successful provider contact). This
+  // is what decides "is the provider in a sustained outage", NOT how old the
+  // quote is.
   updatedAt DateTime @updatedAt
+  // When the PROVIDER says the quote was published (`time_last_update_unix`).
+  // A different quantity from `updatedAt`: the open-access endpoint
+  // republishes roughly daily, so a row written seconds ago can carry a quote
+  // ~24h old. This is the honest answer to "how old is this number", and it is
+  // what the stale-FX banner shows the user. Nullable: rows written before
+  // this column existed, or a payload without the field, have no such fact —
+  // never backfilled with a guess (ADR-66 / convention 14).
+  providerAsOf DateTime?
 
   @@id([base, currency])
   @@index([base])

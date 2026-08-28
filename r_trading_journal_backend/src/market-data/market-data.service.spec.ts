@@ -38,6 +38,9 @@ const mockPrisma = {
   exchange: {
     findMany: jest.fn(),
   },
+  fxRate: {
+    findMany: jest.fn().mockResolvedValue([]),
+  },
   stockAsset: {
     createMany: jest.fn().mockResolvedValue({ count: 0 }),
     updateMany: jest.fn().mockResolvedValue({ count: 0 }),
@@ -1662,6 +1665,390 @@ describe('MarketDataService', () => {
         'The operation timed out.',
       );
       expect(mockRedis.set).not.toHaveBeenCalled();
+    });
+
+    it('coalesces concurrent cold-cache callers into ONE provider fetch', async () => {
+      mockRedis.get.mockResolvedValue(null);
+      let release: (v: unknown) => void = () => {};
+      fetchSpy.mockReturnValue(
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+      );
+
+      // One dashboard refresh calls /portfolio/nav and /positions/open
+      // concurrently, and both need FX. Without coalescing a cold cache costs
+      // two identical provider round-trips on two users' critical paths.
+      const a = service.getFXRates('USD');
+      const b = service.getFXRates('USD');
+      await new Promise((r) => setImmediate(r));
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+      release({
+        ok: true,
+        json: () => Promise.resolve({ result: 'success', rates: { EUR: 0.5 } }),
+      } as unknown as Response);
+
+      // Both callers still get the full result.
+      expect((await a).base).toBe('USD');
+      expect((await b).base).toBe('USD');
+    });
+
+    it('does not pin a failed fetch — the in-flight entry is released', async () => {
+      mockRedis.get.mockResolvedValue(null);
+      mockPrisma.fxRate.findMany.mockResolvedValue([]);
+      fetchSpy.mockRejectedValueOnce(new Error('provider down'));
+
+      await expect(service.getFXRates('USD')).rejects.toThrow('provider down');
+
+      // A rejected promise left in the in-flight map would make every later
+      // caller re-await the SAME failure forever. Proof that it was released:
+      // the next caller gets the BACKOFF error (a fresh decision) rather than
+      // the original 'provider down' rejection replayed from the map.
+      await expect(service.getFXRates('USD')).rejects.toThrow(
+        /backing off after a recent failure/,
+      );
+
+      // And a path that bypasses the backoff really does re-fetch, which it
+      // could not do if the failed promise were still registered.
+      fetchSpy.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ result: 'success', rates: { EUR: 0.5 } }),
+      } as unknown as Response);
+      await expect(service.refreshFXRates('USD')).resolves.toMatchObject({
+        base: 'USD',
+      });
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('getFXRates — last-known-good fallback', () => {
+    let fetchSpy: jest.SpyInstance;
+
+    // Minimal Prisma.Decimal stand-in: the code only calls .toNumber().
+    const dec = (n: number) => ({ toNumber: () => n });
+    const MIN = 60 * 1000;
+    // Older than the 15-min sustained-outage gate, inside the 24h bound.
+    const SUSTAINED = () => new Date(Date.now() - 60 * MIN);
+
+    beforeEach(() => {
+      fetchSpy = jest.spyOn(global, 'fetch');
+      mockRedis.get.mockResolvedValue(null);
+      fetchSpy.mockRejectedValue(new Error('provider down'));
+    });
+    afterEach(() => fetchSpy.mockRestore());
+
+    it('does NOT fall back unless the caller opts in (write paths stay loud)', async () => {
+      mockPrisma.fxRate.findMany.mockResolvedValue([
+        {
+          currency: 'EUR',
+          rate: dec(0.9),
+          updatedAt: SUSTAINED(),
+          providerAsOf: SUSTAINED(),
+        },
+      ]);
+
+      // The recurring-FX generator and the /market/fx-rates proxy would bake a
+      // stale rate into a persistent record, so `allowStale` is an explicit
+      // lane rather than a default.
+      await expect(service.getFXRates('USD')).rejects.toThrow('provider down');
+      expect(mockPrisma.fxRate.findMany).not.toHaveBeenCalled();
+    });
+
+    it('serves last-known-good rates, flagged, when the caller opts in', async () => {
+      const contacted = SUSTAINED();
+      // The PROVIDER's publication time is a different, older quantity than
+      // our fetch time — that is what the user is shown.
+      const published = new Date(Date.now() - 20 * 60 * MIN);
+      mockPrisma.fxRate.findMany.mockResolvedValue([
+        {
+          currency: 'EUR',
+          rate: dec(0.9),
+          updatedAt: contacted,
+          providerAsOf: published,
+        },
+        {
+          currency: 'JPY',
+          rate: dec(0.0067),
+          updatedAt: contacted,
+          providerAsOf: published,
+        },
+      ]);
+
+      const res = await service.getFXRates('USD', { allowStale: true });
+
+      expect(res.stale).toBe(true);
+      expect(res.asOf).toBe(published.toISOString());
+      expect(res.asOf).not.toBe(contacted.toISOString());
+      expect(res.rates.EUR).toBe(0.9);
+      // Base is always 1 against itself.
+      expect(res.rates.USD).toBe(1);
+    });
+
+    it('does NOT serve stale for a transient blip — only a sustained outage', async () => {
+      // The provider was reachable 2 minutes ago. `RedisService.get` returns
+      // null for a BROKEN Redis just as it does for an expired key, so
+      // "cache missed" alone cannot tell a 15-minute outage from a blip; the
+      // newest `updatedAt` is the durable record that can.
+      mockPrisma.fxRate.findMany.mockResolvedValue([
+        {
+          currency: 'EUR',
+          rate: dec(0.9),
+          updatedAt: new Date(Date.now() - 2 * MIN),
+          providerAsOf: new Date(Date.now() - 2 * MIN),
+        },
+      ]);
+
+      await expect(
+        service.getFXRates('USD', { allowStale: true }),
+      ).rejects.toThrow('provider down');
+    });
+
+    it('reports an unknown vintage as null rather than inventing one', async () => {
+      // Rows written before `providerAsOf` existed carry no such fact.
+      mockPrisma.fxRate.findMany.mockResolvedValue([
+        {
+          currency: 'EUR',
+          rate: dec(0.9),
+          updatedAt: SUSTAINED(),
+          providerAsOf: null,
+        },
+      ]);
+
+      const res = await service.getFXRates('USD', { allowStale: true });
+      expect(res.stale).toBe(true);
+      expect(res.asOf).toBeNull();
+    });
+
+    it('drops the in-band 0 sentinel instead of valuing a currency at zero', async () => {
+      // getFXRates encodes "provider omitted this currency" as 0. Carrying it
+      // into NAV would value those holdings at exactly 0 — a fabricated zero
+      // in the headline number (convention 14).
+      const contacted = SUSTAINED();
+      mockPrisma.fxRate.findMany.mockResolvedValue([
+        {
+          currency: 'EUR',
+          rate: dec(0.9),
+          updatedAt: contacted,
+          providerAsOf: contacted,
+        },
+        {
+          currency: 'ZWL',
+          rate: dec(0),
+          updatedAt: contacted,
+          providerAsOf: contacted,
+        },
+      ]);
+
+      const res = await service.getFXRates('USD', { allowStale: true });
+      expect(res.rates.EUR).toBe(0.9);
+      // Absent, not 0 — so requireFxRate fails loud rather than silently
+      // valuing ZWL holdings at nothing.
+      expect('ZWL' in res.rates).toBe(false);
+    });
+
+    it('excludes orphaned rows the provider stopped returning', async () => {
+      // `syncFxRatesToDb` upserts and never deletes, so a dropped currency
+      // keeps a frozen `updatedAt` forever. Left in, it would drag the
+      // freshness check past 24h and silently disable the fallback for good.
+      const contacted = SUSTAINED();
+      mockPrisma.fxRate.findMany.mockResolvedValue([
+        {
+          currency: 'EUR',
+          rate: dec(0.9),
+          updatedAt: contacted,
+          providerAsOf: contacted,
+        },
+        {
+          currency: 'XXX',
+          rate: dec(1.23),
+          updatedAt: new Date(Date.now() - 400 * 24 * 60 * MIN),
+          providerAsOf: null,
+        },
+      ]);
+
+      const res = await service.getFXRates('USD', { allowStale: true });
+      expect(res.stale).toBe(true);
+      expect(res.rates.EUR).toBe(0.9);
+      expect(res.rates.XXX).toBeUndefined();
+    });
+
+    it('refuses rates past the staleness bound — an honest gap beats a wrong NAV', async () => {
+      mockPrisma.fxRate.findMany.mockResolvedValue([
+        {
+          currency: 'EUR',
+          rate: dec(0.9),
+          updatedAt: new Date(Date.now() - 25 * 60 * MIN), // 25h
+          providerAsOf: new Date(Date.now() - 25 * 60 * MIN),
+        },
+      ]);
+
+      await expect(
+        service.getFXRates('USD', { allowStale: true }),
+      ).rejects.toThrow('provider down');
+    });
+
+    it('surfaces the gap when there is no last-known-good at all', async () => {
+      mockPrisma.fxRate.findMany.mockResolvedValue([]);
+      await expect(
+        service.getFXRates('USD', { allowStale: true }),
+      ).rejects.toThrow('provider down');
+    });
+
+    it('a caller joining an in-flight failure still gets the fallback', async () => {
+      mockPrisma.fxRate.findMany.mockResolvedValue([
+        {
+          currency: 'EUR',
+          rate: dec(0.9),
+          updatedAt: SUSTAINED(),
+          providerAsOf: SUSTAINED(),
+        },
+      ]);
+      let reject: (e: Error) => void = () => {};
+      fetchSpy.mockReturnValue(
+        new Promise((_res, rej) => {
+          reject = rej;
+        }),
+      );
+
+      // The second caller joins the shared promise. Returning that promise
+      // directly would hand it the raw rejection just for arriving second.
+      const first = service.getFXRates('USD', { allowStale: true });
+      const second = service.getFXRates('USD', { allowStale: true });
+      await new Promise((r) => setImmediate(r));
+      reject(new Error('provider down'));
+
+      expect((await first).stale).toBe(true);
+      expect((await second).stale).toBe(true);
+    });
+  });
+
+  describe('getFXRates — provider timestamp + degraded-path speed', () => {
+    let fetchSpy: jest.SpyInstance;
+    const MIN = 60 * 1000;
+
+    beforeEach(() => {
+      fetchSpy = jest.spyOn(global, 'fetch');
+      mockRedis.get.mockResolvedValue(null);
+    });
+    afterEach(() => fetchSpy.mockRestore());
+
+    it("reports the PROVIDER's publication time, not our fetch time", async () => {
+      // The open endpoint republishes ~daily, so a rate fetched now can be
+      // ~24h old. Stamping `new Date()` would put a wrong time in front of the
+      // user on a banner whose entire job is to state when the rate is from.
+      const published = Math.floor((Date.now() - 20 * 60 * MIN) / 1000);
+      fetchSpy.mockResolvedValue({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            result: 'success',
+            rates: { EUR: 2 },
+            time_last_update_unix: published,
+          }),
+      } as unknown as Response);
+
+      const res = await service.getFXRates('USD');
+      expect(res.asOf).toBe(new Date(published * 1000).toISOString());
+      expect(res.stale).toBe(false);
+    });
+
+    it('leaves asOf null when the provider omits its timestamp', async () => {
+      fetchSpy.mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve({ result: 'success', rates: { EUR: 2 } }),
+      } as unknown as Response);
+
+      expect((await service.getFXRates('USD')).asOf).toBeNull();
+    });
+
+    it('backs off after a failure instead of re-paying the timeout every request', async () => {
+      // Single-flighting only collapses CONCURRENT callers. Without a backoff,
+      // sequential refreshes during an outage each start a fresh doomed fetch
+      // and the degraded path costs ~10s EVERY time.
+      mockPrisma.fxRate.findMany.mockResolvedValue([]);
+      fetchSpy.mockRejectedValue(new Error('provider down'));
+
+      await expect(service.getFXRates('USD')).rejects.toThrow();
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+      await expect(service.getFXRates('USD')).rejects.toThrow(
+        /backing off after a recent failure/,
+      );
+      // No second provider call — that is the whole point.
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('the pre-warm tick bypasses the backoff, so recovery is still detected', async () => {
+      mockPrisma.fxRate.findMany.mockResolvedValue([]);
+      fetchSpy.mockRejectedValueOnce(new Error('provider down'));
+      await expect(service.getFXRates('USD')).rejects.toThrow();
+
+      fetchSpy.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ result: 'success', rates: { EUR: 2 } }),
+      } as unknown as Response);
+      await expect(service.refreshFXRates('USD')).resolves.toMatchObject({
+        base: 'USD',
+      });
+
+      // ...and a successful tick clears the backoff for the read path.
+      fetchSpy.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ result: 'success', rates: { EUR: 2 } }),
+      } as unknown as Response);
+      await expect(service.getFXRates('USD')).resolves.toMatchObject({
+        base: 'USD',
+      });
+    });
+  });
+
+  describe('getFXRates — legacy cache entries', () => {
+    it('treats a pre-upgrade cache entry as unknown-vintage, not as a timestamp', async () => {
+      // Every request for the first 15 minutes after a deploy hits this
+      // branch: entries written before `asOf`/`stale` existed have neither.
+      mockRedis.get.mockResolvedValue(
+        JSON.stringify({ base: 'USD', rates: { EUR: 0.9 } }),
+      );
+
+      const res = await service.getFXRates('USD');
+      expect(res.rates.EUR).toBe(0.9);
+      expect(res.asOf).toBeNull();
+      // Such an entry WAS written by a live fetch, so it is not "stale" —
+      // claiming otherwise would cry wolf on every load after a deploy.
+      expect(res.stale).toBe(false);
+    });
+  });
+
+  describe('refreshFXRates (pre-warm path)', () => {
+    let fetchSpy: jest.SpyInstance;
+
+    beforeEach(() => {
+      fetchSpy = jest.spyOn(global, 'fetch');
+    });
+    afterEach(() => fetchSpy.mockRestore());
+
+    it('fetches even when the Redis key is still valid, and rewrites it', async () => {
+      // The whole point of the pre-warm: going through getFXRates would find
+      // the still-valid key, return early, and let it expire anyway. The
+      // refresh has to rewrite the key to reset its TTL.
+      mockRedis.get.mockResolvedValue(
+        JSON.stringify({ base: 'USD', rates: { EUR: 0.9 } }),
+      );
+      fetchSpy.mockResolvedValue({
+        ok: true,
+        json: () =>
+          Promise.resolve({ result: 'success', rates: { USD: 1, EUR: 0.5 } }),
+      } as unknown as Response);
+
+      await service.refreshFXRates('usd');
+
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(mockRedis.set).toHaveBeenCalledWith(
+        'fx_rates:USD',
+        expect.any(String),
+        15 * 60,
+      );
     });
   });
 });

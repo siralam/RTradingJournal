@@ -1341,6 +1341,22 @@ describe('PortfolioService', () => {
       );
     });
 
+    it('treats a rate of 0 as MISSING, never as a rate (no fabricated-zero NAV)', async () => {
+      // `getFXRates` encodes a provider-omitted currency in-band as 0. Accepted
+      // as a rate, JPY holdings would be valued at exactly 0 and folded
+      // silently into NAV — the convention-14 / ADR-06 failure. Fail loud.
+      mockMarketData.getFXRates.mockResolvedValue({
+        rates: { USD: 1, JPY: 0 },
+      });
+      mockPrisma.position.findMany.mockResolvedValue([
+        makePositionRow({ id: 'pos-jp', currency: 'JPY' }),
+      ]);
+
+      await expect(service.getOpenPositions('portfolio-1')).rejects.toThrow(
+        ServiceUnavailableException,
+      );
+    });
+
     it('skips FX fetch when only the base currency is in play (single-currency users unaffected by FX outages)', async () => {
       mockPrisma.position.findMany.mockResolvedValue([
         makePositionRow({

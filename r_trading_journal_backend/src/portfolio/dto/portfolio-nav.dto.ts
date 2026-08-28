@@ -127,4 +127,24 @@ export class PortfolioNavResponseDto {
     example: false,
   })
   hasTransactions: boolean;
+
+  @ApiProperty({
+    description:
+      'When the FX rates behind the base-currency figures were observed ' +
+      '(ISO 8601). Null when no FX was needed (single-currency portfolio) or ' +
+      'the vintage is unknown — never a fabricated timestamp.',
+    example: '2026-08-27T15:04:05.000Z',
+    nullable: true,
+  })
+  fxRatesAsOf: string | null;
+
+  @ApiProperty({
+    description:
+      'True when those rates came from the last-known-good store because the ' +
+      'live FX provider was unavailable (only reachable after a sustained ' +
+      'outage — the rate cache TTL is 15 minutes). A raw fact about which ' +
+      'path served the rates; the client decides how to surface it.',
+    example: false,
+  })
+  fxRatesStale: boolean;
 }

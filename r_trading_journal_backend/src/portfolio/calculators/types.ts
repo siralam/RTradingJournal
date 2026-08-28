@@ -199,4 +199,15 @@ export interface PortfolioMetrics {
    * column. A cash-only portfolio (deposits but no trades) is still `false`.
    */
   hasTransactions: boolean;
+  /**
+   * When the FX rates behind every base-currency figure above were observed
+   * (ISO 8601). `null` = no FX was needed (single-currency portfolio), or the
+   * cache entry predates this field. Never fabricated.
+   */
+  fxRatesAsOf: string | null;
+  /**
+   * True when those rates came from the last-known-good store because the live
+   * provider was unavailable. A raw fact about which path served them.
+   */
+  fxRatesStale: boolean;
 }

@@ -96,6 +96,13 @@ interface ExchangeRateApiResponse {
   result?: string;
   base_code?: string;
   rates?: Record<string, number>;
+  /**
+   * When the provider published this quote set. The open-access endpoint
+   * republishes roughly DAILY, so this can be ~24h behind the moment we fetch
+   * — which makes it, not our fetch time, the honest answer to "how old is
+   * this rate".
+   */
+  time_last_update_unix?: number;
 }
 
 const REDIS_PRICE_PREFIX = 'price:';
@@ -104,10 +111,66 @@ const REDIS_PRICE_PREFIX = 'price:';
 export class MarketDataService implements OnApplicationBootstrap {
   private readonly logger = new Logger(MarketDataService.name);
 
+  /**
+   * In-flight provider fetches, keyed by base currency — see
+   * {@link getFXRates}. Entries are always removed in a `finally`, so a
+   * failure can never pin a rejected promise for later callers to re-await.
+   */
+  private readonly inFlightFxFetch = new Map<
+    string,
+    Promise<FXRateResponseDto>
+  >();
+
+  /**
+   * Per-base "don't bother until" instant, set after a failed provider fetch.
+   * See {@link MarketDataService.FX_FETCH_BACKOFF_MS}.
+   */
+  private readonly fxFetchBackoffUntil = new Map<string, number>();
+
   private static readonly SYMBOL_INFO_REDIS_PREFIX = 'symbol_info:';
   private static readonly SYMBOL_INFO_TTL = 30 * 24 * 60 * 60; // 30 days
   private static readonly FX_RATES_REDIS_PREFIX = 'fx_rates:';
-  private static readonly FX_RATES_TTL = 15 * 60; // 15 minutes
+  static readonly FX_RATES_TTL = 15 * 60; // 15 minutes
+  /**
+   * How old a last-known-good FX rate may be before it stops being served at
+   * all. 24h is chosen against the provider's own cadence: open.er-api.com's
+   * free tier republishes roughly daily, so within a day the stored rate is
+   * often the same number the live call would return. Past that we are
+   * guessing, and an honest gap beats a plausible-looking wrong NAV
+   * (convention 14 / ADR-06).
+   */
+  private static readonly FX_RATES_MAX_STALE_MS = 24 * 60 * 60 * 1000;
+  /**
+   * How long the provider must have been unreachable before last-known-good
+   * rates are served at all — i.e. what makes an outage "sustained".
+   *
+   * Derived from the cache TTL rather than restated, but it is a SEPARATE,
+   * independent clock: `RedisService.get` returns null for a broken Redis just
+   * as it does for an expired key, so "the key was missing" cannot by itself
+   * distinguish a 15-minute outage from a one-second blip while Redis is down.
+   * `FxRate.updatedAt` is written on every successful fetch, so the newest row
+   * IS a durable record of last provider contact — restart-proof and immune to
+   * cache state.
+   */
+  private static readonly FX_SUSTAINED_OUTAGE_MS =
+    MarketDataService.FX_RATES_TTL * 1000;
+  /**
+   * After a failed fetch, skip the provider for this long and go straight to
+   * the fallback. Without it, a sustained outage makes EVERY request pay the
+   * full 10s timeout — the degraded path would be far slower than the cliff
+   * this whole change set exists to remove. Mirrors the crypto self-heal's
+   * `PRIME_FAILURE_COOLDOWN_MS`. The pre-warm tick bypasses it, so recovery is
+   * still detected within one tick.
+   */
+  private static readonly FX_FETCH_BACKOFF_MS = 60_000;
+  /**
+   * Rows from one `syncFxRatesToDb` batch share a single `NOW()`. Anything
+   * older than the newest row by more than this is an ORPHAN — a currency the
+   * provider stopped returning, whose `updatedAt` is frozen forever. Such rows
+   * must be excluded rather than allowed to drag the freshness check down,
+   * which would silently disable the fallback for that base permanently.
+   */
+  private static readonly FX_BATCH_WINDOW_MS = 60_000;
   // Bounds the on-demand ExchangeRate-API fetch. This call sits on the
   // /portfolio/nav cache-miss path and inside the recurring-FX generator's
   // per-template $transaction, both of which assume it is brief — a hung
@@ -632,17 +695,259 @@ export class MarketDataService implements OnApplicationBootstrap {
   /**
    * Get FX rates for all currencies relative to a base currency.
    * Uses ExchangeRate-API (unchanged from previous implementation).
+   *
+   * Redis-first. On a miss the outbound fetch is **single-flighted** per base
+   * currency: one dashboard refresh fans out to `/portfolio/nav` and
+   * `/positions/open` concurrently, and both call this — without coalescing a
+   * cold cache costs two identical provider round-trips, each on a user's
+   * critical path. `FxRefreshService` normally keeps the key warm so this
+   * path is rare; the coalescing is what makes the rare case cost one fetch
+   * instead of N.
    */
-  async getFXRates(baseCurrency: string): Promise<FXRateResponseDto> {
+  async getFXRates(
+    baseCurrency: string,
+    opts: { allowStale?: boolean } = {},
+  ): Promise<FXRateResponseDto> {
     const upperBase = baseCurrency.toUpperCase();
     const redisKey = `${MarketDataService.FX_RATES_REDIS_PREFIX}${upperBase}`;
 
     const cached = await this.redisService.get(redisKey);
     if (cached) {
       this.logger.debug(`Redis cache hit for FX rates: ${upperBase}`);
-      return JSON.parse(cached) as FXRateResponseDto;
+      const parsed = JSON.parse(cached) as Partial<FXRateResponseDto> &
+        Pick<FXRateResponseDto, 'base' | 'rates'>;
+      // Entries written before `asOf`/`stale` existed have neither. Unknown
+      // vintage surfaces as `null`, never a fabricated timestamp; `stale` is
+      // false because such an entry WAS written by a live fetch.
+      return {
+        base: parsed.base,
+        rates: parsed.rates,
+        asOf: parsed.asOf ?? null,
+        stale: parsed.stale ?? false,
+      };
     }
 
+    // Recently-failed provider: skip straight to the fallback instead of
+    // paying the full fetch timeout again. Without this, a sustained outage
+    // costs EVERY request ~10s — the degraded path would be slower than the
+    // periodic cliff this change set exists to remove.
+    // The in-flight check is a narrow tie-breaker, not a common path: while the
+    // backoff is armed no new fetch starts here, and `refreshFXRates` never
+    // registers in the map — so the two can only coexist in the single
+    // microtask between the rejection handler arming the backoff and the
+    // `finally` clearing the map. Joining a live attempt is the better answer
+    // in that window; both branches end at the same fallback regardless.
+    const backoffUntil = this.fxFetchBackoffUntil.get(upperBase) ?? 0;
+    if (Date.now() < backoffUntil && !this.inFlightFxFetch.has(upperBase)) {
+      if (opts.allowStale === true) {
+        const fallback = await this.lastKnownGoodFXRates(upperBase);
+        if (fallback !== null) return fallback;
+      }
+      throw new Error(
+        `FX provider unavailable for ${upperBase} (backing off after a recent failure)`,
+      );
+    }
+
+    // Join an in-flight fetch rather than starting a second one. NOTE the
+    // joiner must go through the same fallback handling below — returning the
+    // shared promise directly would let a caller that opted into `allowStale`
+    // receive the raw rejection just because it arrived second.
+    const pending =
+      this.inFlightFxFetch.get(upperBase) ??
+      this.startFXRatesFetch(upperBase, redisKey);
+    try {
+      return await pending;
+    } catch (err) {
+      if (opts.allowStale === true) {
+        const fallback = await this.lastKnownGoodFXRates(upperBase);
+        if (fallback !== null) return fallback;
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * Start (and register) a single-flight provider fetch. The entry is removed
+   * on BOTH outcomes: a failed fetch must not pin a rejected promise that
+   * every later caller would re-await instead of retrying.
+   */
+  private startFXRatesFetch(
+    upperBase: string,
+    redisKey: string,
+  ): Promise<FXRateResponseDto> {
+    const fetchPromise = this.fetchAndCacheFXRates(upperBase, redisKey);
+    this.inFlightFxFetch.set(upperBase, fetchPromise);
+    // The `.catch` is what keeps a rejection from surfacing as an unhandled
+    // rejection on THIS bookkeeping branch; real callers still see the error
+    // through their own `await` of `fetchPromise`.
+    void fetchPromise
+      .then(
+        () => this.fxFetchBackoffUntil.delete(upperBase),
+        () =>
+          this.fxFetchBackoffUntil.set(
+            upperBase,
+            Date.now() + MarketDataService.FX_FETCH_BACKOFF_MS,
+          ),
+      )
+      .finally(() => this.inFlightFxFetch.delete(upperBase));
+    return fetchPromise;
+  }
+
+  /**
+   * Last-known-good rates from the `FxRate` table, or `null` when they do not
+   * qualify. Three independent gates, each guarding a different way this could
+   * mislead:
+   *
+   * 1. **Sustained outage only.** The newest `updatedAt` is a durable record of
+   *    last successful provider contact (written on every fetch), so it — not
+   *    "the cache key was missing" — decides whether the outage has lasted
+   *    longer than {@link MarketDataService.FX_SUSTAINED_OUTAGE_MS}. This
+   *    matters because `RedisService.get` returns null for a BROKEN Redis
+   *    exactly as it does for an expired key: without this gate, a one-second
+   *    provider blip while Redis is down would show the user an outage banner.
+   * 2. **Bounded staleness.** Past {@link MarketDataService.FX_RATES_MAX_STALE_MS}
+   *    without contact we stop serving at all — an honest gap beats a
+   *    plausible-looking wrong NAV (convention 14 / ADR-06).
+   * 3. **Newest batch only.** `syncFxRatesToDb` upserts and never deletes, so a
+   *    currency the provider stops returning keeps a frozen `updatedAt`
+   *    forever. Such orphans are excluded rather than served or allowed to
+   *    drag the freshness check down.
+   *
+   * `asOf` is the PROVIDER's publication time, never our fetch time — see
+   * `providerAsOf` on the model. Null when unknown; never fabricated.
+   */
+  private async lastKnownGoodFXRates(
+    upperBase: string,
+  ): Promise<FXRateResponseDto | null> {
+    let rows: {
+      currency: string;
+      rate: Prisma.Decimal;
+      updatedAt: Date;
+      providerAsOf: Date | null;
+    }[];
+    try {
+      rows = await this.prisma.fxRate.findMany({
+        where: { base: upperBase },
+        select: {
+          currency: true,
+          rate: true,
+          updatedAt: true,
+          providerAsOf: true,
+        },
+      });
+    } catch (err) {
+      this.logger.error(
+        `FX last-known-good lookup failed for ${upperBase}:`,
+        err,
+      );
+      return null;
+    }
+    if (rows.length === 0) return null;
+
+    const newest = rows.reduce(
+      (max, r) => (r.updatedAt > max ? r.updatedAt : max),
+      rows[0].updatedAt,
+    );
+    const sinceContactMs = Date.now() - newest.getTime();
+
+    // Gate 1 — a transient blip is not an outage. Stay loud (503) so the UI
+    // shows the existing "FX unavailable" state rather than claiming the
+    // portfolio is running on old rates.
+    if (sinceContactMs < MarketDataService.FX_SUSTAINED_OUTAGE_MS) {
+      this.logger.debug(
+        `FX provider failed for ${upperBase} but was reachable ${Math.round(sinceContactMs / 1000)}s ago ` +
+          '— treating as transient, not serving last-known-good.',
+      );
+      return null;
+    }
+
+    // Gate 2 — bounded staleness.
+    if (sinceContactMs > MarketDataService.FX_RATES_MAX_STALE_MS) {
+      this.logger.warn(
+        `FX last-known-good for ${upperBase} is ${Math.round(sinceContactMs / 3_600_000)}h old ` +
+          '— beyond the staleness bound, surfacing the gap instead.',
+      );
+      return null;
+    }
+
+    // Gate 3 — newest batch only.
+    const batch = rows.filter(
+      (r) =>
+        newest.getTime() - r.updatedAt.getTime() <=
+        MarketDataService.FX_BATCH_WINDOW_MS,
+    );
+    const orphans = rows.length - batch.length;
+    if (orphans > 0) {
+      this.logger.warn(
+        `Excluded ${orphans} orphaned FxRate row(s) for ${upperBase} (currencies the provider stopped returning).`,
+      );
+    }
+
+    // Drop the in-band `0` sentinel rather than carrying it forward: a stored
+    // 0 means "the provider omitted this currency", not "this currency is
+    // worthless". Leaving it in would hand `requireFxRate` a rate it must
+    // reject anyway — better to present the currency as genuinely absent.
+    const rates: Record<string, number> = {};
+    for (const r of batch) {
+      const value = r.rate.toNumber();
+      if (value !== 0) rates[r.currency] = value;
+    }
+    rates[upperBase] = 1;
+
+    // The provider's own publication time for this batch. Rows written before
+    // the column existed have none — an unknown vintage stays null and the UI
+    // falls back to time-less wording.
+    const published = batch.reduce<Date | null>(
+      (max, r) =>
+        r.providerAsOf !== null && (max === null || r.providerAsOf > max)
+          ? r.providerAsOf
+          : max,
+      null,
+    );
+
+    this.logger.warn(
+      `Serving LAST-KNOWN-GOOD FX rates for ${upperBase} ` +
+        `(provider unreachable for ${Math.round(sinceContactMs / 60_000)}m; ` +
+        `quote published ${published?.toISOString() ?? 'unknown'}).`,
+    );
+    return {
+      base: upperBase,
+      rates,
+      asOf: published?.toISOString() ?? null,
+      stale: true,
+    };
+  }
+
+  /**
+   * Force a provider fetch and re-cache, bypassing the Redis read. This is
+   * what the pre-warm tick calls: going through {@link getFXRates} would find
+   * the still-valid key, return early, and let it expire anyway — the refresh
+   * has to rewrite the key to reset its TTL.
+   */
+  async refreshFXRates(baseCurrency: string): Promise<FXRateResponseDto> {
+    const upperBase = baseCurrency.toUpperCase();
+    const redisKey = `${MarketDataService.FX_RATES_REDIS_PREFIX}${upperBase}`;
+    // Deliberately bypasses the read path's failure backoff: the tick IS the
+    // recovery probe, so if it also backed off nothing would ever retry.
+    const result = await this.fetchAndCacheFXRates(upperBase, redisKey);
+    this.fxFetchBackoffUntil.delete(upperBase);
+    return result;
+  }
+
+  /**
+   * Whether the Redis cache is actually usable. The pre-warm reports on this
+   * because `RedisService.set` swallows its errors: without the check a tick
+   * would log "refreshed 2/2" while writing no key at all, and the one signal
+   * an operator has for this feature would say everything is fine.
+   */
+  get isPriceCacheAvailable(): boolean {
+    return this.redisService.isAvailable;
+  }
+
+  private async fetchAndCacheFXRates(
+    upperBase: string,
+    redisKey: string,
+  ): Promise<FXRateResponseDto> {
     const url = `https://open.er-api.com/v6/latest/${upperBase}`;
     const response = await fetch(url, {
       signal: AbortSignal.timeout(MarketDataService.FX_RATES_FETCH_TIMEOUT_MS),
@@ -668,9 +973,21 @@ export class MarketDataService implements OnApplicationBootstrap {
     }
     invertedRates[upperBase] = 1;
 
+    // The PROVIDER's publication time, not our fetch time. These differ by up
+    // to ~24h on the open-access endpoint (it republishes roughly daily), and
+    // the user-facing question is "how old is this number" — so stamping
+    // `new Date()` here would put a wrong time in front of the user.
+    // `time_last_update_unix` is seconds; absent → unknown, never invented.
+    const publishedAt =
+      typeof data.time_last_update_unix === 'number'
+        ? new Date(data.time_last_update_unix * 1000)
+        : null;
+
     const result: FXRateResponseDto = {
       base: upperBase,
       rates: invertedRates,
+      asOf: publishedAt?.toISOString() ?? null,
+      stale: false,
     };
 
     await this.redisService.set(
@@ -683,11 +1000,13 @@ export class MarketDataService implements OnApplicationBootstrap {
     );
 
     // Sync to DB for SQL-side sorting — fire-and-forget, never blocks the response.
-    this.syncFxRatesToDb(upperBase, invertedRates).catch((err: unknown) => {
-      this.logger.warn(
-        `Failed to sync FX rates to DB for ${upperBase}: ${String(err)}`,
-      );
-    });
+    this.syncFxRatesToDb(upperBase, invertedRates, publishedAt).catch(
+      (err: unknown) => {
+        this.logger.warn(
+          `Failed to sync FX rates to DB for ${upperBase}: ${String(err)}`,
+        );
+      },
+    );
 
     return result;
   }
@@ -695,19 +1014,25 @@ export class MarketDataService implements OnApplicationBootstrap {
   private async syncFxRatesToDb(
     base: string,
     rates: Record<string, number>,
+    publishedAt: Date | null,
   ): Promise<void> {
     const entries = Object.entries(rates);
     if (entries.length === 0) return;
+    // `updatedAt = NOW()` records OUR contact with the provider (which is what
+    // decides "sustained outage"); `providerAsOf` records when the provider
+    // published the quote (which is what the user is shown). Two different
+    // facts — see the model.
     await this.prisma.$executeRaw`
-      INSERT INTO "FxRate" (base, currency, rate, "updatedAt")
+      INSERT INTO "FxRate" (base, currency, rate, "updatedAt", "providerAsOf")
       VALUES ${Prisma.join(
         entries.map(
           ([currency, rate]) =>
-            Prisma.sql`(${base}, ${currency}, ${rate}, NOW())`,
+            Prisma.sql`(${base}, ${currency}, ${rate}, NOW(), ${publishedAt})`,
         ),
       )}
       ON CONFLICT (base, currency)
-      DO UPDATE SET rate = EXCLUDED.rate, "updatedAt" = NOW()
+      DO UPDATE SET rate = EXCLUDED.rate, "updatedAt" = NOW(),
+                    "providerAsOf" = EXCLUDED."providerAsOf"
     `;
     this.logger.debug(
       `Synced ${entries.length} FX rates to DB for base ${base}`,

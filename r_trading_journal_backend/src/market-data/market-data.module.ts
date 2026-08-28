@@ -10,6 +10,7 @@ import { LIVE_CRYPTO_PRICE_PROVIDERS } from './providers/live-crypto-price-provi
 import { CryptoLivePriceRouter } from './crypto-live-price.router';
 import { StockRefreshService } from './stock-refresh.service';
 import { CryptoRefreshService } from './crypto-refresh.service';
+import { FxRefreshService } from './fx-refresh.service';
 import { CryptoAssetRefreshService } from './crypto-asset-refresh.service';
 import { FinnhubRateLimiterService } from './finnhub-rate-limiter.service';
 import { ExchangeSeedService } from './exchange-seed.service';
@@ -42,6 +43,7 @@ import { LivePriceReconcileListener } from './live-price-reconcile.listener';
     MarketDataService,
     StockRefreshService,
     CryptoRefreshService,
+    FxRefreshService,
     CryptoAssetRefreshService,
     ExchangeSeedService,
     StockAssetService,
