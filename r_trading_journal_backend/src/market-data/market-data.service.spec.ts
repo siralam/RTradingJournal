@@ -12,8 +12,37 @@ import { FinnhubRateLimiterService } from './finnhub-rate-limiter.service';
 import { StockRefreshService } from './stock-refresh.service';
 import { CryptoRefreshService } from './crypto-refresh.service';
 
+/**
+ * Live-price negative-cache markers, keyed by full Redis key → the epoch-ms
+ * instant the ticker FIRST failed. A SEPARATE keyspace from prices: modelling
+ * it separately keeps the price mocks' call sequences meaning what they say.
+ */
+const missMarkers = new Map<string, string>();
+
+/** A marker old enough to count as chronic (threshold is 5 min). */
+const chronicSince = () => String(Date.now() - 30 * 60 * 1000);
+/** A marker from a first failure moments ago — NOT yet chronic. */
+const justFailedSince = () => String(Date.now() - 1_000);
+
+// Declared standalone so `mget` can delegate to it without the object
+// referencing itself during type inference.
+const redisGet = jest.fn<Promise<string | null>, [string]>();
+
 const mockRedis = {
-  get: jest.fn(),
+  get: redisGet,
+  // Batched read, used by the live-price hot path. Price keys delegate to the
+  // same `get` mock so every existing per-key expectation keeps working; miss
+  // markers resolve from their own set.
+  mget: jest.fn(
+    (keys: string[]): Promise<(string | null)[]> =>
+      Promise.all(
+        keys.map((k) =>
+          k.startsWith('price_miss:')
+            ? Promise.resolve(missMarkers.get(k) ?? null)
+            : redisGet(k),
+        ),
+      ),
+  ),
   set: jest.fn(),
   hasKeyMatching: jest.fn().mockResolvedValue(false),
   setMany: jest.fn().mockResolvedValue(undefined),
@@ -120,6 +149,7 @@ describe('MarketDataService', () => {
 
   beforeEach(async () => {
     jest.clearAllMocks();
+    missMarkers.clear();
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -459,6 +489,251 @@ describe('MarketDataService', () => {
         const result = await resultPromise;
         expect(result).toEqual(rawMap({ AAPL: 185.5, MSFT: 420.3 }));
 
+        jest.useRealTimers();
+      });
+    });
+
+    describe('batched reads', () => {
+      it('reads every ticker in ONE round-trip, not one GET per holding', async () => {
+        mockRedis.get.mockImplementation((key: string) =>
+          Promise.resolve(
+            makeCachedEntry(1, 'STOCK', key.replace('price:STOCK:', '')),
+          ),
+        );
+
+        await service.getBatchPriceDetails([
+          { assetType: 'STOCK', ticker: 'AAPL' },
+          { assetType: 'STOCK', ticker: 'MSFT' },
+          { assetType: 'STOCK', ticker: 'NVDA' },
+        ]);
+
+        // This is the hot path for /positions/open AND /portfolio/nav on every
+        // dashboard refresh, so a per-ticker loop costs one round-trip per
+        // holding on each.
+        expect(mockRedis.mget).toHaveBeenCalledTimes(1);
+        expect(mockRedis.mget).toHaveBeenCalledWith([
+          'price:STOCK:AAPL',
+          'price:STOCK:MSFT',
+          'price:STOCK:NVDA',
+        ]);
+      });
+
+      it('treats an unparseable payload as a gap, not a half-price', async () => {
+        mockRedis.get.mockResolvedValue('{not json');
+        const result = await service.getBatchPriceDetails([
+          { assetType: 'STOCK', ticker: 'AAPL' },
+        ]);
+        expect(result).toEqual({});
+      });
+    });
+
+    describe('negative cache — a known-unpriceable ticker skips the wait', () => {
+      it('does not wait at all when every missing ticker is already marked', async () => {
+        // The reported symptom: a delisted ticker re-misses on EVERY request,
+        // so the poll cost the full timeout on every dashboard refresh — on
+        // both /portfolio/nav and /positions/open concurrently.
+        missMarkers.set('price_miss:STOCK:DEAD', chronicSince());
+        mockRedis.get.mockResolvedValue(null);
+
+        const started = Date.now();
+        const result = await service.getBatchPriceDetails(
+          [{ assetType: 'STOCK', ticker: 'DEAD' }],
+          3_000,
+          'omit',
+        );
+
+        // Real timers on purpose: the assertion is that no wall-clock time was
+        // spent, which a fake-timer test could not distinguish.
+        expect(Date.now() - started).toBeLessThan(500);
+        // Still a GAP, never a fabricated price.
+        expect(result).toEqual({});
+      });
+
+      it('STILL waits on a first failure — slow is not the same as unpriceable', async () => {
+        jest.useFakeTimers();
+        // A rate-limited prime, a provider cooldown, or a mass-cold cache all
+        // look identical to a delisted symbol at the deadline. Skipping on the
+        // first failure would turn "slow but recoverable" into a gap — and on
+        // /portfolio/nav, which fails loud, into a 503 where the old code
+        // returned a slow 200.
+        missMarkers.set('price_miss:STOCK:COLD', justFailedSince());
+        let reads = 0;
+        mockRedis.get.mockImplementation((key: string) => {
+          if (key !== 'price:STOCK:COLD') return Promise.resolve(null);
+          reads++;
+          return Promise.resolve(
+            reads === 1 ? null : makeCachedEntry(42, 'STOCK', 'COLD'),
+          );
+        });
+
+        const p = service.getBatchPriceDetails(
+          [{ assetType: 'STOCK', ticker: 'COLD' }],
+          3_000,
+          'omit',
+        );
+        await jest.advanceTimersByTimeAsync(3_000);
+        const result = await p;
+
+        expect(reads).toBeGreaterThan(1); // it waited
+        expect(result.COLD).toBeDefined(); // and caught the recovery
+        jest.useRealTimers();
+      });
+
+      it('preserves the ORIGINAL first-failure instant when renewing a marker', async () => {
+        // Renewing must not reset the chronic clock, or a ticker polled on
+        // every refresh could never age into "chronic".
+        const original = justFailedSince();
+        missMarkers.set('price_miss:STOCK:COLD', original);
+        mockRedis.get.mockResolvedValue(null);
+
+        await service.getBatchPriceDetails(
+          [{ assetType: 'STOCK', ticker: 'COLD' }],
+          600,
+          'omit',
+        );
+
+        expect(mockRedis.setMany).toHaveBeenCalledWith([
+          expect.objectContaining({
+            key: 'price_miss:STOCK:COLD',
+            value: original,
+          }),
+        ]);
+      });
+
+      it("renews a chronic ticker's marker so it does not lapse back to slow", async () => {
+        const since = chronicSince();
+        missMarkers.set('price_miss:STOCK:DEAD', since);
+        mockRedis.get.mockResolvedValue(null);
+
+        await service.getBatchPriceDetails(
+          [{ assetType: 'STOCK', ticker: 'DEAD' }],
+          3_000,
+          'omit',
+        );
+
+        expect(mockRedis.setMany).toHaveBeenCalledWith([
+          expect.objectContaining({
+            key: 'price_miss:STOCK:DEAD',
+            value: since,
+          }),
+        ]);
+      });
+
+      it('picks up a skipped ticker whose price arrives during the poll', async () => {
+        jest.useFakeTimers();
+        // The re-read exists for exactly this: we did not wait for DEAD, but
+        // time passed waiting for COLD, and DEAD's background prime landed.
+        missMarkers.set('price_miss:STOCK:DEAD', chronicSince());
+        let deadReads = 0;
+        mockRedis.get.mockImplementation((key: string) => {
+          if (key === 'price:STOCK:DEAD') {
+            deadReads++;
+            return Promise.resolve(
+              deadReads === 1 ? null : makeCachedEntry(7, 'STOCK', 'DEAD'),
+            );
+          }
+          return Promise.resolve(null);
+        });
+
+        const p = service.getBatchPriceDetails(
+          [
+            { assetType: 'STOCK', ticker: 'DEAD' },
+            { assetType: 'STOCK', ticker: 'COLD' },
+          ],
+          3_000,
+          'omit',
+        );
+        await jest.advanceTimersByTimeAsync(3_000);
+        const result = await p;
+
+        // Reported, not written off as a gap.
+        expect(result.DEAD).toBeDefined();
+        // ...and it must NOT then be re-marked as failing.
+        const marked = (
+          mockRedis.setMany.mock.calls as [{ key: string }[]][]
+        ).flatMap(([entries]) => entries.map((e) => e.key));
+        expect(marked).not.toContain('price_miss:STOCK:DEAD');
+        jest.useRealTimers();
+      });
+
+      it('still fires the background self-heal prime for a skipped ticker', async () => {
+        // Skipping the WAIT must not skip the recovery mechanism — the price
+        // key is only ever written by these primes, never by the poll.
+        missMarkers.set('price_miss:STOCK:DEAD', chronicSince());
+        mockRedis.get.mockResolvedValue(null);
+
+        await service.getBatchPriceDetails(
+          [{ assetType: 'STOCK', ticker: 'DEAD' }],
+          3_000,
+          'omit',
+        );
+
+        expect(mockStockRefresh.primeCacheIfMissing).toHaveBeenCalledWith(
+          'DEAD',
+          'DEAD',
+        );
+      });
+
+      it('records a marker after waiting in vain, so the next request is fast', async () => {
+        mockRedis.get.mockResolvedValue(null);
+
+        await service.getBatchPriceDetails(
+          [{ assetType: 'STOCK', ticker: 'DEAD' }],
+          600,
+          'omit',
+        );
+
+        expect(mockRedis.setMany).toHaveBeenCalledWith([
+          expect.objectContaining({ key: 'price_miss:STOCK:DEAD' }),
+        ]);
+      });
+
+      it('a marker never delays a recovery — a real price short-circuits it', async () => {
+        // The marker is only consulted for a ticker whose price is ALSO
+        // absent, so the moment a price lands it is returned immediately.
+        missMarkers.set('price_miss:STOCK:AAPL', chronicSince());
+        mockRedis.get.mockResolvedValue(
+          makeCachedEntry(185.5, 'STOCK', 'AAPL'),
+        );
+
+        const result = await service.getBatchPriceDetails(
+          [{ assetType: 'STOCK', ticker: 'AAPL' }],
+          3_000,
+          'omit',
+        );
+        expect(result).toEqual(rawMap({ AAPL: 185.5 }));
+      });
+
+      it('still waits for the tickers that are NOT marked', async () => {
+        jest.useFakeTimers();
+        missMarkers.set('price_miss:STOCK:DEAD', chronicSince());
+        // DEAD stays missing; FRESH is a genuinely cold cache that the
+        // self-heal prime fills DURING the poll — the case the wait exists
+        // for. FRESH must miss the first pass, or this would prove nothing.
+        let freshReads = 0;
+        mockRedis.get.mockImplementation((key: string) => {
+          if (key !== 'price:STOCK:FRESH') return Promise.resolve(null);
+          freshReads++;
+          return Promise.resolve(
+            freshReads === 1 ? null : makeCachedEntry(10, 'STOCK', 'FRESH'),
+          );
+        });
+
+        const p = service.getBatchPriceDetails(
+          [
+            { assetType: 'STOCK', ticker: 'DEAD' },
+            { assetType: 'STOCK', ticker: 'FRESH' },
+          ],
+          3_000,
+          'omit',
+        );
+        await jest.advanceTimersByTimeAsync(3_000);
+        const result = await p;
+
+        // Proves the wait still happened for the unmarked ticker.
+        expect(freshReads).toBeGreaterThan(1);
+        expect(result.FRESH).toBeDefined();
+        expect(result.DEAD).toBeUndefined();
         jest.useRealTimers();
       });
     });

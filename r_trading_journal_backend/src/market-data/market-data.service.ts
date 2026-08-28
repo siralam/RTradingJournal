@@ -107,6 +107,31 @@ interface ExchangeRateApiResponse {
 
 const REDIS_PRICE_PREFIX = 'price:';
 
+/** The identifying fields of a live-price cache entry. */
+interface PriceKeyParts {
+  assetType: 'STOCK' | 'CRYPTO';
+  ticker: string;
+  cryptoAssetId?: string;
+}
+
+/**
+ * The per-asset-type key suffix, in ONE place. CRYPTO keys on the internal
+ * asset id (duplicate symbols across chains must not collide, ADR-23); STOCK
+ * keys on the ticker. Both the price key and its negative-cache twin derive
+ * from this, so the two can never drift apart and orphan a marker against a
+ * key it no longer matches.
+ */
+function priceKeySuffix(entry: PriceKeyParts): string {
+  return entry.assetType === 'CRYPTO' && entry.cryptoAssetId
+    ? entry.cryptoAssetId
+    : entry.ticker;
+}
+
+/** How a resolved price is keyed in the returned map. Same rule as the suffix. */
+function priceResultKey(entry: PriceKeyParts): string {
+  return priceKeySuffix(entry);
+}
+
 @Injectable()
 export class MarketDataService implements OnApplicationBootstrap {
   private readonly logger = new Logger(MarketDataService.name);
@@ -129,6 +154,36 @@ export class MarketDataService implements OnApplicationBootstrap {
 
   private static readonly SYMBOL_INFO_REDIS_PREFIX = 'symbol_info:';
   private static readonly SYMBOL_INFO_TTL = 30 * 24 * 60 * 60; // 30 days
+  /**
+   * Negative cache for the live-price poll. The value is the epoch-ms instant
+   * the ticker FIRST failed to resolve, preserved across rewrites.
+   *
+   * The elapsed time is the whole point. "The poll expired" is a latency fact,
+   * not a data fact: a rate-limited prime, a provider cooldown, or a mass-cold
+   * cache after a Redis restart all look identical to a delisted symbol at the
+   * moment the deadline passes. Skipping the wait on the FIRST failure would
+   * therefore convert "slow but recoverable" into a gap — and on
+   * `/portfolio/nav`, which fails loud, into a 503 where the old code returned
+   * a slow 200. Only a ticker that has been failing for longer than
+   * {@link PRICE_MISS_CHRONIC_AFTER_MS} — far longer than any legitimate prime
+   * — stops being waited for.
+   *
+   * Skipping the wait never blocks recovery, because the poll only ever READS:
+   * the price key is written by the background self-heal primes, which still
+   * fire for skipped tickers. So the marker's TTL is refreshed while a ticker
+   * stays chronic (no need to re-pay the poll to rediscover a dead symbol),
+   * and recovery arrives through the price key instead.
+   */
+  private static readonly PRICE_MISS_PREFIX = 'price_miss:';
+  private static readonly PRICE_MISS_TTL = 60 * 60; // 1 hour
+  /**
+   * How long a ticker must have been failing before we stop waiting for it.
+   * Generous on purpose: the Finnhub limiter queue and the CoinGecko
+   * post-failure cooldown (~1 min) are both well inside it, so a genuinely
+   * cold ticker keeps its full poll and only a chronic one is written off.
+   */
+  private static readonly PRICE_MISS_CHRONIC_AFTER_MS = 5 * 60 * 1000;
+
   private static readonly FX_RATES_REDIS_PREFIX = 'fx_rates:';
   static readonly FX_RATES_TTL = 15 * 60; // 15 minutes
   /**
@@ -464,6 +519,106 @@ export class MarketDataService implements OnApplicationBootstrap {
     };
   }
 
+  /**
+   * Read a batch of price keys in ONE round-trip and fill `prices` with what
+   * resolved. Returns the entries still missing, preserving input order.
+   *
+   * A malformed payload counts as missing, exactly like an absent key — the
+   * caller's omit/poll/throw semantics then treat it as a gap rather than
+   * letting a half-parsed price into NAV.
+   *
+   * Deliberate deviation from the value-returning-helper preference in
+   * `.agent/rules/technical-best-practises.md`: it fills the caller's `prices`
+   * in place rather than returning what it found. The poll calls this once per
+   * round against a shrinking set, and accumulating into one map is what makes
+   * "keep only what is still missing" a single expression instead of a merge
+   * at every call site.
+   */
+  private async readCachedPrices<
+    T extends {
+      assetType: 'STOCK' | 'CRYPTO';
+      ticker: string;
+      cryptoAssetId?: string;
+    },
+  >(
+    entries: T[],
+    redisKeyFor: (e: T) => string,
+    resultKeyFor: (e: T) => string,
+    prices: Record<string, PriceDetail>,
+  ): Promise<T[]> {
+    if (entries.length === 0) return [];
+    const cached = await this.redisService.mget(entries.map(redisKeyFor));
+    const missing: T[] = [];
+    entries.forEach((entry, i) => {
+      const raw = cached[i];
+      let detail: PriceDetail | null = null;
+      if (raw !== null) {
+        try {
+          detail = this.parsePriceDetail(raw);
+        } catch (error) {
+          this.logger.error(
+            `Failed to parse cached price for ${entry.ticker}:`,
+            error,
+          );
+        }
+      }
+      if (detail) prices[resultKeyFor(entry)] = detail;
+      else missing.push(entry);
+    });
+    return missing;
+  }
+
+  /**
+   * When each of these tickers FIRST failed to resolve (epoch ms), for those
+   * that carry a marker. Best effort: an unavailable Redis or an unparseable
+   * value yields no entry, i.e. we fall back to waiting — degrading to the
+   * pre-change behaviour rather than to a wrong answer.
+   */
+  private async readMissMarkers<T extends PriceKeyParts>(
+    entries: T[],
+  ): Promise<Map<string, number>> {
+    const firstFailedAt = new Map<string, number>();
+    if (entries.length === 0) return firstFailedAt;
+    const found = await this.redisService.mget(
+      entries.map((e) => this.missMarkerKey(e)),
+    );
+    entries.forEach((entry, i) => {
+      const raw = found[i];
+      if (raw === null) return;
+      const parsed = Number(raw);
+      // A non-numeric value is a marker from before this format, or a corrupt
+      // one. Treat it as absent rather than as "failing since epoch 0", which
+      // would instantly make the ticker chronic.
+      if (!Number.isFinite(parsed) || parsed <= 0) return;
+      firstFailedAt.set(priceResultKey(entry), parsed);
+    });
+    return firstFailedAt;
+  }
+
+  /**
+   * Record (or renew) "this ticker is not resolving", preserving the ORIGINAL
+   * first-failure instant — that elapsed time is what separates a chronic
+   * symbol from a merely slow one, so a rewrite must never reset it.
+   */
+  private async writeMissMarkers<T extends PriceKeyParts>(
+    entries: T[],
+    firstFailedAt: Map<string, number>,
+    now: number,
+  ): Promise<void> {
+    if (entries.length === 0) return;
+    await this.redisService.setMany(
+      entries.map((e) => ({
+        key: this.missMarkerKey(e),
+        value: String(firstFailedAt.get(priceResultKey(e)) ?? now),
+        ttlSeconds: MarketDataService.PRICE_MISS_TTL,
+      })),
+    );
+  }
+
+  private missMarkerKey(entry: PriceKeyParts): string {
+    return `${MarketDataService.PRICE_MISS_PREFIX}${entry.assetType}:${priceKeySuffix(entry)}`;
+  }
+
   private async resolveBatchPriceDetails(
     tickers: Array<{
       assetType: 'STOCK' | 'CRYPTO';
@@ -487,42 +642,20 @@ export class MarketDataService implements OnApplicationBootstrap {
       }
     }
 
-    const redisKeyFor = (entry: {
-      assetType: string;
-      ticker: string;
-      cryptoAssetId?: string;
-    }) => {
-      const suffix =
-        entry.assetType === 'CRYPTO' ? entry.cryptoAssetId : entry.ticker;
-      return `${REDIS_PRICE_PREFIX}${entry.assetType}:${suffix}`;
-    };
-    const resultKeyFor = (entry: {
-      assetType: string;
-      ticker: string;
-      cryptoAssetId?: string;
-    }) =>
-      entry.assetType === 'CRYPTO' && entry.cryptoAssetId
-        ? entry.cryptoAssetId
-        : entry.ticker;
+    const redisKeyFor = (entry: PriceKeyParts) =>
+      `${REDIS_PRICE_PREFIX}${entry.assetType}:${priceKeySuffix(entry)}`;
+    const resultKeyFor = priceResultKey;
 
-    // First pass — read all from Redis
-    const remaining: typeof tickers = [];
-    for (const entry of tickers) {
-      const redisKey = redisKeyFor(entry);
-      try {
-        const cached = await this.redisService.get(redisKey);
-        const detail = cached ? this.parsePriceDetail(cached) : null;
-        if (detail) {
-          prices[resultKeyFor(entry)] = detail;
-        } else {
-          remaining.push(entry);
-        }
-      } catch (error) {
-        this.logger.error(`Failed to read price for ${entry.ticker}:`, error);
-        remaining.push(entry);
-      }
-    }
-    missingTickers = remaining;
+    // First pass — ONE batched read. This is the hot path for
+    // `GET /positions/open` and `GET /portfolio/nav`, and a per-ticker `get`
+    // loop costs one Redis round-trip per holding, on both endpoints, on every
+    // dashboard refresh.
+    missingTickers = await this.readCachedPrices(
+      tickers,
+      redisKeyFor,
+      resultKeyFor,
+      prices,
+    );
 
     // Self-heal: any STOCK missing from Redis is fetched on demand, bypassing
     // market-hours gating. The price cache has a long (7d) TTL, so a stock is
@@ -576,32 +709,90 @@ export class MarketDataService implements OnApplicationBootstrap {
 
     // Polling path — wait up to timeoutMs for missing tickers to appear in Redis
     if (timeoutMs > 0) {
-      const deadline = Date.now() + timeoutMs;
-
-      while (missingTickers.length > 0 && Date.now() < deadline) {
-        await this.sleep(500);
-
-        const stillMissing: typeof tickers = [];
-        for (const entry of missingTickers) {
-          const redisKey = redisKeyFor(entry);
-          try {
-            const cached = await this.redisService.get(redisKey);
-            const detail = cached ? this.parsePriceDetail(cached) : null;
-            if (detail) {
-              prices[resultKeyFor(entry)] = detail;
-            } else {
-              stillMissing.push(entry);
-            }
-          } catch (error) {
-            this.logger.error(
-              `Failed to read price for ${entry.ticker}:`,
-              error,
-            );
-            stillMissing.push(entry);
-          }
-        }
-        missingTickers = stillMissing;
+      // Split off the tickers we already know don't resolve. The poll exists
+      // for a GENUINELY cold cache (new ticker, Redis restart), which the
+      // self-heal primes above fill within ~1-2s. A delisted or unpriceable
+      // ticker is different: it re-misses on EVERY request, so without this it
+      // costs the full timeout on every dashboard refresh, forever — and on
+      // BOTH /portfolio/nav and /positions/open concurrently.
+      //
+      // "The poll expired" is a LATENCY fact, not a data fact — a rate-limited
+      // prime or a mass-cold cache looks the same as a delisted symbol at the
+      // deadline. So a first failure is not enough to stop waiting: only a
+      // ticker that has been failing for longer than PRICE_MISS_CHRONIC_AFTER_MS
+      // is written off. Skipping the wait cannot block its recovery either,
+      // because the poll only READS — the price key is written by the
+      // background primes fired above, which still run for skipped tickers.
+      const now = Date.now();
+      const firstFailedAt = await this.readMissMarkers(missingTickers);
+      const isChronic = (e: PriceKeyParts) => {
+        const since = firstFailedAt.get(resultKeyFor(e));
+        return (
+          since !== undefined &&
+          now - since >= MarketDataService.PRICE_MISS_CHRONIC_AFTER_MS
+        );
+      };
+      const awaited = missingTickers.filter((e) => !isChronic(e));
+      const skipped = missingTickers.filter(isChronic);
+      if (skipped.length > 0) {
+        // `log`, not `debug`: production log levels typically drop debug, and
+        // this is the one line explaining WHY a request was suddenly fast.
+        // The ticker list is capped — an unbounded one would be the
+        // log-cardinality problem ADR-65 was careful to avoid.
+        const named = skipped.slice(0, 5).map((t) => t.ticker);
+        this.logger.log(
+          `Not waiting on ${skipped.length} chronically-unpriceable ticker(s): ` +
+            named.join(', ') +
+            (skipped.length > named.length ? ', …' : ''),
+        );
       }
+
+      let stillAwaited = awaited;
+      const deadline = Date.now() + timeoutMs;
+      while (stillAwaited.length > 0 && Date.now() < deadline) {
+        await this.sleep(500);
+        stillAwaited = await this.readCachedPrices(
+          stillAwaited,
+          redisKeyFor,
+          resultKeyFor,
+          prices,
+        );
+      }
+
+      // The skipped ones may have been primed in the background while we
+      // waited — one cheap re-read rather than reporting a gap for data that
+      // has since arrived.
+      const stillSkipped =
+        skipped.length > 0 && awaited.length > 0
+          ? await this.readCachedPrices(
+              skipped,
+              redisKeyFor,
+              resultKeyFor,
+              prices,
+            )
+          : skipped;
+
+      // Record (or renew) the failure for everything STILL unresolved — the
+      // skipped ones included, so a chronic ticker's marker does not lapse and
+      // lend it a full poll again every hour. Deliberately after the re-read
+      // above, so a ticker that just resolved is not marked. The original
+      // first-failure instant is preserved, so renewing never resets the
+      // chronic clock.
+      await this.writeMissMarkers(
+        [...stillAwaited, ...stillSkipped],
+        firstFailedAt,
+        now,
+      );
+
+      // Rebuild in the caller's original order — `readCachedPrices` promises
+      // it, and the 503 body's `tickers` array should not look shuffled.
+      const unresolved = new Set([
+        ...stillAwaited.map(resultKeyFor),
+        ...stillSkipped.map(resultKeyFor),
+      ]);
+      missingTickers = missingTickers.filter((e) =>
+        unresolved.has(resultKeyFor(e)),
+      );
 
       if (missingTickers.length > 0) {
         const missingList = missingTickers.map((t) => t.ticker).join(', ');
