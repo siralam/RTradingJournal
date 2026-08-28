@@ -155,7 +155,23 @@ services:
       redis:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-r_trading_journal}
+      # `connection_limit` is EXPLICIT because Prisma's default is
+      # `num_cpus * 2 + 1`, and the production droplet has 1 vCPU — a pool of
+      # THREE, against a dashboard refresh that fans out to ~7 concurrent
+      # requests, several of which need more than one query.
+      #
+      # Sizing: this stack runs ONE api container per droplet, and staging and
+      # production are separate droplets each with their own postgres — they
+      # never share a ceiling. So the 25 slots (max_connections, pinned in
+      # ADR-64) are consumed by this one pool plus psql and the nightly
+      # pg_dump. 10 leaves ample room for those while letting the fan-out run
+      # without queueing.
+      #
+      # pool_timeout is how long a query waits for a free connection before
+      # erroring (Prisma P2024). NOTE it is deliberately shorter than the
+      # nav_snapshot recompute's 30s transaction: under genuine saturation we
+      # want to fail fast rather than pile up requests behind one long holder.
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-r_trading_journal}?connection_limit=${DB_CONNECTION_LIMIT:-10}&pool_timeout=${DB_POOL_TIMEOUT:-20}
       REDIS_URL: redis://redis:6379
       PORT: 3001
       NODE_ENV: production

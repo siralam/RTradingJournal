@@ -569,6 +569,18 @@ the path of its dump and points back here. Do not improvise a
 `pg_restore --clean` into the running database instead — on a TimescaleDB
 database that path is not what this project has rehearsed.
 
+**Connection pool.** `DATABASE_URL` carries an explicit
+`connection_limit` (default 10, `DB_CONNECTION_LIMIT`) because Prisma otherwise
+defaults to `num_cpus * 2 + 1` — a pool of **three** on a 1-vCPU droplet, against
+a dashboard refresh that fans out to ~7 concurrent requests (ADR-67). This stack
+runs one `api` container per droplet, and staging and production each have their
+own `postgres`, so the pinned `max_connections=25` serves that single pool plus
+`psql` and the nightly `pg_dump` — keep the pool comfortably under it.
+`DB_POOL_TIMEOUT` (default 20s) is how long a query waits for a free connection
+before failing with Prisma `P2024`; it is intentionally shorter than the 30s
+`nav_snapshot` transaction, so saturation fails fast rather than queueing behind
+one long holder.
+
 **Sanity check any time — run the guard against this database.** It is the same
 file integration CI runs, and it checks two separate things: that every
 hypertable has a deliberately-chosen interval (not the inherited 7-day
