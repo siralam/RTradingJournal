@@ -362,12 +362,35 @@ docker compose logs api | grep -E 'SLOW|ABORTED'      # just the interesting one
 The line carries the **route pattern** (`/positions/:id`), never the raw URL,
 so ids, query strings and tokens cannot reach the logs.
 
-Two knobs, both `.env` + `docker compose up -d api` (no redeploy):
+Three knobs, all `.env` + `docker compose up -d api` (no redeploy):
 
 | Variable | Values | Meaning |
 |---|---|---|
 | `REQUEST_TIMING` | `all` (default) · `slow` · `off` | how much is logged. `off` also accepts `none`/`no`/`false`/`0`/`disabled` |
 | `REQUEST_TIMING_SLOW_MS` | `0 < ms <= 60000`, default `1000` | the `SLOW` threshold. Out-of-range values warn and fall back |
+| `REQUEST_TIMING_SPANS` | on (default) · off | the per-phase breakdown appended to each line. Unrecognised values warn and stay on |
+
+**Reading a phase breakdown.** A line looks like:
+
+```
+SLOW GET /portfolio/nav 200 3050.5ms | db.portfolio=4.0ms db.trades=2.7ms market.wait=3030.1ms fx.lookup=0.7ms prices.cache=0.9ms prices.wait=3028.8ms
+```
+
+Two rules for reading it, both load-bearing:
+
+- **`market.wait` is a PARENT.** The `prices.*` and `fx.*` phases run
+  concurrently inside it, so they overlap and deliberately do **not** sum to
+  it. `market.wait` is the real wall-clock contribution; the children tell you
+  which branch dominated. Adding the children together invents work that never
+  happened.
+- **`label>=123.4ms(open)`** means the phase had not finished when the line was
+  written — it appears on `ABORTED` lines, where the still-running phase is
+  usually the answer. The number is a lower bound, not a measurement.
+
+A `prices.wait` in the seconds is almost always one unprimed ticker; the
+accompanying `Price poll gave up after …` WARN names it. Note that
+`GET /portfolio/nav` returns **503** in that state (FX-parity, convention 14),
+so the dashboard shows `--` rather than a partial NAV.
 
 **If request logging ever becomes a problem mid-incident**, set
 `REQUEST_TIMING=slow` — it keeps the slow and long-abort lines and drops the

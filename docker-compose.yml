@@ -239,6 +239,12 @@ services:
       # padded auth paths.
       REQUEST_TIMING: ${REQUEST_TIMING:-}
       REQUEST_TIMING_SLOW_MS: ${REQUEST_TIMING_SLOW_MS:-}
+      # REQUEST_TIMING_SPANS toggles the per-phase breakdown appended to each
+      # request line (db / prices / fx / nav.snapshot). Default on. This block
+      # is an ALLOWLIST, not a passthrough — without this line the variable in
+      # .env would reach the host but never the container, and the documented
+      # "drop it without a redeploy" escape hatch would not exist.
+      REQUEST_TIMING_SPANS: ${REQUEST_TIMING_SPANS:-}
       # Nest's logger colourises on the absence of NO_COLOR with no TTY check,
       # so without this every archived log line carries ANSI escapes that
       # break grep/parsing.
