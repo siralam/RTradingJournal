@@ -111,12 +111,16 @@ export function Dashboard({
 
   return (
     <div>
-      {/* Page head: title (desktop only — AuthenticatedLayout already renders
-          the mobile page heading) + last-fetched chip */}
+      {/* Page head: no VISIBLE title — the nav names the page on desktop and
+          AuthenticatedLayout renders the heading on mobile, so a visible one
+          here was pure duplication. DESKTOP-ONLY screen-reader heading: it
+          restores the document outline where the layout's mobile heading is
+          `md:hidden`, and `hidden` keeps it out of the mobile DOM so a screen
+          reader does not announce "Dashboard" twice (once as the layout's h2,
+          again as this h1) in the wrong order.
+          (Announcement banners render once, in AuthenticatedLayout's stack.) */}
+      <h1 className="hidden md:block sr-only">{t('nav.dashboard')}</h1>
       <div className="flex items-baseline justify-between gap-4 mb-[18px]">
-        <h1 className="hidden md:block text-[22px] font-bold tracking-[-0.018em] leading-[1.15] text-fg">
-          {t('dashboard.title')}
-        </h1>
         <span className="ml-auto inline-flex items-baseline gap-1.5 whitespace-nowrap">
           <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-fg-muted">
             {t('dashboard.lastFetched')}

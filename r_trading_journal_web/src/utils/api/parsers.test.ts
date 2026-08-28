@@ -470,6 +470,8 @@ describe('parsePortfolioMetrics', () => {
     cashBalance: '30000.00',
     currentYear: 2026,
     hasTransactions: true,
+    fxRatesAsOf: null,
+    fxRatesStale: false,
   };
 
   it('inflates all Decimal fields and passes currentYear through as a number', () => {

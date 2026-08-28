@@ -181,6 +181,14 @@ export const parsePortfolioMetrics = (
   // positive confirmation of emptiness.
   hasTransactions:
     typeof w.hasTransactions === 'boolean' ? w.hasTransactions : true,
+  // FX provenance. `asOf` is an ISO string, not a Decimal; anything else
+  // (missing field on a legacy response) collapses to null — an unknown
+  // vintage must never read as a real timestamp.
+  fxRatesAsOf: typeof w.fxRatesAsOf === 'string' ? w.fxRatesAsOf : null,
+  // Default FALSE on a malformed/legacy response: the stale banner is an
+  // exceptional state, and claiming it without positive confirmation would
+  // cry wolf on every normal load.
+  fxRatesStale: w.fxRatesStale === true,
   // `currentYear` is a plain number from the server, not a Decimal string.
   currentYear:
     typeof w.currentYear === 'number'

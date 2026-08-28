@@ -37,7 +37,6 @@ import {
   DollarSign,
   Repeat,
   Settings,
-  AlertTriangle,
   Code,
   Upload,
 } from 'lucide-react';
@@ -50,6 +49,11 @@ import {
   useTags,
   useUserSettings,
 } from './hooks';
+import {
+  AnnouncementBanners,
+  type BannerItem,
+} from './components/ds/AnnouncementBanner';
+import type { TFunction } from 'i18next';
 import { PortfolioMetrics } from './types';
 import { ZERO } from './utils/decimal';
 import {
@@ -113,9 +117,31 @@ const ROUTE_META: Record<string, { icon: React.ReactNode; labelKey: string }> =
 // Layout — auth guard + app shell
 // ---------------------------------------------------------------------------
 
+/**
+ * Stale-FX banner copy. `asOf` is the FX provider's own publication time (ADR-66)
+ * — null when the vintage is unknown, in which case we say the weaker TRUE
+ * thing rather than inventing a time.
+ */
+function formatStaleAsOf(
+  asOf: string | null,
+  language: string,
+  t: TFunction,
+): string {
+  if (asOf === null) return t('dashboard.banners.fxStale');
+  try {
+    const time = new Intl.DateTimeFormat(language, {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    }).format(new Date(asOf));
+    return t('dashboard.banners.fxStaleAsOf', { time });
+  } catch {
+    return t('dashboard.banners.fxStale');
+  }
+}
+
 function AuthenticatedLayout() {
   const { isAuthenticated, handleLogout } = useAuthContext();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const location = useLocation();
   const settingsQuery = useUserSettings(isAuthenticated);
   // FX banner is driven solely by the metrics query: the server already
@@ -161,6 +187,43 @@ function AuthenticatedLayout() {
     !location.pathname.startsWith('/transactions');
   const meta = ROUTE_META[location.pathname] ?? ROUTE_META['/'];
 
+  // App-wide announcements (every route, not just the dashboard) — both
+  // describe a degraded backend, which affects any page showing money.
+  // Assembled as a list so several can show at once.
+  const layoutBanners: BannerItem[] = [];
+  if (fxRatesMissing) {
+    layoutBanners.push({
+      id: 'fx-unavailable',
+      message: t('errors.fxRatesUnavailable'),
+    });
+  }
+  if (priceDataMissing) {
+    layoutBanners.push({
+      id: 'price-unavailable',
+      message:
+        missingPriceTickers.length > 0
+          ? t('errors.priceDataUnavailableFor', {
+              tickers: missingPriceTickers.join(', '),
+            })
+          : t('errors.priceDataUnavailable'),
+    });
+  }
+  // Stale FX lives here rather than inside DashboardPage so the app has ONE
+  // announcement stack with one ordering — two independent stacks would render
+  // as two identical groups on the dashboard, separated by the first one's
+  // margin. It also means the positions list, which spends the same degraded
+  // rates, says so too.
+  if (metricsQuery.data?.fxRatesStale === true) {
+    const asOf = metricsQuery.data.fxRatesAsOf;
+    layoutBanners.push({
+      id: 'fx-stale',
+      // A bad locale tag or unparseable instant would throw a RangeError from
+      // inside the layout's render and take down every authenticated route for
+      // one banner. Degrade to the time-less wording instead.
+      message: formatStaleAsOf(asOf, i18n.language, t),
+    });
+  }
+
   return (
     <div className="min-h-screen bg-gray-50">
       <AppHeader
@@ -171,24 +234,14 @@ function AuthenticatedLayout() {
       />
 
       <main className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-4 md:py-8">
-        {fxRatesMissing && (
-          <div className="mb-4 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-            <AlertTriangle className="h-4 w-4 shrink-0" />
-            <span>{t('errors.fxRatesUnavailable')}</span>
-          </div>
-        )}
-        {priceDataMissing && (
-          <div className="mb-4 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-            <AlertTriangle className="h-4 w-4 shrink-0" />
-            <span>
-              {missingPriceTickers.length > 0
-                ? t('errors.priceDataUnavailableFor', {
-                    tickers: missingPriceTickers.join(', '),
-                  })
-                : t('errors.priceDataUnavailable')}
-            </span>
-          </div>
-        )}
+        <AnnouncementBanners
+          banners={layoutBanners}
+          toneLabels={{
+            warning: t('a11y.bannerTone.warning'),
+            info: t('a11y.bannerTone.info'),
+            danger: t('a11y.bannerTone.danger'),
+          }}
+        />
 
         {showMobileHeading && (
           <div className="md:hidden mb-4">
@@ -270,6 +323,11 @@ const EMPTY_METRICS: PortfolioMetrics = {
   // Placeholder only — never drives the first-run branch, which gates on the
   // real metrics query's success (below), not on this loading fallback.
   hasTransactions: false,
+  // No FX provenance until the real response lands. `null`/`false` is the
+  // honest placeholder: an unknown vintage is not a timestamp, and the stale
+  // banner must never flash on a loading state.
+  fxRatesAsOf: null,
+  fxRatesStale: false,
   // Loading-state placeholder only (shown until the metrics query resolves).
   // Mirrors the parser's UTC-year fallback; the real value arrives with data.
   currentYear: new Date().getUTCFullYear(),

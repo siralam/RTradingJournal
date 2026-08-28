@@ -1568,6 +1568,53 @@ body {
       box-shadow var(--motion-fast);
   }
 
+  /* ---- Announcement banners (page-level status strips) ----------------- */
+  .ds-banner-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+  .ds-banner {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    border-radius: var(--radius-lg);
+    border: 1px solid;
+    padding: 11px 14px;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .ds-banner-icon {
+    height: 16px;
+    width: 16px;
+    flex-shrink: 0;
+    /* Nudge onto the first text line's optical centre. */
+    margin-top: 1px;
+  }
+  .ds-banner-text {
+    min-width: 0;
+  }
+  .ds-banner--warning {
+    background: var(--color-warning-soft);
+    border-color: color-mix(in oklab, var(--color-warning) 38%, transparent);
+    color: var(--color-warning);
+  }
+  .ds-banner--info {
+    background: var(--color-info-soft);
+    border-color: color-mix(in oklab, var(--color-info) 38%, transparent);
+    color: var(--color-info);
+  }
+  .ds-banner--danger {
+    background: var(--color-destructive-soft);
+    border-color: color-mix(
+      in oklab,
+      var(--color-destructive) 38%,
+      transparent
+    );
+    color: var(--color-destructive);
+  }
+
   /* ---- Stat card (Dashboard.html .db-stat) ----------------------------- */
   /* KPI tile for the dashboard stat row: uppercase label (+ optional corner
    * control), a big tabular-nums value with an optional currency suffix,

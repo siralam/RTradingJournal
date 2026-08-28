@@ -397,6 +397,19 @@ export interface PortfolioMetrics {
    * so the client always matches the server's year boundary.
    */
   currentYear: number;
+  /**
+   * When the FX rates behind every base-currency figure above were observed
+   * (ISO 8601). `null` = no FX was needed (single-currency portfolio), or the
+   * vintage is unknown. Never a fabricated timestamp.
+   */
+  fxRatesAsOf: string | null;
+  /**
+   * `true` = those rates came from the server's last-known-good store because
+   * the live FX provider was unavailable. Only reachable after a sustained
+   * outage (the server's rate cache lives 15 minutes). A raw server fact —
+   * the UI decides whether to surface it.
+   */
+  fxRatesStale: boolean;
 }
 
 /**

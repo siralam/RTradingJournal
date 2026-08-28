@@ -244,10 +244,14 @@
   "a11y": {
     "sortByAscending": "Sort by {{label}}, currently ascending",
     "sortByDescending": "Sort by {{label}}, currently descending",
-    "sortByNone": "Sort by {{label}}"
+    "sortByNone": "Sort by {{label}}",
+    "bannerTone": {
+      "warning": "Warning",
+      "info": "Note",
+      "danger": "Error"
+    }
   },
   "dashboard": {
-    "title": "Dashboard",
     "summary": "Portfolio summary",
     "firstRun": {
       "eyebrow": "Welcome to {{app}}",
@@ -268,6 +272,10 @@
       "cardAiMeta2": "AI-assisted"
     },
     "lastFetched": "Last fetched",
+    "banners": {
+      "fxStaleAsOf": "Live exchange rates are temporarily unavailable. Values in your base currency use the last known rates, from {{time}}.",
+      "fxStale": "Live exchange rates are temporarily unavailable. Values in your base currency use the last known rates."
+    },
     "justNow": "just now",
     "minutesAgo": "{{count}} min ago",
     "hoursAgo": "{{count}} h ago",

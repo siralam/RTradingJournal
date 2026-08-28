@@ -40,6 +40,8 @@ const METRICS: PortfolioMetrics = {
   cashBalance: D('30000'),
   currentYear: 2026,
   hasTransactions: true,
+  fxRatesAsOf: null,
+  fxRatesStale: false,
 };
 
 function renderDashboard(over: Partial<Parameters<typeof Dashboard>[0]> = {}) {
@@ -162,5 +164,32 @@ describe('Dashboard', () => {
       (el) => el.textContent,
     );
     expect(values).toEqual(['--USD', '--USD', '--USD', '--USD']);
+  });
+});
+
+describe('Dashboard — page heading', () => {
+  beforeEach(() => localStorage.clear());
+
+  it('keeps an h1 for the outline, but never a VISIBLE duplicate title', () => {
+    // The nav names the page on desktop and the layout renders the mobile
+    // heading, so a visible title here was duplication — but deleting the
+    // element outright left the page with no h1 at any breakpoint.
+    const { container } = renderDashboard();
+    const h1 = container.querySelector('h1');
+    expect(h1).not.toBeNull();
+    expect(h1?.className).toContain('sr-only');
+    // Desktop-only: on mobile the layout already renders a visible heading,
+    // and two "Dashboard" announcements (h2 then h1) would be worse than one.
+    expect(h1?.className).toContain('hidden');
+    expect(h1?.className).toContain('md:block');
+  });
+
+  it('renders no announcement banner of its own', () => {
+    // Announcements render once, in AuthenticatedLayout's single stack — two
+    // independent stacks would show as two identical groups on this page.
+    const { container } = renderDashboard({
+      metrics: { ...METRICS, fxRatesStale: true },
+    });
+    expect(container.querySelector('.ds-banner')).toBeNull();
   });
 });

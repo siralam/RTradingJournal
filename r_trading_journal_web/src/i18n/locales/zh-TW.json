@@ -244,10 +244,14 @@
   "a11y": {
     "sortByAscending": "按 {{label}} 排序，目前為遞增",
     "sortByDescending": "按 {{label}} 排序，目前為遞減",
-    "sortByNone": "按 {{label}} 排序"
+    "sortByNone": "按 {{label}} 排序",
+    "bannerTone": {
+      "warning": "警告",
+      "info": "提示",
+      "danger": "錯誤"
+    }
   },
   "dashboard": {
-    "title": "儀表板",
     "summary": "投資組合摘要",
     "firstRun": {
       "eyebrow": "歡迎使用 {{app}}",
@@ -268,6 +272,10 @@
       "cardAiMeta2": "AI 協助"
     },
     "lastFetched": "最後擷取",
+    "banners": {
+      "fxStaleAsOf": "目前無法取得即時匯率。以基準貨幣顯示的金額使用最後一次公布的匯率（{{time}} 公布）。",
+      "fxStale": "目前無法取得即時匯率。以基準貨幣顯示的金額使用最後一次取得的匯率。"
+    },
     "justNow": "剛剛",
     "minutesAgo": "{{count}} 分鐘前",
     "hoursAgo": "{{count}} 小時前",

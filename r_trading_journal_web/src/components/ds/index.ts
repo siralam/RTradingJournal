@@ -24,6 +24,14 @@ export {
   type StatTone,
 } from './StatCard';
 export { DeltaPill, type DeltaPillProps } from './DeltaPill';
+export {
+  AnnouncementBanner,
+  AnnouncementBanners,
+  type AnnouncementBannerProps,
+  type AnnouncementBannersProps,
+  type BannerItem,
+  type BannerTone,
+} from './AnnouncementBanner';
 export { MeterBar, type MeterBarProps } from './MeterBar';
 export { FitText } from './FitText';
 export {
