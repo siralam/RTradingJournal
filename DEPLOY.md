@@ -627,7 +627,7 @@ chunks per hypertable; thousands is the outage condition.
 
 ## 7c. Redis memory limit + eviction policy (ADR-69)
 
-The `redis` service pins `--maxmemory 192mb --maxmemory-policy allkeys-lru` on
+The `redis` service pins `--maxmemory 128mb --maxmemory-policy allkeys-lru` on
 its compose `command:`, against the `256M` container cap in the same block.
 **Do not remove either, and do not change one without the other.**
 
@@ -637,29 +637,60 @@ it grows until Docker OOM-kills the container, and comes back having lost
 whatever the last RDB snapshot missed. With the pin, Redis instead drops its
 coldest keys and stays up.
 
-`allkeys-lru` (not `volatile-lru`) is deliberate: `volatile-lru` refuses to
-evict a key that has no TTL and starts erroring writes instead, which would
-bring back the failure it is meant to prevent the moment anything is written
-without one. Everything this Redis holds is a rebuildable cache — live prices,
-FX rates, `histpx:*` historical closes, `price_miss:*` markers (ADR-67),
-`throttle:*` rate-limit counters — so there is no durable state that eviction
-could lose.
+`allkeys-lru` (not `volatile-lru`) is deliberate. The property that makes
+eviction safe is that every key is **rebuildable**, not that every key has a
+TTL — and in fact one does not: `coingecko:ranked_crypto_assets` is written
+without one and falls back to Postgres. `volatile-lru` refuses to evict a
+TTL-less key and starts erroring writes instead, so that single key would bring
+back the failure this pin exists to prevent. What Redis holds: `histpx:*`
+historical closes, live prices, `fx_rates:*`, `symbol_info:*`, `stock_search:*`,
+`price_miss:*` (ADR-67), `throttle:*` rate-limit counters, and the ranked-crypto
+list. None of it is the only copy of anything.
 
-`maxmemory` bounds the DATASET only. The process additionally needs room for
-client buffers, copy-on-write during an RDB save, and allocator fragmentation,
-which is why the limit is 75% of the container cap rather than equal to it.
+`maxmemory` bounds the DATASET only. Container RSS is the dataset times
+fragmentation (1.2–1.4 is normal, and eviction churn pushes it up) plus client
+buffers plus copy-on-write during a background RDB save — which is why the limit
+is **half** the container cap rather than a snug fit against it. The real working
+set is a few hundred keys, so the headroom costs nothing.
 
-Check the live values:
+### Before the first deploy that lands this pin
+
+Redis does **not** evict while loading an RDB at startup. If the existing
+dataset has already grown past the new limit under the old unlimited config —
+which is exactly the condition that motivated the pin — the first start after
+the change restores the whole snapshot and can hit the cgroup cap during load.
+Check first, on the droplet:
+
+```bash
+docker compose exec -T redis redis-cli info memory | grep used_memory_human
+docker compose exec -T redis du -h /data/dump.rdb
+```
+
+Comfortably under 128 MB (it should be a few MB) means deploy normally. If it is
+near or over, flush before deploying — everything in there is a cache, and the
+next requests re-warm it:
+
+```bash
+docker compose exec -T redis redis-cli flushall
+```
+
+### Verifying afterwards
 
 ```bash
 docker compose exec -T redis redis-cli config get maxmemory
 docker compose exec -T redis redis-cli config get maxmemory-policy
 docker compose exec -T redis redis-cli info memory | grep -E 'used_memory_human|maxmemory_human|mem_fragmentation_ratio'
+docker compose exec -T redis redis-cli info stats | grep evicted_keys
 ```
 
-`maxmemory` reports bytes (192mb = `201326592`). If `evicted_keys` in
-`redis-cli info stats` is climbing steadily, the working set has outgrown the
-limit — raise both numbers together, or give the droplet more RAM.
+`maxmemory` reports bytes (128mb = `134217728`). Steadily climbing
+`evicted_keys` means the working set has outgrown the limit — raise both numbers
+together, or give the droplet more RAM. A `mem_fragmentation_ratio` well above
+~1.5 while evictions are running is the case for enabling `activedefrag`,
+deliberately left off because it costs CPU on a 1-vCPU box.
+
+Applying this change **recreates the redis container** (its config hash
+changes), so the first dashboard load afterwards is a cold-cache one.
 
 ## 8. CI/CD — build once, deploy twice (`deploy.yml` + `promote.yml`)
 
