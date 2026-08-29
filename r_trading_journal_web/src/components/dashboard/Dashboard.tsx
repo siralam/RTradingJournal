@@ -111,15 +111,13 @@ export function Dashboard({
 
   return (
     <div>
-      {/* Page head: no VISIBLE title — the nav names the page on desktop and
-          AuthenticatedLayout renders the heading on mobile, so a visible one
-          here was pure duplication. DESKTOP-ONLY screen-reader heading: it
-          restores the document outline where the layout's mobile heading is
-          `md:hidden`, and `hidden` keeps it out of the mobile DOM so a screen
-          reader does not announce "Dashboard" twice (once as the layout's h2,
-          again as this h1) in the wrong order.
+      {/* Page head: no VISIBLE title on ANY breakpoint — the nav names the
+          page, so a visible heading was pure duplication. This screen-reader
+          heading is the page's only h1 and carries the document outline
+          everywhere: AuthenticatedLayout suppresses its generic mobile heading
+          on `/`, so there is nothing left to duplicate at any width.
           (Announcement banners render once, in AuthenticatedLayout's stack.) */}
-      <h1 className="hidden md:block sr-only">{t('nav.dashboard')}</h1>
+      <h1 className="sr-only">{t('nav.dashboard')}</h1>
       <div className="flex items-baseline justify-between gap-4 mb-[18px]">
         <span className="ml-auto inline-flex items-baseline gap-1.5 whitespace-nowrap">
           <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-fg-muted">

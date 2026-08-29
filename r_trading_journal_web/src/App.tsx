@@ -72,6 +72,7 @@ import { applyLanguagePreference } from './utils/language';
 
 import { AuthContext, useAuthContext } from './auth-context';
 import { MaskingProvider } from './masking-context';
+import { showsGenericMobileHeading } from './components/mobilePageHeading';
 
 // ---------------------------------------------------------------------------
 // Route metadata for mobile page title
@@ -178,13 +179,9 @@ function AuthenticatedLayout() {
     return <Navigate to="/login" replace />;
   }
 
-  // Settings owns its own mobile heading (a section picker). Skip the generic
-  // page title there to avoid two stacked headers on mobile.
-  // Transactions renders its own mobile title (paired with the sort control),
-  // so suppress the generic route heading there to avoid a duplicate.
-  const showMobileHeading =
-    !location.pathname.startsWith('/settings') &&
-    !location.pathname.startsWith('/transactions');
+  // Which routes own their own mobile heading is a rule with a rationale per
+  // entry, so it lives in `mobilePageHeading.ts` where it can be tested.
+  const showMobileHeading = showsGenericMobileHeading(location.pathname);
   const meta = ROUTE_META[location.pathname] ?? ROUTE_META['/'];
 
   // App-wide announcements (every route, not just the dashboard) — both
