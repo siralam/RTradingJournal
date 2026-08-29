@@ -10,6 +10,7 @@ import {
 } from '../historical-data/historical-price-cache.service';
 import { isCryptoBenchmark } from '../common/benchmarks';
 import { isoDay } from '../common/nearest-prior-resolver';
+import { timeSpan } from '../common/request-spans';
 import { cumulativeSplitRatio } from '../common/splits';
 import { buildTotalReturnFactor, prevDay } from '../common/total-return';
 import type { DividendLike } from '../common/total-return';
@@ -138,9 +139,14 @@ export class BenchmarkPriceService {
 
     // Splits (basis) + dividends (total return, ADR-47) for the stock
     // benchmarks, both batched into one query each.
+    // Concurrent siblings: these two spans overlap and do not sum.
     const [splitsByTicker, dividendsByTicker] = await Promise.all([
-      this.loadSplits(stockSymbols, maxStockDay),
-      this.loadDividends(stockSymbols, maxStockDay),
+      timeSpan('bench.splits', () =>
+        this.loadSplits(stockSymbols, maxStockDay),
+      ),
+      timeSpan('bench.dividends', () =>
+        this.loadDividends(stockSymbols, maxStockDay),
+      ),
     ]);
 
     // Per-position in-window dividends `(entryDay, endDay]`, computed once and
@@ -175,12 +181,16 @@ export class BenchmarkPriceService {
         }
       }
     }
-    const closes = await this.historicalPrices.getCloses(lookups);
+    const closes = await timeSpan('bench.closes', () =>
+      this.historicalPrices.getCloses(lookups),
+    );
 
     const liveByKey = opts.liveWindowEnd
-      ? await this.marketData.getLiveBenchmarkPricesByKey(
-          stockSymbols,
-          cryptoAssetIdBySymbol,
+      ? await timeSpan('bench.live', () =>
+          this.marketData.getLiveBenchmarkPricesByKey(
+            stockSymbols,
+            cryptoAssetIdBySymbol,
+          ),
         )
       : new Map<string, Decimal>();
 

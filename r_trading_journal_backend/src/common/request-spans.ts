@@ -63,9 +63,23 @@ export type SpanLabel =
   | 'nav.recompute'
   | 'nav.read'
   | 'nav.preslice'
+  // The control-value reads inside `nav.snapshot`. Production shows ~550ms
+  // unaccounted between `nav.snapshot` and its recompute/read children on calls
+  // that do NOT recompute, and these three are what is left.
+  | 'nav.earliest'
+  | 'nav.meta'
+  | 'nav.baseCurrency'
   // `/positions/open`'s post-load work. `benchmark` resolves split-adjusted
   // total-return factors from historical closes (ADR-47).
   | 'benchmark'
+  // Sub-phases of `benchmark`. It is the dominant cost of `/positions/open` in
+  // production (~70% of the request) while being sub-millisecond locally, so
+  // the split exists to say WHICH query differs — split/dividend history, the
+  // batched historical closes, or the live benchmark quote.
+  | 'bench.splits'
+  | 'bench.dividends'
+  | 'bench.closes'
+  | 'bench.live'
   | 'assetNames'
   // `/portfolio/nav`'s post-load work: the flow/cashflow queries, and the two
   // iterative solvers, which are pure CPU on a 1-vCPU box.

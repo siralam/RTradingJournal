@@ -317,7 +317,9 @@ export class NavHistoryService {
       throw new NotFoundException('Tag not found');
     }
 
-    const baseCurrency = await this.getBaseCurrency(portfolioId);
+    const baseCurrency = await timeSpan('nav.baseCurrency', () =>
+      this.getBaseCurrency(portfolioId),
+    );
     const points = await this.computeBasketSeries(
       this.prisma,
       portfolioId,
@@ -501,7 +503,9 @@ export class NavHistoryService {
     // next read (fresh `earliest`) is exact. Holding the lock across the pre-
     // slice + final read for single-call exactness isn't worth it at the
     // ~100-concurrent target (CLAUDE.md rule 11).
-    const earliest = await this.earliestEventDay(portfolioId);
+    const earliest = await timeSpan('nav.earliest', () =>
+      this.earliestEventDay(portfolioId),
+    );
 
     // No events ever → every day is a real, empty 0. Compute directly (trivial,
     // no held positions) and do not memoize — there is nothing to invalidate.
@@ -533,12 +537,14 @@ export class NavHistoryService {
 
     // Memoized slice [max(from, earliest), to]. Ensure the frontier reaches `to`,
     // then read the window back.
-    const meta = await this.prisma.navSnapshotMeta.findUnique({
-      where: {
-        portfolioId_baseCurrency: { portfolioId, baseCurrency },
-      },
-      select: { computedThrough: true },
-    });
+    const meta = await timeSpan('nav.meta', () =>
+      this.prisma.navSnapshotMeta.findUnique({
+        where: {
+          portfolioId_baseCurrency: { portfolioId, baseCurrency },
+        },
+        select: { computedThrough: true },
+      }),
+    );
     const frontier = meta === null ? null : isoDay(meta.computedThrough);
 
     if (frontier === null || to > frontier) {
