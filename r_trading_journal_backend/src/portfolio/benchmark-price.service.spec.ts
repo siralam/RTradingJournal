@@ -1,6 +1,10 @@
 import { Prisma } from '@prisma/client';
 import { BenchmarkPriceService } from './benchmark-price.service';
 import { HistoricalPriceCache } from '../historical-data/historical-price-cache.service';
+import {
+  createNearestPriorQueryRaw,
+  queriedTable,
+} from '../../test/support/nearest-prior-query.mock';
 
 const D = (v: string | number) => new Prisma.Decimal(v);
 
@@ -32,12 +36,13 @@ function makeService(
   } = {},
 ) {
   const prisma = {
-    stockPriceHistory: {
-      findMany: jest.fn().mockResolvedValue(opts.stockRows ?? []),
-    },
-    cryptoPriceHistory: {
-      findMany: jest.fn().mockResolvedValue(opts.cryptoRows ?? []),
-    },
+    // No `fallback` configured on purpose: this service should issue ONLY the
+    // two history lookups, so any other raw query must fail loudly rather than
+    // come back as a silent empty result.
+    $queryRaw: createNearestPriorQueryRaw({
+      stockRows: opts.stockRows,
+      cryptoRows: opts.cryptoRows,
+    }),
     cryptoAsset: {
       findMany: jest.fn().mockResolvedValue(opts.cryptoAssets ?? []),
     },
@@ -86,7 +91,7 @@ describe('BenchmarkPriceService', () => {
       { liveWindowEnd: true },
     );
     expect(result.get('p1')).toEqual({ atEntry: null, atWindowEnd: null });
-    expect(prisma.stockPriceHistory.findMany).not.toHaveBeenCalled();
+    expect(prisma.$queryRaw).not.toHaveBeenCalled();
     expect(marketData.getLiveBenchmarkPricesByKey).not.toHaveBeenCalled();
   });
 
@@ -895,7 +900,13 @@ describe('BenchmarkPriceService', () => {
     // Crypto never queries stock splits / dividends / stock history.
     expect(prisma.stockSplitHistory.findMany).not.toHaveBeenCalled();
     expect(prisma.dividendHistory.findMany).not.toHaveBeenCalled();
-    expect(prisma.stockPriceHistory.findMany).not.toHaveBeenCalled();
+    const rawCalls = prisma.$queryRaw.mock.calls as unknown[][];
+    // Guard the loop below against passing vacuously: the crypto lookup MUST
+    // have been issued, it just must not have gone to the stock table.
+    expect(rawCalls).not.toHaveLength(0);
+    for (const call of rawCalls) {
+      expect(queriedTable(call, 'stock_price_history')).toBe(false);
+    }
   });
 
   it('returns null prices for a crypto benchmark with no CryptoAsset row yet (fresh DB)', async () => {
@@ -914,7 +925,7 @@ describe('BenchmarkPriceService', () => {
     );
 
     expect(result.get('b1')).toEqual({ atEntry: null, atWindowEnd: null });
-    expect(prisma.cryptoPriceHistory.findMany).not.toHaveBeenCalled();
+    expect(prisma.$queryRaw).not.toHaveBeenCalled();
   });
 
   it('returns null atEntry when the entry day predates the benchmark series', async () => {

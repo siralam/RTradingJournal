@@ -154,9 +154,13 @@ export class BenchmarkPriceService {
     const windowDivsByPos = new Map<string, DividendLike[]>();
 
     // Historical lookups: atEntry + window-end per position, PLUS each in-window
-    // dividend's prior close (`prevDay` of the ex-date). Pre-requesting those
-    // days means they resolve off the SAME batched getCloses range query (their
-    // days are ≤ the window-end already in the batch) — no extra round-trips.
+    // dividend's prior close (`prevDay` of the ex-date). Batching them into ONE
+    // getCloses call keeps this to a single round-trip per asset class.
+    // NOTE (ADR-68): getCloses now costs one index seek PER PAIR, so each extra
+    // dividend day is real work, not a free rider on a wider range query. It is
+    // small (de-duplicated across positions sharing a benchmark, and measured at
+    // ~0.05ms/pair), but it is no longer zero — worth knowing before adding
+    // another per-position lookup here.
     const lookups: HistoricalCloseLookup[] = [];
     for (const p of positions) {
       if (!p.benchmark) continue;
@@ -194,6 +198,35 @@ export class BenchmarkPriceService {
         )
       : new Map<string, Decimal>();
 
+    /**
+     * Read one already-registered lookup out of the batch.
+     *
+     * `getCloses` answers EVERY lookup it was given, so an ABSENT key means
+     * this method and the lookup list it built above have drifted apart —
+     * a different fault from a resolved `null`, which is a genuine market gap.
+     * Both render the same on this endpoint (no benchmark data, ADR-61
+     * structural nulls), and failing the whole positions list over a benchmark
+     * column would be the wrong trade — so absence degrades to `null` but is
+     * LOGGED, because two faults that look identical in the response are
+     * exactly how a drift like that survives unnoticed.
+     */
+    const closeAt = (
+      assetClass: HistoricalAssetClass,
+      key: string,
+      day: string,
+    ): Decimal | null => {
+      const mapKey = historicalLookupKey({ assetClass, key, day });
+      const value = closes.get(mapKey);
+      if (value === undefined) {
+        this.logger.error(
+          `Benchmark close lookup ${mapKey} was never requested from getCloses — ` +
+            'the lookup list and the read below have drifted apart',
+        );
+        return null;
+      }
+      return value;
+    };
+
     let skippedDividends = 0;
     for (const p of positions) {
       if (!p.benchmark) {
@@ -209,12 +242,8 @@ export class BenchmarkPriceService {
       const entryDay = isoDay(new Date(p.entryDate));
       const endDay = endDayOf(p);
 
-      const rawAtEntry =
-        closes.get(historicalLookupKey({ assetClass, key, day: entryDay })) ??
-        null;
-      const histAtWindowEnd =
-        closes.get(historicalLookupKey({ assetClass, key, day: endDay })) ??
-        null;
+      const rawAtEntry = closeAt(assetClass, key, entryDay);
+      const histAtWindowEnd = closeAt(assetClass, key, endDay);
 
       const atWindowEnd = opts.liveWindowEnd
         ? (liveByKey.get(key) ?? histAtWindowEnd)
@@ -260,8 +289,7 @@ export class BenchmarkPriceService {
         if (windowDivs) {
           const { factorAt, skipped } = buildTotalReturnFactor(
             windowDivs,
-            (day) =>
-              closes.get(historicalLookupKey({ assetClass, key, day })) ?? null,
+            (day) => closeAt(assetClass, key, day),
             entryDay,
           );
           skippedDividends += skipped;

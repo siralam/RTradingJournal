@@ -8,6 +8,7 @@ import { NavHistoryService } from './nav-history.service';
 import { BenchmarkPriceService } from './benchmark-price.service';
 import { HistoricalPriceCache } from '../historical-data/historical-price-cache.service';
 import { RedisService } from '../redis/redis.service';
+import { createNearestPriorQueryRaw } from '../../test/support/nearest-prior-query.mock';
 
 const D = (s: string | number) => new Prisma.Decimal(s);
 
@@ -22,7 +23,11 @@ const mockPrisma = {
     count: jest.fn(),
     groupBy: jest.fn(),
   },
-  $queryRaw: jest.fn(),
+  // NOT a plain stub: this double ROUTES by SQL and holds configured state
+  // (cleared by `reset()` in `beforeEach`). Do not call `mockResolvedValue` or
+  // `jest.resetAllMocks()` on it — either wipes the implementation, and every
+  // history-touching test then fails for an unrelated reason.
+  $queryRaw: createNearestPriorQueryRaw(),
   balance: {
     findMany: jest.fn(),
   },
@@ -31,12 +36,6 @@ const mockPrisma = {
     findFirst: jest.fn(),
   },
   cashflow: {
-    findMany: jest.fn(),
-  },
-  stockPriceHistory: {
-    findMany: jest.fn(),
-  },
-  cryptoPriceHistory: {
     findMany: jest.fn(),
   },
   cryptoAsset: {
@@ -197,7 +196,13 @@ describe('PortfolioService', () => {
     // Default: empty portfolio. Each test overrides as needed.
     mockPrisma.portfolio.findUnique.mockResolvedValue(makePortfolio());
     mockPrisma.portfolio.findUniqueOrThrow.mockResolvedValue(makePortfolio());
-    mockPrisma.$queryRaw.mockResolvedValue([]);
+    // `reset()` clears EVERY piece of the double's state, so adding a new
+    // knob can't leave a stale one bleeding into the next test. No fallback is
+    // configured here on purpose: the only non-history raw query this service
+    // issues is the `realisedPnl` FxRate join, and the three tests that
+    // exercise it set their own. Any OTHER raw query then fails loudly instead
+    // of coming back as a silent empty result.
+    mockPrisma.$queryRaw.reset();
     mockPrisma.position.findMany.mockResolvedValue([]);
     mockPrisma.balance.findMany.mockResolvedValue([]);
     mockPrisma.transaction.findMany.mockResolvedValue([]);
@@ -207,8 +212,6 @@ describe('PortfolioService', () => {
     mockPrisma.position.count.mockResolvedValue(0);
     mockPrisma.position.groupBy.mockResolvedValue([]);
     mockPrisma.cashflow.findMany.mockResolvedValue([]);
-    mockPrisma.stockPriceHistory.findMany.mockResolvedValue([]);
-    mockPrisma.cryptoPriceHistory.findMany.mockResolvedValue([]);
     mockPrisma.cryptoAsset.findMany.mockResolvedValue([]);
     mockPrisma.stockAsset.findMany.mockResolvedValue([]);
     mockPrisma.stockSplitHistory.findMany.mockResolvedValue([]);
@@ -1111,7 +1114,7 @@ describe('PortfolioService', () => {
       mockMarketData.getBatchPriceDetails.mockResolvedValue(
         rawPrices({ AAPL: 100 }),
       );
-      mockPrisma.stockPriceHistory.findMany.mockResolvedValue([
+      mockPrisma.$queryRaw.setStockRows([
         {
           ticker: 'SPY',
           date: new Date('2026-01-05T00:00:00.000Z'),
@@ -1161,7 +1164,7 @@ describe('PortfolioService', () => {
       mockMarketData.getLiveBenchmarkPricesByKey.mockResolvedValue(
         liveBenchmarkMap({ SPY: 505 }),
       );
-      mockPrisma.stockPriceHistory.findMany.mockResolvedValue([
+      mockPrisma.$queryRaw.setStockRows([
         {
           ticker: 'SPY',
           date: new Date('2026-01-05T00:00:00.000Z'),
@@ -1204,7 +1207,7 @@ describe('PortfolioService', () => {
       mockMarketData.getLiveBenchmarkPricesByKey.mockResolvedValue(
         liveBenchmarkMap({ SPY: 120 }),
       );
-      mockPrisma.stockPriceHistory.findMany.mockResolvedValue([
+      mockPrisma.$queryRaw.setStockRows([
         {
           ticker: 'SPY',
           date: new Date('2026-01-05T00:00:00.000Z'),
@@ -1502,7 +1505,7 @@ describe('PortfolioService', () => {
       mockPrisma.portfolio.findUniqueOrThrow.mockResolvedValue(
         makePortfolio({ currency: 'usd' }),
       );
-      mockPrisma.$queryRaw.mockResolvedValue([
+      mockPrisma.$queryRaw.setFallback([
         { id: 'b', total_count: BigInt(30) },
         { id: 'a', total_count: BigInt(30) },
       ]);
@@ -1797,7 +1800,7 @@ describe('PortfolioService', () => {
       mockPrisma.portfolio.findUniqueOrThrow.mockResolvedValue(
         makePortfolio({ currency: 'usd' }),
       );
-      mockPrisma.$queryRaw.mockResolvedValue([
+      mockPrisma.$queryRaw.setFallback([
         { id: 'p-aapl', total_count: BigInt(1) },
       ]);
       mockPrisma.position.findMany.mockResolvedValue([
@@ -1823,7 +1826,7 @@ describe('PortfolioService', () => {
     });
 
     it('returns empty results when the realisedPnl raw query finds no rows', async () => {
-      mockPrisma.$queryRaw.mockResolvedValue([]);
+      mockPrisma.$queryRaw.setFallback([]);
 
       const result = await service.getClosedPositions(
         'portfolio-1',

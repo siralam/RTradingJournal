@@ -5,10 +5,18 @@ import { Decimal } from '@prisma/client/runtime/library';
  * closed on weekends/holidays and backfill fills gaps over time, so a lookup
  * for day D must return the most recent value with day ≤ D (carry-forward).
  *
- * Pure helper, shared by the NAV sweep (`nav-history.service`) and the
- * shared historical-price cache (`historical-data/historical-price-cache.service`,
- * which backs the benchmark-price lookup). Both need identical sparse-series
- * semantics over the same hypertables.
+ * Pure helper, used by the NAV sweep (`nav-history.service`) and the benchmark
+ * history endpoint (`historical-data/benchmark-history.service`).
+ *
+ * **This rule has a SECOND production implementation in SQL** —
+ * `HistoricalPriceCache.resolveCloses` (`LEFT JOIN LATERAL … ORDER BY date DESC
+ * LIMIT 1`, ADR-68), which serves `/positions/open`. The two must stay
+ * identical: if they diverge, the same instrument on the same day prices
+ * differently on `/positions/open` than on `/portfolio/nav/history`. Changing
+ * the rule here means changing it there in the same commit.
+ * `test/integration/historical-price-cache.int-spec.ts` asserts the two agree
+ * day-for-day over a shared fixture — that test is the guard, so keep it
+ * passing rather than adjusting it.
  */
 export function buildNearestPriorResolver(
   rows: { key: string; day: string; value: Decimal }[],

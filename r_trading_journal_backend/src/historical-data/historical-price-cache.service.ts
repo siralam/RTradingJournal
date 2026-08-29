@@ -3,10 +3,7 @@ import { Prisma } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
-import {
-  buildNearestPriorResolver,
-  isoDay,
-} from '../common/nearest-prior-resolver';
+import { isoDay } from '../common/nearest-prior-resolver';
 
 export type HistoricalAssetClass = 'STOCK' | 'CRYPTO';
 
@@ -54,6 +51,29 @@ const NULL_TTL = 5 * 60; // 5 minutes
 // backfill cron cadence (`backfill.service.ts` → `@Cron('2 */6 * * *')`, 4×/day,
 // i.e. 00:02/06:02/12:02/18:02 UTC). Revisit if that cadence changes.
 const SETTLE_DAYS = 4;
+
+/** One row of the nearest-prior LATERAL query: `close` is null for a gap. */
+interface LateralCloseRow {
+  key: string;
+  day: string;
+  close: Decimal | null;
+}
+
+/**
+ * Map key for one (instrument key, day) pair inside a single asset class. Not
+ * the same as {@link historicalLookupKey} — the LATERAL queries are already
+ * split per asset class, so the class is not part of the key.
+ */
+const lateralPairKey = (key: string, day: string): string =>
+  `${key}\u0000${day}`;
+
+const toLateralMap = (
+  rows: readonly LateralCloseRow[],
+): Map<string, Decimal | null> => {
+  const map = new Map<string, Decimal | null>();
+  for (const r of rows) map.set(lateralPairKey(r.key, r.day), r.close);
+  return map;
+};
 
 /**
  * Shared point-lookup cache for **raw, immutable** historical closes.
@@ -117,86 +137,123 @@ export class HistoricalPriceCache {
     });
     if (misses.length === 0) return result;
 
-    // Pass 2 — one range query per asset class for the whole miss set, then an
-    // in-memory nearest-prior resolve (same sparse-series semantics as the NAV
-    // sweep). Wider than strictly needed when one lookup pushes the day cap far
-    // past others, but bounded by per-key history + the time index.
-    const stockKeys = new Set<string>();
-    const cryptoKeys = new Set<string>();
-    let stockMaxDay: string | null = null;
-    let cryptoMaxDay: string | null = null;
-    for (const m of misses) {
-      if (m.assetClass === 'STOCK') {
-        stockKeys.add(m.key);
-        if (stockMaxDay === null || m.day > stockMaxDay) stockMaxDay = m.day;
-      } else {
-        cryptoKeys.add(m.key);
-        if (cryptoMaxDay === null || m.day > cryptoMaxDay) cryptoMaxDay = m.day;
-      }
+    // Pass 2 — resolve every miss with ONE query per asset class that returns
+    // EXACTLY ONE ROW PER LOOKUP: a `LEFT JOIN LATERAL … ORDER BY date DESC
+    // LIMIT 1` over the (key, day) pairs, so each pair costs one backward seek
+    // on the `(ticker, date)` / `(cryptoAssetId, date)` primary key.
+    //
+    // This shape is deliberate. The obvious alternative — pull the whole date
+    // range for every missing key and resolve nearest-prior in memory — makes
+    // the work proportional to how long the backfill has been running, not to
+    // how much we asked for: measured in production-shaped data, answering ~50
+    // lookups loaded 16,144 rows, and Postgres was only 6ms of the ~143ms. The
+    // rest was Node building 16,144 `Decimal` objects it then threw away, on
+    // the single event loop that every other concurrent request shares. A
+    // lower `date` bound does not fix that — the earliest lookup day is a
+    // position's entry date, which is years old and gets older — so the cost is
+    // bounded by lookup COUNT instead. See `DECISIONS.md` ADR-68.
+    const stockMisses = misses.filter((m) => m.assetClass === 'STOCK');
+    const cryptoMisses = misses.filter((m) => m.assetClass === 'CRYPTO');
+    if (stockMisses.length + cryptoMisses.length !== misses.length) {
+      // A third `HistoricalAssetClass` would be silently dropped by BOTH
+      // filters and then surface below as "the query returned no row", which
+      // points at the SQL instead of at this routing. Name the real cause.
+      throw new Error(
+        'Historical close lookup: an asset class has no query routed for it — ' +
+          'add it to both the split above and `resolveCloses`.',
+      );
     }
 
-    const [stockRows, cryptoRows] = await Promise.all([
-      stockKeys.size > 0
-        ? this.prisma.stockPriceHistory.findMany({
-            where: {
-              ticker: { in: [...stockKeys] },
-              date: { lte: new Date(`${stockMaxDay!}T23:59:59.999Z`) },
-            },
-            select: { ticker: true, date: true, close: true },
-          })
-        : Promise.resolve(
-            [] as Array<{ ticker: string; date: Date; close: Prisma.Decimal }>,
-          ),
-      cryptoKeys.size > 0
-        ? this.prisma.cryptoPriceHistory.findMany({
-            where: {
-              cryptoAssetId: { in: [...cryptoKeys] },
-              date: { lte: new Date(`${cryptoMaxDay!}T23:59:59.999Z`) },
-            },
-            select: { cryptoAssetId: true, date: true, priceUsd: true },
-          })
-        : Promise.resolve(
-            [] as Array<{
-              cryptoAssetId: string;
-              date: Date;
-              priceUsd: Prisma.Decimal;
-            }>,
-          ),
+    const [stockCloses, cryptoCloses] = await Promise.all([
+      this.resolveCloses('STOCK', stockMisses),
+      this.resolveCloses('CRYPTO', cryptoMisses),
     ]);
-
-    const resolveStock = buildNearestPriorResolver(
-      stockRows.map((r) => ({
-        key: r.ticker,
-        day: isoDay(r.date),
-        value: r.close,
-      })),
-    );
-    const resolveCrypto = buildNearestPriorResolver(
-      cryptoRows.map((r) => ({
-        key: r.cryptoAssetId,
-        day: isoDay(r.date),
-        value: r.priceUsd,
-      })),
-    );
 
     const settleBefore = isoDay(
       new Date(Date.now() - SETTLE_DAYS * 24 * 60 * 60 * 1000),
     );
-    // Resolve every miss, then fire all write-throughs concurrently (ioredis
-    // pipelines concurrent commands on the single connection) so the cache
-    // priming doesn't serialize N SETs on the hot path.
-    const writes: Promise<void>[] = [];
+    // Two passes on purpose: validate and record EVERY miss first, then start
+    // the write-throughs. Interleaving them would leave the already-started
+    // Redis writes floating if a later pair failed validation.
+    const resolvedMisses: Array<{
+      lookup: HistoricalCloseLookup;
+      value: Decimal | null;
+    }> = [];
     for (const m of misses) {
-      const value =
-        m.assetClass === 'STOCK'
-          ? resolveStock(m.key, m.day)
-          : resolveCrypto(m.key, m.day);
+      const resolved = m.assetClass === 'STOCK' ? stockCloses : cryptoCloses;
+      const pairKey = lateralPairKey(m.key, m.day);
+      // ABSENT key and a `null` VALUE mean different things here and must not
+      // be merged by a `??`: `null` is a resolved gap, absent is a broken
+      // query. Read once and branch on the absence explicitly.
+      const value = resolved.has(pairKey) ? resolved.get(pairKey) : undefined;
+      if (value === undefined) {
+        // Structurally impossible: the LATERAL join emits one row per input
+        // pair, so a missing entry means the query no longer matches the pair
+        // list it was built from. Fail loudly rather than record it as a gap —
+        // a fabricated gap is indistinguishable from a real one downstream.
+        throw new Error(
+          `Historical close lookup returned no row for ${m.assetClass}:${m.key}:${m.day}`,
+        );
+      }
       result.set(historicalLookupKey(m), value);
-      writes.push(this.writeThrough(m, value, settleBefore));
+      resolvedMisses.push({ lookup: m, value });
     }
-    await Promise.all(writes);
+
+    // Fire all write-throughs concurrently (ioredis pipelines concurrent
+    // commands on the single connection) so the cache priming doesn't
+    // serialize N SETs on the hot path.
+    await Promise.all(
+      resolvedMisses.map((r) =>
+        this.writeThrough(r.lookup, r.value, settleBefore),
+      ),
+    );
 
     return result;
+  }
+
+  /**
+   * Nearest-prior close per (instrument key, day) for ONE asset class, one row
+   * per input pair. Returns a map keyed by {@link lateralPairKey}; a present
+   * key with a `null` value is a genuine "no close on/before that day".
+   *
+   * Stock and crypto share ONE body on purpose. They differ only in table and
+   * column, they have no independent callers, and (per ADR-68) they must change
+   * together — the profile `.agent/rules/technical-best-practises.md` calls the
+   * expensive kind of duplication, not the cheap kind. `Prisma.raw` carries the
+   * identifiers because SQL cannot parameterise a table or column name; the
+   * values are compile-time string-literal constants, never caller input, so
+   * this is injection-safe. Same pattern, same two tables, same reasoning as
+   * `NavHistoryService.priceSeed`.
+   */
+  private async resolveCloses(
+    assetClass: HistoricalAssetClass,
+    misses: readonly HistoricalCloseLookup[],
+  ): Promise<Map<string, Decimal | null>> {
+    if (misses.length === 0) return new Map();
+    const table: 'stock_price_history' | 'crypto_price_history' =
+      assetClass === 'STOCK' ? 'stock_price_history' : 'crypto_price_history';
+    const keyCol: 'ticker' | 'cryptoAssetId' =
+      assetClass === 'STOCK' ? 'ticker' : 'cryptoAssetId';
+    const valueCol: 'close' | 'priceUsd' =
+      assetClass === 'STOCK' ? 'close' : 'priceUsd';
+    const tableRef = Prisma.raw(`"${table}"`);
+    const keyRef = Prisma.raw(`"${keyCol}"`);
+    const valueRef = Prisma.raw(`"${valueCol}"`);
+
+    const keys = misses.map((m) => m.key);
+    const days = misses.map((m) => m.day);
+    const rows = await this.prisma.$queryRaw<LateralCloseRow[]>`
+      SELECT v.k AS "key", v.d AS "day", p."value" AS "close"
+      FROM unnest(${keys}::text[], ${days}::text[]) AS v(k, d)
+      LEFT JOIN LATERAL (
+        SELECT h.${valueRef} AS "value"
+        FROM ${tableRef} h
+        WHERE h.${keyRef} = v.k AND h."date" <= v.d::date
+        ORDER BY h."date" DESC
+        LIMIT 1
+      ) p ON TRUE
+    `;
+    return toLateralMap(rows);
   }
 
   private async writeThrough(
