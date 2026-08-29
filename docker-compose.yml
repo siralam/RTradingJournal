@@ -100,6 +100,27 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
+    # Redis defaults to `maxmemory 0` (unlimited) with policy `noeviction`.
+    # Under the hard container cap below that combination means Redis grows
+    # until Docker OOM-KILLS it — it never evicts, so the failure mode is a
+    # dead container plus whatever the last RDB snapshot missed, instead of a
+    # cache quietly shedding its coldest keys.
+    #
+    # `allkeys-lru` is safe here because EVERYTHING in this Redis is a
+    # rebuildable cache with a TTL: live prices, FX rates, the `histpx:*`
+    # historical closes, the `price_miss:*` markers (ADR-67) and the
+    # `throttle:*` hit counters. There is no durable state to lose. Evicting a
+    # throttle counter would restart one rate-limit window early, which is
+    # strictly better than the OOM kill that drops every counter at once.
+    #
+    # 192mb is 75% of the 256M cap: `maxmemory` bounds the DATASET, while the
+    # process also needs room for client buffers, copy-on-write during an RDB
+    # save, and allocator fragmentation. Keep the two numbers in step — raising
+    # one without the other reintroduces the OOM.
+    command: >-
+      redis-server
+      --maxmemory 192mb
+      --maxmemory-policy allkeys-lru
     logging:
       driver: json-file
       options:

@@ -625,6 +625,42 @@ specific signal that the interval is right but the OLD chunks are still there �
 i.e. the migration ran but `rechunk-hypertables.sh` has not. Healthy is tens of
 chunks per hypertable; thousands is the outage condition.
 
+## 7c. Redis memory limit + eviction policy (ADR-69)
+
+The `redis` service pins `--maxmemory 192mb --maxmemory-policy allkeys-lru` on
+its compose `command:`, against the `256M` container cap in the same block.
+**Do not remove either, and do not change one without the other.**
+
+Redis ships with `maxmemory 0` (unlimited) and `maxmemory-policy noeviction`.
+Under a hard container cap that combination means Redis never evicts anything —
+it grows until Docker OOM-kills the container, and comes back having lost
+whatever the last RDB snapshot missed. With the pin, Redis instead drops its
+coldest keys and stays up.
+
+`allkeys-lru` (not `volatile-lru`) is deliberate: `volatile-lru` refuses to
+evict a key that has no TTL and starts erroring writes instead, which would
+bring back the failure it is meant to prevent the moment anything is written
+without one. Everything this Redis holds is a rebuildable cache — live prices,
+FX rates, `histpx:*` historical closes, `price_miss:*` markers (ADR-67),
+`throttle:*` rate-limit counters — so there is no durable state that eviction
+could lose.
+
+`maxmemory` bounds the DATASET only. The process additionally needs room for
+client buffers, copy-on-write during an RDB save, and allocator fragmentation,
+which is why the limit is 75% of the container cap rather than equal to it.
+
+Check the live values:
+
+```bash
+docker compose exec -T redis redis-cli config get maxmemory
+docker compose exec -T redis redis-cli config get maxmemory-policy
+docker compose exec -T redis redis-cli info memory | grep -E 'used_memory_human|maxmemory_human|mem_fragmentation_ratio'
+```
+
+`maxmemory` reports bytes (192mb = `201326592`). If `evicted_keys` in
+`redis-cli info stats` is climbing steadily, the working set has outgrown the
+limit — raise both numbers together, or give the droplet more RAM.
+
 ## 8. CI/CD — build once, deploy twice (`deploy.yml` + `promote.yml`)
 
 A push to `main` (normally a submodule pointer bump) runs the **Deploy**
