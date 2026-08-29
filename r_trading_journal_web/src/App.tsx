@@ -29,17 +29,7 @@ import { DialogProvider } from './components/DialogProvider';
 import { ImportPage } from './components/import/ImportPage';
 import { AppHeader } from './components/AppHeader';
 import { AppFooter } from './components/AppFooter';
-import {
-  TrendingUp,
-  LayoutDashboard,
-  ArrowLeftRight,
-  Briefcase,
-  DollarSign,
-  Repeat,
-  Settings,
-  Code,
-  Upload,
-} from 'lucide-react';
+import { TrendingUp } from 'lucide-react';
 
 const IS_DEV = import.meta.env.DEV;
 import {
@@ -72,47 +62,7 @@ import { applyLanguagePreference } from './utils/language';
 
 import { AuthContext, useAuthContext } from './auth-context';
 import { MaskingProvider } from './masking-context';
-import { showsGenericMobileHeading } from './components/mobilePageHeading';
-
-// ---------------------------------------------------------------------------
-// Route metadata for mobile page title
-// ---------------------------------------------------------------------------
-
-const ROUTE_META: Record<string, { icon: React.ReactNode; labelKey: string }> =
-  {
-    '/': {
-      icon: <LayoutDashboard className="w-5 h-5" />,
-      labelKey: 'nav.dashboard',
-    },
-    '/positions': {
-      icon: <Briefcase className="w-5 h-5" />,
-      labelKey: 'nav.positions',
-    },
-    '/transactions': {
-      icon: <ArrowLeftRight className="w-5 h-5" />,
-      labelKey: 'nav.transactions',
-    },
-    '/cashflows': {
-      icon: <DollarSign className="w-5 h-5" />,
-      labelKey: 'nav.cashflows',
-    },
-    '/fx-conversions': {
-      icon: <Repeat className="w-5 h-5" />,
-      labelKey: 'nav.fxConversions',
-    },
-    '/settings': {
-      icon: <Settings className="w-5 h-5" />,
-      labelKey: 'nav.settings',
-    },
-    '/import': {
-      icon: <Upload className="w-5 h-5" />,
-      labelKey: 'nav.importData',
-    },
-    '/developer-tools': {
-      icon: <Code className="w-5 h-5" />,
-      labelKey: 'nav.developerTools',
-    },
-  };
+import { mobileHeadingFor } from './components/mobilePageHeading';
 
 // ---------------------------------------------------------------------------
 // Layout — auth guard + app shell
@@ -179,10 +129,10 @@ function AuthenticatedLayout() {
     return <Navigate to="/login" replace />;
   }
 
-  // Which routes own their own mobile heading is a rule with a rationale per
-  // entry, so it lives in `mobilePageHeading.ts` where it can be tested.
-  const showMobileHeading = showsGenericMobileHeading(location.pathname);
-  const meta = ROUTE_META[location.pathname] ?? ROUTE_META['/'];
+  // The generic mobile heading, or null when the route heads itself (or
+  // deliberately shows no title). Table + rule both live in
+  // `mobilePageHeading.tsx`, where they can be tested together.
+  const mobileHeading = mobileHeadingFor(location.pathname);
 
   // App-wide announcements (every route, not just the dashboard) — both
   // describe a degraded backend, which affects any page showing money.
@@ -240,11 +190,11 @@ function AuthenticatedLayout() {
           }}
         />
 
-        {showMobileHeading && (
+        {mobileHeading && (
           <div className="md:hidden mb-4">
             <h2 className="text-xl font-semibold text-gray-900 flex items-center gap-2">
-              {meta.icon}
-              {t(meta.labelKey)}
+              {mobileHeading.icon}
+              {t(mobileHeading.labelKey)}
             </h2>
           </div>
         )}

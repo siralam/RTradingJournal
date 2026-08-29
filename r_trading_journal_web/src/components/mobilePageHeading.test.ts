@@ -1,26 +1,46 @@
 import { describe, expect, it } from 'vitest';
-import { showsGenericMobileHeading } from './mobilePageHeading';
+import { mobileHeadingFor } from './mobilePageHeading';
 
-describe('showsGenericMobileHeading', () => {
-  it('shows the generic heading on routes that have no heading of their own', () => {
-    expect(showsGenericMobileHeading('/positions')).toBe(true);
-    expect(showsGenericMobileHeading('/cashflows')).toBe(true);
-    expect(showsGenericMobileHeading('/fx-conversions')).toBe(true);
-    expect(showsGenericMobileHeading('/import')).toBe(true);
+describe('mobileHeadingFor', () => {
+  it('gives a heading to routes that have none of their own', () => {
+    expect(mobileHeadingFor('/positions')?.labelKey).toBe('nav.positions');
+    expect(mobileHeadingFor('/cashflows')?.labelKey).toBe('nav.cashflows');
+    expect(mobileHeadingFor('/fx-conversions')?.labelKey).toBe(
+      'nav.fxConversions',
+    );
+    expect(mobileHeadingFor('/import')?.labelKey).toBe('nav.importData');
   });
 
-  it('suppresses it on the dashboard, which shows no page title at any width', () => {
-    expect(showsGenericMobileHeading('/')).toBe(false);
+  it('gives none to the dashboard, which shows no page title at any width', () => {
+    expect(mobileHeadingFor('/')).toBeNull();
   });
 
-  it('suppresses it on routes that lead with their own heading', () => {
-    expect(showsGenericMobileHeading('/settings')).toBe(false);
-    expect(showsGenericMobileHeading('/settings/password')).toBe(false);
-    expect(showsGenericMobileHeading('/transactions')).toBe(false);
+  it('gives none to routes that lead with their own heading', () => {
+    expect(mobileHeadingFor('/settings')).toBeNull();
+    expect(mobileHeadingFor('/transactions')).toBeNull();
   });
 
-  it('matches the dashboard exactly — a nested route is a different page', () => {
-    // `/` is an exact match, not a prefix: every route starts with it.
-    expect(showsGenericMobileHeading('/positions/abc')).toBe(true);
+  it('resolves a sub-path to its section', () => {
+    // Settings' panels are sub-routes; they inherit Settings' own heading.
+    expect(mobileHeadingFor('/settings/password')).toBeNull();
+    // A detail route under a headed section keeps that section's heading.
+    expect(mobileHeadingFor('/positions/abc')?.labelKey).toBe('nav.positions');
+  });
+
+  it('matches on a whole segment, not a string prefix', () => {
+    // The distinguishing case: a plain `startsWith('/positions')` would hand
+    // this unrelated route the Positions heading. Segment matching makes it
+    // its own (unknown) route instead.
+    expect(mobileHeadingFor('/positions-archive')).toBeNull();
+    expect(mobileHeadingFor('/settings-export')).toBeNull();
+  });
+
+  it('ignores a trailing slash', () => {
+    expect(mobileHeadingFor('/positions/')?.labelKey).toBe('nav.positions');
+    expect(mobileHeadingFor('/')).toBeNull();
+  });
+
+  it('gives no heading to an unknown route', () => {
+    expect(mobileHeadingFor('/nope')).toBeNull();
   });
 });
