@@ -16,6 +16,11 @@
  * that exists always carries a real one. The throws below are assertions on
  * that guarantee, not a degradation path: a version is either the truth about
  * this build, or it is a lie that sends a bug report to the wrong commit.
+ *
+ * Note the stamp names a different commit depending on who built it: CI stamps
+ * the PARENT repo's release commit (the release identity — it moves for
+ * backend-only changes too), while a local build stamps this submodule's HEAD,
+ * which is the only commit it can see. Same source tree, two possible versions.
  */
 
 /** UTC `YYYYMMDDHHmm`. */

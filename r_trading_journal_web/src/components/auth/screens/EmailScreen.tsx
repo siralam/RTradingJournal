@@ -230,6 +230,10 @@ export function EmailScreen({ state, dispatch }: EmailScreenProps) {
       </div>
 
       <p className="mt-5 text-center text-xs leading-snug text-fg-muted">
+        {/* Both links open a new tab (see below), which WCAG 3.2.5 asks us to
+            signal. Announced once for the pair rather than repeated inside
+            each link, so the sentence stays readable. */}
+        <span className="sr-only">{t('a11y.opensInNewTab')}</span>
         <Trans
           i18nKey="auth.onboarding.email.legal"
           components={{

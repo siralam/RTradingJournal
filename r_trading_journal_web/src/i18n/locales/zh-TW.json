@@ -248,7 +248,8 @@
       "warning": "警告",
       "info": "提示",
       "danger": "錯誤"
-    }
+    },
+    "opensInNewTab": "（在新分頁開啟）"
   },
   "dashboard": {
     "summary": "投資組合摘要",

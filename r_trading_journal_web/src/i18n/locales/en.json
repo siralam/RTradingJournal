@@ -248,7 +248,8 @@
       "warning": "Warning",
       "info": "Note",
       "danger": "Error"
-    }
+    },
+    "opensInNewTab": "(opens in a new tab)"
   },
   "dashboard": {
     "summary": "Portfolio summary",
