@@ -167,8 +167,8 @@ async function bootstrap() {
     // the browser hides it from cross-origin responses, and the web app is
     // always cross-origin to the API (separate hosts — see CORS_ORIGINS).
     // A no-op wherever the header is not sent at all, which is everywhere
-    // except local dev/test (ADR-65) — staging included, since it runs the
-    // same compose file with NODE_ENV=production.
+    // except local dev/test (ADR-65) — every deployed box runs the compose
+    // file with NODE_ENV=production.
     exposedHeaders: ['Server-Timing'],
   });
 
@@ -209,9 +209,9 @@ async function bootstrap() {
 
   // Do not expose the full API surface publicly in production. The API
   // port is reachable from the internet on the Droplet, so Swagger is
-  // LOCAL-DEV only — staging runs the same compose file with
-  // NODE_ENV=production (also baked into the Dockerfile), so it does not get
-  // Swagger either. NOTE this gate is fail-OPEN on an unset NODE_ENV, unlike
+  // LOCAL-DEV only — every deployed box runs the compose file with
+  // NODE_ENV=production (also baked into the Dockerfile), so no deployment
+  // gets Swagger. NOTE this gate is fail-OPEN on an unset NODE_ENV, unlike
   // the Server-Timing gate above; the inconsistency is deliberate for now and
   // recorded in DECISIONS.md ADR-65 + TODO.md (inverting it here would break
   // local dev, which runs with NODE_ENV unset).

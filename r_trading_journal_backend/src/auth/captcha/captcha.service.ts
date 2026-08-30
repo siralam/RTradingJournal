@@ -65,8 +65,8 @@ export class CaptchaService {
       // the asymmetry vs prod: prod rejects an empty/missing token with
       // ok:false, so a controller that forgets to forward the token will
       // pass dev tests and fail closed in prod the moment TURNSTILE_SECRET
-      // is configured. Integration tests / staging should run with the
-      // secret set to catch that early.
+      // is configured. Integration tests and any deployed environment
+      // should run with the secret set to catch that early.
       return { ok: true };
     }
     if (!token) return { ok: false };

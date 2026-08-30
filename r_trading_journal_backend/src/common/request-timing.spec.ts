@@ -109,7 +109,7 @@ describe('allowServerTimingHeader', () => {
     expect(allowServerTimingHeader('Production')).toBe(false);
     expect(allowServerTimingHeader(undefined)).toBe(false);
     expect(allowServerTimingHeader('')).toBe(false);
-    expect(allowServerTimingHeader('staging')).toBe(false);
+    expect(allowServerTimingHeader('preprod')).toBe(false);
   });
 });
 
