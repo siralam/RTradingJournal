@@ -73,9 +73,10 @@ Edit `.env`:
   own email** — there is no admin otherwise (the dev `admin@admin.com` account
   was removed). Unset → the app runs with no admins.
 
-- `IMAGE_VARIANT` — **required on a CI-driven droplet**: `staging` or `prod`.
-  It selects which SPA bundle this host runs, and `scripts/deploy.sh` refuses
-  to deploy without it. Leave it unset only in build-on-box mode (§4).
+- `IMAGE_VARIANT` — **required on a CI-driven droplet**: `prod` is the only
+  accepted value. It selects which SPA bundle this host runs, and
+  `scripts/deploy.sh` refuses to deploy without it or with any other value.
+  Leave it unset only in build-on-box mode (§4).
   `IMAGE_TAG` is written by `scripts/deploy.sh` — do not set it by hand.
 
 `.env` is git-ignored — it never leaves the Droplet.
@@ -111,18 +112,18 @@ echo <GITHUB_PAT> | docker login ghcr.io -u <github-username> --password-stdin
 
 # 2. Tell this droplet which SPA bundle it runs. scripts/deploy.sh refuses to
 #    run without it, and it is NOT in .env.example's fill-in list by accident:
-echo 'IMAGE_VARIANT=staging' >> .env     # or prod, on the production droplet
+echo 'IMAGE_VARIANT=prod' >> .env
 
-# 3. Deploy. Normally CI does this for you: a push to main deploys STAGING
-#    automatically, and production is the manual "Promote to production"
-#    workflow (§8). To do it by hand, pass a SHA whose images CI has
+# 3. Deploy. Normally CI does this for you: a push to main BUILDS the images,
+#    and the manual "Promote to production" workflow deploys them (§8).
+#    To do it by hand, pass a SHA whose images CI has
 #    already pushed; IMAGE_TAG is written into .env by the script:
 scripts/deploy.sh <sha>
 ```
 
 `scripts/deploy.sh` must live at a path the workflow can address; the
 workflow hard-codes `/root/r_trading_journal/scripts/deploy.sh`, so clone the
-parent repo to `/root/r_trading_journal` on both droplets (§2).
+parent repo to `/root/r_trading_journal` on the droplet (§2).
 
 ### 4a-ii. First deploy — build-on-box mode
 
@@ -201,8 +202,8 @@ docker compose exec -T postgres psql -X -U postgres -d r_trading_journal \
 # 3. Now bring up the rest — migrate deploy sees the history as applied.
 #    Registry mode (the real go-live path): the droplet has no submodules to
 #    build from, so bring the stack up from the CI-built images instead — run
-#    Actions -> "Promote to production" with the SHA staging validated, which
-#    runs scripts/deploy.sh for you (§8). Build-on-box mode: add --build here.
+#    Actions -> "Promote to production" with a SHA a Deploy run has built,
+#    which runs scripts/deploy.sh for you (§8). Build-on-box: add --build here.
 docker compose up -d
 ```
 
@@ -213,10 +214,11 @@ procedure for the narrower fact-tables-only seed.
 
 ## 5. Redeploy (new code)
 
-**Registry mode — the normal path.** Push to `main`; CI builds the images and
-deploys them to **staging** automatically. Production is a separate manual step
-— Actions → *Promote to production*, with the SHA staging validated (§8).
-Nothing is run by hand on the droplet. To redeploy a specific commit from the
+**Registry mode — the normal path.** Push to `main`; CI builds and pushes the
+images, and deploys nothing. Releasing is a separate manual step — Actions →
+*Promote to production*, with the SHA that Deploy run printed (§8). If the
+commit adds a Prisma migration, rehearse it first (§8a): no environment runs it
+before production does. Nothing is run by hand on the droplet. To redeploy a specific commit from the
 droplet itself (only if Actions is unavailable):
 
 ```sh
@@ -409,7 +411,7 @@ judging the line rate.
 **`Server-Timing` is never sent by this deployment.** The header exposes
 server handling time to any caller, which would be a clean timing oracle
 against the deliberately padded auth paths, so it is emitted only when
-`NODE_ENV` is `development`/`test`. Staging and production both run
+`NODE_ENV` is `development`/`test`. Every deployed box runs
 `NODE_ENV=production`. If you ever see that header from a deployed box,
 something is badly misconfigured — ADR-65.
 
@@ -596,8 +598,8 @@ database that path is not what this project has rehearsed.
 `connection_limit` (default 10, `DB_CONNECTION_LIMIT`) because Prisma otherwise
 defaults to `num_cpus * 2 + 1` — a pool of **three** on a 1-vCPU droplet, against
 a dashboard refresh that fans out to ~7 concurrent requests (ADR-67). This stack
-runs one `api` container per droplet, and staging and production each have their
-own `postgres`, so the pinned `max_connections=25` serves that single pool plus
+runs one `api` container per droplet with its own `postgres`, so the pinned
+`max_connections=25` serves that single pool plus
 `psql` and the nightly `pg_dump` — keep the pool comfortably under it.
 `DB_POOL_TIMEOUT` (default 20s) is how long a query waits for a free connection
 before failing with Prisma `P2024` — double Prisma's own 10s default, but still
@@ -692,31 +694,41 @@ deliberately left off because it costs CPU on a 1-vCPU box.
 Applying this change **recreates the redis container** (its config hash
 changes), so the first dashboard load afterwards is a cold-cache one.
 
-## 8. CI/CD — build once, deploy twice (`deploy.yml` + `promote.yml`)
+## 8. CI/CD — build, then promote (`deploy.yml` + `deploy_prod.yml`)
 
 A push to `main` (normally a submodule pointer bump) runs the **Deploy**
-workflow. It builds every image from the pinned submodule commits and deploys
-them to staging automatically. Production is a **separate manual workflow**
-(`promote.yml`) that you run with the SHA staging validated — it re-deploys
-those exact images and never rebuilds.
+workflow. It builds every image from the pinned submodule commits, pushes them
+to GHCR, and **deploys nothing**. Releasing is a **separate manual workflow**
+(`deploy_prod.yml`) that you run with the SHA Deploy built — it deploys those
+exact images to production and never rebuilds.
+
+`deploy.yml` never touches a host, so `deploy_prod.yml` is the only path to a
+droplet. **Read §8a before releasing anything that changes the schema** —
+nothing rehearses a migration before production runs it.
 
 ```
 Deploy (push to main)
   preflight ─┬─ build-api   1 image,  environment-independent
-             └─ build-spa   4 images: {web,admin} × {staging,prod}
-                      └─ deploy-staging → smoke
+             └─ build-spa   2 images: {web,admin} × {prod}
+                            (no deploy job — this workflow only builds)
 
 Promote to production (workflow_dispatch, you type the SHA)
   promote → smoke
 ```
 
-(`smoke` is a step inside each deploy job, not a separately re-runnable job.)
+(`smoke` is a step inside the promote job, not a separately re-runnable job.)
+
+**The SHA to release** is the parent-repo commit a Deploy run built — the head
+of `main` in the usual case. Take it from that run's title in Actions, or from
+`git rev-parse origin/main`.
 
 - **The api image is promoted, not rebuilt.** Nothing environment-specific is
-  baked into it, so production runs the image staging validated. The web +
-  admin images must be built per environment because `VITE_API_BASE` and the
-  other `VITE_*` values are inlined into the bundle at build time — but all
-  four still come from one commit and one CI run.
+  baked into it, so it needs no variant suffix. The web + admin images are
+  built per environment because `VITE_API_BASE` and the other `VITE_*` values
+  are inlined into the bundle at build time; there is one environment, and the
+  `-prod` suffix stays because `docker-compose.yml` and `deploy_prod.yml` both
+  address images by it — and because `IMAGE_VARIANT` is what separates
+  registry-mode tags from the `:local` build-on-box ones (§4).
 - **`preflight`** fails the run when `TURNSTILE_SITE_KEY` or
   `GOOGLE_CLIENT_ID` is unset. An unset GitHub variable renders as an *empty
   string*, which would silently ship a captcha-less bundle a production
@@ -728,27 +740,26 @@ Promote to production (workflow_dispatch, you type the SHA)
   still never reaches the bundle — which is exactly how the captcha-less build
   shipped once before.
 - **Migrations run on container start** (the backend's `docker-entrypoint.sh`
-  runs `prisma migrate deploy`), so staging rehearses every migration against
-  its own database before production sees it.
-- **Concurrency is scoped per environment** (`deploy-staging` in `deploy.yml`,
-  `deploy-production` in `promote.yml`), not workflow-wide, so a promote and a
-  staging deploy never wait on each other. Queued runs are **not** guaranteed
-  to land in commit order, so after pushing twice in quick succession, confirm
-  the SHA the deploy log reports rather than assuming the newer one won.
-- `deploy-staging` is guarded by `if: github.ref == 'refs/heads/main'`, so a
-  `workflow_dispatch` of **Deploy** from a feature branch builds and pushes
-  images but never touches a droplet. **The run still reports success with that
-  job skipped**, so read the job graph rather than just the green tick after
-  dispatching from a branch. `promote.yml` enforces the
-  equivalent for its *payload* — it refuses any SHA that is not an ancestor of
-  `main` — and separately fails the run if it was dispatched from any ref other
-  than `main`. Both of those checks live inside the file being dispatched, so
-  they constrain mistakes rather than an actor with write access; with the
-  `production` environment carrying no protection rules on the Free plan
-  (below), nothing outside that file constrains it.
+  runs `prisma migrate deploy`) — **on the production container, and nowhere
+  before it**. Rehearse a schema change yourself first: §8a.
+- **`deploy.yml` cannot touch a droplet**, so dispatching **Deploy** from a
+  feature branch is harmless by construction rather than by an `if:` guard: it
+  builds and pushes images under that commit's SHA and stops. Those images are
+  still releasable, which is why `deploy_prod.yml` carries the real branch
+  constraint — it refuses any SHA that is not an ancestor of `main`, and
+  separately fails the run if it was dispatched from any ref other than `main`.
+  Both checks live inside the file being dispatched, so they constrain mistakes
+  rather than an actor with write access; with the `production` environment
+  carrying no protection rules on the Free plan (below), nothing outside that
+  file constrains it.
+- **Concurrency**: `deploy_prod.yml` holds the `deploy-production` group so two
+  releases cannot overlap on the droplet. `deploy.yml` needs no group because
+  it deploys nothing — but note that concurrent build runs are **not**
+  guaranteed to finish in commit order, so after pushing twice in quick
+  succession, release the SHA you mean rather than assuming the newer run won.
 
 Image tags: `ghcr.io/siralam/rportfolio-api:<sha>` and
-`ghcr.io/siralam/rportfolio-{web,admin}:<sha>-{staging,prod}`. On the droplet,
+`ghcr.io/siralam/rportfolio-{web,admin}:<sha>-prod`. On the droplet,
 `IMAGE_TAG` and `IMAGE_VARIANT` in `.env` select which ones run.
 
 ### Production is promoted by hand — and why
@@ -761,37 +772,41 @@ required reviewers protection rule`. The same 422 comes back for a
 *deployment branch policy* with no reviewers at all, so the entire
 protection-rule family is unavailable here — not just the approval gate. A
 `deploy-production` job inside `deploy.yml` would therefore run unattended
-right after staging, with nothing stopping it. That is the opposite of what
-build-once/deploy-twice is for, so production was moved out into `promote.yml`
+on every push to `main`, with nothing stopping it. That is the opposite of
+what a release gate is for, so production was moved out into `deploy_prod.yml`
 instead:
 
 ```
 Actions → Promote to production → Run workflow → paste the SHA
 ```
 
-The SHA to paste is printed in the summary of the Deploy run that deployed
-staging ("Staging now runs `<sha>`"). Before touching the droplet, the promote
+The SHA to paste is the parent-repo commit a Deploy run built (above).
+Before touching the droplet, the promote
 run rejects a SHA that is not a full 40-character hex string, that is not an
 ancestor of `main`, or whose images are not in GHCR — the set is read out of `docker-compose.yml` rather than listed in the workflow — so a
 mistyped or unbuilt SHA fails in CI with production untouched.
 
-**The honest trade-off**: the stop is now a habit, not an enforced rule.
-Nothing checks that you actually read the staging smoke result before
-promoting, and nothing prevents promoting a SHA that staging never ran (only
-that it *was built* and *is on main*). If this project ever moves to Pro, the
-cleaner arrangement is to fold production back into `deploy.yml` as a gated
-job and delete `promote.yml`.
+**The honest trade-off**: the stop is a habit, not an enforced rule — and it
+is the *only* stop. The promote checks prove a SHA was **built** and **is on
+`main`**; they cannot prove it ever ran anywhere, because nothing runs it
+before production does. If this project ever
+moves to Pro, the cleaner arrangement is to fold production back into
+`deploy.yml` as a gated job and delete `deploy_prod.yml`.
 
 ### The domains live in the workflow file
 
-`deploy.yml`'s `env:` block holds the four origins
-(`PROD_WEB_ORIGIN`, `PROD_API_ORIGIN`, `STAGING_WEB_ORIGIN`,
-`STAGING_API_ORIGIN`) and `REGISTRY_NAMESPACE`. They are **not** repository
-variables: an unset variable renders as an empty string, and a half-empty
-origin would be baked into a bundle without complaint. Changing domain means
-editing that block — the settings table below alone is not enough.
+`deploy.yml`'s `env:` block holds the production origins (`PROD_WEB_ORIGIN`,
+`PROD_API_ORIGIN`) and `REGISTRY_NAMESPACE`. They are **not** repository
+variables: an unset
+variable renders as an empty string, and a half-empty origin would be baked
+into a bundle without complaint. Changing domain means editing that block —
+the settings table below alone is not enough.
 
-`promote.yml` needs the two production origins too, and keeps its own copies so
+`PROD_WEB_ORIGIN` is not read by any job in `deploy.yml`; it stays because
+`deploy_prod.yml`'s guard greps for it there. **Do not tidy it away, and do not
+reindent the block** — both fail that guard and block the next release.
+
+`deploy_prod.yml` needs the two production origins too, and keeps its own copies so
 the file reads on its own. It does **not** copy `REGISTRY_NAMESPACE`: its image
 set is derived from `docker-compose.yml`, so it never reads that value, and
 asserting one nothing consumes would block a release over an irrelevant fact. A guard step then asserts each copy still appears
@@ -801,8 +816,8 @@ blocks; the `environment.url:` keys reference those values rather than
 repeating them, so nothing else needs touching.
 
 That guard runs only on the release path, which is the latest useful moment to
-learn about it: a half-updated domain still builds green and still deploys
-staging green, and is caught when you try to promote.
+learn about it: a half-updated domain still builds green, and is caught when
+you try to promote.
 
 ### What `scripts/deploy.sh` requires of a droplet
 
@@ -811,8 +826,8 @@ to run — visibly, from inside the remote SSH step — unless all of these hold
 
 1. The parent repo is cloned at **`/root/r_trading_journal`** (the workflow
    hard-codes that path) and is on a branch that fast-forwards.
-2. `.env` exists and sets `IMAGE_VARIANT=staging` or `IMAGE_VARIANT=prod`,
-   matching the variant the workflow passes for that host.
+2. `.env` exists and sets `IMAGE_VARIANT=prod`, matching the variant the
+   workflow passes. Any other value is rejected — CI builds no other tag.
 3. `TRUST_PROXY` and the API's published bind address are a safe pair — the
    ADR-58 coupling. The values are read back from `docker compose config`, so
    the check sees exactly what the containers will get.
@@ -830,20 +845,20 @@ does not have.
 | Secrets → Actions | `SUBMODULES_TOKEN` | PAT with read access to the two private submodules (already used by the integration smoke) |
 | Variables → Actions | `TURNSTILE_SITE_KEY` | Turnstile **site** key (public by design → a variable, not a secret) |
 | Variables → Actions | `GOOGLE_CLIENT_ID` | OAuth Web client ID (public by design) |
-| Environments → `staging` | `DEPLOY_HOST` / `DEPLOY_SSH_KEY` | staging droplet IP / its deploy private key. No protection rules |
 | Environments → `production` | `DEPLOY_HOST` / `DEPLOY_SSH_KEY` | production droplet IP / its deploy private key. No protection rules — see the promote section above |
 
-`DEPLOY_HOST` and `DEPLOY_SSH_KEY` are deliberately **environment** secrets
-rather than repository secrets: the same names resolve to different values per
-environment, so the staging key cannot reach the production droplet. Mint a
-separate keypair per droplet, and keep both separate from your personal key so
-either can be revoked alone:
+`production` is the only environment. If Settings → Environments still lists
+any other, remove it — an unused environment holds SSH credentials for a host
+that no longer answers.
+
+`DEPLOY_HOST` and `DEPLOY_SSH_KEY` are **environment** secrets rather than
+repository secrets: that keeps them out of reach of any workflow that does not
+declare `environment: production`. Mint a deploy keypair separate from your
+personal key so it can be revoked alone:
 
 ```sh
-ssh-keygen -t ed25519 -N '' -f ~/.ssh/rtj_deploy_staging -C rtj-deploy-staging
-ssh-keygen -t ed25519 -N '' -f ~/.ssh/rtj_deploy_prod    -C rtj-deploy-prod
-ssh-copy-id -i ~/.ssh/rtj_deploy_staging.pub root@<STAGING_IP>
-ssh-copy-id -i ~/.ssh/rtj_deploy_prod.pub    root@<PROD_IP>
+ssh-keygen -t ed25519 -N '' -f ~/.ssh/rtj_deploy_prod -C rtj-deploy-prod
+ssh-copy-id -i ~/.ssh/rtj_deploy_prod.pub root@<PROD_IP>
 ```
 
 ### Rollback
@@ -860,18 +875,17 @@ ssh root@<droplet-ip> /root/r_trading_journal/scripts/deploy.sh <good-sha> prod
 below, which applies to every promote, not only to rollbacks.
 
 This also does **not** roll back database migrations. A migration that must be
-undone needs the §7 backup restore, which is why staging runs every migration
-first.
+undone needs the §7 backup restore — which is why §8a asks you to rehearse a
+migration before you release it.
 
 ### Accepted residual: config comes from main's head, images from the SHA
 
 `deploy.sh` runs `git pull --ff-only`, so `docker-compose.yml`, the `Caddyfile`
 and the script itself come from whatever `main` points at **now** — while the
-containers run the images tagged `<sha>`. Those two coincided while production
-was a job in the same run as staging. **With hand promotion they routinely do
-not**: promoting `<sha>` after `main` has moved on is the normal case, not a
-rollback edge, so production gets newer infrastructure config against older
-application images.
+containers run the images tagged `<sha>`. **They routinely diverge**:
+releasing `<sha>` after `main` has moved on is the normal case, not a rollback
+edge, so production gets newer infrastructure config against older application
+images.
 
 Usually harmless — compose and Caddy changes are normally backward-compatible
 with an older image — but not always: a compose change that renames a service,
@@ -889,9 +903,67 @@ wrapper exists to survive.
 Both deploys address images by tag (`<sha>`), not by digest. Re-running the
 Deploy workflow for a commit rebuilds and overwrites those tags, and builds are
 not bit-reproducible (base-image drift, dependency resolution). So if you
-re-run a build **between staging going green and promoting that SHA**,
-production will pull bytes staging never validated, with no signal that
-anything changed. Pinning digests end-to-end would remove this; it is not worth
+re-run a build **between reading a Deploy run and promoting that SHA**,
+production will pull bytes you never inspected, with no signal that anything
+changed. Pinning digests end-to-end would remove this; it is not worth
 the machinery for a single-operator project. Practical rule: do not re-run a
 build for a SHA you are about to promote — promote first, then re-run if you
 still need to.
+
+## 8a. Rehearsing a migration before you release it
+
+Nothing in CI runs `prisma migrate deploy` against a real, populated database.
+**A migration meets its first real database on the production container, at the
+moment you release** — and a migration that must be undone needs the §7
+restore, with whatever downtime that costs.
+
+So when the SHA you are about to promote adds anything under
+`r_trading_journal_backend/prisma/migrations/`, rehearse it first. This takes a
+few minutes and needs no droplet:
+
+```sh
+# 1. Fetch + decrypt the latest nightly backup — §7 "Restore" steps 0–1 verbatim.
+#    You need the object-storage key pair and BACKUP_GPG_PASSPHRASE.
+#    Result: /path/to/rtj.dump (a -Fc custom-format dump).
+
+# 2. Start a throwaway Postgres on the SAME timescale image the stack pins.
+#    A distinct name + port so it cannot collide with local dev.
+docker run -d --name rtj_rehearsal -p 55432:5432 \
+  -e POSTGRES_PASSWORD=rehearsal -e POSTGRES_DB=rtj \
+  timescale/timescaledb:2.17.2-pg17     # keep in step with docker-compose.yml
+
+# 3. Restore WITH the Timescale bracketing — a plain pg_restore is wrong here
+#    for the same reason it is in §7 (hypertable chunk catalog).
+#    Same three steps as the §4b go-live procedure: timescaledb_pre_restore()
+#    -> pg_restore --no-owner --no-privileges -> timescaledb_post_restore().
+
+# 4. Run the migration exactly as the api container will.
+cd r_trading_journal_backend
+DATABASE_URL='postgresql://postgres:rehearsal@localhost:55432/rtj' \
+  npx prisma migrate deploy
+
+# 5. Tear it down.
+docker rm -f rtj_rehearsal
+```
+
+What this catches — the failures that only appear against real data, and the
+exact ones a syntactically valid migration still hits: a `NOT NULL` or unique
+constraint the existing rows violate, a backfill `UPDATE` that takes long
+enough to matter, a hypertable operation Timescale refuses on populated
+chunks, and a migration whose checksum no longer matches (`P3005`/drift). An
+empty scratch database proves none of those, which is why this restores a real
+backup rather than running `migrate deploy` on a fresh one.
+
+What it does **not** catch: anything about the application image — this
+exercises the schema change alone, not the code that reads it.
+
+**Do not rehearse against the local dev database.** It holds the owner's real
+data (`DECISIONS.md` ADR-09 territory, and a failed migration there is its own
+incident), and per `CLAUDE.md` an applied migration must never be edited
+afterwards — a half-applied rehearsal on the dev DB creates exactly the
+checksum drift `npm run verify:migration-checksums` exists to catch.
+
+If you would rather not do this by hand every time, the alternatives are to
+script this block, or to run a second environment that rehearses it for you
+(ADR-70 records what adding one back would involve). Neither is done today: it
+is a manual step, deliberately written down rather than remembered.

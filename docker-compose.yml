@@ -13,7 +13,8 @@
 #
 # Two image states as well (DEPLOY.md §4):
 #   * Registry mode — IMAGE_TAG (the parent-repo commit SHA) and
-#     IMAGE_VARIANT (staging|prod) are set in .env, and the droplet only
+#     IMAGE_VARIANT (`prod` — the only variant CI builds) are set
+#     in .env, and the droplet only
 #     ever PULLS what CI built. Never `--build` in this mode: it would
 #     re-tag locally-built bits with the CI SHA.
 #   * Build-on-box mode — both unset, images tag :local and are built from
@@ -187,12 +188,11 @@ services:
       # THREE, against a dashboard refresh that fans out to ~7 concurrent
       # requests, several of which need more than one query.
       #
-      # Sizing: this stack runs ONE api container per droplet, and staging and
-      # production are separate droplets each with their own postgres — they
-      # never share a ceiling. So the 25 slots (max_connections, pinned in
-      # ADR-64) are consumed by this one pool plus psql and the nightly
-      # pg_dump. 10 leaves ample room for those while letting the fan-out run
-      # without queueing.
+      # Sizing: this stack runs ONE api container per droplet, with its own
+      # postgres — no other deployment shares that ceiling. So the 25 slots
+      # (max_connections, pinned in ADR-64) are consumed by this one pool plus
+      # psql and the nightly pg_dump. 10 leaves ample room for those while
+      # letting the fan-out run without queueing.
       #
       # pool_timeout is how long a query waits for a free connection before
       # erroring (Prisma P2024). It is DOUBLE Prisma's own 10s default — the
@@ -289,8 +289,10 @@ services:
 
   web:
     # Tag carries an environment suffix because VITE_API_BASE (and the other
-    # VITE_* values) are inlined into the bundle at build time — staging and
-    # production need different bundles from the same commit.
+    # VITE_* values) are inlined into the bundle at build time, so each
+    # environment needs its own bundle from the same commit. `prod` is the only
+    # variant CI builds; the suffix also separates registry-mode tags from the
+    # `:local` ones a build-on-box run produces.
     image: ghcr.io/siralam/rportfolio-web:${IMAGE_TAG:-local}-${IMAGE_VARIANT:-local}
     build:
       context: ./r_trading_journal_web

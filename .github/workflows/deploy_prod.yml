@@ -1,26 +1,33 @@
 name: Promote to production
 
-# Give production the images STAGING already validated. This is a promote, not
-# a build: the tag comes from a Deploy run that has finished, so nothing is
-# compiled here and production runs the exact bytes staging ran.
+# Give production the images a Deploy run already built. This is a promote,
+# not a build: the tag comes from a Deploy run that has finished, so nothing is
+# compiled here and production runs the exact bytes that run produced.
 #
 # Why this is a separate manual workflow rather than a gated job inside
 # deploy.yml: GitHub's approval gate is an Environment protection rule, and
 # protection rules on a PRIVATE repository require GitHub Pro. On the Free plan
 # that section does not exist — a deploy-production job would simply run,
-# unattended, straight after staging. Making the release an explicit button is
-# the honest version of the same stop. The trade-off is that the stop is now a
-# habit rather than something GitHub enforces: nothing here checks that you
-# actually READ the staging smoke result. See DECISIONS.md ADR-63, DEPLOY.md §8.
+# unattended, on every push to main. Making the release an explicit button is
+# the honest version of the same stop. See DECISIONS.md ADR-63, DEPLOY.md §8.
 #
-# The SHA to paste is printed in the summary of the Deploy run that deployed
-# staging ("Staging now runs ...").
+# This is the ONLY workflow that reaches a droplet, and the stop it provides
+# is the only one. What it can prove about the SHA is narrow: full 40-char hex,
+# an ancestor of main, and images present in GHCR. It cannot prove the build
+# was ever RUN anywhere — nothing runs it before production does. In
+# particular, a Prisma migration in this SHA meets its first real database
+# HERE, and undoing one needs the DEPLOY.md §7 restore. Rehearse migrations
+# first: DEPLOY.md §8a.
+#
+# The SHA to paste is the parent-repo commit a Deploy run built — the head of
+# main in the usual case. Take it from that run's title in Actions, or from
+# `git rev-parse origin/main`.
 
 on:
   workflow_dispatch:
     inputs:
       sha:
-        description: "Parent-repo commit SHA staging validated (full 40-character SHA)"
+        description: "Parent-repo commit SHA to release (full 40-character SHA, from a green Deploy run)"
         required: true
         type: string
 
@@ -43,8 +50,8 @@ jobs:
     permissions:
       contents: read
       packages: read
-    # deploy.yml's staging job uses `deploy-staging`, so a promote and a staging
-    # deploy never queue behind each other.
+    # Named rather than defaulted: deploy.yml deploys nothing, but this group
+    # must still keep two production releases from overlapping on the droplet.
     concurrency:
       group: deploy-production
       cancel-in-progress: false
@@ -124,7 +131,7 @@ jobs:
           rc=0
           for pair in "PROD_WEB_ORIGIN=$PROD_WEB_ORIGIN" "PROD_API_ORIGIN=$PROD_API_ORIGIN"; do
             grep -qxF "  ${pair%%=*}: ${pair#*=}" .github/workflows/deploy.yml \
-              || { echo "::error::${pair%%=*} in promote.yml has no matching line in deploy.yml's env block (value drift, or the block was reindented)"; rc=1; }
+              || { echo "::error::${pair%%=*} in deploy_prod.yml has no matching line in deploy.yml's env block (value drift, or the block was reindented)"; rc=1; }
           done
           exit $rc
 
@@ -250,8 +257,11 @@ jobs:
           fi
           exit $rc
 
-      # DEPLOY_HOST and DEPLOY_SSH_KEY are ENVIRONMENT secrets of `production`,
-      # so this workflow cannot reach the staging droplet even by mistake.
+      # DEPLOY_HOST and DEPLOY_SSH_KEY are ENVIRONMENT secrets of `production`
+      # rather than repository secrets, so a workflow that does not declare
+      # `environment: production` cannot reach the droplet's credentials at
+      # all. There is one droplet, so this scopes access rather than
+      # distinguishing hosts.
       - name: Deploy over SSH
         uses: appleboy/ssh-action@v1.2.5
         with:

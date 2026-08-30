@@ -1,16 +1,20 @@
 name: Deploy
 
-# Build once, deploy twice. A push to main (normally a submodule pointer
-# bump) builds every image from the pinned submodule commits and deploys them
-# to STAGING automatically.
+# Build. A push to main (normally a submodule pointer bump) builds every image
+# from the pinned submodule commits and pushes them to GHCR. It deploys
+# NOTHING — this workflow never touches a droplet.
 #
-# Production is deliberately NOT here: it lives in promote.yml, a manual
-# workflow_dispatch that takes the SHA staging validated and gives production
-# the SAME image tag — a promote, never a rebuild. That split IS the approval
-# gate. GitHub's own gate (Environments -> required reviewers) needs Pro on a
-# private repo; on the Free plan the section does not exist, so a
-# deploy-production job in this file would run automatically after staging
-# with nothing stopping it. See DEPLOY.md §8.
+# Deployment is entirely deploy_prod.yml, a manual workflow_dispatch that takes
+# a built SHA and gives production that SAME image tag — a promote, never a
+# rebuild. That manual step IS the approval gate. GitHub's own gate
+# (Environments -> required reviewers) needs Pro on a private repo; on the Free
+# plan the section does not exist, so a deploy-production job in this file
+# would run automatically on every push with nothing stopping it.
+# See DEPLOY.md §8, DECISIONS.md ADR-63 + ADR-70.
+#
+# Nothing rehearses a migration against a real database before production runs
+# it. That rehearsal is a manual pre-release step (DEPLOY.md §8a), not
+# something CI does for you.
 #
 # The droplet side of this is scripts/deploy.sh; the repository settings this
 # workflow expects (secrets, variables, environments) are listed in
@@ -22,19 +26,20 @@ on:
   workflow_dispatch:
 
 env:
-  # The canonical list of the four origins. Changing domain means editing
-  # here AND the matching block in promote.yml — whose guard step asserts its
-  # copies still appear verbatim in THIS block, so the two files cannot drift
-  # apart silently. Both `environment.url:` keys reference these values rather
-  # than repeating them, so there is nothing else to keep in step.
+  # The canonical list of the origins. Changing domain means editing here AND
+  # the matching block in deploy_prod.yml — whose guard step asserts its copies
+  # still appear verbatim in THIS block, so the two files cannot drift apart
+  # silently. deploy_prod.yml's `environment.url:` references its copy rather than
+  # repeating the value, so there is nothing else to keep in step.
   #
-  # PROD_WEB_ORIGIN is not consumed by any job in this file (production moved
-  # to promote.yml); it stays because this block is the list operators and
-  # DEPLOY.md §8 point at, and because promote.yml's guard reads it here.
+  # PROD_WEB_ORIGIN is not consumed by any job in this file (deployment lives
+  # entirely in deploy_prod.yml); it stays because this block is the list
+  # operators and DEPLOY.md §8 point at, and because deploy_prod.yml's guard
+  # reads it here. Keep BOTH lines and their exact two-space indent —
+  # reindenting or deleting them fails that guard and blocks the next
+  # production release.
   PROD_WEB_ORIGIN: https://rtradingjournal.com
   PROD_API_ORIGIN: https://api.rtradingjournal.com
-  STAGING_WEB_ORIGIN: https://staging.rtradingjournal.com
-  STAGING_API_ORIGIN: https://api.staging.rtradingjournal.com
   REGISTRY_NAMESPACE: ghcr.io/siralam
 
 jobs:
@@ -90,8 +95,8 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # No environment-specific values are baked into this image, so one tag
-      # serves both staging and production.
+      # No environment-specific values are baked into this image, so it needs
+      # no variant suffix — one tag is the whole api build.
       - name: Build and push api
         uses: docker/build-push-action@v6
         with:
@@ -101,10 +106,14 @@ jobs:
           cache-from: type=gha,scope=api
           cache-to: type=gha,scope=api,mode=max
 
-  # The two SPAs must be built once per environment because VITE_API_BASE is
-  # inlined into the bundle. All four builds come from the same commit and the
-  # same CI run. Keeping them in one matrix means a new VITE_* value is added
-  # in exactly one place rather than four.
+  # The two SPAs are built per environment because VITE_API_BASE is inlined
+  # into the bundle, and there is one environment: production. The `variant`
+  # dimension is kept over its single value on purpose — it produces the
+  # `-prod` tag suffix that docker-compose.yml's ${IMAGE_VARIANT} and
+  # deploy_prod.yml's registry check both address images by, and IMAGE_VARIANT
+  # is also what separates registry mode from the `:local` build-on-box tags
+  # (DEPLOY.md §4). Keeping one matrix means a new VITE_* value is still added
+  # in exactly one place.
   build-spa:
     needs: preflight
     runs-on: ubuntu-latest
@@ -115,9 +124,7 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          - { name: web, dockerfile: Dockerfile, variant: staging }
           - { name: web, dockerfile: Dockerfile, variant: prod }
-          - { name: admin, dockerfile: Dockerfile.admin, variant: staging }
           - { name: admin, dockerfile: Dockerfile.admin, variant: prod }
     steps:
       - uses: actions/checkout@v5
@@ -129,21 +136,21 @@ jobs:
           git config --global url."https://x-access-token:${{ secrets.SUBMODULES_TOKEN }}@github.com/".insteadOf "https://github.com/"
           git submodule update --init r_trading_journal_web
 
-      # Resolved in an explicit step rather than with an inline
-      # `cond && A || B` expression: that idiom returns B whenever A is
-      # falsy, and an empty string is falsy — so a mistyped or emptied origin
-      # would silently bake the STAGING API base into the production bundle.
-      # Here an empty or unknown value stops the run instead.
+      # A `case` over the variant rather than reading PROD_API_ORIGIN
+      # directly, even with one variant left. An unlisted variant must FAIL,
+      # not fall through to the production origin — that is the direction that
+      # matters if a second environment is ever re-added and its origin is
+      # forgotten. The same reason rules out an inline `cond && A || B`: that
+      # idiom returns B whenever A is falsy, and an empty string is falsy, so a
+      # mistyped or emptied origin would be baked in without complaint.
       - name: Resolve this variant's API origin
         id: origin
         env:
           VARIANT: ${{ matrix.variant }}
           PROD: ${{ env.PROD_API_ORIGIN }}
-          STAGING: ${{ env.STAGING_API_ORIGIN }}
         run: |
           case "$VARIANT" in
             prod) value="$PROD" ;;
-            staging) value="$STAGING" ;;
             *) echo "::error::unknown variant '$VARIANT'"; exit 1 ;;
           esac
           [ -n "$value" ] || { echo "::error::API origin for '$VARIANT' is empty"; exit 1; }
@@ -175,8 +182,8 @@ jobs:
       # threaded all the way through Dockerfile ARG/ENV reaches the build as a
       # perfectly non-empty variable and still ends up absent from the bundle
       # — that is how the captcha-less production build shipped before. This
-      # also pins each variant to its own API origin, so a staging bundle can
-      # never be pushed under the prod tag.
+      # also pins each variant to its own API origin, so a bundle built for a
+      # different environment can never be pushed under the prod tag.
       - name: Assert the bundle carries this variant's values
         env:
           IMAGE: ${{ env.REGISTRY_NAMESPACE }}/rportfolio-${{ matrix.name }}:${{ github.sha }}-${{ matrix.variant }}
@@ -199,69 +206,3 @@ jobs:
           check VITE_TURNSTILE_SITE_KEY "$SITE_KEY" || rc=1
           check VITE_GOOGLE_CLIENT_ID "$CLIENT_ID" || rc=1
           exit $rc
-
-  deploy-staging:
-    needs: [build-api, build-spa]
-    # A workflow_dispatch can be started from any branch, and deploying a
-    # feature branch's images to a real droplet is never intended. Note the
-    # run still reports SUCCESS with these jobs skipped — check the graph, not
-    # just the tick, after dispatching from a branch.
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    permissions: {}
-    # Scoped to staging on purpose, and promote.yml uses its own
-    # `deploy-production` group. Sharing one group would let a long-running or
-    # queued production promote block every later staging deploy behind it.
-    concurrency:
-      group: deploy-staging
-      cancel-in-progress: false
-    environment:
-      name: staging
-      url: ${{ env.STAGING_WEB_ORIGIN }}
-    steps:
-      # DEPLOY_HOST and DEPLOY_SSH_KEY are ENVIRONMENT secrets, so staging and
-      # production each carry their own values under the same names and the
-      # staging key cannot reach the production droplet (DEPLOY.md §8).
-      - name: Deploy over SSH
-        uses: appleboy/ssh-action@v1.2.5
-        with:
-          host: ${{ secrets.DEPLOY_HOST }}
-          username: root
-          key: ${{ secrets.DEPLOY_SSH_KEY }}
-          # The second argument is the variant this host is expected to be;
-          # deploy.sh refuses if the droplet's .env disagrees.
-          script: /root/r_trading_journal/scripts/deploy.sh ${{ github.sha }} staging
-
-      # The api container applies migrations on start, so the stack needs a
-      # moment. Both origins must answer: the SPA proves Caddy plus nginx, the
-      # API root route proves the backend booted and reached its database.
-      - name: Smoke check
-        env:
-          WEB_ORIGIN: ${{ env.STAGING_WEB_ORIGIN }}
-          API_ORIGIN: ${{ env.STAGING_API_ORIGIN }}
-        run: |
-          for _ in $(seq 1 30); do
-            if curl -fsS -o /dev/null "$WEB_ORIGIN/" && curl -fsS -o /dev/null "$API_ORIGIN/"; then
-              echo "staging healthy"
-              exit 0
-            fi
-            sleep 5
-          done
-          echo "::error::staging did not become healthy within 150s"
-          exit 1
-
-      # The promote step needs this SHA typed in by hand. Putting it in the run
-      # summary means copying it from the run you just watched go green, rather
-      # than hunting for it — a mistyped SHA would promote a different build.
-      - name: Say what to promote
-        run: |
-          {
-            echo "### Staging now runs \`$GITHUB_SHA\`"
-            echo
-            echo "To release this to production: **Actions -> Promote to production -> Run workflow**, with"
-            echo
-            echo "    $GITHUB_SHA"
-            echo
-            echo "Production is a separate manual workflow on purpose (DEPLOY.md §8). It re-deploys"
-            echo "these exact images — it never rebuilds."
-          } >> "$GITHUB_STEP_SUMMARY"

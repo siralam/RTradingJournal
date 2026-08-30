@@ -6,11 +6,12 @@
 #   Usage: scripts/deploy.sh <image-tag> [expected-variant]
 #
 # <image-tag>        the parent-repo commit SHA that CI built every image from.
-# [expected-variant] optional "staging" or "prod". When given it must match
-#                    this droplet's IMAGE_VARIANT — that is what stops a
-#                    mis-provisioned host from quietly serving the other
-#                    environment's SPA bundle, since the workflow knows which
-#                    droplet it is talking to and the .env does not.
+# [expected-variant] optional; "prod" is the only value CI builds images for.
+#                    When given it must match this droplet's IMAGE_VARIANT —
+#                    that is what stops a mis-provisioned host from being
+#                    deployed to as if it were something else, since the
+#                    workflow knows which droplet it is talking to and the
+#                    .env does not.
 #
 # The tag is persisted to .env rather than only exported, so a later manual
 # `docker compose up -d` on the droplet reruns the SAME images instead of
@@ -56,10 +57,16 @@ cd "$(dirname "$0")/.."
 # Without IMAGE_VARIANT the web/admin image names resolve to <tag>-local,
 # which does not exist in the registry. `docker compose pull` would fail on
 # its own, but its message names a missing image rather than the real cause.
+#
+# `prod` is the ONLY accepted value: deploy.yml's build-spa matrix builds a
+# `-prod` suffix and nothing else, so any other variant names a tag that was
+# never pushed. Rejecting it here fails with the real cause instead of a
+# registry 404 halfway through a deploy. Adding an environment means adding its
+# matrix row in deploy.yml AND its arm here.
 variant="$(sed -n 's/^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}IMAGE_VARIANT=//p' .env | tail -n 1 | tr -d '"'"'"'[:space:]')"
 case "$variant" in
-  staging | prod) ;;
-  *) die ".env must set IMAGE_VARIANT=staging or IMAGE_VARIANT=prod (found: '${variant}')" ;;
+  prod) ;;
+  *) die ".env must set IMAGE_VARIANT=prod (found: '${variant}') — CI builds no other variant" ;;
 esac
 
 if [ -n "$EXPECTED_VARIANT" ] && [ "$EXPECTED_VARIANT" != "$variant" ]; then
