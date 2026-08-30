@@ -179,9 +179,9 @@ jobs:
       # matching ARG — passing the stamp to both matrix rows would make every
       # admin build log an "unused build args" warning, which is exactly the
       # kind of permanent noise that trains an operator to stop reading CI
-      # output. Written as a heredoc rather than `cond && A || B`: that idiom
-      # returns B whenever A is falsy, which this file already rejects
-      # elsewhere for the same reason.
+      # output. Emitted through a `$GITHUB_OUTPUT` multiline delimiter block
+      # rather than `cond && A || B`: that idiom returns B whenever A is falsy,
+      # which this file already rejects elsewhere for the same reason.
       - name: Build args unique to this SPA
         id: spa_args
         env:

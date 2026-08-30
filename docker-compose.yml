@@ -306,13 +306,20 @@ services:
         VITE_TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
         VITE_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
         # Build identity shown in the app footer: UTC YYYYMMDDHHmm of the
-        # commit being built. REQUIRED (`:?`) — there is no fallback and no
-        # "dev build" label, so a bundle either knows which commit it is or
-        # the build fails. `.git` is not in the Docker build context, so the
-        # web container cannot derive it itself the way a local `npm run
-        # build` does. CI passes the release commit's stamp; building on the
-        # box, export it first (DEPLOY.md §4a-ii).
-        VITE_BUILD_STAMP: ${VITE_BUILD_STAMP:?set VITE_BUILD_STAMP - see DEPLOY.md 4a-ii}
+        # commit being built. There is no fallback and no "dev build" label —
+        # a bundle either knows which commit it is, or the build fails.
+        #
+        # Empty-safe `:-` even though the value is mandatory, because Compose
+        # interpolates this FILE globally: a `:?` here makes `ps`, `logs`,
+        # `config`, `pull` and `up` fail too, on a droplet that runs prebuilt
+        # images and never reads this arg — which would break the next
+        # production promote (scripts/deploy.sh runs `compose config`).
+        # The enforcement belongs one layer down and is already there: the
+        # image has no `.git` and no `git`, so an empty value reaches
+        # vite.config.ts, which throws and fails the build. Loud, and only for
+        # the command that actually builds. Building on the box means
+        # exporting it first (DEPLOY.md §4a-ii).
+        VITE_BUILD_STAMP: ${VITE_BUILD_STAMP:-}
     restart: unless-stopped
     logging:
       driver: json-file
