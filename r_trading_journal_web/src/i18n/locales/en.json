@@ -65,8 +65,7 @@
     "name": "R Trading Journal",
     "tagline": "Track, Analyze, and Improve Your Trading",
     "portfolioName": "R Trading Journal",
-    "version": "v1.0.0",
-    "copyright": "© 2025 R Trading Journal"
+    "copyright": "© {{years}} R Trading Journal"
   },
   "auth": {
     "welcome": "Welcome",
@@ -199,10 +198,10 @@
     "fxConversions": "FX conversions",
     "settings": "Settings",
     "developerTools": "Developer tools",
-    "help": "Help",
     "privacy": "Privacy",
     "terms": "Terms",
-    "importData": "Import data"
+    "importData": "Import data",
+    "legalLinks": "Legal"
   },
   "header": {
     "account": "Account",

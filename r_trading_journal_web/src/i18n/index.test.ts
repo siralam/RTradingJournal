@@ -51,6 +51,8 @@ describe('resolveBrowserLanguage', () => {
 // key added to one bundle can never silently fall back in the other.
 import en from './locales/en.json';
 import zhTW from './locales/zh-TW.json';
+import legalEn from './locales/legal.en.json';
+import legalZhTW from './locales/legal.zh-TW.json';
 
 const flattenKeys = (obj: object, prefix = ''): string[] =>
   Object.entries(obj).flatMap(([k, v]) =>
@@ -62,5 +64,15 @@ const flattenKeys = (obj: object, prefix = ''): string[] =>
 describe('locale bundles', () => {
   it('en and zh-TW have identical key sets', () => {
     expect(flattenKeys(zhTW).sort()).toEqual(flattenKeys(en).sort());
+  });
+
+  // The legal namespace ships as its own lazily-loaded bundle (see
+  // `./legal.ts`), so it is outside the main bundles above and needs the same
+  // contract. It matters more here, not less: only the language the reader
+  // picked is fetched, so a key present in one language and missing in the
+  // other has no loaded bundle to fall back to — it would render as a raw key
+  // in the middle of a policy.
+  it('legal en and zh-TW have identical key sets', () => {
+    expect(flattenKeys(legalZhTW).sort()).toEqual(flattenKeys(legalEn).sort());
   });
 });

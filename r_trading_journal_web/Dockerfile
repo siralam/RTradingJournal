@@ -20,6 +20,18 @@ ENV VITE_GOOGLE_CLIENT_ID=$VITE_GOOGLE_CLIENT_ID
 COPY package.json package-lock.json ./
 RUN npm ci
 
+# Build identity for the footer (user app only — the admin console shows no
+# version, so its image is deliberately left out of this). REQUIRED: the build
+# fails without it rather than shipping a bundle that cannot say which commit
+# it is (`vite.config.ts` cannot read git here — `.git` is not in the build
+# context — so the value has to arrive as an arg).
+#
+# Placed AFTER `npm ci`: it changes on EVERY commit, so declaring it above
+# would invalidate the cached dependency layer on every single build. The args
+# above are stable per environment, which is why they can live before it.
+ARG VITE_BUILD_STAMP
+ENV VITE_BUILD_STAMP=$VITE_BUILD_STAMP
+
 COPY . .
 RUN npm run build
 

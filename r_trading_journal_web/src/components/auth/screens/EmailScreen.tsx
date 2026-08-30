@@ -233,10 +233,27 @@ export function EmailScreen({ state, dispatch }: EmailScreenProps) {
         <Trans
           i18nKey="auth.onboarding.email.legal"
           components={{
-            // Placeholder destinations — Terms / Privacy pages aren't
-            // routed yet (AppFooter uses the same pattern).
-            terms: <a href="#" className="underline hover:text-fg" />,
-            privacy: <a href="#" className="underline hover:text-fg" />,
+            // Plain anchors opening a new tab, NOT in-app <Link>s. This
+            // component owns the invisible Turnstile widget below and holds
+            // the typed email in local state: navigating away unmounts both,
+            // burning the single-use captcha token and emptying the form. The
+            // reader comes back to the tab they left, mid-signup.
+            terms: (
+              <a
+                href="/legal#terms"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline hover:text-fg"
+              />
+            ),
+            privacy: (
+              <a
+                href="/legal#privacy"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline hover:text-fg"
+              />
+            ),
           }}
         />
       </p>

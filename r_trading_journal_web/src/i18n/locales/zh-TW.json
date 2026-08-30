@@ -65,8 +65,7 @@
     "name": "R Trading Journal",
     "tagline": "追蹤、分析並優化您的交易表現",
     "portfolioName": "R Trading Journal",
-    "version": "v1.0.0",
-    "copyright": "© 2025 R Trading Journal"
+    "copyright": "© {{years}} R Trading Journal"
   },
   "auth": {
     "welcome": "歡迎",
@@ -199,10 +198,10 @@
     "fxConversions": "外匯兌換",
     "settings": "設定",
     "developerTools": "開發者工具",
-    "help": "說明",
     "privacy": "隱私權",
     "terms": "服務條款",
-    "importData": "匯入資料"
+    "importData": "匯入資料",
+    "legalLinks": "法律資訊"
   },
   "header": {
     "account": "帳戶",

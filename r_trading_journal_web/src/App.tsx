@@ -29,6 +29,7 @@ import { DialogProvider } from './components/DialogProvider';
 import { ImportPage } from './components/import/ImportPage';
 import { AppHeader } from './components/AppHeader';
 import { AppFooter } from './components/AppFooter';
+import { LegalPage } from './components/legal/LegalPage';
 import { TrendingUp } from 'lucide-react';
 
 const IS_DEV = import.meta.env.DEV;
@@ -388,6 +389,17 @@ function FXConversionsPage() {
 
 const router = createBrowserRouter([
   { path: '/login', element: <LoginRoute /> },
+  // Public on purpose, and OUTSIDE AuthenticatedLayout: the signup screen
+  // links here before an account exists, and Google's OAuth verification
+  // needs a privacy policy that is reachable without signing in. It must stay
+  // above the `*` catch-all below, which would otherwise swallow it.
+  { path: '/legal', element: <LegalPage /> },
+  // The obvious URLs. External consumers type or configure these — Google's
+  // OAuth console field, app-store listings, anyone guessing — and without
+  // them the `*` catch-all below sends a signed-out visitor to the login
+  // screen, which looks like the policy does not exist.
+  { path: '/privacy', element: <Navigate to="/legal#privacy" replace /> },
+  { path: '/terms', element: <Navigate to="/legal#terms" replace /> },
   {
     element: <AuthenticatedLayout />,
     children: [

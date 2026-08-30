@@ -51,6 +51,23 @@ function extractLocationBlocks(): { header: string; body: string }[] {
 }
 
 /**
+ * Origins the app only ever LINKS to, never loads a resource from.
+ *
+ * CSP's fetch directives govern resources the page pulls in (scripts, styles,
+ * frames, XHR) and form submissions — they do not restrict a top-level
+ * navigation from an `<a href>`. Adding one of these to the policy would
+ * widen it for no benefit, so they are exempt from the check below rather
+ * than granted an entry.
+ *
+ * Add an origin here ONLY when it appears exclusively as an anchor target.
+ * Anything the page fetches belongs in the CSP, not in this list.
+ */
+const NAVIGATION_ONLY_ORIGINS = new Set([
+  // Attribution link required by the CC BY 4.0 licence on the legal page.
+  'https://github.com',
+]);
+
+/**
  * Origins in string literals in app source (src/ + admin/src/, tests
  * excluded). Comments are not scanned because only quoted URLs count.
  */
@@ -111,6 +128,7 @@ describe('nginx.conf CSP invariants', () => {
   it('allows every external https origin referenced by app code', () => {
     const policy = extractPolicy();
     for (const origin of collectReferencedOrigins()) {
+      if (NAVIGATION_ONLY_ORIGINS.has(origin)) continue;
       expect(
         policy,
         `origin ${origin} is referenced in src but missing from the CSP`,

@@ -39,6 +39,17 @@ function collectText(dir) {
   return text;
 }
 
+/**
+ * Build-time `define` substitutions that must never survive into a bundle.
+ * `__APP_PACKAGE_VERSION__` is defined in vite.config.ts (the user app) but
+ * deliberately NOT in vite.admin.config.ts, so a shared module leaking into
+ * the admin graph leaves the identifier unreplaced. A bundler treats that as
+ * an ordinary global lookup — the build succeeds and the admin console throws
+ * a ReferenceError in production instead. Checking the artefact turns that
+ * into a CI failure.
+ */
+const UNRESOLVED_DEFINES = ['__APP_PACKAGE_VERSION__', '__APP_BUILD_STAMP__'];
+
 let failed = false;
 
 for (const [dir, label] of [
@@ -52,6 +63,18 @@ for (const [dir, label] of [
     process.exit(1);
   }
   const text = collectText(dir);
+
+  // Build-time defines must be fully substituted in BOTH bundles. Checked in
+  // the same pass as the canaries so the (large) bundle text is read once.
+  for (const name of UNRESOLVED_DEFINES) {
+    if (text.includes(name)) {
+      console.error(
+        `bundle-isolation: FAIL — build-time define "${name}" is still present in the ${label} bundle (${dir}/). It was not substituted, so it will throw a ReferenceError at runtime. Either the define is missing from that app's Vite config, or a module that uses it leaked into this bundle.`,
+      );
+      failed = true;
+    }
+  }
+
   for (const canary of CANARIES) {
     const found = text.includes(canary);
     if (label === 'user' && found) {
@@ -71,5 +94,5 @@ for (const [dir, label] of [
 
 if (failed) process.exit(1);
 console.log(
-  `bundle-isolation: OK — ${CANARIES.length} canaries absent from build/, present in build-admin/.`,
+  `bundle-isolation: OK — ${CANARIES.length} canaries absent from build/, present in build-admin/; ${UNRESOLVED_DEFINES.length} build-time define(s) fully substituted in both.`,
 );
