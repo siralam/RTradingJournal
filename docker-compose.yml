@@ -305,6 +305,14 @@ services:
         # empty site key produces, so set both in the Droplet .env.
         VITE_TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
         VITE_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+        # Build identity shown in the app footer: UTC YYYYMMDDHHmm of the
+        # commit being built. REQUIRED (`:?`) — there is no fallback and no
+        # "dev build" label, so a bundle either knows which commit it is or
+        # the build fails. `.git` is not in the Docker build context, so the
+        # web container cannot derive it itself the way a local `npm run
+        # build` does. CI passes the release commit's stamp; building on the
+        # box, export it first (DEPLOY.md §4a-ii).
+        VITE_BUILD_STAMP: ${VITE_BUILD_STAMP:?set VITE_BUILD_STAMP - see DEPLOY.md 4a-ii}
     restart: unless-stopped
     logging:
       driver: json-file

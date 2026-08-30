@@ -9,6 +9,10 @@ state (user data — `redisdata` is a rebuildable cache, `caddy_data` /
 ## 1. Create the Droplet
 
 - Ubuntu LTS, smallest size that fits (2 GB RAM is comfortable for this stack).
+- Region: **Singapore (SGP1)** — production runs here today. This is not just
+  an ops detail: the published privacy policy tells users their data is stored
+  in Singapore, so moving the droplet to another region means updating
+  `r_trading_journal_web/src/i18n/locales/legal.*.json` in the same change.
 - Add your SSH key.
 - Install Docker Engine + the Compose plugin (Docker's official `get.docker.com`
   script, or DigitalOcean's Docker Marketplace image).
@@ -131,8 +135,17 @@ Requires the submodules (§2). `IMAGE_TAG` and `IMAGE_VARIANT` must both be
 unset, so the images resolve to `:local`:
 
 ```sh
+export VITE_BUILD_STAMP="$(TZ=UTC git show -s --format=%cd --date=format-local:%Y%m%d%H%M HEAD)"
 docker compose up -d --build
 ```
+
+**The `VITE_BUILD_STAMP` export is required, not optional** — `docker compose`
+fails without it. The footer version has no fallback and no "dev build" label:
+a bundle either knows which commit it is or it is not built. The web image
+cannot work this out for itself because `.git` is not in the Docker build
+context (a local `npm run build`, which can see git, derives it automatically).
+The command above stamps the parent repo's currently checked-out commit, which
+is what a build-on-box image actually contains.
 
 The `api` container runs `prisma migrate deploy` on start, so the schema is
 created automatically on a fresh `pgdata` volume. The migration also creates
@@ -761,6 +774,21 @@ of `main` in the usual case. Take it from that run's title in Actions, or from
 Image tags: `ghcr.io/siralam/rportfolio-api:<sha>` and
 `ghcr.io/siralam/rportfolio-{web,admin}:<sha>-prod`. On the droplet,
 `IMAGE_TAG` and `IMAGE_VARIANT` in `.env` select which ones run.
+
+**The version in the app footer identifies the image, not the release.** It is
+`v<series>.<UTC YYYYMMDDHHmm>` derived from the commit time of the SHA the
+build ran on, baked in at build time. So a promote never changes it, and
+promoting an older SHA correctly shows that older version — which is what you
+want when working out what is actually running. Rebuilding the same SHA
+reproduces the same version. To go from a footer version back to a commit:
+
+```sh
+git log --format='%cd %H %s' --date=format-local:%Y%m%d%H%M | grep '^202608301412'
+```
+
+(run with `TZ=UTC`, in the parent repo). There is deliberately no fallback
+value: if the stamp is missing or malformed the BUILD fails, so a version on
+screen is always a real commit.
 
 ### Production is promoted by hand — and why
 

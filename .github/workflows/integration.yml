@@ -51,6 +51,12 @@ jobs:
           FINNHUB_API_KEY=
           COINGECKO_API_KEY=
           EOF
+          # The web build arg is required (`:?` in docker-compose.yml): the
+          # footer version has no fallback, so a bundle must always know which
+          # commit it is. This smoke builds the checked-out commit, so use its
+          # real timestamp rather than a dummy — it exercises the same path CI
+          # and the droplet use.
+          echo "VITE_BUILD_STAMP=$(TZ=UTC git show -s --format=%cd --date=format-local:%Y%m%d%H%M HEAD)" >> .env
 
       - name: Build images
         run: docker compose build
