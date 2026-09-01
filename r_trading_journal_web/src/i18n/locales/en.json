@@ -201,7 +201,8 @@
     "privacy": "Privacy",
     "terms": "Terms",
     "importData": "Import data",
-    "legalLinks": "Legal"
+    "legalLinks": "Legal",
+    "support": "Help & Feedback"
   },
   "header": {
     "account": "Account",
@@ -1320,6 +1321,39 @@
       "ACCOUNT": "Account",
       "FEATURE_REQUEST": "Feature request",
       "OTHER": "Other"
-    }
+    },
+    "title": "Help & Feedback",
+    "typeLabel": "What would you like to do?",
+    "typeHint": {
+      "HELP": "Something is not working, or you need a hand.",
+      "FEEDBACK": "An idea, a suggestion, or something you liked."
+    },
+    "categoryLabel": "Category",
+    "categoryPlaceholder": "Choose a category",
+    "titleLabel": "Title",
+    "titlePlaceholder": "A one-line summary",
+    "contentLabel": "Details",
+    "contentPlaceholder": "What happened, and what you expected instead.",
+    "contentHint": "The more specific, the faster this can be looked into.",
+    "screenshotLabel": "Screenshot (optional)",
+    "screenshotHint": "PNG, JPEG or WebP, up to 5 MB.",
+    "screenshotChoose": "Choose an image",
+    "screenshotRemove": "Remove the screenshot",
+    "submit": "Send",
+    "submitting": "Sending…",
+    "submitAnother": "Send another",
+    "sentTitle": "Thank you — we have it",
+    "sentBody": "Your message has been received. If a reply is needed, it will come by email.",
+    "sentWithoutScreenshot": "Your message was saved, but the screenshot could not be attached. You can send it again if it matters.",
+    "error": {
+      "generic": "Your message could not be sent. Nothing was lost — try again.",
+      "rateLimited": "You have sent several reports in a short time. Please try again later.",
+      "tooLarge": "That image is too large. The limit is 5 MB.",
+      "unsupportedImage": "That file is not a PNG, JPEG or WebP image.",
+      "invalidFields": "Please check the highlighted fields and try again.",
+      "titleTooLong": "The title is over the limit.",
+      "contentTooLong": "The details are over the limit."
+    },
+    "completeRequired": "Choose a category and fill in both fields to send."
   }
 }

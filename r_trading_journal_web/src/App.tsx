@@ -27,6 +27,7 @@ import { TimezonePanel } from './components/settings/panels/TimezonePanel';
 import { DeveloperToolsPage } from './components/DeveloperToolsPage';
 import { DialogProvider } from './components/DialogProvider';
 import { ImportPage } from './components/import/ImportPage';
+import { SupportPage } from './components/support/SupportPage';
 import { AppHeader } from './components/AppHeader';
 import { AppFooter } from './components/AppFooter';
 import { LegalPage } from './components/legal/LegalPage';
@@ -409,6 +410,7 @@ const router = createBrowserRouter([
       { path: 'cashflows', element: <CashflowsPage /> },
       { path: 'fx-conversions', element: <FXConversionsPage /> },
       { path: 'import', element: <ImportPage /> },
+      { path: 'support', element: <SupportPage /> },
       {
         path: 'settings',
         element: <SettingsPage />,

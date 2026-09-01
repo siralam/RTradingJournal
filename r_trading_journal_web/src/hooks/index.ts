@@ -88,3 +88,4 @@ export {
   useCommitAiImport,
 } from './useImport';
 export { useLlmModels, useLlmChat } from './useLlm';
+export { useCreateSupportRequest } from './useSupport';

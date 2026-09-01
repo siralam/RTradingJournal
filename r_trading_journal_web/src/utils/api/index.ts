@@ -8,6 +8,7 @@ export {
   isPriceDataUnavailableError,
   priceDataUnavailableTickers,
   errorReferenceCode,
+  apiErrorCode,
 } from './client';
 export type { PaginatedResponse } from './client';
 
@@ -151,3 +152,13 @@ export type { CreateCsvImportInput, CreateAiSessionInput } from './import';
 // LLM (AI chat)
 export { getLlmModels, sendLlmChat } from './llm';
 export type { SendLlmChatInput } from './llm';
+
+// Support (Help & Feedback)
+export { createSupportRequest } from './support';
+export type {
+  CreateSupportRequestInput,
+  SupportAttachmentOutcome,
+  SupportRequestCategory,
+  SupportRequestCreated,
+  SupportRequestType,
+} from './support';

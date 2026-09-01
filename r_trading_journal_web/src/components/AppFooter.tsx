@@ -22,6 +22,20 @@ export function AppFooter() {
           </span>
         </div>
 
+        {/* Support sits OUTSIDE the legal landmark: a screen-reader user
+            enumerating landmarks is told that region is legal pages, and
+            would not look inside it for help. The generous padding matches
+            the legal links — on a phone this footer is one of only two routes
+            to the page. */}
+        <div className="flex items-center">
+          <Link
+            to="/support"
+            className="-my-2 px-3 py-2 transition-colors hover:text-primary"
+          >
+            {t('nav.support')}
+          </Link>
+        </div>
+
         <nav aria-label={t('nav.legalLinks')} className="flex items-center">
           {/* Generous vertical padding, negated by the matching margin so the
               row keeps its height: on a phone this footer is the ONLY route to

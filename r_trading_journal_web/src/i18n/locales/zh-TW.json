@@ -201,7 +201,8 @@
     "privacy": "隱私權",
     "terms": "服務條款",
     "importData": "匯入資料",
-    "legalLinks": "法律資訊"
+    "legalLinks": "法律資訊",
+    "support": "協助與意見回饋"
   },
   "header": {
     "account": "帳戶",
@@ -1320,6 +1321,39 @@
       "ACCOUNT": "帳戶",
       "FEATURE_REQUEST": "功能建議",
       "OTHER": "其他"
-    }
+    },
+    "title": "協助與意見回饋",
+    "typeLabel": "您想要做什麼？",
+    "typeHint": {
+      "HELP": "有功能無法運作，或您需要協助。",
+      "FEEDBACK": "一個想法、建議，或您喜歡的地方。"
+    },
+    "categoryLabel": "分類",
+    "categoryPlaceholder": "請選擇分類",
+    "titleLabel": "標題",
+    "titlePlaceholder": "用一句話說明",
+    "contentLabel": "詳細內容",
+    "contentPlaceholder": "發生了什麼事，以及您原本預期的結果。",
+    "contentHint": "說明越具體，越能盡快處理。",
+    "screenshotLabel": "螢幕截圖（選填）",
+    "screenshotHint": "PNG、JPEG 或 WebP，最大 5 MB。",
+    "screenshotChoose": "選擇圖片",
+    "screenshotRemove": "移除螢幕截圖",
+    "submit": "送出",
+    "submitting": "傳送中…",
+    "submitAnother": "再送出一則",
+    "sentTitle": "謝謝您，我們已收到",
+    "sentBody": "您的訊息已送達。如果需要回覆，我們會以電子郵件聯絡您。",
+    "sentWithoutScreenshot": "您的訊息已儲存，但螢幕截圖未能附加。如果這張圖很重要，可以再送出一次。",
+    "error": {
+      "generic": "訊息未能送出。您輸入的內容並未遺失，請再試一次。",
+      "rateLimited": "您在短時間內送出了多則回報，請稍後再試。",
+      "tooLarge": "圖片太大了，上限是 5 MB。",
+      "unsupportedImage": "這個檔案不是 PNG、JPEG 或 WebP 圖片。",
+      "invalidFields": "請檢查標示的欄位後再試一次。",
+      "titleTooLong": "標題超過字數上限。",
+      "contentTooLong": "詳細內容超過字數上限。"
+    },
+    "completeRequired": "請選擇分類並填寫兩個欄位後才能送出。"
   }
 }

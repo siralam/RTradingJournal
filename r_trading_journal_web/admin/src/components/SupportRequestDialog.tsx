@@ -172,7 +172,7 @@ export function SupportRequestDialog({
             {request.attachment === 'FAILED' && (
               <div
                 role="alert"
-                className="flex items-start gap-2 rounded-lg bg-warning-soft p-3 text-sm text-warning-fg"
+                className="flex items-start gap-2 rounded-lg bg-warning-soft p-3 text-sm text-fg"
               >
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
                 {/* The submitter was TOLD it failed, so their message may

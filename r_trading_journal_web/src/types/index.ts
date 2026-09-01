@@ -146,6 +146,15 @@ export interface UserSettings {
    * backend AdminGuard (404 for non-admins) stays the real gate.
    */
   isAdmin: boolean;
+  /**
+   * Whether THIS DEPLOYMENT can store screenshot attachments on a support
+   * request (i.e. object storage is configured — ADR-74). A deployment
+   * capability, not a user attribute; it rides here because the client
+   * already fetches this payload on load. Reports credential presence, not
+   * reachability. The Help & Feedback form hides its attachment control when
+   * false rather than offering one that always fails.
+   */
+  attachmentsEnabled: boolean;
   preferredLanguage?: string | null;
   /** IANA timezone name (e.g. "Asia/Hong_Kong"). Defaults to "UTC" on the backend. */
   timezone?: string | null;

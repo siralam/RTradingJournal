@@ -198,6 +198,17 @@ export function priceDataUnavailableTickers(error: unknown): string[] {
     : [];
 }
 
+/**
+ * The backend's machine-readable `errorCode` from an ApiError body, if any.
+ * Callers switch on this rather than on the server's message, which is
+ * English-only and not meant for display.
+ */
+export function apiErrorCode(error: unknown): string | undefined {
+  if (!(error instanceof ApiError)) return undefined;
+  const details = error.details as { errorCode?: unknown } | undefined;
+  return typeof details?.errorCode === 'string' ? details.errorCode : undefined;
+}
+
 /** Shared 503 `errorCode` extraction for the two detectors above. */
 function errorCodeOf(error: unknown): string | undefined {
   if (!(error instanceof ApiError) || error.status !== 503) return undefined;

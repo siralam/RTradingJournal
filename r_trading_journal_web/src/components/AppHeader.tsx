@@ -29,6 +29,7 @@ import {
   KeyRound,
   Settings,
   Globe,
+  LifeBuoy,
   LogOut,
   Menu,
   X,
@@ -277,6 +278,12 @@ function MemberMenu({ onLogout }: MemberMenuProps) {
       label: t('header.otherSettings'),
       icon: Settings,
       onClick: () => go('/settings'),
+    },
+    {
+      id: 'support',
+      label: t('nav.support'),
+      icon: LifeBuoy,
+      onClick: () => go('/support'),
     },
     ...(IS_DEV
       ? [
@@ -566,6 +573,13 @@ function MobileDrawer({
               icon={Settings}
               label={t('header.otherSettings')}
               onClick={() => go('/settings')}
+            />
+            {/* Last in the Account run, matching the desktop member menu —
+                it is not a setting, so it does not interrupt them. */}
+            <DrawerItem
+              icon={LifeBuoy}
+              label={t('nav.support')}
+              onClick={() => go('/support')}
             />
             {IS_DEV && (
               <DrawerItem

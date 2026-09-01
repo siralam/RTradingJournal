@@ -54,4 +54,16 @@ describe('AppFooter', () => {
       '/legal#terms',
     );
   });
+
+  it('links to the Help & Feedback page', () => {
+    // On a phone the footer is one of only two routes to this page (the
+    // other is the account drawer), so losing this link hides the feature
+    // entirely at that width.
+    renderFooter();
+
+    // Pinned to the English string: a bilingual regex would still pass if
+    // the `en` key went missing.
+    const link = screen.getByRole('link', { name: 'Help & Feedback' });
+    expect(link).toHaveAttribute('href', '/support');
+  });
 });

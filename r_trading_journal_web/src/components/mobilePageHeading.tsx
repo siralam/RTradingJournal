@@ -4,6 +4,7 @@ import {
   Code,
   DollarSign,
   LayoutDashboard,
+  LifeBuoy,
   Repeat,
   Settings,
   Upload,
@@ -84,6 +85,15 @@ const ROUTES_WITHOUT_GENERIC_HEADING: Record<
       labelKey: 'nav.settings',
     },
     because: 'renders its own section-picker heading',
+  },
+  // Support leads with its own heading beside the page icon, and a generic
+  // one above it would stack two titles.
+  '/support': {
+    meta: {
+      icon: <LifeBuoy className="w-5 h-5" />,
+      labelKey: 'nav.support',
+    },
+    because: 'renders its own heading',
   },
   // Transactions renders its own mobile title, paired with the sort control.
   '/transactions': {
