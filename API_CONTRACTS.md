@@ -675,6 +675,9 @@ are triaged by the owner through the admin console.
   it names — but `sustained` is what binds in practice.
 - **Fields** (all text parts; multipart has no types):
   - `type` — `HELP` | `FEEDBACK`
+    (the `support.type.*` / `support.category.*` display labels live in the
+    SHARED web locale bundle, because both the user form and the admin triage
+    view render them — retuning one changes the other)
   - `category` — `BUG` | `DATA` | `ACCOUNT` | `FEATURE_REQUEST` | `OTHER`
     (the same list is offered for both types — it is a triage hint, not a
     routing rule)
@@ -837,6 +840,28 @@ picker over the last 12 UTC months, masked spend/cap, past-month cap renders
 (en required + optional zh-TW variant, client-mirrored limits + URL pattern,
 confirm-before-send). AI money renders through `mask()`. The user app has NO
 admin nav entry or route.
+
+**Web page composition** (`/support`, `src/components/support/`): a single
+form inside `AuthenticatedLayout` — type radio (Help / Feedback), category
+select, title, a textarea with a live counter, and an optional screenshot
+picker. That picker is **hidden only when `attachmentsEnabled` is known
+false** — while the settings query is still in flight it renders disabled, so
+the layout does not shift and a slow fetch never silently denies the feature;
+a failed settings fetch offers it enabled (the report saves either way, and
+the server reports `FAILED` if storage really is unconfigured). Reachable from the
+desktop member menu, the mobile drawer's Account section, and the footer;
+deliberately NOT a top-level nav tab (the main tabs are portfolio data).
+The submit button is deliberately **not disabled** on an incomplete form: a
+disabled button leaves the tab order, so a keyboard or screen-reader user
+cannot reach it to discover why nothing happens. Submitting instead raises an
+alert and moves focus to the field at fault. **The counter counts CODE
+POINTS** (`[...value].length`) to agree exactly with
+the server — see the caps note above. On success the form is replaced by a
+confirmation panel, which adds a warning line when `attachment` is `FAILED`
+(the report was saved, the screenshot was not). **On every failure the form
+keeps everything typed** — a rate limit or a network blip must never cost
+someone 4000 characters — and picks its message by switching on `errorCode`
+(429 has none: it is the throttler, raised before the body is parsed).
 
 ## Admin — Help & Feedback triage — `GET /admin/support-requests` · `/:id` · `/:id/attachment`
 
