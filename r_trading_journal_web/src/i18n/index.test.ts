@@ -53,6 +53,8 @@ import en from './locales/en.json';
 import zhTW from './locales/zh-TW.json';
 import legalEn from './locales/legal.en.json';
 import legalZhTW from './locales/legal.zh-TW.json';
+import adminEn from '../../admin/src/locales/en.json';
+import adminZhTW from '../../admin/src/locales/zh-TW.json';
 
 const flattenKeys = (obj: object, prefix = ''): string[] =>
   Object.entries(obj).flatMap(([k, v]) =>
@@ -74,5 +76,15 @@ describe('locale bundles', () => {
   // in the middle of a policy.
   it('legal en and zh-TW have identical key sets', () => {
     expect(flattenKeys(legalZhTW).sort()).toEqual(flattenKeys(legalEn).sort());
+  });
+
+  // The admin console is a separate Vite app with its own `admin.*` bundle
+  // (ADR-52), which means it sits outside every check above and had none of
+  // its own. It rides the SAME i18n singleton, so a key present in one
+  // language and missing in the other renders as a raw key path in the panel.
+  // Covered here rather than in an admin-only test file because this is the
+  // one place the bundle contract is already expressed.
+  it('admin en and zh-TW have identical key sets', () => {
+    expect(flattenKeys(adminZhTW).sort()).toEqual(flattenKeys(adminEn).sort());
   });
 });

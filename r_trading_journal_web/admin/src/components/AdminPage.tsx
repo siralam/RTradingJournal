@@ -13,6 +13,7 @@ import { UsersTab } from './UsersTab';
 import { RolesTab } from './RolesTab';
 import { AiUsageTab } from './AiUsageTab';
 import { AnnounceTab } from './AnnounceTab';
+import { SupportTab } from './SupportTab';
 
 /**
  * The admin panel (the admin app's single screen). The `isAdmin` gate here
@@ -67,11 +68,14 @@ export function AdminPage() {
       </div>
 
       <Tabs defaultValue="users">
-        <TabsList>
+        {/* Five tabs no longer fit a narrow phone; scroll the strip rather
+            than letting it push the page into horizontal scroll. */}
+        <TabsList className="max-w-full overflow-x-auto">
           <TabsTrigger value="users">{t('admin.tabUsers')}</TabsTrigger>
           <TabsTrigger value="roles">{t('admin.tabRoles')}</TabsTrigger>
           <TabsTrigger value="ai-usage">{t('admin.tabAiUsage')}</TabsTrigger>
           <TabsTrigger value="announce">{t('admin.tabAnnounce')}</TabsTrigger>
+          <TabsTrigger value="support">{t('admin.tabSupport')}</TabsTrigger>
         </TabsList>
         <TabsContent value="users" className="mt-4">
           <UsersTab />
@@ -84,6 +88,9 @@ export function AdminPage() {
         </TabsContent>
         <TabsContent value="announce" className="mt-4">
           <AnnounceTab />
+        </TabsContent>
+        <TabsContent value="support" className="mt-4">
+          <SupportTab />
         </TabsContent>
       </Tabs>
     </div>

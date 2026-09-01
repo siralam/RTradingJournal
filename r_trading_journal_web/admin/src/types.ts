@@ -70,3 +70,38 @@ export interface AdminAiUsageRow {
    */
   capUsd: Decimal | null;
 }
+
+export type SupportRequestType = 'HELP' | 'FEEDBACK';
+
+export type SupportRequestCategory =
+  | 'BUG'
+  | 'DATA'
+  | 'ACCOUNT'
+  | 'FEATURE_REQUEST'
+  | 'OTHER';
+
+/**
+ * What happened to the screenshot. FAILED matters in triage: the submitter was
+ * told it was not saved, so their message may still refer to an image that is
+ * not there.
+ */
+export type SupportAttachmentOutcome = 'NONE' | 'STORED' | 'FAILED';
+
+export interface AdminSupportRequestListItem {
+  id: string;
+  type: SupportRequestType;
+  category: SupportRequestCategory;
+  title: string;
+  userEmail: string;
+  attachment: SupportAttachmentOutcome;
+  createdAt: string;
+}
+
+export interface AdminSupportRequestDetail extends AdminSupportRequestListItem {
+  content: string;
+  /** Client-supplied context: display only, never parsed. */
+  appVersion: string | null;
+  userAgent: string | null;
+  attachmentMimeType: string | null;
+  attachmentBytes: number | null;
+}

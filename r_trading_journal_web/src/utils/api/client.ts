@@ -70,6 +70,37 @@ export async function apiClient<T>(
   endpoint: string,
   options: RequestOptions = {},
 ): Promise<T> {
+  const response = await apiRequest(endpoint, options);
+  // Handle empty bodies (204 No Content / some DELETEs)
+  const text = await response.text();
+  if (!text) return undefined as T;
+  return JSON.parse(text) as T;
+}
+
+/**
+ * Fetches a binary response (currently: a support screenshot the API proxies
+ * out of object storage, ADR-74).
+ *
+ * Shares `apiRequest` with `apiClient` because auth injection, the 401 hook
+ * and the ApiError contract are the SAME rule — only the response parsing
+ * differs, so that is the only thing that lives here.
+ */
+export async function apiClientBlob(
+  endpoint: string,
+  options: RequestOptions = {},
+): Promise<Blob> {
+  const response = await apiRequest(endpoint, options);
+  return response.blob();
+}
+
+/**
+ * The shared half: build the URL, attach auth, and turn a non-2xx into an
+ * ApiError (firing the unauthorized hook on a 401). Callers parse the body.
+ */
+async function apiRequest(
+  endpoint: string,
+  options: RequestOptions = {},
+): Promise<Response> {
   const { method = 'GET', body, auth = true, params, credentials } = options;
 
   // A FormData body is a multipart upload: let the browser set
@@ -125,10 +156,7 @@ export async function apiClient<T>(
     throw new ApiError(response.status, errorMessage, errorDetails);
   }
 
-  // Handle empty bodies (204 No Content / some DELETEs)
-  const text = await response.text();
-  if (!text) return undefined as T;
-  return JSON.parse(text) as T;
+  return response;
 }
 
 // --- FX-unavailable detection ---

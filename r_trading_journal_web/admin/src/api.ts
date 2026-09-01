@@ -1,12 +1,20 @@
 import {
   AdminAiUsageRow,
   AdminRole,
+  AdminSupportRequestDetail,
+  AdminSupportRequestListItem,
   AdminUserDetail,
   AdminUserListItem,
   EntitlementCatalogEntry,
+  SupportRequestCategory,
+  SupportRequestType,
 } from './types';
 import { Decimal, parseDecimalOrZero } from '@/utils/decimal';
-import { apiClient, PaginatedResponse } from '@/utils/api/client';
+import {
+  apiClient,
+  apiClientBlob,
+  PaginatedResponse,
+} from '@/utils/api/client';
 import {
   WireAdminAiUsageRow,
   WireAdminUserDetail,
@@ -188,4 +196,52 @@ export function sendAdminAnnouncement(
   data: AnnouncementInput,
 ): Promise<{ recipientCount: number }> {
   return apiClient('/admin/announcements', { method: 'POST', body: data });
+}
+
+// ── Support requests (Help & Feedback triage, ADR-73) ────────────────────────
+
+export interface AdminSupportRequestsQuery {
+  page?: number;
+  pageSize?: number;
+  type?: SupportRequestType | null;
+  category?: SupportRequestCategory | null;
+}
+
+export function getAdminSupportRequests({
+  page = 1,
+  pageSize = 25,
+  type,
+  category,
+}: AdminSupportRequestsQuery = {}): Promise<
+  PaginatedResponse<AdminSupportRequestListItem>
+> {
+  return apiClient('/admin/support-requests', {
+    params: {
+      page,
+      pageSize,
+      ...(type ? { type } : {}),
+      ...(category ? { category } : {}),
+    },
+  });
+}
+
+export function getAdminSupportRequest(
+  id: string,
+): Promise<AdminSupportRequestDetail> {
+  return apiClient(`/admin/support-requests/${encodeURIComponent(id)}`);
+}
+
+/**
+ * Fetches the screenshot bytes. 404s when there is nothing readable, so only
+ * call it for a request whose `attachment` is STORED.
+ *
+ * Binary rather than a presigned URL: the console's CSP allows
+ * `img-src 'self' data: blob:` and cannot name the bucket's origin, which is
+ * runtime configuration while the policy is baked at image build (ADR-74).
+ * The caller turns this into an object URL and must revoke it.
+ */
+export function getAdminSupportAttachment(id: string): Promise<Blob> {
+  return apiClientBlob(
+    `/admin/support-requests/${encodeURIComponent(id)}/attachment`,
+  );
 }

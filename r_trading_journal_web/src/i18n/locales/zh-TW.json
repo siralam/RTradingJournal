@@ -1308,5 +1308,18 @@
     "placeholder": "選擇時區…",
     "searchPlaceholder": "搜尋時區…",
     "empty": "找不到時區。"
+  },
+  "support": {
+    "type": {
+      "HELP": "協助",
+      "FEEDBACK": "意見回饋"
+    },
+    "category": {
+      "BUG": "程式錯誤",
+      "DATA": "資料",
+      "ACCOUNT": "帳戶",
+      "FEATURE_REQUEST": "功能建議",
+      "OTHER": "其他"
+    }
   }
 }

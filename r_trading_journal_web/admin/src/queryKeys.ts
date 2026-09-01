@@ -13,4 +13,13 @@ export const adminQueryKeys = {
   entitlementCatalog: ['admin', 'entitlementCatalog'] as const,
   aiUsage: (params: { month: string | null; page: number; pageSize: number }) =>
     ['admin', 'aiUsage', params] as const,
+  supportRequests: (params: {
+    page: number;
+    pageSize: number;
+    type: string | null;
+    category: string | null;
+  }) => ['admin', 'supportRequests', params] as const,
+  supportRequest: (id: string) => ['admin', 'supportRequest', id] as const,
+  supportAttachment: (id: string) =>
+    ['admin', 'supportAttachment', id] as const,
 };

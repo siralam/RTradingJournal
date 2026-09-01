@@ -1308,5 +1308,18 @@
     "placeholder": "Select a time zone…",
     "searchPlaceholder": "Search time zones…",
     "empty": "No time zone found."
+  },
+  "support": {
+    "type": {
+      "HELP": "Help",
+      "FEEDBACK": "Feedback"
+    },
+    "category": {
+      "BUG": "Bug",
+      "DATA": "Data",
+      "ACCOUNT": "Account",
+      "FEATURE_REQUEST": "Feature request",
+      "OTHER": "Other"
+    }
   }
 }

@@ -10,6 +10,9 @@ import {
   deleteAdminRole,
   getAdminAiUsage,
   getAdminRoles,
+  getAdminSupportAttachment,
+  getAdminSupportRequest,
+  getAdminSupportRequests,
   getAdminUserDetail,
   getAdminUsers,
   getEntitlementCatalog,
@@ -21,6 +24,7 @@ import {
   updateAdminRole,
 } from './api';
 import type { AnnouncementInput } from './api';
+import type { SupportRequestCategory, SupportRequestType } from './types';
 import { adminQueryKeys } from './queryKeys';
 
 /**
@@ -180,5 +184,56 @@ export function useResetAdminUserAiUsage() {
 export function useSendAdminAnnouncement() {
   return useMutation({
     mutationFn: (input: AnnouncementInput) => sendAdminAnnouncement(input),
+  });
+}
+
+export function useAdminSupportRequests(
+  params: {
+    page: number;
+    pageSize: number;
+    type: SupportRequestType | null;
+    category: SupportRequestCategory | null;
+  },
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: adminQueryKeys.supportRequests(params),
+    queryFn: () => getAdminSupportRequests(params),
+    enabled,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/**
+ * `gcTime: 0` for the same reason as the attachment below: the message body
+ * is user-submitted content, and the id is deliberately never cleared when
+ * the dialog closes, so without this a closed request's full text would sit
+ * in the cache for the life of the tab.
+ */
+export function useAdminSupportRequest(id: string | null) {
+  return useQuery({
+    queryKey: adminQueryKeys.supportRequest(id ?? ''),
+    queryFn: () => getAdminSupportRequest(id as string),
+    enabled: id !== null,
+    gcTime: 0,
+  });
+}
+
+/**
+ * Fetches the screenshot as a Blob. Only enabled for a request that actually
+ * HAS a readable attachment — the endpoint 404s otherwise, and asking anyway
+ * would turn "this user sent no screenshot" into an error state.
+ *
+ * `gcTime: 0` keeps user-submitted image data out of the cache once the
+ * dialog closes; the component owns the object URL built from it and revokes
+ * it on unmount.
+ */
+export function useAdminSupportAttachment(id: string | null) {
+  return useQuery({
+    queryKey: adminQueryKeys.supportAttachment(id ?? ''),
+    queryFn: () => getAdminSupportAttachment(id as string),
+    enabled: id !== null,
+    staleTime: 0,
+    gcTime: 0,
   });
 }
