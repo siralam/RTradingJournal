@@ -658,6 +658,90 @@ use `staleTime: 0`; the create/commit mutations seed only the per-id session
 cache, never `import.latest` (kept as pure server truth). Desktop-only (mobile
 guard).
 
+## Support (Help & Feedback) — `POST /support/requests`
+
+The in-app Help & Feedback intake (`DECISIONS.md` ADR-73). **One write
+endpoint and no user read path at all**: the submitter gets a confirmation and
+nothing else — no history list, no status, no ticket id to quote. Submissions
+are triaged by the owner through the admin console.
+
+- `POST /support/requests` — `multipart/form-data`, JWT-guarded, **rate-limited
+  to 5 submissions per user per hour**. The limit is keyed on the user id via
+  `UserThrottlerGuard`, NOT on `req.ip`: behind a reverse proxy with
+  `TRUST_PROXY` unset every request carries the proxy's address, which would
+  turn a per-user budget into one shared 5/hour for the whole user base. Note
+  the globally-registered `short` window (10 per 60s) also applies — the guard
+  evaluates every registered throttler and a route can only override the ones
+  it names — but `sustained` is what binds in practice.
+- **Fields** (all text parts; multipart has no types):
+  - `type` — `HELP` | `FEEDBACK`
+  - `category` — `BUG` | `DATA` | `ACCOUNT` | `FEATURE_REQUEST` | `OTHER`
+    (the same list is offered for both types — it is a triage hint, not a
+    routing rule)
+  - `title` — required, ≤ **120**
+  - `content` — required, ≤ **4000**
+  - `appVersion` — optional, ≤ 64. Client build identity, stored as opaque
+    text for diagnostics and **never parsed**.
+  - `screenshot` — optional file part. **Accepted from the commit that adds
+    object storage**; until then a file part is read and discarded, and the
+    response says so (`attachment: "FAILED"`).
+- **Length caps are counted in Unicode CODE POINTS**, and every layer must
+  agree: `class-validator`'s `@MaxLength` delegates to validator.js `isLength`,
+  which discounts surrogate pairs, and Postgres `varchar(n)` counts code
+  points too. A browser character counter must therefore use
+  `[...value].length` — the naive `value.length` counts UTF-16 code units and
+  would report 240 for 120 emoji the server accepts. Grapheme counting
+  (`Intl.Segmenter`) is wrong in the other, unsafe direction: a ZWJ family
+  emoji is 1 grapheme but 5 code points.
+- **Validation is applied programmatically.** `@fastify/multipart` is
+  registered without `attachFieldsToBody`, so `req.body` is `undefined` on a
+  multipart request and the global `ValidationPipe` sees nothing. The
+  controller runs an identically-configured pipe over the parsed fields with
+  `CreateSupportRequestDto` as the metatype, so the DTO decorators remain the
+  single source of truth (and `forbidNonWhitelisted` still rejects a
+  client-supplied `userId` rather than ignoring it).
+- **Response** `201 { id, attachment }`, where `attachment` is
+  `NONE` | `STORED` | `FAILED` — **three states, not a boolean**. `FAILED`
+  means a screenshot was attached and could not be stored; the request itself
+  is still saved (the text is the valuable part, and making someone retype
+  4000 characters because a bucket blipped is the worse failure), so the client
+  shows a partial-success notice rather than an error. Collapsing `FAILED` into
+  `NONE` would make that case unreportable — "emptiness is not absence"
+  (`.agent/rules/frontend_conventions.md`) applied to an enum.
+- **Error codes** (in the response body as `errorCode`, switched on by the web
+  client to pick its message): `INVALID_FIELDS` (with a `fields` array naming
+  the offending properties — the commonest failure, and the reason the
+  endpoint's `ValidationPipe` carries a custom `exceptionFactory`: Nest's stock
+  validation shape has no `errorCode`, which would leave a client falling
+  through to a generic message for every ordinary mistake), `EXPECTED_MULTIPART`,
+  `UPLOAD_TOO_LARGE` (413), `TOO_MANY_PARTS` (413, matching the status the
+  library declares), `MALFORMED_MULTIPART`. Every `@fastify/multipart` error is
+  mapped — they are `@fastify/error` objects, not `HttpException`s, so an
+  unmapped one reaches the client as a 500. Client-triggerable examples that
+  would otherwise do so: `FST_PROTO_VIOLATION` (a field named `__proto__`) and
+  `FST_INVALID_JSON_FIELD_ERROR`. Unrecognised errors are classified by the
+  status the library itself declares, **not** by the `FST_` prefix: that prefix
+  only means "created by `@fastify/error`", and two of multipart's own codes
+  (`FST_FILE_BUFFER_NOT_FOUND`, `FST_NO_FORM_DATA`) are declared 500 — those
+  are rethrown so a genuine internal defect stays a 5xx instead of being
+  reported as the caller's fault.
+- There is deliberately **no field-too-large error**: `@fastify/multipart` has
+  none. `fieldSize` is a busboy TRUNCATION limit — an over-long field arrives
+  silently clipped and is then rejected by `@MaxLength` as an ordinary 400.
+  That is safe only because the 64 KiB clip point sits far above the 4000
+  code-point cap (which cannot exceed 16 KiB of UTF-8), so a legitimate value
+  is never truncated and a truncated one always fails validation anyway.
+- Per-request multipart limits (`fileSize` 5 MiB, `files` 1, `fields` 6,
+  `fieldSize` 64 KiB) are passed to `req.parts()` rather than inherited from
+  the global registration, whose 10 MiB `fileSize` is the CSV import's budget.
+  **`fileSize` does not abort the request**: the plugin records the violation
+  and raises it only once busboy reaches the end of the stream, so the body is
+  still read off the socket in full. A `Content-Length` pre-check rejects an
+  honest oversized client before parsing starts; a client that lies about or
+  omits the header is bounded only by the per-part limits and the rate limit
+  (Fastify's `bodyLimit` does not apply to multipart). Accepted residual,
+  ADR-73.
+
 ## Admin — `GET /admin/users` · `GET /admin/users/:id` · `GET /admin/roles` · `GET /admin/entitlement-catalog`
 
 Admin-only surface backing the **separate admin web app**
