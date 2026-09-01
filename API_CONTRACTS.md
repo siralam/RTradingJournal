@@ -838,6 +838,49 @@ picker over the last 12 UTC months, masked spend/cap, past-month cap renders
 confirm-before-send). AI money renders through `mask()`. The user app has NO
 admin nav entry or route.
 
+## Admin — Help & Feedback triage — `GET /admin/support-requests` · `/:id` · `/:id/attachment`
+
+Read-only triage for the submissions described above (`DECISIONS.md` ADR-73),
+guarded by `JwtAuthGuard` + `AdminGuard` (non-admins get 404 like every other
+`/admin` route). **Read-only on purpose**: there is no status to set and no
+reply to send, because the submitter has no view in which either would appear
+— replies go out of band by email.
+
+- `GET /admin/support-requests?page=&pageSize=&type=&category=` — newest
+  first, standard `{ data, pagination }` envelope, `pageSize` capped at 200.
+  `type` / `category` are optional exact-match filters. Rows exclude
+  soft-deleted requests (convention 13).
+  Row shape: `{ id, type, category, title, userEmail, attachment, createdAt }`
+  — **no `content`**: the list is a scanning view and a 4000-character body per
+  row would dominate the payload for no benefit.
+- `GET /admin/support-requests/:id` — the same fields plus `content`,
+  `appVersion`, `userAgent`, `attachmentMimeType`, `attachmentBytes`. The last
+  four are `null` when absent, never `""` or `0`. `appVersion` / `userAgent`
+  are **client-supplied**: rendered as opaque text, never parsed.
+- `GET /admin/support-requests/:id/attachment` → the **image bytes**, proxied
+  by the API out of object storage. **404** when there is nothing readable — no
+  screenshot, an upload that failed, or object storage unconfigured — rather
+  than surfacing a storage error as a 500; the row's `attachment` field already
+  tells the client whether to ask. Response headers are set from the STORED,
+  sniffed type: `Content-Type`, `Content-Disposition: attachment`,
+  `Cache-Control: private, no-store`, `X-Content-Type-Options: nosniff`.
+  **Not a presigned URL** — see ADR-74: the console's CSP is
+  `img-src 'self' data: blob:` and cannot name the bucket's origin, because
+  that origin is runtime configuration while the policy is baked into the
+  nginx image at build time. Proxying also means no bearer-capability URL
+  exists to leak and no CORS has to be opened on the bucket.
+
+**Admin console composition** (`admin/src/components/SupportTab.tsx` +
+`SupportRequestDialog.tsx`, a 5th tab beside Users/Roles/AI usage/Announce):
+desktop table / mobile cards like `UsersTab`, with type + category filter
+selects. A paperclip marks a request carrying a screenshot, in a WARNING tone
+when `attachment === "FAILED"` — the submitter was told the upload failed, so
+their message may still refer to an image that is not there, and the detail
+dialog repeats that as a banner. The screenshot is fetched as a Blob through the
+authenticated API client and rendered from an object URL (revoked on unmount),
+which is why `img-src` carries `blob:`. `content` is rendered as plain text:
+never `dangerouslySetInnerHTML`, never auto-linkified.
+
 ## Shared web building blocks
 
 - **`DataPagination`** — numbered pages + first/prev/next/last + rows-per-page selector;

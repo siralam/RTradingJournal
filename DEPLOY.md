@@ -723,8 +723,10 @@ similar, so check twice that you did not paste the same values into both.
 
 1. **Create the bucket.** Cloudflare R2 → create a bucket, e.g.
    `rtj-support-uploads`. Keep it **private** (the default). Do not enable a
-   public r2.dev URL — the app serves these images only through short-lived
-   presigned URLs minted for an authenticated admin.
+   public r2.dev URL: nothing in the app ever links to the bucket. The admin
+   console views a screenshot by asking the API for the bytes, which the API
+   fetches with these credentials and relays — so the bucket is only ever
+   reached server-side.
 2. **Create a scoped token.** R2 → *Manage R2 API Tokens* → create an
    **S3-compatible** access key pair, and scope it to **this bucket only**
    (Object Read & Write). Not "all buckets" — that would re-couple it to the
