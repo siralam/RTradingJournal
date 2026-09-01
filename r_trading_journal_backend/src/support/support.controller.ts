@@ -21,15 +21,12 @@ import { SupportRequestCategory, SupportRequestType } from '@prisma/client';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { UserThrottlerGuard } from '../common/guards/user-throttler.guard';
 import type { AuthenticatedRequest } from '../common/types/authenticated-request';
-import {
-  CreateSupportRequestDto,
-  SupportAttachmentOutcome,
-  SupportRequestCreatedDto,
-} from './dto';
+import { CreateSupportRequestDto, SupportRequestCreatedDto } from './dto';
 import { readSupportUpload } from './support-upload.reader';
 import { SupportService } from './support.service';
 import {
   SUPPORT_CONTENT_MAX,
+  SUPPORT_MAX_ATTACHMENT_BYTES,
   SUPPORT_RATE_LIMIT,
   SUPPORT_RATE_WINDOW_SECONDS,
   SUPPORT_TITLE_MAX,
@@ -82,6 +79,13 @@ export class SupportController {
           type: 'string',
           description: 'Client build identity, for diagnostics.',
         },
+        screenshot: {
+          type: 'string',
+          format: 'binary',
+          description:
+            `Optional PNG / JPEG / WebP, at most ${SUPPORT_MAX_ATTACHMENT_BYTES} ` +
+            'bytes. The type is judged by magic bytes, not by file name.',
+        },
       },
     },
   })
@@ -97,7 +101,7 @@ export class SupportController {
     status: 400,
     description:
       'errorCode INVALID_FIELDS (with a `fields` array), EXPECTED_MULTIPART, ' +
-      'or MALFORMED_MULTIPART.',
+      'MALFORMED_MULTIPART, or UNSUPPORTED_IMAGE_TYPE.',
   })
   @ApiResponse({
     status: 413,
@@ -110,7 +114,7 @@ export class SupportController {
   async create(
     @Request() req: AuthenticatedRequest,
   ): Promise<SupportRequestCreatedDto> {
-    const { fields, hadFilePart } = await readSupportUpload(req);
+    const { fields, screenshot } = await readSupportUpload(req);
 
     // @fastify/multipart is registered without `attachFieldsToBody`, so
     // `req.body` is undefined on a multipart request and the GLOBAL
@@ -131,19 +135,13 @@ export class SupportController {
       throw error;
     })) as CreateSupportRequestDto;
 
-    const created = await this.support.create(req.user.id, {
+    const { request, attachment } = await this.support.create(req.user.id, {
       dto,
       userAgent: req.headers['user-agent'] ?? null,
+      screenshot,
     });
 
-    // Screenshot storage does not exist yet. A file that was sent is
-    // therefore reported as FAILED, not quietly folded into "none attached".
-    return {
-      id: created.id,
-      attachment: hadFilePart
-        ? SupportAttachmentOutcome.FAILED
-        : SupportAttachmentOutcome.NONE,
-    };
+    return { id: request.id, attachment };
   }
 }
 

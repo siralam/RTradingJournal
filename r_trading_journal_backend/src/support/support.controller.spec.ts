@@ -48,7 +48,10 @@ describe('SupportController', () => {
 
   beforeEach(() => {
     service = {
-      create: jest.fn().mockResolvedValue({ id: 'req-1' } as SupportRequest),
+      create: jest.fn().mockResolvedValue({
+        request: { id: 'req-1' } as SupportRequest,
+        attachment: 'NONE',
+      }),
     };
     controller = new SupportController(service as unknown as SupportService);
   });
@@ -69,9 +72,11 @@ describe('SupportController', () => {
     expect(input.dto.appVersion).toBe('202608301200');
   });
 
-  it('reports a discarded screenshot as FAILED, not as "none attached"', async () => {
-    // Storage does not exist yet. Reporting NONE here would tell the user
-    // nothing was offered, hiding that their screenshot was dropped.
+  it('passes the screenshot bytes to the service and returns its outcome', async () => {
+    service.create.mockResolvedValueOnce({
+      request: { id: 'req-1' } as SupportRequest,
+      attachment: 'STORED',
+    });
     const req = makeReq(VALID);
     const withFile = {
       ...req,
@@ -85,13 +90,17 @@ describe('SupportController', () => {
             type: 'file',
             fieldname: 'screenshot',
             file: { resume: jest.fn() },
+            toBuffer: () => Promise.resolve(Buffer.from('PNGDATA')),
           };
         })(),
     } as unknown as AuthenticatedRequest;
+
     await expect(controller.create(withFile)).resolves.toEqual({
       id: 'req-1',
-      attachment: 'FAILED',
+      attachment: 'STORED',
     });
+    const [[, input]] = service.create.mock.calls as CreateCall[];
+    expect(input.screenshot?.toString()).toBe('PNGDATA');
   });
 
   it('passes a missing User-Agent through as null, never as ""', async () => {

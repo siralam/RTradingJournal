@@ -18,22 +18,22 @@ export interface SupportUploadInput {
   /** Raw text fields, validated afterwards against CreateSupportRequestDto. */
   fields: Record<string, string>;
   /**
-   * Whether the client sent a file part at all. Kept separate from whether a
-   * screenshot was STORED: "none attached" and "attached but not saved" are
-   * different outcomes the response must not merge.
+   * The screenshot's bytes, or null when the client attached none. Null means
+   * "none was sent" and nothing else — a file that could not be READ throws
+   * rather than arriving here as null.
    */
-  hadFilePart: boolean;
+  screenshot: Buffer | null;
 }
 
 /**
  * Reads the `POST /support/requests` multipart body. Field order is
  * irrelevant — the whole stream is drained.
  *
- * File parts are accepted and discarded: screenshot storage does not exist
- * yet, and a request carrying one must still complete rather than hang on an
- * unread part. The caller is told a file WAS present (`hadFilePart`) so the
- * response can say the screenshot was not saved instead of implying none was
- * offered.
+ * The `screenshot` part is buffered; any other file part is drained so the
+ * request can complete rather than hang on an unread part. There is no
+ * duplicate-screenshot handling here because there cannot be one: `files: 1`
+ * makes the transport reject a second file part outright (FST_FILES_LIMIT →
+ * TOO_MANY_PARTS), before this loop sees it.
  *
  * Limits are passed PER REQUEST rather than inherited from the global
  * registration in main.ts, whose 10 MiB `fileSize` is the CSV import's budget.
@@ -71,7 +71,7 @@ export async function readSupportUpload(
   }
 
   const fields: Record<string, string> = {};
-  let hadFilePart = false;
+  let screenshot: Buffer | null = null;
 
   try {
     const parts = req.parts({
@@ -85,11 +85,27 @@ export async function readSupportUpload(
 
     for await (const part of parts) {
       if (part.type === 'file') {
-        hadFilePart = true;
-        // Drain so the request can complete. The fileSize limit above still
-        // applies — an oversized file is rejected, though only once the whole
-        // body has been read (see the note above).
-        part.file.resume();
+        if (part.fieldname === 'screenshot') {
+          // toBuffer() rejects with FST_REQ_FILE_TOO_LARGE once the part
+          // exceeds `fileSize`, so an oversized upload never lands in memory
+          // whole — unlike draining it, which reads to the end regardless.
+          // This relies on the plugin's `throwFileSizeLimit` default (true);
+          // with it off, an oversized part would arrive silently TRUNCATED.
+          const buffer = await part.toBuffer();
+          // An EMPTY part is "no attachment", not "an unsupported image". A
+          // browser submitting `new FormData(form)` includes an untouched
+          // <input type="file"> as a zero-byte part, so this is the DEFAULT
+          // shape of "the user did not pick a file". Passing it on would sniff
+          // as an unsupported type and reject the whole submission, destroying
+          // up to 4000 characters of typed text over a control the user never
+          // touched.
+          screenshot = buffer.byteLength > 0 ? buffer : null;
+        } else {
+          // Drain an unexpected file so the request can complete. Note it has
+          // already spent the single-file budget, so the real screenshot
+          // after it would be refused by the transport.
+          part.file.resume();
+        }
       } else if (typeof part.value === 'string') {
         fields[part.fieldname] = part.value;
       } else {
@@ -106,7 +122,7 @@ export async function readSupportUpload(
     throw translateMultipartError(error);
   }
 
-  return { fields, hadFilePart };
+  return { fields, screenshot };
 }
 
 /**

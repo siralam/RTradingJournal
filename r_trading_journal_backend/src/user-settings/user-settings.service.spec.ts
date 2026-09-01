@@ -9,6 +9,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { PortfolioService } from '../portfolio/portfolio.service';
 import { AiUsageService } from '../entitlements/ai-usage.service';
 import { EntitlementsService } from '../entitlements/entitlements.service';
+import { SupportUploadsStorageService } from '../storage/support-uploads-storage.service';
 
 describe('resolveDisplayName', () => {
   it('returns the stored value when set', () => {
@@ -191,6 +192,10 @@ describe('shiftRecurringSchedulesForUser', () => {
             provide: EntitlementsService,
             useValue: { hasAdminAccess: jest.fn().mockResolvedValue(false) },
           },
+          {
+            provide: SupportUploadsStorageService,
+            useValue: { isConfigured: true },
+          },
         ],
       }).compile();
       const service = moduleRef.get<UserSettingsService>(UserSettingsService);
@@ -279,8 +284,8 @@ describe('shiftRecurringSchedulesForUser', () => {
   });
 });
 
-describe('UserSettingsService.getSettings — reachedAiUsageCap + isAdmin', () => {
-  function build(reached: boolean, isAdmin = false) {
+describe('UserSettingsService.getSettings — reachedAiUsageCap + isAdmin + attachmentsEnabled', () => {
+  function build(reached: boolean, isAdmin = false, attachments = true) {
     const prisma = {
       userSettings: {
         findUnique: jest.fn().mockResolvedValue({
@@ -305,6 +310,7 @@ describe('UserSettingsService.getSettings — reachedAiUsageCap + isAdmin', () =
       {} as unknown as PortfolioService,
       aiUsage as unknown as AiUsageService,
       entitlements as unknown as EntitlementsService,
+      { isConfigured: attachments } as unknown as SupportUploadsStorageService,
     );
     return { service };
   }
@@ -331,5 +337,19 @@ describe('UserSettingsService.getSettings — reachedAiUsageCap + isAdmin', () =
     const { service } = build(false, false);
     const dto = await service.getSettings('u1', 'a@b.com');
     expect(dto.isAdmin).toBe(false);
+  });
+
+  it('reports attachmentsEnabled from whether object storage is configured', async () => {
+    // Drives whether the Help & Feedback form offers an attachment control at
+    // all — a deployment without the S3 vars must not show one that always
+    // fails.
+    expect(
+      (await build(false, false, true).service.getSettings('u1', 'a@b.com'))
+        .attachmentsEnabled,
+    ).toBe(true);
+    expect(
+      (await build(false, false, false).service.getSettings('u1', 'a@b.com'))
+        .attachmentsEnabled,
+    ).toBe(false);
   });
 });

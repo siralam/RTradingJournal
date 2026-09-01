@@ -46,10 +46,16 @@ interface FilePart {
   type: 'file';
   fieldname: string;
   file: { resume: jest.Mock };
+  toBuffer: () => Promise<Buffer>;
 }
 
-function filePart(fieldname = 'screenshot'): FilePart {
-  return { type: 'file', fieldname, file: { resume: jest.fn() } };
+function filePart(fieldname = 'screenshot', content = 'bytes'): FilePart {
+  return {
+    type: 'file',
+    fieldname,
+    file: { resume: jest.fn() },
+    toBuffer: () => Promise.resolve(Buffer.from(content)),
+  };
 }
 
 /** An iterable that throws on first read — how a limit error surfaces. */
@@ -89,10 +95,16 @@ describe('readSupportUpload', () => {
         title: 'It broke',
         content: 'Here is what happened.',
       },
-      hadFilePart: false,
+      screenshot: null,
     });
   });
 
+  // `files: 1` is what makes a second screenshot impossible — the transport
+  // raises FST_FILES_LIMIT before the loop sees it, so there is deliberately
+  // no duplicate handling in the reader to test. An earlier version of this
+  // file asserted a "keeps the first, drains the duplicate" behaviour that the
+  // runtime can never produce; it passed only because this hand-rolled
+  // iterator does not model the library's limits.
   it('bounds the upload per request instead of inheriting the global limit', async () => {
     // The global @fastify/multipart registration allows a 10 MiB file for the
     // CSV import. Without per-request limits this endpoint would buffer that
@@ -152,20 +164,37 @@ describe('readSupportUpload', () => {
     });
   });
 
-  it('drains a file part so the request can still complete', async () => {
-    const screenshot = filePart();
-    const req = makeReq([...VALID_FIELDS, screenshot]);
-    const { fields, hadFilePart } = await readSupportUpload(req);
+  it('buffers the screenshot part', async () => {
+    const req = makeReq([...VALID_FIELDS, filePart('screenshot', 'PNGDATA')]);
+    const { fields, screenshot } = await readSupportUpload(req);
     expect(fields.title).toBe('It broke');
-    expect(screenshot.file.resume).toHaveBeenCalled();
-    // The caller must be able to tell "sent one, not saved" from "sent none".
-    expect(hadFilePart).toBe(true);
+    expect(screenshot?.toString()).toBe('PNGDATA');
   });
 
-  it('drains an unexpected extra file too', async () => {
+  it('drains an unexpected extra file rather than buffering it', async () => {
     const stray = filePart('somethingElse');
-    await readSupportUpload(makeReq([...VALID_FIELDS, stray]));
+    const { screenshot } = await readSupportUpload(
+      makeReq([...VALID_FIELDS, stray]),
+    );
     expect(stray.file.resume).toHaveBeenCalled();
+    expect(screenshot).toBeNull();
+  });
+
+  it('treats a zero-byte file part as no attachment, not as a bad image', async () => {
+    // `new FormData(form)` includes an untouched <input type="file"> as an
+    // empty part. Rejecting that as an unsupported image would cost the user
+    // their whole report over a control they never touched.
+    const { screenshot } = await readSupportUpload(
+      makeReq([...VALID_FIELDS, filePart('screenshot', '')]),
+    );
+    expect(screenshot).toBeNull();
+  });
+
+  it('reports no screenshot as null, never as an empty buffer', async () => {
+    // An empty Buffer would sniff as "unsupported type" and turn "the user
+    // attached nothing" into a rejected request.
+    const { screenshot } = await readSupportUpload(makeReq(VALID_FIELDS));
+    expect(screenshot).toBeNull();
   });
 
   it('reports a non-string field value as malformed, not as missing', async () => {

@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { SupportUploadsStorageService } from '../storage/support-uploads-storage.service';
 import { PortfolioService } from '../portfolio/portfolio.service';
 import { AiUsageService } from '../entitlements/ai-usage.service';
 import { EntitlementsService } from '../entitlements/entitlements.service';
@@ -21,7 +22,11 @@ import { UpdateUserSettingsDto, UserSettingsResponseDto } from './dto';
  * the underlying split. The DTO also carries `reachedAiUsageCap` (computed from
  * the AI-usage ledger + role entitlements) so the UI can pre-block the AI input
  * (ADR-44) — the only AI-budget signal exposed; the cap value + spend stay
- * server-internal.
+ * server-internal. It also carries `attachmentsEnabled`, a DEPLOYMENT
+ * capability (is object storage configured?) rather than a user attribute —
+ * it rides on this payload because the client already fetches it on load, and
+ * the Help & Feedback form needs it to decide whether to offer an attachment
+ * control at all (ADR-74).
  *
  * The caller (controller) passes the authenticated user's email so we can
  * derive the displayName fallback without a third DB round-trip.
@@ -33,6 +38,7 @@ export class UserSettingsService {
     private portfolio: PortfolioService,
     private aiUsage: AiUsageService,
     private entitlements: EntitlementsService,
+    private storage: SupportUploadsStorageService,
   ) {}
 
   async getSettings(
@@ -62,6 +68,7 @@ export class UserSettingsService {
       timezone: settings.timezone,
       reachedAiUsageCap,
       isAdmin,
+      attachmentsEnabled: this.storage.isConfigured,
     };
   }
 
@@ -168,7 +175,12 @@ export class UserSettingsService {
     } catch {
       // ignore — the committed write succeeded; the flags refresh on next read.
     }
-    return { ...result, reachedAiUsageCap, isAdmin };
+    return {
+      ...result,
+      reachedAiUsageCap,
+      isAdmin,
+      attachmentsEnabled: this.storage.isConfigured,
+    };
   }
 }
 

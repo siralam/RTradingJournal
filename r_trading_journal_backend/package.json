@@ -29,6 +29,7 @@
     "test:integration": "jest --config ./test/jest-integration.json"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1123.0",
     "@fastify/cookie": "^11.0.2",
     "@fastify/multipart": "^9.4.0",
     "@fastify/static": "^8.3.0",
@@ -45,6 +46,7 @@
     "@nestjs/swagger": "^11.2.3",
     "@nestjs/throttler": "^6.5.0",
     "@prisma/client": "^5.22.0",
+    "@smithy/node-http-handler": "^4.12.0",
     "bcrypt": "^6.0.0",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.3",

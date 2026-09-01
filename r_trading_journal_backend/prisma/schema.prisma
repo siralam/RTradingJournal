@@ -1002,11 +1002,22 @@ enum SupportRequestCategory {
   OTHER
 }
 
+// What happened to the screenshot. Three states, deliberately not a boolean
+// and not inferred from `attachmentKey IS NULL`: a submitter who was shown
+// "we saved your report but not your screenshot" will still write "see the
+// attached image", and the person triaging the row has to be able to tell
+// that from a request that never had one.
+enum SupportAttachmentOutcome {
+  NONE
+  STORED
+  FAILED
+}
+
 // One submission from the in-app Help & Feedback page. Write-once: the user
 // gets no history and no status (ADR-73), and nothing in the app ever updates
 // a row — hence no `updatedAt`.
 model SupportRequest {
-  id                 String                 @id @default(uuid())
+  id                 String                   @id @default(uuid())
   userId             String
   type               SupportRequestType
   category           SupportRequestCategory
@@ -1014,26 +1025,26 @@ model SupportRequest {
   // @MaxLength (CreateSupportRequestDto is the primary gate). They deviate
   // from the schema-wide plain-String norm on purpose: this is
   // attacker-controlled free text, and a second wall costs nothing.
-  title              String                 @db.VarChar(120)
-  content            String                 @db.VarChar(4000)
-  // Screenshot held in object storage; the columns land with the model so the
-  // feature needs one migration, and are written from the commit that adds the
-  // storage module. All three are null together when no screenshot was
-  // attached — never a fabricated 0 or "" for "absent" (convention #14).
+  title              String                   @db.VarChar(120)
+  content            String                   @db.VarChar(4000)
+  // Screenshot held in object storage (ADR-74). All three are null unless the
+  // outcome is STORED — never a fabricated 0 or "" for "absent"
+  // (convention #14). Read `attachment` to know WHY they are null.
   attachmentKey      String?
   // Sniffed from the file's magic bytes server-side, never the client's
   // Content-Type or file extension.
   attachmentMimeType String?
   attachmentBytes    Int?
+  attachment         SupportAttachmentOutcome @default(NONE)
   // Diagnostic context captured at submit time. Both are client-supplied /
   // attacker-controlled: display-only, never parsed, never used for logic.
-  appVersion         String?                @db.VarChar(64)
-  userAgent          String?                @db.VarChar(512)
+  appVersion         String?                  @db.VarChar(64)
+  userAgent          String?                  @db.VarChar(512)
   // Soft-delete (convention #13). Same rationale as Notification: no
   // user-facing delete exists yet, but the column keeps the read-path rule
   // uniform — every query filters on NULL.
   deletedAt          DateTime?
-  createdAt          DateTime               @default(now())
+  createdAt          DateTime                 @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 

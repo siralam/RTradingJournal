@@ -90,6 +90,11 @@ export const SupportError = {
    */
   MALFORMED_MULTIPART: 'MALFORMED_MULTIPART',
   /**
+   * The upload's magic bytes are not a PNG, JPEG or WebP. Judged by content,
+   * never by file name or declared Content-Type.
+   */
+  UNSUPPORTED_IMAGE_TYPE: 'UNSUPPORTED_IMAGE_TYPE',
+  /**
    * A field failed DTO validation (too long, blank, unknown enum value,
    * unexpected extra field). Carries a `fields` array naming the offenders.
    *

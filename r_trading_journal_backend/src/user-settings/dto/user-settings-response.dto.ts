@@ -47,6 +47,21 @@ export class UserSettingsResponseDto {
 
   @ApiProperty({
     description:
+      'Whether this deployment is CONFIGURED to store screenshot attachments ' +
+      'on a support request. Reports credential presence, not reachability — ' +
+      'a revoked token still reads true and uploads then report FAILED. A ' +
+      'DEPLOYMENT capability, ' +
+      'not a per-user one — it rides here because the client already fetches ' +
+      'this payload on load, and a dedicated endpoint for one boolean would ' +
+      'cost a second round-trip on every page. The Help & Feedback form hides ' +
+      'its attachment control when false, rather than offering one that ' +
+      'always fails.',
+    example: true,
+  })
+  attachmentsEnabled: boolean;
+
+  @ApiProperty({
+    description:
       'Whether the user holds the `access.admin` entitlement. Only gates the ' +
       'admin nav entry in the UI — the admin API stays server-guarded ' +
       '(AdminGuard, 404 for non-admins) regardless of this flag.',
