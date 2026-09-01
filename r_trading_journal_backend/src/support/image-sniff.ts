@@ -29,13 +29,13 @@ const JPEG_SIGNATURE = [0xff, 0xd8, 0xff];
  * browser, because content sniffing only kicks in for a missing or generic
  * type.
  *
- * REQUIREMENT for any future read path (the admin attachment view is not
- * built yet): mint the URL with an explicit `ResponseContentType` and
- * `ResponseContentDisposition`. That is not optional polish — it is the
- * belt-and-braces half of this residual. A plain
- * `getSignedUrl(GetObjectCommand)` would satisfy the feature and quietly
- * remove it. This is NOT a licence to render an upload anywhere a browser
- * would content-sniff it.
+ * REQUIREMENT on every read path: serve the object with the STORED type plus
+ * `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff` —
+ * see `AdminController.getSupportRequestAttachment`, the only place that
+ * hands these bytes back. That is not optional polish; it is the
+ * belt-and-braces half of this residual, and serving the object bare would
+ * satisfy the feature while quietly removing it. This is NOT a licence to
+ * render an upload anywhere a browser would content-sniff it.
  *
  * Returns null when the bytes match nothing supported - including an empty or
  * truncated buffer, which must never be treated as "probably fine".

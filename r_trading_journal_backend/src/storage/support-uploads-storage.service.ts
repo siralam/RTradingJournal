@@ -6,7 +6,13 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NodeHttpHandler } from '@smithy/node-http-handler';
-import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import {
+  GetObjectCommand,
+  NoSuchKey,
+  NotFound,
+  PutObjectCommand,
+  S3Client,
+} from '@aws-sdk/client-s3';
 
 export interface PutObjectParams {
   key: string;
@@ -120,6 +126,52 @@ export class SupportUploadsStorageService
    */
   get isConfigured(): boolean {
     return this.client !== null && this.bucket !== null;
+  }
+
+  /**
+   * Reads one object back into memory.
+   *
+   * The bytes are proxied through the API rather than handed to the browser
+   * as a presigned URL (ADR-74). A presigned URL would point at the bucket's
+   * own origin, which the admin console's Content-Security-Policy does not
+   * allow as an `img-src` — and could not honestly be added to it, because
+   * the bucket endpoint is RUNTIME configuration while the CSP is baked into
+   * the nginx image at build time. Proxying also means no bearer-capability
+   * URL exists to leak, and no CORS has to be opened on the bucket.
+   *
+   * Objects are capped at 5 MiB on the way in, so buffering ONE is bounded;
+   * concurrent reads are bounded only by the admin-only access this route
+   * sits behind.
+   *
+   * Returns null when the object is not in the bucket. That is a normal
+   * state, not an error: `DEPLOY.md` §7d recommends a bucket lifecycle rule
+   * and `TODO.md` plans a retention cron, so a row can legitimately outlive
+   * its object. The caller turns it into a 404.
+   */
+  async getObject(key: string): Promise<Buffer | null> {
+    if (this.client === null || this.bucket === null) {
+      throw new Error(
+        'SupportUploadsStorageService.getObject called while unconfigured',
+      );
+    }
+    let result;
+    try {
+      result = await this.client.send(
+        new GetObjectCommand({ Bucket: this.bucket, Key: key }),
+      );
+    } catch (error) {
+      // Only "it is not there" becomes null. Every other failure — bad
+      // credentials, an unreachable bucket — must stay loud rather than be
+      // reported to the admin as "this request has no screenshot".
+      if (error instanceof NoSuchKey || error instanceof NotFound) {
+        return null;
+      }
+      throw error;
+    }
+    if (!result.Body) {
+      throw new Error(`Object ${key} returned no body`);
+    }
+    return Buffer.from(await result.Body.transformToByteArray());
   }
 
   /**

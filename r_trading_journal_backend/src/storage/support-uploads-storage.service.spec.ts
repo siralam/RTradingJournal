@@ -1,6 +1,6 @@
 import { Logger } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
-import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { NoSuchKey, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { SupportUploadsStorageService } from './support-uploads-storage.service';
 
 const FULL_ENV: Record<string, string> = {
@@ -191,6 +191,61 @@ describe('SupportUploadsStorageService', () => {
           downloadFilename: 'screenshot.png',
         }),
       ).rejects.toThrow('R2 unreachable');
+    });
+  });
+
+  describe('getObject', () => {
+    it('reads the stored bytes back', async () => {
+      const service = serviceWith(FULL_ENV);
+      jest
+        .spyOn((service as unknown as { client: S3Client }).client, 'send')
+        .mockResolvedValue({
+          Body: {
+            transformToByteArray: () =>
+              Promise.resolve(new Uint8Array([1, 2, 3])),
+          },
+        } as never);
+      await expect(
+        service.getObject('support/202609/abc.png'),
+      ).resolves.toEqual(Buffer.from([1, 2, 3]));
+    });
+
+    it('returns null when the object is not in the bucket', async () => {
+      // A row can outlive its object (lifecycle rule / retention cron), so
+      // "not there" is a normal state the caller turns into a 404.
+      const service = serviceWith(FULL_ENV);
+      jest
+        .spyOn((service as unknown as { client: S3Client }).client, 'send')
+        .mockRejectedValue(
+          new NoSuchKey({ $metadata: {}, message: 'gone' }) as never,
+        );
+      await expect(service.getObject('k')).resolves.toBeNull();
+    });
+
+    it('propagates any OTHER storage failure instead of reporting "not there"', async () => {
+      // Bad credentials or an unreachable bucket must not be reported to the
+      // admin as "this request has no screenshot".
+      const service = serviceWith(FULL_ENV);
+      jest
+        .spyOn((service as unknown as { client: S3Client }).client, 'send')
+        .mockRejectedValue(new Error('connection reset') as never);
+      await expect(service.getObject('k')).rejects.toThrow('connection reset');
+    });
+
+    it('refuses to read while unconfigured', async () => {
+      await expect(serviceWith({}).getObject('k')).rejects.toThrow(
+        'unconfigured',
+      );
+    });
+
+    it('throws rather than returning empty bytes when there is no body', async () => {
+      // An empty Buffer would render as a broken image and read as a corrupt
+      // upload; a thrown error surfaces as a real failure instead.
+      const service = serviceWith(FULL_ENV);
+      jest
+        .spyOn((service as unknown as { client: S3Client }).client, 'send')
+        .mockResolvedValue({} as never);
+      await expect(service.getObject('k')).rejects.toThrow('no body');
     });
   });
 

@@ -9,9 +9,16 @@ import {
   Put,
   Query,
   Request,
+  Res,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import type { FastifyReply } from 'fastify';
+import {
+  ApiBearerAuth,
+  ApiOperation,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import type { AuthenticatedRequest } from '../common/types/authenticated-request';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { AdminGuard } from './admin.guard';
@@ -19,6 +26,7 @@ import { RolesService } from './roles.service';
 import { AdminUsersService } from './admin-users.service';
 import { AdminAiUsageService } from './admin-ai-usage.service';
 import { AdminAnnouncementsService } from './admin-announcements.service';
+import { AdminSupportService } from './admin-support.service';
 import { CreateRoleDto } from './dto/create-role.dto';
 import { UpdateRoleDto } from './dto/update-role.dto';
 import { AssignRoleDto } from './dto/assign-role.dto';
@@ -36,6 +44,11 @@ import {
   AnnouncementResultDto,
   CreateAnnouncementDto,
 } from './dto/create-announcement.dto';
+import {
+  AdminSupportRequestDetailDto,
+  AdminSupportRequestsQueryDto,
+  PaginatedAdminSupportRequestsDto,
+} from './dto/admin-support-requests.dto';
 
 /**
  * Admin-only user inspection + role management (DECISIONS.md ADR-44). Guarded
@@ -52,7 +65,69 @@ export class AdminController {
     private readonly adminUsers: AdminUsersService,
     private readonly adminAiUsage: AdminAiUsageService,
     private readonly announcements: AdminAnnouncementsService,
+    private readonly support: AdminSupportService,
   ) {}
+
+  @Get('support-requests')
+  @ApiOperation({
+    summary: 'Help & Feedback submissions, newest first (ADR-73)',
+    description:
+      'Read-only triage. There is no status to set and no reply to send: ' +
+      'the submitter has no view in which either would appear, so replies go ' +
+      'out of band by email.',
+  })
+  listSupportRequests(
+    @Query() query: AdminSupportRequestsQueryDto,
+  ): Promise<PaginatedAdminSupportRequestsDto> {
+    return this.support.listRequests(query);
+  }
+
+  @Get('support-requests/:id')
+  @ApiOperation({ summary: 'One submission, including its full message' })
+  getSupportRequest(
+    @Param('id') id: string,
+  ): Promise<AdminSupportRequestDetailDto> {
+    return this.support.getRequest(id);
+  }
+
+  @Get('support-requests/:id/attachment')
+  @ApiOperation({
+    summary: 'The submission’s screenshot bytes',
+    description:
+      'Proxied through the API rather than presigned, because the admin ' +
+      'console’s CSP cannot name the bucket’s origin — it is runtime config, ' +
+      'while the policy is baked at image build (ADR-74). Returns 404 when ' +
+      'there is nothing readable (no screenshot, or one whose upload failed).',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'The image bytes.',
+    content: {
+      'image/png': { schema: { type: 'string', format: 'binary' } },
+      'image/jpeg': { schema: { type: 'string', format: 'binary' } },
+      'image/webp': { schema: { type: 'string', format: 'binary' } },
+    },
+  })
+  async getSupportRequestAttachment(
+    @Param('id') id: string,
+    @Res() reply: FastifyReply,
+  ): Promise<void> {
+    const attachment = await this.support.getAttachment(id);
+    await reply
+      .header('Content-Type', attachment.contentType)
+      // `attachment` rather than `inline`: magic-byte sniffing is a prefix
+      // check, so a stored object can be a polyglot. The console renders it
+      // from a blob URL, which this does not affect.
+      .header(
+        'Content-Disposition',
+        `attachment; filename="${attachment.filename}"`,
+      )
+      // Never let an intermediary or the browser retain user-submitted
+      // content fetched under an admin's credentials.
+      .header('Cache-Control', 'private, no-store')
+      .header('X-Content-Type-Options', 'nosniff')
+      .send(attachment.body);
+  }
 
   @Get('entitlement-catalog')
   @ApiOperation({
