@@ -2,7 +2,8 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { ScheduleModule } from '@nestjs/schedule';
 import { EventEmitterModule } from '@nestjs/event-emitter';
-import { ThrottlerModule, seconds } from '@nestjs/throttler';
+import { ThrottlerModule } from '@nestjs/throttler';
+import { THROTTLER_DEFINITIONS } from './common/throttler.config';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { PrismaModule } from './prisma/prisma.module';
@@ -26,6 +27,7 @@ import { MailModule } from './mail/mail.module';
 import { ImportModule } from './import/import.module';
 import { LlmModule } from './llm/llm.module';
 import { EntitlementsModule } from './entitlements/entitlements.module';
+import { SupportModule } from './support/support.module';
 import { AdminModule } from './admin/admin.module';
 
 @Module({
@@ -45,12 +47,10 @@ import { AdminModule } from './admin/admin.module';
     ThrottlerModule.forRootAsync({
       inject: [ResilientThrottlerStorage],
       useFactory: (storage: ResilientThrottlerStorage) => ({
-        throttlers: [
-          // Burst guard: short, tight window for hot endpoints.
-          { name: 'short', ttl: seconds(60), limit: 10 },
-          // Sustained guard: longer window for password-reset enumeration.
-          { name: 'sustained', ttl: seconds(15 * 60), limit: 5 },
-        ],
+        // Defined in common/throttler.config so a route's @Throttle name can
+        // be checked against the registered set in a test — an unregistered
+        // name is silently ignored at runtime.
+        throttlers: [...THROTTLER_DEFINITIONS],
         storage,
       }),
     }),
@@ -67,6 +67,7 @@ import { AdminModule } from './admin/admin.module';
     LlmModule,
     EntitlementsModule,
     AdminModule,
+    SupportModule,
     UserSettingsModule,
     CashflowsModule,
     RecurringCashflowsModule,

@@ -125,6 +125,7 @@ model User {
   importSessions      ImportSession[]
   roles               UserRole[]
   aiUsageLedgers      AiUsageLedger[]
+  supportRequests     SupportRequest[]
 }
 
 // A named bundle of abilities a user can hold (RBAC-lite). The set of *which*
@@ -979,4 +980,66 @@ model NavSnapshotMeta {
 
   @@id([portfolioId, baseCurrency])
   @@map("nav_snapshot_meta")
+}
+
+// --------------------------------------------------------------------------
+// Support / feedback intake (DECISIONS.md ADR-73)
+// --------------------------------------------------------------------------
+
+// What the user is doing: asking for help, or volunteering feedback. The
+// category list below is deliberately the SAME for both — a triage hint, not
+// a routing rule.
+enum SupportRequestType {
+  HELP
+  FEEDBACK
+}
+
+enum SupportRequestCategory {
+  BUG
+  DATA
+  ACCOUNT
+  FEATURE_REQUEST
+  OTHER
+}
+
+// One submission from the in-app Help & Feedback page. Write-once: the user
+// gets no history and no status (ADR-73), and nothing in the app ever updates
+// a row — hence no `updatedAt`.
+model SupportRequest {
+  id                 String                 @id @default(uuid())
+  userId             String
+  type               SupportRequestType
+  category           SupportRequestCategory
+  // The VarChar caps are a deliberate DB-level BACKSTOP behind the DTO's
+  // @MaxLength (CreateSupportRequestDto is the primary gate). They deviate
+  // from the schema-wide plain-String norm on purpose: this is
+  // attacker-controlled free text, and a second wall costs nothing.
+  title              String                 @db.VarChar(120)
+  content            String                 @db.VarChar(4000)
+  // Screenshot held in object storage; the columns land with the model so the
+  // feature needs one migration, and are written from the commit that adds the
+  // storage module. All three are null together when no screenshot was
+  // attached — never a fabricated 0 or "" for "absent" (convention #14).
+  attachmentKey      String?
+  // Sniffed from the file's magic bytes server-side, never the client's
+  // Content-Type or file extension.
+  attachmentMimeType String?
+  attachmentBytes    Int?
+  // Diagnostic context captured at submit time. Both are client-supplied /
+  // attacker-controlled: display-only, never parsed, never used for logic.
+  appVersion         String?                @db.VarChar(64)
+  userAgent          String?                @db.VarChar(512)
+  // Soft-delete (convention #13). Same rationale as Notification: no
+  // user-facing delete exists yet, but the column keeps the read-path rule
+  // uniform — every query filters on NULL.
+  deletedAt          DateTime?
+  createdAt          DateTime               @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // The only read path is the admin triage list: newest first, optionally
+  // filtered by type/category. There is deliberately no per-user index —
+  // no per-user read path exists (the user gets no history, ADR-73).
+  @@index([createdAt(sort: Desc)])
+  @@map("support_requests")
 }
