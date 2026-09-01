@@ -682,9 +682,16 @@ are triaged by the owner through the admin console.
   - `content` — required, ≤ **4000**
   - `appVersion` — optional, ≤ 64. Client build identity, stored as opaque
     text for diagnostics and **never parsed**.
-  - `screenshot` — optional file part. **Accepted from the commit that adds
-    object storage**; until then a file part is read and discarded, and the
-    response says so (`attachment: "FAILED"`).
+  - `screenshot` — optional file part, ≤ **5 MiB**, PNG / JPEG / WebP. The
+    type is decided by **magic bytes**; the file name and declared
+    Content-Type are attacker-controlled and are never consulted (SVG is
+    rejected outright — it can carry script). A file that sniffs as
+    unsupported fails the request with `UNSUPPORTED_IMAGE_TYPE`; a file that
+    cannot be STORED does not (see `attachment` below). Stored at
+    `support/<YYYYMM>/<uuid>.<ext>` in a private bucket — the uploader's file
+    name appears nowhere. Whether uploads are possible at all is reported by
+    `attachmentsEnabled` on `GET /user/settings`; when false the form hides
+    its attachment control rather than offering one that always fails.
 - **Length caps are counted in Unicode CODE POINTS**, and every layer must
   agree: `class-validator`'s `@MaxLength` delegates to validator.js `isLength`,
   which discounts surrogate pairs, and Postgres `varchar(n)` counts code
@@ -715,7 +722,10 @@ are triaged by the owner through the admin console.
   validation shape has no `errorCode`, which would leave a client falling
   through to a generic message for every ordinary mistake), `EXPECTED_MULTIPART`,
   `UPLOAD_TOO_LARGE` (413), `TOO_MANY_PARTS` (413, matching the status the
-  library declares), `MALFORMED_MULTIPART`. Every `@fastify/multipart` error is
+  library declares), `MALFORMED_MULTIPART`, `UNSUPPORTED_IMAGE_TYPE` (the
+  attached file's magic bytes are not a PNG, JPEG or WebP — note this DOES
+  fail the request, unlike a storage failure: it is a client bug or an attack
+  rather than bad luck). Every `@fastify/multipart` error is
   mapped — they are `@fastify/error` objects, not `HttpException`s, so an
   unmapped one reaches the client as a 500. Client-triggerable examples that
   would otherwise do so: `FST_PROTO_VIOLATION` (a field named `__proto__`) and

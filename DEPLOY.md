@@ -707,6 +707,65 @@ deliberately left off because it costs CPU on a 1-vCPU box.
 Applying this change **recreates the redis container** (its config hash
 changes), so the first dashboard load afterwards is a cold-cache one.
 
+## 7d. Support screenshot uploads (ADR-74)
+
+The Help & Feedback page lets a user attach one screenshot. Those images go to
+an S3-compatible bucket, **not** into Postgres, and **not** into the bucket
+holding your database backups.
+
+**The bucket must be separate from the backup bucket, with its own key pair.**
+That separation is the whole point: `scripts/pg-backup.sh` runs on the host and
+its `BACKUP_S3_*` credentials never enter a container, while these credentials
+live inside the internet-facing API container. Reusing one key pair for both
+would mean that compromising the API hands over read and delete access to every
+encrypted database backup you have. The two blocks in `.env.example` look
+similar, so check twice that you did not paste the same values into both.
+
+1. **Create the bucket.** Cloudflare R2 → create a bucket, e.g.
+   `rtj-support-uploads`. Keep it **private** (the default). Do not enable a
+   public r2.dev URL — the app serves these images only through short-lived
+   presigned URLs minted for an authenticated admin.
+2. **Create a scoped token.** R2 → *Manage R2 API Tokens* → create an
+   **S3-compatible** access key pair, and scope it to **this bucket only**
+   (Object Read & Write). Not "all buckets" — that would re-couple it to the
+   backup bucket you just went to the trouble of separating.
+3. **Optional but recommended: a lifecycle rule.** Nothing in the app deletes
+   these objects yet (a retention cron is on the roadmap in `TODO.md`). A
+   bucket-side rule expiring objects after, say, 365 days costs nothing and
+   means storage cannot grow without bound if that cron never ships. It
+   reaches the object but not the database row, so it is a backstop, not the
+   feature.
+4. **Fill `.env`** on the droplet: `SUPPORT_UPLOADS_S3_ENDPOINT` (form
+   `https://<account-id>.r2.cloudflarestorage.com`), `SUPPORT_UPLOADS_S3_BUCKET`,
+   `SUPPORT_UPLOADS_S3_ACCESS_KEY`, `SUPPORT_UPLOADS_S3_SECRET_KEY`, and
+   `SUPPORT_UPLOADS_S3_REGION` only if you are on Amazon S3 (R2 ignores it;
+   default `auto`).
+5. **Redeploy** so the API picks the values up (§5).
+
+**Leaving it unset is a supported state.** The API logs a warning at boot,
+`GET /user/settings` reports `attachmentsEnabled: false`, the web form hides
+its attachment control, and support requests submit normally — the response
+just says the screenshot was not stored. Nothing silently pretends to save a
+file. That is also what local development runs as, so you do not need
+credentials to work on the feature.
+
+**Verifying it works:** submit a support request with a screenshot, then check
+the object landed. Do this once after first configuring the bucket — it is the
+only end-to-end confirmation that the endpoint, the credentials and the
+bucket's URL style all agree:
+
+```bash
+export AWS_ACCESS_KEY_ID=<SUPPORT_UPLOADS_S3_ACCESS_KEY>
+export AWS_SECRET_ACCESS_KEY=<SUPPORT_UPLOADS_S3_SECRET_KEY>
+export AWS_DEFAULT_REGION=auto
+aws --endpoint-url <SUPPORT_UPLOADS_S3_ENDPOINT> \
+    s3 ls s3://<bucket>/support/ --recursive
+```
+
+Keys are `support/<YYYYMM>/<uuid>.<ext>`. The uploader's file name never
+appears — it is untrusted input, and a path separator inside it would decide
+where the object lands.
+
 ## 8. CI/CD — build, then promote (`deploy.yml` + `deploy_prod.yml`)
 
 A push to `main` (normally a submodule pointer bump) runs the **Deploy**

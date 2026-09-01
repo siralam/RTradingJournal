@@ -245,6 +245,18 @@ services:
       # unset → the deployment has NO admin: the /admin API 404s for
       # everyone and the admin console is unusable even if enabled.
       ADMIN_EMAILS: ${ADMIN_EMAILS}
+      # Object storage for support-request screenshots (ADR-74). A SEPARATE
+      # bucket + scoped key pair from the BACKUP_S3_* set, which is read only
+      # by the host backup script and never reaches a container — the API must
+      # not hold credentials that can touch the encrypted database backups.
+      # Unset -> uploads disabled, submissions unaffected.
+      SUPPORT_UPLOADS_S3_ENDPOINT: ${SUPPORT_UPLOADS_S3_ENDPOINT}
+      SUPPORT_UPLOADS_S3_BUCKET: ${SUPPORT_UPLOADS_S3_BUCKET}
+      SUPPORT_UPLOADS_S3_ACCESS_KEY: ${SUPPORT_UPLOADS_S3_ACCESS_KEY}
+      SUPPORT_UPLOADS_S3_SECRET_KEY: ${SUPPORT_UPLOADS_S3_SECRET_KEY}
+      # No `:-auto` default here: the service already defaults it, and two
+      # places defining the same fallback means changing one does nothing.
+      SUPPORT_UPLOADS_S3_REGION: ${SUPPORT_UPLOADS_S3_REGION}
       FINNHUB_API_KEY: ${FINNHUB_API_KEY}
       COINGECKO_API_KEY: ${COINGECKO_API_KEY}
       ALPHA_VANTAGE_API_KEY: ${ALPHA_VANTAGE_API_KEY}
