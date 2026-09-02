@@ -968,6 +968,83 @@ authenticated API client and rendered from an object URL (revoked on unmount),
 which is why `img-src` carries `blob:`. `content` is rendered as plain text:
 never `dangerouslySetInnerHTML`, never auto-linkified.
 
+## Admin — Roadmap — `GET /admin/roadmap` · `POST` · `PATCH /:id` · `DELETE /:id` · `POST /admin/roadmap/reorder`
+
+Management half of the roadmap (`DECISIONS.md` ADR-75). All five sit on
+`AdminController`, so they inherit its class-level `JwtAuthGuard` +
+`AdminGuard` — a non-admin gets **404**, matching the existence-hiding rule.
+The user-facing `GET /roadmap` is a separate, JwtAuthGuard-only controller
+that a spec pins to that single read, so no write can reach a non-admin.
+
+- `GET /admin/roadmap` → `AdminRoadmapItemDto[]`, plain array. Every
+  **non-deleted** item, published or not, in the same order the user-facing
+  read uses (`roadmapOrderBy()` — `sortOrder ASC`, tie-broken on
+  `createdAt ASC`). The DTO is the user-facing `RoadmapItemDto` plus
+  `sortOrder`, `isPublished`, `createdAt`, `updatedAt`.
+- `POST /admin/roadmap` → the created item. Body is **nested per language**:
+  `{ en: { title, description, timeLabel? }, zhTW?: {...}, isPublished? }`.
+  `en` required, `zhTW` optional, `isPublished` defaults to **false** so a new
+  item is a draft until it is explicitly published. New items are appended
+  (`sortOrder = max + 1`). Creating past the **200-item ceiling** is a `400`
+  with `errorCode: "ROADMAP_FULL"`: the ceiling binds here rather than only on
+  the read, because past it the timeline would silently drop entries and
+  reorder would become permanently impossible (the full id set would trip
+  `@ArrayMaxSize`). Soft-deleted rows do not consume a slot, so deleting
+  always frees space. Note the gate prevents *reaching* capacity through the
+  API; it does not repair a table already over it (a lowered constant, a
+  direct SQL insert), where reorder stays unusable until rows are deleted.
+- `PATCH /admin/roadmap/:id` → the updated item. Partial, and the three states
+  of `zhTW` are **distinct on purpose**:
+
+| `zhTW` | Meaning |
+|---|---|
+| omitted | leave the stored translation alone |
+| an object | replace it wholesale |
+| `null` | **clear it** |
+
+  Clearing needs its own spelling because the variant's own `title` and
+  `description` are required fields — blank strings are a 400, not a "remove
+  this" instruction. `isPublished: false` is a real value, never read as
+  absent (that is the unpublish path), and an explicit `null` on `en` or
+  `isPublished` is a **400**, never silently treated as absent.
+  **`en` replaces wholesale too**, which has one destructive consequence worth
+  knowing: a PATCH sending `en` WITHOUT `timeLabel` clears the English time
+  label. Send the whole variant as it should end up.
+- `DELETE /admin/roadmap/:id` → **204**, no body. Soft-delete
+  (convention #13). An already-deleted item is a 404, same as one that never
+  existed.
+- `POST /admin/roadmap/reorder` — body `{ ids: string[] }`, the **whole**
+  ordering rather than a delta. **201** (Nest's POST default) with the fresh
+  `AdminRoadmapItemDto[]`, so the client resyncs in one round trip.
+  - The id set must match the live non-deleted set **exactly**. A missing id
+    would silently drop an item out of the order; an extra or duplicated one
+    means the caller is working from a list that no longer exists. Both are
+    the same mistake — a stale tab — and both are
+    **`400` with `errorCode: "ROADMAP_REORDER_STALE"`**, writing nothing.
+  - **Client recovery**: on that code, invalidate + refetch the roadmap query
+    and tell the admin the list changed elsewhere. Never fail silently, and
+    never retry the same body.
+  - A soft-deleted row keeps its old `sortOrder`, so renumbering the live rows
+    can collide with a tombstone's value. Harmless — `sortOrder` is not unique
+    and every read filters `deletedAt: null` — and covered by an integration
+    spec so nobody "fixes" it into a unique index.
+
+**Text handling.** Every field is trimmed before validation (`@IsNotEmpty`
+alone accepts `"   "`), capped by `@MaxLength` from
+`src/roadmap/roadmap.constants.ts`, and checked by `@IsStorableText` — a NUL
+byte or an unpaired surrogate is length-valid but aborts the Postgres INSERT,
+so without it an odd paste is a 500 instead of a 400. Blank optional input is
+normalised to `null`, and a **DB CHECK constraint**
+(`roadmap_items_blank_is_null_check`, registered in
+`prisma/partial-index-guard.sql`) makes that stick even if a future writer
+skips the service.
+
+**Admin console composition — PLANNED, not yet built.** A sixth tab
+(`admin/src/components/RoadmapTab.tsx`) listing every item with its order,
+time label, title, a **missing-中文 marker**, a published toggle, edit/delete
+and up/down reorder buttons; the form dialog puts an `en` / `中文` `Segmented`
+over the three text fields.
+
 ## Shared web building blocks
 
 - **`DataPagination`** — numbered pages + first/prev/next/last + rows-per-page selector;
