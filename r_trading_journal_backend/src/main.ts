@@ -130,8 +130,11 @@ async function bootstrap() {
 
   // Multipart file uploads (the data-import CSV route, ADR-41). The fileSize
   // limit rejects an oversized upload at the transport layer before it is
-  // buffered; `files: 1` keeps a single CSV per request. Only the import
-  // controller reads multipart — every other route stays JSON.
+  // buffered; `files: 1` keeps a single CSV per request. TWO routes read
+  // multipart — the CSV import and `POST /support/requests` — and every
+  // other route stays JSON. The support reader passes its OWN tighter
+  // limits to `req.parts()`, but still relies on the `throwFileSizeLimit`
+  // default set here, so narrowing this registration affects both.
   await app.register(fastifyMultipart, {
     limits: { fileSize: MAX_UPLOAD_BYTES, files: 1, fields: 10 },
   });
