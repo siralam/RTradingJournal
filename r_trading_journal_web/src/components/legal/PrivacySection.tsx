@@ -30,6 +30,8 @@ export function PrivacySection() {
       <P>{t('privacy.collect.portfolioBody')}</P>
       <SubHeading>{t('privacy.collect.importTitle')}</SubHeading>
       <P>{t('privacy.collect.importBody')}</P>
+      <SubHeading>{t('privacy.collect.supportTitle')}</SubHeading>
+      <P>{t('privacy.collect.supportBody')}</P>
       <SubHeading>{t('privacy.collect.securityTitle')}</SubHeading>
       <P>{t('privacy.collect.securityBody')}</P>
       <SubHeading>{t('privacy.collect.notCollectedTitle')}</SubHeading>
@@ -61,6 +63,7 @@ export function PrivacySection() {
       <P>{t('privacy.retention.p1')}</P>
       <P>{t('privacy.retention.p2')}</P>
       <P>{t('privacy.retention.p3')}</P>
+      <P>{t('privacy.retention.p4')}</P>
 
       <Heading>{t('privacy.security.title')}</Heading>
       <P>{t('privacy.security.p1')}</P>
