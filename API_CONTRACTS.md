@@ -808,14 +808,20 @@ parameter of any kind.
   DOES interpret markup and is used elsewhere in this repo), never
   auto-linkified. The rows are admin-authored but are served to every user;
   this rule is what carries the safety, not the author's trustworthiness.
-- **Web page composition — PLANNED, not yet built.** The page will be
-  `src/components/roadmap/RoadmapPage.tsx` via `useRoadmap()`
-  (`queryKeys.roadmap`), on route `/roadmap` inside `AuthenticatedLayout`,
-  reached from the desktop member menu and the mobile drawer's Account section
-  — deliberately not a top-level tab. Static: an ordered list, no filters, no
-  interaction beyond scrolling (the error state's retry button is the one
-  exception). Language selection in `src/components/roadmap/roadmapText.ts`.
-  The rendering invariant above applies to it.
+- **Web page composition**: `src/components/roadmap/RoadmapPage.tsx` via
+  `useRoadmap()` (`queryKeys.roadmap`, `staleTime` 5min — the content is
+  identical for every user and changes rarely), on route `/roadmap` inside
+  `AuthenticatedLayout`, reached from the desktop member menu and the mobile
+  drawer's Account section — deliberately not a top-level tab, and registered
+  in `mobilePageHeading.tsx` as heading its own page. Static: an ordered list
+  (`role="list"` explicitly, because Preflight's `list-style: none` costs the
+  role in Safari/VoiceOver), no filters, no interaction beyond scrolling — the
+  error state's retry button is the one exception. Two breakpoints share one
+  DOM: the time label sits in its own right-aligned column on desktop and
+  becomes a caption above the title on mobile. Language selection is
+  `src/components/roadmap/roadmapText.ts`; the rendering invariant above is
+  enforced by `roadmapPlainText.test.ts`, which scans the folder for the
+  forbidden APIs rather than trusting a comment.
 
 ## Admin — `GET /admin/users` · `GET /admin/users/:id` · `GET /admin/roles` · `GET /admin/entitlement-catalog`
 
