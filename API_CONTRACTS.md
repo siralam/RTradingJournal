@@ -755,6 +755,68 @@ are triaged by the owner through the admin console.
   (Fastify's `bodyLimit` does not apply to multipart). Accepted residual,
   ADR-73.
 
+## Roadmap — `GET /roadmap`
+
+The user-facing product roadmap (`DECISIONS.md` ADR-75). Admin-authored rows,
+identical for every user — there is no per-user filtering and no query
+parameter of any kind.
+
+- `GET /roadmap` — JWT-guarded (**not** public in the `/legal` sense).
+  Returns a **plain array**, no pagination envelope: the roadmap is a handful
+  of rows and the client renders all of them. A `take` ceiling of 200 bounds
+  the response so a runaway table cannot produce an unbounded one; it is a
+  safety bound, not a page size. The query fetches `MAX + 1` and logs a WARN
+  when the extra row comes back, then serves the first 200: a bare `take`
+  could not tell a complete roadmap from a truncated one, and this endpoint has
+  no next page to reveal the loss.
+- Serves **published, non-deleted** items only (`isPublished: true`,
+  `deletedAt: null`). Unpublished rows are the owner's staging area and exist
+  only on `GET /admin/roadmap`.
+- **Array order IS the timeline order** — first element = top = nearest.
+  Ordering is `sortOrder ASC`, tie-broken on `createdAt ASC` — `roadmapOrderBy()`
+  in `src/roadmap/roadmap.constants.ts`, which the admin read will share so the
+  two cannot disagree.
+  `sortOrder` itself is **not** in the response: the order is the contract, and
+  the owner's ordering integer is not the client's business.
+- **Response** — `RoadmapItemDto[]`:
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | string | |
+| `timeLabelEn` | string \| null | Free-text time label (`Q4 2026`, `Later`). **`null` = this entry has no date** — render no label, never a placeholder (convention #14) |
+| `timeLabelZhTw` | string \| null | |
+| `titleEn` | string | Required |
+| `titleZhTw` | string \| null | |
+| `descriptionEn` | string | Plain multi-line text |
+| `descriptionZhTw` | string \| null | |
+
+- **Both language variants cross the wire raw** (convention #15). The server
+  never resolves a language: the client picks by its active `i18n.language`
+  and falls back to the `en` variant when the zh-TW one is absent, so flipping
+  the language switch is instant with no refetch.
+- **"Absent" is `null`, and only `null`.** The admin write path normalises
+  blank and whitespace-only input to `null`, so a zh-TW field never arrives as
+  `""`. Without that rule "translated to nothing" and "not translated" would be
+  two spellings of one state, and the client's fallback, the admin's
+  missing-translation marker and this contract could each resolve it
+  differently (`frontend_conventions.md` — emptiness is not absence). The
+  client trims before testing as cheap defence, not as a second definition.
+- **Rendering invariant (load-bearing, not style) — binds the client.** Every one of these strings
+  is rendered as **plain text**: `whitespace-pre-wrap` for line breaks plus
+  `break-words` so one long token cannot push a phone into horizontal scroll.
+  Never `dangerouslySetInnerHTML`, never `<Trans components={...}>` (that path
+  DOES interpret markup and is used elsewhere in this repo), never
+  auto-linkified. The rows are admin-authored but are served to every user;
+  this rule is what carries the safety, not the author's trustworthiness.
+- **Web page composition — PLANNED, not yet built.** The page will be
+  `src/components/roadmap/RoadmapPage.tsx` via `useRoadmap()`
+  (`queryKeys.roadmap`), on route `/roadmap` inside `AuthenticatedLayout`,
+  reached from the desktop member menu and the mobile drawer's Account section
+  — deliberately not a top-level tab. Static: an ordered list, no filters, no
+  interaction beyond scrolling (the error state's retry button is the one
+  exception). Language selection in `src/components/roadmap/roadmapText.ts`.
+  The rendering invariant above applies to it.
+
 ## Admin — `GET /admin/users` · `GET /admin/users/:id` · `GET /admin/roles` · `GET /admin/entitlement-catalog`
 
 Admin-only surface backing the **separate admin web app**
