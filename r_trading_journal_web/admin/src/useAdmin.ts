@@ -22,7 +22,13 @@ import {
   unassignAdminRole,
   unlockAdminUser,
   updateAdminRole,
+  getAdminRoadmap,
+  createAdminRoadmapItem,
+  updateAdminRoadmapItem,
+  deleteAdminRoadmapItem,
+  reorderAdminRoadmap,
 } from './api';
+import type { UpdateRoadmapItemInput } from './api';
 import type { AnnouncementInput } from './api';
 import type { SupportRequestCategory, SupportRequestType } from './types';
 import { adminQueryKeys } from './queryKeys';
@@ -235,5 +241,54 @@ export function useAdminSupportAttachment(id: string | null) {
     enabled: id !== null,
     staleTime: 0,
     gcTime: 0,
+  });
+}
+
+// --- Roadmap ----------------------------------------------------------------
+
+export function useAdminRoadmap(enabled = true) {
+  return useQuery({
+    queryKey: adminQueryKeys.roadmap,
+    queryFn: getAdminRoadmap,
+    enabled,
+  });
+}
+
+export function useCreateAdminRoadmapItem() {
+  const invalidate = useInvalidateAdmin();
+  return useMutation({
+    mutationFn: createAdminRoadmapItem,
+    onSuccess: invalidate,
+  });
+}
+
+export function useUpdateAdminRoadmapItem() {
+  const invalidate = useInvalidateAdmin();
+  return useMutation({
+    mutationFn: ({ id, ...input }: { id: string } & UpdateRoadmapItemInput) =>
+      updateAdminRoadmapItem(id, input),
+    onSuccess: invalidate,
+  });
+}
+
+export function useDeleteAdminRoadmapItem() {
+  const invalidate = useInvalidateAdmin();
+  return useMutation({
+    mutationFn: deleteAdminRoadmapItem,
+    onSuccess: invalidate,
+  });
+}
+
+/**
+ * Reorder. Invalidates like every other mutation rather than seeding the
+ * cache from the returned list: the server's answer is authoritative either
+ * way, and a refetch also picks up anything else that changed in the window
+ * this tab was stale.
+ */
+export function useReorderAdminRoadmap() {
+  const invalidate = useInvalidateAdmin();
+  return useMutation({
+    mutationFn: reorderAdminRoadmap,
+    onSuccess: invalidate,
   });
 }

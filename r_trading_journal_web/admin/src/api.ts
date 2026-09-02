@@ -1,11 +1,13 @@
 import {
   AdminAiUsageRow,
+  AdminRoadmapItem,
   AdminRole,
   AdminSupportRequestDetail,
   AdminSupportRequestListItem,
   AdminUserDetail,
   AdminUserListItem,
   EntitlementCatalogEntry,
+  RoadmapContentInput,
   SupportRequestCategory,
   SupportRequestType,
 } from './types';
@@ -244,4 +246,70 @@ export function getAdminSupportAttachment(id: string): Promise<Blob> {
   return apiClientBlob(
     `/admin/support-requests/${encodeURIComponent(id)}/attachment`,
   );
+}
+
+// --- Roadmap (DECISIONS.md ADR-75) ------------------------------------------
+
+export function getAdminRoadmap(): Promise<AdminRoadmapItem[]> {
+  return apiClient('/admin/roadmap');
+}
+
+export interface CreateRoadmapItemInput {
+  en: RoadmapContentInput;
+  /** Omit for "no Chinese variant"; the server stores nulls. */
+  zhTW?: RoadmapContentInput;
+  isPublished?: boolean;
+}
+
+export function createAdminRoadmapItem(
+  input: CreateRoadmapItemInput,
+): Promise<AdminRoadmapItem> {
+  return apiClient('/admin/roadmap', {
+    method: 'POST',
+    body: input as unknown as Record<string, unknown>,
+  });
+}
+
+/**
+ * Partial update. The three states of `zhTW` are distinct and all reachable:
+ * OMITTED leaves the stored translation alone, an object replaces it, and an
+ * explicit `null` clears it. Blank strings are rejected by the server, so
+ * they are never the way to remove one.
+ */
+export interface UpdateRoadmapItemInput {
+  en?: RoadmapContentInput;
+  zhTW?: RoadmapContentInput | null;
+  isPublished?: boolean;
+}
+
+export function updateAdminRoadmapItem(
+  id: string,
+  input: UpdateRoadmapItemInput,
+): Promise<AdminRoadmapItem> {
+  return apiClient(`/admin/roadmap/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: input as unknown as Record<string, unknown>,
+  });
+}
+
+export function deleteAdminRoadmapItem(id: string): Promise<void> {
+  return apiClient(`/admin/roadmap/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+/**
+ * Rewrites the WHOLE ordering and returns the fresh list.
+ *
+ * The id set must match the live set exactly; a mismatch is a 400 carrying
+ * `ROADMAP_REORDER_STALE`, which means this tab is working from a list that
+ * changed elsewhere and should refetch rather than retry.
+ */
+export function reorderAdminRoadmap(
+  ids: string[],
+): Promise<AdminRoadmapItem[]> {
+  return apiClient('/admin/roadmap/reorder', {
+    method: 'POST',
+    body: { ids },
+  });
 }

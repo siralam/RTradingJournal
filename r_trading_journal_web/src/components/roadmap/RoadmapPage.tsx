@@ -84,13 +84,12 @@ export function RoadmapPage() {
             inTable
           />
         ) : items.length === 0 ? (
-          /* The DS placeholder classes directly, matching ErrorState above —
-             NOT the `EmptyState` component, whose copy is hardcoded
-             `text-gray-900` / `text-gray-600` and would be near-invisible on
-             a dark card. `PositionState` is the other user of this pattern,
-             but it is positions-specific (its variants tint the figure for
-             open vs closed screens); one state with no actions does not
-             justify bending it. */
+          /* The DS placeholder classes directly, matching the ErrorState
+             above and the rest of the user app (`PositionState` is the other
+             user of this pattern, but it is positions-specific — its variants
+             tint the figure for open vs closed screens, and one state with no
+             actions does not justify bending it). The admin app uses
+             `EmptyState` instead; each app stays internally consistent. */
           <div className="ds-pstate ds-pstate--in-table">
             <div className="ds-pstate-figure ds-pstate-figure--brand">
               <Map className="h-6 w-6" />

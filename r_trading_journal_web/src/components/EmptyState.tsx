@@ -26,8 +26,8 @@ export const EmptyState = memo(function EmptyState({
       <div className="rounded-full bg-surface-sunken/50 p-6 mb-4">
         <Icon className="w-12 h-12 text-fg-muted/40" />
       </div>
-      <h3 className="text-gray-900 mb-2">{title}</h3>
-      <p className="text-gray-600 text-sm max-w-md mb-6">{description}</p>
+      <h3 className="text-fg mb-2">{title}</h3>
+      <p className="text-fg-muted text-sm max-w-md mb-6">{description}</p>
 
       {(actionLabel || secondaryActionLabel) && (
         <div className="flex flex-col sm:flex-row gap-3">

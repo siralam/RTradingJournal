@@ -20,6 +20,7 @@ export const adminQueryKeys = {
     category: string | null;
   }) => ['admin', 'supportRequests', params] as const,
   supportRequest: (id: string) => ['admin', 'supportRequest', id] as const,
+  roadmap: ['admin', 'roadmap'] as const,
   supportAttachment: (id: string) =>
     ['admin', 'supportAttachment', id] as const,
 };

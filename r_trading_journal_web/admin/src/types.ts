@@ -105,3 +105,32 @@ export interface AdminSupportRequestDetail extends AdminSupportRequestListItem {
   attachmentMimeType: string | null;
   attachmentBytes: number | null;
 }
+
+/**
+ * One roadmap entry as the admin list returns it (`GET /admin/roadmap`).
+ *
+ * Both language variants arrive raw. "Absent" is always `null`, never `""` —
+ * the write path normalises blanks and a DB constraint backs it up, so a null
+ * here means "not translated" and nothing else, which is what lets the table
+ * mark a missing translation honestly.
+ */
+export interface AdminRoadmapItem {
+  id: string;
+  timeLabelEn: string | null;
+  timeLabelZhTw: string | null;
+  titleEn: string;
+  titleZhTw: string | null;
+  descriptionEn: string;
+  descriptionZhTw: string | null;
+  sortOrder: number;
+  isPublished: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** One language variant, as the create/update body nests it. */
+export interface RoadmapContentInput {
+  timeLabel?: string;
+  title: string;
+  description: string;
+}
