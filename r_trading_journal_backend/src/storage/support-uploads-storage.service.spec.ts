@@ -80,6 +80,23 @@ describe('SupportUploadsStorageService', () => {
       };
     }
 
+    it('treats an EMPTY region as unset, not as a region', async () => {
+      // Docker Compose interpolates an unset variable to '' rather than
+      // omitting it, and .env.example ships this one commented out — so ''
+      // is the NORMAL production shape. `?? 'auto'` would pass the SDK an
+      // empty region and break signing on the droplet only.
+      const resolve = async (value: unknown) =>
+        typeof value === 'function'
+          ? await (value as () => Promise<string>)()
+          : value;
+      await expect(
+        resolve(
+          clientOf(serviceWith({ ...FULL_ENV, SUPPORT_UPLOADS_S3_REGION: '' }))
+            .config.region,
+        ),
+      ).resolves.toBe('auto');
+    });
+
     it('defaults the region to auto (R2), and lets it be overridden', async () => {
       const resolve = async (value: unknown) =>
         typeof value === 'function'

@@ -93,7 +93,13 @@ export class SupportUploadsStorageService
       // validation), would fail here — and only as an opaque upload failure,
       // since a storage error never fails the submission. See DEPLOY.md §7d's
       // one-time verification step.
-      region: this.config.get<string>('SUPPORT_UPLOADS_S3_REGION') ?? 'auto',
+      // `||`, not `??`, and deliberately so: an env var that is present but
+      // EMPTY means "not set". Docker Compose interpolates an unset variable
+      // to an empty string rather than omitting it, so `??` would hand the
+      // SDK `region: ''` on any droplet that left this commented out — which
+      // is exactly what .env.example tells the operator to do. That fails
+      // only in production, where compose is the thing supplying the env.
+      region: this.config.get<string>('SUPPORT_UPLOADS_S3_REGION') || 'auto',
       credentials: { accessKeyId, secretAccessKey },
       // Explicit timeouts. The SDK's defaults leave a hung TCP connection
       // waiting effectively forever, which on a 1-vCPU droplet means a stalled
