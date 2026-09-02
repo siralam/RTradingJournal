@@ -28,6 +28,7 @@ import { ImportModule } from './import/import.module';
 import { LlmModule } from './llm/llm.module';
 import { EntitlementsModule } from './entitlements/entitlements.module';
 import { SupportModule } from './support/support.module';
+import { RoadmapModule } from './roadmap/roadmap.module';
 import { AdminModule } from './admin/admin.module';
 
 @Module({
@@ -68,6 +69,7 @@ import { AdminModule } from './admin/admin.module';
     EntitlementsModule,
     AdminModule,
     SupportModule,
+    RoadmapModule,
     UserSettingsModule,
     CashflowsModule,
     RecurringCashflowsModule,

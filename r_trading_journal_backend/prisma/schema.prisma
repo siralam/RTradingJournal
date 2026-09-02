@@ -1054,3 +1054,62 @@ model SupportRequest {
   @@index([createdAt(sort: Desc)])
   @@map("support_requests")
 }
+
+/// One entry on the public-facing product roadmap (DECISIONS.md ADR-75).
+/// Admin-authored site content, not user data: there is no `userId`, and the
+/// same rows are served to every signed-in user.
+model RoadmapItem {
+  id String @id @default(uuid())
+
+  // Content is stored per language rather than through a translation table:
+  // exactly two languages ship (en, zh-TW), and flat columns keep the read a
+  // single row with no join. `en` is required; an ABSENT zh-TW variant falls
+  // back to the en one AT RENDER TIME on the client — the API never resolves
+  // a language for the caller (convention #15).
+  //
+  // "Absent" is `null` and only `null`: the admin write path normalises blank
+  // and whitespace-only input to null, so these columns never hold "". A DB
+  // CHECK backs that up, because "translated to nothing" and "not translated"
+  // must not be two spellings of one state.
+  //
+  // The VarChar caps are a DB-level backstop behind the admin write DTOs'
+  // @MaxLength (`src/roadmap/roadmap.constants.ts`, which a test pins against
+  // these widths).
+  // Unlike SupportRequest's, this text is admin-authored rather than
+  // attacker-controlled, so the cap is about keeping the timeline laid out
+  // sanely, not defence. What carries the safety here is that the client
+  // renders every one of these as PLAIN TEXT (never dangerouslySetInnerHTML,
+  // never <Trans components>, never auto-linkified).
+  timeLabelEn     String? @db.VarChar(60)
+  timeLabelZhTw   String? @db.VarChar(60)
+  titleEn         String  @db.VarChar(120)
+  titleZhTw       String? @db.VarChar(120)
+  descriptionEn   String  @db.VarChar(2000)
+  descriptionZhTw String? @db.VarChar(2000)
+
+  // Ascending = top (nearest) to bottom (most future). Deliberately NOT
+  // unique: a reorder rewrites the whole set, and a unique index would fight
+  // the intermediate states. Ties break on `createdAt` so the rendered order
+  // is always deterministic — see `roadmapOrderBy()` in
+  // `src/roadmap/roadmap.constants.ts`, the one place that rule lives.
+  sortOrder Int
+
+  // Admin staging gate. Unpublished rows are visible only through
+  // `/admin/roadmap`.
+  isPublished Boolean @default(false)
+
+  // Soft-delete (convention #13). This is admin content rather than
+  // user-owned data, so the convention does not strictly demand it; it is
+  // here for the same reason as SupportRequest's — the read-path rule stays
+  // uniform (every query filters on NULL) and an accidental delete of
+  // published content is recoverable.
+  deletedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // The user-facing read is `where { isPublished: true, deletedAt: null }
+  // ordered by sortOrder`.
+  @@index([isPublished, sortOrder])
+  @@map("roadmap_items")
+}
