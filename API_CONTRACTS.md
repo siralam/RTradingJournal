@@ -1045,11 +1045,28 @@ normalised to `null`, and a **DB CHECK constraint**
 `prisma/partial-index-guard.sql`) makes that stick even if a future writer
 skips the service.
 
-**Admin console composition — PLANNED, not yet built.** A sixth tab
-(`admin/src/components/RoadmapTab.tsx`) listing every item with its order,
-time label, title, a **missing-中文 marker**, a published toggle, edit/delete
-and up/down reorder buttons; the form dialog puts an `en` / `中文` `Segmented`
-over the three text fields.
+**Admin console composition**: a sixth tab, `admin/src/components/RoadmapTab.tsx`
+— every item in timeline order with its time label, title, a
+**Published/Draft badge**, a **missing-中文 marker**, edit/delete and up/down
+reorder buttons. The publish switch lives in the form dialog rather than the
+row, so publishing is a deliberate save and not a stray click.
+`RoadmapFormDialog.tsx` puts an `en` / `中文` `Segmented` over the three text
+fields; a Chinese variant needs BOTH title and description, and clearing all
+its fields is what sends `zhTW: null`.
+
+Two client rules that are load-bearing rather than polish:
+
+- **Switch on `errorCode`, never on `error.message`** — via the shared
+  `apiErrorCode()` helper (`roadmapErrors.ts`). The server's text is
+  English-only and not written for display. A hand-written property access
+  here (`error.data.errorCode`, a property `ApiError` does not have)
+  type-checks, returns `undefined` forever, and silently disables the whole
+  recovery path.
+- **Reorder is blocked while the list is refetching.** A second click in that
+  window computes a swap from stale indices and produces an id set that still
+  MATCHES the live set — so the server accepts it, the stale order wins, and
+  `ROADMAP_REORDER_STALE` never fires (the guard checks set membership, not
+  order).
 
 ## Shared web building blocks
 
