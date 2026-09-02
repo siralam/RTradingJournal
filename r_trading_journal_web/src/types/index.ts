@@ -625,3 +625,25 @@ export interface AiImportSession extends ImportSession {
   files: AiImportFile[];
   messages: AiImportMessage[];
 }
+
+/**
+ * One entry on the product roadmap (`GET /roadmap`).
+ *
+ * Both language variants arrive raw — the server never resolves a language
+ * (`API_CONTRACTS.md`), so the client picks by its active `i18n.language` and
+ * falls back to the `en` variant. "Absent" is always `null`, never `""`: the
+ * admin write path normalises blanks and a DB constraint backs it up, so a
+ * `null` here means "not translated" and nothing else.
+ *
+ * `timeLabel*` null means the entry has NO date — render no label, never a
+ * placeholder.
+ */
+export interface RoadmapItem {
+  id: string;
+  timeLabelEn: string | null;
+  timeLabelZhTw: string | null;
+  titleEn: string;
+  titleZhTw: string | null;
+  descriptionEn: string;
+  descriptionZhTw: string | null;
+}

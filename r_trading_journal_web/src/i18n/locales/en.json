@@ -202,7 +202,8 @@
     "terms": "Terms",
     "importData": "Import data",
     "legalLinks": "Legal",
-    "support": "Help & Feedback"
+    "support": "Help & Feedback",
+    "roadmap": "Roadmap"
   },
   "header": {
     "account": "Account",
@@ -1309,6 +1310,12 @@
     "placeholder": "Select a time zone…",
     "searchPlaceholder": "Search time zones…",
     "empty": "No time zone found."
+  },
+  "roadmap": {
+    "title": "Roadmap",
+    "subtitle": "What we are planning to build next.",
+    "emptyTitle": "Nothing published yet",
+    "emptyDescription": "There are no roadmap entries to show right now. Please check back later."
   },
   "support": {
     "type": {

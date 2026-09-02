@@ -162,3 +162,6 @@ export type {
   SupportRequestCreated,
   SupportRequestType,
 } from './support';
+
+// Roadmap (the user-facing timeline)
+export { getRoadmap } from './roadmap';

@@ -5,6 +5,7 @@ import {
   DollarSign,
   LayoutDashboard,
   LifeBuoy,
+  Map,
   Repeat,
   Settings,
   Upload,
@@ -92,6 +93,15 @@ const ROUTES_WITHOUT_GENERIC_HEADING: Record<
     meta: {
       icon: <LifeBuoy className="w-5 h-5" />,
       labelKey: 'nav.support',
+    },
+    because: 'renders its own heading',
+  },
+  // The roadmap leads with its own heading beside the page icon, exactly like
+  // Support, and a generic one above it would stack two titles.
+  '/roadmap': {
+    meta: {
+      icon: <Map className="w-5 h-5" />,
+      labelKey: 'nav.roadmap',
     },
     because: 'renders its own heading',
   },

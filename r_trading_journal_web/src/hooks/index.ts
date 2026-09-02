@@ -22,6 +22,7 @@ export {
   useBulkDeletePositions,
 } from './usePositions';
 export { usePortfolioMetrics } from './usePortfolioMetrics';
+export { useRoadmap } from './useRoadmap';
 export { useNavHistory } from './useNavHistory';
 export { useBenchmarkHistory } from './useBenchmarkHistory';
 export {

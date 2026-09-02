@@ -30,6 +30,7 @@ import {
   Settings,
   Globe,
   LifeBuoy,
+  Map,
   LogOut,
   Menu,
   X,
@@ -278,6 +279,14 @@ function MemberMenu({ onLogout }: MemberMenuProps) {
       label: t('header.otherSettings'),
       icon: Settings,
       onClick: () => go('/settings'),
+    },
+    // Roadmap and Support close the menu together: neither is a setting, so
+    // they sit after the settings run rather than interrupting it.
+    {
+      id: 'roadmap',
+      label: t('nav.roadmap'),
+      icon: Map,
+      onClick: () => go('/roadmap'),
     },
     {
       id: 'support',
@@ -574,8 +583,14 @@ function MobileDrawer({
               label={t('header.otherSettings')}
               onClick={() => go('/settings')}
             />
-            {/* Last in the Account run, matching the desktop member menu —
-                it is not a setting, so it does not interrupt them. */}
+            {/* These two close the Account run, matching the desktop member
+                menu — neither is a setting, so they follow the settings
+                rather than interrupting them. */}
+            <DrawerItem
+              icon={Map}
+              label={t('nav.roadmap')}
+              onClick={() => go('/roadmap')}
+            />
             <DrawerItem
               icon={LifeBuoy}
               label={t('nav.support')}

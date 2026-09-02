@@ -84,6 +84,7 @@ export const queryKeys = {
     /** An AI chat session (the conversation + files) — resume. */
     aiSession: (id: string) => ['import', 'aiSession', id] as const,
   },
+  roadmap: ['roadmap'] as const,
   userSettings: {
     all: ['userSettings'] as const,
   },

@@ -202,7 +202,8 @@
     "terms": "服務條款",
     "importData": "匯入資料",
     "legalLinks": "法律資訊",
-    "support": "協助與意見回饋"
+    "support": "協助與意見回饋",
+    "roadmap": "產品藍圖"
   },
   "header": {
     "account": "帳戶",
@@ -1309,6 +1310,12 @@
     "placeholder": "選擇時區…",
     "searchPlaceholder": "搜尋時區…",
     "empty": "找不到時區。"
+  },
+  "roadmap": {
+    "title": "產品藍圖",
+    "subtitle": "我們接下來計劃開發的功能。",
+    "emptyTitle": "尚未發布任何項目",
+    "emptyDescription": "目前沒有可顯示的藍圖項目，請稍後再回來查看。"
   },
   "support": {
     "type": {

@@ -18,6 +18,39 @@ describe('mobileHeadingFor', () => {
   it('gives none to routes that lead with their own heading', () => {
     expect(mobileHeadingFor('/settings')).toBeNull();
     expect(mobileHeadingFor('/transactions')).toBeNull();
+    // Roadmap heads itself beside its page icon, like Support; a generic
+    // heading above it would stack two titles.
+    expect(mobileHeadingFor('/support')).toBeNull();
+    expect(mobileHeadingFor('/roadmap')).toBeNull();
+  });
+
+  it('pins which routes get a generic heading and which do not', () => {
+    // Both halves in one assertion, because the failure mode is silence: an
+    // UNREGISTERED route returns null exactly like a deliberate opt-out, so a
+    // new page can quietly lose a heading nobody decided to remove.
+    //
+    // Honest about its limits: this list is hand-maintained, so it cannot by
+    // itself force a NEW route to appear here. What it does do is fail the
+    // moment an existing route silently changes sides.
+    const routes = [
+      '/',
+      '/positions',
+      '/transactions',
+      '/cashflows',
+      '/fx-conversions',
+      '/import',
+      '/roadmap',
+      '/support',
+      '/settings',
+      '/developer-tools',
+    ];
+    expect(routes.filter((r) => mobileHeadingFor(r) !== null)).toEqual([
+      '/positions',
+      '/cashflows',
+      '/fx-conversions',
+      '/import',
+      '/developer-tools',
+    ]);
   });
 
   it('resolves a sub-path to its section', () => {

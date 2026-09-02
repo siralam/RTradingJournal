@@ -28,6 +28,7 @@ import { DeveloperToolsPage } from './components/DeveloperToolsPage';
 import { DialogProvider } from './components/DialogProvider';
 import { ImportPage } from './components/import/ImportPage';
 import { SupportPage } from './components/support/SupportPage';
+import { RoadmapPage } from './components/roadmap/RoadmapPage';
 import { AppHeader } from './components/AppHeader';
 import { AppFooter } from './components/AppFooter';
 import { LegalPage } from './components/legal/LegalPage';
@@ -410,6 +411,7 @@ const router = createBrowserRouter([
       { path: 'cashflows', element: <CashflowsPage /> },
       { path: 'fx-conversions', element: <FXConversionsPage /> },
       { path: 'import', element: <ImportPage /> },
+      { path: 'roadmap', element: <RoadmapPage /> },
       { path: 'support', element: <SupportPage /> },
       {
         path: 'settings',
