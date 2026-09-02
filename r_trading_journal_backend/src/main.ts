@@ -17,6 +17,7 @@ import {
   registerRequestTiming,
 } from './common/request-timing';
 import { MAX_UPLOAD_BYTES } from './import/import.constants';
+import { VALIDATION_PIPE_OPTIONS } from './common/validation-pipe.options';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestFastifyApplication>(
@@ -175,16 +176,7 @@ async function bootstrap() {
     exposedHeaders: ['Server-Timing'],
   });
 
-  app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true,
-      forbidNonWhitelisted: true,
-      transform: true,
-      transformOptions: {
-        enableImplicitConversion: true,
-      },
-    }),
-  );
+  app.useGlobalPipes(new ValidationPipe(VALIDATION_PIPE_OPTIONS));
 
   // Swagger Configuration
   const config = new DocumentBuilder()

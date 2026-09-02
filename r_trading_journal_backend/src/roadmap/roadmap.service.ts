@@ -6,8 +6,8 @@ import { ROADMAP_MAX_ITEMS, roadmapOrderBy } from './roadmap.constants';
 /**
  * The user-facing roadmap read (DECISIONS.md ADR-75).
  *
- * Read-only, and deliberately kept separate from the admin roadmap service
- * that will own the unpublished read and every write. The two share only the
+ * Read-only, and deliberately kept separate from `AdminRoadmapService`, which
+ * owns the unpublished read and every write. The two share only the
  * ordering rule (`roadmapOrderBy`), which is not enough of an invariant to
  * justify one service — merging them would drag write concerns into the path
  * every signed-in user hits.

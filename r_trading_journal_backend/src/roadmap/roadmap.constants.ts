@@ -3,12 +3,11 @@ import { Prisma } from '@prisma/client';
 /**
  * Field caps for roadmap item content.
  *
- * These become the gate that produces a 400 once the admin write DTOs land
- * and validate against them with `@MaxLength`; until then the `VarChar`
- * widths in `schema.prisma` are the only length check, and hitting one is a
- * Prisma 500 rather than a validation error. Those widths stay a DB-level
- * backstop either way — reaching a column width means the DTO gate was
- * bypassed.
+ * The admin write DTOs validate against them with `@MaxLength`, so these are
+ * the gate that produces a 400. The `VarChar` widths in `schema.prisma` are
+ * the DB-level backstop behind it: reaching a column width means the DTO gate
+ * was bypassed, and it surfaces as a Prisma 500 rather than a validation
+ * error.
  *
  * The two are kept in step by a test (`roadmap.constants.spec.ts`) that reads
  * the widths out of `schema.prisma`, rather than by this comment: three copies
@@ -20,11 +19,25 @@ export const ROADMAP_TITLE_MAX = 120;
 export const ROADMAP_DESCRIPTION_MAX = 2000;
 
 /**
- * Safety ceiling on either read path. A roadmap is a handful of rows and
- * neither endpoint paginates, so this is not a page size.
+ * Ceiling on how many live items the roadmap may hold. Neither endpoint
+ * paginates, so this is not a page size.
  *
- * The read fetches `ROADMAP_MAX_ITEMS + 1` and logs loudly when the extra row
- * comes back (the admin read will do the same). A bare `take` cannot tell "that is all of them" from "that
+ * It binds at WRITE time: `AdminRoadmapService.create` refuses the item that
+ * would exceed it (`ROADMAP_FULL`). That is what makes it a real bound —
+ * enforced only on the read, the timeline would silently drop entries past it
+ * AND reorder would become permanently impossible, because the full id set
+ * would trip the DTO's `@ArrayMaxSize`.
+ *
+ * The user-facing read still fetches `ROADMAP_MAX_ITEMS + 1` and warns if the
+ * extra row appears — defence in depth rather than the enforcement point,
+ * because a bare `take` could not tell "that is all of them" from "that is
+ * the first 200 of 250", and that endpoint has no next page to reveal the
+ * loss. Silently serving a truncated timeline is the same class of lie as
+ * fabricating a value: the page would look complete and be wrong.
+ *
+ * The admin read applies neither, on purpose: the write gate already bounds
+ * the table, and an admin who somehow IS over capacity needs to see every row
+ * in order to delete one. A bare `take` cannot tell "that is all of them" from "that
  * is the first 200 of 250", and silently serving a truncated timeline is the
  * same class of lie as fabricating a value: the page would look complete and
  * be wrong, with nothing visible from either the user or the admin side.

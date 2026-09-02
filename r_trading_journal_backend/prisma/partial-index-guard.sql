@@ -98,7 +98,8 @@ DECLARE
   -- Every CHECK constraint created in raw migration SQL. KEEP IN SYNC with the
   -- migrations (the reverse check below fails the build if you forget).
   expected text[] := ARRAY[
-    'User_email_lowercase_check'
+    'User_email_lowercase_check',
+    'roadmap_items_blank_is_null_check'
   ];
   -- CHECK constraints actually present on public-schema tables. contype 'c'
   -- is real CHECK constraints only (NOT NULL is not contype 'c'); TimescaleDB

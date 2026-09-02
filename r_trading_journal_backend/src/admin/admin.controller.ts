@@ -5,6 +5,7 @@ import {
   Get,
   HttpCode,
   Param,
+  Patch,
   Post,
   Put,
   Query,
@@ -27,6 +28,7 @@ import { AdminUsersService } from './admin-users.service';
 import { AdminAiUsageService } from './admin-ai-usage.service';
 import { AdminAnnouncementsService } from './admin-announcements.service';
 import { AdminSupportService } from './admin-support.service';
+import { AdminRoadmapService } from './admin-roadmap.service';
 import { CreateRoleDto } from './dto/create-role.dto';
 import { UpdateRoleDto } from './dto/update-role.dto';
 import { AssignRoleDto } from './dto/assign-role.dto';
@@ -49,6 +51,12 @@ import {
   AdminSupportRequestsQueryDto,
   PaginatedAdminSupportRequestsDto,
 } from './dto/admin-support-requests.dto';
+import {
+  AdminRoadmapItemDto,
+  CreateRoadmapItemDto,
+  ReorderRoadmapDto,
+  UpdateRoadmapItemDto,
+} from './dto/roadmap.dto';
 
 /**
  * Admin-only user inspection + role management (DECISIONS.md ADR-44). Guarded
@@ -66,6 +74,7 @@ export class AdminController {
     private readonly adminAiUsage: AdminAiUsageService,
     private readonly announcements: AdminAnnouncementsService,
     private readonly support: AdminSupportService,
+    private readonly roadmap: AdminRoadmapService,
   ) {}
 
   @Get('support-requests')
@@ -255,5 +264,70 @@ export class AdminController {
     @Param('roleId') roleId: string,
   ): Promise<void> {
     await this.roles.unassignRole(userId, roleId);
+  }
+
+  // --- Roadmap (DECISIONS.md ADR-75) -------------------------------------
+  // The management half. The user-facing read lives on RoadmapController,
+  // which is JwtAuthGuard-only — every write belongs HERE, behind AdminGuard.
+
+  @Get('roadmap')
+  @ApiOperation({
+    summary: 'List every roadmap item, published or not, in timeline order',
+  })
+  @ApiResponse({ status: 200, type: [AdminRoadmapItemDto] })
+  listRoadmap(): Promise<AdminRoadmapItemDto[]> {
+    return this.roadmap.list();
+  }
+
+  @Post('roadmap')
+  @ApiOperation({
+    summary: 'Create a roadmap item (appended to the end, draft by default)',
+  })
+  createRoadmapItem(
+    @Body() dto: CreateRoadmapItemDto,
+  ): Promise<AdminRoadmapItemDto> {
+    return this.roadmap.create(dto);
+  }
+
+  @Patch('roadmap/:id')
+  @ApiOperation({
+    summary:
+      'Update a roadmap item. `zhTW` omitted leaves the translation ' +
+      'unchanged, an object replaces it, and explicit null clears it',
+  })
+  @ApiResponse({ status: 200, type: AdminRoadmapItemDto })
+  @ApiResponse({ status: 404, description: 'No such item, or already deleted' })
+  updateRoadmapItem(
+    @Param('id') id: string,
+    @Body() dto: UpdateRoadmapItemDto,
+  ): Promise<AdminRoadmapItemDto> {
+    return this.roadmap.update(id, dto);
+  }
+
+  @Delete('roadmap/:id')
+  @HttpCode(204)
+  @ApiOperation({ summary: 'Soft-delete a roadmap item' })
+  @ApiResponse({ status: 404, description: 'No such item, or already deleted' })
+  async deleteRoadmapItem(@Param('id') id: string): Promise<void> {
+    await this.roadmap.remove(id);
+  }
+
+  @Post('roadmap/reorder')
+  @ApiOperation({
+    summary:
+      'Rewrite the whole ordering. The id set must match the live set ' +
+      'exactly; a mismatch is 400 ROADMAP_REORDER_STALE',
+  })
+  @ApiResponse({ status: 201, type: [AdminRoadmapItemDto] })
+  @ApiResponse({
+    status: 400,
+    description:
+      'errorCode ROADMAP_REORDER_STALE — the id set does not match the live ' +
+      'set. Refetch the list and reorder again; do not retry this body.',
+  })
+  reorderRoadmap(
+    @Body() dto: ReorderRoadmapDto,
+  ): Promise<AdminRoadmapItemDto[]> {
+    return this.roadmap.reorder(dto);
   }
 }
