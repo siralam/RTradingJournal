@@ -43,7 +43,7 @@ function draftOf(item: AdminRoadmapItem | null, lang: Lang): Draft {
     ? {
         timeLabel: item.timeLabelEn ?? '',
         title: item.titleEn,
-        description: item.descriptionEn,
+        description: item.descriptionEn ?? '',
       }
     : {
         timeLabel: item.timeLabelZhTw ?? '',
@@ -52,9 +52,17 @@ function draftOf(item: AdminRoadmapItem | null, lang: Lang): Draft {
       };
 }
 
-/** Submittable: the server requires BOTH of these together. */
+/**
+ * Submittable: the server requires a TITLE and nothing else.
+ *
+ * `timeLabel` and `description` are independently optional in both languages,
+ * so a bare headline is a valid entry and a Chinese variant may translate the
+ * title while the body stays English — the reader's client falls back per
+ * field. This used to demand a description too, which forbade both of those
+ * states for no reason the server, the schema or the renderer shared.
+ */
 function isFilled(draft: Draft): boolean {
-  return draft.title.trim() !== '' && draft.description.trim() !== '';
+  return draft.title.trim() !== '';
 }
 
 /**
@@ -65,7 +73,9 @@ function isFilled(draft: Draft): boolean {
  * a variant can be SUBMITTED; this one decides whether discarding it would be
  * silent data loss. Conflating them meant a Chinese time label typed on its
  * own was thrown away on save with no warning and no error, because the
- * required-field check could not see it.
+ * required-field check could not see it. That still holds now that only the
+ * title is required: a Chinese description with no Chinese title would be
+ * dropped just as quietly.
  */
 function hasAnyInput(draft: Draft): boolean {
   return (
@@ -78,10 +88,11 @@ function hasAnyInput(draft: Draft): boolean {
 /** Blank optional input is omitted, so the server stores null, never `""`. */
 function toInput(draft: Draft): RoadmapContentInput {
   const timeLabel = draft.timeLabel.trim();
+  const description = draft.description.trim();
   return {
     title: draft.title.trim(),
-    description: draft.description.trim(),
     ...(timeLabel === '' ? {} : { timeLabel }),
+    ...(description === '' ? {} : { description }),
   };
 }
 

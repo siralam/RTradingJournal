@@ -97,4 +97,39 @@ describe('localizeRoadmapItem', () => {
     const item: RoadmapItem = { ...FULL, timeLabelZhTw: null };
     expect(localizeRoadmapItem(item, 'zh-TW').timeLabel).toBe('Q4 2026');
   });
+
+  it('keeps a null description null in BOTH languages', () => {
+    // A title-only entry. Same rule as the time label: the page renders no
+    // paragraph, and this must never become "null" or an empty string that
+    // the page would then draw a margin for.
+    const titleOnly: RoadmapItem = {
+      ...FULL,
+      descriptionEn: null,
+      descriptionZhTw: null,
+    };
+    expect(localizeRoadmapItem(titleOnly, 'en').description).toBeNull();
+    expect(localizeRoadmapItem(titleOnly, 'zh-TW').description).toBeNull();
+  });
+
+  it('shows the en description to a Chinese reader who has only a zh title', () => {
+    // The half-translated entry the admin form used to forbid: Chinese
+    // headline, English body. Per-field fallback is what makes it read
+    // correctly rather than reverting the whole item to English.
+    const item: RoadmapItem = { ...FULL, descriptionZhTw: null };
+    const zh = localizeRoadmapItem(item, 'zh-TW');
+    expect(zh.title).toBe('多組合支援');
+    expect(zh.description).toBe('Track several portfolios.');
+  });
+
+  it('leaves a Chinese reader with no description when neither variant has one', () => {
+    // The en side is the last resort: there is nothing further to fall back
+    // to, so a null there stays null rather than being papered over.
+    const item: RoadmapItem = {
+      ...FULL,
+      descriptionEn: null,
+      descriptionZhTw: null,
+      titleZhTw: '多組合支援',
+    };
+    expect(localizeRoadmapItem(item, 'zh-TW').description).toBeNull();
+  });
 });

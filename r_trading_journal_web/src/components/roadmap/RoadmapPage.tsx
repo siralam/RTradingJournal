@@ -164,13 +164,19 @@ export function RoadmapPage() {
                   <h2 className="text-base font-semibold text-fg break-words">
                     {item.title}
                   </h2>
-                  {/* `break-words` is not cosmetic: `whitespace-pre-wrap`
+                  {/* A title-only entry renders NOTHING here — not an empty
+                      paragraph, which would still take its top margin and
+                      open a gap the reader has to interpret.
+
+                      `break-words` is not cosmetic: `whitespace-pre-wrap`
                       alone lets one long unbroken token (a URL, a pasted
                       hash) overflow the column and push a phone into
                       horizontal scroll. */}
-                  <p className="mt-1 text-sm text-fg-muted whitespace-pre-wrap break-words">
-                    {item.description}
-                  </p>
+                  {item.description !== null && (
+                    <p className="mt-1 text-sm text-fg-muted whitespace-pre-wrap break-words">
+                      {item.description}
+                    </p>
+                  )}
                 </div>
               </li>
             ))}

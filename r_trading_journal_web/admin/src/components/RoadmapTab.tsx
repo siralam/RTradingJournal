@@ -29,12 +29,15 @@ import { isStaleReorder, roadmapErrorKey } from './roadmapErrors';
 /**
  * Whether this entry has a Chinese variant at all.
  *
- * The two required fields move together — the server rejects a variant with
- * only one of them — so either is a sufficient test; both are checked because
- * "has a translation" should not depend on which field is looked at.
+ * The TITLE is the test, and only the title. It is the one field a variant
+ * cannot exist without, so its presence is exactly "there is a translation
+ * here". Requiring the description too — which this did while the server
+ * demanded both fields together — would now mark a fully-intentional
+ * Chinese-title-over-English-body entry as untranslated, which is the
+ * opposite of what the badge is for.
  */
 function hasChineseVariant(item: AdminRoadmapItem): boolean {
-  return item.titleZhTw !== null && item.descriptionZhTw !== null;
+  return item.titleZhTw !== null;
 }
 
 export function RoadmapTab() {
@@ -197,9 +200,15 @@ export function RoadmapTab() {
                           a blank cell the reader has to interpret. */}
                       {item.timeLabelEn ?? t('admin.roadmapNoTimeLabel')}
                     </div>
-                    <p className="mt-1.5 text-sm text-fg-muted line-clamp-2 whitespace-pre-wrap break-words">
-                      {item.descriptionEn}
-                    </p>
+                    {/* Nothing at all for a title-only entry: an empty
+                        paragraph would still claim its margin, and a dash or
+                        "no description" would invent a state the row does not
+                        have. */}
+                    {item.descriptionEn !== null && (
+                      <p className="mt-1.5 text-sm text-fg-muted line-clamp-2 whitespace-pre-wrap break-words">
+                        {item.descriptionEn}
+                      </p>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0 self-end sm:self-start">

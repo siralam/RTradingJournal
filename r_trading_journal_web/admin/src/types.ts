@@ -120,7 +120,7 @@ export interface AdminRoadmapItem {
   timeLabelZhTw: string | null;
   titleEn: string;
   titleZhTw: string | null;
-  descriptionEn: string;
+  descriptionEn: string | null;
   descriptionZhTw: string | null;
   sortOrder: number;
   isPublished: boolean;
@@ -132,5 +132,6 @@ export interface AdminRoadmapItem {
 export interface RoadmapContentInput {
   timeLabel?: string;
   title: string;
-  description: string;
+  /** Optional: omitted for a title-only entry, and the server stores null. */
+  description?: string;
 }

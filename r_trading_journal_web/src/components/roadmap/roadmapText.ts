@@ -15,11 +15,11 @@ import type { RoadmapItem } from '../../types';
  * ever did reach the client, showing an empty title would be worse than
  * showing the English one.
  *
- * Deliberately asymmetric: only the zh-TW side is tested. The `en` fields are
- * REQUIRED and non-null by schema, so there is no second value to fall back
- * to — a blank there would have to render as a blank whatever this function
- * did. Do not "fix" the asymmetry by adding an en-side guard; there is
- * nothing for it to choose between.
+ * Deliberately asymmetric: only the zh-TW side is tested. `en` is the LAST
+ * resort — there is no third variant to fall back to — so whatever it holds
+ * is what renders, and a null en field means the entry genuinely does not
+ * have that piece. Do not "fix" the asymmetry by adding an en-side guard;
+ * there is nothing for it to choose between.
  */
 function pick(en: string, zhTw: string | null): string;
 function pick(en: string | null, zhTw: string | null): string | null;
@@ -50,7 +50,8 @@ export interface LocalizedRoadmapItem {
   /** `null` = this entry has no date. Render NO label, never a placeholder. */
   timeLabel: string | null;
   title: string;
-  description: string;
+  /** `null` = a title-only entry. Render NO paragraph, never a placeholder. */
+  description: string | null;
 }
 
 /** Resolves one item's three fields against the active language. */

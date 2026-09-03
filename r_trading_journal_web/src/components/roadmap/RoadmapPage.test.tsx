@@ -95,6 +95,24 @@ describe('RoadmapPage', () => {
     expect(screen.queryByText('undefined')).toBeNull();
   });
 
+  it('renders no paragraph at all for a title-only entry', () => {
+    // Same rule as the undated entry above: absent renders NOTHING. An empty
+    // <p> would still take its top margin and open a gap that reads like a
+    // rendering bug, and any placeholder text would invent a body the entry
+    // does not have (convention #14).
+    mockQuery({
+      data: [{ ...ITEMS[1], descriptionEn: null }] satisfies RoadmapItem[],
+    });
+    const { container } = render(<RoadmapPage />);
+
+    // Scoped to the list: the page header carries its own <p> subtitle.
+    const list = container.querySelector('ol');
+    expect(list?.querySelectorAll('h2')).toHaveLength(1);
+    expect(list?.querySelectorAll('p')).toHaveLength(0);
+    expect(screen.queryByText('null')).toBeNull();
+    expect(screen.queryByText('undefined')).toBeNull();
+  });
+
   it('preserves line breaks without interpreting markup', () => {
     mockQuery({ data: ITEMS });
     render(<RoadmapPage />);

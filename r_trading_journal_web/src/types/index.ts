@@ -644,6 +644,8 @@ export interface RoadmapItem {
   timeLabelZhTw: string | null;
   titleEn: string;
   titleZhTw: string | null;
-  descriptionEn: string;
+  // Nullable like the rest: only `titleEn` is guaranteed. A title-only entry
+  // renders no paragraph — never a placeholder.
+  descriptionEn: string | null;
   descriptionZhTw: string | null;
 }
