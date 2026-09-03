@@ -785,9 +785,9 @@ parameter of any kind.
 | `id` | string | |
 | `timeLabelEn` | string \| null | Free-text time label (`Q4 2026`, `Later`). **`null` = this entry has no date** — render no label, never a placeholder (convention #14) |
 | `timeLabelZhTw` | string \| null | |
-| `titleEn` | string | Required |
+| `titleEn` | string | **The only field guaranteed present** |
 | `titleZhTw` | string \| null | |
-| `descriptionEn` | string | Plain multi-line text |
+| `descriptionEn` | string \| null | Plain multi-line text. **`null` = a title-only entry** — render no paragraph, never a placeholder (convention #14) |
 | `descriptionZhTw` | string \| null | |
 
 - **Both language variants cross the wire raw** (convention #15). The server
@@ -988,9 +988,12 @@ that a spec pins to that single read, so no write can reach a non-admin.
   `createdAt ASC`). The DTO is the user-facing `RoadmapItemDto` plus
   `sortOrder`, `isPublished`, `createdAt`, `updatedAt`.
 - `POST /admin/roadmap` → the created item. Body is **nested per language**:
-  `{ en: { title, description, timeLabel? }, zhTW?: {...}, isPublished? }`.
+  `{ en: { title, description?, timeLabel? }, zhTW?: {...}, isPublished? }`.
   `en` required, `zhTW` optional, `isPublished` defaults to **false** so a new
-  item is a draft until it is explicitly published. New items are appended
+  item is a draft until it is explicitly published. Inside a variant **only
+  `title` is required** — `description` and `timeLabel` are independently
+  optional and blank collapses to `null`, so a bare headline is a valid entry
+  and a zh-TW variant may translate the title while the body stays English. New items are appended
   (`sortOrder = max + 1`). Creating past the **200-item ceiling** is a `400`
   with `errorCode: "ROADMAP_FULL"`: the ceiling binds here rather than only on
   the read, because past it the timeline would silently drop entries and
@@ -1008,9 +1011,8 @@ that a spec pins to that single read, so no write can reach a non-admin.
 | an object | replace it wholesale |
 | `null` | **clear it** |
 
-  Clearing needs its own spelling because the variant's own `title` and
-  `description` are required fields — blank strings are a 400, not a "remove
-  this" instruction. `isPublished: false` is a real value, never read as
+  Clearing needs its own spelling because a variant still requires its own
+  `title` — a blank title is a 400, not a "remove this" instruction. `isPublished: false` is a real value, never read as
   absent (that is the unpublish path), and an explicit `null` on `en` or
   `isPublished` is a **400**, never silently treated as absent.
   **`en` replaces wholesale too**, which has one destructive consequence worth
@@ -1051,8 +1053,10 @@ skips the service.
 reorder buttons. The publish switch lives in the form dialog rather than the
 row, so publishing is a deliberate save and not a stray click.
 `RoadmapFormDialog.tsx` puts an `en` / `中文` `Segmented` over the three text
-fields; a Chinese variant needs BOTH title and description, and clearing all
-its fields is what sends `zhTW: null`.
+fields; a Chinese variant needs only a **title**, and clearing all its fields
+is what sends `zhTW: null`. The **missing-中文 marker keys off `titleZhTw`
+alone** for the same reason: a Chinese title over an English body is a
+deliberate half-translated entry, not an untranslated one.
 
 Two client rules that are load-bearing rather than polish:
 
