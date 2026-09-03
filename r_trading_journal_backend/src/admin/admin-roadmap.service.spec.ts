@@ -160,6 +160,22 @@ describe('AdminRoadmapService.create', () => {
     expect(data.descriptionZhTw).toBeNull();
   });
 
+  it('stores an absent en description as null — a title-only entry', async () => {
+    const { service, item } = build();
+
+    // `descriptionEn` is nullable and independently optional: the entry is a
+    // headline with no body. Storing "" here instead would put the column
+    // back into the two-spellings-for-absent state the CHECK forbids.
+    await service.create({ en: { title: 'Headline only' } });
+    expect(createData(item).descriptionEn).toBeNull();
+
+    const blank = build();
+    await blank.service.create({
+      en: { title: 'Headline only', description: '  ' },
+    });
+    expect(createData(blank.item).descriptionEn).toBeNull();
+  });
+
   it('trims stored text', async () => {
     const { service, item } = build();
     await service.create({

@@ -1080,11 +1080,15 @@ model RoadmapItem {
   // sanely, not defence. What carries the safety here is that the client
   // renders every one of these as PLAIN TEXT (never dangerouslySetInnerHTML,
   // never <Trans components>, never auto-linkified).
+  // Only `titleEn` is required. An entry may be a title alone: the three
+  // fields are independent, and the client falls back per field, so a
+  // Chinese title over an English body is a legitimate half-translated
+  // state rather than something to forbid.
   timeLabelEn     String? @db.VarChar(60)
   timeLabelZhTw   String? @db.VarChar(60)
   titleEn         String  @db.VarChar(120)
   titleZhTw       String? @db.VarChar(120)
-  descriptionEn   String  @db.VarChar(2000)
+  descriptionEn   String? @db.VarChar(2000)
   descriptionZhTw String? @db.VarChar(2000)
 
   // Ascending = top (nearest) to bottom (most future). Deliberately NOT

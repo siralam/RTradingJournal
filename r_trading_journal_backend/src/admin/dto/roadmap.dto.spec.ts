@@ -96,13 +96,49 @@ describe('CreateRoadmapItemDto', () => {
     expect(await validateCreate({ en: EN, zhTW: null })).toHaveLength(0);
   });
 
-  it.each([['title'], ['description']])(
-    'rejects a whitespace-only %s',
-    async (field) => {
-      const errors = await validateCreate({ en: { ...EN, [field]: '   ' } });
-      expect(properties(errors)).toContain(field);
+  it('rejects a whitespace-only title — the one required field', async () => {
+    const errors = await validateCreate({ en: { ...EN, title: '   ' } });
+    expect(properties(errors)).toContain('title');
+  });
+
+  // `title` is the ONLY required field. Everything else may be absent, blank,
+  // or whitespace-only, and the service collapses all three to null. These
+  // cases are the ones the admin form used to forbid, so they are pinned
+  // here: a re-tightened validator would fail loudly instead of silently
+  // taking the feature back.
+  it.each([
+    ['omitted', {}],
+    ['blank', { description: '' }],
+    ['whitespace-only', { description: '   ' }],
+  ])(
+    'accepts a title-only en variant (description %s)',
+    async (_case, part) => {
+      const errors = await validateCreate({
+        en: { title: 'Multi-portfolio support', ...part },
+      });
+      expect(errors).toHaveLength(0);
     },
   );
+
+  it('accepts a zhTW variant that translates the title only', async () => {
+    // The half-translated state: Chinese title, English body. The client
+    // falls back per field, so this renders correctly and must validate.
+    const errors = await validateCreate({
+      en: EN,
+      zhTW: { title: '多組合支援' },
+    });
+    expect(errors).toHaveLength(0);
+  });
+
+  it('still requires a title inside a zhTW variant', async () => {
+    // Blank is not the clear signal — `zhTW: null` is. Accepting a
+    // title-less variant would make a description with nothing to head it.
+    const errors = await validateCreate({
+      en: EN,
+      zhTW: { description: '在同一個帳戶下追蹤多個投資組合。' },
+    });
+    expect(properties(errors)).toContain('title');
+  });
 
   it.each([
     ['title', ROADMAP_TITLE_MAX],

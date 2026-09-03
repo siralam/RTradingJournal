@@ -35,6 +35,13 @@ import { RoadmapItemDto } from '../../roadmap/dto';
  * accepts `"   "` — a title of three spaces would pass the DTO, reach the
  * service, be trimmed to `""` there, and then hit the DB CHECK as a 500. The
  * trim belongs in front of the validators, so blank input is a 400.
+ *
+ * `title` is the ONLY required field. `timeLabel` and `description` are
+ * independently optional, and blank collapses to null on the way in. An entry
+ * may therefore be a bare title, and a zh-TW variant may translate the title
+ * while leaving the body in English — the client already falls back per
+ * field, so that half-translated state renders correctly and there is nothing
+ * for this DTO to protect against by forbidding it.
  */
 const trim = () =>
   Transform(({ value }: { value: unknown }) =>
@@ -81,15 +88,19 @@ export class RoadmapContentDto {
   title: string;
 
   @ApiProperty({
-    description: 'Plain multi-line text. Never markdown, never HTML.',
+    description:
+      'Plain multi-line text. Never markdown, never HTML. Optional: omit ' +
+      'it, or send an empty string, for a title-only entry — the server ' +
+      'stores null and the client renders no paragraph.',
     example: 'Track several portfolios under one account.',
+    required: false,
   })
+  @IsOptional()
   @trim()
   @IsString()
-  @IsNotEmpty()
   @IsStorableText()
   @MaxLength(ROADMAP_DESCRIPTION_MAX)
-  description: string;
+  description?: string;
 }
 
 /**
@@ -121,12 +132,12 @@ export class CreateRoadmapItemDto {
       'sees the `en` text; the admin list marks such items so the gap stays ' +
       'visible. On a PATCH the three states are distinct: OMITTED leaves the ' +
       'stored translation alone, an OBJECT replaces it, and explicit `null` ' +
-      "CLEARS it. Clearing needs its own spelling because the variant's own " +
-      'title and description are required — blank strings are rejected, not ' +
-      'read as "remove this".',
+      'CLEARS it. Clearing needs its own spelling because a variant still ' +
+      'requires its `title` — a blank title is rejected, not read as ' +
+      '"remove this".',
   })
   // Skip nested validation for the explicit `null` clear signal; without this
-  // the required title/description inside would reject it.
+  // the required title inside would reject it.
   @ValidateIf(
     (o: CreateRoadmapItemDto) => o.zhTW !== undefined && o.zhTW !== null,
   )
@@ -172,8 +183,8 @@ export class CreateRoadmapItemDto {
  * `@ValidateIf(field !== undefined)` is what says "absent means undefined,
  * and nothing else".
  *
- * Clearing needs its own spelling because the variant's own `title` and
- * `description` are required: blank strings are a 400, never "remove this".
+ * Clearing needs its own spelling because a variant still requires its
+ * `title`: a blank title is a 400, never "remove this".
  */
 export class UpdateRoadmapItemDto {
   @ApiProperty({ type: RoadmapContentDto, required: false })
@@ -192,7 +203,7 @@ export class UpdateRoadmapItemDto {
     nullable: true,
     description:
       'Omit to leave unchanged, send an object to replace, send ' +
-      'null to clear. Blank strings are rejected, not read as "remove".',
+      'null to clear. A blank title is rejected, not read as "remove".',
   })
   @ValidateIf(
     (o: UpdateRoadmapItemDto) => o.zhTW !== undefined && o.zhTW !== null,

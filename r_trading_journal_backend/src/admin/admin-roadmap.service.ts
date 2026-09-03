@@ -55,7 +55,12 @@ function blankToNull(value: string | null | undefined): string | null {
   return trimmed ? trimmed : null;
 }
 
-/** Required text: trimmed, and never allowed to become empty. */
+/**
+ * Required text: trimmed, and never allowed to become empty.
+ *
+ * Only `title` uses this. `timeLabel` and `description` go through
+ * `blankToNull` in BOTH languages — a title-only entry is a legitimate state.
+ */
 function requiredText(value: string): string {
   return value.trim();
 }
@@ -131,15 +136,14 @@ export class AdminRoadmapService {
     //   zhTW omitted  → the stored translation is untouched
     //   zhTW object   → it is replaced
     //   zhTW === null → it is CLEARED
-    // Clearing needs the explicit null because the variant's own title and
-    // description are required fields — blank strings are a 400, not a
-    // remove instruction.
+    // Clearing needs the explicit null because a variant still requires its
+    // own title — a blank title is a 400, not a remove instruction.
     const data: Prisma.RoadmapItemUpdateInput = {
       ...(dto.en !== undefined
         ? {
             timeLabelEn: blankToNull(dto.en.timeLabel),
             titleEn: requiredText(dto.en.title),
-            descriptionEn: requiredText(dto.en.description),
+            descriptionEn: blankToNull(dto.en.description),
           }
         : {}),
       ...(dto.zhTW === undefined
@@ -264,7 +268,7 @@ export class AdminRoadmapService {
     return {
       timeLabelEn: blankToNull(en.timeLabel),
       titleEn: requiredText(en.title),
-      descriptionEn: requiredText(en.description),
+      descriptionEn: blankToNull(en.description),
       timeLabelZhTw: blankToNull(zhTW?.timeLabel),
       titleZhTw: blankToNull(zhTW?.title),
       descriptionZhTw: blankToNull(zhTW?.description),
