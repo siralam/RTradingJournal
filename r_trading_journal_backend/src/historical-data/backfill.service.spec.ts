@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { BackfillAssetClass, BackfillStatus } from '@prisma/client';
 import { BackfillService, previousOrSameWeekdayUtc } from './backfill.service';
@@ -12,6 +13,7 @@ const mockPrisma = {
     findMany: jest.fn(),
     findUnique: jest.fn(),
     update: jest.fn(),
+    count: jest.fn(),
   },
 };
 
@@ -42,6 +44,7 @@ describe('BackfillService', () => {
     mockPrisma.backfillState.findMany.mockResolvedValue([]);
     mockPrisma.backfillState.findUnique.mockResolvedValue(null);
     mockPrisma.backfillState.update.mockResolvedValue({});
+    mockPrisma.backfillState.count.mockResolvedValue(0);
     mockStockBackfiller.discoverKeys.mockResolvedValue([]);
     mockCryptoBackfiller.discoverKeys.mockResolvedValue([]);
     const moduleRef: TestingModule = await Test.createTestingModule({
@@ -326,6 +329,262 @@ describe('BackfillService', () => {
         [WhereArg]
       >;
       expect(calls[0][0].where.assetClass).toBeUndefined();
+    });
+  });
+
+  describe('stale-key alarm', () => {
+    afterEach(() => jest.useRealTimers());
+
+    const warnings = (): string[] =>
+      (warnSpy.mock.calls as unknown[][])
+        .map((c) => String(c[0]))
+        .filter((m) => m.startsWith('Backfill staleness'));
+
+    let warnSpy: jest.SpyInstance;
+    beforeEach(() => {
+      warnSpy = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+    });
+    afterEach(() => warnSpy.mockRestore());
+
+    /** Run one tick against a single settled FX key left at `latestFilled`. */
+    const tickLeaving = async (latestFilled: Date | null) => {
+      mockFxBackfiller.discoverKeys.mockResolvedValue([]);
+      mockPrisma.backfillState.findMany.mockResolvedValue([
+        {
+          assetClass: BackfillAssetClass.FX,
+          key: 'EUR',
+          status: BackfillStatus.DONE,
+          earliestFilled: new Date('2000-01-03T00:00:00.000Z'),
+          latestFilled,
+        },
+      ]);
+      mockFxBackfiller.backfillKey.mockResolvedValue({
+        earliestFilled: new Date('2000-01-03T00:00:00.000Z'),
+        latestFilled,
+        exhausted: false,
+      });
+      await service.tick();
+    };
+
+    it('warns when a key is STILL behind after the tick tried to advance it', async () => {
+      // 2024-01-31; the key has not moved since 2024-01-01 → 30 days.
+      jest.useFakeTimers({ now: new Date(Date.UTC(2024, 0, 31, 2)) });
+
+      await tickLeaving(new Date(Date.UTC(2024, 0, 1)));
+
+      expect(warnings()).toHaveLength(1);
+      expect(warnings()[0]).toContain('FX:EUR@2024-01-01');
+      expect(warnings()[0]).toMatch(/1 key\(s\) still >\d+d behind/);
+    });
+
+    it('stays silent for a key that is behind but within the threshold', async () => {
+      // Exactly 10 days behind — the boundary is `< cutoff`, so this is fine.
+      // Pins the calibration: a long weekend or a holiday week must not warn.
+      jest.useFakeTimers({ now: new Date(Date.UTC(2024, 0, 31, 2)) });
+
+      await tickLeaving(new Date(Date.UTC(2024, 0, 21)));
+
+      expect(warnings()).toEqual([]);
+    });
+
+    it('warns one day past the threshold (boundary is exact)', async () => {
+      jest.useFakeTimers({ now: new Date(Date.UTC(2024, 0, 31, 2)) });
+
+      await tickLeaving(new Date(Date.UTC(2024, 0, 20)));
+
+      expect(warnings()).toHaveLength(1);
+    });
+
+    it('anchors the cutoff at UTC midnight, not the wall clock', async () => {
+      // The same key must get the same verdict on the 00:02 and the 18:02 tick.
+      // A `Date.now() - N days` cutoff would flip between them, since
+      // `latestFilled` is a @db.Date pinned to UTC midnight.
+      const eleven = new Date(Date.UTC(2024, 0, 20));
+
+      jest.useFakeTimers({ now: new Date(Date.UTC(2024, 0, 31, 0, 2)) });
+      await tickLeaving(eleven);
+      const atMidnight = warnings().length;
+
+      warnSpy.mockClear();
+      jest.useFakeTimers({ now: new Date(Date.UTC(2024, 0, 31, 18, 2)) });
+      await tickLeaving(eleven);
+
+      expect(warnings()).toHaveLength(atMidnight);
+      expect(atMidnight).toBe(1);
+    });
+
+    it('reports a key the provider returned nothing for as "never"', async () => {
+      jest.useFakeTimers({ now: new Date(Date.UTC(2024, 0, 31, 2)) });
+
+      await tickLeaving(null);
+
+      expect(warnings()[0]).toContain('FX:EUR@never');
+    });
+
+    it('does NOT count a key whose run threw — that is already loud', async () => {
+      // A failure logs an error and returns the key to PENDING, so it is
+      // neither silent nor stuck; counting it here would double-report.
+      jest.useFakeTimers({ now: new Date(Date.UTC(2024, 0, 31, 2)) });
+      mockFxBackfiller.discoverKeys.mockResolvedValue([]);
+      mockPrisma.backfillState.findMany.mockResolvedValue([
+        {
+          assetClass: BackfillAssetClass.FX,
+          key: 'EUR',
+          status: BackfillStatus.DONE,
+          earliestFilled: null,
+          latestFilled: new Date(Date.UTC(2024, 0, 1)),
+        },
+      ]);
+      mockFxBackfiller.backfillKey.mockRejectedValue(new Error('provider 500'));
+
+      await service.tick();
+
+      expect(warnings()).toEqual([]);
+    });
+
+    it('bounds how many keys it names but keeps the count exact', async () => {
+      jest.useFakeTimers({ now: new Date(Date.UTC(2024, 0, 31, 2)) });
+      mockFxBackfiller.discoverKeys.mockResolvedValue([]);
+      const frozen = new Date(Date.UTC(2024, 0, 1));
+      mockPrisma.backfillState.findMany.mockResolvedValueOnce(
+        Array.from({ length: 24 }, (_, i) => ({
+          assetClass: BackfillAssetClass.FX,
+          key: `K${i}`,
+          status: BackfillStatus.DONE,
+          earliestFilled: null,
+          latestFilled: frozen,
+        })),
+      );
+      mockFxBackfiller.backfillKey.mockResolvedValue({
+        earliestFilled: null,
+        latestFilled: frozen,
+        exhausted: false,
+      });
+
+      await service.tick();
+
+      const msg = warnings()[0];
+      expect(msg).toMatch(/24 key\(s\) still >\d+d behind/);
+      expect(msg).toContain('(+14 more)');
+      // 10 named, not 24 — an incident must not flood the log ring.
+      expect(msg.match(/FX:K\d+@/g)).toHaveLength(10);
+    });
+
+    it('surfaces settled keys with no provider data at all (never re-claimed)', async () => {
+      // ADR-29 keeps these dead on purpose, so they can never appear in a
+      // batch — they warn once at enqueue and are silent forever after. This
+      // count is the only thing that keeps them visible; counting is not
+      // re-claiming, so the omission is intact.
+      jest.useFakeTimers({ now: new Date(Date.UTC(2024, 0, 31, 2)) });
+      mockFxBackfiller.discoverKeys.mockResolvedValue([]);
+      mockPrisma.backfillState.findMany.mockResolvedValue([]);
+      mockPrisma.backfillState.count.mockResolvedValue(3);
+
+      await service.tick();
+
+      expect(warnings()[0]).toContain('3 settled key(s) have no provider data');
+      expect(mockPrisma.backfillState.count).toHaveBeenCalledWith({
+        where: {
+          status: {
+            in: [BackfillStatus.DONE, BackfillStatus.EXHAUSTED],
+          },
+          latestFilled: null,
+        },
+      });
+    });
+
+    it('still reports staleness when the tick itself failed', async () => {
+      // A broken tick is exactly when the store goes quietly stale, so the
+      // report must not share the tick's try/catch.
+      jest.useFakeTimers({ now: new Date(Date.UTC(2024, 0, 31, 2)) });
+      mockFxBackfiller.discoverKeys.mockResolvedValue([]);
+      mockPrisma.backfillState.findMany.mockRejectedValue(
+        new Error('db is down'),
+      );
+      mockPrisma.backfillState.count.mockResolvedValue(2);
+
+      await service.tick();
+
+      expect(warnings()[0]).toContain('2 settled key(s) have no provider data');
+    });
+
+    it('keeps the keys earlier rounds found when a later round throws', async () => {
+      // The half the previous test cannot see. If the accumulator were a return
+      // value of processBatch, a mid-drain failure would discard everything the
+      // completed rounds already learned and the operator would get a line with
+      // no names on it.
+      jest.useFakeTimers({ now: new Date(Date.UTC(2024, 0, 31, 2)) });
+      mockFxBackfiller.discoverKeys.mockResolvedValue([]);
+      const frozen = new Date(Date.UTC(2024, 0, 1));
+      mockPrisma.backfillState.findMany
+        .mockResolvedValueOnce(
+          Array.from({ length: 25 }, (_, i) => ({
+            assetClass: BackfillAssetClass.FX,
+            key: `K${i}`,
+            status: BackfillStatus.DONE,
+            earliestFilled: null,
+            latestFilled: frozen,
+          })),
+        )
+        .mockRejectedValueOnce(new Error('db died mid-drain'));
+      mockFxBackfiller.backfillKey.mockResolvedValue({
+        earliestFilled: null,
+        latestFilled: frozen,
+        exhausted: false,
+      });
+
+      await service.tick();
+
+      expect(warnings()[0]).toMatch(/25 key\(s\) still >\d+d behind/);
+      expect(warnings()[0]).toContain('FX:K0@2024-01-01');
+    });
+
+    it('a failing report never breaks the tick', async () => {
+      jest.useFakeTimers({ now: new Date(Date.UTC(2024, 0, 31, 2)) });
+      mockFxBackfiller.discoverKeys.mockResolvedValue([]);
+      mockPrisma.backfillState.findMany.mockResolvedValue([]);
+      mockPrisma.backfillState.count.mockRejectedValue(new Error('count blew'));
+
+      await expect(service.tick()).resolves.toBeUndefined();
+    });
+
+    it('never latches isProcessing, even if the tick and the report both blow up', async () => {
+      // `isProcessing` has no timeout: leaving it true kills every future tick
+      // until the process restarts. A second tick must therefore still run.
+      jest.useFakeTimers({ now: new Date(Date.UTC(2024, 0, 31, 2)) });
+      // The inner handlers are the ones that can realistically fail; make the
+      // ERROR LOGGER itself throw, so the reset can only come from a finally
+      // that sits outside every inner catch.
+      const errSpy = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => {
+          throw new Error('logger exploded');
+        });
+      // `ensureEnqueued` swallows discoverKeys errors itself, so fail the claim
+      // instead — that reaches the tick's own catch, and thus the error logger.
+      mockFxBackfiller.discoverKeys.mockResolvedValue([]);
+      mockPrisma.backfillState.findMany.mockRejectedValue(new Error('db down'));
+
+      await expect(service.tick()).rejects.toThrow('logger exploded');
+      errSpy.mockRestore();
+
+      // The latch must be clear: a following tick still does real work.
+      mockPrisma.backfillState.findMany.mockReset();
+      mockPrisma.backfillState.findMany.mockResolvedValue([]);
+
+      await service.tick();
+
+      expect(mockPrisma.backfillState.findMany).toHaveBeenCalled();
+    });
+
+    it('says nothing when everything is healthy', async () => {
+      jest.useFakeTimers({ now: new Date(Date.UTC(2024, 0, 31, 2)) });
+
+      await tickLeaving(new Date(Date.UTC(2024, 0, 30)));
+
+      expect(warnings()).toEqual([]);
     });
   });
 

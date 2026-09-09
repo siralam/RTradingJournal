@@ -8,6 +8,7 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { isExchangeOpen } from '../market-data/market-hours';
+import { isoDay } from '../common/nearest-prior-resolver';
 import { AssetBackfiller, DAY_MS } from './asset-backfiller.interface';
 import { FxBackfiller } from './fx-backfiller';
 import { StockBackfiller } from './stock-backfiller';
@@ -32,6 +33,27 @@ const KEY_CONCURRENCY = 3;
 // than any single key's backfill.
 const STALE_IN_PROGRESS_MS = 60 * 60 * 1000; // 1h
 
+// A key whose newest stored day is older than this — AFTER a tick has just
+// tried to advance it — is stuck, and the operator should know.
+//
+// Calibration matters here, so it is written down. There is no threshold that
+// separates "defective" from "healthy" universally, because holidays are not
+// modelled: a healthy key can be 3 days behind on a normal Monday and 4 after a
+// Monday holiday, while a DEFECTIVE key in an ordinary week is only 4 behind.
+// A tight threshold (3–4) would therefore both miss the defect and cry wolf
+// every Easter, Christmas, Golden Week and Lunar New Year. So this is a coarse
+// BACKSTOP, not a lag detector: 10 days sits above every routine market
+// closure, so it stays quiet. Catching a one-day publication lag is the job of
+// the per-tick re-claim above (a lag now self-heals within hours); what is left
+// for the alarm is the class of failure that is otherwise SILENT FOREVER — a
+// delisted symbol, a key the provider permanently rejects, a resolution that
+// never yields bars.
+const STALE_KEY_WARN_DAYS = 10;
+// Cap on the keys NAMED in the warning (the count is always exact). Keeps log
+// cardinality bounded when something breaks broadly — an incident should not
+// evict the exception traces you need to diagnose it (DEPLOY.md §6c).
+const STALE_KEYS_LOGGED = 10;
+
 // Best-effort synchronous warm-up budget for `primeKey` (design §6.6 part 3).
 // Default the create path uses to wait for the dispatched provider fetch
 // before falling back to async-in-background. Picked to keep the create
@@ -41,6 +63,14 @@ const STALE_IN_PROGRESS_MS = 60 * 60 * 1000; // 1h
 // the user's "Add position" click. Callers may override (or pass 0 / omit
 // to disable warm-up and keep pure 5b behaviour).
 export const PRIME_SYNC_TIMEOUT_MS = 3_000;
+
+/** One key a tick tried to advance and left behind. `latestFilled` null = the
+ * provider returned nothing for it at all. */
+interface StuckKey {
+  assetClass: BackfillAssetClass;
+  key: string;
+  latestFilled: Date | null;
+}
 
 @Injectable()
 export class BackfillService implements OnModuleInit {
@@ -59,7 +89,11 @@ export class BackfillService implements OnModuleInit {
 
   onModuleInit() {
     setTimeout(() => {
-      void this.tick();
+      // `tick` resets its own latch in a `finally` but deliberately does not
+      // swallow a throw from its error LOGGER (see `tick`). Unhandled, that
+      // would reach Node's default `--unhandled-rejections=throw` and take the
+      // API down over a log line, so both call sites absorb it.
+      void this.tick().catch(() => undefined);
     }, FIRST_RUN_DELAY_MS);
   }
 
@@ -84,7 +118,9 @@ export class BackfillService implements OnModuleInit {
    */
   @Cron('2 */6 * * *', { timeZone: 'UTC' })
   async handleScheduledTick() {
-    await this.tick();
+    // See `onModuleInit` — the scheduler does not handle a rejected handler
+    // either, so a throw here would be an unhandled rejection too.
+    await this.tick().catch(() => undefined);
   }
 
   async tick(): Promise<void> {
@@ -93,16 +129,107 @@ export class BackfillService implements OnModuleInit {
       return;
     }
     this.isProcessing = true;
+    // The OUTER try exists solely for this `finally`. `isProcessing` is a latch
+    // with no timeout: if it is ever left true, every future tick short-circuits
+    // and the backfill is dead until the process restarts. So the reset must not
+    // depend on any inner handler completing — not even on `logger.error` not
+    // throwing.
     try {
-      await this.ensureEnqueued();
-      await this.processBatch();
-    } catch (err) {
-      this.logger.error(
-        `Backfill tick failed: ${err instanceof Error ? err.message : String(err)}`,
-      );
+      // The accumulator is owned HERE, not returned by `processBatch`: a drain
+      // that dies on round 5 must still report the stuck keys rounds 1–4 already
+      // found. As a return value they would be discarded by the throw — on
+      // precisely the tick where knowing is most valuable.
+      const stuck: StuckKey[] = [];
+      try {
+        await this.ensureEnqueued();
+        await this.processBatch(stuck);
+      } catch (err) {
+        this.logger.error(
+          `Backfill tick failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+      // Its OWN try, deliberately not sharing the one above: a failed tick is
+      // exactly when the store is most likely to be going quietly stale, so the
+      // staleness report must still run — and conversely, a broken report must
+      // never be mistaken for a broken tick.
+      try {
+        await this.reportStuckKeys(stuck);
+      } catch (err) {
+        this.logger.warn(
+          `Backfill staleness report failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
     } finally {
       this.isProcessing = false;
     }
+  }
+
+  /**
+   * Say out loud that a key is stuck. Without this the store goes stale in
+   * silence: the incident this was written for had 86 of 90 tickers frozen for
+   * days and nothing in the logs said so — every run reported success, because
+   * fetching successfully and receiving nothing new is indistinguishable from a
+   * quiet market unless someone compares the watermark against the calendar.
+   *
+   * Two populations, one line:
+   *  - **Still behind after a fetch.** Sourced from the rows this tick already
+   *    processed, so it costs no query.
+   *
+   *    This half is a per-tick sample, NOT a census, and the difference matters
+   *    to whoever reads the log. Three populations are outside it: STOCK keys on
+   *    a tick where `deferStock` removed them from the claim (so the 18:02 UTC
+   *    tick can never name a stale ticker); anything past the round cap or the
+   *    no-backfiller bail; and keys whose fetch THREW, which are excluded on
+   *    purpose — a throw already logs an error and returns the key to PENDING,
+   *    so it is neither silent nor stuck. A key missing from one tick's line is
+   *    therefore not evidence of health; the next unfiltered tick will name it.
+   *  - **Settled with no data at all** (`latestFilled = null`). These are NEVER
+   *    re-claimed (ADR-29's deliberate omission — a symbol the provider has
+   *    nothing for must not burn a call forever), so they can never appear in a
+   *    batch. They warn once, weeks ago, then go silent for good — which is the
+   *    precise failure this alarm exists to catch. Counting them is not
+   *    re-claiming them, so the omission stays intact.
+   */
+  private async reportStuckKeys(stuck: StuckKey[]): Promise<void> {
+    const neverFilled = await this.prisma.backfillState.count({
+      where: {
+        status: { in: [BackfillStatus.DONE, BackfillStatus.EXHAUSTED] },
+        latestFilled: null,
+      },
+    });
+    if (stuck.length === 0 && neverFilled === 0) return;
+
+    const parts: string[] = [];
+    if (stuck.length > 0) {
+      // Oldest first, so the capped list names the worst offenders.
+      const sorted = [...stuck].sort(
+        (a, b) =>
+          (a.latestFilled?.getTime() ?? 0) - (b.latestFilled?.getTime() ?? 0),
+      );
+      const named = sorted
+        .slice(0, STALE_KEYS_LOGGED)
+        .map(
+          (s) =>
+            `${s.assetClass}:${s.key}@${s.latestFilled ? isoDay(s.latestFilled) : 'never'}`,
+        )
+        .join(' ');
+      const more =
+        sorted.length > STALE_KEYS_LOGGED
+          ? ` (+${sorted.length - STALE_KEYS_LOGGED} more)`
+          : '';
+      parts.push(
+        `${sorted.length} key(s) still >${STALE_KEY_WARN_DAYS}d behind after this tick — ${named}${more}`,
+      );
+    }
+    if (neverFilled > 0) {
+      parts.push(
+        `${neverFilled} settled key(s) have no provider data at all (never re-claimed by design)`,
+      );
+    }
+    // The threshold qualifies only the first clause — `neverFilled` has no day
+    // bound at all (a key that settled an hour ago with no bars counts at once),
+    // so it must not sit under a shared `>Nd` header.
+    this.logger.warn(`Backfill staleness: ${parts.join('; ')}`);
   }
 
   /** Discover currently-needed keys and enqueue any not yet tracked. */
@@ -150,7 +277,18 @@ export class BackfillService implements OnModuleInit {
    * `UPDATE ... WHERE status=PENDING RETURNING` claim is the documented
    * upgrade path before any multi-instance scaling (see TODO.md).
    */
-  private async processBatch(): Promise<void> {
+  private async processBatch(stuck: StuckKey[]): Promise<void> {
+    // `stuck` is the caller's array (see `tick`): keys this tick tried and left
+    // behind. Written by the concurrent workers below; safe because JS runs them
+    // on one thread and `push` is the only mutation.
+    // Anchored at UTC MIDNIGHT, not `Date.now() - N days`: `latestFilled` is a
+    // `@db.Date` (always UTC midnight), so a wall-clock cutoff would make the
+    // very same key warn on the 18:02 tick and go quiet on the 00:02 one.
+    const now = new Date();
+    const staleKeyCutoff = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) -
+        STALE_KEY_WARN_DAYS * DAY_MS,
+    );
     // Every row touched during this tick (success OR failure) gets an
     // `updatedAt >= tickStart`, so requiring `updatedAt < tickStart` in the
     // claim makes each key claimable AT MOST ONCE per tick — a hard-failing
@@ -180,7 +318,10 @@ export class BackfillService implements OnModuleInit {
             continue;
           }
           processed += 1;
-          await this.processKey(backfiller, row);
+          await this.processKey(backfiller, row, {
+            sink: stuck,
+            cutoff: staleKeyCutoff,
+          });
         }
       };
 
@@ -431,9 +572,15 @@ export class BackfillService implements OnModuleInit {
     }
   }
 
+  /**
+   * `staleness` is supplied only by the scheduled drain, not by `primeKey`: a
+   * key being primed is brand new and *expected* to have no watermark yet, so
+   * reporting it as stuck would be noise on the one path where it is normal.
+   */
   private async processKey(
     backfiller: AssetBackfiller,
     row: BackfillState,
+    staleness?: { sink: StuckKey[]; cutoff: Date },
   ): Promise<void> {
     const { assetClass, key } = row;
     await this.prisma.backfillState.update({
@@ -461,6 +608,15 @@ export class BackfillService implements OnModuleInit {
           lastError: null,
         },
       });
+      // The run SUCCEEDED and the key is still behind — the silent failure
+      // mode. A thrown run is deliberately not counted here: it already logs an
+      // error above and goes back to PENDING, so it is neither silent nor stuck.
+      if (
+        staleness &&
+        (mergedLatest === null || mergedLatest < staleness.cutoff)
+      ) {
+        staleness.sink.push({ assetClass, key, latestFilled: mergedLatest });
+      }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       this.logger.error(`Backfill ${assetClass}:${key} failed: ${message}`);
