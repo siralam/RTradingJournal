@@ -428,6 +428,62 @@ against the deliberately padded auth paths, so it is emitted only when
 `NODE_ENV=production`. If you ever see that header from a deployed box,
 something is badly misconfigured — ADR-65.
 
+## 6d. Backfill staleness alarm (ADR-29)
+
+The historical backfill runs at 00:02 / 06:02 / 12:02 / 18:02 UTC and appends
+each market's daily close to `stock_price_history` / `crypto_price_history` /
+`fx_rate_history`. When it silently stops advancing, **nothing else tells you**:
+the dashboard keeps rendering, because the NAV sweep carries the last known
+close forward, so an equity curve computed from week-old prices looks exactly
+like a healthy one. That is not hypothetical — it is the incident this alarm was
+added for (86 of 90 tickers frozen, every run reporting success).
+
+So the tick now says so itself. One WARN, at most once per tick:
+
+```bash
+docker compose logs api | grep 'Backfill staleness'
+```
+
+```
+WARN [BackfillService] Backfill staleness (>10d): 3 key(s) still behind after this tick
+  — STOCK:SEDG@2026-08-14 STOCK:PURR@2026-08-20 FX:CNY@2026-08-21;
+  2 settled key(s) have no provider data at all (never re-claimed by design)
+```
+
+Two different populations, and they need different responses:
+
+- **"still behind after this tick"** — the backfill claimed the key, fetched,
+  and the provider still returned nothing newer. Ten days is deliberately a
+  coarse backstop, not a lag detector: it sits above every routine market
+  closure (Golden Week, Lunar New Year, Christmas) so it stays quiet, and a
+  one-day publication lag is handled by the per-tick retry instead. If a key
+  appears here it is usually **delisted, renamed, or resolving to a symbol the
+  provider does not have**. Check the ticker at the provider by hand before
+  assuming the backfill is broken.
+- **"no provider data at all"** — settled with `latestFilled` still null. These
+  are never re-claimed on purpose (ADR-29), so this count is the only thing that
+  keeps them visible. A non-zero count that never moves is fine if those symbols
+  are genuinely unsupported; investigate if a position depends on one.
+
+At most 10 keys are named however many are stale, and the cap is deliberate:
+the api container's log ring is its only buffer (§6c), so a broad breakage must
+not evict the exception traces you need to diagnose it. The count in the line is
+exact for the keys **that tick examined**.
+
+**Read one line as a sample, not a census.** Each tick only reports on keys it
+actually claimed and fetched, so three groups are invisible to any single line:
+
+- **STOCK keys on the 18:02 UTC tick** — the US market is open, so stocks are
+  deliberately excluded from that tick's claim (§ADR-29 off-hours placement).
+  That tick can never name a stale ticker.
+- **Keys whose fetch threw** — they already logged an error and went back to
+  `PENDING`, so they are loud by other means and not counted here twice.
+- **Anything past the drain's round cap or its no-backfiller bail.**
+
+So a quiet 18:02 line says nothing about stocks; wait for a 00:02 / 06:02 /
+12:02 one. Across a full day, a genuinely stuck key will be named. If no tick
+ever names anything, the store is keeping up.
+
 ## 7. Backups (automated — `scripts/pg-backup.sh` + host cron, ADR-60)
 
 The entire database lives in the `pgdata` volume; `scripts/pg-backup.sh` is

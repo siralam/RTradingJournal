@@ -197,8 +197,15 @@ Backfill worker properties:
   earlier data.
 - **Forward daily-append** (`DECISIONS.md` ADR-29) — a key that has already
   settled (`DONE` / `EXHAUSTED`) is re-claimed once its `latestFilled` falls
-  behind yesterday (UTC), at most once per UTC day, so the most-recent close
-  keeps landing instead of freezing at the first full backfill. `backfillKey`
+  behind the market's last session day, so the most-recent close keeps landing
+  instead of freezing at the first full backfill. Two properties are
+  load-bearing (2026-09-09 amendment): the re-claim happens on **every eligible
+  tick, not once per UTC day** — one attempt per day lands ~4h after the US
+  close, inside the window where the provider has not yet republished the
+  just-closed session's bar, and spending the day's only attempt there cost a
+  full 24h — and the "behind" bound is **the most recent weekday** for STOCK/FX
+  (crypto keeps yesterday, it trades 24/7), so a weekend does not make every
+  equity key look permanently behind. `backfillKey`
   already fetches `[latestFilled − overlap … today]`, so this is a claim-query
   change only. (`EXHAUSTED` denotes backward completeness only — it no longer
   means "never re-touch".)

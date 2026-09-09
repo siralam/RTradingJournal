@@ -259,7 +259,8 @@ Read this file before changing market data refresh, provider routing, symbol loo
 - `BackfillService` runs a low-frequency tick (6 h): discover needed keys
   → enqueue in `backfill_state` → **drain** the eligible queue in bounded
   batches (PENDING + crash-stale `IN_PROGRESS` + the ADR-29 settled-key
-  daily re-claim; each key claimable at most once per tick) → per-key
+  re-claim — once per TICK while a key is behind, bounded by the market's own
+  cadence: most-recent-weekday for STOCK/FX, yesterday for 24/7 crypto) → per-key
   watermark-resumed fetch → `DONE` / `EXHAUSTED`, failures back to
   `PENDING`. Idempotent PK upserts. Provider pressure is bounded by
   per-tick key concurrency + the shared Yahoo limiter, not the batch size
