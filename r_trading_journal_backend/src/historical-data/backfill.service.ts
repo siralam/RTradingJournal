@@ -20,7 +20,7 @@ import { CryptoBackfiller } from './crypto-backfiller';
 const FIRST_RUN_DELAY_MS = 30_000; // let the app finish booting first
 const KEYS_PER_BATCH = 25;
 // Drain cap: a tick keeps claiming KEYS_PER_BATCH-sized rounds until the
-// eligible queue is empty, so the daily re-claim covers EVERY tracked key in
+// eligible queue is empty, so the settled-key re-claim covers EVERY tracked key in
 // one tick (a single bounded batch fell days behind once the tracked-key
 // count outgrew it — ~80 keys vs 25/tick with only ~3 stock-eligible ticks
 // per day; see ADR-29). The cap only guards against a pathological loop;
@@ -214,7 +214,7 @@ export class BackfillService implements OnModuleInit {
   /**
    * Claim one bounded batch of work: PENDING keys, IN_PROGRESS rows orphaned
    * by a crash mid-run (older than STALE_IN_PROGRESS_MS), and the ADR-29
-   * settled-key daily re-claim. Called in a drain loop by `processBatch` —
+   * settled-key forward re-claim. Called in a drain loop by `processBatch` —
    * conditions are re-derived per round so a long drain reacts to the market
    * opening mid-tick.
    */
@@ -226,18 +226,39 @@ export class BackfillService implements OnModuleInit {
     // is otherwise never re-processed — the claim below only picks up PENDING
     // and orphaned-IN_PROGRESS rows — so its `latestFilled` froze at the day of
     // its first full backfill, and the "00:02 lands yesterday's close" intent
-    // was never realised for already-settled keys. Re-claim a settled key once
-    // its newest stored day is older than yesterday (it is missing the latest
-    // close), but at most once per UTC day (`updatedAt < startOfTodayUtc`) so a
-    // key that has nothing new to fetch — weekend / holiday / delisted, where
-    // the resume slice returns no bars and `latestFilled` does not advance —
-    // re-checks once daily rather than on every tick. `backfillKey` already
+    // was never realised for already-settled keys. `backfillKey` already
     // resumes from `latestFilled − overlap … today`, so no backfiller change is
     // needed. See DECISIONS.md ADR-29.
+    //
+    // A behind key is re-claimed on EVERY eligible tick, not once per UTC day.
+    // The original `updatedAt < startOfTodayUtc` guard meant one attempt per
+    // day, and that single attempt lands at ~00:02 — only ~4h after the 20:00
+    // UTC US close, which is inside the window where Yahoo has dropped the
+    // just-closed session's daily bar for post-session consolidation. Observed
+    // 2026-09-05 and 2026-09-09: the 00:0x run fetched successfully, got bars,
+    // and simply had no bar newer than the one already stored; the day's only
+    // attempt was then spent, so the 06:02 and 12:02 ticks — both stock-eligible
+    // and ~10h/~16h after the close — were blocked and the miss cost a full 24h.
+    // The outer `updatedAt < tickStart` still makes each key claimable at most
+    // once per tick, so this cannot retry-loop inside a single drain.
+    //
+    // Eligibility is split by the market's own cadence, so a key is not
+    // re-fetched on days its market never traded (that would be pure futile
+    // provider load, and every futile run still re-emits CLOSE_INGESTED and
+    // evicts ~14 days of NAV snapshots):
+    //   - STOCK / FX trade on weekdays → compare against the most recent
+    //     WEEKDAY. On Sat/Sun/Mon a key holding Friday's close is up to date and
+    //     is not claimed at all; a key actually MISSING Friday (latestFilled =
+    //     Thursday) still is.
+    //   - CRYPTO trades 24/7 → compare against yesterday.
+    // Holidays are deliberately not modelled (`market-hours.ts` does not either),
+    // so a holiday still costs a few futile re-checks — bounded, and the
+    // stale-key alarm below is what makes a persistently stuck key visible.
     const startOfTodayUtc = new Date(
       Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
     );
     const yesterdayUtc = new Date(startOfTodayUtc.getTime() - DAY_MS);
+    const lastWeekdayUtc = previousOrSameWeekdayUtc(yesterdayUtc);
 
     // Off-hours placement (design §5): defer STOCK backfill while the US
     // market (the dominant live-refresh load) is open, so heavy historical
@@ -246,6 +267,12 @@ export class BackfillService implements OnModuleInit {
     // skipped STOCK rows keep the oldest `updatedAt` and would re-fill the
     // bounded batch every tick, starving FX/CRYPTO for the whole session.
     // FX/CRYPTO are never gated (FX has no rate-limited primary; crypto 24/7).
+    //
+    // Margin note: the US window closes 21:30 UTC and `CLOSE_GRACE_MIN` adds 2h,
+    // so STOCK becomes claimable at 23:30 UTC — only 32 minutes before the
+    // load-bearing 00:02 tick. Widening that window (or the grace) would
+    // silently gate the most important stock tick of the day; the off-hours spec
+    // asserts 00:02 stays outside it.
     const deferStock = isExchangeOpen('US', now);
 
     return this.prisma.backfillState.findMany({
@@ -261,10 +288,19 @@ export class BackfillService implements OnModuleInit {
             status: BackfillStatus.IN_PROGRESS,
             updatedAt: { lt: staleCutoff },
           },
+          // Settled + behind, weekday markets (STOCK / FX). `lt` against a NULL
+          // `latestFilled` is UNKNOWN in SQL, so a key the provider has no data
+          // for at all stays dead — ADR-29's deliberate omission, preserved.
           {
             status: { in: [BackfillStatus.DONE, BackfillStatus.EXHAUSTED] },
+            assetClass: { not: BackfillAssetClass.CRYPTO },
+            latestFilled: { lt: lastWeekdayUtc },
+          },
+          // Settled + behind, 24/7 market (CRYPTO).
+          {
+            status: { in: [BackfillStatus.DONE, BackfillStatus.EXHAUSTED] },
+            assetClass: BackfillAssetClass.CRYPTO,
             latestFilled: { lt: yesterdayUtc },
-            updatedAt: { lt: startOfTodayUtc },
           },
         ],
       },
@@ -438,6 +474,27 @@ export class BackfillService implements OnModuleInit {
       });
     }
   }
+}
+
+/**
+ * The most recent Mon–Fri UTC day at or before `day` (Sat/Sun → the preceding
+ * Friday). Used by the settled-key re-claim to ask "is this weekday market's
+ * newest stored day actually behind?" without re-fetching across a weekend, when
+ * no session has happened and the provider has nothing new to give.
+ *
+ * Deliberately weekday-only, NOT a trading calendar: holidays are not modelled
+ * anywhere in this codebase (`market-hours.ts` says so explicitly), so a holiday
+ * still costs a few futile re-checks. It also assumes a Sat/Sun weekend, so the
+ * Sun–Thu venues `market-hours.ts` marks `FRI_SAT` (Gulf exchanges, Tel Aviv)
+ * read as behind on Sat/Sun and get exactly the futile re-checks this exists to
+ * avoid — the mirror of the case it fixes. Left as-is on purpose: the claim
+ * query has ONE stock bucket, so it cannot branch per venue, and the cost is a
+ * few keyless calls. Pure and non-mutating — returns a new Date.
+ */
+export function previousOrSameWeekdayUtc(day: Date): Date {
+  const dow = day.getUTCDay(); // 0 = Sunday, 6 = Saturday
+  const backOff = dow === 0 ? 2 : dow === 6 ? 1 : 0;
+  return new Date(day.getTime() - backOff * DAY_MS);
 }
 
 function minDate(a: Date | null, b: Date | null): Date | null {

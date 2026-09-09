@@ -1,6 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { BackfillAssetClass, BackfillStatus } from '@prisma/client';
-import { BackfillService } from './backfill.service';
+import { BackfillService, previousOrSameWeekdayUtc } from './backfill.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { FxBackfiller } from './fx-backfiller';
 import { StockBackfiller } from './stock-backfiller';
@@ -290,11 +290,81 @@ describe('BackfillService', () => {
         latestFilled: null,
       });
     });
+
+    it('the load-bearing 00:02 tick is outside the US window + close grace', async () => {
+      // The US window closes 21:30 UTC and CLOSE_GRACE_MIN adds 2h, so STOCK
+      // only becomes claimable at 23:30 UTC — 32 minutes before the 00:02 tick
+      // that lands the prior session's close. Widening either would silently
+      // gate the most important stock tick of the day, with no other symptom
+      // than prices quietly going stale, so pin it here.
+      jest.useFakeTimers({ now: new Date(Date.UTC(2024, 0, 4, 0, 2)) });
+      mockFxBackfiller.discoverKeys.mockResolvedValue([]);
+      mockPrisma.backfillState.findMany.mockResolvedValue([]);
+
+      await service.tick();
+
+      const calls = mockPrisma.backfillState.findMany.mock.calls as Array<
+        [WhereArg]
+      >;
+      expect(calls[0][0].where.assetClass).toBeUndefined();
+    });
+
+    it('does not defer STOCK on a weekend (the market is closed, not open)', async () => {
+      // Sunday 2024-01-07 18:02 UTC — inside the weekday time-of-day window but
+      // on a non-trading day, so the weekend gate short-circuits and STOCK is
+      // claimable. This is what makes all four Sunday ticks stock-eligible, and
+      // is why the settled branch uses the most recent WEEKDAY rather than
+      // yesterday — otherwise every US key would be re-fetched four times on a
+      // day its market never opened.
+      jest.useFakeTimers({ now: new Date(Date.UTC(2024, 0, 7, 18, 2)) });
+      mockFxBackfiller.discoverKeys.mockResolvedValue([]);
+      mockPrisma.backfillState.findMany.mockResolvedValue([]);
+
+      await service.tick();
+
+      const calls = mockPrisma.backfillState.findMany.mock.calls as Array<
+        [WhereArg]
+      >;
+      expect(calls[0][0].where.assetClass).toBeUndefined();
+    });
+  });
+
+  describe('previousOrSameWeekdayUtc', () => {
+    const d = (y: number, m: number, day: number) =>
+      new Date(Date.UTC(y, m, day));
+
+    it('maps a weekend back to the preceding Friday', () => {
+      expect(previousOrSameWeekdayUtc(d(2024, 0, 6))).toEqual(d(2024, 0, 5)); // Sat
+      expect(previousOrSameWeekdayUtc(d(2024, 0, 7))).toEqual(d(2024, 0, 5)); // Sun
+    });
+
+    it('leaves a weekday unchanged', () => {
+      for (let day = 1; day <= 5; day++) {
+        // 2024-01-01 (Mon) … 2024-01-05 (Fri)
+        expect(previousOrSameWeekdayUtc(d(2024, 0, day))).toEqual(
+          d(2024, 0, day),
+        );
+      }
+    });
+
+    it('crosses a month boundary correctly', () => {
+      // 2024-03-02 is a Saturday → 2024-03-01 (Friday).
+      expect(previousOrSameWeekdayUtc(d(2024, 2, 2))).toEqual(d(2024, 2, 1));
+      // 2024-09-01 is a Sunday → 2024-08-30 (Friday).
+      expect(previousOrSameWeekdayUtc(d(2024, 8, 1))).toEqual(d(2024, 7, 30));
+    });
+
+    it('does not mutate its argument', () => {
+      const input = d(2024, 0, 7);
+      const before = input.getTime();
+      previousOrSameWeekdayUtc(input);
+      expect(input.getTime()).toBe(before);
+    });
   });
 
   // ADR-29 amendment — a tick DRAINS the eligible queue in bounded batches
   // instead of claiming a single batch. A lone 25-key batch fell days behind
-  // once the tracked-key count outgrew it (~80 keys needing a daily re-claim
+  // once the tracked-key count outgrew it (~80 keys needing a forward re-claim
   // vs ~3 stock-eligible ticks/day); the drain restores "the 00:02 tick lands
   // yesterday's close for EVERY settled key".
   describe('per-tick queue drain', () => {
@@ -425,36 +495,246 @@ describe('BackfillService', () => {
   describe('forward daily-append re-claim (ADR-29)', () => {
     afterEach(() => jest.useRealTimers());
 
-    it('adds a settled-key re-claim branch (status DONE/EXHAUSTED, latestFilled < yesterday, ≤ once/UTC-day)', async () => {
-      // 2024-01-03 02:00 UTC — Wednesday, NYSE closed (STOCK not gated).
-      jest.useFakeTimers({ now: new Date(Date.UTC(2024, 0, 3, 2)) });
+    interface SettledBranch {
+      status?: unknown;
+      assetClass?: unknown;
+      latestFilled?: { lt: Date };
+      updatedAt?: { lt: Date };
+    }
+
+    /** The two settled-key branches (OR[2] = weekday markets, OR[3] = crypto). */
+    const settledBranches = async (): Promise<
+      [SettledBranch, SettledBranch]
+    > => {
       mockFxBackfiller.discoverKeys.mockResolvedValue([]);
       mockPrisma.backfillState.findMany.mockResolvedValue([]);
+      await service.tick();
+      const calls = mockPrisma.backfillState.findMany.mock.calls as Array<
+        [{ where: { OR: SettledBranch[] } }]
+      >;
+      return [calls[0][0].where.OR[2], calls[0][0].where.OR[3]];
+    };
+
+    it('splits the settled re-claim by market cadence (weekday markets vs 24/7 crypto)', async () => {
+      // 2024-01-03 02:00 UTC — Wednesday, NYSE closed (STOCK not gated).
+      jest.useFakeTimers({ now: new Date(Date.UTC(2024, 0, 3, 2)) });
+
+      const [weekday, crypto] = await settledBranches();
+
+      expect(weekday.status).toEqual({
+        in: [BackfillStatus.DONE, BackfillStatus.EXHAUSTED],
+      });
+      expect(weekday.assetClass).toEqual({
+        not: BackfillAssetClass.CRYPTO,
+      });
+      // Mid-week, "most recent weekday" collapses to plain yesterday.
+      expect(weekday.latestFilled?.lt).toEqual(new Date(Date.UTC(2024, 0, 2)));
+
+      expect(crypto.assetClass).toBe(BackfillAssetClass.CRYPTO);
+      expect(crypto.latestFilled?.lt).toEqual(new Date(Date.UTC(2024, 0, 2)));
+    });
+
+    it('re-claims a behind key on EVERY eligible tick, not once per UTC day', async () => {
+      // The regression this fixes: one failed attempt used to cost 24h, and the
+      // single daily attempt lands ~4h after the US close — inside the window
+      // where the just-closed session's bar is not yet available. Neither
+      // settled branch may carry an `updatedAt` bound of its own; the only
+      // dedup left is the outer once-per-tick `updatedAt < tickStart`.
+      jest.useFakeTimers({ now: new Date(Date.UTC(2024, 0, 3, 2)) });
+
+      const [weekday, crypto] = await settledBranches();
+
+      expect(weekday.updatedAt).toBeUndefined();
+      expect(crypto.updatedAt).toBeUndefined();
+
+      const calls = mockPrisma.backfillState.findMany.mock.calls as Array<
+        [{ where: { updatedAt?: { lt?: Date } } }]
+      >;
+      expect(calls[0][0].where.updatedAt?.lt).toBeInstanceOf(Date);
+    });
+
+    it('a SECOND tick in the same UTC day still fetches a behind key', async () => {
+      // The regression itself, driven end-to-end rather than asserted on the
+      // query object: the old `updatedAt < startOfTodayUtc` bound meant the
+      // 00:0x attempt spent the day's only try, and 06:02/12:02 did nothing. A
+      // shape assertion cannot see a same-day bound reintroduced by other means,
+      // so this models a real table (@updatedAt bump included) and runs two
+      // ticks a few hours apart on the SAME UTC day.
+      const frozen = new Date(Date.UTC(2024, 0, 1));
+      const table = [
+        {
+          assetClass: BackfillAssetClass.FX,
+          key: 'EUR',
+          status: BackfillStatus.DONE,
+          earliestFilled: null,
+          latestFilled: frozen,
+          updatedAt: new Date(Date.UTC(2024, 0, 30, 23)),
+        },
+      ];
+      mockFxBackfiller.discoverKeys.mockResolvedValue([]);
+      // Evaluate the REAL `where` the service builds — outer AND plus the OR
+      // branches — rather than hand-picking one field. That is what makes this
+      // test able to fail: a same-day bound reintroduced anywhere in the query
+      // is honoured here instead of being quietly ignored by the fake.
+      type Row = (typeof table)[number];
+      type DateBound = { lt?: Date } | undefined;
+      type ClassBound = BackfillAssetClass | { not: BackfillAssetClass };
+      type StatusBound = BackfillStatus | { in: BackfillStatus[] };
+      interface Branch {
+        status?: StatusBound;
+        assetClass?: ClassBound;
+        latestFilled?: DateBound;
+        updatedAt?: DateBound;
+      }
+      interface Where extends Branch {
+        OR?: Branch[];
+      }
+
+      const lt = (v: Date | null, b: DateBound) =>
+        b?.lt === undefined ? true : v !== null && v < b.lt;
+      const classOk = (v: BackfillAssetClass, b: ClassBound | undefined) =>
+        b === undefined ? true : typeof b === 'string' ? v === b : v !== b.not;
+      const statusOk = (v: BackfillStatus, b: StatusBound | undefined) =>
+        b === undefined
+          ? true
+          : typeof b === 'string'
+            ? v === b
+            : b.in.includes(v);
+
+      const matches = (r: Row, where: Where): boolean =>
+        lt(r.updatedAt, where.updatedAt) &&
+        classOk(r.assetClass, where.assetClass) &&
+        (where.OR ?? []).some(
+          (b) =>
+            statusOk(r.status, b.status) &&
+            classOk(r.assetClass, b.assetClass) &&
+            lt(r.latestFilled, b.latestFilled) &&
+            lt(r.updatedAt, b.updatedAt),
+        );
+
+      mockPrisma.backfillState.findMany.mockImplementation(
+        (args: { where: Where }) =>
+          Promise.resolve(table.filter((r) => matches(r, args.where))),
+      );
+      mockPrisma.backfillState.update.mockImplementation(() => {
+        table[0].updatedAt = new Date(); // @updatedAt, i.e. "now" per fake timers
+        return Promise.resolve(table[0]);
+      });
+      // The provider still has nothing new — the exact no-progress shape that
+      // used to burn the day's single attempt.
+      mockFxBackfiller.backfillKey.mockResolvedValue({
+        earliestFilled: null,
+        latestFilled: frozen,
+        exhausted: false,
+      });
+
+      jest.useFakeTimers({ now: new Date(Date.UTC(2024, 0, 31, 0, 2)) });
+      await service.tick();
+      expect(mockFxBackfiller.backfillKey).toHaveBeenCalledTimes(1);
+
+      // Same UTC day, six hours later.
+      jest.useFakeTimers({ now: new Date(Date.UTC(2024, 0, 31, 6, 2)) });
+      await service.tick();
+      expect(mockFxBackfiller.backfillKey).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not re-fetch a weekday market across the weekend (no session, nothing to get)', async () => {
+      // Sunday 2024-01-07 02:00 UTC. A STOCK/FX key holding Friday's close is
+      // up to date — re-fetching it on Sat/Sun/Mon is pure futile provider load
+      // (and every futile run re-emits CLOSE_INGESTED, evicting ~14 days of NAV
+      // snapshots). Crypto trades through the weekend, so it still uses
+      // yesterday.
+      jest.useFakeTimers({ now: new Date(Date.UTC(2024, 0, 7, 2)) });
+
+      const [weekday, crypto] = await settledBranches();
+
+      // Friday 2024-01-05, not Saturday 2024-01-06.
+      expect(weekday.latestFilled?.lt).toEqual(new Date(Date.UTC(2024, 0, 5)));
+      expect(crypto.latestFilled?.lt).toEqual(new Date(Date.UTC(2024, 0, 6)));
+    });
+
+    it('still re-claims a weekday key that is genuinely MISSING Friday', async () => {
+      // Monday. The weekend rule must not hide a real gap: a key at Thursday is
+      // missing Friday's close and stays eligible.
+      jest.useFakeTimers({ now: new Date(Date.UTC(2024, 0, 8, 2)) });
+
+      const [weekday] = await settledBranches();
+      const cutoff = weekday.latestFilled?.lt as Date;
+
+      expect(cutoff).toEqual(new Date(Date.UTC(2024, 0, 5))); // Friday
+      // Thursday < Friday → claimed; Friday itself → not claimed.
+      expect(new Date(Date.UTC(2024, 0, 4)) < cutoff).toBe(true);
+      expect(new Date(Date.UTC(2024, 0, 5)) < cutoff).toBe(false);
+    });
+
+    it('never re-claims a settled key with a null latestFilled (ADR-29 omission)', async () => {
+      // `lt` against NULL is UNKNOWN in SQL, so a symbol the provider has no
+      // data for at all stays dead rather than burning a provider call forever.
+      // Guarded because it is a property of the OPERATOR, easy to break by
+      // "helpfully" switching to an OR-with-null.
+      jest.useFakeTimers({ now: new Date(Date.UTC(2024, 0, 3, 2)) });
+
+      const [weekday, crypto] = await settledBranches();
+
+      expect(Object.keys(weekday.latestFilled ?? {})).toEqual(['lt']);
+      expect(Object.keys(crypto.latestFilled ?? {})).toEqual(['lt']);
+    });
+
+    it('the settled branch drain terminates on a no-progress key (no cap spin)', async () => {
+      // The failure mode Phase 1 could have introduced: settled keys that stay
+      // behind after a successful-but-empty run. Without the once-per-tick
+      // guard this re-claims the same rows to the 40-round cap. Note the
+      // backfiller RESOLVES with the unchanged watermark — the real
+      // no-progress shape, not a throw (which the PENDING test already covers).
+      interface FakeRow {
+        assetClass: BackfillAssetClass;
+        key: string;
+        status: BackfillStatus;
+        earliestFilled: Date;
+        latestFilled: Date;
+        updatedAt: Date;
+      }
+      const frozen = new Date('2023-12-15T00:00:00.000Z');
+      const past = Date.now() - 60_000;
+      const table: FakeRow[] = Array.from({ length: 30 }, (_, i) => ({
+        assetClass: BackfillAssetClass.FX,
+        key: `K${i}`,
+        status: BackfillStatus.DONE,
+        earliestFilled: new Date('2000-01-03T00:00:00.000Z'),
+        latestFilled: frozen,
+        updatedAt: new Date(past + i),
+      }));
+      mockPrisma.backfillState.findMany.mockImplementation(
+        (args: { where: { updatedAt: { lt: Date } }; take: number }) =>
+          Promise.resolve(
+            table
+              .filter((r) => r.updatedAt < args.where.updatedAt.lt)
+              .sort((a, b) => a.updatedAt.getTime() - b.updatedAt.getTime())
+              .slice(0, args.take),
+          ),
+      );
+      mockPrisma.backfillState.update.mockImplementation(
+        (args: { where: { assetClass_key: { key: string } } }) => {
+          const row = table.find(
+            (r) => r.key === args.where.assetClass_key.key,
+          );
+          if (row) row.updatedAt = new Date(); // simulate @updatedAt
+          return Promise.resolve(row);
+        },
+      );
+      // Successful run, watermark unchanged — the key is still behind.
+      mockFxBackfiller.backfillKey.mockResolvedValue({
+        earliestFilled: new Date('2000-01-03T00:00:00.000Z'),
+        latestFilled: frozen,
+        exhausted: false,
+      });
 
       await service.tick();
 
-      const calls = mockPrisma.backfillState.findMany.mock.calls as Array<
-        [
-          {
-            where: {
-              OR: Array<{
-                status?: unknown;
-                latestFilled?: { lt: Date };
-                updatedAt?: { lt: Date };
-              }>;
-            };
-          },
-        ]
-      >;
-      const forward = calls[0][0].where.OR[2];
-      expect(forward.status).toEqual({
-        in: [BackfillStatus.DONE, BackfillStatus.EXHAUSTED],
-      });
-      // Behind = newest stored day strictly older than yesterday (UTC midnight).
-      expect(forward.latestFilled?.lt).toEqual(new Date(Date.UTC(2024, 0, 2)));
-      // Re-checked at most once per UTC day (weekend / holiday / delisted keys
-      // that yield no new bars must not be re-fetched every tick).
-      expect(forward.updatedAt?.lt).toEqual(new Date(Date.UTC(2024, 0, 3)));
+      // 30 keys: round 1 claims 25, round 2 claims the remaining 5 (a short
+      // batch ends the drain). Each key fetched exactly once — not 40 rounds.
+      expect(mockFxBackfiller.backfillKey).toHaveBeenCalledTimes(30);
+      expect(mockPrisma.backfillState.findMany).toHaveBeenCalledTimes(2);
     });
 
     it('re-processes a settled EXHAUSTED key so latestFilled advances (the freeze fix)', async () => {
