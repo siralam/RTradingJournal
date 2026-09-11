@@ -2425,6 +2425,21 @@ body {
     border-radius: 12px;
     box-shadow: var(--shadow-pop);
     min-width: 240px;
+    /* Size from the content, NOT shrink-to-fit against the anchor. With
+     * `width: auto` the used width depends on the `right` offset, which
+     * `usePopoverViewportClamp` mutates — so the width the hook measured
+     * could change underneath the shift it just computed. Pinning the width
+     * to the content makes the measurement position-independent. */
+    width: max-content;
+    /* Space kept between the panel and the screen edge. SINGLE SOURCE for the
+     * VALUE: the ceiling below and `usePopoverViewportClamp` (which reads this
+     * property) both derive from it, so the number cannot drift. Must stay an
+     * explicit px length — the hook rejects any other unit and falls back.
+     * The two still measure different viewports; see the hook. */
+    --pc-pop-gutter: 12px;
+    /* Never wider than the screen; the hook then slides the panel back inside
+     * the viewport when the trigger sits too far left. */
+    max-width: calc(100vw - var(--pc-pop-gutter) * 2);
     overflow: hidden;
     animation: pc-pop-in 140ms cubic-bezier(0.2, 0.6, 0.2, 1);
   }
@@ -2541,7 +2556,6 @@ body {
   /* Compare (benchmark) popover */
   .pc-bm-pop {
     width: 320px;
-    max-width: calc(100vw - 32px);
     padding: 0;
   }
   .pc-bm-head {
@@ -2809,6 +2823,14 @@ body {
   }
   .pc-canvas-inner {
     height: 300px;
+    /* Take the HORIZONTAL race off the table up front: a finger sweeping
+     * along the chart can no longer start a pan, while vertical scrolling and
+     * pinch-zoom stay with the browser. The diagonal case is NOT closed —
+     * there is no "pan-y until I decide" value, so the UA may still commit to
+     * a vertical scroll before `useChartTouchTooltip`'s 6px axis lock
+     * resolves, after which touchmove is no longer cancelable. That is why
+     * the hook guards on `e.cancelable`: it is reachable, not dead code. */
+    touch-action: pan-y pinch-zoom;
   }
   @media (min-width: 768px) {
     .pc-canvas-inner {

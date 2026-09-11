@@ -1,4 +1,5 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
+import type { ComponentRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { X } from 'lucide-react';
 import {
@@ -36,6 +37,7 @@ import {
 } from './performanceSeries';
 import { RangeDropdown } from './RangeDropdown';
 import { TagPicker } from './TagPicker';
+import { useChartTouchTooltip } from './useChartTouchTooltip';
 import { usePerformanceChartState } from './usePerformanceChartState';
 
 interface PerformanceChartCardProps {
@@ -100,6 +102,10 @@ export function PerformanceChartCard({
   const { t, i18n } = useTranslation();
   const { range, setRange, benchmarks, setBenchmarks, tag, setTag } =
     usePerformanceChartState();
+  // Touch reading of the chart: keep the tooltip alive when the finger runs
+  // past the last point (see `useChartTouchTooltip`).
+  const chartRef = useRef<ComponentRef<typeof LineChart>>(null);
+  const setTouchHost = useChartTouchTooltip(chartRef);
   const tagsQ = useTags();
 
   // A persisted tag whose tag was deleted since last visit. Once the tag list
@@ -278,9 +284,10 @@ export function PerformanceChartCard({
     </div>
   ) : (
     <div className="pc-canvas">
-      <div className="pc-canvas-inner">
+      <div className="pc-canvas-inner" ref={setTouchHost}>
         <ResponsiveContainer width="100%" height="100%">
           <LineChart
+            ref={chartRef}
             data={data}
             margin={{ top: 12, right: 12, left: 4, bottom: 12 }}
           >

@@ -8,6 +8,7 @@ import {
 } from './chartWindow';
 import type { ChartRangeState } from './usePerformanceChartState';
 import { useCloseOnOutside } from './useCloseOnOutside';
+import { usePopoverViewportClamp } from './usePopoverViewportClamp';
 
 interface RangeDropdownProps {
   value: ChartRangeState;
@@ -37,6 +38,7 @@ export function RangeDropdown({ value, onChange, minDay }: RangeDropdownProps) {
   const wrap = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   useCloseOnOutside(wrap, open, () => setOpen(false));
+  const pop = usePopoverViewportClamp(open);
 
   // Same Escape treatment as the Compare / by-tag pickers: close AND return
   // focus to the trigger (focus may sit on a date input inside the popover).
@@ -93,6 +95,7 @@ export function RangeDropdown({ value, onChange, minDay }: RangeDropdownProps) {
       {open && (
         <div
           className="pc-pop"
+          ref={pop}
           role="menu"
           onKeyDown={(e) => {
             if (e.key === 'Escape') closeAndRefocus();

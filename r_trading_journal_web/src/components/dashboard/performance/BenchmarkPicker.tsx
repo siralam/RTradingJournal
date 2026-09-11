@@ -8,6 +8,7 @@ import {
 } from './benchmarkCatalog';
 import { useCloseOnOutside } from './useCloseOnOutside';
 import { useListboxNav } from './useListboxNav';
+import { usePopoverViewportClamp } from './usePopoverViewportClamp';
 
 interface BenchmarkPickerProps {
   /** Selected symbols in selection order (order = slot color). */
@@ -30,6 +31,7 @@ export function BenchmarkPicker({ selected, onChange }: BenchmarkPickerProps) {
   const titleId = useId();
   const listId = useId();
   useCloseOnOutside(wrap, open, () => setOpen(false));
+  const pop = usePopoverViewportClamp(open);
 
   const atMax = selected.length >= MAX_BENCHMARKS;
 
@@ -81,6 +83,7 @@ export function BenchmarkPicker({ selected, onChange }: BenchmarkPickerProps) {
       {open && (
         <div
           className="pc-pop pc-bm-pop"
+          ref={pop}
           onKeyDown={(e) => {
             if (e.key === 'Escape') closeAndRefocus();
           }}

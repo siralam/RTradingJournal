@@ -5,6 +5,7 @@ import { Check, ChevronDown, Tag as TagIcon } from 'lucide-react';
 import type { Tag } from '../../../types';
 import { useCloseOnOutside } from './useCloseOnOutside';
 import { useListboxNav } from './useListboxNav';
+import { usePopoverViewportClamp } from './usePopoverViewportClamp';
 
 interface TagPickerProps {
   tags: readonly Tag[];
@@ -29,6 +30,7 @@ export function TagPicker({ tags, selected, onChange }: TagPickerProps) {
   const titleId = useId();
   const listId = useId();
   useCloseOnOutside(wrap, open, () => setOpen(false));
+  const pop = usePopoverViewportClamp(open);
 
   const activeTag = selected
     ? tags.find((tg) => tg.id === selected)
@@ -83,6 +85,7 @@ export function TagPicker({ tags, selected, onChange }: TagPickerProps) {
       {open && (
         <div
           className="pc-pop pc-bm-pop"
+          ref={pop}
           onKeyDown={(e) => {
             if (e.key === 'Escape') closeAndRefocus();
           }}
