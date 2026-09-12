@@ -137,10 +137,13 @@ export class StockBackfiller implements AssetBackfiller {
     // response rather than the resolved `currency` below, which is not
     // computed until after the empty-bars branch.
     const venueCurrency = history.currency ?? null;
-    const settledBars = isStockMarketOpen(key, venueCurrency)
-      ? history.bars.filter(
-          (b) => b.date < liveTradingDayUtc(new Date(), key, venueCurrency),
-        )
+    // ONE clock read for the whole decision. Two (or one per bar, as the filter
+    // callback would do) can straddle a UTC midnight and keep or drop a bar
+    // inconsistently with the gate that admitted it.
+    const at = new Date();
+    const sessionDay = liveTradingDayUtc(at, key, venueCurrency);
+    const settledBars = isStockMarketOpen(key, venueCurrency, at)
+      ? history.bars.filter((b) => b.date < sessionDay)
       : history.bars;
 
     if (settledBars.length === 0) {

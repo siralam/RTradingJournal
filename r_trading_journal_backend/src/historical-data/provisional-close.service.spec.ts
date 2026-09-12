@@ -309,6 +309,76 @@ describe('ProvisionalCloseService', () => {
     });
   });
 
+  describe('the session gate', () => {
+    it('refuses to let a user-supplied currency decide when a venue closed', async () => {
+      // `.ZZZ` is not a mapped exchange code, so `resolveWindow` would fall
+      // back to the quote currency — putting `Position.currency` in charge of
+      // when we believe the market closed. Record a name in a currency whose
+      // window closes early and the gate opens mid-session, writing an intraday
+      // price as that day's close. The vintage rule cannot catch it: such a
+      // price genuinely belongs to the day being written.
+      only(
+        { ticker: 'WAT', canonicalSymbol: 'WAT.ZZZ', currency: 'EUR' },
+        cached({ ticker: 'WAT' }),
+      );
+
+      await service.sweep(NOW);
+
+      expect(mockPrisma.$executeRaw).not.toHaveBeenCalled();
+    });
+
+    it('refuses while the refresh loop would still be rewriting the price', async () => {
+      // The writer resolves its window from the symbol suffix; the refresh
+      // resolves from canonicalSymbol with currency as fallback. For a legacy
+      // row with no canonical symbol those differ — here the ticker suffix says
+      // HKEX (closed on a Saturday) while the refresh, seeing only USD, thinks
+      // US hours. A price the refresh may still be rewriting is not a close.
+      only(
+        { ticker: '2828.HK', canonicalSymbol: null, currency: 'USD' },
+        cached({ ticker: '2828.HK' }),
+      );
+
+      // Friday 20:30 UTC: HKEX long closed, but US is inside its window.
+      await service.sweep(new Date('2026-09-11T20:30:00.000Z'));
+
+      expect(mockPrisma.$executeRaw).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('the latch has a deadline', () => {
+    it('overrides a sweep that has been in flight too long, and says so', async () => {
+      // `finally` protects against a throw, not a promise that never settles.
+      // Without a deadline the feature dies silently until a restart.
+      let release!: () => void;
+      // ONLY the first call hangs; later sweeps must be able to complete, or
+      // the test would hang on its own assertions rather than on the latch.
+      mockPrisma.position.findMany
+        .mockImplementationOnce(
+          () => new Promise((r) => (release = () => r([]))),
+        )
+        .mockResolvedValue([]);
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+
+      const hung = service.sweep(NOW); // never settles yet
+
+      // 5 minutes later: merely slow, must not be overridden.
+      await service.sweep(new Date(NOW.getTime() + 5 * 60 * 1000));
+      expect(mockPrisma.position.findMany).toHaveBeenCalledTimes(1);
+
+      // 16 minutes later: stuck, not slow.
+      await service.sweep(new Date(NOW.getTime() + 16 * 60 * 1000));
+      expect(mockPrisma.position.findMany).toHaveBeenCalledTimes(2);
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('overriding the latch'),
+      );
+
+      release();
+      await hung;
+    });
+  });
+
   describe('benchmark seeding cannot bypass the collision guards', () => {
     it('drops a benchmark whose live ticker is claimed by a foreign listing', async () => {
       // A position with ticker SPY and canonicalSymbol SPY.MX claims the live
@@ -473,24 +543,45 @@ describe('ProvisionalCloseService', () => {
       const warn = jest
         .spyOn(Logger.prototype, 'warn')
         .mockImplementation(() => undefined);
-      mockPrisma.$queryRaw.mockResolvedValue([
-        { ticker: '2800.HK', date: new Date('2026-09-04T00:00:00.000Z') },
-      ]);
+      mockPrisma.$queryRaw.mockImplementation((q: unknown) =>
+        Promise.resolve(
+          JSON.stringify(q).includes('COUNT')
+            ? [{ count: 1n }]
+            : [
+                {
+                  ticker: '2800.HK',
+                  date: new Date('2026-09-04T00:00:00.000Z'),
+                },
+              ],
+        ),
+      );
 
       await service.sweep(NOW);
 
       expect(warn).toHaveBeenCalledWith(
         expect.stringContaining('2800.HK@2026-09-04'),
       );
+      // The exact total is reported, so a permanent backlog collapses into a
+      // number instead of crowding out newly-broken days.
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('most recent'));
     });
 
     it('does not repeat the same alarm on every 5-minute sweep', async () => {
       const warn = jest
         .spyOn(Logger.prototype, 'warn')
         .mockImplementation(() => undefined);
-      mockPrisma.$queryRaw.mockResolvedValue([
-        { ticker: '2800.HK', date: new Date('2026-09-04T00:00:00.000Z') },
-      ]);
+      mockPrisma.$queryRaw.mockImplementation((q: unknown) =>
+        Promise.resolve(
+          JSON.stringify(q).includes('COUNT')
+            ? [{ count: 1n }]
+            : [
+                {
+                  ticker: '2800.HK',
+                  date: new Date('2026-09-04T00:00:00.000Z'),
+                },
+              ],
+        ),
+      );
 
       await service.sweep(NOW);
       await service.sweep(new Date(NOW.getTime() + 5 * 60 * 1000));

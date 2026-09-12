@@ -23,8 +23,7 @@ import type { CloseIngestedEvent } from './events';
  */
 const PROVISIONAL_STALE_DAYS = 3;
 
-/** Cap on rows NAMED in the alarm. One extra is fetched purely to detect that
- * there ARE more; the true total is deliberately not counted. */
+/** Cap on rows NAMED in the alarm; the exact total is reported alongside. */
 const STALE_ROWS_LOGGED = 10;
 
 /**
@@ -46,6 +45,14 @@ const STALE_ALARM_INTERVAL_MS = 60 * 60 * 1000;
  * provider has not printed recently, and writing an isolated bar for a session
  * that old fills no usable gap (its neighbours stay empty) while dragging every
  * holder's `computedThrough` back to that date for a multi-year NAV recompute.
+ *
+ * Note the relationship to `SETTLE_DAYS` (4) in `historical-price-cache.ts`:
+ * this being LARGER leaves a one-day window where a provisional can land on a
+ * day whose nearest-prior answer was already cached under the 30-day
+ * immutable-fact TTL (that cache has no ingest-time invalidation — a
+ * pre-existing, documented caveat). Narrow and self-correcting within the
+ * month; recorded because the two constants live in different files and their
+ * ordering is what makes it reachable.
  */
 const MAX_VINTAGE_AGE_DAYS = 5;
 
@@ -60,6 +67,18 @@ const MAX_VINTAGE_AGE_DAYS = 5;
  */
 const WARN_REPEAT_INTERVAL_MS = 60 * 60 * 1000;
 
+/**
+ * How long a sweep may be in flight before a later one overrides the latch.
+ *
+ * `finally` protects against a THROW, not against a promise that never settles
+ * — a half-open Redis socket, or a Prisma call parked behind the eviction's
+ * advisory lock. Without a deadline the feature then stops producing bars with
+ * no log line at all (the "still running" path is `debug`, which is off in
+ * production) and the only symptom is the unrelated ADR-29 alarm. Three missed
+ * ticks is long enough that a merely slow sweep is never overridden.
+ */
+const STALE_LATCH_MS = 15 * 60 * 1000;
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** One instrument the sweep may write a provisional close for. */
@@ -68,6 +87,8 @@ interface SweepEntry {
   ticker: string;
   /** `stock_price_history` key — `canonicalSymbol ?? ticker`. */
   historyKey: string;
+  /** As stored. Nullable on legacy rows; passed to the refresh-parity gate. */
+  canonicalSymbol: string | null;
   /** The position's own quote currency. Only a FALLBACK — see `writeOne`. */
   positionCurrency: string;
   /** True when holders disagree about that fallback, so it may not be used. */
@@ -133,6 +154,7 @@ interface Candidate {
 export class ProvisionalCloseService {
   private readonly logger = new Logger(ProvisionalCloseService.name);
   private isProcessing = false;
+  private processingSince = 0;
   /** Last time each distinct warning was emitted — see WARN_REPEAT_INTERVAL_MS.
    * Process-local and reset by a restart, which is correct for the single-API
    * droplet this deploys to; a second replica would warn once per replica. */
@@ -174,10 +196,22 @@ export class ProvisionalCloseService {
    */
   async sweep(now: Date = new Date()): Promise<void> {
     if (this.isProcessing) {
-      this.logger.debug('Previous sweep still running — skipping');
-      return;
+      if (now.getTime() - this.processingSince < STALE_LATCH_MS) {
+        this.logger.debug('Previous sweep still running — skipping');
+        return;
+      }
+      // Past the deadline the previous sweep is not slow, it is stuck. Take the
+      // latch anyway and say so loudly: a silently dead sweep is the failure
+      // this service can least afford, given its daily 00:00 UTC deadline.
+      this.warnThrottled(
+        'stuck-latch',
+        now,
+        `Previous provisional sweep has been in flight for over ${STALE_LATCH_MS / 60000} minutes — ` +
+          'overriding the latch. Something is hung on Redis or Postgres.',
+      );
     }
     this.isProcessing = true;
+    this.processingSince = now.getTime();
     // The outer try exists solely for this `finally`. `isProcessing` is a latch
     // with no timeout: left true, every future sweep short-circuits and the
     // feature is silently dead until the process restarts.
@@ -254,12 +288,31 @@ export class ProvisionalCloseService {
     try {
       if (!cached) return null;
 
-      // While the session (plus grace) is running, the live price is an
-      // in-progress value — correctly attributed to today, and still not a
-      // close.
-      if (isStockMarketOpen(entry.historyKey, entry.positionCurrency, now)) {
+      // THE GATE. Three conditions, because "the session is over" is the one
+      // judgement that, if wrong, writes an intraday price as a settled close —
+      // and the vintage rule cannot catch that, since such a price genuinely
+      // belongs to the day being written.
+      //
+      // 1. The venue's session, plus grace, is over — judged from the SYMBOL
+      //    alone. Currency is passed as `null` deliberately: `resolveWindow`
+      //    falls back to it for an unmapped exchange code, which would put a
+      //    user-supplied `Position.currency` in charge of when we believe a
+      //    market closed (a name recorded in EUR would open the gate at 19:00
+      //    UTC, mid-session for a US venue). ADR-55 already established that
+      //    currency does not identify a venue; it must not be promoted to the
+      //    permission to write a globally shared fact. Passing null also means
+      //    an unmapped symbol resolves to no window at all and errs OPEN, so it
+      //    is never written — a gap, which is LIMIT-1.
+      if (isStockMarketOpen(entry.historyKey, null, now)) return null;
+      // 2. The REFRESH loop has also stopped for this ticker. Its window is
+      //    resolved from `canonicalSymbol` (nullable) with currency as the
+      //    fallback, which is not always the same resolution as (2) — a legacy
+      //    row with no canonical symbol resolves by currency there and by
+      //    ticker suffix here. ADR-76 calls this alignment load-bearing, so it
+      //    is asserted rather than assumed: while the refresh is still
+      //    rewriting the cached price every 60s, that price is not a close.
+      if (isStockMarketOpen(entry.canonicalSymbol, entry.positionCurrency, now))
         return null;
-      }
 
       const live = parseCachedStockPrice(cached);
       if (!live) return null;
@@ -420,12 +473,14 @@ export class ProvisionalCloseService {
     const raw: SweepEntry[] = positions.map((p) => ({
       ticker: p.ticker,
       historyKey: p.canonicalSymbol ?? p.ticker,
+      canonicalSymbol: p.canonicalSymbol,
       positionCurrency: p.currency,
     }));
     for (const symbol of getStockBenchmarks()) {
       raw.push({
         ticker: symbol,
         historyKey: symbol,
+        canonicalSymbol: symbol,
         positionCurrency: 'USD',
       });
     }
@@ -534,31 +589,41 @@ export class ProvisionalCloseService {
     const cutoff = new Date(now.getTime() - PROVISIONAL_STALE_DAYS * DAY_MS)
       .toISOString()
       .slice(0, 10);
-    const rows = await this.prisma.$queryRaw<
-      Array<{ ticker: string; date: Date }>
-    >`
-      SELECT "ticker", "date"
-      FROM "stock_price_history"
-      WHERE "isProvisional" = true AND "date" < ${cutoff}::date
-      ORDER BY "date" ASC
-      LIMIT ${STALE_ROWS_LOGGED + 1}
-    `;
+    // NEWEST first, and a separate total.
+    //
+    // The headline case is permanent — a day the provider will never publish
+    // stays unreconciled forever — so those rows are the OLDEST for good. An
+    // oldest-first list would fill with them within weeks and a new, genuinely
+    // fixable lag would never be named. Showing the most recent inverts that:
+    // the permanent backlog collapses into the count, where it belongs, and
+    // anything newly wrong is visible immediately.
+    const [rows, totals] = await Promise.all([
+      this.prisma.$queryRaw<Array<{ ticker: string; date: Date }>>`
+        SELECT "ticker", "date"
+        FROM "stock_price_history"
+        WHERE "isProvisional" = true AND "date" < ${cutoff}::date
+        ORDER BY "date" DESC
+        LIMIT ${STALE_ROWS_LOGGED}
+      `,
+      this.prisma.$queryRaw<Array<{ count: bigint }>>`
+        SELECT COUNT(*)::bigint AS "count"
+        FROM "stock_price_history"
+        WHERE "isProvisional" = true AND "date" < ${cutoff}::date
+      `,
+    ]);
     if (rows.length === 0) return;
 
+    const total = Number(totals[0]?.count ?? rows.length);
     const named = rows
-      .slice(0, STALE_ROWS_LOGGED)
       .map((r) => `${r.ticker}@${r.date.toISOString().slice(0, 10)}`)
       .join(', ');
-    const more =
-      rows.length > STALE_ROWS_LOGGED
-        ? ` (+ more not listed; showing the ${STALE_ROWS_LOGGED} oldest)`
-        : '';
+    const more = total > rows.length ? `; ${total - rows.length} older` : '';
     this.warnThrottled(
       'stale',
       now,
-      `Provisional closes unreconciled for >${PROVISIONAL_STALE_DAYS}d — ${named}${more}. ` +
-        'The provider has not published these bars; the stored value is our own ' +
-        'post-session live quote.',
+      `${total} provisional close(s) unreconciled for >${PROVISIONAL_STALE_DAYS}d — ` +
+        `most recent: ${named}${more}. The provider has not published these bars; ` +
+        'the stored value is our own post-session live quote.',
     );
   }
 }
