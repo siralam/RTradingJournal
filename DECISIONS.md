@@ -733,3 +733,48 @@ and add the new ADR.
 - **Accepted residual — hitting the read ceiling is visible only in the logs.** The user-facing read warns rather than truncating silently, but nothing surfaces it to the user or in the admin console, and the WARN repeats once per request while the condition holds (relevant to `DEPLOY.md` §6c log volume). Reaching that state now requires the write gate to have been bypassed — a lowered `ROADMAP_MAX_ITEMS`, or a direct SQL insert — so the write-time ceiling makes it unreachable through the API but does not repair a table that is already over capacity. In that state reorder stays unusable until rows are deleted.
 - **Accepted residual — concurrent reorders could still deadlock in principle.** The updates are issued sequentially in canonical id order precisely so two callers take row locks in the same sequence and queue instead of deadlocking; nothing prevents a future caller from bypassing that. Left as an ordering discipline rather than a lock or a serializable isolation level, because this is a single-actor surface.
 - **Accepted residual — a soft-deleted row keeps its old `sortOrder`.** Reassigning `0..n-1` to the live rows can therefore collide with a tombstone's value. Harmless for the same reasons, and every read filters `deletedAt: null`; written down so nobody later "fixes" it into a unique index.
+
+## ADR-76 — Provisional same-day closes: our own live quote, dated by the provider's print time, overwritten by the settled bar
+
+**Status:** in progress — this entry records the decision and the first landed piece (quote vintage). It is amended as the remaining phases land.
+
+**Context.** `stock_price_history` is filled exclusively by the provider backfill. Two independent failures make that insufficient for the one bar that matters most — the session that just closed, which the dashboard turns into a historical node at 00:00 UTC (the chart's right-most point is live NAV, so today's bar is never displayed; ADR-39).
+
+1. **Latency.** Yahoo withholds the just-closed session's daily bar for hours. ADR-29's per-tick retry cut the repair delay from ~24h to ~6h but cannot remove it.
+2. **Absence.** Verified 2026-09-11: Yahoo's daily-bar endpoint returns `close: null` for `2800.HK` / `2828.HK` indefinitely. No retry cadence fixes data that does not exist.
+
+In both cases our own live Redis cache held the correct close — `price:STOCK:2828 → 85.18`, with `previousClose` matching Yahoo's own prior bar exactly. The number was in the system and discarded.
+
+**Decision.** Once a venue's session has closed, write the live price into `stock_price_history` as a **provisional** bar (`isProvisional = true`), and let the backfill overwrite it with the settled close (clearing the marker) when it arrives. The backfill remains the authority; this only fills the window where the authority has nothing to say.
+
+**The load-bearing sub-decision: bars are dated by the provider's quote vintage, not by our fetch time.**
+
+`StockRefreshService` stamped only `updatedAt` — wall-clock at fetch. Both providers already returned their own "printed at" time and it was discarded one line before caching (`meta.regularMarketTime`; Finnhub `t`). Dating a written bar from the fetch time would have produced wrong closes in four distinct ways, all of which collapse into harmless no-ops once the vintage is honest, because a price can then never be dated *forward* past the session it was printed in:
+
+| Failure | Dated by fetch time | Dated by quote vintage |
+|---|---|---|
+| Provider frozen on a stale print | stored as today's close | attributes to the old day → row exists → no-op |
+| Pre-open fetch (every window is padded ~1h before the real open, so the response legitimately carries the prior close) | prior close stored as today's | attributes to the prior day → no-op |
+| Market holiday (window open, no session) | bar written for a day the exchange never traded, and never reconcilable | attributes to the prior session → no-op |
+| Tokyo/Korea padding-wrap (`liveTradingDayUtc`'s deliberately conservative next-day attribution) | wrong-dated bar | real print time → correct session |
+
+Verified empirically 2026-09-12 with every market closed: Yahoo and Finnhub both reported the prior session's close instant (2026-09-11 20:00 UTC for US names, 08:08 UTC for HKEX, 06:30 UTC for Tokyo), never the wall clock. Finnhub was checked specifically because it serves every US symbol.
+
+The vintage is therefore **never fabricated**: Yahoo's `?? Date.now()` fallback is removed, Finnhub's `t: 0` ("no trade record") is rejected, and both go through one `parseQuoteVintage` trust boundary that also refuses millisecond-scale and future values — untrusted third-party input now reaches a date column, and an out-of-range value would otherwise throw `RangeError` inside the position-create prime path rather than being refused.
+
+**Consequences.**
+- `QuoteData.timestamp` is `number | null`. `CachedStockPrice.providerAsOf` joins `updatedAt`, the same split as `FxRate.providerAsOf` vs `updatedAt`.
+- The ADR-36 no-regress guard now reads the trading day from `providerAsOf`, falling back to `updatedAt` whenever it is absent. That fallback is **not** only for pre-deploy records — a provider supplying no vintage yields null too, and that got more common when the `Date.now()` fabrication was removed. It is safe in the direction that matters: `updatedAt` is always ≥ the true print time, so the derived day can only be too late, which biases towards not healing. (Pre-deploy records are nonetheless real and can outlive a deploy by the full 7-day TTL, because the TTL is re-applied on every write and the refresh queue skips closed markets.)
+- The live-record shape, previously declared three times and aligned by a "keep in sync" comment, is now one type (`StockPriceRecord`) plus one ingress parser (`parseCachedStockPrice`) in `stock-price-cache.ts`, and the two single-ticker stock read paths (`getStockTickerData`, the ADR-36 heal) go through the parser rather than casting raw JSON. `parsePriceDetail`, the hot batch path, keeps its own `CachedBatchPrice` projection: it serves STOCK and CRYPTO keys from one helper and catches per entry, so a stock-only parser genuinely does not fit it — the "don't force a misfit caller" rule, not an oversight. Every field is **required and nullable** rather than optional, so a field dropped from the heal path's rebuilt literal is a compile error instead of silently reading as absent data — the comment it replaced could only ask the next author to remember. 
+- Absent and `null` are collapsed at the parser, because they are two different unknowns and letting `undefined` reach call sites fails in the worst available way: `new Date(undefined).toISOString()` throws.
+- "Present in the cache" now means **parseable**, at the readers AND at `doPrimeCacheIfMissing`'s idempotence gate. Those must share one definition: a reader that treats a corrupt record as a miss, paired with a writer that calls the same record `ALREADY_CACHED`, bills the provider on every request and never repairs, for the full 7-day TTL.
+
+**Rejected.**
+- *Relying on tick placement alone* (more frequent backfill ticks). Addresses latency only; cannot produce a bar the provider does not have.
+- *A single global sweep near 00:00 UTC.* Venues whose session genuinely straddles UTC midnight (ASX/NZX in southern summer) would be sampled mid-session, and the US would be left ~20 minutes of margin before the deadline.
+- *Writing the live price without a marker.* An estimate indistinguishable from a settled close cannot be alarmed on, and `stock_price_history` would silently stop meaning "the provider's settled daily close".
+- *Deriving "is this reconciled?" from `backfill_state.latestFilled` instead of a column.* Gives the wrong answer in exactly the case the feature exists for: a `close: null` day leaves the watermark to advance past it, so the derivation reports "reconciled".
+
+**Accepted residual — the healed record's `providerAsOf` is day-granular.** The ADR-36 heal writes a settled close and anchors this field to that close's day at `00:00:00Z`. The day is a fact; the time-of-day is invented, because a settled close carries no print instant. Every consumer must read it through `liveTradingDayUtc` (day granularity) and never as an instant — minute 0 falls *inside* the session window of a midnight-wrapping venue (ASX/NZX) under the circular-arc test, so an instant-level "was this printed mid-session?" check would answer yes for what is really just a date. Recorded because the field's contract otherwise reads as a true print time.
+
+**Supersedes in part — ADR-29's rejection of "widen the live refresh to also write `*_history`".** That rejection cited two grounds. *Partial-day closes* is answered by the gate, not by the vintage: the writer only runs once the venue's session is closed by `isStockMarketOpen` (padded close + 2h grace), so an in-progress price is never eligible in the first place. The vintage rule is what stops the *opposite* error — a price being filed under a LATER session than it was printed in. *Coupling the Redis-only live path to the durable store* is accepted rather than refuted — it is now a deliberate, one-directional dependency with the marker as its safety rail, and it buys data the durable path provably cannot obtain on its own. The ADR-20 daily-aligned-UTC-close contract is unchanged: a bar is still one row per exchange-local session day, and `liveTradingDayUtc` is the single shared attribution rule.
