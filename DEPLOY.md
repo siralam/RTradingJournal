@@ -763,6 +763,36 @@ deliberately left off because it costs CPU on a 1-vCPU box.
 Applying this change **recreates the redis container** (its config hash
 changes), so the first dashboard load afterwards is a cold-cache one.
 
+## 7c-bis. Provisional closes — what the alarm means (ADR-76)
+
+`ProvisionalCloseService` logs, at most hourly:
+
+```
+Provisional closes unreconciled for >3d — 2800.HK@2026-09-11, … The provider has
+not published these bars; the stored value is our own post-session live quote.
+```
+
+That is **not a fault in this app**. It means the market-data provider has not
+published a settled daily bar for those (ticker, day) pairs, so the chart is
+showing our own post-session live quote instead of the official close. Verified
+to happen: Yahoo returned `close: null` for `2800.HK` / `2828.HK` on 2026-09-11
+indefinitely.
+
+Nothing needs doing unless the list grows or persists for a symbol that matters
+— the value shown is a real traded price, just not the official close, and it is
+replaced automatically the moment the provider publishes one.
+
+To see the affected rows:
+
+```sh
+docker exec r_trading_journal-postgres-1 psql -U postgres -d r_trading_journal -c \
+  "SELECT ticker, date, close FROM stock_price_history WHERE \"isProvisional\" ORDER BY date;"
+```
+
+Deleting a provisional row is safe, and is also the recovery action if a NAV
+snapshot ever ends up stale for that day (ADR-76's accepted residual): the next
+sweep re-inserts it and re-emits the eviction.
+
 ## 7d. Support screenshot uploads (ADR-74)
 
 The Help & Feedback page lets a user attach one screenshot. Those images go to
@@ -1066,35 +1096,6 @@ So when the SHA you are about to promote adds anything under
 `r_trading_journal_backend/prisma/migrations/`, rehearse it first. This takes a
 few minutes and needs no droplet:
 
-### A migration that alters a hypertable also locks every chunk
-
-`ALTER TABLE` on a hypertable parent takes `ACCESS EXCLUSIVE` on the parent
-**and on every chunk**, in one transaction. The lock count therefore scales
-with chunk count, against the `max_locks_per_transaction` pinned in §7b — and
-`prisma migrate deploy` runs at **api-container start**, so exhausting the lock
-table is a boot failure, not a degraded request.
-
-Check before promoting such a migration:
-
-```sh
-docker exec r_trading_journal-postgres-1 psql -U postgres -d r_trading_journal -c \
-  "SELECT hypertable_name, count(*) FROM timescaledb_information.chunks GROUP BY 1 ORDER BY 2 DESC;"
-docker exec r_trading_journal-postgres-1 psql -U postgres -d r_trading_journal -c \
-  "SHOW max_locks_per_transaction;"
-```
-
-Healthy shape (verified 2026-09-12): 28 chunks on the largest hypertable
-against `max_locks_per_transaction = 1024` — roughly 3 locks per chunk once
-indexes are counted, so a comfortable margin. A database that still predates the
-chunk-interval fix has **thousands** of chunks (§7b) and must be run through
-`scripts/rechunk-hypertables.sh` first.
-
-Note also that no `lock_timeout` is set, so the ALTER queues behind any
-in-flight reader and every later query queues behind the ALTER. The window is
-milliseconds for a catalog-only change (adding a column with a non-volatile
-default), which is the only kind landed so far; a migration that rewrites a
-hypertable needs a maintenance window instead.
-
 ```sh
 # 1. Fetch + decrypt the latest nightly backup — §7 "Restore" steps 0–1 verbatim.
 #    You need the object-storage key pair and BACKUP_GPG_PASSPHRASE.
@@ -1119,6 +1120,36 @@ DATABASE_URL='postgresql://postgres:rehearsal@localhost:55432/rtj' \
 # 5. Tear it down.
 docker rm -f rtj_rehearsal
 ```
+
+### A migration that alters a hypertable also locks every chunk
+
+`ALTER TABLE` — and `CREATE INDEX`, which has the same property — on a
+hypertable parent takes `ACCESS EXCLUSIVE` on the parent **and on every
+chunk**, in one transaction. The lock count therefore scales
+with chunk count, against the `max_locks_per_transaction` pinned in §7b — and
+`prisma migrate deploy` runs at **api-container start**, so exhausting the lock
+table is a boot failure, not a degraded request.
+
+Check before promoting such a migration:
+
+```sh
+docker exec r_trading_journal-postgres-1 psql -U postgres -d r_trading_journal -c \
+  "SELECT hypertable_name, count(*) FROM timescaledb_information.chunks GROUP BY 1 ORDER BY 2 DESC;"
+docker exec r_trading_journal-postgres-1 psql -U postgres -d r_trading_journal -c \
+  "SHOW max_locks_per_transaction;"
+```
+
+Healthy shape (verified 2026-09-12): 28 chunks on the largest hypertable
+against `max_locks_per_transaction = 1024` — roughly 3 locks per chunk once
+indexes are counted, so a comfortable margin. A database that still predates the
+chunk-interval fix has **thousands** of chunks (§7b) and must be run through
+`scripts/rechunk-hypertables.sh` first.
+
+Note also that no `lock_timeout` is set, so the ALTER queues behind any
+in-flight reader and every later query queues behind the ALTER. The window is
+milliseconds for a catalog-only change (adding a column with a non-volatile
+default), which is the only kind landed so far; a migration that rewrites a
+hypertable needs a maintenance window instead.
 
 What this catches — the failures that only appear against real data, and the
 exact ones a syntactically valid migration still hits: a `NOT NULL` or unique

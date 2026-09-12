@@ -126,6 +126,15 @@ backfill also drops bars for sessions that have not closed yet, so writing
 `false` there is honest — Yahoo's 1d series carries an in-progress candle, and
 the 00:02 UTC tick runs two minutes into Tokyo's session.
 
+The writer is `ProvisionalCloseService` (§5): a 5-minute sweep that, once a
+venue's session plus grace has ended, files that venue's cached live price under
+the day the PROVIDER says it was printed (`providerAsOf` →
+`liveTradingDayUtc`), `ON CONFLICT DO NOTHING`. Dating by print time rather than
+fetch time is what makes it safe: a price can never land on a later session than
+the one it was printed in, so a frozen provider, a pre-open fetch, a market
+holiday and the Tokyo/Korea padding-wrap all resolve to a day whose row already
+exists and therefore write nothing.
+
 **`crypto_price_history`**
 | column | type | note |
 |---|---|---|
