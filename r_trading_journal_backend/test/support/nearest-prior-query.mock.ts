@@ -31,6 +31,9 @@ export interface StockHistoryRow {
   ticker: string;
   date: Date;
   close: Decimal;
+  /** ADR-76 provenance. Defaults to settled — the overwhelmingly common case,
+   * and the one every pre-existing fixture means. */
+  isProvisional?: boolean;
 }
 
 export interface CryptoHistoryRow {
@@ -67,6 +70,7 @@ export function createNearestPriorQueryRaw(init?: {
   fallback?: unknown[];
 }): NearestPriorQueryRawMock {
   let resolveStock = stockResolver(init?.stockRows ?? []);
+  let resolveStockProvisional = stockProvisionalResolver(init?.stockRows ?? []);
   let resolveCrypto = cryptoResolver(init?.cryptoRows ?? []);
   let fallback: unknown[] | undefined = init?.fallback;
   let omitted = new Set<string>();
@@ -114,18 +118,32 @@ export function createNearestPriorQueryRaw(init?: {
     }
 
     const resolve = isCrypto ? resolveCrypto : resolveStock;
+    // Crypto has no provisional concept; the real query selects a literal
+    // `false` for it (see resolveCloses).
+    const resolveProvisional = isCrypto ? () => false : resolveStockProvisional;
     // One row per requested pair, matching the LATERAL join's contract.
     return Promise.resolve(
       keys
         .map((key, i) => ({ key, day: days[i] }))
         .filter((p) => !omitted.has(`${p.key}|${p.day}`))
-        .map((p) => ({ ...p, close: resolve(p.key, p.day) })),
+        .map((p) => {
+          const hit = resolve(p.key, p.day);
+          return {
+            ...p,
+            close: hit,
+            // Mirrors the real query: `null` when no row matched (never a
+            // fabricated `false`), otherwise the row's own flag.
+            isProvisional:
+              hit === null ? null : resolveProvisional(p.key, p.day),
+          };
+        }),
     );
   });
 
   const controls: NearestPriorQueryRawControls = {
     setStockRows: (rows) => {
       resolveStock = stockResolver(rows);
+      resolveStockProvisional = stockProvisionalResolver(rows);
     },
     setCryptoRows: (rows) => {
       resolveCrypto = cryptoResolver(rows);
@@ -138,6 +156,7 @@ export function createNearestPriorQueryRaw(init?: {
     },
     reset: () => {
       resolveStock = stockResolver([]);
+      resolveStockProvisional = stockProvisionalResolver([]);
       resolveCrypto = cryptoResolver([]);
       fallback = undefined;
       omitted = new Set();
@@ -181,6 +200,27 @@ const stockResolver = (rows: StockHistoryRow[]) =>
   buildNearestPriorResolver(
     rows.map((r) => ({ key: r.ticker, day: isoDay(r.date), value: r.close })),
   );
+
+/**
+ * Nearest-prior resolution of the ADR-76 provenance flag, over the SAME rows so
+ * it lands on the same bar the close came from. Encoded as 1/0 to reuse the one
+ * resolver rather than fork it — carry-forward must pick the identical row, and
+ * two independent implementations could drift apart on exactly the boundary
+ * cases this double exists to exercise.
+ */
+const stockProvisionalResolver = (rows: StockHistoryRow[]) => {
+  const resolve = buildNearestPriorResolver(
+    rows.map((r) => ({
+      key: r.ticker,
+      day: isoDay(r.date),
+      value: new Decimal(r.isProvisional ? 1 : 0),
+    })),
+  );
+  return (key: string, day: string): boolean | null => {
+    const hit = resolve(key, day);
+    return hit === null ? null : !hit.isZero();
+  };
+};
 
 const cryptoResolver = (rows: CryptoHistoryRow[]) =>
   buildNearestPriorResolver(

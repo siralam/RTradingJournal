@@ -43,6 +43,15 @@ const NULL_SENTINEL = '__GAP__';
 // close (never a fabricated 0), and the recovery action is a Redis flush of the
 // `histpx:*` namespace — we deliberately do NOT consult `BackfillState` per key
 // here, as that DB read on every hot lookup would defeat the cache.
+// The long TTL encodes "a resolved close is an immutable market fact". A
+// PROVISIONAL close (ADR-76) is deliberately mutable — it exists to be replaced
+// by the settled bar — so it is never eligible for it, regardless of how old
+// the queried day is. Without this a provisional close first read once its day
+// is already older than SETTLE_DAYS gets pinned for a month, and keeps being
+// served after the real close has corrected the table; nothing invalidates this
+// namespace on ingest, so the only recovery would be a manual `histpx:*` flush.
+// That case is not hypothetical — it is exactly the never-reconciled row the
+// feature was built for (Yahoo returning close:null indefinitely).
 const RESOLVED_SETTLED_TTL = 30 * 24 * 60 * 60; // 30 days
 const RESOLVED_RECENT_TTL = 60 * 60; // 1 hour
 const NULL_TTL = 5 * 60; // 5 minutes
@@ -57,6 +66,25 @@ interface LateralCloseRow {
   key: string;
   day: string;
   close: Decimal | null;
+  /**
+   * True when the resolved close came from a PROVISIONAL stock bar (ADR-76) —
+   * our own post-session live quote standing in for a settled bar the provider
+   * has not published yet. Always false for crypto, which has no such concept.
+   *
+   * `null` means the LATERAL matched no row, so there is no provenance to
+   * report. Deliberately NOT coalesced to `false`: "no row" is not "settled",
+   * and collapsing them would be a fabricated sentinel (convention 14). It is
+   * always accompanied by a null `close`, which every consumer must branch on
+   * first.
+   */
+  isProvisional: boolean | null;
+}
+
+/** A resolved close plus the provenance that decides how long it may be cached. */
+interface ResolvedClose {
+  value: Decimal | null;
+  /** `null` only when `value` is null (no row matched) — see LateralCloseRow. */
+  isProvisional: boolean | null;
 }
 
 /**
@@ -69,9 +97,13 @@ const lateralPairKey = (key: string, day: string): string =>
 
 const toLateralMap = (
   rows: readonly LateralCloseRow[],
-): Map<string, Decimal | null> => {
-  const map = new Map<string, Decimal | null>();
-  for (const r of rows) map.set(lateralPairKey(r.key, r.day), r.close);
+): Map<string, ResolvedClose> => {
+  const map = new Map<string, ResolvedClose>();
+  for (const r of rows)
+    map.set(lateralPairKey(r.key, r.day), {
+      value: r.close,
+      isProvisional: r.isProvisional,
+    });
   return map;
 };
 
@@ -177,7 +209,7 @@ export class HistoricalPriceCache {
     // Redis writes floating if a later pair failed validation.
     const resolvedMisses: Array<{
       lookup: HistoricalCloseLookup;
-      value: Decimal | null;
+      resolved: ResolvedClose;
     }> = [];
     for (const m of misses) {
       const resolved = m.assetClass === 'STOCK' ? stockCloses : cryptoCloses;
@@ -185,8 +217,8 @@ export class HistoricalPriceCache {
       // ABSENT key and a `null` VALUE mean different things here and must not
       // be merged by a `??`: `null` is a resolved gap, absent is a broken
       // query. Read once and branch on the absence explicitly.
-      const value = resolved.has(pairKey) ? resolved.get(pairKey) : undefined;
-      if (value === undefined) {
+      const entry = resolved.has(pairKey) ? resolved.get(pairKey) : undefined;
+      if (entry === undefined) {
         // Structurally impossible: the LATERAL join emits one row per input
         // pair, so a missing entry means the query no longer matches the pair
         // list it was built from. Fail loudly rather than record it as a gap —
@@ -195,8 +227,8 @@ export class HistoricalPriceCache {
           `Historical close lookup returned no row for ${m.assetClass}:${m.key}:${m.day}`,
         );
       }
-      result.set(historicalLookupKey(m), value);
-      resolvedMisses.push({ lookup: m, value });
+      result.set(historicalLookupKey(m), entry.value);
+      resolvedMisses.push({ lookup: m, resolved: entry });
     }
 
     // Fire all write-throughs concurrently (ioredis pipelines concurrent
@@ -204,7 +236,7 @@ export class HistoricalPriceCache {
     // serialize N SETs on the hot path.
     await Promise.all(
       resolvedMisses.map((r) =>
-        this.writeThrough(r.lookup, r.value, settleBefore),
+        this.writeThrough(r.lookup, r.resolved, settleBefore),
       ),
     );
 
@@ -228,7 +260,7 @@ export class HistoricalPriceCache {
   private async resolveCloses(
     assetClass: HistoricalAssetClass,
     misses: readonly HistoricalCloseLookup[],
-  ): Promise<Map<string, Decimal | null>> {
+  ): Promise<Map<string, ResolvedClose>> {
     if (misses.length === 0) return new Map();
     const table: 'stock_price_history' | 'crypto_price_history' =
       assetClass === 'STOCK' ? 'stock_price_history' : 'crypto_price_history';
@@ -239,14 +271,27 @@ export class HistoricalPriceCache {
     const tableRef = Prisma.raw(`"${table}"`);
     const keyRef = Prisma.raw(`"${keyCol}"`);
     const valueRef = Prisma.raw(`"${valueCol}"`);
+    // Only stock bars can be provisional; crypto has no settled-close concept
+    // to stand in for. Selected as a literal `false` there so both classes keep
+    // ONE query body (ADR-68) rather than forking it for a stock-only column.
+    //
+    // Boundary note: this is the FIRST asymmetry between the two branches. The
+    // shared body is still right — one column, one ternary, no flag parameter,
+    // and ADR-68's "these must change together" still holds. A SECOND
+    // class-specific column is where the litmus test flips and the bodies
+    // should split instead of growing variants.
+    const provRef = Prisma.raw(
+      assetClass === 'STOCK' ? 'h."isProvisional"' : 'false',
+    );
 
     const keys = misses.map((m) => m.key);
     const days = misses.map((m) => m.day);
     const rows = await this.prisma.$queryRaw<LateralCloseRow[]>`
-      SELECT v.k AS "key", v.d AS "day", p."value" AS "close"
+      SELECT v.k AS "key", v.d AS "day", p."value" AS "close",
+             p."prov" AS "isProvisional"
       FROM unnest(${keys}::text[], ${days}::text[]) AS v(k, d)
       LEFT JOIN LATERAL (
-        SELECT h.${valueRef} AS "value"
+        SELECT h.${valueRef} AS "value", ${provRef} AS "prov"
         FROM ${tableRef} h
         WHERE h.${keyRef} = v.k AND h."date" <= v.d::date
         ORDER BY h."date" DESC
@@ -258,15 +303,21 @@ export class HistoricalPriceCache {
 
   private async writeThrough(
     l: HistoricalCloseLookup,
-    value: Decimal | null,
+    resolved: ResolvedClose,
     settleBefore: string,
   ): Promise<void> {
-    if (value === null) {
+    if (resolved.value === null) {
       await this.redis.set(this.cacheKey(l), NULL_SENTINEL, NULL_TTL);
       return;
     }
+    // A provisional close never earns the immutable-fact TTL, however old the
+    // queried day is: it exists to be replaced, and nothing invalidates this
+    // namespace when the replacement lands. `isProvisional` is non-null here
+    // because the null-value branch above already returned.
     const ttl =
-      l.day < settleBefore ? RESOLVED_SETTLED_TTL : RESOLVED_RECENT_TTL;
-    await this.redis.set(this.cacheKey(l), value.toString(), ttl);
+      l.day < settleBefore && resolved.isProvisional === false
+        ? RESOLVED_SETTLED_TTL
+        : RESOLVED_RECENT_TTL;
+    await this.redis.set(this.cacheKey(l), resolved.value.toString(), ttl);
   }
 }

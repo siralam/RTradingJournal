@@ -107,14 +107,25 @@ export class LivePriceReconcileListener {
       const vintage = live.providerAsOf ?? live.updatedAt;
       if (!vintage) return;
 
-      // Latest two settled closes: the current value + the prior day, so
+      // Latest two SETTLED closes: the current value + the prior day, so
       // `change` / `previousClose` can be recomputed on the settled basis.
+      //
+      // `isProvisional = false` is load-bearing, not defensive. A provisional
+      // row (ADR-76) is this very cache's own live price written into history;
+      // without the filter the heal reads it straight back and overwrites the
+      // record with it, replacing the honest `providerAsOf` with the heal's
+      // day-granular midnight anchor and recomputing `change` against a basis
+      // that may itself be provisional. The result is indistinguishable from a
+      // real reconciliation, and the idempotence check below (`live.price ===
+      // settledClose`) hides the loop except when a later tick has moved the
+      // price — i.e. exactly when it does damage. This listener reconciles to
+      // the PROVIDER's authority; our own estimate is not that.
       const rows = await this.prisma.$queryRaw<
         Array<{ date: Date; close: Prisma.Decimal }>
       >`
         SELECT "date", "close"
         FROM "stock_price_history"
-        WHERE "ticker" = ${ticker}
+        WHERE "ticker" = ${ticker} AND "isProvisional" = false
         ORDER BY "date" DESC
         LIMIT 2
       `;

@@ -85,6 +85,106 @@ describe('StockBackfiller', () => {
     });
   });
 
+  describe('backfillKey — unsettled session bars (ADR-76)', () => {
+    afterEach(() => jest.useRealTimers());
+
+    it('drops the in-progress bar when the venue is mid-session', async () => {
+      // 2026-09-14 is a Monday. 00:02 UTC is two minutes into Tokyo's session
+      // — the real 00:02 backfill tick, which `deferStock` does NOT defer
+      // because that gate only covers the US venue. Yahoo's 1d series includes
+      // an in-progress candle whose close is the last trade.
+      jest.useFakeTimers().setSystemTime(new Date('2026-09-14T00:02:00.000Z'));
+      mockYahoo.getDailyHistory.mockResolvedValue(
+        hist({
+          currency: 'JPY',
+          bars: [
+            { date: '2026-09-11', close: '6636' },
+            { date: '2026-09-14', close: '6700' }, // still trading
+          ],
+        }),
+      );
+
+      await service.backfillKey('1329.T', FRESH);
+
+      const sql = JSON.stringify(mockPrisma.$executeRaw.mock.calls);
+      expect(sql).toContain('2026-09-11');
+      // Writing this would assert `isProvisional = false` for a partial day.
+      expect(sql).not.toContain('2026-09-14');
+      // The watermark must follow the bars actually written, not the fetch.
+      const emitted = (
+        mockEvents.emit.mock.calls as Array<[string, { earliestDay: string }]>
+      ).find((c) => c[0] === CLOSE_INGESTED_EVENT);
+      expect(emitted?.[1]).toMatchObject({ earliestDay: '2026-09-11' });
+    });
+
+    it('keeps the same-day bar once that venue has closed', async () => {
+      // 09:15 UTC Monday: Tokyo closed at 06:00 + 2h grace, so the day's bar
+      // is genuinely settled and must NOT be withheld.
+      jest.useFakeTimers().setSystemTime(new Date('2026-09-14T09:15:00.000Z'));
+      mockYahoo.getDailyHistory.mockResolvedValue(
+        hist({
+          currency: 'JPY',
+          bars: [{ date: '2026-09-14', close: '6700' }],
+        }),
+      );
+
+      await service.backfillKey('1329.T', FRESH);
+
+      expect(JSON.stringify(mockPrisma.$executeRaw.mock.calls)).toContain(
+        '2026-09-14',
+      );
+    });
+
+    it('refuses to settle a FRESH key whose bars are all unsettled', async () => {
+      // The trap: `processKey` would record DONE/EXHAUSTED with latestFilled
+      // null, and ADR-29's re-claim compares `latestFilled < …`, which is
+      // UNKNOWN against NULL — so the key would never be claimed again.
+      // Throwing sends it back to PENDING instead.
+      jest.useFakeTimers().setSystemTime(new Date('2026-09-14T00:02:00.000Z'));
+      mockYahoo.getDailyHistory.mockResolvedValue(
+        hist({
+          currency: 'JPY',
+          bars: [{ date: '2026-09-14', close: '6700' }],
+        }),
+      );
+
+      await expect(service.backfillKey('1329.T', FRESH)).rejects.toThrow(
+        /only unsettled session bars/i,
+      );
+      expect(mockPrisma.$executeRaw).not.toHaveBeenCalled();
+    });
+
+    it('still reports a genuinely empty provider response as exhausted', async () => {
+      // The discriminator for the test above: "provider has nothing" and
+      // "provider has only unsettled bars" must not collapse into one branch.
+      jest.useFakeTimers().setSystemTime(new Date('2026-09-14T00:02:00.000Z'));
+      mockYahoo.getDailyHistory.mockResolvedValue(hist({ bars: [] }));
+
+      const result = await service.backfillKey('1329.T', FRESH);
+
+      expect(result).toMatchObject({ latestFilled: null, exhausted: true });
+    });
+
+    it('treats an all-unsettled response like an empty one (no write, watermark held)', async () => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-09-14T00:02:00.000Z'));
+      mockYahoo.getDailyHistory.mockResolvedValue(
+        hist({
+          currency: 'JPY',
+          bars: [{ date: '2026-09-14', close: '6700' }],
+        }),
+      );
+
+      const result = await service.backfillKey('1329.T', {
+        earliestFilled: new Date('2026-09-01T00:00:00.000Z'),
+        latestFilled: new Date('2026-09-11T00:00:00.000Z'),
+      });
+
+      expect(mockPrisma.$executeRaw).not.toHaveBeenCalled();
+      // Watermark unchanged — nothing new was actually stored.
+      expect(result.latestFilled).toEqual(new Date('2026-09-11T00:00:00.000Z'));
+    });
+  });
+
   describe('backfillKey', () => {
     it('queries Yahoo with the dash form for a venue-resolved US class share, storing under the key (ADR-56)', async () => {
       // "MKC.V" reads as TSX Venture from the string; the stored venue (US)

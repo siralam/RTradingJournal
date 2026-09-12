@@ -26,6 +26,10 @@ import {
 } from './events';
 import { getStockBenchmarks } from '../common/benchmarks';
 import {
+  isStockMarketOpen,
+  liveTradingDayUtc,
+} from '../market-data/market-hours';
+import {
   hasVenueSuffix,
   usClassShareDashForm,
 } from '../market-data/symbol-venue';
@@ -110,7 +114,55 @@ export class StockBackfiller implements AssetBackfiller {
       } satisfies SplitIngestedEvent);
     }
 
-    if (history.bars.length === 0) {
+    // Drop any bar for a session that has NOT closed yet.
+    //
+    // Yahoo's 1d series includes an in-progress candle whose `close` is the
+    // last trade, not the official close. Nothing here used to notice, and the
+    // partial simply got corrected on a later tick — but the cron does run
+    // inside live sessions (`deferStock` only defers the US venue, so the 00:02
+    // UTC tick lands two minutes into Tokyo's session), and with ADR-76 the
+    // stakes changed: this path now stamps `isProvisional = false`, so writing
+    // a partial here asserts it is settled. That claim would let an intraday
+    // price age into the 30-day immutable-fact cache TTL, and would overwrite a
+    // correctly-flagged provisional bar with a WORSE value.
+    //
+    // A venue is mid-session exactly when `isStockMarketOpen` says so (padded
+    // close + 2h grace), and the session it is trading is `liveTradingDayUtc`
+    // of now — the same wrap-aware attribution the rest of the system uses, so
+    // ASX/NZX sessions that straddle UTC midnight are handled without a second
+    // rule. Once the market is closed, that day's bar IS settled and is kept.
+    // `key` is the canonical symbol, so its exchange suffix resolves the
+    // session on its own; the provider's reported currency is passed only as
+    // market-hours' documented legacy fallback (ADR-55). Taken from the
+    // response rather than the resolved `currency` below, which is not
+    // computed until after the empty-bars branch.
+    const venueCurrency = history.currency ?? null;
+    const settledBars = isStockMarketOpen(key, venueCurrency)
+      ? history.bars.filter(
+          (b) => b.date < liveTradingDayUtc(new Date(), key, venueCurrency),
+        )
+      : history.bars;
+
+    if (settledBars.length === 0) {
+      // The provider HAS data, we just dropped all of it as unsettled (a fresh
+      // key whose only bar is the session currently trading — an IPO's first
+      // day, or a first sight of a symbol mid-session).
+      //
+      // This must NOT settle the key. `processKey` records DONE or EXHAUSTED
+      // with `latestFilled` left null, and ADR-29's settled re-claim branch
+      // compares `latestFilled < …`, which is UNKNOWN against NULL in SQL — so
+      // the row would be dropped from every future claim and the key would be
+      // permanently dead. Throwing returns it to PENDING, which is exactly the
+      // retry semantics wanted; by the next tick the session has usually
+      // closed. Checked BEFORE the watermark branch below, because that branch
+      // is the safe no-op case (a key already caught up to today).
+      if (!watermark.latestFilled && history.bars.length > 0) {
+        throw new Error(
+          `Only unsettled session bars for ${key} (${history.bars.length} bar(s), ` +
+            'none from a closed session) — deferring rather than settling a key ' +
+            'with no coverage, which ADR-29 could never re-claim',
+        );
+      }
       if (watermark.latestFilled) {
         return {
           earliestFilled: watermark.earliestFilled,
@@ -135,7 +187,7 @@ export class StockBackfiller implements AssetBackfiller {
       );
     }
 
-    await this.upsertBars(key, currency, history.bars);
+    await this.upsertBars(key, currency, settledBars);
 
     // Dividends (benchmark total return, ADR-47). Stored in the SEPARATE
     // `dividend_history` table — NOT the `stock_split_history` table — so they
@@ -154,7 +206,7 @@ export class StockBackfiller implements AssetBackfiller {
       await this.upsertDividends(key, currency, history.dividends);
     }
 
-    const dates = history.bars.map((b) => b.date).sort();
+    const dates = settledBars.map((b) => b.date).sort();
 
     // Announce settled closes so market-data can heal a stale live price (an
     // intraday snapshot frozen before the official close settled) off-hours
@@ -233,15 +285,25 @@ export class StockBackfiller implements AssetBackfiller {
     for (let i = 0; i < bars.length; i += UPSERT_CHUNK) {
       const chunk = bars.slice(i, i + UPSERT_CHUNK);
       await this.prisma.$executeRaw`
-        INSERT INTO "stock_price_history" ("ticker", "date", "close", "currency")
+        INSERT INTO "stock_price_history" ("ticker", "date", "close", "currency", "isProvisional")
         VALUES ${Prisma.join(
           chunk.map(
             (b) =>
-              Prisma.sql`(${ticker}, ${b.date}::date, ${b.close}::numeric, ${currency})`,
+              Prisma.sql`(${ticker}, ${b.date}::date, ${b.close}::numeric, ${currency}, false)`,
           ),
         )}
         ON CONFLICT ("ticker", "date")
-        DO UPDATE SET "close" = EXCLUDED."close", "currency" = EXCLUDED."currency"
+        DO UPDATE SET "close" = EXCLUDED."close",
+                      "currency" = EXCLUDED."currency",
+                      -- Clearing this is the other half of ADR-76 and is easy
+                      -- to forget: without it a provisional row that the
+                      -- settled close has already corrected stays flagged
+                      -- forever, and any future reader of the marker (the
+                      -- planned staleness alarm) reports a problem that no
+                      -- longer exists. Bars reaching here are settled because
+                      -- backfillKey drops any whose session is still open —
+                      -- that filter is what makes this false honest.
+                      "isProvisional" = false
       `;
     }
   }

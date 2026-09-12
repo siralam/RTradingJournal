@@ -785,13 +785,13 @@ model FXConversion {
 }
 
 model FxRate {
-  base      String
-  currency  String
-  rate      Decimal  @db.Decimal(30, 15)
+  base         String
+  currency     String
+  rate         Decimal   @db.Decimal(30, 15)
   // When WE last wrote the row (i.e. last successful provider contact). This
   // is what decides "is the provider in a sustained outage", NOT how old the
   // quote is.
-  updatedAt DateTime @updatedAt
+  updatedAt    DateTime  @updatedAt
   // When the PROVIDER says the quote was published (`time_last_update_unix`).
   // A different quantity from `updatedAt`: the open-access endpoint
   // republishes roughly daily, so a row written seconds ago can carry a quote
@@ -857,10 +857,14 @@ enum BackfillStatus {
 }
 
 model StockPriceHistory {
-  ticker   String // symbol incl. exchange suffix, e.g. AAPL, 2828.HK
-  date     DateTime @db.Date
-  close    Decimal // raw (unadjusted) close, in `currency`
-  currency String // quote currency of the instrument
+  ticker        String // symbol incl. exchange suffix, e.g. AAPL, 2828.HK
+  date          DateTime @db.Date
+  close         Decimal // raw (unadjusted) close, in `currency`
+  currency      String // quote currency of the instrument
+  // True while `close` is our own post-session live quote standing in for a
+  // settled bar the provider has not published (or never will). Cleared by the
+  // backfill's upsert when the real close lands. ADR-76.
+  isProvisional Boolean  @default(false)
 
   @@id([ticker, date])
   // Matches the index TimescaleDB's create_hypertable() auto-creates on the
