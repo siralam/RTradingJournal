@@ -112,7 +112,19 @@ part of the primary key — hence composite PKs below.
 | `date` | date | trading day |
 | `close` | numeric(65,30) | **raw** close, in `currency` |
 | `currency` | text | quote currency of the instrument (immutable fact) |
+| `isProvisional` | boolean | default `false`. `true` = our own post-session live quote standing in for a settled bar the provider has not published (ADR-76) |
 PK `(ticker, date)`. Hypertable on `date`.
+
+`isProvisional` is the one column here that is NOT an immutable fact — it marks
+a row that exists to be replaced. Three rules keep it meaningful: the backfill's
+`ON CONFLICT … DO UPDATE` clears it when the settled close lands; the ADR-36
+live-price heal filters provisional rows out (otherwise it reads our own live
+price back out of history and launders it into the cache as a settled close);
+and `HistoricalPriceCache` denies such a close the 30-day "immutable fact" Redis
+TTL, since nothing invalidates that namespace when the correction arrives. The
+backfill also drops bars for sessions that have not closed yet, so writing
+`false` there is honest — Yahoo's 1d series carries an in-progress candle, and
+the 00:02 UTC tick runs two minutes into Tokyo's session.
 
 **`crypto_price_history`**
 | column | type | note |

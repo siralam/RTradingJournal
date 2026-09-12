@@ -1066,6 +1066,35 @@ So when the SHA you are about to promote adds anything under
 `r_trading_journal_backend/prisma/migrations/`, rehearse it first. This takes a
 few minutes and needs no droplet:
 
+### A migration that alters a hypertable also locks every chunk
+
+`ALTER TABLE` on a hypertable parent takes `ACCESS EXCLUSIVE` on the parent
+**and on every chunk**, in one transaction. The lock count therefore scales
+with chunk count, against the `max_locks_per_transaction` pinned in §7b — and
+`prisma migrate deploy` runs at **api-container start**, so exhausting the lock
+table is a boot failure, not a degraded request.
+
+Check before promoting such a migration:
+
+```sh
+docker exec r_trading_journal-postgres-1 psql -U postgres -d r_trading_journal -c \
+  "SELECT hypertable_name, count(*) FROM timescaledb_information.chunks GROUP BY 1 ORDER BY 2 DESC;"
+docker exec r_trading_journal-postgres-1 psql -U postgres -d r_trading_journal -c \
+  "SHOW max_locks_per_transaction;"
+```
+
+Healthy shape (verified 2026-09-12): 28 chunks on the largest hypertable
+against `max_locks_per_transaction = 1024` — roughly 3 locks per chunk once
+indexes are counted, so a comfortable margin. A database that still predates the
+chunk-interval fix has **thousands** of chunks (§7b) and must be run through
+`scripts/rechunk-hypertables.sh` first.
+
+Note also that no `lock_timeout` is set, so the ALTER queues behind any
+in-flight reader and every later query queues behind the ALTER. The window is
+milliseconds for a catalog-only change (adding a column with a non-volatile
+default), which is the only kind landed so far; a migration that rewrites a
+hypertable needs a maintenance window instead.
+
 ```sh
 # 1. Fetch + decrypt the latest nightly backup — §7 "Restore" steps 0–1 verbatim.
 #    You need the object-storage key pair and BACKUP_GPG_PASSPHRASE.
