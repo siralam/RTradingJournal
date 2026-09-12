@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { LivePriceReconcileListener } from './live-price-reconcile.listener';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
+import { liveTradingDayUtc } from './market-hours';
 
 const mockPrisma = {
   $queryRaw: jest.fn(),
@@ -119,6 +120,98 @@ describe('LivePriceReconcileListener', () => {
     expect(healed.low).toBeNull();
     // updatedAt anchored to the settled-close day, not the heal time.
     expect(healed.updatedAt).toBe('2026-06-05T00:00:00.000Z');
+  });
+
+  it('anchors the healed providerAsOf to the settled-close day, not the heal time', async () => {
+    jest.setSystemTime(SUNDAY_CLOSED);
+    mockRedis.get.mockResolvedValue(staleLive);
+    mockPrisma.$queryRaw.mockResolvedValue([
+      row('2026-06-05', '144.28'),
+      row('2026-06-04', '152.83'),
+    ]);
+
+    await listener.onCloseIngested({
+      ticker: 'SPMO',
+      currency: 'USD',
+      earliestDay: '2026-06-01',
+    });
+
+    const healed = parseSet();
+    // The healed value IS the settled close for 2026-06-05, so that is its
+    // vintage. Stamping the heal time instead would point the
+    // provisional-close writer (ADR-76) at today and invite a bar for a
+    // session this price never belonged to; anchoring keeps that writer a
+    // no-op, because the settled row for this day already exists.
+    expect(healed.providerAsOf).toBe('2026-06-05T00:00:00.000Z');
+    expect(healed.providerAsOf).toBe(healed.updatedAt);
+    // What actually matters is not the literal string but that it round-trips:
+    // the healed vintage must resolve back to the day it came from. Asserted
+    // through the shared function, and for a WRAPPING venue too, where the
+    // property is least obvious.
+    const vintage = new Date(healed.providerAsOf as string);
+    expect(liveTradingDayUtc(vintage, 'SPMO', 'USD')).toBe('2026-06-05');
+    expect(liveTradingDayUtc(vintage, 'BHP.AX', 'AUD')).toBe('2026-06-05');
+  });
+
+  it('reads the trading day from providerAsOf, not updatedAt, when the two disagree', async () => {
+    // The discriminating case for the vintage migration. The cached record
+    // says: fetched Thu 06-04, but the PRICE was printed Mon 06-08. Settled
+    // history only reaches Fri 06-05.
+    //   - on `providerAsOf` (06-08) the live price is NEWER than the settled
+    //     close → no-regress must block the heal.
+    //   - on `updatedAt`   (06-04) it looks OLDER → the heal would fire and
+    //     roll a Monday price back to Friday's close.
+    // So this fails loudly if the guard ever reverts to the fetch time.
+    jest.setSystemTime(SUNDAY_CLOSED);
+    mockRedis.get.mockResolvedValue(
+      JSON.stringify({
+        ticker: 'SPMO',
+        assetType: 'STOCK',
+        price: 160.0,
+        updatedAt: '2026-06-04T17:41:03.988Z',
+        providerAsOf: '2026-06-08T20:00:00.000Z',
+      }),
+    );
+    mockPrisma.$queryRaw.mockResolvedValue([
+      row('2026-06-05', '144.28'),
+      row('2026-06-04', '152.83'),
+    ]);
+
+    await listener.onCloseIngested({
+      ticker: 'SPMO',
+      currency: 'USD',
+      earliestDay: '2026-06-01',
+    });
+
+    expect(mockRedis.set).not.toHaveBeenCalled();
+  });
+
+  it('falls back to updatedAt for a legacy record written before providerAsOf existed', async () => {
+    // Records already in Redis on deploy day carry no `providerAsOf` at all.
+    // The 7-day TTL is re-applied on every write and the refresh queue skips
+    // closed markets, so such a record can outlive the deploy by the full TTL
+    // (a multi-day holiday, or a ticker whose position was deleted). It must
+    // still reconcile on the weaker fact rather than being silently skipped.
+    jest.setSystemTime(SUNDAY_CLOSED);
+    mockRedis.get.mockResolvedValue(staleLive); // no providerAsOf key
+    mockPrisma.$queryRaw.mockResolvedValue([
+      row('2026-06-05', '144.28'),
+      row('2026-06-04', '152.83'),
+    ]);
+
+    await listener.onCloseIngested({
+      ticker: 'SPMO',
+      currency: 'USD',
+      earliestDay: '2026-06-01',
+    });
+
+    expect(mockRedis.set).toHaveBeenCalledTimes(1);
+    const healed = parseSet();
+    expect(healed.price).toBe(144.28);
+    // Discriminating half: the healed record must come back OUT carrying a
+    // vintage even though the input had none. Asserting only the heal itself
+    // would pass against the pre-change code, which wrote no such field.
+    expect(healed.providerAsOf).toBe('2026-06-05T00:00:00.000Z');
   });
 
   it('no-regress is wrap-aware: a pre-midnight ASX snapshot is NOT rolled back to the prior session (former TODO P4)', async () => {
@@ -247,7 +340,12 @@ describe('LivePriceReconcileListener', () => {
     });
 
     expect(mockRedis.set).toHaveBeenCalledTimes(1);
-    expect(parseSet().price).toBe(144.28);
+    const healed = parseSet();
+    expect(healed.price).toBe(144.28);
+    // Discriminating half: the healed record must come back OUT carrying a
+    // vintage even though the input had none. Asserting only the heal itself
+    // would pass against the pre-change code, which wrote no such field.
+    expect(healed.providerAsOf).toBe('2026-06-05T00:00:00.000Z');
   });
 
   it('swallows a query failure (emitter does not await the handler)', async () => {

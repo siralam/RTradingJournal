@@ -542,3 +542,78 @@ describe('YahooProvider HK symbol padding (integration)', () => {
     expect(calledUrl).toContain('/chart/0005.HK?');
   });
 });
+
+/**
+ * Quote vintage (`QuoteData.timestamp`) must be the provider's own
+ * "printed at" time or `null` — never `Date.now()`.
+ *
+ * This used to fall back to the current clock. That made a quote the provider
+ * had frozen on (or one fetched during a venue's padded pre-open, when the
+ * response still carries the PRIOR session's close) look freshly printed, so
+ * every downstream staleness check passed. The provisional-close writer
+ * (ADR-76) dates a stored bar from this value, so a fabricated vintage would
+ * file a price under a session it was never printed in.
+ */
+describe('YahooProvider.getQuote quote vintage', () => {
+  let provider: YahooProvider;
+
+  beforeEach(() => {
+    provider = new YahooProvider();
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  const mockQuote = (meta: Record<string, unknown>) => {
+    jest.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () =>
+        Promise.resolve({
+          chart: {
+            result: [
+              {
+                meta: {
+                  currency: 'USD',
+                  regularMarketPrice: 100,
+                  chartPreviousClose: 99,
+                  ...meta,
+                },
+                timestamp: [],
+                indicators: { quote: [{ close: [] }] },
+              },
+            ],
+          },
+        }),
+    } as Response);
+  };
+
+  it('passes through a real regularMarketTime', async () => {
+    const printedAt = Math.floor(Date.UTC(2026, 8, 11, 20, 0, 0) / 1000);
+    mockQuote({ regularMarketTime: printedAt });
+
+    const quote = await provider.getQuote('AAPL');
+
+    expect(quote.timestamp).toBe(printedAt);
+  });
+
+  it('returns null — NOT the current clock — when regularMarketTime is absent', async () => {
+    mockQuote({});
+
+    const quote = await provider.getQuote('AAPL');
+
+    // The bug this pins: `?? Math.floor(Date.now() / 1000)` made an absent
+    // vintage indistinguishable from a just-printed one.
+    expect(quote.timestamp).toBeNull();
+  });
+
+  it('returns null for a zero / non-finite regularMarketTime', async () => {
+    for (const bad of [0, -1, Number.NaN]) {
+      mockQuote({ regularMarketTime: bad });
+      const quote = await provider.getQuote('AAPL');
+      expect(quote.timestamp).toBeNull();
+      jest.restoreAllMocks();
+    }
+  });
+});

@@ -35,22 +35,12 @@ import { isStockLikeType } from './stock-symbol-types';
 import { serializeDecimal, percentToFraction } from '../common/decimal';
 import { exchangeCodeFromSymbol } from '../common/symbol';
 import { isUsClassShareSymbol } from './symbol-venue';
-
-interface CachedStockPrice {
-  ticker: string;
-  open?: number;
-  high?: number;
-  low?: number;
-  price?: number;
-  volume?: number;
-  latestTradingDay?: string;
-  previousClose?: number;
-  // Raw provider numbers (absolute change, percent change). Null when the
-  // provider did not supply them — never 0. `changePercent` is the percent
-  // figure (e.g. 0.95 = 0.95%); the egress converts it to a fraction string.
-  change?: number | null;
-  changePercent?: number | null;
-}
+// The live stock record shape is owned by `stock-price-cache.ts` — it used to
+// be re-declared here, in the writer, and in the reconcile listener, kept
+// aligned only by a comment. A field this side does not know about reads as
+// absent rather than as an error, so the shared parser (never a cast) is the
+// only real guard.
+import { parseCachedStockPrice, stockPriceCacheKey } from './stock-price-cache';
 
 interface CachedCryptoPrice {
   ticker: string;
@@ -291,27 +281,33 @@ export class MarketDataService implements OnApplicationBootstrap {
    * Falls back to a live Finnhub call if not cached.
    */
   async getStockTickerData(ticker: string): Promise<StockTickerData> {
-    const redisKey = `${REDIS_PRICE_PREFIX}STOCK:${ticker}`;
+    const redisKey = stockPriceCacheKey(ticker);
     const cached = await this.redisService.get(redisKey);
 
-    if (cached) {
+    // Parsed, never cast: a cast would assert a normalisation that has not
+    // happened, leaving `ticker` typed `string` while actually `undefined` for
+    // a malformed record, and letting malformed JSON throw out of this request
+    // path (unlike the batch read, which catches per entry). A record that
+    // cannot be parsed is treated as a miss and falls through to the live fetch.
+    const data = cached ? parseCachedStockPrice(cached) : null;
+
+    if (data) {
       this.logger.debug(`Redis hit for stock ${ticker}`);
-      const data = JSON.parse(cached) as CachedStockPrice;
       return {
         ticker: data.ticker,
         assetType: 'STOCK',
         // Money fields as decimal strings (convention #9); null (not 0) when
         // the field is genuinely absent — 0 is a real price, not "unknown".
-        open: this.toDecimalString(data.open ?? null),
-        high: this.toDecimalString(data.high ?? null),
-        low: this.toDecimalString(data.low ?? null),
-        price: this.toDecimalString(data.price ?? null),
-        volume: data.volume ?? null,
-        latestTradingDay: data.latestTradingDay ?? null,
-        previousClose: this.toDecimalString(data.previousClose ?? null),
+        open: this.toDecimalString(data.open),
+        high: this.toDecimalString(data.high),
+        low: this.toDecimalString(data.low),
+        price: this.toDecimalString(data.price),
+        volume: data.volume,
+        latestTradingDay: data.latestTradingDay,
+        previousClose: this.toDecimalString(data.previousClose),
         // changePercent is a fraction ("0.0095" = 0.95%).
-        change: this.toDecimalString(data.change ?? null),
-        changePercent: this.toFractionString(data.changePercent ?? null),
+        change: this.toDecimalString(data.change),
+        changePercent: this.toFractionString(data.changePercent),
       };
     }
 

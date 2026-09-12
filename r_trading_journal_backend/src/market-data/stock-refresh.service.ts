@@ -12,8 +12,10 @@ import { usesFinnhubQuote } from './symbol-venue';
 import { getStockBenchmarks } from '../common/benchmarks';
 import {
   STOCK_PRICE_CACHE_TTL_SECONDS,
+  parseCachedStockPrice,
   stockPriceCacheKey,
 } from './stock-price-cache';
+import type { StockPriceRecord } from './stock-price-cache';
 
 interface StockEntry {
   ticker: string;
@@ -225,7 +227,15 @@ export class StockRefreshService implements OnModuleInit {
     canonicalSymbol?: string | null,
   ): Promise<PrimeCacheOutcome> {
     const redisKey = stockPriceCacheKey(ticker);
-    if (await this.redis.get(redisKey)) {
+    const existing = await this.redis.get(redisKey);
+    // "Present" must mean PARSEABLE, not merely "the key exists". The readers
+    // treat an unparseable record as a miss; if this gate kept answering
+    // ALREADY_CACHED for that same record, the two would disagree forever — the
+    // reader falling through to a billed provider call on every request, the
+    // writer refusing to repair, and the record surviving the full 7-day TTL
+    // (which is re-applied on every write). Re-priming is the repair edge that
+    // makes a corrupt record self-healing.
+    if (existing && parseCachedStockPrice(existing)) {
       return 'ALREADY_CACHED';
     }
 
@@ -357,7 +367,7 @@ export class StockRefreshService implements OnModuleInit {
       ? this.finnhub
       : this.yahoo;
     const data = await provider.getQuote(querySymbol);
-    const cached = {
+    const cached: StockPriceRecord = {
       ticker: entry.ticker,
       assetType: 'STOCK',
       price: data.price,
@@ -367,9 +377,28 @@ export class StockRefreshService implements OnModuleInit {
       previousClose: data.previousClose,
       change: data.change,
       changePercent: data.changePercent,
-      // The live quote source carries no volume / trading-day; omit them rather
-      // than fabricate 0 / '' (never-0 rule). The egress maps absent → null.
+      // The live quote source carries no volume / trading-day. Written as an
+      // explicit `null` (never 0 / '' — the never-fabricate rule); the record
+      // type requires every field, so "absent" is always a deliberate null.
+      volume: null,
+      latestTradingDay: null,
+      //
+      // TWO distinct time facts, deliberately both kept (same split as
+      // `FxRate.updatedAt` vs `providerAsOf`):
+      //  - `updatedAt` — when WE last reached the provider. Drives "last
+      //    fetched" display and the cache's own liveness.
+      //  - `providerAsOf` — when the PROVIDER says the price was printed. This is
+      //    the only honest vintage: a provider frozen on a stale print, or a
+      //    fetch during a venue's padded pre-open, still refreshes `updatedAt`
+      //    every 60s while `providerAsOf` correctly stays in the prior session.
+      //    The provisional-close writer (ADR-76) dates its bar from this, so a
+      //    price can never be dated forward past the session it was printed in.
+      //    `null` when the provider supplied none — never fabricated.
       updatedAt: new Date().toISOString(),
+      providerAsOf:
+        data.timestamp == null
+          ? null
+          : new Date(data.timestamp * 1000).toISOString(),
     };
     await this.redis.set(
       redisKey,

@@ -254,7 +254,13 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
  * The UTC trading day (`YYYY-MM-DD`, the day the settled daily bar is keyed
- * under) that a live price stamped `updatedAt` belongs to.
+ * under) that a live price stamped `stamp` belongs to.
+ *
+ * `stamp` is either the provider's own print time (`providerAsOf` — preferred,
+ * and what ADR-76's provisional-close writer passes) or, as a fallback, our
+ * fetch time (`updatedAt`). The wrap rule below is written in terms of when the
+ * stamp falls on the clock, which holds for both; the *justification* for the
+ * padding-wrap case is specific to a fetch-time stamp and is called out there.
  *
  * For a session wholly inside one UTC day this is just the UTC calendar day.
  * For a midnight-wrapping session (ASX in summer, NZX) a price captured in
@@ -266,22 +272,30 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * Windows that wrap only through PADDING (Tokyo/Korea: real session starts
  * at/after 00:00 UTC, only the −1h pad crosses midnight) get the next-day
  * attribution for a pre-midnight stamp too. That is deliberately conservative:
- * such a stamp is a pre-open fetch already carrying the prior close, so the
- * heal it defers is a no-op, and deferring can never cause a regress.
+ * for a FETCH-time stamp it is a pre-open fetch already carrying the prior
+ * close, so the heal it defers is a no-op, and deferring can never cause a
+ * regress.
+ *
+ * That justification does NOT transfer to a print-time stamp, where the shift
+ * would move a real prior-session print onto the next day. It is unreachable in
+ * practice — a Tokyo/Korea closing print lands ~06:30 UTC, nowhere near the
+ * 23:00 pad — but it is unreachable by arithmetic, not by design, so a caller
+ * passing print times must not rely on the shift being correct for it. Widening
+ * one of these windows towards midnight would make it reachable.
  *
  * Unmapped listing → the raw UTC day (the pre-ADR-55 behaviour).
  */
 export function liveTradingDayUtc(
-  updatedAt: Date,
+  stamp: Date,
   canonicalSymbol: string | null | undefined,
   currency: string | null | undefined,
 ): string {
   const win = resolveWindow(canonicalSymbol, currency);
-  const minutes = updatedAt.getUTCHours() * 60 + updatedAt.getUTCMinutes();
+  const minutes = stamp.getUTCHours() * 60 + stamp.getUTCMinutes();
   if (win && belongsToNextUtcDay(win, minutes)) {
-    return isoDay(new Date(updatedAt.getTime() + DAY_MS));
+    return isoDay(new Date(stamp.getTime() + DAY_MS));
   }
-  return isoDay(updatedAt);
+  return isoDay(stamp);
 }
 
 /**

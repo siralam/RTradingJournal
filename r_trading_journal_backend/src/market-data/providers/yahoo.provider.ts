@@ -4,6 +4,7 @@ import {
   MarketDataProvider,
   QuoteData,
   SymbolInfoResult,
+  parseQuoteVintage,
 } from './market-data-provider.interface';
 import { InvalidStockSymbolError } from '../errors/invalid-stock-symbol.error';
 import {
@@ -261,8 +262,35 @@ export class YahooProvider implements MarketDataProvider {
       previousClose,
       change,
       changePercent,
-      timestamp: meta.regularMarketTime ?? Math.floor(Date.now() / 1000),
+      // Quote vintage, never fabricated: a missing `regularMarketTime` used to
+      // fall back to `Date.now()`, which made a frozen or pre-open quote look
+      // freshly printed. Downstream (ADR-76) dates a written bar from this, so
+      // an invented vintage would date it to the wrong session. This is the
+      // timestamp OF `regularMarketPrice` — the very field `price` comes from —
+      // so the pair is internally consistent by construction.
+      timestamp: this.vintageOrWarn(ticker, meta.regularMarketTime),
     };
+  }
+
+  /**
+   * Quote vintage, with one operational distinction the pure parser cannot make.
+   *
+   * `null` is the normal answer when a provider simply supplies no vintage, so a
+   * silent null tells an operator nothing. A NON-NULL value that we refuse is a
+   * different event entirely — it means the provider sent something we do not
+   * understand (a unit change, a new sentinel), and if that starts happening at
+   * scale the ADR-76 provisional-close writer quietly stops producing bars with
+   * nothing in the logs to separate it from "markets are quiet". Warn on that
+   * case only.
+   */
+  private vintageOrWarn(ticker: string, raw: unknown): number | null {
+    const parsed = parseQuoteVintage(raw);
+    if (parsed === null && raw !== undefined && raw !== null) {
+      this.logger.warn(
+        `Unusable quote vintage for ${ticker}: ${JSON.stringify(raw)} — price kept, vintage dropped`,
+      );
+    }
+    return parsed;
   }
 
   async getSymbolInfo(ticker: string): Promise<SymbolInfoResult> {

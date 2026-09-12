@@ -109,7 +109,9 @@ describe('StockRefreshService', () => {
 
     describe('ALREADY_CACHED', () => {
       it('returns ALREADY_CACHED when ticker is already in Redis', async () => {
-        mockRedis.get.mockResolvedValue(JSON.stringify({ price: 185.5 }));
+        mockRedis.get.mockResolvedValue(
+          JSON.stringify({ ticker: 'AAPL', assetType: 'STOCK', price: 185.5 }),
+        );
 
         const result = await service.primeCacheIfMissing('AAPL');
 
@@ -117,7 +119,9 @@ describe('StockRefreshService', () => {
       });
 
       it('does not consume a rate limit token when ticker is already cached', async () => {
-        mockRedis.get.mockResolvedValue(JSON.stringify({ price: 185.5 }));
+        mockRedis.get.mockResolvedValue(
+          JSON.stringify({ ticker: 'AAPL', assetType: 'STOCK', price: 185.5 }),
+        );
 
         await service.primeCacheIfMissing('AAPL');
 
@@ -126,11 +130,42 @@ describe('StockRefreshService', () => {
       });
 
       it('checks the correct Redis key for the ticker', async () => {
-        mockRedis.get.mockResolvedValue(JSON.stringify({ price: 185.5 }));
+        mockRedis.get.mockResolvedValue(
+          JSON.stringify({ ticker: 'MSFT', assetType: 'STOCK', price: 185.5 }),
+        );
 
         await service.primeCacheIfMissing('MSFT');
 
         expect(mockRedis.get).toHaveBeenCalledWith('price:STOCK:MSFT');
+      });
+    });
+
+    describe('corrupt record (the repair edge)', () => {
+      it('re-primes a record the readers cannot parse, instead of calling it ALREADY_CACHED', async () => {
+        // Without this, the readers and this gate disagree about what "present"
+        // means: readers treat an unparseable record as a miss and fall through
+        // to a billed provider call on EVERY request, while this gate refuses
+        // to repair it — and the record survives the full 7-day TTL because the
+        // TTL is re-applied on every write.
+        mockRedis.get.mockResolvedValue('{not json');
+        mockRateLimiter.tryConsume.mockReturnValue(true);
+        mockFinnhub.getQuote.mockResolvedValue(makeQuote({ ticker: 'AAPL' }));
+
+        const result = await service.primeCacheIfMissing('AAPL');
+
+        expect(result).toBe<PrimeCacheOutcome>('CACHED');
+        expect(mockRedis.set).toHaveBeenCalledTimes(1);
+      });
+
+      it('still short-circuits on a parseable record', async () => {
+        mockRedis.get.mockResolvedValue(
+          JSON.stringify({ ticker: 'AAPL', assetType: 'STOCK', price: 185.5 }),
+        );
+
+        const result = await service.primeCacheIfMissing('AAPL');
+
+        expect(result).toBe<PrimeCacheOutcome>('ALREADY_CACHED');
+        expect(mockFinnhub.getQuote).not.toHaveBeenCalled();
       });
     });
 
@@ -188,6 +223,52 @@ describe('StockRefreshService', () => {
           expect.stringContaining('"price":185.5'),
           604800, // 7 days — orphan-reap safety TTL, re-applied every write
         );
+      });
+
+      it('caches the provider quote vintage as providerAsOf, distinct from the fetch time', async () => {
+        jest
+          .useFakeTimers()
+          .setSystemTime(new Date('2026-09-12T09:00:00.000Z'));
+        mockRedis.get.mockResolvedValue(null);
+        mockRateLimiter.tryConsume.mockReturnValue(true);
+        // 2026-09-11 20:00:00 UTC — the closing print.
+        const printedAt = Math.floor(Date.UTC(2026, 8, 11, 20, 0, 0) / 1000);
+        mockFinnhub.getQuote.mockResolvedValue(
+          makeQuote({ ticker: 'AAPL', timestamp: printedAt }),
+        );
+
+        await service.primeCacheIfMissing('AAPL');
+
+        const [, payload] = mockRedis.set.mock.calls[0] as [string, string];
+        const cached = JSON.parse(payload) as {
+          providerAsOf: string | null;
+          updatedAt: string;
+        };
+        // The vintage is the provider's print time...
+        expect(cached.providerAsOf).toBe('2026-09-11T20:00:00.000Z');
+        // ...while `updatedAt` is OUR fetch time. Asserted as an equality
+        // against the pinned clock rather than as `not.toBe(providerAsOf)`,
+        // which would pass for the wrong reason (any two differing strings).
+        // The distinction is the whole point: a provider frozen on a stale
+        // print still advances `updatedAt` every 60s.
+        expect(cached.updatedAt).toBe('2026-09-12T09:00:00.000Z');
+        jest.useRealTimers();
+      });
+
+      it('caches providerAsOf as null when the provider supplied no vintage', async () => {
+        mockRedis.get.mockResolvedValue(null);
+        mockRateLimiter.tryConsume.mockReturnValue(true);
+        mockFinnhub.getQuote.mockResolvedValue(
+          makeQuote({ ticker: 'AAPL', timestamp: null }),
+        );
+
+        await service.primeCacheIfMissing('AAPL');
+
+        const [, payload] = mockRedis.set.mock.calls[0] as [string, string];
+        const cached = JSON.parse(payload) as { providerAsOf: string | null };
+        // Never back-filled with "now" — an unattributable price must stay
+        // unattributable so the provisional-close writer skips it (ADR-76).
+        expect(cached.providerAsOf).toBeNull();
       });
 
       it('calls Finnhub with the correct ticker for US symbols', async () => {

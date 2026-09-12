@@ -239,6 +239,59 @@ describe('MarketDataService', () => {
     });
   });
 
+  describe('getStockTickerData (corrupt cache record)', () => {
+    // The cached branch used to cast raw JSON. These pin the behaviours that
+    // changed when it moved onto the shared parser — none of them are covered
+    // by the field-mapping test above, which passes either way.
+
+    it('falls through to the provider instead of 500ing on malformed JSON', async () => {
+      // Before: JSON.parse threw out of an un-wrapped branch → 500.
+      mockRedis.get.mockResolvedValueOnce('{not json');
+      mockRateLimiter.tryConsume.mockReturnValue(true);
+      mockFinnhub.getQuote.mockResolvedValueOnce({
+        ticker: 'AAPL',
+        price: 185.5,
+        open: 184,
+        high: 186,
+        low: 183,
+        previousClose: 184.5,
+        change: 1,
+        changePercent: 0.54,
+        timestamp: 1789156800,
+      });
+
+      const result = await service.getStockTickerData('AAPL');
+
+      expect(result.ticker).toBe('AAPL');
+      expect(result.price).toBe('185.5');
+      expect(mockFinnhub.getQuote).toHaveBeenCalledWith('AAPL');
+    });
+
+    it('does not serve a record with no usable ticker', async () => {
+      // Before: returned 200 with `ticker: undefined` dropped from the body.
+      mockRedis.get.mockResolvedValueOnce(
+        JSON.stringify({ price: 185.5, assetType: 'STOCK' }),
+      );
+      mockRateLimiter.tryConsume.mockReturnValue(true);
+      mockFinnhub.getQuote.mockResolvedValueOnce({
+        ticker: 'AAPL',
+        price: 190,
+        open: 184,
+        high: 186,
+        low: 183,
+        previousClose: 184.5,
+        change: 1,
+        changePercent: 0.54,
+        timestamp: 1789156800,
+      });
+
+      const result = await service.getStockTickerData('AAPL');
+
+      expect(result.ticker).toBe('AAPL');
+      expect(mockFinnhub.getQuote).toHaveBeenCalled();
+    });
+  });
+
   // ─── getBatchPriceDetails ─────────────────────────────────────────────────
 
   describe('getBatchPriceDetails', () => {

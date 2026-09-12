@@ -5,6 +5,7 @@ import {
   QuoteData,
   SymbolInfoResult,
   SymbolSearchMatch,
+  parseQuoteVintage,
 } from './market-data-provider.interface';
 import { InvalidStockSymbolError } from '../errors/invalid-stock-symbol.error';
 import { normalizeQuoteCurrency } from '../../common/pence-quote';
@@ -17,7 +18,9 @@ interface FinnhubQuoteResponse {
   l: number; // low
   o: number; // open
   pc: number; // previous close
-  t: number; // timestamp (unix seconds)
+  // Quote vintage in unix seconds. Optional on the wire: Finnhub answers 0
+  // for a symbol with no trade record, and omits it for some responses.
+  t?: number | null;
 }
 
 interface FinnhubProfileResponse {
@@ -115,8 +118,34 @@ export class FinnhubProvider implements MarketDataProvider {
       // close is 0 for a brand-new listing. Honest gap, not a fake flat day.
       change: data.d ?? null,
       changePercent: data.dp ?? null,
-      timestamp: data.t,
+      // Quote vintage (see QuoteData.timestamp). Verified 2026-09-12 with every
+      // market closed: `t` reported the prior session's close instant
+      // (2026-09-11 20:00 UTC), not the wall clock — the same semantics as
+      // Yahoo's `regularMarketTime`, which matters because Finnhub serves every
+      // US symbol.
+      timestamp: this.vintageOrWarn(ticker, data.t),
     };
+  }
+
+  /**
+   * Quote vintage, with one operational distinction the pure parser cannot make.
+   *
+   * `null` is the normal answer when a provider simply supplies no vintage, so a
+   * silent null tells an operator nothing. A NON-NULL value that we refuse is a
+   * different event entirely — it means the provider sent something we do not
+   * understand (a unit change, a new sentinel), and if that starts happening at
+   * scale the ADR-76 provisional-close writer quietly stops producing bars with
+   * nothing in the logs to separate it from "markets are quiet". Warn on that
+   * case only.
+   */
+  private vintageOrWarn(ticker: string, raw: unknown): number | null {
+    const parsed = parseQuoteVintage(raw);
+    if (parsed === null && raw !== undefined && raw !== null) {
+      this.logger.warn(
+        `Unusable quote vintage for ${ticker}: ${JSON.stringify(raw)} — price kept, vintage dropped`,
+      );
+    }
+    return parsed;
   }
 
   async getSymbolInfo(ticker: string): Promise<SymbolInfoResult> {

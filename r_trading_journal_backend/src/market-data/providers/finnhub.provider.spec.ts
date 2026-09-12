@@ -279,3 +279,88 @@ describe('FinnhubProvider.getSymbolInfo pence label', () => {
     expect(info.currency).toBe('USD');
   });
 });
+
+/**
+ * Quote vintage (`QuoteData.timestamp`) — the provider's "printed at" epoch,
+ * or `null`. Finnhub answers `t: 0` for a symbol it holds no trade record
+ * for; 0 is not a usable vintage (it dates a bar to 1970), and the
+ * provisional-close writer (ADR-76) files a stored bar under the session this
+ * value falls in.
+ */
+describe('FinnhubProvider.getQuote quote vintage', () => {
+  let provider: FinnhubProvider;
+
+  beforeEach(() => {
+    const config = {
+      get: jest.fn().mockReturnValue('test-api-key'),
+    } as unknown as ConfigService;
+    provider = new FinnhubProvider(config);
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  const mockQuote = (t: number) => {
+    jest.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () =>
+        Promise.resolve({
+          c: 110,
+          d: 10,
+          dp: 9.5,
+          h: 111,
+          l: 105,
+          o: 106,
+          pc: 100,
+          t,
+        }),
+    } as Response);
+  };
+
+  it('passes through a real trade timestamp', async () => {
+    const printedAt = Math.floor(Date.UTC(2026, 8, 11, 20, 0, 0) / 1000);
+    mockQuote(printedAt);
+
+    const quote = await provider.getQuote('AAPL');
+
+    expect(quote.timestamp).toBe(printedAt);
+  });
+
+  it('returns null for Finnhub’s t: 0 "no trade record" answer', async () => {
+    mockQuote(0);
+
+    const quote = await provider.getQuote('AAPL');
+
+    // Not 0 — an epoch-0 vintage would date a provisional bar to 1970-01-01.
+    expect(quote.timestamp).toBeNull();
+  });
+
+  it('returns null when Finnhub omits t entirely', async () => {
+    jest.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () =>
+        Promise.resolve({
+          c: 110,
+          d: 10,
+          dp: 9.5,
+          h: 111,
+          l: 105,
+          o: 106,
+          pc: 100,
+        }),
+    } as Response);
+
+    const quote = await provider.getQuote('AAPL');
+
+    expect(quote.timestamp).toBeNull();
+  });
+
+  it('returns null for a millisecond-scale t rather than mis-dating it', async () => {
+    mockQuote(Date.now());
+
+    const quote = await provider.getQuote('AAPL');
+
+    expect(quote.timestamp).toBeNull();
+  });
+});

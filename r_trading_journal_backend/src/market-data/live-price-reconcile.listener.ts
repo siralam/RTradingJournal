@@ -9,27 +9,10 @@ import { isStockMarketOpen, liveTradingDayUtc } from './market-hours';
 import { isoDay } from '../common/nearest-prior-resolver';
 import {
   STOCK_PRICE_CACHE_TTL_SECONDS,
+  parseCachedStockPrice,
   stockPriceCacheKey,
 } from './stock-price-cache';
-
-/**
- * Shape of the live stock price cached under `price:STOCK:<ticker>` by
- * `StockRefreshService.fetchAndCache`. The heal path rebuilds the object rather
- * than spreading the parsed value, so a field added to the cached shape later
- * would be dropped on reconcile — keep this in sync if that shape grows.
- */
-interface CachedStockPrice {
-  ticker: string;
-  assetType: 'STOCK';
-  price?: number;
-  open?: number | null;
-  high?: number | null;
-  low?: number | null;
-  previousClose?: number | null;
-  change?: number | null;
-  changePercent?: number | null;
-  updatedAt?: string;
-}
+import type { StockPriceRecord } from './stock-price-cache';
 
 /**
  * Market-data consumer of the historical-data `close.ingested` event. Heals a
@@ -62,10 +45,11 @@ interface CachedStockPrice {
  *      session's close). Guards the gap where a market has closed for the day
  *      but the backfill has not yet ingested *today's* close: we must not
  *      replace today's (still-fresh, captured during grace) live price with
- *      yesterday's settled close. A snapshot with no `updatedAt` (the live
- *      writer always sets it; only some other/legacy writer would not) has an
- *      unknown trading day, so the no-regress guard cannot run — the safe
- *      default there is to NOT heal.
+ *      yesterday's settled close. The trading day is read from the PROVIDER's
+ *      vintage (`providerAsOf`) rather than our fetch time, falling back to
+ *      `updatedAt` only for records written before that field existed. A
+ *      snapshot carrying neither has an unknown trading day, so the no-regress
+ *      guard cannot run — the safe default there is to NOT heal.
  *
  * Only an **existing** live key is touched — a ticker nobody holds (and that is
  * not in the live-refreshed benchmark whitelist) never gets a cache entry
@@ -100,15 +84,28 @@ export class LivePriceReconcileListener {
       const redisKey = stockPriceCacheKey(ticker);
       const raw = await this.redis.get(redisKey);
       if (!raw) return;
-      const live = JSON.parse(raw) as CachedStockPrice;
+      // Shared ingress: normalises an absent field (a record written before the
+      // field existed) to `null`, so the two flavours of "unknown" cannot be
+      // told apart by accident downstream.
+      const live = parseCachedStockPrice(raw);
+      if (!live) return;
 
       // The no-regress guard (Guard 2) needs the live price's own trading day to
-      // know it is not rolling a *newer* price backward. Without `updatedAt`
-      // that day is unknown, so the safe default is to NOT heal — overwriting a
-      // price of unknown vintage with an arbitrary settled close could itself be
-      // a regress. The live writer always stamps `updatedAt`, so this only
-      // suppresses snapshots from some other/legacy writer, never normal ones.
-      if (!live.updatedAt) return;
+      // know it is not rolling a *newer* price backward.
+      //
+      // `providerAsOf` (when the price was PRINTED) answers that; `updatedAt`
+      // (when we fetched) only approximates it and is exactly wrong in the case
+      // this guard exists for — a refresh that kept polling a provider frozen
+      // on a stale print advances `updatedAt` every 60s while the price stands
+      // still. Prefer the honest vintage; fall back to the fetch time whenever
+      // it is absent — which is NOT only pre-deploy records: a provider that
+      // supplies no vintage yields null too, and that case got more common when
+      // the `Date.now()` fabrication was removed. The fallback is safe in the
+      // direction that matters: `updatedAt` is always >= the true print time, so
+      // the derived day can only be too LATE, which biases towards not healing.
+      // Neither present → vintage unknown, and the safe default is to NOT heal.
+      const vintage = live.providerAsOf ?? live.updatedAt;
+      if (!vintage) return;
 
       // Latest two settled closes: the current value + the prior day, so
       // `change` / `previousClose` can be recomputed on the settled basis.
@@ -126,14 +123,10 @@ export class LivePriceReconcileListener {
       const latestDay = isoDay(latest.date);
 
       // Guard 2 — never roll the live price back to an older trading day than
-      // it already reflects. (`updatedAt` presence is enforced above.)
+      // it already reflects. (Vintage presence is enforced above.)
       // Wrap-aware: for a midnight-wrapping session, a snapshot stamped in the
       // pre-midnight arm belongs to the NEXT UTC day's bar (see market-hours).
-      const liveDay = liveTradingDayUtc(
-        new Date(live.updatedAt),
-        ticker,
-        currency,
-      );
+      const liveDay = liveTradingDayUtc(new Date(vintage), ticker, currency);
       if (latestDay < liveDay) return;
 
       const settledClose = latest.close.toNumber();
@@ -156,17 +149,40 @@ export class LivePriceReconcileListener {
       // stale from the mid-session snapshot). `updatedAt` is anchored to the
       // close day so the trading-day comparison above stays meaningful and a
       // "last refreshed" display reflects the real basis, not the heal time.
-      const healed: CachedStockPrice = {
+      const healed: StockPriceRecord = {
         ticker: live.ticker,
         assetType: 'STOCK',
         price: settledClose,
+        // A settled-close reconciliation knows only the close. Every other
+        // observation is dropped EXPLICITLY rather than carried stale from the
+        // mid-session snapshot — the record type requires each one, so a future
+        // field cannot be forgotten here and silently read as absent data.
         open: null,
         high: null,
         low: null,
+        volume: null,
+        latestTradingDay: null,
         previousClose,
         change,
         changePercent,
         updatedAt: `${latestDay}T00:00:00.000Z`,
+        // The healed value IS the settled close for `latestDay`, so its
+        // vintage is that day — not the heal time. Anchoring both stamps keeps
+        // the provisional-close writer (ADR-76) idempotent: it derives the bar
+        // day from `providerAsOf`, lands on `latestDay`, finds the settled row
+        // already there and does nothing. A heal-time vintage would instead
+        // point at today and invite a bar for a session this price never
+        // belonged to.
+        //
+        // Midnight UTC round-trips back to `latestDay` through
+        // `liveTradingDayUtc`, and by structure rather than by luck of the
+        // window table: `belongsToNextUtcDay` fires only when
+        // `openMin > closeMin`, and `closeMin >= 0` forces `openMin >= 1`, so
+        // `minutes = 0` can never satisfy `minutes >= openMin` for ANY wrapping
+        // window — including one added later. Asserted through the shared
+        // function in the spec, because reading this vintage as exchange-local
+        // instead would put every Americas venue on the previous local day.
+        providerAsOf: `${latestDay}T00:00:00.000Z`,
       };
       await this.redis.set(
         redisKey,
