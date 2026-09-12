@@ -42,7 +42,8 @@ DECLARE
     'idx_position_closed_by_entry_date',
     'EmailVerificationCode_one_active_per_email',
     'idx_stock_asset_pending_name',
-    'import_sessions_one_active_per_user'
+    'import_sessions_one_active_per_user',
+    'idx_stock_price_provisional'
   ];
   -- Partial indexes actually present in the public schema. `indpred IS NOT NULL`
   -- is the authoritative "this index has a WHERE predicate" flag (no string

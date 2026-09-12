@@ -10,6 +10,8 @@ import {
 } from '../../src/historical-data/historical-price-cache.service';
 import type { RedisService } from '../../src/redis/redis.service';
 import { LivePriceReconcileListener } from '../../src/market-data/live-price-reconcile.listener';
+import { ProvisionalCloseService } from '../../src/historical-data/provisional-close.service';
+import { Logger } from '@nestjs/common';
 
 /**
  * The two halves of ADR-76's provisional marker that only real SQL / real
@@ -202,5 +204,132 @@ describe('Provisional closes (real database)', () => {
     ]);
 
     expect(ttlByKey.get(`histpx:STOCK:${TICK}:2026-01-09`)).toBe(60 * 60);
+  });
+});
+
+/**
+ * The writer against real SQL. The unit suite can only assert the statement we
+ * hand Prisma; `ON CONFLICT … DO NOTHING` is the clause that guarantees a
+ * provisional close can never overwrite a settled one, and only the database
+ * can execute it. A drift to `DO UPDATE` would leave every unit test green
+ * while silently downgrading real closes to our own estimates.
+ *
+ * Driven through a BENCHMARK ticker (always in the sweep universe regardless of
+ * holdings), so no User/Portfolio/Position fixture is needed.
+ */
+describe('ProvisionalCloseService writer (real database)', () => {
+  const prisma = createIntegrationPrisma();
+  const BENCH = 'SPY';
+  const DAY = '2026-09-11'; // Friday; the US close prints 20:00 UTC.
+
+  const live = JSON.stringify({
+    ticker: BENCH,
+    assetType: 'STOCK',
+    price: 148.31,
+    updatedAt: '2026-09-12T09:00:00.000Z',
+    providerAsOf: '2026-09-11T20:00:00.000Z',
+  });
+
+  const redis = {
+    mget: (keys: string[]) =>
+      Promise.resolve(
+        keys.map((k) => (k === `price:STOCK:${BENCH}` ? live : null)),
+      ),
+  } as unknown as RedisService;
+
+  const readBench = async () => {
+    const rows = await prisma.$queryRaw<
+      Array<{ close: Prisma.Decimal; isProvisional: boolean }>
+    >`
+      SELECT "close", "isProvisional" FROM "stock_price_history"
+      WHERE "ticker" = ${BENCH} AND "date" = ${DAY}::date
+    `;
+    return rows[0];
+  };
+
+  // Saturday 10:00 UTC — every venue closed, so the market gate lets the write
+  // through and the Friday vintage attributes to Friday. Passed in rather than
+  // faked globally: fake timers replace the timers Prisma's pool relies on.
+  const SAT = new Date('2026-09-12T10:00:00.000Z');
+
+  const runSweep = (events: EventEmitter2) =>
+    new ProvisionalCloseService(prisma, redis, events).sweep(SAT);
+
+  beforeEach(async () => {
+    await prisma.$executeRaw`DELETE FROM "stock_price_history" WHERE "ticker" = ${BENCH}`;
+  });
+
+  afterAll(async () => {
+    await prisma.$executeRaw`DELETE FROM "stock_price_history" WHERE "ticker" = ${BENCH}`;
+    await prisma.$disconnect();
+  });
+
+  it('writes the live close as a provisional bar when the day has no row', async () => {
+    const events = new EventEmitter2();
+    const seen: unknown[] = [];
+    events.on('historical.close.ingested', (e) => seen.push(e));
+
+    await runSweep(events);
+
+    const row = await readBench();
+    expect(row.close.equals(new Prisma.Decimal('148.31'))).toBe(true);
+    expect(row.isProvisional).toBe(true);
+    // The eviction consumer must hear about it, flagged so the ADR-36 heal
+    // does not treat our own estimate as the provider's word.
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({
+      ticker: BENCH,
+      earliestDay: DAY,
+      provisional: true,
+    });
+  });
+
+  it('finds an unreconciled provisional row through the real staleness query', async () => {
+    // The unit spec mocks `$queryRaw`, which answers ANY query — deleting the
+    // `isProvisional = true` or the date bound from the SQL would keep it
+    // green. Only real SQL can pin the predicate (and the partial index it
+    // relies on).
+    await prisma.$executeRaw`
+      INSERT INTO "stock_price_history" ("ticker", "date", "close", "currency", "isProvisional")
+      VALUES (${BENCH}, DATE '2026-09-01', 100::numeric, 'USD', true),
+             (${BENCH}, DATE '2026-09-02', 101::numeric, 'USD', false)
+    `;
+    const warned: string[] = [];
+    const spy = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation((m: unknown) => {
+        warned.push(String(m));
+      });
+
+    try {
+      await runSweep(new EventEmitter2());
+    } finally {
+      spy.mockRestore();
+    }
+
+    const alarm = warned.find((w) => w.includes('unreconciled'));
+    expect(alarm).toContain(`${BENCH}@2026-09-01`);
+    // The settled row of the same vintage must not be reported.
+    expect(alarm).not.toContain('2026-09-02');
+  });
+
+  it('never overwrites a settled close, and stays silent when it does not write', async () => {
+    await prisma.$executeRaw`
+      INSERT INTO "stock_price_history" ("ticker", "date", "close", "currency", "isProvisional")
+      VALUES (${BENCH}, ${DAY}::date, 999.99::numeric, 'USD', false)
+    `;
+    const events = new EventEmitter2();
+    const seen: unknown[] = [];
+    events.on('historical.close.ingested', (e) => seen.push(e));
+
+    await runSweep(events);
+
+    const row = await readBench();
+    // The provider's number, untouched.
+    expect(row.close.equals(new Prisma.Decimal('999.99'))).toBe(true);
+    expect(row.isProvisional).toBe(false);
+    // No insert happened, so no NAV eviction should have been triggered — the
+    // sweep re-runs every 5 minutes and this is the no-op path.
+    expect(seen).toHaveLength(0);
   });
 });

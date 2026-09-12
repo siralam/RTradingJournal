@@ -1,0 +1,519 @@
+import { Test, TestingModule } from '@nestjs/testing';
+import { Logger } from '@nestjs/common';
+import { ProvisionalCloseService } from './provisional-close.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { RedisService } from '../redis/redis.service';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { CLOSE_INGESTED_EVENT } from './events';
+
+const mockPrisma = {
+  position: { findMany: jest.fn() },
+  $executeRaw: jest.fn(),
+  $queryRaw: jest.fn(),
+};
+
+const mockRedis = { mget: jest.fn() };
+const mockEvents = {
+  emit: jest.fn(),
+  emitAsync: jest.fn().mockResolvedValue([]),
+};
+
+/** A cached live record in the shape `StockRefreshService` writes. */
+const cached = (p: {
+  ticker: string;
+  price?: number | null;
+  providerAsOf?: string | null;
+}) =>
+  JSON.stringify({
+    ticker: p.ticker,
+    assetType: 'STOCK',
+    price: p.price === undefined ? 148.31 : p.price,
+    updatedAt: '2026-09-12T09:00:00.000Z',
+    ...(p.providerAsOf === undefined
+      ? { providerAsOf: '2026-09-11T20:00:00.000Z' }
+      : { providerAsOf: p.providerAsOf }),
+  });
+
+/** The SQL + bindings of every insert the sweep attempted. */
+const insertCalls = (): string[] =>
+  (mockPrisma.$executeRaw.mock.calls as unknown[][]).map((c) =>
+    JSON.stringify(c),
+  );
+
+describe('ProvisionalCloseService', () => {
+  let service: ProvisionalCloseService;
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    mockPrisma.position.findMany.mockResolvedValue([]);
+    mockPrisma.$executeRaw.mockResolvedValue(1);
+    mockPrisma.$queryRaw.mockResolvedValue([]);
+    mockRedis.mget.mockResolvedValue([]);
+    mockEvents.emitAsync.mockResolvedValue([]);
+
+    const moduleRef: TestingModule = await Test.createTestingModule({
+      providers: [
+        ProvisionalCloseService,
+        { provide: PrismaService, useValue: mockPrisma },
+        { provide: RedisService, useValue: mockRedis },
+        { provide: EventEmitter2, useValue: mockEvents },
+      ],
+    }).compile();
+    service = moduleRef.get(ProvisionalCloseService);
+  });
+
+  afterEach(() => jest.useRealTimers());
+
+  /** Only this ticker is held, and Redis answers with `raw`. */
+  const only = (
+    position: {
+      ticker: string;
+      canonicalSymbol: string | null;
+      currency: string;
+    },
+    raw: string | null,
+  ) => {
+    mockPrisma.position.findMany.mockResolvedValue([position]);
+    // Benchmarks are appended after held positions, so their MGET slots follow.
+    mockRedis.mget.mockImplementation((keys: string[]) =>
+      Promise.resolve(
+        keys.map((k) => (k === `price:STOCK:${position.ticker}` ? raw : null)),
+      ),
+    );
+  };
+
+  const HK = { ticker: '2828', canonicalSymbol: '2828.HK', currency: 'HKD' };
+  /** Saturday — every venue closed, so the gate lets a write through. */
+  const NOW = new Date('2026-09-12T10:00:00.000Z');
+  /** Monday 05:00 UTC — inside HKEX's session. */
+  const HK_OPEN = new Date('2026-09-14T05:00:00.000Z');
+
+  describe('writes', () => {
+    it('writes the live close under the session the provider PRINTED it in', async () => {
+      // Saturday: HKEX long closed. The quote was printed 2026-09-11 08:08 UTC
+      // (the real HK close), so the bar belongs to 09-11 — not to "today".
+      only(
+        HK,
+        cached({
+          ticker: '2828',
+          price: 85.18,
+          providerAsOf: '2026-09-11T08:08:00.000Z',
+        }),
+      );
+
+      await service.sweep(NOW);
+
+      const sql = insertCalls().join('|');
+      expect(sql).toContain('2026-09-11');
+      expect(sql).toContain('85.18');
+      // Written under the HISTORY key, not the live-cache key.
+      expect(sql).toContain('2828.HK');
+    });
+
+    it('emits the ingest event only when a row was actually inserted', async () => {
+      only(HK, cached({ ticker: '2828' }));
+      mockPrisma.$executeRaw.mockResolvedValue(0); // ON CONFLICT DO NOTHING
+
+      await service.sweep(NOW);
+
+      // The sweep re-attempts the same no-op row every 5 minutes. Emitting
+      // regardless would run a per-portfolio NAV eviction ~288×/day/ticker.
+      expect(mockEvents.emitAsync).not.toHaveBeenCalled();
+    });
+
+    it('marks the emitted event provisional so the ADR-36 heal ignores it', async () => {
+      only(HK, cached({ ticker: '2828' }));
+
+      await service.sweep(NOW);
+
+      expect(mockEvents.emitAsync).toHaveBeenCalledWith(
+        CLOSE_INGESTED_EVENT,
+        expect.objectContaining({
+          ticker: '2828.HK',
+          currency: 'HKD',
+          provisional: true,
+        }),
+      );
+    });
+  });
+
+  describe('refuses to write (a gap, never a guess)', () => {
+    it('skips while the venue is still open', async () => {
+      only(HK, cached({ ticker: '2828' }));
+
+      await service.sweep(HK_OPEN);
+
+      expect(mockPrisma.$executeRaw).not.toHaveBeenCalled();
+    });
+
+    it('skips a record with no provider vintage', async () => {
+      only(HK, cached({ ticker: '2828', providerAsOf: null }));
+
+      await service.sweep(NOW);
+
+      // The fetch time is not a substitute: it cannot tell a frozen quote from
+      // a fresh one.
+      expect(mockPrisma.$executeRaw).not.toHaveBeenCalled();
+    });
+
+    it('skips a non-positive or absent price', async () => {
+      for (const price of [0, -1, null]) {
+        jest.clearAllMocks();
+        mockPrisma.$executeRaw.mockResolvedValue(1);
+        mockPrisma.$queryRaw.mockResolvedValue([]);
+        only(HK, cached({ ticker: '2828', price }));
+        await service.sweep(NOW);
+        expect(mockPrisma.$executeRaw).not.toHaveBeenCalled();
+      }
+    });
+
+    it('skips an unparseable record rather than guessing', async () => {
+      only(HK, '{not json');
+
+      await service.sweep(NOW);
+
+      expect(mockPrisma.$executeRaw).not.toHaveBeenCalled();
+    });
+
+    it('never writes for an unmapped venue, because the market gate errs OPEN', async () => {
+      // Documented limitation, pinned so the hole is visible in the suite: an
+      // unknown exchange suffix + unknown currency reads as permanently open,
+      // so such a listing gets a gap, never a wrong close.
+      mockPrisma.position.findMany.mockResolvedValue([
+        { ticker: 'WAT', canonicalSymbol: 'WAT.ZZZ', currency: 'ZZZ' },
+        { ticker: '2828', canonicalSymbol: '2828.HK', currency: 'HKD' },
+      ]);
+      mockRedis.mget.mockImplementation((keys: string[]) =>
+        Promise.resolve(
+          keys.map((k) =>
+            k === 'price:STOCK:WAT'
+              ? cached({ ticker: 'WAT' })
+              : k === 'price:STOCK:2828'
+                ? cached({ ticker: '2828' })
+                : null,
+          ),
+        ),
+      );
+
+      await service.sweep(NOW);
+
+      const sql = insertCalls().join('|');
+      expect(sql).not.toContain('WAT');
+      // Positive control: the write path WAS reachable in this fixture, so the
+      // absence above is the gate doing its job rather than the sweep bailing.
+      expect(sql).toContain('2828.HK');
+    });
+
+    it('drops a ticker whose positions resolve to different instruments', async () => {
+      // One live-cache key, two history identities, one price — attributing it
+      // either way would file a close against the wrong instrument in a table
+      // every user shares.
+      mockPrisma.position.findMany.mockResolvedValue([
+        { ticker: 'MKC', canonicalSymbol: 'MKC', currency: 'USD' },
+        { ticker: 'MKC', canonicalSymbol: 'MKC.V', currency: 'USD' },
+      ]);
+      mockRedis.mget.mockImplementation((keys: string[]) =>
+        Promise.resolve(keys.map(() => cached({ ticker: 'MKC' }))),
+      );
+
+      await service.sweep(NOW);
+
+      expect(insertCalls().join('|')).not.toContain('MKC');
+    });
+
+    it('drops an instrument two different tickers both write to', async () => {
+      // The mirror collision: `2828` and `2828.HK` are different live-cache
+      // keys with independently fetched prices, both targeting the same history
+      // row. Whichever inserted first would win non-deterministically.
+      mockPrisma.position.findMany.mockResolvedValue([
+        { ticker: '2828', canonicalSymbol: '2828.HK', currency: 'HKD' },
+        { ticker: '2828.HK', canonicalSymbol: '2828.HK', currency: 'HKD' },
+      ]);
+      mockRedis.mget.mockImplementation((keys: string[]) =>
+        Promise.resolve(keys.map(() => cached({ ticker: '2828' }))),
+      );
+
+      await service.sweep(NOW);
+
+      expect(insertCalls().join('|')).not.toContain('2828');
+    });
+  });
+
+  describe('wrap-around venues', () => {
+    it('files a Tokyo close under its own session day, not the next', async () => {
+      // Tokyo's window wraps (openMin 23:00 > closeMin 07:00), which is where
+      // `liveTradingDayUtc`'s next-day shift lives. A real Tokyo close prints
+      // ~06:30 UTC — below openMin — so it must NOT be shifted forward.
+      only(
+        { ticker: '1329.T', canonicalSymbol: '1329.T', currency: 'JPY' },
+        cached({
+          ticker: '1329.T',
+          price: 6636,
+          providerAsOf: '2026-09-11T06:30:00.000Z',
+        }),
+      );
+
+      await service.sweep(NOW);
+
+      const sql = insertCalls().join('|');
+      expect(sql).toContain('2026-09-11');
+      expect(sql).not.toContain('2026-09-12');
+    });
+
+    it('writes the row flagged provisional', async () => {
+      // Asserted here because the unit suite otherwise never sees the flag —
+      // flipping the literal to `false` would only fail in the integration job.
+      only(HK, cached({ ticker: '2828' }));
+
+      await service.sweep(NOW);
+
+      expect(insertCalls().join('|')).toContain('true');
+    });
+  });
+
+  describe('one bad record cannot block the rest of the sweep', () => {
+    it('skips an unparseable providerAsOf and still writes the others', async () => {
+      // The universe order is stable and a bad record survives its 7-day TTL,
+      // so a throw escaping the loop would block the same suffix of the
+      // universe on every sweep for a week.
+      mockPrisma.position.findMany.mockResolvedValue([
+        { ticker: 'BAD', canonicalSymbol: 'BAD', currency: 'USD' },
+        { ticker: '2828', canonicalSymbol: '2828.HK', currency: 'HKD' },
+      ]);
+      mockRedis.mget.mockImplementation((keys: string[]) =>
+        Promise.resolve(
+          keys.map((k) =>
+            k === 'price:STOCK:BAD'
+              ? cached({ ticker: 'BAD', providerAsOf: 'not-a-date' })
+              : k === 'price:STOCK:2828'
+                ? cached({ ticker: '2828' })
+                : null,
+          ),
+        ),
+      );
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+
+      await service.sweep(NOW);
+
+      const sql = insertCalls().join('|');
+      expect(sql).not.toContain('BAD');
+      expect(sql).toContain('2828.HK');
+      // Distinguishes the two mechanisms: the explicit NaN check returns null
+      // cleanly, so the catch-all — which exists only as the net beneath it —
+      // must not have fired. Without the check, the throw would reach it.
+      expect(warn).not.toHaveBeenCalledWith(
+        expect.stringContaining('unusable live record'),
+      );
+    });
+  });
+
+  describe('benchmark seeding cannot bypass the collision guards', () => {
+    it('drops a benchmark whose live ticker is claimed by a foreign listing', async () => {
+      // A position with ticker SPY and canonicalSymbol SPY.MX claims the live
+      // key `price:STOCK:SPY`, and the refresh service fills that key with the
+      // MEXICAN price (it prefers the row carrying a canonical symbol). Writing
+      // it as SPY's own close would corrupt the row every user's benchmark
+      // chart line reads.
+      mockPrisma.position.findMany.mockResolvedValue([
+        { ticker: 'SPY', canonicalSymbol: 'SPY.MX', currency: 'MXN' },
+      ]);
+      mockRedis.mget.mockImplementation((keys: string[]) =>
+        Promise.resolve(
+          keys.map((k) =>
+            k === 'price:STOCK:SPY' ? cached({ ticker: 'SPY' }) : null,
+          ),
+        ),
+      );
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+
+      await service.sweep(NOW);
+
+      // Neither identity is written: one live price, two instruments.
+      const sql = insertCalls().join('|');
+      expect(sql).not.toContain('SPY');
+    });
+
+    it('still writes benchmarks nobody holds', async () => {
+      // Positive control — the guard above must not cost the ordinary case.
+      mockPrisma.position.findMany.mockResolvedValue([]);
+      mockRedis.mget.mockImplementation((keys: string[]) =>
+        Promise.resolve(
+          keys.map((k) =>
+            k === 'price:STOCK:SPY' ? cached({ ticker: 'SPY' }) : null,
+          ),
+        ),
+      );
+
+      await service.sweep(NOW);
+
+      expect(insertCalls().join('|')).toContain('SPY');
+    });
+  });
+
+  describe('vintage freshness', () => {
+    it('refuses a months-old vintage rather than anchoring an eviction there', async () => {
+      // `parseQuoteVintage` admits up to ten years on purpose — its question is
+      // "is this a timestamp at all" — and leaves freshness to this consumer.
+      // A halted listing's ancient print would file an isolated bar AND drag
+      // every holder's computedThrough back to that date.
+      only(
+        HK,
+        cached({ ticker: '2828', providerAsOf: '2026-03-01T08:08:00.000Z' }),
+      );
+
+      await service.sweep(NOW);
+
+      expect(mockPrisma.$executeRaw).not.toHaveBeenCalled();
+    });
+
+    it('accepts a long-weekend-old vintage', async () => {
+      // Friday's close read on the following Tuesday after a Monday holiday.
+      only(
+        HK,
+        cached({ ticker: '2828', providerAsOf: '2026-09-08T08:08:00.000Z' }),
+      );
+
+      await service.sweep(NOW);
+
+      expect(insertCalls().join('|')).toContain('2026-09-08');
+    });
+  });
+
+  describe('a failing listener cannot abort the sweep', () => {
+    it('logs and keeps going when the ingest event rejects', async () => {
+      // `emitAsync` is Promise.all over handlers, so it rejects if one does.
+      // The row is already committed at that point; aborting the remaining
+      // candidates would punish inserts that have nothing to do with it.
+      mockPrisma.position.findMany.mockResolvedValue([
+        { ticker: '2828', canonicalSymbol: '2828.HK', currency: 'HKD' },
+        { ticker: '1329.T', canonicalSymbol: '1329.T', currency: 'JPY' },
+      ]);
+      mockRedis.mget.mockImplementation((keys: string[]) =>
+        Promise.resolve(
+          keys.map((k) =>
+            k === 'price:STOCK:2828'
+              ? cached({ ticker: '2828' })
+              : k === 'price:STOCK:1329.T'
+                ? cached({ ticker: '1329.T' })
+                : null,
+          ),
+        ),
+      );
+      mockEvents.emitAsync.mockRejectedValue(new Error('listener exploded'));
+      const error = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+
+      await service.sweep(NOW);
+
+      // Both rows attempted, despite the first listener failing.
+      expect(mockPrisma.$executeRaw).toHaveBeenCalledTimes(2);
+      expect(error).toHaveBeenCalledWith(
+        expect.stringContaining('may be stale'),
+      );
+    });
+  });
+
+  describe('currency provenance', () => {
+    it('labels the row with the currency the PROVIDER established, not the position’s', async () => {
+      // The live price is quoted in the INSTRUMENT's currency. A position may
+      // carry a different one (a cross-listing, or simply user error), and a
+      // mislabelled row converts wrongly in every NAV sweep that reads it.
+      only(
+        { ticker: '2828', canonicalSymbol: '2828.HK', currency: 'USD' },
+        cached({ ticker: '2828' }),
+      );
+      mockPrisma.$queryRaw.mockImplementation((q: unknown) => {
+        const sql = JSON.stringify(q);
+        return Promise.resolve(
+          sql.includes('DISTINCT ON')
+            ? [{ ticker: '2828.HK', currency: 'HKD' }]
+            : [],
+        );
+      });
+
+      await service.sweep(NOW);
+
+      const sql = insertCalls().join('|');
+      expect(sql).toContain('HKD');
+      expect(sql).not.toContain('USD');
+    });
+
+    it('falls back to the position currency when the key has no bars yet', async () => {
+      only(HK, cached({ ticker: '2828' }));
+      mockPrisma.$queryRaw.mockResolvedValue([]);
+
+      await service.sweep(NOW);
+
+      expect(insertCalls().join('|')).toContain('HKD');
+    });
+  });
+
+  describe('re-entrancy latch', () => {
+    it('clears isProcessing even when the sweep throws', async () => {
+      // The latch has no timeout: left set, every future sweep short-circuits
+      // and the feature is dead until the process restarts.
+      mockPrisma.position.findMany.mockRejectedValue(new Error('db down'));
+      jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+
+      await service.sweep(NOW);
+
+      // Second sweep must still run: it reaches the query again.
+      mockPrisma.position.findMany.mockResolvedValue([]);
+      await service.sweep(NOW);
+
+      expect(mockPrisma.position.findMany).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('staleness alarm', () => {
+    it('warns, with the tickers named, when a provisional row is never reconciled', async () => {
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      mockPrisma.$queryRaw.mockResolvedValue([
+        { ticker: '2800.HK', date: new Date('2026-09-04T00:00:00.000Z') },
+      ]);
+
+      await service.sweep(NOW);
+
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('2800.HK@2026-09-04'),
+      );
+    });
+
+    it('does not repeat the same alarm on every 5-minute sweep', async () => {
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      mockPrisma.$queryRaw.mockResolvedValue([
+        { ticker: '2800.HK', date: new Date('2026-09-04T00:00:00.000Z') },
+      ]);
+
+      await service.sweep(NOW);
+      await service.sweep(new Date(NOW.getTime() + 5 * 60 * 1000));
+      await service.sweep(new Date(NOW.getTime() + 10 * 60 * 1000));
+
+      // The headline case is permanent by definition; at the sweep's cadence
+      // that would be 288 identical lines a day.
+      expect(warn).toHaveBeenCalledTimes(1);
+
+      // …but it does come back, so a real condition stays visible.
+      await service.sweep(new Date(NOW.getTime() + 61 * 60 * 1000));
+      expect(warn).toHaveBeenCalledTimes(2);
+    });
+
+    it('stays silent when nothing is stale', async () => {
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      mockPrisma.$queryRaw.mockResolvedValue([]);
+
+      await service.sweep(NOW);
+
+      expect(warn).not.toHaveBeenCalled();
+    });
+  });
+});

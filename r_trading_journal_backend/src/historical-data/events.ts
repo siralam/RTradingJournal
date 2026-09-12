@@ -25,12 +25,15 @@ export interface SplitIngestedEvent {
 }
 
 /**
- * Emitted after one or more *settled* daily close bars are ingested for a stock
- * ticker. Consumed by market-data's `LivePriceReconcileListener`, which heals a
- * stale live Redis price (e.g. an intraday snapshot frozen because the live
- * refresh stopped before the official close settled) by overwriting it with the
- * authoritative settled close — but only while that market is closed, so a fresh
- * intraday quote is never clobbered. See `DECISIONS.md` ADR-36.
+ * Emitted after one or more daily close bars are ingested for a stock ticker.
+ *
+ * Two consumers, and they want different things from it:
+ *  - portfolio's `NavFactEvictionListener` evicts NAV snapshots from
+ *    `earliestDay`. It wants EVERY ingest, provisional included — a provisional
+ *    close changes the valuation of that day just as a settled one does.
+ *  - market-data's `LivePriceReconcileListener` heals a stale live Redis price
+ *    by overwriting it with the authoritative settled close (ADR-36). It wants
+ *    only SETTLED ingests; see `provisional` below.
  */
 export const CLOSE_INGESTED_EVENT = 'historical.close.ingested';
 
@@ -39,6 +42,19 @@ export interface CloseIngestedEvent {
   ticker: string;
   /** Quote currency of the ingested bars — used to gate on market hours. */
   currency: string;
+  /**
+   * True when the ingested bars are PROVISIONAL (ADR-76) — our own post-session
+   * live quote standing in for a settled bar the provider has not published.
+   * Absent/false means the provider's settled close.
+   *
+   * `LivePriceReconcileListener` must ignore a provisional ingest, or the flow
+   * closes on itself: the bar it would read back IS that cache's own price, so
+   * healing from it overwrites an honest record with a re-derived copy of
+   * itself. The listener's query also filters provisional rows out — belt and
+   * braces, because the query protects against reading one incidentally while
+   * this flag protects against being woken for one.
+   */
+  provisional?: boolean;
   /**
    * Earliest bar date (UTC `YYYY-MM-DD`) ingested in this run. Persisted NAV
    * snapshots dated `>= earliestDay` may have been valued from a now-changed

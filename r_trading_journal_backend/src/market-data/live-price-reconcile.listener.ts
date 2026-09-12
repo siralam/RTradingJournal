@@ -74,6 +74,13 @@ export class LivePriceReconcileListener {
   async onCloseIngested(event: CloseIngestedEvent): Promise<void> {
     const { ticker, currency } = event;
     try {
+      // Guard 0 — a PROVISIONAL ingest (ADR-76) is this cache's own live price
+      // on its way into history. Healing from it would overwrite an honest
+      // record with a re-derived copy of itself, trading a real `providerAsOf`
+      // for the day-granular midnight anchor below. Nothing to reconcile to:
+      // the provider has not spoken yet.
+      if (event.provisional === true) return;
+
       // Guard 1 — during a session + grace the live refresh owns the price.
       // `ticker` is the canonicalSymbol when resolved (the event contract), so
       // its suffix identifies the exchange; currency is the legacy fallback.

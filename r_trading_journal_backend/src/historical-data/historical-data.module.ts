@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { PrismaModule } from '../prisma/prisma.module';
 import { MarketDataModule } from '../market-data/market-data.module';
 import { BackfillService } from './backfill.service';
+import { ProvisionalCloseService } from './provisional-close.service';
 import { BenchmarkHistoryController } from './benchmark-history.controller';
 import { BenchmarkHistoryService } from './benchmark-history.service';
 import { HistoricalPriceCache } from './historical-price-cache.service';
@@ -26,6 +27,7 @@ import { BinanceProvider } from './providers/binance.provider';
   controllers: [BenchmarkHistoryController],
   providers: [
     BackfillService,
+    ProvisionalCloseService,
     BenchmarkHistoryService,
     HistoricalPriceCache,
     FxBackfiller,
