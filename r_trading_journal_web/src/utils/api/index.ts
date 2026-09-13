@@ -17,6 +17,7 @@ export {
   getAuthProfile,
   changePassword,
   signOutOtherSessions,
+  refreshSession,
   googleSignIn,
   googleLink,
   googleUnlink,

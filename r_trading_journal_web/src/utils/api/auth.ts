@@ -79,6 +79,18 @@ export function signOutOtherSessions(
   });
 }
 
+/**
+ * Sliding session: swaps the current (still valid) session token for a fresh
+ * one with a new expiry. A revoked or expired token gets a 401, which the
+ * apiClient turns into a normal sign-out. See ADR-34 amendment.
+ */
+export function refreshSession(): Promise<AuthResponse> {
+  return apiClient<AuthResponse>('/auth/refresh', {
+    method: 'POST',
+    body: {},
+  });
+}
+
 // ============================================================================
 // Onboarding endpoints (Phase 12 — new card flow)
 //
