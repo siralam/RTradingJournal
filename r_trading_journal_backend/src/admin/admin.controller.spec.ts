@@ -10,6 +10,7 @@ import type { AdminUsersService } from './admin-users.service';
 import type { AdminAiUsageService } from './admin-ai-usage.service';
 import type { AdminAnnouncementsService } from './admin-announcements.service';
 import type { AdminRoadmapService } from './admin-roadmap.service';
+import type { AdminDataHealthService } from './admin-data-health.service';
 
 describe('AdminController guards', () => {
   it('is protected class-level by JwtAuthGuard then AdminGuard', () => {
@@ -62,6 +63,7 @@ describe('AdminController attachment response', () => {
       {} as AdminAnnouncementsService,
       support as unknown as AdminSupportService,
       {} as AdminRoadmapService,
+      {} as AdminDataHealthService,
     );
   }
 
@@ -112,6 +114,7 @@ describe('AdminController roadmap routes', () => {
       {} as AdminAnnouncementsService,
       {} as AdminSupportService,
       roadmap as unknown as AdminRoadmapService,
+      {} as AdminDataHealthService,
     );
   }
 

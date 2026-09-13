@@ -23,3 +23,6 @@ export const MAX_ADMIN_AI_USAGE_PAGE_SIZE = 200;
 
 /** Same rationale as above, for the admin `GET /admin/support-requests` list. */
 export const MAX_ADMIN_SUPPORT_REQUEST_PAGE_SIZE = 200;
+
+/** Same rationale as above, for the admin `GET /admin/data-health/unreconciled-closes` list. */
+export const MAX_ADMIN_DATA_HEALTH_PAGE_SIZE = 200;

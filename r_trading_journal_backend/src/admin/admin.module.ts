@@ -9,6 +9,7 @@ import { AdminAiUsageService } from './admin-ai-usage.service';
 import { AdminAnnouncementsService } from './admin-announcements.service';
 import { AdminSupportService } from './admin-support.service';
 import { AdminRoadmapService } from './admin-roadmap.service';
+import { AdminDataHealthService } from './admin-data-health.service';
 import { AdminBootstrapService } from './admin-bootstrap.service';
 import { TrialExpiryService } from './trial-expiry.service';
 import { AdminGuard } from './admin.guard';
@@ -41,6 +42,7 @@ import { AdminController } from './admin.controller';
     AdminAnnouncementsService,
     AdminSupportService,
     AdminRoadmapService,
+    AdminDataHealthService,
     AdminBootstrapService,
     TrialExpiryService,
     AdminGuard,

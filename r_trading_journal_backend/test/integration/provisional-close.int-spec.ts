@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { createIntegrationPrisma } from './harness';
+import { createIntegrationPrisma, seedTestAccount } from './harness';
+import { AdminDataHealthService } from '../../src/admin/admin-data-health.service';
 import { StockBackfiller } from '../../src/historical-data/stock-backfiller';
 import type { YahooProvider } from '../../src/market-data/providers/yahoo.provider';
 import {
@@ -328,8 +329,79 @@ describe('ProvisionalCloseService writer (real database)', () => {
     // The provider's number, untouched.
     expect(row.close.equals(new Prisma.Decimal('999.99'))).toBe(true);
     expect(row.isProvisional).toBe(false);
-    // No insert happened, so no NAV eviction should have been triggered — the
-    // sweep re-runs every 5 minutes and this is the no-op path.
+    // No insert happened, so no NAV eviction should have been triggered — this
+    // is the no-op path a restarted sweep takes for rows that already exist.
     expect(seen).toHaveLength(0);
+  });
+});
+
+describe('AdminDataHealthService (real database)', () => {
+  const prisma = createIntegrationPrisma();
+  const service = new AdminDataHealthService(prisma);
+  const KEY = 'ITEST_DH.HK';
+  // Saturday 2026-09-12: rows dated before 2026-09-05 have waited over 7 days.
+  const NOW = new Date('2026-09-12T10:00:00.000Z');
+
+  beforeAll(async () => {
+    await prisma.$executeRaw`DELETE FROM "stock_price_history" WHERE "ticker" = ${KEY}`;
+    await prisma.$executeRaw`
+      INSERT INTO "stock_price_history" ("ticker", "date", "close", "currency", "isProvisional")
+      VALUES (${KEY}, DATE '2026-09-03', 84.00::numeric, 'HKD', false),
+             (${KEY}, DATE '2026-09-04', 85.18::numeric, 'HKD', true),
+             (${KEY}, DATE '2026-09-05', 85.50::numeric, 'HKD', true)
+    `;
+
+    const { portfolioId } = await seedTestAccount(prisma);
+    const base = {
+      portfolioId,
+      assetType: 'STOCK' as const,
+      exchange: 'HK',
+      currency: 'HKD',
+      entryDate: new Date('2026-01-02T00:00:00.000Z'),
+    };
+    await prisma.position.createMany({
+      data: [
+        // Counted: canonical symbol is the history key.
+        { ...base, ticker: 'ITEST_DH', canonicalSymbol: KEY },
+        // Counted: a legacy row with no canonical symbol falls back to ticker.
+        { ...base, ticker: KEY, canonicalSymbol: null },
+        // NOT counted: soft-deleted.
+        {
+          ...base,
+          ticker: 'ITEST_DH',
+          canonicalSymbol: KEY,
+          deletedAt: new Date(),
+        },
+        // NOT counted: its canonical symbol is a different listing, even though
+        // its ticker string matches the key.
+        { ...base, ticker: KEY, canonicalSymbol: 'ITEST_DH.OTHER' },
+      ],
+    });
+  });
+
+  afterAll(async () => {
+    await prisma.$executeRaw`DELETE FROM "stock_price_history" WHERE "ticker" = ${KEY}`;
+    await prisma.$disconnect();
+  });
+
+  it('lists only provisional rows older than the 7-day threshold, with real position counts', async () => {
+    const res = await service.getUnreconciledCloses(
+      { page: 1, pageSize: 200 },
+      NOW,
+    );
+
+    const mine = res.data.filter((d) => d.ticker === KEY);
+    // 09-04 has waited 8 days → listed. 09-05 has waited exactly 7 → not yet.
+    // 09-03 is settled → never.
+    expect(mine).toEqual([
+      {
+        ticker: KEY,
+        date: '2026-09-04',
+        close: '85.18',
+        currency: 'HKD',
+        positionCount: 2,
+        isBenchmark: false,
+      },
+    ]);
   });
 });

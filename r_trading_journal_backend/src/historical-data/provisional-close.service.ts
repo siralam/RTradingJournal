@@ -14,24 +14,22 @@ import {
 } from '../market-data/stock-price-cache';
 import { getStockBenchmarks } from '../common/benchmarks';
 import { CLOSE_INGESTED_EVENT } from './events';
+import {
+  UNRECONCILED_PROVISIONAL_DAYS,
+  unreconciledProvisionalWhere,
+} from './provisional-close.rules';
 import type { CloseIngestedEvent } from './events';
-
-/**
- * How long a provisional row may go unreconciled before it is worth a WARN.
- * Three days clears an ordinary weekend plus one holiday, so anything above it
- * means the provider is not going to publish that bar on its own.
- */
-const PROVISIONAL_STALE_DAYS = 3;
 
 /** Cap on rows NAMED in the alarm; the exact total is reported alongside. */
 const STALE_ROWS_LOGGED = 10;
 
 /**
  * The alarm's headline case — a provider that returns `close: null` for a day
- * indefinitely — is permanent by definition, so re-stating it on the sweep's
- * own 5-minute cadence would be 288 identical lines a day. At this interval it
- * stays visible without becoming the noise that makes real alarms unread
- * (`DEPLOY.md` §6c log retention).
+ * indefinitely — is permanent by definition, so re-stating it on every sweep
+ * would be 96 identical lines a day. At this interval it stays visible without
+ * becoming the noise that makes real alarms unread (`DEPLOY.md` §6c log
+ * retention). The admin console's "Data health" tab is the place to READ the
+ * full list; this line is only the nudge to go and look.
  */
 const STALE_ALARM_INTERVAL_MS = 60 * 60 * 1000;
 
@@ -62,7 +60,7 @@ const MAX_VINTAGE_AGE_DAYS = 5;
  * Every condition this service warns about is persistent by construction — an
  * ambiguous pair is two rows in `Position`, a malformed cache record survives
  * its 7-day TTL, an unreconciled bar is one the provider will not publish. On a
- * 5-minute cron each would otherwise be 288 identical lines a day, which is the
+ * 15-minute cron each would otherwise be 96 identical lines a day, which is the
  * volume at which a real alarm stops being read (`DEPLOY.md` §6c).
  */
 const WARN_REPEAT_INTERVAL_MS = 60 * 60 * 1000;
@@ -77,7 +75,25 @@ const WARN_REPEAT_INTERVAL_MS = 60 * 60 * 1000;
  * production) and the only symptom is the unrelated ADR-29 alarm. Three missed
  * ticks is long enough that a merely slow sweep is never overridden.
  */
-const STALE_LATCH_MS = 15 * 60 * 1000;
+const STALE_LATCH_MS = 45 * 60 * 1000;
+
+/**
+ * How long the cached list of instruments may answer "is there anything to
+ * write?" before it is read again.
+ *
+ * The list comes from a `GROUP BY` over `Position`: it RETURNS one row per
+ * symbol, but it SCANS every position of every user, so reading it on every
+ * tick made the cost grow with users. A position created a few minutes ago
+ * waiting up to this long to be considered does not matter against a
+ * once-a-day close (and a late write is still correct — see "Cadence").
+ *
+ * The cache is NEVER the authority for a write. The same list carries the
+ * collision guards, i.e. what must NOT be written, and a guard that is half an
+ * hour behind could file a foreign listing's price as a shared benchmark's
+ * close. So a tick that finds something to write re-reads the list first —
+ * see `writeProvisionalCloses`.
+ */
+const UNIVERSE_TTL_MS = 30 * 60 * 1000;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -94,6 +110,10 @@ interface SweepEntry {
   /** True when holders disagree about that fallback, so it may not be used. */
   currencyDisputed?: boolean;
 }
+
+/** What `writeOne` did. `present` = the row already existed (the insert was a
+ * no-op); `skipped` = nothing was attempted, so nothing is known about the row. */
+type WriteOutcome = 'inserted' | 'present' | 'skipped';
 
 /** An entry that passed every gate and is ready to write. */
 interface Candidate {
@@ -137,7 +157,7 @@ interface Candidate {
  *
  * **`ON CONFLICT DO NOTHING`.** A provisional row can therefore never overwrite
  * a settled one, and the sweep is idempotent, which is what lets it run every
- * few minutes as its own retry.
+ * 15 minutes as its own retry.
  *
  * **A gap, never a guess.** A missing record, an unparseable one, a missing or
  * unusable vintage, a non-positive price, an ambiguous instrument — each writes
@@ -145,10 +165,41 @@ interface Candidate {
  *
  * ### Cadence
  *
- * Every 5 minutes rather than on a per-venue "just closed" edge. The US window
- * — the tightest — opens the gate at 23:30 UTC against a 00:00 deadline, so a
- * once-per-venue firing that failed (a deploy, a restart, a transient Redis
- * error) would have no retry at all. At 5 minutes it gets six.
+ * Every 15 minutes rather than on a per-venue "just closed" edge, so a firing
+ * that failed (a deploy, a restart, a transient Redis error) simply retries.
+ *
+ * 00:00 UTC is not a hard deadline. The US window — the tightest — opens the
+ * gate at 23:30 UTC, so only two ticks land before midnight. That is fine: the
+ * gate stays open until the next session, and the day is taken from the
+ * provider's print time, so a tick at 00:15 still files the bar under the day
+ * it belongs to. Its ingest event then evicts that day's NAV snapshots, and the
+ * chart corrects itself on the next read. Missing midnight costs minutes of a
+ * wrong chart node, not a lost day.
+ *
+ * ### What a tick costs
+ *
+ * A venue stays "closed" for many hours after its bar is written (US names:
+ * ~13 h every weekday, and the whole weekend). Without memory, every one of
+ * those ticks re-sent the same `INSERT` and got "0 rows" back — thousands of
+ * useless statements a day. Two things keep an ordinary tick off the database:
+ *
+ *  - the instrument list is cached (`UNIVERSE_TTL_MS`) for deciding whether
+ *    there is anything to write, and
+ *  - `knownRows` remembers which (history key, day) rows are known to exist.
+ *
+ * So a normal tick is one Redis `MGET` plus in-memory checks. The database is
+ * reached only when:
+ *  - something is writable — the list is re-read fresh, then written (about
+ *    once per symbol per day);
+ *  - the cached list expires (every 30 minutes);
+ *  - the hourly staleness check runs.
+ *
+ * A key refused for a currency dispute is set aside until the list is next
+ * read (`skippedUntilReload`), because only a change in positions can end the
+ * dispute. Without that it would look writable on every tick and force a fresh
+ * read of `Position` each time.
+ *
+ * A restart clears both memories, which costs one tick of re-checking.
  */
 @Injectable()
 export class ProvisionalCloseService {
@@ -159,6 +210,29 @@ export class ProvisionalCloseService {
    * Process-local and reset by a restart, which is correct for the single-API
    * droplet this deploys to; a second replica would warn once per replica. */
   private readonly lastWarnAt = new Map<string, number>();
+  /** When the staleness QUERY last ran — separate from when it last warned. */
+  private lastStaleCheckAt = 0;
+  /** See `UNIVERSE_TTL_MS`. `loadedAt` follows the injected clock. */
+  private universeCache: { entries: SweepEntry[]; loadedAt: number } | null =
+    null;
+  /**
+   * History key → the most recent day a row is KNOWN to exist for.
+   *
+   * Exactly as strong as the database's own answer, never a guess: an entry is
+   * recorded only after an insert succeeded or reported the row already there.
+   * Once any row exists for (key, day), `ON CONFLICT DO NOTHING` guarantees no
+   * later sweep could change it, so skipping it changes nothing but the cost.
+   * One entry per key (a new day replaces the old one), pruned to the current
+   * universe, so its size follows the number of symbols.
+   */
+  private readonly knownRows = new Map<string, string>();
+  /**
+   * History key → day, for candidates `writeOne` refused WITHOUT touching the
+   * database (a currency dispute). Proves nothing about the row, so it is kept
+   * apart from `knownRows` and cleared every time the list is read — the only
+   * event that can change the answer.
+   */
+  private readonly skippedUntilReload = new Map<string, string>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -166,7 +240,7 @@ export class ProvisionalCloseService {
     private readonly events: EventEmitter2,
   ) {}
 
-  @Cron('*/5 * * * *', { timeZone: 'UTC' })
+  @Cron('*/15 * * * *', { timeZone: 'UTC' })
   async handleScheduledSweep(): Promise<void> {
     await this.sweep().catch((err: unknown) =>
       // `sweep` handles its own failures, so this is unreachable today — but an
@@ -202,7 +276,7 @@ export class ProvisionalCloseService {
       }
       // Past the deadline the previous sweep is not slow, it is stuck. Take the
       // latch anyway and say so loudly: a silently dead sweep is the failure
-      // this service can least afford, given its daily 00:00 UTC deadline.
+      // this service can least afford, since nothing else will write the bar.
       this.warnThrottled(
         'stuck-latch',
         now,
@@ -238,24 +312,22 @@ export class ProvisionalCloseService {
   }
 
   private async writeProvisionalCloses(now: Date): Promise<void> {
-    const universe = await this.resolveUniverse(now);
-    if (universe.length === 0) return;
-
-    // One MGET rather than N round trips (the batching posture of ADR-67).
-    const raw = await this.redis.mget(
-      universe.map((e) => stockPriceCacheKey(e.ticker)),
-    );
-
-    // Pass 1 — decide what is writable. Everything here is pure and cheap, and
-    // it usually eliminates the whole universe (every venue open, or nothing
-    // new since the last sweep), which is why the DB work below is deferred
-    // until after it rather than run for the full universe every 5 minutes.
-    const candidates: Candidate[] = [];
-    for (let i = 0; i < universe.length; i++) {
-      const candidate = this.toCandidate(universe[i], raw[i], now);
-      if (candidate) candidates.push(candidate);
-    }
+    // Pass 1, on the CACHED list — is there anything to write at all? It
+    // usually eliminates everything (every venue open, or its row already known
+    // to exist), which is why no database work happens before it.
+    const cached = await this.resolveUniverse(now, false);
+    let candidates = await this.findCandidates(cached.entries, now);
     if (candidates.length === 0) return;
+
+    // Something is writable, so the list must be CURRENT before anything is
+    // written: it also carries the collision guards (see `UNIVERSE_TTL_MS`).
+    // Re-read positions and re-decide against the fresh list. This happens
+    // about once per symbol per day, not once per tick.
+    if (!cached.fresh) {
+      const fresh = await this.resolveUniverse(now, true);
+      candidates = await this.findCandidates(fresh.entries, now);
+      if (candidates.length === 0) return;
+    }
 
     // The currency each key's bars are already recorded in — see `writeOne`.
     const storedCurrency = await this.resolveStoredCurrencies(
@@ -264,11 +336,38 @@ export class ProvisionalCloseService {
 
     let written = 0;
     for (const candidate of candidates) {
-      written += await this.writeOne(candidate, storedCurrency);
+      const outcome = await this.writeOne(candidate, storedCurrency);
+      if (outcome === 'inserted') written++;
+      // `skipped` attempted nothing, so it proves nothing about the row.
+      const memory =
+        outcome === 'skipped' ? this.skippedUntilReload : this.knownRows;
+      memory.set(candidate.entry.historyKey, candidate.day);
     }
     if (written > 0) {
       this.logger.log(`Provisional closes written: ${written}`);
     }
+  }
+
+  /** Entries that pass every gate and whose row is not already known to exist. */
+  private async findCandidates(
+    universe: SweepEntry[],
+    now: Date,
+  ): Promise<Candidate[]> {
+    if (universe.length === 0) return [];
+    // One MGET rather than N round trips (the batching posture of ADR-67).
+    const raw = await this.redis.mget(
+      universe.map((e) => stockPriceCacheKey(e.ticker)),
+    );
+    const candidates: Candidate[] = [];
+    for (let i = 0; i < universe.length; i++) {
+      const candidate = this.toCandidate(universe[i], raw[i], now);
+      if (!candidate) continue;
+      const key = candidate.entry.historyKey;
+      if (this.knownRows.get(key) === candidate.day) continue;
+      if (this.skippedUntilReload.get(key) === candidate.day) continue;
+      candidates.push(candidate);
+    }
+    return candidates;
   }
 
   /**
@@ -357,11 +456,10 @@ export class ProvisionalCloseService {
     }
   }
 
-  /** Returns 1 if a row was inserted, 0 otherwise. */
   private async writeOne(
     { entry, day, close }: Candidate,
     storedCurrency: Map<string, string>,
-  ): Promise<number> {
+  ): Promise<WriteOutcome> {
     // `currency` labels the money in `close`, and the live price is quoted in
     // the INSTRUMENT's currency, which is not necessarily the position's.
     // Prefer whatever the provider already established for this key, matching
@@ -377,7 +475,7 @@ export class ProvisionalCloseService {
     if ((stored === undefined || stored === '') && entry.currencyDisputed) {
       // No provider-established currency AND holders disagree about the
       // fallback: the label would be a coin toss. A gap instead.
-      return 0;
+      return 'skipped';
     }
     const currency =
       stored !== undefined && stored !== '' ? stored : entry.positionCurrency;
@@ -387,11 +485,11 @@ export class ProvisionalCloseService {
       VALUES (${entry.historyKey}, ${day}::date, ${close}::numeric, ${currency}, true)
       ON CONFLICT ("ticker", "date") DO NOTHING
     `;
-    if (inserted === 0) return 0;
+    if (inserted === 0) return 'present';
 
-    // Emit ONLY on a real insert: the sweep re-attempts the same no-op row
-    // every 5 minutes, and an unconditional emit would run a per-portfolio
-    // eviction transaction ~288 times a day per ticker, dragging
+    // Emit ONLY on a real insert: after a restart the sweep re-attempts rows
+    // that already exist, and an unconditional emit would run a per-portfolio
+    // eviction transaction for each of them, dragging
     // `computedThrough` back each time — precisely the recompute the ADR-38
     // snapshot store exists to avoid.
     //
@@ -431,7 +529,7 @@ export class ProvisionalCloseService {
           `${err instanceof Error ? err.message : String(err)}`,
       );
     }
-    return 1;
+    return 'inserted';
   }
 
   /**
@@ -450,14 +548,47 @@ export class ProvisionalCloseService {
    * and wrong for a write into a global, cross-user table. Same query,
    * different invariant — the "don't force a misfit caller" rule.
    */
-  private async resolveUniverse(now: Date): Promise<SweepEntry[]> {
-    // No Prisma `distinct` here: on 5.22 without the native-distinct preview it
-    // de-duplicates in the CLIENT, so it reads as a database-side operation
-    // while being none. The de-dup below is explicit anyway, because it has to
-    // DETECT conflicts rather than silently pick a winner.
-    const positions = await this.prisma.position.findMany({
+  /**
+   * `forceFresh` = read `Position` now, whatever the cache holds. Returns
+   * whether the list was read during THIS call, so a tick never reads it twice.
+   */
+  private async resolveUniverse(
+    now: Date,
+    forceFresh: boolean,
+  ): Promise<{ entries: SweepEntry[]; fresh: boolean }> {
+    const cache = this.universeCache;
+    if (
+      !forceFresh &&
+      cache &&
+      now.getTime() - cache.loadedAt < UNIVERSE_TTL_MS
+    ) {
+      return { entries: cache.entries, fresh: false };
+    }
+    const entries = await this.loadUniverse(now);
+    this.universeCache = { entries, loadedAt: now.getTime() };
+    // Positions may have changed, so every dispute gets decided again.
+    this.skippedUntilReload.clear();
+    // Forget rows for instruments nobody holds any more, so `knownRows` stays
+    // the size of the current symbol list rather than of history.
+    const live = new Set(entries.map((e) => e.historyKey));
+    for (const key of this.knownRows.keys()) {
+      if (!live.has(key)) this.knownRows.delete(key);
+    }
+    return { entries, fresh: true };
+  }
+
+  private async loadUniverse(now: Date): Promise<SweepEntry[]> {
+    // `groupBy`, not `findMany` + `distinct`: on Prisma 5.22 without the
+    // native-distinct preview, `distinct` de-duplicates in the CLIENT, so every
+    // position of every user would still cross the wire. `groupBy` is a real
+    // SQL GROUP BY — it RETURNS one row per distinct (ticker, canonicalSymbol,
+    // currency), so the payload follows the number of symbols. It still SCANS
+    // every position (no index covers these columns), which is why it is not
+    // run on every tick. Grouping on all three keeps every value the collision
+    // checks below need to see.
+    const positions = await this.prisma.position.groupBy({
+      by: ['ticker', 'canonicalSymbol', 'currency'],
       where: { assetType: 'STOCK', deletedAt: null },
-      select: { ticker: true, canonicalSymbol: true, currency: true },
     });
 
     // Benchmarks are refreshed whether or not anyone holds them, and their
@@ -575,20 +706,16 @@ export class ProvisionalCloseService {
    * day the provider skipped. Here the unreconciled DAY itself is the subject.
    */
   private async reportStaleProvisional(now: Date): Promise<void> {
-    // Peek, don't consume: the window is burnt by `warnThrottled` below, only
-    // when something is actually reported. Consuming it here would mean a
-    // silent sweep (or a failed query) suppressed the next 59 minutes of real
-    // alarms — including the first sweep after every restart.
-    const last = this.lastWarnAt.get('stale') ?? 0;
-    if (now.getTime() - last < STALE_ALARM_INTERVAL_MS) return;
+    // The QUERY runs at most hourly, whatever it finds — without this, a
+    // healthy system (nothing stale, so never warning) ran both queries on
+    // every tick. Checked separately from the warn throttle below. A condition
+    // defined as "waited 7 days" loses nothing by being noticed up to an hour
+    // later, and the first sweep after a restart still checks (starts at 0).
+    if (now.getTime() - this.lastStaleCheckAt < STALE_ALARM_INTERVAL_MS) return;
+    this.lastStaleCheckAt = now.getTime();
 
-    // Bound as a `YYYY-MM-DD` string, not a Date: binding a JS Date sends a
-    // `timestamptz`, and `::date` would then resolve in the SESSION time zone
-    // rather than UTC — an off-by-one against convention 12's universal-UTC
-    // rule if the DB session TZ is ever not UTC.
-    const cutoff = new Date(now.getTime() - PROVISIONAL_STALE_DAYS * DAY_MS)
-      .toISOString()
-      .slice(0, 10);
+    // Shared with the admin "Data health" list, so both agree on what counts.
+    const unreconciled = unreconciledProvisionalWhere(now);
     // NEWEST first, and a separate total.
     //
     // The headline case is permanent — a day the provider will never publish
@@ -601,14 +728,14 @@ export class ProvisionalCloseService {
       this.prisma.$queryRaw<Array<{ ticker: string; date: Date }>>`
         SELECT "ticker", "date"
         FROM "stock_price_history"
-        WHERE "isProvisional" = true AND "date" < ${cutoff}::date
+        WHERE ${unreconciled}
         ORDER BY "date" DESC
         LIMIT ${STALE_ROWS_LOGGED}
       `,
       this.prisma.$queryRaw<Array<{ count: bigint }>>`
         SELECT COUNT(*)::bigint AS "count"
         FROM "stock_price_history"
-        WHERE "isProvisional" = true AND "date" < ${cutoff}::date
+        WHERE ${unreconciled}
       `,
     ]);
     if (rows.length === 0) return;
@@ -621,9 +748,10 @@ export class ProvisionalCloseService {
     this.warnThrottled(
       'stale',
       now,
-      `${total} provisional close(s) unreconciled for >${PROVISIONAL_STALE_DAYS}d — ` +
+      `${total} provisional close(s) unreconciled for >${UNRECONCILED_PROVISIONAL_DAYS}d — ` +
         `most recent: ${named}${more}. The provider has not published these bars; ` +
-        'the stored value is our own post-session live quote.',
+        'the stored value is our own post-session live quote. ' +
+        'Full list: admin console → Data health.',
     );
   }
 }

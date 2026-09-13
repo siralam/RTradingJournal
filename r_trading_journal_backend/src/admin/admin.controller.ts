@@ -29,6 +29,7 @@ import { AdminAiUsageService } from './admin-ai-usage.service';
 import { AdminAnnouncementsService } from './admin-announcements.service';
 import { AdminSupportService } from './admin-support.service';
 import { AdminRoadmapService } from './admin-roadmap.service';
+import { AdminDataHealthService } from './admin-data-health.service';
 import { CreateRoleDto } from './dto/create-role.dto';
 import { UpdateRoleDto } from './dto/update-role.dto';
 import { AssignRoleDto } from './dto/assign-role.dto';
@@ -57,6 +58,10 @@ import {
   ReorderRoadmapDto,
   UpdateRoadmapItemDto,
 } from './dto/roadmap.dto';
+import {
+  AdminUnreconciledClosesQueryDto,
+  AdminUnreconciledClosesResponseDto,
+} from './dto/admin-data-health.dto';
 
 /**
  * Admin-only user inspection + role management (DECISIONS.md ADR-44). Guarded
@@ -75,6 +80,7 @@ export class AdminController {
     private readonly announcements: AdminAnnouncementsService,
     private readonly support: AdminSupportService,
     private readonly roadmap: AdminRoadmapService,
+    private readonly dataHealth: AdminDataHealthService,
   ) {}
 
   @Get('support-requests')
@@ -207,6 +213,18 @@ export class AdminController {
     @Query() query: AdminAiUsageQueryDto,
   ): Promise<AdminAiUsageResponseDto> {
     return this.adminAiUsage.getMonthUsage(query);
+  }
+
+  @Get('data-health/unreconciled-closes')
+  @ApiOperation({
+    summary:
+      'Provisional stock closes the provider never replaced with a settled bar within the threshold (ADR-76)',
+  })
+  @ApiResponse({ status: 200, type: AdminUnreconciledClosesResponseDto })
+  getUnreconciledCloses(
+    @Query() query: AdminUnreconciledClosesQueryDto,
+  ): Promise<AdminUnreconciledClosesResponseDto> {
+    return this.dataHealth.getUnreconciledCloses(query);
   }
 
   @Post('users/:userId/unlock')
