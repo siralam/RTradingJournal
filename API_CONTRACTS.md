@@ -95,12 +95,15 @@ raw values; the client composes the percentages (convention 15):
   basis (split-adjusted AND lowered by the window's dividend-reinvestment factor) so
   `(benchmarkPriceAtWindowEnd − benchmarkPriceAtEntry)/benchmarkPriceAtEntry` is a total
   return. A synthetic adjusted basis, not a raw quoted price; null-not-0.
-- `journaledIncome` (decimal-string, genuine `"0"` when none — never a gap) = Σ DIVIDEND +
-  OTHERS transaction amount in the position currency; `lifetimeCostBasis` (decimal-string,
-  **null** until opening-leg aggregates exist) = `lifetimeAvgEntryPrice × |openedQuantity|`.
-  The client's position total return = `priceReturn + journaledIncome ÷ lifetimeCostBasis`
-  (income term omitted when `lifetimeCostBasis` is null). The lifetime basis (not the
-  current lot) keeps the income yield correct after a partial sell-down.
+- `lifetimeCostBasis` (decimal-string, **null** until opening-leg aggregates exist) =
+  `lifetimeAvgEntryPrice × |openedQuantity|`. The client's position return is the
+  **lifetime** `totalPnl ÷ lifetimeCostBasis` (ADR-77; `--` when either is null or the basis
+  is ≤ 0). `totalPnl` already contains journaled income, so the web no longer reads
+  `journaledIncome` (decimal-string, genuine `"0"` when none = Σ DIVIDEND + OTHERS amount) —
+  its removal is a TODO.
+- The open tab's **Cost** column / card / dialog stat is the client-derived **diluted cost**
+  `(quantity × avgEntry − realisedPnl) ÷ quantity` (ADR-77), not the raw `avgEntry`; the
+  detail dialog's "Invested" card shows `lifetimeCostBasis`.
 
 ## `GET /positions/closed?sortBy=&sortDir=&page=&pageSize=&search=&filter=&dateFrom=&dateTo=`
 
