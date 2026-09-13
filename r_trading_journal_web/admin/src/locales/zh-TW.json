@@ -153,5 +153,19 @@
   "roadmapMoveUpOf": "將「{{title}}」上移",
   "roadmapMoveDownOf": "將「{{title}}」下移",
   "roadmapEditOf": "編輯「{{title}}」",
-  "roadmapDeleteOf": "刪除「{{title}}」"
+  "roadmapDeleteOf": "刪除「{{title}}」",
+  "tabDataHealth": "資料健康",
+  "dataHealthIntro": "每一行都是一個仍在使用我們自己收市後記錄價格的股票收盤價。數據供應商已超過 {{days}} 天沒有提供正式收盤價，所以這個代號在供應商那邊可能有問題。正式價格到達後，該行會自動消失。",
+  "colSymbol": "代號",
+  "colTradingDay": "交易日",
+  "colOurPrice": "我們記錄的價格",
+  "colWaiting": "已等待",
+  "colPositions": "持倉數",
+  "benchmarkBadge": "基準",
+  "waitingDays_one": "{{count}} 天",
+  "waitingDays_other": "{{count}} 天",
+  "positionsCount_one": "{{count}} 個持倉",
+  "positionsCount_other": "{{count}} 個持倉",
+  "noDataHealthIssuesTitle": "沒有問題代號",
+  "noDataHealthIssuesDesc": "沒有任何收盤價等待供應商正式價格超過 {{days}} 天。"
 }

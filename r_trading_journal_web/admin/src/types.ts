@@ -71,6 +71,23 @@ export interface AdminAiUsageRow {
   capUsd: Decimal | null;
 }
 
+/**
+ * A provisional stock close the provider never replaced with its settled bar
+ * within the threshold (ADR-76; contract in API_CONTRACTS.md → Admin).
+ */
+export interface AdminUnreconciledClose {
+  /** History key — the canonical symbol, e.g. "2828.HK". */
+  ticker: string;
+  /** Trading day the close belongs to, UTC "YYYY-MM-DD". */
+  date: string;
+  /** Our own post-session live price, in `currency`. Null only if unparseable. */
+  close: Decimal | null;
+  currency: string;
+  /** Non-deleted positions reading this key. 0 is genuine (e.g. a benchmark). */
+  positionCount: number;
+  isBenchmark: boolean;
+}
+
 export type SupportRequestType = 'HELP' | 'FEEDBACK';
 
 export type SupportRequestCategory =

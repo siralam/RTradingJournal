@@ -9,6 +9,7 @@ import {
   createAdminRole,
   deleteAdminRole,
   getAdminAiUsage,
+  getAdminUnreconciledCloses,
   getAdminRoles,
   getAdminSupportAttachment,
   getAdminSupportRequest,
@@ -97,6 +98,17 @@ export function useAdminAiUsage(
         pageSize: params.pageSize,
       }),
     enabled,
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useAdminUnreconciledCloses(params: {
+  page: number;
+  pageSize: number;
+}) {
+  return useQuery({
+    queryKey: adminQueryKeys.unreconciledCloses(params),
+    queryFn: () => getAdminUnreconciledCloses(params),
     placeholderData: keepPreviousData,
   });
 }

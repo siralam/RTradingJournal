@@ -153,5 +153,19 @@
   "roadmapMoveUpOf": "Move \"{{title}}\" up",
   "roadmapMoveDownOf": "Move \"{{title}}\" down",
   "roadmapEditOf": "Edit \"{{title}}\"",
-  "roadmapDeleteOf": "Delete \"{{title}}\""
+  "roadmapDeleteOf": "Delete \"{{title}}\"",
+  "tabDataHealth": "Data health",
+  "dataHealthIntro": "Each row is a stock closing price that is still our own after-market price. The data provider has not sent the real closing price for more than {{days}} days, so this symbol probably has a problem on the provider side. A row goes away by itself when the real price arrives.",
+  "colSymbol": "Symbol",
+  "colTradingDay": "Trading day",
+  "colOurPrice": "Our price",
+  "colWaiting": "Waiting",
+  "colPositions": "Positions",
+  "benchmarkBadge": "Benchmark",
+  "waitingDays_one": "{{count}} day",
+  "waitingDays_other": "{{count}} days",
+  "positionsCount_one": "{{count}} position",
+  "positionsCount_other": "{{count}} positions",
+  "noDataHealthIssuesTitle": "No problem symbols",
+  "noDataHealthIssuesDesc": "No closing price has waited more than {{days}} days for the provider’s real price."
 }

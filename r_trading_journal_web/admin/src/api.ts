@@ -1,6 +1,7 @@
 import {
   AdminAiUsageRow,
   AdminRoadmapItem,
+  AdminUnreconciledClose,
   AdminRole,
   AdminSupportRequestDetail,
   AdminSupportRequestListItem,
@@ -19,8 +20,10 @@ import {
 } from '@/utils/api/client';
 import {
   WireAdminAiUsageRow,
+  WireAdminUnreconciledClose,
   WireAdminUserDetail,
   parseAdminAiUsageRow,
+  parseAdminUnreconciledClose,
   parseAdminUserDetail,
 } from './parsers';
 
@@ -175,6 +178,35 @@ export async function getAdminAiUsage({
     totalSpentUsd: parseDecimalOrZero(raw.totalSpentUsd),
     data: raw.data.map(parseAdminAiUsageRow),
   };
+}
+
+// ── Data health ─────────────────────────────────────────────────────────────
+
+export interface AdminUnreconciledClosesPage {
+  /** A row is listed once its date is more than this many days in the past. */
+  thresholdDays: number;
+  data: AdminUnreconciledClose[];
+  pagination: PaginatedResponse<never>['pagination'];
+}
+
+interface WireAdminUnreconciledClosesPage {
+  thresholdDays: number;
+  data: WireAdminUnreconciledClose[];
+  pagination: PaginatedResponse<never>['pagination'];
+}
+
+export async function getAdminUnreconciledCloses({
+  page = 1,
+  pageSize = 50,
+}: {
+  page?: number;
+  pageSize?: number;
+} = {}): Promise<AdminUnreconciledClosesPage> {
+  const raw = await apiClient<WireAdminUnreconciledClosesPage>(
+    '/admin/data-health/unreconciled-closes',
+    { params: { page, pageSize } },
+  );
+  return { ...raw, data: raw.data.map(parseAdminUnreconciledClose) };
 }
 
 // ── Announcements ───────────────────────────────────────────────────────────

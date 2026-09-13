@@ -1,6 +1,11 @@
 import type { Wire } from '@/utils/api/parsers';
 import { parseDecimal, parseDecimalOrZero } from '@/utils/decimal';
-import { AdminAiUsageRow, AdminUserAiUsage, AdminUserDetail } from './types';
+import {
+  AdminAiUsageRow,
+  AdminUnreconciledClose,
+  AdminUserAiUsage,
+  AdminUserDetail,
+} from './types';
 
 // Admin wire shapes + ingress parsers (ADR-44 amendment; contract in
 // API_CONTRACTS.md → Admin). The shallow Wire<T> mapper doesn't reach into
@@ -32,4 +37,15 @@ export const parseAdminAiUsageRow = (
   spentUsd: parseDecimalOrZero(w.spentUsd),
   // Null for a past month (historical caps unknown) — stays null, never 0.
   capUsd: parseDecimal(w.capUsd),
+});
+
+export type WireAdminUnreconciledClose = Wire<AdminUnreconciledClose>;
+
+export const parseAdminUnreconciledClose = (
+  w: WireAdminUnreconciledClose,
+): AdminUnreconciledClose => ({
+  ...w,
+  // Never null on the wire today. If it ever fails to parse, it becomes a gap
+  // (`--`), never a fabricated 0 price.
+  close: parseDecimal(w.close),
 });

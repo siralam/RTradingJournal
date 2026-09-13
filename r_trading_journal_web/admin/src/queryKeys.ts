@@ -21,6 +21,8 @@ export const adminQueryKeys = {
   }) => ['admin', 'supportRequests', params] as const,
   supportRequest: (id: string) => ['admin', 'supportRequest', id] as const,
   roadmap: ['admin', 'roadmap'] as const,
+  unreconciledCloses: (params: { page: number; pageSize: number }) =>
+    ['admin', 'unreconciledCloses', params] as const,
   supportAttachment: (id: string) =>
     ['admin', 'supportAttachment', id] as const,
 };
