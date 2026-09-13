@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { Decimal } from '../decimal';
 import type { OpenPosition } from '../../types';
 import {
+  benchmarkDiffFraction,
   benchmarkReturnFraction,
   positionReturnFraction,
 } from './positionBenchmark';
@@ -15,8 +16,8 @@ function pos(overrides: Partial<OpenPosition>): OpenPosition {
     avgEntry: new Decimal('50'),
     currentPrice: new Decimal('60'),
     quantity: new Decimal('10'),
-    journaledIncome: new Decimal('0'),
-    // Un-scaled buy-and-hold default: lifetime basis == current-lot basis (500).
+    // 10 @ 50 held at 60 → +100 on a never-scaled basis of 500.
+    totalPnl: new Decimal('100'),
     lifetimeCostBasis: new Decimal('500'),
     ...overrides,
   } as OpenPosition;
@@ -48,89 +49,96 @@ describe('benchmarkReturnFraction', () => {
 });
 
 describe('positionReturnFraction', () => {
-  it('computes the price return (current − avgEntry) / avgEntry for a long with no income', () => {
+  it('is totalPnl ÷ lifetimeCostBasis for a never-scaled long', () => {
+    // 10 @ 50 → basis 500; price 60 → totalPnl +100 → 0.2.
     expect(positionReturnFraction(pos({}))?.toFixed()).toBe('0.2');
   });
 
-  it('adds the journaled-income yield (total return) for a long', () => {
-    // price return 0.2 + income 25 / lifetimeCostBasis 500 = 0.05 → 0.25.
-    expect(
-      positionReturnFraction(
-        pos({ journaledIncome: new Decimal('25') }),
-      )?.toFixed(),
-    ).toBe('0.25');
+  it('counts the realised loss of an earlier partial sell (real NOW case)', () => {
+    // BUY 450 @ 129.127, SELL 250 @ 122.112. 200 left, price 132.53 is ABOVE the
+    // current-lot cost, but totalPnl is −1076.40 → −1076.40 / 58107.15 < 0.
+    const r = positionReturnFraction(
+      pos({
+        totalPnl: new Decimal('-1076.4'),
+        lifetimeCostBasis: new Decimal('129.127').times(450),
+      }),
+    );
+    expect(r?.toDecimalPlaces(4).toFixed()).toBe('-0.0185');
   });
 
-  it('uses the lifetime cost basis (not the current lot) for the income yield after a sell-down', () => {
-    // Sold down: current lot is avgEntry 50 × qty 10 = 500, but lifetime invested
-    // was 5000 (opened 100 @ 50). Income 100 must yield 100/5000 = 0.02, NOT the
-    // current-lot 100/500 = 0.2. price 0.2 + 0.02 = 0.22 (current-lot would be 0.4).
+  it('never goes infinite after a winning partial sell (diluted cost 0)', () => {
+    // Buy 100 @ 100, price doubles, sell 50 → totalPnl +10000 on 10000 put in.
     expect(
       positionReturnFraction(
         pos({
-          journaledIncome: new Decimal('100'),
-          lifetimeCostBasis: new Decimal('5000'),
+          totalPnl: new Decimal('10000'),
+          lifetimeCostBasis: new Decimal('10000'),
         }),
       )?.toFixed(),
-    ).toBe('0.22');
+    ).toBe('1');
   });
 
-  it('omits the income term (no fabricated denominator) when lifetimeCostBasis is null', () => {
-    // Pre-backfill aggregates → null basis → price-only return, never income/0.
-    expect(
-      positionReturnFraction(
-        pos({ journaledIncome: new Decimal('25'), lifetimeCostBasis: null }),
-      )?.toFixed(),
-    ).toBe('0.2');
-  });
-
-  it('omits the income term (no divide-by-zero) when lifetimeCostBasis is a genuine 0', () => {
+  it('understates the return after a sell and buy-back (accepted residual)', () => {
+    // Buy 100 @ 100, sell 100 @ 110, buy 100 @ 110, price 121 → totalPnl +2100.
+    // Basis counts both buys (21000) → 0.1, not the ~0.19–0.21 a time-weighted view gives.
     expect(
       positionReturnFraction(
         pos({
-          journaledIncome: new Decimal('25'),
-          lifetimeCostBasis: new Decimal('0'),
+          totalPnl: new Decimal('2100'),
+          lifetimeCostBasis: new Decimal('21000'),
         }),
       )?.toFixed(),
-    ).toBe('0.2');
+    ).toBe('0.1');
   });
 
-  it('subtracts a negative income (short owing a dividend) from the return', () => {
-    // Short: avgEntry 50, price fell to 40 → +0.2 price return; owes a dividend
-    // (income −25) → −25 / 500 = −0.05 → 0.15.
+  it('is positive for a winning short and negative for a losing one (totalPnl is signed)', () => {
     expect(
       positionReturnFraction(
-        pos({
-          quantity: new Decimal('-10'),
-          currentPrice: new Decimal('40'),
-          journaledIncome: new Decimal('-25'),
-        }),
-      )?.toFixed(),
-    ).toBe('0.15');
-  });
-
-  it('negates the ratio for a short (price fall = positive return)', () => {
-    // Short: avgEntry 50, price fell to 40 → +20% return on the short.
-    expect(
-      positionReturnFraction(
-        pos({ quantity: new Decimal('-10'), currentPrice: new Decimal('40') }),
+        pos({ quantity: new Decimal('-10'), totalPnl: new Decimal('100') }),
       )?.toFixed(),
     ).toBe('0.2');
-    // Short losing: price rose to 60 → −20%.
     expect(
       positionReturnFraction(
-        pos({ quantity: new Decimal('-10'), currentPrice: new Decimal('60') }),
+        pos({ quantity: new Decimal('-10'), totalPnl: new Decimal('-100') }),
       )?.toFixed(),
     ).toBe('-0.2');
   });
 
-  it('is null when the live price is unavailable', () => {
-    expect(positionReturnFraction(pos({ currentPrice: null }))).toBeNull();
+  it('is a genuine 0 when totalPnl is exactly 0', () => {
+    expect(
+      positionReturnFraction(pos({ totalPnl: new Decimal('0') }))?.toFixed(),
+    ).toBe('0');
   });
 
-  it('is null (no divide-by-zero) when there is no cost basis', () => {
+  it('is null when the live price is unavailable (totalPnl null)', () => {
+    expect(positionReturnFraction(pos({ totalPnl: null }))).toBeNull();
+  });
+
+  it('is null (no fabricated denominator) when lifetimeCostBasis is null', () => {
+    expect(positionReturnFraction(pos({ lifetimeCostBasis: null }))).toBeNull();
+  });
+
+  it('is null when lifetimeCostBasis is negative (not a real basis)', () => {
     expect(
-      positionReturnFraction(pos({ avgEntry: new Decimal('0') })),
+      positionReturnFraction(pos({ lifetimeCostBasis: new Decimal('-500') })),
     ).toBeNull();
+  });
+
+  it('is null (no divide-by-zero) when lifetimeCostBasis is 0', () => {
+    expect(
+      positionReturnFraction(pos({ lifetimeCostBasis: new Decimal('0') })),
+    ).toBeNull();
+  });
+});
+
+describe('benchmarkDiffFraction', () => {
+  it('is the lifetime position return minus the benchmark return', () => {
+    // Position 0.2, benchmark (110 − 100) / 100 = 0.1 → Δ 0.1.
+    expect(benchmarkDiffFraction(pos({}))?.toFixed()).toBe('0.1');
+  });
+
+  it('is null when either side is missing', () => {
+    expect(benchmarkDiffFraction(pos({ totalPnl: null }))).toBeNull();
+    expect(benchmarkDiffFraction(pos({ benchmark: null }))).toBeNull();
   });
 });

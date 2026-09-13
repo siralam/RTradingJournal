@@ -7,6 +7,7 @@ import { cn } from '../ds-primitives/utils';
 import {
   benchmarkDiffFraction,
   benchmarkReturnFraction,
+  dilutedCostPrice,
   formatCurrency,
   formatNumberClean,
   formatPercent,
@@ -181,7 +182,7 @@ export const OpenPositionCard = memo(function OpenPositionCard({
           {mask(formatNumberClean(position.quantity))}
         </MetaItem>
         <MetaItem label={t('positions.cost')}>
-          {mask(formatPriceCompact(position.avgEntry))}
+          {mask(formatPriceCompact(dilutedCostPrice(position)))}
         </MetaItem>
         <MetaItem label={t('positions.currStop')}>
           {currentStop ? keepVisible(formatPriceCompact(currentStop)) : '--'}

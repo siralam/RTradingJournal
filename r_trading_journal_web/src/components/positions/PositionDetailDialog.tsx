@@ -21,9 +21,11 @@ import { Decimal, formatDecimal } from '../../utils/decimal';
 import { ManualPriceStatInput } from './ManualPriceEditor';
 import { isValidTargetNavPercent } from '../../utils/positionTargetNav';
 import {
+  dilutedCostPrice,
   formatCurrency,
   formatNumberClean,
   formatPriceCompact,
+  positionReturnFraction,
 } from '../../utils/calculations';
 import {
   useDeletePosition,
@@ -390,9 +392,10 @@ export function PositionDetailDialog({
       totalPnl: c.realisedPnl,
       unrealisedPnl: ZERO,
       realisedPnl: c.realisedPnl,
-      // Closed-position normalization has no live cost basis (avgEntry 0), so the
-      // total-return helper short-circuits before reading these; 0/null keep the
-      // type satisfied without affecting any displayed value.
+      // Closed-position normalization: `lifetimeCostBasis: null` makes the
+      // lifetime-return helper return null (no header %), and quantity 0 makes
+      // the diluted-cost helper return null (`--`). `journaledIncome` is unread.
+      // 0/null keep the type satisfied without affecting any displayed value.
       journaledIncome: ZERO,
       lifetimeCostBasis: null,
       percentOfNav: ZERO,
@@ -741,20 +744,31 @@ export function PositionDetailDialog({
   const isPositionOpen = position.isOpen;
   const exchange = positionRecord?.exchange ?? '';
 
-  const costBasis =
+  // Diluted cost (ADR-77) — the same "Cost" the open-positions table shows.
+  // Null for a closed position (quantity 0) → `--`.
+  const dilutedCost = dilutedCostPrice(position);
+
+  // Lifetime money put in (ADR-77) — the denominator of the header total P&L %,
+  // shown on the "Invested" card so the % can be checked by hand.
+  const investedBasis = isPositionOpen ? position.lifetimeCostBasis : null;
+
+  // Header total P&L % = the same lifetime return as the table's Performance
+  // column. Null P&L (no current price) keeps the % a gap too — never a
+  // fabricated 0.
+  const totalPnlPctFraction = positionReturnFraction(position);
+  const totalPnlPct =
+    totalPnlPctFraction !== null ? totalPnlPctFraction.mul(100) : null;
+
+  // Unrealised % stays on the CURRENT-lot basis (quantity × avgEntry): the
+  // unrealised P&L is measured against avgEntry, not against the diluted cost
+  // (which can be 0 or negative).
+  const currentLotBasis =
     isPositionOpen && position.quantity.gt(0)
       ? position.quantity.mul(position.avgEntry)
       : null;
-
-  // Null P&L (no current price) keeps the % a gap too — never a fabricated 0.
-  const totalPnlPct =
-    costBasis && costBasis.gt(0) && position.totalPnl !== null
-      ? position.totalPnl.div(costBasis).mul(100)
-      : null;
-
   const unrealisedPct =
-    costBasis && costBasis.gt(0) && position.unrealisedPnl !== null
-      ? position.unrealisedPnl.div(costBasis).mul(100)
+    currentLotBasis && currentLotBasis.gt(0) && position.unrealisedPnl !== null
+      ? position.unrealisedPnl.div(currentLotBasis).mul(100)
       : null;
 
   // Helpers to format a monetary value in one or two currencies. Masked here
@@ -825,8 +839,8 @@ export function PositionDetailDialog({
               }
             />
           </StatCard>
-          <StatCard label={t('positions.avgEntry')}>
-            <StatVal value={mask(formatPriceCompact(position.avgEntry))} />
+          <StatCard label={t('positions.cost')}>
+            <StatVal value={mask(formatPriceCompact(dilutedCost))} />
           </StatCard>
           <StatCard
             label={t('positions.currentPrice')}
@@ -876,12 +890,12 @@ export function PositionDetailDialog({
               <StatVal value="--" />
             )}
           </StatCard>
-          <StatCard label={t('positions.costBasis')}>
-            {costBasis ? (
+          <StatCard label={t('positions.invested')}>
+            {investedBasis ? (
               <>
-                <StatVal value={mask(fmtPrimary(costBasis))} />
+                <StatVal value={mask(fmtPrimary(investedBasis))} />
                 {hasDualCurrency && (
-                  <StatSub value={mask(fmtSecondary(costBasis) ?? '')} />
+                  <StatSub value={mask(fmtSecondary(investedBasis) ?? '')} />
                 )}
               </>
             ) : (

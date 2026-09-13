@@ -27,9 +27,11 @@ export function formatPriceCompact(
   const d = value instanceof Decimal ? value : new Decimal(value);
   if (d.isZero()) return '0';
   // For values >= 1,000,000 keep full integer precision — sig-fig rounding
-  // would discard meaningful magnitude (e.g. 1,234,567 → 1,230,000).
+  // would discard meaningful magnitude (e.g. 1,234,567 → 1,230,000) — but drop
+  // the decimals: at that size they add no meaning and can be very long (a
+  // diluted cost of a tiny leftover quantity, ADR-77, has many decimals).
   const rounded = d.abs().gte(1_000_000)
-    ? d
+    ? d.toDecimalPlaces(0, Decimal.ROUND_HALF_UP)
     : d.toSignificantDigits(sigDigits, Decimal.ROUND_HALF_UP);
   return formatDecimal(rounded, { minDp: 0, maxDp: 30, grouping: true });
 }

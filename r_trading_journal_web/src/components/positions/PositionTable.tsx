@@ -18,6 +18,7 @@ import { Pill } from '../ds';
 import {
   benchmarkDiffFraction,
   benchmarkReturnFraction,
+  dilutedCostPrice,
   formatCurrency,
   formatNumberClean,
   formatPercent,
@@ -386,7 +387,7 @@ export function PositionTable({
                 {mask(formatNumberClean(position.quantity))}
               </td>
               <td className="text-right tabular-nums">
-                {mask(formatPriceCompact(position.avgEntry))}
+                {mask(formatPriceCompact(dilutedCostPrice(position)))}
               </td>
               <td className="text-right">
                 <div className="flex flex-col items-end leading-tight">
@@ -608,7 +609,8 @@ export function PositionTable({
   }
 
   // "Performance" cell — three right-aligned figures (design's .perf-cell):
-  //   1) the position's OWN return % (last vs entry) — the anchor headline
+  //   1) the position's OWN lifetime return % (total P&L ÷ money put in,
+  //      ADR-77) — the anchor headline
   //   2) Δ vs benchmark (the alpha) — position% − benchmark%
   //   3) the benchmark's own window return, under its ticker
   // Whichever metric the table is sorted by gets a soft primary pill so the cell

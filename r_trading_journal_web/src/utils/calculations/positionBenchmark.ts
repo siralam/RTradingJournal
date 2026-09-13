@@ -10,16 +10,16 @@ import type { OpenPosition } from '../../types';
  * missing — never a fabricated 0 (convention 14). Callers multiply by 100 for
  * display.
  *
- * Both sides are **TOTAL returns** (price + dividends), so the Δ (alpha) is an
- * apples-to-apples comparison: the benchmark reinvests its dividends server-side
- * (ADR-47, folded into `benchmarkPriceAtEntry`) and the position adds its own
- * journaled income (`journaledIncome` = DIVIDEND + OTHERS).
+ * Both sides are **TOTAL returns** (price + dividends): the benchmark reinvests
+ * its dividends server-side (ADR-47, folded into `benchmarkPriceAtEntry`), and
+ * the position's own return is built from `totalPnl`, which already holds its
+ * journaled income (DIVIDEND + OTHERS) inside `realisedPnl`.
  *
  * Currency note (DECISIONS.md ADR-22): both benchmark prices share the
  * benchmark's native currency, so the benchmark return is a pure ratio and the
  * resulting alpha is currency-agnostic even when the benchmark trades in a
- * different currency than the position; the position's income and cost basis are
- * both in the position's own currency, so its total return is a pure ratio too.
+ * different currency than the position; the position's P&L and cost basis are
+ * both in the position's own currency, so its return is a pure ratio too.
  */
 
 /**
@@ -37,36 +37,28 @@ export function benchmarkReturnFraction(p: OpenPosition): Decimal | null {
 }
 
 /**
- * The position's own TOTAL return: the price return on the current open lot
- * `(currentPrice − avgEntry)/avgEntry` PLUS the journaled income yield
- * `journaledIncome / lifetimeCostBasis` — so it is comparable to the
- * dividend-inclusive benchmark return. The headline of the "Performance" column;
- * the Δ vs benchmark and the benchmark's own return sit beneath it. Null when
- * the live price is unavailable or there is no cost basis yet.
+ * The position's own LIFETIME return: `totalPnl ÷ lifetimeCostBasis` (ADR-77).
  *
- * Direction-aware: a SHORT (quantity < 0) gains when the price falls, so the
- * raw price ratio is negated. This keeps the displayed return sign-consistent
- * with the server-computed (signed) unrealised P&L — a winning short reads
- * positive. The income term is the signed income over the (always-positive)
- * cost basis, added directly (a short that owes a dividend has negative income,
- * which correctly reduces the return).
+ * - `totalPnl` = unrealised + realised (realised includes every closed leg,
+ *   dividends and fees), so a part of the position sold at a loss earlier still
+ *   counts. It always agrees in sign with the P&L column.
+ * - `lifetimeCostBasis` = lifetime VWAP entry × |total opened quantity| — all the
+ *   money ever put into the position. The same denominator the Closed tab uses
+ *   (`closedReturnPercentFraction`), so the % does not jump when a position closes.
  *
- * Income denominator = `lifetimeCostBasis` (lifetime VWAP entry × total opened
- * qty), NOT the current-lot `avgEntry × |quantity|`: `journaledIncome` is
- * LIFETIME income (earned across every share ever held), so dividing by the
- * current lot would over-state the yield after a partial sell-down. Exact for a
- * never-scaled buy-and-hold (the two bases coincide). When `lifetimeCostBasis`
- * is null (pre-backfill aggregates) the income term is omitted rather than
- * fabricating a denominator (convention 14).
+ * No direction flag is needed: `totalPnl` is already signed (a winning short is
+ * positive) and the basis is a positive magnitude.
+ *
+ * Accepted residual: a sell and buy-back inside the SAME position adds the
+ * recycled money to the basis again, so the % is understated (never overstated).
+ *
+ * Null when the live price is missing (`totalPnl` null), or the lifetime
+ * aggregates are missing / not positive — never a fabricated denominator.
  */
 export function positionReturnFraction(p: OpenPosition): Decimal | null {
-  if (p.currentPrice === null || p.avgEntry.isZero()) return null;
-  const raw = p.currentPrice.minus(p.avgEntry).div(p.avgEntry);
-  const priceReturn = p.quantity.isNegative() ? raw.negated() : raw;
-  if (p.lifetimeCostBasis === null || p.lifetimeCostBasis.isZero()) {
-    return priceReturn;
-  }
-  return priceReturn.plus(p.journaledIncome.div(p.lifetimeCostBasis));
+  const basis = p.lifetimeCostBasis;
+  if (p.totalPnl === null || basis === null || basis.lte(0)) return null;
+  return p.totalPnl.div(basis);
 }
 
 /**
@@ -76,10 +68,15 @@ export function positionReturnFraction(p: OpenPosition): Decimal | null {
  * price, or no benchmark history reaching the entry date — so a missing
  * comparison never masquerades as a 0 (convention 14) and sorts to the end.
  *
- * Note (shorts): `positionReturnFraction` negates a short's raw return so a
- * winning short reads positive, while the benchmark return stays the raw
- * long-index move. The Δ therefore compares a sign-flipped short return against
- * a long benchmark — intentional, matching the displayed (signed) headline.
+ * Accepted residual (ADR-77): the benchmark is a point-to-point return from the
+ * entry date, but money added to the position later was invested for a shorter
+ * time. For a scaled-in position the two returns are not on exactly the same
+ * time basis (a per-position money-weighted return would fix it — deferred).
+ *
+ * Note (shorts): a winning short has a positive `positionReturnFraction`, while
+ * the benchmark return stays the raw long-index move. The Δ therefore compares
+ * the short's signed return against a long benchmark — intentional, matching
+ * the displayed (signed) headline.
  */
 export function benchmarkDiffFraction(p: OpenPosition): Decimal | null {
   const pos = positionReturnFraction(p);

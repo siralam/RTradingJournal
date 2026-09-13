@@ -318,18 +318,19 @@ export interface OpenPosition extends PositionRecord, WithAssetName {
   realisedPnl: Decimal;
   /**
    * Journaled income = Σ of DIVIDEND + OTHERS transaction amounts in the
-   * position currency (signed). The income component already inside realisedPnl,
-   * surfaced separately so the position's own return can be shown as a TOTAL
-   * return (price + income), apples-to-apples with the total-return benchmark.
+   * position currency (signed). The income component already inside realisedPnl.
    * A genuine `0` (not a gap) when the position has no income transactions.
+   * Currently NOT read by the web: the lifetime Performance % (ADR-77) uses
+   * `totalPnl`, which already contains this income.
    */
   journaledIncome: Decimal;
   /**
    * Lifetime invested cost basis (lifetimeAvgEntryPrice × |openedQuantity|,
-   * position currency) — the denominator for the income yield, since
-   * `journaledIncome` is LIFETIME income, not current-lot. Null until the
-   * opening-leg aggregates exist (pre-backfill row); the income term is then
-   * omitted rather than divided by a fabricated denominator.
+   * position currency, fees excluded) — all the money ever put into the
+   * position. The denominator of the lifetime Performance % (`totalPnl ÷
+   * lifetimeCostBasis`, ADR-77) and the detail dialog's "Invested" card. Null
+   * until the opening-leg aggregates exist; the % is then a gap (`--`), never a
+   * fabricated denominator.
    */
   lifetimeCostBasis: Decimal | null;
   /**

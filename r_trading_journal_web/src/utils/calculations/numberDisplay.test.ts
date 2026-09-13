@@ -68,6 +68,11 @@ describe('formatPriceCompact', () => {
     expect(formatPriceCompact('1234567')).toBe('1,234,567');
   });
 
+  it('drops the decimals for values >= 1,000,000 (half-up), sign kept', () => {
+    expect(formatPriceCompact('1000100.123456789123')).toBe('1,000,100');
+    expect(formatPriceCompact('-2345678.5')).toBe('-2,345,679');
+  });
+
   it('handles negative values', () => {
     expect(formatPriceCompact('-101123.45')).toBe('-101,123');
   });
