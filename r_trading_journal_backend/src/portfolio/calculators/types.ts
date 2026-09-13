@@ -119,23 +119,12 @@ export interface CalcPosition {
   unrealisedPnl: Decimal | null;
   realisedPnl: Decimal;
   /**
-   * Journaled income for the position = Σ of DIVIDEND + OTHERS transaction
-   * amounts (the position's own currency, signed). This is exactly the income
-   * component the pnl-calculator folds into `realisedPnl`, surfaced separately so
-   * the frontend can render the position's own return as a TOTAL return (price +
-   * income), apples-to-apples with the total-return benchmark. A genuine `0`
-   * (not a gap) when the position has no income transactions.
-   */
-  journaledIncome: Decimal;
-  /**
    * Lifetime invested cost basis = `lifetimeAvgEntryPrice × |openedQuantity|`
-   * (position currency) — the correct denominator for the income yield, since
-   * `journaledIncome` is LIFETIME income (earned across all shares ever held),
-   * NOT just the current open lot. Dividing income by this (rather than the
-   * current-lot `avgEntry × |quantity|`) keeps the income yield correctly scaled
-   * after a partial sell-down. `null` until the opening legs have been aggregated
-   * (e.g. a pre-aggregate-backfill row) — the client then omits the income term
-   * (never fabricates a denominator).
+   * (position currency, fees excluded) — all the money ever put into the
+   * position. The client divides `totalPnl` by it for the position's lifetime
+   * return (ADR-77), the same denominator as the closed-position Return %.
+   * `null` until the opening legs have been aggregated — the client then shows
+   * a gap (never a fabricated denominator).
    */
   lifetimeCostBasis: Decimal | null;
   /**

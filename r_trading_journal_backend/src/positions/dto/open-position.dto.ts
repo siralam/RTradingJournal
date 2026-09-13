@@ -119,15 +119,7 @@ export class OpenPositionResponseDto extends PositionResponseDto {
 
   @ApiProperty({
     description:
-      'Journaled income = Σ of DIVIDEND + OTHERS transaction amounts in the position currency (signed). This is the income component already inside realisedPnl, surfaced separately so the client can render the position’s own return as a TOTAL return (price + income), apples-to-apples with the total-return benchmark. A genuine "0" (not a gap) when the position has no income transactions.',
-    type: String,
-    example: '12.50',
-  })
-  journaledIncome: string;
-
-  @ApiProperty({
-    description:
-      'Lifetime invested cost basis = lifetimeAvgEntryPrice × |openedQuantity| in the position currency — the correct denominator for the income yield, because journaledIncome is LIFETIME income (across all shares ever held), not just the current open lot. The client computes the income contribution as journaledIncome ÷ lifetimeCostBasis so it stays correctly scaled after a partial sell-down. Null until the opening-leg aggregates exist (pre-backfill row); the client then omits the income term rather than fabricating a denominator.',
+      'Lifetime invested cost basis = lifetimeAvgEntryPrice × |openedQuantity| in the position currency (fees excluded) — all the money ever put into the position. The client computes the position’s lifetime return as totalPnl ÷ lifetimeCostBasis (the same denominator as the closed-position Return %). Null until the opening-leg aggregates exist; the client then shows a gap rather than fabricating a denominator.',
     type: String,
     nullable: true,
     example: '15000',
