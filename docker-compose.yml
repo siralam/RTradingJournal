@@ -205,7 +205,7 @@ services:
       PORT: 3001
       NODE_ENV: production
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
-      JWT_EXPIRATION: ${JWT_EXPIRATION:-7d}
+      JWT_EXPIRATION: ${JWT_EXPIRATION:-30d}
       # Cookie signing key for @fastify/cookie. The trusted-device cookie
       # is set with signed:false so its value isn't signed, but having a
       # real secret here protects any future signed-cookie additions.
