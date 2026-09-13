@@ -100,9 +100,11 @@ raw values; the client composes the percentages (convention 15):
   **lifetime** `totalPnl ÷ lifetimeCostBasis` (ADR-77; `--` when either is null or the basis
   is ≤ 0). `totalPnl` already contains journaled income (DIVIDEND + OTHERS inside
   `realisedPnl`), so there is no separate income field.
-- The open tab's **Cost** column / card / dialog stat is the client-derived **diluted cost**
-  `(quantity × avgEntry − realisedPnl) ÷ quantity` (ADR-77), not the raw `avgEntry`; the
-  detail dialog's "Invested" card shows `lifetimeCostBasis`.
+- The open tab shows **two costs**, both client-side (ADR-77 + amendment): the **average cost**
+  (raw `avgEntry`, primary) and the **diluted cost** `(quantity × avgEntry − realisedPnl) ÷
+  quantity` (secondary, the break-even price). Table: one "Cost" cell, stacked, hover hint;
+  card: two meta items; detail dialog: two cards. The dialog's "Total invested" card shows
+  `lifetimeCostBasis`.
 
 ## `GET /positions/closed?sortBy=&sortDir=&page=&pageSize=&search=&filter=&dateFrom=&dateTo=`
 
