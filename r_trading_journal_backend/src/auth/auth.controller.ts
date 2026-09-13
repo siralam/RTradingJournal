@@ -37,7 +37,9 @@ import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
 import { SignOutOtherSessionsDto } from './dto/sign-out-other-sessions.dto';
 import { ProfileResponseDto } from './dto/profile-response.dto';
+import { ExtractJwt } from 'passport-jwt';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
+import { UserThrottlerGuard } from '../common/guards/user-throttler.guard';
 import {
   TRUSTED_DEVICE_COOKIE,
   trustedDeviceCookieOptions,
@@ -513,6 +515,45 @@ export class AuthController {
       dto.idToken,
       req.ip,
     );
+  }
+
+  @Post('refresh')
+  // UserThrottlerGuard keys on req.user.id, so it MUST come after
+  // JwtAuthGuard. BOTH registered windows are set here on purpose: the guard
+  // applies every registered throttler, and a window left out keeps its
+  // global default (`sustained` = 5 per 15 min), which a user reloading a
+  // few pages would hit. The web app refreshes once per page load and then
+  // about once a day, so these limits are far above normal use.
+  @UseGuards(JwtAuthGuard, UserThrottlerGuard)
+  @Throttle({
+    short: { ttl: seconds(60), limit: 20 },
+    sustained: { ttl: seconds(15 * 60), limit: 60 },
+  })
+  @ApiBearerAuth('JWT-auth')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Refresh the session token (sliding session)',
+    description:
+      'Swaps a still-valid session JWT for a fresh one with a new expiry ' +
+      '(`JWT_EXPIRATION`, default 30d). The old token is NOT revoked; it ' +
+      'simply expires on its own. A token that was revoked (sign out other ' +
+      'sessions, password change, admin force sign-out) or has expired gets ' +
+      '401, so it cannot be refreshed. See ADR-34 amendment.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Fresh token returned',
+    type: AuthResponseDto,
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Invalid, expired or revoked token',
+  })
+  refresh(@Request() req: AuthenticatedRequest): AuthResponseDto {
+    // Same extractor JwtStrategy uses, so this is the token the guard just
+    // verified. It is always present here: the guard 401s without one.
+    const token = ExtractJwt.fromAuthHeaderAsBearerToken()(req) ?? '';
+    return this.authService.refreshSession(req.user, token);
   }
 
   @Post('logout')

@@ -6,16 +6,33 @@ import { User } from '@prisma/client';
 import { UsersService } from '../../users/users.service';
 import { resolveJwtSecret } from '../jwt-secret';
 
-interface JwtPayload {
+export interface JwtPayload {
   sub: string;
   email: string;
   iat?: number; // issued-at, seconds since epoch (set by jsonwebtoken automatically)
+  // When the SESSION started, seconds since epoch (the OIDC claim name).
+  // Only set on tokens minted by /auth/refresh, which copy it from the token
+  // they replace. A token without it started its session at `iat`.
+  auth_time?: number;
   // Onboarding tokens (signup / login-step-up) are signed with the SAME
   // JWT_SECRET as session tokens but carry an `aud` claim. We reject any
   // token with an `aud` here so an onboarding token (which has a real
   // `sub`) cannot be substituted for a session token via Authorization
   // header. See onboarding-tokens.ts and ONBOARDING_REVAMP_PROGRESS.md.
   aud?: string;
+}
+
+/**
+ * The moment the session behind this token started, in seconds.
+ *
+ * The revoke watermarks are compared against THIS, not against `iat`. A
+ * refreshed token has a new `iat` but the same session start, so a refresh
+ * that races with a revoke (validated just before the revoke is written,
+ * signed just after) still yields a token the revoke rejects. Comparing
+ * `iat` would let such a token slip past, and then be refreshed forever.
+ */
+export function sessionStartedAtSec(payload: JwtPayload): number | undefined {
+  return payload.auth_time ?? payload.iat;
 }
 
 @Injectable()
@@ -57,8 +74,9 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     // as a revoke still works (jsonwebtoken truncates iat to seconds, DateTime
     // is finer-grained). This is what lets the "sign out other sessions"
     // endpoint re-issue a JWT for the calling session in the same response.
-    if (payload.iat !== undefined) {
-      const issuedAtMs = payload.iat * 1000;
+    const startedAtSec = sessionStartedAtSec(payload);
+    if (startedAtSec !== undefined) {
+      const issuedAtMs = startedAtSec * 1000;
       const pwdChangedMs = user.passwordChangedAt.getTime();
       const sessionsRevokedMs = user.sessionsRevokedAt?.getTime() ?? 0;
       const thresholdMs = Math.max(pwdChangedMs, sessionsRevokedMs);

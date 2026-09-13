@@ -5,6 +5,10 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import {
+  sessionStartedAtSec,
+  type JwtPayload,
+} from './strategies/jwt.strategy';
 import { UsersService } from '../users/users.service';
 import * as bcrypt from 'bcrypt';
 import { AuthResponseDto } from './dto/auth-response.dto';
@@ -541,7 +545,7 @@ export class AuthService {
     });
 
     const iatSec = Math.floor(now.getTime() / 1000);
-    const token = this.signToken(user, iatSec);
+    const token = this.signToken(user, { iatSec });
 
     this.logger.log(
       `Other sessions revoked for userId=${userId} from ip=${requesterIp ?? 'unknown'}`,
@@ -972,18 +976,59 @@ export class AuthService {
   }
 
   /**
-   * Sign a JWT for the given user. Pass `iatSec` to pin the issued-at claim
-   * to a specific second — required by signOutOtherSessions so the new
-   * token's iat is deterministically aligned with the watermark we just
-   * wrote (independent of wall-clock drift). Omit it for normal login: the
-   * jsonwebtoken library will set iat from current time.
+   * Sliding session: swap a still-valid session JWT for a fresh one.
+   *
+   * The web app calls this about once a day while the user is active, so an
+   * active user is never signed out, and a user who stays away longer than
+   * `JWT_EXPIRATION` (default 30d) must sign in again. See ADR-34 amendment.
+   *
+   * `currentToken` must be the bearer token that JwtAuthGuard has ALREADY
+   * verified on this request (so decoding it here is safe). The guard also
+   * rejected it if it was expired, an onboarding token, or revoked.
+   *
+   * No password gate, unlike signOutOtherSessions: the new token gives
+   * nothing the old one did not, except more time. It keeps the old
+   * token's session start (`auth_time`), and the revoke check compares
+   * against that. So a refresh can never move a session past a revoke,
+   * even when the two requests race.
    */
-  private signToken(user: User, iatSec?: number): string {
+  refreshSession(user: User, currentToken: string): AuthResponseDto {
+    const payload = this.jwtService.decode<JwtPayload | null>(currentToken);
+    const startedAtSec = payload ? sessionStartedAtSec(payload) : undefined;
+    if (startedAtSec === undefined) {
+      // Every session token carries `iat`. Without a session start the
+      // new token would look like a brand-new session and escape every
+      // earlier revoke, so refuse instead of guessing.
+      throw new UnauthorizedException();
+    }
+    return this.buildAuthResponse(
+      user,
+      this.signToken(user, { authTimeSec: startedAtSec }),
+    );
+  }
+
+  /**
+   * Sign a JWT for the given user.
+   *
+   * - `iatSec` pins the issued-at claim to a specific second. Required by
+   *   signOutOtherSessions so the new token's iat is deterministically
+   *   aligned with the watermark we just wrote (independent of wall-clock
+   *   drift). Omit it for normal login: the jsonwebtoken library will set
+   *   iat from current time.
+   * - `authTimeSec` carries the session start over from a token being
+   *   refreshed (see refreshSession). Omit it for a new session, which then
+   *   starts at `iat`.
+   */
+  private signToken(
+    user: User,
+    opts: { iatSec?: number; authTimeSec?: number } = {},
+  ): string {
     const payload: Record<string, unknown> = {
       email: user.email,
       sub: user.id,
     };
-    if (iatSec !== undefined) payload.iat = iatSec;
+    if (opts.iatSec !== undefined) payload.iat = opts.iatSec;
+    if (opts.authTimeSec !== undefined) payload.auth_time = opts.authTimeSec;
     return this.jwtService.sign(payload);
   }
 

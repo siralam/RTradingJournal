@@ -205,6 +205,117 @@ describe('AuthService.signOutOtherSessions', () => {
   });
 });
 
+describe('AuthService.refreshSession', () => {
+  // A real JwtService (not a mock): the behaviour under test is which claims
+  // the refreshed token carries, and how JwtStrategy judges them.
+  const jwt = new JwtService({ secret: 'test-secret' });
+  let service: AuthService;
+  let strategy: JwtStrategy;
+  let currentUser: User;
+
+  const nowSec = () => Math.floor(Date.now() / 1000);
+  const decode = (token: string) =>
+    jwt.decode<{ iat: number; auth_time?: number; aud?: string }>(token);
+
+  beforeEach(async () => {
+    currentUser = makeUser();
+    const moduleRef: TestingModule = await Test.createTestingModule({
+      providers: [
+        AuthService,
+        JwtStrategy,
+        {
+          provide: UsersService,
+          useValue: { findById: jest.fn(() => Promise.resolve(currentUser)) },
+        },
+        { provide: JwtService, useValue: jwt },
+        {
+          provide: ConfigService,
+          useValue: { get: jest.fn().mockReturnValue('test-secret') },
+        },
+        { provide: PrismaService, useValue: {} },
+        { provide: CaptchaService, useValue: {} },
+        { provide: GoogleAuthService, useValue: {} },
+        { provide: TrustedDeviceService, useValue: {} },
+        { provide: EmailOtpService, useValue: {} },
+        { provide: MailService, useValue: {} },
+      ],
+    }).compile();
+    service = moduleRef.get(AuthService);
+    strategy = moduleRef.get(JwtStrategy);
+  });
+
+  it('returns a fresh session token for the same user', () => {
+    const loginToken = jwt.sign({ sub: 'u1', email: 'a@b.c' });
+
+    const result = service.refreshSession(currentUser, loginToken);
+
+    expect(result.user).toMatchObject({ id: 'u1', email: 'a@b.c' });
+    const claims = jwt.verify<{ sub: string; aud?: string }>(
+      result.accessToken,
+    );
+    expect(claims.sub).toBe('u1');
+    // A plain session token: JwtStrategy rejects any token with an `aud`.
+    expect(claims.aud).toBeUndefined();
+  });
+
+  it("keeps the session start: a login token's iat becomes auth_time", () => {
+    const loginIat = nowSec() - 3 * 86400;
+    const loginToken = jwt.sign({ sub: 'u1', email: 'a@b.c', iat: loginIat });
+
+    const first = service.refreshSession(currentUser, loginToken);
+    expect(decode(first.accessToken).auth_time).toBe(loginIat);
+
+    // A second refresh carries the SAME start forward, not the first
+    // refreshed token's iat.
+    const second = service.refreshSession(currentUser, first.accessToken);
+    expect(decode(second.accessToken).auth_time).toBe(loginIat);
+  });
+
+  it('a token refreshed just before a revoke is still rejected by the revoke (race guard)', async () => {
+    // The race: refresh validated the old token, then the revoke was
+    // written, then refresh signed the new token (iat after the watermark).
+    const loginIat = nowSec() - 3600;
+    const loginToken = jwt.sign({ sub: 'u1', email: 'a@b.c', iat: loginIat });
+    const refreshed = service.refreshSession(currentUser, loginToken);
+    currentUser = makeUser({
+      sessionsRevokedAt: new Date((loginIat + 60) * 1000),
+    });
+
+    await expect(
+      strategy.validate(
+        jwt.decode<{ sub: string; email: string }>(refreshed.accessToken),
+      ),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+
+  it('a session started after the revoke keeps working through a refresh', async () => {
+    currentUser = makeUser({
+      sessionsRevokedAt: new Date((nowSec() - 3600) * 1000),
+    });
+    const loginToken = jwt.sign({ sub: 'u1', email: 'a@b.c' });
+    const refreshed = service.refreshSession(currentUser, loginToken);
+
+    await expect(
+      strategy.validate(
+        jwt.decode<{ sub: string; email: string }>(refreshed.accessToken),
+      ),
+    ).resolves.toMatchObject({ id: 'u1' });
+  });
+
+  it('refuses a token that carries no session start', () => {
+    const noTimestamp = jwt.sign(
+      { sub: 'u1', email: 'a@b.c' },
+      { noTimestamp: true },
+    );
+    expect(() => service.refreshSession(currentUser, noTimestamp)).toThrow(
+      UnauthorizedException,
+    );
+    expect(() => service.refreshSession(currentUser, '')).toThrow(
+      UnauthorizedException,
+    );
+  });
+});
+
 describe('AuthService.validateUser', () => {
   let service: AuthService;
   const mockUsers = { findByEmail: jest.fn() };

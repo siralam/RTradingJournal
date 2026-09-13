@@ -6,6 +6,9 @@ import {
   PATH_METADATA,
 } from '@nestjs/common/constants';
 import { AuthController } from './auth.controller';
+import { JwtAuthGuard } from './guards/jwt-auth.guard';
+import { UserThrottlerGuard } from '../common/guards/user-throttler.guard';
+import { THROTTLER_NAMES } from '../common/throttler.config';
 
 // Metadata-level smoke tests. The CRITICAL bug found in the previous review
 // — two adjacent decorator blocks with no method body between them, causing
@@ -79,6 +82,13 @@ const expectations: Expectation[] = [
     // No @HttpCode — framework default 201 for resource creation.
   },
   {
+    handler: 'refresh',
+    method: RequestMethod.POST,
+    path: 'refresh',
+    // @HttpCode(200) — returns a fresh token, no resource is created.
+    status: 200,
+  },
+  {
     handler: 'logout',
     method: RequestMethod.POST,
     path: 'logout',
@@ -108,6 +118,37 @@ describe('AuthController route metadata', () => {
       }
     });
   }
+});
+
+describe('AuthController.refresh — guards and rate limit', () => {
+  // Reading decorator metadata off the method reference; it is never
+  // invoked here, so the unbound-method concern does not apply.
+  // eslint-disable-next-line @typescript-eslint/unbound-method
+  const handler = AuthController.prototype.refresh;
+
+  it('requires a valid session, then applies the per-user limit', () => {
+    // Order matters: UserThrottlerGuard reads req.user, which JwtAuthGuard
+    // sets. The other way round would silently fall back to a per-IP budget.
+    // JwtAuthGuard is also what stops a revoked or expired token from being
+    // swapped for a fresh one.
+    const guards = Reflect.getMetadata('__guards__', handler) as unknown[];
+    expect(guards).toEqual([JwtAuthGuard, UserThrottlerGuard]);
+  });
+
+  it('names a throttler that is actually registered', () => {
+    // An override naming an unregistered throttler is dropped with no error,
+    // which would leave the endpoint with no limit.
+    const named = THROTTLER_NAMES.filter(
+      (name) =>
+        Reflect.getMetadata('THROTTLER:LIMIT' + name, handler) !== undefined,
+    );
+    // BOTH windows, on purpose: a window with no override keeps its global
+    // default, and `sustained`'s default (5 per 15 min) is low enough that a
+    // user reloading a few pages would be refused.
+    expect(named).toEqual(['short', 'sustained']);
+    expect(Reflect.getMetadata('THROTTLER:LIMITshort', handler)).toBe(20);
+    expect(Reflect.getMetadata('THROTTLER:LIMITsustained', handler)).toBe(60);
+  });
 });
 
 // Controller-layer wiring tests for handlers that do more than delegate

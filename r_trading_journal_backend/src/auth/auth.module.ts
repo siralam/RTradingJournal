@@ -24,7 +24,9 @@ import { EmailOtpModule } from './email-otp/email-otp.module';
     JwtModule.registerAsync({
       imports: [ConfigModule],
       useFactory: (configService: ConfigService) => {
-        const expiresIn = configService.get<string>('JWT_EXPIRATION') ?? '7d';
+        // 30d is the idle limit of the sliding session: the web app swaps
+        // the token for a fresh one while the user is active (ADR-34 amendment).
+        const expiresIn = configService.get<string>('JWT_EXPIRATION') ?? '30d';
         return {
           secret: resolveJwtSecret(configService.get<string>('JWT_SECRET')),
           signOptions: {
