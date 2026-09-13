@@ -98,9 +98,8 @@ raw values; the client composes the percentages (convention 15):
 - `lifetimeCostBasis` (decimal-string, **null** until opening-leg aggregates exist) =
   `lifetimeAvgEntryPrice × |openedQuantity|`. The client's position return is the
   **lifetime** `totalPnl ÷ lifetimeCostBasis` (ADR-77; `--` when either is null or the basis
-  is ≤ 0). `totalPnl` already contains journaled income, so the web no longer reads
-  `journaledIncome` (decimal-string, genuine `"0"` when none = Σ DIVIDEND + OTHERS amount) —
-  its removal is a TODO.
+  is ≤ 0). `totalPnl` already contains journaled income (DIVIDEND + OTHERS inside
+  `realisedPnl`), so there is no separate income field.
 - The open tab's **Cost** column / card / dialog stat is the client-derived **diluted cost**
   `(quantity × avgEntry − realisedPnl) ÷ quantity` (ADR-77), not the raw `avgEntry`; the
   detail dialog's "Invested" card shows `lifetimeCostBasis`.
