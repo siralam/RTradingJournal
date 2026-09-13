@@ -143,6 +143,15 @@ exists and therefore write nothing.
 | `priceUsd` | numeric(65,30) | consolidated USD price |
 PK `(cryptoAssetId, date)`. Hypertable on `date`.
 
+Holds **finished UTC days only**. CryptoCompare and Binance both return the
+current day's candle while it is still trading; `CryptoBackfiller` drops it.
+Saving it used to push `latestFilled` to today, so the next 00:02 tick saw the
+key as up to date and skipped it, leaving yesterday's row at a 00:02 price (in
+effect the day before's close) on about every other day. No provisional
+marker exists on this table because nothing writes an unfinished value to it
+any more (rows written before 2026-09-13 are rewritten by the key's next claim;
+a key never claimed again keeps its last one — ADR-76).
+
 **`fx_rate_history`** — stored **USD-pivoted**. Backfill coverage is
 **preemptive** across `SUPPORTED_CURRENCIES \ {USD}` (decision 2026-05-22):
 `FxBackfiller.discoverKeys` returns the full supported set every tick,
