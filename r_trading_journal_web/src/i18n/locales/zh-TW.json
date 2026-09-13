@@ -479,6 +479,7 @@
     "totalPnl": "總損益",
     "unrealised": "未實現",
     "realised": "已實現",
+    "realisedHint": "已實現的盈虧：已平倉部分（已扣除其費用）、股息及調整。",
     "risk": "風險",
     "positionSizeR": "倉位大小（R）",
     "currentRiskR": "目前風險（R）",
@@ -488,6 +489,10 @@
     "entry": "進場",
     "current": "目前",
     "cost": "成本",
+    "avgCost": "平均成本",
+    "avgCostHint": "你現時持有單位的平均入場價，已計入開倉時支付的費用。",
+    "dilutedCost": "攤薄成本",
+    "dilutedCostHint": "保本價：計入已實現盈虧（已平倉部分、股息、費用及調整）後的平均入場價。可以是 0 或負數。",
     "last": "最新",
     "lastTxn": "最後交易",
     "vsBenchmark": "對比基準",
@@ -505,7 +510,8 @@
     "sizeR": "大小（R）",
     "sizeRShort": "大小 {{value}}R",
     "currStop": "目前停損",
-    "invested": "投入資金",
+    "invested": "累計投入",
+    "investedHint": "所有開倉交易的總金額（好倉為買入，淡倉為賣出），不計費用。部分或全部平倉後再開倉，會再次計算。以基本貨幣顯示的金額按今天的匯率換算。總盈虧 % = 總盈虧 ÷ 此金額。",
     "dividends": "股息",
     "payments": "筆收款",
     "detailsTab": "詳情",
@@ -554,7 +560,8 @@
     "customNameHint": "選填的顯示名稱，會顯示在代碼下方。",
     "customPriceHint": "此價格也會成為持倉的目前價格，之後可隨時手動更新。",
     "updatePrice": "更新價格",
-    "manualPriceUpdateFailed": "價格更新失敗，請再試一次。"
+    "manualPriceUpdateFailed": "價格更新失敗，請再試一次。",
+    "aboutMetric": "關於{{metric}}"
   },
   "transactions": {
     "title": "交易紀錄",

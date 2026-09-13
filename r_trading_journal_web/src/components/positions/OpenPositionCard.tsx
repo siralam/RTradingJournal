@@ -5,6 +5,7 @@ import { OpenPosition, Tag } from '../../types';
 import { Card } from '../ds';
 import { cn } from '../ds-primitives/utils';
 import {
+  averageCostPrice,
   benchmarkDiffFraction,
   benchmarkReturnFraction,
   dilutedCostPrice,
@@ -49,8 +50,9 @@ interface OpenPositionCardProps {
 /**
  * Mobile card for an open position — the stacked equivalent of one
  * `PositionTable` row. Identity + total P&L lead; a 3-up stat grid reflows the
- * Last / vs-Benchmark / %NAV columns; Qty·Cost·Stop and both dates anchor the
- * bottom. Numbers reuse the exact desktop helpers so the two views never drift.
+ * Last / vs-Benchmark / %NAV columns; the meta row and both dates anchor the
+ * bottom (Qty · Avg cost · Diluted cost · Stop). Numbers reuse the exact
+ * desktop helpers so the two views never drift.
  */
 export const OpenPositionCard = memo(function OpenPositionCard({
   position,
@@ -176,12 +178,16 @@ export const OpenPositionCard = memo(function OpenPositionCard({
         </CardStat>
       </div>
 
-      {/* Qty · Cost · Stop */}
+      {/* Qty · Avg cost · Diluted cost · Stop (no hover on touch — the detail
+          dialog explains both costs) */}
       <div className="flex flex-wrap gap-x-3.5 gap-y-1 text-xs">
         <MetaItem label={t('positions.qty')}>
           {mask(formatNumberClean(position.quantity))}
         </MetaItem>
-        <MetaItem label={t('positions.cost')}>
+        <MetaItem label={t('positions.avgCost')}>
+          {mask(formatPriceCompact(averageCostPrice(position)))}
+        </MetaItem>
+        <MetaItem label={t('positions.dilutedCost')}>
           {mask(formatPriceCompact(dilutedCostPrice(position)))}
         </MetaItem>
         <MetaItem label={t('positions.currStop')}>

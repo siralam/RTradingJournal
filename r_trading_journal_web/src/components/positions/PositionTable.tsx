@@ -18,6 +18,7 @@ import { Pill } from '../ds';
 import {
   benchmarkDiffFraction,
   benchmarkReturnFraction,
+  averageCostPrice,
   dilutedCostPrice,
   formatCurrency,
   formatNumberClean,
@@ -386,9 +387,7 @@ export function PositionTable({
               <td className="text-right tabular-nums">
                 {mask(formatNumberClean(position.quantity))}
               </td>
-              <td className="text-right tabular-nums">
-                {mask(formatPriceCompact(dilutedCostPrice(position)))}
-              </td>
+              <td className="text-right">{renderCost(position)}</td>
               <td className="text-right">
                 <div className="flex flex-col items-end leading-tight">
                   {position.assetType === 'CUSTOM' ? (
@@ -522,6 +521,43 @@ export function PositionTable({
           </span>
         )}
       </div>
+    );
+  }
+
+  // "Cost" cell — average cost (what the units held now cost, incl. fees) on
+  // top, the diluted cost (break-even after the P&L already taken, ADR-77)
+  // muted beneath it. Hovering explains both; the tooltip carries only the
+  // meaning, never a repeat of the values, so nothing in it needs masking.
+  function renderCost(position: Position) {
+    return (
+      <Tooltip delayDuration={300}>
+        <TooltipTrigger asChild>
+          <div className="flex cursor-default flex-col items-end gap-0.5 leading-tight tabular-nums">
+            <span className="font-medium">
+              {mask(formatPriceCompact(averageCostPrice(position)))}
+            </span>
+            <span className="text-[11px] text-fg-muted">
+              {mask(formatPriceCompact(dilutedCostPrice(position)))}
+            </span>
+          </div>
+        </TooltipTrigger>
+        <TooltipContent className="max-w-[280px]">
+          <div className="flex flex-col gap-1.5">
+            <span>
+              <span className="font-semibold">{t('positions.avgCost')}</span>
+              {' — '}
+              {t('positions.avgCostHint')}
+            </span>
+            <span className="text-primary-fg/75">
+              <span className="font-semibold">
+                {t('positions.dilutedCost')}
+              </span>
+              {' — '}
+              {t('positions.dilutedCostHint')}
+            </span>
+          </div>
+        </TooltipContent>
+      </Tooltip>
     );
   }
 

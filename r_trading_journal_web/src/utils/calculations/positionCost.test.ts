@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { Decimal } from '../decimal';
-import { dilutedCostPrice } from './positionCost';
+import { averageCostPrice, dilutedCostPrice } from './positionCost';
 
 function cost(quantity: string, avgEntry: string, realisedPnl: string) {
   return dilutedCostPrice({
@@ -67,5 +67,34 @@ describe('dilutedCostPrice', () => {
 
   it('is null (no fabricated 0) when the position holds nothing', () => {
     expect(cost('0', '0', '-1756.27')).toBeNull();
+  });
+});
+
+describe('averageCostPrice', () => {
+  it('returns avgEntry for a long', () => {
+    expect(
+      averageCostPrice({
+        quantity: new Decimal('200'),
+        avgEntry: new Decimal('129.131'),
+      })?.toFixed(),
+    ).toBe('129.131');
+  });
+
+  it('returns a positive price for a short (signed quantity)', () => {
+    expect(
+      averageCostPrice({
+        quantity: new Decimal('-100'),
+        avgEntry: new Decimal('99.5'),
+      })?.toFixed(),
+    ).toBe('99.5');
+  });
+
+  it('is null (no fabricated 0) when the position holds nothing', () => {
+    expect(
+      averageCostPrice({
+        quantity: new Decimal('0'),
+        avgEntry: new Decimal('0'),
+      }),
+    ).toBeNull();
   });
 });

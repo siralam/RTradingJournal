@@ -5,6 +5,7 @@ import {
   ArrowUp,
   Building2,
   Calendar,
+  Info,
   Pencil,
   Plus,
   Trash2,
@@ -21,6 +22,7 @@ import { Decimal, formatDecimal } from '../../utils/decimal';
 import { ManualPriceStatInput } from './ManualPriceEditor';
 import { isValidTargetNavPercent } from '../../utils/positionTargetNav';
 import {
+  averageCostPrice,
   dilutedCostPrice,
   formatCurrency,
   formatNumberClean,
@@ -66,6 +68,12 @@ import {
   computeLiveCurrentRiskInR,
 } from './positionRPreview';
 import { TypeBadge } from '../ds-primitives/type-badge';
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '../ds-primitives/popover';
+import { FitText } from '../ds/FitText';
 import { FilterChip } from '../ds-primitives/filter-chip';
 import { cn } from '../ds-primitives/utils';
 
@@ -92,12 +100,15 @@ type StatHighlight = 'priceUp' | 'priceDown' | 'dividends';
 
 function StatCard({
   label,
+  hint,
   children,
   highlight,
   editable,
   className,
 }: {
   label: string;
+  /** Short meaning of the figure, opened from an info icon beside the label. */
+  hint?: string;
   children: React.ReactNode;
   highlight?: StatHighlight;
   editable?: boolean;
@@ -122,7 +133,7 @@ function StatCard({
   return (
     <div
       className={cn(
-        'rounded-[10px] p-3 ring-1 transition-all',
+        'min-w-0 rounded-[10px] p-3 ring-1 transition-all',
         bg,
         editable &&
           'group cursor-text hover:bg-primary/[0.04] hover:ring-primary/40 has-[:focus-within]:!bg-surface has-[:focus-within]:ring-primary/70 has-[:focus-within]:ring-[1.5px]',
@@ -145,7 +156,10 @@ function StatCard({
           labelColor,
         )}
       >
-        <span>{label}</span>
+        <span className="inline-flex min-w-0 items-center gap-1">
+          <span className="truncate">{label}</span>
+          {hint && <StatHint label={label} hint={hint} />}
+        </span>
         {editable && (
           <Pencil className="w-3 h-3 fg-primary opacity-0 group-hover:opacity-70 group-focus-within:!opacity-0 transition-opacity shrink-0" />
         )}
@@ -155,11 +169,39 @@ function StatCard({
   );
 }
 
+// Main value of a stat card. One line that shrinks to fit the card, so a long
+// amount (e.g. a JPY-scale market value on a narrow phone) is never clipped or
+// broken in the middle.
 function StatVal({ value, className }: { value: string; className?: string }) {
   return (
-    <div className={cn('text-[15px] font-semibold tabular-nums', className)}>
+    <FitText
+      maxFontSize={15}
+      className={cn('font-semibold tabular-nums whitespace-nowrap', className)}
+    >
       {value}
-    </div>
+    </FitText>
+  );
+}
+
+// Info icon that opens a short explanation of a stat card. A click/tap
+// popover (not a hover tooltip) so it also works on touch screens.
+function StatHint({ label, hint }: { label: string; hint: string }) {
+  const { t } = useTranslation();
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          aria-label={t('positions.aboutMetric', { metric: label })}
+          className="-m-1.5 inline-flex shrink-0 items-center rounded-full p-1.5 opacity-70 transition-opacity hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+        >
+          <Info className="h-3 w-3" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent side="top" className="w-64 p-3 text-[12px] leading-snug">
+        {hint}
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -394,7 +436,7 @@ export function PositionDetailDialog({
       realisedPnl: c.realisedPnl,
       // Closed-position normalization: `lifetimeCostBasis: null` makes the
       // lifetime-return helper return null (no header %), and quantity 0 makes
-      // the diluted-cost helper return null (`--`).
+      // both cost helpers (average + diluted) return null (`--`).
       lifetimeCostBasis: null,
       percentOfNav: ZERO,
       riskInR: null,
@@ -742,8 +784,10 @@ export function PositionDetailDialog({
   const isPositionOpen = position.isOpen;
   const exchange = positionRecord?.exchange ?? '';
 
-  // Diluted cost (ADR-77) — the same "Cost" the open-positions table shows.
-  // Null for a closed position (quantity 0) → `--`.
+  // The two costs the open-positions table shows: average cost (units held
+  // now) and diluted cost (break-even after the P&L already taken, ADR-77).
+  // Both null for a closed position (quantity 0) → `--`, never a fake 0.
+  const averageCost = averageCostPrice(position);
   const dilutedCost = dilutedCostPrice(position);
 
   // Lifetime money put in (ADR-77) — the denominator of the header total P&L %,
@@ -789,8 +833,11 @@ export function PositionDetailDialog({
   }
 
   // ── Details content (shared between desktop left col and mobile details tab)
+  // `@container` so the card grids follow the width of THIS column (full
+  // screen on phones, the left column of the two-column dialog on md+), not
+  // the width of the whole window.
   const DetailsContent = (
-    <div className="space-y-7">
+    <div className="@container space-y-7">
       {/* Position Summary */}
       <section>
         <div className="flex items-center justify-between mb-3">
@@ -827,17 +874,29 @@ export function PositionDetailDialog({
             </span>
           </div>
         </div>
-        <div className="grid grid-cols-3 gap-2">
-          <StatCard label={t('positions.quantity')}>
+        {/* Per-unit prices: how the position started → what the units cost →
+            break-even → where the price is now. Diluted cost sits next to the
+            current price so the break-even comparison reads at a glance. */}
+        <div className="grid grid-cols-2 @md:grid-cols-4 gap-2">
+          <StatCard label={t('positions.initialEntry')}>
             <StatVal
               value={
-                isPositionOpen
-                  ? mask(formatNumberClean(position.quantity))
+                position.initialEntry
+                  ? mask(formatPriceCompact(position.initialEntry))
                   : '--'
               }
             />
           </StatCard>
-          <StatCard label={t('positions.cost')}>
+          <StatCard
+            label={t('positions.avgCost')}
+            hint={t('positions.avgCostHint')}
+          >
+            <StatVal value={mask(formatPriceCompact(averageCost))} />
+          </StatCard>
+          <StatCard
+            label={t('positions.dilutedCost')}
+            hint={t('positions.dilutedCostHint')}
+          >
             <StatVal value={mask(formatPriceCompact(dilutedCost))} />
           </StatCard>
           <StatCard
@@ -863,16 +922,38 @@ export function PositionDetailDialog({
               />
             )}
           </StatCard>
-          <StatCard label={t('positions.initialEntry')}>
+        </div>
+        {/* Amounts: units held → money put in → what they are worth now. On a
+            2-column grid the last card spans the row so nothing is left alone. */}
+        <div className="mt-2 grid grid-cols-2 @md:grid-cols-3 gap-2">
+          <StatCard label={t('positions.quantity')}>
             <StatVal
               value={
-                position.initialEntry
-                  ? mask(formatPriceCompact(position.initialEntry))
+                isPositionOpen
+                  ? mask(formatNumberClean(position.quantity))
                   : '--'
               }
             />
           </StatCard>
-          <StatCard label={t('positions.marketValue')}>
+          <StatCard
+            label={t('positions.invested')}
+            hint={t('positions.investedHint')}
+          >
+            {investedBasis ? (
+              <>
+                <StatVal value={mask(fmtPrimary(investedBasis))} />
+                {hasDualCurrency && (
+                  <StatSub value={mask(fmtSecondary(investedBasis) ?? '')} />
+                )}
+              </>
+            ) : (
+              <StatVal value="--" />
+            )}
+          </StatCard>
+          <StatCard
+            label={t('positions.marketValue')}
+            className="col-span-2 @md:col-span-1"
+          >
             {/* Null marketValue = no current price → mark-to-market unknowable
                 → gap, never a fabricated 0. */}
             {isPositionOpen && position.marketValue !== null ? (
@@ -888,18 +969,6 @@ export function PositionDetailDialog({
               <StatVal value="--" />
             )}
           </StatCard>
-          <StatCard label={t('positions.invested')}>
-            {investedBasis ? (
-              <>
-                <StatVal value={mask(fmtPrimary(investedBasis))} />
-                {hasDualCurrency && (
-                  <StatSub value={mask(fmtSecondary(investedBasis) ?? '')} />
-                )}
-              </>
-            ) : (
-              <StatVal value="--" />
-            )}
-          </StatCard>
         </div>
       </section>
 
@@ -908,7 +977,7 @@ export function PositionDetailDialog({
         <div className={cn('ds-section-label', 'mb-3')}>
           {t('positions.performance')}
         </div>
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-2 @md:grid-cols-3 gap-2">
           {/* Unrealised */}
           <StatCard
             label={t('positions.unrealised')}
@@ -961,6 +1030,7 @@ export function PositionDetailDialog({
           {/* Realised */}
           <StatCard
             label={t('positions.realised')}
+            hint={t('positions.realisedHint')}
             highlight={
               position.realisedPnl.gt(0)
                 ? 'priceUp'
@@ -1001,6 +1071,7 @@ export function PositionDetailDialog({
           <StatCard
             label={t('positions.dividends')}
             highlight={dividendTotal.gt(0) ? 'dividends' : undefined}
+            className="col-span-2 @md:col-span-1"
           >
             {dividendTotal.gt(0) ? (
               <>
@@ -1086,7 +1157,7 @@ export function PositionDetailDialog({
       </section>
 
       {/* Benchmark + target allocation */}
-      <section className="grid grid-cols-2 gap-3">
+      <section className="grid grid-cols-1 gap-5 md:grid-cols-2 md:gap-3">
         <div>
           <div className={cn('ds-section-label', 'mb-2')}>
             {t('positions.benchmark')}
@@ -1265,8 +1336,12 @@ export function PositionDetailDialog({
       <Dialog open={isOpen} onOpenChange={onOpenChange}>
         <DialogContent
           className={cn(
-            'sm:max-w-[960px] w-full p-0 gap-0 overflow-hidden flex flex-col',
-            'max-h-[92dvh] bg-surface',
+            'w-full p-0 gap-0 overflow-hidden flex flex-col bg-surface',
+            // Phone / small tablet: full screen, so the tabs get the whole
+            // height instead of a small window inside a floating card.
+            'max-w-none h-dvh max-h-none rounded-none',
+            // md+: the floating two-column dialog.
+            'md:max-w-[min(960px,calc(100%-32px))] md:h-auto md:max-h-[92dvh] md:rounded-[var(--radius-3xl)]',
           )}
         >
           <DialogTitle className="sr-only">
@@ -1274,14 +1349,18 @@ export function PositionDetailDialog({
           </DialogTitle>
 
           {/* ── HEADER ── */}
-          <header className="relative px-6 md:px-7 pt-5 pb-5 border-b shrink-0">
-            {/* pr-12 reserves space for the built-in close button (absolute top-4 right-4) */}
-            <div className="flex items-start justify-between gap-6 pr-12">
-              {/* Left: ticker + meta + tags */}
-              <div className="min-w-0">
+          <header className="relative px-4 md:px-7 pt-4 md:pt-5 pb-4 md:pb-5 border-b shrink-0">
+            {/* Phone: one column — identity, then Total P&L, then tags.
+                md+: identity + tags on the left, Total P&L on the right
+                (pr-12 reserves space for the built-in close button,
+                absolute top-4 right-4). */}
+            <div className="flex flex-col gap-3 md:grid md:grid-cols-[minmax(0,1fr)_auto] md:gap-x-6 md:gap-y-3 md:pr-12">
+              {/* Identity: ticker + meta (pr-10 clears the close button on
+                  phones, where this row sits beside it) */}
+              <div className="min-w-0 pr-10 md:pr-0 md:col-start-1 md:row-start-1">
                 {/* Ticker row */}
                 <div className="flex items-center gap-2.5 flex-wrap">
-                  <h2 className="text-[26px] font-bold tracking-tight leading-none">
+                  <h2 className="text-[22px] md:text-[26px] font-bold tracking-tight leading-none">
                     {position.ticker}
                   </h2>
                   <TypeBadge variant={position.assetType} />
@@ -1290,9 +1369,14 @@ export function PositionDetailDialog({
                 {/* Meta row: exchange + entry date (no currency — shown next to %NAV below) */}
                 <div className="mt-2 flex items-center gap-x-4 gap-y-1 flex-wrap t-body-md fg-muted">
                   {exchange && (
-                    <span className="flex items-center gap-1.5">
-                      <Building2 className="w-3.5 h-3.5" />
-                      {exchange}
+                    <span
+                      className="flex min-w-0 max-w-full items-center gap-1.5"
+                      title={exchange}
+                    >
+                      <Building2 className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate md:whitespace-normal">
+                        {exchange}
+                      </span>
                     </span>
                   )}
 
@@ -1337,7 +1421,7 @@ export function PositionDetailDialog({
                     <button
                       type="button"
                       className={cn(
-                        'flex items-center gap-1.5 px-1.5 py-0.5 -mx-1.5 rounded-md transition-colors group',
+                        'flex items-center gap-1.5 whitespace-nowrap px-1.5 py-0.5 -mx-1.5 rounded-md transition-colors group',
                         editEntryDateTime?.getTime() !==
                           entryDateTime?.getTime()
                           ? 'fg-primary bg-primary/5'
@@ -1359,53 +1443,57 @@ export function PositionDetailDialog({
                     </button>
                   )}
                 </div>
-
-                {/* Tags */}
-                <div className="mt-3">
-                  <TagSelector
-                    value={editTags}
-                    options={tags}
-                    onChange={setEditTags}
-                  />
-                </div>
               </div>
 
-              {/* Right: Total P&L */}
-              <div className="text-right shrink-0 self-start pt-0.5">
-                <div className={cn('ds-section-label', 'mb-1 text-right')}>
+              {/* Total P&L — below the identity on phones (left-aligned, %
+                  and the position-currency amount on one line), the right
+                  column on md+ */}
+              <div className="min-w-0 md:col-start-2 md:row-start-1 md:row-span-2 md:text-right md:self-start md:pt-0.5">
+                <div className={cn('ds-section-label', 'mb-1 md:text-right')}>
                   {t('positions.totalPnl')}
                 </div>
                 <div
                   className={cn(
-                    'text-[28px] font-bold leading-none tabular-nums tracking-tight',
+                    'text-[24px] md:text-[28px] font-bold leading-none tabular-nums tracking-tight',
                     totalPnlColor,
                   )}
                 >
                   {totalPnlPrimary}
                 </div>
-                {totalPnlPct && position.totalPnl !== null && (
-                  <div
-                    className={cn(
-                      'text-[14px] font-semibold tabular-nums mt-0.5',
-                      totalPnlColor,
-                    )}
-                  >
-                    {pnlSign(position.totalPnl)}
-                    {keepVisible(
-                      formatDecimal(totalPnlPct, {
-                        minDp: 2,
-                        maxDp: 2,
-                        grouping: false,
-                      }),
-                    )}
-                    %
-                  </div>
-                )}
-                {totalPnlSecondary && (
-                  <div className="mt-1 text-[11.5px] fg-muted tabular-nums">
-                    {totalPnlSecondary}
-                  </div>
-                )}
+                <div className="mt-1 flex flex-wrap items-baseline gap-x-2 md:mt-0 md:block">
+                  {totalPnlPct && position.totalPnl !== null && (
+                    <div
+                      className={cn(
+                        'text-[14px] font-semibold tabular-nums md:mt-0.5',
+                        totalPnlColor,
+                      )}
+                    >
+                      {pnlSign(position.totalPnl)}
+                      {keepVisible(
+                        formatDecimal(totalPnlPct, {
+                          minDp: 2,
+                          maxDp: 2,
+                          grouping: false,
+                        }),
+                      )}
+                      %
+                    </div>
+                  )}
+                  {totalPnlSecondary && (
+                    <div className="text-[11.5px] fg-muted tabular-nums md:mt-1">
+                      {totalPnlSecondary}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Tags */}
+              <div className="min-w-0 md:col-start-1 md:row-start-2">
+                <TagSelector
+                  value={editTags}
+                  options={tags}
+                  onChange={setEditTags}
+                />
               </div>
             </div>
           </header>
@@ -1415,7 +1503,7 @@ export function PositionDetailDialog({
             {MobileTabBar}
             <div className="flex-1 overflow-y-auto min-h-0">
               {mobileTab === 'details' ? (
-                <div className="px-5 py-5">{DetailsContent}</div>
+                <div className="px-4 py-4">{DetailsContent}</div>
               ) : (
                 TransactionsContent
               )}
@@ -1433,7 +1521,7 @@ export function PositionDetailDialog({
           </div>
 
           {/* ── FOOTER ── */}
-          <footer className="px-6 md:px-7 py-4 border-t shrink-0 flex items-center justify-between gap-4">
+          <footer className="px-4 md:px-7 py-3 md:py-4 border-t shrink-0 flex items-center justify-between gap-3 md:gap-4">
             <Button
               variant="quiet"
               size="sm"
@@ -1441,15 +1529,18 @@ export function PositionDetailDialog({
               disabled={isSubmitting}
               className="fg-destructive hover:text-destructive hover:bg-destructive/10"
             >
-              <Trash2 className="w-4 h-4 mr-1.5" />
-              {deletePositionMutation.isPending
-                ? t('common.deleting')
-                : t('positions.deletePosition')}
+              <Trash2 className="w-4 h-4 md:mr-1.5" />
+              {/* Phones: icon only, so Discard + Save fit on one row */}
+              <span className="sr-only md:not-sr-only">
+                {deletePositionMutation.isPending
+                  ? t('common.deleting')
+                  : t('positions.deletePosition')}
+              </span>
             </Button>
 
             <div className="flex items-center gap-2">
               {isDirty && (
-                <span className="text-[12px] fg-primary font-medium hidden sm:block">
+                <span className="text-[12px] fg-primary font-medium hidden md:block">
                   {t('positions.unsavedChanges')}
                 </span>
               )}
@@ -1476,9 +1567,9 @@ export function PositionDetailDialog({
                 )}
               </Button>
               {/* Divider + close */}
-              <span className="w-px h-5 bg-border mx-0.5 hidden sm:block" />
+              <span className="w-px h-5 bg-border mx-0.5 hidden md:block" />
               <DialogClose asChild>
-                <Button variant="ghost" size="sm" className="hidden sm:flex">
+                <Button variant="ghost" size="sm" className="hidden md:flex">
                   <X className="w-3.5 h-3.5 mr-1" />
                   {t('common.close')}
                 </Button>

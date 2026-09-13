@@ -479,6 +479,7 @@
     "totalPnl": "Total P&L",
     "unrealised": "Unrealised",
     "realised": "Realised",
+    "realisedHint": "Profit or loss already taken: closed parts (after their fees), dividends and adjustments.",
     "risk": "Risk",
     "positionSizeR": "Position size (R)",
     "currentRiskR": "Current risk (R)",
@@ -488,6 +489,10 @@
     "entry": "Entry",
     "current": "Current",
     "cost": "Cost",
+    "avgCost": "Avg cost",
+    "avgCostHint": "Average entry price of the units you hold now. The fees paid to open them are included.",
+    "dilutedCost": "Diluted cost",
+    "dilutedCostHint": "Break-even price: the average entry price after counting the profit or loss already taken (closed parts, dividends, fees and adjustments). It can be 0 or negative.",
     "last": "Last",
     "lastTxn": "Last txn",
     "vsBenchmark": "vs Benchmark",
@@ -505,7 +510,8 @@
     "sizeR": "Size (R)",
     "sizeRShort": "Size {{value}}R",
     "currStop": "Curr. Stop",
-    "invested": "Invested",
+    "invested": "Total invested",
+    "investedHint": "Total value of the trades that opened this position (buys for a long, sells for a short), before fees. Opening again after a partial or full close counts again. The amount in your base currency uses today’s exchange rate. Total P&L % = total P&L ÷ this amount.",
     "dividends": "Dividends",
     "payments": "payment(s)",
     "detailsTab": "Details",
@@ -554,7 +560,8 @@
     "customNameHint": "Optional display name shown under the symbol.",
     "customPriceHint": "This price also becomes the position’s current price — you can update it manually any time.",
     "updatePrice": "Update price",
-    "manualPriceUpdateFailed": "Failed to update the price. Please try again."
+    "manualPriceUpdateFailed": "Failed to update the price. Please try again.",
+    "aboutMetric": "About {{metric}}"
   },
   "transactions": {
     "title": "Transactions",
