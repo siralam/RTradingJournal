@@ -768,9 +768,15 @@ changes), so the first dashboard load afterwards is a cold-cache one.
 `ProvisionalCloseService` logs, at most hourly:
 
 ```
-Provisional closes unreconciled for >3d — 2800.HK@2026-09-11, … The provider has
-not published these bars; the stored value is our own post-session live quote.
+3 provisional close(s) unreconciled for >7d — most recent: 2800.HK@2026-09-01, …
+The provider has not published these bars; the stored value is our own
+post-session live quote. Full list: admin console → Data health.
 ```
+
+**The easy way to read it is the admin console's Data health tab**, not this
+log line: it lists every such (symbol, day) with our stored price, how long it
+has waited and how many positions read it, and a row disappears by itself when
+the real close arrives. Both use the same 7-day rule.
 
 That is **not a fault in this app**. It means the market-data provider has not
 published a settled daily bar for those (ticker, day) pairs, so the chart is
@@ -782,7 +788,7 @@ Nothing needs doing unless the list grows or persists for a symbol that matters
 — the value shown is a real traded price, just not the official close, and it is
 replaced automatically the moment the provider publishes one.
 
-To see the affected rows:
+To see ALL provisional rows, including ones younger than 7 days:
 
 ```sh
 docker exec r_trading_journal-postgres-1 psql -U postgres -d r_trading_journal -c \

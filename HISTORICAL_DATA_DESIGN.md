@@ -126,7 +126,7 @@ backfill also drops bars for sessions that have not closed yet, so writing
 `false` there is honest — Yahoo's 1d series carries an in-progress candle, and
 the 00:02 UTC tick runs two minutes into Tokyo's session.
 
-The writer is `ProvisionalCloseService` (§5): a 5-minute sweep that, once a
+The writer is `ProvisionalCloseService` (§5): a 15-minute sweep that, once a
 venue's session plus grace has ended, files that venue's cached live price under
 the day the PROVIDER says it was printed (`providerAsOf` →
 `liveTradingDayUtc`), `ON CONFLICT DO NOTHING`. Dating by print time rather than

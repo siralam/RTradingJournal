@@ -1072,6 +1072,42 @@ Two client rules that are load-bearing rather than polish:
   `ROADMAP_REORDER_STALE` never fires (the guard checks set membership, not
   order).
 
+## Admin — Data health — `GET /admin/data-health/unreconciled-closes`
+
+Read-only list of **provisional stock closes the provider never replaced** with
+its settled bar (`DECISIONS.md` ADR-76), guarded by `JwtAuthGuard` +
+`AdminGuard` like every `/admin` route. A provisional close is our own
+post-session live price; the backfill overwrites it (and clears
+`isProvisional`) when the real close lands. A row still provisional after the
+threshold means the provider is not going to publish that bar, so the symbol
+probably has a problem worth checking.
+
+- `GET /admin/data-health/unreconciled-closes?page=&pageSize=` →
+  `{ thresholdDays, data, pagination }`, `pageSize` capped at 200. **Newest
+  trading day first**: a permanently-missing day stays on the list forever, so
+  oldest-first would bury a newly broken symbol behind that backlog.
+  - `thresholdDays` — a row is listed once its `date` is MORE than this many
+    days before today (UTC). Currently 7. One rule shared with the sweep's log
+    alarm (`provisional-close.rules.ts`), so the log and the screen always agree.
+  - Row shape: `{ ticker, date, close, currency, positionCount, isBenchmark }`.
+    `ticker` is the history key (the canonical symbol, e.g. `"2828.HK"`);
+    `date` is the UTC trading day `"YYYY-MM-DD"`; `close` is a decimal string
+    in `currency`; `positionCount` counts non-deleted STOCK positions (any user,
+    open or closed) whose history key is this one — `0` is a genuine zero, e.g.
+    a benchmark nobody holds; `isBenchmark` marks the whitelist every chart's
+    comparison line reads.
+- **No table of its own**: rows are read straight from `stock_price_history`
+  (partial index `idx_stock_price_provisional`), so a row leaves the list by
+  itself the moment the settled close arrives. Nothing to acknowledge or
+  dismiss, hence no write routes.
+
+**Admin console composition** (`admin/src/components/DataHealthTab.tsx`, the
+7th tab): a one-paragraph explanation carrying `thresholdDays`, then the
+desktop table / mobile cards pattern. "Waiting" is whole days from the trading
+day's UTC midnight to the query's fetch time (`dataUpdatedAt`, not re-read on
+each render). The price is public market data, so it is `keepVisible` under the
+amount-masking toggle.
+
 ## Shared web building blocks
 
 - **`DataPagination`** — numbered pages + first/prev/next/last + rows-per-page selector;
