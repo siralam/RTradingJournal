@@ -254,6 +254,136 @@ describe('CryptoBackfiller', () => {
       });
     });
 
+    describe("today's unfinished candle", () => {
+      afterEach(() => jest.useRealTimers());
+
+      it('never saves the candle for the UTC day still trading', async () => {
+        // 00:02 UTC on 09-14: 09-13 has just finished, 09-14 has just begun.
+        jest
+          .useFakeTimers()
+          .setSystemTime(new Date('2026-09-14T00:02:00.000Z'));
+        mockCc.getDailyPrices.mockResolvedValue([
+          { date: '2026-09-12', priceUsd: '2525.93' },
+          { date: '2026-09-13', priceUsd: '2485.00' },
+          { date: '2026-09-14', priceUsd: '2486.10' }, // 2 minutes old
+        ]);
+
+        const res = await service.backfillKey('eth-id', {
+          earliestFilled: new Date('2013-04-28T00:00:00.000Z'),
+          latestFilled: new Date('2026-09-12T00:00:00.000Z'),
+        });
+
+        const sql = JSON.stringify(mockPrisma.$executeRaw.mock.calls);
+        expect(sql).toContain('2026-09-13');
+        expect(sql).not.toContain('2026-09-14');
+        expect(sql).not.toContain('2486.10');
+        // The watermark stops at the last FINISHED day, so tomorrow's tick sees
+        // this key as behind and claims it again.
+        expect(res.latestFilled?.toISOString()).toBe(
+          '2026-09-13T00:00:00.000Z',
+        );
+      });
+
+      it('applies the same rule to the Binance fallback', async () => {
+        jest
+          .useFakeTimers()
+          .setSystemTime(new Date('2026-09-14T12:00:00.000Z'));
+        mockCc.getDailyPrices.mockResolvedValue([]);
+        mockBn.getDailyPrices.mockResolvedValue([
+          { date: '2026-09-13', priceUsd: '76813.26' },
+          { date: '2026-09-14', priceUsd: '77001.00' },
+        ]);
+
+        const res = await service.backfillKey('btc-id', FRESH);
+
+        const sql = JSON.stringify(mockPrisma.$executeRaw.mock.calls);
+        expect(sql).not.toContain('2026-09-14');
+        expect(res.latestFilled?.toISOString()).toBe(
+          '2026-09-13T00:00:00.000Z',
+        );
+      });
+
+      it("keeps a key with only today's candle retryable instead of settling it dead", async () => {
+        // A null-watermark key recorded as settled can never be re-claimed
+        // (NULL comparison in ADR-29's claim), so it must stay PENDING.
+        jest
+          .useFakeTimers()
+          .setSystemTime(new Date('2026-09-14T12:00:00.000Z'));
+        mockCc.getDailyPrices.mockResolvedValue([
+          { date: '2026-09-14', priceUsd: '1.23' },
+        ]);
+        mockBn.getDailyPrices.mockResolvedValue([]);
+
+        await expect(service.backfillKey('new-coin', FRESH)).rejects.toThrow(
+          /unfinished candle/,
+        );
+        expect(mockPrisma.$executeRaw).not.toHaveBeenCalled();
+        expect(mockEvents.emit).not.toHaveBeenCalled();
+      });
+
+      it("still tries Binance when CryptoCompare holds only today's candle", async () => {
+        jest
+          .useFakeTimers()
+          .setSystemTime(new Date('2026-09-14T12:00:00.000Z'));
+        mockCc.getDailyPrices.mockResolvedValue([
+          { date: '2026-09-14', priceUsd: '1.23' },
+        ]);
+        mockBn.getDailyPrices.mockResolvedValue([
+          { date: '2026-09-12', priceUsd: '1.10' },
+          { date: '2026-09-13', priceUsd: '1.20' },
+        ]);
+
+        const res = await service.backfillKey('new-coin', FRESH);
+
+        expect(mockBn.getDailyPrices).toHaveBeenCalled();
+        expect(res.latestFilled?.toISOString()).toBe(
+          '2026-09-13T00:00:00.000Z',
+        );
+      });
+
+      it('reports the earliest FINISHED day it wrote, never a dropped one', async () => {
+        jest
+          .useFakeTimers()
+          .setSystemTime(new Date('2026-09-14T00:02:00.000Z'));
+        mockCc.getDailyPrices.mockResolvedValue([
+          { date: '2026-09-14', priceUsd: '2486.10' },
+          { date: '2026-09-13', priceUsd: '2485.00' },
+        ]);
+
+        const res = await service.backfillKey('eth-id', {
+          earliestFilled: new Date('2013-04-28T00:00:00.000Z'),
+          latestFilled: new Date('2026-09-12T00:00:00.000Z'),
+        });
+
+        expect(mockEvents.emit).toHaveBeenCalledWith(CRYPTO_INGESTED_EVENT, {
+          cryptoAssetId: 'eth-id',
+          earliestDay: '2026-09-13',
+        });
+        expect(res.latestFilled?.toISOString()).toBe(
+          '2026-09-13T00:00:00.000Z',
+        );
+      });
+
+      it("keeps the existing watermark when only today's candle came back", async () => {
+        jest
+          .useFakeTimers()
+          .setSystemTime(new Date('2026-09-14T12:00:00.000Z'));
+        mockCc.getDailyPrices.mockResolvedValue([
+          { date: '2026-09-14', priceUsd: '2486.10' },
+        ]);
+        mockBn.getDailyPrices.mockResolvedValue([]);
+        const watermark = {
+          earliestFilled: new Date('2013-04-28T00:00:00.000Z'),
+          latestFilled: new Date('2026-09-13T00:00:00.000Z'),
+        };
+
+        const res = await service.backfillKey('eth-id', watermark);
+
+        expect(mockPrisma.$executeRaw).not.toHaveBeenCalled();
+        expect(res.latestFilled).toEqual(watermark.latestFilled);
+      });
+    });
+
     it('resumes from the watermark (from = latest - 14d)', async () => {
       mockCc.getDailyPrices.mockResolvedValue([
         { date: '2024-06-01', priceUsd: '60000' },

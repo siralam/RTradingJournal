@@ -79,15 +79,55 @@ export class CryptoBackfiller implements AssetBackfiller {
       return { earliestFilled: null, latestFilled: null, exhausted: true };
     }
 
+    // Keep only FINISHED UTC days. Both providers also return today's daily
+    // candle while it is still trading, and its "close" is just the latest
+    // price. Saving it was wrong twice over:
+    //  - it is not a close, yet it is stored as one; and
+    //  - it moved `latestFilled` to TODAY, so on the next day's 00:02 tick the
+    //    key looked up to date ("latestFilled = yesterday") and was not claimed.
+    //    Yesterday's row then kept that 00:02 price — really the day BEFORE's
+    //    close — for a whole day, on about every other day. Seen in production
+    //    on 2026-09-13: ETH 2026-09-12 stored 2515.59, real close 2525.93.
+    // Crypto trades 24/7, so the session day is simply the UTC calendar day —
+    // the same attribution rule `liveTradingDayUtc` applies to stocks (ADR-20).
+    const todayUtc = today.toISOString().slice(0, 10);
+    const finishedDays = (all: DailyCryptoPoint[]) =>
+      all.filter((p) => p.date < todayUtc);
+
+    // "Does this provider have usable data?" is judged AFTER dropping today:
+    // a CryptoCompare answer holding only today's candle is as useless as an
+    // empty one, and must still fall back to Binance.
+    let sawTodayOnly = false;
     let points: DailyCryptoPoint[] = [];
     if (fsym) {
-      points = await this.cryptoCompare.getDailyPrices(fsym, from, today);
+      const fetched = await this.cryptoCompare.getDailyPrices(
+        fsym,
+        from,
+        today,
+      );
+      points = finishedDays(fetched);
+      sawTodayOnly = fetched.length > 0 && points.length === 0;
     }
     if (points.length === 0 && pair) {
       this.logger.debug(
-        `CryptoCompare empty for ${key}; trying Binance ${pair}`,
+        `CryptoCompare has no finished days for ${key}; trying Binance ${pair}`,
       );
-      points = await this.binance.getDailyPrices(pair, from, today);
+      const fetched = await this.binance.getDailyPrices(pair, from, today);
+      points = finishedDays(fetched);
+      sawTodayOnly ||= fetched.length > 0 && points.length === 0;
+    }
+
+    if (points.length === 0 && sawTodayOnly && !watermark.latestFilled) {
+      // The provider HAS data, but only for today (a coin first seen on its
+      // listing day). Settling now would record DONE/EXHAUSTED with a null
+      // `latestFilled`, which ADR-29's re-claim (`latestFilled < …`) can never
+      // match in SQL — the key would be dead for good. Throwing keeps it
+      // PENDING, so tomorrow's tick picks up the first finished day. Same rule
+      // as the stock backfiller.
+      throw new Error(
+        `Only today's unfinished candle for ${key} — deferring rather than ` +
+          'settling a key with no coverage, which ADR-29 could never re-claim',
+      );
     }
 
     if (points.length === 0) {
