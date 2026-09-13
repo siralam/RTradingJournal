@@ -394,9 +394,7 @@ export function PositionDetailDialog({
       realisedPnl: c.realisedPnl,
       // Closed-position normalization: `lifetimeCostBasis: null` makes the
       // lifetime-return helper return null (no header %), and quantity 0 makes
-      // the diluted-cost helper return null (`--`). `journaledIncome` is unread.
-      // 0/null keep the type satisfied without affecting any displayed value.
-      journaledIncome: ZERO,
+      // the diluted-cost helper return null (`--`).
       lifetimeCostBasis: null,
       percentOfNav: ZERO,
       riskInR: null,
