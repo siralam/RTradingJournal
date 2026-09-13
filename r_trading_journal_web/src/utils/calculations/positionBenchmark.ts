@@ -50,7 +50,8 @@ export function benchmarkReturnFraction(p: OpenPosition): Decimal | null {
  * positive) and the basis is a positive magnitude.
  *
  * Accepted residual: a sell and buy-back inside the SAME position adds the
- * recycled money to the basis again, so the % is understated (never overstated).
+ * recycled money to the basis again, so the % is pulled toward 0 — a gain AND a
+ * loss both look smaller than they really were.
  *
  * Null when the live price is missing (`totalPnl` null), or the lifetime
  * aggregates are missing / not positive — never a fabricated denominator.

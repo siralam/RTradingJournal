@@ -78,7 +78,7 @@ describe('positionReturnFraction', () => {
     ).toBe('1');
   });
 
-  it('understates the return after a sell and buy-back (accepted residual)', () => {
+  it('pulls the return toward 0 after a sell and buy-back (accepted residual)', () => {
     // Buy 100 @ 100, sell 100 @ 110, buy 100 @ 110, price 121 → totalPnl +2100.
     // Basis counts both buys (21000) → 0.1, not the ~0.19–0.21 a time-weighted view gives.
     expect(
