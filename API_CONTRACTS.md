@@ -293,8 +293,8 @@ backfill facts, never a version bump), gap-never-fabricate-0 policy (ADR-06), an
 informational `pending` field for in-flight backfills (ADR-11).
 
 **Optional `tag=<tagId>`** switches the series from the whole portfolio to that
-**tag's basket** (`DECISIONS.md` ADR-46) — the SAME `{date,nav,pnl}` DTO so a
-client renders both with one code path, but for a basket `nav` is the basket's
+**tag's basket** (`DECISIONS.md` ADR-46) — the same `{date,nav,pnl}` fields plus one
+basket-only field, `openedExposureToDate` (below). For a basket `nav` is the basket's
 **gross exposure** (Σ |positions carrying the tag|, in base currency, **no cash
 term**, always ≥ 0) and `pnl` is `(signed Σ value) + cumulative journaled income −
 net contribution` (a BUY funds the basket `+cost`, a SELL/short-open drains it
@@ -306,8 +306,19 @@ that gains as price falls). Long-only baskets have gross == net. The return is
 **total return: price + FX + journaled income, net of trading fees** (ADR-46
 amendment) — a journaled DIVIDEND/OTHERS lifts `pnl` (never `nav`), so the basket is
 apples-to-apples with the now-total-return `benchmark-history` lines (ADR-47).
-Income realised on a day the whole basket holds nothing has no exposure base and is
-an honest gap (it lands on a dropped `nav=0` row — see ADR-46 / `TODO.md`).
+**`openedExposureToDate`** (tag requests only; absent for the whole portfolio) is a
+running total, in base currency, of the gross exposure OPENED by the basket's trades
+through that day: for each BUY/SELL, the part of the quantity change that grows a
+position away from zero (the whole new side on a long↔short flip; 0 for a trade that
+only reduces) × the trade price, converted at the trade's own date; no fees;
+non-decreasing. A basket holds no cash, so the previous day's `nav` does not contain
+money bought today — a client measuring the day's return uses
+`base = prevNav + (openedExposureToDate − prev openedExposureToDate)` (ADR-46
+amendment). It is a running total rather than a per-day amount so the difference
+between two points also covers gap days the server omitted. A trade whose own-date
+FX is missing gaps that day onward (same sticky rule as its contribution).
+Income realised on a day the whole basket holds nothing and opens nothing has no
+return base — the client keeps the line flat there; the money still shows in `pnl`.
 Includes positions **closed within/before the window**
 (no survivorship bias). A tag that is **not the caller's → 404** (security through
 obscurity); a valid tag with no positions → an empty (honest) series. The basket
