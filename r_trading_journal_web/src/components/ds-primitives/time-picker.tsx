@@ -218,7 +218,7 @@ function TimePicker({
                   className={cn(
                     'mx-1 flex shrink-0 items-center justify-center rounded-md h-8 text-sm font-medium transition-colors',
                     h === selectedHour
-                      ? 'bg-primary text-primary-fg'
+                      ? 'bg-primary-fill text-primary-fg'
                       : 'hover:bg-surface-sunken hover:text-fg text-fg',
                   )}
                 >
@@ -240,7 +240,7 @@ function TimePicker({
                   className={cn(
                     'mx-1 flex shrink-0 items-center justify-center rounded-md h-8 text-sm font-medium transition-colors',
                     m === selectedMinute
-                      ? 'bg-primary text-primary-fg'
+                      ? 'bg-primary-fill text-primary-fg'
                       : 'hover:bg-surface-sunken hover:text-fg text-fg',
                   )}
                 >

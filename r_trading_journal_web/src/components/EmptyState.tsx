@@ -34,7 +34,7 @@ export const EmptyState = memo(function EmptyState({
           {actionLabel && onAction && (
             <Button
               onClick={onAction}
-              className="bg-primary hover:bg-primary/90"
+              className="bg-primary-fill hover:bg-primary-fill-hover"
             >
               {actionLabel}
             </Button>

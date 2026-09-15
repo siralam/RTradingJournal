@@ -148,7 +148,7 @@ export function ImportReview({
           className={cn(
             'flex items-start gap-2.5 rounded-md px-3.5 py-3 mb-3.5 text-[12.5px] leading-relaxed',
             skipErrors
-              ? 'bg-warning-soft text-warning-fg'
+              ? 'bg-warning-soft text-fg'
               : 'bg-destructive-soft text-destructive',
           )}
         >

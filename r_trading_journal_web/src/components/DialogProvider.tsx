@@ -54,15 +54,15 @@ export function DialogProvider({ children }: { children: ReactNode }) {
 
     switch (icon) {
       case 'success':
-        return <CheckCircle2 className="w-8 h-8 text-green-600" />;
+        return <CheckCircle2 className="w-8 h-8 text-success" />;
       case 'error':
-        return <AlertCircle className="w-8 h-8 text-red-600" />;
+        return <AlertCircle className="w-8 h-8 text-destructive" />;
       case 'warning':
-        return <AlertTriangle className="w-8 h-8 text-yellow-600" />;
+        return <AlertTriangle className="w-8 h-8 text-warning" />;
       case 'info':
-        return <Info className="w-8 h-8 text-blue-600" />;
+        return <Info className="w-8 h-8 text-primary" />;
       case 'delete':
-        return <Trash2 className="w-8 h-8 text-red-600" />;
+        return <Trash2 className="w-8 h-8 text-destructive" />;
       default:
         return undefined;
     }

@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import * as api from '../utils/api';
 import { applyLanguagePreference } from '../utils/language';
+import { applyTheme } from '../utils/theme';
 import {
   isSameAccount,
   isSessionRefreshDue,
@@ -31,13 +32,16 @@ export function useAuth() {
     setIsCheckingSession(false);
   }, []);
 
-  /** Forget the session in this tab: token, cached data, language. */
+  /** Forget the session in this tab: token, cached data, language, theme. */
   const clearLocalSession = useCallback(() => {
     localStorage.removeItem(TOKEN_KEY);
     api.setAccessToken(null);
     setAccessToken(null);
     queryClient.clear();
     applyLanguagePreference(null);
+    // The theme belongs to the account. The sign-in screen is not themed
+    // per user, so return to light.
+    applyTheme(null);
   }, [queryClient]);
 
   useEffect(() => {

@@ -3,9 +3,14 @@ import {
   type SupportedBenchmark,
 } from '../../ds-primitives/benchmark-select';
 
-// Chart palette — brand constants shared by the Recharts strokes (SVG
-// attributes can't resolve CSS vars) and the legend/tooltip swatches.
-export const PORTFOLIO_COLOR = '#2563eb';
+// Chart palette — shared by the Recharts strokes and the legend/tooltip
+// swatches. CSS variables, so the colours follow the light/dark theme; they
+// work in SVG presentation attributes (`stroke`, `fill`) in every browser we
+// support. Values live in globals.css (`--chart-series-*`).
+export const PORTFOLIO_COLOR = 'var(--color-primary)';
+/** Ring drawn around a hovered point — the card colour, so the dot looks cut
+ * out of the card. */
+export const CHART_DOT_RING_COLOR = 'var(--color-surface)';
 /** Slot colors: a benchmark's color is its position in the SELECTION, not a
  * per-ticker constant — removing one shifts the later picks down a slot.
  * High-chroma hues (vs the spec's muted picks): the lines render at 45%
@@ -16,9 +21,9 @@ export const PORTFOLIO_COLOR = '#2563eb';
  * sole channel — legend, tooltip, and picker always pair a line with its
  * ticker text. */
 export const BENCHMARK_SLOT_COLORS = [
-  '#a855f7', // purple — slot 0
-  '#14b8a6', // teal   — slot 1
-  '#f59e0b', // amber  — slot 2
+  'var(--chart-series-1)', // purple — slot 0
+  'var(--chart-series-2)', // teal   — slot 1
+  'var(--chart-series-3)', // amber  — slot 2
 ] as const;
 
 export const MAX_BENCHMARKS = BENCHMARK_SLOT_COLORS.length;

@@ -95,7 +95,7 @@ export function ObStrengthMeter({ strength }: ObStrengthMeterProps) {
                 className={cn(
                   'inline-flex h-3.5 w-3.5 items-center justify-center rounded-full',
                   met
-                    ? 'bg-success text-success-fg'
+                    ? 'bg-success-fill text-success-fg'
                     : 'bg-surface-sunken text-fg-muted',
                 )}
                 aria-hidden="true"

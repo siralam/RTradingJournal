@@ -31,7 +31,8 @@ export function ImportStepper({ current }: ImportStepperProps) {
               <span
                 className={cn(
                   'inline-flex items-center justify-center w-6 h-6 rounded-full border text-[11.5px] font-bold transition-colors',
-                  active && 'bg-primary text-primary-fg border-primary',
+                  active &&
+                    'bg-primary-fill text-primary-fg border-primary-fill',
                   done && 'bg-success-soft text-success border-transparent',
                   !active &&
                     !done &&

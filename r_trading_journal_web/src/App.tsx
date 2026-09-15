@@ -55,6 +55,7 @@ import {
   priceDataUnavailableTickers,
 } from './utils/api';
 import { applyLanguagePreference } from './utils/language';
+import { applyTheme } from './utils/theme';
 
 // ---------------------------------------------------------------------------
 // Auth context — shared between layout and login route. The context value's
@@ -122,6 +123,17 @@ function AuthenticatedLayout() {
     }
   }, [searchParams, setSearchParams, navigate]);
 
+  // Apply the saved theme only once settings have loaded. Until then keep
+  // whatever public/theme-init.js set from this device's copy — resetting to
+  // light while loading would flash a dark-mode user white.
+  const savedTheme = settingsQuery.isSuccess
+    ? settingsQuery.data.theme
+    : undefined;
+  useEffect(() => {
+    if (!isAuthenticated || savedTheme === undefined) return;
+    applyTheme(savedTheme);
+  }, [isAuthenticated, savedTheme]);
+
   const preferredLanguage = settingsQuery.data?.preferredLanguage ?? null;
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -175,7 +187,10 @@ function AuthenticatedLayout() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    // Column flex so the footer sits at the bottom of short pages. Without it
+    // the page colour shows below the footer — invisible in light mode, a
+    // clear band in dark mode.
+    <div className="min-h-screen flex flex-col bg-bg-page">
       <AppHeader
         mobileMenuOpen={mobileMenuOpen}
         onMobileMenuOpenChange={setMobileMenuOpen}
@@ -183,7 +198,7 @@ function AuthenticatedLayout() {
         onLogout={handleLogout}
       />
 
-      <main className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-4 md:py-8">
+      <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-4 md:py-8">
         <AnnouncementBanners
           banners={layoutBanners}
           toneLabels={{
@@ -195,7 +210,7 @@ function AuthenticatedLayout() {
 
         {mobileHeading && (
           <div className="md:hidden mb-4">
-            <h2 className="text-xl font-semibold text-gray-900 flex items-center gap-2">
+            <h2 className="text-xl font-semibold text-fg flex items-center gap-2">
               {mobileHeading.icon}
               {t(mobileHeading.labelKey)}
             </h2>
@@ -445,10 +460,10 @@ export default function App() {
 
   if (auth.isCheckingSession) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+      <div className="min-h-screen flex items-center justify-center bg-bg-page">
         <div className="text-center">
           <TrendingUp className="w-12 h-12 text-primary mx-auto mb-4 animate-pulse" />
-          <p className="text-gray-600">{t('common.loading')}</p>
+          <p className="text-fg-muted">{t('common.loading')}</p>
         </div>
       </div>
     );

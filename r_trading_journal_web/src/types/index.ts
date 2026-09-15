@@ -156,6 +156,12 @@ export interface UserSettings {
    */
   attachmentsEnabled: boolean;
   preferredLanguage?: string | null;
+  /**
+   * Colour theme the user picked. `null` = not chosen yet; the app shows
+   * light for it today (kept apart from 'light' so it can later mean
+   * "follow the device"). See src/utils/theme.ts.
+   */
+  theme: 'light' | 'dark' | null;
   /** IANA timezone name (e.g. "Asia/Hong_Kong"). Defaults to "UTC" on the backend. */
   timezone?: string | null;
   /**

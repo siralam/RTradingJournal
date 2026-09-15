@@ -217,7 +217,9 @@
     "navigate": "Navigate",
     "addMore": "Add more",
     "maskAmounts": "Hide amounts",
-    "showAmounts": "Show amounts"
+    "showAmounts": "Show amounts",
+    "switchToDarkMode": "Switch to dark mode",
+    "switchToLightMode": "Switch to light mode"
   },
   "notifications": {
     "title": "Notifications",

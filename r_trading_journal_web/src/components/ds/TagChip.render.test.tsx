@@ -1,6 +1,7 @@
 import { render } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
 import { TagChip } from './TagChip';
+import { TAG_DARK_INK } from './tag-hue';
 
 describe('TagChip inline --tag-color', () => {
   it('sets --tag-color to the exact stored RGB', () => {
@@ -22,9 +23,7 @@ describe('TagChip inline --tag-color', () => {
       <TagChip label="Sand" color="#f5deb3" variant="solid" />,
     );
     const el = container.firstChild as HTMLElement;
-    expect(el.style.getPropertyValue('--tag-contrast-fg')).toBe(
-      'var(--color-fg)',
-    );
+    expect(el.style.getPropertyValue('--tag-contrast-fg')).toBe(TAG_DARK_INK);
   });
 
   it('different colors produce different fills', () => {

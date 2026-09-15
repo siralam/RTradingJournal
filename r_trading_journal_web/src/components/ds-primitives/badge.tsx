@@ -10,11 +10,11 @@ const badgeVariants = cva(
     variants: {
       variant: {
         default:
-          'border-transparent bg-primary text-primary-fg [a&]:hover:bg-primary-hover',
+          'border-transparent bg-primary-fill text-primary-fg [a&]:hover:bg-primary-fill-hover',
         secondary:
           'border-transparent bg-surface-sunken text-fg [a&]:hover:bg-surface-sunken/70',
         destructive:
-          'border-transparent bg-destructive text-destructive-fg [a&]:hover:bg-destructive/90 focus-visible:ring-destructive/20',
+          'border-transparent bg-destructive-fill text-destructive-fg [a&]:hover:bg-destructive-fill-hover focus-visible:ring-destructive/20',
         outline: 'text-fg [a&]:hover:bg-surface-sunken hover:text-fg',
       },
     },

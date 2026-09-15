@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolveTagColors } from './tag-hue';
+import { resolveTagColors, TAG_DARK_INK } from './tag-hue';
 
 describe('resolveTagColors — exact RGB preservation', () => {
   describe('hex parsing', () => {
@@ -40,9 +40,9 @@ describe('resolveTagColors — exact RGB preservation', () => {
       expect(resolveTagColors('#2563eb').contrastFg).toBe('#ffffff');
     });
 
-    it('returns page foreground for light backgrounds', () => {
-      expect(resolveTagColors('#ffffff').contrastFg).toBe('var(--color-fg)');
-      expect(resolveTagColors('#f5deb3').contrastFg).toBe('var(--color-fg)');
+    it('returns a fixed dark ink for light backgrounds (never the theme-dependent page foreground)', () => {
+      expect(resolveTagColors('#ffffff').contrastFg).toBe(TAG_DARK_INK);
+      expect(resolveTagColors('#f5deb3').contrastFg).toBe(TAG_DARK_INK);
     });
   });
 

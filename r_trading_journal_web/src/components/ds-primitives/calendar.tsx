@@ -202,10 +202,10 @@ function CalendarDayButton({
       className={cn(
         'flex aspect-square size-auto w-full min-w-(--cell-size) flex-col gap-1 leading-none font-normal',
         'group-data-[focused=true]/day:relative group-data-[focused=true]/day:z-10 group-data-[focused=true]/day:border-primary group-data-[focused=true]/day:ring-[3px] group-data-[focused=true]/day:ring-primary/50',
-        'data-[range-end=true]:rounded-md data-[range-end=true]:rounded-r-md data-[range-end=true]:bg-primary data-[range-end=true]:text-primary-fg',
+        'data-[range-end=true]:rounded-md data-[range-end=true]:rounded-r-md data-[range-end=true]:bg-primary-fill data-[range-end=true]:text-primary-fg',
         'data-[range-middle=true]:rounded-none data-[range-middle=true]:bg-surface-sunken data-[range-middle=true]:text-fg',
-        'data-[range-start=true]:rounded-md data-[range-start=true]:rounded-l-md data-[range-start=true]:bg-primary data-[range-start=true]:text-primary-fg',
-        'data-[selected-single=true]:bg-primary data-[selected-single=true]:text-primary-fg',
+        'data-[range-start=true]:rounded-md data-[range-start=true]:rounded-l-md data-[range-start=true]:bg-primary-fill data-[range-start=true]:text-primary-fg',
+        'data-[selected-single=true]:bg-primary-fill data-[selected-single=true]:text-primary-fg',
         '',
         '[&>span]:text-xs [&>span]:opacity-70',
         defaultClassNames.day,

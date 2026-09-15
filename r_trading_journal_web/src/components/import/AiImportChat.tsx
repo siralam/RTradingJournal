@@ -601,7 +601,7 @@ export function AiImportChat({
               />
               <button
                 type="button"
-                className="w-[38px] h-[38px] shrink-0 inline-flex items-center justify-center rounded-md bg-primary text-primary-fg hover:bg-primary-hover disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
+                className="w-[38px] h-[38px] shrink-0 inline-flex items-center justify-center rounded-md bg-primary-fill text-primary-fg hover:bg-primary-fill-hover disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
                 onClick={handleSend}
                 disabled={!canSend}
                 aria-label={t('import.ai.send')}

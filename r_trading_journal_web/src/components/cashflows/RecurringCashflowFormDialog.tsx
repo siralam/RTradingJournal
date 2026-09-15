@@ -452,7 +452,7 @@ export function RecurringCashflowFormDialog({
           <div className="flex gap-2 pt-1">
             <Button
               type="submit"
-              className="flex-1 bg-primary hover:bg-primary/90"
+              className="flex-1 bg-primary-fill hover:bg-primary-fill-hover"
               disabled={!isFormValid() || isSubmitting}
             >
               {isSubmitting

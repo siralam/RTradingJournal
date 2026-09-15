@@ -17,7 +17,11 @@ import { useBenchmarkHistory, useNavHistory, useTags } from '../../../hooks';
 import { formatPercent } from '../../../utils/calculations';
 import { Decimal, HUNDRED } from '../../../utils/decimal';
 import { Skeleton } from '../../ds-primitives/skeleton';
-import { BENCHMARK_SLOT_COLORS, PORTFOLIO_COLOR } from './benchmarkCatalog';
+import {
+  BENCHMARK_SLOT_COLORS,
+  CHART_DOT_RING_COLOR,
+  PORTFOLIO_COLOR,
+} from './benchmarkCatalog';
 import { BenchmarkPicker } from './BenchmarkPicker';
 import { computeYAxis } from './chartAxis';
 import { ChartTooltip } from './ChartTooltip';
@@ -366,7 +370,7 @@ export function PerformanceChartCard({
                 activeDot={{
                   r: 3.5,
                   strokeWidth: 2,
-                  stroke: '#fff',
+                  stroke: CHART_DOT_RING_COLOR,
                   fill: BENCHMARK_SLOT_COLORS[i],
                 }}
                 isAnimationActive={false}
@@ -381,7 +385,7 @@ export function PerformanceChartCard({
               activeDot={{
                 r: 5,
                 strokeWidth: 2.5,
-                stroke: '#fff',
+                stroke: CHART_DOT_RING_COLOR,
                 fill: mainLineColor,
               }}
               isAnimationActive={false}

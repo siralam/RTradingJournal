@@ -93,7 +93,7 @@ export function ConfirmDialog({
             onClick={handlePrimaryClick}
             className={
               primaryButton.variant === 'destructive'
-                ? 'bg-destructive hover:bg-destructive/90'
+                ? 'bg-destructive-fill hover:bg-destructive-fill-hover'
                 : ''
             }
           >

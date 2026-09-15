@@ -9,14 +9,17 @@ export type TypeBadgeVariant =
   | 'CRYPTO'
   | 'CUSTOM';
 
+// Semantic tokens only, so the badges follow the theme. The roles match the
+// `.ds-pill--*` modifiers and the BUY/SELL buttons (price direction).
+// CUSTOM has no teal token in the design system, so it uses the info role.
 const STYLES: Record<TypeBadgeVariant, string> = {
-  BUY: 'bg-green-50 text-green-700',
-  SELL: 'bg-red-50 text-red-700',
-  DIVIDEND: 'bg-purple-50 text-purple-700',
-  OTHERS: 'bg-gray-100 text-gray-600',
-  STOCK: 'bg-indigo-50 text-indigo-700',
-  CRYPTO: 'bg-amber-50 text-amber-700',
-  CUSTOM: 'bg-teal-50 text-teal-700',
+  BUY: 'bg-price-up-soft text-price-up',
+  SELL: 'bg-price-down-soft text-price-down',
+  DIVIDEND: 'bg-dividends-soft text-dividends',
+  OTHERS: 'bg-neutral-accent-soft text-neutral-accent',
+  STOCK: 'bg-[var(--color-secondary-soft)] text-[var(--color-secondary)]',
+  CRYPTO: 'bg-warning-soft text-warning',
+  CUSTOM: 'bg-info-soft text-info',
 };
 
 interface TypeBadgeProps {

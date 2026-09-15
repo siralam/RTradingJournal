@@ -180,7 +180,7 @@ export function CashflowFormDialog({
         <form onSubmit={handleSubmit} className="space-y-6">
           <div className="space-y-2">
             <Label htmlFor="type">
-              {t('common.type')} <span className="text-red-500">*</span>
+              {t('common.type')} <span className="text-destructive">*</span>
             </Label>
             <Select
               value={type}
@@ -207,7 +207,7 @@ export function CashflowFormDialog({
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label>
-                {t('common.date')} <span className="text-red-500">*</span>
+                {t('common.date')} <span className="text-destructive">*</span>
               </Label>
               <DateTimePicker
                 value={cashflowDate}
@@ -217,7 +217,7 @@ export function CashflowFormDialog({
             </div>
             <div className="space-y-2">
               <Label>
-                {t('common.time')} <span className="text-red-500">*</span>
+                {t('common.time')} <span className="text-destructive">*</span>
               </Label>
               <TimePicker
                 value={cashflowTime}
@@ -231,7 +231,7 @@ export function CashflowFormDialog({
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label htmlFor="amount">
-                {t('common.amount')} <span className="text-red-500">*</span>
+                {t('common.amount')} <span className="text-destructive">*</span>
               </Label>
               <DecimalInput
                 id="amount"
@@ -242,7 +242,8 @@ export function CashflowFormDialog({
             </div>
             <div className="space-y-2">
               <Label htmlFor="currency">
-                {t('common.currency')} <span className="text-red-500">*</span>
+                {t('common.currency')}{' '}
+                <span className="text-destructive">*</span>
               </Label>
               <CurrencySelect
                 id="currency"
@@ -272,7 +273,7 @@ export function CashflowFormDialog({
           <div className="flex gap-2">
             <Button
               type="submit"
-              className="flex-1 bg-primary hover:bg-primary/90"
+              className="flex-1 bg-primary-fill hover:bg-primary-fill-hover"
               disabled={!isFormValid() || isSubmitting}
             >
               {isSubmitting

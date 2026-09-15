@@ -16,6 +16,7 @@ import {
 import { NotificationBell } from './NotificationBell';
 import { useAuthProfile, useUserSettings } from '../hooks';
 import { useMasking } from '../masking-context';
+import { useThemeToggle } from '../hooks/useThemeToggle';
 import {
   LayoutDashboard,
   Briefcase,
@@ -37,6 +38,8 @@ import {
   Code,
   Eye,
   EyeOff,
+  Moon,
+  Sun,
 } from 'lucide-react';
 
 const IS_DEV = import.meta.env.DEV;
@@ -148,6 +151,34 @@ function MaskToggle() {
   );
 }
 
+// ── Light / dark theme toggle ───────────────────────────────────────────────
+
+function ThemeToggle() {
+  const { t } = useTranslation();
+  const { theme, toggleTheme } = useThemeToggle();
+  const isDark = theme === 'dark';
+  // The label names the action (what a click does), so there is no
+  // aria-pressed — a changing label plus a pressed state would say it twice.
+  const label = t(
+    isDark ? 'header.switchToLightMode' : 'header.switchToDarkMode',
+  );
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={toggleTheme}
+      className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-border bg-surface text-fg-muted transition-colors hover:bg-surface-sunken hover:text-fg"
+    >
+      {isDark ? (
+        <Sun className="w-[18px] h-[18px]" />
+      ) : (
+        <Moon className="w-[18px] h-[18px]" />
+      )}
+    </button>
+  );
+}
+
 // ── "+ New" split button ────────────────────────────────────────────────────
 
 interface NewMenuProps {
@@ -187,7 +218,7 @@ function NewMenu({ onShowImport }: NewMenuProps) {
       <button
         type="button"
         onClick={() => navigate(primary.path)}
-        className="inline-flex items-center gap-1.5 h-9 pl-3 pr-3 rounded-l-lg bg-primary text-primary-fg text-sm font-semibold hover:bg-primary-hover transition-colors"
+        className="inline-flex items-center gap-1.5 h-9 pl-3 pr-3 rounded-l-lg bg-primary-fill text-primary-fg text-sm font-semibold hover:bg-primary-fill-hover transition-colors"
       >
         <Plus className="w-4 h-4" />
         <span>{t(primary.labelKey)}</span>
@@ -197,7 +228,7 @@ function NewMenu({ onShowImport }: NewMenuProps) {
           <button
             type="button"
             aria-label={t('header.moreActions')}
-            className="inline-flex items-center justify-center h-9 w-8 rounded-r-lg bg-primary text-primary-fg hover:bg-primary-hover transition-colors border-l border-primary-hover"
+            className="inline-flex items-center justify-center h-9 w-8 rounded-r-lg bg-primary-fill text-primary-fg hover:bg-primary-fill-hover transition-colors border-l border-primary-fill-hover"
           >
             <ChevronDown
               className={`w-3.5 h-3.5 transition-transform ${open ? 'rotate-180' : ''}`}
@@ -523,7 +554,7 @@ function MobileDrawer({
             <button
               type="button"
               onClick={() => go(primary.path)}
-              className="w-full inline-flex items-center justify-center gap-2 h-10 rounded-lg bg-primary text-primary-fg text-sm font-semibold hover:bg-primary-hover transition-colors"
+              className="w-full inline-flex items-center justify-center gap-2 h-10 rounded-lg bg-primary-fill text-primary-fg text-sm font-semibold hover:bg-primary-fill-hover transition-colors"
             >
               <Plus className="w-4 h-4" />
               <span>{t(primary.labelKey)}</span>
@@ -638,6 +669,7 @@ export function AppHeader({
           <Brand />
           <div className="flex items-center gap-2">
             <MaskToggle />
+            <ThemeToggle />
             <NotificationBell />
             <button
               type="button"
@@ -669,6 +701,7 @@ export function AppHeader({
         <div className="hidden md:flex items-center gap-2">
           <NewMenu onShowImport={onShowImport} />
           <MaskToggle />
+          <ThemeToggle />
           <NotificationBell />
           <MemberMenu onLogout={onLogout} />
         </div>

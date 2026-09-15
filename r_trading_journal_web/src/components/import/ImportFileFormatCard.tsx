@@ -76,7 +76,7 @@ export function ImportFileFormatCard() {
       {/* Loud callout: a bare crypto symbol resolves as a stock without assetType=crypto. */}
       <div className="mt-3.5 flex items-start gap-2.5 rounded-md bg-warning-soft px-3.5 py-3">
         <AlertTriangle className="w-4 h-4 shrink-0 mt-px text-warning" />
-        <div className="text-[12px] leading-relaxed text-warning-fg">
+        <div className="text-[12px] leading-relaxed text-fg">
           <span className="font-bold">
             {t('import.format.cryptoWarningTitle')}
           </span>{' '}

@@ -59,11 +59,22 @@ function relativeLuminance(r: number, g: number, b: number): number {
 }
 
 /**
+ * Dark label for a light tag fill. A FIXED colour, not `var(--color-fg)`:
+ * the tag's fill is the user's stored RGB and does not change with the
+ * theme, but `--color-fg` turns light in dark mode — that would put light
+ * text on a light fill. It is the light theme's page text colour, so
+ * light mode looks exactly as before. `--neutral-950` is a primitive that
+ * is the same in both themes.
+ */
+export const TAG_DARK_INK = 'var(--neutral-950)';
+
+/**
  * Foreground color to use on top of a solid `rgb(r,g,b)` background.
- * Dark backgrounds → white; light backgrounds → page foreground.
+ * Dark backgrounds → white; light backgrounds → dark ink. Depends only on
+ * the fill, never on the page theme.
  */
 function contrastFor(r: number, g: number, b: number): string {
-  return relativeLuminance(r, g, b) < 0.5 ? '#ffffff' : 'var(--color-fg)';
+  return relativeLuminance(r, g, b) < 0.5 ? '#ffffff' : TAG_DARK_INK;
 }
 
 export interface TagColors {

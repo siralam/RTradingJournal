@@ -217,7 +217,9 @@
     "navigate": "導覽",
     "addMore": "新增其他",
     "maskAmounts": "隱藏金額",
-    "showAmounts": "顯示金額"
+    "showAmounts": "顯示金額",
+    "switchToDarkMode": "切換至深色模式",
+    "switchToLightMode": "切換至淺色模式"
   },
   "notifications": {
     "title": "通知",

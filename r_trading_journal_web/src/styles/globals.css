@@ -1,6 +1,10 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
 
+/* Tailwind's `dark:` variant defaults to the OS `prefers-color-scheme`. The
+ * app's theme is the user's saved choice instead, so tie it to data-theme. */
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
 /* =====================================================================
  * R Trading Journal — Design System
  *
@@ -83,6 +87,62 @@
   --indigo-400: #818cf8;
   --indigo-600: #4f46e5;
   --indigo-700: #4338ca;
+
+  /* ---- Dark neutral ramp ----
+   * Transcribed from the design system (tokens.css). A separate ramp, not a
+   * reversal of the light one: every step shares hue 265 with a trace of
+   * chroma, so dark surfaces read as cool ink rather than dead grey.
+   * Ordered light → dark, same as the light ramp. */
+  --dark-25: oklch(0.975 0.003 265);
+  --dark-50: oklch(0.955 0.004 265);
+  --dark-200: oklch(0.875 0.007 265);
+  --dark-400: oklch(0.76 0.011 265);
+  --dark-500: oklch(0.64 0.013 265);
+  --dark-600: oklch(0.52 0.014 265);
+  --dark-700: oklch(0.395 0.014 265);
+  --dark-750: oklch(0.32 0.013 265);
+  --dark-800: oklch(0.268 0.012 265);
+  --dark-850: oklch(0.232 0.011 265);
+  --dark-900: oklch(0.196 0.01 265);
+  --dark-950: oklch(0.165 0.009 265);
+  --dark-1000: oklch(0.13 0.008 265);
+
+  /* ---- Dark accents ----
+   * Design system values, re-cut at L 0.68–0.80 with less chroma so they
+   * sit on a dark surface. The `-hi` steps for green / red / purple are NOT
+   * in the design: they are derived with the same step the design uses for
+   * blue → blue-hi (lightness +0.065, chroma −0.02), so hover states in dark
+   * move LIGHTER, like the primary button does. */
+  --dark-blue: oklch(0.685 0.152 258);
+  --dark-blue-hi: oklch(0.75 0.13 258);
+  --dark-blue-max: oklch(0.81 0.105 258);
+  --dark-indigo: oklch(0.715 0.135 277);
+  --dark-purple: oklch(0.73 0.145 305);
+  --dark-purple-hi: oklch(0.795 0.125 305);
+  --dark-green: oklch(0.745 0.165 152);
+  --dark-green-hi: oklch(0.81 0.145 152);
+  --dark-red: oklch(0.68 0.185 24);
+  --dark-red-hi: oklch(0.745 0.165 24);
+  --dark-amber: oklch(0.8 0.145 78);
+
+  /* ---- Dark solid fills (not in the design) ----
+   * The accents above are bright, which is right for text, lines and
+   * icons on a dark page but leaves only near-black text readable on top
+   * of them. Solid fills that carry a label (buttons, tooltips, selected
+   * days) use these deeper cuts instead, so the label can be light: each
+   * base step gives light text (--dark-25) at least 4.8:1. Hover steps
+   * lighter, like every other dark hover. */
+  --dark-blue-fill: oklch(0.53 0.17 260);
+  --dark-blue-fill-hi: oklch(0.565 0.16 260);
+  --dark-blue-fill-max: oklch(0.6 0.15 260);
+  --dark-green-fill: oklch(0.52 0.12 152);
+  --dark-green-fill-hi: oklch(0.555 0.12 152);
+  --dark-red-fill: oklch(0.55 0.17 26);
+  --dark-red-fill-hi: oklch(0.585 0.16 26);
+  --dark-purple-fill: oklch(0.53 0.15 305);
+  --dark-purple-fill-hi: oklch(0.565 0.14 305);
+  --dark-neutral-fill: oklch(0.52 0.014 265);
+  --dark-neutral-fill-hi: oklch(0.56 0.014 265);
 
   /* ---- Type ----
    * Inter handles Latin / Cyrillic / Greek / Vietnamese; Noto Sans CJK
@@ -270,6 +330,13 @@
   --color-primary-active: var(--blue-800);
   --color-primary-soft: var(--blue-50);
   --color-primary-fg: #ffffff;
+  /* `*-fill` = a solid background that carries a label (buttons,
+   * tooltips). Same as the base colour in light mode; deeper in dark mode
+   * so the label can stay light. Use the base colour for text, lines,
+   * dots and bars. */
+  --color-primary-fill: var(--color-primary);
+  --color-primary-fill-hover: var(--color-primary-hover);
+  --color-primary-fill-active: var(--color-primary-active);
 
   /* ---- Secondary (indigo) ---- */
   --color-secondary: var(--indigo-700);
@@ -281,23 +348,31 @@
   --color-accent-hover: var(--purple-700);
   --color-accent-soft: var(--purple-50);
   --color-accent-fg: #ffffff;
+  --color-accent-fill: var(--color-accent);
+  --color-accent-fill-hover: var(--color-accent-hover);
 
   /* ---- Neutral grey accent ---- */
   --color-neutral-accent: var(--neutral-600);
   --color-neutral-accent-hover: var(--neutral-700);
   --color-neutral-accent-soft: var(--neutral-100);
   --color-neutral-accent-fg: #ffffff;
+  --color-neutral-accent-fill: var(--color-neutral-accent);
+  --color-neutral-accent-fill-hover: var(--color-neutral-accent-hover);
 
   /* ---- Status ---- */
   --color-success: var(--green-600);
   --color-success-hover: var(--green-700);
   --color-success-soft: var(--green-50);
   --color-success-fg: #ffffff;
+  --color-success-fill: var(--color-success);
+  --color-success-fill-hover: var(--color-success-hover);
 
   --color-destructive: var(--red-600);
   --color-destructive-hover: var(--red-700);
   --color-destructive-soft: var(--red-50);
   --color-destructive-fg: #ffffff;
+  --color-destructive-fill: var(--color-destructive);
+  --color-destructive-fill-hover: var(--color-destructive-hover);
 
   --color-warning: var(--amber-600);
   --color-warning-soft: var(--amber-50);
@@ -312,10 +387,14 @@
   --color-price-up-hover: var(--color-success-hover);
   --color-price-up-soft: var(--color-success-soft);
   --color-price-up-fg: var(--color-success-fg);
+  --color-price-up-fill: var(--color-success-fill);
+  --color-price-up-fill-hover: var(--color-success-fill-hover);
   --color-price-down: var(--color-destructive);
   --color-price-down-hover: var(--color-destructive-hover);
   --color-price-down-soft: var(--color-destructive-soft);
   --color-price-down-fg: var(--color-destructive-fg);
+  --color-price-down-fill: var(--color-destructive-fill);
+  --color-price-down-fill-hover: var(--color-destructive-fill-hover);
 
   /* ---- Dividends (semantic alias of accent / purple) ----
    * Dividends are a recurring domain concept that should always read
@@ -326,6 +405,14 @@
   --color-dividends-hover: var(--color-accent-hover);
   --color-dividends-soft: var(--color-accent-soft);
   --color-dividends-fg: var(--color-accent-fg);
+  --color-dividends-fill: var(--color-accent-fill);
+  --color-dividends-fill-hover: var(--color-accent-fill-hover);
+
+  /* ---- Chart series (benchmark lines; the portfolio line is primary) ----
+   * Saturated on purpose: the lines render at 45% opacity. */
+  --chart-series-1: var(--purple-500);
+  --chart-series-2: #14b8a6; /* teal — no teal ramp in the palette */
+  --chart-series-3: var(--amber-500);
 
   /* Tag chips render the user's stored RGB exactly — the dot/border (soft)
    * and the fill (solid) read `--tag-color` set inline by `<TagChip>` /
@@ -355,71 +442,158 @@
 
 /* =====================================================================
  * 3. SEMANTIC TOKENS — DARK
+ *
+ * Transcribed from the design system (tokens.css §3). Turned on by
+ * `data-theme="dark"` on <html>, which `applyTheme()` (src/utils/theme.ts)
+ * and public/theme-init.js set.
+ *
+ * Design rules for this theme:
+ *   a. ELEVATION IS LIGHTNESS. Dark theme separates panels by stepping the
+ *      ramp, not with shadow: page (darkest) → canvas → surface → muted.
+ *      "Sunken" drops below the page; "muted" goes LIGHTER than surface.
+ *   b. NOTHING IS PURE. No #000 page and no #fff text.
+ *   c. LIGHT LABELS ON DEEPER FILLS. (Owner change from the design, which
+ *      puts near-black ink on the bright accents.) Solid fills that carry
+ *      a label use the deeper `--dark-*-fill` steps with a light label;
+ *      the bright accents stay for text, lines and icons.
+ *   d. SOFTS ARE MIXED. Every *-soft is its accent mixed 18% into the page.
+ *
+ * Tokens our app has but the design's dark block does not list (the
+ * `*-hover` tokens and `--color-neutral-accent-fg`) are derived here from
+ * the same rules: hovers step lighter.
+ *
+ * Do NOT add component CSS that targets [data-theme="dark"] — override
+ * semantic tokens here instead.
  * ===================================================================== */
 [data-theme='dark'] {
-  --color-bg-page: #0a0d12;
-  --color-bg-canvas: #0f1319;
-  --color-surface: #161b22;
-  --color-surface-muted: #1a2029;
-  --color-surface-sunken: #0f1319;
-  --color-surface-inverted: #f3f4f6;
-  --color-overlay-scrim: rgba(0, 0, 0, 0.65);
+  /* Native widgets (scrollbars, <select> lists, autofill, date inputs)
+   * follow this, so they turn dark too. */
+  color-scheme: dark;
 
-  --color-fg: #eef0f3;
-  --color-fg-subtle: #b8bdc7;
-  --color-fg-muted: #8c94a3;
-  --color-fg-disabled: #565d6b;
-  --color-fg-inverted: #0a0d12;
-  --color-fg-on-primary: #ffffff;
-  --color-fg-on-success: #052e16;
-  --color-fg-on-destructive: #ffffff;
-  --color-fg-on-warning: #1c1917;
+  /* ---- Surface / background (elevation ladder) ---- */
+  --color-bg-page: var(--dark-950);
+  --color-bg-canvas: var(--dark-900);
+  --color-surface: var(--dark-850);
+  --color-surface-muted: var(--dark-800);
+  --color-surface-sunken: var(--dark-1000);
+  --color-surface-inverted: var(--dark-50);
+  --color-overlay-scrim: oklch(0.13 0.008 265 / 0.72);
 
-  --color-border: rgba(255, 255, 255, 0.08);
-  --color-border-strong: rgba(255, 255, 255, 0.14);
-  --color-border-stronger: rgba(255, 255, 255, 0.22);
+  /* ---- Foreground ---- */
+  --color-fg: var(--dark-50);
+  --color-fg-subtle: var(--dark-400);
+  --color-fg-muted: var(--dark-500);
+  --color-fg-disabled: var(--dark-700);
+  --color-fg-inverted: var(--dark-1000);
+  --color-fg-on-primary: var(--dark-25);
+  --color-fg-on-success: var(--dark-25);
+  --color-fg-on-destructive: var(--dark-25);
+  --color-fg-on-warning: var(--dark-1000);
 
-  --color-primary: #4a8eff;
-  --color-primary-hover: #6aa3ff;
-  --color-primary-active: #84b6ff;
-  --color-primary-soft: rgba(74, 142, 255, 0.14);
+  /* ---- Border (one notch stronger than light, to read the same) ---- */
+  --color-border: rgba(255, 255, 255, 0.1);
+  --color-border-strong: rgba(255, 255, 255, 0.17);
+  --color-border-stronger: rgba(255, 255, 255, 0.26);
 
-  --color-secondary: #818cf8;
-  --color-secondary-soft: rgba(129, 140, 248, 0.14);
-  --color-accent: #c084fc;
-  --color-accent-hover: #d8b4fe;
-  --color-accent-soft: rgba(192, 132, 252, 0.14);
-  --color-neutral-accent: #b8bdc7;
-  --color-neutral-accent-hover: #d1d5db;
-  --color-neutral-accent-soft: rgba(255, 255, 255, 0.06);
-  --color-neutral-accent-fg: #0a0d12;
+  /* ---- Brand: Primary ---- */
+  --color-primary: var(--dark-blue);
+  --color-primary-hover: var(--dark-blue-hi);
+  --color-primary-active: var(--dark-blue-max);
+  --color-primary-soft: color-mix(
+    in oklab,
+    var(--dark-blue) 18%,
+    var(--dark-950)
+  );
+  --color-primary-fg: var(--dark-25);
+  --color-primary-fill: var(--dark-blue-fill);
+  --color-primary-fill-hover: var(--dark-blue-fill-hi);
+  --color-primary-fill-active: var(--dark-blue-fill-max);
 
-  --color-success: #22c55e;
-  --color-success-hover: #4ade80;
-  --color-success-soft: rgba(34, 197, 94, 0.14);
-  --color-destructive: #ef4444;
-  --color-destructive-hover: #f87171;
-  --color-destructive-soft: rgba(239, 68, 68, 0.14);
-  --color-warning: #f59e0b;
-  --color-warning-soft: rgba(245, 158, 11, 0.14);
-  --color-info: #4a8eff;
-  --color-info-soft: rgba(74, 142, 255, 0.14);
+  /* ---- Secondary / accent ---- */
+  --color-secondary: var(--dark-indigo);
+  --color-secondary-soft: color-mix(
+    in oklab,
+    var(--dark-indigo) 18%,
+    var(--dark-950)
+  );
+  --color-secondary-fg: var(--dark-1000);
+  --color-accent: var(--dark-purple);
+  --color-accent-hover: var(--dark-purple-hi);
+  --color-accent-soft: color-mix(
+    in oklab,
+    var(--dark-purple) 18%,
+    var(--dark-950)
+  );
+  --color-accent-fg: var(--dark-25);
+  --color-accent-fill: var(--dark-purple-fill);
+  --color-accent-fill-hover: var(--dark-purple-fill-hi);
+  --color-neutral-accent: var(--dark-400);
+  --color-neutral-accent-hover: var(--dark-200);
+  --color-neutral-accent-soft: var(--dark-800);
+  --color-neutral-accent-fg: var(--dark-25);
+  --color-neutral-accent-fill: var(--dark-neutral-fill);
+  --color-neutral-accent-fill-hover: var(--dark-neutral-fill-hi);
 
-  /* Tag chips read `--tag-color` / `--tag-contrast-fg` set inline —
-   * no per-mode token overrides are needed (the user's RGB is used as-is). */
+  /* ---- Status ---- */
+  --color-success: var(--dark-green);
+  --color-success-hover: var(--dark-green-hi);
+  --color-success-soft: color-mix(
+    in oklab,
+    var(--dark-green) 18%,
+    var(--dark-950)
+  );
+  --color-success-fg: var(--dark-25);
+  --color-success-fill: var(--dark-green-fill);
+  --color-success-fill-hover: var(--dark-green-fill-hi);
+  --color-destructive: var(--dark-red);
+  --color-destructive-hover: var(--dark-red-hi);
+  --color-destructive-soft: color-mix(
+    in oklab,
+    var(--dark-red) 18%,
+    var(--dark-950)
+  );
+  --color-destructive-fg: var(--dark-25);
+  --color-destructive-fill: var(--dark-red-fill);
+  --color-destructive-fill-hover: var(--dark-red-fill-hi);
+  --color-warning: var(--dark-amber);
+  --color-warning-soft: color-mix(
+    in oklab,
+    var(--dark-amber) 18%,
+    var(--dark-950)
+  );
+  --color-warning-fg: var(--dark-1000);
+  --color-info: var(--dark-blue);
+  --color-info-soft: color-mix(in oklab, var(--dark-blue) 18%, var(--dark-950));
+  --color-info-fg: var(--dark-1000);
 
+  /* ---- Chart series ----
+   * The design's dark accents; teal has no dark accent in the design, so it
+   * is cut at the same lightness band as --dark-green. */
+  --chart-series-1: var(--dark-purple);
+  --chart-series-2: oklch(0.745 0.125 185);
+  --chart-series-3: var(--dark-amber);
+
+  /* Price-direction and dividends tokens are aliases of the status/accent
+   * tokens (declared on :root), so they follow this block automatically.
+   * Tag chips render the user's stored RGB as-is in both themes. */
+
+  /* ---- Elevation ----
+   * Cards get no drop shadow — the ramp does that work. Shadows are only
+   * for layers that float above the page. */
   --shadow-card-inset: 0 0 0 1px var(--color-border) inset;
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-card: 0 0 0 1px var(--color-border) inset;
   --shadow-card-raised:
     0 0 0 1px var(--color-border-strong) inset,
-    0 4px 12px -4px rgba(0, 0, 0, 0.5);
+    0 1px 0 rgba(255, 255, 255, 0.04) inset;
   --shadow-pop:
-    0 0 0 1px rgba(255, 255, 255, 0.06), 0 8px 28px -8px rgba(0, 0, 0, 0.6),
-    0 4px 12px -4px rgba(0, 0, 0, 0.4);
+    0 0 0 1px var(--color-border-strong), 0 10px 30px -8px rgba(0, 0, 0, 0.72);
   --shadow-dialog:
-    0 24px 48px -12px rgba(0, 0, 0, 0.6), 0 8px 24px -8px rgba(0, 0, 0, 0.5);
-  --shadow-tooltip: 0 4px 12px rgba(0, 0, 0, 0.5);
-  --shadow-focus-ring: 0 0 0 3px var(--color-primary-soft);
+    0 0 0 1px var(--color-border-strong), 0 28px 56px -12px rgba(0, 0, 0, 0.78);
+  --shadow-tooltip: 0 6px 16px rgba(0, 0, 0, 0.6);
+  /* The 18% soft tint is too close to the page to read as a halo, so the
+   * dark focus ring carries real colour. */
+  --shadow-focus-ring: 0 0 0 3px
+    color-mix(in oklab, var(--dark-blue) 38%, transparent);
 }
 
 /* =====================================================================
@@ -430,10 +604,14 @@
   --color-price-up-hover: var(--color-destructive-hover);
   --color-price-up-soft: var(--color-destructive-soft);
   --color-price-up-fg: var(--color-destructive-fg);
+  --color-price-up-fill: var(--color-destructive-fill);
+  --color-price-up-fill-hover: var(--color-destructive-fill-hover);
   --color-price-down: var(--color-success);
   --color-price-down-hover: var(--color-success-hover);
   --color-price-down-soft: var(--color-success-soft);
   --color-price-down-fg: var(--color-success-fg);
+  --color-price-down-fill: var(--color-success-fill);
+  --color-price-down-fill-hover: var(--color-success-fill-hover);
 }
 
 /* =====================================================================
@@ -471,6 +649,8 @@
   --color-primary-active: var(--color-primary-active);
   --color-primary-soft: var(--color-primary-soft);
   --color-primary-fg: var(--color-primary-fg);
+  --color-primary-fill: var(--color-primary-fill);
+  --color-primary-fill-hover: var(--color-primary-fill-hover);
 
   /* --color-secondary (indigo) and --color-accent (purple) deliberately NOT
    * exposed as Tailwind utilities. The DS uses them only inside .ds-pill-*
@@ -483,10 +663,13 @@
   --color-success: var(--color-success);
   --color-success-soft: var(--color-success-soft);
   --color-success-fg: var(--color-success-fg);
+  --color-success-fill: var(--color-success-fill);
 
   --color-destructive: var(--color-destructive);
   --color-destructive-soft: var(--color-destructive-soft);
   --color-destructive-fg: var(--color-destructive-fg);
+  --color-destructive-fill: var(--color-destructive-fill);
+  --color-destructive-fill-hover: var(--color-destructive-fill-hover);
 
   --color-warning: var(--color-warning);
   --color-warning-soft: var(--color-warning-soft);
@@ -1064,14 +1247,14 @@ body {
   }
 
   .ds-btn--primary {
-    background: var(--color-primary);
+    background: var(--color-primary-fill);
     color: var(--color-primary-fg);
   }
   .ds-btn--primary:hover:not(:disabled) {
-    background: var(--color-primary-hover);
+    background: var(--color-primary-fill-hover);
   }
   .ds-btn--primary:active:not(:disabled) {
-    background: var(--color-primary-active);
+    background: var(--color-primary-fill-active);
   }
 
   .ds-btn--ghost {
@@ -1093,49 +1276,49 @@ body {
   }
 
   .ds-btn--destructive {
-    background: var(--color-destructive);
+    background: var(--color-destructive-fill);
     color: var(--color-destructive-fg);
   }
   .ds-btn--destructive:hover:not(:disabled) {
-    background: var(--color-destructive-hover);
+    background: var(--color-destructive-fill-hover);
   }
 
   /* Price-direction-aware filled variants: BUY uses price-up (green
  * by default, red when [data-price-direction="up-red"] is set on
  * the root for CN/JP-style markets); SELL uses price-down. */
   .ds-btn--price-up {
-    background: var(--color-price-up);
+    background: var(--color-price-up-fill);
     color: var(--color-price-up-fg);
   }
   .ds-btn--price-up:hover:not(:disabled) {
-    background: var(--color-price-up-hover);
+    background: var(--color-price-up-fill-hover);
   }
 
   .ds-btn--price-down {
-    background: var(--color-price-down);
+    background: var(--color-price-down-fill);
     color: var(--color-price-down-fg);
   }
   .ds-btn--price-down:hover:not(:disabled) {
-    background: var(--color-price-down-hover);
+    background: var(--color-price-down-fill-hover);
   }
 
   .ds-btn--dividends {
-    background: var(--color-dividends);
+    background: var(--color-dividends-fill);
     color: var(--color-dividends-fg);
   }
   .ds-btn--dividends:hover:not(:disabled) {
-    background: var(--color-dividends-hover);
+    background: var(--color-dividends-fill-hover);
   }
 
   /* Neutral filled — for actions that are semantically neither primary
  * nor a typed (BUY/SELL/DIVIDEND) action. E.g. the OTHERS-type
  * submit button in TransactionFormDialog. */
   .ds-btn--neutral {
-    background: var(--color-neutral-accent);
+    background: var(--color-neutral-accent-fill);
     color: var(--color-neutral-accent-fg);
   }
   .ds-btn--neutral:hover:not(:disabled) {
-    background: var(--color-neutral-accent-hover);
+    background: var(--color-neutral-accent-fill-hover);
   }
 
   .ds-btn--icon {
@@ -1990,13 +2173,13 @@ body {
     color: var(--color-fg);
   }
   .ds-rangepop-apply {
-    background: var(--color-primary);
-    border: 1px solid var(--color-primary);
+    background: var(--color-primary-fill);
+    border: 1px solid var(--color-primary-fill);
     color: var(--color-primary-fg);
   }
   .ds-rangepop-apply:hover {
-    background: var(--color-primary-hover);
-    border-color: var(--color-primary-hover);
+    background: var(--color-primary-fill-hover);
+    border-color: var(--color-primary-fill-hover);
   }
   .ds-rangepop-apply:disabled {
     opacity: 0.5;
@@ -2162,9 +2345,9 @@ body {
     color: var(--color-fg);
   }
   .ds-pager-btn[data-active='true'] {
-    background: var(--color-primary);
-    border-color: var(--color-primary);
-    color: #fff;
+    background: var(--color-primary-fill);
+    border-color: var(--color-primary-fill);
+    color: var(--color-primary-fg);
     cursor: default;
   }
   .ds-pager-btn:disabled {
@@ -2538,7 +2721,7 @@ body {
     padding: 0 14px;
     border: 0;
     border-radius: 7px;
-    background: var(--color-primary);
+    background: var(--color-primary-fill);
     color: var(--color-primary-fg);
     font: inherit;
     font-size: 12.5px;
@@ -2546,7 +2729,7 @@ body {
     cursor: pointer;
   }
   .pc-tf-apply:hover {
-    background: var(--color-primary-hover);
+    background: var(--color-primary-fill-hover);
   }
   .pc-tf-apply:disabled {
     opacity: 0.4;
@@ -2629,7 +2812,9 @@ body {
   .pc-bm-item.is-on .pc-bm-cb {
     background: var(--_swatch, var(--color-primary));
     border-color: var(--_swatch, var(--color-primary));
-    color: #fff;
+    /* The swatch is a chart line colour (bright in dark mode), so the tick
+     * is white in light mode and ink in dark mode. */
+    color: var(--color-fg-inverted);
   }
   .pc-bm-meta {
     display: flex;
@@ -2701,7 +2886,7 @@ body {
     width: 10px;
     height: 10px;
     border-radius: 3px;
-    box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.08);
+    box-shadow: inset 0 0 0 1px var(--color-border);
   }
   .pc-tag-empty {
     padding: 14px 12px;
