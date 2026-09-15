@@ -119,7 +119,7 @@ export class OpenPositionResponseDto extends PositionResponseDto {
 
   @ApiProperty({
     description:
-      'Lifetime invested cost basis = lifetimeAvgEntryPrice × |openedQuantity| in the position currency (fees excluded) — all the money ever put into the position. The client computes the position’s lifetime return as totalPnl ÷ lifetimeCostBasis (the same denominator as the closed-position Return %). Null until the opening-leg aggregates exist; the client then shows a gap rather than fabricating a denominator.',
+      'Lifetime cost basis = lifetimeAvgEntryPrice × |openedQuantity| in the position currency (fees excluded) — the total value of every opening trade (buys for a long, sells for a short; re-opening after a partial or full close counts again). The client computes the position’s lifetime return as totalPnl ÷ lifetimeCostBasis (the same denominator as the closed-position Return %). Null until the opening-leg aggregates exist; the client then shows a gap rather than fabricating a denominator.',
     type: String,
     nullable: true,
     example: '15000',
