@@ -29,6 +29,7 @@ import {
   formatPriceCompact,
   positionReturnFraction,
 } from '../../utils/calculations';
+import { showsDilutedCost } from './positionCostDisplay';
 import {
   useDeletePosition,
   useDeleteTransaction,
@@ -789,6 +790,10 @@ export function PositionDetailDialog({
   // Both null for a closed position (quantity 0) → `--`, never a fake 0.
   const averageCost = averageCostPrice(position);
   const dilutedCost = dilutedCostPrice(position);
+  // Same rule as the table: the diluted cost card (and the average cost's
+  // hint, which only matters when there are two costs to tell apart) show
+  // only when the two costs print differently.
+  const showDiluted = showsDilutedCost(position);
 
   // Lifetime money put in (ADR-77) — the denominator of the header total P&L %,
   // shown on the "Invested" card so the % can be checked by hand.
@@ -876,8 +881,15 @@ export function PositionDetailDialog({
         </div>
         {/* Per-unit prices: how the position started → what the units cost →
             break-even → where the price is now. Diluted cost sits next to the
-            current price so the break-even comparison reads at a glance. */}
-        <div className="grid grid-cols-2 @md:grid-cols-4 gap-2">
+            current price so the break-even comparison reads at a glance.
+            Without a distinct diluted cost the row has 3 cards, and on the
+            2-column grid the current price spans the row. */}
+        <div
+          className={cn(
+            'grid grid-cols-2 gap-2',
+            showDiluted ? '@md:grid-cols-4' : '@md:grid-cols-3',
+          )}
+        >
           <StatCard label={t('positions.initialEntry')}>
             <StatVal
               value={
@@ -889,19 +901,22 @@ export function PositionDetailDialog({
           </StatCard>
           <StatCard
             label={t('positions.avgCost')}
-            hint={t('positions.avgCostHint')}
+            hint={showDiluted ? t('positions.avgCostHint') : undefined}
           >
             <StatVal value={mask(formatPriceCompact(averageCost))} />
           </StatCard>
-          <StatCard
-            label={t('positions.dilutedCost')}
-            hint={t('positions.dilutedCostHint')}
-          >
-            <StatVal value={mask(formatPriceCompact(dilutedCost))} />
-          </StatCard>
+          {showDiluted && (
+            <StatCard
+              label={t('positions.dilutedCost')}
+              hint={t('positions.dilutedCostHint')}
+            >
+              <StatVal value={mask(formatPriceCompact(dilutedCost))} />
+            </StatCard>
+          )}
           <StatCard
             label={t('positions.currentPrice')}
             editable={isPositionOpen && position.assetType === 'CUSTOM'}
+            className={showDiluted ? undefined : 'col-span-2 @md:col-span-1'}
           >
             {isPositionOpen && position.assetType === 'CUSTOM' ? (
               // Manually-priced (ADR-51): the current-price box edits in

@@ -2,7 +2,8 @@
  * The open-positions "Cost" cell stacks two figures: the average cost (units
  * held now) on top and the diluted cost (break-even after the P&L already
  * taken, ADR-77) muted beneath it. Both are money-like, so both hide behind
- * `****` when amounts are masked.
+ * `****` when amounts are masked. When the two print the same, only the
+ * average cost shows (one line, no hover hint).
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render } from '@testing-library/react';
@@ -59,11 +60,11 @@ const position = {
   benchmarkPriceAtWindowEnd: null,
 } as unknown as OpenPosition;
 
-function costCell() {
+function costCell(overrides: Partial<OpenPosition> = {}) {
   const { container } = render(
     <MaskingProvider>
       <PositionTable
-        positions={[position]}
+        positions={[{ ...position, ...overrides }]}
         tags={[]}
         baseCurrency="USD"
         fxRates={null}
@@ -96,6 +97,15 @@ describe('PositionTable cost cell', () => {
 
   it('shows the average cost first and the diluted cost second', () => {
     expect(costCell()).toEqual(['129.131', '137.912']);
+  });
+
+  it('shows only the average cost when nothing has been realised', () => {
+    expect(costCell({ realisedPnl: new Decimal('0') })).toEqual(['129.131']);
+  });
+
+  it('masks the single cost when amounts are hidden', () => {
+    localStorage.setItem('rtj.maskAmounts', 'true');
+    expect(costCell({ realisedPnl: new Decimal('0') })).toEqual(['****']);
   });
 
   it('masks both costs when amounts are hidden', () => {

@@ -27,6 +27,7 @@ import {
   positionReturnFraction,
   toBaseCurrency,
 } from '../../utils/calculations';
+import { showsDilutedCost } from './positionCostDisplay';
 import { formatDecimal } from '../../utils/decimal';
 import {
   targetDeltaLabel,
@@ -526,16 +527,21 @@ export function PositionTable({
 
   // "Cost" cell — average cost (what the units held now cost, incl. fees) on
   // top, the diluted cost (break-even after the P&L already taken, ADR-77)
-  // muted beneath it. Hovering explains both; the tooltip carries only the
-  // meaning, never a repeat of the values, so nothing in it needs masking.
+  // muted beneath it ONLY when it prints differently. Two lines → hovering
+  // explains both (meaning only, never a repeat of the values, so nothing in
+  // the tooltip needs masking). One line → a plain cell with no hover.
   function renderCost(position: Position) {
+    const average = (
+      <span className="font-medium tabular-nums">
+        {mask(formatPriceCompact(averageCostPrice(position)))}
+      </span>
+    );
+    if (!showsDilutedCost(position)) return average;
     return (
       <Tooltip delayDuration={300}>
         <TooltipTrigger asChild>
           <div className="flex cursor-default flex-col items-end gap-0.5 leading-tight tabular-nums">
-            <span className="font-medium">
-              {mask(formatPriceCompact(averageCostPrice(position)))}
-            </span>
+            {average}
             <span className="text-[11px] text-fg-muted">
               {mask(formatPriceCompact(dilutedCostPrice(position)))}
             </span>

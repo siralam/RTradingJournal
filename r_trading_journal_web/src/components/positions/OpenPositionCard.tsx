@@ -15,6 +15,7 @@ import {
   formatPriceCompact,
   positionReturnFraction,
 } from '../../utils/calculations';
+import { showsDilutedCost } from './positionCostDisplay';
 import { formatDecimal } from '../../utils/decimal';
 import {
   targetDeltaLabel,
@@ -178,8 +179,8 @@ export const OpenPositionCard = memo(function OpenPositionCard({
         </CardStat>
       </div>
 
-      {/* Qty · Avg cost · Diluted cost · Stop (no hover on touch — the detail
-          dialog explains both costs) */}
+      {/* Qty · Avg cost · Diluted cost · Stop (no hover on touch — when both
+          costs show, the detail dialog explains them) */}
       <div className="flex flex-wrap gap-x-3.5 gap-y-1 text-xs">
         <MetaItem label={t('positions.qty')}>
           {mask(formatNumberClean(position.quantity))}
@@ -187,9 +188,12 @@ export const OpenPositionCard = memo(function OpenPositionCard({
         <MetaItem label={t('positions.avgCost')}>
           {mask(formatPriceCompact(averageCostPrice(position)))}
         </MetaItem>
-        <MetaItem label={t('positions.dilutedCost')}>
-          {mask(formatPriceCompact(dilutedCostPrice(position)))}
-        </MetaItem>
+        {/* Only when it prints differently from the average cost. */}
+        {showsDilutedCost(position) && (
+          <MetaItem label={t('positions.dilutedCost')}>
+            {mask(formatPriceCompact(dilutedCostPrice(position)))}
+          </MetaItem>
+        )}
         <MetaItem label={t('positions.currStop')}>
           {currentStop ? keepVisible(formatPriceCompact(currentStop)) : '--'}
         </MetaItem>
