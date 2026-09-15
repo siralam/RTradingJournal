@@ -64,3 +64,29 @@ describe('UpdateUserSettingsDto — currency field', () => {
     expect(await errors({})).toEqual([]);
   });
 });
+
+describe('UpdateUserSettingsDto — theme field', () => {
+  it('accepts light and dark', async () => {
+    expect(await errors({ theme: 'light' })).toEqual([]);
+    expect(await errors({ theme: 'dark' })).toEqual([]);
+  });
+
+  it('accepts an explicit null (clears the choice)', async () => {
+    expect(await errors({ theme: null })).toEqual([]);
+  });
+
+  it('rejects an unknown theme with the isIn constraint', async () => {
+    // "system" is deliberately NOT accepted yet — an unset (null) theme is
+    // the slot reserved for a future "follow the device" mode.
+    for (const theme of ['system', 'Dark', '']) {
+      const errs = await errors({ theme });
+      expect(errs).toHaveLength(1);
+      expect(errs[0].property).toBe('theme');
+      expect(Object.keys(errs[0].constraints ?? {})).toContain('isIn');
+    }
+  });
+
+  it('treats missing theme as optional (no error)', async () => {
+    expect(await errors({})).toEqual([]);
+  });
+});

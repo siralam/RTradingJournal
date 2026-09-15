@@ -334,6 +334,10 @@ model UserSettings {
   // Does NOT affect historical NAV math (which is universally UTC — see
   // DECISIONS.md for the daily cutoff invariant once that ADR lands).
   timezone          String  @default("UTC")
+  // Web colour theme: 'light' | 'dark'. NULL = the user has not chosen; the
+  // web app renders NULL as light for now (kept distinct so NULL can later
+  // mean "follow the device setting").
+  theme             String?
 
   user User @relation(fields: [userId], references: [id])
 }

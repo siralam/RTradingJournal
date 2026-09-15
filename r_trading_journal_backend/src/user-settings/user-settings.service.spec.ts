@@ -143,12 +143,18 @@ describe('shiftRecurringSchedulesForUser', () => {
             .mockResolvedValue({ timezone: initialTimezone }),
           update: jest
             .fn()
-            .mockImplementation(({ data }: { data: { timezone?: string } }) =>
-              Promise.resolve({
-                timezone: data.timezone ?? initialTimezone,
-                preferredLanguage: 'en',
-                displayName: null,
-              }),
+            .mockImplementation(
+              ({
+                data,
+              }: {
+                data: { timezone?: string; theme?: string | null };
+              }) =>
+                Promise.resolve({
+                  timezone: data.timezone ?? initialTimezone,
+                  preferredLanguage: 'en',
+                  theme: data.theme === undefined ? null : data.theme,
+                  displayName: null,
+                }),
             ),
         },
         portfolio: {
@@ -210,6 +216,41 @@ describe('shiftRecurringSchedulesForUser', () => {
       // The buildService AiUsageService mock resolves false; the assertion
       // proves the field is spread onto the response after the write tx.
       expect(result.reachedAiUsageCap).toBe(false);
+    });
+
+    it('writes an explicit theme and returns it', async () => {
+      const { service, tx } = await buildService('UTC');
+      const result = await service.updateSettings('user-1', 'a@b.com', {
+        theme: 'dark',
+      });
+      expect(tx.userSettings.update).toHaveBeenCalledWith({
+        where: { userId: 'user-1' },
+        data: { theme: 'dark' },
+      });
+      expect(result.theme).toBe('dark');
+    });
+
+    it('clears the theme when null is sent (null is a real "not chosen" value, not an omission)', async () => {
+      const { service, tx } = await buildService('UTC');
+      const result = await service.updateSettings('user-1', 'a@b.com', {
+        theme: null,
+      });
+      expect(tx.userSettings.update).toHaveBeenCalledWith({
+        where: { userId: 'user-1' },
+        data: { theme: null },
+      });
+      expect(result.theme).toBeNull();
+    });
+
+    it('leaves the theme untouched when the field is omitted', async () => {
+      const { service, tx } = await buildService('UTC');
+      await service.updateSettings('user-1', 'a@b.com', {
+        preferredLanguage: 'en',
+      });
+      const calls = tx.userSettings.update.mock.calls as [
+        { data: Record<string, unknown> },
+      ][];
+      expect(calls[0][0].data).not.toHaveProperty('theme');
     });
 
     it('calls the shift helper when opt-in and TZ changes', async () => {
@@ -290,6 +331,7 @@ describe('UserSettingsService.getSettings — reachedAiUsageCap + isAdmin + atta
       userSettings: {
         findUnique: jest.fn().mockResolvedValue({
           preferredLanguage: 'en',
+          theme: null,
           displayName: null,
           timezone: 'UTC',
         }),
@@ -314,6 +356,12 @@ describe('UserSettingsService.getSettings — reachedAiUsageCap + isAdmin + atta
     );
     return { service };
   }
+
+  it('surfaces an unset theme as null (never a guessed default)', async () => {
+    const { service } = build(false);
+    const dto = await service.getSettings('u1', 'a@b.com');
+    expect(dto.theme).toBeNull();
+  });
 
   it('surfaces the AI-usage cap flag (true) from AiUsageService', async () => {
     const { service } = build(true);

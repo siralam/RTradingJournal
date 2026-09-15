@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { THEMES } from '../constants';
 
 export class UserSettingsResponseDto {
   @ApiProperty({
@@ -21,6 +22,15 @@ export class UserSettingsResponseDto {
     nullable: true,
   })
   preferredLanguage: string | null;
+
+  @ApiProperty({
+    description:
+      "Colour theme for the web app: 'light' or 'dark'. Null means the user has not chosen one (the web app renders it as light).",
+    example: 'dark',
+    enum: [...THEMES],
+    nullable: true,
+  })
+  theme: string | null;
 
   @ApiProperty({
     description:

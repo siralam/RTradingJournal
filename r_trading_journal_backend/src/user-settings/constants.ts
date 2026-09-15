@@ -1,3 +1,10 @@
+/**
+ * Colour themes the web app can render. `null` (not in this list) means the
+ * user has not chosen one; the web app shows light for `null` today.
+ */
+export const THEMES = ['light', 'dark'] as const;
+export type Theme = (typeof THEMES)[number];
+
 export const DISPLAY_NAME_MAX_LENGTH = 50;
 
 /**

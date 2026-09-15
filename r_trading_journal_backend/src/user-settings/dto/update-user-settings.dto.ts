@@ -11,7 +11,12 @@ import { Transform } from 'class-transformer';
 import { IsDecimalString } from '../../common/validators/is-decimal-string.validator';
 import { IsIanaTimezone } from '../../common/validators/is-iana-timezone.validator';
 import { ApiProperty } from '@nestjs/swagger';
-import { DISPLAY_NAME_ALLOWED_RE, DISPLAY_NAME_MAX_LENGTH } from '../constants';
+import {
+  DISPLAY_NAME_ALLOWED_RE,
+  DISPLAY_NAME_MAX_LENGTH,
+  THEMES,
+} from '../constants';
+import type { Theme } from '../constants';
 import { SUPPORTED_CURRENCIES } from '../../portfolio/constants';
 
 export class UpdateUserSettingsDto {
@@ -47,6 +52,18 @@ export class UpdateUserSettingsDto {
   @IsOptional()
   @IsIn(['en', 'zh-TW'])
   preferredLanguage?: string | null;
+
+  @ApiProperty({
+    description:
+      'Colour theme for the web app. An explicit null clears the choice (the web app renders an unset theme as light).',
+    example: 'dark',
+    enum: [...THEMES],
+    required: false,
+    nullable: true,
+  })
+  @IsOptional()
+  @IsIn(THEMES)
+  theme?: Theme | null;
 
   @ApiProperty({
     description:
