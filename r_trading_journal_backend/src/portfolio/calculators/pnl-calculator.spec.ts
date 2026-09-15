@@ -1,5 +1,6 @@
 import { Decimal } from './decimal';
 import {
+  splitTradeQuantity,
   applyTransactionToPnl,
   applySplitToPnl,
   applyEventToPnl,
@@ -437,5 +438,25 @@ describe('applyEventToPnl', () => {
     acc = applyEventToPnl(acc, split);
     expect(acc.quantity.toFixed()).toBe('10');
     expect(acc.totalCost.toFixed()).toBe('50');
+  });
+});
+
+describe('splitTradeQuantity', () => {
+  const D = (n: number) => new Decimal(n);
+  it.each([
+    ['opens from flat', 0, 10, 'open', '0', '10'],
+    ['adds to a long', 10, 5, 'open', '0', '5'],
+    ['reduces a long', 10, -4, 'close', '4', '0'],
+    ['closes a long exactly', 10, -10, 'close', '10', '0'],
+    ['opens a short from flat', 0, -10, 'open', '0', '10'],
+    ['adds to a short', -10, -2, 'open', '0', '2'],
+    ['covers part of a short', -10, 7, 'close', '7', '0'],
+    ['flips long to short', 10, -14, 'flip', '10', '4'],
+    ['flips short to long', -10, 16, 'flip', '10', '6'],
+  ])('%s', (_label, existing, signed, kind, closeQty, openQty) => {
+    const r = splitTradeQuantity(D(existing), D(signed));
+    expect(r.kind).toBe(kind);
+    expect(r.closeQty.toString()).toBe(closeQty);
+    expect(r.openQty.toString()).toBe(openQty);
   });
 });

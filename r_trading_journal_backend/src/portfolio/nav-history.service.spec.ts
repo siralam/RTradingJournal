@@ -388,8 +388,18 @@ describe('NavHistoryService', () => {
       // 01-02: stock 20×50 (split applied) + custom 10×100 (untouched) = 2000.
       // A leaked split/close would make the custom leg 20×100 or 10×50.
       expect(res).toEqual([
-        { date: '2026-01-01', nav: '2000', pnl: '0' },
-        { date: '2026-01-02', nav: '2000', pnl: '0' },
+        {
+          date: '2026-01-01',
+          nav: '2000',
+          pnl: '0',
+          openedExposureToDate: '2000',
+        },
+        {
+          date: '2026-01-02',
+          nav: '2000',
+          pnl: '0',
+          openedExposureToDate: '2000',
+        },
       ]);
       // Only the STOCK key is looked up in the history tables.
       const splitWhere = (
@@ -421,11 +431,36 @@ describe('NavHistoryService', () => {
       // 01-05: nav = 20 × 120 = 2400, pnl = 2400 − 2200 = 200 (the first
       // lot's +20/share gain — the fresh lot contributes zero).
       expect(res).toEqual([
-        { date: '2026-01-01', nav: '1000', pnl: '0' },
-        { date: '2026-01-02', nav: '1050', pnl: '50' },
-        { date: '2026-01-03', nav: '1100', pnl: '100' },
-        { date: '2026-01-04', nav: '1150', pnl: '150' },
-        { date: '2026-01-05', nav: '2400', pnl: '200' },
+        {
+          date: '2026-01-01',
+          nav: '1000',
+          pnl: '0',
+          openedExposureToDate: '1000',
+        },
+        {
+          date: '2026-01-02',
+          nav: '1050',
+          pnl: '50',
+          openedExposureToDate: '1000',
+        },
+        {
+          date: '2026-01-03',
+          nav: '1100',
+          pnl: '100',
+          openedExposureToDate: '1000',
+        },
+        {
+          date: '2026-01-04',
+          nav: '1150',
+          pnl: '150',
+          openedExposureToDate: '1000',
+        },
+        {
+          date: '2026-01-05',
+          nav: '2400',
+          pnl: '200',
+          openedExposureToDate: '2200',
+        },
       ]);
     });
   });
@@ -1546,8 +1581,18 @@ describe('NavHistoryService', () => {
       );
       // nav = 10×120 = 1200; contrib (BUY cost) = 1000 → pnl 200 on both days.
       expect(res).toEqual([
-        { date: '2026-01-01', nav: '1200', pnl: '200' },
-        { date: '2026-01-02', nav: '1200', pnl: '200' },
+        {
+          date: '2026-01-01',
+          nav: '1200',
+          pnl: '200',
+          openedExposureToDate: '1000',
+        },
+        {
+          date: '2026-01-02',
+          nav: '1200',
+          pnl: '200',
+          openedExposureToDate: '1000',
+        },
       ]);
       // The tagged-position filter is applied server-side.
       const [firstCall] = mockPrisma.position.findMany.mock.calls as [
@@ -1620,9 +1665,24 @@ describe('NavHistoryService', () => {
       //  01-03: sold out → nav 0, contrib 1005−1195 = −190 → pnl 190
       //         (= realised proceeds−cost net of both legs' fees).
       expect(res).toEqual([
-        { date: '2026-01-01', nav: '1000', pnl: '-5' },
-        { date: '2026-01-02', nav: '1200', pnl: '195' },
-        { date: '2026-01-03', nav: '0', pnl: '190' },
+        {
+          date: '2026-01-01',
+          nav: '1000',
+          pnl: '-5',
+          openedExposureToDate: '1000',
+        },
+        {
+          date: '2026-01-02',
+          nav: '1200',
+          pnl: '195',
+          openedExposureToDate: '1000',
+        },
+        {
+          date: '2026-01-03',
+          nav: '0',
+          pnl: '190',
+          openedExposureToDate: '1000',
+        },
       ]);
     });
 
@@ -1681,9 +1741,24 @@ describe('NavHistoryService', () => {
       // the dividend day; held thereafter. The chained step on 01-02 is
       // 1 + 50/1000 = +5% = the TOTAL (price+income) return.
       expect(res).toEqual([
-        { date: '2026-01-01', nav: '1000', pnl: '0' },
-        { date: '2026-01-02', nav: '1000', pnl: '50' },
-        { date: '2026-01-03', nav: '1000', pnl: '50' },
+        {
+          date: '2026-01-01',
+          nav: '1000',
+          pnl: '0',
+          openedExposureToDate: '1000',
+        },
+        {
+          date: '2026-01-02',
+          nav: '1000',
+          pnl: '50',
+          openedExposureToDate: '1000',
+        },
+        {
+          date: '2026-01-03',
+          nav: '1000',
+          pnl: '50',
+          openedExposureToDate: '1000',
+        },
       ]);
     });
 
@@ -1738,9 +1813,24 @@ describe('NavHistoryService', () => {
       );
       // Identical to the DIVIDEND case — both are +amount internal gain.
       expect(res).toEqual([
-        { date: '2026-01-01', nav: '1000', pnl: '0' },
-        { date: '2026-01-02', nav: '1000', pnl: '50' },
-        { date: '2026-01-03', nav: '1000', pnl: '50' },
+        {
+          date: '2026-01-01',
+          nav: '1000',
+          pnl: '0',
+          openedExposureToDate: '1000',
+        },
+        {
+          date: '2026-01-02',
+          nav: '1000',
+          pnl: '50',
+          openedExposureToDate: '1000',
+        },
+        {
+          date: '2026-01-03',
+          nav: '1000',
+          pnl: '50',
+          openedExposureToDate: '1000',
+        },
       ]);
     });
 
@@ -1804,8 +1894,18 @@ describe('NavHistoryService', () => {
       // Had the dividend leaked into POSQTY, nav would be 15×100 = 1500 and the
       // contribution would shift; income-only keeps nav 1000 and adds +50 to pnl.
       expect(res).toEqual([
-        { date: '2026-01-01', nav: '1000', pnl: '0' },
-        { date: '2026-01-02', nav: '1000', pnl: '50' },
+        {
+          date: '2026-01-01',
+          nav: '1000',
+          pnl: '0',
+          openedExposureToDate: '1000',
+        },
+        {
+          date: '2026-01-02',
+          nav: '1000',
+          pnl: '50',
+          openedExposureToDate: '1000',
+        },
       ]);
     });
   });

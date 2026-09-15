@@ -1,4 +1,5 @@
 import { Decimal, ZERO } from './decimal';
+import { splitTradeQuantity } from './pnl-calculator';
 import {
   NavHistoryPoint,
   SweepPositionMeta,
@@ -40,10 +41,24 @@ import {
  *             Realised cash income (journaled DIVIDEND/OTHERS) is added to pnl but
  *             NOT to nav — see the return-semantics note below.
  *
- * Because the shape is the SAME `{ date, nav, pnl }` as `sweepNavSeries`, the
- * frontend's existing daily-linked TWRR chaining (`1 + Δpnl/prevNav`, rebased to
- * 0%) plots a basket line with no new client math — and the basket line uses the
- * identical convention to the portfolio line, so the two are comparable.
+ *   openedExposureToDate(D) = running Σ of the gross exposure OPENED by every
+ *             trade so far — the opening part of the trade's quantity change ×
+ *             its trade price, converted to base at the trade's own date. A BUY
+ *             that grows a long, a SELL that grows a short, and the new side of a
+ *             flip count; a trade that only reduces a position adds 0. Trade
+ *             value only, no fees (fees already reach pnl via the contribution).
+ *
+ * Why the extra series: a basket has NO cash, so money that enters the basket
+ * on day D is not part of the previous day's `nav`. The client's daily chaining
+ * therefore uses `base = prevNav + (openedExposureToDate(D) − openedExposureToDate(prev))`
+ * — new money counts as if it arrived at the start of the day. Dividing by
+ * `prevNav` alone made a large buy after a small or empty basket read as a huge
+ * daily % move (ADR-46 amendment). It is a running total rather than a per-day
+ * amount so the client's difference between two emitted points still includes
+ * trades made on days the sweep omitted (gap days).
+ *
+ * The `{ date, nav, pnl }` part keeps the SAME meaning as `sweepNavSeries`, so
+ * basket and portfolio lines share one convention and stay comparable.
  *
  * Return semantics are **total return: price + FX + journaled income, net of
  * trading fees**. A position's journaled DIVIDEND/OTHERS transactions are summed
@@ -68,12 +83,12 @@ import {
  * Limitations (both honest gaps, never fabricated): (1) **unjournaled** dividends
  * are missed — a manual-journal limitation. (2) Income realised on a UTC day when
  * the WHOLE basket holds nothing (gross exposure 0) has no exposure base for a
- * time-weighted return; that day is a real `nav:0` row the client's
- * `dropEmptyBasketDays` drops. If a held day follows (an exit→re-enter), the
- * income survives into the next held day's chained step; a dividend journaled
- * after a *final* exit (no later held day) is therefore not charted — an
- * accepted residual (the "correct" % for income on zero exposure is genuinely
- * ill-defined). See ADR-46.
+ * time-weighted return; that day is a real `nav:0` row with no return base, so
+ * the client keeps the line flat there — the income still shows in `pnl` (the
+ * tooltip) but never in the % line. This can happen with correct data: a
+ * dividend is often paid after the position was fully sold. An accepted
+ * residual (the "correct" % for income on zero exposure is ill-defined). See
+ * ADR-46.
  *
  * Missing-data policy is identical to the NAV sweep (never fabricate a value): if
  * for a day D any *held* tagged position has no close on/before D, or a required
@@ -82,7 +97,8 @@ import {
  * day (nothing held, contribution intact) is a real 0 and IS emitted.
  *
  * Dates are UTC calendar days (`YYYY-MM-DD`); an event `date` is an ISO datetime
- * whose UTC calendar day is the only significant part.
+ * whose UTC calendar day decides which day it lands on, and whose time orders
+ * same-day trades (see `compareEvents`).
  */
 
 /** A split: multiplies the running quantity of every basket position sharing `priceKey`. */
@@ -97,10 +113,23 @@ export type BasketSplitEvent = {
 export type BasketQtyEvent = {
   kind: 'POSQTY';
   date: string;
-  /** ISO datetime tiebreak among same-day transactions. */
+  /** ISO datetime tiebreak among trades with the same `date`. */
   createdAt: string;
   positionId: string;
   qtyDelta: Decimal;
+  /**
+   * The trade price, in `currency` = the POSITION's currency (also for CRYPTO —
+   * this is the journaled price, not the USD close). Values the exposure the
+   * trade opens.
+   */
+  price: Decimal;
+  currency: string;
+};
+
+/** One basket day: the shared `{ date, nav, pnl }` plus the opened-exposure total. */
+export type BasketHistoryPoint = NavHistoryPoint & {
+  /** Running Σ gross exposure opened by trades so far, in base. See file header. */
+  openedExposureToDate: Decimal;
 };
 
 /**
@@ -161,9 +190,11 @@ export type BasketSweepInputs = {
 
 const dayOf = (iso: string): string => iso.slice(0, 10);
 
-/** SPLIT before same-day txns; among POSQTY txns, createdAt order. CONTRIB and
- * INCOME are order-independent within a day (net sums), so they rank with the
- * txns. */
+/** SPLIT before same-day txns; among POSQTY txns, the full trade datetime, then
+ * createdAt — the SAME order the position write hooks replay in
+ * (`position-hooks.ts`). It matters because the exposure a trade opens depends
+ * on the quantity before it. CONTRIB and INCOME are order-independent within a
+ * day (net sums), so they rank with the txns. */
 function eventRank(e: BasketEvent): number {
   return e.kind === 'SPLIT' ? 0 : 1;
 }
@@ -175,10 +206,13 @@ function compareEvents(a: BasketEvent, b: BasketEvent): number {
   const ra = eventRank(a);
   const rb = eventRank(b);
   if (ra !== rb) return ra - rb;
-  if (a.kind === 'POSQTY' && b.kind === 'POSQTY') {
-    return a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0;
-  }
-  return 0;
+  // Every same-rank event is compared on the same keys so the order is a true
+  // total order — comparing only POSQTY pairs (and calling everything else
+  // "equal") lets the sort place two POSQTY events in the wrong order.
+  if (a.date !== b.date) return a.date < b.date ? -1 : 1;
+  const ca = a.kind === 'POSQTY' ? a.createdAt : '';
+  const cb = b.kind === 'POSQTY' ? b.createdAt : '';
+  return ca < cb ? -1 : ca > cb ? 1 : 0;
 }
 
 /** Step a `YYYY-MM-DD` string forward by one UTC day. */
@@ -188,7 +222,9 @@ function nextDay(day: string): string {
   return d.toISOString().slice(0, 10);
 }
 
-export function sweepBasketSeries(input: BasketSweepInputs): NavHistoryPoint[] {
+export function sweepBasketSeries(
+  input: BasketSweepInputs,
+): BasketHistoryPoint[] {
   const {
     fromDate,
     toDate,
@@ -213,6 +249,8 @@ export function sweepBasketSeries(input: BasketSweepInputs): NavHistoryPoint[] {
   }
 
   let netContribBase = ZERO;
+  // Running Σ gross exposure opened by trades, in base (see file header).
+  let openedExposureBase = ZERO;
   // Running realised cash income (journaled DIVIDEND/OTHERS), in base. Added to
   // pnl, never to nav — a dividend pays cash that leaves the basket, so it is a
   // pnl gain on the (unchanged) gross-exposure denominator → that day's chained
@@ -242,7 +280,21 @@ export function sweepBasketSeries(input: BasketSweepInputs): NavHistoryPoint[] {
       return;
     }
     if (e.kind === 'POSQTY') {
-      qty.set(e.positionId, (qty.get(e.positionId) ?? ZERO).plus(e.qtyDelta));
+      const before = qty.get(e.positionId) ?? ZERO;
+      qty.set(e.positionId, before.plus(e.qtyDelta));
+      // The same open/close rule the P&L replay uses (a flip opens only the new
+      // side; a reduction opens nothing).
+      const { openQty } = splitTradeQuantity(before, e.qtyDelta);
+      if (openQty.isZero()) return;
+      // Same currency + own-date FX lookup as this trade's CONTRIB, so the two
+      // fail together — one sticky flag (`contribBroken`) covers both.
+      const openedBase = toBase(
+        openQty.times(e.price),
+        e.currency,
+        dayOf(e.date),
+      );
+      if (openedBase === null) contribBroken = true;
+      else openedExposureBase = openedExposureBase.plus(openedBase);
       return;
     }
     if (e.kind === 'INCOME') {
@@ -261,7 +313,7 @@ export function sweepBasketSeries(input: BasketSweepInputs): NavHistoryPoint[] {
     else netContribBase = netContribBase.plus(inBase);
   };
 
-  const out: NavHistoryPoint[] = [];
+  const out: BasketHistoryPoint[] = [];
   let cursor = 0;
   for (let day = fromDate; day <= toDate; day = nextDay(day)) {
     while (cursor < sorted.length && dayOf(sorted[cursor].date) <= day) {
@@ -311,6 +363,7 @@ export function sweepBasketSeries(input: BasketSweepInputs): NavHistoryPoint[] {
         // pnl = signed value + realised income − net contribution. Income lifts
         // pnl (total return) but NOT nav (the gross-exposure denominator).
         pnl: signedValue.plus(cumulativeIncome).minus(netContribBase),
+        openedExposureToDate: openedExposureBase,
       });
     }
   }

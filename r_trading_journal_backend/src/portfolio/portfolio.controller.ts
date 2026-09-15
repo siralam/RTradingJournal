@@ -97,8 +97,9 @@ export class PortfolioController {
     description:
       'Optional tag id. When present the series is the TAG BASKET (positions ' +
       'carrying this tag) time-weighted return instead of the whole portfolio: ' +
-      'same `{ date, nav, pnl }` shape, but `nav` is the basket market value and ' +
-      'the return is price+FX only. A tag that is not the caller’s → 404.',
+      '`{ date, nav, pnl }` plus `openedExposureToDate`; `nav` is the basket ' +
+      'gross exposure (no cash) and the return is total return (price + FX + ' +
+      'journaled income, net of fees). A tag that is not the caller’s → 404.',
   })
   @ApiResponse({
     status: 200,

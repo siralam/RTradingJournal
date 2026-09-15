@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 /**
  * One day of the historical equity curve. All numeric values are decimal
@@ -25,6 +25,14 @@ export class NavHistoryPointDto {
     example: '12345.67',
   })
   pnl: string;
+
+  @ApiPropertyOptional({
+    description:
+      "Tag-basket requests only (absent for the whole portfolio). Running total, in base currency, of the gross exposure OPENED by the basket's trades up to and including this day: for each BUY/SELL, the part of the quantity change that grows a position away from zero (the whole new side on a long/short flip; 0 for a trade that only reduces) × the trade price, converted at the trade's own date. No fees. Non-decreasing. A basket holds no cash, so a client measuring a daily return uses `previous nav + (this − previous openedExposureToDate)` as the base — money that enters the basket that day counts from the start of the day (ADR-46 amendment). A running total rather than a per-day amount so the difference between two points also covers omitted gap days.",
+    type: String,
+    example: '48210.00',
+  })
+  openedExposureToDate?: string;
 }
 
 /**

@@ -44,6 +44,8 @@ function buy(
       createdAt: date,
       positionId,
       qtyDelta: D(qty),
+      price: D(price),
+      currency,
     },
     { kind: 'CONTRIB', date, currency, amount: D(qty * price) },
   ];
@@ -64,6 +66,8 @@ function sell(
       createdAt: date,
       positionId,
       qtyDelta: D(-qty),
+      price: D(price),
+      currency,
     },
     { kind: 'CONTRIB', date, currency, amount: D(-qty * price) },
   ];
@@ -185,6 +189,8 @@ describe('sweepBasketSeries', () => {
           createdAt: '2026-01-01T10:00:00Z',
           positionId: 'A',
           qtyDelta: D(2),
+          price: D(1000),
+          currency: 'USD',
         },
         // Bought at $1000/unit; contribution recorded in USD, converted at FX.
         {
@@ -433,5 +439,201 @@ describe('sweepBasketSeries', () => {
     // net contrib 1000 + (−1000) = 0 → pnl 200; nav (gross) 2000.
     expect(res[0].nav.toString()).toBe('2000');
     expect(res[0].pnl.toString()).toBe('200');
+  });
+});
+
+describe('sweepBasketSeries — openedExposureToDate', () => {
+  const opened = (res: ReturnType<typeof sweepBasketSeries>) =>
+    res.map((p) => p.openedExposureToDate.toString());
+
+  it('is 0 before any trade, then adds the buy value on the buy day', () => {
+    const res = run({
+      fromDate: '2026-01-01',
+      toDate: '2026-01-03',
+      positions: [POS('A', 'AAA')],
+      events: buy('A', '2026-01-02T10:00:00Z', 10, 100),
+      priceAt: (_k, day) => (day >= '2026-01-02' ? D(110) : null),
+    });
+    // The buy is valued at its TRADE price (10 × 100), not the close (110).
+    expect(opened(res)).toEqual(['0', '1000', '1000']);
+  });
+
+  it('a sell that only reduces adds nothing; a later re-buy adds its whole size', () => {
+    const res = run({
+      fromDate: '2026-01-01',
+      toDate: '2026-01-03',
+      positions: [POS('A', 'AAA')],
+      events: [
+        ...buy('A', '2026-01-01T10:00:00Z', 10, 100),
+        ...sell('A', '2026-01-02T10:00:00Z', 4, 120),
+        // 6 → 12: re-buying the 4 sold is growth too — every share bought
+        // back after a sell is new money entering the basket.
+        ...buy('A', '2026-01-03T10:00:00Z', 6, 130),
+      ],
+      priceAt: () => D(100),
+    });
+    expect(opened(res)).toEqual(['1000', '1000', '1780']);
+  });
+
+  it('a same-day round trip from empty still counts the opened value (nav ends 0)', () => {
+    const res = run({
+      fromDate: '2026-01-01',
+      toDate: '2026-01-02',
+      positions: [POS('A', 'AAA')],
+      events: [
+        ...buy('A', '2026-01-02T09:00:00Z', 10, 100),
+        ...sell('A', '2026-01-02T15:00:00Z', 10, 105),
+      ],
+      priceAt: () => D(100),
+    });
+    expect(res[1].nav.toString()).toBe('0');
+    expect(res[1].pnl.toString()).toBe('50');
+    expect(opened(res)).toEqual(['0', '1000']);
+  });
+
+  it('a rotation day (sell A, buy B) counts only the buy', () => {
+    const res = run({
+      fromDate: '2026-01-01',
+      toDate: '2026-01-02',
+      positions: [POS('A', 'AAA'), POS('B', 'BBB')],
+      events: [
+        ...buy('A', '2026-01-01T10:00:00Z', 10, 100),
+        ...sell('A', '2026-01-02T10:00:00Z', 10, 100),
+        ...buy('B', '2026-01-02T11:00:00Z', 20, 50),
+      ],
+      priceAt: () => D(100),
+    });
+    expect(opened(res)).toEqual(['1000', '2000']);
+  });
+
+  it('counts a short open and only the new side of a flip', () => {
+    const res = run({
+      fromDate: '2026-01-01',
+      toDate: '2026-01-02',
+      positions: [POS('A', 'AAA')],
+      events: [
+        ...sell('A', '2026-01-01T10:00:00Z', 10, 100),
+        // −10 → +5: the cover opens nothing, the new 5-share long opens 5 × 90.
+        ...buy('A', '2026-01-02T10:00:00Z', 15, 90),
+      ],
+      priceAt: () => D(100),
+    });
+    expect(opened(res)).toEqual(['1000', '1450']);
+  });
+
+  it('compares a same-day flip in split-adjusted units (split applies first)', () => {
+    const res = run({
+      fromDate: '2026-01-02',
+      toDate: '2026-01-02',
+      positions: [POS('A', 'AAA')],
+      events: [
+        ...buy('A', '2026-01-01T10:00:00Z', 10, 100),
+        // 2:1 split → 20 shares; then sell 25 post-split @ 50 → −5 short.
+        {
+          kind: 'SPLIT',
+          date: '2026-01-02T00:00:00Z',
+          priceKey: 'AAA',
+          ratio: D(2),
+        },
+        ...sell('A', '2026-01-02T10:00:00Z', 25, 50),
+      ],
+      priceAt: () => D(50),
+    });
+    // 1000 (pre-window buy) + 5 × 50 (the new short side).
+    expect(opened(res)).toEqual(['1250']);
+  });
+
+  it('includes trades before the window (a constant offset the client difference cancels)', () => {
+    const res = run({
+      fromDate: '2026-01-02',
+      toDate: '2026-01-03',
+      positions: [POS('A', 'AAA')],
+      events: [
+        ...buy('A', '2025-12-01T10:00:00Z', 10, 100),
+        ...buy('A', '2026-01-03T10:00:00Z', 1, 100),
+      ],
+      priceAt: () => D(100),
+    });
+    expect(opened(res)).toEqual(['1000', '1100']);
+  });
+
+  it('values a CRYPTO trade in the position currency at the trade date FX', () => {
+    const res = run({
+      fromDate: '2026-01-02',
+      toDate: '2026-01-02',
+      baseCurrency: 'USD',
+      // A crypto position journaled in EUR (its close is USD).
+      positions: [POS('A', 'btc-id', 'CRYPTO', 'EUR')],
+      events: buy('A', '2026-01-02T10:00:00Z', 2, 1000, 'EUR'),
+      priceAt: () => D(1100),
+      // 0.5 EUR per USD → 2000 EUR = 4000 USD.
+      fxUsdAt: (c) => (c === 'EUR' ? D('0.5') : c === 'USD' ? D(1) : null),
+    });
+    expect(opened(res)).toEqual(['4000']);
+  });
+
+  it('keeps the running total across a gap day the sweep omits', () => {
+    const res = run({
+      fromDate: '2026-01-01',
+      toDate: '2026-01-03',
+      positions: [POS('A', 'AAA'), POS('B', 'BBB')],
+      events: [
+        ...buy('A', '2026-01-01T10:00:00Z', 10, 100),
+        ...buy('B', '2026-01-02T10:00:00Z', 5, 100),
+      ],
+      // B has no close on 01-02 → that day is a gap; its buy still counts later.
+      priceAt: (k, day) =>
+        k === 'BBB' && day === '2026-01-02' ? null : D(100),
+    });
+    expect(res.map((p) => p.date)).toEqual(['2026-01-01', '2026-01-03']);
+    expect(opened(res)).toEqual(['1000', '1500']);
+  });
+
+  it('gaps every day from a trade whose own-date FX is missing (sticky)', () => {
+    const res = run({
+      fromDate: '2026-01-01',
+      toDate: '2026-01-02',
+      positions: [POS('A', 'AAA', 'STOCK', 'JPY')],
+      events: [
+        {
+          kind: 'POSQTY',
+          date: '2026-01-01T10:00:00Z',
+          createdAt: '2026-01-01T10:00:00Z',
+          positionId: 'A',
+          qtyDelta: D(1),
+          price: D(100),
+          currency: 'JPY',
+        },
+      ],
+      priceAt: () => D(100),
+      fxUsdAt: (c, day) =>
+        c === 'USD' ? D(1) : day >= '2026-01-02' ? D(150) : null,
+    });
+    expect(res).toEqual([]);
+  });
+
+  it('orders same-day trades by trade time, not by when they were journaled', () => {
+    // Long 10; on 01-02 SELL 20 @100 at 10:00, then BUY 20 @110 at 15:00. The
+    // BUY was journaled FIRST (earlier createdAt), which must not matter.
+    const sellEvents = sell('A', '2026-01-02T10:00:00Z', 20, 100).map((e) =>
+      e.kind === 'POSQTY' ? { ...e, createdAt: '2026-01-05T00:00:00Z' } : e,
+    );
+    const buyEvents = buy('A', '2026-01-02T15:00:00Z', 20, 110).map((e) =>
+      e.kind === 'POSQTY' ? { ...e, createdAt: '2026-01-03T00:00:00Z' } : e,
+    );
+    const res = run({
+      fromDate: '2026-01-02',
+      toDate: '2026-01-02',
+      positions: [POS('A', 'AAA')],
+      events: [
+        ...buy('A', '2026-01-01T10:00:00Z', 10, 100),
+        ...buyEvents,
+        ...sellEvents,
+      ],
+      priceAt: () => D(100),
+    });
+    // Trade-time order: 10 → −10 (opens a 10 short @100) → +10 (opens a 10
+    // long @110): 1000 + 1000 + 1100. Journal order would give 1000 + 2200.
+    expect(opened(res)).toEqual(['3100']);
   });
 });

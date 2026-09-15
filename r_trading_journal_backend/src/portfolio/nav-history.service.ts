@@ -20,7 +20,11 @@ import {
   sweepNavSeries,
   convertToBaseUsdPivot,
 } from './calculators/nav-sweep';
-import { BasketEvent, sweepBasketSeries } from './calculators/basket-sweep';
+import {
+  BasketEvent,
+  BasketHistoryPoint,
+  sweepBasketSeries,
+} from './calculators/basket-sweep';
 import {
   CustomPriceAnchor,
   buildCustomPriceSeries,
@@ -38,6 +42,8 @@ const MAX_RANGE_DAYS = 100 * 366;
 const DEFAULT_WINDOW_DAYS = 365;
 
 type SerializedPoint = { date: string; nav: string; pnl: string };
+/** A tag-basket point also carries the opened-exposure running total (ADR-46). */
+type SerializedBasketPoint = SerializedPoint & { openedExposureToDate: string };
 
 /** Step a `YYYY-MM-DD` day ±1 UTC calendar day. */
 function shiftIsoDay(day: string, delta: number): string {
@@ -308,7 +314,7 @@ export class NavHistoryService {
     tagId: string,
     fromDate: string,
     toDate: string,
-  ): Promise<SerializedPoint[]> {
+  ): Promise<SerializedBasketPoint[]> {
     const tag = await this.prisma.tag.findFirst({
       where: { id: tagId, userId, deletedAt: null },
       select: { id: true },
@@ -332,6 +338,7 @@ export class NavHistoryService {
       date: p.date,
       nav: serializeDecimal(p.nav),
       pnl: serializeDecimal(p.pnl),
+      openedExposureToDate: serializeDecimal(p.openedExposureToDate),
     }));
   }
 
@@ -1155,7 +1162,7 @@ export class NavHistoryService {
     tagId: string,
     fromDate: string,
     toDate: string,
-  ): Promise<NavHistoryPoint[]> {
+  ): Promise<BasketHistoryPoint[]> {
     const positions = await db.position.findMany({
       where: { portfolioId, deletedAt: null, tags: { has: tagId } },
       select: {
@@ -1245,6 +1252,8 @@ export class NavHistoryService {
         createdAt: t.createdAt.toISOString(),
         positionId: t.positionId,
         qtyDelta: t.type === 'BUY' ? t.quantity : t.quantity.negated(),
+        price: t.price,
+        currency: meta.currency,
       });
       // Contribution = money into the basket. `transactionCashEffect` is the
       // wallet delta (BUY −cost, SELL +proceeds); negate it → BUY +cost, SELL

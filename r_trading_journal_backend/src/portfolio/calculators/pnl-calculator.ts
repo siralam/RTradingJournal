@@ -69,6 +69,39 @@ export function emptyAccumulator(
 }
 
 /**
+ * How one BUY/SELL splits against the position it trades into — the single
+ * definition of "which part of a trade closes and which part opens".
+ *
+ * - `open`: the position is flat, or the trade goes the same direction →
+ *   everything opens.
+ * - `close`: the trade goes the other way and is not larger than the position →
+ *   everything closes.
+ * - `flip`: the trade goes the other way and is larger → the whole position
+ *   closes and the rest opens on the other side.
+ *
+ * `closeQty` / `openQty` are unsigned and add up to `|signedQty|`. Shared by the
+ * P&L replay (entry price, realised P&L) and the tag-basket sweep (the exposure a
+ * trade opens), so the two can never disagree on the rule.
+ */
+export function splitTradeQuantity(
+  existingQty: Decimal,
+  signedQty: Decimal,
+): { kind: 'open' | 'close' | 'flip'; closeQty: Decimal; openQty: Decimal } {
+  const q = signedQty.abs();
+  const flat = existingQty.isZero();
+  const sameDirection =
+    !flat && existingQty.isNegative() === signedQty.isNegative();
+  if (flat || sameDirection) {
+    return { kind: 'open', closeQty: ZERO, openQty: q };
+  }
+  const absExisting = existingQty.abs();
+  if (q.lte(absExisting)) {
+    return { kind: 'close', closeQty: q, openQty: ZERO };
+  }
+  return { kind: 'flip', closeQty: absExisting, openQty: q.minus(absExisting) };
+}
+
+/**
  * Apply a single transaction to the accumulator, returning a new accumulator.
  *
  * Signed-quantity model:
@@ -115,23 +148,16 @@ export function applyTransactionToPnl(
   const fees = txn.fees;
   const signedQty = txn.type === 'BUY' ? q : q.negated();
 
-  const flat = acc.quantity.isZero();
-  const sameDirection =
-    !flat && acc.quantity.isNegative() === signedQty.isNegative();
-
-  if (flat || sameDirection) {
+  const split = splitTradeQuantity(acc.quantity, signedQty);
+  if (split.kind === 'open') {
     return openPart(acc, signedQty, q, price, fees);
   }
-
-  // Opposite direction: closing, possibly flipping through zero.
-  const absExisting = acc.quantity.abs();
-  if (q.lte(absExisting)) {
+  if (split.kind === 'close') {
     return closePart(acc, signedQty, q, price, fees);
   }
 
   // Flip: first close the existing position, then open the remainder.
-  const closeQty = absExisting;
-  const openQty = q.minus(closeQty);
+  const { closeQty, openQty } = split;
   const closeSigned = acc.quantity.negated();
   const openSigned = signedQty.minus(closeSigned);
   const closeFees = fees.times(closeQty).div(q);
