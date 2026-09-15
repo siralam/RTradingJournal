@@ -102,8 +102,11 @@ raw values; the client composes the percentages (convention 15):
   `realisedPnl`), so there is no separate income field.
 - The open tab shows **two costs**, both client-side (ADR-77 + amendment): the **average cost**
   (raw `avgEntry`, primary) and the **diluted cost** `(quantity × avgEntry − realisedPnl) ÷
-  quantity` (secondary, the break-even price). Table: one "Cost" cell, stacked, hover hint;
-  card: two meta items; detail dialog: two cards. The dialog's "Total invested" card shows
+  quantity` (secondary, the break-even price). The diluted cost shows **only when it prints
+  differently** from the average cost (`showsDilutedCost`, web
+  `components/positions/positionCostDisplay.ts`); otherwise only the average cost shows, with
+  no hint. When both show — table: one "Cost" cell, stacked, hover hint; card: two meta items;
+  detail dialog: two cards with info hints. The dialog's "Total invested" card shows
   `lifetimeCostBasis`.
 
 ## `GET /positions/closed?sortBy=&sortDir=&page=&pageSize=&search=&filter=&dateFrom=&dateTo=`
