@@ -1,10 +1,15 @@
 import { describe, it, expect } from 'vitest';
 import { Decimal } from '../../../utils/decimal';
-import type { BenchmarkHistorySeries, NavHistoryPoint } from '../../../types';
+import type {
+  BasketHistoryPoint,
+  BenchmarkHistorySeries,
+  NavHistoryPoint,
+} from '../../../types';
 import {
+  basketPeriodReturn,
+  buildBasketLine,
   buildPerformanceSeries,
   benchmarkPeriodReturn,
-  dropEmptyBasketDays,
   portfolioPeriodReturn,
   withLiveTerminal,
 } from './performanceSeries';
@@ -384,96 +389,156 @@ describe('period-return helpers', () => {
   });
 });
 
-describe('buildPerformanceSeries — short basket (gross-exposure nav)', () => {
-  it('charts a short basket POSITIVE when it gains (price fell)', () => {
-    // The backend emits nav = gross exposure (≥0) so the chaining base never goes
-    // negative: a short basket valued 1000 gross whose pnl rises to +200 (price
-    // fell) chains to +20%, not −20%.
-    const rows = buildPerformanceSeries(
-      [nav('2026-01-01', 1000, 0), nav('2026-01-02', 800, 200)],
-      [],
-    );
-    expect(portfolioPeriodReturn(rows)?.toFixed(2)).toBe('0.20');
+const bpt = (
+  date: string,
+  navV: string | number,
+  pnl: string | number,
+  opened: string | number,
+) =>
+  ({
+    date,
+    nav: D(navV),
+    pnl: D(pnl),
+    openedExposureToDate: D(opened),
+  }) satisfies BasketHistoryPoint;
+
+const basketPcts = (cells: ReturnType<typeof buildBasketLine>) =>
+  [...cells.values()].map((c) => c.pct.toFixed(4));
+
+describe('buildBasketLine — tag basket return', () => {
+  it('counts money bought today in the day base (the Aug-18 bug)', () => {
+    // A tiny 100 holding, then a 1000 buy that loses 20 on its first day
+    // (the old 100 is flat). Old maths: −20 ÷ 100 = −20%. Real: −20 ÷ 1100.
+    const cells = buildBasketLine([
+      bpt('2026-01-01', 100, 0, 100),
+      bpt('2026-01-02', 1080, -20, 1100),
+    ]);
+    expect(basketPcts(cells)).toEqual(['0.0000', '-0.0182']);
   });
 
-  it('chains a short basket across days as its gross base shrinks (price keeps falling)', () => {
-    // Short 100→80→60 (gross 1000→800→600). Daily TWRR: +20% (100→80), then
-    // +25% (80→60). Chained 1.2 × 1.25 − 1 = +50%. Exercises the gross
-    // denominator EVOLVING across the window, which a single-day point can't.
-    const rows = buildPerformanceSeries(
-      [
-        nav('2026-01-01', 1000, 0),
-        nav('2026-01-02', 800, 200),
-        nav('2026-01-03', 600, 400),
-      ],
-      [],
-    );
-    expect(rows[1].dayPct?.toFixed(4)).toBe('0.2000'); // 200/1000
-    expect(rows[2].dayPct?.toFixed(4)).toBe('0.2500'); // 200/800
-    expect(portfolioPeriodReturn(rows)?.toFixed(4)).toBe('0.5000');
+  it('starts at 0% before the first buy and stays FLAT on empty days (no holes, no reset)', () => {
+    const cells = buildBasketLine([
+      bpt('2026-01-01', 0, 0, 0), // nothing held yet
+      bpt('2026-01-02', 0, 0, 0),
+      bpt('2026-01-03', 1100, 100, 1000), // bought 1000, +100 on the day
+      bpt('2026-01-04', 0, 100, 1000), // sold out — realised P&L kept
+      bpt('2026-01-05', 0, 100, 1000), // empty
+      bpt('2026-01-06', 1050, 150, 2000), // re-bought 1000, +50
+    ]);
+    expect([...cells.keys()]).toHaveLength(6);
+    // +10% (100/1000), exit day 0% (Δpnl 0 over 1100), flat, then
+    // +5% (50 over 0 + 1000): 1.10 × 1.05 − 1 = 15.5%.
+    expect(basketPcts(cells)).toEqual([
+      '0.0000',
+      '0.0000',
+      '0.1000',
+      '0.1000',
+      '0.1000',
+      '0.1550',
+    ]);
+    expect(cells.get('2026-01-06')?.windowPnl.toFixed()).toBe('150');
+  });
+
+  it('measures a same-day round trip from empty against what was paid', () => {
+    // Bought 1000 and sold the same day for +30 → nav 0, pnl 30.
+    const cells = buildBasketLine([
+      bpt('2026-01-01', 0, 0, 0),
+      bpt('2026-01-02', 0, 30, 1000),
+    ]);
+    expect(basketPcts(cells)).toEqual(['0.0000', '0.0300']);
+  });
+
+  it('keeps the line flat when P&L moves with no base (income after a full exit)', () => {
+    const cells = buildBasketLine([
+      bpt('2026-01-01', 0, 100, 1000),
+      bpt('2026-01-02', 0, 112, 1000), // a 12 dividend booked after the exit
+    ]);
+    expect(basketPcts(cells)).toEqual(['0.0000', '0.0000']);
+    // The money is still in the P&L.
+    expect(cells.get('2026-01-02')?.windowPnl.toFixed()).toBe('12');
+  });
+
+  it('spans a basket gap day: the opened total covers a buy made on the missing day', () => {
+    const cells = buildBasketLine([
+      bpt('2026-01-01', 1000, 0, 1000),
+      // 01-02 omitted by the server; a 1000 buy happened on it.
+      bpt('2026-01-03', 2100, 100, 2000),
+    ]);
+    // 100 over (1000 + 1000) = +5%, not 100 over 1000.
+    expect(basketPcts(cells)).toEqual(['0.0000', '0.0500']);
+  });
+
+  it('charts a SHORT basket positive when it gains (gross-exposure nav keeps the sign)', () => {
+    // Short 100 → 80 → 60 (gross 1000 → 800 → 600, nothing new opened).
+    // Daily: +200/1000 = +20%, then +200/800 = +25% → 1.2 × 1.25 − 1 = +50%.
+    const cells = buildBasketLine([
+      bpt('2026-01-01', 1000, 0, 1000),
+      bpt('2026-01-02', 800, 200, 1000),
+      bpt('2026-01-03', 600, 400, 1000),
+    ]);
+    expect(basketPcts(cells)).toEqual(['0.0000', '0.2000', '0.5000']);
+  });
+
+  it('measures a long→short flip day against the prior exposure plus the new side', () => {
+    // Long 1000; flip to a 500 short the same day (opened 500), P&L +30.
+    const cells = buildBasketLine([
+      bpt('2026-01-01', 1000, 0, 1000),
+      bpt('2026-01-02', 480, 30, 1500),
+    ]);
+    // 30 over (1000 + 500) = +2%.
+    expect(basketPcts(cells)).toEqual(['0.0000', '0.0200']);
+  });
+
+  it('floors at −100%', () => {
+    const cells = buildBasketLine([
+      bpt('2026-01-01', 1000, 0, 1000),
+      bpt('2026-01-02', 3000, -1500, 1000), // a short losing more than its base
+    ]);
+    expect(basketPcts(cells)).toEqual(['0.0000', '-1.0000']);
   });
 });
 
-describe('dropEmptyBasketDays — tag-basket exit handling', () => {
-  it('drops the trailing empty tail so a sold-out basket ends at the last held day', () => {
-    const kept = dropEmptyBasketDays([
+describe('buildPerformanceSeries — basket placed on the portfolio axis', () => {
+  it('keeps the portfolio line unchanged and adds the basket per day', () => {
+    const portfolio = [
       nav('2026-01-01', 1000, 0),
       nav('2026-01-02', 1100, 100),
-      // Basket fully sold on 01-03 → nav 0, realised pnl preserved as a const.
-      nav('2026-01-03', 0, 100),
-      nav('2026-01-04', 0, 100),
-    ]);
-    expect(kept.map((p) => p.date)).toEqual(['2026-01-01', '2026-01-02']);
-    // The line then ends at the last held day's return (no reset to flat 0%).
-    expect(
-      portfolioPeriodReturn(buildPerformanceSeries(kept, [])),
-    ).not.toBeNull();
-  });
-
-  it('drops an INTERIOR empty gap (full exit then re-entry) so the line links across, not resets', () => {
-    // Held +10% → fully sold (nav 0, pnl held) → re-bought at cost (nav 1000,
-    // pnl unchanged). Without dropping the interior 0 the chain would hit the
-    // zero-crossing reset and flatten to 0%, contradicting the tooltip P&L.
-    const points = [
-      nav('2026-01-01', 1000, 0),
-      nav('2026-01-02', 1100, 100), // +10%
-      nav('2026-01-03', 0, 100), // sold out (interior empty)
-      nav('2026-01-04', 1000, 100), // re-bought at cost — pnl unchanged
-      nav('2026-01-05', 1050, 150), // +5% on the new lot
+      nav('2026-01-03', 1210, 210),
     ];
-    const kept = dropEmptyBasketDays(points);
-    expect(kept.map((p) => p.date)).toEqual([
-      '2026-01-01',
-      '2026-01-02',
-      '2026-01-04',
-      '2026-01-05',
+    const without = buildPerformanceSeries(portfolio, []);
+    const withBasket = buildPerformanceSeries(
+      portfolio,
+      [],
+      [
+        bpt('2026-01-01', 500, 0, 500),
+        // 01-02 missing from the basket series (gap day).
+        bpt('2026-01-03', 600, 100, 500),
+      ],
+    );
+    expect(pcts(withBasket)).toEqual(pcts(without));
+    expect(withBasket.map((r) => r.basket?.pct.toFixed(2) ?? null)).toEqual([
+      '0.00',
+      null,
+      '0.20',
     ]);
-    const rows = buildPerformanceSeries(kept, []);
-    // Cumulative return is PRESERVED across the cash gap (1.10 × 1.05 − 1),
-    // not reset to ~0% — the prior gain is not discarded.
-    expect(portfolioPeriodReturn(rows)?.toFixed(4)).toBe('0.1550');
+    expect(basketPeriodReturn(withBasket)?.toFixed(2)).toBe('0.20');
   });
 
-  it('returns [] for an all-empty basket (e.g. all positions closed before the window)', () => {
-    expect(
-      dropEmptyBasketDays([nav('2026-01-01', 0, 50), nav('2026-01-02', 0, 50)]),
-    ).toEqual([]);
+  it('has no basket on any row when no basket series is given', () => {
+    const rows = buildPerformanceSeries(
+      [nav('2026-01-01', 1000, 0), nav('2026-01-02', 1100, 100)],
+      [],
+    );
+    expect(rows.every((r) => r.basket === null)).toBe(true);
+    expect(basketPeriodReturn(rows)).toBeNull();
   });
 
-  it('is a no-op when the basket is held every day (identity, no copy)', () => {
-    const pts = [nav('2026-01-01', 1000, 0), nav('2026-01-02', 1100, 100)];
-    expect(dropEmptyBasketDays(pts)).toBe(pts);
-  });
-
-  it('keeps held SHORT days (gross-positive nav) and drops only truly-empty days', () => {
-    // Gross-exposure nav (≥0) means a short or market-neutral day is gross > 0
-    // → kept; only a held-nothing day (gross 0) is dropped. (Under the old
-    // signed nav a short day was negative and would have been wrongly dropped.)
-    const kept = dropEmptyBasketDays([
-      nav('2026-01-01', 1000, 0), // short held
-      nav('2026-01-02', 0, 50), // fully closed → truly empty
-      nav('2026-01-03', 800, 200), // short re-held
-    ]);
-    expect(kept.map((p) => p.date)).toEqual(['2026-01-01', '2026-01-03']);
+  it('reads the basket endpoint from the last row that has one', () => {
+    const rows = buildPerformanceSeries(
+      [nav('2026-01-01', 1000, 0), nav('2026-01-02', 1000, 0)],
+      [],
+      [bpt('2026-01-01', 100, 0, 100)],
+    );
+    expect(basketPeriodReturn(rows)?.toFixed(2)).toBe('0.00');
   });
 });

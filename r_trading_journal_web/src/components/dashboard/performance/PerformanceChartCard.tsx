@@ -13,7 +13,12 @@ import {
   YAxis,
 } from 'recharts';
 import type { CSSProperties } from 'react';
-import { useBenchmarkHistory, useNavHistory, useTags } from '../../../hooks';
+import {
+  useBasketHistory,
+  useBenchmarkHistory,
+  useNavHistory,
+  useTags,
+} from '../../../hooks';
 import { formatPercent } from '../../../utils/calculations';
 import { Decimal, HUNDRED } from '../../../utils/decimal';
 import { Skeleton } from '../../ds-primitives/skeleton';
@@ -32,9 +37,9 @@ import {
   todayUtcDay,
 } from './chartWindow';
 import {
+  basketPeriodReturn,
   benchmarkPeriodReturn,
   buildPerformanceSeries,
-  dropEmptyBasketDays,
   portfolioPeriodReturn,
   withLiveTerminal,
   type PerformanceChartRow,
@@ -68,6 +73,8 @@ interface ChartDatum {
   date: string;
   row: PerformanceChartRow;
   portfolioPct: number;
+  /** The tag-basket line; `null` = no basket value that day (bridged). */
+  basketPct: number | null;
   [benchmarkPctKey: string]: unknown;
 }
 
@@ -94,8 +101,10 @@ const legendTone = (v: Decimal | null): string =>
  * Dashboard performance chart (design `performance-chart.jsx`): the
  * portfolio's % return vs up to 3 benchmarks, re-based to 0% at the window
  * start. Portfolio line is daily-linked TWRR — flow-correct, ADR-39;
- * benchmark lines are price returns from the backfilled store. Timeframe and
- * benchmark picks persist in localStorage.
+ * benchmark lines are total returns from the backfilled store (ADR-47). A
+ * picked tag ADDS its basket line beside the portfolio line (ADR-46), so the
+ * two can be compared. Timeframe, benchmark and tag picks persist in
+ * localStorage.
  */
 export function PerformanceChartCard({
   currentYear,
@@ -130,11 +139,6 @@ export function PerformanceChartCard({
     ? (tagsQ.data?.find((tg) => tg.id === effectiveTag) ?? null)
     : null;
 
-  // In basket mode the main line takes the TAG's own colour (it's full-opacity
-  // vs the benchmarks' 45%, so a hue clash stays distinguishable — and the
-  // legend names it). Falls back to the portfolio blue when no/unresolved tag.
-  const mainLineColor = activeTag?.color ?? PORTFOLIO_COLOR;
-
   const chartWindow = useMemo(
     () =>
       resolveChartWindow(range.timeframe, {
@@ -145,8 +149,15 @@ export function PerformanceChartCard({
     [range, currentYear],
   );
 
-  // A tag switches the series to that tag's BASKET (heavier server recompute).
-  const navQ = useNavHistory(chartWindow.from, chartWindow.to, effectiveTag);
+  // The portfolio line is always drawn; a picked tag ADDS its basket line
+  // (a heavier server recompute, fetched separately so the portfolio line
+  // never waits for it).
+  const navQ = useNavHistory(chartWindow.from, chartWindow.to);
+  const basketQ = useBasketHistory(
+    chartWindow.from,
+    chartWindow.to,
+    effectiveTag,
+  );
   // Pre-window buffer so the % re-base can anchor on the nearest-prior close
   // at the window start (weekends/holidays).
   const benchQ = useBenchmarkHistory(
@@ -155,18 +166,29 @@ export function PerformanceChartCard({
     chartWindow.to,
   );
 
+  // The basket line needs a resolved tag (its name + colour) and data for THIS
+  // tag (`useBasketHistory` never hands back another tag's series). A failed
+  // (re)fetch hides the line: React Query keeps the last good data on error,
+  // and drawing it while the chip says "Unavailable" would contradict itself.
+  const basketPoints =
+    activeTag !== null && basketQ.data !== undefined && !basketQ.isError
+      ? basketQ.data.data
+      : null;
+
   const rows = useMemo(() => {
     const navData = navQ.data?.data ?? [];
-    // Basket mode: do NOT splice in `liveNav` (that is the PORTFOLIO's live NAV,
-    // meaningless for a basket — the basket's last point is the settled close),
-    // and drop the empty days of a basket that exits (and possibly re-enters) so
-    // the line spans only held days instead of resetting to a flat 0% on the
-    // zero-crossing (ADR-37, a whole-portfolio-wipe rule, not a basket exit).
-    const prepared = effectiveTag
-      ? dropEmptyBasketDays(navData)
-      : withLiveTerminal(navData, todayUtcDay(), liveNav);
-    return buildPerformanceSeries(prepared, benchQ.data ?? []);
-  }, [navQ.data, benchQ.data, liveNav, effectiveTag]);
+    const today = todayUtcDay();
+    // The basket's TODAY row is dropped: it values held positions at the last
+    // settled close, so a buy made today would be measured against yesterday's
+    // close — a made-up day P&L. The portfolio line gets the live NAV instead
+    // (`withLiveTerminal`); there is no live value for a basket.
+    const basket = (basketPoints ?? []).filter((p) => p.date !== today);
+    return buildPerformanceSeries(
+      withLiveTerminal(navData, today, liveNav),
+      benchQ.data ?? [],
+      basket,
+    );
+  }, [navQ.data, benchQ.data, liveNav, basketPoints]);
 
   // Recharts boundary — Decimals become numbers here, the Decimal row rides
   // along for the tooltip.
@@ -177,6 +199,7 @@ export function PerformanceChartCard({
           date: row.date,
           row,
           portfolioPct: row.portfolioPct.toNumber(),
+          basketPct: row.basket?.pct.toNumber() ?? null,
         };
         for (const symbol of benchmarks) {
           datum[benchKey(symbol)] =
@@ -191,6 +214,7 @@ export function PerformanceChartCard({
     const values: number[] = [];
     for (const d of data) {
       values.push(d.portfolioPct);
+      if (d.basketPct !== null) values.push(d.basketPct);
       for (const symbol of benchmarks) {
         const v = d[benchKey(symbol)];
         if (typeof v === 'number') values.push(v);
@@ -239,20 +263,38 @@ export function PerformanceChartCard({
     );
   };
 
-  const legendItems = [
+  const legendItems: Array<{
+    id: string;
+    label: string;
+    color: string;
+    pct: Decimal | null;
+    /** Replaces the % with a short note (the basket request failed). */
+    note?: string;
+    onRemove?: () => void;
+    removeLabel?: string;
+  }> = [
     {
-      // Main line. In basket mode it represents the tag (label = tag name) and
-      // its remove-X clears the tag back to the whole portfolio; otherwise it
-      // is the non-removable portfolio line.
       id: 'portfolio',
-      label: effectiveTag
-        ? (activeTag?.name ?? t('dashboard.byTag'))
-        : t('dashboard.myPortfolio'),
-      color: mainLineColor,
+      label: t('dashboard.myPortfolio'),
+      color: PORTFOLIO_COLOR,
       pct: portfolioPeriodReturn(rows),
-      onRemove: effectiveTag ? () => setTag(null) : undefined,
-      removeLabel: t('dashboard.removeTagCompare'),
     },
+    ...(activeTag
+      ? [
+          {
+            id: 'basket',
+            label: activeTag.name,
+            color: activeTag.color,
+            pct: basketPeriodReturn(rows),
+            // A failed basket keeps the portfolio chart; only this chip says so.
+            note: basketQ.isError
+              ? t('dashboard.basketUnavailable')
+              : undefined,
+            onRemove: () => setTag(null),
+            removeLabel: t('dashboard.removeTagCompare'),
+          },
+        ]
+      : []),
     ...benchmarks.map((symbol, i) => ({
       id: symbol,
       label: symbol,
@@ -263,9 +305,12 @@ export function PerformanceChartCard({
     })),
   ];
 
-  const navLabel = effectiveTag
-    ? t('dashboard.tooltipBasketExposure')
-    : t('dashboard.tooltipNav');
+  const basketLoading =
+    activeTag !== null && basketQ.isFetching && !basketQ.isError;
+
+  const tooltipBasket = activeTag
+    ? { name: activeTag.name, color: activeTag.color }
+    : null;
 
   const pending = navQ.data?.pending ?? [];
 
@@ -279,9 +324,7 @@ export function PerformanceChartCard({
     </div>
   ) : rows.length < 2 ? (
     <div className="pc-empty" role="status">
-      <span>
-        {effectiveTag ? t('dashboard.basketEmpty') : t('dashboard.chartEmpty')}
-      </span>
+      <span>{t('dashboard.chartEmpty')}</span>
       {pending.length > 0 && (
         <span className="pc-empty-sub">{t('dashboard.chartPending')}</span>
       )}
@@ -348,7 +391,7 @@ export function PerformanceChartCard({
                 <ChartTooltip
                   benchmarks={benchmarks}
                   currency={currency}
-                  navLabel={navLabel}
+                  basket={tooltipBasket}
                 />
               }
               wrapperStyle={{ outline: 'none' }}
@@ -357,7 +400,8 @@ export function PerformanceChartCard({
               offset={14}
             />
 
-            {/* Benchmarks first (drawn under), portfolio last (on top). */}
+            {/* Benchmarks first (drawn under), then the tag basket, portfolio
+             * last (on top). */}
             {benchmarks.map((symbol, i) => (
               <Line
                 key={symbol}
@@ -376,17 +420,35 @@ export function PerformanceChartCard({
                 isAnimationActive={false}
               />
             ))}
+            {activeTag && (
+              <Line
+                type="monotone"
+                dataKey="basketPct"
+                stroke={activeTag.color}
+                strokeWidth={2}
+                dot={false}
+                // Bridge a basket gap day (the chaining already spans it).
+                connectNulls
+                activeDot={{
+                  r: 4,
+                  strokeWidth: 2,
+                  stroke: CHART_DOT_RING_COLOR,
+                  fill: activeTag.color,
+                }}
+                isAnimationActive={false}
+              />
+            )}
             <Line
               type="monotone"
               dataKey="portfolioPct"
-              stroke={mainLineColor}
+              stroke={PORTFOLIO_COLOR}
               strokeWidth={2.25}
               dot={false}
               activeDot={{
                 r: 5,
                 strokeWidth: 2.5,
                 stroke: CHART_DOT_RING_COLOR,
-                fill: mainLineColor,
+                fill: PORTFOLIO_COLOR,
               }}
               isAnimationActive={false}
               filter="url(#pc-line-shadow)"
@@ -404,16 +466,24 @@ export function PerformanceChartCard({
           {legendItems.map((item) => (
             <div
               key={item.id}
+              // The portfolio and the tag basket are the chart's two main
+              // (full-weight) lines; benchmarks are the faint ones.
               className={`pc-legend-item${
-                item.id === 'portfolio' ? ' is-portfolio' : ''
+                item.id === 'portfolio' || item.id === 'basket'
+                  ? ' is-main'
+                  : ''
               }`}
               style={{ '--_color': item.color } as CSSProperties}
             >
               <span className="pc-legend-swatch" />
               <span className="pc-legend-label">{item.label}</span>
-              <span className={`pc-legend-pct ${legendTone(item.pct)}`}>
-                {legendPct(item.pct)}
-              </span>
+              {item.note !== undefined ? (
+                <span className="pc-legend-pct">{item.note}</span>
+              ) : (
+                <span className={`pc-legend-pct ${legendTone(item.pct)}`}>
+                  {legendPct(item.pct)}
+                </span>
+              )}
               {item.onRemove && (
                 <button
                   type="button"
@@ -444,22 +514,28 @@ export function PerformanceChartCard({
       <div className="pc-body">
         {body}
         {/* Heavy basket / cold-window recompute: keep the (stale) chart OR empty
-         * state visible and overlay a spinner. Gated on isFetching but not
-         * isPending (first load shows the skeleton) and not isError (terminal).
-         * With keepPreviousData a tag/range switch never hits isPending, so
-         * without this the multi-second wait would look frozen — even when the
-         * prior state was the empty message. The fade-in is delayed in CSS, so
-         * a fast refetch never flashes. */}
-        {navQ.isFetching && !navQ.isPending && !navQ.isError && (
-          <div className="pc-loading-overlay" role="status" aria-live="polite">
-            <span className="pc-loading-spinner" aria-hidden="true" />
-            <span>
-              {effectiveTag
-                ? t('dashboard.basketComputing')
-                : t('dashboard.chartLoading')}
-            </span>
-          </div>
-        )}
+         * state visible and overlay a spinner. Not while the portfolio query
+         * is on its first load (the skeleton shows) or has failed (terminal).
+         * With keepPreviousData a range switch never hits isPending, and a tag
+         * switch leaves the portfolio chart on screen while the basket loads,
+         * so without this the multi-second wait would look frozen. The fade-in
+         * is delayed in CSS, so a fast refetch never flashes. */}
+        {!navQ.isPending &&
+          !navQ.isError &&
+          (navQ.isFetching || basketLoading) && (
+            <div
+              className="pc-loading-overlay"
+              role="status"
+              aria-live="polite"
+            >
+              <span className="pc-loading-spinner" aria-hidden="true" />
+              <span>
+                {basketLoading
+                  ? t('dashboard.basketComputing')
+                  : t('dashboard.chartLoading')}
+              </span>
+            </div>
+          )}
       </div>
     </div>
   );

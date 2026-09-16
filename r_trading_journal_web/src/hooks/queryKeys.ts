@@ -32,11 +32,17 @@ export const queryKeys = {
   },
   portfolio: {
     metrics: ['portfolio', 'metrics'] as const,
-    // `tag` null = whole-portfolio series; a tag id = that tag's basket series.
-    // Both share the `['portfolio','navHistory']` prefix so a blanket
-    // invalidation still clears both.
-    navHistory: (params: { from: string; to: string; tag?: string | null }) =>
+    // Whole-portfolio series.
+    navHistory: (params: { from: string; to: string }) =>
       ['portfolio', 'navHistory', params] as const,
+    // One tag's basket series. Its own `'basket'` segment keeps it a DIFFERENT
+    // cache entry from `navHistory` even when `tag` is null (the disabled
+    // hook) — a shared key would let the basket hook's options (disabled,
+    // tag-less queryFn) take over the portfolio query. Both share the
+    // `['portfolio','navHistory']` prefix, so a blanket invalidation still
+    // clears both.
+    basketHistory: (params: { from: string; to: string; tag: string | null }) =>
+      ['portfolio', 'navHistory', 'basket', params] as const,
   },
   benchmarkHistory: {
     // Symbols sorted by the hook so a pure selection reorder (slot colors are

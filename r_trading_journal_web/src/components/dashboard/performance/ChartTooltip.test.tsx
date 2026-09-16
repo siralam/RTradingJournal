@@ -23,9 +23,14 @@ const row: PerformanceChartRow = {
   dayPct: D('-0.0012'),
   portfolioPct: D('0.05'),
   benchmarkPct: { SPY: D('0.02'), QQQ: D('0.0913'), ETH: null },
+  basket: null,
 };
 
-function renderTip(benchmarks: string[], overrides?: Partial<typeof row>) {
+function renderTip(
+  benchmarks: string[],
+  overrides?: Partial<typeof row>,
+  basket: { name: string; color: string } | null = null,
+) {
   return render(
     <MaskingProvider>
       <ChartTooltip
@@ -33,7 +38,7 @@ function renderTip(benchmarks: string[], overrides?: Partial<typeof row>) {
         payload={[{ payload: { row: { ...row, ...overrides } } }]}
         benchmarks={benchmarks}
         currency="USD"
-        navLabel="dashboard.tooltipNav"
+        basket={basket}
       />
     </MaskingProvider>,
   );
@@ -95,6 +100,60 @@ describe('ChartTooltip', () => {
     expect(spread?.classList.contains('down')).toBe(false);
   });
 
+  it('adds the compared tag block (exposure, window P&L, return) under the portfolio', () => {
+    const { container } = renderTip(
+      [],
+      { basket: { nav: D('2000'), windowPnl: D('-50'), pct: D('-0.025') } },
+      { name: '短線', color: '#475569' },
+    );
+    const block = container.querySelector('.pc-tip-basket');
+    expect(block).not.toBeNull();
+    expect(block?.querySelector('.pc-tip-basket-label')?.textContent).toBe(
+      'dashboard.tooltipTagExposure',
+    );
+    expect(block?.querySelector('.pc-tip-basket-nav')?.textContent).toBe(
+      '$2,000.00',
+    );
+    const values = [...(block?.querySelectorAll('.pc-tip-row-value') ?? [])];
+    expect(values.map((el) => el.textContent)).toEqual(['-$50.00', '-2.50%']);
+    expect(values[1]?.classList.contains('down')).toBe(true);
+    // The portfolio block is unchanged beside it.
+    expect(container.querySelector('.pc-tip-nav')?.textContent).toBe(
+      '$125,430.50',
+    );
+  });
+
+  it('omits the tag block on a day the basket has no value', () => {
+    const { container } = renderTip(
+      [],
+      { basket: null },
+      {
+        name: '短線',
+        color: '#475569',
+      },
+    );
+    expect(container.querySelector('.pc-tip-basket')).toBeNull();
+  });
+
+  it('masks the tag exposure and P&L but keeps its % visible', () => {
+    localStorage.setItem('rtj.maskAmounts', 'true');
+    try {
+      const { container } = renderTip(
+        [],
+        { basket: { nav: D('2000'), windowPnl: D('-50'), pct: D('-0.025') } },
+        { name: '短線', color: '#475569' },
+      );
+      const block = container.querySelector('.pc-tip-basket');
+      expect(block?.querySelector('.pc-tip-basket-nav')?.textContent).toBe(
+        '****',
+      );
+      const values = [...(block?.querySelectorAll('.pc-tip-row-value') ?? [])];
+      expect(values.map((el) => el.textContent)).toEqual(['****', '-2.50%']);
+    } finally {
+      localStorage.removeItem('rtj.maskAmounts');
+    }
+  });
+
   it('renders nothing when inactive or without a row', () => {
     const { container } = render(
       <MaskingProvider>
@@ -103,7 +162,7 @@ describe('ChartTooltip', () => {
           payload={[]}
           benchmarks={[]}
           currency="USD"
-          navLabel="dashboard.tooltipNav"
+          basket={null}
         />
       </MaskingProvider>,
     );

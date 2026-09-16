@@ -10,6 +10,7 @@ import {
   ClosedPosition,
   PortfolioMetrics,
   NavHistory,
+  BasketHistory,
   BenchmarkHistorySeries,
   ImportSession,
   ImportRow,
@@ -44,7 +45,13 @@ export type WirePortfolioMetrics = Wire<PortfolioMetrics>;
 // Nested-array wire shapes (the `Wire<T>` mapped type only converts top-level
 // fields, so series payloads are spelled out).
 export interface WireNavHistory {
-  data: Array<{ date: string; nav: string; pnl: string }>;
+  data: Array<{
+    date: string;
+    nav: string;
+    pnl: string;
+    /** Present only on a tag-basket response. */
+    openedExposureToDate?: string;
+  }>;
   pending: Array<{ key: string; since: string }>;
 }
 export interface WireBenchmarkHistory {
@@ -192,6 +199,29 @@ export const parsePortfolioMetrics = (
     typeof w.currentYear === 'number'
       ? w.currentYear
       : new Date().getUTCFullYear(),
+});
+
+/**
+ * Tag-basket series. `openedExposureToDate` is REQUIRED here: the basket's
+ * daily return base depends on it, so a response without it is a contract
+ * break — throw rather than read a missing value as 0 (which would silently
+ * bring back the wrong return this field exists to fix).
+ */
+export const parseBasketHistory = (w: WireNavHistory): BasketHistory => ({
+  data: w.data.map((p) => {
+    if (p.openedExposureToDate === undefined) {
+      throw new Error(
+        'Tag basket history is missing openedExposureToDate — backend and web are out of sync',
+      );
+    }
+    return {
+      date: p.date,
+      nav: parseDecimalOrZero(p.nav),
+      pnl: parseDecimalOrZero(p.pnl),
+      openedExposureToDate: parseDecimalOrZero(p.openedExposureToDate),
+    };
+  }),
+  pending: w.pending,
 });
 
 export const parseNavHistory = (w: WireNavHistory): NavHistory => ({

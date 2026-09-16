@@ -14,12 +14,8 @@ interface ChartTooltipProps {
   benchmarks: readonly string[];
   /** Portfolio base currency for NAV / P&L. */
   currency: string;
-  /**
-   * Label for the headline value row — "Portfolio · NAV" for the whole
-   * portfolio, or a basket-value label when a tag is selected (the `nav` is
-   * then the basket's market value, not portfolio NAV).
-   */
-  navLabel: string;
+  /** The compared tag (its name + line colour), or `null` when none. */
+  basket: { name: string; color: string } | null;
 }
 
 const sign = (v: Decimal | null): string =>
@@ -29,8 +25,10 @@ const pct = (v: Decimal | null) => formatPercent(v ? v.mul(HUNDRED) : null);
 
 /**
  * Custom tooltip card (design `pc-tip`): long date header, the portfolio
- * block (NAV · window P&L · window return · the day's own Δ change), then
- * one row per benchmark with its % and the spread vs the portfolio. The
+ * block (NAV · window P&L · window return · the day's own Δ change), the
+ * compared tag's block when a tag is picked (exposure · window P&L · window
+ * return — shown only on days the basket has a value), then one row per
+ * benchmark with its % and the spread vs the portfolio. The
  * spread is benchmark-MINUS-you (`+` = the benchmark is beating you) and is
  * toned from the user's perspective: losing to it → price-down colour,
  * beating it → price-up. A benchmark that has not started yet renders `--`
@@ -41,7 +39,7 @@ export function ChartTooltip({
   payload,
   benchmarks,
   currency,
-  navLabel,
+  basket,
 }: ChartTooltipProps) {
   const { t, i18n } = useTranslation();
   const { mask } = useMasking();
@@ -62,7 +60,7 @@ export function ChartTooltip({
     <div className="pc-tip">
       <div className="pc-tip-date">{dateLabel}</div>
       <div className="pc-tip-portfolio">
-        <span className="pc-tip-pl-label">{navLabel}</span>
+        <span className="pc-tip-pl-label">{t('dashboard.tooltipNav')}</span>
         <div className="pc-tip-nav">
           {mask(formatCurrency(row.nav, currency))}
         </div>
@@ -103,6 +101,46 @@ export function ChartTooltip({
           </div>
         </div>
       </div>
+      {basket !== null && row.basket !== null && (
+        <div
+          className="pc-tip-basket"
+          style={{ '--_color': basket.color } as CSSProperties}
+        >
+          <div className="pc-tip-basket-head">
+            <span className="pc-tip-bm-dot" />
+            <span className="pc-tip-basket-label">
+              {t('dashboard.tooltipTagExposure', { name: basket.name })}
+            </span>
+            <span className="pc-tip-basket-nav">
+              {mask(formatCurrency(row.basket.nav, currency))}
+            </span>
+          </div>
+          <div className="pc-tip-basket-stats">
+            <div className="pc-tip-row">
+              <span className="pc-tip-basket-row-label">
+                {t('dashboard.tooltipPnl')}
+              </span>
+              <span
+                className={`pc-tip-row-value ${sign(row.basket.windowPnl)}`}
+              >
+                {mask(
+                  formatCurrency(row.basket.windowPnl, currency, {
+                    showPositiveSign: true,
+                  }),
+                )}
+              </span>
+            </div>
+            <div className="pc-tip-row">
+              <span className="pc-tip-basket-row-label">
+                {t('dashboard.tooltipReturn')}
+              </span>
+              <span className={`pc-tip-row-value ${sign(row.basket.pct)}`}>
+                {pct(row.basket.pct)}
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
       {benchmarks.length > 0 && (
         <div className="pc-tip-benchmarks">
           {benchmarks.map((symbol, i) => {

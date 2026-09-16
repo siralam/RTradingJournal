@@ -83,7 +83,11 @@ export type {
 } from './positions';
 
 // Portfolio (server-aggregated metrics + equity curve)
-export { getPortfolioMetrics, getNavHistory } from './portfolio';
+export {
+  getPortfolioMetrics,
+  getNavHistory,
+  getBasketHistory,
+} from './portfolio';
 
 // Benchmarks (backfilled close series for the performance chart)
 export { getBenchmarkHistory } from './benchmarks';

@@ -1,4 +1,8 @@
-import { BenchmarkHistorySeries, NavHistoryPoint } from '../../../types';
+import {
+  BasketHistoryPoint,
+  BenchmarkHistorySeries,
+  NavHistoryPoint,
+} from '../../../types';
 import { Decimal } from '../../../utils/decimal';
 
 const ONE = new Decimal(1);
@@ -39,10 +43,27 @@ export interface PerformanceChartRow {
    * never a fabricated flat 0%.
    */
   benchmarkPct: Record<string, Decimal | null>;
+  /**
+   * The selected tag basket on this day. `null` when no tag is selected, or
+   * the basket series has no point for this day (a basket gap day, or today —
+   * see `PerformanceChartCard`).
+   */
+  basket: BasketCell | null;
+}
+
+/** One day of the tag-basket line. */
+export interface BasketCell {
+  /** Basket gross exposure (no cash). */
+  nav: Decimal;
+  /** Basket P&L since the window start. */
+  windowPnl: Decimal;
+  /** Daily-linked return from the window start (see `buildBasketLine`). */
+  pct: Decimal;
 }
 
 /**
- * Build the chart rows from the two server series.
+ * Build the chart rows from the server series: the portfolio (the date axis),
+ * the benchmarks, and the optional tag basket (see `buildBasketLine`).
  *
  * Portfolio line — exact daily-subperiod TWRR (`DECISIONS.md` ADR-39): the
  * nav-history `pnl` is NAV-identity, so each day's sub-period growth factor
@@ -69,6 +90,7 @@ export interface PerformanceChartRow {
 export function buildPerformanceSeries(
   navPoints: readonly NavHistoryPoint[],
   benchmarks: readonly BenchmarkHistorySeries[],
+  basketPoints: readonly BasketHistoryPoint[] = [],
 ): PerformanceChartRow[] {
   // Trim leading rows until the first NAV > 0 — the same "story starts at
   // the first positive-NAV point" anchor rule as the server TWRR
@@ -127,13 +149,76 @@ export function buildPerformanceSeries(
       // window result at −100 (ADR-37) and the chart must not plot below it.
       portfolioPct: Decimal.max(cum.minus(ONE), NEG_ONE),
       benchmarkPct: {},
+      basket: null,
     });
   }
 
   for (const series of benchmarks) {
     overlayBenchmark(rows, series);
   }
+  // The basket is chained on its OWN full series first, then placed onto the
+  // portfolio's date axis — chaining on the (possibly trimmed) portfolio axis
+  // would skip basket days the portfolio does not plot.
+  if (basketPoints.length > 0) {
+    const cells = buildBasketLine(basketPoints);
+    for (const row of rows) {
+      row.basket = cells.get(row.date) ?? null;
+    }
+  }
   return rows;
+}
+
+/**
+ * The tag-basket line, keyed by day (ADR-46 + its amendment).
+ *
+ * A basket holds no cash, so money bought on day D is not in D−1's `nav`. The
+ * day's return base therefore adds the exposure opened since the previous
+ * point:
+ *
+ *   base(D) = nav(prev) + (openedExposureToDate(D) − openedExposureToDate(prev))
+ *   return(D) = Δpnl ÷ base(D)
+ *
+ * New money counts from the start of the day, and a sell from the end. The
+ * running total also covers trades on gap days the server omitted.
+ *
+ * Differences from the portfolio line, on purpose:
+ * - No leading trim: the line starts at 0% on the window's first day even if the
+ *   tag holds nothing yet.
+ * - No zero-crossing reset (ADR-37): a basket that sells out is an exit, not a
+ *   wipe-out. A day with no base (held nothing, opened nothing) keeps the line
+ *   FLAT. That day's Δpnl is normally 0; when it is not (a dividend journaled
+ *   after a full exit) the money still shows in `windowPnl`, but not in the %.
+ */
+export function buildBasketLine(
+  points: readonly BasketHistoryPoint[],
+): Map<string, BasketCell> {
+  const cells = new Map<string, BasketCell>();
+  if (points.length === 0) return cells;
+  const pnlStart = points[0].pnl;
+  let cum = ONE;
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i];
+    if (i > 0) {
+      const prev = points[i - 1];
+      const base = prev.nav.plus(
+        p.openedExposureToDate.minus(prev.openedExposureToDate),
+      );
+      // `> 0`, not `!== 0`: with today's server invariants (gross exposure ≥ 0,
+      // opened total never falling) the base can only be exactly 0 — the
+      // negative case is defensive, not a real path.
+      if (base.gt(0)) {
+        cum = cum.mul(ONE.plus(p.pnl.minus(prev.pnl).div(base)));
+      }
+    }
+    cells.set(p.date, {
+      nav: p.nav,
+      windowPnl: p.pnl.minus(pnlStart),
+      // Same −100% floor as the portfolio line (a short can lose more than
+      // its base in one day).
+      pct: Decimal.max(cum.minus(ONE), NEG_ONE),
+    });
+  }
+  return cells;
 }
 
 /**
@@ -224,28 +309,6 @@ export function withLiveTerminal(
   ];
 }
 
-/**
- * Drop EVERY day on which a TAG BASKET holds nothing (NAV ≤ 0) — leading,
- * interior, or trailing. A basket can fully exit mid-window (every tagged
- * position sold) and re-enter later. `buildPerformanceSeries` treats a ≤0
- * previous NAV as a zero-crossing RESET (ADR-37, meant for a whole-portfolio
- * total-loss wipe); for a basket an exit is not a wipe, so that reset would
- * wrongly flatten the line to 0% — and `windowPnl` would stay continuous,
- * making the line disagree with its own tooltip. Keeping only the held days
- * makes the chain link across a cash gap (its return there is ≈0% — bought
- * back at cost), so the cumulative line is preserved and the line spans only
- * days the basket actually held something. An all-empty basket → `[]` → the
- * caller shows its empty state. The whole-portfolio line is NEVER passed
- * through here (its ≤0 NAV is a genuine wipe the reset is meant to show).
- * Referential identity is preserved when nothing is dropped.
- */
-export function dropEmptyBasketDays(
-  points: readonly NavHistoryPoint[],
-): readonly NavHistoryPoint[] {
-  const hasEmpty = points.some((p) => !p.nav.gt(0));
-  return hasEmpty ? points.filter((p) => p.nav.gt(0)) : points;
-}
-
 /** Last row's portfolio % — the legend's period-return chip. */
 export function portfolioPeriodReturn(
   rows: readonly PerformanceChartRow[],
@@ -266,6 +329,17 @@ export function benchmarkPeriodReturn(
   for (let i = rows.length - 1; i >= 0; i--) {
     const v = rows[i].benchmarkPct[symbol];
     if (v !== null && v !== undefined) return v;
+  }
+  return null;
+}
+
+/** The basket line's endpoint % — the last row that has a basket value. */
+export function basketPeriodReturn(
+  rows: readonly PerformanceChartRow[],
+): Decimal | null {
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const cell = rows[i].basket;
+    if (cell !== null) return cell.pct;
   }
   return null;
 }

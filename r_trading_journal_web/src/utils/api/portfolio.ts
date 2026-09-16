@@ -1,9 +1,10 @@
-import { NavHistory, PortfolioMetrics } from '../../types';
+import { BasketHistory, NavHistory, PortfolioMetrics } from '../../types';
 import { apiClient } from './client';
 import {
   WireNavHistory,
   WirePortfolioMetrics,
   parseNavHistory,
+  parseBasketHistory,
   parsePortfolioMetrics,
 } from './parsers';
 
@@ -17,23 +18,32 @@ export async function getPortfolioMetrics(): Promise<PortfolioMetrics> {
 }
 
 /**
- * Daily equity curve (NAV + cumulative NAV-identity P&L) in base currency,
- * inclusive UTC days `[from, to]`. Matches `NavHistoryResponseDto`.
- *
- * Pass `tag` (a tag id) to get that tag's BASKET time-weighted series instead
- * of the whole portfolio — same wire shape, but `nav` is the basket market
- * value and the return is price+FX (net of fees). Omit / null for the whole
- * portfolio.
+ * Daily equity curve (NAV + cumulative NAV-identity P&L) of the whole
+ * portfolio in base currency, inclusive UTC days `[from, to]`. Matches
+ * `NavHistoryResponseDto`.
  */
 export async function getNavHistory(
   from: string,
   to: string,
-  tag?: string | null,
 ): Promise<NavHistory> {
-  const params: Record<string, string> = { from, to };
-  if (tag) params.tag = tag;
   const raw = await apiClient<WireNavHistory>('/portfolio/nav/history', {
-    params,
+    params: { from, to },
   });
   return parseNavHistory(raw);
+}
+
+/**
+ * The same endpoint for one tag's BASKET (ADR-46): `nav` is the basket's gross
+ * exposure (no cash), `pnl` its total-return P&L, plus `openedExposureToDate`
+ * for the daily return base.
+ */
+export async function getBasketHistory(
+  from: string,
+  to: string,
+  tag: string,
+): Promise<BasketHistory> {
+  const raw = await apiClient<WireNavHistory>('/portfolio/nav/history', {
+    params: { from, to, tag },
+  });
+  return parseBasketHistory(raw);
 }

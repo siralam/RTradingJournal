@@ -1,7 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { Decimal } from '../../../utils/decimal';
-import type { NavHistory, BenchmarkHistorySeries } from '../../../types';
+import type {
+  BasketHistory,
+  NavHistory,
+  BenchmarkHistorySeries,
+} from '../../../types';
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -17,13 +21,22 @@ const navHistoryResult: {
   isError: boolean;
   isFetching: boolean;
 } = { data: undefined, isPending: false, isError: false, isFetching: false };
+const basketHistoryResult: {
+  data: BasketHistory | undefined;
+  isPending: boolean;
+  isError: boolean;
+  isFetching: boolean;
+} = { data: undefined, isPending: false, isError: false, isFetching: false };
 const benchHistoryResult: { data: BenchmarkHistorySeries[] | undefined } = {
   data: undefined,
 };
 type TagLite = { id: string; name: string; color: string; createdAt: string };
 const tagsResult: { data: TagLite[] | undefined } = { data: [] };
 const useNavHistoryMock = vi.fn(
-  (_from: string, _to: string, _tag?: string | null) => navHistoryResult,
+  (_from: string, _to: string) => navHistoryResult,
+);
+const useBasketHistoryMock = vi.fn(
+  (_from: string, _to: string, _tag: string | null) => basketHistoryResult,
 );
 const useBenchmarkHistoryMock = vi.fn(
   (_symbols: readonly string[], _from: string, _to: string) =>
@@ -31,8 +44,9 @@ const useBenchmarkHistoryMock = vi.fn(
 );
 
 vi.mock('../../../hooks', () => ({
-  useNavHistory: (from: string, to: string, tag?: string | null) =>
-    useNavHistoryMock(from, to, tag),
+  useNavHistory: (from: string, to: string) => useNavHistoryMock(from, to),
+  useBasketHistory: (from: string, to: string, tag: string | null) =>
+    useBasketHistoryMock(from, to, tag),
   useBenchmarkHistory: (symbols: readonly string[], from: string, to: string) =>
     useBenchmarkHistoryMock(symbols, from, to),
   useTags: () => tagsResult,
@@ -48,6 +62,13 @@ const navPoint = (date: string, nav: number, pnl: number) => ({
   nav: D(nav),
   pnl: D(pnl),
 });
+
+const basketPoint = (
+  date: string,
+  nav: number,
+  pnl: number,
+  opened: number,
+) => ({ date, nav: D(nav), pnl: D(pnl), openedExposureToDate: D(opened) });
 
 function setNavData(points: ReturnType<typeof navPoint>[], pending = []) {
   navHistoryResult.data = { data: points, pending };
@@ -77,9 +98,14 @@ beforeEach(() => {
   navHistoryResult.isPending = false;
   navHistoryResult.isError = false;
   navHistoryResult.isFetching = false;
+  basketHistoryResult.data = undefined;
+  basketHistoryResult.isPending = false;
+  basketHistoryResult.isError = false;
+  basketHistoryResult.isFetching = false;
   benchHistoryResult.data = undefined;
   tagsResult.data = [];
   useNavHistoryMock.mockClear();
+  useBasketHistoryMock.mockClear();
   useBenchmarkHistoryMock.mockClear();
 });
 
@@ -235,8 +261,7 @@ describe('PerformanceChartCard', () => {
       customTo: '2026-03-01',
     });
     const calls = useNavHistoryMock.mock.calls;
-    // 3rd arg = the compare-by-tag id (null = whole portfolio).
-    expect(calls[calls.length - 1]).toEqual(['2026-02-01', '2026-03-01', null]);
+    expect(calls[calls.length - 1]).toEqual(['2026-02-01', '2026-03-01']);
   });
 
   it('caps the Compare selection at 3', () => {
@@ -261,7 +286,7 @@ describe('PerformanceChartCard', () => {
     ).toEqual(['SPY', 'QQQ', 'IWM']);
   });
 
-  it('selects a tag basket: switches the nav query, relabels the line, persists', () => {
+  it('selects a tag: ADDS its basket line beside the portfolio line, persists', () => {
     tagsResult.data = [
       { id: 't1', name: 'Growth', color: '#22c55e', createdAt: '2026-01-01' },
     ];
@@ -269,34 +294,99 @@ describe('PerformanceChartCard', () => {
       navPoint('2026-01-02', 1000, 0),
       navPoint('2026-01-03', 1100, 100),
     ]);
+    basketHistoryResult.data = {
+      data: [
+        basketPoint('2026-01-02', 100, 0, 100),
+        // A 1000 buy on 01-03, the basket loses 22 that day: −22 ÷ 1100.
+        basketPoint('2026-01-03', 1078, -22, 1100),
+      ],
+      pending: [],
+    };
     const { container } = renderCard();
 
     fireEvent.click(screen.getByText('dashboard.byTag'));
     fireEvent.click(screen.getByText('Growth')); // the popover option
 
-    // The nav query is re-issued with the tag id as its 3rd arg.
-    const calls = useNavHistoryMock.mock.calls;
+    const calls = useBasketHistoryMock.mock.calls;
     expect(calls[calls.length - 1][2]).toBe('t1');
-    // The main line is relabelled to the tag, and the pick persists.
     const legend = within(container.querySelector('.pc-legend') as HTMLElement);
+    // Both lines are in the legend, each with its own period return.
+    expect(legend.getByText('dashboard.myPortfolio')).toBeInTheDocument();
+    expect(legend.getByText('+10.00%')).toBeInTheDocument();
     expect(legend.getByText('Growth')).toBeInTheDocument();
+    expect(legend.getByText('-2.00%')).toBeInTheDocument();
     expect(JSON.parse(localStorage.getItem('rp-dash-perf-tag') ?? 'null')).toBe(
       't1',
     );
   });
 
-  it('shows the basket-specific empty message when a tag basket has no holdings in range', () => {
+  it("drops the basket's TODAY row (settled closes cannot value a buy made today)", () => {
+    const today = new Date().toISOString().slice(0, 10);
     tagsResult.data = [
       { id: 't1', name: 'Growth', color: '#22c55e', createdAt: '2026-01-01' },
     ];
     localStorage.setItem('rp-dash-perf-tag', JSON.stringify('t1'));
-    navHistoryResult.data = { data: [], pending: [] };
-    renderCard();
-    expect(screen.getByText('dashboard.basketEmpty')).toBeInTheDocument();
-    expect(screen.queryByText('dashboard.chartEmpty')).not.toBeInTheDocument();
+    setNavData([
+      navPoint('2026-01-02', 1000, 0),
+      navPoint('2026-01-03', 1000, 0),
+      { date: today, nav: D(1000), pnl: D(0) },
+    ]);
+    basketHistoryResult.data = {
+      data: [
+        basketPoint('2026-01-02', 1000, 0, 1000),
+        basketPoint('2026-01-03', 1050, 50, 1000),
+        // Would read as a big loss if kept.
+        basketPoint(today, 1500, -500, 2000),
+      ],
+      pending: [],
+    };
+    const { container } = renderCard();
+    const legend = within(container.querySelector('.pc-legend') as HTMLElement);
+    expect(legend.getByText('+5.00%')).toBeInTheDocument();
   });
 
-  it('clears the tag back to the whole portfolio via the legend ×', () => {
+  it('keeps the portfolio chart when the basket request fails, and says so on the tag chip', () => {
+    tagsResult.data = [
+      { id: 't1', name: 'Growth', color: '#22c55e', createdAt: '2026-01-01' },
+    ];
+    localStorage.setItem('rp-dash-perf-tag', JSON.stringify('t1'));
+    setNavData([
+      navPoint('2026-01-02', 1000, 0),
+      navPoint('2026-01-03', 1100, 100),
+    ]);
+    basketHistoryResult.isError = true;
+    // A failed REFETCH still holds the last good series — it must not be used.
+    basketHistoryResult.data = {
+      data: [
+        basketPoint('2026-01-02', 1000, 0, 1000),
+        basketPoint('2026-01-03', 1500, 500, 1000),
+      ],
+      pending: [],
+    };
+    renderCard();
+    expect(screen.getByText('dashboard.basketUnavailable')).toBeInTheDocument();
+    expect(screen.queryByText('+50.00%')).not.toBeInTheDocument();
+    expect(screen.getByText('+10.00%')).toBeInTheDocument();
+    expect(screen.queryByText('dashboard.chartError')).not.toBeInTheDocument();
+  });
+
+  it('shows the basket loading overlay while the basket loads, over the portfolio chart', () => {
+    tagsResult.data = [
+      { id: 't1', name: 'Growth', color: '#22c55e', createdAt: '2026-01-01' },
+    ];
+    localStorage.setItem('rp-dash-perf-tag', JSON.stringify('t1'));
+    setNavData([
+      navPoint('2026-01-02', 1000, 0),
+      navPoint('2026-01-03', 1100, 100),
+    ]);
+    basketHistoryResult.isPending = true;
+    basketHistoryResult.isFetching = true;
+    renderCard();
+    expect(screen.getByText('dashboard.basketComputing')).toBeInTheDocument();
+    expect(screen.getByText('dashboard.myPortfolio')).toBeInTheDocument();
+  });
+
+  it('clears the tag via the legend × and keeps the portfolio line', () => {
     tagsResult.data = [
       { id: 't1', name: 'Growth', color: '#22c55e', createdAt: '2026-01-01' },
     ];
@@ -312,6 +402,11 @@ describe('PerformanceChartCard', () => {
       JSON.parse(localStorage.getItem('rp-dash-perf-tag') ?? 'null'),
     ).toBeNull();
     expect(screen.getByText('dashboard.myPortfolio')).toBeInTheDocument();
+    expect(
+      screen.queryByLabelText('dashboard.removeTagCompare'),
+    ).not.toBeInTheDocument();
+    const calls = useBasketHistoryMock.mock.calls;
+    expect(calls[calls.length - 1][2]).toBeNull();
   });
 
   it('overlays a loading state during a refetch (stale chart stays visible)', () => {
