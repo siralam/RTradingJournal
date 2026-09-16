@@ -326,9 +326,23 @@ is **recomputed on every request** (the `nav_snapshot` store is per-`(portfolio,
 base)`, not per-tag — accepted MVP trade-off, ADR-46); `pending` stays
 portfolio-wide (informational, at worst over-inclusive for a basket). A basket can
 legitimately reach `nav=0` (all positions closed / fully sold) — the backend emits
-honest real-0 days; the client (`dropEmptyBasketDays`) drops held-nothing days so
-the line spans only held days (ADR-46), and the chart does NOT splice the
-portfolio's live NAV into a basket's terminal.
+honest real-0 days.
+
+**Web composition (compare-by-tag):** picking a tag ADDS a second request
+(`useBasketHistory`) and a second line in the tag's colour; the portfolio request and
+line are unchanged. `buildBasketLine` chains the basket on its own series
+(`base = prevNav + Δ openedExposureToDate`; `base ≤ 0` → flat; no leading trim, so the
+line starts at 0% on the window's first day; no zero-crossing reset; −100% floor),
+then places it on the portfolio's date axis (`row.basket`, `null` on a basket gap day,
+bridged by `connectNulls`). The basket's TODAY row is dropped (it values held
+positions at the last settled close, so a buy made today would show a made-up day
+P&L) and the portfolio's live NAV is never spliced into a basket. The hook keeps the
+previous series on screen only while the tag stays the same (a range switch), never
+across a tag switch. Legend: portfolio chip (fixed) + tag chip (× clears the tag; a
+failed basket request shows "Unavailable" there and the portfolio chart stays).
+Tooltip: portfolio block, then "{tag} · exposure" (exposure · window P&L · return;
+money masked, % visible), then benchmarks — whose "vs you" spread stays against the
+portfolio.
 
 > The legacy `GET /positions` aggregator is **gone**.
 

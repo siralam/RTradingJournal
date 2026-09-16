@@ -396,6 +396,8 @@ and add the new ADR.
   - **Rejected — base from net contribution** (`prevNav + max(0, net buys)` or `max(prevNav + netContrib, buys)`): a same-day round trip from empty nets to a 0 base, and subtracting sell proceeds collapses an exit day's base (the second form read −99% on the same data).
   - **Rejected — a per-day opened amount on the wire:** the client would lose trades made on server-omitted gap days; a running total survives them.
   - **Accepted residual — rotation days:** selling A and buying B on the same day counts B's buy on top of A's prior exposure, so that day's % is diluted (≈ halved for a like-for-like swap). A rotation-aware base (`max(prevNav + max(0, buys − sells), buys)`) moved the real 短線 window by only 0.6 pp (+9.03% vs +9.64%) at the cost of a second wire series; not worth it.
+  - **The portfolio line stays** when a tag is picked (the tag line is ADDED): the question the feature answers is "does this group beat my portfolio?", which needs both lines on one chart.
+  - **The basket's today row is dropped on the client:** it values held positions at the last settled close, so a buy made today would be measured against yesterday's close. There is no live basket value to use instead (unlike the portfolio's live NAV).
   - **Accepted residual — income on an empty day:** a dividend journaled on a day the basket holds nothing and opens nothing has no base; the line stays flat and the money still shows in `pnl`. It happens with correct data (pay date after a full exit).
 
 ## ADR-47 — Total-return benchmarks: auto-ingested dividends reinvested at read time, stored in a separate `dividend_history` table
