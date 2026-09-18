@@ -141,7 +141,8 @@ DERIVES, per row (gap-safe, sign-correct for long & short):
 
 Returns NAV / `cashBalance` / `marketExposure` / `exposurePercent` / `totalPnl` / `XIRR` /
 `projectedAnnualReturn` / `ytdReturn` / `ytdReturnTwr` / `ytdPnl` /
-`pnlSinceInceptionReturn` / `pnlSinceInceptionReturnTwr` / `inceptionDate` — all
+`pnlSinceInceptionReturn` / `pnlSinceInceptionReturnTwr` / `dayPnl` /
+`dayPnlReturn` / `inceptionDate` — all
 server-computed in **base currency**. The dashboard KPI cards are pure presentation of
 these (no client-side aggregation). Metric definitions + methodology live in `CLAUDE.md`
 Business Context and the referenced ADRs (`DECISIONS.md` ADR-01..04, 07; TWRR + the
@@ -156,13 +157,36 @@ XIRR measures from the earliest external DEPOSIT/WITHDRAWAL and TWRR from the fi
 NAV>0 day, so no single date can match both — the method-neutral "portfolio began here"
 date is used (not a bug).
 
-The four return **rates** cross the wire as `string | null` — `ytdReturn`,
-`pnlSinceInceptionReturn` (money-weighted) and `ytdReturnTwr`, `pnlSinceInceptionReturnTwr`
-(time-weighted) are **`null`** (never a fabricated "0") on a §6.3 data gap / no measurable
-basis; a genuine flat result is still `"0"`. The `*Twr` pair is the time-weighted twin of
-the unsuffixed money-weighted pair (same windows, base currency). All other fields are
-non-null decimal strings (the P&L **value** fields `ytdPnl` / `totalPnl` keep `"0"` on a
-gap). Clients MUST null-guard the four rates (render `--`).
+**Nullable fields.** Six figures cross the wire as `string | null` and MUST be
+null-guarded by clients (render `--`); every other numeric field is a non-null decimal
+string. The four return **rates** — `ytdReturn`, `pnlSinceInceptionReturn`
+(money-weighted) and `ytdReturnTwr`, `pnlSinceInceptionReturnTwr` (time-weighted) — are
+**`null`** (never a fabricated "0") on a §6.3 data gap / no measurable basis; a genuine
+flat result is still `"0"`. The `*Twr` pair is the time-weighted twin of the unsuffixed
+money-weighted pair (same windows, base currency). The **day P&L pair** `dayPnl` /
+`dayPnlReturn` (ADR-79) is nullable for the same reason — and note it deliberately does
+NOT copy the legacy "0"-on-a-gap behaviour that the older P&L **value** fields `ytdPnl` /
+`totalPnl` still have.
+
+`dayPnl` is the P&L since the **previous UTC day's close**: live NAV − that day's closing
+NAV − the net DEPOSIT/WITHDRAWAL dated that day or later (subtracting the flows is what
+keeps a deposit from reading as profit; PROFIT/COST and FX conversions are already absorbed
+through NAV). Two deliberate rules: the flow cut is `>= today 00:00 UTC`, not `== today`,
+because the cash write hooks credit `Balance` at write time — so a future-dated deposit is
+already inside the live NAV while the prior-day snapshot excludes it; and those flows are
+valued at the **live** FX rate (the rates the live NAV itself was marked with), NOT at
+own-date historical FX like every other flow term on this endpoint — anything else leaves
+`amount × rate-difference` behind as fabricated one-day P&L. `dayPnlReturn` is that value
+as a **percent** of the prior close — deliberately a percent like its siblings on this
+response, not a fraction. Both are `null` when the portfolio has no activity or when the
+prior-day NAV row is missing **inside** the portfolio's lifetime; a prior day **before**
+inception is not a gap (that NAV is provably 0), so day 1 reports a real value with a `null`
+return. Sourced from the same inception-spanning daily sweep that already feeds the TWRR
+metrics — no extra query. **A missing price does not produce `null` here**: the daily sweep
+carries the last known close forward, so the window is "since the previous VALUED close",
+which on a Monday spans the weekend (Saturday/Sunday therefore read ≈ `"0"`) and briefly
+stretches while a close is still backfilling. Methodology + accepted residuals:
+`DECISIONS.md` ADR-79.
 
 **Fail-loud on a missing live price (ADR-61, FX parity).** When any open position has
 no current price after the server's poll window (which lets the read-side self-heal
