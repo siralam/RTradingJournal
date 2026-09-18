@@ -34,6 +34,8 @@ const METRICS: PortfolioMetrics = {
   ytdPnl: D('4321'),
   pnlSinceInceptionReturn: D('15.20'),
   pnlSinceInceptionReturnTwr: D('-14.80'),
+  dayPnl: D('432.10'),
+  dayPnlReturn: D('0.35'),
   inceptionDate: '2024-03-12',
   marketExposure: D('95430.50'),
   exposurePercent: D('76.08'),

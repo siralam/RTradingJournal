@@ -459,6 +459,8 @@ describe('parsePortfolioMetrics', () => {
     ytdPnl: '4321.00',
     pnlSinceInceptionReturn: '15.20',
     pnlSinceInceptionReturnTwr: '14.80',
+    dayPnl: '432.10',
+    dayPnlReturn: '0.35',
     inceptionDate: '2024-03-12',
     marketExposure: '95430.50',
     exposurePercent: '76.08',
@@ -527,6 +529,22 @@ describe('parsePortfolioMetrics', () => {
     expect(m.ytdReturnTwr).toBeNull();
     expect(m.pnlSinceInceptionReturn).toBeNull();
     expect(m.pnlSinceInceptionReturnTwr).toBeNull();
+  });
+
+  it('inflates the day P&L pair, and keeps BOTH null on a gap', () => {
+    // Unlike ytdPnl/totalPnl, the day-P&L MONEY value is nullable too — the
+    // card must render `--`, never a fabricated flat 0 (ADR-79).
+    const ok = parsePortfolioMetrics(baseWireMetrics);
+    expect(ok.dayPnl?.toFixed()).toBe('432.1');
+    expect(ok.dayPnlReturn?.toFixed()).toBe('0.35');
+
+    const gap = parsePortfolioMetrics({
+      ...baseWireMetrics,
+      dayPnl: null,
+      dayPnlReturn: null,
+    });
+    expect(gap.dayPnl).toBeNull();
+    expect(gap.dayPnlReturn).toBeNull();
   });
 
   it('treats empty / null wire values as zero (no NaN leak from ingress)', () => {

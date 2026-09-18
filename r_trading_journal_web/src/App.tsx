@@ -281,6 +281,8 @@ const EMPTY_METRICS: PortfolioMetrics = {
   ytdPnl: ZERO,
   pnlSinceInceptionReturn: null,
   pnlSinceInceptionReturnTwr: null,
+  dayPnl: null,
+  dayPnlReturn: null,
   inceptionDate: null,
   marketExposure: ZERO,
   exposurePercent: ZERO,

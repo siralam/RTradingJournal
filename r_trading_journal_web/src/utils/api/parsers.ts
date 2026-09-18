@@ -172,6 +172,10 @@ export const parsePortfolioMetrics = (
   ytdPnl: parseDecimalOrZero(w.ytdPnl),
   pnlSinceInceptionReturn: parseDecimal(w.pnlSinceInceptionReturn),
   pnlSinceInceptionReturnTwr: parseDecimal(w.pnlSinceInceptionReturnTwr),
+  // Day P&L: BOTH nullable, including the money value — unlike ytdPnl/totalPnl
+  // this pair reports a gap as a gap instead of falling back to 0.
+  dayPnl: parseDecimal(w.dayPnl),
+  dayPnlReturn: parseDecimal(w.dayPnlReturn),
   // ISO day string, not a Decimal. Missing/undefined collapses to null
   // (no caption), never a fabricated date.
   inceptionDate: w.inceptionDate ?? null,

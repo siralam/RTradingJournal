@@ -381,6 +381,17 @@ export interface PortfolioMetrics {
   pnlSinceInceptionReturn: Decimal | null;
   pnlSinceInceptionReturnTwr: Decimal | null;
   /**
+   * P&L since the previous day's close, and the same figure as a PERCENT of
+   * that close (already a percent on the wire — do NOT multiply by 100).
+   * Both null on a server-side gap; a genuinely flat day is a real 0.
+   *
+   * Not to be confused with `PerformanceChartRow.dayPnl`, which measures
+   * against the previous point the CHART plots (window-dependent). This pair
+   * always measures against the previous calendar day. See DECISIONS.md ADR-79.
+   */
+  dayPnl: Decimal | null;
+  dayPnlReturn: Decimal | null;
+  /**
    * Portfolio inception day (ISO `YYYY-MM-DD`, UTC) — the first-activity day
    * (earliest transaction / cashflow / FX event), shown as the "since {date}"
    * caption. Null when the portfolio has no activity yet — render no caption,
