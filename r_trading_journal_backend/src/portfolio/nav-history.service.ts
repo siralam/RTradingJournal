@@ -52,7 +52,13 @@ function shiftIsoDay(day: string, delta: number): string {
   return isoDay(d);
 }
 const nextIsoDay = (day: string): string => shiftIsoDay(day, 1);
-const prevIsoDay = (day: string): string => shiftIsoDay(day, -1);
+/**
+ * Exported because `PortfolioService.computeDayPnl` steps back from today to
+ * find the previous close, and it compares that day against the same
+ * pre-inception boundary this file's sweep uses — the two must step days
+ * identically, so they share one implementation rather than two.
+ */
+export const prevIsoDay = (day: string): string => shiftIsoDay(day, -1);
 
 /**
  * Sweep price-history lookup key per asset type (SweepPositionMeta.priceKey):

@@ -41,8 +41,9 @@ export class PortfolioController {
     );
     const metrics =
       await this.portfolioService.getPortfolioMetrics(portfolioId);
-    // Return *rates* cross the wire as `null` (not "0") when unavailable — a
-    // genuine gap must never read as a real flat result.
+    // Anything that can be unavailable crosses the wire as `null` (not "0") —
+    // a genuine gap must never read as a real flat result. Used by the four
+    // return rates and by the day-P&L pair.
     const orNull = (d: Decimal | null): string | null =>
       d === null ? null : serializeDecimal(d);
     return {
@@ -55,6 +56,10 @@ export class PortfolioController {
       ytdPnl: serializeDecimal(metrics.ytdPnl),
       pnlSinceInceptionReturn: orNull(metrics.pnlSinceInceptionReturn),
       pnlSinceInceptionReturnTwr: orNull(metrics.pnlSinceInceptionReturnTwr),
+      // Day P&L (ADR-79). Both are nullable — a genuine gap must not read as a
+      // real flat day, and this pair does NOT inherit `ytdPnl`'s legacy "0".
+      dayPnl: orNull(metrics.dayPnl),
+      dayPnlReturn: orNull(metrics.dayPnlReturn),
       inceptionDate: metrics.inceptionDate,
       marketExposure: serializeDecimal(metrics.marketExposure),
       exposurePercent: serializeDecimal(metrics.exposurePercent),

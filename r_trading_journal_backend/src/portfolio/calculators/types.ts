@@ -171,6 +171,16 @@ export interface PortfolioMetrics {
   pnlSinceInceptionReturn: Decimal | null;
   pnlSinceInceptionReturnTwr: Decimal | null;
   /**
+   * P&L since the previous day's close, in base currency, and the same figure
+   * as a percent of that close. Both are `null` on a gap — unlike the older
+   * `ytdPnl` / `totalPnl`, which still fall back to "0" (ADR-79 keeps the new
+   * field honest rather than repeating that wart).
+   *
+   * `dayPnlReturn` is a **percent**, matching every other rate on this type.
+   */
+  dayPnl: Decimal | null;
+  dayPnlReturn: Decimal | null;
+  /**
    * Portfolio inception day (ISO `YYYY-MM-DD`): the day of the earliest
    * transaction / cashflow / FX-conversion event. `null` for a portfolio
    * with no activity yet — never a fabricated date.

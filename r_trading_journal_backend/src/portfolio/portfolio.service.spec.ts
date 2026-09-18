@@ -3003,6 +3003,255 @@ describe('PortfolioService', () => {
       expect(m.ytdReturnTwr).toBeNull();
       expect(m.pnlSinceInceptionReturnTwr).toBeNull();
       expect(mockNavHistory.getNavHistory).not.toHaveBeenCalled();
+      expect(m.dayPnl).toBeNull();
+      expect(m.dayPnlReturn).toBeNull();
+    });
+
+    // ── Day P&L (ADR-79) ──────────────────────────────────────────────────
+    //
+    // Shared setup: "now" is 2026-06-02, so the previous UTC day is 2026-06-01.
+    // The sweep is the same array `computeTwrReturns` uses — the day P&L reads
+    // yesterday's row out of it instead of making its own query.
+    const dayPnlAt = (
+      liveNav: number,
+      sweep: { date: string; nav: string; pnl: string }[],
+      earliest = '2025-06-01',
+    ) => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-06-02T12:00:00.000Z'));
+      mockPrisma.balance.findMany.mockResolvedValue([
+        makeBalance('USD', liveNav),
+      ]);
+      mockNavHistory.earliestEventDay.mockResolvedValue(earliest);
+      mockNavHistory.getNavHistory.mockResolvedValue(sweep);
+    };
+
+    it('dayPnl = live NAV − yesterday’s close; dayPnlReturn is a PERCENT', async () => {
+      dayPnlAt(1100, [{ date: '2026-06-01', nav: '1000', pnl: '0' }]);
+
+      const m = await service.getPortfolioMetrics('portfolio-1');
+
+      expect(m.dayPnl!.toString()).toBe('100');
+      expect(parseFloat(m.dayPnlReturn!.toString())).toBeCloseTo(10, 6);
+      jest.useRealTimers();
+    });
+
+    it('dayPnl is a REAL "0" on a genuinely flat day (not a gap)', async () => {
+      dayPnlAt(1000, [{ date: '2026-06-01', nav: '1000', pnl: '0' }]);
+
+      const m = await service.getPortfolioMetrics('portfolio-1');
+
+      expect(m.dayPnl!.toString()).toBe('0');
+      expect(m.dayPnlReturn!.toString()).toBe('0');
+      jest.useRealTimers();
+    });
+
+    it('a deposit made TODAY is capital, not profit — it is subtracted out', async () => {
+      // Yesterday 1000, deposit 500 today, NAV now 1520 ⇒ real gain is 20.
+      dayPnlAt(1520, [{ date: '2026-06-01', nav: '1000', pnl: '0' }]);
+      mockPrisma.cashflow.findMany.mockResolvedValue([
+        {
+          type: 'DEPOSIT',
+          currency: 'USD',
+          amount: D(500),
+          date: new Date('2026-06-02T09:00:00.000Z'),
+        },
+      ]);
+
+      const m = await service.getPortfolioMetrics('portfolio-1');
+
+      expect(m.dayPnl!.toString()).toBe('20');
+      expect(parseFloat(m.dayPnlReturn!.toString())).toBeCloseTo(2, 6);
+      jest.useRealTimers();
+    });
+
+    it('a FUTURE-dated deposit is subtracted too (Balance is credited at write time)', async () => {
+      dayPnlAt(1520, [{ date: '2026-06-01', nav: '1000', pnl: '0' }]);
+      mockPrisma.cashflow.findMany.mockResolvedValue([
+        {
+          type: 'DEPOSIT',
+          currency: 'USD',
+          amount: D(500),
+          date: new Date('2026-09-01T00:00:00.000Z'),
+        },
+      ]);
+
+      const m = await service.getPortfolioMetrics('portfolio-1');
+
+      expect(m.dayPnl!.toString()).toBe('20');
+      jest.useRealTimers();
+    });
+
+    it('a WITHDRAWAL made today is added back (capital out is not a loss)', async () => {
+      // Yesterday 1000, withdrew 300 today, NAV now 720 ⇒ real gain is 20.
+      dayPnlAt(720, [{ date: '2026-06-01', nav: '1000', pnl: '0' }]);
+      mockPrisma.cashflow.findMany.mockResolvedValue([
+        {
+          type: 'WITHDRAWAL',
+          currency: 'USD',
+          amount: D(300),
+          date: new Date('2026-06-02T09:00:00.000Z'),
+        },
+      ]);
+
+      const m = await service.getPortfolioMetrics('portfolio-1');
+
+      expect(m.dayPnl!.toString()).toBe('20');
+      jest.useRealTimers();
+    });
+
+    it('a deposit made YESTERDAY is already in yesterday’s close — not subtracted', async () => {
+      dayPnlAt(1100, [{ date: '2026-06-01', nav: '1000', pnl: '0' }]);
+      mockPrisma.cashflow.findMany.mockResolvedValue([
+        {
+          type: 'DEPOSIT',
+          currency: 'USD',
+          amount: D(500),
+          date: new Date('2026-06-01T23:59:59.000Z'),
+        },
+      ]);
+
+      const m = await service.getPortfolioMetrics('portfolio-1');
+
+      expect(m.dayPnl!.toString()).toBe('100');
+      jest.useRealTimers();
+    });
+
+    it('null when yesterday’s row is a §6.3 gap INSIDE the portfolio’s lifetime', async () => {
+      // Sweep jumps 2026-05-30 → 2026-06-02; 2026-06-01 was never valued.
+      dayPnlAt(1100, [
+        { date: '2026-05-30', nav: '900', pnl: '0' },
+        { date: '2026-06-02', nav: '1000', pnl: '0' },
+      ]);
+
+      const m = await service.getPortfolioMetrics('portfolio-1');
+
+      expect(m.dayPnl).toBeNull();
+      expect(m.dayPnlReturn).toBeNull();
+      jest.useRealTimers();
+    });
+
+    it('day 1: yesterday is BEFORE inception → a real value, and a null return', async () => {
+      // Pre-inception days are deliberately never stored because that NAV is
+      // provably 0 — an absent row there is not a gap.
+      dayPnlAt(
+        1100,
+        [{ date: '2026-06-02', nav: '1100', pnl: '0' }],
+        '2026-06-02',
+      );
+
+      const m = await service.getPortfolioMetrics('portfolio-1');
+
+      expect(m.dayPnl!.toString()).toBe('1100');
+      expect(m.dayPnlReturn).toBeNull(); // base 0 → no measurable percent
+      jest.useRealTimers();
+    });
+
+    it('a broken OLD lifetime flow FX does NOT blank today’s number', async () => {
+      // `externalFlowsInBaseAtDateFx` nulls the WHOLE set when any one flow is
+      // unvaluable. The day P&L must not depend on it at all — it values
+      // today's flows from the LIVE rates instead.
+      dayPnlAt(1100, [{ date: '2026-06-01', nav: '1000', pnl: '0' }]);
+      mockPrisma.cashflow.findMany.mockResolvedValue([
+        {
+          type: 'DEPOSIT',
+          currency: 'EUR',
+          amount: D(1000),
+          date: new Date('2019-01-01T00:00:00.000Z'),
+        },
+      ]);
+      // The LIVE rate exists (that is the `xirr` path); only the HISTORICAL
+      // own-date rate for 2019 is missing.
+      mockMarketData.getFXRates.mockResolvedValue({
+        rates: { USD: 1, EUR: 1 },
+      });
+      mockNavHistory.externalFlowsInBaseAtDateFx.mockImplementation(
+        (_portfolioId: string, flows: { date: Date }[]) =>
+          Promise.resolve(
+            flows.length === 0 ? { items: [], total: D(0) } : null,
+          ),
+      );
+
+      const m = await service.getPortfolioMetrics('portfolio-1');
+
+      expect(m.pnlSinceInceptionReturn).toBeNull(); // the old gap still gaps
+      expect(m.dayPnl!.toString()).toBe('100'); // today is still knowable
+      jest.useRealTimers();
+    });
+
+    it('today’s foreign deposit is subtracted at the SAME live rate the NAV used', async () => {
+      // Yesterday 1000 (base USD). A 100 EUR deposit lands today at the live
+      // rate 1.2 → 120 base inside NAV. NAV now 1130 ⇒ real gain is 10.
+      // Valuing the deposit at a historical fix (say 1.1) would leave a
+      // fabricated 10 of FX "profit" — the whole size of the real move.
+      dayPnlAt(1130, [{ date: '2026-06-01', nav: '1000', pnl: '0' }]);
+      mockPrisma.cashflow.findMany.mockResolvedValue([
+        {
+          type: 'DEPOSIT',
+          currency: 'EUR',
+          amount: D(100),
+          date: new Date('2026-06-02T09:00:00.000Z'),
+        },
+      ]);
+      mockMarketData.getFXRates.mockResolvedValue({
+        rates: { USD: 1, EUR: 1.2 },
+      });
+      // A DIFFERENT historical rate: the day P&L must not use this path.
+      mockNavHistory.externalFlowsInBaseAtDateFx.mockResolvedValue({
+        items: [{ signedBase: D(110), date: new Date('2026-06-02') }],
+        total: D(110),
+      });
+
+      const m = await service.getPortfolioMetrics('portfolio-1');
+
+      expect(m.dayPnl!.toString()).toBe('10');
+      jest.useRealTimers();
+    });
+
+    it('the DEPOSIT/WITHDRAWAL guard holds if a PROFIT row ever reaches it', async () => {
+      // ADR-07: PROFIT/COST are realised P&L, already absorbed into NAV by the
+      // cash hooks — subtracting them as capital would erase them. The service
+      // query already filters them out, so this pins the helper's OWN guard
+      // (the second line of defence) against a future widening of that query.
+      dayPnlAt(1100, [{ date: '2026-06-01', nav: '1000', pnl: '0' }]);
+      mockPrisma.cashflow.findMany.mockResolvedValue([
+        {
+          type: 'PROFIT',
+          currency: 'USD',
+          amount: D(100),
+          date: new Date('2026-06-02T09:00:00.000Z'),
+        },
+      ]);
+
+      const m = await service.getPortfolioMetrics('portfolio-1');
+
+      expect(m.dayPnl!.toString()).toBe('100');
+      jest.useRealTimers();
+    });
+
+    it('the inception sweep is fetched ONCE and shared by TWRR and the day P&L', async () => {
+      // The whole point of lifting `getNavHistory` out of `computeTwrReturns`.
+      // Without this assertion a future edit could quietly restore a second
+      // inception-spanning sweep on the hottest dashboard endpoint, with every
+      // other test still green.
+      dayPnlAt(1100, [{ date: '2026-06-01', nav: '1000', pnl: '0' }]);
+      mockNavHistory.getNavOnDate.mockResolvedValue(D(1000));
+
+      const m = await service.getPortfolioMetrics('portfolio-1');
+
+      expect(mockNavHistory.getNavHistory).toHaveBeenCalledTimes(1);
+      expect(m.dayPnl!.toString()).toBe('100');
+      expect(m.pnlSinceInceptionReturnTwr).not.toBeNull();
+      jest.useRealTimers();
+    });
+
+    it('return is null (money kept) when yesterday’s NAV is not positive', async () => {
+      dayPnlAt(50, [{ date: '2026-06-01', nav: '0', pnl: '0' }]);
+
+      const m = await service.getPortfolioMetrics('portfolio-1');
+
+      expect(m.dayPnl!.toString()).toBe('50');
+      expect(m.dayPnlReturn).toBeNull();
+      jest.useRealTimers();
     });
 
     it('exposurePercent = marketExposure ÷ NAV × 100', async () => {

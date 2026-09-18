@@ -3,7 +3,13 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { AssetType, Position, Prisma, Transaction } from '@prisma/client';
+import {
+  AssetType,
+  CashflowType,
+  Position,
+  Prisma,
+  Transaction,
+} from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   MarketDataService,
@@ -20,7 +26,7 @@ import {
 import { CalcPosition, PortfolioMetrics } from './calculators/types';
 import { calculateXirr, XirrCashflow } from './calculators/xirr-calculator';
 import { calculateTwrr, TwrrFlow } from './calculators/twrr-calculator';
-import { NavHistoryService } from './nav-history.service';
+import { NavHistoryService, prevIsoDay } from './nav-history.service';
 import { isoDay } from '../common/nearest-prior-resolver';
 import { resolveAssetNameMatches } from '../common/asset-name-search';
 import { DEFAULT_PORTFOLIO_NAME } from './constants';
@@ -935,17 +941,44 @@ export class PortfolioService {
     // `ytdReturn` / `pnlSinceInceptionReturn`. Reuses the already-computed live
     // `nav`, the prior-year-end anchor (`openingNav`), and the own-date-FX
     // external flows; adds one inception-spanning daily NAV sweep. See ADR-37.
+    //
+    // The inception-spanning daily NAV series is fetched HERE (not inside
+    // `computeTwrReturns`) because the day P&L below needs the same rows —
+    // one sweep, three metrics. Skipped entirely for a portfolio with no
+    // activity, which is also what `computeTwrReturns` short-circuits on.
+    const todayIso = isoDay(now);
+    const navSeries =
+      inceptionDate === null
+        ? []
+        : (
+            await this.navHistory.getNavHistory(
+              portfolioId,
+              inceptionDate,
+              todayIso,
+            )
+          ).map((pt) => ({ day: pt.date, nav: new Decimal(pt.nav) }));
+
     const { ytd: ytdReturnTwr, inception: pnlSinceInceptionReturnTwr } =
-      await this.computeTwrReturns(
-        portfolioId,
+      this.computeTwrReturns(
         nav,
-        now,
+        todayIso,
         openingIso,
         openingNav,
         ytdFlows,
         lifetimeFlows,
         inceptionDate,
+        navSeries,
       );
+
+    const { dayPnl, dayPnlReturn } = this.computeDayPnl(
+      nav,
+      baseCurrency,
+      fxRates,
+      todayIso,
+      inceptionDate,
+      navSeries,
+      cashflows,
+    );
 
     return {
       nav,
@@ -957,6 +990,8 @@ export class PortfolioService {
       ytdPnl,
       pnlSinceInceptionReturn,
       pnlSinceInceptionReturnTwr,
+      dayPnl,
+      dayPnlReturn,
       inceptionDate,
       marketExposure,
       exposurePercent,
@@ -972,7 +1007,8 @@ export class PortfolioService {
    * base currency, as non-annualised percents (or `null` on a gap). The
    * money-weighted twins live inline in `getPortfolioMetrics`; this is split out
    * because TWRR needs a *daily* NAV chain (not just two anchors) — one
-   * inception-spanning sweep serves both windows.
+   * inception-spanning sweep serves both windows (and, since ADR-79, the day
+   * P&L too; the caller now owns the fetch and passes `series` in).
    *
    * Gap policy (ADR-37): **lenient** on NAV price/FX gaps — the sweep already
    * omits unknown days, so `calculateTwrr` links the neighbours across the hole.
@@ -981,10 +1017,9 @@ export class PortfolioService {
    * fabricate a flow's base value). YTD additionally needs a known opening
    * anchor (`openingNav !== null`).
    */
-  private async computeTwrReturns(
-    portfolioId: string,
+  private computeTwrReturns(
     nav: Decimal,
-    now: Date,
+    todayIso: string,
     openingIso: string,
     openingNav: Decimal | null,
     ytdFlows: { items: { signedBase: Decimal; date: Date }[] } | null,
@@ -992,16 +1027,13 @@ export class PortfolioService {
     // The caller's already-fetched `earliestEventDay` (also the API's
     // `inceptionDate`) — passed in so the day is read once per request.
     earliest: string | null,
-  ): Promise<{ ytd: Decimal | null; inception: Decimal | null }> {
+    // The caller's already-fetched inception-spanning daily NAV series (gap
+    // days already omitted). Fetched by `getPortfolioMetrics` rather than here
+    // because the day P&L needs the same rows — one sweep serves both.
+    series: readonly { day: string; nav: Decimal }[],
+  ): { ytd: Decimal | null; inception: Decimal | null } {
     if (earliest === null) return { ytd: null, inception: null };
 
-    const todayIso = isoDay(now);
-    // The inception-spanning daily series (gap days already omitted). The
-    // sweep's own last-day close is dropped in favour of the LIVE terminal NAV
-    // so all return metrics end at the same "now" value the dashboard shows.
-    const series = (
-      await this.navHistory.getNavHistory(portfolioId, earliest, todayIso)
-    ).map((pt) => ({ day: pt.date, nav: new Decimal(pt.nav) }));
     const histBeforeToday = series.filter((pt) => pt.day < todayIso);
     const terminal = { day: todayIso, nav };
 
@@ -1038,6 +1070,110 @@ export class PortfolioService {
           );
 
     return { ytd, inception };
+  }
+
+  /**
+   * P&L since the previous day's close, in base currency, plus the same figure
+   * as a percent of that close. Feeds the dashboard's "P&L · 1D" card.
+   *
+   *   dayPnl       = liveNav − navPrevClose − netFlowsDatedTodayOrLater
+   *   dayPnlReturn = dayPnl ÷ navPrevClose × 100
+   *
+   * Subtracting the flows is what stops a deposit from reading as profit —
+   * the same NAV-identity shape as `ytdPnl`, over a one-day window.
+   *
+   * Three details that are easy to get wrong. The reasoning behind each, and
+   * the accepted residuals, are in `DECISIONS.md` ADR-79.
+   *
+   * 1. **Today's flows are valued at the LIVE FX rate** — the same rates `nav`
+   *    was marked with (the pre/post-refetch `fxRates` objects cannot differ
+   *    for a flow currency: a DEPOSIT always leaves a `Balance` row, so the
+   *    loader's first fetch already covered it) — NOT at own-date historical
+   *    FX like every other flow
+   *    term in this file. The capital being removed is sitting inside `nav` at
+   *    the live rate, so subtracting it at any other rate leaves a residue of
+   *    `amount × (liveRate − otherRate)` that would read as real one-day P&L.
+   *    Over a year that residue is noise; over one day it can be the whole
+   *    number. Using the live rate makes the subtraction cancel exactly.
+   * 2. **`date >= todayStart`, not `date === today`.** The cash write hooks
+   *    credit `Balance` at write time regardless of the record's date, so a
+   *    FUTURE-dated deposit is already inside `nav` while the previous-day
+   *    snapshot excludes it. Midnight UTC, never the journal timezone
+   *    (convention 12 / ADR-20).
+   * 3. **DEPOSIT / WITHDRAWAL only.** PROFIT / COST are realised P&L already
+   *    absorbed through NAV by the cash hooks, and FX conversions / BUY / SELL
+   *    are internal cash movement — including any of them would double-count.
+   *
+   * Gaps (never a fabricated "0", unlike the older `ytdPnl` / `totalPnl`): no
+   * activity at all, or a previous-day row missing INSIDE the portfolio's
+   * lifetime, give `null`. A previous day BEFORE inception is NOT a gap — the
+   * sweep deliberately stores no pre-inception rows because that NAV is
+   * provably 0 — so the money is real and only the return (base 0) is `null`.
+   * Note a missing PRICE does not reach the gap branch: the sweep carries the
+   * last known close forward, so it still produces a row (see ADR-79).
+   */
+  private computeDayPnl(
+    nav: Decimal,
+    baseCurrency: string,
+    fxRates: Record<string, number>,
+    todayIso: string,
+    inceptionDate: string | null,
+    series: readonly { day: string; nav: Decimal }[],
+    // The caller's already-loaded cashflow rows. Typed to the Prisma enum (not
+    // a loose `string`) so a mistyped literal in the filter below cannot
+    // compile. The query already restricts these to DEPOSIT / WITHDRAWAL; the
+    // guard below is the second line of defence if that ever widens.
+    cashflows: readonly {
+      type: CashflowType;
+      currency: string;
+      amount: Decimal;
+      date: Date;
+    }[],
+  ): { dayPnl: Decimal | null; dayPnlReturn: Decimal | null } {
+    const none = { dayPnl: null, dayPnlReturn: null };
+    if (inceptionDate === null) return none;
+
+    // Shared with the sweep's own day stepping so the two cannot drift.
+    const prevIso = prevIsoDay(todayIso);
+
+    let prevNav: Decimal;
+    const prevPoint = series.find((pt) => pt.day === prevIso);
+    if (prevPoint !== undefined) {
+      prevNav = prevPoint.nav;
+    } else if (prevIso < inceptionDate) {
+      // Pre-inception: a real 0, not an unknown (see `nav-history.service.ts`
+      // — those days are provably empty and deliberately never stored).
+      prevNav = ZERO;
+    } else {
+      // A missing row inside the portfolio's own lifetime IS a data gap.
+      return none;
+    }
+
+    const todayStart = new Date(`${todayIso}T00:00:00.000Z`);
+    let flowsInBase = ZERO;
+    for (const cf of cashflows) {
+      if (cf.date < todayStart) continue;
+      if (cf.type !== 'DEPOSIT' && cf.type !== 'WITHDRAWAL') continue;
+      // `requireFxRate` cannot throw here, but only because the live XIRR loop
+      // above calls it for EVERY row of this same array — outside its
+      // DEPOSIT/WITHDRAWAL branch — so a missing rate has already 503'd the
+      // whole request before we get here. Keep that call where it is.
+      const inBase = cf.amount.times(
+        requireFxRate(fxRates, cf.currency, baseCurrency),
+      );
+      flowsInBase =
+        cf.type === 'DEPOSIT'
+          ? flowsInBase.plus(inBase)
+          : flowsInBase.minus(inBase);
+    }
+
+    const dayPnl = nav.minus(prevNav).minus(flowsInBase);
+    // A non-positive opening NAV gives the percent no measurable base; the
+    // money value is still a real fact and stays.
+    const dayPnlReturn = prevNav.gt(0)
+      ? dayPnl.div(prevNav).times(HUNDRED)
+      : null;
+    return { dayPnl, dayPnlReturn };
   }
 
   // ─── shared loader ──────────────────────────────────────────────────────────

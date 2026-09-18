@@ -82,6 +82,24 @@ export class PortfolioNavResponseDto {
 
   @ApiProperty({
     description:
+      'P&L since the PREVIOUS DAY’S CLOSE, in base currency: live NAV − the prior UTC day’s closing NAV − the net DEPOSIT/WITHDRAWAL dated that day or later. Subtracting the flows is what keeps a deposit from reading as profit; PROFIT/COST and FX conversions are already absorbed through NAV and are deliberately not subtracted again. **`null`** (never a fabricated "0", unlike the older `ytdPnl` / `totalPnl`) when the portfolio has no activity, or when the prior day’s NAV row is missing inside the portfolio’s lifetime. A prior day BEFORE inception is not a gap — that NAV is provably 0 — so day 1 reports a real value. Note a missing PRICE does NOT produce `null` here: the daily sweep carries the last known close forward, so the window is “since the previous VALUED close”, which on a Monday spans the weekend (Sat/Sun therefore read ≈ "0"). Definition, the flow cut, the FX basis and the accepted residuals: `DECISIONS.md` ADR-79.',
+    type: String,
+    nullable: true,
+    example: '432.10',
+  })
+  dayPnl: string | null;
+
+  @ApiProperty({
+    description:
+      '`dayPnl` as a PERCENT of the prior day’s closing NAV — deliberately a percent, like every other rate on this response (`xirr`, `ytdReturn`, `exposurePercent`), not a fraction. **`null`** whenever `dayPnl` is null, and additionally when the prior day’s NAV is ≤ 0 (no measurable base) — in that case the money value is still a real fact and is still returned. A genuinely flat day is a real "0". The denominator is the prior close alone, so a tiny prior NAV refunded today can print a very large percent beside a sane money figure (ADR-79).',
+    type: String,
+    nullable: true,
+    example: '0.35',
+  })
+  dayPnlReturn: string | null;
+
+  @ApiProperty({
+    description:
       'Portfolio inception day as an ISO calendar date (`YYYY-MM-DD`, UTC): the day of the earliest transaction, cashflow, or FX-conversion event. Drives the dashboard\'s "since {date}" caption next to the since-inception return. Deliberately the FIRST-ACTIVITY day — a method-neutral "the portfolio began here" date that can be broader than the since-inception return\'s own measurement window (the money-weighted XIRR anchors on the earliest external DEPOSIT/WITHDRAWAL; TWRR on the first NAV>0 day). Not a bug: a single caption date cannot match both methods, so the portfolio\'s first activity is used. `null` for a portfolio with no activity yet — never a fabricated date.',
     type: String,
     nullable: true,
