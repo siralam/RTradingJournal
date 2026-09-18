@@ -11,6 +11,11 @@ name: Promote to production
 # unattended, on every push to main. Making the release an explicit button is
 # the honest version of the same stop. See DECISIONS.md ADR-63, DEPLOY.md §8.
 #
+# There are two ways in, and they share every step below: the button
+# (workflow_dispatch, you type the SHA) and release_tick.yml, which calls this
+# file when a release queued by release_schedule.yml comes due. DEPLOY.md §8b
+# and ADR-78 describe that queue.
+#
 # This is the ONLY workflow that reaches a droplet, and the stop it provides
 # is the only one. What it can prove about the SHA is narrow: full 40-char hex,
 # an ancestor of main, and images present in GHCR. It cannot prove the build
@@ -28,6 +33,33 @@ on:
     inputs:
       sha:
         description: "Parent-repo commit SHA to release (full 40-character SHA, from a green Deploy run)"
+        required: true
+        type: string
+
+  # release_tick.yml calls this when a queued release comes due (DEPLOY.md
+  # §8b). The scheduled path therefore runs THESE guards, not a copy of them —
+  # `inputs.sha` below serves both triggers identically, and every step from
+  # here down is unaware of which one started it.
+  #
+  # Two properties of a called workflow that this file depends on:
+  #
+  #  1. The `github` context is the CALLER's, so `github.ref` below is the
+  #     tick's ref. A scheduled run only ever runs from the default branch, so
+  #     the "must be the copy on main" guard still passes and still means what
+  #     it says. What it no longer implies is a human at the keyboard — see
+  #     ADR-78, which is explicit that this weakens ADR-63's stop rather than
+  #     extending it.
+  #  2. Secrets are NOT inherited (the tick deliberately does not pass
+  #     `secrets: inherit`, which would hand this job every repository secret
+  #     for a step that runs a third-party SSH action). DEPLOY_HOST and
+  #     DEPLOY_SSH_KEY are ENVIRONMENT secrets of `production` and resolve
+  #     from the `environment:` key on the job below. The "droplet credentials
+  #     resolved" step asserts that, because it is the one thing here that
+  #     only a real run can prove.
+  workflow_call:
+    inputs:
+      sha:
+        description: "Parent-repo commit SHA to release (full 40-character SHA)"
         required: true
         type: string
 
@@ -262,6 +294,33 @@ jobs:
       # `environment: production` cannot reach the droplet's credentials at
       # all. There is one droplet, so this scopes access rather than
       # distinguishing hosts.
+      # Fail with the real cause, here, rather than as an unexplained SSH
+      # error. This exists for the workflow_call path: a called workflow gets
+      # no inherited secrets, so DEPLOY_HOST/DEPLOY_SSH_KEY reach this job only
+      # because the `environment: production` key above resolves that
+      # environment's secrets. If that ever stops holding, appleboy/ssh-action
+      # receives an empty host and reports a connection problem, sending the
+      # operator to look at the droplet — which is fine. So check it here.
+      #
+      # Only emptiness is tested, and neither value is ever echoed.
+      - name: The droplet credentials resolved
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          missing=""
+          [ -n "$HOST" ] || missing="$missing DEPLOY_HOST"
+          [ -n "$KEY" ] || missing="$missing DEPLOY_SSH_KEY"
+          if [ -n "$missing" ]; then
+            echo "::error::empty production environment secret(s):$missing"
+            echo "Set under Settings -> Environments -> production (DEPLOY.md §8)." >&2
+            echo "If this run was started by release_tick.yml and the manual button" >&2
+            echo "works, then environment secrets are not reaching a called workflow:" >&2
+            echo "add 'secrets: inherit' to the tick's release job and note the" >&2
+            echo "over-grant in ADR-78." >&2
+            exit 1
+          fi
+
       - name: Deploy over SSH
         uses: appleboy/ssh-action@v1.2.5
         with:

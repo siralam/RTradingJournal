@@ -1,0 +1,305 @@
+name: Schedule release
+
+# Queue a production release for a future hour, or cancel the queued one.
+#
+# This workflow deploys NOTHING. All it does is create (or delete) a single
+# lightweight git tag:
+#
+#     pending-release-20260917T0800Z  ->  <the 40-char SHA to release>
+#                     ^^^^^^^^^^^^^^      the UTC instant it should fire
+#
+# release_tick.yml wakes up hourly, and when that instant has passed it deletes
+# the tag and calls deploy_prod.yml with the SHA. So the release still runs
+# every guard in deploy_prod.yml, at fire time, exactly as the button does.
+#
+# Why a tag and not a repository variable or a file on a branch: the built-in
+# GITHUB_TOKEN cannot write repository variables at all (that needs a
+# long-lived PAT kept as a secret), and an orphan branch costs four Git Data
+# API calls to bootstrap. A lightweight tag needs one call to create, one to
+# delete, one to list, and no new credential. Full reasoning: DECISIONS.md
+# ADR-78; operator guide: DEPLOY.md §8b.
+#
+# Refs created by GITHUB_TOKEN do not trigger workflow runs, and every `push`
+# trigger in this repo filters `branches: [main]` which excludes tag refs — so
+# writing these tags starts nothing. Both of those must stay true; switching
+# this to a PAT would break the first one.
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "queue a release, or cancel the queued one"
+        required: true
+        type: choice
+        default: queue
+        options: [queue, cancel]
+      sha:
+        description: "Commit SHA to release — full 40 characters, from a green Deploy run (queue only)"
+        required: false
+        type: string
+      # A fixed list, not any hour of the day. release_tick.yml only wakes at
+      # these four times, so an arbitrary hour would name an instant nothing
+      # ever checks — the release would simply sit there until it expired.
+      # The guard asserts this list and those crons still match each other.
+      window:
+        description: "Release window in UTC+8. It fires about 5 minutes later."
+        required: false
+        type: choice
+        default: "16:00"
+        options: ["11:00", "16:00", "21:00", "23:30"]
+      date:
+        description: "Date in UTC+8, YYYY-MM-DD. Leave blank for the next time that window comes round."
+        required: false
+        type: string
+
+# Two operators queueing at once would race between the delete and the create
+# below, and could leave two pending tags. Serialise instead.
+concurrency:
+  group: release-queue
+  cancel-in-progress: false
+
+jobs:
+  manage:
+    runs-on: ubuntu-latest
+    # contents: write is what creates and deletes the tag. It is a broad grant
+    # — it would also allow pushing to main, and branch protection is
+    # unavailable on this plan (ADR-63) — so this job runs no third-party
+    # action. actions/checkout below is first-party and nothing from the
+    # checkout is executed.
+    permissions:
+      contents: write
+    steps:
+      # Same reasoning as deploy_prod.yml's copy: a workflow_dispatch can be
+      # started from ANY ref and the definition that runs is THAT ref's copy of
+      # this file. A queue written by a branch's copy would be fired by main's
+      # tick, so this file needs the constraint as much as the deploy does.
+      - name: This workflow must be the copy on main
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          [ "$REF" = "refs/heads/main" ] \
+            || { echo "::error::dispatched from $REF — run this workflow from main"; exit 1; }
+
+      # Everything that can reject the request runs BEFORE the existing queue
+      # is cleared. Otherwise a mistyped SHA would wipe a perfectly good queued
+      # release and leave nothing in its place.
+      #
+      # Length + character class, not `grep -Eq '^[0-9a-f]{40}$'`: grep is
+      # line-oriented, so `^`/`$` anchor per line and `-q` succeeds if ANY line
+      # matches. A two-line input whose first line is valid hex would pass, and
+      # the $GITHUB_OUTPUT write below would then emit two well-formed lines
+      # with the LAST one winning. The same trap is documented in
+      # deploy_prod.yml, which reproduced it.
+      #
+      # This is a PRE-FLIGHT, not a gate. deploy_prod.yml re-runs this and
+      # every other check at fire time and remains the only authority. The
+      # point of repeating these two is that they are tiny and stable, and
+      # they turn "your release silently failed at 16:20" into "that SHA is
+      # wrong, fix it now" while you are still awake.
+      - name: Validate the SHA
+        if: inputs.action == 'queue'
+        id: sha
+        env:
+          RAW: ${{ inputs.sha }}
+        run: |
+          ok=1
+          [ "${#RAW}" -eq 40 ] || ok=0
+          case "$RAW" in *[!0-9a-f]*) ok=0 ;; esac
+          [ "$ok" = 1 ] \
+            || { echo "::error::'sha' must be a full 40-character lowercase hex commit SHA"; exit 1; }
+          echo "value=$RAW" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v5
+        if: inputs.action == 'queue'
+        with:
+          submodules: false
+          fetch-depth: 0
+
+      # The second half of the pre-flight. Not a substitute for
+      # deploy_prod.yml's copy — main can move between queueing and firing, so
+      # the answer is only authoritative at fire time.
+      - name: The SHA must be on main
+        if: inputs.action == 'queue'
+        env:
+          SHA: ${{ steps.sha.outputs.value }}
+        run: |
+          git fetch --no-tags --quiet origin +refs/heads/main:refs/remotes/origin/main
+          # stderr is shown rather than swallowed: a corrupt object store and
+          # "not merged" are different problems and must not report the same.
+          if ! err="$(git merge-base --is-ancestor "$SHA" origin/main 2>&1)"; then
+            [ -z "$err" ] || echo "git said: $err" >&2
+            echo "::error::$SHA is not an ancestor of main (unknown commit, or not merged)"
+            exit 1
+          fi
+
+      # python3, not `date -d`: the runner has GNU date but a macOS laptop has
+      # BSD date, so a `date -d` expression cannot be tested before it is
+      # pushed. This exact script was run against its edge cases locally,
+      # including hour=00 UTC+8 mapping back to 16:00 UTC on the PREVIOUS day.
+      - name: Work out when it should fire
+        if: inputs.action == 'queue'
+        id: when
+        env:
+          WINDOW: ${{ inputs.window }}
+          DATE: ${{ inputs.date }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import os, re, sys
+          from datetime import datetime, time, timedelta, timezone
+          from zoneinfo import ZoneInfo
+
+          LOCAL = ZoneInfo("Asia/Hong_Kong")  # UTC+8, no daylight saving
+
+          window = os.environ["WINDOW"].strip()
+          date = os.environ["DATE"].strip()
+
+          # HH:MM, because the windows are not all whole hours (23:30).
+          m = re.fullmatch(r"([01][0-9]|2[0-3]):([0-5][0-9])", window)
+          if not m:
+              sys.exit(f"::error::window must look like HH:MM, got {window!r}")
+          at = time(int(m.group(1)), int(m.group(2)))
+
+          now_local = datetime.now(timezone.utc).astimezone(LOCAL)
+
+          if date:
+              try:
+                  day = datetime.strptime(date, "%Y-%m-%d").date()
+              except ValueError:
+                  sys.exit(f"::error::date must be YYYY-MM-DD, got {date!r}")
+              target = datetime.combine(day, at, LOCAL)
+              if target <= now_local:
+                  sys.exit(f"::error::{target:%Y-%m-%d %H:%M} (UTC+8) is in the past")
+          else:
+              # "the next time that window comes round"
+              target = datetime.combine(now_local.date(), at, LOCAL)
+              if target <= now_local:
+                  target += timedelta(days=1)
+
+          print(f"stamp={target.astimezone(timezone.utc):%Y%m%dT%H%MZ}")
+          print(f"local={target:%Y-%m-%d %H:%M} (UTC+8)")
+          PY
+
+      # Runs for BOTH actions. For `cancel` it is the whole job; for `queue` it
+      # is the delete half of a replace.
+      #
+      # Delete-then-create, never the reverse: a crash between the two must
+      # leave ZERO pending tags, not two. Two pending tags is the state
+      # release_tick.yml treats as corruption and clears without deploying, so
+      # the reverse order would turn a benign interruption into a silently lost
+      # release.
+      - name: Clear any queued release
+        id: clear
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          refs="$(gh api "repos/$REPO/git/matching-refs/tags/pending-release-" --jq '.[].ref')"
+          if [ -z "$refs" ]; then
+            echo "nothing was queued"
+            echo "removed=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # `removed` is written on EVERY path, including the failing one.
+          # Under `set -e` a bare `gh api -X DELETE` would abort the loop and
+          # skip the write, so a run that deleted one tag and then failed
+          # would report nothing as removed — losing the warning exactly when
+          # it matters most, because the queue is then partly destroyed.
+          # A `while read` fed by `<<<` runs in THIS shell, so the variables
+          # below survive the loop.
+          removed=""
+          rc=0
+          while read -r ref; do
+            [ -n "$ref" ] || continue
+            name="${ref#refs/tags/}"
+            target="$(gh api "repos/$REPO/git/ref/tags/$name" --jq '.object.sha' 2>/dev/null || echo unknown)"
+            if gh api -X DELETE "repos/$REPO/git/refs/tags/$name"; then
+              echo "removed $name (was $target)"
+              removed="$removed $name"
+            else
+              echo "::error::could not remove $name"
+              rc=1
+            fi
+          done <<< "$refs"
+          echo "removed=${removed# }" >> "$GITHUB_OUTPUT"
+          # Failing here stops the queue step, on purpose: creating a new tag
+          # while an old one survives would leave two, which the tick treats
+          # as corruption and clears without deploying.
+          exit $rc
+
+      - name: Queue the release
+        if: inputs.action == 'queue'
+        id: queue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ steps.sha.outputs.value }}
+          STAMP: ${{ steps.when.outputs.stamp }}
+        run: |
+          gh api -X POST "repos/$REPO/git/refs" \
+            -f "ref=refs/tags/pending-release-$STAMP" \
+            -f "sha=$SHA" >/dev/null
+          echo "queued pending-release-$STAMP -> $SHA"
+
+      # The result belongs on the run's summary page, not only in a log nobody
+      # opens. This is also where the operator is told how to cancel, since
+      # there is deliberately no `show` action — GitHub's Tags page already
+      # lists the pending tag with its target commit.
+      #
+      # Every heading below is driven by a step's real OUTCOME, never by "the
+      # request looked well-formed". The case that matters: `Clear` succeeds
+      # and `Queue` then fails, which leaves ZERO queued releases. Keying the
+      # heading off the resolved timestamp would report that as
+      # "Release queued" — announcing success at the one moment the queue was
+      # destroyed and not replaced.
+      - name: Summary
+        if: always() && job.status != 'cancelled'
+        env:
+          ACTION: ${{ inputs.action }}
+          SHA: ${{ steps.sha.outputs.value }}
+          STAMP: ${{ steps.when.outputs.stamp }}
+          LOCAL: ${{ steps.when.outputs.local }}
+          REMOVED: ${{ steps.clear.outputs.removed }}
+          QUEUED: ${{ steps.queue.outcome }}
+          CLEARED: ${{ steps.clear.outcome }}
+        run: |
+          {
+            if [ "$ACTION" = "queue" ]; then
+              if [ "$QUEUED" = "success" ]; then
+                echo "### Release queued"
+                echo ""
+                echo "| | |"
+                echo "|---|---|"
+                echo "| Commit | \`$SHA\` |"
+                echo "| Fires at | $LOCAL — about 5 minutes later |"
+                echo "| Tag | \`pending-release-$STAMP\` |"
+                echo ""
+                [ -z "$REMOVED" ] || echo "Replaced the previously queued release: \`$REMOVED\`"
+              else
+                echo "### Nothing is queued"
+                echo ""
+                echo "This run did not queue a release."
+                if [ -n "$REMOVED" ]; then
+                  echo ""
+                  echo "> **It also removed the release that WAS queued** (\`$REMOVED\`)"
+                  echo "> and did not replace it. Queue again."
+                fi
+              fi
+            elif [ "$CLEARED" = "success" ]; then
+              if [ -n "$REMOVED" ]; then
+                echo "### Queue cleared"
+                echo ""
+                echo "Removed: \`$REMOVED\`"
+              else
+                echo "### Nothing was queued"
+                echo ""
+                echo "There was no queued release to cancel. If one was already firing,"
+                echo "it cannot be cancelled from here — stop that run in Actions."
+              fi
+            else
+              echo "### Cancel failed"
+              echo ""
+              echo "The queued release may still be there. Check the Tags page."
+            fi
+            echo ""
+            echo "To cancel a queued release, run this workflow again with **action: cancel**."
+          } >> "$GITHUB_STEP_SUMMARY"
