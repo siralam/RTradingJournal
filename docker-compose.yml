@@ -363,6 +363,16 @@ services:
         VITE_TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
         VITE_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
     restart: unless-stopped
+    # Same bounded ring as every other service. This one was the only service
+    # without it — low traffic, but json-file is unbounded by default, so the
+    # size of the file was a function of uptime alone. The daemon-wide default
+    # in DEPLOY.md §7e is the backstop for the next service someone adds; this
+    # line means the cap does not depend on that host being configured.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     deploy:
       resources:
         limits:

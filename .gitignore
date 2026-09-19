@@ -8,6 +8,10 @@ github.properties
 # Deployment secrets — only .env.example is committed
 .env
 
+# Droplet-local deploy history (which image tags scripts/deploy.sh keeps —
+# ADR-80). Per-host state, like .env: it describes one droplet, not the code.
+.deployed-tags
+
 # Local DB dumps (real user data — never commit)
 .db_backup/
 

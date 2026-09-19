@@ -147,6 +147,15 @@ context (a local `npm run build`, which can see git, derives it automatically).
 The command above stamps the parent repo's currently checked-out commit, which
 is what a build-on-box image actually contains.
 
+The image retention in §7e-i leaves these builds alone, because it only
+considers tags that are **wholly a commit SHA**: a `:local` image — one that
+exists in no registry and so could not be pulled back — never matches. Note the
+limit of that rule honestly: it reads the tag's shape, and Docker records no
+"where did this come from" on an image. If you ever build on the box *while*
+`IMAGE_TAG=<sha>` is set (mixed mode — §4b's restore path mentions `--build`),
+the result is indistinguishable from a pulled image and can be deleted once it
+ages out. Do not mix the two modes on one droplet.
+
 The `api` container runs `prisma migrate deploy` on start, so the schema is
 created automatically on a fresh `pgdata` volume. The migration also creates
 the TimescaleDB extension and converts the historical price/FX tables into
@@ -558,9 +567,9 @@ sources it.
 
    03:17 sits clear of the app's own crons (cron uses the server's local
    time — UTC on a default Droplet; the script's own date math is always
-   UTC either way). The log grows a few lines per day — harmless for years,
-   but truncate it occasionally or drop a logrotate stanza for it if you
-   want it bounded. Keep Droplet snapshots enabled too — they are the
+   UTC either way). The log grows a few lines per day; the logrotate stanza
+   in **§7e-iii** bounds it, so install that at the same time as this cron
+   line. Keep Droplet snapshots enabled too — they are the
    independent second layer (and the only one covering Caddy TLS state
    etc.).
 
@@ -860,6 +869,120 @@ Keys are `support/<YYYYMM>/<uuid>.<ext>`. The uploader's file name never
 appears — it is untrusted input, and a path separator inside it would decide
 where the object lands.
 
+## 7e. Host housekeeping — disk, logs, and the alarm that catches the rest
+
+Everything in the stack shares **one disk**: `pgdata`, the Docker images, every
+container log ring, and the local backup copies. A full disk is the classic
+"the site went down and nobody deployed anything" outage — Postgres stops being
+able to write, and every request fails.
+
+Three things bound the growth, and one alarm catches whatever they miss.
+
+### i. Old images are pruned by the deploy (ADR-80)
+
+`scripts/deploy.sh` keeps the application images of the newest few deployed
+tags and deletes the older ones. See §8 "Rollback" for what that means for a
+rollback to an old SHA. Nothing to configure.
+
+### ii. A daemon-wide default log cap (one-time, per droplet)
+
+Every service in `docker-compose.yml` pins its own `max-size`/`max-file`, so
+this default changes nothing today. It exists for the next container someone
+adds without one — for a throwaway `docker run`, and for the containers a
+future compose file might introduce. It is the backstop, not the rule.
+
+**Look at the file before you write it.** A droplet created from a Marketplace
+image can already have a `/etc/docker/daemon.json` (storage driver, registry
+mirrors, `live-restore`). The heredoc below **replaces the whole file**, and a
+setting you overwrite here goes missing silently until the next daemon restart.
+
+```sh
+cat /etc/docker/daemon.json 2>/dev/null || echo "(no file yet — the heredoc below is safe)"
+```
+
+If the file exists, add the two `log-` keys to it by hand instead of running
+this. If it does not:
+
+```sh
+cat > /etc/docker/daemon.json <<'JSON'
+{
+  "log-driver": "json-file",
+  "log-opts": { "max-size": "10m", "max-file": "3" }
+}
+JSON
+systemctl restart docker
+```
+
+**That restart briefly stops the site.** Restarting the daemon takes the
+running containers down with it; they come back on their own (`restart:
+unless-stopped`), but expect a few seconds of errors, so do this at a quiet
+hour. No container is *recreated*, so no data and no volume is touched.
+
+The per-service settings in the compose file **override** this, so the `api`
+keeps its larger 50m×5 ring (§6c). A container only picks the new default up
+when it is next created, so a container running from before this change keeps
+its old (unbounded) file until the next deploy recreates it.
+
+### iii. Rotate the backup cron's log file
+
+`scripts/pg-backup.sh` appends a handful of lines per run to
+`/var/log/rtj-backup.log` (§7). It grows slowly, but it grows forever, and
+"remember to truncate it" is not a control. One file makes it automatic:
+
+```sh
+cat > /etc/logrotate.d/rtj-backup <<'CONF'
+/var/log/rtj-backup.log {
+    weekly
+    rotate 8
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+}
+CONF
+logrotate --debug /etc/logrotate.d/rtj-backup   # dry run; prints what it would do
+```
+
+`copytruncate` matters: cron's `>>` redirection holds the file open for the
+duration of a run, so a plain rename would leave the script writing to a file
+nobody can find. Copy-then-truncate keeps the same inode.
+
+### iv. Alert BEFORE the disk fills — DigitalOcean monitoring
+
+The three controls above bound the growth we know about. This is the net for
+the growth we did not predict. It is the only item in this section that must be
+done in the DigitalOcean dashboard, and the **only one that tells you about a
+problem while you can still fix it calmly**.
+
+1. Install the metrics agent on the droplet (free, no licence, ~10 MB RSS):
+
+   ```sh
+   curl -sSL https://repos.insights.digitalocean.com/install.sh | bash
+   systemctl status do-agent      # expect: active (running)
+   ```
+
+   (A droplet created from DigitalOcean's Docker Marketplace image usually has
+   it already — check first, the installer is safe to re-run either way.)
+
+2. In the DO control panel → **Monitoring → Alert Policies**, create:
+
+   | Metric | Threshold | Window | Why this number |
+   |---|---|---|---|
+   | Disk utilisation | above **80 %** | 5 min | Leaves room to clean up without rushing. The disk is shared with `pgdata`, so "full" means write failures, not just no logs |
+   | Memory utilisation | above **90 %** | 5 min | The compose limits already total ~1.7 GB of a 2 GB box and there is **no swap** — the kernel's OOM killer is the next step after this |
+   | Disk I/O or CPU | above **90 %** | 10 min | Optional. Catches a runaway backfill or a stuck query |
+
+   Send them to your email, and to Slack if you use it.
+
+3. Verify once that a notification actually reaches you — an alert policy
+   nobody receives is the same as no alert policy.
+
+**Why an alert and not more automation:** a disk filling up is rarely the same
+cause twice. An automatic cleanup would hide the growth; a warning at 80 %
+gives you the numbers (`df -h /`, `docker system df`, and the database size
+query in §7b) while there is still free space to act.
+
 ## 8. CI/CD — build, then promote (`deploy.yml` + `deploy_prod.yml`)
 
 A push to `main` (normally a submodule pointer bump) runs the **Deploy**
@@ -1054,6 +1177,14 @@ ssh root@<droplet-ip> /root/r_trading_journal/scripts/deploy.sh <good-sha> prod
 
 **This rolls back the images, not the configuration** — see the skew note
 below, which applies to every promote, not only to rollbacks.
+
+**A rollback past the retention window re-pulls instead of starting instantly.**
+Since ADR-80 the droplet keeps the images of only the newest 3 deployed tags
+(§7e-i), so an older SHA is fetched from GHCR again — a few minutes, not a
+failure. What this does remove is an accidental second copy of the artifact:
+**GHCR is now the only place old images exist.** If a package retention policy
+is ever enabled on those GHCR packages, a rollback to a deleted tag becomes a
+rebuild, not a pull.
 
 This also does **not** roll back database migrations. A migration that must be
 undone needs the §7 backup restore — which is why §8a asks you to rehearse a
