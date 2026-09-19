@@ -184,8 +184,9 @@ inception is not a gap (that NAV is provably 0), so day 1 reports a real value w
 return. Sourced from the same inception-spanning daily sweep that already feeds the TWRR
 metrics — no extra query. **A missing price does not produce `null` here**: the daily sweep
 carries the last known close forward, so the window is "since the previous VALUED close",
-which on a Monday spans the weekend (Saturday/Sunday therefore read ≈ `"0"`) and briefly
-stretches while a close is still backfilling. Methodology + accepted residuals:
+which for stock holdings spans the weekend on a Monday (Saturday/Sunday therefore read ≈ `"0"`;
+crypto has genuine 7-day closes and does move) and briefly stretches while a close is still
+backfilling. Methodology + accepted residuals:
 `DECISIONS.md` ADR-79.
 
 **Fail-loud on a missing live price (ADR-61, FX parity).** When any open position has
