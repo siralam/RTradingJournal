@@ -1,6 +1,8 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+// `?raw` rather than a filesystem read: it resolves through Vite, so the test
+// does not depend on which directory the runner was started from.
+import css from '../../styles/globals.css?raw';
+import { NAV_HEAD_LINE_HEIGHT } from './NavHead';
 
 /**
  * The page head's shrink-to-fit is a CSS fact, and jsdom loads no stylesheet
@@ -13,10 +15,6 @@ import { describe, expect, it } from 'vitest';
  * make the shrink work. It is a guard against a silent regression, not a
  * layout test — the real rendering is verified by eye at 390px.
  */
-// From the project root — `import.meta.url` is not a file URL under this
-// test environment.
-const css = readFileSync(resolve('src/styles/globals.css'), 'utf8');
-
 /** The body of one top-level rule, e.g. `.ds-navhead { ... }`. */
 function ruleBody(selector: string): string {
   const start = css.indexOf(`  ${selector} {`);
@@ -37,6 +35,15 @@ describe('.ds-navhead layout invariants (FitText depends on these)', () => {
     const body = ruleBody('.ds-navhead-value');
     expect(body).toContain('grid-column: 1 / -1');
     expect(body).toContain('grid-row: 2');
+  });
+
+  it('keeps the TS line-height constant equal to the stylesheet', () => {
+    // The shimmer reserves NAV_HEAD_FONT_PX x NAV_HEAD_LINE_HEIGHT so the
+    // headline does not jump on load. That only holds while this hand-copied
+    // number still matches the CSS it was copied from.
+    expect(ruleBody('.ds-stat-value')).toContain(
+      `line-height: ${NAV_HEAD_LINE_HEIGHT}`,
+    );
   });
 
   it('keeps the fetch chip on the first row beside the label', () => {

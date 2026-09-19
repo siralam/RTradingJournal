@@ -288,7 +288,7 @@
     "pnlDaily": "損益 · 單日",
     "pnlSinceInception": "損益 · 成立以來",
     "pnlYtd": "損益 · 本年度",
-    "vsPreviousClose": "較前一收市",
+    "vsPreviousClose": "較前收盤",
     "sinceDate": "自 {{date}}",
     "returnMethodology": "報酬率計算方法",
     "methodXirr": "XIRR",
