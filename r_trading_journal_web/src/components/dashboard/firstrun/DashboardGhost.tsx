@@ -10,7 +10,7 @@ import { useTranslation } from 'react-i18next';
 export function DashboardGhost() {
   const { t } = useTranslation();
   const statLabels = [
-    t('dashboard.netAssetValue'),
+    t('dashboard.pnlDaily'),
     t('dashboard.pnlSinceInception'),
     t('dashboard.pnlYtd'),
     t('dashboard.exposure'),
@@ -21,6 +21,13 @@ export function DashboardGhost() {
   return (
     <div className="fr-ghost" aria-hidden="true">
       <div className="fr-ghost-inner">
+        {/* The page head above the tiles — the real dashboard has it, so the
+            blurred backdrop must too, or the ghost is a shape the app never
+            shows. */}
+        <div className="fr-gh-head">
+          <span className="fr-gh-label">{t('dashboard.netAssetValue')}</span>
+          <span className="fr-skel fr-skel-head" />
+        </div>
         <div className="fr-gh-stats">
           {statLabels.map((label) => (
             <div className="fr-gh-stat" key={label}>

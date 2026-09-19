@@ -4,6 +4,7 @@ import { formatCurrency, formatPercent } from '../../utils/calculations';
 import { Decimal } from '../../utils/decimal';
 import { StatCard, StatCardSub, DeltaPill, type StatTone } from '../ds';
 import { DashboardShimmer } from '../LoadingShimmers';
+import { NavHead } from './NavHead';
 import { ReturnMethodToggle } from './ReturnMethodToggle';
 import { TagExposureCard } from './TagExposureCard';
 import { PerformanceChartCard } from './performance/PerformanceChartCard';
@@ -41,7 +42,7 @@ function toneOf(value: Decimal | null): StatTone | undefined {
 }
 
 /**
- * Dashboard page — page head (title + last-updated chip), the 4-card KPI
+ * Dashboard page — page head (NAV + last-updated chip), the 4-card KPI
  * stat row, the performance chart, and the exposure-by-tag card, per the
  * dashboard redesign spec (Dashboard.html + performance-chart.jsx). KPI
  * values are server-computed in base currency; FX-unavailable renders `--`
@@ -86,6 +87,8 @@ export function Dashboard({
       ? metrics.pnlSinceInceptionReturn
       : metrics.pnlSinceInceptionReturnTwr,
   );
+  // Already a percent on the wire (like ytdReturn) — no x100 here.
+  const dayReturn = gapped(metrics.dayPnlReturn);
 
   const methodCaption = (method: ReturnMethod) =>
     method === 'xirr'
@@ -118,34 +121,32 @@ export function Dashboard({
           on `/`, so there is nothing left to duplicate at any width.
           (Announcement banners render once, in AuthenticatedLayout's stack.) */}
       <h1 className="sr-only">{t('nav.dashboard')}</h1>
-      <div className="flex items-baseline justify-between gap-4 mb-[18px]">
-        <span className="ml-auto inline-flex items-baseline gap-1.5 whitespace-nowrap">
-          <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-fg-muted">
-            {t('dashboard.lastFetched')}
-          </span>
-          <span className="text-xs font-semibold text-fg tabular-nums">
-            {relativeTime ?? '--'}
-          </span>
-        </span>
-      </div>
+      <NavHead
+        value={money(metrics.nav)}
+        currency={currency}
+        relativeTime={relativeTime}
+      />
 
       {/* KPI stat row */}
       <section
         className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6"
         aria-label={t('dashboard.summary')}
       >
+        {/* P&L · 1D — the only card with no method toggle: there is one way to
+            measure a single day. `dayPnl` is nullable on the wire (unlike
+            ytdPnl/totalPnl), so a server gap renders `--` on its own. */}
         <StatCard
-          label={t('dashboard.netAssetValue')}
-          value={money(metrics.nav)}
+          label={t('dashboard.pnlDaily')}
+          value={signedMoney(metrics.dayPnl)}
+          tone={toneOf(gapped(metrics.dayPnl))}
           currency={currency}
         >
           <StatCardSub>
-            {/* Fetch time only — a "Live" basis label next to "1 h ago" read
-                as a contradiction (the time is the fetch, not the price). */}
+            <DeltaPill tone={toneOf(dayReturn)}>
+              {formatPercent(dayReturn)}
+            </DeltaPill>
             <span className="ds-stat-sub-ellipsis">
-              {relativeTime
-                ? `${t('dashboard.lastFetched')} ${relativeTime}`
-                : '--'}
+              {t('dashboard.vsPreviousClose')}
             </span>
           </StatCardSub>
         </StatCard>

@@ -64,17 +64,22 @@ beforeEach(() => {
 });
 
 describe('Dashboard', () => {
-  it('renders the four KPI cards with formatted base-currency values', () => {
+  it('renders the NAV head and the four KPI cards with base-currency values', () => {
     const { container } = renderDashboard();
     const values = [...container.querySelectorAll('.ds-stat-value')].map(
       (el) => el.textContent,
     );
+    // DOM order: the page head's NAV first, then the four tiles.
     expect(values).toEqual([
-      '$125,430.50USD', // NAV
+      '$125,430.50USD', // NAV — page head, no longer a tile
+      '+$432.10USD', // P&L · 1D (signed)
       '+$12,345.67USD', // P&L since inception (signed)
       '+$4,321.00USD', // P&L YTD (signed)
       '$95,430.50USD', // Exposure
     ]);
+    // The day card's own sub-line: percent pill + a fixed caption.
+    expect(screen.getByText('+0.35%').className).toContain('ds-delta--pos');
+    expect(screen.getByText('dashboard.vsPreviousClose')).toBeInTheDocument();
     // Exposure sub: unsigned 1dp percent of NAV + cash.
     expect(screen.getByText('76.1%')).toBeInTheDocument();
     expect(screen.getByText('$30,000.00')).toBeInTheDocument();
@@ -87,9 +92,18 @@ describe('Dashboard', () => {
   it('tones P&L values by sign and shows the money-weighted pills by default', () => {
     const { container } = renderDashboard();
     const pos = container.querySelectorAll('.ds-stat-value--pos');
-    expect(pos).toHaveLength(2); // both P&L cards positive
+    expect(pos).toHaveLength(3); // all three P&L cards positive
     expect(screen.getByText('+15.20%').className).toContain('ds-delta--pos');
     expect(screen.getByText('+5.67%').className).toContain('ds-delta--pos');
+  });
+
+  it('gives the 1D card no method toggle — one day has one method', () => {
+    // Only the since-inception and YTD cards offer XIRR/TWRR; a single day
+    // has no money-weighted-vs-time-weighted distinction to make.
+    renderDashboard();
+    expect(
+      screen.getAllByRole('tab', { name: 'dashboard.methodTwrr' }),
+    ).toHaveLength(2);
   });
 
   it('switches one card to TWRR independently and persists the pick', () => {
@@ -126,7 +140,7 @@ describe('Dashboard', () => {
     const values = [...container.querySelectorAll('.ds-stat-value')].map(
       (el) => el.textContent,
     );
-    expect(values).toEqual(['--USD', '--USD', '--USD', '--USD']);
+    expect(values).toEqual(['--USD', '--USD', '--USD', '--USD', '--USD']);
     expect(container.querySelectorAll('.ds-stat-value--pos')).toHaveLength(0);
   });
 
@@ -135,14 +149,43 @@ describe('Dashboard', () => {
     const values = [...container.querySelectorAll('.ds-stat-value')].map(
       (el) => el.textContent,
     );
-    expect(values).toEqual(['--USD', '--USD', '--USD', '--USD']);
+    expect(values).toEqual(['--USD', '--USD', '--USD', '--USD', '--USD']);
     expect(container.querySelectorAll('.ds-stat-value--pos')).toHaveLength(0);
   });
 
   it('shows -- for the fetch time when the data has never loaded', () => {
     renderDashboard({ updatedAt: 0 });
-    // Both the page-head chip and the NAV sub-line show the gap.
-    expect(screen.getAllByText('--')).toHaveLength(2);
+    // Only the page-head chip now — the NAV tile that duplicated it is gone.
+    expect(screen.getAllByText('--')).toHaveLength(1);
+  });
+
+  it('renders the day card as -- (not 0) when the server reports a gap', () => {
+    // dayPnl is nullable on the wire, unlike ytdPnl/totalPnl — the money value
+    // itself must show the gap, with a neutral (untoned) pill beside it.
+    const { container } = renderDashboard({
+      metrics: { ...METRICS, dayPnl: null, dayPnlReturn: null },
+    });
+    const values = [...container.querySelectorAll('.ds-stat-value')].map(
+      (el) => el.textContent,
+    );
+    expect(values[1]).toBe('--USD');
+    expect(container.querySelectorAll('.ds-stat-value--pos')).toHaveLength(2);
+    // The day card's own pill (first in DOM order) reads `--` too.
+    const pill = container.querySelector('.ds-delta');
+    expect(pill?.textContent).toBe('--');
+    expect(pill?.className).not.toContain('ds-delta--');
+  });
+
+  it('renders a real flat day as $0.00 / 0.00%, never as a gap', () => {
+    const { container } = renderDashboard({
+      metrics: { ...METRICS, dayPnl: D('0'), dayPnlReturn: D('0') },
+    });
+    const values = [...container.querySelectorAll('.ds-stat-value')].map(
+      (el) => el.textContent,
+    );
+    // No `+` on a zero: it is neither a gain nor a loss (same rule as tone).
+    expect(values[1]).toBe('$0.00USD');
+    expect(screen.getByText('0.00%').className).not.toContain('ds-delta--');
   });
 
   it('masks every money figure as **** (keeping percentages) when masking is on', () => {
@@ -151,8 +194,14 @@ describe('Dashboard', () => {
     const values = [...container.querySelectorAll('.ds-stat-value')].map(
       (el) => el.textContent,
     );
-    // All four KPI money values masked; the currency chip stays.
-    expect(values).toEqual(['****USD', '****USD', '****USD', '****USD']);
+    // The head's NAV and all four KPI money values masked; chips stay.
+    expect(values).toEqual([
+      '****USD',
+      '****USD',
+      '****USD',
+      '****USD',
+      '****USD',
+    ]);
     // Percentages stay visible; the cash sub-line money is masked.
     expect(screen.getByText('+15.20%')).toBeInTheDocument();
     expect(screen.getByText('76.1%')).toBeInTheDocument();
@@ -165,7 +214,7 @@ describe('Dashboard', () => {
     const values = [...container.querySelectorAll('.ds-stat-value')].map(
       (el) => el.textContent,
     );
-    expect(values).toEqual(['--USD', '--USD', '--USD', '--USD']);
+    expect(values).toEqual(['--USD', '--USD', '--USD', '--USD', '--USD']);
   });
 });
 
@@ -185,6 +234,32 @@ describe('Dashboard — page heading', () => {
     // must not be hidden at any breakpoint.
     expect(h1?.className).not.toContain('hidden');
     expect(h1?.className).not.toContain('md:block');
+  });
+
+  it('shows NAV once — in the head, never also as a tile', () => {
+    const { container } = renderDashboard();
+    const head = container.querySelector('.ds-navhead');
+    expect(head).not.toBeNull();
+    expect(head?.querySelector('.ds-stat-value')?.textContent).toBe(
+      '$125,430.50USD',
+    );
+    expect(container.querySelectorAll('.ds-stat')).toHaveLength(4);
+    // The shrink-to-fit half of this is a CSS fact jsdom cannot see — it is
+    // pinned separately in NavHead.layout.test.ts.
+  });
+
+  it('reads label -> value -> fetch chip, so the number follows its label', () => {
+    // The chip sits top-right visually (CSS grid), but a screen reader must
+    // not hear it between "Net asset value" and the number itself.
+    const { container } = renderDashboard();
+    const order = [
+      ...(container.querySelector('.ds-navhead')?.children ?? []),
+    ].map((el) => el.className.split(' ')[0]);
+    expect(order).toEqual([
+      'ds-stat-label',
+      'ds-navhead-value',
+      'ds-navhead-meta',
+    ]);
   });
 
   it('renders no announcement banner of its own', () => {

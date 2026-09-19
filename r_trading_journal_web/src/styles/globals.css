@@ -1802,7 +1802,8 @@ body {
   /* KPI tile for the dashboard stat row: uppercase label (+ optional corner
    * control), a big tabular-nums value with an optional currency suffix,
    * then a 12px sub-line. The value's font-size is driven inline by
-   * <FitText> (max 23px, shrinking so very large balances never clip). */
+   * <FitText> (max 23px here, 34px in the page head — shrinking so very
+   * large balances never clip). */
   .ds-stat {
     background: var(--color-surface);
     border-radius: var(--radius-2xl);
@@ -1894,6 +1895,63 @@ body {
       overflow: visible;
       text-overflow: clip;
     }
+  }
+
+  /* ---- Dashboard page head (NAV) -------------------------------------- */
+  /* NAV used to be a KPI tile whose only sub-line was the "last fetched" chip
+   * that already sat above the row. It is now the page's headline instead:
+   * one small-caps row (label left, fetch time right) with the money value on
+   * its OWN full-width row underneath.
+   *
+   * The value row must not be a flex ITEM: FitText shrinks by comparing the
+   * container's clientWidth against the text's scrollWidth, and a flex item
+   * sizes to its content, which makes those equal and defeats the shrink. */
+  /* A 2-column grid, NOT nested flex rows, so the DOM can read
+   * label -> value -> fetch-chip (what a screen reader wants) while the chip
+   * still sits top-right (what the eye wants). */
+  .ds-navhead {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    column-gap: 12px;
+    row-gap: 3px;
+    margin-bottom: 18px;
+    min-width: 0;
+  }
+  .ds-navhead-label {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  /* Spans BOTH columns on its own row: FitText measures its container, so a
+   * content-sized track would silently defeat the shrink-to-fit and let a
+   * JPY-scale balance overflow instead. `minmax(0, 1fr)` above is what keeps
+   * the track from growing to the text. */
+  .ds-navhead-value {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .ds-navhead-meta {
+    grid-column: 2;
+    grid-row: 1;
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+    white-space: nowrap;
+  }
+  .ds-navhead-meta-label {
+    font-family: var(--font-ui);
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--color-fg-muted);
+  }
+  .ds-navhead-meta-value {
+    font-family: var(--font-ui);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--color-fg);
+    font-variant-numeric: tabular-nums;
   }
 
   /* ---- Delta pill (Dashboard.html .db-delta) --------------------------- */
@@ -3360,6 +3418,17 @@ body {
     width: 100%;
     margin: 0 auto;
     padding: 8px 0 0;
+  }
+  /* Page-head row of the ghost, above the tiles — mirrors `.ds-navhead`. */
+  .fr-gh-head {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 18px;
+  }
+  .fr-skel-head {
+    width: 46%;
+    height: 37px;
   }
   .fr-gh-stats {
     display: grid;

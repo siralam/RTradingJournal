@@ -1,13 +1,22 @@
 import { Card, CardContent, CardHeader } from './ds-primitives/card';
+import { NAV_HEAD_FONT_PX, NAV_HEAD_LINE_HEIGHT } from './dashboard/NavHead';
 import { Skeleton } from './ds-primitives/skeleton';
 
 export function DashboardShimmer() {
   return (
     <div>
-      {/* Page head: title (desktop only, like the page) + last-updated chip */}
-      <div className="flex items-baseline justify-between gap-4 mb-[18px]">
-        <Skeleton className="hidden md:block h-7 w-40" />
-        <Skeleton className="ml-auto h-4 w-32" />
+      {/* Page head: NAV label + fetch chip on one row, NAV value under it —
+          the same grid the real head uses, and the value reserves exactly its
+          rendered height, so the headline number does not jump on load. */}
+      <div className="ds-navhead">
+        <Skeleton className="ds-navhead-label h-3.5 w-28" />
+        <div className="ds-navhead-value">
+          <Skeleton
+            className="w-64 max-w-full"
+            style={{ height: NAV_HEAD_FONT_PX * NAV_HEAD_LINE_HEIGHT }}
+          />
+        </div>
+        <Skeleton className="ds-navhead-meta h-3.5 w-32" />
       </div>
 
       {/* KPI stat row — mirrors the .ds-stat tile shape */}
