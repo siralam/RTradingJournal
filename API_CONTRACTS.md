@@ -222,15 +222,19 @@ renders a warning `AnnouncementBanner` in `AuthenticatedLayout`'s single announc
 stack (so every route spending the degraded rates says so, not just the dashboard), using
 the time-bearing copy when `fxRatesAsOf` is present and time-less copy when it is `null`.
 
-**Web page composition (Dashboard, redesigned):** the page head (a client-side "last fetched {relative}" chip from the metrics query's
-`dataUpdatedAt`; there is deliberately no **visible** page title — the nav names the page
+**Web page composition (Dashboard, redesigned):** the page head — **NAV** (the page's headline
+number; same `money()` gap path and currency-suffix chip the tile had, auto-shrunk by `FitText`
+on its own full-width row) beside a client-side "last fetched {relative}" chip from the metrics
+query's `dataUpdatedAt`. NAV sits here rather than in a KPI tile because as a tile its only
+sub-line WAS that same fetch chip. There is deliberately no **visible** page title — the nav names the page
 on desktop and `AuthenticatedLayout` renders the heading on mobile, so a visible one was
 duplication. An `sr-only` `<h1>` remains: removing the element outright left the page with
 no top-level heading at any breakpoint) +
 four `StatCard` KPI tiles (desktop 4-across, mobile 2×2; on mobile the sub-line
-captions wrap whole onto the next line instead of truncating): NAV (sub: "Last fetched
-{relative}" — fetch time, deliberately NOT the spec's "EOD"; the value is live-priced
-and a "Live" basis label next to a fetch age read as a contradiction), P&L · Since
+captions wrap whole onto the next line instead of truncating): P&L · 1D (signed `dayPnl`;
+sub: a `DeltaPill` of `dayPnlReturn` + the fixed caption "vs previous close". No method
+toggle — there is one way to measure a single day. Both fields are nullable on the wire, so
+the money value itself renders `--` on a server gap), P&L · Since
 inception (signed `totalPnl`; corner micro XIRR/TWRR toggle picking
 `pnlSinceInceptionReturn` vs `pnlSinceInceptionReturnTwr` for the delta pill; "since
 {inceptionDate}" caption), P&L · YTD (signed `ytdPnl`; its own independent XIRR/TWRR
