@@ -1010,8 +1010,10 @@ export class PortfolioService {
    * inception-spanning sweep serves both windows (and, since ADR-79, the day
    * P&L too; the caller now owns the fetch and passes `series` in).
    *
-   * Gap policy (ADR-37): **lenient** on NAV price/FX gaps — the sweep already
-   * omits unknown days, so `calculateTwrr` links the neighbours across the hole.
+   * Gap policy (ADR-37): **lenient** on NAV price/FX gaps — the sweep carries a
+   * known close forward and omits a day only when it has no prior fact at all
+   * (or the contribution baseline broke), so `calculateTwrr` links the
+   * neighbours across whatever hole is left.
    * **Strict** on flow-FX — a window whose external flows could not be valued at
    * own-date FX (`*Flows === null`) returns `null` for that window (we must not
    * fabricate a flow's base value). YTD additionally needs a known opening
@@ -1086,9 +1088,10 @@ export class PortfolioService {
    * the accepted residuals, are in `DECISIONS.md` ADR-79.
    *
    * 1. **Today's flows are valued at the LIVE FX rate** — the same rates `nav`
-   *    was marked with (the pre/post-refetch `fxRates` objects cannot differ
-   *    for a flow currency: a DEPOSIT always leaves a `Balance` row, so the
-   *    loader's first fetch already covered it) — NOT at own-date historical
+   *    was marked with. (Literally the same object: a DEPOSIT always leaves a
+   *    `Balance` row, so every cashflow currency is already in the loader's
+   *    fetch, `widerMissing` is empty and the refetch that would replace
+   *    `fxRates` never runs.) NOT own-date historical
    *    FX like every other flow
    *    term in this file. The capital being removed is sitting inside `nav` at
    *    the live rate, so subtracting it at any other rate leaves a residue of
@@ -1110,7 +1113,9 @@ export class PortfolioService {
    * sweep deliberately stores no pre-inception rows because that NAV is
    * provably 0 — so the money is real and only the return (base 0) is `null`.
    * Note a missing PRICE does not reach the gap branch: the sweep carries the
-   * last known close forward, so it still produces a row (see ADR-79).
+   * last known close forward, so it still produces a row (see ADR-79). What
+   * DOES reach it is a day the sweep could not value at all — no prior close
+   * anywhere, or a broken historical flow-FX baseline.
    */
   private computeDayPnl(
     nav: Decimal,
