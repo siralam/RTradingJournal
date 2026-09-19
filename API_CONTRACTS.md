@@ -232,8 +232,10 @@ on desktop and `AuthenticatedLayout` renders the heading on mobile, so a visible
 duplication. An `sr-only` `<h1>` remains: removing the element outright left the page with
 no top-level heading at any breakpoint) +
 four `StatCard` KPI tiles (desktop 4-across, mobile 2×2; on mobile the sub-line
-captions wrap whole onto the next line instead of truncating): P&L · 1D (signed `dayPnl`;
-sub: a `DeltaPill` of `dayPnlReturn` + the fixed caption "vs previous close". No method
+captions wrap whole onto the next line instead of truncating, and a long tile LABEL may
+itself wrap onto a second line rather than lose its distinguishing words):
+P&L · vs previous close (signed `dayPnl`; sub: a `DeltaPill` of `dayPnlReturn` alone — the
+window is named in the label, so no caption repeats it; no method
 toggle — there is one way to measure a single day. Both fields are nullable on the wire, so
 the money value itself renders `--` on a server gap), P&L · Since
 inception (signed `totalPnl`; corner micro XIRR/TWRR toggle picking
