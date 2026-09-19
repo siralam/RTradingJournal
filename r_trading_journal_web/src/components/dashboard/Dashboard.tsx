@@ -132,7 +132,7 @@ export function Dashboard({
         className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6"
         aria-label={t('dashboard.summary')}
       >
-        {/* P&L · 1D — the only card with no method toggle: there is one way to
+        {/* P&L · vs previous close — the only card with no method toggle: there is one way to
             measure a single day. `dayPnl` is nullable on the wire (unlike
             ytdPnl/totalPnl), so a server gap renders `--` on its own. */}
         <StatCard
@@ -141,13 +141,13 @@ export function Dashboard({
           tone={toneOf(gapped(metrics.dayPnl))}
           currency={currency}
         >
+          {/* No caption beside the pill: the label already says "vs previous
+              close", so repeating it in the sub-line said the same thing
+              twice. */}
           <StatCardSub>
             <DeltaPill tone={toneOf(dayReturn)}>
               {formatPercent(dayReturn)}
             </DeltaPill>
-            <span className="ds-stat-sub-ellipsis">
-              {t('dashboard.vsPreviousClose')}
-            </span>
           </StatCardSub>
         </StatCard>
 

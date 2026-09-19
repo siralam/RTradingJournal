@@ -2,12 +2,14 @@ import { useTranslation } from 'react-i18next';
 import { FitText } from '../ds';
 
 /**
- * Font size of the NAV value, in px. Exported because `DashboardShimmer` has
+ * Font size of the NAV value, in px. Deliberately the SAME size as a KPI
+ * tile's number (`.ds-stat-value`), so the head reads as one of the family
+ * instead of shouting over the row. Exported because `DashboardShimmer` has
  * to reserve exactly this much height — otherwise the headline number jumps
  * when the real data lands, which is the one thing the shimmer exists to
  * prevent. Two call sites that must change together, so they share one number.
  */
-export const NAV_HEAD_FONT_PX = 34;
+export const NAV_HEAD_FONT_PX = 23;
 
 /** Line height of the value, matching `.ds-stat-value`. */
 export const NAV_HEAD_LINE_HEIGHT = 1.1;

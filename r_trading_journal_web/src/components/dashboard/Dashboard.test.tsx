@@ -77,9 +77,10 @@ describe('Dashboard', () => {
       '+$4,321.00USD', // P&L YTD (signed)
       '$95,430.50USD', // Exposure
     ]);
-    // The day card's own sub-line: percent pill + a fixed caption.
+    // The day card's own sub-line: the percent pill alone. The "vs previous
+    // close" wording lives in the card LABEL, so no caption repeats it.
     expect(screen.getByText('+0.35%').className).toContain('ds-delta--pos');
-    expect(screen.getByText('dashboard.vsPreviousClose')).toBeInTheDocument();
+    expect(screen.queryByText('dashboard.vsPreviousClose')).toBeNull();
     // Exposure sub: unsigned 1dp percent of NAV + cash.
     expect(screen.getByText('76.1%')).toBeInTheDocument();
     expect(screen.getByText('$30,000.00')).toBeInTheDocument();

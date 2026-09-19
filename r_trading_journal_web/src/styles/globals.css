@@ -1816,10 +1816,21 @@ body {
   }
   .ds-stat-top {
     display: flex;
-    align-items: center;
+    /* Top-aligned, not centred: when the label takes two lines the corner
+     * control must stay level with the label's FIRST line. */
+    align-items: flex-start;
     justify-content: space-between;
     gap: 8px;
     min-height: 20px;
+  }
+  /* Phone only (the 2-up grid, where cards are narrowest): reserve the height
+   * of TWO label lines on every tile, so a tile whose label wraps does not
+   * push its big number below its neighbour's. Wider screens fit every label
+   * on one line, so the reserve would only add empty space there. */
+  @media (max-width: 640px) {
+    .ds-stat-top {
+      min-height: 32px;
+    }
   }
   .ds-stat-label {
     font-family: var(--font-ui);
@@ -1828,10 +1839,14 @@ body {
     letter-spacing: 0.05em;
     text-transform: uppercase;
     color: var(--color-fg-muted);
-    white-space: nowrap;
-    /* Safety net: on a narrow card (mobile 2×2) a long label truncates so
-     * the corner control never escapes the card edge. */
+    /* A long label ("P&L · vs previous close") does not fit on one line in a
+     * narrow mobile card, and cutting it hides the very words that tell the
+     * cards apart. So it may wrap onto a second line; past two lines it still
+     * truncates, so the corner control can never be pushed off the card. */
     min-width: 0;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
     overflow: hidden;
     text-overflow: ellipsis;
   }
