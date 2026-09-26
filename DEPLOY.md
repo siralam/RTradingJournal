@@ -882,7 +882,10 @@ Three things bound the growth, and one alarm catches whatever they miss.
 
 `scripts/deploy.sh` keeps the application images of the newest few deployed
 tags and deletes the older ones. See §8 "Rollback" for what that means for a
-rollback to an old SHA. Nothing to configure.
+rollback to an old SHA. Nothing to configure. Note that a change to
+`deploy.sh` itself only takes effect on the **next** deploy: bash parses the
+whole script before the `git pull` that updates it, so the run that ships a
+change still executes the previous version.
 
 ### ii. A daemon-wide default log cap (one-time, per droplet)
 
@@ -913,6 +916,10 @@ JSON
 systemctl restart docker
 ```
 
+A `systemctl reload docker` is **not** enough — verified on the droplet: after
+a reload a newly created container still shows empty log options. Only the
+restart applies it.
+
 **That restart briefly stops the site.** Restarting the daemon takes the
 running containers down with it; they come back on their own (`restart:
 unless-stopped`), but expect a few seconds of errors, so do this at a quiet
@@ -932,6 +939,7 @@ its old (unbounded) file until the next deploy recreates it.
 ```sh
 cat > /etc/logrotate.d/rtj-backup <<'CONF'
 /var/log/rtj-backup.log {
+    su root root
     weekly
     rotate 8
     compress
@@ -946,7 +954,10 @@ logrotate --debug /etc/logrotate.d/rtj-backup   # dry run; prints what it would 
 
 `copytruncate` matters: cron's `>>` redirection holds the file open for the
 duration of a run, so a plain rename would leave the script writing to a file
-nobody can find. Copy-then-truncate keeps the same inode.
+nobody can find. Copy-then-truncate keeps the same inode. `su root root` is
+also required, not decoration: `/var/log` is group-writable, and without it
+logrotate **silently skips** this log (it prints `skipping`, not an error, so
+the rule looks installed and rotates nothing).
 
 ### iv. Alert BEFORE the disk fills — DigitalOcean monitoring
 
