@@ -16,6 +16,26 @@ state (user data — `redisdata` is a rebuildable cache, `caddy_data` /
 - Add your SSH key.
 - Install Docker Engine + the Compose plugin (Docker's official `get.docker.com`
   script, or DigitalOcean's Docker Marketplace image).
+- Add a 2 GB swap file. DigitalOcean images come with **no swap**, and the
+  compose memory limits already add up to most of the 2 GB of RAM. Without
+  swap, a short memory spike goes straight to the kernel's OOM killer (this
+  once killed a Postgres backend and sent Postgres into crash recovery). With
+  swap, the same spike only makes the box slow for a moment. A low
+  `swappiness` keeps swap as a safety net, not a normal place for memory:
+
+  ```bash
+  fallocate -l 2G /swapfile
+  chmod 600 /swapfile
+  mkswap /swapfile
+  swapon /swapfile
+  echo '/swapfile none swap sw 0 0' >> /etc/fstab     # keep it after a reboot
+  echo 'vm.swappiness=10' > /etc/sysctl.d/99-swappiness.conf
+  sysctl -p /etc/sysctl.d/99-swappiness.conf
+  systemctl daemon-reload
+  free -m    # the "Swap:" line should show about 2047
+  ```
+
+  A rebuilt droplet does not keep this — run it again on every new box.
 
 ## 2. Get the code
 
@@ -981,7 +1001,7 @@ problem while you can still fix it calmly**.
    | Metric | Threshold | Window | Why this number |
    |---|---|---|---|
    | Disk utilisation | above **80 %** | 5 min | Leaves room to clean up without rushing. The disk is shared with `pgdata`, so "full" means write failures, not just no logs |
-   | Memory utilisation | above **90 %** | 5 min | The compose limits already total ~1.7 GB of a 2 GB box and there is **no swap** — the kernel's OOM killer is the next step after this |
+   | Memory utilisation | above **90 %** | 5 min | The compose limits already total ~1.7 GB of a 2 GB box. The 2 GB swap file (§1) absorbs short spikes, but a box that stays this full is swapping — slow — and the kernel's OOM killer is next once swap also fills |
    | Disk I/O or CPU | above **90 %** | 10 min | Optional. Catches a runaway backfill or a stuck query |
 
    Send them to your email, and to Slack if you use it.
