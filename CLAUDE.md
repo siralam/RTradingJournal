@@ -109,7 +109,7 @@ r_trading_journal/          ← you are here (parent workspace)
 - **Framework**: React 19 + TypeScript 5 (strict)
 - **Build tool**: Vite 6 with SWC
 - **UI components**: shadcn/ui (Radix UI primitives + Tailwind CSS)
-- **Styling**: Tailwind CSS 4 with CSS-variable theming (OKLCH), light/dark mode via `next-themes`
+- **Styling**: Tailwind CSS 4 with CSS-variable theming (OKLCH), light/dark mode via `data-theme` on `<html>` (`src/utils/theme.ts` + the pre-paint `public/theme-init.js`; the `next-themes` package is installed but unused)
 - **Icons**: Lucide React
 - **Animations**: Framer Motion
 - **Forms**: React Hook Form + custom DateTimePicker (shadcn Calendar + Popover + time inputs)
