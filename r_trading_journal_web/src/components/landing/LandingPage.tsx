@@ -1,0 +1,258 @@
+import {
+  ArrowRight,
+  EyeOff,
+  Globe,
+  Moon,
+  Smartphone,
+  Sun,
+  type LucideIcon,
+} from 'lucide-react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
+import { useAuthContext } from '../../auth-context';
+import {
+  copyrightYears,
+  FIRST_PUBLISHED_YEAR,
+  getAppVersion,
+} from '../../utils/appVersion';
+import { applyTheme, useAppliedTheme } from '../../utils/theme';
+import { BrandMark } from '../ds';
+import { AuthDialog } from './AuthDialog';
+import { LanguageMenu } from './LanguageMenu';
+import './landing.css';
+
+/**
+ * The public front page — what a signed-out visitor sees at `/`.
+ * Transcribed from the Claude Design project (`Front Page.html`).
+ *
+ * Every "Log in" / "Sign up" / "Get started" button goes to `/login`, which
+ * is this same page with the sign-in dialog open (`dialogOpen`). The dialog
+ * state lives in the URL, so the Back button closes it and `/login` links
+ * from elsewhere (sign-in expired, old bookmarks) keep working.
+ */
+
+// The seven highlights, in the brief's priority order. `shot` describes what
+// each placeholder will show. The placeholders are temporary: each will be
+// replaced by the real product UI with sample data, scaled down, so these
+// designer notes are deliberately not translated.
+const FEATURES = [
+  {
+    key: 'risk',
+    shot: 'Screenshot · position row with stop-loss, risk in R and result in R',
+  },
+  {
+    key: 'assets',
+    shot: 'Screenshot · positions list: US stock, HK stock, BTC, custom asset',
+  },
+  {
+    key: 'currencies',
+    shot: 'Screenshot · cash balances in several currencies and the total',
+  },
+  {
+    key: 'strategies',
+    shot: 'Screenshot · two positions on the same ticker, different strategies',
+  },
+  {
+    key: 'benchmarks',
+    shot: 'Screenshot · performance chart vs SPY and QQQ',
+  },
+  { key: 'tags', shot: 'Screenshot · exposure and return by tag' },
+  { key: 'import', shot: 'Screenshot · AI import chat and preview table' },
+] as const;
+
+const EXTRAS: ReadonlyArray<{ key: string; icon: LucideIcon }> = [
+  { key: 'privacy', icon: EyeOff },
+  { key: 'languages', icon: Globe },
+  { key: 'phone', icon: Smartphone },
+];
+
+/** A labelled placeholder box where a product visual will go. */
+function Shot({ label, hero = false }: { label: string; hero?: boolean }) {
+  return (
+    <div className={`lp-shot${hero ? ' is-hero' : ''}`} aria-hidden="true">
+      {label}
+    </div>
+  );
+}
+
+/**
+ * Light/dark switch for a signed-out visitor. It only changes this device
+ * (`applyTheme`), unlike the app header's toggle, which saves to the account.
+ */
+function ThemeButton({ className = '' }: { className?: string }) {
+  const { t } = useTranslation();
+  const isDark = useAppliedTheme() === 'dark';
+  const label = t(
+    isDark ? 'header.switchToLightMode' : 'header.switchToDarkMode',
+  );
+  return (
+    <button
+      type="button"
+      className={`lp-icobtn ${className}`}
+      aria-label={label}
+      title={label}
+      onClick={() => applyTheme(isDark ? 'light' : 'dark')}
+    >
+      {isDark ? (
+        <Sun size={16} aria-hidden="true" />
+      ) : (
+        <Moon size={16} aria-hidden="true" />
+      )}
+    </button>
+  );
+}
+
+export function LandingPage({ dialogOpen }: { dialogOpen: boolean }) {
+  const { t, i18n } = useTranslation();
+  const { handleLogin } = useAuthContext();
+  const navigate = useNavigate();
+  const location = useLocation();
+  // Opening pushes `/login`, so closing can step Back to the page the
+  // visitor was on. A `/login` reached from outside (a link, a redirect)
+  // has nothing of ours to go back to, so it is replaced by `/` instead.
+  const openAuth = () =>
+    navigate('/login', { state: { openedFromLanding: true } });
+  const closeAuth = () => {
+    const state = location.state as { openedFromLanding?: boolean } | null;
+    if (state?.openedFromLanding) navigate(-1);
+    else navigate('/', { replace: true });
+  };
+  const years = copyrightYears(FIRST_PUBLISHED_YEAR, getAppVersion().buildYear);
+  const isChinese = i18n.language.startsWith('zh');
+
+  return (
+    <div className={`lp${isChinese ? ' lp-lang-zh' : ''}`}>
+      <header className="lp-top">
+        <div className="lp-wrap lp-top-in">
+          <Link
+            to="/"
+            replace={location.pathname === '/'}
+            className="lp-brand"
+            aria-label={t('landing.brandHome')}
+          >
+            <BrandMark size={26} />
+            <span>{t('app.name')}</span>
+          </Link>
+          <div className="lp-top-r">
+            <LanguageMenu />
+            <ThemeButton className="lp-theme" />
+            <span className="lp-top-sep" aria-hidden="true" />
+            <button
+              type="button"
+              className="lp-btn lp-btn-ghost"
+              onClick={openAuth}
+            >
+              {t('landing.login')}
+            </button>
+            <button
+              type="button"
+              className="lp-btn lp-btn-primary lp-signup"
+              onClick={openAuth}
+            >
+              {t('landing.signup')}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main>
+        <section className="lp-hero">
+          <div className="lp-wrap">
+            <div className="lp-hero-copy">
+              <h1 className="lp-h1">{t('landing.heroTitle')}</h1>
+              <div>
+                <p className="lp-lede">{t('landing.heroSub')}</p>
+                <div className="lp-hero-cta">
+                  <button
+                    type="button"
+                    className="lp-btn lp-btn-primary lp-btn-lg"
+                    onClick={openAuth}
+                  >
+                    {t('landing.getStarted')}
+                    <ArrowRight size={14} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    className="lp-btn lp-btn-outline lp-btn-lg"
+                    onClick={openAuth}
+                  >
+                    {t('landing.login')}
+                  </button>
+                </div>
+                <p className="lp-aud">{t('landing.heroAudience')}</p>
+              </div>
+            </div>
+          </div>
+          <div className="lp-wrap lp-hero-shot">
+            <Shot
+              hero
+              label="Screenshot · Dashboard: stat cards, performance chart vs benchmarks, open positions"
+            />
+          </div>
+        </section>
+
+        <section className="lp-features">
+          <div className="lp-wrap">
+            <h2 className="lp-h2">{t('landing.featuresTitle')}</h2>
+            <div className="lp-bento">
+              {FEATURES.map(({ key, shot }, index) => (
+                <article className={`lp-f lp-f-${index + 1}`} key={key}>
+                  <div className="lp-f-copy">
+                    <h3>{t(`landing.features.${key}.title`)}</h3>
+                    <p>{t(`landing.features.${key}.line`)}</p>
+                  </div>
+                  <div className="lp-f-vis">
+                    <Shot label={shot} />
+                  </div>
+                </article>
+              ))}
+            </div>
+            <ul className="lp-extras">
+              {EXTRAS.map(({ key, icon: Icon }) => (
+                <li key={key}>
+                  <span>
+                    <Icon size={18} aria-hidden="true" />
+                  </span>
+                  {t(`landing.extras.${key}`)}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+
+        <section className="lp-final">
+          <div className="lp-wrap lp-final-in">
+            <h2 className="lp-h2">{t('landing.ctaTitle')}</h2>
+            <button
+              type="button"
+              className="lp-btn lp-btn-primary lp-btn-lg"
+              onClick={openAuth}
+            >
+              {t('landing.getStarted')}
+              <ArrowRight size={14} aria-hidden="true" />
+            </button>
+          </div>
+        </section>
+      </main>
+
+      <footer className="lp-foot">
+        <div className="lp-wrap lp-foot-in">
+          <span className="lp-brand lp-brand-sm">
+            <BrandMark size={18} />
+            <span>{t('app.name')}</span>
+          </span>
+          <nav aria-label={t('nav.legalLinks')} className="lp-foot-links">
+            <Link to="/legal#privacy">{t('nav.privacy')}</Link>
+            <Link to="/legal#terms">{t('nav.terms')}</Link>
+          </nav>
+          <div className="lp-foot-r">
+            <ThemeButton />
+            <span className="lp-dim">{t('landing.copyright', { years })}</span>
+          </div>
+        </div>
+      </footer>
+
+      <AuthDialog open={dialogOpen} onClose={closeAuth} onLogin={handleLogin} />
+    </div>
+  );
+}

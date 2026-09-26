@@ -1371,5 +1371,54 @@
       "contentTooLong": "The details are over the limit."
     },
     "completeRequired": "Choose a category and fill in both fields to send."
+  },
+  "landing": {
+    "brandHome": "R Trading Journal home",
+    "login": "Log in",
+    "signup": "Sign up",
+    "getStarted": "Get started",
+    "language": "Language",
+    "heroTitle": "Know if your trading is actually working.",
+    "heroSub": "One journal for every trade, every asset, every currency. Risk in R, returns against the ETFs.",
+    "heroAudience": "For active traders and long-term investors who outgrew their spreadsheet.",
+    "featuresTitle": "Everything your spreadsheet was trying to be.",
+    "features": {
+      "risk": {
+        "title": "Measure every trade in R",
+        "line": "Set 1R as a slice of your portfolio. See risk and results on one fair scale."
+      },
+      "assets": {
+        "title": "Stocks, crypto, and everything else",
+        "line": "Track any asset in one place — even ones you price yourself."
+      },
+      "currencies": {
+        "title": "Hold 7+ currencies, see one total",
+        "line": "Keep cash and positions in their own currency. Your total shows in yours."
+      },
+      "strategies": {
+        "title": "One ticker, many strategies",
+        "line": "Track your long-term NVDA and your swing-trade NVDA separately."
+      },
+      "benchmarks": {
+        "title": "Are you beating the ETFs?",
+        "line": "Compare your return with SPY, QQQ and other major benchmarks."
+      },
+      "tags": {
+        "title": "See exposure and returns by tag",
+        "line": "Tag your ideas. See how much each one holds, and how it performs."
+      },
+      "import": {
+        "title": "Bring your spreadsheet. AI does the rest.",
+        "line": "Upload your sheet, check the preview, done."
+      }
+    },
+    "extras": {
+      "privacy": "Privacy mode",
+      "languages": "English & 中文",
+      "phone": "Works on phone"
+    },
+    "ctaTitle": "Start in minutes.",
+    "copyright": "© {{years}}",
+    "dialogTitle": "Log in or sign up"
   }
 }

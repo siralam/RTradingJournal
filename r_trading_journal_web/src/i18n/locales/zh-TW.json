@@ -1371,5 +1371,54 @@
       "contentTooLong": "詳細內容超過字數上限。"
     },
     "completeRequired": "請選擇分類並填寫兩個欄位後才能送出。"
+  },
+  "landing": {
+    "brandHome": "R Trading Journal 首頁",
+    "login": "登入",
+    "signup": "註冊",
+    "getStarted": "立即開始",
+    "language": "語言",
+    "heroTitle": "看清你的交易，是否真的有效。",
+    "heroSub": "每筆交易、每種資產、每種貨幣，一本日誌全記下。用 R 看風險，和 ETF 比報酬。",
+    "heroAudience": "為試算表已不敷使用的主動交易者與長期投資人而設計。",
+    "featuresTitle": "你的試算表想做到的，這裡都有。",
+    "features": {
+      "risk": {
+        "title": "每筆交易，都用 R 衡量",
+        "line": "把 1R 設為投資組合的一定比例。風險與結果，用同一把尺。"
+      },
+      "assets": {
+        "title": "股票、加密貨幣，什麼都能記",
+        "line": "所有資產集中一處，連自行定價的也可以。"
+      },
+      "currencies": {
+        "title": "持有 7 種以上貨幣，只看一個總額",
+        "line": "現金與部位保留原幣，總額以你的貨幣顯示。"
+      },
+      "strategies": {
+        "title": "同一代號，多種策略",
+        "line": "長期持有的 NVDA 和波段操作的 NVDA，分開追蹤。"
+      },
+      "benchmarks": {
+        "title": "你贏過 ETF 了嗎？",
+        "line": "將你的報酬與 SPY、QQQ 等主要指標比較。"
+      },
+      "tags": {
+        "title": "按標籤看曝險與報酬",
+        "line": "為投資想法加上標籤，看各自持有多少、表現如何。"
+      },
+      "import": {
+        "title": "帶上你的試算表，其餘交給 AI。",
+        "line": "上傳試算表，確認預覽，完成。"
+      }
+    },
+    "extras": {
+      "privacy": "隱私模式",
+      "languages": "English 與中文",
+      "phone": "手機也好用"
+    },
+    "ctaTitle": "幾分鐘就能開始。",
+    "copyright": "© {{years}}",
+    "dialogTitle": "登入或註冊"
   }
 }

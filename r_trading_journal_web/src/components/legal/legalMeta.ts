@@ -19,7 +19,7 @@ export const LEGAL_CONTACT_EMAIL = 'support@rtradingjournal.com';
  * must not be derived from a build stamp or the current date, both of which
  * would move when nothing about the policy did.
  */
-export const LEGAL_LAST_UPDATED = '2026-08-30';
+export const LEGAL_LAST_UPDATED = '2026-09-26';
 
 /** Anchor ids — the footer and signup screen deep-link to these. */
 export const PRIVACY_ANCHOR = 'privacy';

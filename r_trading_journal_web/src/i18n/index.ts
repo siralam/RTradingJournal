@@ -16,6 +16,22 @@ const resources = {
 export const SUPPORTED_LANGUAGES = Object.keys(resources) as Array<
   keyof typeof resources
 >;
+export type SupportedLanguage = (typeof SUPPORTED_LANGUAGES)[number];
+
+/**
+ * Each language's own name, written in that language (so a reader finds
+ * theirs whatever language the page is in). `short` is the compact form for
+ * a tight button. Keyed by the union, so adding a language to `resources`
+ * fails to compile until it has a name here.
+ */
+export const LANGUAGE_NAMES: Record<
+  SupportedLanguage,
+  { name: string; short: string }
+> = {
+  en: { name: 'English', short: 'EN' },
+  'zh-TW': { name: '繁體中文', short: '中文' },
+};
+
 export const FALLBACK_LANGUAGE: (typeof SUPPORTED_LANGUAGES)[number] = 'en';
 export const PREFERRED_LANGUAGE_STORAGE_KEY = 'rtj.preferredLanguage';
 
@@ -57,6 +73,14 @@ export function readCachedPreference(): string | null {
 }
 
 const initialLanguage = readCachedPreference() ?? resolveBrowserLanguage();
+
+// Keep <html lang> in step with the page language: screen readers pick
+// their voice from it, and browsers pick CJK glyph shapes from it.
+i18n.on('languageChanged', (language) => {
+  if (typeof document !== 'undefined') {
+    document.documentElement.lang = language;
+  }
+});
 
 i18n.use(initReactI18next).init({
   resources,

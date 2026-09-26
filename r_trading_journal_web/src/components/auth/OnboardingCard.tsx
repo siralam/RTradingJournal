@@ -1,4 +1,5 @@
-import { ObBanner, ObBrand } from './atoms';
+import { useEffect } from 'react';
+import { ObBanner } from './atoms';
 import {
   EmailScreen,
   OtpScreen,
@@ -10,6 +11,7 @@ import {
   useOnboarding,
   type OnboardingDispatch,
   type OnboardingState,
+  type Screen,
 } from './useOnboarding';
 
 export interface OnboardingCardProps {
@@ -17,9 +19,17 @@ export interface OnboardingCardProps {
    * Called once with the freshly minted JWT when any sub-flow completes
    * (signup, password login, Google sign-in). The caller hooks this up
    * to `useAuth.handleLogin` so the rest of the app sees the session.
-   * Phase 12.8 wires the route-level integration.
    */
   onLogin: (accessToken: string) => void;
+  /**
+   * Told the current screen on every change. The front page's sign-in
+   * dialog uses it to refuse to close on the success screen: that screen
+   * hands the new token to `onLogin` after a short hold, and closing the
+   * dialog then would unmount it and lose the login.
+   */
+  onScreenChange?: (screen: Screen) => void;
+  /** Extra classes for the card (the dialog adds its own look). */
+  className?: string;
 }
 
 function renderScreen(
@@ -41,8 +51,8 @@ function renderScreen(
       return <PasswordEntryScreen state={state} dispatch={dispatch} />;
     case 'success':
       // SuccessScreen owns the deferred onLogin call — it holds the
-      // checkmark for ~600ms, then triggers the auth flip so the
-      // parent's LoginRoute can `<Navigate />` away.
+      // checkmark for ~600ms, then triggers the auth flip, after which the
+      // router shows the dashboard in place of the front page.
       return (
         <SuccessScreen state={state} dispatch={dispatch} onLogin={onLogin} />
       );
@@ -57,31 +67,33 @@ function renderScreen(
  * The single onboarding card — host for all five sub-screens. Owns the
  * state machine via `useOnboarding` and dispatches the right screen
  * based on `state.screen`. Side-effect-bearing actions (network calls)
- * live inside each screen component starting in Phase 12.4.
+ * live inside each screen component.
  *
- * Layout: a flex column wrapper with `my-auto` on the centred card.
- * Flex auto-margins consume free space when there is any and clamp to
- * 0 when there isn't — so on tall viewports the card centres vertically
- * AND on short mobile-keyboard viewports the top of the card stays
- * reachable (no negative offset that `items-center` would compute).
- * Single `min-h-screen` on the outer wrapper avoids the 200vh inflation
- * that nested min-heights would cause.
+ * It renders only the card: the public front page shows it inside its
+ * sign-in dialog (`src/components/landing/AuthDialog.tsx`), which also
+ * supplies the page around it.
  */
-export function OnboardingCard({ onLogin }: OnboardingCardProps) {
+export function OnboardingCard({
+  onLogin,
+  onScreenChange,
+  className = '',
+}: OnboardingCardProps) {
   const { state, dispatch } = useOnboarding();
+  useEffect(() => {
+    onScreenChange?.(state.screen);
+  }, [state.screen, onScreenChange]);
   return (
-    <div className="bg-bg-page flex min-h-screen w-full flex-col overflow-y-auto px-5 py-8">
-      <div className="bg-surface ring-border mx-auto my-auto w-full max-w-[400px] rounded-xl p-6 shadow-sm ring-1">
-        <ObBrand />
-        {state.banner && (
-          <div className="mb-4">
-            <ObBanner variant={state.banner.variant} title={state.banner.title}>
-              {state.banner.msg}
-            </ObBanner>
-          </div>
-        )}
-        {renderScreen(state, dispatch, onLogin)}
-      </div>
+    <div
+      className={`bg-surface ring-border w-full rounded-xl p-6 shadow-sm ring-1 ${className}`}
+    >
+      {state.banner && (
+        <div className="mb-4">
+          <ObBanner variant={state.banner.variant} title={state.banner.title}>
+            {state.banner.msg}
+          </ObBanner>
+        </div>
+      )}
+      {renderScreen(state, dispatch, onLogin)}
     </div>
   );
 }

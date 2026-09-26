@@ -3,7 +3,7 @@ import { useId } from 'react';
 /**
  * Brand mark — the R Trading Journal "Solid Ledger" logo glyph. The single
  * source of truth for the logo; consumed by the app header (`AppHeader`), the
- * dashboard first-run eyebrow, the onboarding card (`ObBrand`), and the admin
+ * dashboard first-run eyebrow, the public front page, and the admin
  * console header. Colour comes from the `className` (default `text-primary`);
  * the tile paints with `currentColor`, so on the app's light surface it reads
  * as a blue tile with the spine + R carved out to white. The browser

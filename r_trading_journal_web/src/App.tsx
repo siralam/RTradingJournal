@@ -9,7 +9,8 @@ import {
   useSearchParams,
 } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { OnboardingCard } from './components/auth/OnboardingCard';
+import { LandingPage } from './components/landing/LandingPage';
+import { signedOutView } from './components/landing/signedOutView';
 import { Dashboard } from './components/dashboard/Dashboard';
 import { FirstRunDashboard } from './components/dashboard/firstrun';
 import { TransactionManager } from './components/transactions/TransactionManager';
@@ -110,6 +111,7 @@ function AuthenticatedLayout() {
   const priceDataMissing = isPriceDataUnavailableError(metricsQuery.error);
   const missingPriceTickers = priceDataUnavailableTickers(metricsQuery.error);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const navigate = useNavigate();
 
   // `?action=import` navigates to the dedicated import page from anywhere (e.g.
@@ -129,8 +131,24 @@ function AuthenticatedLayout() {
     settingsQuery.isSuccess ? settingsQuery.data : undefined,
   );
 
+  // A sign-out the user asked for (set together with it, so the first
+  // signed-out render sees both). It only steers that one redirect: it is
+  // forgotten once the front page shows, or at the next sign-in.
+  const view = signedOutView(location.pathname);
+  if (signingOut && (isAuthenticated || view.kind === 'landing')) {
+    setSigningOut(false);
+  }
+
   if (!isAuthenticated) {
-    return <Navigate to="/login" replace />;
+    // Signed out: `/` is the public front page and `/login` is the same page
+    // with the sign-in dialog open — one element for both paths, so opening
+    // and closing the dialog does not rebuild the page. Any other page sends
+    // the visitor to sign in (an expired session, an old bookmark) — except
+    // after a deliberate sign-out, which shows the front page itself.
+    if (view.kind === 'landing') {
+      return <LandingPage dialogOpen={view.dialogOpen} />;
+    }
+    return <Navigate to={signingOut ? '/' : '/login'} replace />;
   }
 
   // The generic mobile heading, or null when the route heads itself (or
@@ -184,7 +202,10 @@ function AuthenticatedLayout() {
         mobileMenuOpen={mobileMenuOpen}
         onMobileMenuOpenChange={setMobileMenuOpen}
         onShowImport={() => navigate('/import')}
-        onLogout={handleLogout}
+        onLogout={() => {
+          setSigningOut(true);
+          handleLogout();
+        }}
       />
 
       <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-4 md:py-8">
@@ -212,20 +233,6 @@ function AuthenticatedLayout() {
       <AppFooter />
     </div>
   );
-}
-
-// ---------------------------------------------------------------------------
-// Login route
-// ---------------------------------------------------------------------------
-
-function LoginRoute() {
-  const { isAuthenticated, handleLogin } = useAuthContext();
-
-  if (isAuthenticated) {
-    return <Navigate to="/" replace />;
-  }
-
-  return <OnboardingCard onLogin={handleLogin} />;
 }
 
 // ---------------------------------------------------------------------------
@@ -390,7 +397,6 @@ function FXConversionsPage() {
 // ---------------------------------------------------------------------------
 
 const router = createBrowserRouter([
-  { path: '/login', element: <LoginRoute /> },
   // Public on purpose, and OUTSIDE AuthenticatedLayout: the signup screen
   // links here before an account exists, and Google's OAuth verification
   // needs a privacy policy that is reachable without signing in. It must stay
@@ -398,14 +404,17 @@ const router = createBrowserRouter([
   { path: '/legal', element: <LegalPage /> },
   // The obvious URLs. External consumers type or configure these — Google's
   // OAuth console field, app-store listings, anyone guessing — and without
-  // them the `*` catch-all below sends a signed-out visitor to the login
-  // screen, which looks like the policy does not exist.
+  // them the `*` catch-all below sends a signed-out visitor to the front page,
+  // which looks like the policy does not exist.
   { path: '/privacy', element: <Navigate to="/legal#privacy" replace /> },
   { path: '/terms', element: <Navigate to="/legal#terms" replace /> },
   {
     element: <AuthenticatedLayout />,
     children: [
       { index: true, element: <DashboardPage /> },
+      // Signed out, the layout itself shows the front page with the sign-in
+      // dialog open here. Signed in, there is nothing to sign in to.
+      { path: 'login', element: <Navigate to="/" replace /> },
       { path: 'positions', element: <PositionsPage /> },
       { path: 'transactions', element: <TransactionsPage /> },
       { path: 'cashflows', element: <CashflowsPage /> },

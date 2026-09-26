@@ -19,8 +19,8 @@ const SUCCESS_HOLD_MS = 600;
  * Brief checkmark screen rendered after a successful signup or login.
  * On mount, schedules `onLogin(pendingAccessToken)` after a short hold
  * so the user sees the success state instead of an instant redirect.
- * `onLogin` updates the auth context, after which the parent
- * `LoginRoute` will issue a `<Navigate to="/" replace />`.
+ * `onLogin` updates the auth context, after which the router shows the
+ * dashboard in place of the front page.
  */
 export function SuccessScreen({
   state,
