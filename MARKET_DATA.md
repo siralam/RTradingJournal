@@ -33,6 +33,19 @@ Read this file before changing market data refresh, provider routing, symbol loo
 - Symbol search results are **written through to the `StockAsset` master** on a Redis cache miss, so each symbol's Finnhub resolution is a one-time cost — later resolutions (the data-import preview ADR-41, and the interactive DB fallback ADR-45) read the DB. The write-through seeds `StockAsset.name` from the Finnhub `description` as a provisional name (empty → null; the Yahoo backfill upgrades it later — ADR-27/45) and fills the name on pre-existing pending rows. Best-effort: a write failure never affects the search response.
 - **Cold-start cache hydration** (ADR-45): on a fresh boot `MarketDataService.onApplicationBootstrap` warms the query-keyed search cache from the DB (exact-symbol entries only) for `StockAsset` rows updated within the 24h TTL that have a name + exchange — guarded to cold-start (`RedisService.hasKeyMatching`) and written `NX` so it never clobbers a live result. So searches right after a restart serve from Redis instead of re-hitting the rate-limited Finnhub.
 - Stock refresh interval: `@Interval(60_000)`.
+- **The live stock cache is keyed by LISTING, not by the typed ticker** (ADR-76
+  amendment 2026-09-26). The key is `price:STOCK:<canonicalSymbol ?? ticker>`
+  (`stockListingSymbol` + `stockPriceCacheKey` in `stock-price-cache.ts`) —
+  the same key as `stock_price_history`. The refresh queue, the
+  `primeCacheIfMissing` coalescing, the `price_miss:STOCK:*` marker, the
+  result map of `getBatchPriceDetails` (`priceResultKey`), the ADR-36 heal and
+  the provisional-close sweep all use it. The cache is shared by every user,
+  so keying on what the user typed let two listings (`SHOP` → SHOP.TO and
+  `SHOP` → SHOP) share one price. Every record also stores its `listing`
+  (`null` = written before this change, and possibly another listing's
+  price): the provisional-close writer refuses a record whose `listing` is not
+  its key, and the refresh queue rebuild deletes such old records under keys
+  named after a typed ticker that differs from its listing.
 
 ## Crypto
 
