@@ -16,7 +16,7 @@
       "title": "What we collect, and why",
       "lead": "The guiding rule is to collect only what the service actually needs to work.",
       "accountTitle": "Your account",
-      "accountBody": "When you sign up we store your email address and, if you set a password, a one-way hash of it — never the password itself. If you sign in with Google, we store the account identifier Google gives us, the email address on that account, and the display name on your Google profile, which becomes your initial display name here. We also store the settings you choose: display name, language, timezone, base currency, and your R percentage.",
+      "accountBody": "When you sign up we store your email address and, if you set a password, a one-way hash of it — never the password itself. If you sign in with Google, we store the account identifier Google gives us, the email address on that account, and the display name on your Google profile, which becomes your initial display name here. We also store the settings you choose: display name, language, colour theme, timezone, base currency, and your R percentage.",
       "portfolioTitle": "What you record in the journal",
       "portfolioBody": "Everything you enter — positions, transactions, cashflows, FX conversions, tags, and the values derived from them — is stored so the service can show it back to you and calculate your portfolio metrics. This is the core of the service and we cannot provide it without storing this content.",
       "importTitle": "Files you upload to the importer",
