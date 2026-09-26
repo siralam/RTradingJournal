@@ -54,8 +54,7 @@ import {
   isPriceDataUnavailableError,
   priceDataUnavailableTickers,
 } from './utils/api';
-import { applyLanguagePreference } from './utils/language';
-import { applyTheme } from './utils/theme';
+import { useAccountPreferences } from './hooks/useAccountPreferences';
 
 // ---------------------------------------------------------------------------
 // Auth context — shared between layout and login route. The context value's
@@ -123,22 +122,12 @@ function AuthenticatedLayout() {
     }
   }, [searchParams, setSearchParams, navigate]);
 
-  // Apply the saved theme only once settings have loaded. Until then keep
-  // whatever public/theme-init.js set from this device's copy — resetting to
-  // light while loading would flash a dark-mode user white.
-  const savedTheme = settingsQuery.isSuccess
-    ? settingsQuery.data.theme
-    : undefined;
-  useEffect(() => {
-    if (!isAuthenticated || savedTheme === undefined) return;
-    applyTheme(savedTheme);
-  }, [isAuthenticated, savedTheme]);
-
-  const preferredLanguage = settingsQuery.data?.preferredLanguage ?? null;
-  useEffect(() => {
-    if (!isAuthenticated) return;
-    applyLanguagePreference(preferredLanguage);
-  }, [isAuthenticated, preferredLanguage]);
+  // Theme + language: the account's saved values, or (right after login)
+  // the picks made on the signed-out front page.
+  useAccountPreferences(
+    isAuthenticated,
+    settingsQuery.isSuccess ? settingsQuery.data : undefined,
+  );
 
   if (!isAuthenticated) {
     return <Navigate to="/login" replace />;
@@ -231,12 +220,6 @@ function AuthenticatedLayout() {
 
 function LoginRoute() {
   const { isAuthenticated, handleLogin } = useAuthContext();
-
-  useEffect(() => {
-    if (!isAuthenticated) {
-      applyLanguagePreference(null);
-    }
-  }, [isAuthenticated]);
 
   if (isAuthenticated) {
     return <Navigate to="/" replace />;

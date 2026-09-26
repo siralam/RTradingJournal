@@ -1,8 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import * as api from '../utils/api';
-import { applyLanguagePreference } from '../utils/language';
-import { applyTheme } from '../utils/theme';
+import { consumeFreshLogin, markFreshLogin } from '../utils/devicePreferences';
 import {
   isSameAccount,
   isSessionRefreshDue,
@@ -32,16 +31,19 @@ export function useAuth() {
     setIsCheckingSession(false);
   }, []);
 
-  /** Forget the session in this tab: token, cached data, language, theme. */
+  /**
+   * Forget the session in this tab: token and cached data. The language and
+   * theme stay as they are on this device — the signed-out front page has
+   * its own switches for both, and it is almost always the same person.
+   */
   const clearLocalSession = useCallback(() => {
     localStorage.removeItem(TOKEN_KEY);
     api.setAccessToken(null);
     setAccessToken(null);
     queryClient.clear();
-    applyLanguagePreference(null);
-    // The theme belongs to the account. The sign-in screen is not themed
-    // per user, so return to light.
-    applyTheme(null);
+    // A login whose settings never loaded must not carry over to the next
+    // session (e.g. one another tab starts, which is not a login here).
+    consumeFreshLogin();
   }, [queryClient]);
 
   useEffect(() => {
@@ -178,6 +180,9 @@ export function useAuth() {
       // Drop the previous user's cached queries so a switch-account login
       // does not briefly render stale metrics/positions from account A.
       queryClient.clear();
+      // Lets the layout copy a language/theme picked while signed out to the
+      // account, once its settings load (only for values it does not have).
+      markFreshLogin();
       rotateToken(token);
     },
     [queryClient, rotateToken],

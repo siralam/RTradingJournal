@@ -64,9 +64,10 @@ export function useThemeToggle(): {
       return { previousSettings, previousTheme };
     },
     onError: (error, _next, context) => {
-      // 401: the API client has already signed the user out (cache cleared,
-      // theme reset to light). Rolling back here would put the old account's
-      // settings back in the cache and re-theme the sign-in screen.
+      // 401: the API client has already signed the user out (cache cleared).
+      // Rolling back here would put the old account's settings back in the
+      // cache. The theme just clicked stays on this device, like any pick
+      // made on the signed-out front page.
       if (error instanceof ApiError && error.status === 401) return;
       if (context && isOnlyPendingToggle()) {
         if (context.previousSettings) {

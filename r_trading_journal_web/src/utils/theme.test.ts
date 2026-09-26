@@ -7,6 +7,7 @@ import {
   THEME_STORAGE_KEY,
   applyTheme,
   readAppliedTheme,
+  readStoredTheme,
   resolveTheme,
 } from './theme';
 
@@ -80,4 +81,20 @@ describe('public/theme-init.js', () => {
     // `type="module"`, `defer` or `async` would run it after the first paint.
     expect(tag?.[0]).not.toMatch(/\b(type="module"|defer|async)\b/);
   });
+});
+
+describe('readStoredTheme', () => {
+  it.each(['dark', 'light', 'purple', null])(
+    'agrees with public/theme-init.js for a stored %s',
+    (stored) => {
+      if (stored !== null) localStorage.setItem(THEME_STORAGE_KEY, stored);
+      runInitScript();
+      expect(document.documentElement.dataset.theme).toBe(
+        resolveTheme(readStoredTheme()),
+      );
+      expect(readStoredTheme()).toBe(
+        stored === 'dark' || stored === 'light' ? stored : null,
+      );
+    },
+  );
 });

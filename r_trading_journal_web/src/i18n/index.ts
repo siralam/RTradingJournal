@@ -38,7 +38,13 @@ export function resolveBrowserLanguage(): string {
   return FALLBACK_LANGUAGE;
 }
 
-function readCachedPreference(): string | null {
+/**
+ * The language saved on this device, or `null` when there is none. Only
+ * `applyLanguagePreference` writes it, and only for a real choice (a `null`
+ * choice removes it). So it is either a pick made on this device while signed
+ * out, or a copy of the signed-in account's saved language.
+ */
+export function readCachedPreference(): string | null {
   try {
     const value = localStorage.getItem(PREFERRED_LANGUAGE_STORAGE_KEY);
     if (value && (SUPPORTED_LANGUAGES as readonly string[]).includes(value)) {

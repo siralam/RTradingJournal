@@ -15,9 +15,9 @@ vi.mock('../utils/api', () => ({
   logout: vi.fn(() => Promise.resolve()),
   refreshSession: () => refreshSession() as unknown,
 }));
-vi.mock('../utils/language', () => ({ applyLanguagePreference: vi.fn() }));
 
 import { useAuth } from './useAuth';
+import { consumeFreshLogin } from '../utils/devicePreferences';
 import {
   SESSION_REFRESH_CHECK_MS,
   SESSION_REFRESH_INTERVAL_MS,
@@ -287,5 +287,48 @@ describe('useAuth across tabs', () => {
     });
 
     expect(localStorage.getItem('accessToken')).toBe(otherAccount);
+  });
+});
+
+describe('useAuth language and theme', () => {
+  beforeEach(() => {
+    // The start-up refresh stays on its way; these tests do not need it.
+    refreshSession.mockReturnValue(new Promise(() => {}));
+  });
+
+  it('keeps the device language and theme after sign-out', async () => {
+    const { result } = await renderSignedIn();
+    localStorage.setItem('rtj.preferredLanguage', 'zh-TW');
+    localStorage.setItem('rtj.theme', 'dark');
+    document.documentElement.dataset.theme = 'dark';
+
+    act(() => result.current.handleLogout());
+
+    expect(localStorage.getItem('accessToken')).toBeNull();
+    expect(localStorage.getItem('rtj.preferredLanguage')).toBe('zh-TW');
+    expect(localStorage.getItem('rtj.theme')).toBe('dark');
+    expect(document.documentElement.dataset.theme).toBe('dark');
+    delete document.documentElement.dataset.theme;
+  });
+
+  it('marks a real login, but not a token refresh', async () => {
+    consumeFreshLogin();
+    const { result } = await renderSignedIn();
+    // The start-up refresh of a stored token is not a login.
+    expect(consumeFreshLogin()).toBe(false);
+
+    // Nor is a token another tab wrote.
+    act(() => otherTabWrites(jwt('u1', 7)));
+    expect(consumeFreshLogin()).toBe(false);
+
+    act(() => result.current.handleLogin(jwt('u2', 9)));
+    expect(consumeFreshLogin()).toBe(true);
+  });
+
+  it('forgets an unused login at sign-out', async () => {
+    const { result } = await renderSignedIn();
+    act(() => result.current.handleLogin(jwt('u2', 9)));
+    act(() => result.current.handleLogout());
+    expect(consumeFreshLogin()).toBe(false);
   });
 });

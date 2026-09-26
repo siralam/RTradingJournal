@@ -11,8 +11,13 @@ import { useSyncExternalStore } from 'react';
  * The theme is applied as `data-theme` on <html>; the colour tokens in
  * `globals.css` react to it. A copy is kept in localStorage so that
  * `public/theme-init.js` can set the theme before the page is first drawn
- * (no white flash for dark-mode users). The server value always wins once
- * it arrives.
+ * (no white flash for dark-mode users). The same copy holds a pick made on
+ * the signed-out front page, and it is kept after sign-out.
+ *
+ * Once the account's settings arrive, a saved account value always wins.
+ * The one exception is right after a login, when the account has no value
+ * yet: then the device's pick is kept and saved to the account (see
+ * `src/utils/devicePreferences.ts`).
  *
  * `resolveTheme` and `public/theme-init.js` must agree on the rule — the
  * test in `theme.test.ts` runs the script and checks that they do.
@@ -42,6 +47,20 @@ export function applyTheme(preference: ThemePreference | null): void {
   } catch {
     // Storage can be blocked (private mode). The theme still applies for
     // this page; only the no-flash copy for the next load is lost.
+  }
+}
+
+/**
+ * The theme saved on this device, or `null` when there is none. Like the
+ * language copy, it is either a pick made while signed out or a copy of the
+ * account's saved theme.
+ */
+export function readStoredTheme(): ThemePreference | null {
+  try {
+    const value = localStorage.getItem(THEME_STORAGE_KEY);
+    return value === 'light' || value === 'dark' ? value : null;
+  } catch {
+    return null;
   }
 }
 
