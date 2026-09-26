@@ -110,6 +110,19 @@ export class RedisService implements OnApplicationShutdown {
   }
 
   /**
+   * Delete keys. Best effort like every other method here: unavailable Redis
+   * or a command error deletes nothing and is logged, never thrown.
+   */
+  async del(keys: string[]): Promise<void> {
+    if (!this.isAvailable || keys.length === 0) return;
+    try {
+      await this.client!.del(...keys);
+    } catch (err) {
+      this.logger.error(`Redis DEL error for ${keys.length} keys:`, err);
+    }
+  }
+
+  /**
    * Whether ANY key matching `pattern` currently exists. Uses a non-blocking
    * cursor SCAN, short-circuiting on the first match, so it stays cheap even on a
    * large keyspace (never the blocking `KEYS`). Used for cold-start detection

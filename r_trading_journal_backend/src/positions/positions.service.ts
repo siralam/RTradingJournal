@@ -32,6 +32,7 @@ import {
   BackfillService,
   PRIME_SYNC_TIMEOUT_MS,
 } from '../historical-data/backfill.service';
+import { stockListingSymbol } from '../market-data/stock-price-cache';
 
 @Injectable()
 export class PositionsService {
@@ -302,11 +303,11 @@ export class PositionsService {
         warmupOptions,
       );
     } else if (position.assetType === 'STOCK') {
-      // Stock backfill key = canonicalSymbol ?? ticker (same key the sweep,
-      // the fact-version, and the §6.6 part-2 pending list all use).
+      // Stock backfill key = the listing (same key the sweep, the
+      // fact-version, the §6.6 part-2 pending list and the live cache use).
       await this.backfillService.primeKey(
         'STOCK',
-        position.canonicalSymbol ?? position.ticker,
+        stockListingSymbol(position),
         warmupOptions,
       );
     }

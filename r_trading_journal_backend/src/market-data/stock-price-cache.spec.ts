@@ -1,5 +1,6 @@
 import {
   parseCachedStockPrice,
+  stockListingSymbol,
   stockPriceCacheKey,
   STOCK_PRICE_CACHE_TTL_SECONDS,
 } from './stock-price-cache';
@@ -12,8 +13,17 @@ import { parseQuoteVintage } from './providers/market-data-provider.interface';
  * evaluates to `undefined` at the call site.
  */
 describe('stockPriceCacheKey / TTL', () => {
-  it('is the ticker-keyed price namespace', () => {
-    expect(stockPriceCacheKey('2828')).toBe('price:STOCK:2828');
+  it('is the listing-keyed price namespace', () => {
+    expect(stockPriceCacheKey('2828.HK')).toBe('price:STOCK:2828.HK');
+  });
+
+  it('names a listing by its canonical symbol, falling back to the ticker only for a legacy row', () => {
+    expect(
+      stockListingSymbol({ ticker: '2828', canonicalSymbol: '2828.HK' }),
+    ).toBe('2828.HK');
+    expect(stockListingSymbol({ ticker: 'AAPL', canonicalSymbol: null })).toBe(
+      'AAPL',
+    );
   });
 
   it('is a 7-day safety TTL, not a freshness gate', () => {
@@ -39,6 +49,20 @@ describe('parseCachedStockPrice', () => {
     expect(Object.prototype.hasOwnProperty.call(parsed!, 'providerAsOf')).toBe(
       true,
     );
+  });
+
+  it('reads `listing` as null for a record written before the listing key', () => {
+    // A null listing is how the provisional-close writer and the refresh
+    // cleanup recognise a record that may hold another listing's price.
+    const legacy = parseCachedStockPrice(
+      JSON.stringify({ ticker: 'SHOP', price: 150 }),
+    );
+    const current = parseCachedStockPrice(
+      JSON.stringify({ ticker: 'SHOP', listing: 'SHOP', price: 110 }),
+    );
+
+    expect(legacy!.listing).toBeNull();
+    expect(current!.listing).toBe('SHOP');
   });
 
   it('keeps a real providerAsOf', () => {

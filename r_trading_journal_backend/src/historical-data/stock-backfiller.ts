@@ -33,6 +33,7 @@ import {
   hasVenueSuffix,
   usClassShareDashForm,
 } from '../market-data/symbol-venue';
+import { stockListingSymbol } from '../market-data/stock-price-cache';
 
 const YAHOO_SOURCE = 'yahoo';
 
@@ -63,7 +64,10 @@ export class StockBackfiller implements AssetBackfiller {
     });
     const keys = new Set<string>();
     for (const p of positions) {
-      keys.add(p.canonicalSymbol ?? p.ticker);
+      // The listing rule shared with the live cache key: the heal event this
+      // key rides on is used to find the live record, so the two must never
+      // derive it differently (ADR-76 amendment).
+      keys.add(stockListingSymbol(p));
     }
     // Always include benchmark ETFs so the equity-curve / position-vs-benchmark
     // comparison has prices ready regardless of whether anyone holds the

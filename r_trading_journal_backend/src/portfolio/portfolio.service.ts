@@ -14,6 +14,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import {
   MarketDataService,
   PriceDetail,
+  priceResultKey,
 } from '../market-data/market-data.service';
 import { Decimal, HUNDRED, ZERO } from './calculators/decimal';
 import { percentToFraction } from '../common/decimal';
@@ -1385,11 +1386,17 @@ export class PortfolioService {
           currentPrice = lastTradePrice;
         }
       } else {
-        const priceKey =
-          position.assetType === 'CRYPTO' && position.cryptoAssetId
-            ? position.cryptoAssetId
-            : position.ticker;
-        const detail = currentPrices[priceKey];
+        const detail =
+          currentPrices[
+            priceResultKey({
+              assetType: position.assetType,
+              ticker: position.ticker,
+              canonicalSymbol: position.canonicalSymbol,
+              ...(position.cryptoAssetId
+                ? { cryptoAssetId: position.cryptoAssetId }
+                : {}),
+            })
+          ];
         currentPrice = detail !== undefined ? new Decimal(detail.price) : null;
         priceChange =
           detail?.change != null ? new Decimal(detail.change) : null;

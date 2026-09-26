@@ -10,6 +10,7 @@ import {
 } from '../market-data/market-hours';
 import {
   parseCachedStockPrice,
+  stockListingSymbol,
   stockPriceCacheKey,
 } from '../market-data/stock-price-cache';
 import { getStockBenchmarks } from '../common/benchmarks';
@@ -57,8 +58,8 @@ const MAX_VINTAGE_AGE_DAYS = 5;
 /**
  * Minimum gap between repeats of the SAME warning.
  *
- * Every condition this service warns about is persistent by construction — an
- * ambiguous pair is two rows in `Position`, a malformed cache record survives
+ * Every condition this service warns about is persistent by construction — a
+ * malformed cache record survives
  * its 7-day TTL, an unreconciled bar is one the provider will not publish. On a
  * 15-minute cron each would otherwise be 96 identical lines a day, which is the
  * volume at which a real alarm stops being read (`DEPLOY.md` §6c).
@@ -88,10 +89,10 @@ const STALE_LATCH_MS = 45 * 60 * 1000;
  * once-a-day close (and a late write is still correct — see "Cadence").
  *
  * The cache is NEVER the authority for a write. The same list carries the
- * collision guards, i.e. what must NOT be written, and a guard that is half an
- * hour behind could file a foreign listing's price as a shared benchmark's
- * close. So a tick that finds something to write re-reads the list first —
- * see `writeProvisionalCloses`.
+ * currency-dispute guard, i.e. what must NOT be written, and a guard that is
+ * half an hour behind could file a bar in a currency its holders disagree on.
+ * So a tick that finds something to write re-reads the list first — see
+ * `writeProvisionalCloses`.
  */
 const UNIVERSE_TTL_MS = 30 * 60 * 1000;
 
@@ -99,9 +100,11 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** One instrument the sweep may write a provisional close for. */
 interface SweepEntry {
-  /** Live-cache key — always `Position.ticker`. */
-  ticker: string;
-  /** `stock_price_history` key — `canonicalSymbol ?? ticker`. */
+  /**
+   * `stock_price_history` key — `canonicalSymbol ?? ticker`. Also the live
+   * cache key: both are keyed on the listing (ADR-76 amendment), so the price
+   * read and the row written always name the same instrument.
+   */
   historyKey: string;
   /** As stored. Nullable on legacy rows; passed to the refresh-parity gate. */
   canonicalSymbol: string | null;
@@ -160,7 +163,7 @@ interface Candidate {
  * 15 minutes as its own retry.
  *
  * **A gap, never a guess.** A missing record, an unparseable one, a missing or
- * unusable vintage, a non-positive price, an ambiguous instrument — each writes
+ * unusable vintage, a non-positive price, a disputed currency — each writes
  * nothing (convention 14 / ADR-06).
  *
  * ### Cadence
@@ -320,7 +323,7 @@ export class ProvisionalCloseService {
     if (candidates.length === 0) return;
 
     // Something is writable, so the list must be CURRENT before anything is
-    // written: it also carries the collision guards (see `UNIVERSE_TTL_MS`).
+    // written: it also carries the currency-dispute guard (see `UNIVERSE_TTL_MS`).
     // Re-read positions and re-decide against the fresh list. This happens
     // about once per symbol per day, not once per tick.
     if (!cached.fresh) {
@@ -356,7 +359,7 @@ export class ProvisionalCloseService {
     if (universe.length === 0) return [];
     // One MGET rather than N round trips (the batching posture of ADR-67).
     const raw = await this.redis.mget(
-      universe.map((e) => stockPriceCacheKey(e.ticker)),
+      universe.map((e) => stockPriceCacheKey(e.historyKey)),
     );
     const candidates: Candidate[] = [];
     for (let i = 0; i < universe.length; i++) {
@@ -415,6 +418,13 @@ export class ProvisionalCloseService {
 
       const live = parseCachedStockPrice(cached);
       if (!live) return null;
+      // The record must SAY it is this listing's price. A record written
+      // before the ADR-76 amendment (`listing: null`) was keyed on the typed
+      // ticker, so under `price:STOCK:SPY` it may hold SPY.MX's price; filing
+      // it would put a foreign close into a row every user reads. The refresh
+      // rewrites every record in the current format, so this only leaves a gap
+      // for records nothing has touched since that deploy.
+      if (live.listing !== entry.historyKey) return null;
       // No vintage → the session this price belongs to is unknowable, and the
       // fetch time is not a substitute. Leave a gap.
       if (!live.providerAsOf) return null;
@@ -536,17 +546,18 @@ export class ProvisionalCloseService {
    * Instruments whose live price may become a provisional bar: held STOCK
    * positions plus the always-refreshed benchmark whitelist.
    *
-   * Keyed on `historyKey`, NOT on `ticker`, because the WRITE key is the one
-   * that must be unique. Two users entering `2828` and `2828.HK` produce two
-   * different live-cache keys with independently fetched prices, and both would
-   * target the same history row — whichever landed first winning
-   * non-deterministically.
+   * Keyed on `historyKey` (the listing), which is also the live cache key.
+   * Before the ADR-76 amendment the cache was keyed on the TYPED ticker, and
+   * this list had to detect two collisions (one history row fed by two cache
+   * keys, one cache key feeding two history rows) and refuse to write them.
+   * With one key for both, neither collision can exist: `2828` → 2828.HK and
+   * `2828.HK` → 2828.HK now read and write the same listing.
    *
-   * Deliberately NOT shared with `StockRefreshService.rebuildQueue`, despite
-   * the similar query: that one dedupes by `Position.ticker` and keeps whichever
-   * `canonicalSymbol` it sees first, which is harmless for a ticker-keyed cache
-   * and wrong for a write into a global, cross-user table. Same query,
-   * different invariant — the "don't force a misfit caller" rule.
+   * Not shared with `StockRefreshService.rebuildQueue`, despite the similar
+   * query: that one needs every listing to REFRESH, this one also decides
+   * whether holders disagree on a fallback currency before WRITING a global,
+   * cross-user row. Both prefer a row with a canonical symbol within a listing,
+   * so their market-hours gates agree.
    */
   /**
    * `forceFresh` = read `Position` now, whatever the cache holds. Returns
@@ -564,7 +575,7 @@ export class ProvisionalCloseService {
     ) {
       return { entries: cache.entries, fresh: false };
     }
-    const entries = await this.loadUniverse(now);
+    const entries = await this.loadUniverse();
     this.universeCache = { entries, loadedAt: now.getTime() };
     // Positions may have changed, so every dispute gets decided again.
     this.skippedUntilReload.clear();
@@ -577,15 +588,15 @@ export class ProvisionalCloseService {
     return { entries, fresh: true };
   }
 
-  private async loadUniverse(now: Date): Promise<SweepEntry[]> {
+  private async loadUniverse(): Promise<SweepEntry[]> {
     // `groupBy`, not `findMany` + `distinct`: on Prisma 5.22 without the
     // native-distinct preview, `distinct` de-duplicates in the CLIENT, so every
     // position of every user would still cross the wire. `groupBy` is a real
     // SQL GROUP BY — it RETURNS one row per distinct (ticker, canonicalSymbol,
     // currency), so the payload follows the number of symbols. It still SCANS
     // every position (no index covers these columns), which is why it is not
-    // run on every tick. Grouping on all three keeps every value the collision
-    // checks below need to see.
+    // run on every tick. Grouping on all three keeps every value the checks
+    // below need to see.
     const positions = await this.prisma.position.groupBy({
       by: ['ticker', 'canonicalSymbol', 'currency'],
       where: { assetType: 'STOCK', deletedAt: null },
@@ -593,76 +604,52 @@ export class ProvisionalCloseService {
 
     // Benchmarks are refreshed whether or not anyone holds them, and their
     // history feeds the chart's comparison lines (ADR-47). They go through the
-    // SAME collision detection as held positions rather than being merged in
-    // afterwards: a position with ticker `SPY` and canonicalSymbol `SPY.MX`
-    // claims the live key `price:STOCK:SPY` — which `rebuildQueue` fills with
-    // the MEXICAN price, because it prefers the row that has a canonical symbol
-    // — so appending a bare `SPY → SPY` entry on a `has()` check alone would
-    // file that price as SPY's own close, in the row every user's benchmark
-    // line reads. Appending afterwards would also silently resurrect a key the
-    // ambiguity pass had just deleted.
+    // SAME currency-dispute check as held positions: a holder of `SPY` → SPY
+    // who recorded it in another currency shares SPY's history row with the
+    // benchmark. (A `SPY` → SPY.MX holder is a different listing and a
+    // different key, so it can no longer reach SPY's row at all.)
     const raw: SweepEntry[] = positions.map((p) => ({
-      ticker: p.ticker,
-      historyKey: p.canonicalSymbol ?? p.ticker,
+      historyKey: stockListingSymbol(p),
       canonicalSymbol: p.canonicalSymbol,
       positionCurrency: p.currency,
     }));
     for (const symbol of getStockBenchmarks()) {
       raw.push({
-        ticker: symbol,
         historyKey: symbol,
         canonicalSymbol: symbol,
         positionCurrency: 'USD',
       });
     }
 
-    // Two collisions matter, and they are mirror images. Guarding only one
-    // leaves the other silently picking a non-deterministic winner.
     const byHistoryKey = new Map<string, SweepEntry>();
-    const keyForTicker = new Map<string, string>();
-    const ambiguous = new Set<string>();
     /** History keys whose entries disagree on the FALLBACK currency. */
     const currencyDisputed = new Set<string>();
 
     for (const entry of raw) {
-      // (a) One WRITE key, two readers. `2828` and `2828.HK` both resolve here
-      // but read different live-cache keys with independently fetched prices;
-      // whichever inserted first would win at random.
       const existing = byHistoryKey.get(entry.historyKey);
-      if (existing) {
-        if (existing.ticker !== entry.ticker) {
-          ambiguous.add(entry.historyKey);
-        } else if (existing.positionCurrency !== entry.positionCurrency) {
-          // NOT ambiguous on its own: `positionCurrency` is inert once the
-          // canonical symbol resolves to a mapped venue, and `writeOne` prefers
-          // the provider-established currency over it anyway. It only matters
-          // for a key with no bars yet — recorded so `writeOne` can refuse
-          // exactly that case instead of dropping the instrument outright.
-          currencyDisputed.add(entry.historyKey);
-        }
+      if (!existing) {
+        byHistoryKey.set(entry.historyKey, entry);
+        continue;
       }
-
-      // (b) One live PRICE, two instruments. Entries sharing a ticker string
-      // that resolve to different history keys would file the same quote
-      // against both, and at most one of them is that instrument's price.
-      const seenKey = keyForTicker.get(entry.ticker);
-      if (seenKey !== undefined && seenKey !== entry.historyKey) {
-        ambiguous.add(seenKey);
-        ambiguous.add(entry.historyKey);
+      // Same listing, same live price — only the fallback currency can differ.
+      // NOT a reason to drop the instrument: `positionCurrency` is inert once
+      // the canonical symbol resolves to a mapped venue, and `writeOne` prefers
+      // the provider-established currency over it anyway. It only matters for
+      // a key with no bars yet — recorded so `writeOne` can refuse exactly that
+      // case.
+      if (existing.positionCurrency !== entry.positionCurrency) {
+        currencyDisputed.add(entry.historyKey);
       }
-      keyForTicker.set(entry.ticker, entry.historyKey);
-
-      if (!existing) byHistoryKey.set(entry.historyKey, entry);
-    }
-
-    for (const historyKey of ambiguous) {
-      byHistoryKey.delete(historyKey);
-      this.warnThrottled(
-        `ambiguous:${historyKey}`,
-        now,
-        `Ambiguous instrument ${historyKey}: positions disagree on which live ` +
-          'ticker carries its price, so no provisional close can be attributed',
-      );
+      // Prefer a row with a resolved canonical symbol, as
+      // `StockRefreshService.rebuildQueue` does, so the refresh-parity gate in
+      // `toCandidate` resolves the venue the way the refresh loop did. The
+      // WHOLE row is taken, like the refresh does: for an unmapped suffix the
+      // gate falls back to the currency, so symbol and currency must come
+      // from the same row.
+      if (!existing.canonicalSymbol && entry.canonicalSymbol) {
+        existing.canonicalSymbol = entry.canonicalSymbol;
+        existing.positionCurrency = entry.positionCurrency;
+      }
     }
 
     for (const entry of byHistoryKey.values()) {

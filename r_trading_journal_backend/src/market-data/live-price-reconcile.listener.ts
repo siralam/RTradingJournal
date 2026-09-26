@@ -87,7 +87,9 @@ export class LivePriceReconcileListener {
       if (isStockMarketOpen(ticker, currency)) return;
 
       // Only heal an existing live key; never materialise one for an unheld
-      // ticker.
+      // ticker. `ticker` is the history key (`canonicalSymbol ?? ticker`),
+      // which is also the live cache key — the two share one listing rule
+      // (ADR-76 amendment), so this reads the listing's own price.
       const redisKey = stockPriceCacheKey(ticker);
       const raw = await this.redis.get(redisKey);
       if (!raw) return;
@@ -169,6 +171,10 @@ export class LivePriceReconcileListener {
       // "last refreshed" display reflects the real basis, not the heal time.
       const healed: StockPriceRecord = {
         ticker: live.ticker,
+        // The key this record lives under IS the listing (the history key), so
+        // the healed record states it — including when it heals a record
+        // written before the field existed.
+        listing: ticker,
         assetType: 'STOCK',
         price: settledClose,
         // A settled-close reconciliation knows only the close. Every other

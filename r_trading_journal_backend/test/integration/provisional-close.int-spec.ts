@@ -225,6 +225,8 @@ describe('ProvisionalCloseService writer (real database)', () => {
 
   const live = JSON.stringify({
     ticker: BENCH,
+    // The current writer states the listing; a record without it is refused.
+    listing: BENCH,
     assetType: 'STOCK',
     price: 148.31,
     updatedAt: '2026-09-12T09:00:00.000Z',

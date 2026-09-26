@@ -25,6 +25,8 @@ const mockPrisma = {
 const mockRedis = {
   get: jest.fn(),
   set: jest.fn(),
+  mget: jest.fn(),
+  del: jest.fn(),
   isAvailable: true,
 };
 
@@ -69,6 +71,10 @@ describe('StockRefreshService', () => {
     mockRateLimiter.tryConsume.mockReturnValue(true);
     mockRedis.get.mockResolvedValue(null);
     mockRedis.set.mockResolvedValue(undefined);
+    mockRedis.mget.mockImplementation((keys: string[]) =>
+      Promise.resolve(keys.map(() => null)),
+    );
+    mockRedis.del.mockResolvedValue(undefined);
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -361,7 +367,7 @@ describe('StockRefreshService', () => {
       expect(mockYahoo.getQuote).toHaveBeenCalledWith('VOD.L');
     });
 
-    it('writes the Yahoo-fetched price under the user-facing ticker key', async () => {
+    it('writes the Yahoo-fetched price under the LISTING key, not the typed ticker (ADR-76 amendment)', async () => {
       mockRedis.get.mockResolvedValue(null);
       mockYahoo.getQuote.mockResolvedValue(
         makeQuote({ ticker: '2828.HK', price: 90.5 }),
@@ -369,10 +375,19 @@ describe('StockRefreshService', () => {
 
       await service.primeCacheIfMissing('2828', '2828.HK');
 
+      // The "is it already cached?" read uses the same key as the write.
+      expect(mockRedis.get).toHaveBeenCalledWith('price:STOCK:2828.HK');
       expect(mockRedis.set).toHaveBeenCalledWith(
-        'price:STOCK:2828',
+        'price:STOCK:2828.HK',
         expect.stringContaining('"price":90.5'),
         604800,
+      );
+      // The record states its listing, so a consumer can tell it apart from
+      // a pre-amendment record keyed on the typed ticker.
+      expect(mockRedis.set).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.stringContaining('"listing":"2828.HK"'),
+        expect.any(Number),
       );
     });
 
@@ -486,6 +501,32 @@ describe('StockRefreshService', () => {
       expect(mockFinnhub.getQuote).toHaveBeenCalledTimes(1);
     });
 
+    it('does NOT coalesce two listings typed with the same ticker', async () => {
+      // `SHOP` → SHOP.TO and `SHOP` → SHOP are two instruments with two keys;
+      // sharing one in-flight fetch would write one listing's price only.
+      mockRedis.get.mockResolvedValue(null);
+      mockFinnhub.getQuote.mockResolvedValue(makeQuote({ price: 110 }));
+      mockYahoo.getQuote.mockResolvedValue(makeQuote({ price: 150 }));
+
+      await Promise.all([
+        service.primeCacheIfMissing('SHOP', 'SHOP.TO'),
+        service.primeCacheIfMissing('SHOP', 'SHOP'),
+      ]);
+
+      expect(mockYahoo.getQuote).toHaveBeenCalledWith('SHOP.TO');
+      expect(mockFinnhub.getQuote).toHaveBeenCalledWith('SHOP');
+      expect(mockRedis.set).toHaveBeenCalledWith(
+        'price:STOCK:SHOP.TO',
+        expect.stringContaining('"price":150'),
+        604800,
+      );
+      expect(mockRedis.set).toHaveBeenCalledWith(
+        'price:STOCK:SHOP',
+        expect.stringContaining('"price":110'),
+        604800,
+      );
+    });
+
     it('starts a fresh fetch after the previous in-flight call settles', async () => {
       mockRedis.get.mockResolvedValue(null);
       mockFinnhub.getQuote.mockResolvedValue(makeQuote());
@@ -540,6 +581,118 @@ describe('StockRefreshService', () => {
       await service.tick();
 
       expect(mockPrisma.position.findMany).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('tick — one refresh per LISTING (ADR-76 amendment)', () => {
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('refreshes two listings typed with the same ticker, each under its own key', async () => {
+      // Wed 16:00 UTC — NYSE and TSX both in session.
+      jest.useFakeTimers({
+        now: new Date('2026-09-23T16:00:00Z'),
+        doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'],
+      });
+      mockPrisma.position.findMany.mockResolvedValue([
+        { ticker: 'SHOP', canonicalSymbol: 'SHOP.TO', currency: 'CAD' },
+        { ticker: 'SHOP', canonicalSymbol: 'SHOP', currency: 'USD' },
+      ]);
+      mockFinnhub.getQuote.mockResolvedValue(makeQuote({ price: 110 }));
+      mockYahoo.getQuote.mockResolvedValue(makeQuote({ price: 150 }));
+
+      await service.tick();
+
+      expect(mockRedis.set).toHaveBeenCalledWith(
+        'price:STOCK:SHOP.TO',
+        expect.stringContaining('"price":150'),
+        604800,
+      );
+      expect(mockRedis.set).toHaveBeenCalledWith(
+        'price:STOCK:SHOP',
+        expect.stringContaining('"price":110'),
+        604800,
+      );
+    });
+
+    it('refreshes a typed ticker and its listing once when they name the same listing', async () => {
+      jest.useFakeTimers({
+        now: new Date('2026-09-23T16:00:00Z'),
+        doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'],
+      });
+      mockPrisma.position.findMany.mockResolvedValue([
+        { ticker: 'RY', canonicalSymbol: 'RY.TO', currency: 'CAD' },
+        { ticker: 'RY.TO', canonicalSymbol: 'RY.TO', currency: 'CAD' },
+      ]);
+      mockYahoo.getQuote.mockResolvedValue(makeQuote({ price: 170 }));
+
+      await service.tick();
+
+      expect(mockYahoo.getQuote).toHaveBeenCalledTimes(1);
+      expect(mockYahoo.getQuote).toHaveBeenCalledWith('RY.TO');
+    });
+  });
+
+  describe('tick — old records under a typed-ticker key (ADR-76 amendment)', () => {
+    const legacy = JSON.stringify({
+      ticker: 'SHOP',
+      assetType: 'STOCK',
+      price: 150, // SHOP.TO's CAD price, written under the typed ticker
+    });
+    const current = JSON.stringify({
+      ticker: 'SHOP',
+      listing: 'SHOP',
+      assetType: 'STOCK',
+      price: 110,
+    });
+
+    it('deletes an OLD record under a typed ticker that differs from its listing', async () => {
+      // `price:STOCK:SHOP` is now the US listing's key, but the old refresh
+      // filled it with SHOP.TO's price. It parses, so the read self-heal would
+      // never replace it.
+      mockPrisma.position.findMany.mockResolvedValue([
+        { ticker: 'SHOP', canonicalSymbol: 'SHOP.TO', currency: 'CAD' },
+        { ticker: 'SHOP', canonicalSymbol: 'SHOP', currency: 'USD' },
+      ]);
+      mockRedis.mget.mockImplementation((keys: string[]) =>
+        Promise.resolve(
+          keys.map((k) => (k === 'price:STOCK:SHOP' ? legacy : null)),
+        ),
+      );
+
+      await service.tick();
+
+      expect(mockRedis.mget).toHaveBeenCalledWith(['price:STOCK:SHOP']);
+      expect(mockRedis.del).toHaveBeenCalledWith(['price:STOCK:SHOP']);
+    });
+
+    it('never deletes a current-format record, so running every rebuild is safe', async () => {
+      mockPrisma.position.findMany.mockResolvedValue([
+        { ticker: 'SHOP', canonicalSymbol: 'SHOP.TO', currency: 'CAD' },
+        { ticker: 'SHOP', canonicalSymbol: 'SHOP', currency: 'USD' },
+      ]);
+      mockRedis.mget.mockImplementation((keys: string[]) =>
+        Promise.resolve(
+          keys.map((k) => (k === 'price:STOCK:SHOP' ? current : null)),
+        ),
+      );
+
+      await service.tick();
+
+      expect(mockRedis.del).not.toHaveBeenCalled();
+    });
+
+    it('does not look at keys whose typed ticker IS the listing', async () => {
+      mockPrisma.position.findMany.mockResolvedValue([
+        { ticker: 'AAPL', canonicalSymbol: 'AAPL', currency: 'USD' },
+        { ticker: 'OLD', canonicalSymbol: null, currency: 'USD' },
+      ]);
+
+      await service.tick();
+
+      expect(mockRedis.mget).not.toHaveBeenCalled();
+      expect(mockRedis.del).not.toHaveBeenCalled();
     });
   });
 

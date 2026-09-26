@@ -795,13 +795,15 @@ describe('PortfolioService', () => {
         makePositionRow({
           id: 'pos-hk',
           ticker: '2828',
+          canonicalSymbol: '2828.HK',
           currency: 'HKD',
           currentQuantity: D(100),
           averageEntryPrice: D(50),
         }),
       ]);
+      // Keyed by the LISTING, not the typed ticker (ADR-76 amendment).
       mockMarketData.getBatchPriceDetails.mockResolvedValue(
-        rawPrices({ '2828': 60 }),
+        rawPrices({ '2828.HK': 60 }),
       );
       mockMarketData.getFXRates.mockResolvedValue({
         rates: { USD: 1, HKD: 0.13 },
@@ -832,6 +834,56 @@ describe('PortfolioService', () => {
       expect(pos.percentOfNav).toBeNull();
     });
 
+    it('prices two listings typed with the SAME ticker independently (live key = listing, ADR-76 amendment)', async () => {
+      // Both typed `SHOP`; one picked the TSX listing, one the US listing. The
+      // live cache is keyed per listing, so each must read its OWN price —
+      // never the other listing's price in the wrong currency.
+      mockPrisma.position.findMany.mockResolvedValue([
+        makePositionRow({
+          id: 'pos-tsx',
+          ticker: 'SHOP',
+          canonicalSymbol: 'SHOP.TO',
+          currency: 'CAD',
+          currentQuantity: D(10),
+          averageEntryPrice: D(100),
+        }),
+        makePositionRow({
+          id: 'pos-us',
+          ticker: 'SHOP',
+          canonicalSymbol: 'SHOP',
+          currency: 'USD',
+          currentQuantity: D(10),
+          averageEntryPrice: D(70),
+        }),
+      ]);
+      mockMarketData.getBatchPriceDetails.mockResolvedValue(
+        rawPrices({ 'SHOP.TO': 150, SHOP: 110 }),
+      );
+      mockMarketData.getFXRates.mockResolvedValue({
+        rates: { USD: 1, CAD: 0.73 },
+      });
+
+      const result = await service.getOpenPositions('portfolio-1');
+      const tsx = result.find((p) => p.id === 'pos-tsx');
+      const us = result.find((p) => p.id === 'pos-us');
+      expect(tsx?.currentPrice?.toString()).toBe('150');
+      expect(us?.currentPrice?.toString()).toBe('110');
+
+      // The batch request carries each listing, so the reader can key on it.
+      const [entries] = mockMarketData.getBatchPriceDetails.mock.calls[0] as [
+        Array<{ ticker: string; canonicalSymbol?: string | null }>,
+      ];
+      expect(entries).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            ticker: 'SHOP',
+            canonicalSymbol: 'SHOP.TO',
+          }),
+          expect.objectContaining({ ticker: 'SHOP', canonicalSymbol: 'SHOP' }),
+        ]),
+      );
+    });
+
     it('missing price on ONE position nulls the NAV-derived fields on EVERY row (partial NAV is never served)', async () => {
       mockPrisma.position.findMany.mockResolvedValue([
         makePositionRow({
@@ -845,6 +897,7 @@ describe('PortfolioService', () => {
         makePositionRow({
           id: 'pos-unpriced',
           ticker: 'GONE',
+          canonicalSymbol: 'GONE',
           currentQuantity: D(5),
           averageEntryPrice: D(40),
         }),
@@ -1999,6 +2052,7 @@ describe('PortfolioService', () => {
         makePositionRow({
           id: 'pos-2',
           ticker: 'GONE',
+          canonicalSymbol: 'GONE',
           currentQuantity: D(5),
           averageEntryPrice: D(40),
         }),

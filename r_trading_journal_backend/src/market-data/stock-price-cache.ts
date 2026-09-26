@@ -21,9 +21,29 @@
  * refresh interval); it only auto-reaps keys for tickers nobody holds anymore. */
 export const STOCK_PRICE_CACHE_TTL_SECONDS = 7 * 24 * 60 * 60;
 
-/** Redis key for a ticker's live stock price snapshot: `price:STOCK:<ticker>`. */
-export const stockPriceCacheKey = (ticker: string): string =>
-  `price:STOCK:${ticker}`;
+/**
+ * The symbol that names ONE listing: `canonicalSymbol ?? ticker`.
+ *
+ * `Position.ticker` is what the user typed (`SHOP`); `canonicalSymbol` is the
+ * listing they picked (`SHOP.TO` or `SHOP`). The live cache is shared by every
+ * user, so it must be keyed on the listing: keyed on the typed ticker, two
+ * listings of one symbol shared one price, and one of them was valued with the
+ * other's price in the wrong currency (ADR-76 amendment). This is also the
+ * `stock_price_history` key, so the live price and the stored history of a
+ * listing always carry the same name.
+ */
+export const stockListingSymbol = (entry: {
+  ticker: string;
+  canonicalSymbol?: string | null;
+}): string => entry.canonicalSymbol ?? entry.ticker;
+
+/**
+ * Redis key for a listing's live stock price snapshot:
+ * `price:STOCK:<listing symbol>`. Pass a `stockListingSymbol(...)` result,
+ * never a typed ticker.
+ */
+export const stockPriceCacheKey = (listingSymbol: string): string =>
+  `price:STOCK:${listingSymbol}`;
 
 /**
  * The canonical live-price record.
@@ -42,7 +62,19 @@ export const stockPriceCacheKey = (ticker: string): string =>
  * `parseCachedStockPrice` — there is no optional variant to cast to.
  */
 export interface StockPriceRecord {
+  /** The symbol shown for this record. Written as the listing symbol today; a
+   * record from before the ADR-76 amendment holds the TYPED ticker. Do not use
+   * it to decide which listing the price belongs to — use `listing`. */
   ticker: string;
+  /**
+   * The listing this price belongs to (`stockListingSymbol`), written by every
+   * current writer. `null` = a record written before the ADR-76 amendment,
+   * when the key was the typed ticker: such a record under `price:STOCK:SHOP`
+   * may hold ANOTHER listing's price (e.g. SHOP.TO's, in CAD), and nothing
+   * else in the record can tell. A consumer that must be sure of the listing —
+   * the provisional-close writer — refuses a `null` or a mismatch.
+   */
+  listing: string | null;
   /** `null` only for a record written before the field existed — a record
    * claiming a different asset type never parses (see `parseCachedStockPrice`). */
   assetType: 'STOCK' | null;
@@ -140,6 +172,7 @@ export function parseCachedStockPrice(raw: string): StockPriceRecord | null {
 
   return {
     ticker: r.ticker,
+    listing: str(r.listing),
     assetType: r.assetType === 'STOCK' ? 'STOCK' : null,
     price: num(r.price),
     open: num(r.open),

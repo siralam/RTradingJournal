@@ -327,6 +327,39 @@ describe('MarketDataService', () => {
         expect(mockRedis.get).toHaveBeenCalledWith('price:CRYPTO:crypto-btc');
       });
 
+      it('keys a STOCK on its LISTING, so two listings typed the same way never share a price (ADR-76 amendment)', async () => {
+        mockRedis.get.mockImplementation((key: string) =>
+          Promise.resolve(
+            key === 'price:STOCK:SHOP.TO'
+              ? makeCachedEntry(150, 'STOCK', 'SHOP.TO')
+              : key === 'price:STOCK:SHOP'
+                ? makeCachedEntry(110, 'STOCK', 'SHOP')
+                : null,
+          ),
+        );
+
+        const result = await service.getBatchPriceDetails([
+          { assetType: 'STOCK', ticker: 'SHOP', canonicalSymbol: 'SHOP.TO' },
+          { assetType: 'STOCK', ticker: 'SHOP', canonicalSymbol: 'SHOP' },
+        ]);
+
+        // Result keys follow the same rule (see `priceResultKey`).
+        expect(result).toEqual(rawMap({ 'SHOP.TO': 150, SHOP: 110 }));
+      });
+
+      it('falls back to the typed ticker when a legacy row has no canonical symbol', async () => {
+        mockRedis.get.mockResolvedValueOnce(
+          makeCachedEntry(185.5, 'STOCK', 'AAPL'),
+        );
+
+        const result = await service.getBatchPriceDetails([
+          { assetType: 'STOCK', ticker: 'AAPL', canonicalSymbol: null },
+        ]);
+
+        expect(mockRedis.get).toHaveBeenCalledWith('price:STOCK:AAPL');
+        expect(result).toEqual(rawMap({ AAPL: 185.5 }));
+      });
+
       it('returns CRYPTO prices keyed by cryptoAssetId so duplicate symbols do not collide', async () => {
         mockRedis.get
           .mockResolvedValueOnce(makeCachedEntry(95000, 'CRYPTO', 'BTC'))
@@ -600,6 +633,23 @@ describe('MarketDataService', () => {
         // spent, which a fake-timer test could not distinguish.
         expect(Date.now() - started).toBeLessThan(500);
         // Still a GAP, never a fabricated price.
+        expect(result).toEqual({});
+      });
+
+      it('reads the miss marker under the LISTING key, like the price key', async () => {
+        // The marker and the price key derive from one suffix; a marker keyed
+        // on the typed ticker would never match and the wait would never skip.
+        missMarkers.set('price_miss:STOCK:DEAD.TO', chronicSince());
+        mockRedis.get.mockResolvedValue(null);
+
+        const started = Date.now();
+        const result = await service.getBatchPriceDetails(
+          [{ assetType: 'STOCK', ticker: 'DEAD', canonicalSymbol: 'DEAD.TO' }],
+          3_000,
+          'omit',
+        );
+
+        expect(Date.now() - started).toBeLessThan(500);
         expect(result).toEqual({});
       });
 

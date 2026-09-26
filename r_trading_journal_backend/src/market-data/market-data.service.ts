@@ -40,7 +40,11 @@ import { isUsClassShareSymbol } from './symbol-venue';
 // aligned only by a comment. A field this side does not know about reads as
 // absent rather than as an error, so the shared parser (never a cast) is the
 // only real guard.
-import { parseCachedStockPrice, stockPriceCacheKey } from './stock-price-cache';
+import {
+  parseCachedStockPrice,
+  stockListingSymbol,
+  stockPriceCacheKey,
+} from './stock-price-cache';
 
 interface CachedCryptoPrice {
   ticker: string;
@@ -99,27 +103,34 @@ interface ExchangeRateApiResponse {
 const REDIS_PRICE_PREFIX = 'price:';
 
 /** The identifying fields of a live-price cache entry. */
-interface PriceKeyParts {
+export interface PriceKeyParts {
   assetType: 'STOCK' | 'CRYPTO';
   ticker: string;
   cryptoAssetId?: string;
+  canonicalSymbol?: string | null;
 }
 
 /**
  * The per-asset-type key suffix, in ONE place. CRYPTO keys on the internal
  * asset id (duplicate symbols across chains must not collide, ADR-23); STOCK
- * keys on the ticker. Both the price key and its negative-cache twin derive
- * from this, so the two can never drift apart and orphan a marker against a
- * key it no longer matches.
+ * keys on the LISTING (`canonicalSymbol ?? ticker`), never the typed ticker —
+ * two listings typed the same way must not share one price (ADR-76
+ * amendment). Both the price key and its negative-cache twin derive from
+ * this, so the two can never drift apart and orphan a marker against a key it
+ * no longer matches.
  */
 function priceKeySuffix(entry: PriceKeyParts): string {
-  return entry.assetType === 'CRYPTO' && entry.cryptoAssetId
-    ? entry.cryptoAssetId
-    : entry.ticker;
+  if (entry.assetType === 'CRYPTO') return entry.cryptoAssetId ?? entry.ticker;
+  return stockListingSymbol(entry);
 }
 
-/** How a resolved price is keyed in the returned map. Same rule as the suffix. */
-function priceResultKey(entry: PriceKeyParts): string {
+/**
+ * How a resolved price is keyed in the map {@link MarketDataService.getBatchPriceDetails}
+ * returns. Same rule as the suffix: STOCK → listing symbol, CRYPTO →
+ * cryptoAssetId. Exported so a caller looks its price up by the exact key the
+ * map was filled with, instead of re-deriving the rule and drifting from it.
+ */
+export function priceResultKey(entry: PriceKeyParts): string {
   return priceKeySuffix(entry);
 }
 
@@ -448,7 +459,7 @@ export class MarketDataService implements OnApplicationBootstrap {
 
   /**
    * Live prices for a set of **benchmark** symbols, keyed exactly the way
-   * {@link getBatchPriceDetails} keys its result (STOCK → ticker, CRYPTO →
+   * {@link getBatchPriceDetails} keys its result (STOCK → listing symbol, CRYPTO →
    * cryptoAssetId). The single source of truth for "live benchmark price by
    * resolved key", shared by the per-position window-end
    * (`BenchmarkPriceService`) and the performance-chart live terminal

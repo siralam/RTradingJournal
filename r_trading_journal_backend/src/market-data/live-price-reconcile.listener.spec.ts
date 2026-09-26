@@ -120,6 +120,9 @@ describe('LivePriceReconcileListener', () => {
     expect(healed.low).toBeNull();
     // updatedAt anchored to the settled-close day, not the heal time.
     expect(healed.updatedAt).toBe('2026-06-05T00:00:00.000Z');
+    // The healed value is this listing's own settled close, so the record
+    // says so — even when it replaced a record from before the field existed.
+    expect(healed.listing).toBe('SPMO');
   });
 
   it('anchors the healed providerAsOf to the settled-close day, not the heal time', async () => {

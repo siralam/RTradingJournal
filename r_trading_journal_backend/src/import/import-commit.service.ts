@@ -37,6 +37,7 @@ import {
   type StagedImportRow,
   type StagedImportSymbol,
 } from './parsing/import-row.types';
+import { stockListingSymbol } from '../market-data/stock-price-cache';
 
 // The commit transaction inserts every row + replays each position; Prisma's
 // 5 s interactive default is far too small. Generous ceiling for the
@@ -322,11 +323,9 @@ export class ImportCommitService {
             target.ticker,
             target.canonicalSymbol,
           );
-          await this.backfill.primeKey(
-            'STOCK',
-            target.canonicalSymbol ?? target.ticker,
-            { syncTimeoutMs: PRIME_SYNC_TIMEOUT_MS },
-          );
+          await this.backfill.primeKey('STOCK', stockListingSymbol(target), {
+            syncTimeoutMs: PRIME_SYNC_TIMEOUT_MS,
+          });
         } else if (target.cryptoAssetId) {
           await this.cryptoRefresh.primeCacheForAsset(
             target.ticker,

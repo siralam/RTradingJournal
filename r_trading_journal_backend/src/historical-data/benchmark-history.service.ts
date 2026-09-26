@@ -337,7 +337,7 @@ export class BenchmarkHistoryService {
    *   would jump across a data gap — the line is left ending at its last close.
    *
    * Live prices come from the shared {@link MarketDataService.getLiveBenchmarkPricesByKey}
-   * (keyed STOCK → ticker, CRYPTO → cryptoAssetId), the single source of truth
+   * (keyed STOCK → listing symbol, CRYPTO → cryptoAssetId), the single source of truth
    * also used by the per-position window-end.
    */
   private async spliceLiveTerminal(

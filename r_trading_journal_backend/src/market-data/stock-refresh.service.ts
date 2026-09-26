@@ -13,6 +13,7 @@ import { getStockBenchmarks } from '../common/benchmarks';
 import {
   STOCK_PRICE_CACHE_TTL_SECONDS,
   parseCachedStockPrice,
+  stockListingSymbol,
   stockPriceCacheKey,
 } from './stock-price-cache';
 import type { StockPriceRecord } from './stock-price-cache';
@@ -145,11 +146,11 @@ export class StockRefreshService implements OnModuleInit {
           .catch((error) => {
             if (error instanceof InvalidStockSymbolError) {
               this.logger.warn(
-                `Skipping invalid ticker in refresh queue: ${entry.ticker}`,
+                `Skipping invalid ticker in refresh queue: ${stockListingSymbol(entry)}`,
               );
             } else {
               this.logger.error(
-                `Failed to refresh STOCK:${entry.ticker}: ${error instanceof Error ? error.message : error}`,
+                `Failed to refresh STOCK:${stockListingSymbol(entry)}: ${error instanceof Error ? error.message : error}`,
               );
             }
           })
@@ -197,7 +198,8 @@ export class StockRefreshService implements OnModuleInit {
    * symbols ("2828.HK", "VOD.L") to Yahoo (ADR-56). Finnhub's free tier
    * returns 403 for non-US `/quote` calls, which is why the split exists.
    *
-   * The Redis key always uses the user-facing ticker.
+   * The Redis key is the LISTING (`canonicalSymbol ?? ticker`), never the
+   * typed ticker — the same key every reader derives (ADR-76 amendment).
    *
    * Returns a PrimeCacheOutcome indicating the result.
    * Throws InvalidStockSymbolError if the ticker is not found upstream — caller must not create the position.
@@ -206,19 +208,21 @@ export class StockRefreshService implements OnModuleInit {
     ticker: string,
     canonicalSymbol?: string | null,
   ): Promise<PrimeCacheOutcome> {
-    // Coalesce concurrent calls for the same ticker so two simultaneous
+    // Coalesce concurrent calls for the same LISTING so two simultaneous
     // position creations don't both consume a rate-limit token and double-fetch
     // upstream. All callers share the same outcome (including thrown
-    // InvalidStockSymbolError).
-    const existing = this.inFlightPrime.get(ticker);
+    // InvalidStockSymbolError). Keyed on the listing, not the typed ticker:
+    // `SHOP` → SHOP.TO and `SHOP` → SHOP are two fetches, not one.
+    const listing = stockListingSymbol({ ticker, canonicalSymbol });
+    const existing = this.inFlightPrime.get(listing);
     if (existing) return existing;
 
     const promise = this.doPrimeCacheIfMissing(ticker, canonicalSymbol).finally(
       () => {
-        this.inFlightPrime.delete(ticker);
+        this.inFlightPrime.delete(listing);
       },
     );
-    this.inFlightPrime.set(ticker, promise);
+    this.inFlightPrime.set(listing, promise);
     return promise;
   }
 
@@ -226,7 +230,9 @@ export class StockRefreshService implements OnModuleInit {
     ticker: string,
     canonicalSymbol?: string | null,
   ): Promise<PrimeCacheOutcome> {
-    const redisKey = stockPriceCacheKey(ticker);
+    const redisKey = stockPriceCacheKey(
+      stockListingSymbol({ ticker, canonicalSymbol }),
+    );
     const existing = await this.redis.get(redisKey);
     // "Present" must mean PARSEABLE, not merely "the key exists". The readers
     // treat an unparseable record as a miss; if this gate kept answering
@@ -275,18 +281,28 @@ export class StockRefreshService implements OnModuleInit {
   }
 
   private async rebuildQueue(): Promise<void> {
-    // Pull all stock positions and dedupe by ticker; prefer any row that has a
-    // resolved canonicalSymbol (legacy rows without one fall back to ticker).
+    // Pull all stock positions and dedupe by LISTING (`canonicalSymbol ??
+    // ticker`) — the cache key. Deduping by the typed ticker instead kept ONE
+    // listing per ticker string, so a second listing typed the same way (e.g.
+    // `SHOP` → SHOP.TO next to `SHOP` → SHOP) was never refreshed and read the
+    // first one's price (ADR-76 amendment). Every listing is its own entry.
     const positions = await this.prisma.position.findMany({
       where: { assetType: 'STOCK', deletedAt: null },
       select: { ticker: true, canonicalSymbol: true, currency: true },
     });
 
-    const byTicker = new Map<string, StockEntry>();
+    // Within one listing, prefer a row that has a resolved canonicalSymbol: a
+    // legacy row without one keys the same (its ticker IS the listing) but
+    // routes and gates by currency alone. `ProvisionalCloseService` applies
+    // the same preference, so its market-hours gate sees the same symbol.
+    await this.dropForeignLegacyRecords(positions);
+
+    const byListing = new Map<string, StockEntry>();
     for (const pos of positions) {
-      const existing = byTicker.get(pos.ticker);
+      const listing = stockListingSymbol(pos);
+      const existing = byListing.get(listing);
       if (!existing || (!existing.canonicalSymbol && pos.canonicalSymbol)) {
-        byTicker.set(pos.ticker, {
+        byListing.set(listing, {
           ticker: pos.ticker,
           canonicalSymbol: pos.canonicalSymbol,
           currency: pos.currency,
@@ -297,10 +313,10 @@ export class StockRefreshService implements OnModuleInit {
     // Always refresh the stock benchmarks, regardless of whether any user holds
     // them — the open-positions benchmark window-end reads the live price. They
     // are bare US tickers (USD, no dot → Finnhub). Don't override a real
-    // held-position row if a user happens to hold the same ticker.
+    // held-position row if a user happens to hold the same listing.
     for (const symbol of getStockBenchmarks()) {
-      if (!byTicker.has(symbol)) {
-        byTicker.set(symbol, {
+      if (!byListing.has(symbol)) {
+        byListing.set(symbol, {
           ticker: symbol,
           canonicalSymbol: symbol,
           currency: 'USD',
@@ -312,7 +328,7 @@ export class StockRefreshService implements OnModuleInit {
     // Stored venues for the dotted symbols (the only ones whose provider
     // routing the string can't fully decide — ADR-56); one indexed query for
     // the whole queue. A symbol with no StockAsset row keeps the heuristic.
-    const dottedSymbols = Array.from(byTicker.values())
+    const dottedSymbols = Array.from(byListing.values())
       .filter((e) => e.exchangeCode == null && e.canonicalSymbol?.includes('.'))
       .map((e) => e.canonicalSymbol as string);
     if (dottedSymbols.length > 0) {
@@ -329,7 +345,7 @@ export class StockRefreshService implements OnModuleInit {
           a.exchange?.exchangeCode ?? null,
         ]),
       );
-      for (const entry of byTicker.values()) {
+      for (const entry of byListing.values()) {
         if (entry.exchangeCode == null && entry.canonicalSymbol) {
           entry.exchangeCode = venueBySymbol.get(entry.canonicalSymbol) ?? null;
         }
@@ -343,7 +359,7 @@ export class StockRefreshService implements OnModuleInit {
     // suffix (quote currency is only the legacy-row fallback — ADR-55);
     // unresolvable listings err open (see market-hours.ts).
     const now = new Date();
-    const all = Array.from(byTicker.values());
+    const all = Array.from(byListing.values());
     this.queue = all.filter((e) =>
       isStockMarketOpen(e.canonicalSymbol, e.currency, now),
     );
@@ -357,9 +373,55 @@ export class StockRefreshService implements OnModuleInit {
     );
   }
 
+  /**
+   * Delete the pre-ADR-76-amendment records that may hold ANOTHER listing's
+   * price under a key that is now a real listing's key.
+   *
+   * Before the amendment the key was the typed ticker, so `SHOP` → SHOP.TO
+   * wrote SHOP.TO's CAD price to `price:STOCK:SHOP` — which is now the key of
+   * the US listing `SHOP`. Such a record parses fine, so the read self-heal
+   * (which only fills MISSING keys) would never replace it, and the US holder
+   * would be valued in CAD until the next US session refresh. Deleting it makes
+   * the key missing, and the self-heal then fetches the right listing.
+   *
+   * Only keys named after a typed ticker that differs from its own listing
+   * can hold such a record, and only a record WITHOUT `listing` (the old
+   * format) is deleted. A current-format record is always the right listing's
+   * price, so this is safe to run on every rebuild, and it finds nothing once
+   * the old records are gone (at most 7 days, their TTL) — it also covers a
+   * Redis snapshot restored from before the amendment.
+   *
+   * Accepted residual: a record left by a position that was DELETED before
+   * the deploy is not found here (the list holds live positions only). It is
+   * replaced at that listing's next session refresh, and the provisional-close
+   * writer refuses it regardless.
+   */
+  private async dropForeignLegacyRecords(
+    positions: Array<{ ticker: string; canonicalSymbol: string | null }>,
+  ): Promise<void> {
+    const keys = [
+      ...new Set(
+        positions
+          .filter((p) => p.canonicalSymbol && p.canonicalSymbol !== p.ticker)
+          .map((p) => stockPriceCacheKey(p.ticker)),
+      ),
+    ];
+    if (keys.length === 0) return;
+    const raw = await this.redis.mget(keys);
+    const legacy = keys.filter((_, i) => {
+      const record = raw[i] === null ? null : parseCachedStockPrice(raw[i]);
+      return record !== null && record.listing === null;
+    });
+    if (legacy.length === 0) return;
+    await this.redis.del(legacy);
+    this.logger.log(
+      `Dropped ${legacy.length} pre-listing-key price record(s) that may hold another listing's price`,
+    );
+  }
+
   private async fetchAndCache(entry: StockEntry): Promise<void> {
-    const redisKey = stockPriceCacheKey(entry.ticker);
-    const querySymbol = entry.canonicalSymbol ?? entry.ticker;
+    const querySymbol = stockListingSymbol(entry);
+    const redisKey = stockPriceCacheKey(querySymbol);
     const provider: MarketDataProvider = usesFinnhubQuote(
       entry.canonicalSymbol,
       entry.exchangeCode,
@@ -368,7 +430,8 @@ export class StockRefreshService implements OnModuleInit {
       : this.yahoo;
     const data = await provider.getQuote(querySymbol);
     const cached: StockPriceRecord = {
-      ticker: entry.ticker,
+      ticker: querySymbol,
+      listing: querySymbol,
       assetType: 'STOCK',
       price: data.price,
       open: data.open,
