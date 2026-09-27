@@ -92,5 +92,17 @@ export function GoogleSignInButton({
     );
   }
 
-  return <div ref={containerRef} />;
+  // Keep the button's final height (40px — GIS `size: 'large'`) from the
+  // first frame. Otherwise the box is 0px while the script loads, then GIS
+  // briefly shows its own copy of the button AND the iframe stacked (80px)
+  // before it removes the copy. Each step changed the height of whatever
+  // holds the button, so a centred dialog jumped up and back down.
+  // Clipping the height hides the stacked moment; the clip margin keeps the
+  // iframe's own 2px edge (it uses `margin: -2px`) visible.
+  return (
+    <div
+      ref={containerRef}
+      className="h-10 overflow-y-clip [overflow-clip-margin:4px]"
+    />
+  );
 }
