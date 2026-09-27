@@ -19,6 +19,7 @@ import { applyTheme, useAppliedTheme } from '../../utils/theme';
 import { BrandMark } from '../ds';
 import { AuthDialog } from './AuthDialog';
 import { LanguageMenu } from './LanguageMenu';
+import { DashboardPreview } from './preview/DashboardPreview';
 import './landing.css';
 
 /**
@@ -67,9 +68,9 @@ const EXTRAS: ReadonlyArray<{ key: string; icon: LucideIcon }> = [
 ];
 
 /** A labelled placeholder box where a product visual will go. */
-function Shot({ label, hero = false }: { label: string; hero?: boolean }) {
+function Shot({ label }: { label: string }) {
   return (
-    <div className={`lp-shot${hero ? ' is-hero' : ''}`} aria-hidden="true">
+    <div className="lp-shot" aria-hidden="true">
       {label}
     </div>
   );
@@ -184,10 +185,7 @@ export function LandingPage({ dialogOpen }: { dialogOpen: boolean }) {
             </div>
           </div>
           <div className="lp-wrap lp-hero-shot">
-            <Shot
-              hero
-              label="Screenshot · Dashboard: stat cards, performance chart vs benchmarks, open positions"
-            />
+            <DashboardPreview />
           </div>
         </section>
 

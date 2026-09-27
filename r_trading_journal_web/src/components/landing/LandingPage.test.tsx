@@ -31,6 +31,11 @@ vi.mock('../auth/OnboardingCard', () => ({
   },
 }));
 
+// The dashboard preview has its own tests (preview/*.test.*).
+vi.mock('./preview/DashboardPreview', () => ({
+  DashboardPreview: () => <div data-testid="dashboard-preview" />,
+}));
+
 import { LandingPage } from './LandingPage';
 import { signedOutView } from './signedOutView';
 

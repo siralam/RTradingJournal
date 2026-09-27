@@ -1,31 +1,31 @@
 import { useEffect, useState } from 'react';
+import { useDashboardPrefs } from './dashboardPrefs';
 
 export type ReturnMethod = 'xirr' | 'twrr';
 
+/** Each card's own pref-store key. */
+export const RETURN_METHOD_PREF_KEYS = {
+  ytd: 'rp-dash-ytd-method',
+  inception: 'rp-dash-incep-method',
+} as const;
+
 /**
  * A stat card's return-methodology pick (money-weighted de-annualised XIRR
- * vs time-weighted TWRR). Persisted per card under its own localStorage key
- * so each card's choice sticks across reloads independently.
+ * vs time-weighted TWRR). Persisted per card under its own key (in the
+ * dashboard pref store — localStorage in the app) so each card's choice
+ * sticks across reloads independently.
  */
 export function useReturnMethod(
   storageKey: string,
 ): [ReturnMethod, (method: ReturnMethod) => void] {
-  const [method, setMethod] = useState<ReturnMethod>(() => {
-    try {
-      const stored = localStorage.getItem(storageKey);
-      return stored === 'twrr' ? 'twrr' : 'xirr';
-    } catch {
-      return 'xirr';
-    }
-  });
+  const prefs = useDashboardPrefs();
+  const [method, setMethod] = useState<ReturnMethod>(() =>
+    prefs.read(storageKey) === 'twrr' ? 'twrr' : 'xirr',
+  );
 
   useEffect(() => {
-    try {
-      localStorage.setItem(storageKey, method);
-    } catch {
-      // Storage unavailable (private mode) — the pick just won't persist.
-    }
-  }, [storageKey, method]);
+    prefs.write(storageKey, method);
+  }, [prefs, storageKey, method]);
 
   return [method, setMethod];
 }

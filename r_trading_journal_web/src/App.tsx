@@ -10,6 +10,7 @@ import {
 } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { LandingPage } from './components/landing/LandingPage';
+import { PAGE_GUTTER } from './components/pageGutter';
 import { signedOutView } from './components/landing/signedOutView';
 import { Dashboard } from './components/dashboard/Dashboard';
 import { FirstRunDashboard } from './components/dashboard/firstrun';
@@ -208,7 +209,7 @@ function AuthenticatedLayout() {
         }}
       />
 
-      <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-4 md:py-8">
+      <main className={`flex-1 w-full max-w-[1440px] mx-auto ${PAGE_GUTTER}`}>
         <AnnouncementBanners
           banners={layoutBanners}
           toneLabels={{

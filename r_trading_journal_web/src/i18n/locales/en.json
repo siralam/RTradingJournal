@@ -1381,6 +1381,7 @@
     "heroTitle": "Know if your trading is actually working.",
     "heroSub": "One journal for every trade, every asset, every currency. Risk in R, returns against the ETFs.",
     "heroAudience": "For active traders and long-term investors who outgrew their spreadsheet.",
+    "previewDashboard": "A sample dashboard: net asset value, P&L cards and a one-year performance chart against SPY and QQQ.",
     "featuresTitle": "Everything your spreadsheet was trying to be.",
     "features": {
       "risk": {

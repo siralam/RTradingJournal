@@ -5,10 +5,14 @@ import {
   type ChartTimeframePreset,
 } from './chartWindow';
 import { isSupportedBenchmark, MAX_BENCHMARKS } from './benchmarkCatalog';
+import { useDashboardPrefs, type DashboardPrefStore } from '../dashboardPrefs';
 
-const RANGE_KEY = 'rp-dash-perf-range';
-const BENCHMARKS_KEY = 'rp-dash-perf-benchmarks';
-const TAG_KEY = 'rp-dash-perf-tag';
+/** The pref-store keys (exported for the front page's fixed preview). */
+export const PERF_CHART_PREF_KEYS = {
+  range: 'rp-dash-perf-range',
+  benchmarks: 'rp-dash-perf-benchmarks',
+  tag: 'rp-dash-perf-tag',
+} as const;
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -25,9 +29,9 @@ const DEFAULT_RANGE: ChartRangeState = {
   customTo: '',
 };
 
-function readRange(): ChartRangeState {
+function readRange(prefs: DashboardPrefStore): ChartRangeState {
   try {
-    const raw = localStorage.getItem(RANGE_KEY);
+    const raw = prefs.read(PERF_CHART_PREF_KEYS.range);
     if (!raw) return DEFAULT_RANGE;
     const parsed = JSON.parse(raw) as Partial<ChartRangeState>;
     if (
@@ -53,9 +57,9 @@ function readRange(): ChartRangeState {
   }
 }
 
-function readBenchmarks(): string[] {
+function readBenchmarks(prefs: DashboardPrefStore): string[] {
   try {
-    const raw = localStorage.getItem(BENCHMARKS_KEY);
+    const raw = prefs.read(PERF_CHART_PREF_KEYS.benchmarks);
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -74,9 +78,9 @@ function readBenchmarks(): string[] {
  * consuming chart reconciles a stale/deleted id against the live tags and
  * clears it. Stored as a JSON string id, or `null`.
  */
-function readTag(): string | null {
+function readTag(prefs: DashboardPrefStore): string | null {
   try {
-    const raw = localStorage.getItem(TAG_KEY);
+    const raw = prefs.read(PERF_CHART_PREF_KEYS.tag);
     if (!raw) return null;
     const parsed: unknown = JSON.parse(raw);
     return typeof parsed === 'string' && parsed.length > 0 ? parsed : null;
@@ -87,39 +91,30 @@ function readTag(): string | null {
 
 /**
  * The chart's user-tweakable state — timeframe (+ custom span), the compared
- * benchmarks, and the optional compare-by-tag basket — persisted in
- * localStorage like the KPI cards' XIRR/TWRR picks. Stored values are validated
+ * benchmarks, and the optional compare-by-tag basket — persisted in the
+ * dashboard pref store (localStorage in the app) like the KPI cards' XIRR/TWRR picks. Stored values are validated
  * on read (whitelist, day shape, order); anything off falls back to the
  * defaults (YTD, no benchmarks, whole-portfolio).
  */
 export function usePerformanceChartState() {
-  const [range, setRange] = useState<ChartRangeState>(readRange);
-  const [benchmarks, setBenchmarks] = useState<string[]>(readBenchmarks);
-  const [tag, setTag] = useState<string | null>(readTag);
+  const prefs = useDashboardPrefs();
+  const [range, setRange] = useState<ChartRangeState>(() => readRange(prefs));
+  const [benchmarks, setBenchmarks] = useState<string[]>(() =>
+    readBenchmarks(prefs),
+  );
+  const [tag, setTag] = useState<string | null>(() => readTag(prefs));
 
   useEffect(() => {
-    try {
-      localStorage.setItem(RANGE_KEY, JSON.stringify(range));
-    } catch {
-      // Storage unavailable (private mode) — the pick just won't persist.
-    }
-  }, [range]);
+    prefs.write(PERF_CHART_PREF_KEYS.range, JSON.stringify(range));
+  }, [prefs, range]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(BENCHMARKS_KEY, JSON.stringify(benchmarks));
-    } catch {
-      // Storage unavailable (private mode) — the pick just won't persist.
-    }
-  }, [benchmarks]);
+    prefs.write(PERF_CHART_PREF_KEYS.benchmarks, JSON.stringify(benchmarks));
+  }, [prefs, benchmarks]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(TAG_KEY, JSON.stringify(tag));
-    } catch {
-      // Storage unavailable (private mode) — the pick just won't persist.
-    }
-  }, [tag]);
+    prefs.write(PERF_CHART_PREF_KEYS.tag, JSON.stringify(tag));
+  }, [prefs, tag]);
 
   return { range, setRange, benchmarks, setBenchmarks, tag, setTag };
 }

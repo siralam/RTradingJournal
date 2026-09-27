@@ -1381,6 +1381,7 @@
     "heroTitle": "看清你的交易，是否真的有效。",
     "heroSub": "每筆交易、每種資產、每種貨幣，一本日誌全記下。用 R 看風險，和 ETF 比報酬。",
     "heroAudience": "為試算表已不敷使用的主動交易者與長期投資人而設計。",
+    "previewDashboard": "範例儀表板：資產淨值、損益卡片，以及與 SPY 和 QQQ 比較的一年績效圖。",
     "featuresTitle": "你的試算表想做到的，這裡都有。",
     "features": {
       "risk": {

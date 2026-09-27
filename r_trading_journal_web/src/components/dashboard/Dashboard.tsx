@@ -8,7 +8,11 @@ import { NavHead } from './NavHead';
 import { ReturnMethodToggle } from './ReturnMethodToggle';
 import { TagExposureCard } from './TagExposureCard';
 import { PerformanceChartCard } from './performance/PerformanceChartCard';
-import { useReturnMethod, type ReturnMethod } from './useReturnMethod';
+import {
+  RETURN_METHOD_PREF_KEYS,
+  useReturnMethod,
+  type ReturnMethod,
+} from './useReturnMethod';
 import { useRelativeTime } from './useRelativeTime';
 import { useMasking } from '../../masking-context';
 
@@ -61,8 +65,12 @@ export function Dashboard({
 }: DashboardProps) {
   const { t, i18n } = useTranslation();
   const { mask } = useMasking();
-  const [ytdMethod, setYtdMethod] = useReturnMethod('rp-dash-ytd-method');
-  const [incepMethod, setIncepMethod] = useReturnMethod('rp-dash-incep-method');
+  const [ytdMethod, setYtdMethod] = useReturnMethod(
+    RETURN_METHOD_PREF_KEYS.ytd,
+  );
+  const [incepMethod, setIncepMethod] = useReturnMethod(
+    RETURN_METHOD_PREF_KEYS.inception,
+  );
   const relativeTime = useRelativeTime(updatedAt);
 
   if (isLoading) {

@@ -81,6 +81,25 @@ export function MaskingProvider({ children }: { children: ReactNode }) {
   );
 }
 
+const ALWAYS_VISIBLE: MaskingContextValue = {
+  masked: false,
+  toggleMasked: () => {},
+  mask: (formatted) => formatted,
+};
+
+/**
+ * Amounts always visible, whatever this device's hide-amounts setting is.
+ * Only for SAMPLE data (the front page's product preview): hiding made-up
+ * numbers protects nothing and would only blank out the preview.
+ */
+export function AlwaysVisibleAmounts({ children }: { children: ReactNode }) {
+  return (
+    <MaskingContext.Provider value={ALWAYS_VISIBLE}>
+      {children}
+    </MaskingContext.Provider>
+  );
+}
+
 export function useMasking(): MaskingContextValue {
   const ctx = useContext(MaskingContext);
   if (!ctx) {

@@ -446,14 +446,35 @@
   font-size: 12.5px;
   text-align: center;
 }
-.lp-shot.is-hero {
-  aspect-ratio: 16/9;
+
+/* real app UI shown as a picture (PreviewFrame): drawn at a normal screen
+   width on the stage, scaled down to the frame; the shield takes all input */
+.lp-preview {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--color-bg-page);
+  box-shadow: 0 0 0 1px var(--color-border-strong);
+}
+.lp-preview-stage {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+}
+.lp-preview-shield {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+.lp-preview.is-hero {
   border-radius: 18px;
   box-shadow:
     0 0 0 1px var(--color-border-strong),
     0 40px 80px -32px rgba(15, 23, 42, 0.22);
 }
-[data-theme='dark'] .lp-shot.is-hero {
+[data-theme='dark'] .lp-preview.is-hero {
   box-shadow:
     0 0 0 1px var(--color-border-strong),
     0 40px 80px -32px rgba(0, 0, 0, 0.7);
@@ -643,9 +664,6 @@
   .lp-dialog-x {
     top: 16px;
     right: 12px;
-  }
-  .lp-shot.is-hero {
-    aspect-ratio: 4/5;
   }
   .lp-f-7 .lp-shot {
     aspect-ratio: 16/10;
