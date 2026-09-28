@@ -8,8 +8,7 @@ import {
   refreshIntervalMs,
   SESSION_REFRESH_CHECK_MS,
 } from '../utils/sessionRefresh';
-
-const TOKEN_KEY = 'accessToken';
+import { ACCESS_TOKEN_KEY } from '../utils/storedSession';
 
 export function useAuth() {
   const queryClient = useQueryClient();
@@ -23,7 +22,7 @@ export function useAuth() {
   const isAuthenticated = !!accessToken;
 
   useEffect(() => {
-    const storedToken = localStorage.getItem(TOKEN_KEY);
+    const storedToken = localStorage.getItem(ACCESS_TOKEN_KEY);
     if (storedToken) {
       api.setAccessToken(storedToken);
       setAccessToken(storedToken);
@@ -37,7 +36,7 @@ export function useAuth() {
    * its own switches for both, and it is almost always the same person.
    */
   const clearLocalSession = useCallback(() => {
-    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(ACCESS_TOKEN_KEY);
     api.setAccessToken(null);
     setAccessToken(null);
     queryClient.clear();
@@ -66,7 +65,7 @@ export function useAuth() {
    */
   const rotateToken = useCallback((token: string) => {
     lastRefreshedAtRef.current = Date.now();
-    localStorage.setItem(TOKEN_KEY, token);
+    localStorage.setItem(ACCESS_TOKEN_KEY, token);
     api.setAccessToken(token);
     setAccessToken(token);
   }, []);
@@ -87,8 +86,8 @@ export function useAuth() {
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
       // `key === null` means localStorage.clear() in another tab.
-      if (event.key !== TOKEN_KEY && event.key !== null) return;
-      const stored = localStorage.getItem(TOKEN_KEY);
+      if (event.key !== ACCESS_TOKEN_KEY && event.key !== null) return;
+      const stored = localStorage.getItem(ACCESS_TOKEN_KEY);
       const current = api.getAccessToken();
       if (stored === current) return;
       if (stored === null) {
@@ -132,7 +131,7 @@ export function useAuth() {
     // Otherwise another tab has already changed or removed it, and the
     // `storage` sync above will bring this tab up to date.
     const ownsStoredToken = () =>
-      localStorage.getItem(TOKEN_KEY) === accessToken;
+      localStorage.getItem(ACCESS_TOKEN_KEY) === accessToken;
 
     const maybeRefresh = () => {
       if (

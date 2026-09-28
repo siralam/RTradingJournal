@@ -6,6 +6,10 @@ import path from 'path';
 import { execFileSync } from 'node:child_process';
 import pkg from './package.json';
 import { parseBuildStamp } from './src/utils/appVersion';
+import {
+  pageFilesPlugin,
+  START_FIRST_PAGE_MODULE,
+} from './src/buildPlugins/pageFilesPlugin';
 
 /**
  * The build identity baked into the bundle: UTC `YYYYMMDDHHmm` of the commit
@@ -51,7 +55,7 @@ function resolveBuildStamp(): string {
 }
 
 export default defineConfig({
-  plugins: [tailwindcss(), react()],
+  plugins: [tailwindcss(), react(), pageFilesPlugin()],
   // The version series the footer prints comes from package.json, so the
   // version is bumped in exactly one place. A `define` rather than an import
   // keeps the rest of package.json (dependency list and all) out of the bundle.
@@ -71,6 +75,13 @@ export default defineConfig({
   build: {
     target: 'esnext',
     outDir: 'build',
+    rollupOptions: {
+      input: {
+        index: path.resolve(__dirname, 'index.html'),
+        // Its own small file, run before the main one (see pageFilesPlugin).
+        startFirstPage: path.resolve(__dirname, START_FIRST_PAGE_MODULE),
+      },
+    },
   },
   server: {
     port: 3000,

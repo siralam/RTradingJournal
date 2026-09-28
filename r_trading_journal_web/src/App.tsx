@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import {
   createBrowserRouter,
   RouterProvider,
@@ -9,48 +9,41 @@ import {
   useSearchParams,
 } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { LandingPage } from './components/landing/LandingPage';
 import { PAGE_GUTTER } from './components/pageGutter';
 import { signedOutView } from './components/landing/signedOutView';
-import { Dashboard } from './components/dashboard/Dashboard';
-import { FirstRunDashboard } from './components/dashboard/firstrun';
-import { TransactionManager } from './components/transactions/TransactionManager';
-import { CashflowManager } from './components/cashflows/CashflowManager';
-import { FXConversionManager } from './components/fx-conversions/FXConversionManager';
-import { PositionList } from './components/positions/PositionList';
-import { SettingsPage } from './components/settings/SettingsPage';
-import { CurrencyPanel } from './components/settings/panels/CurrencyPanel';
-import { RUnitPanel } from './components/settings/panels/RUnitPanel';
-import { LanguagePanel } from './components/settings/panels/LanguagePanel';
-import { ProfilePanel } from './components/settings/panels/ProfilePanel';
-import { PasswordPanel } from './components/settings/panels/PasswordPanel';
-import { ConnectionsPanel } from './components/settings/panels/ConnectionsPanel';
-import { TimezonePanel } from './components/settings/panels/TimezonePanel';
-import { DeveloperToolsPage } from './components/DeveloperToolsPage';
 import { DialogProvider } from './components/DialogProvider';
-import { ImportPage } from './components/import/ImportPage';
-import { SupportPage } from './components/support/SupportPage';
-import { RoadmapPage } from './components/roadmap/RoadmapPage';
 import { AppHeader } from './components/AppHeader';
 import { AppFooter } from './components/AppFooter';
-import { LegalPage } from './components/legal/LegalPage';
-import { TrendingUp } from 'lucide-react';
-
-const IS_DEV = import.meta.env.DEV;
+import { AppLoadingScreen } from './components/AppLoadingScreen';
+import { RouteErrorScreen } from './components/RouteErrorScreen';
+// Every page is its own file, downloaded when first needed (`routes/`).
 import {
-  useAuth,
-  useOpenPositions,
-  usePortfolioMetrics,
-  useTags,
-  useUserSettings,
-} from './hooks';
+  CashflowsPage,
+  ConnectionsPanel,
+  CurrencyPanel,
+  DashboardPage,
+  DeveloperToolsPage,
+  FXConversionsPage,
+  ImportPage,
+  LandingPage,
+  LanguagePanel,
+  LegalPage,
+  PasswordPanel,
+  PositionsPage,
+  ProfilePanel,
+  RoadmapPage,
+  RUnitPanel,
+  SettingsPage,
+  SupportPage,
+  TimezonePanel,
+  TransactionsPage,
+} from './routes/pages';
+import { useAuth, usePortfolioMetrics, useUserSettings } from './hooks';
 import {
   AnnouncementBanners,
   type BannerItem,
 } from './components/ds/AnnouncementBanner';
 import type { TFunction } from 'i18next';
-import { PortfolioMetrics } from './types';
-import { ZERO } from './utils/decimal';
 import {
   isFxRatesUnavailableError,
   isPriceDataUnavailableError,
@@ -237,212 +230,62 @@ function AuthenticatedLayout() {
 }
 
 // ---------------------------------------------------------------------------
-// Page wrappers — each fetches its own data
-// ---------------------------------------------------------------------------
-
-/**
- * Converts a `?action=add` search param into a local boolean state trigger.
- * This avoids a timing race: child components call `onAddDialogClose` on mount
- * (when their internal dialog state is still `false`), which must be a plain
- * React setState — not a router `setSearchParams` call — so it batches
- * correctly with the child's own `setIsDialogOpen(true)`.
- */
-function useAddDialogTrigger() {
-  const [searchParams, setSearchParams] = useSearchParams();
-  const [trigger, setTrigger] = useState(false);
-
-  useEffect(() => {
-    if (searchParams.get('action') === 'add') {
-      setTrigger(true);
-      setSearchParams({}, { replace: true });
-    }
-  }, [searchParams, setSearchParams]);
-
-  return { openAddDialog: trigger, onAddDialogClose: () => setTrigger(false) };
-}
-
-const EMPTY_METRICS: PortfolioMetrics = {
-  nav: ZERO,
-  totalPnl: ZERO,
-  xirr: ZERO,
-  projectedAnnualReturn: ZERO,
-  // Return rates are null (→ `--`) until data loads — never a fabricated 0%.
-  ytdReturn: null,
-  ytdReturnTwr: null,
-  ytdPnl: ZERO,
-  pnlSinceInceptionReturn: null,
-  pnlSinceInceptionReturnTwr: null,
-  dayPnl: null,
-  dayPnlReturn: null,
-  inceptionDate: null,
-  marketExposure: ZERO,
-  exposurePercent: ZERO,
-  cashBalance: ZERO,
-  // Placeholder only — never drives the first-run branch, which gates on the
-  // real metrics query's success (below), not on this loading fallback.
-  hasTransactions: false,
-  // No FX provenance until the real response lands. `null`/`false` is the
-  // honest placeholder: an unknown vintage is not a timestamp, and the stale
-  // banner must never flash on a loading state.
-  fxRatesAsOf: null,
-  fxRatesStale: false,
-  // Loading-state placeholder only (shown until the metrics query resolves).
-  // Mirrors the parser's UTC-year fallback; the real value arrives with data.
-  currentYear: new Date().getUTCFullYear(),
-};
-
-function DashboardPage() {
-  const metricsQuery = usePortfolioMetrics(true);
-  const settingsQuery = useUserSettings(true);
-  // Exposure-by-tag section. Loading/error (incl. FX 503) → null → hidden;
-  // the KPI row never waits on these. The explicit isError gate matters:
-  // TanStack keeps the last-good `data` across refetch errors, so without it
-  // a mid-session FX outage would leave stale tag rows next to KPIs that
-  // already degraded to `--`.
-  const openPositionsQuery = useOpenPositions(true);
-  const tagsQuery = useTags(true);
-
-  // First-run / onboarding takeover: a brand-new user with no transactions yet.
-  // Gate on a SUCCESSFUL metrics fetch so onboarding never flashes over a
-  // loading / transient-error state; `hasTransactions` is the server's raw fact
-  // (a cash-only portfolio with deposits but no trades still counts as empty).
-  // Timing note: usePortfolioMetrics keeps previous data across refetches, so
-  // after the user adds their first position the takeover lingers for the
-  // refetch latency (stale hasTransactions:false) then swaps in one frame —
-  // intentional, it avoids a loading-skeleton flash on the way out.
-  if (metricsQuery.isSuccess && !metricsQuery.data.hasTransactions) {
-    return <FirstRunDashboard />;
-  }
-
-  return (
-    <Dashboard
-      metrics={metricsQuery.data ?? EMPTY_METRICS}
-      currency={settingsQuery.data?.currency ?? 'USD'}
-      isLoading={metricsQuery.isLoading || settingsQuery.isLoading}
-      updatedAt={metricsQuery.dataUpdatedAt}
-      fxRatesMissing={isFxRatesUnavailableError(metricsQuery.error)}
-      priceDataMissing={isPriceDataUnavailableError(metricsQuery.error)}
-      openPositions={
-        openPositionsQuery.isError ? null : (openPositionsQuery.data ?? null)
-      }
-      tags={tagsQuery.data ?? []}
-    />
-  );
-}
-
-function PositionsPage() {
-  const { openAddDialog, onAddDialogClose } = useAddDialogTrigger();
-  return (
-    <PositionList
-      openAddDialog={openAddDialog}
-      onAddDialogClose={onAddDialogClose}
-    />
-  );
-}
-
-function TransactionsPage() {
-  // Open positions feed the edit-transaction dialog's position dropdown. Adding
-  // a transaction is initiated from a position (PositionList → closed-row "add
-  // transaction" affordance / position detail), not from this page.
-  const openPositionsQuery = useOpenPositions(true);
-  const tagsQuery = useTags(true);
-  const settingsQuery = useUserSettings(true);
-
-  return (
-    <TransactionManager
-      positions={openPositionsQuery.data ?? []}
-      tags={tagsQuery.data ?? []}
-      isLoading={
-        openPositionsQuery.isLoading ||
-        tagsQuery.isLoading ||
-        settingsQuery.isLoading
-      }
-    />
-  );
-}
-
-function CashflowsPage() {
-  const { openAddDialog, onAddDialogClose } = useAddDialogTrigger();
-  const tagsQuery = useTags(true);
-  const settingsQuery = useUserSettings(true);
-
-  return (
-    <CashflowManager
-      tags={tagsQuery.data ?? []}
-      currency={settingsQuery.data?.currency ?? 'USD'}
-      openAddDialog={openAddDialog}
-      onAddDialogClose={onAddDialogClose}
-      isLoading={tagsQuery.isLoading || settingsQuery.isLoading}
-    />
-  );
-}
-
-function FXConversionsPage() {
-  const { openAddDialog, onAddDialogClose } = useAddDialogTrigger();
-  const tagsQuery = useTags(true);
-  const settingsQuery = useUserSettings(true);
-
-  return (
-    <FXConversionManager
-      tags={tagsQuery.data ?? []}
-      currency={settingsQuery.data?.currency ?? 'USD'}
-      openAddDialog={openAddDialog}
-      onAddDialogClose={onAddDialogClose}
-      isLoading={tagsQuery.isLoading || settingsQuery.isLoading}
-    />
-  );
-}
-
-// ---------------------------------------------------------------------------
 // Router (data router API — recommended in react-router v7)
 // ---------------------------------------------------------------------------
 
 const router = createBrowserRouter([
-  // Public on purpose, and OUTSIDE AuthenticatedLayout: the signup screen
-  // links here before an account exists, and Google's OAuth verification
-  // needs a privacy policy that is reachable without signing in. It must stay
-  // above the `*` catch-all below, which would otherwise swallow it.
-  { path: '/legal', element: <LegalPage /> },
-  // The obvious URLs. External consumers type or configure these — Google's
-  // OAuth console field, app-store listings, anyone guessing — and without
-  // them the `*` catch-all below sends a signed-out visitor to the front page,
-  // which looks like the policy does not exist.
-  { path: '/privacy', element: <Navigate to="/legal#privacy" replace /> },
-  { path: '/terms', element: <Navigate to="/legal#terms" replace /> },
   {
-    element: <AuthenticatedLayout />,
+    // A page that fails to draw, or whose file cannot be downloaded, shows
+    // this instead of the router's built-in developer error screen.
+    errorElement: <RouteErrorScreen />,
     children: [
-      { index: true, element: <DashboardPage /> },
-      // Signed out, the layout itself shows the front page with the sign-in
-      // dialog open here. Signed in, there is nothing to sign in to.
-      { path: 'login', element: <Navigate to="/" replace /> },
-      { path: 'positions', element: <PositionsPage /> },
-      { path: 'transactions', element: <TransactionsPage /> },
-      { path: 'cashflows', element: <CashflowsPage /> },
-      { path: 'fx-conversions', element: <FXConversionsPage /> },
-      { path: 'import', element: <ImportPage /> },
-      { path: 'roadmap', element: <RoadmapPage /> },
-      { path: 'support', element: <SupportPage /> },
+      // Public on purpose, and OUTSIDE AuthenticatedLayout: the signup screen
+      // links here before an account exists, and Google's OAuth verification
+      // needs a privacy policy that is reachable without signing in. It must stay
+      // above the `*` catch-all below, which would otherwise swallow it.
+      { path: '/legal', element: <LegalPage /> },
+      // The obvious URLs. External consumers type or configure these — Google's
+      // OAuth console field, app-store listings, anyone guessing — and without
+      // them the `*` catch-all below sends a signed-out visitor to the front page,
+      // which looks like the policy does not exist.
+      { path: '/privacy', element: <Navigate to="/legal#privacy" replace /> },
+      { path: '/terms', element: <Navigate to="/legal#terms" replace /> },
       {
-        path: 'settings',
-        element: <SettingsPage />,
+        element: <AuthenticatedLayout />,
         children: [
-          { index: true, element: <Navigate to="profile" replace /> },
-          { path: 'profile', element: <ProfilePanel /> },
-          { path: 'password', element: <PasswordPanel /> },
-          { path: 'connections', element: <ConnectionsPanel /> },
-          { path: 'currency', element: <CurrencyPanel /> },
-          { path: 'r-unit', element: <RUnitPanel /> },
-          { path: 'language', element: <LanguagePanel /> },
-          { path: 'timezone', element: <TimezonePanel /> },
+          { index: true, element: <DashboardPage /> },
+          // Signed out, the layout itself shows the front page with the sign-in
+          // dialog open here. Signed in, there is nothing to sign in to.
+          { path: 'login', element: <Navigate to="/" replace /> },
+          { path: 'positions', element: <PositionsPage /> },
+          { path: 'transactions', element: <TransactionsPage /> },
+          { path: 'cashflows', element: <CashflowsPage /> },
+          { path: 'fx-conversions', element: <FXConversionsPage /> },
+          { path: 'import', element: <ImportPage /> },
+          { path: 'roadmap', element: <RoadmapPage /> },
+          { path: 'support', element: <SupportPage /> },
+          {
+            path: 'settings',
+            element: <SettingsPage />,
+            children: [
+              { index: true, element: <Navigate to="profile" replace /> },
+              { path: 'profile', element: <ProfilePanel /> },
+              { path: 'password', element: <PasswordPanel /> },
+              { path: 'connections', element: <ConnectionsPanel /> },
+              { path: 'currency', element: <CurrencyPanel /> },
+              { path: 'r-unit', element: <RUnitPanel /> },
+              { path: 'language', element: <LanguagePanel /> },
+              { path: 'timezone', element: <TimezonePanel /> },
+            ],
+          },
+          ...(DeveloperToolsPage
+            ? [{ path: 'developer-tools', element: <DeveloperToolsPage /> }]
+            : []),
         ],
       },
-      ...(IS_DEV
-        ? [{ path: 'developer-tools', element: <DeveloperToolsPage /> }]
-        : []),
+      { path: '*', element: <Navigate to="/" replace /> },
     ],
   },
-  { path: '*', element: <Navigate to="/" replace /> },
 ]);
 
 // ---------------------------------------------------------------------------
@@ -450,25 +293,22 @@ const router = createBrowserRouter([
 // ---------------------------------------------------------------------------
 
 export default function App() {
-  const { t } = useTranslation();
   const auth = useAuth();
 
-  if (auth.isCheckingSession) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-bg-page">
-        <div className="text-center">
-          <TrendingUp className="w-12 h-12 text-primary mx-auto mb-4 animate-pulse" />
-          <p className="text-fg-muted">{t('common.loading')}</p>
-        </div>
-      </div>
-    );
-  }
+  if (auth.isCheckingSession) return <AppLoadingScreen />;
 
   return (
     <AuthContext.Provider value={auth}>
       <MaskingProvider>
         <DialogProvider>
-          <RouterProvider router={router} />
+          {/* The one wait for a page's file. The first screen's files are
+              downloaded before the app draws (`main.tsx`), and a link keeps
+              the current page on screen while the next one downloads, so
+              this shows only when nothing else can (e.g. after signing out,
+              before the front page's file is here). */}
+          <Suspense fallback={<AppLoadingScreen />}>
+            <RouterProvider router={router} />
+          </Suspense>
         </DialogProvider>
       </MaskingProvider>
     </AuthContext.Provider>
