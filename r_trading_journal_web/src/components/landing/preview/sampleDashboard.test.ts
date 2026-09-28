@@ -5,9 +5,10 @@ import {
   shiftDay,
   todayUtcDay,
 } from '../../dashboard/performance/chartWindow';
+import { createSampleQueryClient } from './sampleQueryClient';
 import {
-  createSampleQueryClient,
   sampleBenchmarkHistory,
+  sampleDashboardAnswer,
   sampleMetrics,
   sampleNavHistory,
 } from './sampleDashboard';
@@ -70,13 +71,13 @@ describe('sample dashboard data', () => {
   });
 });
 
-describe('createSampleQueryClient', () => {
+describe('the dashboard sample query client', () => {
   // Stands in for a hook's real fetch function (which would call the API).
   const realFetch = vi.fn(() => Promise.reject(new Error('reached the API')));
 
   it('answers the chart queries for any window without fetching', async () => {
     realFetch.mockClear();
-    const client = createSampleQueryClient();
+    const client = createSampleQueryClient(sampleDashboardAnswer);
     // Not the window the chart asks for by default.
     const from = shiftDay(todayUtcDay(), -30);
     const to = todayUtcDay();
@@ -104,7 +105,7 @@ describe('createSampleQueryClient', () => {
 
   it('fails a query it does not know, without calling its fetch', async () => {
     realFetch.mockClear();
-    const client = createSampleQueryClient();
+    const client = createSampleQueryClient(sampleDashboardAnswer);
     await expect(
       client.fetchQuery({
         queryKey: queryKeys.portfolio.metrics,

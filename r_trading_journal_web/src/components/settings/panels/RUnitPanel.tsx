@@ -11,9 +11,9 @@ import { DecimalInput } from '../../ds-primitives/decimal-input';
 import { PanelCard, PanelLayout } from '../PanelLayout';
 import { Field } from '../Field';
 import { SettingsShimmer } from '../../LoadingShimmers';
-import { formatCurrency } from '../../../utils/calculations';
 import { ZERO } from '../../../utils/decimal';
-import { useMasking } from '../../../masking-context';
+import { computeRValue } from '../../../utils/calculations';
+import { RValueSummary } from '../RValueSummary';
 
 export function RUnitPanel() {
   const settingsQuery = useUserSettings();
@@ -37,7 +37,6 @@ function RUnitPanelInner({
 }) {
   const { t } = useTranslation();
   const dialog = useDialog();
-  const { mask } = useMasking();
   const metricsQuery = usePortfolioMetrics();
   const updateSettings = useUpdateUserSettings();
   const [rPct, setRPct] = useState<Decimal | null>(serverPct);
@@ -48,7 +47,6 @@ function RUnitPanelInner({
   const dirty = rPct !== null && !rPct.equals(serverPct);
 
   const nav = metricsQuery.data?.nav ?? ZERO;
-  const rValue = nav.times(rPct ?? ZERO).div(100);
 
   const onSave = () => {
     if (rPct === null) return;
@@ -86,20 +84,16 @@ function RUnitPanelInner({
         </Field>
       </PanelCard>
 
-      {nav.gt(0) && (
-        <div className="mt-3.5 rounded-lg border border-primary/20 bg-primary-soft/40 px-4 py-3">
-          <div className="text-xs text-fg-muted">
-            {t('settings.currentRValue')}
-          </div>
-          <div className="mt-0.5 text-xl font-semibold tabular-nums text-fg">
-            {mask(formatCurrency(rValue, currency))}
-          </div>
-          <div className="mt-1 text-xs text-fg-muted">
-            {t('settings.basedOnNav', {
-              nav: mask(formatCurrency(nav, currency)),
-              percentage: (rPct ?? ZERO).toString(),
-            })}
-          </div>
+      {/* Hidden while the field is empty: an unknown R % has no R value,
+          and a $0.00 here would be a made-up number. */}
+      {nav.gt(0) && rPct !== null && (
+        <div className="mt-3.5">
+          <RValueSummary
+            rValue={computeRValue(nav, rPct)}
+            nav={nav}
+            percentage={rPct}
+            currency={currency}
+          />
         </div>
       )}
     </PanelLayout>

@@ -12,10 +12,11 @@ import { RETURN_METHOD_PREF_KEYS } from '../../dashboard/useReturnMethod';
 import { PAGE_GUTTER } from '../../pageGutter';
 import { PreviewFrame } from './PreviewFrame';
 import {
-  createSampleQueryClient,
   SAMPLE_CURRENCY,
+  sampleDashboardAnswer,
   sampleMetrics,
 } from './sampleDashboard';
+import { createSampleQueryClient } from './sampleQueryClient';
 
 // The preview's fixed picks: one year against SPY and QQQ, money-weighted
 // returns. Written in the same format the chart and cards store them in.
@@ -34,7 +35,9 @@ const PREVIEW_PREFS = fixedPrefStore({
 export function DashboardPreview() {
   const { t } = useTranslation();
   // One cache and one set of numbers for the life of the page.
-  const [queryClient] = useState(createSampleQueryClient);
+  const [queryClient] = useState(() =>
+    createSampleQueryClient(sampleDashboardAnswer),
+  );
   const [metrics] = useState(() => sampleMetrics());
   // The "last fetched" chip should always read "just now": a picture that
   // says "2 h ago" looks stale. The chip counts in minutes, so a fresh time

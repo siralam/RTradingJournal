@@ -243,8 +243,16 @@
 .lp-f {
   grid-column: span 6;
   background: var(--color-surface);
+  /* The border holds the white title part and the picture below it
+     together as one card (the picture has no frame of its own). */
+  border: 1px solid var(--color-border);
   border-radius: 20px;
-  box-shadow: var(--shadow-card-inset), var(--shadow-card);
+  /* A softer lift than the hero picture's shadow, so seven boxes side by
+     side do not look crowded. */
+  box-shadow:
+    var(--shadow-card-inset),
+    var(--shadow-card),
+    0 30px 60px -28px rgba(15, 23, 42, 0.2);
   padding: 28px 28px 0;
   display: flex;
   flex-direction: column;
@@ -284,22 +292,22 @@
   max-width: 44ch;
   text-wrap: pretty;
 }
+/* The lower part of a feature box IS the picture: it fills the box edge to
+   edge, down to the box's rounded bottom corners (the box clips it). */
 .lp-f-vis {
   container-type: inline-size;
   margin: 24px -28px 0;
-  padding: 24px 28px 28px;
   background: var(--color-bg-page);
   border-top: 1px solid var(--color-border);
   flex: 1;
   display: flex;
   flex-direction: column;
-  justify-content: center;
 }
 .lp-f-7 .lp-f-vis {
   margin: 0;
   border: 0;
   border-radius: 14px;
-  padding: 22px;
+  overflow: hidden;
 }
 .lp-extras {
   list-style: none;
@@ -474,6 +482,12 @@
     0 0 0 1px var(--color-border-strong),
     0 40px 80px -32px rgba(15, 23, 42, 0.22);
 }
+[data-theme='dark'] .lp-f {
+  box-shadow:
+    var(--shadow-card-inset),
+    var(--shadow-card),
+    0 30px 60px -28px rgba(0, 0, 0, 0.65);
+}
 [data-theme='dark'] .lp-preview.is-hero {
   box-shadow:
     0 0 0 1px var(--color-border-strong),
@@ -481,6 +495,17 @@
 }
 .lp-f-7 .lp-shot {
   aspect-ratio: 16/8;
+}
+/* Inside a feature box the box itself is the frame, so the picture and the
+   placeholder drop their own border and corners and fill it. */
+.lp-f-vis .lp-shot {
+  flex: 1;
+  border: 0;
+  border-radius: 0;
+}
+.lp-f-vis .lp-preview {
+  border-radius: 0;
+  box-shadow: none;
 }
 
 /* language menu (Radix dropdown; the menu renders in a portal and Radix
@@ -548,7 +573,6 @@
     margin: 24px -28px 0;
     border-top: 1px solid var(--color-border);
     border-radius: 0;
-    padding: 24px 28px 28px;
   }
 }
 @media (max-width: 640px) {
@@ -616,7 +640,6 @@
   .lp-f-vis,
   .lp-f-7 .lp-f-vis {
     margin: 20px -20px 0;
-    padding: 20px;
   }
   .lp-f-copy h3 {
     font-size: 20px;

@@ -35,6 +35,9 @@ vi.mock('../auth/OnboardingCard', () => ({
 vi.mock('./preview/DashboardPreview', () => ({
   DashboardPreview: () => <div data-testid="dashboard-preview" />,
 }));
+vi.mock('./preview/RiskPreview', () => ({
+  RiskPreview: () => <div data-testid="risk-preview" />,
+}));
 
 import { LandingPage } from './LandingPage';
 import { signedOutView } from './signedOutView';

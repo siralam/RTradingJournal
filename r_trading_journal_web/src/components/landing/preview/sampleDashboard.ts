@@ -1,11 +1,4 @@
-import {
-  hashKey,
-  QueryClient,
-  type DefaultError,
-  type DefaultedQueryObserverOptions,
-  type QueryKey,
-  type QueryObserverOptions,
-} from '@tanstack/react-query';
+import type { QueryKey } from '@tanstack/react-query';
 import { queryKeys } from '../../../hooks/queryKeys';
 import type {
   BenchmarkHistorySeries,
@@ -15,6 +8,7 @@ import type {
 } from '../../../types';
 import { Decimal, HUNDRED } from '../../../utils/decimal';
 import { shiftDay, todayUtcDay } from '../../dashboard/performance/chartWindow';
+import { sameKey } from './sampleQueryClient';
 
 /**
  * Made-up data for the front page's dashboard preview. Nothing here is a
@@ -70,7 +64,7 @@ const ONE_YEAR_GROWTH = {
   QQQ: 1.2236,
 } as const;
 /** Price on the last day. Earlier prices follow from the line's shape. */
-const LAST_CLOSE: Record<string, Decimal> = {
+export const LAST_CLOSE: Record<string, Decimal> = {
   SPY: new Decimal('578.40'),
   QQQ: new Decimal('502.70'),
 };
@@ -223,18 +217,16 @@ export function sampleBenchmarkHistory(
     });
 }
 
-// --- A private query cache ----------------------------------------------
+// --- Answers for the private query cache (sampleQueryClient.ts) ---------
 
 const NO_TAGS: Tag[] = [];
-
-const sameKey = (a: QueryKey, b: QueryKey) => hashKey(a) === hashKey(b);
 
 /**
  * The sample answer for a dashboard query, or `undefined` for a query this
  * preview does not know. It reads the dates from the key itself, so any
  * window the chart asks for gets an answer, not only today's one-year range.
  */
-function sampleAnswer(key: QueryKey): unknown {
+export function sampleDashboardAnswer(key: QueryKey): unknown {
   if (sameKey(key, queryKeys.tags.all)) return NO_TAGS;
   const params = key[key.length - 1] as Record<string, unknown> | undefined;
   if (typeof params !== 'object' || params === null) return undefined;
@@ -252,81 +244,4 @@ function sampleAnswer(key: QueryKey): unknown {
     return sampleBenchmarkHistory(symbols, from, to);
   }
   return undefined;
-}
-
-/**
- * A query cache of its own for the preview, so the real dashboard hooks run
- * unchanged but never reach the server (the visitor is not signed in, and
- * the data is not theirs anyway).
- *
- * Every query in this cache gets two options, whatever its hook asked for:
- * - `initialData`: the sample answer, so it is drawn at once and (with
- *   `staleTime: Infinity`) never refetched;
- * - `queryFn`: the sample answer again, or an error for a query this preview
- *   does not know. The hook's own fetch function is never used, so a query
- *   added to the dashboard later shows its error state here instead of
- *   calling the API from the public page.
- */
-class SampleQueryClient extends QueryClient {
-  override defaultQueryOptions<
-    TQueryFnData = unknown,
-    TError = DefaultError,
-    TData = TQueryFnData,
-    TQueryData = TQueryFnData,
-    TQueryKey extends QueryKey = QueryKey,
-    TPageParam = never,
-  >(
-    options:
-      | QueryObserverOptions<
-          TQueryFnData,
-          TError,
-          TData,
-          TQueryData,
-          TQueryKey,
-          TPageParam
-        >
-      | DefaultedQueryObserverOptions<
-          TQueryFnData,
-          TError,
-          TData,
-          TQueryData,
-          TQueryKey
-        >,
-  ): DefaultedQueryObserverOptions<
-    TQueryFnData,
-    TError,
-    TData,
-    TQueryData,
-    TQueryKey
-  > {
-    const defaulted = super.defaultQueryOptions(options);
-    const key = defaulted.queryKey;
-    // Both are the cached shape (what a fetch returns). TanStack types them
-    // apart only for unusual setups, so one sample value serves both.
-    return {
-      ...defaulted,
-      initialData: () => sampleAnswer(key) as TQueryData | undefined,
-      queryFn: () => {
-        const data = sampleAnswer(key) as TQueryFnData | undefined;
-        if (data === undefined) {
-          throw new Error(`No sample data for query ${hashKey(key)}`);
-        }
-        return data;
-      },
-    };
-  }
-}
-
-export function createSampleQueryClient(): QueryClient {
-  return new SampleQueryClient({
-    defaultOptions: {
-      queries: {
-        staleTime: Infinity,
-        gcTime: Infinity,
-        retry: false,
-        refetchOnWindowFocus: false,
-        refetchOnReconnect: false,
-      },
-    },
-  });
 }

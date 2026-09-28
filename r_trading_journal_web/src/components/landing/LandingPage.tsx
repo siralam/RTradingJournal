@@ -7,6 +7,7 @@ import {
   Sun,
   type LucideIcon,
 } from 'lucide-react';
+import type { ComponentType } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAuthContext } from '../../auth-context';
@@ -20,6 +21,7 @@ import { BrandMark } from '../ds';
 import { AuthDialog } from './AuthDialog';
 import { LanguageMenu } from './LanguageMenu';
 import { DashboardPreview } from './preview/DashboardPreview';
+import { RiskPreview } from './preview/RiskPreview';
 import './landing.css';
 
 /**
@@ -32,15 +34,18 @@ import './landing.css';
  * from elsewhere (sign-in expired, old bookmarks) keep working.
  */
 
-// The seven highlights, in the brief's priority order. `shot` describes what
-// each placeholder will show. The placeholders are temporary: each will be
-// replaced by the real product UI with sample data, scaled down, so these
-// designer notes are deliberately not translated.
-const FEATURES = [
-  {
-    key: 'risk',
-    shot: 'Screenshot · position row with stop-loss, risk in R and result in R',
-  },
+// The seven highlights, in the brief's priority order. Each shows either
+// `Preview` (the real product UI with sample data, scaled down) or, until
+// that is built, a placeholder whose `shot` describes what it will show.
+// The placeholders are temporary, so these designer notes are deliberately
+// not translated.
+const FEATURES: ReadonlyArray<
+  { key: string } & (
+    | { Preview: ComponentType; shot?: never }
+    | { shot: string; Preview?: never }
+  )
+> = [
+  { key: 'risk', Preview: RiskPreview },
   {
     key: 'assets',
     shot: 'Screenshot · positions list: US stock, HK stock, BTC, custom asset',
@@ -59,7 +64,7 @@ const FEATURES = [
   },
   { key: 'tags', shot: 'Screenshot · exposure and return by tag' },
   { key: 'import', shot: 'Screenshot · AI import chat and preview table' },
-] as const;
+];
 
 const EXTRAS: ReadonlyArray<{ key: string; icon: LucideIcon }> = [
   { key: 'privacy', icon: EyeOff },
@@ -193,14 +198,14 @@ export function LandingPage({ dialogOpen }: { dialogOpen: boolean }) {
           <div className="lp-wrap">
             <h2 className="lp-h2">{t('landing.featuresTitle')}</h2>
             <div className="lp-bento">
-              {FEATURES.map(({ key, shot }, index) => (
+              {FEATURES.map(({ key, shot, Preview }, index) => (
                 <article className={`lp-f lp-f-${index + 1}`} key={key}>
                   <div className="lp-f-copy">
                     <h3>{t(`landing.features.${key}.title`)}</h3>
                     <p>{t(`landing.features.${key}.line`)}</p>
                   </div>
                   <div className="lp-f-vis">
-                    <Shot label={shot} />
+                    {Preview ? <Preview /> : <Shot label={shot} />}
                   </div>
                 </article>
               ))}

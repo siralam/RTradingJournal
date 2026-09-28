@@ -1382,6 +1382,7 @@
     "heroSub": "One journal for every trade, every asset, every currency. Risk in R, returns against the ETFs.",
     "heroAudience": "For active traders and long-term investors who outgrew their spreadsheet.",
     "previewDashboard": "A sample dashboard: net asset value, P&L cards and a one-year performance chart against SPY and QQQ.",
+    "previewRisk": "A sample of trades measured in R: 1R is {{percent}}% of NAV, an NVDA position sized at {{nvda}}, a Bitcoin position sized at {{btc}} and a Toyota trade stopped out at {{toyota}}.",
     "featuresTitle": "Everything your spreadsheet was trying to be.",
     "features": {
       "risk": {
