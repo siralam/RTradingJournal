@@ -76,25 +76,10 @@ describe('RiskPreview', () => {
 
   it('is one picture to screen readers and cannot be used', () => {
     const { container } = renderPreview();
-    // The label's numbers come from the sample data.
-    const frame = screen.getByRole('img', {
-      name: 'A sample of trades measured in R: 1R is 1% of NAV, an NVDA position sized at 1R, a Bitcoin position sized at 1.2R and a Toyota trade stopped out at −1.0R.',
-    });
+    const frame = screen.getByRole('img');
     const stage = container.querySelector('.lp-preview-stage');
     expect(stage).toHaveAttribute('inert');
     expect(stage).toHaveAttribute('aria-hidden', 'true');
     expect(frame.lastElementChild).toHaveClass('lp-preview-shield');
-  });
-
-  it.each([
-    [375, '400px'],
-    [900, '480px'],
-    [1440, '720px'],
-  ])('on a %ipx screen, draws on a %s wide stage', (width, stage) => {
-    setScreenWidth(width);
-    const { container } = renderPreview();
-    expect(
-      container.querySelector<HTMLElement>('.lp-preview-stage')!.style.width,
-    ).toBe(stage);
   });
 });

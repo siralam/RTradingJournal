@@ -1378,70 +1378,70 @@
     "signup": "註冊",
     "getStarted": "立即開始",
     "language": "語言",
-    "heroTitle": "看清你的交易，是否真的有效。",
-    "heroSub": "每筆交易、每種資產、每種貨幣，一本日誌全記下。用 R 看風險，和 ETF 比報酬。",
-    "heroAudience": "為試算表已不敷使用的主動交易者與長期投資人而設計。",
-    "previewDashboard": "範例儀表板：資產淨值、損益卡片，以及與 SPY 和 QQQ 比較的一年績效圖。",
-    "previewRisk": "以 R 衡量交易的範例：1R 為淨值的 {{percent}}%；一筆以 {{nvda}} 建倉的 NVDA 持倉、一筆以 {{btc}} 建倉的比特幣持倉，以及一筆在 {{toyota}} 止損的豐田交易。",
-    "previewAssets": "新增持倉對話框的範例：資產類型選了「自訂」，用來記錄{{name}}。",
-    "previewCurrencies": "持倉範例：分別以日圓、港元、歐元及美元計價，每筆損益同時以美元顯示。",
-    "previewStrategies": "三個 NVDA 持倉按策略分開記錄的範例：{{strongHold}}、{{trend}}及{{swing}}。",
-    "previewBenchmarks": "表現圖表範例：投資組合一年來的回報與 SPY 及 QQQ 比較，並顯示其中一天的詳細數據。",
-    "sampleTagStrongHold": "堅定持有",
-    "sampleTagTrend": "趨勢跟隨",
+    "heroTitle": "紀錄每一筆交易，\n讓績效不斷進步。",
+    "heroSub": "股票、加密貨幣、各種幣別，所有交易都記在同一本日誌。用 R 控管風險，拿 ETF 檢驗報酬。",
+    "heroAudience": "給試算表已經不夠用的交易者與長期投資人。",
+    "previewDashboard": "範例儀表板：資產淨值、損益卡片，以及和 SPY、QQQ 對比的一年績效走勢圖。",
+    "previewRisk": "用 R 衡量交易的範例：1R 等於淨值的 {{percent}}%；NVDA 部位大小為 {{nvda}}，比特幣部位為 {{btc}}，一筆豐田交易在 {{toyota}} 停損出場。",
+    "previewAssets": "新增部位視窗的範例：資產類型選「自訂」，用來記錄{{name}}。",
+    "previewCurrencies": "部位範例：分別以日圓、港幣、歐元和美元計價，每筆損益也同時換算成美元。",
+    "previewStrategies": "同一檔 NVDA 依策略分成三個部位的範例：{{strongHold}}、{{trend}}和{{swing}}。",
+    "previewBenchmarks": "績效走勢圖範例：投資組合過去一年的報酬和 SPY、QQQ 對比，並顯示其中一天的明細。",
+    "sampleTagStrongHold": "長期持有",
+    "sampleTagTrend": "順勢交易",
     "sampleTagSwing": "波段交易",
-    "previewTagExposure": "按標籤劃分的持倉範例：每個標籤佔投資組合多少，包括{{ai}}、{{crypto}}，以及三個 NVDA 策略：{{strongHold}}、{{trend}}及{{swing}}。",
-    "previewTagChart": "表現圖表範例：「{{tag}}」標籤一年來的回報與整個投資組合、SPY 及 QQQ 比較，並顯示其中一天的詳細數據。",
-    "sampleTagAi": "AI 基建",
+    "previewTagExposure": "依標籤看曝險的範例：各標籤占投資組合多少，包括{{ai}}、{{crypto}}，以及 NVDA 的三種策略：{{strongHold}}、{{trend}}和{{swing}}。",
+    "previewTagChart": "績效走勢圖範例：「{{tag}}」標籤過去一年的報酬，和整體投資組合、SPY、QQQ 對比，並顯示其中一天的明細。",
+    "sampleTagAi": "AI 基礎建設",
     "sampleTagCrypto": "加密貨幣",
     "sampleCustomTicker": "CHARIZARD-1ED",
-    "sampleCustomName": "噴火龍 基本系列 初版（PSA 10）",
-    "featuresTitle": "更清楚地看見你的交易。",
+    "sampleCustomName": "初版噴火龍 Base Set（PSA 10）",
+    "featuresTitle": "讓你的交易一目了然。",
     "features": {
       "risk": {
-        "title": "每筆交易，都用 R 衡量",
-        "line": "把 1R 設為投資組合的一定比例。風險與結果，用同一把尺。"
+        "title": "你可以用 R 衡量每一筆交易",
+        "line": "把 1R 設成資產淨值的固定比例，風險和成果都用同一把尺來看。"
       },
       "assets": {
-        "title": "股票、加密貨幣，什麼都能記",
-        "line": "所有資產集中一處，連自行定價的也可以。"
+        "title": "股票、加密貨幣，其他資產也能記",
+        "line": "所有資產集中在一起，就算得自己估價的也沒問題。"
       },
       "currencies": {
-        "title": "資產橫跨 7 種以上貨幣，損益與淨值以你的貨幣顯示",
-        "line": "現金與持倉保留原幣，並按最新匯率為你換算。"
+        "title": "支援 7 種以上幣別，損益與淨值以本幣呈現",
+        "line": "現金和部位維持原本的幣別，系統依最新匯率幫你換算。"
       },
       "strategies": {
-        "title": "同一代號，多種策略",
-        "line": "長期持有的 NVDA 和波段操作的 NVDA，分開追蹤。"
+        "title": "同一檔股票，不同策略分開記",
+        "line": "長抱的 NVDA 和波段操作的 NVDA，各算各的。"
       },
       "benchmarks": {
-        "title": "你贏過 ETF 了嗎？",
-        "line": "將你的報酬與 SPY、QQQ 等主要指標比較。"
+        "title": "你有打敗大盤 ETF 嗎？",
+        "line": "拿你的報酬和 SPY、QQQ 等主要指標比一比。"
       },
       "tags": {
-        "title": "按標籤看曝險與報酬",
-        "line": "為投資想法加上標籤，看各自持有多少、表現如何。"
+        "title": "用標籤看曝險和報酬",
+        "line": "幫每個投資想法貼上標籤，看它占多少部位、績效如何。"
       },
       "import": {
-        "title": "帶上你的試算表，其餘交給 AI。",
-        "line": "上傳試算表，確認預覽，完成。"
+        "title": "舊的試算表直接丟進來，AI 幫你整理好。",
+        "line": "上傳檔案、確認預覽，就完成了。"
       }
     },
     "extras": {
       "privacy": "隱私模式",
-      "languages": "多種語言",
-      "phone": "手機也好用"
+      "languages": "多國語言",
+      "phone": "手機也能用"
     },
-    "ctaTitle": "幾分鐘就能開始。",
+    "ctaTitle": "幾分鐘就能上手。",
     "copyright": "© {{years}}",
     "dialogTitle": "登入或註冊",
-    "previewImport": "AI 匯入示範：上傳券商的檔案後，AI 找到了其中 {{count}} 筆交易，等你檢查並確認。",
-    "importOnComputer": "匯入功能需在電腦上使用，其他功能在手機上也能用。",
+    "previewImport": "AI 匯入範例：上傳券商匯出的檔案後，AI 找出其中 {{count}} 筆交易，等你檢查確認。",
+    "importOnComputer": "匯入需要在電腦上操作，其他功能用手機也可以。",
     "importDemo": {
-      "ask": "這是我在券商的所有交易紀錄，請幫我匯入。",
-      "found": "我在 {{symbols}} 個代號中找到 {{count}} 筆買賣，幣別有 {{currencies, list}}。檔案中也有股息紀錄，要一併匯入嗎？",
-      "answer": "不用，股息我之後自己加。",
-      "ready": "好了，已略過股息。{{count}} 筆交易已準備好，請在右側檢查後再確認。"
+      "ask": "這是我在券商的全部交易紀錄，幫我匯入。",
+      "found": "我在 {{symbols}} 檔標的中找到 {{count}} 筆買賣，幣別有 {{currencies, list}}。檔案裡也有股息紀錄，要一起匯入嗎？",
+      "answer": "不用，股息我之後自己補。",
+      "ready": "好的，股息已經略過。{{count}} 筆交易都準備好了，請在右邊檢查後再確認。"
     }
   }
 }

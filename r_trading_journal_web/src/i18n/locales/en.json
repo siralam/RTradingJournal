@@ -1378,7 +1378,7 @@
     "signup": "Sign up",
     "getStarted": "Get started",
     "language": "Language",
-    "heroTitle": "Know if your trading is actually working.",
+    "heroTitle": "Know your real results.\nThen trade better.",
     "heroSub": "One journal for every trade, every asset, every currency. Risk in R, returns against the ETFs.",
     "heroAudience": "For active traders and long-term investors who outgrew their spreadsheet.",
     "previewDashboard": "A sample dashboard: net asset value, P&L cards and a one-year performance chart against SPY and QQQ.",
@@ -1399,7 +1399,7 @@
     "featuresTitle": "See your trading more clearly.",
     "features": {
       "risk": {
-        "title": "Measure every trade in R",
+        "title": "You can measure every trade in R",
         "line": "Set 1R as a slice of your portfolio. See risk and results on one fair scale."
       },
       "assets": {

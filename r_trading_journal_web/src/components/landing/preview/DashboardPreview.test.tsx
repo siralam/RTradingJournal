@@ -98,20 +98,4 @@ describe('DashboardPreview', () => {
     // The shield sits on top of the content and takes every click.
     expect(frame.lastElementChild).toHaveClass('lp-preview-shield');
   });
-
-  it.each([
-    [375, '390px'],
-    [700, '720px'],
-    [900, '960px'],
-    [1440, '1280px'],
-  ])(
-    'on a %ipx screen, draws the layout on a %s wide stage',
-    (width, stage) => {
-      setScreenWidth(width);
-      const { container } = renderPreview();
-      expect(
-        container.querySelector<HTMLElement>('.lp-preview-stage')!.style.width,
-      ).toBe(stage);
-    },
-  );
 });

@@ -181,7 +181,11 @@
   line-height: 1.02;
   font-weight: 700;
   letter-spacing: -0.034em;
-  max-width: 15ch;
+}
+/* The copy puts a line break between the title's two parts; each part
+   starts a new line and wraps on its own if the screen is narrow. */
+.lp-h1 > span {
+  display: block;
   text-wrap: balance;
 }
 .lp-lede {
@@ -212,18 +216,20 @@
   letter-spacing: 0;
   line-height: 1.14;
   font-size: clamp(34px, 4.8vw, 58px);
-  max-width: 12em;
 }
 .lp-lang-zh .lp-h2,
 .lp-lang-zh .lp-f h3 {
   letter-spacing: 0;
 }
 /* Chinese has no spaces, so a browser may break a big heading between any
-   two characters, even inside a word (一 / 切). Break only at punctuation
-   and spaces instead; every heading's pieces are short enough to fit. */
+   two characters, even inside a word (日 / 誌). Break only at punctuation
+   and spaces instead. */
 .lp-lang-zh .lp-h1,
 .lp-lang-zh .lp-h2 {
   word-break: keep-all;
+  /* Still break a piece that is too long for the screen, rather than
+     running off the edge. */
+  overflow-wrap: anywhere;
 }
 
 /* features */

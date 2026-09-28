@@ -89,9 +89,9 @@ describe('the demo query cache', () => {
     const names = () =>
       client.getQueryData<Tag[]>(queryKeys.tags.all)?.map((t) => t.name);
     client.setQueryData(queryKeys.tags.all, demoAnswer(queryKeys.tags.all));
-    expect(names()).toContain('AI infrastructure');
+    expect(names()).toContain(i18n.t('landing.sampleTagAi'));
     await i18n.changeLanguage('zh-TW');
-    expect(names()).toContain('AI 基建');
+    expect(names()).toContain(i18n.t('landing.sampleTagAi'));
   });
 
   it('puts the new language’s import chat into the cache', async () => {
@@ -101,10 +101,8 @@ describe('the demo query cache', () => {
     const firstMessage = () =>
       client.getQueryData<AiImportSession>(key)?.messages[0].content;
     client.setQueryData(key, demoAnswer(key));
-    expect(firstMessage()).toBe(
-      'Here are all my trades from my broker. Please import them.',
-    );
+    expect(firstMessage()).toBe(i18n.t('landing.importDemo.ask'));
     await i18n.changeLanguage('zh-TW');
-    expect(firstMessage()).toBe('這是我在券商的所有交易紀錄，請幫我匯入。');
+    expect(firstMessage()).toBe(i18n.t('landing.importDemo.ask'));
   });
 });

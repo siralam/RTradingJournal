@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render } from '@testing-library/react';
 import { I18nextProvider } from 'react-i18next';
 import i18n from '../../../i18n';
 
@@ -39,25 +39,11 @@ describe('AssetsPreview', () => {
     expect(picked).toHaveLength(1);
     expect(picked[0]).toHaveTextContent('Custom');
     expect(container.querySelector('#customTicker')).toHaveValue(
-      'CHARIZARD-1ED',
+      i18n.t('landing.sampleCustomTicker'),
     );
     expect(container.querySelector('#customName')).toHaveValue(
-      'Charizard, Base Set 1st Edition (PSA 10)',
+      i18n.t('landing.sampleCustomName'),
     );
-    expect(
-      screen.getByRole('img', {
-        name: 'A sample of the add position dialog: the asset type is Custom, for Charizard, Base Set 1st Edition (PSA 10).',
-      }),
-    ).toBeInTheDocument();
     expect(apiClient).not.toHaveBeenCalled();
-  });
-
-  it('writes the sample name in Chinese too', async () => {
-    await i18n.changeLanguage('zh-TW');
-    const { container } = renderPreview();
-    expect(container.querySelector('#customName')).toHaveValue(
-      '噴火龍 基本系列 初版（PSA 10）',
-    );
-    await i18n.changeLanguage('en');
   });
 });

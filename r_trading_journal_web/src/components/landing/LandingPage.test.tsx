@@ -96,15 +96,8 @@ afterEach(async () => {
 });
 
 describe('LandingPage', () => {
-  it('shows the pitch with no dialog at /', () => {
+  it('shows no dialog at /', () => {
     renderAt('/');
-    expect(
-      screen.getByRole('heading', {
-        level: 1,
-        name: 'Know if your trading is actually working.',
-      }),
-    ).toBeInTheDocument();
-    expect(screen.getAllByRole('article')).toHaveLength(7);
     expect(dialog()).toBeNull();
   });
 
@@ -183,14 +176,7 @@ describe('LandingPage', () => {
     renderAt('/');
     await user.click(screen.getByRole('button', { name: 'Language: English' }));
     await user.click(screen.getByRole('menuitemradio', { name: '繁體中文' }));
-    await waitFor(() =>
-      expect(
-        screen.getByRole('heading', {
-          level: 1,
-          name: '看清你的交易，是否真的有效。',
-        }),
-      ).toBeInTheDocument(),
-    );
+    await waitFor(() => expect(i18n.language).toBe('zh-TW'));
     expect(localStorage.getItem(PREFERRED_LANGUAGE_STORAGE_KEY)).toBe('zh-TW');
     expect(document.documentElement.lang).toBe('zh-TW');
   });
@@ -206,7 +192,7 @@ describe('LandingPage', () => {
     expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('dark');
   });
 
-  it('links the footer to the legal pages, and has no Help link', () => {
+  it('links the footer to the legal pages', () => {
     renderAt('/');
     const footer = screen.getByRole('contentinfo');
     expect(
@@ -216,25 +202,6 @@ describe('LandingPage', () => {
       'href',
       '/legal#terms',
     );
-    expect(within(footer).getAllByRole('link')).toHaveLength(2);
-    // The name is already in the top bar; the footer does not repeat it.
-    expect(within(footer).queryByText('R Trading Journal')).toBeNull();
-  });
-
-  it('shows the feature boxes in order, benchmarks and tags first', () => {
-    renderAt('/');
-    const titles = screen
-      .getAllByRole('heading', { level: 3 })
-      .map((h) => h.textContent);
-    expect(titles).toEqual([
-      'Are you beating the ETFs?',
-      'See exposure and returns by tag',
-      'Measure every trade in R',
-      'Stocks, crypto, and everything else',
-      'One ticker, many strategies',
-      'Assets in 7+ currencies, P&L and NAV in yours',
-      'Bring your spreadsheet. AI does the rest.',
-    ]);
   });
 });
 

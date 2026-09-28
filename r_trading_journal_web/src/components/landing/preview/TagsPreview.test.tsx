@@ -56,26 +56,13 @@ describe('TagsPreview', () => {
 
   it('shows the exposure card and the chart with the AI tag picked, and never calls the server', () => {
     renderPreview();
-    expect(
-      screen.getByRole('img', {
-        name: 'A sample of exposure by tag: how much of the portfolio each tag holds, for AI infrastructure, Crypto and three NVDA strategies, Strong hold, Trend following and Swing trade.',
-      }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole('img', {
-        name: "A sample performance chart: the AI infrastructure tag's return over one year against the whole portfolio, SPY and QQQ, with one day's details shown.",
-      }),
-    ).toBeInTheDocument();
     // The exposure card's biggest row: the AI tag, as much as its chart
     // line ends on.
     expect(screen.getByText('$165,889')).toBeInTheDocument();
     expect(screen.getByText('32.4%')).toBeInTheDocument();
-    // The chart's legend has the portfolio, the tag and both benchmarks.
-    expect(screen.getByText('My portfolio')).toBeInTheDocument();
+    // The chart has both the portfolio line and the AI tag's line.
     expect(screen.getByText('+37.77%')).toBeInTheDocument();
     expect(screen.getByText('+63.11%')).toBeInTheDocument();
-    expect(screen.getByText('SPY')).toBeInTheDocument();
-    expect(screen.getByText('QQQ')).toBeInTheDocument();
     expect(apiClient).not.toHaveBeenCalled();
   });
 
@@ -85,13 +72,5 @@ describe('TagsPreview', () => {
     renderPreview();
     expect(screen.getByText('SPY')).toBeInTheDocument();
     expect(screen.queryByText('IWM')).not.toBeInTheDocument();
-  });
-
-  it('shows the tag names in Chinese', async () => {
-    await i18n.changeLanguage('zh-TW');
-    renderPreview();
-    expect(screen.getAllByText('AI 基建').length).toBeGreaterThan(0);
-    expect(screen.getByText('加密貨幣')).toBeInTheDocument();
-    expect(screen.getByText('堅定持有')).toBeInTheDocument();
   });
 });

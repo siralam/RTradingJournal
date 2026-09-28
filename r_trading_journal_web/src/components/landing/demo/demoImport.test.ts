@@ -50,9 +50,10 @@ describe('the demo AI import', () => {
       'user',
       'assistant',
     ]);
-    expect(session.messages[1].content).toBe(
-      `I found ${session.rows.length} buys and sells in ${session.symbols.length} tickers, in USD, HKD, JPY, and EUR. The file also has dividend rows. Should I import those too?`,
-    );
+    const found = session.messages[1].content;
+    expect(found).toContain(`${session.rows.length} buys and sells`);
+    expect(found).toContain(`${session.symbols.length} tickers`);
+    expect(found).toContain('USD, HKD, JPY, and EUR');
     expect(session.files).toHaveLength(1);
   });
 });

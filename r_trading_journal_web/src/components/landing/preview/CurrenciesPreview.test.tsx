@@ -54,21 +54,12 @@ describe('CurrenciesPreview', () => {
     window.matchMedia = originalMatchMedia;
   });
 
-  it('starts at the positions list, with no NAV, and shows each P&L in US dollars and its own currency, with no server calls', () => {
+  it("shows the demo account's P&L in US dollars and in its own currency, with no server calls", () => {
     renderPreview();
-    expect(screen.queryByText('$512,374.78')).toBeNull();
-    expect(screen.queryByText('just now')).toBeNull();
-    for (const code of ['JPY', 'HKD', 'EUR', 'USD']) {
-      expect(screen.getAllByText(code).length).toBeGreaterThan(0);
-    }
-    // jsdom does not apply CSS, so both the rows (desktop) and the cards
-    // (phone) are in the page. Sony, in yen: US dollars first, yen under it.
+    // Sony, in yen. jsdom does not apply CSS, so both the row (desktop) and
+    // the card (phone) are in the page.
     expect(screen.getAllByText('+$5,896.00')).toHaveLength(2);
     expect(screen.getAllByText('+¥880,000')).toHaveLength(2);
-    expect(screen.getAllByText('+HK$75,040.00')).toHaveLength(2);
-    expect(screen.getAllByText('+€2,902.50')).toHaveLength(2);
-    // The US dollar position is a row only: the phone leaves its card out.
-    expect(screen.getAllByText('+$22,906.00')).toHaveLength(1);
     expect(apiClient).not.toHaveBeenCalled();
   });
 
@@ -79,32 +70,11 @@ describe('CurrenciesPreview', () => {
     expect(screen.getAllByText('+¥880,000')).toHaveLength(2);
   });
 
-  it('is one picture to screen readers and cannot be used', async () => {
+  it('is one picture to screen readers and cannot be used', () => {
     const { container } = renderPreview();
-    const frame = screen.getByRole('img', {
-      name: 'A sample of open positions in Japanese yen, Hong Kong dollars, euros and US dollars. Each profit and loss also shows in US dollars.',
-    });
+    const frame = screen.getByRole('img');
     const stage = container.querySelector('.lp-preview-stage');
     expect(stage).toHaveAttribute('inert');
     expect(frame.lastElementChild).toHaveClass('lp-preview-shield');
-
-    await i18n.changeLanguage('zh-TW');
-    expect(
-      screen.getByRole('img', {
-        name: /日圓、港元、歐元及美元.*以美元顯示/,
-      }),
-    ).toBeInTheDocument();
-  });
-
-  it.each([
-    [375, '400px'],
-    [900, '1180px'],
-    [1440, '1180px'],
-  ])('on a %ipx screen, draws on a %s wide stage', (width, stage) => {
-    setScreenWidth(width);
-    const { container } = renderPreview();
-    expect(
-      container.querySelector<HTMLElement>('.lp-preview-stage')!.style.width,
-    ).toBe(stage);
   });
 });

@@ -149,7 +149,17 @@ export function LandingPage({ dialogOpen }: { dialogOpen: boolean }) {
         <section className="lp-hero">
           <div className="lp-wrap">
             <div className="lp-hero-copy">
-              <h1 className="lp-h1">{t('landing.heroTitle')}</h1>
+              <h1 className="lp-h1">
+                {t('landing.heroTitle')
+                  .split('\n')
+                  // The space keeps the two parts apart for screen readers.
+                  .map((line, i) => (
+                    <span key={line}>
+                      {i > 0 && ' '}
+                      {line}
+                    </span>
+                  ))}
+              </h1>
               <div>
                 <p className="lp-lede">{t('landing.heroSub')}</p>
                 <div className="lp-hero-cta">

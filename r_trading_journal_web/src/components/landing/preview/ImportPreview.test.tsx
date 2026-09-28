@@ -35,8 +35,7 @@ function renderPreview() {
   );
 }
 
-const NOTE =
-  'Importing is done on a computer. Everything else works on your phone too.';
+const NOTE = () => i18n.t('landing.importOnComputer');
 
 describe('ImportPreview', () => {
   const originalMatchMedia = window.matchMedia;
@@ -57,15 +56,7 @@ describe('ImportPreview', () => {
   it("shows the chat and the preview of the account's trades on a computer", () => {
     setScreenWidth(1280);
     const { container } = renderPreview();
-    expect(
-      screen.getByRole('img', {
-        name: "A sample AI import: a broker's file was uploaded, and the AI found its 15 trades, ready to check and confirm.",
-      }),
-    ).toBeInTheDocument();
-    expect(screen.getByText('broker-trades.xlsx')).toBeInTheDocument();
-    expect(
-      screen.getByText('No, skip the dividends. I will add them myself.'),
-    ).toBeInTheDocument();
+    // The preview pane holds the account's trades, ready to confirm.
     expect(
       screen.getByRole('button', {
         name: 'Confirm & import 15 transactions',
@@ -73,7 +64,7 @@ describe('ImportPreview', () => {
       }),
     ).toBeInTheDocument();
     expect(container.querySelector('.is-chat-only')).toBeNull();
-    expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
+    expect(screen.queryByText(NOTE())).not.toBeInTheDocument();
     expect(apiClient).not.toHaveBeenCalled();
   });
 
@@ -83,7 +74,7 @@ describe('ImportPreview', () => {
     expect(
       container.querySelector('.lp-import-preview.is-chat-only'),
     ).not.toBeNull();
-    expect(screen.getByText(NOTE)).toBeInTheDocument();
+    expect(screen.getByText(NOTE())).toBeInTheDocument();
     expect(apiClient).not.toHaveBeenCalled();
   });
 });

@@ -56,11 +56,6 @@ describe('BenchmarksPreview', () => {
 
   it('shows the chart against SPY and QQQ and never calls the server', () => {
     renderPreview();
-    expect(
-      screen.getByRole('img', {
-        name: "A sample performance chart: a portfolio's return over one year against SPY and QQQ, with one day's details shown.",
-      }),
-    ).toBeInTheDocument();
     // The legend shows each line's one-year result.
     expect(screen.getByText('+37.77%')).toBeInTheDocument();
     expect(screen.getByText('SPY')).toBeInTheDocument();

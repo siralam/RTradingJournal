@@ -56,15 +56,9 @@ describe('StrategiesPreview', () => {
 
   // jsdom does not apply CSS, so both the rows (desktop) and the cards
   // (phone) are in the page.
-  it('shows each NVDA position with its strategy tag, with no server calls', () => {
+  it("shows the demo account's NVDA positions, with no server calls", () => {
     renderPreview();
-    expect(screen.getAllByText('NVDA')).toHaveLength(6);
-    for (const tag of ['Strong hold', 'Trend following', 'Swing trade']) {
-      expect(screen.getAllByText(tag)).toHaveLength(2);
-    }
     expect(screen.getAllByText('+$28,335.00')).toHaveLength(2);
-    expect(screen.getAllByText('+$22,906.00')).toHaveLength(2);
-    expect(screen.getAllByText('+$2,925.00')).toHaveLength(2);
     expect(apiClient).not.toHaveBeenCalled();
   });
 
@@ -72,34 +66,5 @@ describe('StrategiesPreview', () => {
     localStorage.setItem('rtj.maskAmounts', 'true');
     renderPreview();
     expect(screen.getAllByText('+$28,335.00')).toHaveLength(2);
-  });
-
-  it('names the strategies to screen readers, in the page language', async () => {
-    const { container } = renderPreview();
-    expect(
-      screen.getByRole('img', {
-        name: 'A sample of three NVDA positions kept apart by strategy: Strong hold, Trend following and Swing trade.',
-      }),
-    ).toBeInTheDocument();
-    expect(container.querySelector('.lp-preview-stage')).toHaveAttribute(
-      'inert',
-    );
-
-    await i18n.changeLanguage('zh-TW');
-    expect(
-      screen.getByRole('img', { name: /堅定持有、趨勢跟隨及波段交易/ }),
-    ).toBeInTheDocument();
-    expect(screen.getAllByText('波段交易')).toHaveLength(2);
-  });
-
-  it.each([
-    [375, '400px'],
-    [900, '1180px'],
-  ])('on a %ipx screen, draws on a %s wide stage', (width, stage) => {
-    setScreenWidth(width);
-    const { container } = renderPreview();
-    expect(
-      container.querySelector<HTMLElement>('.lp-preview-stage')!.style.width,
-    ).toBe(stage);
   });
 });

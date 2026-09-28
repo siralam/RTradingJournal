@@ -61,7 +61,7 @@ function CroppedTable({ children }: { children: ReactNode }) {
 }
 
 /**
- * The "Measure every trade in R" picture, from the app's own components
+ * The "You can measure every trade in R" picture, from the app's own components
  * on the demo account: the size of 1R (from Settings), two open trades with
  * their size in R, and a closed trade with its result in R.
  *
