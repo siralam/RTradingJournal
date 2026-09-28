@@ -68,12 +68,12 @@ describe('TagsPreview', () => {
     ).toBeInTheDocument();
     // The exposure card's biggest row: the AI tag, as much as its chart
     // line ends on.
-    expect(screen.getByText('$237,214')).toBeInTheDocument();
-    expect(screen.getByText('46.3%')).toBeInTheDocument();
+    expect(screen.getByText('$165,889')).toBeInTheDocument();
+    expect(screen.getByText('32.4%')).toBeInTheDocument();
     // The chart's legend has the portfolio, the tag and both benchmarks.
     expect(screen.getByText('My portfolio')).toBeInTheDocument();
     expect(screen.getByText('+37.77%')).toBeInTheDocument();
-    expect(screen.getByText('+63.32%')).toBeInTheDocument();
+    expect(screen.getByText('+63.11%')).toBeInTheDocument();
     expect(screen.getByText('SPY')).toBeInTheDocument();
     expect(screen.getByText('QQQ')).toBeInTheDocument();
     expect(apiClient).not.toHaveBeenCalled();

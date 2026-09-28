@@ -264,7 +264,7 @@ export interface DemoPosition {
  */
 export const DEMO_POSITIONS: readonly DemoPosition[] = [
   // Three NVDA positions, each kept for its own strategy ("One ticker,
-  // many strategies"). NVDA is an AI idea too.
+  // many strategies"). The two long-term ones are an AI idea too.
   {
     id: 'demo-nvda-strong-hold',
     instrument: 'NVDA',
@@ -292,7 +292,9 @@ export const DEMO_POSITIONS: readonly DemoPosition[] = [
     entry: { daysAgo: 9, price: '136.80' },
     initialStop: '126.60',
     currentStop: '136.80',
-    tags: ['demo-tag-swing', 'demo-tag-ai'],
+    // A swing trade is about the move, not a theme, so it has no AI tag:
+    // the same ticker does not have to carry the same tags.
+    tags: ['demo-tag-swing'],
   },
   {
     id: 'demo-avgo',
