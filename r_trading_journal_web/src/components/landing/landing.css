@@ -507,6 +507,13 @@
   border-radius: 0;
   box-shadow: none;
 }
+/* A picture drawn on the white card colour (a form, not a page) paints
+   its whole box that colour, so no page-grey strip shows below it when
+   the box is taller than the picture. */
+.lp-preview.is-surface,
+.lp-f-vis:has(> .lp-preview.is-surface) {
+  background: var(--color-surface);
+}
 
 /* language menu (Radix dropdown; the menu renders in a portal and Radix
    positions it, so no position rules here) */

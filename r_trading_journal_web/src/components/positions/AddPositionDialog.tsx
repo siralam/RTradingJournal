@@ -3,9 +3,6 @@ import { useTranslation } from 'react-i18next';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import {
   XIcon,
-  TrendingUpIcon,
-  CoinsIcon,
-  ShapesIcon,
   LockIcon,
   SearchIcon,
   InfoIcon,
@@ -58,6 +55,12 @@ import { CryptoCoinSearch } from '../ds-primitives/crypto-coin-search';
 import { searchStockSymbols } from '../../utils/marketData';
 import { CoinListEntry } from '../../utils/marketData';
 import { useIsMobile } from '../ds-primitives/use-mobile';
+import {
+  AssetTypePicker,
+  CustomAssetFields,
+  FieldLabel,
+  StepHeading,
+} from './PositionFormParts';
 import {
   combineDateAndTime,
   filterSupportedExchanges,
@@ -530,72 +533,20 @@ export function AddPositionDialog({
       ? t('positions.txLockedSubStock')
       : t('positions.txLockedSubDefault');
 
-  const assetPill = (
-    value: AssetType,
-    icon: React.ReactNode,
-    label: string,
-  ) => (
-    <button
-      type="button"
-      onClick={() => handleAssetTypeChange(value)}
-      aria-selected={assetType === value}
-      className={cn(
-        'flex h-10 min-w-0 items-center justify-center gap-2 rounded-md border px-2 t-label-lg transition-colors',
-        assetType === value
-          ? 'border-border bg-surface text-fg shadow-sm'
-          : 'border-transparent bg-surface-sunken text-fg-muted hover:bg-surface-sunken/60 hover:text-fg',
-      )}
-    >
-      <span className={assetType === value ? 'text-primary' : ''}>{icon}</span>
-      <span className="truncate">{label}</span>
-    </button>
-  );
-
   const fieldLabel = (text: string, required?: boolean, hint?: string) => (
-    <div className="mb-1.5 flex items-center gap-1 t-label-sm">
-      <span>{text}</span>
-      {required && <span className="fg-destructive">*</span>}
-      {hint && <span className="ml-auto t-caption fg-muted">{hint}</span>}
-    </div>
+    <FieldLabel text={text} required={required} hint={hint} />
   );
 
   const positionColumn = (
     <section className="min-w-0 p-5 md:min-h-0 md:overflow-y-auto">
-      <div className="mb-4 flex items-center gap-2.5">
-        <div className="flex size-[22px] shrink-0 items-center justify-center rounded-md bg-fg text-[11px] font-bold text-fg-inverted">
-          1
-        </div>
-        <div>
-          <div className="t-title-5 leading-none">
-            {t('positions.positionDetails')}
-          </div>
-          <div className="mt-0.5 t-caption fg-muted">
-            {t('positions.positionColSub')}
-          </div>
-        </div>
-      </div>
+      <StepHeading
+        step={1}
+        title={t('positions.positionDetails')}
+        sub={t('positions.positionColSub')}
+      />
 
       <div className="space-y-4">
-        <div>
-          {fieldLabel(t('positions.assetType'), true)}
-          <div className="grid grid-cols-3 gap-1.5">
-            {assetPill(
-              'STOCK',
-              <TrendingUpIcon className="size-3.5" />,
-              t('positions.stock'),
-            )}
-            {assetPill(
-              'CRYPTO',
-              <CoinsIcon className="size-3.5" />,
-              t('positions.crypto'),
-            )}
-            {assetPill(
-              'CUSTOM',
-              <ShapesIcon className="size-3.5" />,
-              t('positions.custom'),
-            )}
-          </div>
-        </div>
+        <AssetTypePicker value={assetType} onChange={handleAssetTypeChange} />
 
         {!hasAssetType && (
           <div className="flex items-start gap-2.5 rounded-lg border border-dashed border-border bg-surface-sunken/40 px-3.5 py-3 t-body-sm fg-muted">
@@ -635,36 +586,12 @@ export function AddPositionDialog({
         )}
 
         {assetType === 'CUSTOM' && (
-          <>
-            <div>
-              {fieldLabel(t('positions.symbol'), true)}
-              <Input
-                id="customTicker"
-                placeholder={t('positions.customTickerPlaceholder')}
-                value={ticker}
-                onChange={(e) => handleTickerChange(e.target.value)}
-                maxLength={50}
-                className="h-9"
-              />
-              <p className="mt-1.5 t-caption fg-muted">
-                {t('positions.customTickerHint')}
-              </p>
-            </div>
-            <div>
-              {fieldLabel(t('positions.name'))}
-              <Input
-                id="customName"
-                placeholder={t('positions.customNamePlaceholder')}
-                value={customName}
-                onChange={(e) => setCustomName(e.target.value)}
-                maxLength={200}
-                className="h-9"
-              />
-              <p className="mt-1.5 t-caption fg-muted">
-                {t('positions.customNameHint')}
-              </p>
-            </div>
-          </>
+          <CustomAssetFields
+            ticker={ticker}
+            onTickerChange={handleTickerChange}
+            name={customName}
+            onNameChange={setCustomName}
+          />
         )}
 
         {assetType === 'STOCK' && (
@@ -908,19 +835,11 @@ export function AddPositionDialog({
             'pointer-events-none select-none opacity-30 saturate-50',
         )}
       >
-        <div className="mb-4 flex items-center gap-2.5">
-          <div className="flex size-[22px] shrink-0 items-center justify-center rounded-md bg-fg text-[11px] font-bold text-fg-inverted">
-            2
-          </div>
-          <div>
-            <div className="t-title-5 leading-none">
-              {t('positions.firstTransaction')}
-            </div>
-            <div className="mt-0.5 t-caption fg-muted">
-              {t('positions.txColSub')}
-            </div>
-          </div>
-        </div>
+        <StepHeading
+          step={2}
+          title={t('positions.firstTransaction')}
+          sub={t('positions.txColSub')}
+        />
 
         <div className="space-y-4">
           <div>

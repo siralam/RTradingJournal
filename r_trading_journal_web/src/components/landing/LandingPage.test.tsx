@@ -31,9 +31,12 @@ vi.mock('../auth/OnboardingCard', () => ({
   },
 }));
 
-// The dashboard preview has its own tests (preview/*.test.*).
+// The previews have their own tests (preview/*.test.*).
 vi.mock('./preview/DashboardPreview', () => ({
   DashboardPreview: () => <div data-testid="dashboard-preview" />,
+}));
+vi.mock('./preview/AssetsPreview', () => ({
+  AssetsPreview: () => <div data-testid="assets-preview" />,
 }));
 vi.mock('./preview/RiskPreview', () => ({
   RiskPreview: () => <div data-testid="risk-preview" />,

@@ -20,6 +20,7 @@ import { applyTheme, useAppliedTheme } from '../../utils/theme';
 import { BrandMark } from '../ds';
 import { AuthDialog } from './AuthDialog';
 import { LanguageMenu } from './LanguageMenu';
+import { AssetsPreview } from './preview/AssetsPreview';
 import { DashboardPreview } from './preview/DashboardPreview';
 import { RiskPreview } from './preview/RiskPreview';
 import './landing.css';
@@ -46,10 +47,7 @@ const FEATURES: ReadonlyArray<
   )
 > = [
   { key: 'risk', Preview: RiskPreview },
-  {
-    key: 'assets',
-    shot: 'Screenshot · positions list: US stock, HK stock, BTC, custom asset',
-  },
+  { key: 'assets', Preview: AssetsPreview },
   {
     key: 'currencies',
     shot: 'Screenshot · cash balances in several currencies and the total',
