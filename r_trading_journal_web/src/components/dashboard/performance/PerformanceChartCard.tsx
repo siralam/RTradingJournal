@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { X } from 'lucide-react';
@@ -64,6 +64,13 @@ interface PerformanceChartCardProps {
    * (metrics/FX unavailable) leaves the settled series untouched.
    */
   liveNav: Decimal | null;
+  /**
+   * Show the tooltip on this day (`YYYY-MM-DD`) as if the pointer were
+   * resting there. Only the front page's pictures use it: they cannot be
+   * hovered, so they show one day's details this way. A day that is not on
+   * the chart shows no tooltip.
+   */
+  pinnedTooltipDate?: string;
 }
 
 /** One x-axis datum: numeric mirrors for Recharts + the Decimal row for the
@@ -111,6 +118,7 @@ export function PerformanceChartCard({
   inceptionDate,
   currency,
   liveNav,
+  pinnedTooltipDate,
 }: PerformanceChartCardProps) {
   const { t, i18n } = useTranslation();
   const { range, setRange, benchmarks, setBenchmarks, tag, setTag } =
@@ -233,6 +241,14 @@ export function PerformanceChartCard({
     return (iso: string) => fmt.format(new Date(`${iso}T00:00:00Z`));
   }, [i18n.language]);
 
+  // Recharts crashes when told to show a tooltip before the chart has a
+  // size (it has no points to place it on yet), so the pin waits for one.
+  const [chartHasSize, setChartHasSize] = useState(false);
+  const pinnedIndex =
+    pinnedTooltipDate === undefined || !chartHasSize
+      ? -1
+      : data.findIndex((d) => d.date === pinnedTooltipDate);
+
   const xTicks =
     data.length > 0 ? [data[0].date, data[data.length - 1].date] : [];
 
@@ -332,7 +348,11 @@ export function PerformanceChartCard({
   ) : (
     <div className="pc-canvas">
       <div className="pc-canvas-inner" ref={setTouchHost}>
-        <ResponsiveContainer width="100%" height="100%">
+        <ResponsiveContainer
+          width="100%"
+          height="100%"
+          onResize={(width, height) => setChartHasSize(width > 0 && height > 0)}
+        >
           <LineChart
             ref={chartRef}
             data={data}
@@ -398,6 +418,7 @@ export function PerformanceChartCard({
               isAnimationActive={false}
               allowEscapeViewBox={{ x: false, y: true }}
               offset={14}
+              defaultIndex={pinnedIndex >= 0 ? pinnedIndex : undefined}
             />
 
             {/* Benchmarks first (drawn under), then the tag basket, portfolio

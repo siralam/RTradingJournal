@@ -21,6 +21,7 @@ import { BrandMark } from '../ds';
 import { AuthDialog } from './AuthDialog';
 import { LanguageMenu } from './LanguageMenu';
 import { AssetsPreview } from './preview/AssetsPreview';
+import { BenchmarksPreview } from './preview/BenchmarksPreview';
 import { CurrenciesPreview } from './preview/CurrenciesPreview';
 import { DashboardPreview } from './preview/DashboardPreview';
 import { RiskPreview } from './preview/RiskPreview';
@@ -52,10 +53,7 @@ const FEATURES: ReadonlyArray<
   { key: 'assets', Preview: AssetsPreview },
   { key: 'currencies', Preview: CurrenciesPreview },
   { key: 'strategies', Preview: StrategiesPreview },
-  {
-    key: 'benchmarks',
-    shot: 'Screenshot · performance chart vs SPY and QQQ',
-  },
+  { key: 'benchmarks', Preview: BenchmarksPreview },
   { key: 'tags', shot: 'Screenshot · exposure and return by tag' },
   { key: 'import', shot: 'Screenshot · AI import chat and preview table' },
 ];

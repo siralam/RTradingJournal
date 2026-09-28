@@ -3,33 +3,22 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlwaysVisibleAmounts } from '../../../masking-context';
 import { Dashboard } from '../../dashboard/Dashboard';
-import {
-  DashboardPrefsContext,
-  fixedPrefStore,
-} from '../../dashboard/dashboardPrefs';
-import { PERF_CHART_PREF_KEYS } from '../../dashboard/performance/usePerformanceChartState';
-import { RETURN_METHOD_PREF_KEYS } from '../../dashboard/useReturnMethod';
+import { DashboardPrefsContext } from '../../dashboard/dashboardPrefs';
 import { PAGE_GUTTER } from '../../pageGutter';
 import { PreviewFrame } from './PreviewFrame';
 import {
   SAMPLE_CURRENCY,
+  SAMPLE_DASHBOARD_PREFS,
   sampleDashboardAnswer,
   sampleMetrics,
+  sampleTooltipDay,
 } from './sampleDashboard';
 import { createSampleQueryClient } from './sampleQueryClient';
 
-// The preview's fixed picks: one year against SPY and QQQ, money-weighted
-// returns. Written in the same format the chart and cards store them in.
-const PREVIEW_PREFS = fixedPrefStore({
-  [PERF_CHART_PREF_KEYS.range]: JSON.stringify({ timeframe: '1Y' }),
-  [PERF_CHART_PREF_KEYS.benchmarks]: JSON.stringify(['SPY', 'QQQ']),
-  [RETURN_METHOD_PREF_KEYS.ytd]: 'xirr',
-  [RETURN_METHOD_PREF_KEYS.inception]: 'xirr',
-});
-
 /**
  * The front page's hero picture: the real dashboard (NAV, the four cards and
- * the performance chart) with sample data. It uses the app's own components,
+ * the performance chart) with sample data, the chart showing one day's
+ * details as if hovered. It uses the app's own components,
  * so a change to the dashboard shows up here too.
  */
 export function DashboardPreview() {
@@ -39,6 +28,7 @@ export function DashboardPreview() {
     createSampleQueryClient(sampleDashboardAnswer),
   );
   const [metrics] = useState(() => sampleMetrics());
+  const [tooltipDay] = useState(sampleTooltipDay);
   // The "last fetched" chip should always read "just now": a picture that
   // says "2 h ago" looks stale. The chip counts in minutes, so a fresh time
   // every 30 seconds is enough.
@@ -51,13 +41,16 @@ export function DashboardPreview() {
   return (
     <PreviewFrame label={t('landing.previewDashboard')} className="is-hero">
       <QueryClientProvider client={queryClient}>
-        <DashboardPrefsContext value={PREVIEW_PREFS}>
+        <DashboardPrefsContext value={SAMPLE_DASHBOARD_PREFS}>
           <AlwaysVisibleAmounts>
-            <div className={`bg-bg-page ${PAGE_GUTTER}`}>
+            {/* Extra room at the bottom on bigger screens, where the
+                chart's pinned tooltip hangs down near the edge. */}
+            <div className={`bg-bg-page ${PAGE_GUTTER} md:pb-14`}>
               <Dashboard
                 metrics={metrics}
                 currency={SAMPLE_CURRENCY}
                 updatedAt={updatedAt}
+                pinnedTooltipDate={tooltipDay}
               />
             </div>
           </AlwaysVisibleAmounts>

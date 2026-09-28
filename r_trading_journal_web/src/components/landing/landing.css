@@ -259,13 +259,17 @@
   overflow: hidden;
   min-width: 0;
 }
-.lp-f-1,
-.lp-f-5 {
+.lp-f-1 {
   grid-column: span 7;
 }
-.lp-f-2,
-.lp-f-6 {
+.lp-f-2 {
   grid-column: span 5;
+}
+/* The benchmarks box is only as wide as its one-line description needs,
+   which leaves the tags box beside it more room. */
+.lp-f-5,
+.lp-f-6 {
+  grid-column: span 6;
 }
 /* Currencies and strategies show the positions table, which needs the
    whole width to be readable. */
@@ -509,6 +513,22 @@
 .lp-f-vis .lp-preview {
   border-radius: 0;
   box-shadow: none;
+}
+/* A zoomed-in picture shows only part of what is drawn, so it fades out
+   at its left and right edges to show there is more on each side. */
+.lp-preview.is-zoomed {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 48px,
+    #000 calc(100% - 48px),
+    transparent
+  );
+}
+/* The zoomed-in chart shows only the lines and the tooltip, not the legend
+   and pickers above them. */
+.lp-bench-preview.is-zoomed .pc-toolbar {
+  display: none;
 }
 /* A picture drawn on the white card colour (a form, not a page) paints
    its whole box that colour, so no page-grey strip shows below it when

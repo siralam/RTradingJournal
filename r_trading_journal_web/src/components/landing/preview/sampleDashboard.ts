@@ -7,7 +7,10 @@ import type {
   Tag,
 } from '../../../types';
 import { Decimal, HUNDRED } from '../../../utils/decimal';
+import { fixedPrefStore } from '../../dashboard/dashboardPrefs';
 import { shiftDay, todayUtcDay } from '../../dashboard/performance/chartWindow';
+import { PERF_CHART_PREF_KEYS } from '../../dashboard/performance/usePerformanceChartState';
+import { RETURN_METHOD_PREF_KEYS } from '../../dashboard/useReturnMethod';
 import { sameKey } from './sampleQueryClient';
 
 /**
@@ -215,6 +218,32 @@ export function sampleBenchmarkHistory(
           })),
       };
     });
+}
+
+/**
+ * The pictures' fixed picks: one year against SPY and QQQ, money-weighted
+ * returns. Written in the same format the chart and cards store them in.
+ */
+export const SAMPLE_DASHBOARD_PREFS = fixedPrefStore({
+  [PERF_CHART_PREF_KEYS.range]: JSON.stringify({ timeframe: '1Y' }),
+  [PERF_CHART_PREF_KEYS.benchmarks]: JSON.stringify(['SPY', 'QQQ']),
+  [RETURN_METHOD_PREF_KEYS.ytd]: 'xirr',
+  [RETURN_METHOD_PREF_KEYS.inception]: 'xirr',
+});
+
+/** How far back the pictures show the chart's tooltip. */
+const TOOLTIP_DAYS_AGO = 45;
+
+/**
+ * The day whose details the pictures show on the chart, as if the pointer
+ * rested there: about six weeks back, where the portfolio is well ahead of
+ * both benchmarks. A weekend moves back to the Friday, so every line has a
+ * price that day.
+ */
+export function sampleTooltipDay(): string {
+  let day = shiftDay(todayUtcDay(), -TOOLTIP_DAYS_AGO);
+  while (isWeekend(day)) day = shiftDay(day, -1);
+  return day;
 }
 
 // --- Answers for the private query cache (sampleQueryClient.ts) ---------

@@ -125,6 +125,27 @@ describe('PerformanceChartCard', () => {
     expect(screen.getByText('dashboard.chartPending')).toBeInTheDocument();
   });
 
+  it('does not crash when a tooltip day is pinned before the chart has a size', () => {
+    // jsdom has no layout, so the chart never gets a size: exactly the case
+    // where Recharts would throw if the pin were passed on.
+    setNavData([
+      navPoint('2026-01-02', 1000, 0),
+      navPoint('2026-01-03', 1100, 100),
+    ]);
+    render(
+      <MaskingProvider>
+        <PerformanceChartCard
+          currentYear={2026}
+          inceptionDate="2024-03-12"
+          currency="USD"
+          liveNav={null}
+          pinnedTooltipDate="2026-01-03"
+        />
+      </MaskingProvider>,
+    );
+    expect(screen.getByText('dashboard.myPortfolio')).toBeInTheDocument();
+  });
+
   it('renders the error state when the nav-history query fails', () => {
     navHistoryResult.isError = true;
     renderCard();

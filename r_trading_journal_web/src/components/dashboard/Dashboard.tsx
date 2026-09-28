@@ -37,6 +37,8 @@ interface DashboardProps {
    */
   openPositions?: OpenPosition[] | null;
   tags?: Tag[];
+  /** Passed to the performance chart (the front page's picture only). */
+  pinnedTooltipDate?: string;
 }
 
 /** >0 pos, <0 neg, 0 neutral — a flat value is neither a gain nor a loss. */
@@ -62,6 +64,7 @@ export function Dashboard({
   priceDataMissing = false,
   openPositions = null,
   tags = [],
+  pinnedTooltipDate,
 }: DashboardProps) {
   const { t, i18n } = useTranslation();
   const { mask } = useMasking();
@@ -235,6 +238,7 @@ export function Dashboard({
           inceptionDate={metrics.inceptionDate}
           currency={currency}
           liveNav={metricsGapped ? null : metrics.nav}
+          pinnedTooltipDate={pinnedTooltipDate}
         />
       </section>
 

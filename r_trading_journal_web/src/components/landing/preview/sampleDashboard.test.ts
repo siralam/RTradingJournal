@@ -11,6 +11,7 @@ import {
   sampleDashboardAnswer,
   sampleMetrics,
   sampleNavHistory,
+  sampleTooltipDay,
 } from './sampleDashboard';
 
 const oneYear = () => resolveChartWindow('1Y');
@@ -61,6 +62,22 @@ describe('sample dashboard data', () => {
           86_400_000,
       ) + 1,
     );
+  });
+
+  it('shows the tooltip on a weekday in the chart, with every line priced', () => {
+    const day = sampleTooltipDay();
+    const weekday = new Date(`${day}T00:00:00Z`).getUTCDay();
+    expect(weekday).not.toBe(0);
+    expect(weekday).not.toBe(6);
+    expect(day >= shiftDay(todayUtcDay(), -47)).toBe(true);
+    expect(day <= shiftDay(todayUtcDay(), -45)).toBe(true);
+    const { from, to } = oneYear();
+    expect(sampleNavHistory(from, to).data.some((p) => p.date === day)).toBe(
+      true,
+    );
+    for (const series of sampleBenchmarkHistory(['SPY', 'QQQ'], from, to)) {
+      expect(series.points.some((p) => p.date === day)).toBe(true);
+    }
   });
 
   it('draws the same lines on every visit', () => {

@@ -1386,6 +1386,7 @@
     "previewAssets": "A sample of the add position dialog: the asset type is Custom, for {{name}}.",
     "previewCurrencies": "A sample of open positions in Japanese yen, Hong Kong dollars, euros and US dollars, under one total net asset value of {{nav}}.",
     "previewStrategies": "A sample of three NVDA positions kept apart by strategy: {{strongHold}}, {{trend}} and {{swing}}.",
+    "previewBenchmarks": "A sample performance chart: a portfolio's return over one year against SPY and QQQ, with one day's details shown.",
     "sampleTagStrongHold": "Strong hold",
     "sampleTagTrend": "Trend following",
     "sampleTagSwing": "Swing trade",

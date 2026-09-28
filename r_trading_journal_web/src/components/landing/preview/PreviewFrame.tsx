@@ -1,30 +1,13 @@
-import {
-  useLayoutEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type ReactNode,
-} from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { usePreviewScreenSize, type PreviewWidths } from './previewScreenSize';
+
+export type { PreviewWidths };
 
 /**
  * The width of the pretend screen the preview is drawn on, for each real
- * screen size. The app's layout switches with the REAL screen width (its
- * CSS breakpoints: Tailwind `sm` 640px, `md` 768px, `lg` 1024px, plus a few
- * `max-width: 640px` rules), so a phone gets the phone layout and a desktop
- * the desktop layout. The pretend width only has to be a typical width
- * inside the same range, so the layout fits it.
+ * screen size. The pretend width only has to be a typical width inside the
+ * same range as the real one, so the app's layout for that range fits it.
  */
-export interface PreviewWidths {
-  /** Under 640px. */
-  phone: number;
-  /** 640px to 767px (a phone on its side, a narrow window). */
-  small: number;
-  /** 768px to 1023px. */
-  tablet: number;
-  /** 1024px and up. */
-  desktop: number;
-}
-
 const DEFAULT_WIDTHS: PreviewWidths = {
   phone: 390,
   small: 720,
@@ -32,26 +15,8 @@ const DEFAULT_WIDTHS: PreviewWidths = {
   desktop: 1280,
 };
 
-type ScreenSize = keyof PreviewWidths;
-
-// Largest first: the first one that matches wins.
-const SCREEN_QUERIES: ReadonlyArray<[ScreenSize, string]> = [
-  ['desktop', '(min-width: 1024px)'],
-  ['tablet', '(min-width: 768px)'],
-  ['small', '(min-width: 640px)'],
-];
-
-function readScreenSize(): ScreenSize {
-  const match = SCREEN_QUERIES.find(([, q]) => window.matchMedia(q).matches);
-  return match ? match[0] : 'phone';
-}
-
-function subscribeToScreenSize(onChange: () => void): () => void {
-  const lists = SCREEN_QUERIES.map(([, q]) => window.matchMedia(q));
-  lists.forEach((list) => list.addEventListener('change', onChange));
-  return () =>
-    lists.forEach((list) => list.removeEventListener('change', onChange));
-}
+/** Room (in stage pixels) left under anything that sticks out below. */
+const OVERHANG_ROOM = 16;
 
 interface PreviewFrameProps {
   children: ReactNode;
@@ -60,12 +25,21 @@ interface PreviewFrameProps {
   widths?: PreviewWidths;
   /** Extra class on the frame, e.g. `is-hero` for the big shadow. */
   className?: string;
+  /**
+   * Zoom in instead of shrinking: draw at real size (1:1) and show only the
+   * part of the stage around the element this CSS selector finds, slid
+   * into the middle of the frame. The frame fades out at its left and right
+   * edges, to show there is more on each side.
+   */
+  focus?: string;
 }
 
 /**
  * Shows real app UI as a picture: drawn at a normal screen width, then
  * shrunk to fit the frame's width. The frame's height follows the shrunk
  * content, so nothing is cut off and nothing scrolls.
+ *
+ * With `focus`, it zooms in on part of the content instead (see there).
  *
  * It is only a picture. An invisible shield on top takes every click, tap,
  * hover and scroll, and the content is `inert` (no keyboard focus) and
@@ -76,47 +50,80 @@ export function PreviewFrame({
   label,
   widths = DEFAULT_WIDTHS,
   className = '',
+  focus,
 }: PreviewFrameProps) {
-  const screenSize = useSyncExternalStore(
-    subscribeToScreenSize,
-    readScreenSize,
-    () => 'desktop' as const,
-  );
+  const screenSize = usePreviewScreenSize();
   const stageWidth = widths[screenSize];
   const frameRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState<{ scale: number; height: number } | null>(
-    null,
-  );
+  const [size, setSize] = useState<{
+    scale: number;
+    height: number;
+    /** How far (stage pixels) the stage is slid left to show the focus. */
+    shift: number;
+  } | null>(null);
 
   // Measure before paint, and again whenever the frame or the content
-  // changes size (window resize, the chart finishing its first draw).
+  // changes size (window resize, the chart finishing its first draw, a
+  // tooltip moving into place).
   useLayoutEffect(() => {
     const frame = frameRef.current;
     const stage = stageRef.current;
     if (!frame || !stage) return;
     const measure = () => {
-      // `clientWidth` / `offsetHeight` ignore the CSS scale, so these are
-      // the frame's real width and the content's full-size height.
-      const scale = frame.clientWidth / stageWidth;
-      const height = stage.offsetHeight * scale;
+      // `clientWidth` / `offsetHeight` / `scrollHeight` ignore the CSS
+      // scale, so these are the frame's real width and the content's
+      // full-size height. `scrollHeight` also counts what sticks out below
+      // the content, such as a chart tooltip hanging under the chart; that
+      // gets a little room under it, so it does not touch the frame's edge.
+      const scale = focus ? 1 : frame.clientWidth / stageWidth;
+      const full =
+        stage.scrollHeight > stage.offsetHeight
+          ? stage.scrollHeight + OVERHANG_ROOM
+          : stage.offsetHeight;
+      const height = full * scale;
+      let shift = 0;
+      const target = focus ? stage.querySelector(focus) : null;
+      if (target) {
+        // At 1:1 the page's pixels are the stage's pixels.
+        const box = target.getBoundingClientRect();
+        const middle =
+          box.left + box.width / 2 - stage.getBoundingClientRect().left;
+        const most = Math.max(0, stageWidth - frame.clientWidth);
+        shift = Math.min(Math.max(middle - frame.clientWidth / 2, 0), most);
+      }
       setSize((old) =>
-        old && old.scale === scale && old.height === height
+        old &&
+        old.scale === scale &&
+        old.height === height &&
+        old.shift === shift
           ? old
-          : { scale, height },
+          : { scale, height, shift },
       );
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(frame);
     observer.observe(stage);
-    return () => observer.disconnect();
-  }, [stageWidth]);
+    // A tooltip is moved into place by its style, which changes no size
+    // the ResizeObserver watches, so style changes inside trigger a
+    // measure too.
+    const styles = new MutationObserver(measure);
+    styles.observe(stage, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['style'],
+    });
+    return () => {
+      observer.disconnect();
+      styles.disconnect();
+    };
+  }, [stageWidth, focus]);
 
   return (
     <div
       ref={frameRef}
-      className={`lp-preview ${className}`}
+      className={`lp-preview${focus ? ' is-zoomed' : ''} ${className}`}
       role="img"
       aria-label={label}
       style={size ? { height: size.height } : undefined}
@@ -126,7 +133,11 @@ export function PreviewFrame({
         className="lp-preview-stage"
         style={{
           width: stageWidth,
-          transform: size ? `scale(${size.scale})` : undefined,
+          transform: !size
+            ? undefined
+            : size.shift
+              ? `translateX(${-size.shift}px) scale(${size.scale})`
+              : `scale(${size.scale})`,
           visibility: size ? undefined : 'hidden',
         }}
         aria-hidden="true"

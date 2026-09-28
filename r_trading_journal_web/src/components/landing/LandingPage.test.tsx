@@ -35,6 +35,9 @@ vi.mock('../auth/OnboardingCard', () => ({
 vi.mock('./preview/DashboardPreview', () => ({
   DashboardPreview: () => <div data-testid="dashboard-preview" />,
 }));
+vi.mock('./preview/BenchmarksPreview', () => ({
+  BenchmarksPreview: () => <div data-testid="benchmarks-preview" />,
+}));
 vi.mock('./preview/AssetsPreview', () => ({
   AssetsPreview: () => <div data-testid="assets-preview" />,
 }));
