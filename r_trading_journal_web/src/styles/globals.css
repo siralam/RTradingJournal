@@ -1172,6 +1172,15 @@ body {
   .ds-card--flush {
     padding: 0;
   }
+  /* A flush card's content runs to its edges, and the inset-shadow outline
+   * above is painted UNDER the content: a child with a background (a table
+   * header band, a hovered row) hid the outline and its rounded corners. A
+   * real border sits outside the content, so nothing can cover it. Raised
+   * and dialog cards keep their own shadows. */
+  .ds-card--flush:not(.ds-card--raised, .ds-card--dialog) {
+    border: 1px solid var(--color-border);
+    box-shadow: none;
+  }
 
   /* ---- Filter chip: toggleable pill used in filter rows --------------- */
   .ds-filter-chip {

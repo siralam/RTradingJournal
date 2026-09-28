@@ -25,8 +25,15 @@ export const SAMPLE_R_PERCENTAGE = new Decimal('1');
 export const SAMPLE_NAV = sampleMetrics().nav;
 export const SAMPLE_R_VALUE = computeRValue(SAMPLE_NAV, SAMPLE_R_PERCENTAGE);
 
-/** Base-currency (USD) value of one unit of each currency. */
-export const SAMPLE_FX_RATES: Record<string, number> = { JPY: 0.0067 };
+/**
+ * Base-currency (USD) value of one unit of each currency. The currencies
+ * preview uses this too, so every picture converts at the same rates.
+ */
+export const SAMPLE_FX_RATES: Record<string, number> = {
+  JPY: 0.0067,
+  HKD: 0.128,
+  EUR: 1.08,
+};
 
 /** An ISO time `daysAgo` days before today, during US market hours. */
 const daysAgo = (days: number) =>
@@ -77,16 +84,18 @@ function baseRecord(
 
 /**
  * An open trade, with its numbers worked out the way the server does
- * (`r-calculator.ts`), so the R values agree with the prices shown.
+ * (`r-calculator.ts`), so the R values agree with the prices shown. The
+ * currencies preview builds its positions with it too.
  */
-function openPosition(
+export function openPosition(
   record: Parameters<typeof baseRecord>[0],
   trade: {
-    assetName: string;
+    assetName: string | null;
     quantity: Decimal;
     entry: Decimal;
-    initialStop: Decimal;
-    currentStop: Decimal;
+    /** `null`: no stop, so R does not apply (the server gives no R). */
+    initialStop: Decimal | null;
+    currentStop: Decimal | null;
     price: Decimal;
     change: Decimal | null;
     changePercent: Decimal;
@@ -101,14 +110,12 @@ function openPosition(
   const valueInBase = inBase(value, record.currency);
   const pnl = value.minus(cost);
   // Money lost if each stop is hit, in the base currency (1R is in it too).
-  const riskAtInitialStop = inBase(
-    entry.minus(initialStop).times(quantity),
-    record.currency,
-  );
-  const riskAtCurrentStop = inBase(
-    price.minus(currentStop).times(quantity),
-    record.currency,
-  );
+  const riskAtInitialStop =
+    initialStop &&
+    inBase(entry.minus(initialStop).times(quantity), record.currency);
+  const riskAtCurrentStop =
+    currentStop &&
+    inBase(price.minus(currentStop).times(quantity), record.currency);
   return {
     ...baseRecord({
       ...record,
@@ -130,8 +137,8 @@ function openPosition(
     realisedPnl: ZERO,
     lifetimeCostBasis: cost,
     percentOfNav: valueInBase.div(SAMPLE_NAV).times(100),
-    riskInR: riskAtCurrentStop.div(SAMPLE_R_VALUE),
-    positionSizeInR: riskAtInitialStop.div(SAMPLE_R_VALUE),
+    riskInR: riskAtCurrentStop?.div(SAMPLE_R_VALUE) ?? null,
+    positionSizeInR: riskAtInitialStop?.div(SAMPLE_R_VALUE) ?? null,
     isOpen: true,
     lastTransactionDate: daysAgo(trade.lastTransactionDaysAgo),
     benchmarkPriceAtEntry: trade.benchmarkAtEntry,

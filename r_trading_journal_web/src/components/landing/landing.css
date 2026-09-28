@@ -260,14 +260,18 @@
   min-width: 0;
 }
 .lp-f-1,
-.lp-f-4,
 .lp-f-5 {
   grid-column: span 7;
 }
 .lp-f-2,
-.lp-f-3,
 .lp-f-6 {
   grid-column: span 5;
+}
+/* Currencies and strategies show the positions table, which needs the
+   whole width to be readable. */
+.lp-f-3,
+.lp-f-4 {
+  grid-column: span 12;
 }
 .lp-f-7 {
   grid-column: span 12;
@@ -289,7 +293,6 @@
   font-size: 15px;
   line-height: 1.45;
   color: var(--color-fg-subtle);
-  max-width: 44ch;
   text-wrap: pretty;
 }
 /* The lower part of a feature box IS the picture: it fills the box edge to
@@ -565,11 +568,14 @@
   .lp-f,
   .lp-f-1,
   .lp-f-2,
-  .lp-f-3,
-  .lp-f-4,
   .lp-f-5,
   .lp-f-6 {
     grid-column: span 6;
+  }
+  .lp-f-3,
+  .lp-f-4,
+  .lp-f-7 {
+    grid-column: span 12;
   }
   .lp-f-7 {
     grid-template-columns: minmax(0, 1fr);

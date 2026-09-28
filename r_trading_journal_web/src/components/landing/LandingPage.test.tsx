@@ -38,6 +38,12 @@ vi.mock('./preview/DashboardPreview', () => ({
 vi.mock('./preview/AssetsPreview', () => ({
   AssetsPreview: () => <div data-testid="assets-preview" />,
 }));
+vi.mock('./preview/CurrenciesPreview', () => ({
+  CurrenciesPreview: () => <div data-testid="currencies-preview" />,
+}));
+vi.mock('./preview/StrategiesPreview', () => ({
+  StrategiesPreview: () => <div data-testid="strategies-preview" />,
+}));
 vi.mock('./preview/RiskPreview', () => ({
   RiskPreview: () => <div data-testid="risk-preview" />,
 }));

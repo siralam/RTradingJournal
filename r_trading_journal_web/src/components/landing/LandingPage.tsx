@@ -21,8 +21,10 @@ import { BrandMark } from '../ds';
 import { AuthDialog } from './AuthDialog';
 import { LanguageMenu } from './LanguageMenu';
 import { AssetsPreview } from './preview/AssetsPreview';
+import { CurrenciesPreview } from './preview/CurrenciesPreview';
 import { DashboardPreview } from './preview/DashboardPreview';
 import { RiskPreview } from './preview/RiskPreview';
+import { StrategiesPreview } from './preview/StrategiesPreview';
 import './landing.css';
 
 /**
@@ -48,14 +50,8 @@ const FEATURES: ReadonlyArray<
 > = [
   { key: 'risk', Preview: RiskPreview },
   { key: 'assets', Preview: AssetsPreview },
-  {
-    key: 'currencies',
-    shot: 'Screenshot · cash balances in several currencies and the total',
-  },
-  {
-    key: 'strategies',
-    shot: 'Screenshot · two positions on the same ticker, different strategies',
-  },
+  { key: 'currencies', Preview: CurrenciesPreview },
+  { key: 'strategies', Preview: StrategiesPreview },
   {
     key: 'benchmarks',
     shot: 'Screenshot · performance chart vs SPY and QQQ',
