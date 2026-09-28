@@ -13,23 +13,22 @@ import { isWeekend } from '../demo/demoPrices';
  */
 
 /** One year against SPY and QQQ, money-weighted returns. */
-export const DASHBOARD_PICKS = fixedPrefStore({
+const DASHBOARD_PICK_VALUES = {
   [PERF_CHART_PREF_KEYS.range]: JSON.stringify({ timeframe: '1Y' }),
   [PERF_CHART_PREF_KEYS.benchmarks]: JSON.stringify(['SPY', 'QQQ']),
   [RETURN_METHOD_PREF_KEYS.ytd]: 'xirr',
   [RETURN_METHOD_PREF_KEYS.inception]: 'xirr',
-});
+};
+
+export const DASHBOARD_PICKS = fixedPrefStore(DASHBOARD_PICK_VALUES);
 
 /** The tag the tags picture's chart compares with the whole portfolio. */
 export const COMPARED_TAG_ID: DemoTagId = 'demo-tag-ai';
 
 /** The dashboard picks, with that tag compared too. */
 export const TAG_CHART_PICKS = fixedPrefStore({
-  [PERF_CHART_PREF_KEYS.range]: JSON.stringify({ timeframe: '1Y' }),
-  [PERF_CHART_PREF_KEYS.benchmarks]: JSON.stringify(['SPY', 'QQQ']),
+  ...DASHBOARD_PICK_VALUES,
   [PERF_CHART_PREF_KEYS.tag]: JSON.stringify(COMPARED_TAG_ID),
-  [RETURN_METHOD_PREF_KEYS.ytd]: 'xirr',
-  [RETURN_METHOD_PREF_KEYS.inception]: 'xirr',
 });
 
 /** How far back the charts show their tooltip. */

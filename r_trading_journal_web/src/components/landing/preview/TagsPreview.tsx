@@ -90,7 +90,7 @@ export function TagsPreview() {
                 currency={baseCurrency}
                 liveNav={metrics.nav}
                 pinnedTooltipDate={pinnedTooltipDay()}
-                pinnedTooltipAtTop
+                tooltipAtTop
               />
             </div>
           </DashboardPrefsContext>

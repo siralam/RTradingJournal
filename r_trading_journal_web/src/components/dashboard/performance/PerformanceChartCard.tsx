@@ -72,10 +72,12 @@ interface PerformanceChartCardProps {
    */
   pinnedTooltipDate?: string;
   /**
-   * Put the pinned tooltip's top at the top of the chart, instead of next
-   * to the pointer. A tall tooltip then hangs less far below the chart.
+   * Put the tooltip's top at the top of the chart, instead of next to the
+   * pointer. This applies to every tooltip (hover and touch too), so it
+   * suits a chart nobody can hover: the front page's pictures use it, so a
+   * tall pinned tooltip hangs less far below the chart.
    */
-  pinnedTooltipAtTop?: boolean;
+  tooltipAtTop?: boolean;
 }
 
 /** One x-axis datum: numeric mirrors for Recharts + the Decimal row for the
@@ -124,7 +126,7 @@ export function PerformanceChartCard({
   currency,
   liveNav,
   pinnedTooltipDate,
-  pinnedTooltipAtTop = false,
+  tooltipAtTop = false,
 }: PerformanceChartCardProps) {
   const { t, i18n } = useTranslation();
   const { range, setRange, benchmarks, setBenchmarks, tag, setTag } =
@@ -252,7 +254,9 @@ export function PerformanceChartCard({
   // Recharts also shows the pinned day only when the chart first appears:
   // after a size change it picks the day under the last mouse position,
   // which for a picture nobody hovered is the left edge (the first day).
-  // So a pinned chart is drawn again, fresh, for each new size.
+  // So a pinned chart is drawn again, fresh, for each new size. Only a
+  // pinned chart keeps the size itself; the app's charts only note that
+  // there is one, so resizing does not re-render them each time.
   const [chartSize, setChartSize] = useState<string | null>(null);
   const pinnedIndex =
     pinnedTooltipDate === undefined || chartSize === null
@@ -362,7 +366,13 @@ export function PerformanceChartCard({
           width="100%"
           height="100%"
           onResize={(width, height) =>
-            setChartSize(width > 0 && height > 0 ? `${width}x${height}` : null)
+            setChartSize(
+              width > 0 && height > 0
+                ? pinnedTooltipDate === undefined
+                  ? 'sized'
+                  : `${width}x${height}`
+                : null,
+            )
           }
         >
           <LineChart
@@ -432,7 +442,7 @@ export function PerformanceChartCard({
               allowEscapeViewBox={{ x: false, y: true }}
               offset={14}
               defaultIndex={pinnedIndex >= 0 ? pinnedIndex : undefined}
-              position={pinnedTooltipAtTop ? { y: 0 } : undefined}
+              position={tooltipAtTop ? { y: 0 } : undefined}
             />
 
             {/* Benchmarks first (drawn under), then the tag basket, portfolio
