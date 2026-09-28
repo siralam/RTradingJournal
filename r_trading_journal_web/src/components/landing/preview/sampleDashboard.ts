@@ -1,6 +1,7 @@
 import type { QueryKey } from '@tanstack/react-query';
 import { queryKeys } from '../../../hooks/queryKeys';
 import type {
+  BasketHistory,
   BenchmarkHistorySeries,
   NavHistory,
   PortfolioMetrics,
@@ -65,6 +66,7 @@ const ONE_YEAR_GROWTH = {
   portfolio: 1.3847,
   SPY: 1.1712,
   QQQ: 1.2236,
+  basket: 1.5263,
 } as const;
 /** Price on the last day. Earlier prices follow from the line's shape. */
 export const LAST_CLOSE: Record<string, Decimal> = {
@@ -104,18 +106,25 @@ interface SampleLines {
   portfolio: number[];
   SPY: number[];
   QQQ: number[];
+  /** The compared tag's basket (see `sampleBasketHistory`). */
+  basket: number[];
 }
 
+const LINE_KEYS = ['portfolio', 'SPY', 'QQQ', 'basket'] as const;
+
 /**
- * Daily lines for the portfolio and the two benchmarks, ending on `lastDay`.
- * All three share one "market" move each weekday, so they rise and fall
- * together like real ones do. Weekends are flat. Each line is then tilted so
- * its last year grows by `ONE_YEAR_GROWTH`.
+ * Daily lines for the portfolio, the two benchmarks and the tag basket,
+ * ending on `lastDay`. All of them share one "market" move each weekday, so
+ * they rise and fall together like real ones do. Weekends are flat. Each
+ * line is then tilted so its last year grows by `ONE_YEAR_GROWTH`.
  */
 function buildLines(lastDay: string): SampleLines {
   const random = seededRandom(20260927);
+  // The basket has its own random numbers, so adding it did not change the
+  // other lines.
+  const basketRandom = seededRandom(20260928);
   const days: string[] = [];
-  const lines = { portfolio: [0], SPY: [0], QQQ: [0] };
+  const lines = { portfolio: [0], SPY: [0], QQQ: [0], basket: [0] };
   for (let i = HISTORY_DAYS; i >= 0; i--) days.push(shiftDay(lastDay, -i));
   for (let i = 1; i < days.length; i++) {
     const quiet = isWeekend(days[i]);
@@ -124,8 +133,9 @@ function buildLines(lastDay: string): SampleLines {
       SPY: market,
       QQQ: quiet ? 0 : 1.2 * market + 0.004 * bellCurve(random),
       portfolio: quiet ? 0 : 1.3 * market + 0.006 * bellCurve(random),
+      basket: quiet ? 0 : 1.6 * market + 0.009 * bellCurve(basketRandom),
     };
-    for (const key of ['portfolio', 'SPY', 'QQQ'] as const) {
+    for (const key of LINE_KEYS) {
       lines[key].push(lines[key][i - 1] + steps[key]);
     }
   }
@@ -137,7 +147,7 @@ function buildLines(lastDay: string): SampleLines {
   const weekdaysInYear = days
     .slice(yearStart + 1)
     .filter((day) => !isWeekend(day)).length;
-  for (const key of ['portfolio', 'SPY', 'QQQ'] as const) {
+  for (const key of LINE_KEYS) {
     const line = lines[key];
     const missing =
       Math.log(ONE_YEAR_GROWTH[key]) - (line[last] - line[yearStart]);
@@ -187,6 +197,39 @@ export function sampleNavHistory(from: string, to: string): NavHistory {
         nav,
         // No money moved in or out in this window, so P&L moves with NAV.
         pnl: nav.minus(CONTRIBUTIONS),
+      };
+    }),
+    pending: [],
+  };
+}
+
+/** The share of the basket's value today that is money put in (the rest is profit). */
+const BASKET_OPENED_SHARE = new Decimal('0.52');
+
+/**
+ * `GET /portfolio/nav/history?tag=` for `[from, to]` (parsed): a tag's gross
+ * exposure, which ends on `exposureToday`, so it matches the exposure card.
+ * No buys or sells in the window, so the opened total stays the same and
+ * P&L moves with the exposure.
+ */
+export function sampleBasketHistory(
+  from: string,
+  to: string,
+  exposureToday: Decimal,
+): BasketHistory {
+  const lines = linesEndingOn(to < todayUtcDay() ? todayUtcDay() : to);
+  const lastLevel = lines.basket[lines.basket.length - 1];
+  const opened = exposureToday.mul(BASKET_OPENED_SHARE).toDecimalPlaces(2);
+  return {
+    data: daysBetween(lines, from, to).map((i) => {
+      const nav = exposureToday
+        .mul(Math.exp(lines.basket[i] - lastLevel).toFixed(8))
+        .toDecimalPlaces(2);
+      return {
+        date: lines.days[i],
+        nav,
+        pnl: nav.minus(opened),
+        openedExposureToDate: opened,
       };
     }),
     pending: [],

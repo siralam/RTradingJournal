@@ -525,10 +525,30 @@
     transparent
   );
 }
-/* The zoomed-in chart shows only the lines and the tooltip, not the legend
-   and pickers above them. */
-.lp-bench-preview.is-zoomed .pc-toolbar {
+/* A zoomed-in chart shows the part around the tooltip, near its right end,
+   so the legend at its left end would be cut off. It is hidden, and the
+   pickers stay on the right, where they are in view. (With the legend, a
+   long legend also pushes the pickers onto a second line, out of view.) */
+.lp-preview.is-zoomed .pc-legend {
   display: none;
+}
+.lp-preview.is-zoomed .pc-toolbar {
+  justify-content: flex-end;
+}
+/* The benchmarks box sits beside the taller tags box, so its zoomed-in
+   chart is drawn taller than on the dashboard (380px) to fill the box
+   instead of leaving an empty strip at the bottom. */
+.lp-bench-preview.is-zoomed .pc-canvas-inner {
+  height: 600px;
+}
+/* The tags box shows two pictures, one under the other: the exposure card,
+   then the zoomed-in chart with a tag picked. */
+.lp-tags-preview {
+  display: flex;
+  flex-direction: column;
+}
+.lp-tags-preview > .lp-preview + .lp-preview {
+  border-top: 1px solid var(--color-border);
 }
 /* A picture drawn on the white card colour (a form, not a page) paints
    its whole box that colour, so no page-grey strip shows below it when

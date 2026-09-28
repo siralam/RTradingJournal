@@ -26,6 +26,7 @@ import { CurrenciesPreview } from './preview/CurrenciesPreview';
 import { DashboardPreview } from './preview/DashboardPreview';
 import { RiskPreview } from './preview/RiskPreview';
 import { StrategiesPreview } from './preview/StrategiesPreview';
+import { TagsPreview } from './preview/TagsPreview';
 import './landing.css';
 
 /**
@@ -54,7 +55,7 @@ const FEATURES: ReadonlyArray<
   { key: 'currencies', Preview: CurrenciesPreview },
   { key: 'strategies', Preview: StrategiesPreview },
   { key: 'benchmarks', Preview: BenchmarksPreview },
-  { key: 'tags', shot: 'Screenshot · exposure and return by tag' },
+  { key: 'tags', Preview: TagsPreview },
   { key: 'import', shot: 'Screenshot · AI import chat and preview table' },
 ];
 
