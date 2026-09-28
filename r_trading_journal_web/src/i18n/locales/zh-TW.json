@@ -1434,6 +1434,14 @@
     },
     "ctaTitle": "幾分鐘就能開始。",
     "copyright": "© {{years}}",
-    "dialogTitle": "登入或註冊"
+    "dialogTitle": "登入或註冊",
+    "previewImport": "AI 匯入示範：上傳券商的檔案後，AI 找到了其中 {{count}} 筆交易，等你檢查並確認。",
+    "importOnComputer": "匯入功能需在電腦上使用，其他功能在手機上也能用。",
+    "importDemo": {
+      "ask": "這是我在券商的所有交易紀錄，請幫我匯入。",
+      "found": "我在 {{symbols}} 個代號中找到 {{count}} 筆買賣，幣別有 {{currencies, list}}。檔案中也有股息紀錄，要一併匯入嗎？",
+      "answer": "不用，股息我之後自己加。",
+      "ready": "好了，已略過股息。{{count}} 筆交易已準備好，請在右側檢查後再確認。"
+    }
   }
 }

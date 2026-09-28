@@ -53,6 +53,9 @@ vi.mock('./preview/StrategiesPreview', () => ({
 vi.mock('./preview/RiskPreview', () => ({
   RiskPreview: () => <div data-testid="risk-preview" />,
 }));
+vi.mock('./preview/ImportPreview', () => ({
+  ImportPreview: () => <div data-testid="import-preview" />,
+}));
 
 import { LandingPage } from './LandingPage';
 import { signedOutView } from './signedOutView';

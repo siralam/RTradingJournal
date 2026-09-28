@@ -1434,6 +1434,14 @@
     },
     "ctaTitle": "Start in minutes.",
     "copyright": "© {{years}}",
-    "dialogTitle": "Log in or sign up"
+    "dialogTitle": "Log in or sign up",
+    "previewImport": "A sample AI import: a broker's file was uploaded, and the AI found its {{count}} trades, ready to check and confirm.",
+    "importOnComputer": "Importing is done on a computer. Everything else works on your phone too.",
+    "importDemo": {
+      "ask": "Here are all my trades from my broker. Please import them.",
+      "found": "I found {{count}} buys and sells in {{symbols}} tickers, in {{currencies, list}}. The file also has dividend rows. Should I import those too?",
+      "answer": "No, skip the dividends. I will add them myself.",
+      "ready": "Done, I left out the dividends. {{count}} trades are ready. Please check them on the right, then confirm."
+    }
   }
 }

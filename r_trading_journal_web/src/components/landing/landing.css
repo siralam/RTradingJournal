@@ -271,18 +271,12 @@
 .lp-f-6 {
   grid-column: span 6;
 }
-/* Currencies and strategies show the positions table, which needs the
-   whole width to be readable. */
+/* Currencies and strategies show the positions table, and the import box
+   the import screen, which need the whole width to be readable. */
 .lp-f-3,
-.lp-f-4 {
-  grid-column: span 12;
-}
+.lp-f-4,
 .lp-f-7 {
   grid-column: span 12;
-  display: grid;
-  grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
-  gap: 32px;
-  padding: 28px;
 }
 .lp-f-copy h3 {
   margin: 0;
@@ -309,12 +303,6 @@
   flex: 1;
   display: flex;
   flex-direction: column;
-}
-.lp-f-7 .lp-f-vis {
-  margin: 0;
-  border: 0;
-  border-radius: 14px;
-  overflow: hidden;
 }
 .lp-extras {
   list-style: none;
@@ -445,23 +433,6 @@
   }
 }
 
-/* screenshot slots — placeholders until real product UI is dropped in */
-.lp-shot {
-  position: relative;
-  width: 100%;
-  aspect-ratio: 16/10;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  border-radius: 12px;
-  border: 1.5px dashed var(--color-border-stronger);
-  background: var(--color-surface-sunken);
-  color: var(--color-fg-muted);
-  font-size: 12.5px;
-  text-align: center;
-}
-
 /* real app UI shown as a picture (PreviewFrame): drawn at a normal screen
    width on the stage, scaled down to the frame; the shield takes all input */
 .lp-preview {
@@ -500,16 +471,8 @@
     0 0 0 1px var(--color-border-strong),
     0 40px 80px -32px rgba(0, 0, 0, 0.7);
 }
-.lp-f-7 .lp-shot {
-  aspect-ratio: 16/8;
-}
-/* Inside a feature box the box itself is the frame, so the picture and the
-   placeholder drop their own border and corners and fill it. */
-.lp-f-vis .lp-shot {
-  flex: 1;
-  border: 0;
-  border-radius: 0;
-}
+/* Inside a feature box the box itself is the frame, so the picture drops
+   its own border and corners and fills it. */
 .lp-f-vis .lp-preview {
   border-radius: 0;
   box-shadow: none;
@@ -549,6 +512,36 @@
 }
 .lp-tags-preview > .lp-preview + .lp-preview {
   border-top: 1px solid var(--color-border);
+}
+/* The import screen fills the window's height in the app; the picture
+   gives it a fixed height instead, so it does not change with the
+   visitor's window. Under 768px it shows the chat only (the app has no
+   import screen there), with a note under it. */
+.lp-import-preview .ai-import-panes {
+  height: 760px;
+  min-height: 0;
+}
+.lp-import-preview.is-chat-only .ai-import-panes {
+  grid-template-columns: minmax(0, 1fr);
+  height: 580px;
+}
+.lp-import-preview.is-chat-only .ai-import-preview {
+  display: none;
+}
+.lp-import-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 14px 20px;
+  border-top: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-fg-muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.lp-import-note svg {
+  flex: none;
 }
 /* A picture drawn on the white card colour (a form, not a page) paints
    its whole box that colour, so no page-grey strip shows below it when
@@ -617,16 +610,6 @@
   .lp-f-7 {
     grid-column: span 12;
   }
-  .lp-f-7 {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0;
-    padding: 28px 28px 0;
-  }
-  .lp-f-7 .lp-f-vis {
-    margin: 24px -28px 0;
-    border-top: 1px solid var(--color-border);
-    border-radius: 0;
-  }
 }
 @media (max-width: 640px) {
   .lp {
@@ -685,13 +668,11 @@
   .lp-f-6 {
     grid-column: span 12;
   }
-  .lp-f,
-  .lp-f-7 {
+  .lp-f {
     padding: 22px 20px 0;
     border-radius: 18px;
   }
-  .lp-f-vis,
-  .lp-f-7 .lp-f-vis {
+  .lp-f-vis {
     margin: 20px -20px 0;
   }
   .lp-f-copy h3 {
@@ -740,9 +721,6 @@
   .lp-dialog-x {
     top: 16px;
     right: 12px;
-  }
-  .lp-f-7 .lp-shot {
-    aspect-ratio: 16/10;
   }
   .lp-menu-item {
     height: 44px;

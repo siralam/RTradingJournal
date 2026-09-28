@@ -24,6 +24,7 @@ import { AssetsPreview } from './preview/AssetsPreview';
 import { BenchmarksPreview } from './preview/BenchmarksPreview';
 import { CurrenciesPreview } from './preview/CurrenciesPreview';
 import { DashboardPreview } from './preview/DashboardPreview';
+import { ImportPreview } from './preview/ImportPreview';
 import { RiskPreview } from './preview/RiskPreview';
 import { StrategiesPreview } from './preview/StrategiesPreview';
 import { TagsPreview } from './preview/TagsPreview';
@@ -39,24 +40,16 @@ import './landing.css';
  * from elsewhere (sign-in expired, old bookmarks) keep working.
  */
 
-// The seven highlights, in the brief's priority order. Each shows either
-// `Preview` (the real product UI with sample data, scaled down) or, until
-// that is built, a placeholder whose `shot` describes what it will show.
-// The placeholders are temporary, so these designer notes are deliberately
-// not translated.
-const FEATURES: ReadonlyArray<
-  { key: string } & (
-    | { Preview: ComponentType; shot?: never }
-    | { shot: string; Preview?: never }
-  )
-> = [
+// The seven highlights, in the brief's priority order. Each shows its
+// `Preview`: the real product UI on the demo account, as a picture.
+const FEATURES: ReadonlyArray<{ key: string; Preview: ComponentType }> = [
   { key: 'risk', Preview: RiskPreview },
   { key: 'assets', Preview: AssetsPreview },
   { key: 'currencies', Preview: CurrenciesPreview },
   { key: 'strategies', Preview: StrategiesPreview },
   { key: 'benchmarks', Preview: BenchmarksPreview },
   { key: 'tags', Preview: TagsPreview },
-  { key: 'import', shot: 'Screenshot · AI import chat and preview table' },
+  { key: 'import', Preview: ImportPreview },
 ];
 
 const EXTRAS: ReadonlyArray<{ key: string; icon: LucideIcon }> = [
@@ -64,15 +57,6 @@ const EXTRAS: ReadonlyArray<{ key: string; icon: LucideIcon }> = [
   { key: 'languages', icon: Globe },
   { key: 'phone', icon: Smartphone },
 ];
-
-/** A labelled placeholder box where a product visual will go. */
-function Shot({ label }: { label: string }) {
-  return (
-    <div className="lp-shot" aria-hidden="true">
-      {label}
-    </div>
-  );
-}
 
 /**
  * Light/dark switch for a signed-out visitor. It only changes this device
@@ -191,14 +175,14 @@ export function LandingPage({ dialogOpen }: { dialogOpen: boolean }) {
           <div className="lp-wrap">
             <h2 className="lp-h2">{t('landing.featuresTitle')}</h2>
             <div className="lp-bento">
-              {FEATURES.map(({ key, shot, Preview }, index) => (
+              {FEATURES.map(({ key, Preview }, index) => (
                 <article className={`lp-f lp-f-${index + 1}`} key={key}>
                   <div className="lp-f-copy">
                     <h3>{t(`landing.features.${key}.title`)}</h3>
                     <p>{t(`landing.features.${key}.line`)}</p>
                   </div>
                   <div className="lp-f-vis">
-                    {Preview ? <Preview /> : <Shot label={shot} />}
+                    <Preview />
                   </div>
                 </article>
               ))}

@@ -2,7 +2,8 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import i18n from '../../../i18n';
 import { queryKeys } from '../../../hooks/queryKeys';
 import { getDemoAccount } from './demoLedger';
-import type { Tag } from '../../../types';
+import type { AiImportSession, Tag } from '../../../types';
+import { DEMO_IMPORT_SESSION_ID } from './demoImport';
 import { shiftDay, todayUtcDay } from '../../dashboard/performance/chartWindow';
 import {
   demoAnswer,
@@ -39,6 +40,10 @@ describe('the demo query cache', () => {
     expect(demoAnswer(queryKeys.userSettings.all)).toMatchObject({
       currency: 'USD',
     });
+    expect(
+      demoAnswer(queryKeys.import.aiSession(DEMO_IMPORT_SESSION_ID)),
+    ).toMatchObject({ totalRows: getDemoAccount().trades.length });
+    expect(demoAnswer(queryKeys.llm.models)).toEqual([]);
     // Unknown: a tag that is not the demo's, or a query no picture makes.
     expect(
       demoAnswer(
@@ -46,6 +51,9 @@ describe('the demo query cache', () => {
       ),
     ).toBeUndefined();
     expect(demoAnswer(queryKeys.positions.open)).toBeUndefined();
+    expect(
+      demoAnswer(queryKeys.import.aiSession('someone-else')),
+    ).toBeUndefined();
     // A benchmark the demo has no prices for.
     expect(
       demoAnswer(
@@ -84,5 +92,19 @@ describe('the demo query cache', () => {
     expect(names()).toContain('AI infrastructure');
     await i18n.changeLanguage('zh-TW');
     expect(names()).toContain('AI 基建');
+  });
+
+  it('puts the new language’s import chat into the cache', async () => {
+    const client = getDemoQueryClient();
+    await i18n.changeLanguage('en');
+    const key = queryKeys.import.aiSession(DEMO_IMPORT_SESSION_ID);
+    const firstMessage = () =>
+      client.getQueryData<AiImportSession>(key)?.messages[0].content;
+    client.setQueryData(key, demoAnswer(key));
+    expect(firstMessage()).toBe(
+      'Here are all my trades from my broker. Please import them.',
+    );
+    await i18n.changeLanguage('zh-TW');
+    expect(firstMessage()).toBe('這是我在券商的所有交易紀錄，請幫我匯入。');
   });
 });

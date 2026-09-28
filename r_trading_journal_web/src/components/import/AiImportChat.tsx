@@ -403,7 +403,10 @@ export function AiImportChat({
 
   return (
     <AiFrame onBack={onExit} showBack={!hasSession}>
-      <div className="grid grid-cols-[minmax(360px,400px)_1fr] gap-4 h-[calc(100vh-15rem)] min-h-[480px]">
+      {/* `ai-import-panes` / `ai-import-preview` are hooks for the front
+          page's picture of this screen (landing.css): it sets a fixed height
+          and, on a phone, shows the chat only. */}
+      <div className="ai-import-panes grid grid-cols-[minmax(360px,400px)_1fr] gap-4 h-[calc(100vh-15rem)] min-h-[480px]">
         {/* ── Chat pane ── */}
         <div className="flex flex-col min-h-0 rounded-lg bg-surface shadow-card overflow-hidden">
           {/* Header */}
@@ -644,7 +647,7 @@ export function AiImportChat({
         </div>
 
         {/* ── Preview pane (driven by the session status) ── */}
-        <div className="flex flex-col min-h-0 rounded-lg bg-surface shadow-card overflow-hidden">
+        <div className="ai-import-preview flex flex-col min-h-0 rounded-lg bg-surface shadow-card overflow-hidden">
           <div className="flex items-center gap-2.5 border-b border-border px-[18px] py-3">
             <span className="text-[13.5px] font-bold text-fg">
               {t('import.ai.preview.title')}

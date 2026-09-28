@@ -93,6 +93,51 @@ describe.each(DAYS)('the demo account on %s', (today) => {
     }
   });
 
+  it('lists every trade once, oldest first, as the positions show them', () => {
+    const { trades, closedPositions } = account;
+    const sells = DEMO_POSITIONS.filter((p) => p.exit).length;
+    expect(trades).toHaveLength(DEMO_POSITIONS.length + sells);
+    const times = trades.map((t) => t.time);
+    expect(times).toEqual([...times].sort());
+    for (const p of openPositions) {
+      const buy = trades.filter(
+        (t) => t.side === 'BUY' && t.time === p.entryDate,
+      );
+      expect(
+        buy.some(
+          (t) =>
+            t.ticker === p.ticker &&
+            t.quantity.eq(p.quantity) &&
+            t.price.eq(p.avgEntry),
+        ),
+      ).toBe(true);
+    }
+    for (const p of closedPositions) {
+      expect(
+        trades.some(
+          (t) =>
+            t.side === 'SELL' &&
+            t.ticker === p.ticker &&
+            t.time === p.lastTransactionDate &&
+            t.price.eq(p.avgExitPrice!),
+        ),
+      ).toBe(true);
+    }
+    // The trades and the deposits make exactly the account's cash.
+    const deposits = sum(DEMO_DEPOSITS.map((d) => new Decimal(d.amount)));
+    const tradeCash = sum(
+      trades.map((t) =>
+        t.quantity
+          .times(t.price)
+          .times(DEMO_FX_RATES[t.currency])
+          .times(t.side === 'BUY' ? -1 : 1),
+      ),
+    );
+    expect(deposits.plus(tradeCash).toFixed(2)).toBe(
+      metrics.cashBalance.toFixed(2),
+    );
+  });
+
   it("matches the tag card's total with the tag basket's today row", () => {
     const rows = computeTagExposure(
       openPositions,

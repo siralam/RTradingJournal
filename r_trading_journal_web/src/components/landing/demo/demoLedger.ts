@@ -38,6 +38,18 @@ import { buildPricePath, isWeekend, type PricePath } from './demoPrices';
  *   cost (+ what closed tagged trades made), its opened total = Σ cost of
  *   the tagged buys so far.
  */
+/** One buy or sell of the demo account, as a broker's file would list it. */
+export interface DemoTrade {
+  /** When it was made (ISO time, UTC). */
+  time: string;
+  ticker: string;
+  assetType: OpenPosition['assetType'];
+  currency: string;
+  side: 'BUY' | 'SELL';
+  quantity: Decimal;
+  price: Decimal;
+}
+
 export interface DemoAccount {
   /** The day the account was worked out for (UTC, `YYYY-MM-DD`). */
   today: string;
@@ -53,6 +65,8 @@ export interface DemoAccount {
   closedPositions: ClosedPosition[];
   /** As `GET /portfolio/nav` would send it. */
   metrics: PortfolioMetrics;
+  /** Every buy and sell up to today, oldest first. */
+  trades: DemoTrade[];
   /** The close of `ticker` (e.g. 'NVDA', '7203.T', 'SPY') on `day`. */
   closeOn(ticker: string, day: string): Decimal;
   /** `GET /portfolio/nav/history`; a `to` after today stops at today. */
@@ -473,6 +487,24 @@ export function buildDemoAccount(today: string = todayUtcDay()): DemoAccount {
       },
     );
 
+  const trades: DemoTrade[] = positions
+    .flatMap((p) => {
+      const trade = (side: DemoTrade['side'], day: string, price: Decimal) => ({
+        time: tradeTime(day, p.currency),
+        ticker: p.ticker,
+        assetType: p.assetType,
+        currency: p.currency,
+        side,
+        quantity: p.quantity,
+        price,
+      });
+      const buy = trade('BUY', p.entryDay, p.entryPrice);
+      return p.exitDay === null
+        ? [buy]
+        : [buy, trade('SELL', p.exitDay, p.exitPrice!)];
+    })
+    .sort((a, b) => a.time.localeCompare(b.time));
+
   const fxRates: Record<string, number> = {};
   for (const [currency, rate] of Object.entries(DEMO_FX_RATES)) {
     if (currency !== DEMO_BASE_CURRENCY) fxRates[currency] = Number(rate);
@@ -487,6 +519,7 @@ export function buildDemoAccount(today: string = todayUtcDay()): DemoAccount {
     openPositions,
     closedPositions,
     metrics,
+    trades,
     closeOn,
     navHistory,
     basketHistory,

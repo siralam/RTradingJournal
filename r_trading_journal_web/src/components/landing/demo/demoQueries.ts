@@ -1,13 +1,15 @@
 import type { QueryClient, QueryKey } from '@tanstack/react-query';
 import i18n from '../../../i18n';
 import { queryKeys } from '../../../hooks/queryKeys';
-import type { UserSettings } from '../../../types';
+import type { LlmModel, UserSettings } from '../../../types';
 import { createSampleQueryClient, sameKey } from './sampleQueryClient';
 import { DEMO_BENCHMARKS, DEMO_TAGS } from './demoAccount';
+import { DEMO_IMPORT_SESSION_ID, demoImportSession } from './demoImport';
 import { getDemoAccount, resetDemoAccountForTests } from './demoLedger';
 import { demoTags } from './demoTags';
 
-const translate = (key: string) => i18n.t(key);
+const translate = (key: string, options?: Record<string, unknown>) =>
+  i18n.t(key, options);
 
 /**
  * The demo account's answer to a query the pictures' components make, or
@@ -31,6 +33,14 @@ export function demoAnswer(key: QueryKey): unknown {
       displayName: '',
     };
     return settings;
+  }
+  if (sameKey(key, queryKeys.import.aiSession(DEMO_IMPORT_SESSION_ID))) {
+    return demoImportSession(account, translate);
+  }
+  // The import picture only checks that AI import is switched on.
+  if (sameKey(key, queryKeys.llm.models)) {
+    const models: LlmModel[] = [];
+    return models;
   }
 
   const params = key[key.length - 1] as Record<string, unknown> | undefined;
@@ -65,20 +75,25 @@ export function demoAnswer(key: QueryKey): unknown {
 
 let client: QueryClient | null = null;
 
-/** Puts the tag names of the new language into the cache. */
-const syncTagNames = () => {
+/** Puts the text of the new language (tag names, the import chat) into the cache. */
+const syncLanguage = () => {
   client?.setQueryData(queryKeys.tags.all, demoTags(translate));
+  client?.setQueryData(
+    queryKeys.import.aiSession(DEMO_IMPORT_SESSION_ID),
+    demoImportSession(getDemoAccount(), translate),
+  );
 };
 
 /**
  * The ONE query cache every front page picture shares, made on first use.
- * It is the only thing that writes the tag names into the cache: when the
- * language changes, it puts in the new names, so every picture shows them.
+ * It is the only thing that writes translated text into the cache: when the
+ * language changes, it puts in the new tag names and import chat, so every
+ * picture shows them.
  */
 export function getDemoQueryClient(): QueryClient {
   if (!client) {
     client = createSampleQueryClient(demoAnswer);
-    i18n.on('languageChanged', syncTagNames);
+    i18n.on('languageChanged', syncLanguage);
   }
   return client;
 }
@@ -86,7 +101,7 @@ export function getDemoQueryClient(): QueryClient {
 /** Tests only: start again with a new account and a new cache. */
 export function resetDemoForTests(): void {
   if (client) {
-    i18n.off('languageChanged', syncTagNames);
+    i18n.off('languageChanged', syncLanguage);
     client.clear();
     client = null;
   }
