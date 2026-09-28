@@ -1,3 +1,5 @@
+import { useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { Tag } from '../../../types';
 import { DEMO_TAGS } from './demoAccount';
 
@@ -13,4 +15,10 @@ export function demoTags(translate: (key: string) => string): Tag[] {
     color,
     createdAt: '2024-01-01T00:00:00.000Z',
   }));
+}
+
+/** The demo tags in the current language, the same as in the cache. */
+export function useDemoTags(): Tag[] {
+  const { t } = useTranslation();
+  return useMemo(() => demoTags((key) => t(key)), [t]);
 }

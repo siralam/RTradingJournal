@@ -2,7 +2,7 @@ import type { QueryClient, QueryKey } from '@tanstack/react-query';
 import i18n from '../../../i18n';
 import { queryKeys } from '../../../hooks/queryKeys';
 import type { UserSettings } from '../../../types';
-import { createSampleQueryClient, sameKey } from '../preview/sampleQueryClient';
+import { createSampleQueryClient, sameKey } from './sampleQueryClient';
 import { DEMO_BENCHMARKS, DEMO_TAGS } from './demoAccount';
 import { getDemoAccount, resetDemoAccountForTests } from './demoLedger';
 import { demoTags } from './demoTags';

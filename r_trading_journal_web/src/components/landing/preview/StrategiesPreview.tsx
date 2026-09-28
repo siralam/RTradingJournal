@@ -1,36 +1,35 @@
-import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { Tag } from '../../../types';
+import type { DemoTagId } from '../demo/demoAccount';
+import { useDemoTags } from '../demo/demoTags';
+import { getDemoAccount, pickById } from '../demo/demoLedger';
 import { OpenPositionsPreview } from './OpenPositionsPreview';
-import {
-  SAMPLE_STRATEGY_TAGS,
-  sampleStrategyPositions,
-} from './sampleStrategyPositions';
+
+/** Longest held first. */
+const POSITION_IDS = [
+  'demo-nvda-strong-hold',
+  'demo-nvda-trend',
+  'demo-nvda-swing',
+];
 
 /**
  * The "One ticker, many strategies" picture, from the app's own components
- * with sample data: three NVDA positions side by side, a strong hold, a trend
- * trade and a swing trade, each with its own tag, cost, stop and
+ * on the demo account: three NVDA positions side by side, a strong hold, a
+ * trend trade and a swing trade, each with its own tag, cost, stop and
  * result.
  */
 export function StrategiesPreview() {
   const { t } = useTranslation();
-  const [positions] = useState(sampleStrategyPositions);
-  const tags = useMemo<Tag[]>(
-    () =>
-      SAMPLE_STRATEGY_TAGS.map(({ id, nameKey, color }) => ({
-        id,
-        name: t(nameKey),
-        color,
-        createdAt: '2024-01-01T00:00:00.000Z',
-      })),
-    [t],
-  );
-  const [strongHold, trend, swing] = tags.map((tag) => tag.name);
+  const tags = useDemoTags();
+  const positions = pickById(getDemoAccount().openPositions, POSITION_IDS);
+  const name = (id: DemoTagId) => tags.find((tag) => tag.id === id)!.name;
 
   return (
     <OpenPositionsPreview
-      label={t('landing.previewStrategies', { strongHold, trend, swing })}
+      label={t('landing.previewStrategies', {
+        strongHold: name('demo-tag-strong-hold'),
+        trend: name('demo-tag-trend'),
+        swing: name('demo-tag-swing'),
+      })}
       positions={positions}
       tags={tags}
     />

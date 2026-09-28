@@ -511,3 +511,18 @@ export function getDemoAccount(): DemoAccount {
 export function resetDemoAccountForTests(): void {
   account = null;
 }
+
+/**
+ * The positions with these ids, in this order. A missing id is a bug in a
+ * picture, so it throws rather than draw a shorter list.
+ */
+export function pickById<T extends { id: string }>(
+  list: readonly T[],
+  ids: readonly string[],
+): T[] {
+  return ids.map((id) => {
+    const found = list.find((item) => item.id === id);
+    if (!found) throw new Error(`No demo position ${id}`);
+    return found;
+  });
+}

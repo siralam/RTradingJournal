@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react';
 import { I18nextProvider } from 'react-i18next';
 import i18n from '../../../i18n';
 import { MaskingProvider } from '../../../masking-context';
+import { resetDemoForTests } from '../demo/demoQueries';
 
 // Any request to the server would fail this test: the visitor is not signed
 // in, and the preview must live on sample data only.
@@ -37,20 +38,27 @@ function renderPreview() {
 describe('DashboardPreview', () => {
   const originalMatchMedia = window.matchMedia;
   beforeEach(() => {
+    // The demo account moves with the calendar: fix the day, so the
+    // numbers are the same on every run. Only the date is faked; the
+    // chart's timers run as normal.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-09-28T12:00:00Z'));
     void i18n.changeLanguage('en');
     apiClient.mockReset();
     localStorage.clear();
     setScreenWidth(1280);
   });
   afterEach(() => {
+    vi.useRealTimers();
+    resetDemoForTests();
     window.matchMedia = originalMatchMedia;
   });
 
-  it('shows the dashboard with sample numbers and never calls the server', () => {
+  it("shows the dashboard with the demo account's numbers and never calls the server", () => {
     renderPreview();
-    expect(screen.getByText('$512,480.35')).toBeInTheDocument();
-    expect(screen.getByText('+25.37%')).toBeInTheDocument();
-    expect(screen.getByText('+148.62%')).toBeInTheDocument();
+    expect(screen.getByText('$512,374.78')).toBeInTheDocument();
+    expect(screen.getByText('+21.35%')).toBeInTheDocument();
+    expect(screen.getByText('+98.82%')).toBeInTheDocument();
     // The chart got its lines: the legend shows each line's 1-year result.
     expect(screen.getByText('SPY')).toBeInTheDocument();
     expect(screen.getByText('QQQ')).toBeInTheDocument();
@@ -66,8 +74,8 @@ describe('DashboardPreview', () => {
     localStorage.setItem('rp-dash-perf-benchmarks', JSON.stringify([]));
     localStorage.setItem('rp-dash-ytd-method', 'twrr');
     renderPreview();
-    expect(screen.getByText('$512,480.35')).toBeInTheDocument();
-    expect(screen.getByText('+25.37%')).toBeInTheDocument();
+    expect(screen.getByText('$512,374.78')).toBeInTheDocument();
+    expect(screen.getByText('+21.35%')).toBeInTheDocument();
     expect(screen.getByText('SPY')).toBeInTheDocument();
     expect(
       screen.getAllByText(i18n.t('dashboard.range1y')).length,

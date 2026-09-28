@@ -23,7 +23,7 @@ const noop = () => {};
  * the dialog's own parts, so it always looks like the real dialog.
  *
  * It loads no data (these parts only show what they are given), so unlike
- * the other previews it needs no sample query cache.
+ * the other previews it needs no demo account data.
  */
 export function AssetsPreview() {
   const { t } = useTranslation();

@@ -1,14 +1,11 @@
-import { QueryClientProvider } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import type { OpenPosition, Tag } from '../../../types';
-import { AlwaysVisibleAmounts } from '../../../masking-context';
 import { Card } from '../../ds';
 import { OpenPositionCard } from '../../positions/OpenPositionCard';
 import { PositionTable } from '../../positions/PositionTable';
+import { DemoData } from '../demo/DemoData';
+import { getDemoAccount } from '../demo/demoLedger';
 import { PreviewFrame, type PreviewWidths } from './PreviewFrame';
-import { SAMPLE_CURRENCY } from './sampleDashboard';
-import { createSampleQueryClient } from './sampleQueryClient';
-import { SAMPLE_FX_RATES, sampleRiskAnswer } from './sampleRiskTrades';
 
 // Phone-sized screens get the app's phone cards, drawn about phone wide.
 // Bigger screens get the whole desktop table, drawn at about its real size
@@ -24,8 +21,8 @@ const noop = () => {};
 const NO_SELECTION = new Set<string>();
 
 /**
- * A picture of the app's open positions list, with sample data and nothing
- * clickable. Like the positions page, it shows table rows from Tailwind
+ * A picture of the app's open positions list, with demo account positions
+ * and nothing clickable. Like the positions page, it shows table rows from Tailwind
  * `md` (768px) up and cards below it.
  */
 export function OpenPositionsPreview({
@@ -44,60 +41,56 @@ export function OpenPositionsPreview({
   /** Drawn above the list, such as the NAV. */
   header?: ReactNode;
 }) {
-  const [queryClient] = useState(() =>
-    createSampleQueryClient(sampleRiskAnswer),
-  );
+  const { baseCurrency, fxRates } = getDemoAccount();
 
   return (
     <PreviewFrame label={label} widths={WIDTHS}>
-      <QueryClientProvider client={queryClient}>
-        <AlwaysVisibleAmounts>
-          <div className="flex flex-col gap-3 bg-bg-page p-4">
-            {header}
+      <DemoData>
+        <div className="flex flex-col gap-3 bg-bg-page p-4">
+          {header}
 
-            {/* Desktop: table rows. */}
-            <Card flush className="hidden overflow-hidden md:block">
-              <PositionTable
-                positions={positions}
+          {/* Desktop: table rows. */}
+          <Card flush className="hidden overflow-hidden md:block">
+            <PositionTable
+              positions={positions}
+              tags={tags}
+              baseCurrency={baseCurrency}
+              fxRates={fxRates}
+              selectedIds={NO_SELECTION}
+              onToggleSelect={noop}
+              selectAllChecked={false}
+              onSelectAllChange={noop}
+              onView={noop}
+              onAddTransaction={noop}
+              sortBy={null}
+              sortDir="desc"
+              onSortChange={noop}
+              onPerfCycle={noop}
+              onNavCycle={noop}
+              deltaMode="pct"
+              onToggleDeltaMode={noop}
+            />
+          </Card>
+
+          {/* Phone: cards. */}
+          <div className="flex flex-col gap-3 md:hidden">
+            {phonePositions.map((position) => (
+              <OpenPositionCard
+                key={position.id}
+                position={position}
                 tags={tags}
-                baseCurrency={SAMPLE_CURRENCY}
-                fxRates={SAMPLE_FX_RATES}
-                selectedIds={NO_SELECTION}
-                onToggleSelect={noop}
-                selectAllChecked={false}
-                onSelectAllChange={noop}
-                onView={noop}
-                onAddTransaction={noop}
-                sortBy={null}
-                sortDir="desc"
-                onSortChange={noop}
-                onPerfCycle={noop}
-                onNavCycle={noop}
+                baseCurrency={baseCurrency}
+                fxRates={fxRates}
                 deltaMode="pct"
                 onToggleDeltaMode={noop}
+                onView={noop}
+                onAddTransaction={noop}
+                onDelete={noop}
               />
-            </Card>
-
-            {/* Phone: cards. */}
-            <div className="flex flex-col gap-3 md:hidden">
-              {phonePositions.map((position) => (
-                <OpenPositionCard
-                  key={position.id}
-                  position={position}
-                  tags={tags}
-                  baseCurrency={SAMPLE_CURRENCY}
-                  fxRates={SAMPLE_FX_RATES}
-                  deltaMode="pct"
-                  onToggleDeltaMode={noop}
-                  onView={noop}
-                  onAddTransaction={noop}
-                  onDelete={noop}
-                />
-              ))}
-            </div>
+            ))}
           </div>
-        </AlwaysVisibleAmounts>
-      </QueryClientProvider>
+        </div>
+      </DemoData>
     </PreviewFrame>
   );
 }

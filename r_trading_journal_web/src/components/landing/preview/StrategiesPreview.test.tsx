@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react';
 import { I18nextProvider } from 'react-i18next';
 import i18n from '../../../i18n';
 import { MaskingProvider } from '../../../masking-context';
+import { resetDemoForTests } from '../demo/demoQueries';
 
 // Any request to the server would fail this test: the visitor is not signed
 // in, and the preview must live on sample data only.
@@ -37,12 +38,19 @@ function renderPreview() {
 describe('StrategiesPreview', () => {
   const originalMatchMedia = window.matchMedia;
   beforeEach(() => {
+    // The demo account moves with the calendar: fix the day, so the
+    // numbers are the same on every run. Only the date is faked; the
+    // chart's timers run as normal.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-09-28T12:00:00Z'));
     void i18n.changeLanguage('en');
     apiClient.mockReset();
     localStorage.clear();
     setScreenWidth(1280);
   });
   afterEach(() => {
+    vi.useRealTimers();
+    resetDemoForTests();
     window.matchMedia = originalMatchMedia;
   });
 

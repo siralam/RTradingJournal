@@ -1,25 +1,18 @@
-import { QueryClientProvider } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { Tag } from '../../../types';
-import { AlwaysVisibleAmounts } from '../../../masking-context';
 import { DashboardPrefsContext } from '../../dashboard/dashboardPrefs';
 import { PerformanceChartCard } from '../../dashboard/performance/PerformanceChartCard';
 import { TagExposureCard } from '../../dashboard/TagExposureCard';
+import { DemoData } from '../demo/DemoData';
+import type { DemoTagId } from '../demo/demoAccount';
+import { useDemoTags } from '../demo/demoTags';
+import { getDemoAccount } from '../demo/demoLedger';
 import { PreviewFrame, type PreviewWidths } from './PreviewFrame';
 import { usePreviewScreenSize } from './previewScreenSize';
 import {
-  SAMPLE_CURRENCY,
-  sampleMetrics,
-  sampleTooltipDay,
-} from './sampleDashboard';
-import { createSampleQueryClient } from './sampleQueryClient';
-import {
-  SAMPLE_TAGS,
-  SAMPLE_TAG_CHART_PREFS,
-  sampleTagPositions,
-  sampleTagsAnswer,
-} from './sampleTags';
+  COMPARED_TAG_ID,
+  pinnedTooltipDay,
+  TAG_CHART_PICKS,
+} from './pictureSettings';
 
 // The exposure card is drawn a little wider than this half-width box. From
 // a tablet up, the card's row gives fixed room to the name, count, value
@@ -46,7 +39,7 @@ const CHART_WIDTHS: PreviewWidths = {
 
 /**
  * The "exposure and returns by tag" picture, in two parts, both from the
- * app's own dashboard components with sample data:
+ * app's own dashboard components on the demo account:
  * 1. the "Exposure by tag" card: how much each idea tag holds;
  * 2. the performance chart with one tag picked, so its line is drawn beside
  *    the whole portfolio's and the benchmarks', and the tooltip shows that
@@ -55,72 +48,53 @@ const CHART_WIDTHS: PreviewWidths = {
  */
 export function TagsPreview() {
   const { t } = useTranslation();
-  const tags = useMemo<Tag[]>(
-    () =>
-      SAMPLE_TAGS.map(({ id, nameKey, color }) => ({
-        id,
-        name: t(nameKey),
-        color,
-        createdAt: '2024-01-01T00:00:00.000Z',
-      })),
-    [t],
-  );
-  // A new cache when the language changes, so the chart's tag picker and
-  // legend show the tag names in the new language.
-  const queryClient = useMemo(
-    () => createSampleQueryClient(sampleTagsAnswer(tags)),
-    [tags],
-  );
-  const [positions] = useState(sampleTagPositions);
-  const [metrics] = useState(() => sampleMetrics());
-  const [tooltipDay] = useState(sampleTooltipDay);
+  const { metrics, openPositions, baseCurrency } = getDemoAccount();
+  const tags = useDemoTags();
   const screenSize = usePreviewScreenSize();
   const zoomIn = screenSize === 'tablet' || screenSize === 'desktop';
-  const [ai, crypto, strongHold, trend, swing] = tags.map((tag) => tag.name);
+  const name = (id: DemoTagId) => tags.find((tag) => tag.id === id)!.name;
 
   return (
     <div className="lp-tags-preview">
       <PreviewFrame
         label={t('landing.previewTagExposure', {
-          ai,
-          crypto,
-          strongHold,
-          trend,
-          swing,
+          ai: name('demo-tag-ai'),
+          crypto: name('demo-tag-crypto'),
+          strongHold: name('demo-tag-strong-hold'),
+          trend: name('demo-tag-trend'),
+          swing: name('demo-tag-swing'),
         })}
         widths={CARD_WIDTHS}
       >
-        <AlwaysVisibleAmounts>
+        <DemoData>
           <div className="bg-bg-page p-4">
             <TagExposureCard
-              positions={positions}
+              positions={openPositions}
               tags={tags}
-              currency={SAMPLE_CURRENCY}
+              currency={baseCurrency}
             />
           </div>
-        </AlwaysVisibleAmounts>
+        </DemoData>
       </PreviewFrame>
       <PreviewFrame
-        label={t('landing.previewTagChart', { tag: ai })}
+        label={t('landing.previewTagChart', { tag: name(COMPARED_TAG_ID) })}
         widths={CHART_WIDTHS}
         focus={zoomIn ? '.recharts-tooltip-wrapper' : undefined}
       >
-        <QueryClientProvider client={queryClient}>
-          <DashboardPrefsContext value={SAMPLE_TAG_CHART_PREFS}>
-            <AlwaysVisibleAmounts>
-              <div className="bg-bg-page p-4">
-                <PerformanceChartCard
-                  currentYear={metrics.currentYear}
-                  inceptionDate={metrics.inceptionDate}
-                  currency={SAMPLE_CURRENCY}
-                  liveNav={metrics.nav}
-                  pinnedTooltipDate={tooltipDay}
-                  pinnedTooltipAtTop
-                />
-              </div>
-            </AlwaysVisibleAmounts>
+        <DemoData>
+          <DashboardPrefsContext value={TAG_CHART_PICKS}>
+            <div className="bg-bg-page p-4">
+              <PerformanceChartCard
+                currentYear={metrics.currentYear}
+                inceptionDate={metrics.inceptionDate}
+                currency={baseCurrency}
+                liveNav={metrics.nav}
+                pinnedTooltipDate={pinnedTooltipDay()}
+                pinnedTooltipAtTop
+              />
+            </div>
           </DashboardPrefsContext>
-        </QueryClientProvider>
+        </DemoData>
       </PreviewFrame>
     </div>
   );
