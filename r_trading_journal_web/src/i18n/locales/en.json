@@ -1384,7 +1384,7 @@
     "previewDashboard": "A sample dashboard: net asset value, P&L cards and a one-year performance chart against SPY and QQQ.",
     "previewRisk": "A sample of trades measured in R: 1R is {{percent}}% of NAV, an NVDA position sized at {{nvda}}, a Bitcoin position sized at {{btc}} and a Toyota trade stopped out at {{toyota}}.",
     "previewAssets": "A sample of the add position dialog: the asset type is Custom, for {{name}}.",
-    "previewCurrencies": "A sample of open positions in Japanese yen, Hong Kong dollars, euros and US dollars, under one total net asset value of {{nav}}.",
+    "previewCurrencies": "A sample of open positions in Japanese yen, Hong Kong dollars, euros and US dollars. Each profit and loss also shows in US dollars.",
     "previewStrategies": "A sample of three NVDA positions kept apart by strategy: {{strongHold}}, {{trend}} and {{swing}}.",
     "previewBenchmarks": "A sample performance chart: a portfolio's return over one year against SPY and QQQ, with one day's details shown.",
     "sampleTagStrongHold": "Strong hold",
@@ -1396,7 +1396,7 @@
     "sampleTagCrypto": "Crypto",
     "sampleCustomTicker": "CHARIZARD-1ED",
     "sampleCustomName": "Charizard, Base Set 1st Edition (PSA 10)",
-    "featuresTitle": "Everything your spreadsheet was trying to be.",
+    "featuresTitle": "See your trading more clearly.",
     "features": {
       "risk": {
         "title": "Measure every trade in R",
@@ -1407,8 +1407,8 @@
         "line": "Track any asset in one place — even ones you price yourself."
       },
       "currencies": {
-        "title": "Hold 7+ currencies, see one total",
-        "line": "Keep cash and positions in their own currency. Your total shows in yours."
+        "title": "Assets in 7+ currencies, P&L and NAV in yours",
+        "line": "Cash and positions keep their own currency. We convert at current exchange rates for you."
       },
       "strategies": {
         "title": "One ticker, many strategies",
@@ -1429,7 +1429,7 @@
     },
     "extras": {
       "privacy": "Privacy mode",
-      "languages": "English & 中文",
+      "languages": "Multiple languages",
       "phone": "Works on phone"
     },
     "ctaTitle": "Start in minutes.",

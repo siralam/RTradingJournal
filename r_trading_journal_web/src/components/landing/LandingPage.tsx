@@ -40,22 +40,29 @@ import './landing.css';
  * from elsewhere (sign-in expired, old bookmarks) keep working.
  */
 
-// The seven highlights, in the brief's priority order. Each shows its
-// `Preview`: the real product UI on the demo account, as a picture.
+// The seven highlights, in page order. Each shows its `Preview`: the real
+// product UI on the demo account, as a picture. The box width comes from
+// its key (`lp-f-<key>` in landing.css), so reordering needs no CSS change.
 const FEATURES: ReadonlyArray<{ key: string; Preview: ComponentType }> = [
-  { key: 'risk', Preview: RiskPreview },
-  { key: 'assets', Preview: AssetsPreview },
-  { key: 'currencies', Preview: CurrenciesPreview },
-  { key: 'strategies', Preview: StrategiesPreview },
   { key: 'benchmarks', Preview: BenchmarksPreview },
   { key: 'tags', Preview: TagsPreview },
+  { key: 'risk', Preview: RiskPreview },
+  { key: 'assets', Preview: AssetsPreview },
+  { key: 'strategies', Preview: StrategiesPreview },
+  { key: 'currencies', Preview: CurrenciesPreview },
   { key: 'import', Preview: ImportPreview },
 ];
 
-const EXTRAS: ReadonlyArray<{ key: string; icon: LucideIcon }> = [
+// `hideOnPhone` leaves a chip out of the phone layout, where it would
+// only say the obvious.
+const EXTRAS: ReadonlyArray<{
+  key: string;
+  icon: LucideIcon;
+  hideOnPhone?: boolean;
+}> = [
   { key: 'privacy', icon: EyeOff },
   { key: 'languages', icon: Globe },
-  { key: 'phone', icon: Smartphone },
+  { key: 'phone', icon: Smartphone, hideOnPhone: true },
 ];
 
 /**
@@ -175,8 +182,8 @@ export function LandingPage({ dialogOpen }: { dialogOpen: boolean }) {
           <div className="lp-wrap">
             <h2 className="lp-h2">{t('landing.featuresTitle')}</h2>
             <div className="lp-bento">
-              {FEATURES.map(({ key, Preview }, index) => (
-                <article className={`lp-f lp-f-${index + 1}`} key={key}>
+              {FEATURES.map(({ key, Preview }) => (
+                <article className={`lp-f lp-f-${key}`} key={key}>
                   <div className="lp-f-copy">
                     <h3>{t(`landing.features.${key}.title`)}</h3>
                     <p>{t(`landing.features.${key}.line`)}</p>
@@ -188,8 +195,11 @@ export function LandingPage({ dialogOpen }: { dialogOpen: boolean }) {
               ))}
             </div>
             <ul className="lp-extras">
-              {EXTRAS.map(({ key, icon: Icon }) => (
-                <li key={key}>
+              {EXTRAS.map(({ key, icon: Icon, hideOnPhone }) => (
+                <li
+                  key={key}
+                  className={hideOnPhone ? 'lp-hide-phone' : undefined}
+                >
                   <span>
                     <Icon size={18} aria-hidden="true" />
                   </span>
@@ -217,10 +227,6 @@ export function LandingPage({ dialogOpen }: { dialogOpen: boolean }) {
 
       <footer className="lp-foot">
         <div className="lp-wrap lp-foot-in">
-          <span className="lp-brand lp-brand-sm">
-            <BrandMark size={18} />
-            <span>{t('app.name')}</span>
-          </span>
           <nav aria-label={t('nav.legalLinks')} className="lp-foot-links">
             <Link to="/legal#privacy">{t('nav.privacy')}</Link>
             <Link to="/legal#terms">{t('nav.terms')}</Link>

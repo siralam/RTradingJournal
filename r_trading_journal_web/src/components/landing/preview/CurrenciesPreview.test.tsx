@@ -54,9 +54,10 @@ describe('CurrenciesPreview', () => {
     window.matchMedia = originalMatchMedia;
   });
 
-  it('shows the NAV in US dollars and each P&L in US dollars and its own currency, with no server calls', () => {
+  it('starts at the positions list, with no NAV, and shows each P&L in US dollars and its own currency, with no server calls', () => {
     renderPreview();
-    expect(screen.getByText('$512,374.78')).toBeInTheDocument();
+    expect(screen.queryByText('$512,374.78')).toBeNull();
+    expect(screen.queryByText('just now')).toBeNull();
     for (const code of ['JPY', 'HKD', 'EUR', 'USD']) {
       expect(screen.getAllByText(code).length).toBeGreaterThan(0);
     }
@@ -68,21 +69,20 @@ describe('CurrenciesPreview', () => {
     expect(screen.getAllByText('+€2,902.50')).toHaveLength(2);
     // The US dollar position is a row only: the phone leaves its card out.
     expect(screen.getAllByText('+$22,906.00')).toHaveLength(1);
-    expect(screen.getByText('just now')).toBeInTheDocument();
     expect(apiClient).not.toHaveBeenCalled();
   });
 
   it('shows amounts even when this device hides amounts', () => {
     localStorage.setItem('rtj.maskAmounts', 'true');
     renderPreview();
-    expect(screen.getByText('$512,374.78')).toBeInTheDocument();
+    expect(screen.getAllByText('+$5,896.00')).toHaveLength(2);
     expect(screen.getAllByText('+¥880,000')).toHaveLength(2);
   });
 
   it('is one picture to screen readers and cannot be used', async () => {
     const { container } = renderPreview();
     const frame = screen.getByRole('img', {
-      name: 'A sample of open positions in Japanese yen, Hong Kong dollars, euros and US dollars, under one total net asset value of $512,374.78.',
+      name: 'A sample of open positions in Japanese yen, Hong Kong dollars, euros and US dollars. Each profit and loss also shows in US dollars.',
     });
     const stage = container.querySelector('.lp-preview-stage');
     expect(stage).toHaveAttribute('inert');
@@ -91,7 +91,7 @@ describe('CurrenciesPreview', () => {
     await i18n.changeLanguage('zh-TW');
     expect(
       screen.getByRole('img', {
-        name: /日圓、港元、歐元及美元.*\$512,374\.78/,
+        name: /日圓、港元、歐元及美元.*以美元顯示/,
       }),
     ).toBeInTheDocument();
   });

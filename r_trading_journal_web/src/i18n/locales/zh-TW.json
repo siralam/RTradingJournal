@@ -1384,7 +1384,7 @@
     "previewDashboard": "範例儀表板：資產淨值、損益卡片，以及與 SPY 和 QQQ 比較的一年績效圖。",
     "previewRisk": "以 R 衡量交易的範例：1R 為淨值的 {{percent}}%；一筆以 {{nvda}} 建倉的 NVDA 持倉、一筆以 {{btc}} 建倉的比特幣持倉，以及一筆在 {{toyota}} 止損的豐田交易。",
     "previewAssets": "新增持倉對話框的範例：資產類型選了「自訂」，用來記錄{{name}}。",
-    "previewCurrencies": "持倉範例：分別以日圓、港元、歐元及美元計價，上方顯示合計淨值 {{nav}}。",
+    "previewCurrencies": "持倉範例：分別以日圓、港元、歐元及美元計價，每筆損益同時以美元顯示。",
     "previewStrategies": "三個 NVDA 持倉按策略分開記錄的範例：{{strongHold}}、{{trend}}及{{swing}}。",
     "previewBenchmarks": "表現圖表範例：投資組合一年來的回報與 SPY 及 QQQ 比較，並顯示其中一天的詳細數據。",
     "sampleTagStrongHold": "堅定持有",
@@ -1396,7 +1396,7 @@
     "sampleTagCrypto": "加密貨幣",
     "sampleCustomTicker": "CHARIZARD-1ED",
     "sampleCustomName": "噴火龍 基本系列 初版（PSA 10）",
-    "featuresTitle": "你的試算表想做到的，這裡都有。",
+    "featuresTitle": "更清楚地看見你的交易。",
     "features": {
       "risk": {
         "title": "每筆交易，都用 R 衡量",
@@ -1407,8 +1407,8 @@
         "line": "所有資產集中一處，連自行定價的也可以。"
       },
       "currencies": {
-        "title": "持有 7 種以上貨幣，只看一個總額",
-        "line": "現金與部位保留原幣，總額以你的貨幣顯示。"
+        "title": "資產橫跨 7 種以上貨幣，損益與淨值以你的貨幣顯示",
+        "line": "現金與持倉保留原幣，並按最新匯率為你換算。"
       },
       "strategies": {
         "title": "同一代號，多種策略",
@@ -1429,7 +1429,7 @@
     },
     "extras": {
       "privacy": "隱私模式",
-      "languages": "English 與中文",
+      "languages": "多種語言",
       "phone": "手機也好用"
     },
     "ctaTitle": "幾分鐘就能開始。",

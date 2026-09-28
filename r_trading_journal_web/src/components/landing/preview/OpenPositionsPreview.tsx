@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react';
 import type { OpenPosition, Tag } from '../../../types';
 import { Card } from '../../ds';
 import { OpenPositionCard } from '../../positions/OpenPositionCard';
@@ -30,7 +29,6 @@ export function OpenPositionsPreview({
   positions,
   phonePositions = positions,
   tags = [],
-  header,
 }: {
   /** What the picture shows, for screen readers. */
   label: string;
@@ -38,8 +36,6 @@ export function OpenPositionsPreview({
   /** The cards shown on a phone, when fewer than the rows fit better. */
   phonePositions?: OpenPosition[];
   tags?: Tag[];
-  /** Drawn above the list, such as the NAV. */
-  header?: ReactNode;
 }) {
   const { baseCurrency, fxRates } = getDemoAccount();
 
@@ -47,8 +43,6 @@ export function OpenPositionsPreview({
     <PreviewFrame label={label} widths={WIDTHS}>
       <DemoData>
         <div className="flex flex-col gap-3 bg-bg-page p-4">
-          {header}
-
           {/* Desktop: table rows. */}
           <Card flush className="hidden overflow-hidden md:block">
             <PositionTable

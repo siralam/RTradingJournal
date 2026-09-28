@@ -12,8 +12,10 @@
  */
 
 .lp {
-  --lp-max: 1200px;
-  --lp-pad: 24px;
+  /* Wide enough to use most of a big screen, but capped so text lines and
+     the pictures do not stretch without end on a very wide monitor. */
+  --lp-max: 1600px;
+  --lp-pad: clamp(24px, 4vw, 64px);
   min-height: 100vh;
   font-family: var(--font-ui);
   color: var(--color-fg);
@@ -151,10 +153,6 @@
 .lp-brand svg {
   flex: none;
 }
-.lp .lp-brand-sm {
-  font-size: 14px;
-  gap: 7px;
-}
 .lp-top-r {
   display: flex;
   align-items: center;
@@ -220,6 +218,13 @@
 .lp-lang-zh .lp-f h3 {
   letter-spacing: 0;
 }
+/* Chinese has no spaces, so a browser may break a big heading between any
+   two characters, even inside a word (一 / 切). Break only at punctuation
+   and spaces instead; every heading's pieces are short enough to fit. */
+.lp-lang-zh .lp-h1,
+.lp-lang-zh .lp-h2 {
+  word-break: keep-all;
+}
 
 /* features */
 .lp-features {
@@ -231,7 +236,8 @@
   line-height: 1.08;
   font-weight: 700;
   letter-spacing: -0.026em;
-  max-width: 20ch;
+  /* No width cap: a short heading stays on one line when it fits, and
+     `balance` evens out the lines when it has to wrap (phones). */
   text-wrap: balance;
 }
 .lp-bento {
@@ -259,23 +265,18 @@
   overflow: hidden;
   min-width: 0;
 }
-.lp-f-1 {
+/* The benchmarks and tags boxes share the first row. */
+.lp-f-risk {
   grid-column: span 7;
 }
-.lp-f-2 {
+.lp-f-assets {
   grid-column: span 5;
-}
-/* The benchmarks box is only as wide as its one-line description needs,
-   which leaves the tags box beside it more room. */
-.lp-f-5,
-.lp-f-6 {
-  grid-column: span 6;
 }
 /* Currencies and strategies show the positions table, and the import box
    the import screen, which need the whole width to be readable. */
-.lp-f-3,
-.lp-f-4,
-.lp-f-7 {
+.lp-f-currencies,
+.lp-f-strategies,
+.lp-f-import {
   grid-column: span 12;
 }
 .lp-f-copy h3 {
@@ -599,15 +600,13 @@
     margin-top: 22px;
   }
   .lp-f,
-  .lp-f-1,
-  .lp-f-2,
-  .lp-f-5,
-  .lp-f-6 {
+  .lp-f-risk,
+  .lp-f-assets {
     grid-column: span 6;
   }
-  .lp-f-3,
-  .lp-f-4,
-  .lp-f-7 {
+  .lp-f-currencies,
+  .lp-f-strategies,
+  .lp-f-import {
     grid-column: span 12;
   }
 }
@@ -660,13 +659,12 @@
     gap: 12px;
   }
   .lp-f,
-  .lp-f-1,
-  .lp-f-2,
-  .lp-f-3,
-  .lp-f-4,
-  .lp-f-5,
-  .lp-f-6 {
+  .lp-f-risk,
+  .lp-f-assets {
     grid-column: span 12;
+  }
+  .lp-extras .lp-hide-phone {
+    display: none;
   }
   .lp-f {
     padding: 22px 20px 0;

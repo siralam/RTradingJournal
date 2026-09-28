@@ -217,6 +217,24 @@ describe('LandingPage', () => {
       '/legal#terms',
     );
     expect(within(footer).getAllByRole('link')).toHaveLength(2);
+    // The name is already in the top bar; the footer does not repeat it.
+    expect(within(footer).queryByText('R Trading Journal')).toBeNull();
+  });
+
+  it('shows the feature boxes in order, benchmarks and tags first', () => {
+    renderAt('/');
+    const titles = screen
+      .getAllByRole('heading', { level: 3 })
+      .map((h) => h.textContent);
+    expect(titles).toEqual([
+      'Are you beating the ETFs?',
+      'See exposure and returns by tag',
+      'Measure every trade in R',
+      'Stocks, crypto, and everything else',
+      'One ticker, many strategies',
+      'Assets in 7+ currencies, P&L and NAV in yours',
+      'Bring your spreadsheet. AI does the rest.',
+    ]);
   });
 });
 
