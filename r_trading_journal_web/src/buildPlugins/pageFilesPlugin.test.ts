@@ -113,6 +113,7 @@ describe('pageFilesTags', () => {
     expect(tags[1].attrs).toMatchObject({
       type: 'module',
       async: true,
+      fetchpriority: 'high',
       src: '/start.js',
     });
   });

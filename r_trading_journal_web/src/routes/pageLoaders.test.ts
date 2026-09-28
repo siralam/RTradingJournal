@@ -2,11 +2,12 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   firstScreenPages,
   loadCorePages,
+  loadImportPage,
   loadLandingPage,
   loadLegalPage,
   loadSettingsPages,
-  OTHER_SIGNED_IN_PAGES,
   pageLoader,
+  pagesToPrefetch,
 } from './pageLoaders';
 
 describe('pageLoader', () => {
@@ -47,10 +48,18 @@ describe('firstScreenPages', () => {
     ]);
   });
 
-  it('prefetch list has the other signed-in pages, never core or the front page', () => {
-    expect(OTHER_SIGNED_IN_PAGES).toContain(loadSettingsPages);
-    expect(OTHER_SIGNED_IN_PAGES).not.toContain(loadCorePages);
-    expect(OTHER_SIGNED_IN_PAGES).not.toContain(loadLandingPage);
-    expect(OTHER_SIGNED_IN_PAGES).not.toContain(loadLegalPage);
+  it('prefetches the other signed-in pages, never core or the front page', () => {
+    for (const isPhone of [false, true]) {
+      const pages = pagesToPrefetch(isPhone);
+      expect(pages).toContain(loadSettingsPages);
+      expect(pages).not.toContain(loadCorePages);
+      expect(pages).not.toContain(loadLandingPage);
+      expect(pages).not.toContain(loadLegalPage);
+    }
+  });
+
+  it('does not prefetch the desktop-only import page on a phone', () => {
+    expect(pagesToPrefetch(false)).toContain(loadImportPage);
+    expect(pagesToPrefetch(true)).not.toContain(loadImportPage);
   });
 });

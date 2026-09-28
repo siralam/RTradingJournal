@@ -3865,3 +3865,29 @@ body {
     transform: translateY(0);
   }
 }
+
+/* The thin bar at the very top while a clicked page's file downloads
+ * (PageLoadingBar). A slice slides across; with reduced motion the bar
+ * stays still. */
+@keyframes rtj-page-loading {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+
+.rtj-page-loading-slice {
+  width: 33%;
+  height: 100%;
+  background: var(--color-primary);
+  animation: rtj-page-loading 1.1s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rtj-page-loading-slice {
+    width: 100%;
+    animation: none;
+  }
+}

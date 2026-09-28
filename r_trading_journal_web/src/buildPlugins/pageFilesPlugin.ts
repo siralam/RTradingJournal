@@ -187,8 +187,10 @@ export function planPageFiles(
  * The tags added to index.html, at the END of <head>: at the start they
  * would push `<meta charset>` out of the first 1024 bytes, where browsers
  * look for it. The start script is `async`, so it runs as soon as it
- * arrives, wherever it sits: normally before the big main file. If it ever
- * runs later (both files already cached), only the head start is lost. `base` is Vite's
+ * arrives, wherever it sits: normally before the big main file. Browsers
+ * download an `async` script late (low priority), hence `fetchpriority`.
+ * If it ever runs later (both files already cached), only the head start
+ * is lost. `base` is Vite's
  * public path ('/').
  */
 export function pageFilesTags(
@@ -217,6 +219,7 @@ export function pageFilesTags(
       attrs: {
         type: 'module',
         async: true,
+        fetchpriority: 'high',
         crossorigin: true,
         src: `${base}${plan.startFile}`,
       },

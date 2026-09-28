@@ -1,4 +1,5 @@
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
+import { useIsFetching } from '@tanstack/react-query';
 import {
   createBrowserRouter,
   RouterProvider,
@@ -15,6 +16,8 @@ import { DialogProvider } from './components/DialogProvider';
 import { AppHeader } from './components/AppHeader';
 import { AppFooter } from './components/AppFooter';
 import { AppLoadingScreen } from './components/AppLoadingScreen';
+import { PageLoadingBar, ShownLocation } from './components/PageLoadingBar';
+import { MOBILE_BREAKPOINT } from './components/ds-primitives/use-mobile';
 import { RouteErrorScreen } from './components/RouteErrorScreen';
 // Every page is its own file, downloaded when first needed (`routes/`).
 import {
@@ -38,6 +41,8 @@ import {
   TimezonePanel,
   TransactionsPage,
 } from './routes/pages';
+import { loadCorePages, pagesToPrefetch } from './routes/pageLoaders';
+import { prefetch, prefetchWhenIdle } from './routes/pageLoading';
 import { useAuth, usePortfolioMetrics, useUserSettings } from './hooks';
 import {
   AnnouncementBanners,
@@ -132,6 +137,59 @@ function AuthenticatedLayout() {
   if (signingOut && (isAuthenticated || view.kind === 'landing')) {
     setSigningOut(false);
   }
+
+  // The sign-in dialog is open: download the dashboard's file while the
+  // visitor types, so signing in shows it at once (no loading screen). A
+  // short wait first, so a visitor who lands on /login directly gets the
+  // front page's own files first; typing takes longer than that anyway.
+  const signingIn =
+    !isAuthenticated && view.kind === 'landing' && view.dialogOpen;
+  useEffect(() => {
+    if (!signingIn) return;
+    const timer = window.setTimeout(
+      () => prefetch(loadCorePages),
+      SIGN_IN_PREFETCH_DELAY_MS,
+    );
+    return () => window.clearTimeout(timer);
+  }, [signingIn]);
+
+  // Signed in: once the first data has arrived and the screen is idle,
+  // quietly download the other pages, so a later click on one does not
+  // wait (skipped when saving data). Started once per sign-in.
+  //
+  // "Arrived" = requests were seen and have all finished. A query only
+  // counts as fetching after the first draw, so "nothing fetching" at mount
+  // does NOT mean the data is here. If no request is ever seen, it starts
+  // anyway after PREFETCH_FALLBACK_MS.
+  const fetching = useIsFetching() > 0;
+  const sawFetching = useRef(false);
+  const stopPrefetch = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (!isAuthenticated || stopPrefetch.current) return;
+    const start = () => {
+      const isPhone = window.innerWidth < MOBILE_BREAKPOINT;
+      stopPrefetch.current = prefetchWhenIdle(pagesToPrefetch(isPhone));
+    };
+    if (fetching) {
+      sawFetching.current = true;
+      return;
+    }
+    if (sawFetching.current) {
+      start();
+      return;
+    }
+    const timer = window.setTimeout(start, PREFETCH_FALLBACK_MS);
+    return () => window.clearTimeout(timer);
+  }, [isAuthenticated, fetching]);
+  useEffect(() => {
+    const stop = () => {
+      stopPrefetch.current?.();
+      stopPrefetch.current = null;
+      sawFetching.current = false;
+    };
+    if (!isAuthenticated) stop();
+    return stop;
+  }, [isAuthenticated]);
 
   if (!isAuthenticated) {
     // Signed out: `/` is the public front page and `/login` is the same page
@@ -233,11 +291,29 @@ function AuthenticatedLayout() {
 // Router (data router API — recommended in react-router v7)
 // ---------------------------------------------------------------------------
 
+/** See the sign-in prefetch in `AuthenticatedLayout`. */
+const SIGN_IN_PREFETCH_DELAY_MS = 1_500;
+/** See the idle prefetch in `AuthenticatedLayout`. */
+const PREFETCH_FALLBACK_MS = 10_000;
+
 const router = createBrowserRouter([
   {
+    // Every page, with `ShownLocation` telling the loading bar which page
+    // is on screen.
+    element: (
+      <>
+        <ShownLocation />
+        <Outlet />
+      </>
+    ),
     // A page that fails to draw, or whose file cannot be downloaded, shows
     // this instead of the router's built-in developer error screen.
-    errorElement: <RouteErrorScreen />,
+    errorElement: (
+      <>
+        <ShownLocation />
+        <RouteErrorScreen />
+      </>
+    ),
     children: [
       // Public on purpose, and OUTSIDE AuthenticatedLayout: the signup screen
       // links here before an account exists, and Google's OAuth verification
@@ -309,6 +385,7 @@ export default function App() {
           <Suspense fallback={<AppLoadingScreen />}>
             <RouterProvider router={router} />
           </Suspense>
+          <PageLoadingBar router={router} />
         </DialogProvider>
       </MaskingProvider>
     </AuthContext.Provider>

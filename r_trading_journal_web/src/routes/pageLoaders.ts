@@ -107,6 +107,17 @@ export function firstScreenPages(
     .filter(present);
 }
 
-/** Every signed-in page that is not in the core file, for prefetching. */
-export const OTHER_SIGNED_IN_PAGES: readonly PageLoader<unknown>[] =
-  OWN_FILE_PAGES.map((key) => LOADERS[key]).filter(present);
+/** Pages a phone never shows (the app says to use a computer instead). */
+const DESKTOP_ONLY_PAGES: readonly PageFileKey[] = ['import'];
+
+/**
+ * The signed-in pages outside the core file worth prefetching on this
+ * screen: all of them, except the desktop-only ones on a phone.
+ */
+export function pagesToPrefetch(isPhone: boolean): PageLoader<unknown>[] {
+  return OWN_FILE_PAGES.filter(
+    (key) => !(isPhone && DESKTOP_ONLY_PAGES.includes(key)),
+  )
+    .map((key) => LOADERS[key])
+    .filter(present);
+}
