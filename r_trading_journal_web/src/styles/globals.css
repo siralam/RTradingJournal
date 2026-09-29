@@ -382,19 +382,10 @@
   --color-info-soft: var(--blue-50);
   --color-info-fg: #ffffff;
 
-  /* ---- Price direction (flippable) ---- */
-  --color-price-up: var(--color-success);
-  --color-price-up-hover: var(--color-success-hover);
-  --color-price-up-soft: var(--color-success-soft);
-  --color-price-up-fg: var(--color-success-fg);
-  --color-price-up-fill: var(--color-success-fill);
-  --color-price-up-fill-hover: var(--color-success-fill-hover);
-  --color-price-down: var(--color-destructive);
-  --color-price-down-hover: var(--color-destructive-hover);
-  --color-price-down-soft: var(--color-destructive-soft);
-  --color-price-down-fg: var(--color-destructive-fg);
-  --color-price-down-fill: var(--color-destructive-fill);
-  --color-price-down-fill-hover: var(--color-destructive-fill-hover);
+  /* ---- Price direction (flippable) ----
+   * `--color-price-up` / `--color-price-down` and their variants are set in
+   * section 4 (PRICE-DIRECTION FLIP), in one place for the default and the
+   * Settings preview. */
 
   /* ---- Dividends (semantic alias of accent / purple) ----
    * Dividends are a recurring domain concept that should always read
@@ -598,7 +589,27 @@
 
 /* =====================================================================
  * 4. PRICE-DIRECTION FLIP
+ * The default (green up) is set on :root. The account's choice sets `up-red`
+ * on <html> (src/utils/priceColors.ts); that rule comes later, so it wins.
+ * `up-green` is never set on <html> (no attribute = green up); it shares the
+ * default rule so a box inside a red-up page — the Settings preview — can
+ * show green up.
  * ===================================================================== */
+:root,
+[data-price-direction='up-green'] {
+  --color-price-up: var(--color-success);
+  --color-price-up-hover: var(--color-success-hover);
+  --color-price-up-soft: var(--color-success-soft);
+  --color-price-up-fg: var(--color-success-fg);
+  --color-price-up-fill: var(--color-success-fill);
+  --color-price-up-fill-hover: var(--color-success-fill-hover);
+  --color-price-down: var(--color-destructive);
+  --color-price-down-hover: var(--color-destructive-hover);
+  --color-price-down-soft: var(--color-destructive-soft);
+  --color-price-down-fg: var(--color-destructive-fg);
+  --color-price-down-fill: var(--color-destructive-fill);
+  --color-price-down-fill-hover: var(--color-destructive-fill-hover);
+}
 [data-price-direction='up-red'] {
   --color-price-up: var(--color-destructive);
   --color-price-up-hover: var(--color-destructive-hover);
@@ -2464,12 +2475,12 @@ body {
     white-space: nowrap;
   }
   .ds-txchip--buy {
-    background: var(--color-success-soft);
-    color: var(--color-success);
+    background: var(--color-price-up-soft);
+    color: var(--color-price-up);
   }
   .ds-txchip--sell {
-    background: var(--color-destructive-soft);
-    color: var(--color-destructive);
+    background: var(--color-price-down-soft);
+    color: var(--color-price-down);
   }
   .ds-txchip--div {
     background: var(--color-accent-soft);
@@ -2483,12 +2494,12 @@ body {
      DIRECTION (in vs out) — DEPOSIT/PROFIT are inflows, WITHDRAWAL/COST are
      outflows. The chip LABEL disambiguates the two types that share a colour. */
   .ds-cfchip--in {
-    background: var(--color-success-soft);
-    color: var(--color-success);
+    background: var(--color-price-up-soft);
+    color: var(--color-price-up);
   }
   .ds-cfchip--out {
-    background: var(--color-destructive-soft);
-    color: var(--color-destructive);
+    background: var(--color-price-down-soft);
+    color: var(--color-price-down);
   }
 
   /* ---- Position placeholder states (empty / error / no-match) ---------- */

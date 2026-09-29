@@ -57,6 +57,7 @@ export const LanguagePanel = lazyPage(
   loadSettingsPages,
   (m) => m.LanguagePanel,
 );
+export const DisplayPanel = lazyPage(loadSettingsPages, (m) => m.DisplayPanel);
 export const TimezonePanel = lazyPage(
   loadSettingsPages,
   (m) => m.TimezonePanel,

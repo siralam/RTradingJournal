@@ -162,6 +162,11 @@ export interface UserSettings {
    * "follow the device"). See src/utils/theme.ts.
    */
   theme: 'light' | 'dark' | null;
+  /**
+   * Colours for up / down moves: 'up-green' or 'up-red'. `null` = not chosen
+   * yet; the browser language decides. See src/utils/priceColors.ts.
+   */
+  priceColors: 'up-green' | 'up-red' | null;
   /** IANA timezone name (e.g. "Asia/Hong_Kong"). Defaults to "UTC" on the backend. */
   timezone?: string | null;
   /**

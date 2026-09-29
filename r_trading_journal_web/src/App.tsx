@@ -39,6 +39,7 @@ import {
   SettingsPage,
   SupportPage,
   TimezonePanel,
+  DisplayPanel,
   TransactionsPage,
 } from './routes/pages';
 import { loadCorePages, pagesToPrefetch } from './routes/pageLoaders';
@@ -354,6 +355,7 @@ const router = createBrowserRouter([
               { path: 'currency', element: <CurrencyPanel /> },
               { path: 'r-unit', element: <RUnitPanel /> },
               { path: 'language', element: <LanguagePanel /> },
+              { path: 'display', element: <DisplayPanel /> },
               { path: 'timezone', element: <TimezonePanel /> },
             ],
           },

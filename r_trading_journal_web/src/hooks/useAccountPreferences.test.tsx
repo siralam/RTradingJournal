@@ -12,12 +12,14 @@ vi.mock('../utils/api', () => ({
 import i18n, { PREFERRED_LANGUAGE_STORAGE_KEY } from '../i18n';
 import type { UserSettings } from '../types';
 import { consumeFreshLogin, markFreshLogin } from '../utils/devicePreferences';
+import { PRICE_COLORS_STORAGE_KEY } from '../utils/priceColors';
 import { THEME_STORAGE_KEY } from '../utils/theme';
 import { useAccountPreferences } from './useAccountPreferences';
 
 function settings(
   preferredLanguage: string | null,
   theme: 'light' | 'dark' | null,
+  priceColors: 'up-green' | 'up-red' | null = null,
 ): UserSettings {
   return {
     currency: 'USD',
@@ -27,6 +29,7 @@ function settings(
     attachmentsEnabled: false,
     preferredLanguage,
     theme,
+    priceColors,
     displayName: 'tester',
   };
 }
@@ -52,6 +55,7 @@ beforeEach(() => {
 afterEach(async () => {
   localStorage.clear();
   delete document.documentElement.dataset.theme;
+  delete document.documentElement.dataset.priceDirection;
   await i18n.changeLanguage('en');
 });
 
@@ -215,5 +219,56 @@ describe('useAccountPreferences', () => {
     renderHook(() => useAccountPreferences(false, undefined), { wrapper });
     expect(document.documentElement.dataset.theme).toBe('dark');
     expect(localStorage.getItem(PREFERRED_LANGUAGE_STORAGE_KEY)).toBe('zh-TW');
+  });
+
+  describe('price colours', () => {
+    it("shows the account's red-up choice and keeps a device copy", () => {
+      renderHook(
+        () => useAccountPreferences(true, settings('en', null, 'up-red')),
+        { wrapper },
+      );
+      expect(document.documentElement.dataset.priceDirection).toBe('up-red');
+      expect(localStorage.getItem(PRICE_COLORS_STORAGE_KEY)).toBe('up-red');
+    });
+
+    it('lets the account win over a device copy, even right after login', () => {
+      // No device-to-account carry-over: the copy only ever came from an
+      // account, so there is nothing of the device's own to save.
+      localStorage.setItem(PRICE_COLORS_STORAGE_KEY, 'up-red');
+      document.documentElement.dataset.priceDirection = 'up-red';
+      markFreshLogin();
+      renderHook(
+        () => useAccountPreferences(true, settings('en', 'light', 'up-green')),
+        { wrapper },
+      );
+      expect(document.documentElement.dataset.priceDirection).toBeUndefined();
+      expect(localStorage.getItem(PRICE_COLORS_STORAGE_KEY)).toBe('up-green');
+      expect(updateUserSettings).not.toHaveBeenCalled();
+    });
+
+    it('lets the browser language decide for an account with no choice (null)', () => {
+      // A copy left by another account must not stick.
+      localStorage.setItem(PRICE_COLORS_STORAGE_KEY, 'up-green');
+      const language = vi
+        .spyOn(navigator, 'language', 'get')
+        .mockReturnValue('zh-TW');
+      try {
+        renderHook(
+          () => useAccountPreferences(true, settings('en', 'light', null)),
+          { wrapper },
+        );
+        expect(document.documentElement.dataset.priceDirection).toBe('up-red');
+        expect(localStorage.getItem(PRICE_COLORS_STORAGE_KEY)).toBeNull();
+      } finally {
+        language.mockRestore();
+      }
+    });
+
+    it('keeps the device copy while loading and while signed out', () => {
+      document.documentElement.dataset.priceDirection = 'up-red';
+      renderHook(() => useAccountPreferences(true, undefined), { wrapper });
+      renderHook(() => useAccountPreferences(false, undefined), { wrapper });
+      expect(document.documentElement.dataset.priceDirection).toBe('up-red');
+    });
   });
 });

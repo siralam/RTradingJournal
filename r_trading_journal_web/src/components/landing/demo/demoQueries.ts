@@ -30,6 +30,7 @@ export function demoAnswer(key: QueryKey): unknown {
       attachmentsEnabled: false,
       preferredLanguage: null,
       theme: null,
+      priceColors: null,
       timezone: 'UTC',
       displayName: '',
     };

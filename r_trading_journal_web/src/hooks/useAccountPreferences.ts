@@ -9,12 +9,13 @@ import {
   type PreferencePatch,
 } from '../utils/devicePreferences';
 import { applyLanguagePreference } from '../utils/language';
+import { applyPriceColors } from '../utils/priceColors';
 import { applyTheme, readStoredTheme } from '../utils/theme';
 import { queryKeys } from './queryKeys';
 import { THEME_MUTATION_KEY } from './useThemeToggle';
 
 /**
- * Show the signed-in account's theme and language.
+ * Show the signed-in account's theme, language and up/down price colours.
  *
  * Nothing happens until the settings have loaded (`settings` is
  * `undefined` until then). Until that moment the page keeps this device's
@@ -85,4 +86,13 @@ export function useAccountPreferences(
       account.preferredLanguage ?? pending.preferredLanguage ?? null,
     );
   }, [isAuthenticated, loaded, savedTheme, savedLanguage, queryClient]);
+
+  // Price colours have no switch on the front page, so the device copy only
+  // ever comes from an account: nothing to carry over at login. The account
+  // just wins — `null` (not chosen) means "decide from the browser language".
+  const savedPriceColors = settings?.priceColors ?? null;
+  useEffect(() => {
+    if (!isAuthenticated || !loaded) return;
+    applyPriceColors(savedPriceColors);
+  }, [isAuthenticated, loaded, savedPriceColors]);
 }

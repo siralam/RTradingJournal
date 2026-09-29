@@ -39,22 +39,22 @@ export function CashflowsToolbar({
     {
       value: 'deposit' as const,
       label: t('cashflows.typeDeposit'),
-      dotColor: 'var(--color-success)',
+      dotColor: 'var(--color-price-up)',
     },
     {
       value: 'withdrawal' as const,
       label: t('cashflows.typeWithdrawal'),
-      dotColor: 'var(--color-destructive)',
+      dotColor: 'var(--color-price-down)',
     },
     {
       value: 'profit' as const,
       label: t('cashflows.typeProfit'),
-      dotColor: 'var(--color-success)',
+      dotColor: 'var(--color-price-up)',
     },
     {
       value: 'cost' as const,
       label: t('cashflows.typeCost'),
-      dotColor: 'var(--color-destructive)',
+      dotColor: 'var(--color-price-down)',
     },
   ];
 

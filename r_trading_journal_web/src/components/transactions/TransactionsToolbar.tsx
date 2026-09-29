@@ -39,12 +39,12 @@ export function TransactionsToolbar({
     {
       value: 'buy' as const,
       label: t('transactions.buy'),
-      dotColor: 'var(--color-success)',
+      dotColor: 'var(--color-price-up)',
     },
     {
       value: 'sell' as const,
       label: t('transactions.sell'),
-      dotColor: 'var(--color-destructive)',
+      dotColor: 'var(--color-price-down)',
     },
     {
       value: 'dividend' as const,
