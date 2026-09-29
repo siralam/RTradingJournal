@@ -1,9 +1,13 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { BadRequestException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { Prisma } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { createHash } from 'crypto';
-import { PasswordResetService } from './password-reset.service';
+import {
+  PasswordResetService,
+  RESET_REQUEST_COOLDOWN_MS,
+} from './password-reset.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { MailService } from '../mail/mail.service';
 import { GoogleAuthService } from './google-auth.service';
@@ -13,8 +17,11 @@ const sha256 = (s: string): string =>
   createHash('sha256').update(s).digest('hex');
 
 interface MockTx {
+  $queryRaw: jest.Mock;
   passwordResetToken: {
     findUnique: jest.Mock;
+    findFirst: jest.Mock;
+    create: jest.Mock;
     update: jest.Mock;
     updateMany: jest.Mock;
   };
@@ -28,8 +35,11 @@ describe('PasswordResetService', () => {
   let service: PasswordResetService;
 
   const mockTx: MockTx = {
+    $queryRaw: jest.fn(),
     passwordResetToken: {
       findUnique: jest.fn(),
+      findFirst: jest.fn(),
+      create: jest.fn(),
       update: jest.fn(),
       updateMany: jest.fn(),
     },
@@ -41,16 +51,9 @@ describe('PasswordResetService', () => {
 
   const mockPrisma = {
     user: { findUnique: jest.fn() },
-    passwordResetToken: {
-      updateMany: jest.fn(),
-      create: jest.fn(),
-    },
-    // Supports both Prisma transaction shapes:
-    //   - $transaction(cb) → cb(tx) used by resetPassword
-    //   - $transaction([op1, op2, ...]) → resolves all promises used by requestReset
-    $transaction: jest.fn(
-      async (arg: ((tx: MockTx) => Promise<unknown>) | Promise<unknown>[]) =>
-        typeof arg === 'function' ? arg(mockTx) : Promise.all(arg),
+    // Every caller uses the interactive shape: $transaction(cb) → cb(tx).
+    $transaction: jest.fn(async (cb: (tx: MockTx) => Promise<unknown>) =>
+      cb(mockTx),
     ),
   };
 
@@ -88,7 +91,7 @@ describe('PasswordResetService', () => {
 
       await service.requestReset('nobody@example.com', '1.2.3.4');
 
-      expect(mockPrisma.passwordResetToken.create).not.toHaveBeenCalled();
+      expect(mockTx.passwordResetToken.create).not.toHaveBeenCalled();
       expect(mockMail.sendPasswordResetEmail).not.toHaveBeenCalled();
     });
 
@@ -99,12 +102,13 @@ describe('PasswordResetService', () => {
         email: 'alice@example.com',
         settings: { preferredLanguage: 'zh-TW' },
       });
-      mockPrisma.passwordResetToken.updateMany.mockResolvedValue({ count: 1 });
-      mockPrisma.passwordResetToken.create.mockResolvedValue({});
+      mockTx.passwordResetToken.findFirst.mockResolvedValueOnce(null);
+      mockTx.passwordResetToken.updateMany.mockResolvedValueOnce({ count: 1 });
+      mockTx.passwordResetToken.create.mockResolvedValueOnce({});
 
       await service.requestReset('alice@example.com');
 
-      expect(mockPrisma.passwordResetToken.updateMany).toHaveBeenCalledWith(
+      expect(mockTx.passwordResetToken.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: expect.objectContaining({
             userId: 'user-1',
@@ -115,7 +119,7 @@ describe('PasswordResetService', () => {
       );
 
       // The persisted token is the SHA-256 hash, never the raw value.
-      const createCalls = mockPrisma.passwordResetToken.create.mock.calls as [
+      const createCalls = mockTx.passwordResetToken.create.mock.calls as [
         { data: { tokenHash: string; userId: string } },
       ][];
       const createArg = createCalls[0][0];
@@ -168,6 +172,115 @@ describe('PasswordResetService', () => {
         { locale: string },
       ][];
       expect(mailCalls[0][0].locale).toBe('en');
+    });
+  });
+
+  describe('requestReset cooldown', () => {
+    const alice = {
+      id: 'user-1',
+      name: 'Alice',
+      email: 'alice@example.com',
+      settings: null,
+    };
+
+    beforeEach(() => {
+      jest.useFakeTimers();
+      jest.setSystemTime(new Date('2026-09-29T12:00:00.000Z'));
+      mockPrisma.user.findUnique.mockResolvedValue(alice);
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('skips silently when a token was made inside the window: no new token, no invalidation, no email', async () => {
+      mockTx.passwordResetToken.findFirst.mockResolvedValueOnce({ id: 't0' });
+
+      // Resolves like every other request: the caller cannot tell (ADR-34).
+      await expect(
+        service.requestReset('alice@example.com', '1.2.3.4'),
+      ).resolves.toBeUndefined();
+
+      expect(mockTx.passwordResetToken.updateMany).not.toHaveBeenCalled();
+      expect(mockTx.passwordResetToken.create).not.toHaveBeenCalled();
+      expect(mockMail.sendPasswordResetEmail).not.toHaveBeenCalled();
+    });
+
+    it('issues a token when nothing was made inside the window', async () => {
+      mockTx.passwordResetToken.findFirst.mockResolvedValueOnce(null);
+
+      await service.requestReset('alice@example.com');
+
+      expect(mockTx.passwordResetToken.create).toHaveBeenCalledTimes(1);
+      expect(mockMail.sendPasswordResetEmail).toHaveBeenCalledTimes(1);
+    });
+
+    it('writes createdAt from the same clock the check uses', async () => {
+      mockTx.passwordResetToken.findFirst.mockResolvedValueOnce(null);
+
+      await service.requestReset('alice@example.com');
+
+      const createCalls = mockTx.passwordResetToken.create.mock.calls as [
+        { data: { createdAt: Date } },
+      ][];
+      expect(createCalls[0][0].data.createdAt.toISOString()).toBe(
+        '2026-09-29T12:00:00.000Z',
+      );
+    });
+
+    it('treats a lock-wait timeout (P2028) as a silent skip, not an error', async () => {
+      mockPrisma.$transaction.mockRejectedValueOnce(
+        new Prisma.PrismaClientKnownRequestError('Transaction timed out', {
+          code: 'P2028',
+          clientVersion: 'test',
+        }),
+      );
+
+      await expect(
+        service.requestReset('alice@example.com'),
+      ).resolves.toBeUndefined();
+      expect(mockMail.sendPasswordResetEmail).not.toHaveBeenCalled();
+    });
+
+    it('still fails loudly on any other database error', async () => {
+      mockPrisma.$transaction.mockRejectedValueOnce(new Error('db down'));
+
+      await expect(service.requestReset('alice@example.com')).rejects.toThrow(
+        'db down',
+      );
+    });
+
+    it('locks the user row before checking, and checks createdAt only (used tokens count too)', async () => {
+      mockTx.passwordResetToken.findFirst.mockResolvedValueOnce(null);
+
+      await service.requestReset('alice@example.com');
+
+      // The lock comes first, so a second request for the same account waits
+      // and then sees this one's token.
+      const lockOrder = mockTx.$queryRaw.mock.invocationCallOrder[0];
+      const checkOrder =
+        mockTx.passwordResetToken.findFirst.mock.invocationCallOrder[0];
+      expect(lockOrder).toBeLessThan(checkOrder);
+      const lockSql = (
+        mockTx.$queryRaw.mock.calls[0] as [TemplateStringsArray, ...unknown[]]
+      )[0].join('?');
+      expect(lockSql).toMatch(/FOR NO KEY UPDATE/);
+      expect(mockTx.$queryRaw.mock.calls[0]).toContain('user-1');
+
+      const findArgs = mockTx.passwordResetToken.findFirst.mock.calls as [
+        {
+          where: { userId: string; createdAt: { gt: Date }; usedAt?: unknown };
+        },
+      ][];
+      const where = findArgs[0][0].where;
+      expect(where.userId).toBe('user-1');
+      expect(where).not.toHaveProperty('usedAt');
+      // Strictly after now − 60s: a token exactly 60s old no longer blocks.
+      expect(where.createdAt.gt.toISOString()).toBe(
+        new Date(
+          Date.parse('2026-09-29T12:00:00.000Z') - RESET_REQUEST_COOLDOWN_MS,
+        ).toISOString(),
+      );
     });
   });
 

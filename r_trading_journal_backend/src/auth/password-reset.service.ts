@@ -5,6 +5,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { Prisma } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { randomBytes, createHash } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
@@ -16,6 +17,14 @@ import { BCRYPT_COST } from './bcrypt.constants';
 
 const TOKEN_BYTES = 32;
 const TOKEN_TTL_MS = 30 * 60 * 1000; // 30 minutes
+
+/**
+ * At most one reset email per account per this long. A request inside the
+ * window is skipped SILENTLY (same 204 as always): the cooldown only exists
+ * for registered accounts, so any visible difference would tell a caller the
+ * account exists (ADR-34). The earlier link keeps working.
+ */
+export const RESET_REQUEST_COOLDOWN_MS = 60 * 1000;
 
 /**
  * The error for "the new password is the same as the current one", shared by
@@ -45,7 +54,8 @@ export class PasswordResetService {
   /**
    * Issue a password-reset token for the given email. Always succeeds from the
    * caller's perspective (no enumeration leak); only logs/emails the token when
-   * a matching user exists. `requesterIp` is recorded for audit only.
+   * a matching user exists, and not again within `RESET_REQUEST_COOLDOWN_MS`
+   * of the last one. `requesterIp` is recorded for audit only.
    */
   async requestReset(email: string, requesterIp?: string): Promise<void> {
     // Defense-in-depth: `User.email` is stored lowercase (DB CHECK
@@ -67,21 +77,77 @@ export class PasswordResetService {
     const tokenHash = this.hashToken(rawToken);
     const expiresAt = new Date(Date.now() + TOKEN_TTL_MS);
 
-    // Invalidate prior outstanding tokens AND issue the new one in a single
-    // transaction: avoids the partial-failure window (process dies between
-    // the two writes → user has no usable token) and the concurrent-request
-    // race (two simultaneous requestReset calls each leaving the other's
-    // token alive). Sibling-invalidation in resetPassword is the final
-    // safety net.
-    await this.prisma.$transaction([
-      this.prisma.passwordResetToken.updateMany({
-        where: { userId: user.id, usedAt: null, expiresAt: { gt: new Date() } },
-        data: { usedAt: new Date() },
-      }),
-      this.prisma.passwordResetToken.create({
-        data: { userId: user.id, tokenHash, expiresAt },
-      }),
-    ]);
+    // One transaction for: the cooldown check, invalidating prior
+    // outstanding tokens, and issuing the new one. That avoids the
+    // partial-failure window (process dies between the writes → user has no
+    // usable token).
+    //
+    // The user's row is locked first, so two requests for the same account
+    // run one after the other. `FOR NO KEY UPDATE` is enough for that (it
+    // conflicts with itself) and, unlike `FOR UPDATE`, it does not block
+    // inserts into tables that point at this user (TrustedDevice, ...). Without the lock, two requests
+    // sent at the same moment (e.g. from many IPs, which the per-IP throttle
+    // does not stop) could both pass the cooldown check and both send an
+    // email; with it, the second one waits, then sees the first one's token
+    // and skips. The same lock stops two requests from each leaving the
+    // other's token alive. Sibling-invalidation in resetPassword is the
+    // final safety net.
+    const now = new Date();
+    let issued: boolean;
+    try {
+      issued = await this.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT 1 FROM "User" WHERE id = ${user.id} FOR NO KEY UPDATE`;
+
+        // Any token made inside the window counts, used or not: an email
+        // was still sent for it. `createdAt` is written from the same app
+        // clock below, so the two sides of this check use one clock.
+        const recent = await tx.passwordResetToken.findFirst({
+          where: {
+            userId: user.id,
+            createdAt: {
+              gt: new Date(now.getTime() - RESET_REQUEST_COOLDOWN_MS),
+            },
+          },
+          select: { id: true },
+        });
+        if (recent) return false;
+
+        await tx.passwordResetToken.updateMany({
+          where: { userId: user.id, usedAt: null, expiresAt: { gt: now } },
+          data: { usedAt: now },
+        });
+        await tx.passwordResetToken.create({
+          data: { userId: user.id, tokenHash, expiresAt, createdAt: now },
+        });
+        return true;
+      });
+    } catch (err) {
+      // P2028 = Prisma's transaction error: the transaction timed out
+      // (e.g. many requests for this account waiting on the lock), or it
+      // could not even start in time because the connection pool was busy.
+      // Only a registered account ever opens this transaction, so letting
+      // it become a 500 would tell the caller the account exists (ADR-34).
+      // So it is answered like a skip. The cost: in this case NO email may
+      // go out at all; the user can ask again. The log says so for ops.
+      if (
+        err instanceof Prisma.PrismaClientKnownRequestError &&
+        err.code === 'P2028'
+      ) {
+        this.logger.warn(
+          `Password reset NOT sent (transaction error P2028: lock wait or busy connection pool) for userId=${user.id} from ip=${requesterIp ?? 'unknown'}`,
+        );
+        return;
+      }
+      throw err;
+    }
+
+    if (!issued) {
+      // Never log the email here — userId + ip, like the other lines.
+      this.logger.log(
+        `Password reset skipped (cooldown) for userId=${user.id} from ip=${requesterIp ?? 'unknown'}`,
+      );
+      return;
+    }
 
     const baseUrl = (this.config.get<string>('WEB_BASE_URL') ?? '').replace(
       /\/$/,
