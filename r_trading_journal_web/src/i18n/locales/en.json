@@ -1383,7 +1383,7 @@
     "heroAudience": "For active traders and long-term investors who outgrew their spreadsheet.",
     "previewDashboard": "A sample dashboard: net asset value, P&L cards and a one-year performance chart against SPY and QQQ.",
     "previewRisk": "A sample of trades measured in R: 1R is {{percent}}% of NAV, an NVDA position sized at {{nvda}}, a Bitcoin position sized at {{btc}} and a Toyota trade stopped out at {{toyota}}.",
-    "previewAssets": "A sample of the add position dialog: the asset type is Custom, for {{name}}.",
+    "previewAssets": "A sample of the add position dialog. Pick an asset type to see the fields it asks for.",
     "previewCurrencies": "A sample of open positions in Japanese yen, Hong Kong dollars, euros and US dollars. Each profit and loss also shows in US dollars.",
     "previewStrategies": "A sample of three NVDA positions kept apart by strategy: {{strongHold}}, {{trend}} and {{swing}}.",
     "previewBenchmarks": "A sample performance chart: a portfolio's return over one year against SPY and QQQ, with one day's details shown.",

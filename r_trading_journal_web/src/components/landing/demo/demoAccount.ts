@@ -1,4 +1,5 @@
 import type { AssetType } from '../../../types';
+import type { CoinListEntry } from '../../../utils/marketData';
 import type { PriceAnchor } from './demoPrices';
 
 /**
@@ -232,6 +233,18 @@ export const DEMO_INSTRUMENTS = {
 } as const satisfies Record<string, DemoInstrument>;
 
 export type DemoInstrumentId = keyof typeof DEMO_INSTRUMENTS;
+
+/** The coins in the demo's crypto coin list (the demo's crypto instruments). */
+export const DEMO_COINS: readonly CoinListEntry[] =
+  Object.values<DemoInstrument>(DEMO_INSTRUMENTS)
+    .filter((i) => i.assetType === 'CRYPTO')
+    .map((i, n) => ({
+      id: `demo-${i.ticker.toLowerCase()}`,
+      symbol: i.ticker,
+      name: i.name,
+      marketCapRank: n + 1,
+      imageUrl: null,
+    }));
 
 /** The benchmarks the pictures compare with. */
 export const DEMO_BENCHMARKS = ['SPY', 'QQQ'] as const;

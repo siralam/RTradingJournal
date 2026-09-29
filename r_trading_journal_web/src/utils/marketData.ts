@@ -56,6 +56,10 @@ export interface CoinListEntry {
   imageUrl: string | null;
 }
 
+/** How a coin is named in the coin list and on its picked button: "BTC (Bitcoin)". */
+export const coinLabel = (coin: CoinListEntry) =>
+  `${coin.symbol.toUpperCase()} (${coin.name})`;
+
 /**
  * Get exchange and currency info for a stock ticker (cached via Redis on backend)
  */

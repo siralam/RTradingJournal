@@ -1,4 +1,6 @@
 export const queryKeys = {
+  /** The list of crypto coins to pick from (same for every user). */
+  coins: ['coins'] as const,
   transactions: {
     all: ['transactions'] as const,
     paginated: (params: {

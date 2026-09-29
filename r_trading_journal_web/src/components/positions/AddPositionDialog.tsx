@@ -1,14 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import {
-  XIcon,
-  LockIcon,
-  SearchIcon,
-  InfoIcon,
-  ChevronDownIcon,
-  LineChartIcon,
-} from 'lucide-react';
+import { XIcon, LockIcon, InfoIcon, LineChartIcon } from 'lucide-react';
 import { AssetType, Tag, StockSymbolSearchMatch } from '../../types';
 import { Decimal, ZERO } from '../../utils/decimal';
 import {
@@ -32,7 +25,6 @@ import {
 import { useDialog } from '../DialogProvider';
 import { cn } from '../ds-primitives/utils';
 import { Button } from '../ds-primitives/button';
-import { Input } from '../ds-primitives/input';
 import { DecimalInput } from '../ds-primitives/decimal-input';
 import {
   CurrencySelect,
@@ -53,13 +45,15 @@ import { Textarea } from '../ds-primitives/textarea';
 import { TagSelector } from '../TagSelector';
 import { CryptoCoinSearch } from '../ds-primitives/crypto-coin-search';
 import { searchStockSymbols } from '../../utils/marketData';
-import { CoinListEntry } from '../../utils/marketData';
+import { coinLabel, CoinListEntry } from '../../utils/marketData';
 import { useIsMobile } from '../ds-primitives/use-mobile';
 import {
   AssetTypePicker,
   CustomAssetFields,
+  ExchangeMatchList,
   FieldLabel,
   StepHeading,
+  StockSymbolField,
 } from './PositionFormParts';
 import {
   combineDateAndTime,
@@ -345,7 +339,7 @@ export function AddPositionDialog({
   const handleCoinSelect = (coin: CoinListEntry) => {
     setTicker(coin.symbol.toUpperCase());
     setCryptoAssetId(coin.id);
-    setSelectedCoinDisplay(`${coin.symbol.toUpperCase()} (${coin.name})`);
+    setSelectedCoinDisplay(coinLabel(coin));
   };
 
   const buildEntryTimestamp = (): Date | null =>
@@ -515,13 +509,6 @@ export function AddPositionDialog({
   const revealRest =
     assetType === 'CRYPTO' || assetType === 'CUSTOM' || stockReady;
   const ccyCode = positionCurrency.toUpperCase();
-  const visibleMatches = showAllExchanges
-    ? matches
-    : matches.filter(
-        (m) =>
-          m.canonicalSymbol ===
-          (selectedMatch?.canonicalSymbol ?? matches[0]?.canonicalSymbol),
-      );
 
   const derivedName =
     assetType === 'CRYPTO'
@@ -556,23 +543,11 @@ export function AddPositionDialog({
         )}
 
         {assetType === 'STOCK' && (
-          <div>
-            {fieldLabel(t('positions.symbol'), true)}
-            <div className="relative">
-              <SearchIcon className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 fg-muted" />
-              <Input
-                id="ticker"
-                placeholder={t('positions.symbolPlaceholder')}
-                value={ticker}
-                onChange={(e) => handleTickerChange(e.target.value)}
-                onBlur={handleTickerBlur}
-                className="h-9 ds-input--leading"
-              />
-            </div>
-            <p className="mt-1.5 t-caption fg-muted">
-              {t('positions.symbolSearchHint')}
-            </p>
-          </div>
+          <StockSymbolField
+            ticker={ticker}
+            onTickerChange={handleTickerChange}
+            onBlur={handleTickerBlur}
+          />
         )}
 
         {assetType === 'CRYPTO' && (
@@ -643,67 +618,13 @@ export function AddPositionDialog({
             )}
 
             {searchStatus === 'matched' && matches.length > 0 && (
-              <div className="flex flex-col gap-1.5">
-                {visibleMatches.map((m) => {
-                  const isSel =
-                    selectedMatch?.canonicalSymbol === m.canonicalSymbol;
-                  return (
-                    <button
-                      key={m.canonicalSymbol}
-                      type="button"
-                      onClick={() => applyMatch(m)}
-                      aria-selected={isSel}
-                      className={cn(
-                        'flex items-center gap-2.5 rounded-lg border bg-surface px-3 py-2.5 text-left transition-colors',
-                        isSel
-                          ? 'border-primary bg-primary/5 ring-2 ring-primary/10'
-                          : 'border-border hover:border-fg/20 hover:bg-surface-sunken/40',
-                      )}
-                    >
-                      <span
-                        className={cn(
-                          'relative size-4 shrink-0 rounded-full border-[1.5px]',
-                          isSel
-                            ? 'border-primary after:absolute after:inset-[3px] after:rounded-full after:bg-primary'
-                            : 'border-fg-muted/40',
-                        )}
-                      />
-                      <span className="min-w-0 flex-1">
-                        <span className="block t-label-lg">
-                          {m.exchange.name}
-                        </span>
-                        <span className="mt-0.5 block truncate t-caption fg-muted">
-                          {m.description}
-                        </span>
-                      </span>
-                      {m.exchange.currency && (
-                        <span className="rounded bg-surface-sunken px-1.5 py-0.5 t-label-xs fg-muted tracking-wide">
-                          {m.exchange.currency.toUpperCase()}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-                {matches.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => setShowAllExchanges((v) => !v)}
-                    className="mt-0.5 flex items-center justify-center gap-1 rounded-md py-1.5 t-label-xs fg-primary transition-colors hover:bg-primary/5"
-                  >
-                    <ChevronDownIcon
-                      className={cn(
-                        'size-3 transition-transform',
-                        showAllExchanges && 'rotate-180',
-                      )}
-                    />
-                    {showAllExchanges
-                      ? t('positions.showFewerExchanges')
-                      : t('positions.showMoreExchanges', {
-                          count: matches.length - 1,
-                        })}
-                  </button>
-                )}
-              </div>
+              <ExchangeMatchList
+                matches={matches}
+                selected={selectedMatch}
+                onPick={applyMatch}
+                showAll={showAllExchanges}
+                onShowAllChange={setShowAllExchanges}
+              />
             )}
           </div>
         )}

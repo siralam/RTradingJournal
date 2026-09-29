@@ -1,7 +1,13 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { CoinsIcon, ShapesIcon, TrendingUpIcon } from 'lucide-react';
-import type { AssetType } from '../../types';
+import {
+  ChevronDownIcon,
+  CoinsIcon,
+  SearchIcon,
+  ShapesIcon,
+  TrendingUpIcon,
+} from 'lucide-react';
+import type { AssetType, StockSymbolSearchMatch } from '../../types';
 import { cn } from '../ds-primitives/utils';
 import { Input } from '../ds-primitives/input';
 
@@ -157,5 +163,121 @@ export function CustomAssetFields({
         </p>
       </div>
     </>
+  );
+}
+
+/** The Symbol field of a stock, with the tip on how to look it up. */
+export function StockSymbolField({
+  ticker,
+  onTickerChange,
+  onBlur,
+}: {
+  ticker: string;
+  onTickerChange: (next: string) => void;
+  onBlur?: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div>
+      <FieldLabel text={t('positions.symbol')} required />
+      <div className="relative">
+        <SearchIcon className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 fg-muted" />
+        <Input
+          id="ticker"
+          placeholder={t('positions.symbolPlaceholder')}
+          value={ticker}
+          onChange={(e) => onTickerChange(e.target.value)}
+          onBlur={onBlur}
+          className="h-9 ds-input--leading"
+        />
+      </div>
+      <p className="mt-1.5 t-caption fg-muted">
+        {t('positions.symbolSearchHint')}
+      </p>
+    </div>
+  );
+}
+
+/**
+ * The exchanges a stock symbol was found on, to pick one. Until the list
+ * is opened, it shows only the picked one (or the first one).
+ */
+export function ExchangeMatchList({
+  matches,
+  selected,
+  onPick,
+  showAll,
+  onShowAllChange,
+}: {
+  matches: readonly StockSymbolSearchMatch[];
+  selected: StockSymbolSearchMatch | null;
+  onPick: (match: StockSymbolSearchMatch) => void;
+  showAll: boolean;
+  onShowAllChange: (next: boolean) => void;
+}) {
+  const { t } = useTranslation();
+  const shownSymbol = selected?.canonicalSymbol ?? matches[0]?.canonicalSymbol;
+  const visible = showAll
+    ? matches
+    : matches.filter((m) => m.canonicalSymbol === shownSymbol);
+  return (
+    <div className="flex flex-col gap-1.5">
+      {visible.map((m) => {
+        const isSel = selected?.canonicalSymbol === m.canonicalSymbol;
+        return (
+          <button
+            key={m.canonicalSymbol}
+            type="button"
+            onClick={() => onPick(m)}
+            aria-selected={isSel}
+            className={cn(
+              'flex items-center gap-2.5 rounded-lg border bg-surface px-3 py-2.5 text-left transition-colors',
+              isSel
+                ? 'border-primary bg-primary/5 ring-2 ring-primary/10'
+                : 'border-border hover:border-fg/20 hover:bg-surface-sunken/40',
+            )}
+          >
+            <span
+              className={cn(
+                'relative size-4 shrink-0 rounded-full border-[1.5px]',
+                isSel
+                  ? 'border-primary after:absolute after:inset-[3px] after:rounded-full after:bg-primary'
+                  : 'border-fg-muted/40',
+              )}
+            />
+            <span className="min-w-0 flex-1">
+              <span className="block t-label-lg">{m.exchange.name}</span>
+              <span className="mt-0.5 block truncate t-caption fg-muted">
+                {m.description}
+              </span>
+            </span>
+            {m.exchange.currency && (
+              <span className="rounded bg-surface-sunken px-1.5 py-0.5 t-label-xs fg-muted tracking-wide">
+                {m.exchange.currency.toUpperCase()}
+              </span>
+            )}
+          </button>
+        );
+      })}
+      {matches.length > 1 && (
+        <button
+          type="button"
+          onClick={() => onShowAllChange(!showAll)}
+          className="mt-0.5 flex items-center justify-center gap-1 rounded-md py-1.5 t-label-xs fg-primary transition-colors hover:bg-primary/5"
+        >
+          <ChevronDownIcon
+            className={cn(
+              'size-3 transition-transform',
+              showAll && 'rotate-180',
+            )}
+          />
+          {showAll
+            ? t('positions.showFewerExchanges')
+            : t('positions.showMoreExchanges', {
+                count: matches.length - 1,
+              })}
+        </button>
+      )}
+    </div>
   );
 }

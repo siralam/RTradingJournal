@@ -11,7 +11,7 @@ import {
   CommandList,
 } from './command';
 import { useCoins } from '../../hooks';
-import { CoinListEntry } from '../../utils/marketData';
+import { coinLabel, CoinListEntry } from '../../utils/marketData';
 
 interface CryptoCoinSearchProps {
   onSelect: (coin: CoinListEntry) => void;
@@ -124,7 +124,7 @@ export function CryptoCoinSearch({
                   value={coin.id}
                   onSelect={() => handleSelect(coin)}
                 >
-                  {coin.symbol} ({coin.name})
+                  {coinLabel(coin)}
                 </CommandItem>
               ))
             )}

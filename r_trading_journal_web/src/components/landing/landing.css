@@ -461,6 +461,15 @@
   inset: 0;
   z-index: 1;
 }
+/* live picture: the stage sits above the shield but lets every click
+   through to it, except on the part marked live */
+.lp-preview.is-live .lp-preview-stage {
+  z-index: 2;
+  pointer-events: none;
+}
+.lp-preview.is-live .lp-preview-live {
+  pointer-events: auto;
+}
 .lp-preview.is-hero {
   border-radius: 18px;
   box-shadow:

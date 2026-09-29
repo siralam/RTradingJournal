@@ -82,7 +82,7 @@ export function useCryptoQuote(
  */
 export function useCoins() {
   return useQuery({
-    queryKey: ['coins'],
+    queryKey: queryKeys.coins,
     queryFn: fetchAllCoins,
     staleTime: 24 * 60 * 60 * 1000,
   });

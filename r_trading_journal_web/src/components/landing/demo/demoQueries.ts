@@ -3,7 +3,7 @@ import i18n from '../../../i18n';
 import { queryKeys } from '../../../hooks/queryKeys';
 import type { LlmModel, UserSettings } from '../../../types';
 import { createSampleQueryClient, sameKey } from './sampleQueryClient';
-import { DEMO_BENCHMARKS, DEMO_TAGS } from './demoAccount';
+import { DEMO_BENCHMARKS, DEMO_COINS, DEMO_TAGS } from './demoAccount';
 import { DEMO_IMPORT_SESSION_ID, demoImportSession } from './demoImport';
 import { getDemoAccount, resetDemoAccountForTests } from './demoLedger';
 import { demoTags } from './demoTags';
@@ -20,6 +20,7 @@ const translate = (key: string, options?: Record<string, unknown>) =>
 export function demoAnswer(key: QueryKey): unknown {
   const account = getDemoAccount();
   if (sameKey(key, queryKeys.tags.all)) return demoTags(translate);
+  if (sameKey(key, queryKeys.coins)) return DEMO_COINS;
   if (sameKey(key, queryKeys.userSettings.all)) {
     const settings: UserSettings = {
       currency: account.baseCurrency,

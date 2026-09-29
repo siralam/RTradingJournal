@@ -1383,7 +1383,7 @@
     "heroAudience": "給試算表已經不夠用的交易者與長期投資人。",
     "previewDashboard": "範例儀表板：資產淨值、損益卡片，以及和 SPY、QQQ 對比的一年績效走勢圖。",
     "previewRisk": "用 R 衡量交易的範例：1R 等於淨值的 {{percent}}%；NVDA 部位大小為 {{nvda}}，比特幣部位為 {{btc}}，一筆豐田交易在 {{toyota}} 停損出場。",
-    "previewAssets": "新增部位視窗的範例：資產類型選「自訂」，用來記錄{{name}}。",
+    "previewAssets": "新增部位視窗的範例。選一種資產類型，就能看到要填哪些欄位。",
     "previewCurrencies": "部位範例：分別以日圓、港幣、歐元和美元計價，每筆損益也同時換算成美元。",
     "previewStrategies": "同一檔 NVDA 依策略分成三個部位的範例：{{strongHold}}、{{trend}}和{{swing}}。",
     "previewBenchmarks": "績效走勢圖範例：投資組合過去一年的報酬和 SPY、QQQ 對比，並顯示其中一天的明細。",

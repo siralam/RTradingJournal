@@ -32,6 +32,13 @@ interface PreviewFrameProps {
    * edges, to show there is more on each side.
    */
   focus?: string;
+  /**
+   * Lets people use a small part of the picture. The content then decides
+   * what is only a picture itself: it wraps those parts in `inert` +
+   * `aria-hidden`, and puts the class `lp-preview-live` on the part people
+   * may click. Everything else still goes to the shield.
+   */
+  live?: boolean;
 }
 
 /**
@@ -43,7 +50,8 @@ interface PreviewFrameProps {
  *
  * It is only a picture. An invisible shield on top takes every click, tap,
  * hover and scroll, and the content is `inert` (no keyboard focus) and
- * hidden from screen readers, which hear `label` instead.
+ * hidden from screen readers, which hear `label` instead. With `live`, a
+ * part the content picks can be used (see there).
  */
 export function PreviewFrame({
   children,
@@ -51,6 +59,7 @@ export function PreviewFrame({
   widths = DEFAULT_WIDTHS,
   className = '',
   focus,
+  live = false,
 }: PreviewFrameProps) {
   const screenSize = usePreviewScreenSize();
   const stageWidth = widths[screenSize];
@@ -123,8 +132,10 @@ export function PreviewFrame({
   return (
     <div
       ref={frameRef}
-      className={`lp-preview${focus ? ' is-zoomed' : ''} ${className}`}
-      role="img"
+      className={`lp-preview${focus ? ' is-zoomed' : ''}${live ? ' is-live' : ''} ${className}`}
+      // A live picture holds a button, and an image cannot (a screen
+      // reader would not reach it), so it is a named group instead.
+      role={live ? 'group' : 'img'}
       aria-label={label}
       style={size ? { height: size.height } : undefined}
     >
@@ -140,8 +151,8 @@ export function PreviewFrame({
               : `scale(${size.scale})`,
           visibility: size ? undefined : 'hidden',
         }}
-        aria-hidden="true"
-        inert
+        aria-hidden={live ? undefined : true}
+        inert={!live}
       >
         {children}
       </div>
