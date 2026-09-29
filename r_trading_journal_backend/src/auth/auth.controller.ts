@@ -618,6 +618,11 @@ export class AuthController {
   })
   @ApiResponse({ status: 204, description: 'Password updated' })
   @ApiResponse({ status: 401, description: 'Invalid or expired token' })
+  @ApiResponse({
+    status: 400,
+    description:
+      'New password equals the current one (`code: "PASSWORD_REUSE"`), or fails the password rules',
+  })
   async resetPassword(
     @Request() req: FastifyRequest,
     @Body() dto: ResetPasswordDto,

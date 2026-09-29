@@ -17,6 +17,19 @@ import { BCRYPT_COST } from './bcrypt.constants';
 const TOKEN_BYTES = 32;
 const TOKEN_TTL_MS = 30 * 60 * 1000; // 30 minutes
 
+/**
+ * The error for "the new password is the same as the current one", shared by
+ * reset-password and change-password so both send the same shape. `code`
+ * lets the web app show its own translated message instead of this text.
+ */
+function passwordReuseError(): BadRequestException {
+  return new BadRequestException({
+    statusCode: 400,
+    message: 'New password must be different from current password',
+    code: 'PASSWORD_REUSE',
+  });
+}
+
 @Injectable()
 export class PasswordResetService {
   private readonly logger = new Logger(PasswordResetService.name);
@@ -145,9 +158,7 @@ export class PasswordResetService {
       if (user.password !== null) {
         const reuse = await bcrypt.compare(newPassword, user.password);
         if (reuse) {
-          throw new BadRequestException(
-            'New password must be different from current password',
-          );
+          throw passwordReuseError();
         }
       }
 
@@ -268,9 +279,7 @@ export class PasswordResetService {
       // way and stay correct if validateUser ever changes shape.
       const reuse = await bcrypt.compare(newPassword, existingPassword);
       if (reuse) {
-        throw new BadRequestException(
-          'New password must be different from current password',
-        );
+        throw passwordReuseError();
       }
     }
 

@@ -225,9 +225,12 @@ describe('PasswordResetService', () => {
         password: currentHash,
       });
 
-      await expect(
-        service.resetPassword(rawToken, 'SamePassw0rd!'),
-      ).rejects.toBeInstanceOf(BadRequestException);
+      const attempt = service.resetPassword(rawToken, 'SamePassw0rd!');
+      await expect(attempt).rejects.toBeInstanceOf(BadRequestException);
+      // The web reset page keys its message off this code.
+      await expect(attempt).rejects.toMatchObject({
+        response: { code: 'PASSWORD_REUSE' },
+      });
       expect(mockTx.user.update).not.toHaveBeenCalled();
     });
 
@@ -327,14 +330,17 @@ describe('PasswordResetService', () => {
         password: currentHash,
       });
 
-      await expect(
-        service.changePassword(
-          'u1',
-          'SamePassw0rd!',
-          'SamePassw0rd!',
-          undefined,
-        ),
-      ).rejects.toBeInstanceOf(BadRequestException);
+      const attempt = service.changePassword(
+        'u1',
+        'SamePassw0rd!',
+        'SamePassw0rd!',
+        undefined,
+      );
+      await expect(attempt).rejects.toBeInstanceOf(BadRequestException);
+      // Same error shape as the reset path.
+      await expect(attempt).rejects.toMatchObject({
+        response: { code: 'PASSWORD_REUSE' },
+      });
     });
 
     it('updates password, bumps passwordChangedAt, and invalidates outstanding reset tokens', async () => {
