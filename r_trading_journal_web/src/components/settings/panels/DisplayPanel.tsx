@@ -14,18 +14,17 @@ import {
   type PriceColors,
 } from '../../../utils/priceColors';
 
-const OPTIONS: { value: PriceColors; labelKey: string; hintKey: string }[] = [
-  {
-    value: 'up-green',
+const OPTIONS: Record<PriceColors, { labelKey: string; hintKey: string }> = {
+  'up-green': {
     labelKey: 'settings.priceColorsUpGreen',
     hintKey: 'settings.priceColorsUpGreenHint',
   },
-  {
-    value: 'up-red',
+  'up-red': {
     labelKey: 'settings.priceColorsUpRed',
     hintKey: 'settings.priceColorsUpRedHint',
   },
-];
+};
+const OPTION_ORDER: PriceColors[] = ['up-green', 'up-red'];
 
 export function DisplayPanel() {
   const settingsQuery = useUserSettings();
@@ -50,14 +49,20 @@ function DisplayPanelInner({
   const dialog = useDialog();
   const updateSettings = useUpdateUserSettings();
   const labelId = useId();
-  // With no saved choice, the option the browser language picks is shown as
-  // selected — it is what the user sees today. There is no "automatic"
-  // option to go back to once a choice is saved (owner's call).
-  const shown = resolvePriceColors(serverPriceColors);
-  const [priceColors, setPriceColors] = useState<PriceColors>(shown);
-  const dirty = priceColors !== shown;
+  // With no saved choice, NOTHING is selected. Pre-selecting the option the
+  // browser language picks would leave Save disabled for it, so a user who
+  // agrees with that pick could never save it. The hint names the colours
+  // shown until they choose. Once saved, there is no "automatic" option to go
+  // back to (owner's call).
+  const [priceColors, setPriceColors] = useState<PriceColors | null>(
+    serverPriceColors,
+  );
+  const dirty = priceColors !== serverPriceColors;
+  const autoLabel = t(OPTIONS[resolvePriceColors(null)].labelKey);
 
   const onSave = () => {
+    // `dirty` is false while nothing is picked, so this never runs with null.
+    if (priceColors === null) return;
     updateSettings.mutate(
       { priceColors },
       {
@@ -74,7 +79,7 @@ function DisplayPanelInner({
     );
   };
 
-  const onDiscard = () => setPriceColors(shown);
+  const onDiscard = () => setPriceColors(serverPriceColors);
 
   return (
     <PanelLayout
@@ -90,38 +95,39 @@ function DisplayPanelInner({
           label={t('settings.priceColorsLabel')}
           hint={
             serverPriceColors === null
-              ? `${t('settings.priceColorsHint')} ${t('settings.priceColorsAutoHint')}`
+              ? `${t('settings.priceColorsHint')} ${t('settings.priceColorsAutoHint', { current: autoLabel })}`
               : t('settings.priceColorsHint')
           }
         >
           <RadioGroup
             aria-label={t('settings.priceColorsLabel')}
-            value={priceColors}
+            // '' matches no option: nothing selected until the user picks.
+            value={priceColors ?? ''}
             onValueChange={(v) => setPriceColors(v as PriceColors)}
             className="grid-cols-1 gap-2 sm:grid-cols-2"
           >
-            {OPTIONS.map((option) => (
+            {OPTION_ORDER.map((value) => (
               <Label
-                key={option.value}
-                htmlFor={`${labelId}-${option.value}`}
+                key={value}
+                htmlFor={`${labelId}-${value}`}
                 className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border p-3 has-[[data-state=checked]]:border-primary"
               >
                 <RadioGroupItem
-                  id={`${labelId}-${option.value}`}
-                  value={option.value}
+                  id={`${labelId}-${value}`}
+                  value={value}
                   className="mt-0.5"
                 />
                 <span className="flex min-w-0 flex-col gap-1.5">
                   <span className="text-sm font-medium text-fg">
-                    {t(option.labelKey)}
+                    {t(OPTIONS[value].labelKey)}
                   </span>
                   <span className="text-xs font-normal text-fg-muted">
-                    {t(option.hintKey)}
+                    {t(OPTIONS[value].hintKey)}
                   </span>
                   {/* A preview in this option's own colours, whatever the
                       page currently shows (see section 4 of globals.css). */}
                   <span
-                    data-price-direction={option.value}
+                    data-price-direction={value}
                     className="flex gap-1.5"
                     aria-hidden="true"
                   >

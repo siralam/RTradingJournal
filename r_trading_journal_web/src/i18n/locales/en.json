@@ -812,7 +812,7 @@
     "displayPanelSub": "How numbers look across the app.",
     "priceColorsLabel": "Up and down colours",
     "priceColorsHint": "Used for prices, P&L, returns, and BUY / SELL.",
-    "priceColorsAutoHint": "You have not chosen yet, so this was picked from your browser language.",
+    "priceColorsAutoHint": "You have not chosen yet. Until you do, we show “{{current}}”, based on your browser language.",
     "priceColorsUpGreen": "Green up, red down",
     "priceColorsUpGreenHint": "Common in the US, Europe and Hong Kong.",
     "priceColorsUpRed": "Red up, green down",

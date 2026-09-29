@@ -812,7 +812,7 @@
     "displayPanelSub": "數字在應用程式中的顯示方式。",
     "priceColorsLabel": "漲跌顏色",
     "priceColorsHint": "用於價格、盈虧、回報率及買入 / 賣出。",
-    "priceColorsAutoHint": "您尚未選擇，因此這是根據您的瀏覽器語言預設的。",
+    "priceColorsAutoHint": "您尚未選擇。在您選擇之前，我們會根據您的瀏覽器語言顯示「{{current}}」。",
     "priceColorsUpGreen": "綠漲紅跌",
     "priceColorsUpGreenHint": "美國、歐洲及香港常用。",
     "priceColorsUpRed": "紅漲綠跌",
