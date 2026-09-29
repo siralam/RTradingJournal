@@ -5,6 +5,15 @@
 export const THEMES = ['light', 'dark'] as const;
 export type Theme = (typeof THEMES)[number];
 
+/**
+ * Colours the web app uses for "up" and "down" (prices, P&L, returns,
+ * BUY/SELL). 'up-green' = green up, red down. 'up-red' = red up, green down.
+ * `null` (not in this list) means the user has not chosen; the web app then
+ * picks from the browser language.
+ */
+export const PRICE_COLORS = ['up-green', 'up-red'] as const;
+export type PriceColors = (typeof PRICE_COLORS)[number];
+
 export const DISPLAY_NAME_MAX_LENGTH = 50;
 
 /**

@@ -14,9 +14,10 @@ import { ApiProperty } from '@nestjs/swagger';
 import {
   DISPLAY_NAME_ALLOWED_RE,
   DISPLAY_NAME_MAX_LENGTH,
+  PRICE_COLORS,
   THEMES,
 } from '../constants';
-import type { Theme } from '../constants';
+import type { PriceColors, Theme } from '../constants';
 import { SUPPORTED_CURRENCIES } from '../../portfolio/constants';
 
 export class UpdateUserSettingsDto {
@@ -64,6 +65,20 @@ export class UpdateUserSettingsDto {
   @IsOptional()
   @IsIn(THEMES)
   theme?: Theme | null;
+
+  @ApiProperty({
+    description:
+      "Colours for up / down moves in the web app: 'up-green' (green up, red down) or 'up-red' (red up, green down). Null is not accepted: once chosen, a value can be changed but not cleared.",
+    example: 'up-red',
+    enum: [...PRICE_COLORS],
+    required: false,
+  })
+  // Not @IsOptional(): that would also let `null` through. The web app has
+  // no "go back to automatic" choice, so a saved value can only be replaced
+  // by the other value. Only an omitted field (undefined) skips the check.
+  @ValidateIf((o: UpdateUserSettingsDto) => o.priceColors !== undefined)
+  @IsIn(PRICE_COLORS)
+  priceColors?: PriceColors;
 
   @ApiProperty({
     description:

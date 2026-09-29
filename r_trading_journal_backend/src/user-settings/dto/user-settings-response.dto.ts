@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { THEMES } from '../constants';
+import { PRICE_COLORS, THEMES } from '../constants';
 
 export class UserSettingsResponseDto {
   @ApiProperty({
@@ -31,6 +31,15 @@ export class UserSettingsResponseDto {
     nullable: true,
   })
   theme: string | null;
+
+  @ApiProperty({
+    description:
+      "Colours for up / down moves in the web app: 'up-green' (green up, red down) or 'up-red' (red up, green down). Null means the user has not chosen one (the web app picks from the browser language).",
+    example: 'up-green',
+    enum: [...PRICE_COLORS],
+    nullable: true,
+  })
+  priceColors: string | null;
 
   @ApiProperty({
     description:

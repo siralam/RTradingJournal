@@ -338,6 +338,10 @@ model UserSettings {
   // web app renders NULL as light for now (kept distinct so NULL can later
   // mean "follow the device setting").
   theme             String?
+  // Web colours for "up" / "down" (prices, P&L, returns, BUY/SELL):
+  // 'up-green' | 'up-red'. NULL = the user has not chosen; the web app then
+  // picks from the browser language (src/utils/priceColors.ts in the web).
+  priceColors       String?
 
   user User @relation(fields: [userId], references: [id])
 }

@@ -141,21 +141,25 @@ describe('shiftRecurringSchedulesForUser', () => {
           findUnique: jest
             .fn()
             .mockResolvedValue({ timezone: initialTimezone }),
-          update: jest
-            .fn()
-            .mockImplementation(
-              ({
-                data,
-              }: {
-                data: { timezone?: string; theme?: string | null };
-              }) =>
-                Promise.resolve({
-                  timezone: data.timezone ?? initialTimezone,
-                  preferredLanguage: 'en',
-                  theme: data.theme === undefined ? null : data.theme,
-                  displayName: null,
-                }),
-            ),
+          update: jest.fn().mockImplementation(
+            ({
+              data,
+            }: {
+              data: {
+                timezone?: string;
+                theme?: string | null;
+                priceColors?: string;
+              };
+            }) =>
+              Promise.resolve({
+                timezone: data.timezone ?? initialTimezone,
+                preferredLanguage: 'en',
+                theme: data.theme === undefined ? null : data.theme,
+                priceColors:
+                  data.priceColors === undefined ? null : data.priceColors,
+                displayName: null,
+              }),
+          ),
         },
         portfolio: {
           findFirst: jest.fn().mockResolvedValue({
@@ -253,6 +257,29 @@ describe('shiftRecurringSchedulesForUser', () => {
       expect(calls[0][0].data).not.toHaveProperty('theme');
     });
 
+    it('writes the price colours and returns them', async () => {
+      const { service, tx } = await buildService('UTC');
+      const result = await service.updateSettings('user-1', 'a@b.com', {
+        priceColors: 'up-red',
+      });
+      expect(tx.userSettings.update).toHaveBeenCalledWith({
+        where: { userId: 'user-1' },
+        data: { priceColors: 'up-red' },
+      });
+      expect(result.priceColors).toBe('up-red');
+    });
+
+    it('leaves the price colours untouched when the field is omitted', async () => {
+      const { service, tx } = await buildService('UTC');
+      await service.updateSettings('user-1', 'a@b.com', {
+        preferredLanguage: 'en',
+      });
+      const calls = tx.userSettings.update.mock.calls as [
+        { data: Record<string, unknown> },
+      ][];
+      expect(calls[0][0].data).not.toHaveProperty('priceColors');
+    });
+
     it('calls the shift helper when opt-in and TZ changes', async () => {
       const { service, tx } = await buildService('UTC');
       await service.updateSettings('user-1', 'a@b.com', {
@@ -326,12 +353,18 @@ describe('shiftRecurringSchedulesForUser', () => {
 });
 
 describe('UserSettingsService.getSettings — reachedAiUsageCap + isAdmin + attachmentsEnabled', () => {
-  function build(reached: boolean, isAdmin = false, attachments = true) {
+  function build(
+    reached: boolean,
+    isAdmin = false,
+    attachments = true,
+    priceColors: string | null = 'up-red',
+  ) {
     const prisma = {
       userSettings: {
         findUnique: jest.fn().mockResolvedValue({
           preferredLanguage: 'en',
           theme: null,
+          priceColors,
           displayName: null,
           timezone: 'UTC',
         }),
@@ -361,6 +394,18 @@ describe('UserSettingsService.getSettings — reachedAiUsageCap + isAdmin + atta
     const { service } = build(false);
     const dto = await service.getSettings('u1', 'a@b.com');
     expect(dto.theme).toBeNull();
+  });
+
+  it('surfaces unset price colours as null (the web app picks from the browser language)', async () => {
+    const { service } = build(false, false, true, null);
+    const dto = await service.getSettings('u1', 'a@b.com');
+    expect(dto.priceColors).toBeNull();
+  });
+
+  it('surfaces the stored price colours', async () => {
+    const { service } = build(false);
+    const dto = await service.getSettings('u1', 'a@b.com');
+    expect(dto.priceColors).toBe('up-red');
   });
 
   it('surfaces the AI-usage cap flag (true) from AiUsageService', async () => {

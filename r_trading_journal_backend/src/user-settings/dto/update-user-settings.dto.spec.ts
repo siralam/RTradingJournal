@@ -90,3 +90,24 @@ describe('UpdateUserSettingsDto — theme field', () => {
     expect(await errors({})).toEqual([]);
   });
 });
+
+describe('UpdateUserSettingsDto — priceColors field', () => {
+  it('accepts up-green and up-red', async () => {
+    expect(await errors({ priceColors: 'up-green' })).toEqual([]);
+    expect(await errors({ priceColors: 'up-red' })).toEqual([]);
+  });
+
+  it('rejects null and unknown values with the isIn constraint', async () => {
+    // Null ("not chosen") is only the starting state; it cannot be saved.
+    for (const priceColors of [null, 'red', 'UP-RED', '']) {
+      const errs = await errors({ priceColors });
+      expect(errs).toHaveLength(1);
+      expect(errs[0].property).toBe('priceColors');
+      expect(Object.keys(errs[0].constraints ?? {})).toContain('isIn');
+    }
+  });
+
+  it('treats missing priceColors as optional (no error)', async () => {
+    expect(await errors({})).toEqual([]);
+  });
+});

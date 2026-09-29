@@ -65,6 +65,7 @@ export class UserSettingsService {
       rPercentage: defaultPortfolio.rPercentage.toString(),
       preferredLanguage: settings.preferredLanguage,
       theme: settings.theme,
+      priceColors: settings.priceColors,
       displayName: resolveDisplayName(settings.displayName, email),
       timezone: settings.timezone,
       reachedAiUsageCap,
@@ -90,13 +91,17 @@ export class UserSettingsService {
         throw new NotFoundException(`Settings not found for user ${userId}`);
       }
 
-      // UserSettings updates (language, theme, display name, timezone)
+      // UserSettings updates (language, theme, price colours, display
+      // name, timezone)
       const settingsUpdate: Prisma.UserSettingsUpdateInput = {};
       if (dto.preferredLanguage !== undefined) {
         settingsUpdate.preferredLanguage = dto.preferredLanguage;
       }
       if (dto.theme !== undefined) {
         settingsUpdate.theme = dto.theme;
+      }
+      if (dto.priceColors !== undefined) {
+        settingsUpdate.priceColors = dto.priceColors;
       }
       if (dto.displayName !== undefined) {
         settingsUpdate.displayName = dto.displayName;
@@ -158,6 +163,7 @@ export class UserSettingsService {
         rPercentage: updatedPortfolio.rPercentage.toString(),
         preferredLanguage: updatedSettings.preferredLanguage,
         theme: updatedSettings.theme,
+        priceColors: updatedSettings.priceColors,
         displayName: resolveDisplayName(updatedSettings.displayName, email),
         timezone: updatedSettings.timezone,
       };
