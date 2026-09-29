@@ -133,7 +133,8 @@
         "lockedSuggestReset": "您的帳戶已暫時鎖定，建議改為重設密碼。",
         "mustUseGoogleBody": "您的帳戶（{{email}}）使用 Google 登入，請以 Google 帳戶繼續。",
         "newDeviceBannerMsg": "為了安全，請在此裝置上驗證您的電子郵件。請重新輸入電子郵件以取得驗證碼。",
-        "forgotSent": "若 {{email}} 已註冊，我們已寄出重設連結。",
+        "forgotSent": "若 {{email}} 已註冊，我們已寄出重設連結。郵件可能需要一點時間才會送達，也請查看垃圾郵件匣。",
+        "forgotCooldown": "{{seconds}} 秒後可重新寄送",
         "networkError": "發生錯誤，請再試一次。",
         "googleFailed": "Google 登入失敗，請再試一次。"
       },

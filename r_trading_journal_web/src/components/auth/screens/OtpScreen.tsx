@@ -1,5 +1,5 @@
 import { ArrowLeft } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { resendOtp, verifyOtp } from '../../../utils/api/auth';
@@ -10,6 +10,7 @@ import {
 } from '../../../utils/turnstile';
 import { ObBanner, ObHelp, ObOtpInput } from '../atoms';
 import type { OnboardingDispatch, OnboardingState } from '../useOnboarding';
+import { useSecondsUntil } from '../useSecondsUntil';
 
 interface OtpScreenProps {
   state: OnboardingState;
@@ -36,9 +37,7 @@ export function OtpScreen({ state, dispatch }: OtpScreenProps) {
   const { t } = useTranslation();
   const captchaContainerRef = useRef<HTMLDivElement>(null);
   const widgetPromiseRef = useRef<Promise<TurnstileWidget> | null>(null);
-  // Locally-derived lock countdown — read `Date.now()` inside an effect
-  // (React 19's `react-hooks/refs` rule flags impure reads during render).
-  const [lockedSecondsLeft, setLockedSecondsLeft] = useState(0);
+  const lockedSecondsLeft = useSecondsUntil(state.lockedUntilMs);
 
   useEffect(() => {
     const container = captchaContainerRef.current;
@@ -55,24 +54,6 @@ export function OtpScreen({ state, dispatch }: OtpScreenProps) {
       widgetPromiseRef.current = null;
     };
   }, []);
-
-  // Compute the countdown once on mount/lockedUntil-change and every
-  // second thereafter while the lock is active.
-  useEffect(() => {
-    const deadline = state.lockedUntilMs;
-    if (deadline === null) {
-      setLockedSecondsLeft(0);
-      return;
-    }
-    const update = () => {
-      setLockedSecondsLeft(
-        Math.max(0, Math.ceil((deadline - Date.now()) / 1000)),
-      );
-    };
-    update();
-    const id = window.setInterval(update, 1_000);
-    return () => window.clearInterval(id);
-  }, [state.lockedUntilMs]);
 
   const isLocked = lockedSecondsLeft > 0;
 

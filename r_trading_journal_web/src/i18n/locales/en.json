@@ -133,7 +133,8 @@
         "lockedSuggestReset": "Your account is temporarily locked. Try resetting your password instead.",
         "mustUseGoogleBody": "Your account ({{email}}) uses Google sign-in. Continue with Google to sign in.",
         "newDeviceBannerMsg": "For security, please verify your email on this device. Enter your email to receive a code.",
-        "forgotSent": "If an account exists for {{email}}, we sent a reset link.",
+        "forgotSent": "If an account exists for {{email}}, we sent a reset link. It can take a minute to arrive, so please check your spam folder too.",
+        "forgotCooldown": "Resend link in {{seconds}}s",
         "networkError": "Something went wrong. Please try again.",
         "googleFailed": "Google sign-in failed. Please try again."
       },

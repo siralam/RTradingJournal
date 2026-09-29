@@ -1,5 +1,5 @@
 import { ArrowLeft } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -13,6 +13,22 @@ import { Label } from '../../ds-primitives/label';
 import { GoogleSignInButton } from '../../GoogleSignInButton';
 import { ObBanner, ObHelp, ObPasswordInput } from '../atoms';
 import type { OnboardingDispatch, OnboardingState } from '../useOnboarding';
+import { useSecondsUntil } from '../useSecondsUntil';
+
+/**
+ * How long "Forgot password?" stays off. Matches the server's
+ * `RESET_REQUEST_COOLDOWN_MS` (password-reset.service.ts), which is the real
+ * limit: the server sends at most one reset email per account in this time.
+ * This copy only stops the user from clicking a button that would do nothing.
+ *
+ * The countdown starts at the click and starts again when the server answers.
+ * The server's window starts before it answers, so this one always ends
+ * after the server's — a click the moment the link comes back is not
+ * silently skipped. This only holds while this screen stays open: going
+ * back to the email screen forgets the countdown, and the server (the real
+ * limit) may then skip a click without the user knowing.
+ */
+const FORGOT_COOLDOWN_MS = 60_000;
 
 interface PasswordEntryScreenProps {
   state: OnboardingState;
@@ -39,30 +55,19 @@ interface PasswordEntryScreenProps {
  *
  * Inline Forgot-password link calls `forgotPassword(email)` (always
  * 204) and shows an info banner regardless of whether the email is
- * registered.
+ * registered. After a click it becomes a "Resend link in Ns" countdown
+ * for `FORGOT_COOLDOWN_MS`.
  */
 export function PasswordEntryScreen({
   state,
   dispatch,
 }: PasswordEntryScreenProps) {
   const { t } = useTranslation();
-  const [lockedSecondsLeft, setLockedSecondsLeft] = useState(0);
-
-  useEffect(() => {
-    const deadline = state.lockedUntilMs;
-    if (deadline === null) {
-      setLockedSecondsLeft(0);
-      return;
-    }
-    const update = () => {
-      setLockedSecondsLeft(
-        Math.max(0, Math.ceil((deadline - Date.now()) / 1000)),
-      );
-    };
-    update();
-    const id = window.setInterval(update, 1_000);
-    return () => window.clearInterval(id);
-  }, [state.lockedUntilMs]);
+  const lockedSecondsLeft = useSecondsUntil(state.lockedUntilMs);
+  const [forgotCooldownUntilMs, setForgotCooldownUntilMs] = useState<
+    number | null
+  >(null);
+  const forgotSecondsLeft = useSecondsUntil(forgotCooldownUntilMs);
 
   const isLocked = lockedSecondsLeft > 0;
   const canSubmit =
@@ -162,8 +167,17 @@ export function PasswordEntryScreen({
     }
   };
 
+  const forgotCoolingDown = forgotSecondsLeft > 0;
+
   const handleForgotPassword = () => {
-    if (!state.email) return;
+    // Reads the deadline itself: `forgotSecondsLeft` is one render late.
+    if (
+      !state.email ||
+      (forgotCooldownUntilMs !== null && forgotCooldownUntilMs > Date.now())
+    ) {
+      return;
+    }
+    setForgotCooldownUntilMs(Date.now() + FORGOT_COOLDOWN_MS);
     // Show the banner FIRST so the SPA's response time isn't correlated
     // with backend processing — server returns 204 always (anti-
     // enumeration), but client-side awaiting the round-trip would
@@ -177,7 +191,9 @@ export function PasswordEntryScreen({
         }),
       },
     });
-    void forgotPassword(state.email).catch(() => {});
+    void forgotPassword(state.email)
+      .then(() => setForgotCooldownUntilMs(Date.now() + FORGOT_COOLDOWN_MS))
+      .catch(() => {});
   };
 
   const handleGoogleToken = async (idToken: string) => {
@@ -270,13 +286,29 @@ export function PasswordEntryScreen({
               <Label htmlFor="ob-login-pw" className="text-xs">
                 {t('auth.onboarding.passwordEntry.passwordLabel')}
               </Label>
+              {/*
+                While cooling down it stays the same button (so keyboard
+                focus stays on it, and a phone keyboard does not pop up) but
+                shows the countdown and does nothing. The countdown is not a
+                live region: a screen reader would read it out every second,
+                and the "sent" banner already said what happened.
+              */}
               <button
                 type="button"
                 onClick={() => void handleForgotPassword()}
                 disabled={state.loading}
-                className="text-xs text-primary hover:underline focus-visible:underline focus-visible:outline-none"
+                aria-disabled={forgotCoolingDown || undefined}
+                className={`text-xs focus-visible:underline focus-visible:outline-none ${
+                  forgotCoolingDown
+                    ? 'cursor-default tabular-nums text-fg-muted'
+                    : 'text-primary hover:underline'
+                }`}
               >
-                {t('auth.onboarding.passwordEntry.forgotPassword')}
+                {forgotCoolingDown
+                  ? t('auth.onboarding.passwordEntry.forgotCooldown', {
+                      seconds: forgotSecondsLeft,
+                    })
+                  : t('auth.onboarding.passwordEntry.forgotPassword')}
               </button>
             </div>
             <ObPasswordInput
