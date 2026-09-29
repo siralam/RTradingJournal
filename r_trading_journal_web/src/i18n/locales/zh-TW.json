@@ -137,6 +137,26 @@
         "networkError": "發生錯誤，請再試一次。",
         "googleFailed": "Google 登入失敗，請再試一次。"
       },
+      "resetPassword": {
+        "dialogTitle": "重設密碼",
+        "title": "設定新密碼",
+        "subtitle": "新密碼會取代舊密碼。儲存後，所有裝置都會被登出。",
+        "passwordLabel": "新密碼",
+        "passwordPlaceholder": "至少 8 個字元",
+        "confirmLabel": "確認新密碼",
+        "confirmPlaceholder": "再次輸入以確認",
+        "submit": "儲存新密碼",
+        "saving": "正在儲存…",
+        "samePassword": "新密碼必須與目前的密碼不同。",
+        "invalidLinkTitle": "此連結無法使用",
+        "invalidLinkBody": "重設連結已過期或已使用過。如需新連結，請以電子郵件登入，然後選擇「忘記密碼？」。",
+        "missingLinkBody": "此頁面需要重設郵件中的連結。如需新連結，請以電子郵件登入，然後選擇「忘記密碼？」。",
+        "goToLogin": "前往登入",
+        "doneTitle": "密碼已更新",
+        "doneBody": "請使用新密碼登入。在此裝置上，您可能還需要以驗證碼確認電子郵件。",
+        "logIn": "登入",
+        "networkError": "發生錯誤，請再試一次。"
+      },
       "passwordSetup": {
         "title": "設定密碼",
         "subtitle": "請設定一組只有您知道的密碼。下次登入 {{email}} 時將使用此密碼。",

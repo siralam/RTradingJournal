@@ -137,6 +137,26 @@
         "networkError": "Something went wrong. Please try again.",
         "googleFailed": "Google sign-in failed. Please try again."
       },
+      "resetPassword": {
+        "dialogTitle": "Reset your password",
+        "title": "Choose a new password",
+        "subtitle": "Your new password replaces the old one. After you save it, you are signed out on every device.",
+        "passwordLabel": "New password",
+        "passwordPlaceholder": "At least 8 characters",
+        "confirmLabel": "Confirm new password",
+        "confirmPlaceholder": "Re-enter to confirm",
+        "submit": "Save new password",
+        "saving": "Saving…",
+        "samePassword": "The new password must be different from your current password.",
+        "invalidLinkTitle": "This link does not work",
+        "invalidLinkBody": "The reset link has expired or was already used. To get a new link, log in with your email and choose \"Forgot password?\".",
+        "missingLinkBody": "This page needs the link from your reset email. To get a new link, log in with your email and choose \"Forgot password?\".",
+        "goToLogin": "Go to log in",
+        "doneTitle": "Password updated",
+        "doneBody": "Log in with your new password. You may also need to confirm your email with a code on this device.",
+        "logIn": "Log in",
+        "networkError": "Something went wrong. Please try again."
+      },
       "passwordSetup": {
         "title": "Set a password",
         "subtitle": "Pick something only you would know. We'll use it the next time you sign in to {{email}}.",

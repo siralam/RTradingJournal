@@ -7,6 +7,7 @@ describe('firstScreenFiles', () => {
     // every other page to /login, which is the front page too).
     ['/', false, ['landing']],
     ['/login', false, ['landing']],
+    ['/reset-password', false, ['landing']],
     ['/positions', false, ['landing']],
     ['/settings/profile', false, ['landing']],
     // The legal page is public, signed in or not.
@@ -17,6 +18,7 @@ describe('firstScreenFiles', () => {
     ['/', true, ['core']],
     ['/positions', true, ['core']],
     ['/login', true, ['core']],
+    ['/reset-password', true, ['core']],
     ['/transactions', true, ['core', 'transactions']],
     ['/fx-conversions', true, ['core', 'fx-conversions']],
     ['/settings/timezone', true, ['core', 'settings']],

@@ -3,14 +3,9 @@ import { useTranslation } from 'react-i18next';
 
 import { signupWithToken } from '../../../utils/api/auth';
 import { ApiError } from '../../../utils/api/client';
-import {
-  ALLOWED_SPECIAL_CHARS,
-  MAX_PASSWORD_LENGTH,
-  scorePassword,
-} from '../../../utils/password-policy';
+import { confirmMatches, scorePassword } from '../../../utils/password-policy';
 import { Button } from '../../ds-primitives/button';
-import { Label } from '../../ds-primitives/label';
-import { ObHelp, ObPasswordInput, ObStrengthMeter } from '../atoms';
+import { NewPasswordFields } from '../NewPasswordFields';
 import type { OnboardingDispatch, OnboardingState } from '../useOnboarding';
 
 interface PasswordSetupScreenProps {
@@ -21,11 +16,9 @@ interface PasswordSetupScreenProps {
 /**
  * PasswordSetupScreen — new user picks a password after OTP verification.
  *
- * Composes ObPasswordInput (×2 — password + confirm), ObStrengthMeter,
- * and a confirm-match live indicator. Hard-fail conditions (too long,
- * disallowed character) surface as inline ObHelp errors above the
- * checklist; the meter still renders but `valid` will be false so the
- * submit button stays disabled.
+ * The fields (password + confirm, strength meter, match check) come from
+ * `NewPasswordFields`, shared with the reset-password card. The submit
+ * button stays off until the password is valid and both fields match.
  *
  * On submit: `signupWithToken({email, password, signupToken})` →
  * `onLogin(accessToken)` → `goToSuccess`. Errors:
@@ -63,18 +56,7 @@ export function PasswordSetupScreen({
     () => scorePassword(state.password),
     [state.password],
   );
-  const confMatch =
-    state.confirm.length > 0 && state.confirm === state.password;
-  const confMismatch =
-    state.confirm.length > 0 && state.confirm !== state.password;
-
-  const hardError = strength.tooLong
-    ? t('auth.onboarding.passwordSetup.tooLong', { max: MAX_PASSWORD_LENGTH })
-    : strength.hasDisallowedChar
-      ? t('auth.onboarding.passwordSetup.disallowedChar', {
-          chars: ALLOWED_SPECIAL_CHARS,
-        })
-      : '';
+  const confMatch = confirmMatches(state.password, state.confirm);
 
   const canSubmit =
     strength.valid && confMatch && !state.loading && !!state.signupToken;
@@ -158,81 +140,26 @@ export function PasswordSetupScreen({
         }}
         className="space-y-4"
       >
-        <div>
-          <Label htmlFor="ob-new-pw" className="mb-1.5 block text-xs">
-            {t('auth.onboarding.passwordSetup.passwordLabel')}
-          </Label>
-          <ObPasswordInput
-            id="ob-new-pw"
-            autoComplete="new-password"
-            autoFocus
-            value={state.password}
-            onChange={(e) =>
-              dispatch({ type: 'setPassword', value: e.target.value })
-            }
-            placeholder={t('auth.onboarding.passwordSetup.passwordPlaceholder')}
-            disabled={state.loading}
-            hasError={!!hardError || !!state.pwError}
-            aria-describedby={
-              // Multi-id describedby — both the error AND the meter
-              // describe the field when both are present.
-              [
-                hardError || state.pwError ? 'ob-new-pw-error' : null,
-                state.password ? 'ob-strength-meter' : null,
-              ]
-                .filter(Boolean)
-                .join(' ') || undefined
-            }
-          />
-          {(hardError || state.pwError) && (
-            <div id="ob-new-pw-error">
-              <ObHelp tone="error">{hardError || state.pwError}</ObHelp>
-            </div>
-          )}
-          {state.password && (
-            <div id="ob-strength-meter">
-              <ObStrengthMeter strength={strength} />
-            </div>
-          )}
-        </div>
-
-        <div>
-          <Label htmlFor="ob-confirm-pw" className="mb-1.5 block text-xs">
-            {t('auth.onboarding.passwordSetup.confirmLabel')}
-          </Label>
-          <ObPasswordInput
-            id="ob-confirm-pw"
-            autoComplete="new-password"
-            value={state.confirm}
-            onChange={(e) =>
-              dispatch({ type: 'setConfirm', value: e.target.value })
-            }
-            placeholder={t('auth.onboarding.passwordSetup.confirmPlaceholder')}
-            disabled={state.loading}
-            hasError={confMismatch}
-            aria-describedby={
-              confMismatch
-                ? 'ob-confirm-error'
-                : confMatch
-                  ? 'ob-confirm-match'
-                  : undefined
-            }
-          />
-          {confMismatch && (
-            <div id="ob-confirm-error">
-              <ObHelp tone="error">
-                {t('auth.onboarding.passwordSetup.confirmMismatch')}
-              </ObHelp>
-            </div>
-          )}
-          {confMatch && (
-            <div id="ob-confirm-match" role="status" aria-live="polite">
-              <ObHelp tone="success">
-                {t('auth.onboarding.passwordSetup.confirmMatch')}
-              </ObHelp>
-            </div>
-          )}
-        </div>
+        <NewPasswordFields
+          idPrefix="ob-new"
+          password={state.password}
+          confirm={state.confirm}
+          strength={strength}
+          onPasswordChange={(value) => dispatch({ type: 'setPassword', value })}
+          onConfirmChange={(value) => dispatch({ type: 'setConfirm', value })}
+          disabled={state.loading}
+          serverError={state.pwError}
+          labels={{
+            password: t('auth.onboarding.passwordSetup.passwordLabel'),
+            passwordPlaceholder: t(
+              'auth.onboarding.passwordSetup.passwordPlaceholder',
+            ),
+            confirm: t('auth.onboarding.passwordSetup.confirmLabel'),
+            confirmPlaceholder: t(
+              'auth.onboarding.passwordSetup.confirmPlaceholder',
+            ),
+          }}
+        />
 
         <Button
           type="submit"

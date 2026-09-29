@@ -105,3 +105,11 @@ export function isStrongPassword(value: unknown): value is string {
   if (!SPECIAL_RE.test(value)) return false;
   return true;
 }
+
+/**
+ * Whether the "confirm password" field matches. An empty confirm field is
+ * neither a match nor a mismatch yet — the form shows nothing for it.
+ */
+export function confirmMatches(password: string, confirm: string): boolean {
+  return confirm.length > 0 && confirm === password;
+}

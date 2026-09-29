@@ -3,6 +3,7 @@ import {
   ALLOWED_SPECIAL_CHARS,
   MAX_PASSWORD_LENGTH,
   MIN_PASSWORD_LENGTH,
+  confirmMatches,
   isStrongPassword,
   scorePassword,
 } from './password-policy';
@@ -162,5 +163,17 @@ describe('scorePassword', () => {
     expect(r.score).toBe(4);
     expect(r.hasDisallowedChar).toBe(true);
     expect(r.valid).toBe(false);
+  });
+});
+
+describe('confirmMatches', () => {
+  it('is false while the confirm field is empty', () => {
+    expect(confirmMatches('Passw0rd!', '')).toBe(false);
+    expect(confirmMatches('', '')).toBe(false);
+  });
+  it('is true only for an exact match', () => {
+    expect(confirmMatches('Passw0rd!', 'Passw0rd!')).toBe(true);
+    expect(confirmMatches('Passw0rd!', 'passw0rd!')).toBe(false);
+    expect(confirmMatches('Passw0rd!', 'Passw0rd! ')).toBe(false);
   });
 });

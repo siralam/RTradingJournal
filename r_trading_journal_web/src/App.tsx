@@ -143,7 +143,7 @@ function AuthenticatedLayout() {
   // short wait first, so a visitor who lands on /login directly gets the
   // front page's own files first; typing takes longer than that anyway.
   const signingIn =
-    !isAuthenticated && view.kind === 'landing' && view.dialogOpen;
+    !isAuthenticated && view.kind === 'landing' && view.dialog === 'signIn';
   useEffect(() => {
     if (!signingIn) return;
     const timer = window.setTimeout(
@@ -198,7 +198,7 @@ function AuthenticatedLayout() {
     // the visitor to sign in (an expired session, an old bookmark) — except
     // after a deliberate sign-out, which shows the front page itself.
     if (view.kind === 'landing') {
-      return <LandingPage dialogOpen={view.dialogOpen} />;
+      return <LandingPage dialog={view.dialog} />;
     }
     return <Navigate to={signingOut ? '/' : '/login'} replace />;
   }
@@ -333,6 +333,9 @@ const router = createBrowserRouter([
           // Signed out, the layout itself shows the front page with the sign-in
           // dialog open here. Signed in, there is nothing to sign in to.
           { path: 'login', element: <Navigate to="/" replace /> },
+          // The reset-email link. Signed out, the layout shows it as a dialog
+          // on the front page; a signed-in visitor goes to the dashboard.
+          { path: 'reset-password', element: <Navigate to="/" replace /> },
           { path: 'positions', element: <PositionsPage /> },
           { path: 'transactions', element: <TransactionsPage /> },
           { path: 'cashflows', element: <CashflowsPage /> },

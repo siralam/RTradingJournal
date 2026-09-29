@@ -19,6 +19,8 @@ import {
 import { applyTheme, useAppliedTheme } from '../../utils/theme';
 import { BrandMark } from '../ds';
 import { AuthDialog } from './AuthDialog';
+import { ResetPasswordDialog } from './ResetPasswordDialog';
+import type { LandingDialog } from './signedOutView';
 import { LanguageMenu } from './LanguageMenu';
 import { AssetsPreview } from './preview/AssetsPreview';
 import { BenchmarksPreview } from './preview/BenchmarksPreview';
@@ -35,9 +37,11 @@ import './landing.css';
  * Transcribed from the Claude Design project (`Front Page.html`).
  *
  * Every "Log in" / "Sign up" / "Get started" button goes to `/login`, which
- * is this same page with the sign-in dialog open (`dialogOpen`). The dialog
+ * is this same page with the sign-in dialog open (`dialog`). The dialog
  * state lives in the URL, so the Back button closes it and `/login` links
  * from elsewhere (sign-in expired, old bookmarks) keep working.
+ * `/reset-password` (the link in the reset email) opens the "choose a new
+ * password" dialog on this same page.
  */
 
 // The seven highlights, in page order. Each shows its `Preview`: the real
@@ -92,7 +96,7 @@ function ThemeButton({ className = '' }: { className?: string }) {
   );
 }
 
-export function LandingPage({ dialogOpen }: { dialogOpen: boolean }) {
+export function LandingPage({ dialog }: { dialog: LandingDialog | null }) {
   const { t, i18n } = useTranslation();
   const { handleLogin } = useAuthContext();
   const navigate = useNavigate();
@@ -248,7 +252,12 @@ export function LandingPage({ dialogOpen }: { dialogOpen: boolean }) {
         </div>
       </footer>
 
-      <AuthDialog open={dialogOpen} onClose={closeAuth} onLogin={handleLogin} />
+      <AuthDialog
+        open={dialog === 'signIn'}
+        onClose={closeAuth}
+        onLogin={handleLogin}
+      />
+      {dialog === 'resetPassword' && <ResetPasswordDialog />}
     </div>
   );
 }

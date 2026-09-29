@@ -67,12 +67,16 @@ const auth = {
   rotateToken: vi.fn(),
 };
 
-/** The two public paths, wired the way the app layout wires them. */
+/** The public paths, wired the way the app layout wires them. */
 function renderAt(path: string) {
   const router = createMemoryRouter(
     [
-      { path: '/', element: <LandingPage dialogOpen={false} /> },
-      { path: '/login', element: <LandingPage dialogOpen /> },
+      { path: '/', element: <LandingPage dialog={null} /> },
+      { path: '/login', element: <LandingPage dialog="signIn" /> },
+      {
+        path: '/reset-password',
+        element: <LandingPage dialog="resetPassword" />,
+      },
     ],
     { initialEntries: [path] },
   );
@@ -205,12 +209,36 @@ describe('LandingPage', () => {
   });
 });
 
+describe('LandingPage at /reset-password', () => {
+  it('shows the reset dialog, and "Go to log in" swaps it for the sign-in dialog', async () => {
+    const user = userEvent.setup();
+    const router = renderAt('/reset-password');
+    expect(
+      screen.getByRole('dialog', { name: 'Reset your password' }),
+    ).toBeInTheDocument();
+    expect(dialog()).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Go to log in' }));
+    expect(router.state.location.pathname).toBe('/login');
+    expect(dialog()).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('dialog', { name: 'Reset your password' }),
+      ).toBeNull(),
+    );
+  });
+});
+
 describe('signedOutView', () => {
-  it('shows the front page at / and /login, and sends other pages to sign in', () => {
-    expect(signedOutView('/')).toEqual({ kind: 'landing', dialogOpen: false });
+  it('shows the front page at /, /login and /reset-password, and sends other pages to sign in', () => {
+    expect(signedOutView('/')).toEqual({ kind: 'landing', dialog: null });
     expect(signedOutView('/login')).toEqual({
       kind: 'landing',
-      dialogOpen: true,
+      dialog: 'signIn',
+    });
+    expect(signedOutView('/reset-password')).toEqual({
+      kind: 'landing',
+      dialog: 'resetPassword',
     });
     expect(signedOutView('/positions')).toEqual({ kind: 'signIn' });
     expect(signedOutView('/settings/profile')).toEqual({ kind: 'signIn' });
