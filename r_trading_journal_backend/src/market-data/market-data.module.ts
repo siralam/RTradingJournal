@@ -9,6 +9,7 @@ import { BinanceLivePriceProvider } from './providers/binance-live.provider';
 import { LIVE_CRYPTO_PRICE_PROVIDERS } from './providers/live-crypto-price-provider.interface';
 import { CryptoLivePriceRouter } from './crypto-live-price.router';
 import { StockRefreshService } from './stock-refresh.service';
+import { StalePriceAlarmService } from './stale-price-alarm.service';
 import { CryptoRefreshService } from './crypto-refresh.service';
 import { FxRefreshService } from './fx-refresh.service';
 import { CryptoAssetRefreshService } from './crypto-asset-refresh.service';
@@ -42,6 +43,7 @@ import { LivePriceReconcileListener } from './live-price-reconcile.listener';
     CryptoLivePriceRouter,
     MarketDataService,
     StockRefreshService,
+    StalePriceAlarmService,
     CryptoRefreshService,
     FxRefreshService,
     CryptoAssetRefreshService,

@@ -4,6 +4,8 @@ import { Resend } from 'resend';
 import type { Locale } from './templates/locale';
 import { renderPasswordResetEmail } from './templates/password-reset.template';
 import { renderEmailOtpEmail } from './templates/email-otp.template';
+import { renderStalePriceAlertEmail } from './templates/stale-price-alert.template';
+import type { StalePriceAlertParams } from './templates/stale-price-alert.template';
 
 export interface SendMailParams {
   to: string;
@@ -37,7 +39,9 @@ export interface SendEmailOtpParams {
  *      — this is the single chokepoint future transversal features
  *      (queueing, audit log, preview) will hook into.
  *   2. `send()` is the low-level Resend wrapper. Public as an escape
- *      hatch but prefer a helper.
+ *      hatch but prefer a helper. It resolves `true` when the mail was
+ *      handed to Resend (or logged, in stub mode) and `false` when it was
+ *      not — for a caller that must only record "sent" after a real send.
  *
  * Both layers swallow all errors internally and log them so callers can
  * fire-and-forget with `void` — the anti-enumeration timing property the
@@ -167,12 +171,34 @@ export class MailService implements OnModuleInit {
     }
   }
 
-  async send(params: SendMailParams): Promise<void> {
+  /**
+   * Operator alert: live stock prices stopped updating (ADR-82). Resolves
+   * whether the mail went out, because the alarm records "reported" only
+   * after a real send — a failed send must not silence it for a day. Never
+   * rejects. Like every email, `send()` logs the recipient when a send fails
+   * (and in stub mode).
+   */
+  async sendStalePriceAlert(
+    to: string,
+    params: StalePriceAlertParams,
+  ): Promise<boolean> {
+    try {
+      const { subject, text } = renderStalePriceAlertEmail(params);
+      return await this.send({ to, subject, text });
+    } catch (err) {
+      this.logger.error(
+        `sendStalePriceAlert render/dispatch failed: ${(err as Error).message}`,
+      );
+      return false;
+    }
+  }
+
+  async send(params: SendMailParams): Promise<boolean> {
     if (!this.client) {
       this.logger.log(
         `[MAIL stub] to=${params.to} subject="${params.subject}"\n${params.text}`,
       );
-      return;
+      return true;
     }
 
     // Never let mail failures bubble up as 5xx to the caller; the calling
@@ -189,11 +215,14 @@ export class MailService implements OnModuleInit {
         this.logger.error(
           `Resend rejected mail to ${params.to}: ${error.name} — ${error.message}`,
         );
+        return false;
       }
+      return true;
     } catch (err) {
       this.logger.error(
         `Failed to send mail to ${params.to}: ${(err as Error).message}`,
       );
+      return false;
     }
   }
 }

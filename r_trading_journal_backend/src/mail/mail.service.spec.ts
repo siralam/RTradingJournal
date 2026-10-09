@@ -128,7 +128,7 @@ describe('MailService — domain-aware helpers', () => {
 
   it('sendEmailOtp renders the OTP template (zh-TW) and delegates to send()', async () => {
     const svc = await buildStubService();
-    const sendSpy = jest.spyOn(svc, 'send').mockResolvedValue();
+    const sendSpy = jest.spyOn(svc, 'send').mockResolvedValue(true);
 
     await svc.sendEmailOtp({
       to: 'user@example.com',
@@ -150,7 +150,7 @@ describe('MailService — domain-aware helpers', () => {
 
   it('sendPasswordResetEmail (en, named) renders and delegates to send()', async () => {
     const svc = await buildStubService();
-    const sendSpy = jest.spyOn(svc, 'send').mockResolvedValue();
+    const sendSpy = jest.spyOn(svc, 'send').mockResolvedValue(true);
 
     await svc.sendPasswordResetEmail({
       to: 'alice@example.com',
@@ -174,7 +174,7 @@ describe('MailService — domain-aware helpers', () => {
   // template-render happens. Catches accidental swap of the locale switch.
   it('sendPasswordResetEmail (zh-TW) renders the Chinese subject', async () => {
     const svc = await buildStubService();
-    const sendSpy = jest.spyOn(svc, 'send').mockResolvedValue();
+    const sendSpy = jest.spyOn(svc, 'send').mockResolvedValue(true);
 
     await svc.sendPasswordResetEmail({
       to: 'alice@example.com',
@@ -192,7 +192,7 @@ describe('MailService — domain-aware helpers', () => {
 
   it('sendPasswordResetEmail handles null recipientName (anonymous greeting)', async () => {
     const svc = await buildStubService();
-    const sendSpy = jest.spyOn(svc, 'send').mockResolvedValue();
+    const sendSpy = jest.spyOn(svc, 'send').mockResolvedValue(true);
 
     await svc.sendPasswordResetEmail({
       to: 'bob@example.com',
@@ -244,5 +244,94 @@ describe('MailService — domain-aware helpers', () => {
       }),
     ).resolves.toBeUndefined();
     expect(errorSpy).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('MailService — send() result and the stale-price alert (ADR-82)', () => {
+  const buildService = async (): Promise<MailService> => {
+    const mockConfig = { get: jest.fn(() => undefined) };
+    const moduleRef: TestingModule = await Test.createTestingModule({
+      providers: [
+        MailService,
+        { provide: ConfigService, useValue: mockConfig },
+      ],
+    }).compile();
+    const service = moduleRef.get(MailService);
+    service.onModuleInit();
+    jest
+      .spyOn(
+        (service as unknown as { logger: { error: jest.Mock } }).logger,
+        'error',
+      )
+      .mockImplementation(() => undefined);
+    return service;
+  };
+
+  /** Give the service a fake Resend client, as if RESEND_API_KEY were set. */
+  const withClient = (svc: MailService, send: jest.Mock): void => {
+    (svc as unknown as { client: unknown }).client = { emails: { send } };
+  };
+
+  const mail = { to: 'owner@example.com', subject: 's', text: 't' };
+
+  it('reports a stub-mode send (no RESEND_API_KEY) as sent', async () => {
+    const svc = await buildService();
+    await expect(svc.send(mail)).resolves.toBe(true);
+  });
+
+  it('reports a Resend success as sent', async () => {
+    const svc = await buildService();
+    withClient(svc, jest.fn().mockResolvedValue({ error: null }));
+    await expect(svc.send(mail)).resolves.toBe(true);
+  });
+
+  it('reports a Resend rejection or a thrown error as not sent', async () => {
+    const svc = await buildService();
+    withClient(
+      svc,
+      jest.fn().mockResolvedValue({
+        error: { name: 'validation_error', message: 'x' },
+      }),
+    );
+    await expect(svc.send(mail)).resolves.toBe(false);
+    withClient(svc, jest.fn().mockRejectedValue(new Error('network')));
+    await expect(svc.send(mail)).resolves.toBe(false);
+  });
+
+  const params = {
+    checkedAt: '2026-10-07T16:00:00.000Z',
+    staleAfterMinutes: 20,
+    rows: [],
+    providers: [],
+    refreshLoop: {
+      lastCycleCompletedAt: null,
+      tickStartedAt: null,
+      queueLength: 0,
+      cycleSize: 0,
+      finnhubConfigured: true,
+    },
+    skippedNoFinnhubKey: 0,
+  };
+
+  it('renders the alert and passes on the send result', async () => {
+    const svc = await buildService();
+    const sendSpy = jest.spyOn(svc, 'send').mockResolvedValue(false);
+
+    await expect(
+      svc.sendStalePriceAlert('owner@example.com', params),
+    ).resolves.toBe(false);
+
+    const [arg] = sendSpy.mock.calls[0];
+    expect(arg.to).toBe('owner@example.com');
+    expect(arg.subject).toContain('stopped updating');
+  });
+
+  it('never rejects, and reports a failure as not sent', async () => {
+    const svc = await buildService();
+    jest.spyOn(svc, 'send').mockRejectedValue(new Error('boom'));
+
+    await expect(
+      svc.sendStalePriceAlert('owner@example.com', params),
+    ).resolves.toBe(false);
   });
 });

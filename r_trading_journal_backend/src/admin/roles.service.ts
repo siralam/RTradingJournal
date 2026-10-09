@@ -19,6 +19,7 @@ import { AssignRoleDto } from './dto/assign-role.dto';
 import { RoleResponseDto } from './dto/role-response.dto';
 import { AdminUserResponseDto } from './dto/admin-user-response.dto';
 import { EntitlementCatalogEntryDto } from './dto/entitlement-catalog.dto';
+import { parseAdminEmails } from '../common/admin-emails';
 
 /** A role row as selected for the response DTO. */
 type RoleRow = {
@@ -60,11 +61,7 @@ export class RolesService {
 
   /** Owner emails from ADMIN_EMAILS (comma-separated), trimmed + lowercased. */
   getAdminEmails(): string[] {
-    const raw = this.config.get<string>('ADMIN_EMAILS') ?? '';
-    return raw
-      .split(',')
-      .map((e) => e.trim().toLowerCase())
-      .filter((e) => e.length > 0);
+    return parseAdminEmails(this.config.get<string>('ADMIN_EMAILS'));
   }
 
   /**
