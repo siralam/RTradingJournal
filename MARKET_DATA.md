@@ -228,6 +228,24 @@ Read this file before changing market data refresh, provider routing, symbol loo
   ranked-asset sync 90s — so the 4-page ranked sync (which retries 429s
   aggressively) cannot starve the first price tick on the keyless tier.
 
+## Stale live-price alarm + per-listing failure record (ADR-82)
+
+- **Failure record.** `StockRefreshService` writes
+  `price_health:STOCK:<listing>` (`stock-price-health.ts`: run start, count,
+  last error, provider; 7d TTL) when a refresh-loop fetch fails, and deletes it
+  on any successful fetch (loop or on-demand prime). The on-demand prime never
+  WRITES one, so a typo at position creation leaves nothing behind. The error
+  text is redacted (`describeFetchError` — Finnhub carries its key in the URL)
+  and is the same text the loop logs.
+- **Alarm.** `StalePriceAlarmService` (`*/5 * * * *` UTC) checks every listing
+  from `StockRefreshService.collectTrackedListings()` — the SAME set the queue
+  rebuild uses — whose market is open now AND was open 20 min ago; stale =
+  `now − updatedAt > 20 min`. It emails `ADMIN_EMAILS`, keeps its own state in
+  `price_stale_alert:STOCK:<listing>` (cooldown + reported run), and includes
+  `getHeartbeat()` (last full cycle, running tick, queue length, Finnhub key).
+  Rules live in the pure `stale-price-alarm.ts`. Operator guide: `DEPLOY.md`
+  §7c-ter.
+
 ## Off-hours live-price reconciliation (heal a stale Redis price)
 
 - The live Redis price is just the last value the refresh loop fetched. If that

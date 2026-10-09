@@ -828,6 +828,53 @@ Deleting a provisional row is safe, and is also the recovery action if a NAV
 snapshot ever ends up stale for that day (ADR-76's accepted residual): the next
 sweep re-inserts it and re-emits the eviction.
 
+## 7c-ter. Stale live prices — what the alarm email means (ADR-82)
+
+Every 5 minutes the api checks each stock listing the live-price refresh
+covers — every listing in a position, open or closed, plus the benchmarks —
+whose market is open. If its live price was not fetched in the
+last **20 minutes**, every address in `ADMIN_EMAILS` gets an email with the
+subject `[R Trading Journal] N live stock price(s) stopped updating`. The same
+details go to the api log as one WARN line:
+
+```bash
+docker compose logs api | grep 'Stale live prices'
+```
+
+**Nothing to set up.** It uses `ADMIN_EMAILS` and the normal mail settings
+(`RESEND_API_KEY` / `MAIL_FROM`). Without `ADMIN_EMAILS` it does nothing.
+Without `RESEND_API_KEY` the email is only written to the log (stub mode).
+
+**How often you get it.** A listing can *trigger* an email at most once a
+day. A new stale listing can still trigger another email the same day, and
+every email lists *all* stale listings, in three groups:
+
+- **NEW** — the reason for this email.
+- **STILL STALE** — already emailed in the last 24 hours.
+- **IGNORED** — the fetch has failed for over 24 hours and an email already
+  reported it. Usually the listing was delisted or renamed: check the symbol
+  at the provider by hand. If *every* listing of a provider is stale, nothing
+  is ignored: the provider itself is probably down. (One false case: when the
+  only listings of a provider open at that hour are dead ones, they look like
+  an outage and are emailed daily — delete or fix those positions.)
+
+**Reading one listing:**
+
+| What the email says | What it usually means |
+|---|---|
+| `failing since … last error: …` | The provider refused or failed the request. The error is the clue (HTTP 403/404/429/5xx, timeout). |
+| `no failures — never attempted` + a long "Waiting in this cycle" | The loop has not reached it yet. The cycle is too long (Finnhub rate limit, too many US listings). |
+| `never attempted` + "Tick running since" an old time | The refresh loop is stuck in one tick. Restarting the api clears it; look in the log for what it was waiting on. |
+| `no price record at all` | Redis has no price for it (a new listing, or Redis was emptied). |
+| A provider "8 of 8 stale — ALL of them stale" | That provider (or our network access to it) is down. |
+
+**Things it does NOT report, on purpose:** a provider that keeps sending the
+same old price (we still fetch on time, so it is not our fault); the first
+20 minutes after the api starts; a market's first 20 minutes after it opens;
+US listings while `FINNHUB_API_KEY` is unset (the email counts them instead).
+It also does not tell you when the api itself is down — use an uptime check
+for that (for example a DigitalOcean Uptime check on the site URL).
+
 ## 7d. Support screenshot uploads (ADR-74)
 
 The Help & Feedback page lets a user attach one screenshot. Those images go to
