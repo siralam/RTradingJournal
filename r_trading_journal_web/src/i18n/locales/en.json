@@ -1343,7 +1343,7 @@
     "referenceCode": "Error · {{code}}"
   },
   "marketData": {
-    "delayedPrices": "Prices delayed ~15 min"
+    "delayedPrices": "Prices may be delayed up to ~15 min"
   },
   "timezoneCombobox": {
     "placeholder": "Select a time zone…",
