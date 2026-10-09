@@ -635,6 +635,13 @@ describe('StockRefreshService', () => {
   });
 
   describe('tick — old records under a typed-ticker key (ADR-76 amendment)', () => {
+    // Only PRICE-key deletes matter here: a successful fetch also deletes the
+    // listing's failure record (ADR-82), whenever the real clock is in session.
+    const priceKeyDeletes = () =>
+      (mockRedis.del.mock.calls as [string[]][])
+        .flatMap(([keys]) => keys)
+        .filter((k) => k.startsWith('price:'));
+
     const legacy = JSON.stringify({
       ticker: 'SHOP',
       assetType: 'STOCK',
@@ -680,7 +687,7 @@ describe('StockRefreshService', () => {
 
       await service.tick();
 
-      expect(mockRedis.del).not.toHaveBeenCalled();
+      expect(priceKeyDeletes()).toEqual([]);
     });
 
     it('does not look at keys whose typed ticker IS the listing', async () => {
@@ -692,7 +699,247 @@ describe('StockRefreshService', () => {
       await service.tick();
 
       expect(mockRedis.mget).not.toHaveBeenCalled();
-      expect(mockRedis.del).not.toHaveBeenCalled();
+      expect(priceKeyDeletes()).toEqual([]);
+    });
+  });
+
+  describe('failure record (ADR-82)', () => {
+    // Wed 16:00 UTC — NYSE and TSX both in session.
+    beforeEach(() => {
+      jest.useFakeTimers({
+        now: new Date('2026-09-23T16:00:00Z'),
+        doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'],
+      });
+    });
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    const healthWrites = () =>
+      (mockRedis.set.mock.calls as [string, string, number][]).filter(([k]) =>
+        k.startsWith('price_health:'),
+      );
+
+    it('writes a failure record when the loop fails to fetch a listing', async () => {
+      mockPrisma.position.findMany.mockResolvedValue([
+        { ticker: 'RY', canonicalSymbol: 'RY.TO', currency: 'CAD' },
+      ]);
+      mockFinnhub.getQuote.mockResolvedValue(makeQuote());
+      mockYahoo.getQuote.mockRejectedValue(new Error('Yahoo HTTP 502'));
+
+      await service.tick();
+
+      const writes = healthWrites();
+      expect(writes).toHaveLength(1);
+      const [key, value, ttl] = writes[0];
+      expect(key).toBe('price_health:STOCK:RY.TO');
+      expect(ttl).toBe(7 * 24 * 60 * 60);
+      expect(JSON.parse(value)).toEqual({
+        firstFailedAt: '2026-09-23T16:00:00.000Z',
+        lastFailedAt: '2026-09-23T16:00:00.000Z',
+        failCount: 1,
+        lastError: 'Yahoo HTTP 502',
+        provider: 'YAHOO',
+      });
+    });
+
+    it('continues the run of an existing record, keeping its start', async () => {
+      mockPrisma.position.findMany.mockResolvedValue([
+        { ticker: 'RY', canonicalSymbol: 'RY.TO', currency: 'CAD' },
+      ]);
+      mockFinnhub.getQuote.mockResolvedValue(makeQuote());
+      mockYahoo.getQuote.mockRejectedValue(
+        new InvalidStockSymbolError('RY.TO'),
+      );
+      mockRedis.get.mockImplementation((k: string) =>
+        Promise.resolve(
+          k === 'price_health:STOCK:RY.TO'
+            ? JSON.stringify({
+                firstFailedAt: '2026-09-21T14:00:00.000Z',
+                lastFailedAt: '2026-09-23T15:59:00.000Z',
+                failCount: 4,
+                lastError: 'old',
+                provider: 'YAHOO',
+              })
+            : null,
+        ),
+      );
+
+      await service.tick();
+
+      const record = JSON.parse(healthWrites()[0][1]) as Record<
+        string,
+        unknown
+      >;
+      expect(record).toMatchObject({
+        firstFailedAt: '2026-09-21T14:00:00.000Z',
+        failCount: 5,
+      });
+    });
+
+    it('records the Finnhub provider for a US listing', async () => {
+      mockPrisma.position.findMany.mockResolvedValue([
+        { ticker: 'AAPL', canonicalSymbol: 'AAPL', currency: 'USD' },
+      ]);
+      mockFinnhub.getQuote.mockImplementation((s: string) =>
+        s === 'AAPL'
+          ? Promise.reject(new Error('Finnhub HTTP 500'))
+          : Promise.resolve(makeQuote({ ticker: s })),
+      );
+
+      await service.tick();
+
+      const writes = healthWrites();
+      expect(writes.map(([k]) => k)).toEqual(['price_health:STOCK:AAPL']);
+      expect(JSON.parse(writes[0][1])).toMatchObject({ provider: 'FINNHUB' });
+    });
+
+    it('deletes the failure record when a fetch succeeds', async () => {
+      mockPrisma.position.findMany.mockResolvedValue([
+        { ticker: 'RY', canonicalSymbol: 'RY.TO', currency: 'CAD' },
+      ]);
+      mockFinnhub.getQuote.mockResolvedValue(makeQuote());
+      mockYahoo.getQuote.mockResolvedValue(makeQuote({ price: 170 }));
+
+      await service.tick();
+
+      expect(mockRedis.del).toHaveBeenCalledWith(['price_health:STOCK:RY.TO']);
+    });
+
+    it('writes no record for a listing the rate limit kept the loop from trying', async () => {
+      mockPrisma.position.findMany.mockResolvedValue([
+        { ticker: 'AAPL', canonicalSymbol: 'AAPL', currency: 'USD' },
+      ]);
+      mockRateLimiter.tryConsume.mockReturnValue(false);
+
+      await service.tick();
+
+      expect(mockFinnhub.getQuote).not.toHaveBeenCalled();
+      expect(healthWrites()).toHaveLength(0);
+      expect(service.getHeartbeat().queueLength).toBeGreaterThan(0);
+    });
+
+    it('keeps the tick going when the failure record cannot be written', async () => {
+      mockPrisma.position.findMany.mockResolvedValue([
+        { ticker: 'RY', canonicalSymbol: 'RY.TO', currency: 'CAD' },
+      ]);
+      mockFinnhub.getQuote.mockResolvedValue(makeQuote());
+      mockYahoo.getQuote.mockRejectedValue(new Error('Yahoo HTTP 502'));
+      mockRedis.get.mockRejectedValue(new Error('redis gone'));
+
+      await expect(service.tick()).resolves.toBeUndefined();
+
+      // The other listings (the benchmarks) were still refreshed.
+      expect(mockRedis.set).toHaveBeenCalledWith(
+        'price:STOCK:SPY',
+        expect.any(String),
+        604800,
+      );
+      expect(service.getHeartbeat().tickStartedAt).toBeNull();
+    });
+
+    it('deletes the failure record when an on-demand prime succeeds', async () => {
+      mockYahoo.getQuote.mockResolvedValue(makeQuote({ price: 170 }));
+
+      await service.primeCacheIfMissing('RY.TO', 'RY.TO');
+
+      expect(mockRedis.del).toHaveBeenCalledWith(['price_health:STOCK:RY.TO']);
+    });
+
+    it('does not write a failure record when the on-demand prime fails', async () => {
+      mockYahoo.getQuote.mockRejectedValue(new Error('timeout'));
+
+      await expect(service.primeCacheIfMissing('RY.TO', 'RY.TO')).resolves.toBe(
+        'FETCH_ERROR',
+      );
+
+      expect(healthWrites()).toHaveLength(0);
+    });
+  });
+
+  describe('getHeartbeat (ADR-82)', () => {
+    it('reports no cycle and no running tick before the first tick', () => {
+      expect(service.getHeartbeat()).toEqual({
+        lastCycleCompletedAt: null,
+        tickStartedAt: null,
+        queueLength: 0,
+        cycleSize: 0,
+        finnhubConfigured: true,
+      });
+    });
+
+    it('stamps the end of a full cycle and clears the running tick', async () => {
+      jest.useFakeTimers({
+        now: new Date('2026-09-23T16:00:00Z'),
+        doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'],
+      });
+      try {
+        mockPrisma.position.findMany.mockResolvedValue([]);
+        mockFinnhub.getQuote.mockResolvedValue(makeQuote());
+
+        await service.tick();
+
+        const hb = service.getHeartbeat();
+        expect(hb.lastCycleCompletedAt).toEqual(
+          new Date('2026-09-23T16:00:00Z'),
+        );
+        expect(hb.tickStartedAt).toBeNull();
+        expect(hb.queueLength).toBe(0);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('stamps a finished cycle when every market is closed (empty queue)', async () => {
+      jest.useFakeTimers({
+        // Saturday — every market closed, so the rebuilt queue is empty.
+        now: new Date('2026-09-26T12:00:00Z'),
+        doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'],
+      });
+      try {
+        mockPrisma.position.findMany.mockResolvedValue([]);
+
+        await service.tick();
+
+        expect(service.getHeartbeat().lastCycleCompletedAt).toEqual(
+          new Date('2026-09-26T12:00:00Z'),
+        );
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('reports a missing Finnhub key', () => {
+      mockFinnhub.isConfigured = false;
+      expect(service.getHeartbeat().finnhubConfigured).toBe(false);
+    });
+  });
+
+  describe('collectTrackedListings (ADR-82)', () => {
+    it('returns held listings and the benchmarks, whatever the market hours', async () => {
+      jest.useFakeTimers({
+        // Saturday — every market closed; the list must not be filtered.
+        now: new Date('2026-09-26T12:00:00Z'),
+        doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'],
+      });
+      try {
+        mockPrisma.position.findMany.mockResolvedValue([
+          { ticker: 'RY', canonicalSymbol: 'RY.TO', currency: 'CAD' },
+          { ticker: 'RY.TO', canonicalSymbol: 'RY.TO', currency: 'CAD' },
+        ]);
+
+        const listings = await service.collectTrackedListings();
+
+        const symbols = listings.map((l) => l.canonicalSymbol);
+        expect(symbols).toContain('RY.TO');
+        expect(symbols).toContain('SPY');
+        expect(symbols.filter((s) => s === 'RY.TO')).toHaveLength(1);
+        // Read-only: no old-record cleanup, no price writes.
+        expect(mockRedis.del).not.toHaveBeenCalled();
+        expect(mockRedis.set).not.toHaveBeenCalled();
+      } finally {
+        jest.useRealTimers();
+      }
     });
   });
 

@@ -17,7 +17,18 @@ import {
   stockPriceCacheKey,
 } from './stock-price-cache';
 import type { StockPriceRecord } from './stock-price-cache';
+import {
+  STOCK_PRICE_HEALTH_TTL_SECONDS,
+  describeFetchError,
+  nextFailureRecord,
+  parseStockPriceHealth,
+  stockPriceHealthKey,
+} from './stock-price-health';
 
+/**
+ * One listing the refresh loop owns. Exported as `TrackedStockListing` so the
+ * stale-price alarm (ADR-82) watches exactly the set this loop refreshes.
+ */
 interface StockEntry {
   ticker: string;
   canonicalSymbol?: string | null;
@@ -29,6 +40,25 @@ interface StockEntry {
    * Absent → `usesFinnhubQuote` falls back to the string heuristic.
    */
   exchangeCode?: string | null;
+}
+
+export type TrackedStockListing = StockEntry;
+
+/**
+ * A snapshot of the refresh loop's own state, for the stale-price alarm email
+ * (ADR-82). It tells "never attempted" cases apart: a loop that is stuck in one
+ * tick, a long queue that is still draining, or a missing Finnhub key.
+ */
+export interface StockRefreshHeartbeat {
+  /** When the last full cycle (queue drained) finished; `null` = none since boot. */
+  lastCycleCompletedAt: Date | null;
+  /** When the tick that is running now started; `null` = no tick running. */
+  tickStartedAt: Date | null;
+  /** Listings still waiting in the current cycle. */
+  queueLength: number;
+  /** Listings the current cycle started with. */
+  cycleSize: number;
+  finnhubConfigured: boolean;
 }
 
 const MAX_CONCURRENT_REFRESHES = 5;
@@ -55,6 +85,8 @@ export class StockRefreshService implements OnModuleInit {
   private isProcessing = false;
   private totalTickersInCycle = 0;
   private tickersRefreshedInCycle = 0;
+  private lastCycleCompletedAt: Date | null = null;
+  private tickStartedAt: Date | null = null;
   private readonly inFlightPrime = new Map<
     string,
     Promise<PrimeCacheOutcome>
@@ -97,12 +129,16 @@ export class StockRefreshService implements OnModuleInit {
     }
 
     this.isProcessing = true;
+    this.tickStartedAt = new Date();
     try {
       if (this.queue.length === 0) {
         await this.rebuildQueue();
       }
 
       if (this.queue.length === 0) {
+        // Nothing to refresh (every market closed) is a finished cycle, not a
+        // stuck one — keep the heartbeat honest for the alarm (ADR-82).
+        this.lastCycleCompletedAt = new Date();
         this.logger.debug('No stock tickers to refresh');
         return;
       }
@@ -143,16 +179,17 @@ export class StockRefreshService implements OnModuleInit {
             fetched++;
             this.tickersRefreshedInCycle++;
           })
-          .catch((error) => {
+          .catch(async (error) => {
             if (error instanceof InvalidStockSymbolError) {
               this.logger.warn(
                 `Skipping invalid ticker in refresh queue: ${stockListingSymbol(entry)}`,
               );
             } else {
               this.logger.error(
-                `Failed to refresh STOCK:${stockListingSymbol(entry)}: ${error instanceof Error ? error.message : error}`,
+                `Failed to refresh STOCK:${stockListingSymbol(entry)}: ${describeFetchError(error)}`,
               );
             }
+            await this.recordFailure(entry, usesFinnhub, error);
           })
           .finally(() => {
             inFlight.delete(task);
@@ -171,6 +208,7 @@ export class StockRefreshService implements OnModuleInit {
           `Stock refresh cycle complete: ${this.tickersRefreshedInCycle}/${this.totalTickersInCycle} tickers refreshed`,
         );
         this.tickersRefreshedInCycle = 0;
+        this.lastCycleCompletedAt = new Date();
       } else {
         this.logger.debug(
           `Stock tick done: ${fetched} fetched, ${this.queue.length} remaining in queue`,
@@ -185,6 +223,58 @@ export class StockRefreshService implements OnModuleInit {
       );
     } finally {
       this.isProcessing = false;
+      this.tickStartedAt = null;
+    }
+  }
+
+  /** See `StockRefreshHeartbeat`. */
+  getHeartbeat(): StockRefreshHeartbeat {
+    return {
+      lastCycleCompletedAt: this.lastCycleCompletedAt,
+      tickStartedAt: this.tickStartedAt,
+      queueLength: this.queue.length,
+      cycleSize: this.totalTickersInCycle,
+      finnhubConfigured: this.finnhub.isConfigured,
+    };
+  }
+
+  /**
+   * Record one failed fetch in the listing's failure record (ADR-82). Only the
+   * refresh loop calls this — not the on-demand prime, so a typo at position
+   * creation never leaves a record for a listing nobody holds.
+   *
+   * Read-then-write without a lock: this is the only writer, and the loop
+   * never fetches the same listing twice at once. The one overlap is a
+   * successful on-demand prime deleting the record between our read and our
+   * write; the record then survives with its old run start, so at worst one
+   * run looks older than it is (the alarm still reports it once — ADR-82).
+   *
+   * Never throws: a failure here must not stop the tick.
+   */
+  private async recordFailure(
+    entry: StockEntry,
+    usesFinnhub: boolean,
+    error: unknown,
+  ): Promise<void> {
+    const listing = stockListingSymbol(entry);
+    try {
+      const key = stockPriceHealthKey(listing);
+      const existing = parseStockPriceHealth(await this.redis.get(key));
+      const record = nextFailureRecord(
+        existing,
+        error,
+        usesFinnhub ? 'FINNHUB' : 'YAHOO',
+        new Date(),
+      );
+      await this.redis.set(
+        key,
+        JSON.stringify(record),
+        STOCK_PRICE_HEALTH_TTL_SECONDS,
+      );
+    } catch (err) {
+      this.logger.error(
+        `Could not record the fetch failure of STOCK:${listing}: ${err instanceof Error ? err.message : String(err)}`,
+      );
     }
   }
 
@@ -274,29 +364,67 @@ export class StockRefreshService implements OnModuleInit {
         throw error; // propagate — caller must not create the position
       }
       this.logger.error(
-        `Failed immediate fetch for ${ticker}: ${error instanceof Error ? error.message : error}`,
+        `Failed immediate fetch for ${ticker}: ${describeFetchError(error)}`,
       );
       return 'FETCH_ERROR';
     }
   }
 
-  private async rebuildQueue(): Promise<void> {
-    // Pull all stock positions and dedupe by LISTING (`canonicalSymbol ??
-    // ticker`) — the cache key. Deduping by the typed ticker instead kept ONE
-    // listing per ticker string, so a second listing typed the same way (e.g.
-    // `SHOP` → SHOP.TO next to `SHOP` → SHOP) was never refreshed and read the
-    // first one's price (ADR-76 amendment). Every listing is its own entry.
-    const positions = await this.prisma.position.findMany({
+  /**
+   * Every listing this loop refreshes when its market is open: held STOCK
+   * positions deduped by listing, plus the stock benchmarks, with the stored
+   * venue where the string cannot route alone. Before the market-hours filter.
+   * The stale-price alarm (ADR-82) reads this so it never watches a different
+   * set from the one the loop refreshes.
+   */
+  async collectTrackedListings(): Promise<TrackedStockListing[]> {
+    return this.buildTrackedListings(await this.findStockPositions());
+  }
+
+  private findStockPositions() {
+    return this.prisma.position.findMany({
       where: { assetType: 'STOCK', deletedAt: null },
       select: { ticker: true, canonicalSymbol: true, currency: true },
     });
+  }
 
+  private async rebuildQueue(): Promise<void> {
+    const positions = await this.findStockPositions();
+    await this.dropForeignLegacyRecords(positions);
+    const all = await this.buildTrackedListings(positions);
+
+    // Market-hours gating (design §5): only enqueue tickers whose market is
+    // approximately open now. Closed-market tickers are re-evaluated on the
+    // next rebuild (~every cycle), so they resume automatically when the
+    // market opens. The session comes from the canonical symbol's exchange
+    // suffix (quote currency is only the legacy-row fallback — ADR-55);
+    // unresolvable listings err open (see market-hours.ts).
+    const now = new Date();
+    this.queue = all.filter((e) =>
+      isStockMarketOpen(e.canonicalSymbol, e.currency, now),
+    );
+    this.totalTickersInCycle = this.queue.length;
+    this.tickersRefreshedInCycle = 0;
+
+    const skipped = all.length - this.queue.length;
+    this.logger.log(
+      `Stock queue rebuilt: ${this.queue.length} unique tickers to refresh` +
+        (skipped > 0 ? ` (${skipped} skipped — market closed)` : ''),
+    );
+  }
+
+  private async buildTrackedListings(
+    positions: Awaited<ReturnType<StockRefreshService['findStockPositions']>>,
+  ): Promise<StockEntry[]> {
+    // Dedupe by LISTING (`canonicalSymbol ?? ticker`) — the cache key.
+    // Deduping by the typed ticker instead kept ONE listing per ticker
+    // string, so a second listing typed the same way (e.g.
+    // `SHOP` → SHOP.TO next to `SHOP` → SHOP) was never refreshed and read the
+    // first one's price (ADR-76 amendment). Every listing is its own entry.
     // Within one listing, prefer a row that has a resolved canonicalSymbol: a
     // legacy row without one keys the same (its ticker IS the listing) but
     // routes and gates by currency alone. `ProvisionalCloseService` applies
     // the same preference, so its market-hours gate sees the same symbol.
-    await this.dropForeignLegacyRecords(positions);
-
     const byListing = new Map<string, StockEntry>();
     for (const pos of positions) {
       const listing = stockListingSymbol(pos);
@@ -352,25 +480,7 @@ export class StockRefreshService implements OnModuleInit {
       }
     }
 
-    // Market-hours gating (design §5): only enqueue tickers whose market is
-    // approximately open now. Closed-market tickers are re-evaluated on the
-    // next rebuild (~every cycle), so they resume automatically when the
-    // market opens. The session comes from the canonical symbol's exchange
-    // suffix (quote currency is only the legacy-row fallback — ADR-55);
-    // unresolvable listings err open (see market-hours.ts).
-    const now = new Date();
-    const all = Array.from(byListing.values());
-    this.queue = all.filter((e) =>
-      isStockMarketOpen(e.canonicalSymbol, e.currency, now),
-    );
-    this.totalTickersInCycle = this.queue.length;
-    this.tickersRefreshedInCycle = 0;
-
-    const skipped = all.length - this.queue.length;
-    this.logger.log(
-      `Stock queue rebuilt: ${this.queue.length} unique tickers to refresh` +
-        (skipped > 0 ? ` (${skipped} skipped — market closed)` : ''),
-    );
+    return Array.from(byListing.values());
   }
 
   /**
@@ -468,6 +578,10 @@ export class StockRefreshService implements OnModuleInit {
       JSON.stringify(cached),
       STOCK_PRICE_CACHE_TTL_SECONDS,
     );
+    // A success ends any run of failures (ADR-82). Not awaited: almost no
+    // listing has a record, and this must not hold a fetch slot. Never
+    // rejects (RedisService logs its own errors).
+    void this.redis.del([stockPriceHealthKey(querySymbol)]);
   }
 
   /**
