@@ -57,6 +57,7 @@ describe('on-demand quote', () => {
       ['empty', ''],
       ['a line break (would forge a log line)', 'AAPL\nERROR fake'],
       ['a tab', 'AA\tPL'],
+      ['a Unicode line separator', 'AAPL\u2028fake'],
       ['too long', 'A'.repeat(33)],
     ])('refuses %s', (_name, symbol) => {
       expect(isLookupSymbol(symbol)).toBe(false);

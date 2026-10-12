@@ -405,7 +405,15 @@ export class StockRefreshService implements OnModuleInit {
   private async doFetchQuoteOnDemand(
     listing: string,
   ): Promise<OnDemandStockQuote> {
-    const exchangeCode = await this.lookupVenue(listing);
+    let exchangeCode: string | null;
+    try {
+      exchangeCode = await this.lookupVenue(listing);
+    } catch (error) {
+      this.logger.error(
+        `Failed venue lookup for on-demand quote of ${listing}: ${describeFetchError(error)}`,
+      );
+      return { status: 'FETCH_ERROR' };
+    }
     if (usesFinnhubQuote(listing, exchangeCode)) {
       if (!this.finnhub.isConfigured) return { status: 'NOT_CONFIGURED' };
       if (!this.rateLimiter.tryConsume()) {

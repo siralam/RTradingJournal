@@ -357,15 +357,21 @@ describe('CryptoRefreshService', () => {
       );
 
       expect(await service.fetchQuoteOnDemand('asset-1')).toBeNull();
-      // Cooling down: a second lookup must not spend provider quota.
-      expect(await service.fetchQuoteOnDemand('asset-2')).toBeNull();
+      // Cooling down: asking again must not spend provider quota.
+      expect(await service.fetchQuoteOnDemand('asset-1')).toBeNull();
       expect(mockRouter.fetchPrices).toHaveBeenCalledTimes(1);
 
-      jest.advanceTimersByTime(61_000);
+      // Another asset is not paused: a second provider may price it fine.
       mockRouter.fetchPrices.mockResolvedValue(
         routed({ prices: { 'asset-2': { price: 3, change24h: null } } }),
       );
-      expect(await service.fetchQuoteOnDemand('asset-2')).toEqual({
+      expect(await service.fetchQuoteOnDemand('asset-2')).not.toBeNull();
+
+      jest.advanceTimersByTime(61_000);
+      mockRouter.fetchPrices.mockResolvedValue(
+        routed({ prices: { 'asset-1': { price: 3, change24h: null } } }),
+      );
+      expect(await service.fetchQuoteOnDemand('asset-1')).toEqual({
         price: 3,
         change24h: null,
       });
@@ -401,9 +407,8 @@ describe('CryptoRefreshService', () => {
       await service.primeCacheForAsset('BTC', 'asset-btc');
       expect(mockRouter.fetchPrices).toHaveBeenCalledTimes(2);
 
-      // And a failed self-heal does not stop on-demand lookups... but the
-      // on-demand pause from the first call is still running.
-      expect(await service.fetchQuoteOnDemand('asset-2')).toBeNull();
+      // The on-demand pause of that asset is still running.
+      expect(await service.fetchQuoteOnDemand('asset-1')).toBeNull();
       expect(mockRouter.fetchPrices).toHaveBeenCalledTimes(2);
     });
 

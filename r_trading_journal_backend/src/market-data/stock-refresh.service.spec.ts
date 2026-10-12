@@ -1050,6 +1050,17 @@ describe('StockRefreshService', () => {
       expect(result).toEqual({ status: 'FETCH_ERROR' });
     });
 
+    it('returns FETCH_ERROR when the venue lookup itself fails', async () => {
+      mockPrisma.stockAsset.findUnique.mockRejectedValueOnce(
+        new Error('db down'),
+      );
+
+      const result = await service.fetchQuoteOnDemand('0700.HK');
+
+      expect(result).toEqual({ status: 'FETCH_ERROR' });
+      expect(mockYahoo.getQuote).not.toHaveBeenCalled();
+    });
+
     it('rethrows InvalidStockSymbolError', async () => {
       mockFinnhub.getQuote.mockRejectedValue(
         new InvalidStockSymbolError('NOPE'),

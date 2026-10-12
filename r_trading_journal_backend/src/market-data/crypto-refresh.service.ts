@@ -33,8 +33,11 @@ export class CryptoRefreshService implements OnModuleInit {
   private readonly inFlightPrime = new Map<string, Promise<void>>();
   // On-demand quotes (fetchQuoteOnDemand) keep their OWN pause, apart from
   // primeBackoffUntilMs: a user's failed lookup must not pause the read-path
-  // self-heal that the dashboard depends on, and the other way round.
-  private onDemandBackoffUntilMs = 0;
+  // self-heal that the dashboard depends on, and the other way round. It is
+  // kept PER ASSET (id → pause end): one coin that a failed provider left
+  // unpriced says nothing about another coin, which a second provider may
+  // price fine.
+  private readonly onDemandBackoffUntilMs = new Map<string, number>();
   // Per-asset in-flight coalescing of on-demand quotes.
   private readonly inFlightOnDemand = new Map<
     string,
@@ -198,15 +201,17 @@ export class CryptoRefreshService implements OnModuleInit {
    * calls for one asset share one fetch.
    *
    * Returns `null` when there is no price to give: no provider can price the
-   * asset, the providers failed, or on-demand fetches are cooling down after
-   * a failed one. Never throws.
+   * asset, the providers failed, or this asset is cooling down after a
+   * failed fetch. Never throws.
    */
   async fetchQuoteOnDemand(
     cryptoAssetId: string,
   ): Promise<LiveCryptoQuote | null> {
     const existing = this.inFlightOnDemand.get(cryptoAssetId);
     if (existing) return existing;
-    if (Date.now() < this.onDemandBackoffUntilMs) return null;
+    if (Date.now() < (this.onDemandBackoffUntilMs.get(cryptoAssetId) ?? 0)) {
+      return null;
+    }
 
     const promise = this.doFetchQuoteOnDemand(cryptoAssetId).finally(() => {
       this.inFlightOnDemand.delete(cryptoAssetId);
@@ -227,20 +232,33 @@ export class CryptoRefreshService implements OnModuleInit {
       // fallback provider that did answer means lookups still work, so there
       // is nothing to wait for.
       if (quote === null && failedProviders.length > 0) {
-        this.onDemandBackoffUntilMs = Date.now() + PRIME_FAILURE_COOLDOWN_MS;
+        this.pauseOnDemand(cryptoAssetId);
         this.logger.warn(
-          `On-demand crypto quote for ${cryptoAssetId}: provider(s) ${failedProviders.join(', ')} unavailable (on-demand fetches paused ${PRIME_FAILURE_COOLDOWN_MS / 1000}s)`,
+          `On-demand crypto quote for ${cryptoAssetId}: provider(s) ${failedProviders.join(', ')} unavailable (this asset paused ${PRIME_FAILURE_COOLDOWN_MS / 1000}s)`,
         );
       }
       return quote;
     } catch (error) {
       // Unexpected (e.g. a DB error while reading the provider mappings).
-      this.onDemandBackoffUntilMs = Date.now() + PRIME_FAILURE_COOLDOWN_MS;
+      this.pauseOnDemand(cryptoAssetId);
       this.logger.warn(
         `On-demand crypto quote for ${cryptoAssetId} failed: ${error instanceof Error ? error.message : String(error)}`,
       );
       return null;
     }
+  }
+
+  /** Pause on-demand fetches of one asset, and drop the pauses that ended
+   * (so the map only ever holds assets that failed in the last minute). */
+  private pauseOnDemand(cryptoAssetId: string): void {
+    const now = Date.now();
+    for (const [id, until] of this.onDemandBackoffUntilMs) {
+      if (until <= now) this.onDemandBackoffUntilMs.delete(id);
+    }
+    this.onDemandBackoffUntilMs.set(
+      cryptoAssetId,
+      now + PRIME_FAILURE_COOLDOWN_MS,
+    );
   }
 
   private async doPrimeCacheForAssets(

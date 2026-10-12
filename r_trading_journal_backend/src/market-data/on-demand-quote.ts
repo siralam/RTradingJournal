@@ -62,6 +62,7 @@ export function isQuoteFresh(
  * forge a log line) and absurd lengths.
  */
 export function isLookupSymbol(value: string): boolean {
-  // eslint-disable-next-line no-control-regex
-  return /^[^\u0000-\u001f\u007f]{1,32}$/.test(value);
+  // \p{Cc} = control characters; \p{Zl} / \p{Zp} = the line and paragraph
+  // separators, which also break a line.
+  return /^[^\p{Cc}\p{Zl}\p{Zp}]{1,32}$/u.test(value);
 }
