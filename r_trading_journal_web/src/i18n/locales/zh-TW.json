@@ -1376,6 +1376,7 @@
       "enterAmountHint": "輸入金額以查看數量。",
       "pickCurrencyHint": "請選擇金額的幣別。",
       "fetchingPrice": "正在取得即時價格…",
+      "priceNotFound": "此代號沒有即時價格。",
       "priceUnavailable": "無法取得即時價格。",
       "fetchingFx": "正在取得匯率…",
       "fxUnavailable": "無法取得匯率。",

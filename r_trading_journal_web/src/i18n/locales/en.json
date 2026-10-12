@@ -1376,6 +1376,7 @@
       "enterAmountHint": "Enter an amount to see the quantity.",
       "pickCurrencyHint": "Pick the currency of your amount.",
       "fetchingPrice": "Fetching live price…",
+      "priceNotFound": "No live price for this symbol.",
       "priceUnavailable": "Live price unavailable.",
       "fetchingFx": "Fetching exchange rate…",
       "fxUnavailable": "Exchange rate unavailable.",

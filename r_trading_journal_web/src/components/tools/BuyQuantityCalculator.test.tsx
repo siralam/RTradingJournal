@@ -10,7 +10,14 @@ interface QueryAnswer<T> {
   isLoading?: boolean;
   isFetching?: boolean;
   isError?: boolean;
+  error?: unknown;
+  /** When the answer arrived. Left out = just now. */
+  dataUpdatedAt?: number;
   refetch?: () => void;
+}
+/** An answer as the hooks give it: fetched just now unless the test says. */
+function answered<T>(answer: QueryAnswer<T>): QueryAnswer<T> {
+  return { dataUpdatedAt: Date.now(), ...answer };
 }
 const stockQuote =
   vi.fn<
@@ -30,13 +37,16 @@ const cryptoQuote =
     ) => QueryAnswer<unknown>
   >();
 const fxRates =
-  vi.fn<(base: string, enabled: boolean) => QueryAnswer<unknown>>();
+  vi.fn<
+    (base: string, enabled: boolean, options: object) => QueryAnswer<unknown>
+  >();
 vi.mock('../../hooks', () => ({
   useStockQuote: (...args: [string | null, boolean, object]) =>
-    stockQuote(...args),
+    answered(stockQuote(...args)),
   useCryptoQuote: (...args: [string | null, string | null, boolean, object]) =>
-    cryptoQuote(...args),
-  useFxRates: (base: string, enabled: boolean) => fxRates(base, enabled),
+    answered(cryptoQuote(...args)),
+  useFxRates: (base: string, enabled: boolean, options: object) =>
+    fxRates(base, enabled, options),
 }));
 
 // The stock the user has "picked" (the search itself has its own tests).
@@ -86,6 +96,7 @@ vi.mock('../ds-primitives/crypto-coin-search', () => ({
   ),
 }));
 
+import { ApiError } from '../../utils/api';
 import { BuyQuantityCalculator } from './BuyQuantityCalculator';
 
 const AAPL: StockSymbolSearchMatch = {
@@ -145,7 +156,7 @@ describe('BuyQuantityCalculator', () => {
     expect(screen.getByText('$920.00')).toBeInTheDocument();
     expect(screen.getByText('$80.00')).toBeInTheDocument();
     // Same currency on both sides: no exchange rate is asked for or shown.
-    expect(fxRates).toHaveBeenLastCalledWith('USD', false);
+    expect(fxRates).toHaveBeenLastCalledWith('USD', false, { keepFresh: true });
     expect(screen.queryByText('Exchange rate')).toBeNull();
 
     typeAmount('2300');
@@ -161,7 +172,7 @@ describe('BuyQuantityCalculator', () => {
 
     typeAmount('8000');
 
-    expect(fxRates).toHaveBeenLastCalledWith('USD', true);
+    expect(fxRates).toHaveBeenLastCalledWith('USD', true, { keepFresh: true });
     expect(screen.getByText('3.3333')).toBeInTheDocument();
     expect(screen.getByText('1 USD = 8 HKD')).toBeInTheDocument();
     // The cost is in the price currency, the rest in the user's money.
@@ -190,8 +201,64 @@ describe('BuyQuantityCalculator', () => {
     renderCalculator();
 
     expect(stockQuote).toHaveBeenLastCalledWith('AAPL', true, {
-      refetchIntervalMs: 60_000,
+      keepFresh: true,
     });
+  });
+
+  it('does not use a price fetched long ago (the tab was in the background)', () => {
+    // Refreshing stops in a background tab; the old price is still in the
+    // query when the user comes back.
+    picked = AAPL;
+    stockQuote.mockReturnValue({
+      data: { price: '230' },
+      dataUpdatedAt: Date.now() - 3 * 60 * 60 * 1000,
+      isFetching: true,
+    });
+    renderCalculator();
+    typeAmount('1000');
+
+    expect(screen.getByText('Fetching live price…')).toBeInTheDocument();
+    expect(screen.queryByText('4.3478')).toBeNull();
+  });
+
+  it('does not say "fetching" on each refresh of a good price', () => {
+    picked = AAPL;
+    stockQuote.mockReturnValue({ data: { price: '230' }, isFetching: true });
+    renderCalculator();
+
+    // No amount yet: the hint stays, the price row stays.
+    expect(
+      screen.getByText('Enter an amount to see the quantity.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Live price')).toBeInTheDocument();
+  });
+
+  it('does not use an old exchange rate after a refresh has failed', () => {
+    picked = AAPL;
+    stockQuote.mockReturnValue({ data: { price: '300' } });
+    fxRates.mockReturnValue({
+      data: { base: 'USD', rates: { HKD: 0.125 } },
+      isError: true,
+    });
+    renderCalculator('HKD');
+    typeAmount('8000');
+
+    expect(screen.getByText('Exchange rate unavailable.')).toBeInTheDocument();
+    expect(screen.queryByText('3.3333')).toBeNull();
+  });
+
+  it('offers no retry for a symbol the server does not know', () => {
+    picked = AAPL;
+    stockQuote.mockReturnValue({
+      isError: true,
+      error: new ApiError(404, 'not found'),
+    });
+    renderCalculator();
+
+    expect(
+      screen.getByText('No live price for this symbol.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
   });
 
   it('says it is waiting for the exchange rate', () => {
@@ -207,7 +274,12 @@ describe('BuyQuantityCalculator', () => {
 
   it('cannot retry twice at once', () => {
     picked = AAPL;
-    stockQuote.mockReturnValue({ isFetching: true, refetch: vi.fn() });
+    // A failed fetch being tried again: still failed, and fetching.
+    stockQuote.mockReturnValue({
+      isError: true,
+      isFetching: true,
+      refetch: vi.fn(),
+    });
     renderCalculator();
 
     expect(screen.getByRole('button', { name: 'Retry' })).toBeDisabled();
@@ -226,7 +298,7 @@ describe('BuyQuantityCalculator', () => {
     fireEvent.click(screen.getByRole('button', { name: 'pick PEPE' }));
 
     expect(cryptoQuote).toHaveBeenLastCalledWith('PEPE', 'coin-pepe', true, {
-      refetchIntervalMs: 60_000,
+      keepFresh: true,
     });
     expect(screen.getByText('200')).toBeInTheDocument();
     expect(screen.getByText('PEPE')).toBeInTheDocument();

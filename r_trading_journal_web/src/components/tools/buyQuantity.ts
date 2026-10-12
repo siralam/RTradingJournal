@@ -82,8 +82,8 @@ export function calculateBuyQuantity({
       quantity,
       cost,
       costInMoneyCurrency,
-      // amount − cost, both in the money currency, so the two rows add up
-      // to what the user typed.
+      // amount − cost, both in the money currency. (On screen the two rows
+      // can miss the typed amount by one cent: each is rounded on its own.)
       leftover: amount.minus(costInMoneyCurrency ?? cost),
     };
   }

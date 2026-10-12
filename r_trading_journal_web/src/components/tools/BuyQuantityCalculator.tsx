@@ -6,6 +6,7 @@ import { Decimal, formatCurrency } from '../../utils/decimal';
 import { formatPriceCompact } from '../../utils/calculations';
 import { keepVisible } from '../../utils/masking';
 import { coinLabel, type CoinListEntry } from '../../utils/marketData';
+import { ApiError } from '../../utils/api';
 import { useCryptoQuote, useFxRates, useStockQuote } from '../../hooks';
 import { Card } from '../ds';
 import { Button } from '../ds-primitives/button';
@@ -26,11 +27,16 @@ const PRICED_ASSET_TYPES: readonly AssetType[] = ['STOCK', 'CRYPTO'];
 /** Crypto is always quoted in USD. */
 const CRYPTO_PRICE_CURRENCY = 'USD';
 /**
- * The quantity is worked out from the price, so the price is asked for again
- * while the page stays open. Once a minute is far inside the server's
- * per-user limit, and the server answers most of these from its own cache.
+ * A price fetched longer ago than this is not shown. The hooks refresh it
+ * every minute, so this is only reached when refreshing stopped: the tab was
+ * in the background, or the computer slept.
  */
-const PRICE_REFRESH_MS = 60 * 1000;
+const PRICE_MAX_AGE_MS = 5 * 60 * 1000;
+
+/** Whether a query answer from `fetchedAtMs` is recent enough to show. */
+function isRecent(fetchedAtMs: number): boolean {
+  return Date.now() - fetchedAtMs <= PRICE_MAX_AGE_MS;
+}
 
 /** A provider price as a number above zero, or `null` (never a made-up 0). */
 function parsePrice(raw: string | null | undefined): Decimal | null {
@@ -83,14 +89,16 @@ export function BuyQuantityCalculator({
 
   const stock = assetType === 'STOCK' ? symbolSearch.selected : null;
   const pickedCoin = assetType === 'CRYPTO' ? coin : null;
+  // The quantity is worked out from the price and the rate, so both are
+  // kept fresh while the page stays open.
   const stockQuote = useStockQuote(stock?.canonicalSymbol ?? null, true, {
-    refetchIntervalMs: PRICE_REFRESH_MS,
+    keepFresh: true,
   });
   const cryptoQuote = useCryptoQuote(
     pickedCoin?.symbol ?? null,
     pickedCoin?.id ?? null,
     true,
-    { refetchIntervalMs: PRICE_REFRESH_MS },
+    { keepFresh: true },
   );
   const quote = assetType === 'STOCK' ? stockQuote : cryptoQuote;
 
@@ -103,17 +111,26 @@ export function BuyQuantityCalculator({
     : pickedCoin
       ? CRYPTO_PRICE_CURRENCY
       : null;
-  // A refresh that failed leaves the last price in `data`. Its age is then
-  // unknown, so it is not used: no price is better than an old one shown as
-  // live.
-  const price =
-    assetPicked && !quote.isError ? parsePrice(quote.data?.price) : null;
+  // The last price stays in `data` when a refresh fails, and while the tab
+  // is in the background. Neither is a live price any more, so it is not
+  // used: no price is better than an old one shown as live.
+  const priceUsable =
+    assetPicked && !quote.isError && isRecent(quote.dataUpdatedAt);
+  const price = priceUsable ? parsePrice(quote.data?.price) : null;
+  // The server knows no such symbol: asking again cannot help.
+  const priceNotFound =
+    quote.error instanceof ApiError && quote.error.status === 404;
 
   const needsFx =
     moneyCurrency !== null &&
     priceCurrency !== null &&
     moneyCurrency !== priceCurrency;
-  const fxQuery = useFxRates(priceCurrency ?? '', needsFx);
+  const fxQuery = useFxRates(priceCurrency ?? '', needsFx, {
+    keepFresh: true,
+  });
+  // Same rule as the price: rates left over from before a failed refresh
+  // are not used.
+  const fxRates = fxQuery.isError ? null : (fxQuery.data?.rates ?? null);
 
   const result =
     moneyCurrency !== null && priceCurrency !== null
@@ -122,7 +139,7 @@ export function BuyQuantityCalculator({
           moneyCurrency,
           priceCurrency,
           price,
-          fxRates: fxQuery.data?.rates ?? null,
+          fxRates,
           // Shares are mostly sold whole; a coin can be bought in parts.
           wholeUnits: assetType === 'STOCK',
         })
@@ -141,27 +158,31 @@ export function BuyQuantityCalculator({
     ? null
     : !assetPicked
       ? { text: t('tools.buyQuantity.pickAssetHint') }
-      : quote.isLoading
+      : quote.isLoading ||
+          // A price too old to show, with its refresh on the way.
+          (price === null && quote.isFetching && !quote.isError)
         ? { text: t('tools.buyQuantity.fetchingPrice') }
-        : price === null || priceCurrency === null
-          ? {
-              text: t('tools.buyQuantity.priceUnavailable'),
-              failed: true,
-              onRetry: () => void quote.refetch(),
-              retrying: quote.isFetching,
-            }
-          : !hasAmount
-            ? { text: t('tools.buyQuantity.enterAmountHint') }
-            : moneyCurrency === null
-              ? { text: t('tools.buyQuantity.pickCurrencyHint') }
-              : fxQuery.isLoading
-                ? { text: t('tools.buyQuantity.fetchingFx') }
-                : {
-                    text: t('tools.buyQuantity.fxUnavailable'),
-                    failed: true,
-                    onRetry: () => void fxQuery.refetch(),
-                    retrying: fxQuery.isFetching,
-                  };
+        : priceNotFound
+          ? { text: t('tools.buyQuantity.priceNotFound'), failed: true }
+          : price === null || priceCurrency === null
+            ? {
+                text: t('tools.buyQuantity.priceUnavailable'),
+                failed: true,
+                onRetry: () => void quote.refetch(),
+                retrying: quote.isFetching,
+              }
+            : !hasAmount
+              ? { text: t('tools.buyQuantity.enterAmountHint') }
+              : moneyCurrency === null
+                ? { text: t('tools.buyQuantity.pickCurrencyHint') }
+                : fxQuery.isLoading
+                  ? { text: t('tools.buyQuantity.fetchingFx') }
+                  : {
+                      text: t('tools.buyQuantity.fxUnavailable'),
+                      failed: true,
+                      onRetry: () => void fxQuery.refetch(),
+                      retrying: fxQuery.isFetching,
+                    };
 
   return (
     <Card className="p-5 md:p-6" role="region" aria-labelledby={titleId}>
