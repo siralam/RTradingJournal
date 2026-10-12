@@ -31,6 +31,15 @@ export class CryptoRefreshService implements OnModuleInit {
   private isProcessing = false;
   // Per-asset in-flight prime coalescing (see primeCacheForAssets).
   private readonly inFlightPrime = new Map<string, Promise<void>>();
+  // On-demand quotes (fetchQuoteOnDemand) keep their OWN pause, apart from
+  // primeBackoffUntilMs: a user's failed lookup must not pause the read-path
+  // self-heal that the dashboard depends on, and the other way round.
+  private onDemandBackoffUntilMs = 0;
+  // Per-asset in-flight coalescing of on-demand quotes.
+  private readonly inFlightOnDemand = new Map<
+    string,
+    Promise<LiveCryptoQuote | null>
+  >();
   // After a failed prime, suppress further self-heal fetches until this
   // instant. Live-crypto rate limits (e.g. CoinGecko 429s) are per-IP quota,
   // not per-asset, so one global cooldown is correct: during a rate-limit
@@ -180,6 +189,58 @@ export class CryptoRefreshService implements OnModuleInit {
     }
 
     await Promise.all(waits);
+  }
+
+  /**
+   * Fetch one asset's live quote for an interactive lookup (ADR-83) — the
+   * asset may be held by nobody. Always asks the providers, and does NOT write
+   * the shared `price:` cache (see `on-demand-quote.ts` for why). Concurrent
+   * calls for one asset share one fetch.
+   *
+   * Returns `null` when there is no price to give: no provider can price the
+   * asset, the providers failed, or on-demand fetches are cooling down after
+   * a failed one. Never throws.
+   */
+  async fetchQuoteOnDemand(
+    cryptoAssetId: string,
+  ): Promise<LiveCryptoQuote | null> {
+    const existing = this.inFlightOnDemand.get(cryptoAssetId);
+    if (existing) return existing;
+    if (Date.now() < this.onDemandBackoffUntilMs) return null;
+
+    const promise = this.doFetchQuoteOnDemand(cryptoAssetId).finally(() => {
+      this.inFlightOnDemand.delete(cryptoAssetId);
+    });
+    this.inFlightOnDemand.set(cryptoAssetId, promise);
+    return promise;
+  }
+
+  private async doFetchQuoteOnDemand(
+    cryptoAssetId: string,
+  ): Promise<LiveCryptoQuote | null> {
+    try {
+      const { prices, failedProviders } = await this.livePrices.fetchPrices([
+        cryptoAssetId,
+      ]);
+      const quote = prices[cryptoAssetId] ?? null;
+      // Pause only when a provider was down AND nothing priced the asset. A
+      // fallback provider that did answer means lookups still work, so there
+      // is nothing to wait for.
+      if (quote === null && failedProviders.length > 0) {
+        this.onDemandBackoffUntilMs = Date.now() + PRIME_FAILURE_COOLDOWN_MS;
+        this.logger.warn(
+          `On-demand crypto quote for ${cryptoAssetId}: provider(s) ${failedProviders.join(', ')} unavailable (on-demand fetches paused ${PRIME_FAILURE_COOLDOWN_MS / 1000}s)`,
+        );
+      }
+      return quote;
+    } catch (error) {
+      // Unexpected (e.g. a DB error while reading the provider mappings).
+      this.onDemandBackoffUntilMs = Date.now() + PRIME_FAILURE_COOLDOWN_MS;
+      this.logger.warn(
+        `On-demand crypto quote for ${cryptoAssetId} failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return null;
+    }
   }
 
   private async doPrimeCacheForAssets(

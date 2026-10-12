@@ -302,4 +302,138 @@ describe('CryptoRefreshService', () => {
       expect(mockPrisma.position.findMany).toHaveBeenCalledTimes(2);
     });
   });
+
+  describe('fetchQuoteOnDemand (ADR-83)', () => {
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('returns the routed quote and never writes the shared live cache', async () => {
+      mockRouter.fetchPrices.mockResolvedValue(
+        routed({ prices: { 'asset-1': { price: 0.42, change24h: 1.5 } } }),
+      );
+
+      const quote = await service.fetchQuoteOnDemand('asset-1');
+
+      expect(quote).toEqual({ price: 0.42, change24h: 1.5 });
+      expect(mockRouter.fetchPrices).toHaveBeenCalledWith(['asset-1']);
+      // Nothing refreshes an asset nobody holds, so a record written there
+      // would be served as a live price for up to 7 days.
+      expect(mockRedis.set).not.toHaveBeenCalled();
+    });
+
+    it('asks the providers even when the shared cache holds a record', async () => {
+      mockRedis.get.mockResolvedValue(JSON.stringify({ price: 1 }));
+      mockRouter.fetchPrices.mockResolvedValue(
+        routed({ prices: { 'asset-1': { price: 2, change24h: null } } }),
+      );
+
+      expect(await service.fetchQuoteOnDemand('asset-1')).toEqual({
+        price: 2,
+        change24h: null,
+      });
+    });
+
+    it('returns null when no provider priced the asset', async () => {
+      mockRouter.fetchPrices.mockResolvedValue(
+        routed({ unmapped: ['asset-1'] }),
+      );
+
+      expect(await service.fetchQuoteOnDemand('asset-1')).toBeNull();
+    });
+
+    it('returns null instead of throwing when the lookup itself fails', async () => {
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      mockRouter.fetchPrices.mockRejectedValue(new Error('db down'));
+
+      expect(await service.fetchQuoteOnDemand('asset-1')).toBeNull();
+    });
+
+    it('pauses further fetches after a provider failure, then resumes', async () => {
+      jest.useFakeTimers();
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      mockRouter.fetchPrices.mockResolvedValue(
+        routed({ failedProviders: ['coingecko'] }),
+      );
+
+      expect(await service.fetchQuoteOnDemand('asset-1')).toBeNull();
+      // Cooling down: a second lookup must not spend provider quota.
+      expect(await service.fetchQuoteOnDemand('asset-2')).toBeNull();
+      expect(mockRouter.fetchPrices).toHaveBeenCalledTimes(1);
+
+      jest.advanceTimersByTime(61_000);
+      mockRouter.fetchPrices.mockResolvedValue(
+        routed({ prices: { 'asset-2': { price: 3, change24h: null } } }),
+      );
+      expect(await service.fetchQuoteOnDemand('asset-2')).toEqual({
+        price: 3,
+        change24h: null,
+      });
+    });
+
+    it('does not pause when a fallback provider priced the asset', async () => {
+      jest.useFakeTimers();
+      mockRouter.fetchPrices.mockResolvedValue(
+        routed({
+          prices: { 'asset-1': { price: 5, change24h: null } },
+          failedProviders: ['coingecko'],
+        }),
+      );
+
+      expect(await service.fetchQuoteOnDemand('asset-1')).not.toBeNull();
+      expect(await service.fetchQuoteOnDemand('asset-1')).not.toBeNull();
+      expect(mockRouter.fetchPrices).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps its pause apart from the read-path self-heal', async () => {
+      jest.useFakeTimers();
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      // A failed on-demand lookup...
+      mockRouter.fetchPrices.mockResolvedValueOnce(
+        routed({ failedProviders: ['coingecko'] }),
+      );
+      await service.fetchQuoteOnDemand('asset-1');
+
+      // ...must not stop the self-heal the dashboard depends on.
+      mockRouter.fetchPrices.mockResolvedValueOnce(
+        routed({ failedProviders: ['coingecko'] }),
+      );
+      await service.primeCacheForAsset('BTC', 'asset-btc');
+      expect(mockRouter.fetchPrices).toHaveBeenCalledTimes(2);
+
+      // And a failed self-heal does not stop on-demand lookups... but the
+      // on-demand pause from the first call is still running.
+      expect(await service.fetchQuoteOnDemand('asset-2')).toBeNull();
+      expect(mockRouter.fetchPrices).toHaveBeenCalledTimes(2);
+    });
+
+    it('is not paused by a failed self-heal', async () => {
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      mockRouter.fetchPrices.mockResolvedValueOnce(
+        routed({ failedProviders: ['coingecko'] }),
+      );
+      await service.primeCacheForAsset('BTC', 'asset-btc');
+
+      mockRouter.fetchPrices.mockResolvedValueOnce(
+        routed({ prices: { 'asset-1': { price: 5, change24h: null } } }),
+      );
+      expect(await service.fetchQuoteOnDemand('asset-1')).toEqual({
+        price: 5,
+        change24h: null,
+      });
+    });
+
+    it('shares one fetch between concurrent lookups of an asset', async () => {
+      mockRouter.fetchPrices.mockResolvedValue(
+        routed({ prices: { 'asset-1': { price: 5, change24h: null } } }),
+      );
+
+      await Promise.all([
+        service.fetchQuoteOnDemand('asset-1'),
+        service.fetchQuoteOnDemand('asset-1'),
+      ]);
+
+      expect(mockRouter.fetchPrices).toHaveBeenCalledTimes(1);
+    });
+  });
 });

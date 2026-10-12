@@ -957,4 +957,142 @@ describe('StockRefreshService', () => {
       );
     });
   });
+
+  // ─── fetchQuoteOnDemand (ADR-83) ──────────────────────────────────────────
+
+  describe('fetchQuoteOnDemand', () => {
+    it('fetches a US listing from Finnhub and returns the record', async () => {
+      mockFinnhub.getQuote.mockResolvedValue(makeQuote({ price: 185.5 }));
+
+      const result = await service.fetchQuoteOnDemand('AAPL');
+
+      expect(result.status).toBe('OK');
+      if (result.status !== 'OK') return;
+      expect(result.record).toMatchObject({
+        ticker: 'AAPL',
+        listing: 'AAPL',
+        price: 185.5,
+      });
+      expect(result.record.updatedAt).not.toBeNull();
+      expect(mockRateLimiter.tryConsume).toHaveBeenCalledTimes(1);
+    });
+
+    it('fetches a non-US listing from Yahoo, without the Finnhub limiter', async () => {
+      // The case the endpoint used to fail: Finnhub answers 403 for non-US.
+      mockYahoo.getQuote.mockResolvedValue(
+        makeQuote({ ticker: '0700.HK', price: 512 }),
+      );
+
+      const result = await service.fetchQuoteOnDemand('0700.HK');
+
+      expect(result.status).toBe('OK');
+      expect(mockYahoo.getQuote).toHaveBeenCalledWith('0700.HK');
+      expect(mockFinnhub.getQuote).not.toHaveBeenCalled();
+      expect(mockRateLimiter.tryConsume).not.toHaveBeenCalled();
+    });
+
+    it('routes a class share by its STORED venue (ADR-56)', async () => {
+      mockPrisma.stockAsset.findUnique.mockResolvedValueOnce({
+        exchange: { exchangeCode: 'US' },
+      });
+      mockFinnhub.getQuote.mockResolvedValue(makeQuote({ ticker: 'MKC.V' }));
+
+      await service.fetchQuoteOnDemand('MKC.V');
+
+      expect(mockFinnhub.getQuote).toHaveBeenCalledWith('MKC.V');
+      expect(mockYahoo.getQuote).not.toHaveBeenCalled();
+    });
+
+    it('never writes the shared live cache', async () => {
+      // Nothing refreshes a listing nobody holds, so a record written there
+      // would be served as a live price for up to 7 days.
+      mockFinnhub.getQuote.mockResolvedValue(makeQuote());
+
+      await service.fetchQuoteOnDemand('AAPL');
+
+      expect(mockRedis.set).not.toHaveBeenCalled();
+      expect(mockRedis.del).not.toHaveBeenCalled();
+    });
+
+    it('asks the provider even when the shared cache holds a record', async () => {
+      // The caller already found its cached copies too old to serve.
+      mockRedis.get.mockResolvedValue(JSON.stringify(makeQuote()));
+      mockFinnhub.getQuote.mockResolvedValue(makeQuote({ price: 190 }));
+
+      const result = await service.fetchQuoteOnDemand('AAPL');
+
+      expect(result).toMatchObject({ status: 'OK', record: { price: 190 } });
+    });
+
+    it('returns RATE_LIMITED without calling Finnhub', async () => {
+      mockRateLimiter.tryConsume.mockReturnValue(false);
+
+      const result = await service.fetchQuoteOnDemand('AAPL');
+
+      expect(result).toEqual({ status: 'RATE_LIMITED' });
+      expect(mockFinnhub.getQuote).not.toHaveBeenCalled();
+    });
+
+    it('returns NOT_CONFIGURED for a US listing without a Finnhub key', async () => {
+      mockFinnhub.isConfigured = false;
+
+      const result = await service.fetchQuoteOnDemand('AAPL');
+
+      expect(result).toEqual({ status: 'NOT_CONFIGURED' });
+      expect(mockRateLimiter.tryConsume).not.toHaveBeenCalled();
+    });
+
+    it('returns FETCH_ERROR on a provider error', async () => {
+      mockYahoo.getQuote.mockRejectedValue(new Error('socket hang up'));
+
+      const result = await service.fetchQuoteOnDemand('0700.HK');
+
+      expect(result).toEqual({ status: 'FETCH_ERROR' });
+    });
+
+    it('rethrows InvalidStockSymbolError', async () => {
+      mockFinnhub.getQuote.mockRejectedValue(
+        new InvalidStockSymbolError('NOPE'),
+      );
+
+      await expect(service.fetchQuoteOnDemand('NOPE')).rejects.toBeInstanceOf(
+        InvalidStockSymbolError,
+      );
+    });
+
+    it('gives every concurrent lookup the same "unknown symbol" error, then forgets it', async () => {
+      mockFinnhub.getQuote.mockRejectedValueOnce(
+        new InvalidStockSymbolError('NOPE'),
+      );
+
+      const results = await Promise.allSettled([
+        service.fetchQuoteOnDemand('NOPE'),
+        service.fetchQuoteOnDemand('NOPE'),
+      ]);
+
+      expect(results.map((r) => r.status)).toEqual(['rejected', 'rejected']);
+      expect(mockFinnhub.getQuote).toHaveBeenCalledTimes(1);
+
+      // The failed call is not kept: the next lookup asks again.
+      mockFinnhub.getQuote.mockResolvedValue(makeQuote({ ticker: 'NOPE' }));
+      expect((await service.fetchQuoteOnDemand('NOPE')).status).toBe('OK');
+    });
+
+    it('shares one provider call between concurrent lookups of a listing', async () => {
+      mockFinnhub.getQuote.mockResolvedValue(makeQuote());
+
+      const [a, b] = await Promise.all([
+        service.fetchQuoteOnDemand('AAPL'),
+        service.fetchQuoteOnDemand('AAPL'),
+      ]);
+
+      expect(a).toBe(b);
+      expect(mockFinnhub.getQuote).toHaveBeenCalledTimes(1);
+      expect(mockRateLimiter.tryConsume).toHaveBeenCalledTimes(1);
+
+      // Not a cache: the next lookup fetches again.
+      await service.fetchQuoteOnDemand('AAPL');
+      expect(mockFinnhub.getQuote).toHaveBeenCalledTimes(2);
+    });
+  });
 });

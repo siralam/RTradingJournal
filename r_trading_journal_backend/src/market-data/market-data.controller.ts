@@ -1,4 +1,12 @@
-import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
+import {
+  BadRequestException,
+  Controller,
+  Get,
+  Param,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import { isUUID } from 'class-validator';
 import {
   ApiTags,
   ApiOperation,
@@ -13,7 +21,40 @@ import { StockTickerData, CryptoTickerData } from './dto/ticker-data.dto';
 import { SymbolInfoDto } from './dto/symbol-info.dto';
 import { FXRateResponseDto } from './dto/fx-rate-response.dto';
 import { StockSymbolSearchResponseDto } from './dto/stock-symbol-search.dto';
+import { Throttle, seconds } from '@nestjs/throttler';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { UserThrottlerGuard } from '../common/guards/user-throttler.guard';
+import { isLookupSymbol } from './on-demand-quote';
+
+/**
+ * Per-user budget of the two on-demand quote routes (ADR-83), each route
+ * counted on its own. A lookup of an asset nobody holds costs one provider
+ * call, so one account must not be able to walk the whole symbol list.
+ * Normal use is one lookup per ticker picked in a form.
+ *
+ * This bounds ONE account. It does not protect the providers' app-wide
+ * budgets from many accounts at once — the Finnhub limiter does that for US
+ * stocks (it fails closed), and nothing does for Yahoo or the crypto
+ * providers (accepted, ADR-83).
+ *
+ * BOTH registered windows are set: the guard applies every registered
+ * throttler, and one left out would keep its global default (`sustained` =
+ * 5 per 15 min), far too low for a form.
+ */
+export const ON_DEMAND_QUOTE_THROTTLE = {
+  short: { ttl: seconds(60), limit: 15 },
+  sustained: { ttl: seconds(15 * 60), limit: 90 },
+};
+
+const QUOTE_UNAVAILABLE_RESPONSES = [
+  { status: 400, description: 'The symbol or asset id is not a valid one' },
+  { status: 429, description: 'Too many lookups by this user' },
+  {
+    status: 503,
+    description:
+      'No price right now (PRICE_DATA_UNAVAILABLE / FINNHUB_RATE_LIMITED). Never an older price.',
+  },
+] as const;
 
 @ApiTags('market-data')
 @Controller('market')
@@ -24,6 +65,10 @@ export class MarketDataController {
   constructor(private readonly marketDataService: MarketDataService) {}
 
   @Get('ticker/stock/:ticker')
+  // UserThrottlerGuard keys on req.user.id, so it must run after the
+  // controller-level JwtAuthGuard (which it does: class guards run first).
+  @UseGuards(UserThrottlerGuard)
+  @Throttle(ON_DEMAND_QUOTE_THROTTLE)
   @ApiOperation({ summary: 'Get comprehensive data for a stock ticker' })
   @ApiParam({
     name: 'ticker',
@@ -36,13 +81,27 @@ export class MarketDataController {
       'Returns comprehensive stock data including open, high, low, price, volume, change',
     type: StockTickerData,
   })
+  @ApiResponse({ status: 404, description: 'No stock has this symbol' })
+  @ApiResponse(QUOTE_UNAVAILABLE_RESPONSES[0])
+  @ApiResponse(QUOTE_UNAVAILABLE_RESPONSES[1])
+  @ApiResponse(QUOTE_UNAVAILABLE_RESPONSES[2])
   async getStockTicker(
     @Param('ticker') ticker: string,
   ): Promise<StockTickerData> {
+    if (!isLookupSymbol(ticker)) {
+      throw new BadRequestException({
+        errorCode: 'INVALID_SYMBOL',
+        message: 'This is not a valid symbol.',
+      });
+    }
     return this.marketDataService.getStockTickerData(ticker.toUpperCase());
   }
 
   @Get('ticker/crypto/:ticker')
+  // UserThrottlerGuard keys on req.user.id, so it must run after the
+  // controller-level JwtAuthGuard (which it does: class guards run first).
+  @UseGuards(UserThrottlerGuard)
+  @Throttle(ON_DEMAND_QUOTE_THROTTLE)
   @ApiOperation({ summary: 'Get comprehensive data for a cryptocurrency' })
   @ApiParam({
     name: 'ticker',
@@ -54,10 +113,22 @@ export class MarketDataController {
     description: 'Returns crypto data including price, bid, ask, and name',
     type: CryptoTickerData,
   })
+  @ApiResponse(QUOTE_UNAVAILABLE_RESPONSES[0])
+  @ApiResponse(QUOTE_UNAVAILABLE_RESPONSES[1])
+  @ApiResponse(QUOTE_UNAVAILABLE_RESPONSES[2])
   async getCryptoTicker(
     @Param('ticker') ticker: string,
     @Query('cryptoAssetId') cryptoAssetId: string,
   ): Promise<CryptoTickerData> {
+    // An asset id is always one of our own UUIDs (ADR-24). Checked here so a
+    // made-up value never reaches Redis or the database. A missing id keeps
+    // its own error, raised by the service.
+    if (!isLookupSymbol(ticker) || (cryptoAssetId && !isUUID(cryptoAssetId))) {
+      throw new BadRequestException({
+        errorCode: 'INVALID_SYMBOL',
+        message: 'This is not a valid symbol or asset id.',
+      });
+    }
     return this.marketDataService.getCryptoTickerData(
       ticker.toUpperCase(),
       cryptoAssetId,

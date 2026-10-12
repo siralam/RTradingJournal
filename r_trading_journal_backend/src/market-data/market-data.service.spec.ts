@@ -1,8 +1,10 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import {
   BadRequestException,
+  HttpException,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { InvalidStockSymbolError } from './errors/invalid-stock-symbol.error';
 import { MarketDataService } from './market-data.service';
 import { FX_REFRESH_INTERVAL_MS } from './fx-refresh.service';
 import { RedisService } from '../redis/redis.service';
@@ -85,11 +87,66 @@ const mockRateLimiter = {
 
 const mockStockRefresh = {
   primeCacheIfMissing: jest.fn().mockResolvedValue('CACHED'),
+  fetchQuoteOnDemand: jest.fn(),
 };
 
 const mockCryptoRefresh = {
   primeCacheForAssets: jest.fn().mockResolvedValue(undefined),
+  fetchQuoteOnDemand: jest.fn(),
 };
+
+/** A stock record as `StockRefreshService.fetchQuoteOnDemand` returns it. */
+function makeStockRecord(price: number, listing = 'AAPL') {
+  return {
+    ticker: listing,
+    listing,
+    assetType: 'STOCK' as const,
+    price,
+    open: 184,
+    high: 186,
+    low: 183,
+    volume: null,
+    previousClose: 184.5,
+    change: 1,
+    changePercent: 0.54,
+    latestTradingDay: null,
+    updatedAt: new Date().toISOString(),
+    providerAsOf: null,
+  };
+}
+
+/** A cached record fetched `ageSeconds` ago. */
+function agedEntry(
+  price: number,
+  assetType: 'STOCK' | 'CRYPTO',
+  ticker: string,
+  ageSeconds: number,
+) {
+  return JSON.stringify({
+    ticker,
+    assetType,
+    price,
+    updatedAt: new Date(Date.now() - ageSeconds * 1000).toISOString(),
+  });
+}
+
+async function expectHttpErrorCode(
+  action: () => Promise<unknown>,
+  status: number,
+  errorCode: string,
+): Promise<void> {
+  try {
+    await action();
+  } catch (error) {
+    if (!(error instanceof HttpException)) throw error;
+    expect(error.getStatus()).toBe(status);
+    expect((error.getResponse() as { errorCode?: string }).errorCode).toBe(
+      errorCode,
+    );
+    return;
+  }
+  throw new Error('Expected an HttpException');
+}
 
 function makeCachedEntry(
   price: number,
@@ -247,24 +304,16 @@ describe('MarketDataService', () => {
     it('falls through to the provider instead of 500ing on malformed JSON', async () => {
       // Before: JSON.parse threw out of an un-wrapped branch → 500.
       mockRedis.get.mockResolvedValueOnce('{not json');
-      mockRateLimiter.tryConsume.mockReturnValue(true);
-      mockFinnhub.getQuote.mockResolvedValueOnce({
-        ticker: 'AAPL',
-        price: 185.5,
-        open: 184,
-        high: 186,
-        low: 183,
-        previousClose: 184.5,
-        change: 1,
-        changePercent: 0.54,
-        timestamp: 1789156800,
+      mockStockRefresh.fetchQuoteOnDemand.mockResolvedValueOnce({
+        status: 'OK',
+        record: makeStockRecord(185.5),
       });
 
       const result = await service.getStockTickerData('AAPL');
 
       expect(result.ticker).toBe('AAPL');
       expect(result.price).toBe('185.5');
-      expect(mockFinnhub.getQuote).toHaveBeenCalledWith('AAPL');
+      expect(mockStockRefresh.fetchQuoteOnDemand).toHaveBeenCalledWith('AAPL');
     });
 
     it('does not serve a record with no usable ticker', async () => {
@@ -272,23 +321,247 @@ describe('MarketDataService', () => {
       mockRedis.get.mockResolvedValueOnce(
         JSON.stringify({ price: 185.5, assetType: 'STOCK' }),
       );
-      mockRateLimiter.tryConsume.mockReturnValue(true);
-      mockFinnhub.getQuote.mockResolvedValueOnce({
-        ticker: 'AAPL',
-        price: 190,
-        open: 184,
-        high: 186,
-        low: 183,
-        previousClose: 184.5,
-        change: 1,
-        changePercent: 0.54,
-        timestamp: 1789156800,
+      mockStockRefresh.fetchQuoteOnDemand.mockResolvedValueOnce({
+        status: 'OK',
+        record: makeStockRecord(190),
       });
 
       const result = await service.getStockTickerData('AAPL');
 
       expect(result.ticker).toBe('AAPL');
-      expect(mockFinnhub.getQuote).toHaveBeenCalled();
+      expect(result.price).toBe('190');
+    });
+  });
+
+  // ─── on-demand quotes (ADR-83) ────────────────────────────────────────────
+
+  describe('getStockTickerData (on-demand quote)', () => {
+    it('serves a fresh shared record without asking the provider', async () => {
+      mockRedis.get.mockResolvedValueOnce(
+        agedEntry(185.5, 'STOCK', 'AAPL', 60),
+      );
+
+      const result = await service.getStockTickerData('AAPL');
+
+      expect(result.price).toBe('185.5');
+      expect(mockRedis.get).toHaveBeenCalledTimes(1);
+      expect(mockRedis.get).toHaveBeenCalledWith('price:STOCK:AAPL');
+      expect(mockStockRefresh.fetchQuoteOnDemand).not.toHaveBeenCalled();
+    });
+
+    it('does NOT serve a shared record that is too old (a sold position)', async () => {
+      // The shared cache keeps a record for 7 days and refreshes only held
+      // listings, so this price could be days old.
+      mockRedis.get
+        .mockResolvedValueOnce(agedEntry(100, 'STOCK', 'AAPL', 3 * 86400))
+        .mockResolvedValueOnce(null);
+      mockStockRefresh.fetchQuoteOnDemand.mockResolvedValueOnce({
+        status: 'OK',
+        record: makeStockRecord(185.5),
+      });
+
+      const result = await service.getStockTickerData('AAPL');
+
+      expect(result.price).toBe('185.5');
+    });
+
+    it('does NOT serve a shared record whose age is unknown', async () => {
+      // A record written before `updatedAt` existed, or by a writer that
+      // does not set it: unknown age must never pass as recent.
+      mockRedis.get
+        .mockResolvedValueOnce(
+          JSON.stringify({ ticker: 'AAPL', assetType: 'STOCK', price: 100 }),
+        )
+        .mockResolvedValueOnce(null);
+      mockStockRefresh.fetchQuoteOnDemand.mockResolvedValueOnce({
+        status: 'OK',
+        record: makeStockRecord(185.5),
+      });
+
+      const result = await service.getStockTickerData('AAPL');
+
+      expect(result.price).toBe('185.5');
+    });
+
+    it('fetches a listing nobody holds and keeps it in the on-demand cache only', async () => {
+      mockRedis.get.mockResolvedValue(null);
+      const record = makeStockRecord(512, '0700.HK');
+      mockStockRefresh.fetchQuoteOnDemand.mockResolvedValueOnce({
+        status: 'OK',
+        record,
+      });
+
+      const result = await service.getStockTickerData('0700.HK');
+
+      expect(result).toMatchObject({ ticker: '0700.HK', price: '512' });
+      expect(mockRedis.set).toHaveBeenCalledTimes(1);
+      expect(mockRedis.set).toHaveBeenCalledWith(
+        'quote:STOCK:0700.HK',
+        JSON.stringify(record),
+        300,
+      );
+    });
+
+    it('serves a fresh on-demand record without asking the provider again', async () => {
+      mockRedis.get
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(JSON.stringify(makeStockRecord(512, '0700.HK')));
+
+      const result = await service.getStockTickerData('0700.HK');
+
+      expect(result.price).toBe('512');
+      expect(mockRedis.get).toHaveBeenLastCalledWith('quote:STOCK:0700.HK');
+      expect(mockStockRefresh.fetchQuoteOnDemand).not.toHaveBeenCalled();
+    });
+
+    it.each([['FETCH_ERROR'], ['NOT_CONFIGURED']])(
+      'answers 503 on %s, never an older record',
+      async (status) => {
+        mockRedis.get
+          .mockResolvedValueOnce(agedEntry(100, 'STOCK', 'AAPL', 3 * 86400))
+          .mockResolvedValueOnce(null);
+        mockStockRefresh.fetchQuoteOnDemand.mockResolvedValueOnce({ status });
+
+        await expectHttpErrorCode(
+          () => service.getStockTickerData('AAPL'),
+          503,
+          'PRICE_DATA_UNAVAILABLE',
+        );
+        expect(mockRedis.set).not.toHaveBeenCalled();
+      },
+    );
+
+    it('answers 503 FINNHUB_RATE_LIMITED when the limiter is exhausted', async () => {
+      mockRedis.get.mockResolvedValue(null);
+      mockStockRefresh.fetchQuoteOnDemand.mockResolvedValueOnce({
+        status: 'RATE_LIMITED',
+      });
+
+      await expectHttpErrorCode(
+        () => service.getStockTickerData('AAPL'),
+        503,
+        'FINNHUB_RATE_LIMITED',
+      );
+    });
+
+    it('answers 404 for a symbol the provider does not know', async () => {
+      mockRedis.get.mockResolvedValue(null);
+      mockStockRefresh.fetchQuoteOnDemand.mockRejectedValueOnce(
+        new InvalidStockSymbolError('NOPE'),
+      );
+
+      await expectHttpErrorCode(
+        () => service.getStockTickerData('NOPE'),
+        404,
+        'STOCK_SYMBOL_NOT_FOUND',
+      );
+    });
+  });
+
+  describe('getCryptoTickerData (on-demand quote)', () => {
+    it('serves a fresh shared record without asking the providers', async () => {
+      mockRedis.get.mockResolvedValueOnce(
+        agedEntry(95000, 'CRYPTO', 'BTC', 60),
+      );
+
+      const result = await service.getCryptoTickerData('BTC', 'crypto-btc');
+
+      expect(result.price).toBe('95000');
+      expect(mockCryptoRefresh.fetchQuoteOnDemand).not.toHaveBeenCalled();
+    });
+
+    it('fetches an asset nobody holds and keeps it in the on-demand cache only', async () => {
+      // Before: Redis-only, so this was a 503 forever.
+      mockRedis.get.mockResolvedValue(null);
+      mockCryptoRefresh.fetchQuoteOnDemand.mockResolvedValueOnce({
+        price: 0.42,
+        change24h: 2.53,
+      });
+
+      const result = await service.getCryptoTickerData('DOGE', 'crypto-doge');
+
+      expect(result).toMatchObject({
+        ticker: 'DOGE',
+        assetType: 'CRYPTO',
+        price: '0.42',
+        changePercent: '0.0253',
+      });
+      expect(mockCryptoRefresh.fetchQuoteOnDemand).toHaveBeenCalledWith(
+        'crypto-doge',
+      );
+      expect(mockRedis.set).toHaveBeenCalledTimes(1);
+      const [key, , ttl] = mockRedis.set.mock.calls[0] as [
+        string,
+        string,
+        number,
+      ];
+      expect(key).toBe('quote:CRYPTO:crypto-doge');
+      expect(ttl).toBe(300);
+    });
+
+    it('does NOT serve a shared record that is too old', async () => {
+      mockRedis.get
+        .mockResolvedValueOnce(agedEntry(1, 'CRYPTO', 'DOGE', 3 * 86400))
+        .mockResolvedValueOnce(null);
+      mockCryptoRefresh.fetchQuoteOnDemand.mockResolvedValueOnce({
+        price: 0.42,
+        change24h: null,
+      });
+
+      const result = await service.getCryptoTickerData('DOGE', 'crypto-doge');
+
+      expect(result.price).toBe('0.42');
+      // Null when the provider omitted it — never a fabricated "0".
+      expect(result.changePercent).toBeNull();
+    });
+
+    it('serves a fresh on-demand record without asking the providers again', async () => {
+      mockRedis.get
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(agedEntry(0.42, 'CRYPTO', 'DOGE', 30));
+
+      const result = await service.getCryptoTickerData('DOGE', 'crypto-doge');
+
+      expect(result.price).toBe('0.42');
+      expect(mockCryptoRefresh.fetchQuoteOnDemand).not.toHaveBeenCalled();
+    });
+
+    it('never hands one caller the ticker text another caller typed', async () => {
+      // The on-demand record is keyed by the asset id alone; the ticker is
+      // only what a caller put in the path.
+      mockRedis.get
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(agedEntry(0.42, 'CRYPTO', 'ANYTHING', 30));
+
+      const result = await service.getCryptoTickerData('DOGE', 'crypto-doge');
+
+      expect(result.ticker).toBe('DOGE');
+    });
+
+    it('answers 503 when no price is available, never an older record', async () => {
+      mockRedis.get
+        .mockResolvedValueOnce(agedEntry(1, 'CRYPTO', 'DOGE', 3 * 86400))
+        .mockResolvedValueOnce(null);
+      mockCryptoRefresh.fetchQuoteOnDemand.mockResolvedValueOnce(null);
+
+      await expectHttpErrorCode(
+        () => service.getCryptoTickerData('DOGE', 'crypto-doge'),
+        503,
+        'PRICE_DATA_UNAVAILABLE',
+      );
+      expect(mockRedis.set).not.toHaveBeenCalled();
+    });
+
+    it('treats an unreadable record as a miss', async () => {
+      mockRedis.get.mockResolvedValueOnce('{not json').mockResolvedValue(null);
+      mockCryptoRefresh.fetchQuoteOnDemand.mockResolvedValueOnce({
+        price: 0.42,
+        change24h: null,
+      });
+
+      const result = await service.getCryptoTickerData('DOGE', 'crypto-doge');
+
+      expect(result.price).toBe('0.42');
     });
   });
 

@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Injectable,
   Logger,
+  NotFoundException,
   OnApplicationBootstrap,
   ServiceUnavailableException,
 } from '@nestjs/common';
@@ -29,6 +30,14 @@ import {
   RateLimitLane,
 } from './finnhub-rate-limiter.service';
 import { StockRefreshService } from './stock-refresh.service';
+import type { OnDemandStockQuote } from './stock-refresh.service';
+import { InvalidStockSymbolError } from './errors/invalid-stock-symbol.error';
+import {
+  ON_DEMAND_QUOTE_FRESH_SECONDS,
+  isQuoteFresh,
+  onDemandCryptoQuoteKey,
+  onDemandStockQuoteKey,
+} from './on-demand-quote';
 import { timeSpan } from '../common/request-spans';
 import { CryptoRefreshService } from './crypto-refresh.service';
 import { isStockLikeType } from './stock-symbol-types';
@@ -45,6 +54,7 @@ import {
   stockListingSymbol,
   stockPriceCacheKey,
 } from './stock-price-cache';
+import type { StockPriceRecord } from './stock-price-cache';
 
 interface CachedCryptoPrice {
   ticker: string;
@@ -288,76 +298,98 @@ export class MarketDataService implements OnApplicationBootstrap {
   }
 
   /**
-   * Read stock ticker data from Redis (populated by TickerRefreshService).
-   * Falls back to a live Finnhub call if not cached.
+   * One stock listing's live quote, for an interactive lookup (the listing
+   * may be held by nobody — ADR-83). `ticker` is the LISTING symbol.
+   *
+   * Three steps, and a price is served only when it was fetched inside the
+   * on-demand window (`on-demand-quote.ts`):
+   *  1. the shared live cache, kept fresh for held listings by the refresh loop;
+   *  2. the on-demand cache, from an earlier lookup of the same listing;
+   *  3. the provider, whose answer goes to the on-demand cache.
+   *
+   * When the provider cannot answer, this is a 503 — never an older record:
+   * its age is unknown to the caller, who would show it as a live price.
    */
   async getStockTickerData(ticker: string): Promise<StockTickerData> {
-    const redisKey = stockPriceCacheKey(ticker);
-    const cached = await this.redisService.get(redisKey);
+    // Parsed, never cast: a record that cannot be parsed is treated as a miss
+    // and falls through, instead of throwing out of this request path.
+    const shared = await this.readFreshStockQuote(stockPriceCacheKey(ticker));
+    if (shared) return this.toStockTickerData(shared);
 
-    // Parsed, never cast: a cast would assert a normalisation that has not
-    // happened, leaving `ticker` typed `string` while actually `undefined` for
-    // a malformed record, and letting malformed JSON throw out of this request
-    // path (unlike the batch read, which catches per entry). A record that
-    // cannot be parsed is treated as a miss and falls through to the live fetch.
-    const data = cached ? parseCachedStockPrice(cached) : null;
+    const onDemandKey = onDemandStockQuoteKey(ticker);
+    const kept = await this.readFreshStockQuote(onDemandKey);
+    if (kept) return this.toStockTickerData(kept);
 
-    if (data) {
-      this.logger.debug(`Redis hit for stock ${ticker}`);
-      return {
-        ticker: data.ticker,
-        assetType: 'STOCK',
-        // Money fields as decimal strings (convention #9); null (not 0) when
-        // the field is genuinely absent — 0 is a real price, not "unknown".
-        open: this.toDecimalString(data.open),
-        high: this.toDecimalString(data.high),
-        low: this.toDecimalString(data.low),
-        price: this.toDecimalString(data.price),
-        volume: data.volume,
-        latestTradingDay: data.latestTradingDay,
-        previousClose: this.toDecimalString(data.previousClose),
-        // changePercent is a fraction ("0.0095" = 0.95%).
-        change: this.toDecimalString(data.change),
-        changePercent: this.toFractionString(data.changePercent),
-      };
+    let outcome: OnDemandStockQuote;
+    try {
+      outcome = await this.stockRefresh.fetchQuoteOnDemand(ticker);
+    } catch (error) {
+      if (error instanceof InvalidStockSymbolError) {
+        throw new NotFoundException({
+          errorCode: 'STOCK_SYMBOL_NOT_FOUND',
+          message: 'No stock was found for this symbol.',
+        });
+      }
+      throw error;
     }
 
-    this.logger.debug(`Redis miss for stock ${ticker} — fetching from Finnhub`);
-    if (!this.rateLimiter.tryConsume()) {
-      this.logger.warn(
-        `Rate limit exhausted; rejecting on-demand quote fetch for ${ticker}`,
-      );
+    if (outcome.status === 'RATE_LIMITED') {
       throw new ServiceUnavailableException({
         errorCode: 'FINNHUB_RATE_LIMITED',
         message:
           'Stock price is temporarily unavailable due to upstream rate limits. Please retry shortly.',
       });
     }
-    try {
-      const quote = await this.finnhub.getQuote(ticker);
-      return {
-        ticker,
-        assetType: 'STOCK',
-        open: this.toDecimalString(quote.open),
-        high: this.toDecimalString(quote.high),
-        low: this.toDecimalString(quote.low),
-        price: this.toDecimalString(quote.price),
-        // The live quote carries no volume / trading-day — null, not 0 / "".
-        volume: null,
-        latestTradingDay: null,
-        previousClose: this.toDecimalString(quote.previousClose),
-        change: this.toDecimalString(quote.change),
-        changePercent: this.toFractionString(quote.changePercent),
-      };
-    } catch (error) {
-      this.logger.error(`Error fetching stock ${ticker}:`, error);
-      throw error;
+    if (outcome.status !== 'OK') {
+      throw new ServiceUnavailableException({
+        errorCode: 'PRICE_DATA_UNAVAILABLE',
+        tickers: [ticker],
+        message: 'Price data is not available right now. Please retry shortly.',
+      });
     }
+
+    await this.redisService.set(
+      onDemandKey,
+      JSON.stringify(outcome.record),
+      ON_DEMAND_QUOTE_FRESH_SECONDS,
+    );
+    return this.toStockTickerData(outcome.record);
+  }
+
+  /** The stock record under `key`, or `null` when it is missing, unreadable
+   * or was fetched too long ago to serve as a live price. */
+  private async readFreshStockQuote(
+    key: string,
+  ): Promise<StockPriceRecord | null> {
+    const raw = await this.redisService.get(key);
+    const record = raw ? parseCachedStockPrice(raw) : null;
+    return record && isQuoteFresh(record.updatedAt) ? record : null;
+  }
+
+  private toStockTickerData(data: StockPriceRecord): StockTickerData {
+    return {
+      ticker: data.ticker,
+      assetType: 'STOCK',
+      // Money fields as decimal strings (convention #9); null (not 0) when
+      // the field is genuinely absent — 0 is a real price, not "unknown".
+      open: this.toDecimalString(data.open),
+      high: this.toDecimalString(data.high),
+      low: this.toDecimalString(data.low),
+      price: this.toDecimalString(data.price),
+      volume: data.volume,
+      latestTradingDay: data.latestTradingDay,
+      previousClose: this.toDecimalString(data.previousClose),
+      // changePercent is a fraction ("0.0095" = 0.95%).
+      change: this.toDecimalString(data.change),
+      changePercent: this.toFractionString(data.changePercent),
+    };
   }
 
   /**
-   * Read crypto ticker data from Redis (populated by CryptoRefreshService).
-   * Requires cryptoAssetId because crypto tickers are not globally unique.
+   * One crypto asset's live quote, for an interactive lookup (the asset may be
+   * held by nobody — ADR-83). Same three steps and the same "503, never an
+   * older record" rule as `getStockTickerData`. Requires cryptoAssetId because
+   * crypto tickers are not globally unique.
    */
   async getCryptoTickerData(
     ticker: string,
@@ -370,34 +402,75 @@ export class MarketDataService implements OnApplicationBootstrap {
       });
     }
 
-    const redisKey = `${REDIS_PRICE_PREFIX}CRYPTO:${cryptoAssetId}`;
-    const cached = await this.redisService.get(redisKey);
+    const shared = await this.readFreshCryptoQuote(
+      `${REDIS_PRICE_PREFIX}CRYPTO:${cryptoAssetId}`,
+    );
+    if (shared) return this.toCryptoTickerData(shared);
 
-    if (cached) {
-      this.logger.debug(`Redis hit for crypto ${cryptoAssetId}`);
-      const data = JSON.parse(cached) as CachedCryptoPrice;
-      return {
-        ticker: data.ticker,
-        assetType: 'CRYPTO',
-        // name / bidPrice / askPrice are not in the crypto price cache — null,
-        // never a fabricated '' or 0. (Structurally always null here; candidate
-        // for removal once no client depends on the keys.)
-        name: null,
-        price: this.toDecimalString(data.price ?? null),
-        bidPrice: null,
-        askPrice: null,
-        lastRefreshed: data.updatedAt ?? null,
-        // Trailing-24h change as a decimal-string fraction ("0.0253" = 2.53%);
-        // null when CoinGecko did not supply it — never fabricated as 0.
-        changePercent: this.toFractionString(data.changePercent ?? null),
-      };
+    // The on-demand record is keyed by the asset id alone, and the `ticker`
+    // here is only what THIS caller typed in the path. So it is never read
+    // back from the record: each caller gets its own, not an earlier one's.
+    const onDemandKey = onDemandCryptoQuoteKey(cryptoAssetId);
+    const kept = await this.readFreshCryptoQuote(onDemandKey);
+    if (kept) return this.toCryptoTickerData({ ...kept, ticker });
+
+    const quote = await this.cryptoRefresh.fetchQuoteOnDemand(cryptoAssetId);
+    if (!quote) {
+      throw new ServiceUnavailableException({
+        errorCode: 'PRICE_DATA_UNAVAILABLE',
+        tickers: [ticker],
+        message: 'Price data is not available right now. Please retry shortly.',
+      });
     }
 
-    throw new ServiceUnavailableException({
-      errorCode: 'PRICE_DATA_UNAVAILABLE',
-      tickers: [ticker],
-      message: 'Price data not yet available. Please retry shortly.',
-    });
+    const record: CachedCryptoPrice = {
+      ticker,
+      price: quote.price,
+      changePercent: quote.change24h,
+      updatedAt: new Date().toISOString(),
+    };
+    await this.redisService.set(
+      onDemandKey,
+      JSON.stringify(record),
+      ON_DEMAND_QUOTE_FRESH_SECONDS,
+    );
+    return this.toCryptoTickerData(record);
+  }
+
+  /** The crypto record under `key`, or `null` when it is missing, unreadable,
+   * has no price, or was fetched too long ago to serve as a live price. */
+  private async readFreshCryptoQuote(
+    key: string,
+  ): Promise<CachedCryptoPrice | null> {
+    const raw = await this.redisService.get(key);
+    if (!raw) return null;
+    let record: CachedCryptoPrice;
+    try {
+      record = JSON.parse(raw) as CachedCryptoPrice;
+    } catch {
+      return null;
+    }
+    return typeof record?.price === 'number' && isQuoteFresh(record.updatedAt)
+      ? record
+      : null;
+  }
+
+  private toCryptoTickerData(data: CachedCryptoPrice): CryptoTickerData {
+    return {
+      ticker: data.ticker,
+      assetType: 'CRYPTO',
+      // name / bidPrice / askPrice are not in the crypto price cache — null,
+      // never a fabricated '' or 0. (Structurally always null here; candidate
+      // for removal once no client depends on the keys.)
+      name: null,
+      price: this.toDecimalString(data.price ?? null),
+      bidPrice: null,
+      askPrice: null,
+      lastRefreshed: data.updatedAt ?? null,
+      // Trailing-24h change as a decimal-string fraction ("0.0253" = 2.53%);
+      // null when the provider did not supply it — never fabricated as 0.
+      changePercent: this.toFractionString(data.changePercent ?? null),
+    };
   }
 
   /**

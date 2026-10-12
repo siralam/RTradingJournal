@@ -78,6 +78,13 @@ export type PrimeCacheOutcome =
   | 'FETCH_ERROR' // transient upstream/network error (not an invalid symbol)
   | 'NOT_CONFIGURED'; // Finnhub API key missing and ticker is US-only — critical infra issue
 
+/** What an on-demand quote fetch came back with (`fetchQuoteOnDemand`). */
+export type OnDemandStockQuote =
+  | { status: 'OK'; record: StockPriceRecord }
+  | { status: 'RATE_LIMITED' } // Finnhub rate limit exhausted
+  | { status: 'FETCH_ERROR' } // provider or network error (not an unknown symbol)
+  | { status: 'NOT_CONFIGURED' }; // US listing, and the Finnhub key is missing
+
 @Injectable()
 export class StockRefreshService implements OnModuleInit {
   private readonly logger = new Logger(StockRefreshService.name);
@@ -90,6 +97,10 @@ export class StockRefreshService implements OnModuleInit {
   private readonly inFlightPrime = new Map<
     string,
     Promise<PrimeCacheOutcome>
+  >();
+  private readonly inFlightOnDemand = new Map<
+    string,
+    Promise<OnDemandStockQuote>
   >();
 
   constructor(
@@ -371,6 +382,57 @@ export class StockRefreshService implements OnModuleInit {
   }
 
   /**
+   * Fetch one listing's live quote for an interactive lookup (ADR-83) — the
+   * listing may be held by nobody. Same provider routing and Finnhub rate
+   * limit as `primeCacheIfMissing`, with two differences: it always asks the
+   * provider (the caller has already decided its cached copies are too old),
+   * and it does NOT write the shared `price:` cache — see `on-demand-quote.ts`
+   * for why. Concurrent calls for one listing share one provider call.
+   *
+   * Throws InvalidStockSymbolError when the provider does not know the symbol.
+   */
+  async fetchQuoteOnDemand(listing: string): Promise<OnDemandStockQuote> {
+    const existing = this.inFlightOnDemand.get(listing);
+    if (existing) return existing;
+
+    const promise = this.doFetchQuoteOnDemand(listing).finally(() => {
+      this.inFlightOnDemand.delete(listing);
+    });
+    this.inFlightOnDemand.set(listing, promise);
+    return promise;
+  }
+
+  private async doFetchQuoteOnDemand(
+    listing: string,
+  ): Promise<OnDemandStockQuote> {
+    const exchangeCode = await this.lookupVenue(listing);
+    if (usesFinnhubQuote(listing, exchangeCode)) {
+      if (!this.finnhub.isConfigured) return { status: 'NOT_CONFIGURED' };
+      if (!this.rateLimiter.tryConsume()) {
+        this.logger.warn(
+          `Finnhub rate limit exhausted, cannot fetch on-demand quote for ${listing}`,
+        );
+        return { status: 'RATE_LIMITED' };
+      }
+    }
+
+    try {
+      const record = await this.fetchQuote({
+        ticker: listing,
+        canonicalSymbol: listing,
+        exchangeCode,
+      });
+      return { status: 'OK', record };
+    } catch (error) {
+      if (error instanceof InvalidStockSymbolError) throw error;
+      this.logger.error(
+        `Failed on-demand quote fetch for ${listing}: ${describeFetchError(error)}`,
+      );
+      return { status: 'FETCH_ERROR' };
+    }
+  }
+
+  /**
    * Every listing this loop refreshes when its market is open: held STOCK
    * positions deduped by listing, plus the stock benchmarks, with the stored
    * venue where the string cannot route alone. Before the market-hours filter.
@@ -530,8 +592,25 @@ export class StockRefreshService implements OnModuleInit {
   }
 
   private async fetchAndCache(entry: StockEntry): Promise<void> {
+    const cached = await this.fetchQuote(entry);
     const querySymbol = stockListingSymbol(entry);
-    const redisKey = stockPriceCacheKey(querySymbol);
+    await this.redis.set(
+      stockPriceCacheKey(querySymbol),
+      JSON.stringify(cached),
+      STOCK_PRICE_CACHE_TTL_SECONDS,
+    );
+    // A success ends any run of failures (ADR-82). Not awaited: almost no
+    // listing has a record, and this must not hold a fetch slot. Never
+    // rejects (RedisService logs its own errors).
+    void this.redis.del([stockPriceHealthKey(querySymbol)]);
+  }
+
+  /**
+   * Ask the right provider (Finnhub for US, Yahoo for the rest) for one
+   * listing's live quote, as a cache record. Writes nothing.
+   */
+  private async fetchQuote(entry: StockEntry): Promise<StockPriceRecord> {
+    const querySymbol = stockListingSymbol(entry);
     const provider: MarketDataProvider = usesFinnhubQuote(
       entry.canonicalSymbol,
       entry.exchangeCode,
@@ -539,7 +618,7 @@ export class StockRefreshService implements OnModuleInit {
       ? this.finnhub
       : this.yahoo;
     const data = await provider.getQuote(querySymbol);
-    const cached: StockPriceRecord = {
+    return {
       ticker: querySymbol,
       listing: querySymbol,
       assetType: 'STOCK',
@@ -573,15 +652,6 @@ export class StockRefreshService implements OnModuleInit {
           ? null
           : new Date(data.timestamp * 1000).toISOString(),
     };
-    await this.redis.set(
-      redisKey,
-      JSON.stringify(cached),
-      STOCK_PRICE_CACHE_TTL_SECONDS,
-    );
-    // A success ends any run of failures (ADR-82). Not awaited: almost no
-    // listing has a record, and this must not hold a fetch slot. Never
-    // rejects (RedisService logs its own errors).
-    void this.redis.del([stockPriceHealthKey(querySymbol)]);
   }
 
   /**
