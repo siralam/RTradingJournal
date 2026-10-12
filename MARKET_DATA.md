@@ -228,6 +228,32 @@ Read this file before changing market data refresh, provider routing, symbol loo
   ranked-asset sync 90s — so the 4-page ranked sync (which retries 429s
   aggressively) cannot starve the first price tick on the keyless tier.
 
+## On-demand quotes (ADR-83)
+
+- **Routes.** `GET /market/ticker/stock/:ticker` (the path value is the LISTING
+  symbol, e.g. `0700.HK`) and `GET /market/ticker/crypto/:ticker?cryptoAssetId=`.
+  They price one asset a user looks up by hand — usually one nobody holds, so
+  the refresh loops do not know it. Consumers: the Add position dialog's
+  live-price hint and the Tools page's buy-quantity calculator.
+- **Three steps** (`on-demand-quote.ts`; window = `ON_DEMAND_QUOTE_FRESH_SECONDS`,
+  5 min): (1) the shared `price:` record, only if `updatedAt` is inside the
+  window; (2) the on-demand record `quote:STOCK:<listing>` /
+  `quote:CRYPTO:<cryptoAssetId>` (TTL = the window); (3) the provider — stocks
+  through the stored-venue routing (Finnhub `live` lane for US, Yahoo for the
+  rest), crypto through `CryptoLivePriceRouter` — and the answer is written to
+  the `quote:` key ONLY. The shared `price:` cache is never written here: it
+  has a 7-day TTL and nothing would refresh an unheld asset there.
+- **No price → 503** (`PRICE_DATA_UNAVAILABLE`, or `FINNHUB_RATE_LIMITED`),
+  never an older record. Unknown stock symbol → 404 `STOCK_SYMBOL_NOT_FOUND`.
+- **Rate limit.** Per user (`UserThrottlerGuard`): 15 per minute, 90 per
+  15 minutes, on each route. It bounds one account, not the providers'
+  app-wide budgets (ADR-83 residuals).
+- **Input.** The path symbol may not hold control characters or be longer
+  than 32; `cryptoAssetId` must be a UUID. Otherwise 400 `INVALID_SYMBOL`.
+- **Crypto failure pause.** After a lookup that a failed provider left
+  unpriced, on-demand crypto fetches pause 60s (503). This pause is separate
+  from the read-path self-heal's.
+
 ## Stale live-price alarm + per-listing failure record (ADR-82)
 
 - **Failure record.** `StockRefreshService` writes
