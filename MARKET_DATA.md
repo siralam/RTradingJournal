@@ -251,8 +251,8 @@ Read this file before changing market data refresh, provider routing, symbol loo
 - **Input.** The path symbol may not hold control characters or be longer
   than 32; `cryptoAssetId` must be a UUID. Otherwise 400 `INVALID_SYMBOL`.
 - **Crypto failure pause.** After a lookup that a failed provider left
-  unpriced, on-demand crypto fetches pause 60s (503). This pause is separate
-  from the read-path self-heal's.
+  unpriced, on-demand fetches of THAT asset pause 60s (503). This pause is
+  separate from the read-path self-heal's.
 
 ## Stale live-price alarm + per-listing failure record (ADR-82)
 
