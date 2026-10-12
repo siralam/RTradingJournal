@@ -10,6 +10,8 @@ import {
 import type { AssetType, StockSymbolSearchMatch } from '../../types';
 import { cn } from '../ds-primitives/utils';
 import { Input } from '../ds-primitives/input';
+import { Button } from '../ds-primitives/button';
+import type { StockSymbolSearchStatus } from './useStockSymbolSearch';
 
 /**
  * Parts of the add position form that only show what they are given (no
@@ -81,20 +83,34 @@ const ASSET_TYPES: ReadonlyArray<{
   },
 ];
 
-/** The Stock / Crypto / Custom buttons. `value` is `''` before a pick. */
+/**
+ * The Stock / Crypto / Custom buttons. `value` is `''` before a pick.
+ * `options` offers only some of the types, in the usual order (a screen
+ * that needs a live price has no use for Custom).
+ */
 export function AssetTypePicker({
   value,
   onChange,
+  options,
 }: {
   value: AssetType | '';
   onChange: (next: AssetType) => void;
+  options?: readonly AssetType[];
 }) {
   const { t } = useTranslation();
+  const types = options
+    ? ASSET_TYPES.filter((type) => options.includes(type.value))
+    : ASSET_TYPES;
   return (
     <div>
       <FieldLabel text={t('positions.assetType')} required />
-      <div className="grid grid-cols-3 gap-1.5">
-        {ASSET_TYPES.map((type) => {
+      <div
+        className={cn(
+          'grid gap-1.5',
+          types.length === 2 ? 'grid-cols-2' : 'grid-cols-3',
+        )}
+      >
+        {types.map((type) => {
           const picked = value === type.value;
           return (
             <button
@@ -166,15 +182,21 @@ export function CustomAssetFields({
   );
 }
 
-/** The Symbol field of a stock, with the tip on how to look it up. */
+/**
+ * The Symbol field of a stock, with the tip on how to look it up. `onEnter`
+ * is for a screen with no form around the field, where the Enter key would
+ * otherwise do nothing.
+ */
 export function StockSymbolField({
   ticker,
   onTickerChange,
   onBlur,
+  onEnter,
 }: {
   ticker: string;
   onTickerChange: (next: string) => void;
   onBlur?: () => void;
+  onEnter?: () => void;
 }) {
   const { t } = useTranslation();
   return (
@@ -188,6 +210,17 @@ export function StockSymbolField({
           value={ticker}
           onChange={(e) => onTickerChange(e.target.value)}
           onBlur={onBlur}
+          onKeyDown={
+            onEnter
+              ? (e) => {
+                  // Not while an input method is still composing text
+                  // (its Enter confirms the text, it is not a "go").
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                    onEnter();
+                  }
+                }
+              : undefined
+          }
           className="h-9 ds-input--leading"
         />
       </div>
@@ -278,6 +311,94 @@ export function ExchangeMatchList({
               })}
         </button>
       )}
+    </div>
+  );
+}
+
+/**
+ * The Exchange field of a stock: what the symbol search (see
+ * `useStockSymbolSearch`) is doing, and the exchanges to pick from once it
+ * has found some. One place for every search state, so a screen cannot
+ * forget one.
+ */
+export function StockExchangeField({
+  status,
+  matches,
+  selected,
+  onPick,
+  showAll,
+  onShowAllChange,
+  onRetry,
+}: {
+  status: StockSymbolSearchStatus;
+  matches: readonly StockSymbolSearchMatch[];
+  selected: StockSymbolSearchMatch | null;
+  onPick: (match: StockSymbolSearchMatch) => void;
+  showAll: boolean;
+  onShowAllChange: (next: boolean) => void;
+  onRetry: () => void;
+}) {
+  const { t } = useTranslation();
+  const body = (): ReactNode => {
+    switch (status) {
+      case 'idle':
+        return (
+          <p className="t-body-sm fg-muted">
+            {t('positions.exchangeAwaitingSymbol')}
+          </p>
+        );
+      case 'searching':
+        return (
+          <div className="flex items-center gap-2 t-body-sm fg-muted">
+            <span className="size-3 animate-spin rounded-full border-2 border-fg-muted/30 border-t-primary" />
+            {t('positions.searchingSymbol')}
+          </div>
+        );
+      case 'no-matches':
+        return (
+          <p className="t-body-sm fg-destructive">
+            {t('positions.noMatchesFound')}
+          </p>
+        );
+      case 'unsupported-currency':
+        return (
+          <p className="t-body-sm fg-destructive">
+            {t('positions.unsupportedCurrencyOnly')}
+          </p>
+        );
+      case 'error':
+        return (
+          <div className="flex items-center justify-between gap-2">
+            <p className="t-body-sm fg-destructive">
+              {t('positions.searchError')}
+            </p>
+            <Button type="button" variant="quiet" size="sm" onClick={onRetry}>
+              {t('common.retry')}
+            </Button>
+          </div>
+        );
+      case 'matched':
+        return (
+          <ExchangeMatchList
+            matches={matches}
+            selected={selected}
+            onPick={onPick}
+            showAll={showAll}
+            onShowAllChange={onShowAllChange}
+          />
+        );
+      default: {
+        // A new search state must get a message here: this line stops
+        // compiling until it does.
+        const unhandled: never = status;
+        return unhandled;
+      }
+    }
+  };
+  return (
+    <div>
+      <FieldLabel text={t('positions.exchange')} required />
+      {body()}
     </div>
   );
 }

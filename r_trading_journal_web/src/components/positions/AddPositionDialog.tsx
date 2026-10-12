@@ -1,8 +1,8 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { XIcon, LockIcon, InfoIcon, LineChartIcon } from 'lucide-react';
-import { AssetType, Tag, StockSymbolSearchMatch } from '../../types';
+import { AssetType, Tag } from '../../types';
 import { Decimal, ZERO } from '../../utils/decimal';
 import {
   estimatedQuantityForTarget,
@@ -44,21 +44,18 @@ import { SlideTabSelector } from '../ds-primitives/slide-tab-selector';
 import { Textarea } from '../ds-primitives/textarea';
 import { TagSelector } from '../TagSelector';
 import { CryptoCoinSearch } from '../ds-primitives/crypto-coin-search';
-import { searchStockSymbols } from '../../utils/marketData';
 import { coinLabel, CoinListEntry } from '../../utils/marketData';
 import { useIsMobile } from '../ds-primitives/use-mobile';
 import {
   AssetTypePicker,
   CustomAssetFields,
-  ExchangeMatchList,
+  StockExchangeField,
   FieldLabel,
   StepHeading,
   StockSymbolField,
 } from './PositionFormParts';
-import {
-  combineDateAndTime,
-  filterSupportedExchanges,
-} from './addPosition.utils';
+import { combineDateAndTime } from './addPosition.utils';
+import { useStockSymbolSearch } from './useStockSymbolSearch';
 import {
   defaultEntryTime,
   formatTime,
@@ -72,14 +69,6 @@ interface AddPositionDialogProps {
   currency: string;
   rPercentage: Decimal;
 }
-
-type SearchStatus =
-  | 'idle'
-  | 'searching'
-  | 'matched'
-  | 'no-matches'
-  | 'unsupported-currency'
-  | 'error';
 
 export function AddPositionDialog({
   isOpen,
@@ -109,17 +98,6 @@ export function AddPositionDialog({
   // CUSTOM only — the free-text display name (no asset master to resolve from).
   const [customName, setCustomName] = useState('');
 
-  // Stock symbol search state
-  const [searchStatus, setSearchStatus] = useState<SearchStatus>('idle');
-  const [matches, setMatches] = useState<StockSymbolSearchMatch[]>([]);
-  const [selectedMatch, setSelectedMatch] =
-    useState<StockSymbolSearchMatch | null>(null);
-  const [showAllExchanges, setShowAllExchanges] = useState(false);
-  const lastSearchedSymbol = useRef('');
-  // Monotonically increasing id — responses older than the latest request are discarded
-  // so rapid blur-focus-blur sequences don't overwrite newer selections with stale results.
-  const searchGeneration = useRef(0);
-
   // Seeded on open by the [isOpen, tz] effect below; unset until then.
   const [entryDate, setEntryDate] = useState<Date | null>(null);
   const [transactionTime, setTransactionTime] = useState('');
@@ -140,6 +118,27 @@ export function AddPositionDialog({
   const [positionCurrency, setPositionCurrency] = useState(() =>
     localStorage.getItem('lastAssetType') === 'CRYPTO' ? 'USD' : currency,
   );
+  // Stock symbol search. `ticker` is shared with the other asset types (a
+  // custom symbol is typed into it, a picked coin writes it), so it stays
+  // here; a search can only start from the stock symbol field.
+  const symbolSearch = useStockSymbolSearch({
+    ticker,
+    setTicker,
+    onPick: (match) => {
+      if (match.exchange.currency) {
+        setPositionCurrency(match.exchange.currency.toUpperCase());
+      }
+    },
+  });
+  const {
+    status: searchStatus,
+    matches,
+    selected: selectedMatch,
+    showAll: showAllExchanges,
+    setShowAll: setShowAllExchanges,
+    handleTickerChange,
+    handleTickerBlur,
+  } = symbolSearch;
   const [newPositionTags, setNewPositionTags] = useState<string[]>([]);
   const [positionRemarks, setPositionRemarks] = useState('');
   const [transactionRemarks, setTransactionRemarks] = useState('');
@@ -155,12 +154,7 @@ export function AddPositionDialog({
     setCryptoAssetId('');
     setSelectedCoinDisplay('');
     setCustomName('');
-    setSearchStatus('idle');
-    setMatches([]);
-    setSelectedMatch(null);
-    setShowAllExchanges(false);
-    lastSearchedSymbol.current = '';
-    searchGeneration.current++;
+    symbolSearch.reset();
     const defaultDate = defaultEntryTime(tz);
     setEntryDate(localDateForDisplay(defaultDate, tz));
     setTransactionTime(formatTime(defaultDate, tz));
@@ -256,68 +250,6 @@ export function AddPositionDialog({
     fxRates: fxQuery.data?.rates ?? null,
   });
 
-  const runSymbolSearch = async (symbol: string) => {
-    const generation = ++searchGeneration.current;
-    setSearchStatus('searching');
-    setMatches([]);
-    setSelectedMatch(null);
-    setShowAllExchanges(false);
-    try {
-      const response = await searchStockSymbols(symbol);
-      if (generation !== searchGeneration.current) return;
-      lastSearchedSymbol.current = symbol.toUpperCase();
-      if (response.matches.length === 0) {
-        setSearchStatus('no-matches');
-        return;
-      }
-      const supported = filterSupportedExchanges(response.matches);
-      if (supported.length === 0) {
-        // Symbol exists, but every listing is priced in a currency we
-        // don't support — distinct from "ticker not found".
-        setSearchStatus('unsupported-currency');
-        return;
-      }
-      setMatches(supported);
-      setSearchStatus('matched');
-      applyMatch(supported[0]);
-    } catch {
-      if (generation !== searchGeneration.current) return;
-      setSearchStatus('error');
-    }
-  };
-
-  const applyMatch = (match: StockSymbolSearchMatch) => {
-    setSelectedMatch(match);
-    if (match.exchange.currency) {
-      setPositionCurrency(match.exchange.currency.toUpperCase());
-    }
-  };
-
-  const handleTickerChange = (next: string) => {
-    setTicker(next);
-    // Any keystroke after a search invalidates the prior selection and cancels any in-flight search.
-    if (
-      lastSearchedSymbol.current &&
-      next.toUpperCase() !== lastSearchedSymbol.current
-    ) {
-      searchGeneration.current++;
-      setSelectedMatch(null);
-      setMatches([]);
-      setSearchStatus('idle');
-      setShowAllExchanges(false);
-      lastSearchedSymbol.current = '';
-    }
-  };
-
-  const handleTickerBlur = () => {
-    const trimmed = ticker.trim();
-    if (assetType !== 'STOCK' || !trimmed) return;
-    const upper = trimmed.toUpperCase();
-    if (upper !== ticker) setTicker(upper);
-    if (upper === lastSearchedSymbol.current) return;
-    void runSymbolSearch(upper);
-  };
-
   const handleAssetTypeChange = (newAssetType: AssetType) => {
     setAssetType(newAssetType);
     localStorage.setItem('lastAssetType', newAssetType);
@@ -325,12 +257,7 @@ export function AddPositionDialog({
     setCryptoAssetId('');
     setSelectedCoinDisplay('');
     setCustomName('');
-    setMatches([]);
-    setSelectedMatch(null);
-    setSearchStatus('idle');
-    setShowAllExchanges(false);
-    lastSearchedSymbol.current = '';
-    searchGeneration.current++;
+    symbolSearch.reset();
     // Crypto prices come from CoinGecko in USD; stock and custom default back
     // to the user's base currency (custom stays freely editable).
     setPositionCurrency(newAssetType === 'CRYPTO' ? 'USD' : currency);
@@ -570,63 +497,15 @@ export function AddPositionDialog({
         )}
 
         {assetType === 'STOCK' && (
-          <div>
-            {fieldLabel(t('positions.exchange'), true)}
-
-            {searchStatus === 'idle' && (
-              <p className="t-body-sm fg-muted">
-                {t('positions.exchangeAwaitingSymbol')}
-              </p>
-            )}
-
-            {searchStatus === 'searching' && (
-              <div className="flex items-center gap-2 t-body-sm fg-muted">
-                <span className="size-3 animate-spin rounded-full border-2 border-fg-muted/30 border-t-primary" />
-                {t('positions.searchingSymbol')}
-              </div>
-            )}
-
-            {searchStatus === 'no-matches' && (
-              <p className="t-body-sm fg-destructive">
-                {t('positions.noMatchesFound')}
-              </p>
-            )}
-
-            {searchStatus === 'unsupported-currency' && (
-              <p className="t-body-sm fg-destructive">
-                {t('positions.unsupportedCurrencyOnly')}
-              </p>
-            )}
-
-            {searchStatus === 'error' && (
-              <div className="flex items-center justify-between gap-2">
-                <p className="t-body-sm fg-destructive">
-                  {t('positions.searchError')}
-                </p>
-                <Button
-                  type="button"
-                  variant="quiet"
-                  size="sm"
-                  onClick={() => {
-                    const trimmed = ticker.trim();
-                    if (trimmed) void runSymbolSearch(trimmed);
-                  }}
-                >
-                  {t('common.retry')}
-                </Button>
-              </div>
-            )}
-
-            {searchStatus === 'matched' && matches.length > 0 && (
-              <ExchangeMatchList
-                matches={matches}
-                selected={selectedMatch}
-                onPick={applyMatch}
-                showAll={showAllExchanges}
-                onShowAllChange={setShowAllExchanges}
-              />
-            )}
-          </div>
+          <StockExchangeField
+            status={searchStatus}
+            matches={matches}
+            selected={selectedMatch}
+            onPick={symbolSearch.pick}
+            showAll={showAllExchanges}
+            onShowAllChange={setShowAllExchanges}
+            onRetry={symbolSearch.retry}
+          />
         )}
 
         {revealRest && (
