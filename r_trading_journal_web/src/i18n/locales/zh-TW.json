@@ -217,6 +217,7 @@
     "transactions": "交易紀錄",
     "cashflows": "現金流",
     "fxConversions": "外匯兌換",
+    "tools": "工具",
     "settings": "設定",
     "developerTools": "開發者工具",
     "privacy": "隱私權",
@@ -1355,6 +1356,31 @@
     "subtitle": "我們接下來計劃開發的功能。",
     "emptyTitle": "尚未發布任何項目",
     "emptyDescription": "目前沒有可顯示的藍圖項目，請稍後再回來查看。"
+  },
+  "tools": {
+    "title": "工具",
+    "subtitle": "幫你規劃交易的小工具。",
+    "buyQuantity": {
+      "title": "可以買多少單位？",
+      "description": "輸入金額並選擇代號，數量會按即時價格計算。",
+      "amount": "金額",
+      "resultLabel": "可買入",
+      "wholeUnits": "只買整數單位",
+      "cost": "成本",
+      "costIn": "成本（{{currency}}）",
+      "leftover": "剩餘",
+      "livePrice": "即時價格",
+      "fxRate": "匯率",
+      "fxRateValue": "1 {{from}} = {{rate}} {{to}}",
+      "pickAssetHint": "選擇代號以查看數量。",
+      "enterAmountHint": "輸入金額以查看數量。",
+      "pickCurrencyHint": "請選擇金額的幣別。",
+      "fetchingPrice": "正在取得即時價格…",
+      "priceUnavailable": "無法取得即時價格。",
+      "fetchingFx": "正在取得匯率…",
+      "fxUnavailable": "無法取得匯率。",
+      "note": "價格可能延遲最多約 15 分鐘。未計入手續費，券商的匯率亦可能不同。"
+    }
   },
   "support": {
     "type": {

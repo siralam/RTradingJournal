@@ -9,6 +9,7 @@ import {
   Repeat,
   Settings,
   Upload,
+  Wrench,
 } from 'lucide-react';
 
 /**
@@ -102,6 +103,14 @@ const ROUTES_WITHOUT_GENERIC_HEADING: Record<
     meta: {
       icon: <Map className="w-5 h-5" />,
       labelKey: 'nav.roadmap',
+    },
+    because: 'renders its own heading',
+  },
+  // Tools leads with its own heading beside the page icon, like Roadmap.
+  '/tools': {
+    meta: {
+      icon: <Wrench className="w-5 h-5" />,
+      labelKey: 'nav.tools',
     },
     because: 'renders its own heading',
   },

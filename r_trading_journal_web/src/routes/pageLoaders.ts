@@ -66,6 +66,9 @@ export const loadRoadmapPage = pageLoader(
 export const loadSupportPage = pageLoader(
   () => import('../components/support/SupportPage'),
 );
+export const loadToolsPage = pageLoader(
+  () => import('../components/tools/ToolsPage'),
+);
 export const loadSettingsPages = pageLoader(() => import('./settingsPages'));
 export const loadLegalPage = pageLoader(
   () => import('../components/legal/LegalPage'),
@@ -86,6 +89,7 @@ const LOADERS: Readonly<Record<PageFileKey, PageLoader<unknown> | null>> = {
   import: loadImportPage,
   roadmap: loadRoadmapPage,
   support: loadSupportPage,
+  tools: loadToolsPage,
   settings: loadSettingsPages,
   'developer-tools': loadDeveloperToolsPage,
 };

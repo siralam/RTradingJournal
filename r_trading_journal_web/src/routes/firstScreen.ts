@@ -26,6 +26,7 @@ export type PageFileKey =
   | 'import'
   | 'roadmap'
   | 'support'
+  | 'tools'
   | 'settings'
   | 'developer-tools';
 
@@ -37,6 +38,7 @@ export const OWN_FILE_PAGES: readonly PageFileKey[] = [
   'import',
   'roadmap',
   'support',
+  'tools',
   'settings',
   'developer-tools',
 ];

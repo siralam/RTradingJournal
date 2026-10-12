@@ -40,6 +40,7 @@ import {
   EyeOff,
   Moon,
   Sun,
+  Wrench,
 } from 'lucide-react';
 
 const IS_DEV = import.meta.env.DEV;
@@ -68,6 +69,7 @@ const TABS: TabDef[] = [
   },
   { to: '/cashflows', labelKey: 'nav.cashflows', icon: DollarSign },
   { to: '/fx-conversions', labelKey: 'nav.fxConversions', icon: Repeat },
+  { to: '/tools', labelKey: 'nav.tools', icon: Wrench },
 ];
 
 function Brand() {
@@ -108,7 +110,10 @@ function DesktopTabs() {
         >
           {({ isActive }) => (
             <>
-              <Icon className="w-[15px] h-[15px]" />
+              {/* Six tabs with icons need about 1300px of bar. Below that
+                  the icons go first, so the labels keep to one line on a
+                  1280px laptop. */}
+              <Icon className="hidden min-[1340px]:block w-[15px] h-[15px]" />
               <span>{t(labelKey)}</span>
               {isActive && (
                 <span

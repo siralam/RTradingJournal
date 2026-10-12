@@ -31,6 +31,7 @@ export const PAGE_FILE_MODULES: Readonly<Record<PageFileKey, string>> = {
   import: 'src/components/import/ImportPage.tsx',
   roadmap: 'src/components/roadmap/RoadmapPage.tsx',
   support: 'src/components/support/SupportPage.tsx',
+  tools: 'src/components/tools/ToolsPage.tsx',
   settings: 'src/routes/settingsPages.ts',
   'developer-tools': 'src/components/DeveloperToolsPage.tsx',
 };

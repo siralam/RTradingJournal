@@ -10,6 +10,7 @@ import {
   loadRoadmapPage,
   loadSettingsPages,
   loadSupportPage,
+  loadToolsPage,
   loadTransactionsPage,
 } from './pageLoaders';
 
@@ -37,6 +38,7 @@ export const FXConversionsPage = lazyPage(
 export const ImportPage = lazyPage(loadImportPage, (m) => m.ImportPage);
 export const RoadmapPage = lazyPage(loadRoadmapPage, (m) => m.RoadmapPage);
 export const SupportPage = lazyPage(loadSupportPage, (m) => m.SupportPage);
+export const ToolsPage = lazyPage(loadToolsPage, (m) => m.ToolsPage);
 
 export const SettingsPage = lazyPage(loadSettingsPages, (m) => m.SettingsPage);
 export const ProfilePanel = lazyPage(loadSettingsPages, (m) => m.ProfilePanel);

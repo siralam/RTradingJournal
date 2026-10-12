@@ -40,6 +40,15 @@ export function useFxRates(baseCurrency: string, enabled = true) {
   });
 }
 
+interface QuoteOptions {
+  /**
+   * Ask again this often while the screen stays open (the browser pauses it
+   * in a background tab). Leave out for a one-time lookup. For a screen whose
+   * result is worked out FROM the price, so the price must not get old.
+   */
+  refetchIntervalMs?: number;
+}
+
 /**
  * Live single-stock quote for an interactive lookup (e.g. the Add Position
  * dialog estimate). Keyed by the canonical symbol so picking a different
@@ -48,13 +57,18 @@ export function useFxRates(baseCurrency: string, enabled = true) {
  * not-yet-cached), which an immediate retry can't fix and only adds upstream
  * pressure; failing fast to the honest "unavailable" hint is the better UX.
  */
-export function useStockQuote(symbol: string | null, enabled = true) {
+export function useStockQuote(
+  symbol: string | null,
+  enabled = true,
+  options: QuoteOptions = {},
+) {
   return useQuery({
     queryKey: queryKeys.ticker.stock(symbol ?? ''),
     queryFn: () => getStockTicker(symbol as string),
     enabled: enabled && !!symbol,
     staleTime: 60 * 1000,
     retry: 0,
+    refetchInterval: options.refetchIntervalMs,
   });
 }
 
@@ -66,6 +80,7 @@ export function useCryptoQuote(
   ticker: string | null,
   cryptoAssetId: string | null,
   enabled = true,
+  options: QuoteOptions = {},
 ) {
   return useQuery({
     queryKey: queryKeys.ticker.crypto(ticker ?? '', cryptoAssetId ?? ''),
@@ -73,6 +88,7 @@ export function useCryptoQuote(
     enabled: enabled && !!ticker && !!cryptoAssetId,
     staleTime: 60 * 1000,
     retry: 0,
+    refetchInterval: options.refetchIntervalMs,
   });
 }
 

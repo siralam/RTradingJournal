@@ -217,6 +217,7 @@
     "transactions": "Transactions",
     "cashflows": "Cashflows",
     "fxConversions": "FX conversions",
+    "tools": "Tools",
     "settings": "Settings",
     "developerTools": "Developer tools",
     "privacy": "Privacy",
@@ -1355,6 +1356,31 @@
     "subtitle": "What we are planning to build next.",
     "emptyTitle": "Nothing published yet",
     "emptyDescription": "There are no roadmap entries to show right now. Please check back later."
+  },
+  "tools": {
+    "title": "Tools",
+    "subtitle": "Small calculators to help you plan a trade.",
+    "buyQuantity": {
+      "title": "How many units can I buy?",
+      "description": "Enter an amount and pick a ticker. The quantity follows the live price.",
+      "amount": "Amount",
+      "resultLabel": "You can buy",
+      "wholeUnits": "Whole units only",
+      "cost": "Cost",
+      "costIn": "Cost in {{currency}}",
+      "leftover": "Left over",
+      "livePrice": "Live price",
+      "fxRate": "Exchange rate",
+      "fxRateValue": "1 {{from}} = {{rate}} {{to}}",
+      "pickAssetHint": "Pick a ticker to see the quantity.",
+      "enterAmountHint": "Enter an amount to see the quantity.",
+      "pickCurrencyHint": "Pick the currency of your amount.",
+      "fetchingPrice": "Fetching live price…",
+      "priceUnavailable": "Live price unavailable.",
+      "fetchingFx": "Fetching exchange rate…",
+      "fxUnavailable": "Exchange rate unavailable.",
+      "note": "Prices may be delayed up to ~15 min. Fees are not included, and your broker's exchange rate may differ."
+    }
   },
   "support": {
     "type": {

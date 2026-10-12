@@ -38,6 +38,7 @@ describe('mobileHeadingFor', () => {
       '/transactions',
       '/cashflows',
       '/fx-conversions',
+      '/tools',
       '/import',
       '/roadmap',
       '/support',
