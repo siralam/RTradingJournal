@@ -1358,11 +1358,9 @@
     "emptyDescription": "目前沒有可顯示的藍圖項目，請稍後再回來查看。"
   },
   "tools": {
-    "title": "工具",
-    "subtitle": "幫你規劃交易的小工具。",
     "buyQuantity": {
       "title": "可以買多少單位？",
-      "description": "輸入金額並選擇代號，數量會按即時價格計算。",
+      "description": "輸入金額或佔淨值的百分比，然後選擇代號，或輸入價格。",
       "amount": "金額",
       "resultLabel": "可買入",
       "wholeUnits": "只買整數單位",
@@ -1380,7 +1378,28 @@
       "priceUnavailable": "無法取得即時價格。",
       "fetchingFx": "正在取得匯率…",
       "fxUnavailable": "無法取得匯率。",
-      "note": "價格可能延遲最多約 15 分鐘。未計入手續費，券商的匯率亦可能不同。"
+      "note": "價格可能延遲最多約 15 分鐘。未計入手續費，券商的匯率亦可能不同。",
+      "price": "價格",
+      "yourPrice": "你的價格",
+      "useLivePrice": "使用即時價格",
+      "enterPriceHint": "輸入價格以查看數量。",
+      "priceHintLive": "即時價格。可直接修改以使用自訂價格，例如限價。",
+      "priceHintTyped": "你自訂的價格。",
+      "priceHintCustom": "每單位的價格。",
+      "priceHintPickFirst": "請先選擇代號。",
+      "noteTypedPrice": "未計入手續費，券商的匯率亦可能不同。",
+      "noteFeesOnly": "未計入手續費。",
+      "navPercent": "佔淨值 %",
+      "sizeBy": "計算方式",
+      "priceCurrency": "價格幣別",
+      "navLine": "你的淨值為 {{nav}}。",
+      "navAmountLine": "= {{amount}}，取自你的淨值 {{nav}}。",
+      "enterPercentHint": "輸入佔淨值的百分比以查看數量。",
+      "fetchingNav": "正在取得淨值…",
+      "navUnavailable": "無法取得淨值。",
+      "navNotPositive": "你的淨值為零或負數。",
+      "loadingSettings": "正在載入你的設定…",
+      "noPriceCurrency": "此上市代號沒有已知的幣別。"
     }
   },
   "support": {

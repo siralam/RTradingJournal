@@ -1,10 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { I18nextProvider } from 'react-i18next';
 import i18n from '../../i18n';
 import type { StockSymbolSearchMatch } from '../../types';
+import { Decimal } from '../../utils/decimal';
+import { MaskingProvider } from '../../masking-context';
 
-// What the three data hooks answer, set by each test.
+// What the data hooks answer, set by each test.
 interface QueryAnswer<T> {
   data?: T;
   isLoading?: boolean;
@@ -40,7 +42,9 @@ const fxRates =
   vi.fn<
     (base: string, enabled: boolean, options: object) => QueryAnswer<unknown>
   >();
+const portfolioMetrics = vi.fn<(enabled: boolean) => QueryAnswer<unknown>>();
 vi.mock('../../hooks', () => ({
+  usePortfolioMetrics: (enabled: boolean) => portfolioMetrics(enabled),
   useStockQuote: (...args: [string | null, boolean, object]) =>
     answered(stockQuote(...args)),
   useCryptoQuote: (...args: [string | null, string | null, boolean, object]) =>
@@ -52,19 +56,24 @@ vi.mock('../../hooks', () => ({
 // The stock the user has "picked" (the search itself has its own tests).
 let picked: StockSymbolSearchMatch | null = null;
 const resetSearch = vi.fn();
+// What the calculator last gave the search hook (to fire its `onPick`).
+let searchOptions: { onPick?: (match: StockSymbolSearchMatch) => void } = {};
 vi.mock('../positions/useStockSymbolSearch', () => ({
-  useStockSymbolSearch: () => ({
-    status: picked ? 'matched' : 'idle',
-    matches: picked ? [picked] : [],
-    selected: picked,
-    pick: vi.fn(),
-    showAll: false,
-    setShowAll: vi.fn(),
-    handleTickerChange: vi.fn(),
-    handleTickerBlur: vi.fn(),
-    retry: vi.fn(),
-    reset: resetSearch,
-  }),
+  useStockSymbolSearch: (options: typeof searchOptions) => {
+    searchOptions = options;
+    return {
+      status: picked ? 'matched' : 'idle',
+      matches: picked ? [picked] : [],
+      selected: picked,
+      pick: vi.fn(),
+      showAll: false,
+      setShowAll: vi.fn(),
+      handleTickerChange: vi.fn(),
+      handleTickerBlur: vi.fn(),
+      retry: vi.fn(),
+      reset: resetSearch,
+    };
+  },
 }));
 // The coin list has its own screen; here a button stands for "pick PEPE".
 vi.mock('../ds-primitives/crypto-coin-search', () => ({
@@ -96,6 +105,31 @@ vi.mock('../ds-primitives/crypto-coin-search', () => ({
   ),
 }));
 
+// The real picker is a Radix menu; a plain <select> stands for it here.
+vi.mock('../ds-primitives/currency-select', () => ({
+  CurrencySelect: ({
+    value,
+    onValueChange,
+    'aria-label': ariaLabel,
+  }: {
+    value: string;
+    onValueChange: (next: string) => void;
+    'aria-label'?: string;
+  }) => (
+    <select
+      aria-label={ariaLabel}
+      value={value}
+      onChange={(e) => onValueChange(e.target.value)}
+    >
+      {['', 'HKD', 'USD', 'JPY'].map((code) => (
+        <option key={code} value={code}>
+          {code}
+        </option>
+      ))}
+    </select>
+  ),
+}));
+
 import { ApiError } from '../../utils/api';
 import { BuyQuantityCalculator } from './BuyQuantityCalculator';
 
@@ -109,7 +143,9 @@ const AAPL: StockSymbolSearchMatch = {
 function renderCalculator(baseCurrency: string | null = 'USD') {
   return render(
     <I18nextProvider i18n={i18n}>
-      <BuyQuantityCalculator baseCurrency={baseCurrency} />
+      <MaskingProvider>
+        <BuyQuantityCalculator baseCurrency={baseCurrency} />
+      </MaskingProvider>
     </I18nextProvider>,
   );
 }
@@ -119,8 +155,13 @@ const typeAmount = (text: string) =>
     target: { value: text },
   });
 
+/** The price input (not the "Price currency" picker beside it). */
+const priceField = () => screen.getByLabelText(/^Price\*$/);
+
 beforeEach(() => {
   vi.clearAllMocks();
+  localStorage.clear();
+  portfolioMetrics.mockReturnValue({});
   void i18n.changeLanguage('en');
   picked = null;
   stockQuote.mockReturnValue({});
@@ -136,8 +177,8 @@ describe('BuyQuantityCalculator', () => {
     expect(
       screen.getByText('Pick a ticker to see the quantity.'),
     ).toBeInTheDocument();
-    // Only assets with a live price are offered.
-    expect(screen.queryByRole('button', { name: 'Custom' })).toBeNull();
+    // No ticker, so the price's currency is not known yet.
+    expect(priceField()).toBeDisabled();
   });
 
   it('works out the quantity once the price is loaded, and again when the amount changes', () => {
@@ -217,8 +258,9 @@ describe('BuyQuantityCalculator', () => {
     renderCalculator();
     typeAmount('1000');
 
-    expect(screen.getByText('Fetching live price…')).toBeInTheDocument();
+    expect(screen.getAllByText('Fetching live price…')).not.toHaveLength(0);
     expect(screen.queryByText('4.3478')).toBeNull();
+    expect(priceField()).toHaveValue('');
   });
 
   it('does not say "fetching" on each refresh of a good price', () => {
@@ -347,7 +389,328 @@ describe('BuyQuantityCalculator', () => {
     stockQuote.mockReturnValue({ isLoading: true });
     renderCalculator();
 
-    expect(screen.getByText('Fetching live price…')).toBeInTheDocument();
+    expect(screen.getAllByText('Fetching live price…')).not.toHaveLength(0);
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+
+  describe('the price field', () => {
+    const typePrice = (text: string) =>
+      fireEvent.change(priceField(), {
+        target: { value: text },
+      });
+
+    it('is filled with the live price, in the ticker currency', () => {
+      picked = AAPL;
+      stockQuote.mockReturnValue({ data: { price: '230' } });
+      renderCalculator();
+
+      expect(priceField()).toHaveValue('230');
+      expect(
+        screen.getByText(/Live price\. Type over it to use your own/),
+      ).toBeInTheDocument();
+    });
+
+    it('uses a typed price instead of the live one, and can go back', () => {
+      picked = AAPL;
+      stockQuote.mockReturnValue({ data: { price: '230' } });
+      renderCalculator();
+      typeAmount('1000');
+      expect(screen.getByText('4.3478')).toBeInTheDocument();
+
+      // A limit price below the market.
+      typePrice('200');
+      expect(screen.getAllByText('5')).toHaveLength(2);
+      expect(screen.getByText('Your price')).toBeInTheDocument();
+      // The market price stays on screen to compare with.
+      expect(screen.getByText('Live price')).toBeInTheDocument();
+      expect(screen.getByText('230')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Use live price' }));
+      expect(priceField()).toHaveValue('230');
+      expect(screen.getByText('4.3478')).toBeInTheDocument();
+    });
+
+    it('does not fall back to the live price when the field is emptied', () => {
+      picked = AAPL;
+      stockQuote.mockReturnValue({ data: { price: '230' } });
+      renderCalculator();
+      typeAmount('1000');
+
+      typePrice('');
+
+      expect(screen.getByText('--')).toBeInTheDocument();
+      expect(
+        screen.getByText('Enter a price to see the quantity.'),
+      ).toBeInTheDocument();
+    });
+
+    it('treats a typed zero as no price, never as a quantity', () => {
+      picked = AAPL;
+      stockQuote.mockReturnValue({ data: { price: '230' } });
+      renderCalculator();
+      typeAmount('1000');
+
+      typePrice('0');
+
+      expect(screen.getByText('--')).toBeInTheDocument();
+    });
+
+    it('lets a typed price stand in when the live price cannot be loaded', () => {
+      picked = AAPL;
+      stockQuote.mockReturnValue({ isError: true });
+      renderCalculator();
+      typeAmount('1000');
+      expect(screen.getByText('Live price unavailable.')).toBeInTheDocument();
+
+      typePrice('250');
+
+      expect(screen.getAllByText('4')).toHaveLength(2);
+    });
+
+    it('drops the typed price when another ticker is picked', () => {
+      picked = AAPL;
+      stockQuote.mockReturnValue({ data: { price: '230' } });
+      renderCalculator();
+      typePrice('200');
+      expect(priceField()).toHaveValue('200');
+
+      // The search hook reports each pick; a typed price was for the old one.
+      act(() => searchOptions.onPick?.(AAPL));
+
+      expect(priceField()).toHaveValue('230');
+    });
+  });
+
+  describe('a custom asset', () => {
+    it('needs no ticker: the amount and a typed price are enough', () => {
+      renderCalculator('HKD');
+      fireEvent.click(screen.getByRole('button', { name: 'Custom' }));
+
+      // Nothing to look up, and no exchange rate: the price starts in the
+      // amount's own currency.
+      expect(stockQuote).toHaveBeenLastCalledWith(null, true, {
+        keepFresh: true,
+      });
+      expect(fxRates).toHaveBeenLastCalledWith('HKD', false, {
+        keepFresh: true,
+      });
+      expect(
+        screen.getByText('Enter a price to see the quantity.'),
+      ).toBeInTheDocument();
+
+      typeAmount('1000');
+      fireEvent.change(priceField(), {
+        target: { value: '300' },
+      });
+
+      expect(screen.getByText('3.3333')).toBeInTheDocument();
+      expect(screen.getByText('HK$900.00')).toBeInTheDocument();
+      expect(screen.getByText('HK$100.00')).toBeInTheDocument();
+      // No market, so nothing is called a live price.
+      expect(screen.queryByText('Live price')).toBeNull();
+      expect(
+        screen.queryByRole('button', { name: 'Use live price' }),
+      ).toBeNull();
+    });
+
+    it('can be priced in another currency than the amount', () => {
+      // Rates with base USD: 1 HKD = 0.125 USD.
+      fxRates.mockReturnValue({ data: { base: 'USD', rates: { HKD: 0.125 } } });
+      renderCalculator('HKD');
+      fireEvent.click(screen.getByRole('button', { name: 'Custom' }));
+      typeAmount('8000');
+      fireEvent.change(priceField(), { target: { value: '300' } });
+
+      fireEvent.change(screen.getByLabelText('Price currency'), {
+        target: { value: 'USD' },
+      });
+
+      expect(fxRates).toHaveBeenLastCalledWith('USD', true, {
+        keepFresh: true,
+      });
+      // 8,000 HKD = 1,000 USD, at 300 USD each.
+      expect(screen.getByText('3.3333')).toBeInTheDocument();
+      expect(screen.getByText('$900.00')).toBeInTheDocument();
+      expect(screen.getByText('HK$800.00')).toBeInTheDocument();
+    });
+
+    it('keeps its own currency when the amount currency changes', () => {
+      fxRates.mockReturnValue({ data: { base: 'USD', rates: { JPY: 0.01 } } });
+      renderCalculator('HKD');
+      fireEvent.click(screen.getByRole('button', { name: 'Custom' }));
+      fireEvent.change(screen.getByLabelText('Price currency'), {
+        target: { value: 'USD' },
+      });
+
+      fireEvent.change(screen.getByLabelText('Currency'), {
+        target: { value: 'JPY' },
+      });
+
+      expect(screen.getByLabelText('Price currency')).toHaveValue('USD');
+    });
+  });
+
+  it('waits for the settings, not for a currency pick, in NAV mode', () => {
+    picked = AAPL;
+    stockQuote.mockReturnValue({ data: { price: '230' } });
+    portfolioMetrics.mockReturnValue({ data: { nav: new Decimal(20000) } });
+    renderCalculator(null);
+    fireEvent.click(screen.getByRole('tab', { name: '% of NAV' }));
+    fireEvent.change(screen.getByLabelText(/^% of NAV\*$/), {
+      target: { value: '5' },
+    });
+
+    expect(screen.getByText('Loading your settings…')).toBeInTheDocument();
+  });
+
+  it('keeps a typed custom price in its currency when the sizing mode changes', () => {
+    fxRates.mockReturnValue({ data: { base: 'JPY', rates: { USD: 150 } } });
+    portfolioMetrics.mockReturnValue({ data: { nav: new Decimal(1000) } });
+    renderCalculator('USD');
+    fireEvent.change(screen.getByLabelText('Currency'), {
+      target: { value: 'JPY' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Custom' }));
+    fireEvent.change(priceField(), { target: { value: '1000' } });
+    expect(screen.getByLabelText('Price currency')).toHaveValue('JPY');
+
+    fireEvent.click(screen.getByRole('tab', { name: '% of NAV' }));
+
+    // The amount is now in USD, but the 1,000 is still yen.
+    expect(screen.getByLabelText('Price currency')).toHaveValue('JPY');
+  });
+
+  describe('sizing by a percent of the NAV', () => {
+    const sizeByNav = () =>
+      fireEvent.click(screen.getByRole('tab', { name: '% of NAV' }));
+    const typePercent = (text: string) =>
+      fireEvent.change(screen.getByLabelText(/^% of NAV\*$/), {
+        target: { value: text },
+      });
+
+    it('does not ask for the NAV until the user sizes by it', () => {
+      renderCalculator();
+      expect(portfolioMetrics).toHaveBeenLastCalledWith(false);
+
+      sizeByNav();
+      expect(portfolioMetrics).toHaveBeenLastCalledWith(true);
+    });
+
+    it('spends that share of the NAV, in the base currency', () => {
+      picked = AAPL;
+      stockQuote.mockReturnValue({ data: { price: '300' } });
+      fxRates.mockReturnValue({ data: { base: 'USD', rates: { HKD: 0.125 } } });
+      portfolioMetrics.mockReturnValue({ data: { nav: new Decimal(160000) } });
+      renderCalculator('HKD');
+      // A currency picked for a typed amount does not carry over.
+      fireEvent.change(screen.getByLabelText('Currency'), {
+        target: { value: 'JPY' },
+      });
+
+      sizeByNav();
+      expect(
+        screen.getByText('Your NAV is HK$160,000.00.'),
+      ).toBeInTheDocument();
+      expect(screen.queryByLabelText('Currency')).toBeNull();
+
+      // 5% of 160,000 HKD = 8,000 HKD = 1,000 USD.
+      typePercent('5');
+      expect(
+        screen.getByText('= HK$8,000.00 of your HK$160,000.00 NAV.'),
+      ).toBeInTheDocument();
+      expect(screen.getByText('3.3333')).toBeInTheDocument();
+      expect(screen.getByText('HK$800.00')).toBeInTheDocument();
+    });
+
+    it('keeps the typed amount for when the user switches back', () => {
+      renderCalculator();
+      typeAmount('1000');
+
+      sizeByNav();
+      expect(screen.getByLabelText(/^% of NAV\*$/)).toHaveValue('');
+
+      fireEvent.click(screen.getByRole('tab', { name: 'Amount' }));
+      expect(screen.getByLabelText(/Amount/)).toHaveValue('1000');
+    });
+
+    it('hides every number worked out from the NAV when amounts are hidden', () => {
+      localStorage.setItem('rtj.maskAmounts', 'true');
+      picked = AAPL;
+      stockQuote.mockReturnValue({ data: { price: '230' } });
+      portfolioMetrics.mockReturnValue({ data: { nav: new Decimal(20000) } });
+      renderCalculator();
+      sizeByNav();
+      typePercent('5');
+
+      // The quantity times the price would give the NAV away.
+      expect(screen.queryByText('4.3478')).toBeNull();
+      expect(screen.queryByText(/20,000/)).toBeNull();
+      expect(screen.queryByText('$920.00')).toBeNull();
+      expect(screen.queryByText('$80.00')).toBeNull();
+      // The result is there, hidden: quantity, whole units, cost, left over.
+      expect(screen.getAllByText('****')).toHaveLength(4);
+      expect(screen.getByText('Whole units only')).toBeInTheDocument();
+      // The public price stays.
+      expect(screen.getByText('230')).toBeInTheDocument();
+    });
+
+    it('does not hide a typed amount when amounts are hidden', () => {
+      localStorage.setItem('rtj.maskAmounts', 'true');
+      picked = AAPL;
+      stockQuote.mockReturnValue({ data: { price: '230' } });
+      renderCalculator();
+      typeAmount('1000');
+
+      expect(screen.getByText('4.3478')).toBeInTheDocument();
+    });
+
+    it('says what it waits for: the percent, then the NAV', () => {
+      picked = AAPL;
+      stockQuote.mockReturnValue({ data: { price: '230' } });
+      portfolioMetrics.mockReturnValue({ isLoading: true });
+      renderCalculator();
+      sizeByNav();
+      expect(
+        screen.getByText('Enter a percent of your NAV to see the quantity.'),
+      ).toBeInTheDocument();
+
+      typePercent('5');
+      expect(screen.getByText('Fetching your NAV…')).toBeInTheDocument();
+    });
+
+    it('shows a gap and a retry when the NAV cannot be loaded', () => {
+      picked = AAPL;
+      stockQuote.mockReturnValue({ data: { price: '230' } });
+      const refetch = vi.fn();
+      // The last NAV is still in the query; its age is unknown.
+      portfolioMetrics.mockReturnValue({
+        data: { nav: new Decimal(20000) },
+        isError: true,
+        refetch,
+      });
+      renderCalculator();
+      sizeByNav();
+      typePercent('5');
+
+      expect(screen.getByText('--')).toBeInTheDocument();
+      expect(screen.getByText('Your NAV is unavailable.')).toBeInTheDocument();
+      expect(screen.queryByText(/20,000/)).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      expect(refetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows a gap, never a quantity, for a NAV of zero or less', () => {
+      picked = AAPL;
+      stockQuote.mockReturnValue({ data: { price: '230' } });
+      portfolioMetrics.mockReturnValue({ data: { nav: new Decimal(-500) } });
+      renderCalculator();
+      sizeByNav();
+      typePercent('5');
+
+      expect(screen.getByText('--')).toBeInTheDocument();
+      expect(
+        screen.getByText('Your NAV is zero or negative.'),
+      ).toBeInTheDocument();
+    });
   });
 });

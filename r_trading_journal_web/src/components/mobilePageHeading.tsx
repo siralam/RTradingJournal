@@ -106,13 +106,14 @@ const ROUTES_WITHOUT_GENERIC_HEADING: Record<
     },
     because: 'renders its own heading',
   },
-  // Tools leads with its own heading beside the page icon, like Roadmap.
+  // Tools shows no page title at any width: each tool card names itself, and
+  // the page keeps an `sr-only` h1 (like the dashboard).
   '/tools': {
     meta: {
       icon: <Wrench className="w-5 h-5" />,
       labelKey: 'nav.tools',
     },
-    because: 'renders its own heading',
+    because: 'shows no page title at any width',
   },
   // Transactions renders its own mobile title, paired with the sort control.
   '/transactions': {

@@ -83,34 +83,20 @@ const ASSET_TYPES: ReadonlyArray<{
   },
 ];
 
-/**
- * The Stock / Crypto / Custom buttons. `value` is `''` before a pick.
- * `options` offers only some of the types, in the usual order (a screen
- * that needs a live price has no use for Custom).
- */
+/** The Stock / Crypto / Custom buttons. `value` is `''` before a pick. */
 export function AssetTypePicker({
   value,
   onChange,
-  options,
 }: {
   value: AssetType | '';
   onChange: (next: AssetType) => void;
-  options?: readonly AssetType[];
 }) {
   const { t } = useTranslation();
-  const types = options
-    ? ASSET_TYPES.filter((type) => options.includes(type.value))
-    : ASSET_TYPES;
   return (
     <div>
       <FieldLabel text={t('positions.assetType')} required />
-      <div
-        className={cn(
-          'grid gap-1.5',
-          types.length === 2 ? 'grid-cols-2' : 'grid-cols-3',
-        )}
-      >
-        {types.map((type) => {
+      <div className="grid grid-cols-3 gap-1.5">
+        {ASSET_TYPES.map((type) => {
           const picked = value === type.value;
           return (
             <button

@@ -1358,11 +1358,9 @@
     "emptyDescription": "There are no roadmap entries to show right now. Please check back later."
   },
   "tools": {
-    "title": "Tools",
-    "subtitle": "Small calculators to help you plan a trade.",
     "buyQuantity": {
       "title": "How many units can I buy?",
-      "description": "Enter an amount and pick a ticker. The quantity follows the live price.",
+      "description": "Enter an amount, or a percent of your NAV. Then pick a ticker, or type a price.",
       "amount": "Amount",
       "resultLabel": "You can buy",
       "wholeUnits": "Whole units only",
@@ -1380,7 +1378,28 @@
       "priceUnavailable": "Live price unavailable.",
       "fetchingFx": "Fetching exchange rate…",
       "fxUnavailable": "Exchange rate unavailable.",
-      "note": "Prices may be delayed up to ~15 min. Fees are not included, and your broker's exchange rate may differ."
+      "note": "Prices may be delayed up to ~15 min. Fees are not included, and your broker's exchange rate may differ.",
+      "price": "Price",
+      "yourPrice": "Your price",
+      "useLivePrice": "Use live price",
+      "enterPriceHint": "Enter a price to see the quantity.",
+      "priceHintLive": "Live price. Type over it to use your own, for example a limit price.",
+      "priceHintTyped": "Your own price.",
+      "priceHintCustom": "The price of one unit.",
+      "priceHintPickFirst": "Pick a ticker first.",
+      "noteTypedPrice": "Fees are not included, and your broker's exchange rate may differ.",
+      "noteFeesOnly": "Fees are not included.",
+      "navPercent": "% of NAV",
+      "sizeBy": "Size by",
+      "priceCurrency": "Price currency",
+      "navLine": "Your NAV is {{nav}}.",
+      "navAmountLine": "= {{amount}} of your {{nav}} NAV.",
+      "enterPercentHint": "Enter a percent of your NAV to see the quantity.",
+      "fetchingNav": "Fetching your NAV…",
+      "navUnavailable": "Your NAV is unavailable.",
+      "navNotPositive": "Your NAV is zero or negative.",
+      "loadingSettings": "Loading your settings…",
+      "noPriceCurrency": "This listing has no known currency."
     }
   },
   "support": {

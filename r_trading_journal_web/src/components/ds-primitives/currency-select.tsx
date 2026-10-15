@@ -31,6 +31,8 @@ interface CurrencySelectProps {
    *  still meaningful — e.g. currency derived from a chosen exchange. */
   readOnly?: boolean;
   triggerClassName?: string;
+  /** The field's name, for a picker with no visible <label> of its own. */
+  'aria-label'?: string;
 }
 
 export function CurrencySelect({
@@ -40,6 +42,7 @@ export function CurrencySelect({
   disabled,
   readOnly,
   triggerClassName,
+  'aria-label': ariaLabel,
 }: CurrencySelectProps) {
   const { t } = useTranslation();
   // Radix Select has no `readonly` — we lock interaction with `disabled` and
@@ -50,6 +53,7 @@ export function CurrencySelect({
     <Select value={value} onValueChange={onValueChange} disabled={isInert}>
       <SelectTrigger
         id={id}
+        aria-label={ariaLabel}
         className={triggerClassName}
         data-readonly={readOnly ? 'true' : undefined}
       >

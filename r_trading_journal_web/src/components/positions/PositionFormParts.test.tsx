@@ -67,21 +67,6 @@ describe('PositionFormParts', () => {
     expect(onNameChange).toHaveBeenCalledWith('Gold in the safe');
   });
 
-  it('AssetTypePicker offers only the types it is given', () => {
-    render(
-      <I18nextProvider i18n={i18n}>
-        <AssetTypePicker
-          value="STOCK"
-          onChange={() => {}}
-          options={['STOCK', 'CRYPTO']}
-        />
-      </I18nextProvider>,
-    );
-    expect(screen.getByRole('button', { name: 'Stock' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Crypto' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Custom' })).toBeNull();
-  });
-
   it('StockSymbolField reports the Enter key only when asked to', () => {
     const onEnter = vi.fn();
     const { rerender } = render(
