@@ -99,6 +99,7 @@ export class PositionsController {
       query.filter,
       query.dateFrom,
       query.dateTo,
+      query.tagIds,
     );
     return {
       data: result.positions.map((p) =>

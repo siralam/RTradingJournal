@@ -1,10 +1,13 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsDateString,
   IsIn,
   IsInt,
   IsOptional,
   IsString,
+  IsUUID,
   Max,
   MaxLength,
   Min,
@@ -12,7 +15,7 @@ import {
 
 export const CLOSED_POSITION_FILTER = ['all', 'wins', 'losses'] as const;
 export type ClosedPositionFilter = (typeof CLOSED_POSITION_FILTER)[number];
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { MAX_CLOSED_POSITION_PAGE_SIZE } from '../../common/pagination.constants';
 import {
   CLOSED_POSITION_SORT_BY,
@@ -22,6 +25,9 @@ import type {
   ClosedPositionSortBy,
   ClosedPositionSortDir,
 } from './paginated-closed-positions.dto';
+
+/** Most tag ids one closed-positions request may filter by. */
+export const MAX_CLOSED_POSITION_TAG_FILTER = 50;
 
 /**
  * Query-string contract for `GET /positions/closed`. Validation runs through
@@ -67,7 +73,7 @@ export class ClosedPositionsQueryDto {
 
   @ApiPropertyOptional({
     description:
-      'Case-insensitive search across ticker, asset type, and remarks.',
+      'Case-insensitive search across ticker, asset type, remarks, asset name, and tag name.',
     maxLength: 100,
   })
   @IsOptional()
@@ -108,4 +114,40 @@ export class ClosedPositionsQueryDto {
   @IsOptional()
   @IsDateString()
   dateTo?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Comma-separated tag ids. A position is kept only when it carries EVERY ' +
+      'listed tag (AND), the same rule as the open-positions tag filter.',
+    example:
+      '0b6f4f8e-3c1a-4c2e-9a51-2f1d7c9e8b10,6a3e2d1c-7b8f-4e5d-a1c2-3b4d5e6f7a8b',
+    type: String,
+  })
+  @IsOptional()
+  // Accepts the comma form (`?tagIds=a,b`) and the repeated form
+  // (`?tagIds=a&tagIds=b`, which arrives as an array); both are split, trimmed
+  // and de-duplicated the same way. A non-string item is left for @IsUUID to
+  // reject.
+  @Transform(({ value }: { value: unknown }) => {
+    const parts =
+      typeof value === 'string'
+        ? [value]
+        : Array.isArray(value) &&
+            value.every((v): v is string => typeof v === 'string')
+          ? value
+          : null;
+    if (parts === null) return value;
+    return [
+      ...new Set(
+        parts
+          .flatMap((part) => part.split(','))
+          .map((id) => id.trim())
+          .filter((id) => id.length > 0),
+      ),
+    ];
+  })
+  @IsArray()
+  @ArrayMaxSize(MAX_CLOSED_POSITION_TAG_FILTER)
+  @IsUUID('all', { each: true })
+  tagIds?: string[];
 }

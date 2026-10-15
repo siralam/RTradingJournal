@@ -44,6 +44,9 @@ const mockPrisma = {
   stockAsset: {
     findMany: jest.fn(),
   },
+  tag: {
+    findMany: jest.fn(),
+  },
   stockSplitHistory: {
     findMany: jest.fn(),
   },
@@ -179,6 +182,7 @@ describe('PortfolioService', () => {
     // of coming back as a silent empty result.
     mockPrisma.$queryRaw.reset();
     mockPrisma.position.findMany.mockResolvedValue([]);
+    mockPrisma.tag.findMany.mockResolvedValue([]);
     mockPrisma.balance.findMany.mockResolvedValue([]);
     mockPrisma.transaction.findMany.mockResolvedValue([]);
     // Default: no transactions → first-run (hasTransactions=false). Metrics
@@ -1473,6 +1477,122 @@ describe('PortfolioService', () => {
   // ─── getClosedPositions ────────────────────────────────────────────────────
 
   describe('getClosedPositions', () => {
+    const closedWhere = () =>
+      (
+        mockPrisma.position.findMany.mock.calls as [
+          { where: Prisma.PositionWhereInput },
+        ][]
+      )[0][0].where;
+
+    // The SQL fragments a raw query was built from, with their bound values.
+    const rawFragments = () =>
+      (mockPrisma.$queryRaw.mock.calls[0] as unknown[])
+        .slice(1)
+        .filter((v): v is Prisma.Sql => v instanceof Object && 'strings' in v)
+        .map((v) => ({ text: v.strings.join('?'), values: v.values }));
+
+    it('tag filter keeps only positions carrying EVERY chosen tag (Prisma path)', async () => {
+      mockPrisma.position.count.mockResolvedValue(0);
+
+      await service.getClosedPositions(
+        'portfolio-1',
+        'entryDate',
+        'desc',
+        1,
+        25,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        ['t1', 't2'],
+      );
+
+      expect(closedWhere().tags).toEqual({ hasEvery: ['t1', 't2'] });
+      // count and page use the same WHERE, so the page count stays right.
+      const countWhere = (
+        mockPrisma.position.count.mock.calls as [
+          { where: Prisma.PositionWhereInput },
+        ][]
+      )[0][0].where;
+      expect(countWhere.tags).toEqual({ hasEvery: ['t1', 't2'] });
+    });
+
+    it('no tag filter → no tags clause, and no tag lookup without a search', async () => {
+      mockPrisma.position.count.mockResolvedValue(0);
+
+      await service.getClosedPositions(
+        'portfolio-1',
+        'entryDate',
+        'desc',
+        1,
+        25,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        [],
+      );
+
+      expect(closedWhere().tags).toBeUndefined();
+      expect(mockPrisma.tag.findMany).not.toHaveBeenCalled();
+    });
+
+    it("search matches the portfolio owner's tag NAMES (→ tags hasSome in the OR)", async () => {
+      mockPrisma.position.count.mockResolvedValue(0);
+      mockPrisma.stockAsset.findMany.mockResolvedValue([]);
+      mockPrisma.cryptoAsset.findMany.mockResolvedValue([]);
+      mockPrisma.tag.findMany.mockResolvedValue([{ id: 't-swing' }]);
+
+      await service.getClosedPositions(
+        'portfolio-1',
+        'entryDate',
+        'desc',
+        1,
+        25,
+        'swing',
+      );
+
+      expect(mockPrisma.tag.findMany).toHaveBeenCalledWith({
+        where: {
+          deletedAt: null,
+          name: { contains: 'swing', mode: 'insensitive' },
+          user: { portfolios: { some: { id: 'portfolio-1' } } },
+        },
+        select: { id: true },
+      });
+      expect(closedWhere().OR).toEqual(
+        expect.arrayContaining([{ tags: { hasSome: ['t-swing'] } }]),
+      );
+    });
+
+    it('realisedPnl (raw) path applies the tag filter and the tag-name search', async () => {
+      mockPrisma.$queryRaw.setFallback([]);
+      mockPrisma.stockAsset.findMany.mockResolvedValue([]);
+      mockPrisma.cryptoAsset.findMany.mockResolvedValue([]);
+      mockPrisma.tag.findMany.mockResolvedValue([{ id: 't-swing' }]);
+
+      await service.getClosedPositions(
+        'portfolio-1',
+        'realisedPnl',
+        'desc',
+        1,
+        25,
+        'swing',
+        undefined,
+        undefined,
+        undefined,
+        ['t1', 't2'],
+      );
+
+      const fragments = rawFragments();
+      const tagFilter = fragments.find((f) => f.text.includes('@>'));
+      expect(tagFilter?.text).toContain('p.tags @>');
+      expect(tagFilter?.values).toEqual([['t1', 't2']]);
+      const search = fragments.find((f) => f.text.includes('ILIKE'));
+      expect(search?.text).toContain('p.tags &&');
+      expect(search?.values).toContainEqual(['t-swing']);
+    });
+
     it('sorts realisedPnl via the FxRate raw-query path in base currency', async () => {
       // realisedPnl bypasses the Prisma orderBy path: it resolves the
       // portfolio's base currency, runs a $queryRaw JOIN against FxRate to

@@ -360,6 +360,7 @@ export class PortfolioService {
     filter?: 'all' | 'wins' | 'losses',
     dateFrom?: string,
     dateTo?: string,
+    tagIds?: string[],
   ): Promise<{
     positions: Position[];
     // Display name per position id, resolved from the asset master. Null when
@@ -388,15 +389,28 @@ export class PortfolioService {
     // name. Local to this call → GC'd when the request returns; no leak.
     let seededStockNames = new Map<string, string | null>();
     let seededCryptoNames = new Map<string, string | null>();
+    // Search also matches TAG names (e.g. "swing"), like the open tab does.
+    // A position stores only tag IDS, so look up the portfolio owner's live
+    // tags whose name matches, then match positions carrying any of them.
+    let nameTagIds: string[] = [];
     if (trimmedSearch) {
-      const nameMatches = await resolveAssetNameMatches(
-        this.prisma,
-        trimmedSearch,
-      );
+      // The two lookups do not depend on each other, so run them together.
+      const [nameMatches, matchingTags] = await Promise.all([
+        resolveAssetNameMatches(this.prisma, trimmedSearch),
+        this.prisma.tag.findMany({
+          where: {
+            deletedAt: null,
+            name: { contains: trimmedSearch, mode: 'insensitive' },
+            user: { portfolios: { some: { id: portfolioId } } },
+          },
+          select: { id: true },
+        }),
+      ]);
       nameStockSymbols = nameMatches.stockSymbols;
       nameCryptoIds = nameMatches.cryptoIds;
       seededStockNames = nameMatches.stockNames;
       seededCryptoNames = nameMatches.cryptoNames;
+      nameTagIds = matchingTags.map((tag) => tag.id);
     }
     const nameSeed = {
       stockNames: seededStockNames,
@@ -425,6 +439,9 @@ export class PortfolioService {
     }
     if (nameCryptoIds.length > 0) {
       nameMatchOr.push({ cryptoAssetId: { in: nameCryptoIds } });
+    }
+    if (nameTagIds.length > 0) {
+      nameMatchOr.push({ tags: { hasSome: nameTagIds } });
     }
     const searchFilter: Prisma.PositionWhereInput = trimmedSearch
       ? {
@@ -463,6 +480,12 @@ export class PortfolioService {
           ? { realisedPnl: { lt: 0 } }
           : {};
 
+    // Tag filter, AND rule: a position must carry EVERY chosen tag (the same
+    // rule as the open tab's tag chips). No tags chosen → no filter.
+    const activeTagIds = tagIds ?? [];
+    const tagFilter: Prisma.PositionWhereInput =
+      activeTagIds.length > 0 ? { tags: { hasEvery: activeTagIds } } : {};
+
     // Close-date range on lastTransactionDate. The frontend sends UTC instants
     // already anchored to the user's JOURNAL timezone (ADR-30) as a half-open
     // range [dateFrom, dateTo): dateFrom = start of the from-day, dateTo = start
@@ -481,6 +504,7 @@ export class PortfolioService {
       currentQuantity: 0,
       lastTransactionDate,
       ...winLossFilter,
+      ...tagFilter,
       ...searchFilter,
     };
     const skip = (page - 1) * pageSize;
@@ -512,6 +536,10 @@ export class PortfolioService {
           Prisma.sql`p."cryptoAssetId" IN (${Prisma.join(nameCryptoIds)})`,
         );
       }
+      if (nameTagIds.length > 0) {
+        // `&&` = the two arrays share at least one item (Prisma `hasSome`).
+        nameClauses.push(Prisma.sql`p.tags && ${nameTagIds}::text[]`);
+      }
       const nameMatchSql =
         nameClauses.length > 0
           ? Prisma.sql` OR ${Prisma.join(nameClauses, ' OR ')}`
@@ -531,6 +559,11 @@ export class PortfolioService {
           : filter === 'losses'
             ? Prisma.sql`AND p."realisedPnl" < 0`
             : Prisma.sql``;
+      // `@>` = the row's tags contain every chosen tag (Prisma `hasEvery`).
+      const tagSql =
+        activeTagIds.length > 0
+          ? Prisma.sql`AND p.tags @> ${activeTagIds}::text[]`
+          : Prisma.sql``;
       const dateFromSql = dateFromStart
         ? Prisma.sql`AND p."lastTransactionDate" >= ${dateFromStart}`
         : Prisma.sql``;
@@ -553,6 +586,7 @@ export class PortfolioService {
           AND p."lastTransactionDate" IS NOT NULL
           ${searchSql}
           ${winLossSql}
+          ${tagSql}
           ${dateFromSql}
           ${dateToSql}
         ORDER BY p."realisedPnl" * COALESCE(fx.rate, 1) ${dir},
