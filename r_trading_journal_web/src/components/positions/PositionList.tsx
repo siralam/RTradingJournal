@@ -50,7 +50,8 @@ import { AddPositionDialog } from './AddPositionDialog';
 import { PositionBulkActions } from './PositionBulkActions';
 import { OpenPositionsSnapshot } from './OpenPositionsSnapshot';
 import { TargetAllocationValue } from './TargetAllocationValue';
-import { OpenPositionsTagFilter } from './OpenPositionsTagFilter';
+import { PositionsTagFilter } from './PositionsTagFilter';
+import { appliedTagPicks } from './tagFilter';
 import {
   TransactionFormDialog,
   type PositionForTxnForm,
@@ -136,6 +137,9 @@ export function PositionList({
     custom: { from: '', to: '' },
   });
   const [closedPage, setClosedPage] = useState(1);
+  // Closed tag filter (AND semantics), applied SERVER-side like every other
+  // closed filter, so it works across all pages.
+  const [closedTagIds, setClosedTagIds] = useState<string[]>([]);
   const [closedPageSize, setClosedPageSize] = useState(CLOSED_PAGE_SIZE);
 
   // Open search is live (filters client-side as you type — the full open list
@@ -143,7 +147,8 @@ export function PositionList({
   // matching; the input binds to `openSearchInput`.
   const [openSearchInput, setOpenSearchInput] = useState('');
   const openSearchQuery = openSearchInput.trim().toLowerCase();
-  // Multi-select tag filter (AND semantics) for the open table only.
+  // Multi-select tag filter (AND semantics) for the open table. The closed
+  // table keeps its own picks (`closedTagIds`), like it keeps its own search.
   const [activeTagIds, setActiveTagIds] = useState<string[]>([]);
 
   // Closed search is server-side, so debounce the input → query (no request per
@@ -170,10 +175,17 @@ export function PositionList({
     () => presetToDateRange(closedRange, new Date(), tz),
     [closedRange, tz],
   );
+  // The closed chips are all of the user's tags, so a pick stops filtering
+  // once its tag is deleted.
+  const closedTagFilter = useMemo(
+    () => appliedTagPicks(closedTagIds, tagsQuery.data),
+    [closedTagIds, tagsQuery.data],
+  );
   const closedHasFilters =
     closedSearchQuery !== '' ||
     closedFilter !== 'all' ||
-    closedRange.preset !== 'all';
+    closedRange.preset !== 'all' ||
+    closedTagFilter.length > 0;
 
   const closedQuery = useClosedPositions({
     sortBy: closedSortBy,
@@ -184,6 +196,7 @@ export function PositionList({
     filter: closedFilter,
     dateFrom: closedDateBounds.dateFrom,
     dateTo: closedDateBounds.dateTo,
+    tagIds: closedTagFilter,
   });
 
   const tags = tagsQuery.data ?? [];
@@ -265,6 +278,10 @@ export function PositionList({
     return tags.filter((tag) => present.has(tag.id));
   }, [openPositionsRaw, tags]);
 
+  // The open chips are only tags on open positions, so a pick also stops
+  // filtering once its last open position closes.
+  const openTagFilter = appliedTagPicks(activeTagIds, openTagOptions);
+
   const matchesSearch = (p: OpenPosition, query: string): boolean => {
     if (p.ticker.toLowerCase().includes(query)) return true;
     if (p.assetType.toLowerCase().includes(query)) return true;
@@ -282,8 +299,8 @@ export function PositionList({
       if (openSearchQuery && !matchesSearch(p, openSearchQuery)) return false;
       // AND semantics: a position must carry EVERY active tag.
       if (
-        activeTagIds.length &&
-        !activeTagIds.every((id) => p.tags.includes(id))
+        openTagFilter.length &&
+        !openTagFilter.every((id) => p.tags.includes(id))
       )
         return false;
       return true;
@@ -490,6 +507,20 @@ export function PositionList({
     resetClosedToFirstPage();
   };
 
+  const handleToggleClosedTagFilter = (tagId: string) => {
+    setClosedTagIds((prev) =>
+      prev.includes(tagId)
+        ? prev.filter((id) => id !== tagId)
+        : [...prev, tagId],
+    );
+    resetClosedToFirstPage();
+  };
+
+  const handleClearClosedTagFilters = () => {
+    setClosedTagIds([]);
+    resetClosedToFirstPage();
+  };
+
   const handleClosedPageSizeChange = (next: number) => {
     setClosedPageSize(next);
     resetClosedToFirstPage();
@@ -507,6 +538,7 @@ export function PositionList({
     setClosedSearchQuery('');
     setClosedFilter('all');
     setClosedRange({ preset: 'all', custom: { from: '', to: '' } });
+    setClosedTagIds([]);
     resetClosedToFirstPage();
   };
 
@@ -870,9 +902,9 @@ export function PositionList({
           </div>
 
           {openTagOptions.length > 0 && (
-            <OpenPositionsTagFilter
+            <PositionsTagFilter
               tags={openTagOptions}
-              activeTagIds={activeTagIds}
+              activeTagIds={openTagFilter}
               onToggle={handleToggleTagFilter}
               onClear={handleClearTagFilters}
             />
@@ -1049,6 +1081,17 @@ export function PositionList({
               }}
             />
           </div>
+
+          {/* All of the user's tags: this tab only holds one server page, so it
+              cannot tell which tags appear on closed positions. */}
+          {tags.length > 0 && (
+            <PositionsTagFilter
+              tags={tags}
+              activeTagIds={closedTagFilter}
+              onToggle={handleToggleClosedTagFilter}
+              onClear={handleClearClosedTagFilters}
+            />
+          )}
 
           {closedQuery.isError ? (
             <ErrorState

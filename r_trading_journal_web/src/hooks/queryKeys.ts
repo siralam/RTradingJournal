@@ -1,3 +1,7 @@
+// Prefix of every closed-list query, shared by `closedAll` and `closed(...)` so
+// invalidating the prefix always matches the real keys.
+const POSITIONS_CLOSED = ['positions', 'closed'] as const;
+
 export const queryKeys = {
   /** The list of crypto coins to pick from (same for every user). */
   coins: ['coins'] as const,
@@ -19,6 +23,8 @@ export const queryKeys = {
   positions: {
     all: ['positions'] as const,
     open: ['positions', 'open'] as const,
+    /** Prefix of every closed-list query (any params). */
+    closedAll: POSITIONS_CLOSED,
     closed: (params: {
       sortBy?: string | null;
       sortDir?: string;
@@ -28,7 +34,8 @@ export const queryKeys = {
       filter?: string;
       dateFrom?: string;
       dateTo?: string;
-    }) => ['positions', 'closed', params] as const,
+      tagIds?: string[];
+    }) => [...POSITIONS_CLOSED, params] as const,
     paginated: (page: number, pageSize: number, search?: string) =>
       ['positions', 'paginated', { page, pageSize, search }] as const,
   },

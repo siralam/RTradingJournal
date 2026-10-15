@@ -30,6 +30,8 @@ export interface ClosedPositionsQuery {
   /** Inclusive close-date bounds, ISO date (yyyy-mm-dd). */
   dateFrom?: string;
   dateTo?: string;
+  /** Keep only positions carrying EVERY one of these tags (AND). */
+  tagIds?: string[];
 }
 
 export async function getOpenPositions(): Promise<OpenPosition[]> {
@@ -46,6 +48,7 @@ export async function getClosedPositions({
   filter,
   dateFrom,
   dateTo,
+  tagIds,
 }: ClosedPositionsQuery = {}): Promise<PaginatedResponse<ClosedPosition>> {
   const result = await apiClient<PaginatedResponse<WireClosedPosition>>(
     '/positions/closed',
@@ -58,6 +61,8 @@ export async function getClosedPositions({
         ...(filter && filter !== 'all' ? { filter } : {}),
         ...(dateFrom ? { dateFrom } : {}),
         ...(dateTo ? { dateTo } : {}),
+        // Sent as one comma-separated value (tag ids are UUIDs, no commas).
+        ...(tagIds && tagIds.length > 0 ? { tagIds: tagIds.join(',') } : {}),
       },
     },
   );

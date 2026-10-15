@@ -33,7 +33,7 @@ export function useOpenPositions(enabled = true) {
 
 /**
  * Server-sorted, server-paginated, server-FILTERED closed-position list. All of
- * search / wins-losses / date-range / sort / page are query params — the server
+ * search / wins-losses / date-range / tags / sort / page are query params — the server
  * does the work so the client never holds the full (potentially huge) set.
  */
 export function useClosedPositions(

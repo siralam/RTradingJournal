@@ -35,6 +35,11 @@ export function useUpdateTag() {
       updateTag(id, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.tags.all });
+      // The closed list's server search matches tag NAMES, so a rename or
+      // delete can change which closed positions a cached search returns.
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.positions.closedAll,
+      });
     },
   });
 }
@@ -45,6 +50,10 @@ export function useDeleteTag() {
     mutationFn: (id: string) => deleteTag(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.tags.all });
+      // See useUpdateTag: closed search matches tag names on the server.
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.positions.closedAll,
+      });
     },
   });
 }

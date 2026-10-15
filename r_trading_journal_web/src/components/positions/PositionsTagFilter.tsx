@@ -3,8 +3,8 @@ import { X } from 'lucide-react';
 import { Tag } from '../../types';
 import { FilterChip } from '../ds';
 
-interface OpenPositionsTagFilterProps {
-  /** Tags actually present on the open positions (empty → component hidden). */
+interface PositionsTagFilterProps {
+  /** Tags to offer as chips (empty → component hidden). */
   tags: Tag[];
   activeTagIds: string[];
   onToggle: (tagId: string) => void;
@@ -12,16 +12,17 @@ interface OpenPositionsTagFilterProps {
 }
 
 /**
- * Inline tag-filter chip row above the open-positions table. Multi-select with
- * AND semantics (a position must carry EVERY active tag to remain visible) —
- * the AND logic lives in the parent's filter; this is presentation only.
+ * Inline tag-filter chip row above the open and closed positions tables.
+ * Multi-select with AND semantics (a position must carry EVERY active tag to
+ * remain visible). This is presentation only: the open tab filters in the
+ * browser, the closed tab sends the ids to the server.
  */
-export function OpenPositionsTagFilter({
+export function PositionsTagFilter({
   tags,
   activeTagIds,
   onToggle,
   onClear,
-}: OpenPositionsTagFilterProps) {
+}: PositionsTagFilterProps) {
   const { t } = useTranslation();
 
   if (tags.length === 0) return null;
