@@ -109,7 +109,7 @@ raw values; the client composes the percentages (convention 15):
   detail dialog: two cards with info hints. The dialog's "Total invested" card shows
   `lifetimeCostBasis`.
 
-## `GET /positions/closed?sortBy=&sortDir=&page=&pageSize=&search=&filter=&dateFrom=&dateTo=`
+## `GET /positions/closed?sortBy=&sortDir=&page=&pageSize=&search=&filter=&dateFrom=&dateTo=&tagIds=`
 
 A lean indexed-Postgres query (no calc layer, no Redis) that filters/sorts/paginates
 **server-side**:
@@ -119,9 +119,14 @@ A lean indexed-Postgres query (no calc layer, no Redis) that filters/sorts/pagin
 - `filter` ∈ `all | wins | losses` (`realisedPnl` >0 / <0).
 - `dateFrom` / `dateTo` — the shared half-open journal-tz range on `lastTransactionDate`
   (ADR-30).
+- `tagIds` — comma-separated tag ids, or the param repeated (UUIDs, max 50, duplicates removed). **AND**: a
+  position is kept only when it carries EVERY listed tag — the same rule as the open tab's
+  client-side tag chips (`Position.tags @> ids`).
 - `search` covers ticker / assetType / remarks **and the asset name** (resolves
   `StockAsset` / `CryptoAsset` name ILIKE matches → folds the matching symbols/ids into
-  the query, plus a direct `customName` ILIKE for CUSTOM positions; ADR-27 follow-up).
+  the query, plus a direct `customName` ILIKE for CUSTOM positions; ADR-27 follow-up)
+  **and the tag name** (the portfolio owner's live tags whose name ILIKE-matches → any
+  position carrying one of them, like the open tab's search).
 
 Returns the per-position **lifetime aggregates** `avgEntryPrice` / `avgExitPrice` /
 `openedQuantity` (decimal-string, null-not-0) plus `assetName` (resolved server-side from
@@ -130,7 +135,9 @@ it is the row's own `customName`; null when unknown). The closed query does **NO
 dropped that column). See `DECISIONS.md` ADR-26.
 
 **Web closed tab** sends all of these as query params (search debounced; the date-range
-PICKER preset is resolved client-side to journal-tz `dateFrom`/`dateTo` instants; **Days +
+PICKER preset is resolved client-side to journal-tz `dateFrom`/`dateTo` instants; the tag
+chips (`PositionsTagFilter`, shared with the open tab) offer ALL the user's tags — the tab
+holds only one server page, so it cannot know which tags appear on closed positions; **Days +
 Return % are NOT sortable** — client-derived) and renders one server page. The client only
 DERIVES, per row (gap-safe, sign-correct for long & short):
 
