@@ -19,7 +19,7 @@ name: Promote to production
 # HERE, and undoing one needs the DEPLOY.md §7 restore. Rehearse migrations
 # first: DEPLOY.md §8a.
 #
-# The SHA to paste is the parent-repo commit a Deploy run built — the head of
+# The SHA to paste is the commit a Deploy run built — the head of
 # main in the usual case. Take it from that run's title in Actions, or from
 # `git rev-parse origin/main`.
 
@@ -27,7 +27,7 @@ on:
   workflow_dispatch:
     inputs:
       sha:
-        description: "Parent-repo commit SHA to release (full 40-character SHA, from a green Deploy run)"
+        description: "Commit SHA to release (full 40-character SHA, from a green Deploy run)"
         required: true
         type: string
 
@@ -115,7 +115,6 @@ jobs:
 
       - uses: actions/checkout@v5
         with:
-          submodules: false
           fetch-depth: 0
 
       # -x (whole line), not a substring match: a commented-out old value like
@@ -156,6 +155,13 @@ jobs:
           if ! err="$(git merge-base --is-ancestor "$SHA" origin/main 2>&1)"; then
             [ -z "$err" ] || echo "git said: $err" >&2
             echo "::error::$SHA is not an ancestor of main (unknown commit, or not merged) — refusing to promote it"
+            exit 1
+          fi
+          # Since the 2026-10 monorepo merge (ADR-84), the old backend and web
+          # histories are ancestors of main too, but CI never built images
+          # from them. Only main's own line (first parents) holds releases.
+          if ! git rev-list --first-parent origin/main | grep -qx "$SHA"; then
+            echo "::error::$SHA is in main's history but not on main's own line (a commit from the old backend/web history?) — refusing to promote it"
             exit 1
           fi
 

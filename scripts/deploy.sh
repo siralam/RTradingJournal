@@ -5,7 +5,7 @@
 #
 #   Usage: scripts/deploy.sh <image-tag> [expected-variant]
 #
-# <image-tag>        the parent-repo commit SHA that CI built every image from.
+# <image-tag>        the commit SHA that CI built every image from.
 # [expected-variant] optional; "prod" is the only value CI builds images for.
 #                    When given it must match this droplet's IMAGE_VARIANT —
 #                    that is what stops a mis-provisioned host from being
@@ -15,8 +15,8 @@
 #
 # The tag is persisted to .env rather than only exported, so a later manual
 # `docker compose up -d` on the droplet reruns the SAME images instead of
-# falling back to :local (which, with no submodules present, would try to
-# build from empty directories).
+# falling back to :local (which would try to build the images on the droplet
+# itself — something it must never do, DEPLOY.md §4).
 #
 # IMAGE_VARIANT is NOT written here — it is a property of the droplet, set
 # once when its .env is written. The api image is environment-independent and
@@ -164,7 +164,7 @@ docker compose pull
 
 # Confirm the pull actually landed every application image. Compose has varied
 # across v2 releases in whether it pulls services that also declare a `build:`
-# block, and a droplet has no submodules to fall back on — so a silent skip
+# block, and a droplet must never build them itself — so a silent skip
 # would surface later as an obscure build error, or as `up -d` quietly
 # starting a leftover image. The names come from the resolved config, so this
 # cannot drift from the image: lines.

@@ -85,9 +85,9 @@ describe('copyrightYears', () => {
 });
 
 describe('FIRST_PUBLISHED_YEAR', () => {
-  it('dates the work, not the web submodule, and never the current year', () => {
+  it("dates the work, not the web code's own history, and never the current year", () => {
     // 2025-11-24 is the first commit of the originating monorepo. The web
-    // submodule's own first commit (2026-01-17) is just the migration out of
+    // code's own first commit (2026-01-17) is just the migration out of
     // it, so dating the copyright from there would disclaim a year of work.
     // Also guards against someone "refreshing" this to the current year.
     expect(FIRST_PUBLISHED_YEAR).toBe(2025);

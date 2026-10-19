@@ -1,9 +1,27 @@
-name: CI
+name: Backend CI
 
+# The backend checks. They live at the repo root because GitHub only reads
+# workflows from the root `.github/`, and they run only when a file they check
+# changes (the `paths` below), so a web-only change does not run them.
 on:
   pull_request:
+    paths:
+      - 'r_trading_journal_backend/**'
+      - '.github/workflows/backend-ci.yml'
   push:
     branches: [main]
+    paths:
+      - 'r_trading_journal_backend/**'
+      - '.github/workflows/backend-ci.yml'
+
+# Read-only token: these jobs run `npm ci` (third-party install scripts) in
+# the repo that also holds the deploy workflows and the GHCR packages.
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: r_trading_journal_backend
 
 jobs:
   ci:
@@ -13,8 +31,9 @@ jobs:
 
       - uses: actions/setup-node@v5
         with:
-          node-version-file: .nvmrc
+          node-version-file: r_trading_journal_backend/.nvmrc
           cache: npm
+          cache-dependency-path: r_trading_journal_backend/package-lock.json
 
       - name: Install dependencies
         run: npm ci
@@ -69,8 +88,9 @@ jobs:
 
       - uses: actions/setup-node@v5
         with:
-          node-version-file: .nvmrc
+          node-version-file: r_trading_journal_backend/.nvmrc
           cache: npm
+          cache-dependency-path: r_trading_journal_backend/package-lock.json
 
       - name: Install dependencies
         run: npm ci
@@ -90,7 +110,7 @@ jobs:
 
       # Builds the production image so Dockerfile / build-stage breakage
       # is caught here. Runtime issues that only appear with a real DB
-      # (e.g. the entrypoint path) are covered by the parent repo's
-      # integration smoke workflow.
+      # (e.g. the entrypoint path) are covered by the integration smoke
+      # workflow (integration.yml).
       - name: Build Docker image
         run: docker build -t rtj-backend:ci .

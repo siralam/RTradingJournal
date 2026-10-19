@@ -17,8 +17,8 @@ import {
  * time rather than the build or deploy clock.
  *
  * There is deliberately NO fallback value. CI passes `VITE_BUILD_STAMP` (from
- * the parent repo's release commit, which is the release identity because it
- * moves for backend-only changes too); outside CI — a local dev server, or a
+ * the release commit, which moves for backend-only changes too); outside
+ * CI — a local dev server, or a
  * `docker compose build` run on the box — we read the local git commit, which
  * is a real identity rather than an invented one. If neither is available this
  * THROWS and the build fails, because shipping a bundle that cannot say which

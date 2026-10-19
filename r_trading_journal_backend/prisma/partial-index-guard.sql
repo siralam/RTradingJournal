@@ -10,7 +10,7 @@
 -- one-active-OTP / one-active-import uniqueness, …).
 --
 -- This guard removes that "remember to re-add it" failure mode. It runs in the
--- integration-smoke CI (parent repo) against the freshly-migrated stack, and is
+-- integration-smoke CI (integration.yml) against the freshly-migrated stack, and is
 -- BIDIRECTIONAL:
 --   * every REGISTERED index below must exist as a partial index  → catches a
 --     drift-drop (the index Prisma removed),

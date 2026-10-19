@@ -9,23 +9,13 @@ on:
 # Droplet and asserts the API and web both respond. This is the
 # automated form of the pre-deploy smoke check; it catches deploy-only
 # failures (prod build, migrate-on-start, nginx SPA serving, container
-# wiring) that the per-repo unit CI cannot see.
+# wiring) that the backend and web unit CI (backend-ci.yml, web-ci.yml)
+# cannot see.
 jobs:
   smoke:
     runs-on: ubuntu-latest
     steps:
-      # Parent repo checked out with the default job token (always has
-      # access to itself); submodules are NOT fetched here.
       - uses: actions/checkout@v5
-        with:
-          submodules: false
-
-      # Fetch the private submodules at their pinned commits using a PAT
-      # scoped to just those two repos.
-      - name: Checkout submodules
-        run: |
-          git config --global url."https://x-access-token:${{ secrets.SUBMODULES_TOKEN }}@github.com/".insteadOf "https://github.com/"
-          git submodule update --init --recursive
 
       - name: Write CI .env
         run: |

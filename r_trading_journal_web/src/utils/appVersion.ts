@@ -17,10 +17,9 @@
  * that guarantee, not a degradation path: a version is either the truth about
  * this build, or it is a lie that sends a bug report to the wrong commit.
  *
- * Note the stamp names a different commit depending on who built it: CI stamps
- * the PARENT repo's release commit (the release identity — it moves for
- * backend-only changes too), while a local build stamps this submodule's HEAD,
- * which is the only commit it can see. Same source tree, two possible versions.
+ * CI and a local build stamp the same commit: the repo's HEAD, which moves for
+ * backend-only changes too. (Before the 2026-10 merge into one repo, a local
+ * build saw only the web submodule's own commit, so the two could differ.)
  */
 
 /** UTC `YYYYMMDDHHmm`. */
@@ -30,11 +29,11 @@ const STAMP_SHAPE = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})$/;
  * Year the work was first created — the start of the copyright range, and the
  * floor for a plausible build stamp.
  *
- * This is a claim about the WORK, not about any one repository. The web code
- * lives in a submodule whose first commit is 2026-01-17, but that commit is
+ * This is a claim about the WORK, not about any one repository. The web code's
+ * own history starts at 2026-01-17, but that commit is
  * itself titled "First commit after migrated frontend repository from
  * monorepo": the project actually began in the originating monorepo (now the
- * backend repository) on 2025-11-24. Dating the copyright from the submodule
+ * backend's history) on 2025-11-24. Dating the copyright from the web
  * split would disclaim a year of the work, so the range starts in 2025.
  *
  * A historical fact — it never moves. The END of the range moves with each

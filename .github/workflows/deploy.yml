@@ -1,7 +1,7 @@
 name: Deploy
 
-# Build. A push to main (normally a submodule pointer bump) builds every image
-# from the pinned submodule commits and pushes them to GHCR. It deploys
+# Build. A push to main builds every image from that commit and pushes them
+# to GHCR. It deploys
 # NOTHING — this workflow never touches a droplet.
 #
 # Deployment is entirely deploy_prod.yml, a manual workflow_dispatch that takes
@@ -77,15 +77,6 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v5
-        with:
-          submodules: false
-
-      # The submodules are private, so they need a PAT rather than the job
-      # token. Only the backend is needed here.
-      - name: Check out the backend submodule
-        run: |
-          git config --global url."https://x-access-token:${{ secrets.SUBMODULES_TOKEN }}@github.com/".insteadOf "https://github.com/"
-          git submodule update --init r_trading_journal_backend
 
       - uses: docker/setup-buildx-action@v3
 
@@ -128,13 +119,6 @@ jobs:
           - { name: admin, dockerfile: Dockerfile.admin, variant: prod }
     steps:
       - uses: actions/checkout@v5
-        with:
-          submodules: false
-
-      - name: Check out the web submodule
-        run: |
-          git config --global url."https://x-access-token:${{ secrets.SUBMODULES_TOKEN }}@github.com/".insteadOf "https://github.com/"
-          git submodule update --init r_trading_journal_web
 
       # A `case` over the variant rather than reading PROD_API_ORIGIN
       # directly, even with one variant left. An unlisted variant must FAIL,

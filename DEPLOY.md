@@ -40,20 +40,35 @@ state (user data — `redisdata` is a rebuildable cache, `caddy_data` /
 ## 2. Get the code
 
 ```sh
-git clone --recurse-submodules <parent-repo-url> r_trading_journal
+git clone <repo-url> r_trading_journal
 cd r_trading_journal
 ```
 
-If you cloned without `--recurse-submodules`:
+This one repo holds everything: the backend and web source, the compose
+stack, and the scripts. (Until 2026-10 the backend and web were git
+submodules; ADR-84.) A droplet driven by the CI pipeline (§8) uses only the
+compose stack and the scripts and never builds from the source folders — it
+pulls prebuilt images. Which mode a droplet is in is decided by `.env`; see §4.
+
+**One-time cutover for a clone made BEFORE the merge.** A clone whose app
+folders were never filled (the CI-driven droplet, cloned without
+`--recurse-submodules`) needs nothing: `git pull --ff-only` fills them. A
+clone whose submodules WERE checked out cannot pull the merge — git refuses
+("untracked working tree files would be overwritten"). On such a clone, check
+first, then empty the two folders (on a droplet they hold nothing of its own:
+its `.env` is at the repo root):
 
 ```sh
-git submodule update --init --recursive
+git submodule status          # a leading '-' = never filled: nothing to do
+rm -rf r_trading_journal_backend r_trading_journal_web .git/modules
+git pull --ff-only
 ```
 
-The submodules are only needed to **build** images on the box. A droplet
-driven by the CI pipeline (§8) pulls prebuilt images and needs nothing but
-the parent repo — clone it without `--recurse-submodules` there. Which mode a
-droplet is in is decided by `.env`; see §4.
+On a development machine the folders also hold `.env` and `node_modules`:
+keep those (move them aside and back) instead of deleting them.
+
+After the merge is live, delete the `SUBMODULES_TOKEN` Actions secret and
+revoke the personal access token behind it — nothing uses it any more.
 
 ## 3. Create the `.env`
 
@@ -114,7 +129,7 @@ depends on which one this droplet is in:
 |---|---|---|
 | `.env` | `IMAGE_TAG` + `IMAGE_VARIANT` set | both unset |
 | Images | pulled from GHCR, built by CI | built here, tagged `:local` |
-| Needs submodules | no | yes |
+| Builds from the source folders | no | yes |
 | Deploy command | `scripts/deploy.sh <sha>` | `docker compose up -d --build` |
 
 **Never run `--build` in registry mode.** With `IMAGE_TAG=<sha>` set, a build
@@ -125,8 +140,9 @@ code no CI run ever produced, under a SHA claiming otherwise.
 
 ### 4a-i. First deploy — registry mode (the droplets)
 
-The droplet cannot build: it has no submodules. It needs registry access and
-an image tag that CI has already pushed.
+The droplet must not build (it is far too small, and its images must be the
+exact ones CI built). It needs registry access and an image tag that CI has
+already pushed.
 
 ```sh
 # 1. Authenticate to GHCR. The packages are private, so an unauthenticated
@@ -147,11 +163,11 @@ scripts/deploy.sh <sha>
 
 `scripts/deploy.sh` must live at a path the workflow can address; the
 workflow hard-codes `/root/r_trading_journal/scripts/deploy.sh`, so clone the
-parent repo to `/root/r_trading_journal` on the droplet (§2).
+repo to `/root/r_trading_journal` on the droplet (§2).
 
 ### 4a-ii. First deploy — build-on-box mode
 
-Requires the submodules (§2). `IMAGE_TAG` and `IMAGE_VARIANT` must both be
+Builds from the source folders (§2). `IMAGE_TAG` and `IMAGE_VARIANT` must both be
 unset, so the images resolve to `:local`:
 
 ```sh
@@ -164,7 +180,7 @@ fails without it. The footer version has no fallback and no "dev build" label:
 a bundle either knows which commit it is or it is not built. The web image
 cannot work this out for itself because `.git` is not in the Docker build
 context (a local `npm run build`, which can see git, derives it automatically).
-The command above stamps the parent repo's currently checked-out commit, which
+The command above stamps the repo's currently checked-out commit, which
 is what a build-on-box image actually contains.
 
 The image retention in §7e-i leaves these builds alone, because it only
@@ -242,8 +258,8 @@ docker compose exec -T postgres psql -X -U postgres -d r_trading_journal \
   -c "SELECT timescaledb_post_restore();"
 
 # 3. Now bring up the rest — migrate deploy sees the history as applied.
-#    Registry mode (the real go-live path): the droplet has no submodules to
-#    build from, so bring the stack up from the CI-built images instead — run
+#    Registry mode (the real go-live path): the droplet never builds, so
+#    bring the stack up from the CI-built images instead — run
 #    Actions -> "Promote to production" with a SHA a Deploy run has built,
 #    which runs scripts/deploy.sh for you (§8). Build-on-box: add --build here.
 docker compose up -d
@@ -270,7 +286,7 @@ ssh root@<droplet-ip> /root/r_trading_journal/scripts/deploy.sh <sha>
 **Build-on-box mode only:**
 
 ```sh
-git pull --recurse-submodules
+git pull
 docker compose up -d --build
 ```
 
@@ -596,7 +612,7 @@ sources it.
 ### Restore
 
 If the Droplet itself is gone, first rebuild the stack per §1–3 and §4a-i —
-clone the parent repo to `/root/r_trading_journal` (no submodules), log in to
+clone the repo to `/root/r_trading_journal`, log in to
 GHCR, and write a fresh `.env` **including `IMAGE_VARIANT`**, so the recovered
 box comes back in registry mode and CI can deploy to it. §4b above assumes a
 compose project exists. You
@@ -711,10 +727,10 @@ default), and that no hypertable is above 500 chunks. Nothing runs it against
 production automatically, so this is the manual trigger:
 
 ```bash
-# Read the guard out of the api IMAGE, not the working tree: a CI-driven
-# droplet clones the parent repo WITHOUT submodules (§2), so
-# r_trading_journal_backend/ does not exist there — but the api image ships
-# prisma/, so the file is always present and always matches the running SHA.
+# Read the guard out of the api IMAGE, not the working tree: the droplet's
+# checkout is whatever `git pull` last fetched, which need not be the SHA the
+# running images were built from — but the api image ships prisma/, so this
+# file always matches the running SHA.
 docker compose exec -T api cat prisma/chunk-interval-guard.sql \
   | docker compose exec -T postgres psql -U postgres -d r_trading_journal \
       -v ON_ERROR_STOP=1
@@ -1063,8 +1079,8 @@ query in §7b) while there is still free space to act.
 
 ## 8. CI/CD — build, then promote (`deploy.yml` + `deploy_prod.yml`)
 
-A push to `main` (normally a submodule pointer bump) runs the **Deploy**
-workflow. It builds every image from the pinned submodule commits, pushes them
+A push to `main` runs the **Deploy**
+workflow. It builds every image from that commit, pushes them
 to GHCR, and **deploys nothing**. Releasing is a **separate manual workflow**
 (`deploy_prod.yml`) that you run with the SHA Deploy built — it deploys those
 exact images to production and never rebuilds.
@@ -1085,7 +1101,7 @@ Promote to production (workflow_dispatch, you type the SHA)
 
 (`smoke` is a step inside the promote job, not a separately re-runnable job.)
 
-**The SHA to release** is the parent-repo commit a Deploy run built — the head
+**The SHA to release** is the commit a Deploy run built — the head
 of `main` in the usual case. Take it from that run's title in Actions, or from
 `git rev-parse origin/main`.
 
@@ -1137,10 +1153,13 @@ want when working out what is actually running. Rebuilding the same SHA
 reproduces the same version. To go from a footer version back to a commit:
 
 ```sh
-git log --format='%cd %H %s' --date=format-local:%Y%m%d%H%M | grep '^202608301412'
+git log --first-parent --format='%cd %H %s' --date=format-local:%Y%m%d%H%M | grep '^202608301412'
 ```
 
-(run with `TZ=UTC`, in the parent repo). There is deliberately no fallback
+(run with `TZ=UTC`, in the repo). `--first-parent` keeps to main's own line:
+since the monorepo merge (ADR-84) `git log` also walks the old backend and web
+histories, whose commits were often made in the same minute as a release but
+were never built. There is deliberately no fallback
 value: if the stamp is missing or malformed the BUILD fails, so a version on
 screen is always a real commit.
 
@@ -1162,7 +1181,7 @@ instead:
 Actions → Promote to production → Run workflow → paste the SHA
 ```
 
-The SHA to paste is the parent-repo commit a Deploy run built (above).
+The SHA to paste is the commit a Deploy run built (above).
 Before touching the droplet, the promote
 run rejects a SHA that is not a full 40-character hex string, that is not an
 ancestor of `main`, or whose images are not in GHCR — the set is read out of `docker-compose.yml` rather than listed in the workflow — so a
@@ -1206,7 +1225,7 @@ you try to promote.
 CI's only action on the box is `scripts/deploy.sh <sha> <variant>`. It refuses
 to run — visibly, from inside the remote SSH step — unless all of these hold:
 
-1. The parent repo is cloned at **`/root/r_trading_journal`** (the workflow
+1. The repo is cloned at **`/root/r_trading_journal`** (the workflow
    hard-codes that path) and is on a branch that fast-forwards.
 2. `.env` exists and sets `IMAGE_VARIANT=prod`, matching the variant the
    workflow passes. Any other value is rejected — CI builds no other tag.
@@ -1224,7 +1243,6 @@ does not have.
 
 | Where | Name | Value |
 |---|---|---|
-| Secrets → Actions | `SUBMODULES_TOKEN` | PAT with read access to the two private submodules (already used by the integration smoke) |
 | Variables → Actions | `TURNSTILE_SITE_KEY` | Turnstile **site** key (public by design → a variable, not a secret) |
 | Variables → Actions | `GOOGLE_CLIENT_ID` | OAuth Web client ID (public by design) |
 | Environments → `production` | `DEPLOY_HOST` / `DEPLOY_SSH_KEY` | production droplet IP / its deploy private key. No protection rules — see the promote section above |

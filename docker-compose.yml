@@ -12,7 +12,7 @@
 #     default so Caddy is the only way in. See the api service's `ports:`.
 #
 # Two image states as well (DEPLOY.md §4):
-#   * Registry mode — IMAGE_TAG (the parent-repo commit SHA) and
+#   * Registry mode — IMAGE_TAG (the commit SHA CI built) and
 #     IMAGE_VARIANT (`prod` — the only variant CI builds) are set
 #     in .env, and the droplet only
 #     ever PULLS what CI built. Never `--build` in this mode: it would
