@@ -22,6 +22,7 @@
     "verify:no-nul-bytes": "node scripts/verify-no-nul-bytes.mjs",
     "lint": "eslint \"{src,apps,libs,test}/**/*.ts\" --fix",
     "test": "jest",
+    "test:lint-rules": "node --test eslint-rules/*.test.mjs",
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",

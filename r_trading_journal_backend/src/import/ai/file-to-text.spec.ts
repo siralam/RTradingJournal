@@ -49,6 +49,22 @@ describe('fileToPlainText — xlsx', () => {
     expect(out).toContain('hello world');
   });
 
+  it('writes tiny and huge numbers in plain digits, never exponent form', async () => {
+    // JS String(n) would give "1e-8" / "1.5e+21"; the import's decimal check
+    // rejects exponent form, so a 1-satoshi row would fail.
+    const wb = new ExcelJS.Workbook();
+    const sheet = wb.addWorksheet('Trades');
+    sheet.addRow(['BTC', 0.00000001, 0.0000005, 1.5e21, 12.5]);
+    const out = await fileToPlainText(
+      (await wb.xlsx.writeBuffer()) as unknown as Buffer,
+      'xlsx',
+    );
+    expect(out).toContain(
+      'BTC,0.00000001,0.0000005,1500000000000000000000,12.5',
+    );
+    expect(out).not.toMatch(/\de[-+]?\d/);
+  });
+
   it('throws MALFORMED_XLSX on a non-spreadsheet buffer', async () => {
     await expect(
       fileToPlainText(Buffer.from('this is not a zip'), 'xlsx'),

@@ -291,14 +291,14 @@ function resolveTypeAndQuantity(
       });
       return { type: direction, quantity: null };
     }
-    return { type: direction, quantity: qty.abs().toString() };
+    return { type: direction, quantity: qty.abs().toFixed() };
   }
   if (rawDirection && !direction) {
     // direction column present but unparseable — already flagged; still surface
     // the magnitude so the preview can show it.
-    return { type: null, quantity: qty.abs().toString() };
+    return { type: null, quantity: qty.abs().toFixed() };
   }
-  return { type: signFromQuantity, quantity: qty.abs().toString() };
+  return { type: signFromQuantity, quantity: qty.abs().toFixed() };
 }
 
 function resolvePrice(

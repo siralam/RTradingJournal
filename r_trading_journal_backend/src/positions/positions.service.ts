@@ -584,8 +584,8 @@ function toResponseDto(p: Position): PositionResponseDto {
     currency: p.currency,
     entryDate: p.entryDate.toISOString(),
     exitDate: p.exitDate ? p.exitDate.toISOString() : null,
-    initialStopLoss: p.initialStopLoss?.toString() ?? null,
-    currentStopLoss: p.currentStopLoss?.toString() ?? null,
+    initialStopLoss: p.initialStopLoss?.toFixed() ?? null,
+    currentStopLoss: p.currentStopLoss?.toFixed() ?? null,
     tags: p.tags,
     remarks: p.remarks,
     cryptoAssetId: p.cryptoAssetId,
@@ -595,7 +595,7 @@ function toResponseDto(p: Position): PositionResponseDto {
     manualPrice: serializeDecimal(p.manualPrice),
     manualPriceUpdatedAt: p.manualPriceUpdatedAt?.toISOString() ?? null,
     benchmark: p.benchmark,
-    targetNavPercent: p.targetNavPercent?.toString() ?? null,
+    targetNavPercent: p.targetNavPercent?.toFixed() ?? null,
     createdAt: p.createdAt.toISOString(),
   };
 }

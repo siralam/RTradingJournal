@@ -4,6 +4,7 @@ import { RecurringFxConversionsService } from './recurring-fx-conversions.servic
 import { PrismaService } from '../prisma/prisma.service';
 import { PortfolioService } from '../portfolio/portfolio.service';
 import { Decimal } from '../common/decimal';
+import { asDbDecimal } from '../../test/support/db-decimal';
 
 /**
  * The TZ-aware code paths in this service mirror RecurringCashflowsService
@@ -101,8 +102,15 @@ describe('RecurringFxConversionsService — timezone-aware occurrence advancemen
     tx.recurringFXConversion.update.mockResolvedValue({});
     tx.recurringFXConversion.count.mockResolvedValue(0);
     tx.recurringFXConversion.create.mockImplementation(
+      // A real create returns the money columns as Decimals, whatever type
+      // the service wrote them with.
       (args: { data: Record<string, unknown> }) =>
-        Promise.resolve({ ...makeRfc(), ...args.data }),
+        Promise.resolve({
+          ...makeRfc(),
+          ...args.data,
+          fromAmount: asDbDecimal(args.data.fromAmount as string),
+          transactionCost: asDbDecimal(args.data.transactionCost as string),
+        }),
     );
     tx.balance.update.mockResolvedValue({});
     tx.userSettings.findUnique.mockResolvedValue({ timezone: 'UTC' });

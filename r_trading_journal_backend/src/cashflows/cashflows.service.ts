@@ -263,7 +263,7 @@ function toResponseDto(c: Cashflow): CashflowResponseDto {
     type: c.type,
     date: c.date.toISOString(),
     currency: c.currency,
-    amount: c.amount.toString(),
+    amount: c.amount.toFixed(),
     remarks: c.remarks,
     tags: c.tags,
     recurringCashflowId: c.recurringCashflowId,

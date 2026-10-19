@@ -131,6 +131,25 @@ describe('validateImportRows — date + timezone anchoring (ADR-41)', () => {
 });
 
 describe('validateImportRows — direction + quantity sign (§3)', () => {
+  // A quantity below 1e-7 (e.g. 1 satoshi) must stay in plain digits:
+  // decimal.js toString() would stage it as "1e-8", which the web rejects.
+  it.each([
+    ['0.00000001', undefined],
+    ['-0.00000001', undefined],
+    ['0.00000001', 'buy'],
+    ['0.00000001', 'nonsense'],
+  ])(
+    'stages quantity %s (direction %s) without exponent notation',
+    (quantity, direction) => {
+      const row = validateOne({
+        ...VALID,
+        quantity,
+        ...(direction ? { direction } : {}),
+      });
+      expect(row.quantity).toBe('0.00000001');
+    },
+  );
+
   it('treats a negative quantity (no direction) as SELL with positive magnitude', () => {
     const row = validateOne({ ...VALID, quantity: '-5' });
     expect(row.errors).toEqual([]);

@@ -136,7 +136,7 @@ export class AdminUsersService {
       trialEndsAt,
       aiUsage: {
         periodMonth: this.aiUsage.periodMonth(),
-        spentUsd: spentUsd.toString(),
+        spentUsd: spentUsd.toFixed(),
         // Composed (computed) Decimal → egress-boundary serializer.
         capUsd: serializeDecimal(capUsd),
       },

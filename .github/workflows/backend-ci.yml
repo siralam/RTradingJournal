@@ -61,6 +61,9 @@ jobs:
       - name: Test
         run: npm test
 
+      - name: Lint-rule tests
+        run: npm run test:lint-rules
+
   # Real-DB integration suite (test/integration/): provisions a throwaway
   # rtj_itest_* database on the service container, runs `prisma migrate
   # deploy` against it, and exercises the write-hooks path with no mocks.

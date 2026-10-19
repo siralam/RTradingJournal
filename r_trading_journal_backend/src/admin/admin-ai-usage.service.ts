@@ -77,7 +77,7 @@ export class AdminAiUsageService {
           userId: r.userId,
           email: r.user.email,
           name: r.user.name,
-          spentUsd: r.costUsd.toString(),
+          spentUsd: r.costUsd.toFixed(),
           capUsd: cap ? serializeDecimal(cap) : null,
         };
       }),

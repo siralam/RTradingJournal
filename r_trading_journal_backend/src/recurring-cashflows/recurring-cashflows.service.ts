@@ -440,7 +440,7 @@ function mapToResponseDto(
     portfolioId: rc.portfolioId,
     type: rc.type,
     currency: rc.currency,
-    amount: rc.amount.toString(),
+    amount: rc.amount.toFixed(),
     remarks: rc.remarks,
     tags: rc.tags,
     frequency: rc.frequency,

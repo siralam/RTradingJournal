@@ -26,8 +26,15 @@ other class.
 Parse-on-ingress at the TanStack Query boundary via `src/utils/parsers.ts`.
 Serialize on egress without exponent notation: the backend uses `serializeDecimal`
 for computed values and `.toFixed()` for raw model fields; never `.toString()`,
-which prints a value below 1e-7 as `"1e-8"`. Backend DTOs validate numeric strings with
-`@IsDecimalString()` (rejects scientific notation). Form inputs use `<DecimalInput>`
+which prints a value below 1e-7 as `"1e-8"` (the web then rejects it and shows
+`--`). The type-aware ESLint rule `rtj/no-decimal-to-string`
+(`eslint-rules/no-decimal-to-string.mjs`, tested by `npm run test:lint-rules`)
+catches `toString` / `toJSON` / `valueOf` / `toPrecision` / `toExponential` and
+`String(d)` on a Decimal in backend code; `${d}` is already caught by
+`restrict-template-expressions`. It is off in tests, where the text never reaches
+the wire. It cannot see `JSON.stringify` of an object holding a Decimal, so
+response DTOs type money fields as `string`. Backend DTOs validate numeric strings
+with `@IsDecimalString()` (rejects scientific notation). Form inputs use `<DecimalInput>`
 (type="text", inputMode="decimal", no step buttons) — never `<Input type="number">`
 for money/quantities. Use `ZERO`/`HUNDRED` constants from `src/utils/decimal.ts`.
 `.toNumber()` only at Recharts boundaries.

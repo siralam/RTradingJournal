@@ -42,7 +42,7 @@ export function IsTargetNavPercent(validationOptions?: ValidationOptions) {
           );
         },
         defaultMessage(args: ValidationArguments) {
-          return `${args.property} must be a decimal string between ${TARGET_NAV_PERCENT_MIN.toString()} and ${TARGET_NAV_PERCENT_MAX.toString()} with at most ${TARGET_NAV_PERCENT_MAX_DP} decimal places`;
+          return `${args.property} must be a decimal string between ${TARGET_NAV_PERCENT_MIN.toFixed()} and ${TARGET_NAV_PERCENT_MAX.toFixed()} with at most ${TARGET_NAV_PERCENT_MAX_DP} decimal places`;
         },
       },
     });

@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { TransactionsService } from './transactions.service';
+import { asDbDecimal } from '../../test/support/db-decimal';
 import { PrismaService } from '../prisma/prisma.service';
 import { PortfolioService } from '../portfolio/portfolio.service';
 
@@ -89,10 +90,10 @@ describe('TransactionsService — findByPositionId', () => {
         ticker: 'AAPL',
         assetType: 'STOCK',
         date: txDate,
-        quantity: { toString: () => '10' },
-        price: { toString: () => '150.5' },
-        fees: { toString: () => '1.99' },
-        amount: { toString: () => '1506.99' },
+        quantity: asDbDecimal('10'),
+        price: asDbDecimal('150.5'),
+        fees: asDbDecimal('1.99'),
+        amount: asDbDecimal('1506.99'),
         remarks: null,
         tags: ['tech'],
         createdAt: now,
@@ -111,6 +112,37 @@ describe('TransactionsService — findByPositionId', () => {
     expect(result[0].date).toBe(txDate.toISOString());
     expect(result[0].createdAt).toBe(now.toISOString());
     expect(result[0].tags).toEqual(['tech']);
+  });
+
+  it('sends a tiny Decimal in plain digits, never exponent notation', async () => {
+    // 1 satoshi. decimal.js toString() would give "1e-8", which the web's
+    // parser rejects, so the user would see "--" instead of the amount.
+    mockPrisma.transaction.findMany.mockResolvedValue([
+      {
+        id: 'txn-1',
+        portfolioId: 'portfolio-1',
+        positionId: 'position-1',
+        type: 'BUY',
+        ticker: 'BTC',
+        assetType: 'CRYPTO',
+        date: new Date('2026-04-01T00:00:00.000Z'),
+        quantity: asDbDecimal('0.00000001'),
+        price: asDbDecimal('0.00000005'),
+        fees: asDbDecimal('0'),
+        amount: asDbDecimal('-0.0000000000000005'),
+        remarks: null,
+        tags: [],
+        createdAt: new Date('2026-05-15T10:00:00.000Z'),
+        deletedAt: null,
+      },
+    ]);
+
+    const [dto] = await service.findByPositionId('user-1', 'position-1');
+
+    expect(dto.quantity).toBe('0.00000001');
+    expect(dto.price).toBe('0.00000005');
+    expect(dto.fees).toBe('0');
+    expect(dto.amount).toBe('-0.0000000000000005');
   });
 
   it('throws NotFoundException when position does not exist', async () => {
@@ -287,10 +319,10 @@ describe('TransactionsService — filter / date range / sort', () => {
         ticker: 'AAPL',
         assetType: 'STOCK',
         date: now,
-        quantity: { toString: () => '10' },
-        price: { toString: () => '150.5' },
-        fees: { toString: () => '1.99' },
-        amount: { toString: () => '1506.99' },
+        quantity: asDbDecimal('10'),
+        price: asDbDecimal('150.5'),
+        fees: asDbDecimal('1.99'),
+        amount: asDbDecimal('1506.99'),
         remarks: null,
         tags: [],
         createdAt: now,

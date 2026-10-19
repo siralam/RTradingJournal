@@ -3,6 +3,7 @@ import eslint from '@eslint/js';
 import eslintPluginPrettierRecommended from 'eslint-plugin-prettier/recommended';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
+import noDecimalToString from './eslint-rules/no-decimal-to-string.mjs';
 
 export default tseslint.config(
   {
@@ -25,12 +26,19 @@ export default tseslint.config(
     },
   },
   {
+    plugins: { rtj: { rules: { 'no-decimal-to-string': noDecimalToString } } },
     rules: {
       '@typescript-eslint/no-explicit-any': 'off',
       '@typescript-eslint/no-floating-promises': 'warn',
       '@typescript-eslint/no-unsafe-argument': 'warn',
       'prettier/prettier': ['error', { endOfLine: 'auto' }],
+      'rtj/no-decimal-to-string': 'error',
     },
+  },
+  // Tests compare values with toString(); that text never reaches the wire.
+  {
+    files: ['**/*.spec.ts', '**/*.int-spec.ts', 'test/**/*.ts'],
+    rules: { 'rtj/no-decimal-to-string': 'off' },
   },
   // ONE Decimal for all general maths: decimal.js through src/common/decimal.ts,
   // which owns the precision setting. Prisma's Decimal is its own private copy

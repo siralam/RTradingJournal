@@ -318,6 +318,6 @@ export class HistoricalPriceCache {
       l.day < settleBefore && resolved.isProvisional === false
         ? RESOLVED_SETTLED_TTL
         : RESOLVED_RECENT_TTL;
-    await this.redis.set(this.cacheKey(l), resolved.value.toString(), ttl);
+    await this.redis.set(this.cacheKey(l), resolved.value.toFixed(), ttl);
   }
 }

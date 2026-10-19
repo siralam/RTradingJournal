@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs';
 import { inspectZip, ZipInspectError } from './zip-inspect';
+import { Decimal } from '../../common/decimal';
 
 /**
  * Convert a user-supplied csv/xlsx file to plain text suitable for an LLM prompt.
@@ -222,7 +223,14 @@ function scalarToString(v: unknown): string {
   if (v == null) return '';
   if (v instanceof Date) return v.toISOString();
   if (typeof v === 'string') return v;
-  if (typeof v === 'number' || typeof v === 'boolean') return String(v);
+  // A number goes through Decimal so it is written in plain digits: JS
+  // `String(n)` turns anything below 1e-6 into exponent form (1 satoshi →
+  // "1e-8"), which the import's decimal check then rejects. Decimal reads the
+  // number's shortest exact form, so no digit is added or lost.
+  if (typeof v === 'number') {
+    return Number.isFinite(v) ? new Decimal(v).toFixed() : String(v);
+  }
+  if (typeof v === 'boolean') return String(v);
   // A formula error result is { error: '#REF!' }-shaped; surface the code.
   if (typeof v === 'object' && 'error' in v) {
     const code = (v as { error: unknown }).error;

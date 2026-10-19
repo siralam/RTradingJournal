@@ -62,7 +62,7 @@ export class UserSettingsService {
 
     return {
       currency: defaultPortfolio.currency,
-      rPercentage: defaultPortfolio.rPercentage.toString(),
+      rPercentage: defaultPortfolio.rPercentage.toFixed(),
       preferredLanguage: settings.preferredLanguage,
       theme: settings.theme,
       priceColors: settings.priceColors,
@@ -160,7 +160,7 @@ export class UserSettingsService {
 
       return {
         currency: updatedPortfolio.currency,
-        rPercentage: updatedPortfolio.rPercentage.toString(),
+        rPercentage: updatedPortfolio.rPercentage.toFixed(),
         preferredLanguage: updatedSettings.preferredLanguage,
         theme: updatedSettings.theme,
         priceColors: updatedSettings.priceColors,
