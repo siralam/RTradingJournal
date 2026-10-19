@@ -1,7 +1,0 @@
-[submodule "r_trading_journal_backend"]
-	path = r_trading_journal_backend
-	url = https://github.com/siralam/RPortfolio_backend.git
-
-[submodule "r_trading_journal_web"]
-	path = r_trading_journal_web
-	url = https://github.com/siralam/RPortfolio_web.git

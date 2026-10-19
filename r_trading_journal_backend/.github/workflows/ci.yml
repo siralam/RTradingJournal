@@ -1,0 +1,96 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma client
+        run: npx prisma generate
+
+      - name: Lint
+        run: npx eslint "{src,apps,libs,test}/**/*.ts" --max-warnings 0
+
+      - name: Format check
+        run: npx prettier --check "src/**/*.ts" "test/**/*.ts"
+
+      # A committed NUL byte turns a source file "binary" for grep/file(1),
+      # silently hiding it from content searches (happened once).
+      - name: NUL-byte guard
+        run: npm run verify:no-nul-bytes
+
+      - name: Typecheck
+        run: npx tsc --noEmit
+
+      - name: Build
+        run: npm run build
+
+      - name: Test
+        run: npm test
+
+  # Real-DB integration suite (test/integration/): provisions a throwaway
+  # rtj_itest_* database on the service container, runs `prisma migrate
+  # deploy` against it, and exercises the write-hooks path with no mocks.
+  # Kept out of `npm test` so the unit job stays hermetic. The image matches
+  # docker-compose.yml — migrations create TimescaleDB hypertables, so a
+  # plain postgres image would fail `migrate deploy`.
+  integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: timescale/timescaledb:2.17.2-pg17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: itest
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma client
+        run: npx prisma generate
+
+      - name: Integration tests
+        env:
+          INTEGRATION_DB_URL: postgresql://postgres:itest@localhost:5432/postgres
+        run: npm run test:integration
+
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      # Builds the production image so Dockerfile / build-stage breakage
+      # is caught here. Runtime issues that only appear with a real DB
+      # (e.g. the entrypoint path) are covered by the parent repo's
+      # integration smoke workflow.
+      - name: Build Docker image
+        run: docker build -t rtj-backend:ci .

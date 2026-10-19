@@ -1,0 +1,7 @@
+date,symbol,quantity,price,fees,remarks
+2024-01-10,SPY,10,,1.00,missing price -> MISSING_PRICE
+2024-01-11,SPY,10,-470.00,1.00,negative price -> NEGATIVE_PRICE
+2024-01-12,SPY,10,abc,1.00,non-numeric price -> INVALID_PRICE
+2024-01-13,SPY,10,470.00,-1.00,negative fees -> NEGATIVE_FEES
+2024-01-14,SPY,10,470.00,xyz,non-numeric fees -> INVALID_FEES
+2024-01-15,SPY,10,470.00,1.00,valid

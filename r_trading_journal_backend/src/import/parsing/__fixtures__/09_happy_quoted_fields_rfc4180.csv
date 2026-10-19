@@ -1,0 +1,6 @@
+date,symbol,quantity,price,remarks
+2024-01-10,AAPL,10,185.00,"Bought on the dip, looks strong"
+2024-01-11,MSFT,5,410.00,"Told myself ""buy the dip"" again"
+2024-01-12,SPY,8,470.00,"Multi-line
+note across two lines"
+2024-01-13,QQQ,6,440.00,"Has a comma, a ""quote"" and stuff"

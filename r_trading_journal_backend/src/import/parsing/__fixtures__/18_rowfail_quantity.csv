@@ -1,0 +1,7 @@
+date,symbol,quantity,price,remarks
+2024-01-10,SPY,,470.00,missing quantity -> MISSING_QUANTITY
+2024-01-11,SPY,abc,470.00,non-numeric -> INVALID_QUANTITY
+2024-01-12,SPY,0,470.00,zero quantity -> ZERO_QUANTITY
+2024-01-13,SPY,"1,000",470.00,thousands separator -> INVALID_QUANTITY
+2024-01-14,SPY,1e3,470.00,scientific notation -> INVALID_QUANTITY
+2024-01-15,SPY,10,470.00,valid

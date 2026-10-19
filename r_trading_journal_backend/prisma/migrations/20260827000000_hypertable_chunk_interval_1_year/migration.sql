@@ -1,0 +1,56 @@
+-- Widen the TimescaleDB chunk interval on all four hypertables from the 7-day
+-- DEFAULT to 1 year. No schema change, no data movement.
+--
+-- WHY
+-- ---
+-- The squashed baseline calls create_hypertable() without chunk_time_interval,
+-- so every hypertable inherited TimescaleDB's 7-day default. Combined with a
+-- benchmark backfill that reaches back to 1999, that produced 3767 chunks:
+-- 1391 each for stock_price_history / fx_rate_history, 841 crypto, 144 nav.
+--
+-- Chunks are locked at PLAN time — one lock for the chunk plus one per index
+-- (3 each here) — and the lock count is independent of how many rows the query
+-- actually reads. A query that cannot be chunk-pruned therefore needed
+-- 1391 * 3 = 4173 locks, while the whole server's lock table is only
+-- `max_locks_per_transaction * max_connections` = 3200 in production. Every
+-- dashboard and chart request failed with `out of shared memory`
+-- (SQLSTATE 53200). See DECISIONS.md ADR-64.
+--
+-- The partitioning was pathological on its own terms, independent of the
+-- outage: chunks averaged 48-93 KB, and fx_rate_history held roughly 39 rows
+-- per chunk. 54k rows occupied 65 MB because per-chunk heap/index overhead
+-- dwarfed the data. Per-backend relcache also scales with the number of chunks
+-- touched, which is what drove Postgres's memory use inside its 512M cap.
+--
+-- WHY 1 YEAR
+-- ----------
+-- ~28 chunks per table across the full 1999-today span, holding ~15k rows
+-- (a few MB) each — comfortably inside TimescaleDB's sizing guidance and a
+-- ~50x cut in lock and relcache pressure. (TimescaleDB normalises
+-- INTERVAL '1 year' to 360 days, treating a month as 30 days, so
+-- timescaledb_information.dimensions reports "360 days" rather than "1 year".
+-- Nothing depends on the exact boundary — only on the order of magnitude.)
+-- The cost of a coarser interval is
+-- coarser pruning (a narrow date-range query reads a whole chunk), which at
+-- these volumes is not measurable. A 3-month interval would still leave ~108
+-- chunks per table, i.e. ~324 locks for one unpruned scan — under the ceiling,
+-- but it keeps ~4x the per-chunk overhead for no benefit, and the margin
+-- shrinks as history grows. (Watch the units: 4173 and 324 are PER-TABLE
+-- figures, because one unpruned scan touches one hypertable. The 3767 figure
+-- above is the whole-database total, which is what a pg_dump — locking every
+-- chunk in a single transaction — has to fit in the lock table instead.)
+--
+-- SCOPE — IMPORTANT
+-- -----------------
+-- set_chunk_time_interval affects only chunks created FROM NOW ON. It does not
+-- re-chunk existing data, so this migration alone does not shrink the 3767
+-- chunks that already exist; it guarantees fresh installs never develop the
+-- problem and stops existing installs from adding to it. Consolidating the
+-- already-created chunks moves data and so is deliberately NOT done here (a
+-- migration runs at api-container start and must stay fast and safe). Use
+-- scripts/rechunk-hypertables.sh, which takes a backup first.
+
+SELECT set_chunk_time_interval('stock_price_history',  INTERVAL '1 year');
+SELECT set_chunk_time_interval('crypto_price_history', INTERVAL '1 year');
+SELECT set_chunk_time_interval('fx_rate_history',      INTERVAL '1 year');
+SELECT set_chunk_time_interval('nav_snapshot',         INTERVAL '1 year');

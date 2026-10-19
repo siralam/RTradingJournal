@@ -1,0 +1,167 @@
+{
+  "meta": {
+    "lastUpdated": "Last updated: {{date}}",
+    "backToApp": "Back to the app",
+    "contents": "On this page",
+    "attribution": "These policies are adapted from the <a>Basecamp open-source policies</a>, used under CC BY 4.0."
+  },
+  "privacy": {
+    "title": "Privacy Policy",
+    "intro": {
+      "p1": "Your data is yours, not ours. This policy explains what R Trading Journal collects, why it collects it, who else can see it, and what you can ask us to do with it. We have never sold personal data and we never will.",
+      "p2": "R Trading Journal is operated by an individual based in Hong Kong, who is the data controller for the purposes of this policy. You can reach us for any privacy question at <mail>{{contactEmail}}</mail>.",
+      "p3": "The service is currently in an early, free stage of development. That means features — and occasionally this policy — change more often than they would in a finished product. We will always refresh the date at the top of this page when the policy changes in a way that matters."
+    },
+    "collect": {
+      "title": "What we collect, and why",
+      "lead": "The guiding rule is to collect only what the service actually needs to work.",
+      "accountTitle": "Your account",
+      "accountBody": "When you sign up we store your email address and, if you set a password, a one-way hash of it — never the password itself. If you sign in with Google, we store the account identifier Google gives us, the email address on that account, and the display name on your Google profile, which becomes your initial display name here. We also store the settings you choose: display name, language, colour theme, timezone, base currency, and your R percentage.",
+      "portfolioTitle": "What you record in the journal",
+      "portfolioBody": "Everything you enter — positions, transactions, cashflows, FX conversions, tags, and the values derived from them — is stored so the service can show it back to you and calculate your portfolio metrics. This is the core of the service and we cannot provide it without storing this content.",
+      "importTitle": "Files you upload to the importer",
+      "importBody": "If you use CSV import, the uploaded file is stored only until validation finishes, then deleted. If you use AI import, the text extracted from your file and the messages in that conversation are stored with the import session so you can review and confirm the result. An import session is deleted automatically seven days after you start it. Be aware of the exception: once an import has been committed, or has failed and not been discarded, the session is kept as a record of what was imported, with no automatic expiry — including the rows it staged and, on the AI route, the extracted statement text. Ask us and we will delete it.",
+      "supportTitle": "Help and feedback you send us",
+      "supportBody": "If you send a report from the Help & Feedback page, we store what you wrote — the title and the message — together with your account, the version of the app you were using, and your browser identification string, so we can reproduce what you saw. If you attach a screenshot, we store the image too; please be aware that a screenshot of this app usually contains your portfolio. Screenshots are held in private storage that is not publicly reachable, and only we can open them. Reports are kept until we delete them by hand — see how long we keep your data, below.",
+      "securityTitle": "Security and anti-abuse",
+      "securityBody": "When you sign in, your IP address is used to count login attempts and block brute-force attacks, and it is sent to Cloudflare so their CAPTCHA can judge whether the request is automated. Those login counters live in a short-lived cache, not in our database, and our servers are not configured to record visitor IP addresses in their request logs — so we keep no lasting record of your IP address. If you choose to trust a device so it does not have to re-verify by email, we store that device's browser identification string alongside the trust record for up to 90 days.",
+      "notCollectedTitle": "What we do not collect",
+      "notCollectedBody": "There is no analytics, advertising, tracking, or third-party measurement script anywhere in this application — none. We do not build a profile of you, we do not track you across other websites, and there is no advertising of any kind. The service is free and takes no payment, so we hold no card or billing details at all."
+    },
+    "cookies": {
+      "title": "Cookies and browser storage",
+      "p1": "R Trading Journal sets exactly one cookie: the trusted-device cookie described above, which exists only so a device you have already verified is not asked to verify again. It is strictly necessary for the sign-in flow, cannot be read by JavaScript, and is not used for tracking. There are no advertising or analytics cookies.",
+      "p2": "The app also keeps a few values in your browser's own local storage. Three of them are not private to your device: your sign-in token, which is sent to us with every request to prove who you are, and your language and colour-theme choices, which mirror the settings stored on your account. If you pick a language or theme before signing in, and your account has no setting for it yet, we save that pick to your account when you sign in. The rest never leave your browser and are never sent to us — whether amounts are masked, and small display preferences such as your chosen chart range, selected benchmarks, the return method shown on each dashboard card, and the asset type you last added a position with. Clearing your browser data removes all of them."
+    },
+    "sharing": {
+      "title": "Who else can see your data",
+      "lead": "We use a small number of third-party services to run R Trading Journal. Each one receives only what it needs to do its job.",
+      "hostingTitle": "Hosting and storage",
+      "hostingBody": "The application and its database run on DigitalOcean servers in Singapore. Encrypted database backups are stored with Cloudflare R2, as are any screenshots you attach to a help or feedback report. The backups are encrypted before they leave our server; the screenshots are not, so they are kept in a private bucket that cannot be read without our credentials.",
+      "emailTitle": "Email",
+      "emailBody": "Resend delivers the transactional emails the service sends you — sign-in codes and password resets. They receive your email address and the message content.",
+      "authTitle": "Sign-in and anti-abuse",
+      "authBody": "If you sign in with Google, Google handles that sign-in and knows you used it. Cloudflare Turnstile verifies that sign-in attempts come from a person rather than a script, and receives your IP address for that check.",
+      "aiTitle": "AI import",
+      "aiBody": "This one deserves your attention. If — and only if — you use AI import, the text of the file you upload is sent to OpenRouter and on to the AI model provider it routes to, so the statement can be converted into transactions. Each request also carries a scrambled, one-way identifier derived from your account id, which lets the provider recognise repeated requests as coming from the same user without telling them who you are. Broker statements can contain sensitive financial detail. We do not control how those providers retain or use what they receive, so please read their policies before uploading anything you would not want to leave this service. If you would rather not share that data, use CSV import or enter transactions manually — neither sends anything to an AI provider.",
+      "marketTitle": "Market data providers",
+      "marketBody": "To price your holdings we request quotes and historical data from Finnhub, Yahoo Finance, CoinGecko, Binance, CryptoCompare, Frankfurter, ExchangeRate-API, Alpha Vantage, and HKEX. These requests contain ticker symbols and currency codes only. They never include your identity, your quantities, or anything else about you.",
+      "legalTitle": "When the law requires it",
+      "legalBody": "We will disclose data if we are legally compelled to by a valid order under Hong Kong law, and we will tell you unless we are prohibited from doing so. Beyond that, no human other than the operator has access to your account content, and the operator accesses it only when it is genuinely necessary to fix a fault or investigate abuse."
+    },
+    "retention": {
+      "title": "How long we keep your data",
+      "p1": "Your account and its content are kept for as long as your account exists, because that is the point of a journal.",
+      "p2": "Deleting an entry inside the app hides it from every view but does not immediately erase the underlying row: entries are marked as deleted so that the balances and history they contributed to stay consistent. We would rather tell you this plainly than imply an erasure that does not happen. If you want an entry genuinely erased, ask us and we will do it.",
+      "p3": "Import sessions and their uploaded content are deleted automatically seven days after you start them; committed and failed sessions are kept as described above. Trusted-device records expire 90 days after their last use. Encrypted database backups are kept on a rolling schedule for up to twelve months, so content can persist in a backup for that long after it is deleted from the live database.",
+      "p4": "Help and feedback reports, and any screenshots attached to them, are kept until we delete them by hand. There is no automatic expiry for them yet. Ask us and we will delete a report and its screenshot."
+    },
+    "security": {
+      "title": "How we protect your data",
+      "p1": "All traffic between your browser and the service is encrypted with TLS. Passwords are stored only as bcrypt hashes and cannot be reversed. Database backups are encrypted before they leave the server. Sign-in is protected by email verification, per-account lockout after repeated failures, and a CAPTCHA.",
+      "p2": "No service can promise perfect security, and we will not pretend otherwise. If you believe you have found a security problem, please email <mail>{{contactEmail}}</mail> — we would much rather hear about it."
+    },
+    "rights": {
+      "title": "Your rights",
+      "lead": "Depending on where you live, you may have some or all of the following rights. We try to honour them for everyone regardless of location.",
+      "access": "Access — ask what personal data we hold about you and get a copy of it.",
+      "correct": "Correction — have inaccurate data corrected. Most of it you can edit yourself in the app.",
+      "erase": "Erasure — ask us to delete your personal data, subject to the backup timing described above.",
+      "portability": "Portability — receive your data in a machine-readable form so you can take it elsewhere.",
+      "object": "Objection and restriction — object to, or ask us to restrict, how we process your data.",
+      "complain": "Complaint — complain to your local data protection authority if you think we have handled your data badly.",
+      "howTo": "To exercise any of these, email <mail>{{contactEmail}}</mail> from the address on your account. We will respond within 30 days. We may need to confirm your identity first, so that nobody else can make a request in your name."
+    },
+    "deletion": {
+      "title": "Deleting your account",
+      "p1": "There is no self-service delete button yet — we would rather say so than pretend otherwise. Email <mail>{{contactEmail}}</mail> from the address on your account and we will delete the account and its content from the live database, normally within seven days. Encrypted backups containing it age out within twelve months as described above.",
+      "p2": "Building a self-service account deletion is on our list. Until it exists, the email route is the real one and we will honour it."
+    },
+    "children": {
+      "title": "Children",
+      "p1": "R Trading Journal is not intended for anyone under 18, and we do not knowingly collect data from children. If you believe a child has created an account, please tell us and we will remove it."
+    },
+    "changes": {
+      "title": "Changes to this policy",
+      "p1": "We will update this policy as the service changes. When a change is significant we will update the date at the top of this page and, where it materially affects you, tell you in the app. Continuing to use the service after a change means you accept the updated policy."
+    }
+  },
+  "terms": {
+    "title": "Terms of Service",
+    "intro": {
+      "p1": "Thank you for using R Trading Journal. These terms are the agreement between you and us. They are deliberately short and written in plain language, because terms you cannot read protect nobody.",
+      "p2": "“We”, “us” and “our” mean the individual in Hong Kong who operates R Trading Journal. “You” means the person using it. “The service” means the R Trading Journal website and application.",
+      "p3": "By creating an account or using the service, you agree to these terms. If you do not agree with them, please do not use the service."
+    },
+    "stage": {
+      "title": "The service is early software, and it is free",
+      "p1": "R Trading Journal is in an early stage of development and is currently provided free of charge. Features may change, break, or be removed. We may add paid plans in the future; if we do, we will not start charging you for something you already have without telling you in advance and giving you a choice.",
+      "p2": "We may modify or discontinue any part of the service, and we may shut the service down entirely. If we decide to shut it down, we will give you reasonable notice and time to export your data."
+    },
+    "notAdvice": {
+      "title": "This is not financial advice",
+      "p1": "R Trading Journal is a record-keeping and calculation tool. It is not a financial adviser, a broker, or a regulated financial service, and nothing it displays is investment advice, a recommendation, or an offer to buy or sell anything.",
+      "p2": "Every number the service shows you — net asset value, profit and loss, XIRR, time-weighted return, R units, exposure, benchmark comparisons — is a calculation based on data you entered and prices from third parties. It may be wrong. Investment decisions you make are your own, and you are solely responsible for them and for their outcome. If you need advice, speak to a licensed professional."
+    },
+    "accuracy": {
+      "title": "Accuracy of data and calculations",
+      "p1": "Market prices, exchange rates, corporate actions, and dividends come from third-party providers. We do not control their accuracy, completeness, or timeliness, and we cannot guarantee any of it. A provider outage, a wrong price, or a missed stock split will change the numbers you see.",
+      "p2": "Where a value is genuinely unknown, the service is designed to show a gap rather than invent a number. That is a design commitment, not a guarantee that every figure is correct.",
+      "p3": "You are responsible for the data you enter and for checking that what the service shows you makes sense. Do not rely on it as your only record — keep your broker statements."
+    },
+    "account": {
+      "title": "Your account",
+      "p1": "You are responsible for keeping your account secure, including your password and access to your email account. Tell us promptly at <mail>{{contactEmail}}</mail> if you think someone else has access to your account.",
+      "p2": "You must be a real person and at least 18 years old. Accounts created by automated means are not permitted. One person may hold one account unless we agree otherwise.",
+      "p3": "You are responsible for everything that happens under your account."
+    },
+    "acceptable": {
+      "title": "Acceptable use",
+      "lead": "Please do not:",
+      "i1": "use the service for anything unlawful, or to store data you have no right to store;",
+      "i2": "attempt to access another user's account or data, or probe, scan, or test the security of the service without our written permission;",
+      "i3": "scrape the service, or automate access to it in a way that places an unreasonable load on it — it runs on a single small server, and one abusive client degrades it for everyone;",
+      "i4": "resell, redistribute, or expose the service or its data to others as if it were your own;",
+      "i5": "abuse the AI import feature to run general-purpose AI workloads unrelated to importing your own trading records."
+    },
+    "content": {
+      "title": "Your content stays yours",
+      "p1": "You keep all rights to the data you put into R Trading Journal. We claim no ownership over it. You give us only the permission we need to store, process, and display it back to you so the service can work.",
+      "p2": "We own the service itself — its code, design, and branding. Using the service does not give you any rights in it.",
+      "p3": "Please export or keep copies of anything you would be upset to lose. We take backups, but they are our safety net, not yours."
+    },
+    "availability": {
+      "title": "Availability",
+      "p1": "The service is provided on an “as is” and “as available” basis, with no uptime guarantee of any kind. It runs on a single server; maintenance, faults, and provider outages will cause downtime, sometimes without warning.",
+      "p2": "We may suspend access temporarily if usage from one account threatens the stability of the service for everyone else."
+    },
+    "termination": {
+      "title": "Suspension and termination",
+      "p1": "You may stop using the service at any time, and you may ask us to delete your account as described in the Privacy Policy.",
+      "p2": "We may suspend or terminate an account that breaks these terms, that is being used abusively, or where we are required to by law. Except where the breach is serious or we have no choice, we will contact you first and give you a chance to export your data."
+    },
+    "warranty": {
+      "title": "No warranty",
+      "p1": "To the fullest extent permitted by law, the service is provided without warranties of any kind, whether express or implied, including any implied warranty of merchantability, fitness for a particular purpose, accuracy, or non-infringement. We do not warrant that the service will be uninterrupted, error-free, or that any figure it displays is correct."
+    },
+    "liability": {
+      "title": "Limitation of liability",
+      "p1": "To the fullest extent permitted by law, we will not be liable for any indirect, incidental, special, consequential, or punitive damages, or for any loss of profits, trading losses, investment losses, revenue, goodwill, or data, arising out of or relating to your use of — or inability to use — the service, even if we have been told such damage is possible.",
+      "p2": "In plain terms: the service is a free tool that helps you keep records. If a number it shows is wrong, if it is unavailable when you need it, or if data is lost, the consequences of any decision you took are yours and not ours.",
+      "p3": "Nothing in these terms excludes liability that cannot lawfully be excluded, including liability for fraud or for death or personal injury caused by negligence."
+    },
+    "law": {
+      "title": "Governing law",
+      "p1": "These terms are governed by the laws of the Hong Kong Special Administrative Region, and any dispute arising from them or from your use of the service is subject to the exclusive jurisdiction of the Hong Kong courts.",
+      "p2": "If any part of these terms is found unenforceable, the rest stays in force."
+    },
+    "changes": {
+      "title": "Changes to these terms",
+      "p1": "We may update these terms as the service develops. When we make a significant change we will update the date at the top of this page and, where it materially affects you, tell you in the app. Continuing to use the service after a change means you accept the updated terms."
+    },
+    "contact": {
+      "title": "Contact",
+      "p1": "Questions about these terms, or about anything else? Email <mail>{{contactEmail}}</mail> and we will do our best to help."
+    }
+  }
+}

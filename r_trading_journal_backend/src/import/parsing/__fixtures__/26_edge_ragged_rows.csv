@@ -1,0 +1,4 @@
+date,symbol,quantity,price,currency,remarks
+2024-01-10,SPY,10,480.00
+2024-01-11,QQQ,5,440.00,USD,normal full row
+2024-01-12,AAPL,8,185.00,USD,trailing extra cell here,IGNORED_EXTRA

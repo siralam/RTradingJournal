@@ -1,0 +1,9 @@
+date,symbol,quantity,price,currency,direction,assetType,fees,remarks
+2024-01-02,AAPL,50,180.00,USD,buy,stock,1.00,valid
+2024-01-03,MSFT,,410.00,USD,buy,stock,1.00,missing quantity -> error (skipped)
+2024-01-04,SPY,10,470.00,USD,buy,stock,0,valid
+2024-01-05,NVDA,5,-720.00,USD,buy,stock,0,negative price -> error (skipped)
+2024-01-06,QQQ,8,440.00,USD,buy,stock,0,valid
+2024-01-07,BTC,0.5,42000.00,USD,buy,crypto,0,valid
+2024-01-08,SPY,5,475.00,USD,xyz,stock,0,invalid direction -> error (skipped)
+2024-01-09,AAPL,20,195.00,USD,sell,stock,0,valid sell

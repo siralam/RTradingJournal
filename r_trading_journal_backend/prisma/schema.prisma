@@ -1,0 +1,1131 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum AssetType {
+  STOCK
+  CRYPTO
+  // Manually-priced asset with no market-data provider (ADR-51). Identity is
+  // the free-text ticker (+ optional customName); pricing comes from
+  // Position.manualPrice with the last BUY/SELL transaction price as fallback.
+  CUSTOM
+}
+
+enum TransactionType {
+  BUY
+  SELL
+  DIVIDEND
+  OTHERS
+}
+
+enum CashflowType {
+  DEPOSIT
+  WITHDRAWAL
+  COST
+  PROFIT
+}
+
+enum RecurrenceEndType {
+  NEVER
+  AFTER_COUNT
+  ON_DATE
+}
+
+enum RecurrenceFrequency {
+  DAILY
+  WEEKLY
+  MONTHLY
+  YEARLY
+}
+
+// Data-import feature (DECISIONS.md ADR-41 / IMPORT_DESIGN.md).
+enum ImportSource {
+  CSV
+  AI
+}
+
+enum ImportPositionMatching {
+  MERGE
+  CREATE_NEW
+}
+
+enum ImportSessionStatus {
+  AWAITING_CONFIRMATION
+  COMMITTING
+  COMMITTED
+  FAILED
+  DISCARDED
+  // Async validation in progress (parse + row validation + symbol resolution
+  // run off the upload request). Declared after the original values to match the
+  // physical Postgres enum order (ALTER TYPE ... ADD VALUE appends).
+  VALIDATING
+  // Validation could not produce a previewable session (file/content error, or a
+  // retryable resolution timeout). `failureReason` carries the machine code.
+  VALIDATION_FAILED
+  // AI import (source=AI): the user is chatting with the assistant about the
+  // uploaded file(s). Non-terminal, so the single-WIP partial unique index covers
+  // it with no index change. Discard → DISCARDED. The session has NO valid preview
+  // yet (first turn pending, or a refusal on turn 1). Appended to match the
+  // physical Postgres enum order.
+  AI_CHATTING
+  // AI import (source=AI): an extraction turn is IN FLIGHT — the model is producing
+  // the canonical CSV and it is being parsed / validated / symbol-resolved by the
+  // fire-and-forget worker (mirrors VALIDATING for CSV, but distinct so the CSV
+  // validate worker / boot sweep never touch an AI session). Non-terminal → the
+  // single-WIP partial unique index covers it with no index change. On success →
+  // AWAITING_CONFIRMATION (previewable); on refusal / truncation / parse-fail →
+  // back to AWAITING_CONFIRMATION (keep prior preview) or AI_CHATTING. The user may
+  // leave the page mid-turn; it finishes server-side (ADR-43 A1). Appended last.
+  AI_EXTRACTING
+}
+
+model User {
+  id                  String    @id @default(uuid())
+  email               String    @unique
+  // Null when the account was created via a federated identity (e.g. Google)
+  // and the user has not yet set a local password. Login by email+password is
+  // blocked while this is null — see AuthService.validateUser.
+  password            String?
+  name                String
+  // Set whenever the password changes (signup, change-password, reset-password).
+  // JwtStrategy rejects tokens whose `iat` is older than this timestamp, so a
+  // password change immediately invalidates all previously-issued sessions.
+  passwordChangedAt   DateTime  @default(now())
+  // Set when the user explicitly revokes other sessions (settings → "sign out
+  // other sessions"). JwtStrategy treats this the same way as passwordChangedAt
+  // — tokens older than this are rejected. The acting session is kept alive
+  // by re-issuing a fresh JWT in the same response. Null until first use.
+  sessionsRevokedAt   DateTime?
+  // Per-account login lockout. Incremented on every failed /auth/login
+  // attempt. Resets to 0 on (a) a successful login, (b) the 5th failed
+  // attempt — which also sets `lockedUntil = now + 120s`. After the lock
+  // window expires the counter is back at 0, giving the user a fresh
+  // 5-strike budget. See ONBOARDING_REVAMP_PROGRESS.md Decision §4.
+  failedLoginAttempts Int       @default(0)
+  // Set together with the 5th failure (120 s in the future). While
+  // `lockedUntil > now`, /auth/login refuses with `ACCOUNT_LOCKED` 401
+  // before bcrypt — defeats the per-account brute-force budget. Cleared
+  // on next successful login.
+  lockedUntil         DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  settings            UserSettings?
+  portfolios          Portfolio[]
+  tags                Tag[]
+  passwordResetTokens PasswordResetToken[]
+  identities          UserIdentity[]
+  trustedDevices      TrustedDevice[]
+  notifications       Notification[]
+  importSessions      ImportSession[]
+  roles               UserRole[]
+  aiUsageLedgers      AiUsageLedger[]
+  supportRequests     SupportRequest[]
+}
+
+// A named bundle of abilities a user can hold (RBAC-lite). The set of *which*
+// roles exist + their entitlement VALUES is DB-driven (runtime-editable via the
+// admin API); the set of valid entitlement KEYS / types / compose-rules is a
+// CODE catalog (src/entitlements/entitlements.catalog.ts) that validates writes
+// and stays type-safe at the enforcement site. A user has 0..N roles
+// (UserRole); effective entitlements compose across them (numeric → max,
+// boolean → OR) over a default floor. Base roles (admin / vip / beta / paid)
+// are seeded create-if-missing on boot. Distinct from the user-facing `Tag`
+// entity (position/transaction labels) — see DECISIONS.md ADR-44.
+model Role {
+  id           String   @id @default(uuid())
+  // Stable machine name, e.g. "admin", "vip". Unique; referenced by ADMIN_EMAILS
+  // promotion and the entitlement resolver.
+  name         String   @unique
+  // Optional human-readable label for the (future) admin panel.
+  label        String?
+  // network of abilities: a JSON object of { entitlementKey: value }. Values are
+  // validated against the code catalog on every admin write. Empty object = a
+  // no-op role (e.g. beta / paid today). Decimal entitlements are stored as
+  // decimal STRINGS (decimal contract — never a float).
+  entitlements Json     @default("{}")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  userRoles UserRole[]
+}
+
+// Join row assigning a Role to a User. A missing row = the user does not hold
+// that role. `expiresAt` null = never expires; a row whose expiresAt is in the
+// past is IGNORED by the resolver (treated as not held).
+model UserRole {
+  id         String    @id @default(uuid())
+  userId     String
+  roleId     String
+  // The admin user id that granted this (audit). Null for boot/env-seeded grants.
+  assignedBy String?
+  // Null = never expires. Past = effectively unassigned (resolver ignores it).
+  expiresAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, roleId])
+  @@index([userId])
+  @@index([roleId])
+}
+
+// Per-user, per-UTC-month accumulated AI spend in USD. The enforcement source of
+// truth for the monthly AI cost cap (DECISIONS.md ADR-44). `costUsd` is
+// incremented atomically (Postgres `{ increment }`) after each successful LLM
+// call by AiUsageService.recordUsage. `periodMonth` is the UTC "YYYY-MM" bucket.
+model AiUsageLedger {
+  id          String   @id @default(uuid())
+  userId      String
+  periodMonth String // UTC calendar month, e.g. "2026-06"
+  costUsd     Decimal  @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, periodMonth])
+  @@index([userId])
+}
+
+// A device the user has previously signed in from successfully. Surfaced
+// through an HTTP-only cookie (`r_tj_td`) so a returning visit can skip the
+// email-OTP step-up and go straight to the password screen. See
+// ONBOARDING_REVAMP_PROGRESS.md for the cookie format and validation rules.
+//
+// Cookie value format: `<TrustedDevice.id>.<rawToken>`. The id prefix is the
+// indexed lookup key; the raw token is SHA-256-hashed and constant-time-
+// compared against `tokenHash`. SHA-256 (not bcrypt) is sufficient because
+// the raw token is 32 bytes of CSPRNG — brute force is infeasible regardless
+// of hash cost, and bcrypt would add ~100ms to every fast-path validation.
+// Validation also requires `userId` to match the user that the submitted
+// email resolves to — so the cookie cannot grant a fast path for a different
+// account if a different email is typed on the same browser.
+model TrustedDevice {
+  id         String    @id @default(uuid())
+  userId     String
+  // SHA-256(rawToken) as 64-char hex. `@unique` is defense-in-depth: a CSPRNG
+  // bug or accidental token reuse surfaces as an insert error rather than a
+  // silently-shared device row. Mirrors PasswordResetToken.tokenHash.
+  tokenHash  String    @unique
+  // Free-form, untrusted snapshot of the User-Agent at mint time. Display
+  // hint only (future settings UI listing devices) — never used for auth.
+  userAgent  String?
+  lastUsedAt DateTime  @default(now())
+  createdAt  DateTime  @default(now())
+  // Sliding 90-day TTL — bumped on every successful validation. A row past
+  // its expiry is treated as if it didn't exist; no background cleanup is
+  // required for correctness but a periodic purge is fine.
+  expiresAt  DateTime
+  revokedAt  DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+// Link between a User and an external identity provider (Google today; the
+// model is provider-agnostic so GitHub / Apple / etc. would just add rows
+// without a schema change). One row per (provider, providerUserId) — the
+// unique index enforces that the same Google account cannot be linked to
+// two different users. `email` is captured at link time for display only;
+// the authoritative key is providerUserId.
+model UserIdentity {
+  id             String   @id @default(uuid())
+  userId         String
+  provider       String
+  providerUserId String
+  email          String?
+  createdAt      DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerUserId])
+  // One identity per (user, provider). Stops a single user from racing two
+  // concurrent link requests into two Google identities — the unique on
+  // (provider, providerUserId) alone allows that because the providerUserIds
+  // differ. Re-linking still requires explicit unlink first.
+  @@unique([userId, provider])
+  @@index([userId])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+// 6-digit email-OTP issued by the onboarding flow. Used for both signup
+// verification (no User row exists yet) and new-device step-up (User row
+// exists but the trusted-device cookie is missing/invalid). See
+// ONBOARDING_REVAMP_PROGRESS.md.
+//
+// Hashing: bcrypt — NOT SHA-256. The raw value is a 6-digit code (10^6
+// search space) so a SHA-256 hash dump could be precomputed in
+// milliseconds. bcrypt's tunable cost factor keeps an offline brute force
+// (after a DB compromise) outside the code's 10-minute TTL. Contrast with
+// TrustedDevice / PasswordResetToken which can use SHA-256 because their
+// raw values are 32 bytes of CSPRNG.
+//
+// `emailLowercase` (not a userId FK) is the verification target because
+// codes are issued for emails that may not yet correspond to a User row
+// — that is the entire signup path. Lowercased at write time so lookups
+// stay simple and case-insensitive.
+//
+// At most one ACTIVE code per email at a time, enforced at the DB level
+// by a partial unique index `EmailVerificationCode_one_active_per_email`
+// on `(emailLowercase) WHERE consumedAt IS NULL` (declared in raw SQL —
+// Prisma's schema language doesn't model partial unique indexes
+// natively, see migration 20260526060000). `start()` supersedes any
+// prior unconsumed row by setting its `consumedAt` in the same
+// transaction as the insert; concurrent starts collide on the partial
+// unique and the service catches P2002 and surfaces it as a cooldown.
+// The 30s resend cooldown is enforced by checking `lastSentAt` on the
+// latest row.
+//
+// `attempts` is incremented on every wrong `verify()`. At MAX_ATTEMPTS
+// (5) the row is locked: `lockedUntil = now + 60s` AND `consumedAt = now`
+// (so the user can't keep guessing; they must request a new code).
+// `start()` checks the latest row's `lockedUntil` regardless of
+// `consumedAt` and refuses while the lock window holds — without that
+// check the user could resend immediately and bypass the 60s lock.
+// After `lockedUntil` passes, `start()` issues a fresh code with
+// attempts back at 0.
+model EmailVerificationCode {
+  id             String    @id @default(uuid())
+  emailLowercase String
+  codeHash       String
+  expiresAt      DateTime
+  attempts       Int       @default(0)
+  lockedUntil    DateTime?
+  lastSentAt     DateTime  @default(now())
+  consumedAt     DateTime?
+  createdAt      DateTime  @default(now())
+
+  // Latest-active-code lookups filter (emailLowercase, consumedAt: null).
+  @@index([emailLowercase, consumedAt])
+  // Supports a future periodic purge of expired rows.
+  @@index([expiresAt])
+}
+
+model UserSettings {
+  id                String  @id @default(uuid())
+  userId            String  @unique
+  preferredLanguage String?
+  displayName       String? @db.VarChar(50)
+  // IANA timezone name (e.g. "Asia/Hong_Kong"). Canonicalised on write
+  // via Intl.DateTimeFormat. Affects recurring-schedule fire times,
+  // frontend display/input, and the year-label returned by /portfolio/nav.
+  // Does NOT affect historical NAV math (which is universally UTC — see
+  // DECISIONS.md for the daily cutoff invariant once that ADR lands).
+  timezone          String  @default("UTC")
+  // Web colour theme: 'light' | 'dark'. NULL = the user has not chosen; the
+  // web app renders NULL as light for now (kept distinct so NULL can later
+  // mean "follow the device setting").
+  theme             String?
+  // Web colours for "up" / "down" (prices, P&L, returns, BUY/SELL):
+  // 'up-green' | 'up-red'. NULL = the user has not chosen; the web app then
+  // picks from the browser language (src/utils/priceColors.ts in the web).
+  priceColors       String?
+
+  user User @relation(fields: [userId], references: [id])
+}
+
+model Portfolio {
+  id          String   @id @default(uuid())
+  userId      String
+  name        String
+  currency    String
+  rPercentage Decimal
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user                   User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  balances               Balance[]
+  positions              Position[]
+  transactions           Transaction[]
+  cashflows              Cashflow[]
+  recurringCashflows     RecurringCashflow[]
+  fxConversions          FXConversion[]
+  recurringFXConversions RecurringFXConversion[]
+
+  @@index([userId])
+}
+
+model Balance {
+  id          String   @id @default(uuid())
+  portfolioId String
+  currency    String
+  amount      Decimal  @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  portfolio Portfolio @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+
+  @@unique([portfolioId, currency])
+  @@index([portfolioId])
+}
+
+model Position {
+  id                    String    @id @default(uuid())
+  portfolioId           String
+  ticker                String
+  assetType             AssetType
+  exchange              String
+  currency              String    @default("USD")
+  entryDate             DateTime
+  exitDate              DateTime?
+  initialStopLoss       Decimal?
+  currentStopLoss       Decimal?
+  tags                  String[]
+  remarks               String?
+  benchmark             String? // Optional comparison-benchmark ticker (whitelist in src/common/benchmarks.ts). Backfilled unconditionally by the daily cron.
+  targetNavPercent      Decimal? // Optional user-set target allocation as a percent of NAV (e.g. 12.34 = 12.34%). 0.01–100, ≤2 dp. Pure reference value — displayed beside the live percentOfNav; no calc depends on it.
+  cryptoAssetId         String? // FK to CryptoAsset for CRYPTO positions. Null for STOCK/CUSTOM.
+  exchangeId            String? // FK to Exchange for STOCK positions. Null for CRYPTO/CUSTOM.
+  canonicalSymbol       String? // Canonical exchange-qualified symbol (e.g. "AAPL", "AAPL.MX", "2330.TW"). Sent to providers as-is; per-provider translation, if needed, is owned by the provider class. Also the lookup key into StockAsset for the display name (see DECISIONS.md ADR-27). Null for CRYPTO/CUSTOM.
+  // CUSTOM-asset manual pricing (ADR-51). All three are null for STOCK/CRYPTO.
+  manualPrice           Decimal? // Latest user-set price (CUSTOM only). Null = never set — read paths fall back to the last BUY/SELL transaction price (a real observation, never a fabricated 0).
+  manualPriceUpdatedAt  DateTime? // Server-set to now() on every manual-price update; NOT user-editable. Anchor day of the final segment of the piecewise-linear historical price line.
+  customName            String? // Free-text display name for CUSTOM positions (no asset master exists for them). Never an empty string — null means "no name".
+  // Denormalized columns — maintained by Transaction write hooks. See spec.
+  currentQuantity       Decimal   @default(0)
+  averageEntryPrice     Decimal   @default(0) // Running avg cost of the CURRENT open lot — resets to 0 when flat. NOT the lifetime VWAP below.
+  realisedPnl           Decimal   @default(0)
+  lastTransactionDate   DateTime?
+  // Lifetime trade aggregates for the closed-position view (raw VWAPs, fees
+  // excluded; NOT scaled by splits). Null until the corresponding legs occur —
+  // null is meaningful (never 0). Feed the Entry/Exit price cells; Return % =
+  // realisedPnl / (lifetimeAvgEntryPrice * |openedQuantity|).
+  lifetimeAvgEntryPrice Decimal? // VWAP of all opening legs.
+  lifetimeAvgExitPrice  Decimal? // VWAP of all closing legs.
+  openedQuantity        Decimal? // Signed total opened: magnitude = cost-basis shares (Σ all opening legs), sign = FIRST opening direction. Flip positions blend both directions — see deriveLifetimeAggregates.
+  deletedAt             DateTime? // Soft-delete: set on user-initiated delete, otherwise NULL.
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @default(now()) @updatedAt // Bumped on every write incl. soft-delete; drives the NAV-history cache mutation version.
+
+  portfolio    Portfolio     @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+  cryptoAsset  CryptoAsset?  @relation(fields: [cryptoAssetId], references: [id])
+  exchangeRef  Exchange?     @relation(fields: [exchangeId], references: [id])
+  transactions Transaction[]
+
+  @@index([cryptoAssetId])
+  @@index([exchangeId])
+  @@index([portfolioId])
+}
+
+model CryptoAsset {
+  id                  String    @id @default(uuid()) // Neutral DB-generated surrogate. NEVER derived from a provider id.
+  // `symbol` is the canonical identity: exactly one row per symbol — the highest market-cap-rank
+  // asset for that symbol (DECISIONS.md ADR-23). Provider ids live only in CryptoProviderMapping.
+  symbol              String    @unique
+  name                String
+  kind                String?
+  // Optional descriptive metadata: a `network -> contract address` map (CoinGecko `platforms`
+  // shape). Not identity, not constrained. Population deferred (see TODO.md).
+  contractAddresses   Json?
+  marketCapRank       Int?
+  marketCap           Decimal?
+  totalVolume         Decimal?
+  imageUrl            String?
+  marketDataUpdatedAt DateTime?
+  marketDataSyncedAt  DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  positions        Position[]
+  providerMappings CryptoProviderMapping[]
+
+  @@index([marketCapRank])
+  @@index([marketDataSyncedAt])
+  @@map("crypto_assets")
+}
+
+model CryptoProviderMapping {
+  id              String   @id @default(uuid()) // Neutral DB-generated surrogate. NEVER derived from a provider id.
+  cryptoAssetId   String
+  provider        String
+  providerAssetId String // The provider's own id (e.g. CoinGecko coin id). The ONLY place a provider id is stored.
+  providerSymbol  String?
+  providerPair    String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  cryptoAsset CryptoAsset @relation(fields: [cryptoAssetId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAssetId])
+  @@index([cryptoAssetId])
+  @@index([provider, providerSymbol])
+  @@map("crypto_provider_mappings")
+}
+
+model Exchange {
+  id           String   @id @default(uuid())
+  exchangeCode String   @unique
+  name         String
+  currency     String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  positions   Position[]
+  stockAssets StockAsset[]
+
+  @@map("exchanges")
+}
+
+// Per-symbol stock instrument master (the "asset" a stock Position points to via
+// canonicalSymbol). Distinct from Exchange (the venue: one Exchange -> many
+// StockAssets). Holds the display `name` plus a reference copy of the listing's
+// exchange + currency. Position keeps its OWN `currency` authoritative for the
+// money/FX pipeline — the copy here is descriptive, not load-bearing. See
+// DECISIONS.md ADR-27.
+model StockAsset {
+  id              String    @id @default(uuid()) // Neutral surrogate PK (ADR-24). Business identity = canonicalSymbol.
+  canonicalSymbol String    @unique // Exchange-qualified symbol (e.g. "AAPL", "2330.TW"). Lookup key from Position.
+  name            String? // Display name shown under the symbol. NULL = not-yet-fetched (the backfill pending marker) — never an empty string (gap policy).
+  exchangeId      String? // Reference copy: FK to the listing's venue.
+  currency        String? // Reference copy of the trading currency. Lightly redundant with Exchange.currency; per-asset for rare multi-currency venues.
+  // Last time the name backfill ATTEMPTED a fetch (success or miss). The fill
+  // sweep orders pending (name IS NULL) rows by this NULLS-FIRST so a symbol
+  // Yahoo can't resolve rotates to the back and never starves never-checked
+  // rows. Backed by a partial index `WHERE name IS NULL` (raw SQL in migration,
+  // not expressible in Prisma — see ADR-16 drift caveat).
+  nameCheckedAt   DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  exchange Exchange? @relation(fields: [exchangeId], references: [id])
+
+  @@index([exchangeId])
+  // Trigram GIN index for the DB-first symbol search's case-insensitive company
+  // NAME substring match (`name ILIKE '%term%'`) — the hot path once the daily
+  // enumeration pre-populates ~10k US rows (ADR-49). Declared in-schema (type/ops
+  // are GA — no preview feature) so Prisma MANAGES it and never drift-drops it
+  // (ADR-16). The `pg_trgm` EXTENSION it needs is created in the migration SQL.
+  @@index([name(ops: raw("gin_trgm_ops"))], type: Gin, map: "idx_stock_asset_name_trgm")
+  @@map("stock_assets")
+}
+
+model Transaction {
+  id          String          @id @default(uuid())
+  portfolioId String
+  positionId  String
+  type        TransactionType
+  ticker      String
+  assetType   AssetType
+  date        DateTime
+  quantity    Decimal?
+  price       Decimal?
+  fees        Decimal
+  amount      Decimal
+  remarks     String?
+  tags        String[]
+  deletedAt   DateTime? // Soft-delete: set on user-initiated delete, otherwise NULL.
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @default(now()) @updatedAt // Bumped on every write incl. soft-delete; drives the NAV-history cache mutation version.
+
+  portfolio Portfolio @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+  position  Position  @relation(fields: [positionId], references: [id], onDelete: Cascade)
+
+  @@index([portfolioId])
+  @@index([positionId])
+}
+
+model Tag {
+  id        String    @id @default(uuid())
+  userId    String
+  name      String
+  color     String
+  deletedAt DateTime? // Soft-delete: set on user-initiated delete, otherwise NULL.
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("tags")
+}
+
+// In-app notification (header bell). Content is stored as raw strings rendered
+// in the user's preferredLanguage at CREATION time — already-created rows keep
+// their original language (deliberate v1 trade-off, see DECISIONS.md ADR-40).
+// No production create endpoint: rows are inserted by internal producers via
+// NotificationsService.createForUser (none wired yet) or the DEV-ONLY
+// POST /notifications self-create endpoint (Developer Tools widget; 404 in prod).
+model Notification {
+  id        String    @id @default(uuid())
+  userId    String
+  // Optional bold headline above the body. Null = body-only notification —
+  // never an empty string.
+  title     String?
+  body      String
+  // Optional click-through target. App-internal route path (e.g.
+  // "/transactions") or an absolute http(s) URL. Null = read-only item.
+  url       String?
+  isRead    Boolean   @default(false)
+  // Soft-delete (convention #13). No user-facing delete exists yet, but the
+  // column keeps the read-path rule uniform: every query filters on NULL.
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Read path is always "latest N for user" — index matches that order.
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("notifications")
+}
+
+// A data-import workflow (CSV now; AI later) — see DECISIONS.md ADR-41 +
+// IMPORT_DESIGN.md. Holds the staged canonical rows + per-symbol resolution
+// outcomes the user previews, then the async commit applies them through the
+// normal write hooks. NOT user content: no soft-delete column — expired
+// uncommitted sessions are hard-deleted by a cleanup cron (the documented
+// internal-cleanup exception to convention 13); COMMITTED/FAILED are kept for
+// audit.
+model ImportSession {
+  id               String                 @id @default(uuid())
+  userId           String
+  portfolioId      String
+  source           ImportSource
+  status           ImportSessionStatus    @default(AWAITING_CONFIRMATION)
+  // IANA timezone the user chose for this import; date-only rows anchor at noon
+  // in this zone (ADR-41). Canonicalised on write.
+  timezone         String
+  positionMatching ImportPositionMatching
+  // Staged canonical rows incl. per-row errors (IMPORT_DESIGN.md §4) and the
+  // per-symbol resolution outcomes (§6). JSONB — never queried per-row, and at
+  // the MAX_IMPORT_ROWS (20,000) cap this is a few MB worst case.
+  // Empty arrays while VALIDATING; populated once validation completes.
+  rows             Json
+  symbols          Json
+  // Header columns that matched no canonical field/alias and were dropped
+  // (deduped, in file order). Surfaced as a non-fatal "ignored columns" note in
+  // the preview — an unrecognised column never fails the upload. Empty until
+  // validation runs (and empty when every column was recognised).
+  ignoredColumns   String[]               @default([])
+  // Null until validation completes (never a fabricated 0 for an unknown count —
+  // convention 14). Non-null on AWAITING_CONFIRMATION onward.
+  totalRows        Int?
+  // Rows with ≥1 validation/resolution error. Commit requires this to be 0.
+  // Null until validation completes (same rationale as totalRows).
+  errorCount       Int?
+  // Transactions actually created — set only on COMMITTED. Null otherwise
+  // (null = "not yet committed", never a fabricated 0).
+  committedCount   Int?
+  // Machine failure code set on FAILED / VALIDATION_FAILED (e.g.
+  // "MERGE_TARGET_GONE", "MISSING_REQUIRED_COLUMN", "VALIDATION_TIMED_OUT").
+  // Null otherwise. Not user-facing prose — the frontend maps it to copy.
+  failureReason    String?
+  // Uncommitted sessions past this instant are garbage-collected.
+  expiresAt        DateTime
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+
+  user         User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // The raw uploaded CSV (present only while VALIDATING; deleted once validation
+  // finishes or the session is discarded). Stored in a side table so the hot
+  // session reads never pull a multi-MB column.
+  upload       ImportSessionUpload?
+  // AI route (source=AI) only: the chat conversation + the uploaded files'
+  // converted plain text. Empty for CSV sessions. FK cascade clears both on
+  // discard / GC.
+  chatMessages ImportChatMessage[]
+  chatFiles    ImportChatFile[]
+
+  // Read path: newest session(s) for a user (latest / cleanup scans).
+  @@index([userId, createdAt(sort: Desc)])
+  // NOTE: a partial UNIQUE index — at most one non-final session per user
+  // (single-WIP, DB-guarded against a two-tab upload race) — is created by raw
+  // SQL in the migration (`WHERE status NOT IN ('COMMITTED','DISCARDED')`),
+  // because Prisma cannot express a conditional unique index. It is therefore
+  // invisible to the schema (same caveat class as the hypertable indexes,
+  // ADR-16): a future `migrate dev` would try to drop it — re-add in raw SQL.
+  // The drift is caught automatically by `prisma/partial-index-guard.sql`
+  // (integration-smoke CI + `npm run verify:partial-indexes`) — this index is
+  // registered there; keep that registry in sync.
+  @@map("import_sessions")
+}
+
+/// The raw uploaded CSV for an import session, kept out of the `import_sessions`
+/// row so list/preview reads stay lean. Lives only while the session is
+/// VALIDATING; the validate worker deletes it on completion and `discard`
+/// deletes it on abandon (FK cascade also clears it when the session is GC'd).
+model ImportSessionUpload {
+  sessionId String   @id
+  csvText   String
+  createdAt DateTime @default(now())
+
+  session ImportSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@map("import_session_uploads")
+}
+
+/// One turn in an AI-import (source=AI) conversation. The server owns the system
+/// message (the framing + file text), so only user/assistant turns are stored.
+/// `seq` is a 0-based ordinal within the session for stable ordering. Internal
+/// (not user content) — hard-deleted with the session, no soft-delete.
+model ImportChatMessage {
+  id        String   @id @default(uuid())
+  sessionId String
+  role      String // 'user' | 'assistant'
+  content   String
+  seq       Int
+  createdAt DateTime @default(now())
+
+  session ImportSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  // UNIQUE (not just indexed): seq is assigned as count()+create inside a
+  // conditional-claim transaction and serialized by the AI session's single-flight
+  // status (only one writer ever holds a live claim). This DB constraint is the
+  // backstop that turns that runtime invariant into an enforced one — a future
+  // regression that lets two writers append the same seq fails loudly (P2002)
+  // instead of silently duplicating a turn. Also serves as the (sessionId, seq)
+  // read index.
+  @@unique([sessionId, seq])
+  @@map("import_chat_messages")
+}
+
+/// An uploaded file for an AI-import (source=AI) session, stored as its CONVERTED
+/// plain text (the model never sees the binary). `text` is a cold column — never
+/// pulled on display reads (only when composing a model turn), mirroring how
+/// `ImportSessionUpload.csvText` is kept out of hot reads. Internal cleanup, no
+/// soft-delete.
+model ImportChatFile {
+  id        String   @id @default(uuid())
+  sessionId String
+  filename  String
+  bytes     Int
+  text      String
+  seq       Int
+  createdAt DateTime @default(now())
+
+  session ImportSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, seq])
+  @@map("import_chat_files")
+}
+
+model Cashflow {
+  id                  String       @id @default(uuid())
+  portfolioId         String
+  type                CashflowType
+  date                DateTime
+  currency            String
+  amount              Decimal
+  remarks             String?
+  tags                String[]
+  recurringCashflowId String?
+  deletedAt           DateTime? // Soft-delete: set on user-initiated delete, otherwise NULL.
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @default(now()) @updatedAt // Bumped on every write incl. soft-delete; drives the NAV-history cache mutation version.
+
+  portfolio Portfolio @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+
+  @@index([portfolioId])
+  @@index([recurringCashflowId])
+  @@map("cashflows")
+}
+
+model RecurringCashflow {
+  id                String              @id @default(uuid())
+  portfolioId       String
+  type              CashflowType
+  currency          String
+  amount            Decimal
+  remarks           String?
+  tags              String[]
+  frequency         RecurrenceFrequency
+  interval          Int
+  startDate         DateTime
+  endType           RecurrenceEndType
+  endCount          Int?
+  endDate           DateTime?
+  isActive          Boolean             @default(true)
+  lastGeneratedDate DateTime?
+  deletedAt         DateTime? // Soft-delete: set on user-initiated delete, otherwise NULL.
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+
+  portfolio Portfolio @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+
+  @@index([portfolioId])
+  @@map("recurring_cashflows")
+}
+
+model FXConversion {
+  id                      String    @id @default(uuid())
+  portfolioId             String
+  date                    DateTime
+  fromCurrency            String
+  fromAmount              Decimal
+  toCurrency              String
+  toAmount                Decimal
+  transactionCostCurrency String
+  transactionCost         Decimal
+  remarks                 String?
+  tags                    String[]
+  recurringFXConversionId String?
+  deletedAt               DateTime? // Soft-delete: set on user-initiated delete, otherwise NULL.
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @default(now()) @updatedAt // Bumped on every write incl. soft-delete; drives the NAV-history cache mutation version.
+
+  portfolio Portfolio @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+
+  @@index([portfolioId])
+  @@index([recurringFXConversionId])
+  @@map("fx_conversions")
+}
+
+model FxRate {
+  base         String
+  currency     String
+  rate         Decimal   @db.Decimal(30, 15)
+  // When WE last wrote the row (i.e. last successful provider contact). This
+  // is what decides "is the provider in a sustained outage", NOT how old the
+  // quote is.
+  updatedAt    DateTime  @updatedAt
+  // When the PROVIDER says the quote was published (`time_last_update_unix`).
+  // A different quantity from `updatedAt`: the open-access endpoint
+  // republishes roughly daily, so a row written seconds ago can carry a quote
+  // ~24h old. This is the honest answer to "how old is this number", and it is
+  // what the stale-FX banner shows the user. Nullable: rows written before
+  // this column existed, or a payload without the field, have no such fact —
+  // never backfilled with a guess (ADR-66 / convention 14).
+  providerAsOf DateTime?
+
+  @@id([base, currency])
+  @@index([base])
+}
+
+model RecurringFXConversion {
+  id                      String              @id @default(uuid())
+  portfolioId             String
+  fromCurrency            String
+  fromAmount              Decimal
+  toCurrency              String
+  // No stored toAmount: a recurring template's future occurrences can't predict
+  // the FX rate, so each generated FXConversion's toAmount is computed from the
+  // LATEST rate at generation time (PortfolioService.convertAmount).
+  transactionCostCurrency String
+  transactionCost         Decimal
+  remarks                 String?
+  tags                    String[]
+  frequency               RecurrenceFrequency
+  interval                Int
+  startDate               DateTime
+  endType                 RecurrenceEndType
+  endCount                Int?
+  endDate                 DateTime?
+  isActive                Boolean             @default(true)
+  lastGeneratedDate       DateTime?
+  deletedAt               DateTime? // Soft-delete: set on user-initiated delete, otherwise NULL.
+  createdAt               DateTime            @default(now())
+  updatedAt               DateTime            @updatedAt
+
+  portfolio Portfolio @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+
+  @@index([portfolioId])
+  @@map("recurring_fx_conversions")
+}
+
+// --- Historical data (see ../../HISTORICAL_DATA_DESIGN.md §3) ---
+//
+// The three *_history tables are TimescaleDB hypertables: the migration runs a
+// raw-SQL `create_hypertable(..., 'date')` after table creation. Hypertables
+// require the partitioning column (`date`) in the primary key, hence the
+// composite PKs below. These tables hold user-independent market facts only.
+
+enum BackfillAssetClass {
+  STOCK
+  CRYPTO
+  FX
+}
+
+enum BackfillStatus {
+  PENDING
+  IN_PROGRESS
+  DONE
+  EXHAUSTED
+}
+
+model StockPriceHistory {
+  ticker        String // symbol incl. exchange suffix, e.g. AAPL, 2828.HK
+  date          DateTime @db.Date
+  close         Decimal // raw (unadjusted) close, in `currency`
+  currency      String // quote currency of the instrument
+  // True while `close` is our own post-session live quote standing in for a
+  // settled bar the provider has not published (or never will). Cleared by the
+  // backfill's upsert when the real close lands. ADR-76.
+  isProvisional Boolean  @default(false)
+
+  @@id([ticker, date])
+  // Matches the index TimescaleDB's create_hypertable() auto-creates on the
+  // time dimension. Declared so Prisma migrations don't drift-drop it.
+  @@index([date(sort: Desc)])
+  @@map("stock_price_history")
+}
+
+model CryptoPriceHistory {
+  cryptoAssetId String
+  date          DateTime @db.Date
+  priceUsd      Decimal // consolidated USD price
+
+  @@id([cryptoAssetId, date])
+  // Matches TimescaleDB's auto-created hypertable time index (no drift-drop).
+  @@index([date(sort: Desc)])
+  @@map("crypto_price_history")
+}
+
+model FxRateHistory {
+  quote String // currency code; row means 1 USD = `rate` quote
+  date  DateTime @db.Date
+  rate  Decimal
+
+  @@id([quote, date])
+  // Matches TimescaleDB's auto-created hypertable time index (no drift-drop).
+  @@index([date(sort: Desc)])
+  @@map("fx_rate_history")
+}
+
+// Per-ticker stock split events. Sibling of `dividend_history` (the two splits
+// of the former generic `corporate_actions` table, which only ever held SPLIT
+// rows — the generic name + a `type` discriminator + a surrogate `id` were dead
+// generality, removed). A forward split has `ratio > 1`, a reverse split
+// `ratio < 1`. Applied on the QUANTITY side at read/replay time; the raw stored
+// close stays immutable (ADR-25). Natural composite PK `(ticker, exDate)`.
+// Regular table (not a hypertable) — splits are sparse.
+model StockSplitHistory {
+  ticker String
+  exDate DateTime @db.Date // ex-date; the split applies from this day forward
+  ratio  Decimal // numerator / denominator from provider (forward > 1, reverse < 1)
+  source String // e.g. yahoo
+
+  @@id([ticker, exDate])
+  @@index([ticker])
+  @@map("stock_split_history")
+}
+
+// Per-share cash dividends, kept SEPARATE from `stock_split_history` (which
+// holds split ratios): a dividend is a different shape (an `amount` in a
+// `currency`), not a `ratio`, so co-locating would force two mutually-exclusive
+// nullable columns. Used only by the benchmark total-return read calculator
+// (`common/total-return.ts`) — the raw stored stock close stays immutable
+// (ADR-25); dividends are reinvested at read time (ADR-47). NOT consumed by the
+// NAV sweep or position recompute (those read `stock_split_history` only), so it
+// never enters NAV/pnl and cannot double-count the user's journaled DIVIDEND
+// transactions. Regular table (like `stock_split_history`), not a TimescaleDB
+// hypertable — dividends are sparse (≤ a handful per ticker per year).
+model DividendHistory {
+  ticker   String
+  exDate   DateTime @db.Date // ex-dividend date; reinvested at the prior trading close
+  amount   Decimal // per-share cash dividend, raw (unadjusted), in `currency`
+  currency String // quote currency of the instrument (mirrors stock_price_history)
+  source   String // e.g. yahoo
+
+  @@id([ticker, exDate])
+  @@index([ticker])
+  @@map("dividend_history")
+}
+
+model BackfillState {
+  assetClass     BackfillAssetClass
+  key            String // ticker / cryptoAssetId / quote-currency
+  earliestFilled DateTime?          @db.Date
+  latestFilled   DateTime?          @db.Date
+  status         BackfillStatus     @default(PENDING)
+  lastError      String?
+  updatedAt      DateTime           @updatedAt
+
+  @@id([assetClass, key])
+  @@index([status])
+  @@map("backfill_state")
+}
+
+// Persistent, date-scoped memoization of the daily NAV sweep — replaces the
+// Redis version-keyed nav cache (`navhist:` / `navday:`). Invalidation is a
+// date-scoped DELETE (rows >= the earliest affected date), so a write or
+// backfill recomputes only the affected tail, not the whole inception
+// (HISTORICAL_DATA_DESIGN.md §6.5, formerly deferred). One row per
+// portfolio+base+UTC-day; a §6.3 gap day has NO row (distinct from a real
+// 0-NAV row) — see NavSnapshotMeta for the gap-vs-not-computed distinction.
+// TimescaleDB hypertable on `date` (PK must include the partition column).
+model NavSnapshot {
+  portfolioId  String
+  baseCurrency String
+  date         DateTime @db.Date
+  nav          Decimal
+  pnl          Decimal
+
+  @@id([portfolioId, baseCurrency, date])
+  // Matches TimescaleDB's auto-created hypertable time index (no drift-drop).
+  @@index([date(sort: Desc)])
+  @@map("nav_snapshot")
+}
+
+// Contiguous-frontier watermark for NavSnapshot. Rows are authoritative for the
+// gap-free subset of [earliest event day, computedThrough]: a day <=
+// computedThrough with no NavSnapshot row is a genuine gap (skip), a day >
+// computedThrough is simply not computed yet (recompute the suffix). Eviction
+// at date D sets computedThrough = min(computedThrough, D - 1). One row per
+// (portfolioId, baseCurrency); a regular table (tiny), not a hypertable.
+model NavSnapshotMeta {
+  portfolioId     String
+  baseCurrency    String
+  computedThrough DateTime @db.Date
+  updatedAt       DateTime @updatedAt
+
+  @@id([portfolioId, baseCurrency])
+  @@map("nav_snapshot_meta")
+}
+
+// --------------------------------------------------------------------------
+// Support / feedback intake (DECISIONS.md ADR-73)
+// --------------------------------------------------------------------------
+
+// What the user is doing: asking for help, or volunteering feedback. The
+// category list below is deliberately the SAME for both — a triage hint, not
+// a routing rule.
+enum SupportRequestType {
+  HELP
+  FEEDBACK
+}
+
+enum SupportRequestCategory {
+  BUG
+  DATA
+  ACCOUNT
+  FEATURE_REQUEST
+  OTHER
+}
+
+// What happened to the screenshot. Three states, deliberately not a boolean
+// and not inferred from `attachmentKey IS NULL`: a submitter who was shown
+// "we saved your report but not your screenshot" will still write "see the
+// attached image", and the person triaging the row has to be able to tell
+// that from a request that never had one.
+enum SupportAttachmentOutcome {
+  NONE
+  STORED
+  FAILED
+}
+
+// One submission from the in-app Help & Feedback page. Write-once: the user
+// gets no history and no status (ADR-73), and nothing in the app ever updates
+// a row — hence no `updatedAt`.
+model SupportRequest {
+  id                 String                   @id @default(uuid())
+  userId             String
+  type               SupportRequestType
+  category           SupportRequestCategory
+  // The VarChar caps are a deliberate DB-level BACKSTOP behind the DTO's
+  // @MaxLength (CreateSupportRequestDto is the primary gate). They deviate
+  // from the schema-wide plain-String norm on purpose: this is
+  // attacker-controlled free text, and a second wall costs nothing.
+  title              String                   @db.VarChar(120)
+  content            String                   @db.VarChar(4000)
+  // Screenshot held in object storage (ADR-74). All three are null unless the
+  // outcome is STORED — never a fabricated 0 or "" for "absent"
+  // (convention #14). Read `attachment` to know WHY they are null.
+  attachmentKey      String?
+  // Sniffed from the file's magic bytes server-side, never the client's
+  // Content-Type or file extension.
+  attachmentMimeType String?
+  attachmentBytes    Int?
+  attachment         SupportAttachmentOutcome @default(NONE)
+  // Diagnostic context captured at submit time. Both are client-supplied /
+  // attacker-controlled: display-only, never parsed, never used for logic.
+  appVersion         String?                  @db.VarChar(64)
+  userAgent          String?                  @db.VarChar(512)
+  // Soft-delete (convention #13). Same rationale as Notification: no
+  // user-facing delete exists yet, but the column keeps the read-path rule
+  // uniform — every query filters on NULL.
+  deletedAt          DateTime?
+  createdAt          DateTime                 @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // The only read path is the admin triage list: newest first, optionally
+  // filtered by type/category. There is deliberately no per-user index —
+  // no per-user read path exists (the user gets no history, ADR-73).
+  @@index([createdAt(sort: Desc)])
+  @@map("support_requests")
+}
+
+/// One entry on the public-facing product roadmap (DECISIONS.md ADR-75).
+/// Admin-authored site content, not user data: there is no `userId`, and the
+/// same rows are served to every signed-in user.
+model RoadmapItem {
+  id String @id @default(uuid())
+
+  // Content is stored per language rather than through a translation table:
+  // exactly two languages ship (en, zh-TW), and flat columns keep the read a
+  // single row with no join. `en` is required; an ABSENT zh-TW variant falls
+  // back to the en one AT RENDER TIME on the client — the API never resolves
+  // a language for the caller (convention #15).
+  //
+  // "Absent" is `null` and only `null`: the admin write path normalises blank
+  // and whitespace-only input to null, so these columns never hold "". A DB
+  // CHECK backs that up, because "translated to nothing" and "not translated"
+  // must not be two spellings of one state.
+  //
+  // The VarChar caps are a DB-level backstop behind the admin write DTOs'
+  // @MaxLength (`src/roadmap/roadmap.constants.ts`, which a test pins against
+  // these widths).
+  // Unlike SupportRequest's, this text is admin-authored rather than
+  // attacker-controlled, so the cap is about keeping the timeline laid out
+  // sanely, not defence. What carries the safety here is that the client
+  // renders every one of these as PLAIN TEXT (never dangerouslySetInnerHTML,
+  // never <Trans components>, never auto-linkified).
+  // Only `titleEn` is required. An entry may be a title alone: the three
+  // fields are independent, and the client falls back per field, so a
+  // Chinese title over an English body is a legitimate half-translated
+  // state rather than something to forbid.
+  timeLabelEn     String? @db.VarChar(60)
+  timeLabelZhTw   String? @db.VarChar(60)
+  titleEn         String  @db.VarChar(120)
+  titleZhTw       String? @db.VarChar(120)
+  descriptionEn   String? @db.VarChar(2000)
+  descriptionZhTw String? @db.VarChar(2000)
+
+  // Ascending = top (nearest) to bottom (most future). Deliberately NOT
+  // unique: a reorder rewrites the whole set, and a unique index would fight
+  // the intermediate states. Ties break on `createdAt` so the rendered order
+  // is always deterministic — see `roadmapOrderBy()` in
+  // `src/roadmap/roadmap.constants.ts`, the one place that rule lives.
+  sortOrder Int
+
+  // Admin staging gate. Unpublished rows are visible only through
+  // `/admin/roadmap`.
+  isPublished Boolean @default(false)
+
+  // Soft-delete (convention #13). This is admin content rather than
+  // user-owned data, so the convention does not strictly demand it; it is
+  // here for the same reason as SupportRequest's — the read-path rule stays
+  // uniform (every query filters on NULL) and an accidental delete of
+  // published content is recoverable.
+  deletedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // The user-facing read is `where { isPublished: true, deletedAt: null }
+  // ordered by sortOrder`.
+  @@index([isPublished, sortOrder])
+  @@map("roadmap_items")
+}

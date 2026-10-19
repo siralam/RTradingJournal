@@ -1,0 +1,741 @@
+/*
+ * Public front page — transcribed from the Claude Design project
+ * (019e162a-5e53-789f-b4e7-741127f965d5, `landing-page.css`).
+ *
+ * Every rule is scoped under `.lp` (the page root) or `.lp-scrim` (the
+ * sign-in dialog, which renders in a portal outside `.lp`). Once loaded, this
+ * stylesheet stays in the document for the whole visit, so an unscoped rule
+ * (`body`, `a`, `button`, `*`) would leak into the signed-in app.
+ *
+ * All colour / shadow / motion / z-index values are the app's own tokens from
+ * `src/styles/globals.css`, so light and dark follow `data-theme` on <html>.
+ */
+
+.lp {
+  /* Wide enough to use most of a big screen, but capped so text lines and
+     the pictures do not stretch without end on a very wide monitor. */
+  --lp-max: 1600px;
+  --lp-pad: clamp(24px, 4vw, 64px);
+  min-height: 100vh;
+  font-family: var(--font-ui);
+  color: var(--color-fg);
+  background: var(--color-bg-page);
+  font-size: 14px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+.lp a {
+  color: var(--color-primary);
+  text-decoration: none;
+}
+.lp a:hover {
+  color: var(--color-primary-hover);
+  text-decoration: underline;
+}
+.lp button {
+  font-family: inherit;
+  cursor: pointer;
+}
+.lp-dim {
+  color: var(--color-fg-muted);
+}
+.lp-wrap {
+  max-width: var(--lp-max);
+  margin: 0 auto;
+  padding: 0 var(--lp-pad);
+}
+
+/* buttons */
+.lp-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    background var(--motion-base),
+    border-color var(--motion-base),
+    color var(--motion-base);
+}
+.lp-btn:focus-visible,
+.lp-icobtn:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus-ring);
+}
+.lp-btn-primary {
+  background: var(--color-primary);
+  color: var(--color-primary-fg);
+}
+.lp-btn-primary:hover {
+  background: var(--color-primary-hover);
+}
+.lp-btn-ghost {
+  background: transparent;
+  color: var(--color-fg);
+}
+.lp-btn-ghost:hover {
+  background: var(--color-neutral-accent-soft);
+}
+.lp-btn-outline {
+  background: var(--color-surface);
+  border-color: var(--color-border-strong);
+  color: var(--color-fg);
+}
+.lp-btn-outline:hover {
+  border-color: var(--color-border-stronger);
+  background: var(--color-surface-muted);
+}
+.lp-btn-lg {
+  height: 48px;
+  padding: 0 22px;
+  font-size: 15px;
+  border-radius: 12px;
+}
+.lp-icobtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  min-width: 36px;
+  padding: 0 9px;
+  border-radius: 10px;
+  border: 0;
+  background: transparent;
+  color: var(--color-fg-subtle);
+  font-size: 13px;
+  font-weight: 600;
+  /* The dialog's close button sits in a portal, outside `.lp button`. */
+  cursor: pointer;
+}
+.lp-icobtn:hover {
+  background: var(--color-neutral-accent-soft);
+  color: var(--color-fg);
+}
+
+/* top bar */
+.lp-top {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky);
+  background: color-mix(in oklab, var(--color-bg-page) 86%, transparent);
+  backdrop-filter: saturate(1.4) blur(12px);
+  -webkit-backdrop-filter: saturate(1.4) blur(12px);
+  border-bottom: 1px solid var(--color-border);
+}
+.lp-top-in {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 64px;
+}
+.lp .lp-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--color-fg);
+  font-weight: 700;
+  font-size: 16.5px;
+  letter-spacing: -0.012em;
+  white-space: nowrap;
+}
+.lp .lp-brand:hover {
+  color: var(--color-fg);
+  text-decoration: none;
+}
+.lp-brand svg {
+  flex: none;
+}
+.lp-top-r {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.lp-top-sep {
+  width: 1px;
+  height: 20px;
+  background: var(--color-border-strong);
+  margin: 0 6px;
+}
+
+/* hero */
+.lp-hero {
+  padding: 72px 0 0;
+}
+.lp-hero-copy {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  gap: 56px;
+  align-items: end;
+}
+.lp-h1 {
+  margin: 0;
+  font-size: clamp(38px, 5.4vw, 66px);
+  line-height: 1.02;
+  font-weight: 700;
+  letter-spacing: -0.034em;
+}
+/* The copy puts a line break between the title's two parts; each part
+   starts a new line and wraps on its own if the screen is narrow. */
+.lp-h1 > span {
+  display: block;
+  text-wrap: balance;
+}
+.lp-lede {
+  margin: 0;
+  font-size: clamp(16px, 1.6vw, 19px);
+  line-height: 1.45;
+  color: var(--color-fg-subtle);
+  max-width: 40ch;
+  text-wrap: pretty;
+}
+.lp-hero-cta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 32px;
+}
+.lp-aud {
+  margin: 20px 0 0;
+  font-size: 13px;
+  color: var(--color-fg-muted);
+  max-width: 52ch;
+}
+.lp-hero-shot {
+  margin-top: 52px;
+}
+/* CJK headings: no negative tracking, a little more line height. */
+.lp-lang-zh .lp-h1 {
+  letter-spacing: 0;
+  line-height: 1.14;
+  font-size: clamp(34px, 4.8vw, 58px);
+}
+.lp-lang-zh .lp-h2,
+.lp-lang-zh .lp-f h3 {
+  letter-spacing: 0;
+}
+/* Chinese has no spaces, so a browser may break a big heading between any
+   two characters, even inside a word (日 / 誌). Break only at punctuation
+   and spaces instead. */
+.lp-lang-zh .lp-h1,
+.lp-lang-zh .lp-h2 {
+  word-break: keep-all;
+  /* Still break a piece that is too long for the screen, rather than
+     running off the edge. */
+  overflow-wrap: anywhere;
+}
+
+/* features */
+.lp-features {
+  padding: 112px 0 24px;
+}
+.lp-h2 {
+  margin: 0;
+  font-size: clamp(28px, 3.4vw, 42px);
+  line-height: 1.08;
+  font-weight: 700;
+  letter-spacing: -0.026em;
+  /* No width cap: a short heading stays on one line when it fits, and
+     `balance` evens out the lines when it has to wrap (phones). */
+  text-wrap: balance;
+}
+.lp-bento {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 40px;
+}
+.lp-f {
+  grid-column: span 6;
+  background: var(--color-surface);
+  /* The border holds the white title part and the picture below it
+     together as one card (the picture has no frame of its own). */
+  border: 1px solid var(--color-border);
+  border-radius: 20px;
+  /* A softer lift than the hero picture's shadow, so seven boxes side by
+     side do not look crowded. */
+  box-shadow:
+    var(--shadow-card-inset),
+    var(--shadow-card),
+    0 30px 60px -28px rgba(15, 23, 42, 0.2);
+  padding: 28px 28px 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  min-width: 0;
+}
+/* The benchmarks and tags boxes share the first row. */
+.lp-f-risk {
+  grid-column: span 7;
+}
+.lp-f-assets {
+  grid-column: span 5;
+}
+/* Currencies and strategies show the positions table, and the import box
+   the import screen, which need the whole width to be readable. */
+.lp-f-currencies,
+.lp-f-strategies,
+.lp-f-import {
+  grid-column: span 12;
+}
+.lp-f-copy h3 {
+  margin: 0;
+  font-size: 22px;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: -0.016em;
+  text-wrap: balance;
+}
+.lp-f-copy p {
+  margin: 8px 0 0;
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--color-fg-subtle);
+  text-wrap: pretty;
+}
+/* The lower part of a feature box IS the picture: it fills the box edge to
+   edge, down to the box's rounded bottom corners (the box clips it). */
+.lp-f-vis {
+  container-type: inline-size;
+  margin: 24px -28px 0;
+  background: var(--color-bg-page);
+  border-top: 1px solid var(--color-border);
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.lp-extras {
+  list-style: none;
+  margin: 40px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+.lp-extras li {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 18px 0 14px;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card-inset);
+  font-size: 14px;
+  font-weight: 600;
+}
+.lp-extras li span {
+  color: var(--color-primary);
+  display: inline-flex;
+}
+
+.lp-final {
+  padding: 120px 0;
+}
+.lp-final-in {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 28px;
+}
+.lp-foot {
+  border-top: 1px solid var(--color-border);
+}
+.lp-foot-in {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-top: 24px;
+  padding-bottom: 24px;
+}
+.lp-foot-links {
+  display: flex;
+  gap: 22px;
+  font-size: 13px;
+}
+.lp .lp-foot-links a {
+  color: var(--color-fg-subtle);
+}
+.lp .lp-foot-links a:hover {
+  color: var(--color-fg);
+}
+.lp-foot-r {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+/* sign-in dialog / bottom sheet (rendered in a portal, outside .lp) */
+.lp-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  background: var(--color-overlay-scrim);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  animation: lp-fade var(--motion-slow) var(--motion-ease);
+}
+.lp-dialog {
+  position: relative;
+  width: 100%;
+  max-width: 400px;
+  animation: lp-rise var(--motion-slow) var(--motion-ease);
+}
+.lp-dialog:focus {
+  outline: none;
+}
+.lp-dialog .lp-ob-card {
+  box-shadow: var(--shadow-dialog);
+  max-height: calc(100vh - 48px);
+  /* dvh shrinks with the phone keyboard; vh (above) is the fallback. */
+  max-height: calc(100dvh - 48px);
+  overflow: auto;
+}
+/* Keep a screen title clear of the close button. */
+.lp-dialog .lp-ob-card h1 {
+  padding-right: 32px;
+}
+.lp-dialog-x {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 2;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  padding: 0;
+}
+.lp-sheet-grip {
+  display: none;
+}
+@keyframes lp-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes lp-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+}
+@keyframes lp-sheet {
+  from {
+    transform: translateY(40px);
+    opacity: 0.4;
+  }
+}
+
+/* real app UI shown as a picture (PreviewFrame): drawn at a normal screen
+   width on the stage, scaled down to the frame; the shield takes all input */
+.lp-preview {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--color-bg-page);
+  box-shadow: 0 0 0 1px var(--color-border-strong);
+}
+.lp-preview-stage {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+}
+.lp-preview-shield {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+/* live picture: the stage sits above the shield but lets every click
+   through to it, except on the part marked live */
+.lp-preview.is-live .lp-preview-stage {
+  z-index: 2;
+  pointer-events: none;
+}
+.lp-preview.is-live .lp-preview-live {
+  pointer-events: auto;
+}
+.lp-preview.is-hero {
+  border-radius: 18px;
+  box-shadow:
+    0 0 0 1px var(--color-border-strong),
+    0 40px 80px -32px rgba(15, 23, 42, 0.22);
+}
+[data-theme='dark'] .lp-f {
+  box-shadow:
+    var(--shadow-card-inset),
+    var(--shadow-card),
+    0 30px 60px -28px rgba(0, 0, 0, 0.65);
+}
+[data-theme='dark'] .lp-preview.is-hero {
+  box-shadow:
+    0 0 0 1px var(--color-border-strong),
+    0 40px 80px -32px rgba(0, 0, 0, 0.7);
+}
+/* Inside a feature box the box itself is the frame, so the picture drops
+   its own border and corners and fills it. */
+.lp-f-vis .lp-preview {
+  border-radius: 0;
+  box-shadow: none;
+}
+/* A zoomed-in picture shows only part of what is drawn, so it fades out
+   at its left and right edges to show there is more on each side. */
+.lp-preview.is-zoomed {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 48px,
+    #000 calc(100% - 48px),
+    transparent
+  );
+}
+/* A zoomed-in chart shows the part around the tooltip, near its right end,
+   so the legend at its left end would be cut off. It is hidden, and the
+   pickers stay on the right, where they are in view. (With the legend, a
+   long legend also pushes the pickers onto a second line, out of view.) */
+.lp-preview.is-zoomed .pc-legend {
+  display: none;
+}
+.lp-preview.is-zoomed .pc-toolbar {
+  justify-content: flex-end;
+}
+/* The benchmarks box sits beside the taller tags box, so its zoomed-in
+   chart is drawn taller than on the dashboard (380px) to fill the box
+   instead of leaving an empty strip at the bottom. */
+.lp-bench-preview.is-zoomed .pc-canvas-inner {
+  height: 600px;
+}
+/* The tags box shows two pictures, one under the other: the exposure card,
+   then the zoomed-in chart with a tag picked. */
+.lp-tags-preview {
+  display: flex;
+  flex-direction: column;
+}
+.lp-tags-preview > .lp-preview + .lp-preview {
+  border-top: 1px solid var(--color-border);
+}
+/* The import screen fills the window's height in the app; the picture
+   gives it a fixed height instead, so it does not change with the
+   visitor's window. Under 768px it shows the chat only (the app has no
+   import screen there), with a note under it. */
+.lp-import-preview .ai-import-panes {
+  height: 760px;
+  min-height: 0;
+}
+.lp-import-preview.is-chat-only .ai-import-panes {
+  grid-template-columns: minmax(0, 1fr);
+  height: 580px;
+}
+.lp-import-preview.is-chat-only .ai-import-preview {
+  display: none;
+}
+.lp-import-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 14px 20px;
+  border-top: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-fg-muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.lp-import-note svg {
+  flex: none;
+}
+/* A picture drawn on the white card colour (a form, not a page) paints
+   its whole box that colour, so no page-grey strip shows below it when
+   the box is taller than the picture. */
+.lp-preview.is-surface,
+.lp-f-vis:has(> .lp-preview.is-surface) {
+  background: var(--color-surface);
+}
+
+/* language menu (Radix dropdown; the menu renders in a portal and Radix
+   positions it, so no position rules here) */
+.lp-lang[data-state='open'] {
+  background: var(--color-neutral-accent-soft);
+  color: var(--color-fg);
+}
+.lp-menu {
+  min-width: 180px;
+  padding: 4px;
+  background: var(--color-surface);
+  border-radius: 12px;
+  box-shadow: var(--shadow-pop);
+  z-index: var(--z-dropdown);
+  font-family: var(--font-ui);
+}
+.lp-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: var(--color-fg);
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  outline: none;
+}
+.lp-menu-item[data-highlighted] {
+  background: var(--color-neutral-accent-soft);
+}
+.lp-menu-item[data-state='checked'] {
+  font-weight: 600;
+}
+.lp-menu-item svg {
+  color: var(--color-primary);
+}
+
+/* ── responsive ── */
+@media (max-width: 980px) {
+  .lp-hero-copy {
+    display: block;
+  }
+  .lp-lede {
+    margin-top: 22px;
+  }
+  .lp-f,
+  .lp-f-risk,
+  .lp-f-assets {
+    grid-column: span 6;
+  }
+  .lp-f-currencies,
+  .lp-f-strategies,
+  .lp-f-import {
+    grid-column: span 12;
+  }
+}
+@media (max-width: 640px) {
+  .lp {
+    --lp-pad: 16px;
+  }
+  .lp-top-in {
+    height: 56px;
+  }
+  .lp .lp-brand {
+    font-size: 15px;
+    gap: 8px;
+  }
+  .lp-brand svg {
+    width: 24px;
+    height: 24px;
+  }
+  .lp-theme,
+  .lp-top-sep,
+  .lp-signup {
+    display: none;
+  }
+  .lp-top-r {
+    gap: 2px;
+  }
+  .lp-lang {
+    padding: 0 8px;
+  }
+  .lp-hero {
+    padding-top: 40px;
+  }
+  .lp-lede {
+    margin-top: 16px;
+  }
+  .lp-hero-cta {
+    margin-top: 24px;
+  }
+  .lp-hero-cta .lp-btn {
+    flex: 1 1 0;
+  }
+  .lp-hero-shot {
+    margin-top: 36px;
+  }
+  .lp-features {
+    padding-top: 72px;
+  }
+  .lp-bento {
+    margin-top: 28px;
+    gap: 12px;
+  }
+  .lp-f,
+  .lp-f-risk,
+  .lp-f-assets {
+    grid-column: span 12;
+  }
+  .lp-extras .lp-hide-phone {
+    display: none;
+  }
+  .lp-f {
+    padding: 22px 20px 0;
+    border-radius: 18px;
+  }
+  .lp-f-vis {
+    margin: 20px -20px 0;
+  }
+  .lp-f-copy h3 {
+    font-size: 20px;
+  }
+  .lp-f-copy p {
+    font-size: 14.5px;
+  }
+  .lp-final {
+    padding: 80px 0;
+  }
+  .lp-final-in .lp-btn {
+    width: 100%;
+  }
+  .lp-foot-in {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .lp-scrim {
+    align-items: flex-end;
+    padding: 0;
+  }
+  .lp-dialog {
+    max-width: none;
+    animation-name: lp-sheet;
+  }
+  .lp-dialog .lp-ob-card {
+    border-radius: 20px 20px 0 0;
+    max-height: 92vh;
+    max-height: 92dvh;
+    padding-top: 30px;
+    padding-bottom: calc(22px + env(safe-area-inset-bottom));
+  }
+  .lp-sheet-grip {
+    display: block;
+    position: absolute;
+    top: 8px;
+    left: 50%;
+    width: 36px;
+    height: 4px;
+    margin-left: -18px;
+    border-radius: 2px;
+    background: var(--color-border-stronger);
+    z-index: 2;
+  }
+  .lp-dialog-x {
+    top: 16px;
+    right: 12px;
+  }
+  .lp-menu-item {
+    height: 44px;
+  }
+}

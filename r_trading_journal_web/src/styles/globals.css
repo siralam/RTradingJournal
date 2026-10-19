@@ -1,0 +1,3904 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+
+/* Tailwind's `dark:` variant defaults to the OS `prefers-color-scheme`. The
+ * app's theme is the user's saved choice instead, so tie it to data-theme. */
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+/* =====================================================================
+ * R Trading Journal — Design System
+ *
+ * Architecture
+ *   1. Primitive scales   (--blue-600, --neutral-50, etc.)
+ *   2. Semantic tokens    (--color-primary, --color-surface, etc.)
+ *   3. Tailwind @theme    exposes the semantic tokens as utility classes
+ *
+ * Theming
+ *   - Light default. Dark opt-in via [data-theme="dark"] on <html> or <body>.
+ *
+ * Price direction
+ *   - Default: up = success (green), down = destructive (red).
+ *   - Flip with [data-price-direction="up-red"] (e.g. CN/JP markets).
+ *
+ * Always consume SEMANTIC tokens in components. Never reach into a
+ * primitive directly outside this file.
+ * ===================================================================== */
+
+/* =====================================================================
+ * 1. PRIMITIVE PALETTE
+ * ===================================================================== */
+:root {
+  /* ---- Neutral ramp ---- */
+  --neutral-0: #ffffff;
+  --neutral-25: #fafbfc;
+  --neutral-50: oklch(0.97 0.003 264);
+  --neutral-100: #f3f4f6;
+  --neutral-200: #ececf0;
+  --neutral-300: #d8dae0;
+  --neutral-400: #9ca0aa;
+  --neutral-500: #717182;
+  --neutral-600: #525b6b;
+  --neutral-700: #4b5563;
+  --neutral-800: #2b3140;
+  --neutral-900: #111827;
+  --neutral-950: oklch(0.145 0 0);
+
+  /* ---- Brand: Blue ---- */
+  --blue-50: #eff5ff;
+  --blue-100: #dbe7fe;
+  --blue-200: #bdd2fd;
+  --blue-400: #60a5fa;
+  --blue-500: #3b82f6;
+  --blue-600: #2563eb;
+  --blue-700: #1d4ed8;
+  --blue-800: #1e40af;
+
+  /* ---- Green (success / priceUp default) ---- */
+  --green-50: #ecfdf3;
+  --green-100: #d1fadf;
+  --green-500: #22c55e;
+  --green-600: #16a34a;
+  --green-700: #15803d;
+
+  /* ---- Red (destructive / priceDown default) ---- */
+  --red-50: #fef2f2;
+  --red-100: #fee2e2;
+  --red-500: #ef4444;
+  --red-600: #dc2626;
+  --red-700: #b91c1c;
+
+  /* ---- Amber (warning) ---- */
+  --amber-50: #fffbeb;
+  --amber-100: #fef3c7;
+  --amber-500: #f59e0b;
+  --amber-600: #d97706;
+  --amber-700: #b45309;
+
+  /* ---- Purple (accent — dividends, special) ---- */
+  --purple-50: #faf5ff;
+  --purple-100: #f3e8ff;
+  --purple-500: #a855f7;
+  --purple-600: #9333ea;
+  --purple-700: #7e22ce;
+
+  /* ---- Indigo (secondary accent — asset pills, avatar) ---- */
+  --indigo-50: #eef2ff;
+  --indigo-100: #e0e7ff;
+  --indigo-400: #818cf8;
+  --indigo-600: #4f46e5;
+  --indigo-700: #4338ca;
+
+  /* ---- Dark neutral ramp ----
+   * Transcribed from the design system (tokens.css). A separate ramp, not a
+   * reversal of the light one: every step shares hue 265 with a trace of
+   * chroma, so dark surfaces read as cool ink rather than dead grey.
+   * Ordered light → dark, same as the light ramp. */
+  --dark-25: oklch(0.975 0.003 265);
+  --dark-50: oklch(0.955 0.004 265);
+  --dark-200: oklch(0.875 0.007 265);
+  --dark-400: oklch(0.76 0.011 265);
+  --dark-500: oklch(0.64 0.013 265);
+  --dark-600: oklch(0.52 0.014 265);
+  --dark-700: oklch(0.395 0.014 265);
+  --dark-750: oklch(0.32 0.013 265);
+  --dark-800: oklch(0.268 0.012 265);
+  --dark-850: oklch(0.232 0.011 265);
+  --dark-900: oklch(0.196 0.01 265);
+  --dark-950: oklch(0.165 0.009 265);
+  --dark-1000: oklch(0.13 0.008 265);
+
+  /* ---- Dark accents ----
+   * Design system values, re-cut at L 0.68–0.80 with less chroma so they
+   * sit on a dark surface. The `-hi` steps for green / red / purple are NOT
+   * in the design: they are derived with the same step the design uses for
+   * blue → blue-hi (lightness +0.065, chroma −0.02), so hover states in dark
+   * move LIGHTER, like the primary button does. */
+  --dark-blue: oklch(0.685 0.152 258);
+  --dark-blue-hi: oklch(0.75 0.13 258);
+  --dark-blue-max: oklch(0.81 0.105 258);
+  --dark-indigo: oklch(0.715 0.135 277);
+  --dark-purple: oklch(0.73 0.145 305);
+  --dark-purple-hi: oklch(0.795 0.125 305);
+  --dark-green: oklch(0.745 0.165 152);
+  --dark-green-hi: oklch(0.81 0.145 152);
+  --dark-red: oklch(0.68 0.185 24);
+  --dark-red-hi: oklch(0.745 0.165 24);
+  --dark-amber: oklch(0.8 0.145 78);
+
+  /* ---- Dark solid fills (not in the design) ----
+   * The accents above are bright, which is right for text, lines and
+   * icons on a dark page but leaves only near-black text readable on top
+   * of them. Solid fills that carry a label (buttons, tooltips, selected
+   * days) use these deeper cuts instead, so the label can be light: each
+   * base step gives light text (--dark-25) at least 4.8:1. Hover steps
+   * lighter, like every other dark hover. */
+  --dark-blue-fill: oklch(0.53 0.17 260);
+  --dark-blue-fill-hi: oklch(0.565 0.16 260);
+  --dark-blue-fill-max: oklch(0.6 0.15 260);
+  --dark-green-fill: oklch(0.52 0.12 152);
+  --dark-green-fill-hi: oklch(0.555 0.12 152);
+  --dark-red-fill: oklch(0.55 0.17 26);
+  --dark-red-fill-hi: oklch(0.585 0.16 26);
+  --dark-purple-fill: oklch(0.53 0.15 305);
+  --dark-purple-fill-hi: oklch(0.565 0.14 305);
+  --dark-neutral-fill: oklch(0.52 0.014 265);
+  --dark-neutral-fill-hi: oklch(0.56 0.014 265);
+
+  /* ---- Type ----
+   * Inter handles Latin / Cyrillic / Greek / Vietnamese; Noto Sans CJK
+   * fallbacks pick up Traditional/Simplified Chinese, Japanese, Korean
+   * glyphs automatically. JetBrains Mono is used for ticker / price /
+   * quantity rendering — finance tables need tabular figures. */
+  --font-ui:
+    'Inter', 'Noto Sans TC', 'Noto Sans SC', 'Noto Sans JP', 'Noto Sans KR',
+    system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+
+  /* ---- Type scale ---- */
+  --text-display-size: 24px;
+  --text-display-weight: 700;
+  --text-display-track: -0.012em;
+  --text-display-lh: 1.15;
+  --text-title-1-size: 22px;
+  --text-title-1-weight: 700;
+  --text-title-1-track: -0.018em;
+  --text-title-1-lh: 1.15;
+  --text-title-2-size: 19px;
+  --text-title-2-weight: 700;
+  --text-title-2-track: -0.012em;
+  --text-title-2-lh: 1.2;
+  --text-title-3-size: 16px;
+  --text-title-3-weight: 700;
+  --text-title-3-track: -0.01em;
+  --text-title-3-lh: 1.25;
+  --text-title-4-size: 15px;
+  --text-title-4-weight: 700;
+  --text-title-4-track: 0;
+  --text-title-4-lh: 1.3;
+  --text-title-5-size: 13.5px;
+  --text-title-5-weight: 700;
+  --text-title-5-track: 0.005em;
+  --text-title-5-lh: 1.3;
+
+  --text-body-lg-size: 14px;
+  --text-body-lg-weight: 400;
+  --text-body-lg-lh: 1.45;
+  --text-body-md-size: 13px;
+  --text-body-md-weight: 400;
+  --text-body-md-lh: 1.45;
+  --text-body-sm-size: 12px;
+  --text-body-sm-weight: 400;
+  --text-body-sm-lh: 1.4;
+
+  --text-label-lg-size: 13px;
+  --text-label-lg-weight: 600;
+  --text-label-md-size: 12.5px;
+  --text-label-md-weight: 600;
+  --text-label-sm-size: 12px;
+  --text-label-sm-weight: 600;
+  --text-label-xs-size: 11.5px;
+  --text-label-xs-weight: 600;
+
+  --text-overline-size: 11px;
+  --text-overline-weight: 600;
+  --text-overline-track: 0.05em;
+  --text-overline-sm-size: 10.5px;
+  --text-overline-sm-weight: 600;
+  --text-overline-sm-track: 0.04em;
+  --text-overline-xs-size: 9.5px;
+  --text-overline-xs-weight: 600;
+  --text-overline-xs-track: 0.08em;
+
+  --text-caption-size: 11px;
+  --text-caption-weight: 400;
+  --text-caption-lh: 1.35;
+  --text-mono-size: 12px;
+  --text-mono-weight: 500;
+
+  /* ---- Spacing (4px base) ---- */
+  --space-0: 0;
+  --space-1: 2px;
+  --space-2: 4px;
+  --space-3: 6px;
+  --space-4: 8px;
+  --space-5: 10px;
+  --space-6: 12px;
+  --space-7: 14px;
+  --space-8: 16px;
+  --space-9: 20px;
+  --space-10: 24px;
+  --space-11: 28px;
+  --space-12: 32px;
+  --space-14: 40px;
+  --space-16: 48px;
+  --space-20: 64px;
+  --space-24: 80px;
+
+  /* ---- Radius ---- */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+  --radius-2xl: 14px;
+  --radius-3xl: 16px;
+  --radius-pill: 999px;
+  /* Legacy alias — shadcn components read `--radius`. Points at the
+   * default control radius so existing primitives keep working. */
+  --radius: var(--radius-lg);
+
+  /* ---- Motion ---- */
+  --motion-fast: 120ms;
+  --motion-base: 150ms;
+  --motion-slow: 220ms;
+  --motion-ease: cubic-bezier(0.2, 0.6, 0.2, 1);
+
+  /* ---- Layout ---- */
+  /* Uniform minimum width for every desktop data table (open / closed
+   * positions, transactions, cashflows, fx). Each table is `width: 100%` and
+   * lives in an `overflow-x-auto` wrapper: above this width it fills the
+   * container, below it the table keeps its shape and the wrapper scrolls
+   * horizontally — instead of the columns squeezing and the ticker wrapping
+   * into many lines. Single source of truth — bump here to retune all tables. */
+  --table-min-width: 1200px;
+
+  /* ---- Z-index ----
+   * Three semantic tiers for portal-based overlays. Each tier has a single
+   * z-index; nesting within a tier is resolved by DOM insertion order (the
+   * most recently mounted portal is the last sibling and renders on top).
+   * This is the same pattern used by Material UI / Mantine / Floating UI —
+   * we never need an ever-incrementing counter.
+   *
+   *   modal   (1000) — Dialog, AlertDialog, Sheet, Drawer
+   *   popover (1050) — Popover, Select, DropdownMenu, ContextMenu, Menubar,
+   *                    HoverCard (anything that pops out of a control)
+   *   tooltip (1100) — Tooltip (must beat every other overlay)
+   *
+   * Rule of thumb when adding a new overlay primitive: pick the tier from
+   * the list above, NEVER an ad-hoc z-50 / z-[9999]. If the new overlay is
+   * not portaled to body (e.g. a positioned absolute inside an `isolate`
+   * stacking context), a local z-50 is fine — the isolation keeps it from
+   * conflicting with the tiers above. */
+  --z-base: 1;
+  --z-sticky: 50;
+  --z-dropdown: 100;
+  --z-overlay: 500;
+  --z-modal: 1000;
+  --z-popover: 1050;
+  --z-tooltip: 1100;
+
+  /* ---- Layout ---- */
+  --page-max: 1480px;
+  --page-pad-x: 24px;
+}
+
+/* =====================================================================
+ * 2. SEMANTIC TOKENS — LIGHT (default)
+ * ===================================================================== */
+:root,
+[data-theme='light'] {
+  /* ---- Surface / background ---- */
+  --color-bg-page: var(--neutral-50);
+  --color-bg-canvas: var(--neutral-25);
+  --color-surface: var(--neutral-0);
+  --color-surface-muted: var(--neutral-25);
+  --color-surface-sunken: var(--neutral-100);
+  --color-surface-inverted: var(--neutral-900);
+
+  --color-overlay-scrim: rgba(15, 23, 42, 0.45);
+
+  /* ---- Foreground (text/icon) ---- */
+  --color-fg: var(--neutral-950);
+  --color-fg-subtle: var(--neutral-700);
+  --color-fg-muted: var(--neutral-500);
+  --color-fg-disabled: var(--neutral-400);
+  --color-fg-inverted: var(--neutral-0);
+  --color-fg-on-primary: #ffffff;
+  --color-fg-on-success: #ffffff;
+  --color-fg-on-destructive: #ffffff;
+  --color-fg-on-warning: #1c1917;
+
+  /* ---- Border ---- */
+  --color-border: rgba(0, 0, 0, 0.08);
+  --color-border-strong: rgba(0, 0, 0, 0.14);
+  --color-border-stronger: rgba(0, 0, 0, 0.2);
+  --color-border-focus: var(--color-primary);
+
+  /* ---- Brand: Primary ---- */
+  --color-primary: var(--blue-600);
+  --color-primary-hover: var(--blue-700);
+  --color-primary-active: var(--blue-800);
+  --color-primary-soft: var(--blue-50);
+  --color-primary-fg: #ffffff;
+  /* `*-fill` = a solid background that carries a label (buttons,
+   * tooltips). Same as the base colour in light mode; deeper in dark mode
+   * so the label can stay light. Use the base colour for text, lines,
+   * dots and bars. */
+  --color-primary-fill: var(--color-primary);
+  --color-primary-fill-hover: var(--color-primary-hover);
+  --color-primary-fill-active: var(--color-primary-active);
+
+  /* ---- Secondary (indigo) ---- */
+  --color-secondary: var(--indigo-700);
+  --color-secondary-soft: var(--indigo-50);
+  --color-secondary-fg: #ffffff;
+
+  /* ---- Accent (purple) ---- */
+  --color-accent: var(--purple-600);
+  --color-accent-hover: var(--purple-700);
+  --color-accent-soft: var(--purple-50);
+  --color-accent-fg: #ffffff;
+  --color-accent-fill: var(--color-accent);
+  --color-accent-fill-hover: var(--color-accent-hover);
+
+  /* ---- Neutral grey accent ---- */
+  --color-neutral-accent: var(--neutral-600);
+  --color-neutral-accent-hover: var(--neutral-700);
+  --color-neutral-accent-soft: var(--neutral-100);
+  --color-neutral-accent-fg: #ffffff;
+  --color-neutral-accent-fill: var(--color-neutral-accent);
+  --color-neutral-accent-fill-hover: var(--color-neutral-accent-hover);
+
+  /* ---- Status ---- */
+  --color-success: var(--green-600);
+  --color-success-hover: var(--green-700);
+  --color-success-soft: var(--green-50);
+  --color-success-fg: #ffffff;
+  --color-success-fill: var(--color-success);
+  --color-success-fill-hover: var(--color-success-hover);
+
+  --color-destructive: var(--red-600);
+  --color-destructive-hover: var(--red-700);
+  --color-destructive-soft: var(--red-50);
+  --color-destructive-fg: #ffffff;
+  --color-destructive-fill: var(--color-destructive);
+  --color-destructive-fill-hover: var(--color-destructive-hover);
+
+  --color-warning: var(--amber-600);
+  --color-warning-soft: var(--amber-50);
+  --color-warning-fg: #1c1917;
+
+  --color-info: var(--blue-600);
+  --color-info-soft: var(--blue-50);
+  --color-info-fg: #ffffff;
+
+  /* ---- Price direction (flippable) ----
+   * `--color-price-up` / `--color-price-down` and their variants are set in
+   * section 4 (PRICE-DIRECTION FLIP), in one place for the default and the
+   * Settings preview. */
+
+  /* ---- Dividends (semantic alias of accent / purple) ----
+   * Dividends are a recurring domain concept that should always read
+   * as the DS purple role regardless of future visual tweaks to
+   * "accent". Components should reference --color-dividends rather
+   * than --color-accent so the intent is clear at the call site. */
+  --color-dividends: var(--color-accent);
+  --color-dividends-hover: var(--color-accent-hover);
+  --color-dividends-soft: var(--color-accent-soft);
+  --color-dividends-fg: var(--color-accent-fg);
+  --color-dividends-fill: var(--color-accent-fill);
+  --color-dividends-fill-hover: var(--color-accent-fill-hover);
+
+  /* ---- Chart series (benchmark lines; the portfolio line is primary) ----
+   * Saturated on purpose: the lines render at 45% opacity. */
+  --chart-series-1: var(--purple-500);
+  --chart-series-2: #14b8a6; /* teal — no teal ramp in the palette */
+  --chart-series-3: var(--amber-500);
+
+  /* Tag chips render the user's stored RGB exactly — the dot/border (soft)
+   * and the fill (solid) read `--tag-color` set inline by `<TagChip>` /
+   * `<FilterChip>` via `resolveTagColors()`. No palette tokens needed here. */
+
+  /* ---- Elevation ---- */
+  --shadow-card-inset: 0 0 0 1px var(--color-border) inset;
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-card-raised:
+    0 0 0 1px var(--color-border-strong) inset,
+    0 4px 12px -4px rgba(15, 23, 42, 0.08);
+  --shadow-pop:
+    0 0 0 1px rgba(0, 0, 0, 0.06), 0 8px 28px -8px rgba(15, 23, 42, 0.18),
+    0 4px 12px -4px rgba(15, 23, 42, 0.1);
+  --shadow-dialog:
+    0 1px 0 rgba(0, 0, 0, 0.04), 0 24px 48px -12px rgba(15, 23, 42, 0.18),
+    0 8px 24px -8px rgba(15, 23, 42, 0.12);
+  --shadow-tooltip: 0 4px 12px rgba(15, 23, 42, 0.18);
+  --shadow-focus-ring: 0 0 0 3px var(--color-primary-soft);
+
+  /* ---- Component sizing ---- */
+  --control-h-sm: 28px;
+  --control-h-md: 32px;
+  --control-h-lg: 36px;
+  --control-h-xl: 38px;
+}
+
+/* =====================================================================
+ * 3. SEMANTIC TOKENS — DARK
+ *
+ * Transcribed from the design system (tokens.css §3). Turned on by
+ * `data-theme="dark"` on <html>, which `applyTheme()` (src/utils/theme.ts)
+ * and public/theme-init.js set.
+ *
+ * Design rules for this theme:
+ *   a. ELEVATION IS LIGHTNESS. Dark theme separates panels by stepping the
+ *      ramp, not with shadow: page (darkest) → canvas → surface → muted.
+ *      "Sunken" drops below the page; "muted" goes LIGHTER than surface.
+ *   b. NOTHING IS PURE. No #000 page and no #fff text.
+ *   c. LIGHT LABELS ON DEEPER FILLS. (Owner change from the design, which
+ *      puts near-black ink on the bright accents.) Solid fills that carry
+ *      a label use the deeper `--dark-*-fill` steps with a light label;
+ *      the bright accents stay for text, lines and icons.
+ *   d. SOFTS ARE MIXED. Every *-soft is its accent mixed 18% into the page.
+ *
+ * Tokens our app has but the design's dark block does not list (the
+ * `*-hover` tokens and `--color-neutral-accent-fg`) are derived here from
+ * the same rules: hovers step lighter.
+ *
+ * Do NOT add component CSS that targets [data-theme="dark"] — override
+ * semantic tokens here instead.
+ * ===================================================================== */
+[data-theme='dark'] {
+  /* Native widgets (scrollbars, <select> lists, autofill, date inputs)
+   * follow this, so they turn dark too. */
+  color-scheme: dark;
+
+  /* ---- Surface / background (elevation ladder) ---- */
+  --color-bg-page: var(--dark-950);
+  --color-bg-canvas: var(--dark-900);
+  --color-surface: var(--dark-850);
+  --color-surface-muted: var(--dark-800);
+  --color-surface-sunken: var(--dark-1000);
+  --color-surface-inverted: var(--dark-50);
+  --color-overlay-scrim: oklch(0.13 0.008 265 / 0.72);
+
+  /* ---- Foreground ---- */
+  --color-fg: var(--dark-50);
+  --color-fg-subtle: var(--dark-400);
+  --color-fg-muted: var(--dark-500);
+  --color-fg-disabled: var(--dark-700);
+  --color-fg-inverted: var(--dark-1000);
+  --color-fg-on-primary: var(--dark-25);
+  --color-fg-on-success: var(--dark-25);
+  --color-fg-on-destructive: var(--dark-25);
+  --color-fg-on-warning: var(--dark-1000);
+
+  /* ---- Border (one notch stronger than light, to read the same) ---- */
+  --color-border: rgba(255, 255, 255, 0.1);
+  --color-border-strong: rgba(255, 255, 255, 0.17);
+  --color-border-stronger: rgba(255, 255, 255, 0.26);
+
+  /* ---- Brand: Primary ---- */
+  --color-primary: var(--dark-blue);
+  --color-primary-hover: var(--dark-blue-hi);
+  --color-primary-active: var(--dark-blue-max);
+  --color-primary-soft: color-mix(
+    in oklab,
+    var(--dark-blue) 18%,
+    var(--dark-950)
+  );
+  --color-primary-fg: var(--dark-25);
+  --color-primary-fill: var(--dark-blue-fill);
+  --color-primary-fill-hover: var(--dark-blue-fill-hi);
+  --color-primary-fill-active: var(--dark-blue-fill-max);
+
+  /* ---- Secondary / accent ---- */
+  --color-secondary: var(--dark-indigo);
+  --color-secondary-soft: color-mix(
+    in oklab,
+    var(--dark-indigo) 18%,
+    var(--dark-950)
+  );
+  --color-secondary-fg: var(--dark-1000);
+  --color-accent: var(--dark-purple);
+  --color-accent-hover: var(--dark-purple-hi);
+  --color-accent-soft: color-mix(
+    in oklab,
+    var(--dark-purple) 18%,
+    var(--dark-950)
+  );
+  --color-accent-fg: var(--dark-25);
+  --color-accent-fill: var(--dark-purple-fill);
+  --color-accent-fill-hover: var(--dark-purple-fill-hi);
+  --color-neutral-accent: var(--dark-400);
+  --color-neutral-accent-hover: var(--dark-200);
+  --color-neutral-accent-soft: var(--dark-800);
+  --color-neutral-accent-fg: var(--dark-25);
+  --color-neutral-accent-fill: var(--dark-neutral-fill);
+  --color-neutral-accent-fill-hover: var(--dark-neutral-fill-hi);
+
+  /* ---- Status ---- */
+  --color-success: var(--dark-green);
+  --color-success-hover: var(--dark-green-hi);
+  --color-success-soft: color-mix(
+    in oklab,
+    var(--dark-green) 18%,
+    var(--dark-950)
+  );
+  --color-success-fg: var(--dark-25);
+  --color-success-fill: var(--dark-green-fill);
+  --color-success-fill-hover: var(--dark-green-fill-hi);
+  --color-destructive: var(--dark-red);
+  --color-destructive-hover: var(--dark-red-hi);
+  --color-destructive-soft: color-mix(
+    in oklab,
+    var(--dark-red) 18%,
+    var(--dark-950)
+  );
+  --color-destructive-fg: var(--dark-25);
+  --color-destructive-fill: var(--dark-red-fill);
+  --color-destructive-fill-hover: var(--dark-red-fill-hi);
+  --color-warning: var(--dark-amber);
+  --color-warning-soft: color-mix(
+    in oklab,
+    var(--dark-amber) 18%,
+    var(--dark-950)
+  );
+  --color-warning-fg: var(--dark-1000);
+  --color-info: var(--dark-blue);
+  --color-info-soft: color-mix(in oklab, var(--dark-blue) 18%, var(--dark-950));
+  --color-info-fg: var(--dark-1000);
+
+  /* ---- Chart series ----
+   * The design's dark accents; teal has no dark accent in the design, so it
+   * is cut at the same lightness band as --dark-green. */
+  --chart-series-1: var(--dark-purple);
+  --chart-series-2: oklch(0.745 0.125 185);
+  --chart-series-3: var(--dark-amber);
+
+  /* Price-direction and dividends tokens are aliases of the status/accent
+   * tokens (declared on :root), so they follow this block automatically.
+   * Tag chips render the user's stored RGB as-is in both themes. */
+
+  /* ---- Elevation ----
+   * Cards get no drop shadow — the ramp does that work. Shadows are only
+   * for layers that float above the page. */
+  --shadow-card-inset: 0 0 0 1px var(--color-border) inset;
+  --shadow-card: 0 0 0 1px var(--color-border) inset;
+  --shadow-card-raised:
+    0 0 0 1px var(--color-border-strong) inset,
+    0 1px 0 rgba(255, 255, 255, 0.04) inset;
+  --shadow-pop:
+    0 0 0 1px var(--color-border-strong), 0 10px 30px -8px rgba(0, 0, 0, 0.72);
+  --shadow-dialog:
+    0 0 0 1px var(--color-border-strong), 0 28px 56px -12px rgba(0, 0, 0, 0.78);
+  --shadow-tooltip: 0 6px 16px rgba(0, 0, 0, 0.6);
+  /* The 18% soft tint is too close to the page to read as a halo, so the
+   * dark focus ring carries real colour. */
+  --shadow-focus-ring: 0 0 0 3px
+    color-mix(in oklab, var(--dark-blue) 38%, transparent);
+}
+
+/* =====================================================================
+ * 4. PRICE-DIRECTION FLIP
+ * The default (green up) is set on :root. The account's choice sets `up-red`
+ * on <html> (src/utils/priceColors.ts); that rule comes later, so it wins.
+ * `up-green` is never set on <html> (no attribute = green up); it shares the
+ * default rule so a box inside a red-up page — the Settings preview — can
+ * show green up.
+ * ===================================================================== */
+:root,
+[data-price-direction='up-green'] {
+  --color-price-up: var(--color-success);
+  --color-price-up-hover: var(--color-success-hover);
+  --color-price-up-soft: var(--color-success-soft);
+  --color-price-up-fg: var(--color-success-fg);
+  --color-price-up-fill: var(--color-success-fill);
+  --color-price-up-fill-hover: var(--color-success-fill-hover);
+  --color-price-down: var(--color-destructive);
+  --color-price-down-hover: var(--color-destructive-hover);
+  --color-price-down-soft: var(--color-destructive-soft);
+  --color-price-down-fg: var(--color-destructive-fg);
+  --color-price-down-fill: var(--color-destructive-fill);
+  --color-price-down-fill-hover: var(--color-destructive-fill-hover);
+}
+[data-price-direction='up-red'] {
+  --color-price-up: var(--color-destructive);
+  --color-price-up-hover: var(--color-destructive-hover);
+  --color-price-up-soft: var(--color-destructive-soft);
+  --color-price-up-fg: var(--color-destructive-fg);
+  --color-price-up-fill: var(--color-destructive-fill);
+  --color-price-up-fill-hover: var(--color-destructive-fill-hover);
+  --color-price-down: var(--color-success);
+  --color-price-down-hover: var(--color-success-hover);
+  --color-price-down-soft: var(--color-success-soft);
+  --color-price-down-fg: var(--color-success-fg);
+  --color-price-down-fill: var(--color-success-fill);
+  --color-price-down-fill-hover: var(--color-success-fill-hover);
+}
+
+/* =====================================================================
+ * 5. TAILWIND v4 @theme MAPPING
+ *
+ * Exposes the semantic tokens as Tailwind utility classes so we can
+ * write `bg-surface`, `text-fg-muted`, `border-border-strong`,
+ * `rounded-md`, etc.
+ * ===================================================================== */
+@theme inline {
+  /* ----- Color utilities ----- */
+  --color-bg-page: var(--color-bg-page);
+  --color-bg-canvas: var(--color-bg-canvas);
+  --color-surface: var(--color-surface);
+  --color-surface-muted: var(--color-surface-muted);
+  --color-surface-sunken: var(--color-surface-sunken);
+  --color-surface-inverted: var(--color-surface-inverted);
+
+  --color-fg: var(--color-fg);
+  --color-fg-subtle: var(--color-fg-subtle);
+  --color-fg-muted: var(--color-fg-muted);
+  --color-fg-disabled: var(--color-fg-disabled);
+  --color-fg-inverted: var(--color-fg-inverted);
+  --color-fg-on-primary: var(--color-fg-on-primary);
+  --color-fg-on-success: var(--color-fg-on-success);
+  --color-fg-on-destructive: var(--color-fg-on-destructive);
+  --color-fg-on-warning: var(--color-fg-on-warning);
+
+  --color-border: var(--color-border);
+  --color-border-strong: var(--color-border-strong);
+  --color-border-stronger: var(--color-border-stronger);
+
+  --color-primary: var(--color-primary);
+  --color-primary-hover: var(--color-primary-hover);
+  --color-primary-active: var(--color-primary-active);
+  --color-primary-soft: var(--color-primary-soft);
+  --color-primary-fg: var(--color-primary-fg);
+  --color-primary-fill: var(--color-primary-fill);
+  --color-primary-fill-hover: var(--color-primary-fill-hover);
+
+  /* --color-secondary (indigo) and --color-accent (purple) deliberately NOT
+   * exposed as Tailwind utilities. The DS uses them only inside .ds-pill-*
+   * etc. via raw `var()` reads. For app-level "accent purple" intent, use
+   * the semantic alias --color-dividends (and its bg-dividends utilities). */
+
+  --color-neutral-accent: var(--color-neutral-accent);
+  --color-neutral-accent-soft: var(--color-neutral-accent-soft);
+
+  --color-success: var(--color-success);
+  --color-success-soft: var(--color-success-soft);
+  --color-success-fg: var(--color-success-fg);
+  --color-success-fill: var(--color-success-fill);
+
+  --color-destructive: var(--color-destructive);
+  --color-destructive-soft: var(--color-destructive-soft);
+  --color-destructive-fg: var(--color-destructive-fg);
+  --color-destructive-fill: var(--color-destructive-fill);
+  --color-destructive-fill-hover: var(--color-destructive-fill-hover);
+
+  --color-warning: var(--color-warning);
+  --color-warning-soft: var(--color-warning-soft);
+  --color-warning-fg: var(--color-warning-fg);
+
+  --color-info: var(--color-info);
+  --color-info-soft: var(--color-info-soft);
+  --color-info-fg: var(--color-info-fg);
+
+  --color-price-up: var(--color-price-up);
+  --color-price-up-soft: var(--color-price-up-soft);
+  --color-price-up-fg: var(--color-price-up-fg);
+  --color-price-down: var(--color-price-down);
+  --color-price-down-soft: var(--color-price-down-soft);
+  --color-price-down-fg: var(--color-price-down-fg);
+
+  --color-dividends: var(--color-dividends);
+  --color-dividends-soft: var(--color-dividends-soft);
+  --color-dividends-fg: var(--color-dividends-fg);
+
+  /* ----- Radius utilities ----- */
+  --radius-xs: var(--radius-xs);
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius-md);
+  --radius-lg: var(--radius-lg);
+  --radius-xl: var(--radius-xl);
+  --radius-2xl: var(--radius-2xl);
+  --radius-3xl: var(--radius-3xl);
+  --radius-pill: var(--radius-pill);
+
+  /* ----- Fonts ----- */
+  --font-sans: var(--font-ui);
+  --font-mono: var(--font-mono);
+}
+
+/* =====================================================================
+ * 6. BASE STYLES
+ * ===================================================================== */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  font-size: 16px;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: var(--text-body-lg-size);
+  line-height: var(--text-body-lg-lh);
+  color: var(--color-fg);
+  background: var(--color-bg-page);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-primary/50;
+  }
+
+  /* Hide scrollbars globally while keeping scroll functionality */
+  * {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  *::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* =====================================================================
+ * 7. TYPOGRAPHY UTILITIES
+ *
+ * Prefer these over ad-hoc Tailwind text-* classes when implementing
+ * the design system. They lock in size + weight + tracking + leading
+ * from the token scale in one class.
+ * ===================================================================== */
+.t-display {
+  font-family: var(--font-ui);
+  font-size: var(--text-display-size);
+  font-weight: var(--text-display-weight);
+  letter-spacing: var(--text-display-track);
+  line-height: var(--text-display-lh);
+}
+.t-title-1 {
+  font-family: var(--font-ui);
+  font-size: var(--text-title-1-size);
+  font-weight: var(--text-title-1-weight);
+  letter-spacing: var(--text-title-1-track);
+  line-height: var(--text-title-1-lh);
+}
+.t-title-2 {
+  font-family: var(--font-ui);
+  font-size: var(--text-title-2-size);
+  font-weight: var(--text-title-2-weight);
+  letter-spacing: var(--text-title-2-track);
+  line-height: var(--text-title-2-lh);
+}
+.t-title-3 {
+  font-family: var(--font-ui);
+  font-size: var(--text-title-3-size);
+  font-weight: var(--text-title-3-weight);
+  letter-spacing: var(--text-title-3-track);
+  line-height: var(--text-title-3-lh);
+}
+.t-title-4 {
+  font-family: var(--font-ui);
+  font-size: var(--text-title-4-size);
+  font-weight: var(--text-title-4-weight);
+  letter-spacing: var(--text-title-4-track);
+  line-height: var(--text-title-4-lh);
+}
+.t-title-5 {
+  font-family: var(--font-ui);
+  font-size: var(--text-title-5-size);
+  font-weight: var(--text-title-5-weight);
+  letter-spacing: var(--text-title-5-track);
+  line-height: var(--text-title-5-lh);
+}
+
+.t-body-lg {
+  font-family: var(--font-ui);
+  font-size: var(--text-body-lg-size);
+  font-weight: var(--text-body-lg-weight);
+  line-height: var(--text-body-lg-lh);
+}
+.t-body-md {
+  font-family: var(--font-ui);
+  font-size: var(--text-body-md-size);
+  font-weight: var(--text-body-md-weight);
+  line-height: var(--text-body-md-lh);
+}
+.t-body-sm {
+  font-family: var(--font-ui);
+  font-size: var(--text-body-sm-size);
+  font-weight: var(--text-body-sm-weight);
+  line-height: var(--text-body-sm-lh);
+}
+
+.t-label-lg {
+  font-family: var(--font-ui);
+  font-size: var(--text-label-lg-size);
+  font-weight: var(--text-label-lg-weight);
+}
+.t-label-md {
+  font-family: var(--font-ui);
+  font-size: var(--text-label-md-size);
+  font-weight: var(--text-label-md-weight);
+}
+.t-label-sm {
+  font-family: var(--font-ui);
+  font-size: var(--text-label-sm-size);
+  font-weight: var(--text-label-sm-weight);
+}
+.t-label-xs {
+  font-family: var(--font-ui);
+  font-size: var(--text-label-xs-size);
+  font-weight: var(--text-label-xs-weight);
+}
+
+.t-overline {
+  font-family: var(--font-ui);
+  font-size: var(--text-overline-size);
+  font-weight: var(--text-overline-weight);
+  letter-spacing: var(--text-overline-track);
+  text-transform: uppercase;
+}
+.t-overline-sm {
+  font-family: var(--font-ui);
+  font-size: var(--text-overline-sm-size);
+  font-weight: var(--text-overline-sm-weight);
+  letter-spacing: var(--text-overline-sm-track);
+  text-transform: uppercase;
+}
+.t-overline-xs {
+  font-family: var(--font-ui);
+  font-size: var(--text-overline-xs-size);
+  font-weight: var(--text-overline-xs-weight);
+  letter-spacing: var(--text-overline-xs-track);
+  text-transform: uppercase;
+}
+
+.t-caption {
+  font-family: var(--font-ui);
+  font-size: var(--text-caption-size);
+  font-weight: var(--text-caption-weight);
+  line-height: var(--text-caption-lh);
+}
+
+/* .t-mono — JetBrains Mono with tabular-nums + slashed-zero so finance
+ * columns align. Use for any quantity, price, or P&L value. */
+.t-mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums slashed-zero;
+  font-feature-settings: 'tnum', 'zero';
+}
+
+/* =====================================================================
+ * 8. COLOR ROLE UTILITIES (text)
+ * ===================================================================== */
+.fg {
+  color: var(--color-fg);
+}
+.fg-subtle {
+  color: var(--color-fg-subtle);
+}
+.fg-muted {
+  color: var(--color-fg-muted);
+}
+.fg-disabled {
+  color: var(--color-fg-disabled);
+}
+.fg-inverted {
+  color: var(--color-fg-inverted);
+}
+.fg-price-up {
+  color: var(--color-price-up);
+}
+.fg-price-down {
+  color: var(--color-price-down);
+}
+.fg-success {
+  color: var(--color-success);
+}
+.fg-destructive {
+  color: var(--color-destructive);
+}
+.fg-warning {
+  color: var(--color-warning);
+}
+.fg-primary {
+  color: var(--color-primary);
+}
+/* Semantic colour for dividend-related text (aliases the DS purple
+ * accent role). Reads --color-dividends from :root so dark mode
+ * automatically inherits the dark accent value. */
+.fg-dividends {
+  color: var(--color-dividends);
+}
+
+/* =====================================================================
+ * 9. COMPONENT CSS — design-system primitives
+ *
+ * Component classes that the React wrappers in src/components/ds/
+ * compose. Documented per primitive in the DesignSystem.html spec.
+ * Always consume semantic tokens — never primitives directly.
+ *
+ * Wrapped in `@layer components` so Tailwind utilities (in
+ * `@layer utilities`) reliably override these rules. Without the
+ * layer, unlayered styles win the cascade and `pl-9` cannot defeat
+ * `.ds-input { padding: 0 12px }`.
+ * ===================================================================== */
+@layer components {
+  /* ---- Pill: small status / category badges ----------------------------- */
+  .ds-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 20px;
+    padding: 0 8px;
+    border-radius: var(--radius-sm);
+    font-size: var(--text-overline-sm-size);
+    font-weight: var(--text-overline-sm-weight);
+    letter-spacing: var(--text-overline-sm-track);
+    text-transform: uppercase;
+    white-space: nowrap;
+    background: var(--color-neutral-accent-soft);
+    color: var(--color-neutral-accent);
+  }
+  .ds-pill--asset {
+    background: var(--color-secondary-soft);
+    color: var(--color-secondary);
+  }
+  .ds-pill--currency {
+    background: var(--color-neutral-accent-soft);
+    color: var(--color-neutral-accent);
+  }
+  .ds-pill--success {
+    background: var(--color-success-soft);
+    color: var(--color-success);
+  }
+  .ds-pill--destructive {
+    background: var(--color-destructive-soft);
+    color: var(--color-destructive);
+  }
+  .ds-pill--warning {
+    background: var(--color-warning-soft);
+    color: var(--color-warning);
+  }
+  .ds-pill--accent {
+    background: var(--color-accent-soft);
+    color: var(--color-accent);
+  }
+  .ds-pill--info {
+    background: var(--color-info-soft);
+    color: var(--color-info);
+  }
+
+  /* ---- Tag chip: stored RGB rendered exactly ---------------------------- */
+  /* Two variants:
+ *   .ds-tag         — transparent body, border + dot in the tag's color.
+ *   .ds-tag--solid  — body filled with the tag's color, auto-contrasted text.
+ * Consumer supplies `style={{ '--tag-color': '...', '--tag-contrast-fg': '...' }}`
+ * via `resolveTagColors()` / `tagColorStyle()`. */
+  .ds-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: var(--radius-pill);
+    font-size: 11.5px;
+    font-weight: 500;
+    white-space: nowrap;
+    background: transparent;
+    color: var(--color-fg);
+    border: 1px solid var(--tag-color, var(--color-border-strong));
+    transition:
+      background var(--motion-fast),
+      color var(--motion-fast),
+      border-color var(--motion-fast);
+  }
+  .ds-tag--solid {
+    background: var(--tag-color, var(--color-surface-sunken));
+    color: var(--tag-contrast-fg, var(--color-fg));
+    border-color: transparent;
+  }
+  .ds-tag--interactive {
+    cursor: pointer;
+  }
+  .ds-tag--interactive:hover {
+    background: color-mix(
+      in srgb,
+      var(--tag-color, transparent) 10%,
+      transparent
+    );
+  }
+  .ds-tag--solid.ds-tag--interactive:hover {
+    /* Solid hover: darken the fill slightly so click affordance is visible. */
+    background: color-mix(in srgb, var(--tag-color, transparent) 90%, black);
+  }
+  .ds-tag-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--tag-color, var(--color-fg-subtle));
+    display: inline-block;
+    flex-shrink: 0;
+  }
+
+  /* ---- Tag-selector chrome: +Tag, +N more, popover panel ------------- */
+  /* These three classes live in the tag family because they only appear in
+ * tag pickers / filter rows. Per DesignSystem.html `TagSelector` spec. */
+  .ds-tag-add {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: var(--radius-pill);
+    border: 1px dashed var(--color-border-strong);
+    background: transparent;
+    color: var(--color-fg-muted);
+    font-family: var(--font-ui);
+    font-size: 11.5px;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      background var(--motion-fast),
+      color var(--motion-fast),
+      border-color var(--motion-fast);
+  }
+  .ds-tag-add:hover {
+    color: var(--color-primary);
+    border-color: var(--color-primary);
+    background: var(--color-primary-soft);
+  }
+
+  .ds-tag-more {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 9px;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--color-border);
+    background: var(--color-surface);
+    color: var(--color-fg-muted);
+    font-family: var(--font-ui);
+    font-size: 11.5px;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      color var(--motion-fast),
+      border-color var(--motion-fast);
+  }
+  .ds-tag-more:hover {
+    color: var(--color-primary);
+    border-color: var(--color-primary);
+  }
+
+  /* Sub-section inside the tag popover, separated from the grid above. */
+  .ds-tag-popover-section {
+    border-top: 1px solid var(--color-border);
+  }
+
+  /* Small floating remove-button overlaid on tag chips in the picker grid. */
+  .ds-tag-delete {
+    width: 14px;
+    height: 14px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: var(--color-fg-muted);
+    color: var(--color-fg-inverted);
+    cursor: pointer;
+    transition: background var(--motion-fast);
+  }
+  .ds-tag-delete:hover {
+    background: var(--color-destructive);
+  }
+  .ds-tag-delete:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  /* ---- Color swatch (small round picker) ------------------------------- */
+  .ds-swatch {
+    width: 18px;
+    height: 18px;
+    border-radius: var(--radius-pill);
+    border: 2px solid transparent;
+    background: var(--_swatch-color, transparent);
+    cursor: pointer;
+    flex-shrink: 0;
+    padding: 0;
+    transition: transform var(--motion-fast);
+  }
+  .ds-swatch:hover {
+    transform: scale(1.12);
+  }
+  .ds-swatch[data-selected='true'] {
+    border-color: var(--color-fg);
+    transform: scale(1.05);
+  }
+  .ds-swatch--custom {
+    border-style: dashed;
+    border-width: 1.5px;
+    border-color: var(--color-border-stronger);
+    color: var(--color-fg-muted);
+    background: transparent;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .ds-swatch--custom:hover {
+    border-color: var(--color-primary);
+    color: var(--color-primary);
+  }
+  .ds-swatch--custom[data-selected='true'] {
+    border-style: solid;
+    border-width: 2px;
+    border-color: var(--color-fg);
+    /* `color` rule intentionally omitted — when this swatch is selected
+   * the consumer hides the inner "+" glyph, so no foreground needs to
+   * contrast against the user-picked fill. */
+  }
+
+  /* ---- Section label: overline-style heading inside dialogs/cards ------ */
+  .ds-section-label {
+    font-family: var(--font-ui);
+    font-size: var(--text-overline-size);
+    font-weight: var(--text-overline-weight);
+    letter-spacing: var(--text-overline-track);
+    text-transform: uppercase;
+    color: var(--color-fg-muted);
+  }
+
+  /* ---- Card surfaces --------------------------------------------------- */
+  .ds-card {
+    background: var(--color-surface);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-card-inset);
+    padding: 16px;
+  }
+  .ds-card--raised {
+    box-shadow: var(--shadow-card-raised);
+  }
+  .ds-card--dialog {
+    border-radius: var(--radius-3xl);
+    box-shadow: var(--shadow-dialog);
+    padding: 20px;
+  }
+  .ds-card--flush {
+    padding: 0;
+  }
+  /* A flush card's content runs to its edges, and the inset-shadow outline
+   * above is painted UNDER the content: a child with a background (a table
+   * header band, a hovered row) hid the outline and its rounded corners. A
+   * real border sits outside the content, so nothing can cover it. Raised
+   * and dialog cards keep their own shadows. */
+  .ds-card--flush:not(.ds-card--raised, .ds-card--dialog) {
+    border: 1px solid var(--color-border);
+    box-shadow: none;
+  }
+
+  /* ---- Filter chip: toggleable pill used in filter rows --------------- */
+  .ds-filter-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 10px;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-pill);
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--color-fg-subtle);
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      background var(--motion-fast),
+      color var(--motion-fast),
+      border-color var(--motion-fast);
+  }
+  .ds-filter-chip:hover {
+    border-color: var(--color-border-strong);
+    color: var(--color-fg);
+  }
+  .ds-filter-chip[data-active='true'] {
+    background: var(--tag-color, var(--color-surface-sunken));
+    color: var(--tag-contrast-fg, var(--color-fg));
+    border-color: transparent;
+  }
+
+  /* ---- Button: variants from DesignSystem.html `.btn` ------------------ */
+  .ds-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: var(--control-h-xl);
+    padding: 0 16px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-md);
+    font-family: var(--font-ui);
+    font-size: var(--text-label-lg-size);
+    font-weight: var(--text-label-lg-weight);
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+    transition:
+      background var(--motion-base),
+      color var(--motion-base),
+      border-color var(--motion-base),
+      box-shadow var(--motion-base);
+  }
+  .ds-btn:focus-visible {
+    outline: none;
+    box-shadow: var(--shadow-focus-ring);
+  }
+  .ds-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+  .ds-btn [data-slot='icon'],
+  .ds-btn svg:not([class*='size-']) {
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+  }
+
+  .ds-btn--sm {
+    height: var(--control-h-md);
+    padding: 0 12px;
+    font-size: var(--text-label-md-size);
+  }
+
+  .ds-btn--primary {
+    background: var(--color-primary-fill);
+    color: var(--color-primary-fg);
+  }
+  .ds-btn--primary:hover:not(:disabled) {
+    background: var(--color-primary-fill-hover);
+  }
+  .ds-btn--primary:active:not(:disabled) {
+    background: var(--color-primary-fill-active);
+  }
+
+  .ds-btn--ghost {
+    background: transparent;
+    color: var(--color-fg);
+    border-color: var(--color-border-strong);
+  }
+  .ds-btn--ghost:hover:not(:disabled) {
+    background: var(--color-surface-sunken);
+  }
+
+  .ds-btn--quiet {
+    background: transparent;
+    color: var(--color-fg-subtle);
+  }
+  .ds-btn--quiet:hover:not(:disabled) {
+    background: var(--color-surface-sunken);
+    color: var(--color-fg);
+  }
+
+  .ds-btn--destructive {
+    background: var(--color-destructive-fill);
+    color: var(--color-destructive-fg);
+  }
+  .ds-btn--destructive:hover:not(:disabled) {
+    background: var(--color-destructive-fill-hover);
+  }
+
+  /* Price-direction-aware filled variants: BUY uses price-up (green
+ * by default, red when [data-price-direction="up-red"] is set on
+ * the root for CN/JP-style markets); SELL uses price-down. */
+  .ds-btn--price-up {
+    background: var(--color-price-up-fill);
+    color: var(--color-price-up-fg);
+  }
+  .ds-btn--price-up:hover:not(:disabled) {
+    background: var(--color-price-up-fill-hover);
+  }
+
+  .ds-btn--price-down {
+    background: var(--color-price-down-fill);
+    color: var(--color-price-down-fg);
+  }
+  .ds-btn--price-down:hover:not(:disabled) {
+    background: var(--color-price-down-fill-hover);
+  }
+
+  .ds-btn--dividends {
+    background: var(--color-dividends-fill);
+    color: var(--color-dividends-fg);
+  }
+  .ds-btn--dividends:hover:not(:disabled) {
+    background: var(--color-dividends-fill-hover);
+  }
+
+  /* Neutral filled — for actions that are semantically neither primary
+ * nor a typed (BUY/SELL/DIVIDEND) action. E.g. the OTHERS-type
+ * submit button in TransactionFormDialog. */
+  .ds-btn--neutral {
+    background: var(--color-neutral-accent-fill);
+    color: var(--color-neutral-accent-fg);
+  }
+  .ds-btn--neutral:hover:not(:disabled) {
+    background: var(--color-neutral-accent-fill-hover);
+  }
+
+  .ds-btn--icon {
+    width: var(--control-h-md);
+    height: var(--control-h-md);
+    padding: 0;
+    background: transparent;
+    color: var(--color-fg-muted);
+    border-color: var(--color-border);
+  }
+  .ds-btn--icon:hover:not(:disabled) {
+    background: var(--color-surface-sunken);
+    border-color: var(--color-border-strong);
+    color: var(--color-fg);
+  }
+
+  /* ---- Input: text-like form fields (input, select) -------------------- */
+  .ds-input {
+    width: 100%;
+    height: var(--control-h-xl);
+    padding: 0 12px;
+    background: var(--color-surface);
+    color: var(--color-fg);
+    /* border-strong (14%) not border (8%) — see §9b note: the 8% token is for
+   * dividers between filled regions and reads as invisible on a bordered
+   * white-on-white field. */
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-md);
+    font-family: var(--font-ui);
+    font-size: var(--text-body-md-size);
+    outline: none;
+    transition:
+      border-color var(--motion-base),
+      box-shadow var(--motion-base);
+  }
+  .ds-input::placeholder {
+    color: var(--color-fg-muted);
+  }
+  .ds-input:hover:not(:disabled):not(:focus) {
+    border-color: var(--color-border-stronger);
+  }
+  .ds-input:focus,
+  .ds-input:focus-visible {
+    border-color: var(--color-primary);
+    box-shadow: var(--shadow-focus-ring);
+  }
+  .ds-input:disabled {
+    background: var(--color-surface-muted);
+    color: var(--color-fg-muted);
+    cursor: not-allowed;
+  }
+  /* Read-only support for native inputs/textareas — see global rules after
+ * the components layer for `[data-readonly]` (which targets composite
+ * primitives like Radix Select). */
+  .ds-input:read-only:not(:disabled) {
+    cursor: not-allowed;
+  }
+  .ds-input:read-only:not(:disabled):hover,
+  .ds-input:read-only:not(:disabled):focus {
+    border-color: var(--color-border-strong);
+    box-shadow: none;
+  }
+  .ds-input[aria-invalid='true'] {
+    border-color: var(--color-destructive);
+  }
+  .ds-input[aria-invalid='true']:focus {
+    box-shadow: 0 0 0 3px var(--color-destructive-soft);
+  }
+
+  /* ---- Amount + currency fused field (reusable) ----------------------- */
+  /* A `DecimalInput` fused with a Radix-Select currency picker (our own popup,
+   * never a native dropdown) inside one bordered control. The WRAPPER owns the
+   * border + focus ring (via :focus-within); the inner input and the select
+   * trigger have their own chrome stripped (see the component + trigger
+   * className). Mirrors the .ds-input vocabulary so the two read as one field. */
+  .ds-amount-field {
+    display: flex;
+    align-items: stretch;
+    width: 100%;
+    height: var(--control-h-xl);
+    background: var(--color-surface);
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+    transition:
+      border-color var(--motion-base),
+      box-shadow var(--motion-base);
+  }
+  .ds-amount-field:hover:not(:focus-within) {
+    border-color: var(--color-border-stronger);
+  }
+  .ds-amount-field:focus-within {
+    border-color: var(--color-primary);
+    box-shadow: var(--shadow-focus-ring);
+  }
+  /* Disabled — the wrapper owns the chrome, so it must carry the disabled cue
+   * (the inner input's :disabled background is cancelled by the transparent
+   * override below). */
+  .ds-amount-field[data-disabled='true'] {
+    background: var(--color-surface-muted);
+    cursor: not-allowed;
+  }
+  .ds-amount-field[data-disabled='true'] .ds-amount-field__currency {
+    background: var(--color-surface-muted);
+  }
+  /* Inner amount input — strip the .ds-input border/radius/ring so the wrapper
+   * carries them. Double-class selector to outrank .ds-input + .ds-input:focus. */
+  .ds-amount-field__input.ds-input {
+    flex: 1;
+    min-width: 0;
+    width: auto;
+    height: 100%;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+  .ds-amount-field__input.ds-input:focus,
+  .ds-amount-field__input.ds-input:focus-visible {
+    border: 0;
+    box-shadow: none;
+  }
+  /* Currency segment — a subtle sunken panel divided from the amount. */
+  .ds-amount-field__currency {
+    display: flex;
+    align-items: stretch;
+    border-left: 1px solid var(--color-border);
+    background: var(--color-surface-sunken);
+  }
+
+  /* Compact variant — 32px instead of 38px (search boxes, in-popover inputs). */
+  .ds-input--sm {
+    height: var(--control-h-md);
+    font-size: var(--text-body-sm-size);
+  }
+  /* Reserves space for a leading icon overlay (e.g. <Search>). */
+  .ds-input--leading {
+    padding-left: 30px;
+  }
+  /* Reserves space for a trailing adornment overlay (e.g. a "%" suffix). */
+  .ds-input--trailing {
+    padding-right: 28px;
+  }
+
+  /* ---- Textarea: multi-line variant of .ds-input ----------------------- */
+  .ds-textarea {
+    width: 100%;
+    min-height: 80px;
+    padding: 8px 12px;
+    background: var(--color-surface);
+    color: var(--color-fg);
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-md);
+    font-family: var(--font-ui);
+    font-size: var(--text-body-md-size);
+    line-height: var(--text-body-md-lh);
+    resize: vertical;
+    outline: none;
+    transition:
+      border-color var(--motion-base),
+      box-shadow var(--motion-base);
+  }
+  .ds-textarea::placeholder {
+    color: var(--color-fg-muted);
+  }
+  .ds-textarea:hover:not(:disabled):not(:focus) {
+    border-color: var(--color-border-stronger);
+  }
+  .ds-textarea:focus,
+  .ds-textarea:focus-visible {
+    border-color: var(--color-primary);
+    box-shadow: var(--shadow-focus-ring);
+  }
+  .ds-textarea:disabled {
+    background: var(--color-surface-muted);
+    color: var(--color-fg-muted);
+    cursor: not-allowed;
+  }
+  .ds-textarea[aria-invalid='true'] {
+    border-color: var(--color-destructive);
+  }
+  .ds-textarea[aria-invalid='true']:focus {
+    box-shadow: 0 0 0 3px var(--color-destructive-soft);
+  }
+
+  /* ---- Label: small form-field caption --------------------------------- */
+  .ds-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--font-ui);
+    font-size: var(--text-label-md-size);
+    font-weight: var(--text-label-md-weight);
+    color: var(--color-fg);
+    user-select: none;
+  }
+  .ds-label[data-disabled='true'] {
+    color: var(--color-fg-disabled);
+    cursor: not-allowed;
+  }
+
+  /* ---- Dialog: scrim + content surface --------------------------------- */
+  /* Animation utilities (.animate-in / .data-[state=open]:fade-in-0 etc.)
+ * are provided by Tailwind v4's tw-animate. We only own the static
+ * background / border / shadow / radius / padding here.            */
+  .ds-dialog-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-overlay);
+    background: var(--color-overlay-scrim);
+  }
+  .ds-dialog-content {
+    /* `position: fixed` is the containing block for the absolutely
+   * positioned `.ds-dialog-close` child — don't break this without
+   * also re-anchoring the close button. */
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    z-index: var(--z-modal);
+    /* Centre via the `translate` property (not `transform`) so the open-zoom
+     * animation — which animates `transform: scale()` — composes with the
+     * centring instead of overriding it (otherwise the dialog appears to grow
+     * out of a corner). The `position: fixed` above is what anchors the
+     * absolutely-positioned `.ds-dialog-close` child; this `translate` does not
+     * affect that. */
+    translate: -50% -50%;
+    width: 100%;
+    max-width: calc(100% - 32px);
+    max-height: calc(100vh - 32px);
+    padding: 20px;
+    background: var(--color-surface);
+    color: var(--color-fg);
+    border-radius: var(--radius-3xl);
+    box-shadow: var(--shadow-dialog);
+    overflow-y: auto;
+    /* Consumers own internal layout & spacing (form fields, sections,
+   * footers). The dialog surface only provides the chrome. */
+  }
+  @media (min-width: 640px) {
+    .ds-dialog-content {
+      max-width: 32rem;
+    }
+  }
+  .ds-dialog-title {
+    font-family: var(--font-ui);
+    font-size: var(--text-title-3-size);
+    font-weight: var(--text-title-3-weight);
+    letter-spacing: var(--text-title-3-track);
+    line-height: var(--text-title-3-lh);
+    color: var(--color-fg);
+    margin: 0;
+  }
+  .ds-dialog-description {
+    font-family: var(--font-ui);
+    font-size: var(--text-body-md-size);
+    line-height: var(--text-body-md-lh);
+    color: var(--color-fg-muted);
+    margin: 0;
+  }
+  .ds-dialog-close {
+    position: absolute;
+    top: 16px;
+    right: 16px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    background: transparent;
+    color: var(--color-fg-muted);
+    border: 0;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    transition:
+      background var(--motion-fast),
+      color var(--motion-fast);
+  }
+  .ds-dialog-close:hover {
+    background: var(--color-surface-sunken);
+    color: var(--color-fg);
+  }
+  .ds-dialog-close:focus-visible {
+    outline: none;
+    box-shadow: var(--shadow-focus-ring);
+  }
+  .ds-dialog-close svg {
+    width: 16px;
+    height: 16px;
+  }
+  .ds-dialog-header {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    /* Distinct full-bleed surface: cancel the content's 20px padding on the top
+     * and sides so the header spans edge-to-edge, sit it on the sunken surface
+     * with a divider, and leave a clear gap before the body (the title/subtitle
+     * used to crowd the first field). Right padding clears the absolutely
+     * positioned close button (right:16px, 28px wide). */
+    margin: -20px -20px 20px;
+    padding: 18px 44px 16px 20px;
+    background: var(--color-surface-sunken);
+    border-bottom: 1px solid var(--color-border);
+    border-radius: var(--radius-3xl) var(--radius-3xl) 0 0;
+  }
+  .ds-dialog-footer {
+    display: flex;
+    flex-direction: column-reverse;
+    gap: 8px;
+    margin-top: 4px;
+  }
+  @media (min-width: 640px) {
+    .ds-dialog-footer {
+      flex-direction: row;
+      justify-content: flex-end;
+    }
+  }
+
+  /* ---- Segmented control (DesignSystem.html #segmented) ---------------- */
+  /* Sunken track + light surface for the active chip. Used for Open/Closed
+   * sub-tabs and any preset window picker. */
+  .ds-segmented {
+    display: inline-flex;
+    gap: 2px;
+    padding: 3px;
+    background: var(--color-surface-sunken);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+  }
+  .ds-segmented-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 14px;
+    background: transparent;
+    border: 0;
+    border-radius: 7px;
+    font-family: var(--font-ui);
+    font-size: var(--text-label-md-size);
+    font-weight: 500;
+    color: var(--color-fg-muted);
+    cursor: pointer;
+    white-space: nowrap;
+    transition:
+      background var(--motion-base),
+      color var(--motion-base);
+  }
+  .ds-segmented-btn:hover {
+    color: var(--color-fg);
+  }
+  .ds-segmented-btn[aria-selected='true'] {
+    background: var(--color-surface);
+    color: var(--color-fg);
+    font-weight: 600;
+    box-shadow:
+      0 0 0 1px var(--color-border),
+      0 1px 2px rgba(15, 23, 42, 0.06);
+  }
+  .ds-segmented-count {
+    /* Inter + tabular-nums (the design's "mono" role is the UI font, not a
+     * separate monospace face). */
+    font-family: var(--font-ui);
+    font-variant-numeric: tabular-nums slashed-zero;
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 1px 6px;
+    min-width: 18px;
+    text-align: center;
+    color: var(--color-fg-muted);
+    background: var(--color-surface-sunken);
+    border-radius: var(--radius-pill);
+  }
+  .ds-segmented-btn[aria-selected='true'] .ds-segmented-count {
+    background: var(--color-primary-soft);
+    color: var(--color-primary);
+  }
+  /* Leading status dot (e.g. the transaction-type filter colours). */
+  .ds-segmented-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  /* Compact variant — dense preset picker (e.g. the date-range window). */
+  .ds-segmented--compact .ds-segmented-btn {
+    padding: 6px 11px;
+    min-width: 36px;
+    justify-content: center;
+  }
+  /* Fill variant: a standalone segment that spans its row (mobile — e.g. the
+   * transactions type filter stacked below the search box) with equal-width
+   * buttons, reverting to natural inline width from md up. Mirrors the
+   * ds-daterange--fill mechanism below so the two toolbar controls match. */
+  .ds-segmented--fill {
+    display: flex;
+    width: 100%;
+  }
+  .ds-segmented--fill .ds-segmented-btn {
+    flex: 1 1 0;
+    min-width: 0;
+    justify-content: center;
+  }
+  @media (min-width: 768px) {
+    .ds-segmented--fill {
+      display: inline-flex;
+      width: auto;
+    }
+    .ds-segmented--fill .ds-segmented-btn {
+      flex: 0 1 auto;
+    }
+  }
+
+  /* ---- Micro segmented (Dashboard.html .db-seg) ------------------------ */
+  /* Tiny in-card variant for per-card method toggles (e.g. the dashboard
+   * P&L cards' XIRR/TWRR pick). Borderless sunken track; 18px buttons. */
+  .ds-segmented--micro {
+    gap: 2px;
+    padding: 2px;
+    border: 0;
+    border-radius: 7px;
+  }
+  .ds-segmented--micro .ds-segmented-btn {
+    height: 18px;
+    padding: 0 7px;
+    border-radius: 5px;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    transition:
+      background var(--motion-fast),
+      color var(--motion-fast),
+      box-shadow var(--motion-fast);
+  }
+
+  /* ---- Announcement banners (page-level status strips) ----------------- */
+  .ds-banner-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+  .ds-banner {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    border-radius: var(--radius-lg);
+    border: 1px solid;
+    padding: 11px 14px;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .ds-banner-icon {
+    height: 16px;
+    width: 16px;
+    flex-shrink: 0;
+    /* Nudge onto the first text line's optical centre. */
+    margin-top: 1px;
+  }
+  .ds-banner-text {
+    min-width: 0;
+  }
+  .ds-banner--warning {
+    background: var(--color-warning-soft);
+    border-color: color-mix(in oklab, var(--color-warning) 38%, transparent);
+    color: var(--color-warning);
+  }
+  .ds-banner--info {
+    background: var(--color-info-soft);
+    border-color: color-mix(in oklab, var(--color-info) 38%, transparent);
+    color: var(--color-info);
+  }
+  .ds-banner--danger {
+    background: var(--color-destructive-soft);
+    border-color: color-mix(
+      in oklab,
+      var(--color-destructive) 38%,
+      transparent
+    );
+    color: var(--color-destructive);
+  }
+
+  /* ---- Stat card (Dashboard.html .db-stat) ----------------------------- */
+  /* KPI tile for the dashboard stat row: uppercase label (+ optional corner
+   * control), a big tabular-nums value with an optional currency suffix,
+   * then a 12px sub-line. The value's font-size is driven inline by
+   * <FitText> (max 23px here, 34px in the page head — shrinking so very
+   * large balances never clip). */
+  .ds-stat {
+    background: var(--color-surface);
+    border-radius: var(--radius-2xl);
+    box-shadow: var(--shadow-card-inset), var(--shadow-card);
+    padding: 15px 18px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    min-width: 0;
+  }
+  .ds-stat-top {
+    display: flex;
+    /* Top-aligned, not centred: when the label takes two lines the corner
+     * control must stay level with the label's FIRST line. */
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 20px;
+  }
+  /* Phone only (the 2-up grid, where cards are narrowest): reserve the height
+   * of TWO label lines on every tile, so a tile whose label wraps does not
+   * push its big number below its neighbour's. Wider screens fit every label
+   * on one line, so the reserve would only add empty space there. */
+  @media (max-width: 640px) {
+    .ds-stat-top {
+      min-height: 32px;
+    }
+  }
+  .ds-stat-label {
+    font-family: var(--font-ui);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--color-fg-muted);
+    /* A long label ("P&L · vs previous close") does not fit on one line in a
+     * narrow mobile card, and cutting it hides the very words that tell the
+     * cards apart. So it may wrap onto a second line; past two lines it still
+     * truncates, so the corner control can never be pushed off the card. */
+    min-width: 0;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ds-stat-value {
+    font-family: var(--font-ui);
+    font-size: 23px;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    line-height: 1.1;
+    color: var(--color-fg);
+    font-variant-numeric: tabular-nums slashed-zero;
+    font-feature-settings: 'tnum', 'zero';
+    white-space: nowrap;
+  }
+  .ds-stat-value--pos {
+    color: var(--color-price-up);
+  }
+  .ds-stat-value--neg {
+    color: var(--color-price-down);
+  }
+  /* Currency suffix. Sized entirely in em (11.5px font / 5px gap at the
+   * 23px max) so FitText's linear shrink-to-fit math stays exact. */
+  .ds-stat-ccy {
+    font-size: 0.5em;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: var(--color-fg-muted);
+    margin-left: 0.4348em; /* = 5px ÷ its own 11.5px font size */
+  }
+  .ds-stat-sub {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--font-ui);
+    font-size: 12px;
+    color: var(--color-fg-muted);
+    min-height: 20px;
+    white-space: nowrap;
+  }
+  .ds-stat-sub-strong {
+    font-weight: 600;
+    color: var(--color-fg);
+    font-variant-numeric: tabular-nums;
+  }
+  /* Safety net: let a long caption truncate instead of clipping at the
+   * card edge. */
+  .ds-stat-sub-ellipsis {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* Mobile (narrow 2-up tiles): wrap instead of truncate — each caption
+   * ("since {date}", the method caption, "Cash {amount}") drops, whole,
+   * onto the next line; the delta pill keeps the first line. */
+  @media (max-width: 767px) {
+    .ds-stat-sub {
+      flex-wrap: wrap;
+      row-gap: 2px;
+    }
+    .ds-stat-sub-ellipsis {
+      overflow: visible;
+      text-overflow: clip;
+    }
+  }
+
+  /* ---- Dashboard page head (NAV) -------------------------------------- */
+  /* NAV used to be a KPI tile whose only sub-line was the "last fetched" chip
+   * that already sat above the row. It is now the page's headline instead:
+   * one small-caps row (label left, fetch time right) with the money value on
+   * its OWN full-width row underneath.
+   *
+   * The value row must not be a flex ITEM: FitText shrinks by comparing the
+   * container's clientWidth against the text's scrollWidth, and a flex item
+   * sizes to its content, which makes those equal and defeats the shrink. */
+  /* A 2-column grid, NOT nested flex rows, so the DOM can read
+   * label -> value -> fetch-chip (what a screen reader wants) while the chip
+   * still sits top-right (what the eye wants). */
+  .ds-navhead {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    column-gap: 12px;
+    row-gap: 3px;
+    margin-bottom: 18px;
+    min-width: 0;
+  }
+  .ds-navhead-label {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  /* Spans BOTH columns on its own row: FitText measures its container, so a
+   * content-sized track would silently defeat the shrink-to-fit and let a
+   * JPY-scale balance overflow instead. `minmax(0, 1fr)` above is what keeps
+   * the track from growing to the text. */
+  .ds-navhead-value {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .ds-navhead-meta {
+    grid-column: 2;
+    grid-row: 1;
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+    white-space: nowrap;
+  }
+  .ds-navhead-meta-label {
+    font-family: var(--font-ui);
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--color-fg-muted);
+  }
+  .ds-navhead-meta-value {
+    font-family: var(--font-ui);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--color-fg);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ---- Delta pill (Dashboard.html .db-delta) --------------------------- */
+  /* Soft-background signed-percent pill next to a stat's sub-line. Neutral
+   * by default; pos/neg follow the price-direction tokens. */
+  .ds-delta {
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
+    padding: 0 7px;
+    border-radius: var(--radius-pill);
+    font-family: var(--font-ui);
+    font-size: 11.5px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0;
+    background: var(--color-neutral-accent-soft);
+    color: var(--color-neutral-accent);
+  }
+  .ds-delta--pos {
+    background: var(--color-price-up-soft);
+    color: var(--color-price-up);
+  }
+  .ds-delta--neg {
+    background: var(--color-price-down-soft);
+    color: var(--color-price-down);
+  }
+
+  /* ---- Meter bar (Dashboard.html .db-tag-track / .db-tag-fill) --------- */
+  /* Pill track with a colored fill; consumer sets the fill width inline
+   * (fraction of the track) and optionally its color. The 3px min-width
+   * keeps a sliver visible for near-zero (or clamped-negative) values. */
+  .ds-meter {
+    display: block;
+    height: 8px;
+    border-radius: var(--radius-pill);
+    background: var(--color-surface-sunken);
+    overflow: hidden;
+  }
+  .ds-meter-fill {
+    display: block;
+    height: 100%;
+    border-radius: var(--radius-pill);
+    min-width: 3px;
+    background: var(--color-primary);
+  }
+
+  /* ---- Exposure by tag (Dashboard.html .db-tags-card / .db-tag-row) ---- */
+  /* Card section under the KPI row: head (title + note), then one row per
+   * tag — chip · position count · meter bar · base-currency value · % of
+   * NAV. Desktop is the spec's 5-column grid; below md the row stacks into
+   * two lines (chip/count/value/% on top, full-width bar underneath). */
+  .ds-tag-exposure-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+  .ds-tag-exposure-title {
+    margin: 0;
+    font-family: var(--font-ui);
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: var(--color-fg);
+  }
+  .ds-tag-exposure-note {
+    font-family: var(--font-ui);
+    font-size: 12px;
+    color: var(--color-fg-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ds-tag-exposure-rows {
+    display: flex;
+    flex-direction: column;
+  }
+  .ds-tag-exposure-row {
+    display: grid;
+    grid-template-areas:
+      'chip count value pct'
+      'bar bar bar bar';
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 14px;
+    row-gap: 6px;
+    padding: 8px 0;
+  }
+  .ds-tag-exposure-row + .ds-tag-exposure-row {
+    border-top: 1px solid
+      color-mix(in oklab, var(--color-border) 55%, transparent);
+  }
+  @media (min-width: 768px) {
+    .ds-tag-exposure-row {
+      grid-template-areas: 'chip count bar value pct';
+      grid-template-columns: 180px 52px minmax(0, 1fr) 120px 56px;
+      min-height: 36px;
+      row-gap: 0;
+      padding: 2px 0;
+    }
+  }
+  .ds-tag-exposure-chip {
+    grid-area: chip;
+    justify-self: start;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ds-tag-exposure-count {
+    grid-area: count;
+    font-family: var(--font-ui);
+    font-size: 11.5px;
+    color: var(--color-fg-muted);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .ds-tag-exposure-bar {
+    grid-area: bar;
+  }
+  .ds-tag-exposure-value {
+    grid-area: value;
+    font-family: var(--font-ui);
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--color-fg);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    white-space: nowrap;
+  }
+  .ds-tag-exposure-pct {
+    grid-area: pct;
+    font-family: var(--font-ui);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--color-fg-muted);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  /* Unavailable state: a live price is missing, so the tag sums cannot be
+   * computed honestly — the card keeps its shell and says so instead of
+   * showing wrong numbers (never a fabricated 0). */
+  .ds-tag-exposure-unavailable {
+    margin: 0;
+    padding: 10px 0 4px;
+    font-family: var(--font-ui);
+    font-size: 12.5px;
+    color: var(--color-fg-muted);
+  }
+
+  /* ---- Date-range filter (closed-positions toolbar) ------------------- */
+  .ds-daterange {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+    position: relative;
+  }
+  /* Fill variant: when the filter sits on its own row (mobile, below the
+   * search box) it spans the full width and stretches the preset segment and
+   * its buttons to fill the space left of the Custom trigger. From md up it
+   * reverts to the natural content width (right-aligned via `md:ml-auto`). */
+  .ds-daterange--fill {
+    display: flex;
+    width: 100%;
+  }
+  .ds-daterange--fill .ds-segmented {
+    flex: 1 1 auto;
+  }
+  .ds-daterange--fill .ds-segmented-btn {
+    flex: 1 1 0;
+  }
+  @media (min-width: 768px) {
+    .ds-daterange--fill {
+      display: inline-flex;
+      width: auto;
+    }
+    .ds-daterange--fill .ds-segmented,
+    .ds-daterange--fill .ds-segmented-btn {
+      flex: 0 1 auto;
+    }
+  }
+  .ds-daterange-label {
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--color-fg-muted);
+    white-space: nowrap;
+  }
+  /* Custom-range trigger — sits just after the preset segment, highlights
+   * when an explicit from/to span is active. */
+  .ds-custom-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: var(--control-h-xl);
+    padding: 0 12px;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    color: var(--color-fg-muted);
+    font-family: var(--font-ui);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    transition:
+      border-color var(--motion-base),
+      color var(--motion-base),
+      background var(--motion-base);
+  }
+  .ds-custom-btn:hover {
+    border-color: var(--color-border-strong);
+    color: var(--color-fg);
+  }
+  .ds-custom-btn[data-active='true'] {
+    background: var(--color-primary-soft);
+    border-color: color-mix(in oklch, var(--color-primary) 30%, transparent);
+    color: var(--color-primary);
+    font-weight: 600;
+  }
+  .ds-custom-btn svg {
+    flex-shrink: 0;
+  }
+  /* Custom-range popover */
+  .ds-rangepop {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    z-index: 60;
+    width: 268px;
+    padding: 14px;
+    background: var(--color-surface);
+    border-radius: var(--radius-xl);
+    box-shadow: var(--shadow-pop);
+  }
+  .ds-rangepop-title {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--color-fg-muted);
+    margin-bottom: 10px;
+  }
+  /* Each field wraps a shared DateTimePicker (own input + calendar popover). */
+  .ds-rangepop-field {
+    margin-bottom: 10px;
+  }
+  .ds-rangepop-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 4px;
+  }
+  .ds-rangepop-actions button {
+    flex: 1;
+    height: 32px;
+    border-radius: var(--radius-md);
+    font-family: var(--font-ui);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition:
+      background var(--motion-base),
+      border-color var(--motion-base);
+  }
+  .ds-rangepop-clear {
+    background: transparent;
+    border: 1px solid var(--color-border);
+    color: var(--color-fg-muted);
+  }
+  .ds-rangepop-clear:hover {
+    border-color: var(--color-border-strong);
+    color: var(--color-fg);
+  }
+  .ds-rangepop-apply {
+    background: var(--color-primary-fill);
+    border: 1px solid var(--color-primary-fill);
+    color: var(--color-primary-fg);
+  }
+  .ds-rangepop-apply:hover {
+    background: var(--color-primary-fill-hover);
+    border-color: var(--color-primary-fill-hover);
+  }
+  .ds-rangepop-apply:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  /* ---- Data table (positions / transactions list view) ---------------- */
+  /* Lives edge-to-edge inside a flush .ds-card. Canvas-tinted header,
+   * hairline row separators, generous leading-edge padding. */
+  .ds-table {
+    width: 100%;
+    /* Floor so the table scrolls horizontally (via its overflow-x-auto wrapper)
+     * on narrow windows instead of squeezing columns / clipping the row
+     * actions. Shared with the shadcn data tables — see --table-min-width. */
+    min-width: var(--table-min-width);
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+  .ds-table thead th {
+    padding: 10px 12px;
+    text-align: left;
+    /* Sunken tint (not bg-canvas, which is ~white and blends into the card)
+     * so the header reads as a distinct band; same hairline border as rows. */
+    background: var(--color-surface-sunken);
+    border-bottom: 1px solid var(--color-border);
+    font-family: var(--font-ui);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--color-fg-muted);
+    white-space: nowrap;
+  }
+  .ds-table tbody td {
+    padding: 14px 12px;
+    border-bottom: 1px solid var(--color-border);
+    vertical-align: middle;
+  }
+  .ds-table thead th:first-child,
+  .ds-table tbody td:first-child {
+    padding-left: 20px;
+  }
+  .ds-table thead th:last-child,
+  .ds-table tbody td:last-child {
+    padding-right: 20px;
+  }
+  .ds-table tbody tr {
+    transition: background var(--motion-fast);
+  }
+  .ds-table tbody tr:hover {
+    background: var(--color-bg-canvas);
+  }
+  .ds-table tbody tr:last-child td {
+    border-bottom: 0;
+  }
+  /* Sortable header button — inherits the uppercase th styling. */
+  .ds-th-sort {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    font: inherit;
+    color: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
+    cursor: pointer;
+  }
+  .ds-th-sort--right {
+    width: 100%;
+    justify-content: flex-end;
+  }
+  .ds-th-sort:hover,
+  .ds-th-sort[data-active='true'] {
+    color: var(--color-fg);
+  }
+  /* Quick row action (e.g. "add transaction") — hover lifts to brand. */
+  .ds-row-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    color: var(--color-fg-muted);
+    transition:
+      background var(--motion-fast),
+      color var(--motion-fast),
+      border-color var(--motion-fast);
+  }
+  .ds-row-action:hover {
+    background: var(--color-primary-soft);
+    color: var(--color-primary);
+    border-color: var(--color-primary);
+  }
+  /* Destructive variant (e.g. delete) — tint red on hover instead of brand. */
+  .ds-row-action--danger:hover {
+    background: var(--color-destructive-soft);
+    color: var(--color-destructive);
+    border-color: var(--color-destructive);
+  }
+
+  /* ---- Table pagination (shared: transactions + closed positions) ------ */
+  .ds-pager {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 16px;
+    margin-top: 14px;
+  }
+  .ds-pager-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 12.5px;
+    color: var(--color-fg-muted);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .ds-pager-rows {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .ds-pager-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: auto;
+  }
+  .ds-pager-btn {
+    min-width: 32px;
+    height: 32px;
+    padding: 0 9px;
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+    background: var(--color-surface);
+    color: var(--color-fg);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition:
+      background var(--motion-fast),
+      border-color var(--motion-fast),
+      color var(--motion-fast);
+  }
+  .ds-pager-btn--step {
+    padding: 0;
+    color: var(--color-fg-muted);
+  }
+  .ds-pager-btn:hover:not(:disabled):not([data-active='true']) {
+    border-color: var(--color-border-strong);
+    background: var(--color-surface-sunken);
+    color: var(--color-fg);
+  }
+  .ds-pager-btn[data-active='true'] {
+    background: var(--color-primary-fill);
+    border-color: var(--color-primary-fill);
+    color: var(--color-primary-fg);
+    cursor: default;
+  }
+  .ds-pager-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+  .ds-pager-ellipsis {
+    padding: 0 4px;
+    color: var(--color-fg-muted);
+  }
+  @media (max-width: 760px) {
+    .ds-pager {
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+    .ds-pager-controls {
+      margin-left: 0;
+    }
+  }
+
+  /* ---- Transaction type chip (Buy / Sell / Dividend / Other) ----------- */
+  .ds-txchip {
+    display: inline-flex;
+    align-items: center;
+    height: 22px;
+    padding: 0 9px;
+    border-radius: 6px;
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+  }
+  .ds-txchip--buy {
+    background: var(--color-price-up-soft);
+    color: var(--color-price-up);
+  }
+  .ds-txchip--sell {
+    background: var(--color-price-down-soft);
+    color: var(--color-price-down);
+  }
+  .ds-txchip--div {
+    background: var(--color-accent-soft);
+    color: var(--color-accent);
+  }
+  .ds-txchip--other {
+    background: var(--color-surface-sunken);
+    color: var(--color-fg-muted);
+  }
+  /* Cashflow type chips reuse the .ds-txchip shape but colour by money
+     DIRECTION (in vs out) — DEPOSIT/PROFIT are inflows, WITHDRAWAL/COST are
+     outflows. The chip LABEL disambiguates the two types that share a colour. */
+  .ds-cfchip--in {
+    background: var(--color-price-up-soft);
+    color: var(--color-price-up);
+  }
+  .ds-cfchip--out {
+    background: var(--color-price-down-soft);
+    color: var(--color-price-down);
+  }
+
+  /* ---- Position placeholder states (empty / error / no-match) ---------- */
+  .ds-pstate {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    background: var(--color-surface);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-card-inset);
+    padding: 56px 28px;
+  }
+  /* Rendered inside a desktop table cell — the table already supplies the card. */
+  .ds-pstate--in-table {
+    box-shadow: none;
+    background: transparent;
+    padding: 40px 20px;
+  }
+  .ds-pstate-figure {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 60px;
+    height: 60px;
+    margin-bottom: 16px;
+    border-radius: var(--radius-pill);
+    background: var(--color-surface-sunken);
+    color: var(--color-fg-muted);
+  }
+  .ds-pstate-figure--brand {
+    background: var(--color-primary-soft);
+    color: var(--color-primary);
+  }
+  .ds-pstate-figure--error {
+    background: var(--color-destructive-soft);
+    color: var(--color-destructive);
+  }
+  .ds-pstate-title {
+    font-family: var(--font-ui);
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: var(--color-fg);
+  }
+  .ds-pstate-sub {
+    margin-top: 6px;
+    max-width: 360px;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--color-fg-muted);
+    text-wrap: pretty;
+  }
+  /* Optional mono reference pill (e.g. "Error · 503") on the error state. */
+  .ds-pstate-code {
+    margin-top: 12px;
+    padding: 3px 9px;
+    border-radius: var(--radius-pill);
+    background: var(--color-surface-sunken);
+    color: var(--color-fg-muted);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+  }
+  .ds-pstate-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 20px;
+  }
+
+  /* ---- Performance chart card (dashboard) ----------------------------
+   * Ported from the design spec's performance-chart.css; design tokens
+   * mapped onto the project's semantic tokens. The --pc-* private tokens
+   * derive from --color-fg via color-mix so they adapt to dark mode. */
+  .pc {
+    --pc-grid: color-mix(in oklab, var(--color-fg) 6%, transparent);
+    --pc-axis-text: color-mix(in oklab, var(--color-fg) 50%, transparent);
+    --pc-zero: color-mix(in oklab, var(--color-fg) 22%, transparent);
+    --pc-crosshair: color-mix(in oklab, var(--color-fg) 45%, transparent);
+
+    background: var(--color-surface);
+    border-radius: 14px;
+    box-shadow: var(--shadow-card-inset);
+    display: flex;
+    flex-direction: column;
+    overflow: visible;
+  }
+
+  /* Toolbar (legend + range/compare controls) */
+  .pc-toolbar {
+    padding: 14px 22px 10px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .pc-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  /* Dropdown trigger button (shared by range + compare) */
+  .pc-trig {
+    height: 32px;
+    padding: 0 12px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--color-fg);
+    cursor: pointer;
+    white-space: nowrap;
+    transition:
+      border-color 120ms,
+      background 120ms,
+      box-shadow 120ms;
+  }
+  .pc-trig:hover {
+    border-color: var(--color-border-strong);
+    background: var(--color-surface-muted);
+  }
+  .pc-trig.is-open {
+    border-color: var(--color-primary);
+    box-shadow: 0 0 0 3px var(--color-primary-soft);
+  }
+  .pc-trig-icon {
+    color: var(--color-fg-muted);
+    display: inline-flex;
+  }
+  .pc-trig-label {
+    color: var(--color-fg-muted);
+    font-weight: 500;
+  }
+  /* Mobile: the label ("Range" / "Compare") is dropped — the icon + value
+   * carry the meaning and the two triggers must fit one row. */
+  @media (max-width: 767px) {
+    .pc-trig-label {
+      display: none;
+    }
+  }
+  .pc-trig-value {
+    color: var(--color-fg);
+  }
+  .pc-trig-chev {
+    color: var(--color-fg-muted);
+    margin-left: 2px;
+    transition: transform 120ms;
+  }
+  .pc-trig.is-open .pc-trig-chev {
+    transform: rotate(180deg);
+  }
+  /* A tag filter is active — subtle primary tint so it's clear the chart is
+   * showing a sub-basket, not the whole portfolio. */
+  .pc-trig.is-active {
+    border-color: var(--color-primary);
+    color: var(--color-primary);
+  }
+  .pc-trig.is-active .pc-trig-icon,
+  .pc-trig.is-active .pc-trig-value {
+    color: var(--color-primary);
+  }
+  /* The selected tag name can be long — truncate it inside the trigger. */
+  .pc-trig-value-tag {
+    max-width: 110px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  @media (max-width: 767px) {
+    .pc-trig-value-tag {
+      max-width: 84px;
+    }
+  }
+
+  /* Floating popovers (range / compare) */
+  .pc-pop-wrap {
+    position: relative;
+  }
+  .pc-pop {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 50;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: 12px;
+    box-shadow: var(--shadow-pop);
+    min-width: 240px;
+    /* Size from the content, NOT shrink-to-fit against the anchor. With
+     * `width: auto` the used width depends on the `right` offset, which
+     * `usePopoverViewportClamp` mutates — so the width the hook measured
+     * could change underneath the shift it just computed. Pinning the width
+     * to the content makes the measurement position-independent. */
+    width: max-content;
+    /* Space kept between the panel and the screen edge. SINGLE SOURCE for the
+     * VALUE: the ceiling below and `usePopoverViewportClamp` (which reads this
+     * property) both derive from it, so the number cannot drift. Must stay an
+     * explicit px length — the hook rejects any other unit and falls back.
+     * The two still measure different viewports; see the hook. */
+    --pc-pop-gutter: 12px;
+    /* Never wider than the screen; the hook then slides the panel back inside
+     * the viewport when the trigger sits too far left. */
+    max-width: calc(100vw - var(--pc-pop-gutter) * 2);
+    overflow: hidden;
+    animation: pc-pop-in 140ms cubic-bezier(0.2, 0.6, 0.2, 1);
+  }
+
+  /* Range popover */
+  .pc-tf-list {
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+  }
+  .pc-tf-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 32px;
+    padding: 0 10px;
+    border: 0;
+    background: transparent;
+    border-radius: 7px;
+    font: inherit;
+    font-size: 13px;
+    color: var(--color-fg);
+    text-align: left;
+    cursor: pointer;
+    transition: background 100ms;
+  }
+  .pc-tf-item:hover {
+    background: var(--color-surface-sunken);
+  }
+  .pc-tf-item.is-active {
+    background: var(--color-primary-soft);
+    color: var(--color-primary);
+    font-weight: 600;
+  }
+  .pc-tf-item-hint {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--color-fg-muted);
+    font-weight: 500;
+  }
+  .pc-tf-item.is-active .pc-tf-item-hint {
+    color: var(--color-primary);
+    opacity: 0.75;
+  }
+  .pc-tf-custom {
+    padding: 12px;
+    background: var(--color-surface-muted);
+    border-top: 1px solid var(--color-border);
+  }
+  .pc-tf-custom-label {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--color-fg-muted);
+    margin-bottom: 8px;
+  }
+  .pc-tf-custom-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .pc-tf-custom-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .pc-tf-custom-field-label {
+    font-size: 11px;
+    color: var(--color-fg-muted);
+  }
+  .pc-tf-custom input {
+    height: 32px;
+    padding: 0 10px;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: 7px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--color-fg);
+    width: 100%;
+  }
+  .pc-tf-custom input:focus {
+    outline: none;
+    border-color: var(--color-primary);
+    box-shadow: 0 0 0 3px var(--color-primary-soft);
+  }
+  .pc-tf-apply-row {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 10px;
+    gap: 8px;
+  }
+  .pc-tf-apply {
+    height: 30px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 7px;
+    background: var(--color-primary-fill);
+    color: var(--color-primary-fg);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .pc-tf-apply:hover {
+    background: var(--color-primary-fill-hover);
+  }
+  .pc-tf-apply:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  /* Compare (benchmark) popover */
+  .pc-bm-pop {
+    width: 320px;
+    padding: 0;
+  }
+  .pc-bm-head {
+    padding: 12px 12px 10px;
+    border-bottom: 1px solid var(--color-border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .pc-bm-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--color-fg);
+  }
+  .pc-bm-counter {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--color-fg-muted);
+    background: var(--color-surface-sunken);
+    padding: 2px 8px;
+    border-radius: 999px;
+  }
+  .pc-bm-counter.is-max {
+    background: var(--color-primary-soft);
+    color: var(--color-primary);
+  }
+  .pc-bm-list {
+    max-height: 320px;
+    overflow-y: auto;
+    padding: 4px;
+  }
+  .pc-bm-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 8px;
+    border-radius: 7px;
+    cursor: pointer;
+    transition: background 100ms;
+    user-select: none;
+  }
+  .pc-bm-item:hover {
+    background: var(--color-surface-sunken);
+  }
+  .pc-bm-item:focus-visible {
+    outline: none;
+    box-shadow: var(--shadow-focus-ring);
+  }
+  .pc-bm-item.is-disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+  .pc-bm-item.is-disabled:hover {
+    background: transparent;
+  }
+  .pc-bm-cb {
+    flex-shrink: 0;
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    border: 1.5px solid var(--color-border-stronger);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--color-surface);
+    transition:
+      background 100ms,
+      border-color 100ms;
+    color: transparent;
+  }
+  .pc-bm-item.is-on .pc-bm-cb {
+    background: var(--_swatch, var(--color-primary));
+    border-color: var(--_swatch, var(--color-primary));
+    /* The swatch is a chart line colour (bright in dark mode), so the tick
+     * is white in light mode and ink in dark mode. */
+    color: var(--color-fg-inverted);
+  }
+  .pc-bm-meta {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    flex: 1;
+  }
+  .pc-bm-ticker {
+    font-family: var(--font-ui);
+    font-size: 12.5px;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    font-variant-numeric: tabular-nums;
+    color: var(--color-fg);
+  }
+  .pc-bm-name {
+    font-size: 11.5px;
+    color: var(--color-fg-muted);
+    line-height: 1.2;
+    margin-top: 1px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .pc-bm-kind {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--color-fg-muted);
+    background: var(--color-surface-sunken);
+    padding: 2px 6px;
+    border-radius: 4px;
+    flex-shrink: 0;
+  }
+  .pc-bm-foot {
+    border-top: 1px solid var(--color-border);
+    background: var(--color-surface-muted);
+    padding: 8px 12px;
+    font-size: 11px;
+    color: var(--color-fg-muted);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .pc-bm-clear {
+    border: 0;
+    background: transparent;
+    font: inherit;
+    font-size: 11.5px;
+    color: var(--color-primary);
+    font-weight: 600;
+    cursor: pointer;
+    padding: 0;
+  }
+  .pc-bm-clear:hover {
+    text-decoration: underline;
+  }
+  .pc-bm-clear:disabled {
+    color: var(--color-fg-muted);
+    cursor: default;
+    text-decoration: none;
+  }
+
+  /* Tag picker (compare by tag) — reuses the .pc-bm-* popover shell; the only
+   * extras are the per-tag colour dot and the "no tags yet" hint. */
+  .pc-tag-swatch {
+    flex-shrink: 0;
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+    box-shadow: inset 0 0 0 1px var(--color-border);
+  }
+  .pc-tag-empty {
+    padding: 14px 12px;
+    text-align: center;
+    font-size: 11.5px;
+    color: var(--color-fg-muted);
+  }
+
+  /* Legend strip */
+  .pc-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 26px;
+    min-width: 0;
+  }
+  .pc-legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    cursor: default;
+    position: relative;
+    padding: 4px 0;
+  }
+  .pc-legend-swatch {
+    width: 22px;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--_color, var(--color-primary));
+    position: relative;
+    flex-shrink: 0;
+  }
+  .pc-legend-swatch::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--_color, var(--color-primary));
+    box-shadow: 0 0 0 2px var(--color-surface);
+  }
+  .pc-legend-item.is-main .pc-legend-swatch {
+    height: 4px;
+  }
+  .pc-legend-label {
+    font-family: var(--font-ui);
+    font-size: 12.5px;
+    font-weight: 600;
+    letter-spacing: -0.005em;
+    color: var(--color-fg);
+    white-space: nowrap;
+  }
+  /* Ticker symbols stay in the UI font like everywhere else in the app
+   * (positions table: bold + slight tracking + tabular-nums); JetBrains
+   * Mono is reserved for numeric values (.t-mono). */
+  .pc-legend-item:not(.is-main) .pc-legend-label {
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    font-variant-numeric: tabular-nums;
+  }
+  .pc-legend-pct {
+    font-family: var(--font-ui);
+    font-feature-settings: 'tnum';
+    font-variant-numeric: tabular-nums;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--color-fg-muted);
+    white-space: nowrap;
+  }
+  .pc-legend-pct.up {
+    color: var(--color-price-up);
+  }
+  .pc-legend-pct.down {
+    color: var(--color-price-down);
+  }
+  .pc-legend-remove {
+    border: 0;
+    background: transparent;
+    color: var(--color-fg-muted);
+    cursor: pointer;
+    padding: 2px;
+    border-radius: 4px;
+    display: inline-flex;
+    align-items: center;
+    opacity: 0;
+    transition:
+      opacity 120ms,
+      background 100ms,
+      color 100ms;
+  }
+  .pc-legend-item:hover .pc-legend-remove,
+  .pc-legend-remove:focus-visible {
+    opacity: 1;
+  }
+  /* Touch devices have no hover — keep the remove affordance visible. */
+  @media (hover: none) {
+    .pc-legend-remove {
+      opacity: 1;
+    }
+  }
+  .pc-legend-remove:hover {
+    background: var(--color-price-down-soft);
+    color: var(--color-price-down);
+  }
+
+  /* Chart body wrapper — relative so the loading overlay can cover whichever
+   * state renders (chart or empty), not just the chart canvas. */
+  .pc-body {
+    position: relative;
+  }
+
+  /* Chart canvas */
+  .pc-canvas {
+    padding: 18px 16px 24px 16px;
+    position: relative;
+  }
+  .pc-canvas-inner {
+    height: 300px;
+    /* Take the HORIZONTAL race off the table up front: a finger sweeping
+     * along the chart can no longer start a pan, while vertical scrolling and
+     * pinch-zoom stay with the browser. The diagonal case is NOT closed —
+     * there is no "pan-y until I decide" value, so the UA may still commit to
+     * a vertical scroll before `useChartTouchTooltip`'s 6px axis lock
+     * resolves, after which touchmove is no longer cancelable. That is why
+     * the hook guards on `e.cancelable`: it is reachable, not dead code. */
+    touch-action: pan-y pinch-zoom;
+  }
+  @media (min-width: 768px) {
+    .pc-canvas-inner {
+      height: 380px;
+    }
+  }
+
+  /* Loading overlay for a heavy refetch (tag basket / cold window). Sits over
+   * the stale chart (`.pc-canvas` is position:relative). The fade-in is DELAYED
+   * so a fast refetch (which unmounts the overlay before the delay elapses)
+   * never flashes — only a genuinely slow recompute shows it. */
+  .pc-loading-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    align-items: center;
+    justify-content: center;
+    border-radius: inherit;
+    color: var(--color-fg-muted);
+    font-size: 12.5px;
+    font-weight: 500;
+    text-align: center;
+    background: color-mix(in oklch, var(--color-surface) 66%, transparent);
+    backdrop-filter: blur(1.5px);
+    opacity: 0;
+    animation: pc-overlay-in 160ms ease-out 240ms forwards;
+  }
+  @keyframes pc-overlay-in {
+    to {
+      opacity: 1;
+    }
+  }
+  .pc-loading-spinner {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    border: 2.5px solid var(--color-border);
+    border-top-color: var(--color-primary);
+    animation: pc-spin 720ms linear infinite;
+  }
+  @keyframes pc-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .pc-loading-overlay {
+      animation-delay: 0ms;
+    }
+    .pc-loading-spinner {
+      animation: none;
+    }
+  }
+
+  /* Recharts overrides — keep the SVG on-brand */
+  .pc-canvas .recharts-cartesian-grid line {
+    stroke: var(--pc-grid);
+  }
+  .pc-canvas .recharts-text {
+    font-family: var(--font-ui) !important;
+    font-feature-settings: 'tnum';
+    font-variant-numeric: tabular-nums;
+    font-size: 11.5px !important;
+    font-weight: 500 !important;
+    fill: var(--pc-axis-text);
+  }
+  .pc-canvas .recharts-cartesian-axis-line,
+  .pc-canvas .recharts-cartesian-axis-tick-line {
+    stroke: transparent;
+  }
+  .pc-canvas .recharts-reference-line line {
+    stroke: var(--pc-zero);
+    stroke-width: 1;
+  }
+  .pc-canvas .recharts-tooltip-cursor {
+    stroke: var(--pc-crosshair);
+  }
+  .pc-canvas .recharts-active-dot {
+    filter: drop-shadow(0 1px 3px rgba(15, 23, 42, 0.25));
+  }
+
+  /* Custom floating tooltip */
+  .pc-tip {
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: 10px;
+    box-shadow: var(--shadow-pop);
+    min-width: 288px;
+    overflow: hidden;
+    font-family: var(--font-ui);
+    pointer-events: none;
+  }
+  @media (max-width: 767px) {
+    .pc-tip {
+      min-width: 220px;
+    }
+  }
+  .pc-tip-date {
+    padding: 10px 14px 8px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--color-fg);
+    border-bottom: 1px solid var(--color-border);
+    white-space: nowrap;
+  }
+  .pc-tip-portfolio {
+    padding: 10px 14px 12px;
+    background: var(--color-primary-soft);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .pc-tip-pl-label {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--color-primary);
+    display: block;
+    line-height: 1;
+  }
+  .pc-tip-nav {
+    font-family: var(--font-ui);
+    font-feature-settings: 'tnum';
+    font-variant-numeric: tabular-nums;
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--color-fg);
+    letter-spacing: -0.012em;
+    line-height: 1.1;
+    margin-top: 2px;
+  }
+  .pc-tip-portfolio-stats {
+    display: grid;
+    grid-template-columns: auto auto;
+    justify-content: space-between;
+    gap: 4px 14px;
+    margin-top: 4px;
+    padding-top: 6px;
+    border-top: 1px dashed
+      color-mix(in oklab, var(--color-primary) 30%, transparent);
+  }
+  .pc-tip-row {
+    display: contents;
+  }
+  .pc-tip-row-label {
+    font-size: 11.5px;
+    color: var(--color-primary);
+    opacity: 0.85;
+    white-space: nowrap;
+  }
+  .pc-tip-row-value {
+    font-family: var(--font-ui);
+    font-feature-settings: 'tnum';
+    font-variant-numeric: tabular-nums;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--color-fg);
+    text-align: right;
+    white-space: nowrap;
+  }
+  .pc-tip-row-value.up {
+    color: var(--color-price-up);
+  }
+  .pc-tip-row-value.down {
+    color: var(--color-price-down);
+  }
+  /* Compared tag basket — sits between the portfolio block and the
+   * benchmark rows; `--_color` is the tag's own colour (the dot). */
+  .pc-tip-basket {
+    padding: 10px 14px 12px;
+    border-bottom: 1px solid var(--color-border);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .pc-tip-basket-head {
+    display: grid;
+    grid-template-columns: 9px minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 0 10px;
+  }
+  .pc-tip-basket-label {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--color-fg);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .pc-tip-basket-nav {
+    font-family: var(--font-ui);
+    font-feature-settings: 'tnum';
+    font-variant-numeric: tabular-nums;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--color-fg);
+    text-align: right;
+    white-space: nowrap;
+  }
+  .pc-tip-basket-stats {
+    display: grid;
+    grid-template-columns: auto auto;
+    justify-content: space-between;
+    gap: 4px 14px;
+    padding-left: 19px;
+  }
+  .pc-tip-basket-row-label {
+    font-size: 11.5px;
+    color: var(--color-fg-muted);
+    white-space: nowrap;
+  }
+  .pc-tip-benchmarks {
+    padding: 10px 14px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .pc-tip-bm-row {
+    display: grid;
+    grid-template-columns: 9px auto 1fr auto;
+    align-items: baseline;
+    gap: 0 10px;
+  }
+  .pc-tip-bm-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 2px;
+    background: var(--_color, var(--color-primary));
+    align-self: center;
+  }
+  .pc-tip-bm-ticker {
+    font-family: var(--font-ui);
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--color-fg);
+    letter-spacing: 0.01em;
+    font-variant-numeric: tabular-nums;
+  }
+  .pc-tip-bm-spread {
+    font-family: var(--font-ui);
+    font-feature-settings: 'tnum';
+    font-variant-numeric: tabular-nums;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--color-fg-muted);
+    text-align: left;
+    white-space: nowrap;
+  }
+  /* Toned from the USER's perspective: losing to the benchmark → down. */
+  .pc-tip-bm-spread.up {
+    color: var(--color-price-up);
+  }
+  .pc-tip-bm-spread.down {
+    color: var(--color-price-down);
+  }
+  .pc-tip-bm-pct {
+    font-family: var(--font-ui);
+    font-feature-settings: 'tnum';
+    font-variant-numeric: tabular-nums;
+    font-size: 12.5px;
+    font-weight: 700;
+    text-align: right;
+    color: var(--color-fg-muted);
+    white-space: nowrap;
+  }
+  .pc-tip-bm-pct.up {
+    color: var(--color-price-up);
+  }
+  .pc-tip-bm-pct.down {
+    color: var(--color-price-down);
+  }
+
+  /* Empty / pending / error shells (ResponsiveContainer needs a height) */
+  .pc-empty {
+    height: 300px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    align-items: center;
+    justify-content: center;
+    color: var(--color-fg-muted);
+    font-size: 13px;
+    text-align: center;
+    padding: 0 16px;
+  }
+  @media (min-width: 768px) {
+    .pc-empty {
+      height: 380px;
+    }
+  }
+  .pc-empty-sub {
+    font-size: 11.5px;
+    color: var(--color-fg-muted);
+    opacity: 0.8;
+  }
+
+  /* ===================================================================
+   * DASHBOARD FIRST-RUN (onboarding takeover)  [.fr-*]
+   *
+   * Empty-state takeover rendered on the Dashboard route for a brand-new
+   * user (hasTransactions=false), in place of the KPI row + chart + tags
+   * (which would otherwise read 0 / "--"). A faint, blurred ghost of the
+   * real dashboard sits behind a lightening scrim; a welcome hero + three
+   * equal-weight "get started" cards float in the optical centre.
+   *
+   * Transcribed from the design's firstrun.css, rewired onto the project's
+   * semantic tokens (--color-bg-page / --color-surface / --color-primary |
+   * secondary | accent (+ -soft) / --color-fg* / radius / shadow / motion).
+   * Centred layout only (the design's default; the "split" variant + Tweaks
+   * panel were design-exploration tooling). Lives in @layer components so a
+   * call-site Tailwind utility still wins.
+   * =================================================================== */
+  .fr-stage {
+    position: relative;
+    /* Fill the viewport below the app header so the hero centres in the
+     * visible area. The takeover renders inside the layout's padded <main>,
+     * so the ~200px allows for header + main padding + footer; tuned so the
+     * hero sits optically centred without forcing a scroll. */
+    min-height: calc(100dvh - 200px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    /* No horizontal padding — the layout's <main> already provides it. */
+    padding: 24px 0 32px;
+    overflow: hidden;
+  }
+
+  /* ── Ghosted dashboard preview (decorative, aria-hidden) ──────────── */
+  .fr-ghost {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    user-select: none;
+    opacity: 0.9;
+    filter: blur(1.5px);
+  }
+  .fr-ghost-inner {
+    width: 100%;
+    margin: 0 auto;
+    padding: 8px 0 0;
+  }
+  /* Page-head row of the ghost, above the tiles — mirrors `.ds-navhead`. */
+  .fr-gh-head {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 18px;
+  }
+  .fr-skel-head {
+    width: 46%;
+    height: 37px;
+  }
+  .fr-gh-stats {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 24px;
+  }
+  .fr-gh-stat {
+    background: var(--color-surface);
+    border-radius: var(--radius-2xl);
+    box-shadow: var(--shadow-card-inset), var(--shadow-card);
+    padding: 16px 18px 17px;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+  }
+  .fr-gh-label {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--color-fg-muted);
+    white-space: nowrap;
+  }
+  .fr-skel {
+    display: block;
+    background: color-mix(in oklch, var(--color-fg) 10%, transparent);
+    border-radius: 6px;
+  }
+  .fr-skel-val {
+    width: 60%;
+    height: 24px;
+  }
+  .fr-skel-sub {
+    width: 82%;
+    height: 12px;
+    border-radius: 999px;
+  }
+  .fr-gh-card {
+    background: var(--color-surface);
+    border-radius: 16px;
+    box-shadow: var(--shadow-card-inset), var(--shadow-card);
+    padding: 18px 20px;
+  }
+  .fr-gh-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 14px;
+  }
+  .fr-gh-area {
+    display: block;
+    width: 100%;
+    height: 220px;
+  }
+  .fr-gh-tags {
+    margin-top: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .fr-gh-tag-row {
+    display: grid;
+    grid-template-columns: 160px 1fr 60px;
+    align-items: center;
+    gap: 16px;
+  }
+  .fr-gh-bar {
+    height: 8px;
+    border-radius: 999px;
+  }
+  .fr-gh-pill {
+    height: 22px;
+    width: 130px;
+    border-radius: 999px;
+  }
+
+  /* Lightening scrim — brightens the optical centre to full page colour so
+   * the hero copy stays crisp, fading to transparent at the edges where the
+   * ghost peeks through. */
+  .fr-scrim {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(
+      72% 58% at 50% 43%,
+      var(--color-bg-page) 0%,
+      var(--color-bg-page) 30%,
+      color-mix(in oklch, var(--color-bg-page) 52%, transparent) 56%,
+      transparent 76%
+    );
+  }
+
+  /* ── Hero ─────────────────────────────────────────────────────────── */
+  .fr-hero {
+    position: relative;
+    z-index: 1;
+    width: 100%;
+    max-width: 980px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+  }
+  .fr-hero-intro {
+    min-width: 0;
+  }
+  .fr-eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    white-space: nowrap;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--color-primary);
+  }
+  .fr-title {
+    margin: 16px 0 0;
+    font-size: clamp(29px, 3.4vw, 40px);
+    font-weight: 800;
+    letter-spacing: -0.022em;
+    line-height: 1.08;
+    color: var(--color-fg);
+    text-wrap: balance;
+  }
+  .fr-sub {
+    margin: 14px auto 0;
+    font-size: 15px;
+    line-height: 1.55;
+    color: var(--color-fg-subtle);
+    max-width: 520px;
+    text-wrap: pretty;
+  }
+  .fr-reassure {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 18px;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--color-fg-muted);
+  }
+  .fr-reassure svg {
+    color: var(--color-success);
+    flex-shrink: 0;
+  }
+
+  /* ── Get-started cards ────────────────────────────────────────────── */
+  .fr-cards {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+    width: 100%;
+    margin-top: 36px;
+  }
+  .fr-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 20px;
+    width: 100%;
+    font: inherit;
+    appearance: none;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-2xl);
+    box-shadow: var(--shadow-card);
+    text-align: left;
+    cursor: pointer;
+    transition:
+      transform var(--motion-base) var(--motion-ease),
+      box-shadow var(--motion-base) var(--motion-ease),
+      border-color var(--motion-base) var(--motion-ease);
+  }
+  .fr-card:hover {
+    transform: translateY(-3px);
+    box-shadow: var(--shadow-card-raised);
+  }
+  .fr-card:focus-visible {
+    outline: none;
+    box-shadow: var(--shadow-focus-ring), var(--shadow-card);
+  }
+  .fr-card-ico {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    margin-bottom: 4px;
+    border-radius: var(--radius-lg);
+  }
+  .fr-card--blue .fr-card-ico {
+    background: var(--color-primary-soft);
+    color: var(--color-primary);
+  }
+  .fr-card--indigo .fr-card-ico {
+    background: var(--color-secondary-soft);
+    color: var(--color-secondary);
+  }
+  .fr-card--purple .fr-card-ico {
+    background: var(--color-accent-soft);
+    color: var(--color-accent);
+  }
+  .fr-card--blue:hover {
+    border-color: color-mix(in oklch, var(--color-primary) 32%, transparent);
+  }
+  .fr-card--indigo:hover {
+    border-color: color-mix(in oklch, var(--color-secondary) 32%, transparent);
+  }
+  .fr-card--purple:hover {
+    border-color: color-mix(in oklch, var(--color-accent) 32%, transparent);
+  }
+  .fr-card-main {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+  .fr-card-title {
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: var(--color-fg);
+  }
+  .fr-card-desc {
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--color-fg-muted);
+    text-wrap: pretty;
+  }
+  .fr-card-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 4px;
+  }
+  .fr-meta-chip {
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
+    padding: 0 8px;
+    border-radius: 999px;
+    background: var(--color-neutral-accent-soft);
+    color: var(--color-fg-muted);
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+  }
+  .fr-card-go {
+    position: absolute;
+    top: 18px;
+    right: 18px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--color-fg-disabled);
+    opacity: 0;
+    transform: translateX(-4px);
+    transition:
+      opacity var(--motion-base) var(--motion-ease),
+      transform var(--motion-base) var(--motion-ease),
+      color var(--motion-base) var(--motion-ease);
+  }
+  .fr-card:hover .fr-card-go,
+  .fr-card:focus-visible .fr-card-go {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  .fr-card--blue:hover .fr-card-go {
+    color: var(--color-primary);
+  }
+  .fr-card--indigo:hover .fr-card-go {
+    color: var(--color-secondary);
+  }
+  .fr-card--purple:hover .fr-card-go {
+    color: var(--color-accent);
+  }
+
+  /* ── Responsive ───────────────────────────────────────────────────── */
+  @media (max-width: 760px) {
+    .fr-stage {
+      /* dvh + a larger budget so the layout's mobile route heading + header +
+       * footer + <main> padding don't push the stage past the viewport. */
+      min-height: calc(100dvh - 184px);
+      padding: 16px 0 40px;
+    }
+    .fr-cards {
+      grid-template-columns: 1fr;
+      max-width: 460px;
+      margin-left: auto;
+      margin-right: auto;
+    }
+    /* Phone: cards go row-wise (icon left), arrow always visible. */
+    .fr-card {
+      flex-direction: row;
+      align-items: flex-start;
+      padding-right: 44px;
+    }
+    .fr-card-ico {
+      margin-bottom: 0;
+    }
+    .fr-card-go {
+      top: 50%;
+      opacity: 1;
+      transform: translate(0, -50%);
+      color: var(--color-fg-muted);
+    }
+    .fr-title {
+      font-size: clamp(26px, 7vw, 32px);
+    }
+    .fr-sub {
+      font-size: 14px;
+    }
+    .fr-gh-stats {
+      grid-template-columns: repeat(2, 1fr);
+    }
+    .fr-gh-tags {
+      display: none;
+    }
+    .fr-gh-area {
+      height: 150px;
+    }
+  }
+
+  /* Honour reduced-motion: drop the card hover lift + arrow reveal/transitions
+   * (the content stays fully usable; only the motion is removed). */
+  @media (prefers-reduced-motion: reduce) {
+    .fr-card,
+    .fr-card-go {
+      transition: none;
+    }
+    .fr-card:hover {
+      transform: none;
+    }
+  }
+} /* end @layer components */
+
+/* =====================================================================
+ * 9b. READ-ONLY (informative-but-locked) — DS pattern
+ *
+ * For form controls whose value is meaningful and must stay legible, but
+ * the user cannot change it (e.g. currency derived from exchange match).
+ * Distinct from `:disabled`, which signals "not applicable / not ready".
+ *
+ * Apply via `data-readonly="true"` on the affected element. For composite
+ * primitives where the underlying control only exposes `disabled` (Radix
+ * Select etc.), set BOTH `disabled` and `data-readonly` — these rules
+ * neutralise the disabled-faded look so the field reads as normal at rest.
+ * Unlayered (outside @layer components) so they override Tailwind utilities
+ * such as the shadcn `disabled:opacity-50` on `<SelectTrigger>`.
+ * ===================================================================== */
+[data-readonly='true'] {
+  cursor: not-allowed;
+  opacity: 1;
+  background: var(--color-surface);
+  color: var(--color-fg);
+  /* Use border-strong (14%) not border (8%) — the 8% token is intended for
+   * dividers between filled regions, and reads as invisible on the bordered
+   * white-on-white pattern that readonly fields rely on for affordance. */
+  border-color: var(--color-border-strong);
+}
+[data-readonly='true']:hover,
+[data-readonly='true']:focus,
+[data-readonly='true']:focus-visible {
+  border-color: var(--color-border-strong);
+  box-shadow: none;
+}
+[data-readonly='true'] [data-slot='select-value'] {
+  color: var(--color-fg);
+}
+
+/* =====================================================================
+ * 10. ANIMATIONS
+ * ===================================================================== */
+@keyframes shimmer {
+  0% {
+    background-position: -1000px 0;
+  }
+  100% {
+    background-position: 1000px 0;
+  }
+}
+
+.shimmer {
+  animation: shimmer 2s infinite linear;
+  background: linear-gradient(
+    to right,
+    var(--color-surface-sunken) 0%,
+    var(--color-surface-muted) 20%,
+    var(--color-surface-sunken) 40%,
+    var(--color-surface-sunken) 100%
+  );
+  background-size: 1000px 100%;
+}
+
+@keyframes pc-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* The thin bar at the very top while a clicked page's file downloads
+ * (PageLoadingBar). A slice slides across; with reduced motion the bar
+ * stays still. */
+@keyframes rtj-page-loading {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+
+.rtj-page-loading-slice {
+  width: 33%;
+  height: 100%;
+  background: var(--color-primary);
+  animation: rtj-page-loading 1.1s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rtj-page-loading-slice {
+    width: 100%;
+    animation: none;
+  }
+}

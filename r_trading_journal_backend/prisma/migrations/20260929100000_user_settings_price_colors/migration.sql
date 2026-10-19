@@ -1,0 +1,12 @@
+-- Which colour the web app uses for "up" and "down" (prices, P&L, returns,
+-- BUY/SELL): 'up-green' (green up, red down) or 'up-red' (red up, green
+-- down).
+--
+-- NULL means "the user has not chosen". The web app then picks from the
+-- browser language: red up for Chinese in mainland China / Taiwan / Macau
+-- and for Japanese, green up for everything else (Hong Kong included — most
+-- HK users trade US stocks). Keeping "not chosen" separate from an explicit
+-- value means that guess never overrides a real choice.
+--
+-- Nullable with no default: a catalog-only change, no table rewrite.
+ALTER TABLE "UserSettings" ADD COLUMN "priceColors" TEXT;

@@ -1,0 +1,5 @@
+date,symbol,quantity,price,remarks
+,SPY,10,470.00,missing date
+2024-01-11,,10,470.00,missing symbol
+2024-01-12,SPY,0,470.00,zero quantity
+2024-01-13,SPY,10,-5,negative price

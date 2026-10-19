@@ -1,0 +1,842 @@
+import { useState, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
+import * as DialogPrimitive from '@radix-ui/react-dialog';
+import { XIcon, LockIcon, InfoIcon, LineChartIcon } from 'lucide-react';
+import { AssetType, Tag } from '../../types';
+import { Decimal, ZERO } from '../../utils/decimal';
+import {
+  estimatedQuantityForTarget,
+  isValidTargetNavPercent,
+} from '../../utils/positionTargetNav';
+import { keepVisible } from '../../utils/masking';
+import {
+  formatNumberClean,
+  formatPriceCompact,
+} from '../../utils/calculations';
+import {
+  useCreatePosition,
+  useAddTransaction,
+  useUserTimezone,
+  usePortfolioMetrics,
+  useFxRates,
+  useStockQuote,
+  useCryptoQuote,
+} from '../../hooks';
+import { useDialog } from '../DialogProvider';
+import { cn } from '../ds-primitives/utils';
+import { Button } from '../ds-primitives/button';
+import { DecimalInput } from '../ds-primitives/decimal-input';
+import {
+  CurrencySelect,
+  CURRENCY_CODES,
+} from '../ds-primitives/currency-select';
+import { BenchmarkSelect } from '../ds-primitives/benchmark-select';
+import {
+  Dialog,
+  DialogDescription,
+  DialogOverlay,
+  DialogPortal,
+  DialogTitle,
+} from '../ds-primitives/dialog';
+import { DateTimePicker } from '../ds-primitives/date-time-picker';
+import { DialogTimePicker } from '../ds-primitives/dialog-time-picker';
+import { SlideTabSelector } from '../ds-primitives/slide-tab-selector';
+import { Textarea } from '../ds-primitives/textarea';
+import { TagSelector } from '../TagSelector';
+import { CryptoCoinSearch } from '../ds-primitives/crypto-coin-search';
+import { coinLabel, CoinListEntry } from '../../utils/marketData';
+import { useIsMobile } from '../ds-primitives/use-mobile';
+import {
+  AssetTypePicker,
+  CustomAssetFields,
+  StockExchangeField,
+  FieldLabel,
+  StepHeading,
+  StockSymbolField,
+} from './PositionFormParts';
+import { combineDateAndTime } from './addPosition.utils';
+import { useStockSymbolSearch } from './useStockSymbolSearch';
+import {
+  defaultEntryTime,
+  formatTime,
+  localDateForDisplay,
+} from '../../utils/datetime';
+
+interface AddPositionDialogProps {
+  isOpen: boolean;
+  onOpenChange: (open: boolean) => void;
+  tags: Tag[];
+  currency: string;
+  rPercentage: Decimal;
+}
+
+export function AddPositionDialog({
+  isOpen,
+  onOpenChange,
+  tags,
+  currency,
+  rPercentage,
+}: AddPositionDialogProps) {
+  const { t } = useTranslation();
+  const dialog = useDialog();
+  const tz = useUserTimezone() ?? 'UTC';
+  const createPositionMutation = useCreatePosition();
+  const addTransactionMutation = useAddTransaction();
+  const isSubmitting =
+    createPositionMutation.isPending || addTransactionMutation.isPending;
+  const isMobile = useIsMobile();
+
+  const [assetType, setAssetType] = useState<AssetType | ''>(() => {
+    const saved = localStorage.getItem('lastAssetType');
+    return saved === 'STOCK' || saved === 'CRYPTO' || saved === 'CUSTOM'
+      ? saved
+      : '';
+  });
+  const [ticker, setTicker] = useState('');
+  const [cryptoAssetId, setCryptoAssetId] = useState('');
+  const [selectedCoinDisplay, setSelectedCoinDisplay] = useState('');
+  // CUSTOM only — the free-text display name (no asset master to resolve from).
+  const [customName, setCustomName] = useState('');
+
+  // Seeded on open by the [isOpen, tz] effect below; unset until then.
+  const [entryDate, setEntryDate] = useState<Date | null>(null);
+  const [transactionTime, setTransactionTime] = useState('');
+  // True while a picker displays text that isn't the committed value — the
+  // form must not submit then, or it would save the stale last-good date/time
+  // behind the (rejected) text the user sees.
+  const [entryDateInvalid, setEntryDateInvalid] = useState(false);
+  const [transactionTimeInvalid, setTransactionTimeInvalid] = useState(false);
+  const [transactionType, setTransactionType] = useState<'BUY' | 'SELL'>('BUY');
+  const [quantity, setQuantity] = useState<Decimal | null>(null);
+  const [price, setPrice] = useState<Decimal | null>(null);
+  const [transactionCost, setTransactionCost] = useState<Decimal | null>(ZERO);
+  const [stopLossPrice, setStopLossPrice] = useState<Decimal | null>(null);
+  const [benchmark, setBenchmark] = useState<string | null>(null);
+  const [targetNavPercent, setTargetNavPercent] = useState<Decimal | null>(
+    null,
+  );
+  const [positionCurrency, setPositionCurrency] = useState(() =>
+    localStorage.getItem('lastAssetType') === 'CRYPTO' ? 'USD' : currency,
+  );
+  // Stock symbol search. `ticker` is shared with the other asset types (a
+  // custom symbol is typed into it, a picked coin writes it), so it stays
+  // here; a search can only start from the stock symbol field.
+  const symbolSearch = useStockSymbolSearch({
+    ticker,
+    setTicker,
+    onPick: (match) => {
+      if (match.exchange.currency) {
+        setPositionCurrency(match.exchange.currency.toUpperCase());
+      }
+    },
+  });
+  const {
+    status: searchStatus,
+    matches,
+    selected: selectedMatch,
+    showAll: showAllExchanges,
+    setShowAll: setShowAllExchanges,
+    handleTickerChange,
+    handleTickerBlur,
+  } = symbolSearch;
+  const [newPositionTags, setNewPositionTags] = useState<string[]>([]);
+  const [positionRemarks, setPositionRemarks] = useState('');
+  const [transactionRemarks, setTransactionRemarks] = useState('');
+
+  const resetForm = () => {
+    const saved = localStorage.getItem('lastAssetType');
+    const savedType =
+      saved === 'STOCK' || saved === 'CRYPTO' || saved === 'CUSTOM'
+        ? saved
+        : '';
+    setAssetType(savedType);
+    setTicker('');
+    setCryptoAssetId('');
+    setSelectedCoinDisplay('');
+    setCustomName('');
+    symbolSearch.reset();
+    const defaultDate = defaultEntryTime(tz);
+    setEntryDate(localDateForDisplay(defaultDate, tz));
+    setTransactionTime(formatTime(defaultDate, tz));
+    setTransactionType('BUY');
+    setQuantity(null);
+    setPrice(null);
+    setTransactionCost(ZERO);
+    setStopLossPrice(null);
+    setBenchmark(null);
+    setTargetNavPercent(null);
+    setPositionCurrency(savedType === 'CRYPTO' ? 'USD' : currency);
+    setNewPositionTags([]);
+    setPositionRemarks('');
+    setTransactionRemarks('');
+  };
+
+  // Re-seed the date + time to "now" each time the dialog opens. Unlike the
+  // other state (reset on close via resetForm), the time must be recomputed at
+  // OPEN so a position logged right as it happens defaults to the current time,
+  // not a value left over from the previous open. Mirrors the open-seed effect
+  // in the cashflow / FX / transaction dialogs.
+  useEffect(() => {
+    if (!isOpen) return;
+    const defaultDate = defaultEntryTime(tz);
+    setEntryDate(localDateForDisplay(defaultDate, tz));
+    setTransactionTime(formatTime(defaultDate, tz));
+  }, [isOpen, tz]);
+
+  // ── Live price + target-quantity estimate ─────────────────────────────────
+  // Once a symbol+exchange (incl. the auto-selected default) is chosen we fetch
+  // the live price, show it as a read-only reference under the entry price, and
+  // turn the Target NAV % into a live "Estimated quantity" hint. NAV, FX and the
+  // live price are all server-truth; if any is missing the field falls back to
+  // the static hint — never a fabricated estimate (convention 14).
+  const baseCcy = currency.toUpperCase();
+  const posCcy = positionCurrency.toUpperCase();
+  const metricsQuery = usePortfolioMetrics(isOpen);
+  const fxQuery = useFxRates(baseCcy, isOpen && posCcy !== baseCcy);
+  const stockQuote = useStockQuote(
+    assetType === 'STOCK' ? (selectedMatch?.canonicalSymbol ?? null) : null,
+    isOpen,
+  );
+  const cryptoQuote = useCryptoQuote(
+    assetType === 'CRYPTO' ? ticker || null : null,
+    assetType === 'CRYPTO' ? cryptoAssetId || null : null,
+    isOpen,
+  );
+
+  // A quote is "active" once there's enough selection to fetch one — and the
+  // predicate must MATCH each hook's own `enabled` gate so "active" never claims
+  // a fetch that isn't actually running (stock: a chosen exchange; crypto: both
+  // the ticker and the internal asset id, which are always set together).
+  const quoteActive =
+    assetType === 'STOCK'
+      ? selectedMatch !== null
+      : assetType === 'CRYPTO'
+        ? ticker !== '' && cryptoAssetId !== ''
+        : false;
+  const quoteLoading =
+    quoteActive &&
+    (assetType === 'STOCK' ? stockQuote.isLoading : cryptoQuote.isLoading);
+  const livePriceRaw =
+    assetType === 'STOCK'
+      ? stockQuote.data?.price
+      : assetType === 'CRYPTO'
+        ? cryptoQuote.data?.price
+        : undefined;
+  const livePrice: Decimal | null = (() => {
+    // CUSTOM has no live quote — the user's own entry price IS the current
+    // observation, so the target-quantity estimate uses it directly.
+    if (assetType === 'CUSTOM') return price?.gt(0) ? price : null;
+    if (livePriceRaw === undefined || livePriceRaw === null) return null;
+    try {
+      const d = new Decimal(livePriceRaw);
+      return d.gt(0) ? d : null;
+    } catch {
+      return null;
+    }
+  })();
+
+  const targetEntered =
+    targetNavPercent !== null &&
+    isValidTargetNavPercent(targetNavPercent) &&
+    targetNavPercent.gt(0);
+  // `livePrice` is quoted in the position currency (stock exchange lock / crypto
+  // USD), so it matches the base→position FX target value — see the helper doc.
+  const estimatedQuantity = estimatedQuantityForTarget({
+    targetNavPercent,
+    navBase: metricsQuery.data?.nav ?? null,
+    livePrice,
+    positionCurrency: posCcy,
+    baseCurrency: baseCcy,
+    fxRates: fxQuery.data?.rates ?? null,
+  });
+
+  const handleAssetTypeChange = (newAssetType: AssetType) => {
+    setAssetType(newAssetType);
+    localStorage.setItem('lastAssetType', newAssetType);
+    setTicker('');
+    setCryptoAssetId('');
+    setSelectedCoinDisplay('');
+    setCustomName('');
+    symbolSearch.reset();
+    // Crypto prices come from CoinGecko in USD; stock and custom default back
+    // to the user's base currency (custom stays freely editable).
+    setPositionCurrency(newAssetType === 'CRYPTO' ? 'USD' : currency);
+  };
+
+  const handleCoinSelect = (coin: CoinListEntry) => {
+    setTicker(coin.symbol.toUpperCase());
+    setCryptoAssetId(coin.id);
+    setSelectedCoinDisplay(coinLabel(coin));
+  };
+
+  const buildEntryTimestamp = (): Date | null =>
+    entryDate ? combineDateAndTime(entryDate, transactionTime, tz) : null;
+
+  const handleAddPosition = async () => {
+    if (!assetType) {
+      dialog.error(
+        t('positions.selectAssetTypeFirst'),
+        t('positions.validationError'),
+      );
+      return;
+    }
+    if ((assetType === 'STOCK' || assetType === 'CUSTOM') && !ticker.trim()) {
+      dialog.error(t('positions.enterTicker'), t('positions.validationError'));
+      return;
+    }
+    if (assetType === 'CRYPTO' && !cryptoAssetId) {
+      dialog.error(
+        t('positions.selectCoinFromList'),
+        t('positions.validationError'),
+      );
+      return;
+    }
+    if (assetType === 'STOCK' && !selectedMatch) {
+      dialog.error(
+        t('positions.selectExchangeRequired'),
+        t('positions.validationError'),
+      );
+      return;
+    }
+    // For STOCKs, currency is locked to the matched exchange's currency.
+    // If that currency isn't in our supported list, the position cannot be
+    // created (backend would reject with @IsIn(SUPPORTED_CURRENCIES)).
+    if (
+      assetType === 'STOCK' &&
+      selectedMatch &&
+      !(CURRENCY_CODES as readonly string[]).includes(
+        positionCurrency.toUpperCase(),
+      )
+    ) {
+      dialog.error(
+        t('positions.unsupportedExchangeCurrency', {
+          currency: positionCurrency,
+        }),
+        t('positions.validationError'),
+      );
+      return;
+    }
+    if (!quantity || quantity.lte(0)) {
+      dialog.error(
+        t('positions.enterQuantity'),
+        t('positions.validationError'),
+      );
+      return;
+    }
+    if (!price || price.lte(0)) {
+      dialog.error(t('positions.enterPrice'), t('positions.validationError'));
+      return;
+    }
+    if (!isValidTargetNavPercent(targetNavPercent)) {
+      dialog.error(
+        t('positions.targetNavInvalid'),
+        t('positions.validationError'),
+      );
+      return;
+    }
+    // The pickers hold rejected text the user still sees — submitting now
+    // would silently use the stale last-good date/time instead.
+    if (entryDateInvalid) {
+      dialog.error(
+        t('validation.invalidDateFormat'),
+        t('positions.validationError'),
+      );
+      return;
+    }
+    if (transactionTimeInvalid) {
+      dialog.error(
+        t('validation.invalidTimeFormat'),
+        t('positions.validationError'),
+      );
+      return;
+    }
+    const entryTimestamp = buildEntryTimestamp();
+    if (!entryTimestamp) {
+      dialog.error(
+        t('positions.selectEntryDateTime'),
+        t('positions.validationError'),
+      );
+      return;
+    }
+
+    try {
+      const pricePerUnit = price;
+      const fees = transactionCost ?? ZERO;
+      const entryIso = entryTimestamp.toISOString();
+
+      // A CUSTOM ticker is free text — preserve the user's exact casing;
+      // STOCK/CRYPTO tickers stay uppercased symbols.
+      const submittedTicker =
+        assetType === 'CUSTOM' ? ticker.trim() : ticker.toUpperCase();
+      const positionData: Parameters<
+        typeof createPositionMutation.mutateAsync
+      >[0] = {
+        ticker: submittedTicker,
+        assetType,
+        currency: positionCurrency.toUpperCase() || currency,
+        entryDate: entryIso,
+        tags: newPositionTags,
+        remarks: positionRemarks || '',
+      };
+
+      if (assetType === 'STOCK' && selectedMatch) {
+        positionData.exchangeId = selectedMatch.exchange.id;
+        positionData.canonicalSymbol = selectedMatch.canonicalSymbol;
+      }
+
+      if (assetType === 'CRYPTO' && cryptoAssetId) {
+        positionData.cryptoAssetId = cryptoAssetId;
+      }
+
+      if (assetType === 'CUSTOM' && customName.trim()) {
+        positionData.customName = customName.trim();
+      }
+
+      if (stopLossPrice && stopLossPrice.gt(0)) {
+        positionData.initialStopLoss = stopLossPrice;
+      }
+
+      if (benchmark) {
+        positionData.benchmark = benchmark;
+      }
+
+      if (targetNavPercent !== null) {
+        positionData.targetNavPercent = targetNavPercent;
+      }
+
+      const newPosition =
+        await createPositionMutation.mutateAsync(positionData);
+
+      await addTransactionMutation.mutateAsync({
+        type: transactionType,
+        ticker: submittedTicker,
+        assetType,
+        date: entryIso,
+        quantity,
+        price: pricePerUnit,
+        fees,
+        // Backend derives the amount for BUY/SELL from quantity × price;
+        // mirror TransactionFormDialog and don't send a client value.
+        amount: ZERO,
+        remarks: transactionRemarks || undefined,
+        positionId: newPosition.id,
+        tags: newPositionTags,
+      });
+
+      onOpenChange(false);
+      resetForm();
+    } catch (error) {
+      console.error('Error adding position:', error);
+      dialog.error(t('positions.addFailed'));
+    }
+  };
+
+  const hasAssetType = assetType !== '';
+  const stockReady = assetType === 'STOCK' && selectedMatch !== null;
+  const revealRest =
+    assetType === 'CRYPTO' || assetType === 'CUSTOM' || stockReady;
+  const ccyCode = positionCurrency.toUpperCase();
+
+  const derivedName =
+    assetType === 'CRYPTO'
+      ? selectedCoinDisplay
+      : (selectedMatch?.description ?? '');
+
+  const lockSub =
+    assetType === 'STOCK'
+      ? t('positions.txLockedSubStock')
+      : t('positions.txLockedSubDefault');
+
+  const fieldLabel = (text: string, required?: boolean, hint?: string) => (
+    <FieldLabel text={text} required={required} hint={hint} />
+  );
+
+  const positionColumn = (
+    <section className="min-w-0 p-5 md:min-h-0 md:overflow-y-auto">
+      <StepHeading
+        step={1}
+        title={t('positions.positionDetails')}
+        sub={t('positions.positionColSub')}
+      />
+
+      <div className="space-y-4">
+        <AssetTypePicker value={assetType} onChange={handleAssetTypeChange} />
+
+        {!hasAssetType && (
+          <div className="flex items-start gap-2.5 rounded-lg border border-dashed border-border bg-surface-sunken/40 px-3.5 py-3 t-body-sm fg-muted">
+            <InfoIcon className="mt-0.5 size-3.5 shrink-0" />
+            <div>{t('positions.chooseAssetTypeHint')}</div>
+          </div>
+        )}
+
+        {assetType === 'STOCK' && (
+          <StockSymbolField
+            ticker={ticker}
+            onTickerChange={handleTickerChange}
+            onBlur={handleTickerBlur}
+          />
+        )}
+
+        {assetType === 'CRYPTO' && (
+          <div>
+            {fieldLabel(t('positions.symbol'), true)}
+            <CryptoCoinSearch
+              onSelect={handleCoinSelect}
+              value={selectedCoinDisplay}
+            />
+          </div>
+        )}
+
+        {assetType === 'CUSTOM' && (
+          <CustomAssetFields
+            ticker={ticker}
+            onTickerChange={handleTickerChange}
+            name={customName}
+            onNameChange={setCustomName}
+          />
+        )}
+
+        {assetType === 'STOCK' && (
+          <StockExchangeField
+            status={searchStatus}
+            matches={matches}
+            selected={selectedMatch}
+            onPick={symbolSearch.pick}
+            showAll={showAllExchanges}
+            onShowAllChange={setShowAllExchanges}
+            onRetry={symbolSearch.retry}
+          />
+        )}
+
+        {revealRest && (
+          <>
+            {derivedName && (
+              <div>
+                {fieldLabel(t('positions.name'))}
+                <p className="t-body-lg font-medium fg">{derivedName}</p>
+              </div>
+            )}
+
+            <div>
+              {fieldLabel(t('common.currency'), true)}
+              <CurrencySelect
+                id="positionCurrency"
+                value={positionCurrency}
+                onValueChange={setPositionCurrency}
+                readOnly={
+                  assetType === 'CRYPTO' ||
+                  (assetType === 'STOCK' && !!selectedMatch)
+                }
+              />
+              <p className="mt-1.5 t-caption fg-muted">
+                {assetType === 'CRYPTO'
+                  ? t('positions.cryptoCurrencyNote')
+                  : assetType === 'STOCK' && selectedMatch
+                    ? t('positions.currencyLockedFromExchange')
+                    : t('positions.currencyNote')}
+              </p>
+            </div>
+
+            <div>
+              {fieldLabel(t('positions.entryDate'), true)}
+              <DateTimePicker
+                value={entryDate}
+                onChange={(newValue) => setEntryDate(newValue)}
+                onInvalidChange={setEntryDateInvalid}
+              />
+            </div>
+
+            <div>
+              {fieldLabel(t('positions.stopLossPrice'))}
+              <DecimalInput
+                id="stopLossPrice"
+                placeholder=""
+                value={stopLossPrice}
+                onChange={(v) => setStopLossPrice(v)}
+                className="h-9"
+              />
+              <p className="mt-1.5 t-caption fg-muted">
+                {t('positions.stopLossHint', { percentage: rPercentage })}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                {fieldLabel(t('positions.benchmark'))}
+                <BenchmarkSelect
+                  id="benchmark"
+                  value={benchmark}
+                  onValueChange={setBenchmark}
+                  triggerClassName="h-9 w-full"
+                />
+                <p className="mt-1.5 t-caption fg-muted">
+                  {t('positions.benchmarkHint')}
+                </p>
+              </div>
+
+              <div>
+                {fieldLabel(t('positions.targetNav'))}
+                <DecimalInput
+                  id="targetNavPercent"
+                  placeholder=""
+                  value={targetNavPercent}
+                  onChange={(v) => setTargetNavPercent(v)}
+                  suffix="%"
+                  className="h-9 tabular-nums"
+                />
+                <p className="mt-1.5 t-caption fg-muted">
+                  {targetEntered
+                    ? quoteLoading
+                      ? t('positions.estimating')
+                      : estimatedQuantity !== null
+                        ? t('positions.estimatedQuantity', {
+                            // Form-surface sizing hint derived from the user's
+                            // own live input — visible like the inputs are.
+                            qty: keepVisible(
+                              formatNumberClean(estimatedQuantity),
+                            ),
+                          })
+                        : t('positions.targetNavHint')
+                    : t('positions.targetNavHint')}
+                </p>
+              </div>
+            </div>
+
+            <div>
+              <TagSelector
+                options={tags}
+                value={newPositionTags}
+                onChange={setNewPositionTags}
+              />
+            </div>
+
+            <div>
+              {fieldLabel(t('positions.remarks'))}
+              <Textarea
+                id="positionRemarks"
+                value={positionRemarks}
+                onChange={(e) => setPositionRemarks(e.target.value)}
+                placeholder={t('positions.remarksPlaceholder')}
+                rows={3}
+              />
+            </div>
+          </>
+        )}
+      </div>
+    </section>
+  );
+
+  const transactionColumn = (
+    <section className="relative min-w-0 p-5 md:min-h-0 md:overflow-y-auto">
+      <div
+        className={cn(
+          'transition-opacity',
+          !revealRest &&
+            'pointer-events-none select-none opacity-30 saturate-50',
+        )}
+      >
+        <StepHeading
+          step={2}
+          title={t('positions.firstTransaction')}
+          sub={t('positions.txColSub')}
+        />
+
+        <div className="space-y-4">
+          <div>
+            {fieldLabel(t('positions.direction'), true)}
+            <SlideTabSelector
+              value={transactionType}
+              onChange={setTransactionType}
+              options={[
+                {
+                  value: 'BUY',
+                  label: t('transactions.buy'),
+                  activeColor: 'fg-price-up',
+                },
+                {
+                  value: 'SELL',
+                  label: t('transactions.sell'),
+                  activeColor: 'fg-price-down',
+                },
+              ]}
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              {fieldLabel(t('common.quantity'), true)}
+              <DecimalInput
+                id="quantity"
+                placeholder="0"
+                value={quantity}
+                onChange={(v) => setQuantity(v)}
+                className="h-9 tabular-nums"
+              />
+            </div>
+            <div>
+              {fieldLabel(t('transactions.price'), true, ccyCode)}
+              <DecimalInput
+                id="price"
+                placeholder="0.00"
+                value={price}
+                onChange={(v) => setPrice(v)}
+                className="h-9 tabular-nums"
+              />
+              {/* Live price reference (read-only) — does NOT prefill the entry
+                  price, which stays the user's actual fill. Unavailable →
+                  shown honestly, never a fabricated 0. */}
+              {quoteActive && (
+                <p className="mt-1.5 t-caption fg-muted">
+                  {quoteLoading
+                    ? t('positions.fetchingLivePrice')
+                    : livePrice !== null
+                      ? t('positions.livePriceRef', {
+                          price: keepVisible(formatPriceCompact(livePrice)),
+                          currency: ccyCode,
+                        })
+                      : t('positions.livePriceUnavailable')}
+                </p>
+              )}
+              {/* CUSTOM has no live quote: this fill price doubles as the
+                  position's current price until the user updates it manually. */}
+              {assetType === 'CUSTOM' && (
+                <p className="mt-1.5 t-caption fg-muted">
+                  {t('positions.customPriceHint')}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div>
+            {fieldLabel(t('common.time'), true)}
+            <DialogTimePicker
+              value={transactionTime}
+              onChange={setTransactionTime}
+              onInvalidChange={setTransactionTimeInvalid}
+            />
+          </div>
+
+          <div>
+            {fieldLabel(t('common.transactionCost'), false, ccyCode)}
+            <DecimalInput
+              id="transactionCost"
+              placeholder="0.00"
+              value={transactionCost}
+              onChange={(v) => setTransactionCost(v)}
+              className="h-9 tabular-nums"
+            />
+            <p className="mt-1.5 t-caption fg-muted">
+              {t('positions.transactionCostHint')}
+            </p>
+          </div>
+
+          <div>
+            {fieldLabel(t('positions.remarks'))}
+            <Textarea
+              id="transactionRemarks"
+              value={transactionRemarks}
+              onChange={(e) => setTransactionRemarks(e.target.value)}
+              placeholder={t('positions.transactionRemarksPlaceholder')}
+              rows={3}
+            />
+          </div>
+        </div>
+      </div>
+
+      {!revealRest && (
+        <div className="absolute inset-0 z-[2] flex flex-col items-center justify-center gap-2 bg-surface-sunken/60 p-6 text-center backdrop-blur-[1px]">
+          <div className="flex size-9 items-center justify-center rounded-full border border-border bg-surface fg-muted shadow-sm">
+            <LockIcon className="size-4" />
+          </div>
+          <div className="t-label-lg">{t('positions.txLockedTitle')}</div>
+          <div className="max-w-[220px] t-caption fg-muted">{lockSub}</div>
+        </div>
+      )}
+    </section>
+  );
+
+  const body = (
+    <div className="flex max-h-[90vh] flex-col overflow-hidden">
+      <div className="relative border-b border-border px-6 py-5">
+        <div className="flex items-center gap-3">
+          <div className="flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-primary/10 text-primary">
+            <LineChartIcon className="size-[18px]" />
+          </div>
+          <div>
+            <DialogTitle className="t-title-2">
+              {t('positions.addNewTitle')}
+            </DialogTitle>
+            <DialogDescription className="mt-0.5 t-body-sm">
+              {t('positions.addNewDescription')}
+            </DialogDescription>
+          </div>
+        </div>
+      </div>
+
+      <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto md:grid-cols-[1fr_1px_1fr] md:overflow-hidden">
+        {positionColumn}
+        <div aria-hidden className="hidden bg-border md:block" />
+        {transactionColumn}
+      </div>
+
+      <div className="flex items-center justify-between gap-4 border-t border-border bg-surface-sunken/30 px-6 py-3.5">
+        <div className="hidden items-center gap-1.5 t-caption fg-muted sm:flex">
+          <InfoIcon className="size-3" />
+          {t('positions.footerHint')}
+        </div>
+        <div className="flex shrink-0 gap-2">
+          <Button
+            variant="ghost"
+            onClick={() => {
+              onOpenChange(false);
+              resetForm();
+            }}
+          >
+            {t('common.cancel')}
+          </Button>
+          <Button onClick={handleAddPosition} disabled={isSubmitting}>
+            {isSubmitting ? t('positions.adding') : t('actions.addPosition')}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <Dialog open={isOpen} onOpenChange={onOpenChange}>
+      {isMobile ? (
+        <DialogPortal>
+          <DialogOverlay />
+          <DialogPrimitive.Content
+            data-slot="dialog-content"
+            className="bg-surface fixed top-[5vh] left-3 right-3 z-[var(--z-modal)] flex flex-col rounded-lg border shadow-lg max-h-[90vh] overflow-hidden data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0"
+          >
+            {body}
+            <DialogPrimitive.Close
+              className="ds-dialog-close"
+              aria-label={t('common.close')}
+            >
+              <XIcon />
+            </DialogPrimitive.Close>
+          </DialogPrimitive.Content>
+        </DialogPortal>
+      ) : (
+        <DialogPortal>
+          <DialogOverlay />
+          <DialogPrimitive.Content
+            data-slot="dialog-content"
+            className="bg-surface fixed top-[50%] left-[50%] z-[var(--z-modal)] w-[min(60rem,95vw)] max-h-[90vh] translate-x-[-50%] translate-y-[-50%] overflow-hidden rounded-lg border shadow-lg duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95"
+          >
+            {body}
+            <DialogPrimitive.Close
+              className="ds-dialog-close"
+              aria-label={t('common.close')}
+            >
+              <XIcon />
+            </DialogPrimitive.Close>
+          </DialogPrimitive.Content>
+        </DialogPortal>
+      )}
+    </Dialog>
+  );
+}
