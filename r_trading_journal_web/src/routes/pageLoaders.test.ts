@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   firstScreenPages,
   loadCorePages,
+  loadExportPage,
   loadImportPage,
   loadLandingPage,
   loadLegalPage,
@@ -61,5 +62,10 @@ describe('firstScreenPages', () => {
   it('does not prefetch the desktop-only import page on a phone', () => {
     expect(pagesToPrefetch(false)).toContain(loadImportPage);
     expect(pagesToPrefetch(true)).not.toContain(loadImportPage);
+  });
+
+  it('prefetches the export page on a phone too (a download works there)', () => {
+    expect(pagesToPrefetch(false)).toContain(loadExportPage);
+    expect(pagesToPrefetch(true)).toContain(loadExportPage);
   });
 });

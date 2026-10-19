@@ -22,6 +22,7 @@ describe('mobileHeadingFor', () => {
     // heading above it would stack two titles.
     expect(mobileHeadingFor('/support')).toBeNull();
     expect(mobileHeadingFor('/roadmap')).toBeNull();
+    expect(mobileHeadingFor('/export')).toBeNull();
   });
 
   it('pins which routes get a generic heading and which do not', () => {
@@ -40,6 +41,7 @@ describe('mobileHeadingFor', () => {
       '/fx-conversions',
       '/tools',
       '/import',
+      '/export',
       '/roadmap',
       '/support',
       '/settings',

@@ -3,6 +3,7 @@ import {
   Briefcase,
   Code,
   DollarSign,
+  Download,
   LayoutDashboard,
   LifeBuoy,
   Map,
@@ -103,6 +104,15 @@ const ROUTES_WITHOUT_GENERIC_HEADING: Record<
     meta: {
       icon: <Map className="w-5 h-5" />,
       labelKey: 'nav.roadmap',
+    },
+    because: 'renders its own heading',
+  },
+  // Export leads with its own heading beside the page icon, like Support,
+  // and a generic one above it would stack two titles.
+  '/export': {
+    meta: {
+      icon: <Download className="w-5 h-5" />,
+      labelKey: 'nav.exportData',
     },
     because: 'renders its own heading',
   },

@@ -24,6 +24,7 @@ export type PageFileKey =
   | 'cashflows'
   | 'fx-conversions'
   | 'import'
+  | 'export'
   | 'roadmap'
   | 'support'
   | 'tools'
@@ -36,6 +37,7 @@ export const OWN_FILE_PAGES: readonly PageFileKey[] = [
   'cashflows',
   'fx-conversions',
   'import',
+  'export',
   'roadmap',
   'support',
   'tools',

@@ -223,6 +223,7 @@
     "privacy": "Privacy",
     "terms": "Terms",
     "importData": "Import data",
+    "exportData": "Export data",
     "legalLinks": "Legal",
     "support": "Help & Feedback",
     "roadmap": "Roadmap"
@@ -1300,6 +1301,13 @@
       "title": "Import needs a bigger screen",
       "body": "Reviewing imported rows works best on desktop. Please switch to desktop mode or open this page on your computer."
     }
+  },
+  "export": {
+    "title": "Export data",
+    "comingSoonTitle": "Coming soon",
+    "comingSoonBody": "You will soon be able to download a copy of your data from this page:",
+    "itemTransactions": "Your transactions, cashflows and FX conversions",
+    "itemPerformance": "Your historical performance"
   },
   "confirm": {
     "deleteTitle": "Delete confirmation",

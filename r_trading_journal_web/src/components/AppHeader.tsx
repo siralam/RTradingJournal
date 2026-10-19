@@ -26,6 +26,7 @@ import {
   Plus,
   ChevronDown,
   Upload,
+  Download,
   User,
   KeyRound,
   Settings,
@@ -212,6 +213,12 @@ function NewMenu({ onShowImport }: NewMenuProps) {
       label: t('nav.importData'),
       icon: Upload,
       onClick: onShowImport,
+    },
+    {
+      id: 'export',
+      label: t('nav.exportData'),
+      icon: Download,
+      onClick: () => navigate('/export'),
     },
   ];
 
@@ -595,6 +602,11 @@ function MobileDrawer({
                 close();
                 onShowImport();
               }}
+            />
+            <DrawerItem
+              icon={Download}
+              label={t('nav.exportData')}
+              onClick={() => go('/export')}
             />
           </DrawerSection>
 

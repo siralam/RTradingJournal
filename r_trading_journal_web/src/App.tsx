@@ -35,6 +35,7 @@ import {
   PositionsPage,
   ProfilePanel,
   RoadmapPage,
+  ExportPage,
   RUnitPanel,
   SettingsPage,
   SupportPage,
@@ -344,6 +345,7 @@ const router = createBrowserRouter([
           { path: 'fx-conversions', element: <FXConversionsPage /> },
           { path: 'tools', element: <ToolsPage /> },
           { path: 'import', element: <ImportPage /> },
+          { path: 'export', element: <ExportPage /> },
           { path: 'roadmap', element: <RoadmapPage /> },
           { path: 'support', element: <SupportPage /> },
           {

@@ -60,6 +60,9 @@ export const loadFxConversionsPage = pageLoader(
 export const loadImportPage = pageLoader(
   () => import('../components/import/ImportPage'),
 );
+export const loadExportPage = pageLoader(
+  () => import('../components/export/ExportPage'),
+);
 export const loadRoadmapPage = pageLoader(
   () => import('../components/roadmap/RoadmapPage'),
 );
@@ -87,6 +90,7 @@ const LOADERS: Readonly<Record<PageFileKey, PageLoader<unknown> | null>> = {
   cashflows: loadCashflowsPage,
   'fx-conversions': loadFxConversionsPage,
   import: loadImportPage,
+  export: loadExportPage,
   roadmap: loadRoadmapPage,
   support: loadSupportPage,
   tools: loadToolsPage,

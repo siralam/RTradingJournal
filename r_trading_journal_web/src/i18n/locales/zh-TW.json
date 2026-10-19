@@ -223,6 +223,7 @@
     "privacy": "隱私權",
     "terms": "服務條款",
     "importData": "匯入資料",
+    "exportData": "匯出資料",
     "legalLinks": "法律資訊",
     "support": "協助與意見回饋",
     "roadmap": "產品藍圖"
@@ -1300,6 +1301,13 @@
       "title": "匯入需要更大的螢幕",
       "body": "檢視匯入的資料列在桌面版效果最佳。請切換到桌面模式，或在電腦上開啟此頁面。"
     }
+  },
+  "export": {
+    "title": "匯出資料",
+    "comingSoonTitle": "即將推出",
+    "comingSoonBody": "你很快就可以在這個頁面下載你的資料副本：",
+    "itemTransactions": "你的交易、現金流和外匯兌換紀錄",
+    "itemPerformance": "你的歷史績效"
   },
   "confirm": {
     "deleteTitle": "刪除確認",

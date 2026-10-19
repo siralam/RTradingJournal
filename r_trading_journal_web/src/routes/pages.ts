@@ -3,6 +3,7 @@ import {
   loadCashflowsPage,
   loadCorePages,
   loadDeveloperToolsPage,
+  loadExportPage,
   loadFxConversionsPage,
   loadImportPage,
   loadLandingPage,
@@ -36,6 +37,7 @@ export const FXConversionsPage = lazyPage(
   (m) => m.FXConversionsPage,
 );
 export const ImportPage = lazyPage(loadImportPage, (m) => m.ImportPage);
+export const ExportPage = lazyPage(loadExportPage, (m) => m.ExportPage);
 export const RoadmapPage = lazyPage(loadRoadmapPage, (m) => m.RoadmapPage);
 export const SupportPage = lazyPage(loadSupportPage, (m) => m.SupportPage);
 export const ToolsPage = lazyPage(loadToolsPage, (m) => m.ToolsPage);
