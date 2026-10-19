@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render } from '@testing-library/react';
 import { Decimal } from '../../../utils/decimal';
-import type { PerformanceChartRow } from './performanceSeries';
+import type { PerformanceChartRow } from '@rtj/shared';
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({

@@ -1,0 +1,16 @@
+{
+  // Used for type-checking, linting and tests (all of src, tests included).
+  // The two build configs below extend it and emit only the library files.
+  "compilerOptions": {
+    "target": "ES2020",
+    "lib": ["ES2020"],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": true,
+    "isolatedModules": true,
+    "skipLibCheck": true,
+    "noFallthroughCasesInSwitch": true,
+    "noEmit": true
+  },
+  "include": ["src/**/*.ts"]
+}

@@ -32,18 +32,16 @@ import { computeYAxis } from './chartAxis';
 import { ChartTooltip } from './ChartTooltip';
 import {
   BENCHMARK_BASELINE_BUFFER_DAYS,
-  resolveChartWindow,
-  shiftDay,
-  todayUtcDay,
-} from './chartWindow';
-import {
   basketPeriodReturn,
   benchmarkPeriodReturn,
   buildPerformanceSeries,
   portfolioPeriodReturn,
+  shiftDay,
+  todayUtcDay,
   withLiveTerminal,
   type PerformanceChartRow,
-} from './performanceSeries';
+} from '@rtj/shared';
+import { resolveChartWindow } from './chartWindow';
 import { RangeDropdown } from './RangeDropdown';
 import { TagPicker } from './TagPicker';
 import { useChartTouchTooltip } from './useChartTouchTooltip';

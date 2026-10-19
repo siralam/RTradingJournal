@@ -1,11 +1,11 @@
-import Decimal from 'decimal.js';
+// The ONE Decimal class and its setting (precision 50, ROUND_HALF_UP) come
+// from the shared package, so the browser computes exactly like the backend.
+// Never import `decimal.js` directly: the web's node_modules holds another
+// copy (a jsdom dependency), which would be a second class without the
+// setting. ESLint blocks that import.
+import { Decimal, HUNDRED, ZERO } from '@rtj/shared';
 
-Decimal.set({ precision: 50, rounding: Decimal.ROUND_HALF_UP });
-
-export { Decimal };
-
-export const ZERO = new Decimal(0);
-export const HUNDRED = new Decimal(100);
+export { Decimal, HUNDRED, ZERO };
 
 export type DecimalLike = Decimal | string | number;
 

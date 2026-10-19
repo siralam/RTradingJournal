@@ -6,25 +6,13 @@
 // a journal-tz or local-tz "today" can be UTC-tomorrow east of Greenwich
 // and would 400.
 
+import { todayUtcDay } from '@rtj/shared';
+
 export const CHART_TIMEFRAMES = ['7D', '1M', '3M', '6M', 'YTD', '1Y'] as const;
 export type ChartTimeframePreset = (typeof CHART_TIMEFRAMES)[number];
 export type ChartTimeframe = ChartTimeframePreset | 'CUSTOM';
 
-/** Days of pre-window benchmark closes fetched so the % re-base can anchor
- * on the nearest-prior close at the window start (covers a weekend + holiday
- * cluster before day one; longest regular US-market gap is 4 days). */
-export const BENCHMARK_BASELINE_BUFFER_DAYS = 7;
-
 const isoDay = (d: Date): string => d.toISOString().slice(0, 10);
-
-export const todayUtcDay = (now: Date = new Date()): string => isoDay(now);
-
-/** Step a `YYYY-MM-DD` day ± n UTC calendar days. */
-export function shiftDay(day: string, delta: number): string {
-  const d = new Date(`${day}T00:00:00.000Z`);
-  d.setUTCDate(d.getUTCDate() + delta);
-  return isoDay(d);
-}
 
 /**
  * Resolve a timeframe to the inclusive `[from, to]` UTC-day window.

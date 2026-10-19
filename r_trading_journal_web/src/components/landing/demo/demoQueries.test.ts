@@ -4,7 +4,7 @@ import { queryKeys } from '../../../hooks/queryKeys';
 import { getDemoAccount } from './demoLedger';
 import type { AiImportSession, Tag } from '../../../types';
 import { DEMO_IMPORT_SESSION_ID } from './demoImport';
-import { shiftDay, todayUtcDay } from '../../dashboard/performance/chartWindow';
+import { shiftDay, todayUtcDay } from '@rtj/shared';
 import {
   demoAnswer,
   getDemoQueryClient,

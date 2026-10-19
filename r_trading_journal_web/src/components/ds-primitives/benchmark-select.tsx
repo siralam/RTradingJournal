@@ -6,27 +6,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from './select';
-
-/**
- * Mirror of the backend benchmark whitelist
- * (`r_trading_journal_backend/src/common/benchmarks.ts`). The backend remains
- * the source of truth — it validates `@IsIn(SUPPORTED_BENCHMARKS)` on the
- * Position create / update DTOs — but the frontend can't import across the
- * process boundary, so keep this list in sync whenever the backend changes.
- */
-export const SUPPORTED_BENCHMARKS = [
-  'SPY',
-  'QQQ',
-  'IWM',
-  'SPMO',
-  'VTI',
-  'VXUS',
-  'ARKK',
-  'BTC',
-  'ETH',
-] as const;
-
-export type SupportedBenchmark = (typeof SUPPORTED_BENCHMARKS)[number];
+import { SUPPORTED_BENCHMARKS } from '@rtj/shared';
 
 // Radix Select reserves the empty string to clear a value, so a real
 // "no benchmark" choice needs a non-empty sentinel that we translate to/from

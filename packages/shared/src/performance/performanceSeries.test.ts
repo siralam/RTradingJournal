@@ -1,10 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { Decimal } from '../../../utils/decimal';
+import { Decimal } from '../decimal.js';
 import type {
   BasketHistoryPoint,
   BenchmarkHistorySeries,
   NavHistoryPoint,
-} from '../../../types';
+} from './types.js';
 import {
   basketPeriodReturn,
   buildBasketLine,
@@ -12,7 +12,7 @@ import {
   benchmarkPeriodReturn,
   portfolioPeriodReturn,
   withLiveTerminal,
-} from './performanceSeries';
+} from './performanceSeries.js';
 
 const D = (v: string | number) => new Decimal(v);
 

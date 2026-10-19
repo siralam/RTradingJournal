@@ -4,7 +4,8 @@ import {
   type ChartTimeframe,
   type ChartTimeframePreset,
 } from './chartWindow';
-import { isSupportedBenchmark, MAX_BENCHMARKS } from './benchmarkCatalog';
+import { isSupportedBenchmark } from '@rtj/shared';
+import { MAX_BENCHMARKS } from './benchmarkCatalog';
 import { useDashboardPrefs, type DashboardPrefStore } from '../dashboardPrefs';
 
 /** The pref-store keys (exported for the front page's fixed preview). */

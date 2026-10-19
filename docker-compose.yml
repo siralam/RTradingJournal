@@ -154,7 +154,9 @@ services:
     # which tags the result with this name at :local.
     image: ghcr.io/siralam/rportfolio-api:${IMAGE_TAG:-local}
     build:
-      context: ./r_trading_journal_backend
+      # Repo root, not the app folder: the image also needs packages/shared.
+      context: .
+      dockerfile: r_trading_journal_backend/Dockerfile
     restart: unless-stopped
     # Docker's json-file driver is UNBOUNDED by default, and the api now
     # writes one line per HTTP request (REQUEST_TIMING). Without a cap those
@@ -307,7 +309,9 @@ services:
     # `:local` ones a build-on-box run produces.
     image: ghcr.io/siralam/rportfolio-web:${IMAGE_TAG:-local}-${IMAGE_VARIANT:-local}
     build:
-      context: ./r_trading_journal_web
+      # Repo root, not the app folder: the image also needs packages/shared.
+      context: .
+      dockerfile: r_trading_journal_web/Dockerfile
       args:
         VITE_API_BASE: ${VITE_API_BASE:?set VITE_API_BASE in .env}
         # Baked into the bundle at build time (public-by-design values;
@@ -354,8 +358,8 @@ services:
     # Same build-time bake as `web`, so same per-environment tag.
     image: ghcr.io/siralam/rportfolio-admin:${IMAGE_TAG:-local}-${IMAGE_VARIANT:-local}
     build:
-      context: ./r_trading_journal_web
-      dockerfile: Dockerfile.admin
+      context: .
+      dockerfile: r_trading_journal_web/Dockerfile.admin
       args:
         VITE_API_BASE: ${VITE_API_BASE:?set VITE_API_BASE in .env}
         # Same login flows on the admin origin (DEPLOY.md §6b) — the

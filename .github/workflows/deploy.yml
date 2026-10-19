@@ -91,7 +91,9 @@ jobs:
       - name: Build and push api
         uses: docker/build-push-action@v6
         with:
-          context: r_trading_journal_backend
+          # Repo root, not the app folder: the image also needs packages/shared.
+          context: .
+          file: r_trading_journal_backend/Dockerfile
           push: true
           tags: ${{ env.REGISTRY_NAMESPACE }}/rportfolio-api:${{ github.sha }}
           cache-from: type=gha,scope=api
@@ -194,7 +196,8 @@ jobs:
       - name: Build and push ${{ matrix.name }} (${{ matrix.variant }})
         uses: docker/build-push-action@v6
         with:
-          context: r_trading_journal_web
+          # Repo root, not the app folder: the image also needs packages/shared.
+          context: .
           file: r_trading_journal_web/${{ matrix.dockerfile }}
           push: true
           tags: ${{ env.REGISTRY_NAMESPACE }}/rportfolio-${{ matrix.name }}:${{ github.sha }}-${{ matrix.variant }}

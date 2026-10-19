@@ -1,0 +1,39 @@
+# Used by every image built from this repo. The build context is the REPO ROOT
+# (the api, web and admin images all need packages/shared), so send only what
+# an image can use: everything is excluded, then the three source folders are
+# let back in, minus anything built or installed locally.
+*
+!packages/shared
+!r_trading_journal_backend
+!r_trading_journal_web
+
+# Installed / built locally — the image installs and builds its own.
+**/node_modules
+**/dist
+r_trading_journal_web/build
+r_trading_journal_web/build-admin
+# A stale incremental tsc cache would make the in-image build skip JS emit.
+**/*.tsbuildinfo
+
+# Not build inputs of the shared package (its tests, docs, lint config): left
+# out so editing them does not invalidate the image layers that build it.
+packages/shared/**/*.test.ts
+packages/shared/README.md
+packages/shared/eslint.config.js
+
+# Test output.
+**/coverage
+
+# Secrets and local noise.
+**/.env
+**/.env.*
+!**/.env.example
+**/npm-debug.log
+**/.vscode
+**/.idea
+**/.agents
+**/.DS_Store
+
+# Backend only: tests and docs are not part of the api image.
+r_trading_journal_backend/test
+r_trading_journal_backend/**/*.md

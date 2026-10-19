@@ -7,11 +7,17 @@ on:
   pull_request:
     paths:
       - 'r_trading_journal_web/**'
+      - 'packages/shared/**'
+      - 'scripts/verify-no-nul-bytes.mjs'
+      - '.dockerignore'
       - '.github/workflows/web-ci.yml'
   push:
     branches: [main]
     paths:
       - 'r_trading_journal_web/**'
+      - 'packages/shared/**'
+      - 'scripts/verify-no-nul-bytes.mjs'
+      - '.dockerignore'
       - '.github/workflows/web-ci.yml'
 
 # Read-only token: these jobs run `npm ci` (third-party install scripts) in
@@ -33,7 +39,15 @@ jobs:
         with:
           node-version-file: r_trading_journal_web/.nvmrc
           cache: npm
-          cache-dependency-path: r_trading_journal_web/package-lock.json
+          cache-dependency-path: |
+            r_trading_journal_web/package-lock.json
+            packages/shared/package-lock.json
+
+      # The app imports packages/shared through a `file:` link, which npm does
+      # not install or build — so do it first (the app's `npm ci` only links it).
+      - name: Install and build packages/shared
+        working-directory: packages/shared
+        run: npm ci && npm run build
 
       - name: Install dependencies
         run: npm ci
@@ -75,10 +89,13 @@ jobs:
       # VITE_BUILD_STAMP is REQUIRED: the image has no `.git`, so without it
       # vite.config.ts throws and the build fails (ADR-72). It is the real
       # commit time, the same value deploy.yml passes.
+      # Both images are built from the repo root: they also need packages/shared.
       - name: Build Docker image
+        working-directory: .
         run: |
           stamp="$(TZ=UTC git show -s --format=%cd --date=format-local:%Y%m%d%H%M HEAD)"
-          docker build --build-arg VITE_API_BASE=http://ci.local --build-arg VITE_BUILD_STAMP="$stamp" -t rtj-web:ci .
+          docker build -f r_trading_journal_web/Dockerfile --build-arg VITE_API_BASE=http://ci.local --build-arg VITE_BUILD_STAMP="$stamp" -t rtj-web:ci .
 
       - name: Build Docker image (admin app)
-        run: docker build -f Dockerfile.admin --build-arg VITE_API_BASE=http://ci.local -t rtj-admin:ci .
+        working-directory: .
+        run: docker build -f r_trading_journal_web/Dockerfile.admin --build-arg VITE_API_BASE=http://ci.local -t rtj-admin:ci .

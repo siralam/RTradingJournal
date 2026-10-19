@@ -1,4 +1,4 @@
-import { shiftDay } from '../../dashboard/performance/chartWindow';
+import { shiftDay } from '@rtj/shared';
 
 /**
  * Made-up daily prices for the front page's demo account.

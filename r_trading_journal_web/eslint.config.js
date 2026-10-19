@@ -58,5 +58,27 @@ export default tseslint.config(
       'rtj/require-masking-annotation': 'error',
     },
   },
+  {
+    // ONE Decimal: the shared package's (via src/utils/decimal.ts). The web's
+    // node_modules also holds a decimal.js copy for jsdom; importing it would
+    // give a second class without the precision setting.
+    files: ['src/**/*.{ts,tsx}', 'admin/src/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            'decimal.js',
+            'decimal.js/decimal',
+            'decimal.js/decimal.mjs',
+          ].map((name) => ({
+            name,
+            message:
+              "Import { Decimal } from src/utils/decimal (the shared package's class and setting).",
+          })),
+        },
+      ],
+    },
+  },
   prettier,
 );

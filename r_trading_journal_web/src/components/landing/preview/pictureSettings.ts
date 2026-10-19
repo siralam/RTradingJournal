@@ -1,5 +1,5 @@
 import { fixedPrefStore } from '../../dashboard/dashboardPrefs';
-import { shiftDay, todayUtcDay } from '../../dashboard/performance/chartWindow';
+import { shiftDay, todayUtcDay } from '@rtj/shared';
 import { PERF_CHART_PREF_KEYS } from '../../dashboard/performance/usePerformanceChartState';
 import { RETURN_METHOD_PREF_KEYS } from '../../dashboard/useReturnMethod';
 import type { DemoTagId } from '../demo/demoAccount';

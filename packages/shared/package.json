@@ -1,0 +1,50 @@
+{
+  "name": "@rtj/shared",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Code used by BOTH the backend and the web app: the one Decimal setting and the performance maths.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/esm/index.d.ts",
+        "default": "./dist/esm/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/index.d.ts",
+        "default": "./dist/cjs/index.js"
+      },
+      "default": {
+        "types": "./dist/cjs/index.d.ts",
+        "default": "./dist/cjs/index.js"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "main": "./dist/cjs/index.js",
+  "types": "./dist/cjs/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "format": "prettier --write \"src/**/*.ts\" \"scripts/**/*.mjs\" eslint.config.js",
+    "format:check": "prettier --check \"src/**/*.ts\" \"scripts/**/*.mjs\" eslint.config.js",
+    "test": "vitest run",
+    "verify:no-nul-bytes": "node ../../scripts/verify-no-nul-bytes.mjs"
+  },
+  "dependencies": {
+    "decimal.js": "^10.6.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.2.1",
+    "eslint-config-prettier": "^10.1.8",
+    "prettier": "^3.8.3",
+    "typescript": "^5.4.5",
+    "typescript-eslint": "^8.59.0",
+    "vitest": "^4.1.4"
+  }
+}

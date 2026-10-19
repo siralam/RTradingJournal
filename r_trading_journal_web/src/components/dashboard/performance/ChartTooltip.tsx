@@ -3,7 +3,7 @@ import type { CSSProperties } from 'react';
 import { formatCurrency, formatPercent } from '../../../utils/calculations';
 import { Decimal, HUNDRED } from '../../../utils/decimal';
 import { BENCHMARK_SLOT_COLORS } from './benchmarkCatalog';
-import type { PerformanceChartRow } from './performanceSeries';
+import type { PerformanceChartRow } from '@rtj/shared';
 import { useMasking } from '../../../masking-context';
 
 interface ChartTooltipProps {

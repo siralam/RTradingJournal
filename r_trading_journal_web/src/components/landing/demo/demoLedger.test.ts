@@ -1,11 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { closedReturnR } from '../../../utils/calculations';
 import { Decimal, ZERO } from '../../../utils/decimal';
-import { shiftDay } from '../../dashboard/performance/chartWindow';
-import {
-  buildPerformanceSeries,
-  withLiveTerminal,
-} from '../../dashboard/performance/performanceSeries';
+import { shiftDay } from '@rtj/shared';
+import { buildPerformanceSeries, withLiveTerminal } from '@rtj/shared';
 import { computeTagExposure } from '../../dashboard/tagExposure';
 import {
   DEMO_BASE_CURRENCY,

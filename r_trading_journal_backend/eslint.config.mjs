@@ -40,15 +40,15 @@ export default tseslint.config(
     files: ['**/*.spec.ts', '**/*.int-spec.ts', 'test/**/*.ts'],
     rules: { 'rtj/no-decimal-to-string': 'off' },
   },
-  // ONE Decimal for all general maths: decimal.js through src/common/decimal.ts,
-  // which owns the precision setting. Prisma's Decimal is its own private copy
-  // of decimal.js; mixing the two lets the left-hand number silently decide
-  // the precision. Only src/common/decimal.ts may import decimal.js, and only
+  // ONE Decimal for all general maths: the shared package's decimal.js
+  // (packages/shared), reached through src/common/decimal.ts. The backend has
+  // no decimal.js of its own, and importing one directly is banned. Prisma's
+  // Decimal is its own private copy of decimal.js; mixing the two lets the
+  // left-hand number silently decide the precision. Only
   // src/prisma/prisma-decimal.ts may touch Prisma's copy (to give it the same
   // setting); test/support/db-decimal.ts makes DB-like values for test doubles.
   {
     files: ['**/*.ts'],
-    ignores: ['src/common/decimal.ts'],
     rules: {
       'no-restricted-imports': [
         'error',
@@ -90,6 +90,14 @@ export default tseslint.config(
           selector: "TSQualifiedName[left.name='Prisma'][right.name='Decimal']",
           message:
             'Use { Decimal } from src/common/decimal, not Prisma.Decimal.',
+        },
+        {
+          // The shared package is built twice (ES modules + CommonJS). The
+          // backend loads the CommonJS one; a dynamic import() would load the
+          // OTHER build — a second Decimal class in the same process.
+          selector: "ImportExpression[source.value='@rtj/shared']",
+          message:
+            "Use a static import of '@rtj/shared': import() loads its ES-module build, a second copy of the Decimal class.",
         },
         {
           selector:

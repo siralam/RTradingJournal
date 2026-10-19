@@ -5,7 +5,7 @@ import type {
   ImportSymbol,
 } from '../../../types';
 import { ZERO } from '../../../utils/decimal';
-import { shiftDay } from '../../dashboard/performance/chartWindow';
+import { shiftDay } from '@rtj/shared';
 import type { DemoAccount } from './demoLedger';
 
 /** The id of the demo's one AI import. */

@@ -1,9 +1,9 @@
-import {
+import { Decimal } from '../decimal.js';
+import type {
   BasketHistoryPoint,
   BenchmarkHistorySeries,
   NavHistoryPoint,
-} from '../../../types';
-import { Decimal } from '../../../utils/decimal';
+} from './types.js';
 
 const ONE = new Decimal(1);
 const NEG_ONE = new Decimal(-1);

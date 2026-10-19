@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { StrictMode, type ReactNode } from 'react';
 import { renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { Decimal } from 'decimal.js';
+import { Decimal } from '../utils/decimal';
 
 const updateUserSettings = vi.fn();
 vi.mock('../utils/api', () => ({

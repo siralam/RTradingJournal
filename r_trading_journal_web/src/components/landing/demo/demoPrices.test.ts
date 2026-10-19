@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { shiftDay } from '../../dashboard/performance/chartWindow';
+import { shiftDay } from '@rtj/shared';
 import { buildPricePath, isWeekend } from './demoPrices';
 
 const spec = {

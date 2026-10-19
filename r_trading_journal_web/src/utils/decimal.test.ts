@@ -9,6 +9,7 @@ import {
   formatPercent,
   Decimal,
 } from './decimal';
+import { Decimal as SharedDecimal } from '@rtj/shared';
 
 // ───────────────────────────────────────────────────────────────
 // parseDecimal — String → Decimal
@@ -386,5 +387,20 @@ describe('formatPercent', () => {
 
   it('honours explicit maxDp override', () => {
     expect(formatPercent('12.3456', { minDp: 4, maxDp: 4 })).toBe('+12.3456%');
+  });
+});
+
+// The web must compute with the SAME class and setting as the backend: both
+// come from packages/shared. A second decimal.js copy (one exists in
+// node_modules for jsdom) would be a second class without the setting.
+describe('the web Decimal', () => {
+  it('is the shared package class', () => {
+    expect(Decimal).toBe(SharedDecimal);
+  });
+
+  it('uses the shared setting (precision 50, half up)', () => {
+    expect(Decimal.precision).toBe(50);
+    expect(Decimal.rounding).toBe(Decimal.ROUND_HALF_UP);
+    expect(new Decimal(1).div(3).toString()).toBe(`0.${'3'.repeat(50)}`);
   });
 });

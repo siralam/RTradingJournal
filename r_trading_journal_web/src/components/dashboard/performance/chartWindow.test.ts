@@ -1,10 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import {
-  resolveChartWindow,
-  shiftDay,
-  todayUtcDay,
-  BENCHMARK_BASELINE_BUFFER_DAYS,
-} from './chartWindow';
+import { resolveChartWindow } from './chartWindow';
 
 // Fixed "now": 2026-06-11T14:30:00Z.
 const NOW = new Date('2026-06-11T14:30:00.000Z');
@@ -48,11 +43,11 @@ describe('resolveChartWindow', () => {
   });
 
   it('uses UTC (not local) for today — east-of-Greenwich evenings must not produce a future `to`', () => {
-    // 23:30 HKT on 12 Jun is 15:30 UTC on 12 Jun; 03:30 HKT on 12 Jun is
-    // 19:30 UTC on 11 JUN — `to` must be the UTC day.
-    expect(todayUtcDay(new Date('2026-06-11T19:30:00.000Z'))).toBe(
-      '2026-06-11',
-    );
+    // 03:30 HKT on 12 Jun is 19:30 UTC on 11 JUN — `to` must be the UTC day.
+    expect(
+      resolveChartWindow('7D', { now: new Date('2026-06-11T19:30:00.000Z') })
+        .to,
+    ).toBe('2026-06-11');
   });
 
   it('passes a custom range through, clamping a future end to today', () => {
@@ -78,14 +73,5 @@ describe('resolveChartWindow', () => {
     expect(
       resolveChartWindow('1M', { now: new Date('2026-03-31T12:00:00Z') }),
     ).toEqual({ from: '2026-03-03', to: '2026-03-31' });
-  });
-});
-
-describe('shiftDay', () => {
-  it('steps UTC days across month boundaries', () => {
-    expect(shiftDay('2026-03-01', -1)).toBe('2026-02-28');
-    expect(shiftDay('2026-01-01', -BENCHMARK_BASELINE_BUFFER_DAYS)).toBe(
-      '2025-12-25',
-    );
   });
 });

@@ -1,11 +1,8 @@
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Calendar, ChevronDown } from 'lucide-react';
-import {
-  CHART_TIMEFRAMES,
-  todayUtcDay,
-  type ChartTimeframePreset,
-} from './chartWindow';
+import { todayUtcDay } from '@rtj/shared';
+import { CHART_TIMEFRAMES, type ChartTimeframePreset } from './chartWindow';
 import type { ChartRangeState } from './usePerformanceChartState';
 import { useCloseOnOutside } from './useCloseOnOutside';
 import { usePopoverViewportClamp } from './usePopoverViewportClamp';

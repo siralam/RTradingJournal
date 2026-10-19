@@ -1,5 +1,6 @@
 /**
- * Whitelist of allowed benchmark tickers for `Position.benchmark`.
+ * Backend rules for the benchmark whitelist (`SUPPORTED_BENCHMARKS`, defined
+ * in `packages/shared/src/benchmarks.ts`) used by `Position.benchmark`.
  *
  * Each entry is also folded into the daily backfill discovery so that
  * historical prices are present regardless of whether any user currently
@@ -24,19 +25,11 @@
  * `canonicalSymbol` does, otherwise the daily backfill will log an error
  * for that key indefinitely.
  */
-export const SUPPORTED_BENCHMARKS = [
-  'SPY',
-  'QQQ',
-  'IWM',
-  'SPMO',
-  'VTI',
-  'VXUS',
-  'ARKK',
-  'BTC',
-  'ETH',
-] as const;
+import { SUPPORTED_BENCHMARKS, type SupportedBenchmark } from '@rtj/shared';
 
-export type SupportedBenchmark = (typeof SUPPORTED_BENCHMARKS)[number];
+// The list itself lives in the shared package so the web app's pickers offer
+// exactly what this backend accepts.
+export { SUPPORTED_BENCHMARKS, type SupportedBenchmark };
 
 export type CryptoBenchmark = Extract<SupportedBenchmark, 'BTC' | 'ETH'>;
 

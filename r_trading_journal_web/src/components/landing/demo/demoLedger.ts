@@ -9,7 +9,7 @@ import type {
 } from '../../../types';
 import { computeRValue } from '../../../utils/calculations';
 import { Decimal, HUNDRED, ZERO } from '../../../utils/decimal';
-import { shiftDay, todayUtcDay } from '../../dashboard/performance/chartWindow';
+import { shiftDay, todayUtcDay } from '@rtj/shared';
 import {
   DEMO_BASE_CURRENCY,
   DEMO_BENCHMARKS,

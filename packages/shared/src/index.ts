@@ -1,0 +1,26 @@
+export { Decimal, DECIMAL_CONFIG, HUNDRED, ZERO } from './decimal.js';
+export {
+  SUPPORTED_BENCHMARKS,
+  isSupportedBenchmark,
+  type SupportedBenchmark,
+} from './benchmarks.js';
+export {
+  BENCHMARK_BASELINE_BUFFER_DAYS,
+  shiftDay,
+  todayUtcDay,
+} from './dates.js';
+export type {
+  BasketHistoryPoint,
+  BenchmarkHistorySeries,
+  NavHistoryPoint,
+} from './performance/types.js';
+export {
+  basketPeriodReturn,
+  benchmarkPeriodReturn,
+  buildBasketLine,
+  buildPerformanceSeries,
+  portfolioPeriodReturn,
+  withLiveTerminal,
+  type BasketCell,
+  type PerformanceChartRow,
+} from './performance/performanceSeries.js';

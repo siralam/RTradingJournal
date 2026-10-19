@@ -1,4 +1,13 @@
 import { Decimal } from '../utils/decimal';
+import type {
+  BasketHistoryPoint,
+  BenchmarkHistorySeries,
+  NavHistoryPoint,
+} from '@rtj/shared';
+
+// The performance-history shapes are defined in the shared package, because
+// the backend runs the same performance maths on them.
+export type { BasketHistoryPoint, BenchmarkHistorySeries, NavHistoryPoint };
 
 /**
  * Position asset type. `CUSTOM` = a manually-priced holding with no
@@ -436,20 +445,6 @@ export interface PortfolioMetrics {
   fxRatesStale: boolean;
 }
 
-/**
- * One day of the historical equity curve (`GET /portfolio/nav/history`), in
- * the portfolio base currency. `pnl` is cumulative NAV-identity P&L since
- * inception (NAV − net external contributions to date) — the performance
- * chart derives daily TWRR sub-period factors from consecutive points
- * (`1 + Δpnl/prevNav`, ADR-39).
- */
-export interface NavHistoryPoint {
-  /** UTC calendar day, `YYYY-MM-DD`. */
-  date: string;
-  nav: Decimal;
-  pnl: Decimal;
-}
-
 /** A backfill key still PENDING / IN_PROGRESS — gaps expected to fill soon. */
 export interface PendingBackfill {
   key: string;
@@ -463,34 +458,9 @@ export interface NavHistory {
   pending: PendingBackfill[];
 }
 
-/**
- * One day of a TAG BASKET series (`GET /portfolio/nav/history?tag=`). `nav` is
- * the basket's gross exposure (no cash), `pnl` the basket P&L (ADR-46).
- */
-export interface BasketHistoryPoint extends NavHistoryPoint {
-  /**
-   * Running total, in base currency, of the exposure opened by the basket's
-   * trades up to this day. A basket holds no cash, so money bought on a day is
-   * not in the previous day's `nav`; the day's return base adds the change in
-   * this total (ADR-46 amendment).
-   */
-  openedExposureToDate: Decimal;
-}
-
 export interface BasketHistory {
   data: BasketHistoryPoint[];
   pending: PendingBackfill[];
-}
-
-/**
- * Daily close series for one whitelisted benchmark
- * (`GET /market/benchmark-history`). Closes are in the benchmark's own quote
- * currency — the chart renders unit-less % returns, so the currency never
- * surfaces (ADR-22). Gap days (weekend / holiday / backfill gap) are absent.
- */
-export interface BenchmarkHistorySeries {
-  symbol: string;
-  points: Array<{ date: string; close: Decimal }>;
 }
 
 // ---------------------------------------------------------------------------

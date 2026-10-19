@@ -11,16 +11,19 @@ Convention numbers match the `CLAUDE.md` index.
 
 All monetary/quantity values use arbitrary-precision decimals end-to-end — **no
 IEEE-754 floats**. Postgres columns are `numeric(65,30)` (Prisma default); the wire
-format is JSON **string** (e.g. `"123.45"`). Both sides compute with `decimal.js`
-at the same setting (precision 50, `ROUND_HALF_UP`): the backend imports `Decimal`
-from `src/common/decimal.ts`, the frontend from `src/utils/decimal.ts`. Backend:
-never use `Prisma.Decimal` — it is Prisma's private copy of decimal.js, and when the
-two mix, the left-hand number silently decides the precision. Values Prisma reads
-are still instances of its copy, so `src/prisma/prisma-decimal.ts` (loaded by
-`PrismaService`) gives that copy the same setting; writes take a decimal.js value
-directly. ESLint enforces this (only `src/common/decimal.ts` may import `decimal.js`,
-only `src/prisma/prisma-decimal.ts` may touch Prisma's copy; test doubles use
-`test/support/db-decimal.ts` to return database-like values); check a
+format is JSON **string** (e.g. `"123.45"`). Both sides compute with ONE `decimal.js`
+class at ONE setting (precision 50, `ROUND_HALF_UP`), owned by the shared package
+(`packages/shared/src/decimal.ts`): the backend imports `Decimal` from
+`src/common/decimal.ts`, the frontend from `src/utils/decimal.ts`, and both of those
+re-export the shared one. Neither app may install or import `decimal.js` itself (a
+second copy is a second class without the setting; the web's node_modules holds one
+for jsdom) — ESLint blocks the import on both sides. Backend: never use
+`Prisma.Decimal` — it is Prisma's private copy of decimal.js, and when the two mix,
+the left-hand number silently decides the precision. Values Prisma reads are still
+instances of its copy, so `src/prisma/prisma-decimal.ts` (loaded by `PrismaService`)
+gives that copy the same setting; writes take a decimal.js value directly. ESLint
+enforces this (only `src/prisma/prisma-decimal.ts` may touch Prisma's copy; test
+doubles use `test/support/db-decimal.ts` to return database-like values); check a
 value with `Decimal.isDecimal(v)`, not `instanceof`, since a database value is the
 other class.
 Parse-on-ingress at the TanStack Query boundary via `src/utils/parsers.ts`.

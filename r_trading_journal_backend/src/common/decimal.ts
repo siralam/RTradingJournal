@@ -1,31 +1,24 @@
-import Decimal from 'decimal.js';
+import { Decimal, DECIMAL_CONFIG, HUNDRED, ZERO } from '@rtj/shared';
 
 /**
- * The backend's ONE Decimal class and its ONE setting.
+ * The backend's entry point to the ONE Decimal class and its ONE setting.
+ * Both live in the shared package (`packages/shared/src/decimal.ts`), so the
+ * web app computes with exactly the same class and setting.
  *
- * All general maths uses `decimal.js` through this module, never Prisma's
- * own Decimal. Prisma ships a private copy of decimal.js, and the numbers it
- * reads from the database are instances of that copy. The two classes have
- * the same shape, so TypeScript lets them mix freely; but when they mix, the
- * number on the LEFT of an operation decides the precision, without any
- * warning. So `src/prisma/prisma-decimal.ts` gives Prisma's copy this same
- * setting. Then a value straight from the database computes exactly like
- * one of ours.
+ * All general maths uses this Decimal, never Prisma's own. Prisma ships a
+ * private copy of decimal.js, and the numbers it reads from the database are
+ * instances of that copy. The two classes have the same shape, so TypeScript
+ * lets them mix freely; but when they mix, the number on the LEFT of an
+ * operation decides the precision, without any warning. So
+ * `src/prisma/prisma-decimal.ts` gives Prisma's copy this same setting. Then
+ * a value straight from the database computes exactly like one of ours.
  *
  * This file stays free of Prisma, so pure maths can import it.
  * Writes need no conversion: Prisma accepts a decimal.js value as input.
- * ESLint allows importing `decimal.js` only here.
+ * The backend must not install its own `decimal.js`: a second copy would be a
+ * second class with its own setting.
  */
-export const DECIMAL_CONFIG = {
-  precision: 50,
-  rounding: Decimal.ROUND_HALF_UP,
-} as const;
-Decimal.set(DECIMAL_CONFIG);
-
-export { Decimal };
-
-export const ZERO = new Decimal(0);
-export const HUNDRED = new Decimal(100);
+export { Decimal, DECIMAL_CONFIG, HUNDRED, ZERO };
 
 const DEFAULT_MAX_DP = 20;
 
