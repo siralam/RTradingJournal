@@ -41,7 +41,11 @@ import {
 import { timeSpan } from '../common/request-spans';
 import { CryptoRefreshService } from './crypto-refresh.service';
 import { isStockLikeType } from './stock-symbol-types';
-import { serializeDecimal, percentToFraction } from '../common/decimal';
+import {
+  serializeDecimal,
+  percentToFraction,
+  Decimal,
+} from '../common/decimal';
 import { exchangeCodeFromSymbol } from '../common/symbol';
 import { isUsClassShareSymbol } from './symbol-venue';
 // The live stock record shape is owned by `stock-price-cache.ts` — it used to
@@ -549,7 +553,7 @@ export class MarketDataService implements OnApplicationBootstrap {
   async getLiveBenchmarkPricesByKey(
     stockSymbols: Iterable<string>,
     cryptoAssetIdBySymbol: ReadonlyMap<string, string>,
-  ): Promise<Map<string, Prisma.Decimal>> {
+  ): Promise<Map<string, Decimal>> {
     const entries: Array<{
       assetType: 'STOCK' | 'CRYPTO';
       ticker: string;
@@ -571,12 +575,12 @@ export class MarketDataService implements OnApplicationBootstrap {
       });
     }
 
-    const live = new Map<string, Prisma.Decimal>();
+    const live = new Map<string, Decimal>();
     if (entries.length === 0) return live;
 
     const details = await this.getBatchPriceDetails(entries, 0);
     for (const [key, detail] of Object.entries(details)) {
-      live.set(key, new Prisma.Decimal(detail.price));
+      live.set(key, new Decimal(detail.price));
     }
     return live;
   }
@@ -586,7 +590,7 @@ export class MarketDataService implements OnApplicationBootstrap {
    * Null stays null — never coerced to 0. Used by the single-ticker DTO egress.
    */
   private toDecimalString(value: number | null): string | null {
-    return value != null ? serializeDecimal(new Prisma.Decimal(value)) : null;
+    return value != null ? serializeDecimal(new Decimal(value)) : null;
   }
 
   /**
@@ -595,7 +599,7 @@ export class MarketDataService implements OnApplicationBootstrap {
    */
   private toFractionString(percent: number | null): string | null {
     return percent != null
-      ? serializeDecimal(percentToFraction(new Prisma.Decimal(percent)))
+      ? serializeDecimal(percentToFraction(new Decimal(percent)))
       : null;
   }
 
@@ -1140,7 +1144,7 @@ export class MarketDataService implements OnApplicationBootstrap {
   ): Promise<FXRateResponseDto | null> {
     let rows: {
       currency: string;
-      rate: Prisma.Decimal;
+      rate: Decimal;
       updatedAt: Date;
       providerAsOf: Date | null;
     }[];

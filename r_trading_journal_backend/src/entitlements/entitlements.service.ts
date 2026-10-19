@@ -1,11 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   composeEntitlements,
   ENTITLEMENT_KEYS,
   EntitlementValue,
 } from './entitlements.catalog';
+import { Decimal } from '../common/decimal';
 
 /**
  * Resolves a user's EFFECTIVE entitlements from the roles they currently hold.
@@ -59,10 +59,10 @@ export class EntitlementsService {
   }
 
   /** The user's effective monthly AI spend cap, in USD. */
-  async getAiMonthlyCapUsd(userId: string): Promise<Prisma.Decimal> {
+  async getAiMonthlyCapUsd(userId: string): Promise<Decimal> {
     const eff = await this.resolveEffective(userId);
     // Catalog guarantees this key is present and decimal-typed.
-    return eff.get(ENTITLEMENT_KEYS.AI_MONTHLY_USD_CAP) as Prisma.Decimal;
+    return eff.get(ENTITLEMENT_KEYS.AI_MONTHLY_USD_CAP) as Decimal;
   }
 
   /** Whether the user may reach the admin API (AdminGuard). */

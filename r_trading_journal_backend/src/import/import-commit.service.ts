@@ -38,6 +38,7 @@ import {
   type StagedImportSymbol,
 } from './parsing/import-row.types';
 import { stockListingSymbol } from '../market-data/stock-price-cache';
+import { Decimal } from '../common/decimal';
 
 // The commit transaction inserts every row + replays each position; Prisma's
 // 5 s interactive default is far too small. Generous ceiling for the
@@ -184,11 +185,11 @@ export class ImportCommitService {
 
           for (const row of groupRows) {
             const date = new Date(row.date as string);
-            const quantity = new Prisma.Decimal(row.quantity as string);
-            const price = new Prisma.Decimal(row.price as string);
-            const fees = new Prisma.Decimal(row.fees ?? '0');
+            const quantity = new Decimal(row.quantity as string);
+            const price = new Decimal(row.price as string);
+            const fees = new Decimal(row.fees ?? '0');
             // BUY/SELL ignore `amount` (cash effect = qty*price ± fees).
-            const amount = new Prisma.Decimal(0);
+            const amount = new Decimal(0);
             const type = row.type as TransactionType;
 
             txnData.push({

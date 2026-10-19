@@ -1,10 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
-import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { SPLIT_INGESTED_EVENT } from '../historical-data/events';
 import type { SplitIngestedEvent } from '../historical-data/events';
 import { recomputePositionDenormalized } from './write-hooks/position-hooks';
+import { Decimal } from '../common/decimal';
 
 /**
  * Portfolio-side consumer of the historical-data `split.ingested` event
@@ -41,7 +41,7 @@ export class SplitIngestionListener {
         where: {
           assetType: 'STOCK',
           deletedAt: null,
-          currentQuantity: { not: new Prisma.Decimal(0) },
+          currentQuantity: { not: new Decimal(0) },
           OR: [
             { canonicalSymbol: key },
             { canonicalSymbol: null, ticker: key },

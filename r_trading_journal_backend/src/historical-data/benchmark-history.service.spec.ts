@@ -1,8 +1,9 @@
 import { BadRequestException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { BenchmarkHistoryService } from './benchmark-history.service';
+import { Decimal } from '../common/decimal';
 
-const D = (v: string | number) => new Prisma.Decimal(v);
+const D = (v: string | number) => new Decimal(v);
 
 const BTC_ASSET_ID = 'asset-btc-uuid';
 
@@ -17,14 +18,14 @@ const YESTERDAY = shiftDay(TODAY, -1);
 function makeService(
   opts: {
     cryptoAssets?: Array<{ id: string; symbol: string }>;
-    stockRows?: Array<{ ticker: string; date: Date; close: Prisma.Decimal }>;
+    stockRows?: Array<{ ticker: string; date: Date; close: Decimal }>;
     cryptoRows?: Array<{
       cryptoAssetId: string;
       date: Date;
-      priceUsd: Prisma.Decimal;
+      priceUsd: Decimal;
     }>;
-    splits?: Array<{ ticker: string; exDate: Date; ratio: Prisma.Decimal }>;
-    dividends?: Array<{ ticker: string; exDate: Date; amount: Prisma.Decimal }>;
+    splits?: Array<{ ticker: string; exDate: Date; ratio: Decimal }>;
+    dividends?: Array<{ ticker: string; exDate: Date; amount: Decimal }>;
     // Live Redis prices keyed by the resolved live key (stock → ticker,
     // crypto → cryptoAssetId), mirroring getLiveBenchmarkPricesByKey's keys.
     livePrices?: Record<string, number>;
@@ -58,13 +59,13 @@ function makeService(
         cryptoAssetIdBySymbol: ReadonlyMap<string, string>,
       ) => {
         const live = opts.livePrices ?? {};
-        const result = new Map<string, Prisma.Decimal>();
+        const result = new Map<string, Decimal>();
         for (const s of stockSymbols) {
-          if (live[s] !== undefined) result.set(s, new Prisma.Decimal(live[s]));
+          if (live[s] !== undefined) result.set(s, new Decimal(live[s]));
         }
         for (const assetId of cryptoAssetIdBySymbol.values()) {
           if (live[assetId] !== undefined) {
-            result.set(assetId, new Prisma.Decimal(live[assetId]));
+            result.set(assetId, new Decimal(live[assetId]));
           }
         }
         return Promise.resolve(result);

@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Decimal } from '../../common/decimal';
 
 const FETCH_TIMEOUT_MS = 20_000;
 const BASE_URL = 'https://api.frankfurter.app';
@@ -18,7 +18,7 @@ export interface DailyFxPoint {
    * 1 USD = `rate` of the quote currency, as a plain decimal **string**
    * (decimal contract: never bind an IEEE-754 number into the numeric
    * column). String-emitting providers pass their value through verbatim;
-   * number-emitting providers normalise via `Prisma.Decimal(...).toFixed()`.
+   * number-emitting providers normalise via `Decimal(...).toFixed()`.
    */
   rate: string;
 }
@@ -86,7 +86,7 @@ export class FrankfurterProvider {
       if (typeof rate === 'number' && rate > 0) {
         // Frankfurter emits JSON numbers; normalise to a plain (non-exponent)
         // decimal string. The double is the provider's own fidelity ceiling.
-        out.push({ date, rate: new Prisma.Decimal(rate).toFixed() });
+        out.push({ date, rate: new Decimal(rate).toFixed() });
       }
     }
     return out;

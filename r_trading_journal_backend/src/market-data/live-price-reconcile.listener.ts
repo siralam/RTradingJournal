@@ -1,6 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
-import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { CLOSE_INGESTED_EVENT } from '../historical-data/events';
@@ -13,6 +12,7 @@ import {
   stockPriceCacheKey,
 } from './stock-price-cache';
 import type { StockPriceRecord } from './stock-price-cache';
+import { Decimal } from '../common/decimal';
 
 /**
  * Market-data consumer of the historical-data `close.ingested` event. Heals a
@@ -130,7 +130,7 @@ export class LivePriceReconcileListener {
       // price — i.e. exactly when it does damage. This listener reconciles to
       // the PROVIDER's authority; our own estimate is not that.
       const rows = await this.prisma.$queryRaw<
-        Array<{ date: Date; close: Prisma.Decimal }>
+        Array<{ date: Date; close: Decimal }>
       >`
         SELECT "date", "close"
         FROM "stock_price_history"

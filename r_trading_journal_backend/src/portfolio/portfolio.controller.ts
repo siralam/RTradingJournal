@@ -9,7 +9,7 @@ import {
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import type { AuthenticatedRequest } from '../common/types/authenticated-request';
 import { serializeDecimal } from '../common/decimal';
-import { Decimal } from './calculators/decimal';
+import { Decimal } from '../common/decimal';
 import { PortfolioService } from './portfolio.service';
 import { NavHistoryService } from './nav-history.service';
 import { NavHistoryResponseDto, PortfolioNavResponseDto } from './dto';

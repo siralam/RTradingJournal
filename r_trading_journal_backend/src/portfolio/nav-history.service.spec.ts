@@ -1,10 +1,10 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { NavHistoryService } from './nav-history.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { Decimal } from '../common/decimal';
 
-const D = (n: number | string) => new Prisma.Decimal(n);
+const D = (n: number | string) => new Decimal(n);
 
 const mockPrisma = {
   transaction: { aggregate: jest.fn(), findMany: jest.fn() },
@@ -44,7 +44,7 @@ const setEarliest = (iso: string | null) => {
  * what it wrote. Returns the backing array (pre-seedable).
  */
 function installStatefulStore(
-  seed: { date: Date; nav: Prisma.Decimal; pnl: Prisma.Decimal }[] = [],
+  seed: { date: Date; nav: Decimal; pnl: Decimal }[] = [],
 ) {
   const stored = [...seed];
   mockPrisma.navSnapshot.createMany.mockImplementation(

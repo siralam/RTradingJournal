@@ -179,7 +179,7 @@ export class FxBackfiller implements AssetBackfiller {
   ): Promise<void> {
     // Decimal contract: `p.rate` is already a plain decimal string from the
     // provider layer (string providers verbatim, number providers normalised
-    // via Prisma.Decimal) — bound as a string and explicitly cast `::numeric`
+    // via Decimal) — bound as a string and explicitly cast `::numeric`
     // into numeric(65,30), never an IEEE-754 number. The cast is required: a
     // bound string is a `text` parameter and Postgres will not implicitly
     // coerce text → numeric in this INSERT context.

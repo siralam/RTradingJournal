@@ -2416,7 +2416,7 @@ describe('MarketDataService', () => {
   describe('getFXRates — last-known-good fallback', () => {
     let fetchSpy: jest.SpyInstance;
 
-    // Minimal Prisma.Decimal stand-in: the code only calls .toNumber().
+    // Minimal Decimal stand-in: the code only calls .toNumber().
     const dec = (n: number) => ({ toNumber: () => n });
     const MIN = 60 * 1000;
     // Older than the 15-min sustained-outage gate, inside the 24h bound.

@@ -20,6 +20,7 @@ import { InvalidStockSymbolError } from '../market-data/errors/invalid-stock-sym
 import { BackfillService } from '../historical-data/backfill.service';
 import { AssetType, CreatePositionDto } from './dto/create-position.dto';
 import { UpdatePositionDto } from './dto/update-position.dto';
+import { Decimal } from '../common/decimal';
 
 /**
  * PositionsService specs cover create-time validation + cache-priming
@@ -130,9 +131,9 @@ function makePositionRecord(overrides: Record<string, unknown> = {}) {
     customName: null,
     manualPrice: null,
     manualPriceUpdatedAt: null,
-    currentQuantity: new Prisma.Decimal(0),
-    averageEntryPrice: new Prisma.Decimal(0),
-    realisedPnl: new Prisma.Decimal(0),
+    currentQuantity: new Decimal(0),
+    averageEntryPrice: new Decimal(0),
+    realisedPnl: new Decimal(0),
     lastTransactionDate: null,
     deletedAt: null,
     createdAt: new Date('2026-01-01T00:00:00.000Z'),
@@ -268,7 +269,7 @@ describe('PositionsService', () => {
 
       // set
       mockPrisma.position.update.mockResolvedValue(
-        makePositionRecord({ targetNavPercent: new Prisma.Decimal('12.34') }),
+        makePositionRecord({ targetNavPercent: new Decimal('12.34') }),
       );
       const setResult = await service.update('pos-1', 'user-1', {
         targetNavPercent: '12.34',
@@ -829,7 +830,7 @@ describe('PositionsService', () => {
       });
       mockPrisma.position.update.mockResolvedValue(
         makeCustomHolding({
-          manualPrice: new Prisma.Decimal('120.5'),
+          manualPrice: new Decimal('120.5'),
           manualPriceUpdatedAt: new Date('2026-07-03T00:00:00.000Z'),
         }),
       );
@@ -856,7 +857,7 @@ describe('PositionsService', () => {
       const previousAnchor = new Date('2026-04-01T15:30:00.000Z');
       mockPrisma.position.findUnique.mockResolvedValue(
         makeCustomHolding({
-          manualPrice: new Prisma.Decimal('100'),
+          manualPrice: new Decimal('100'),
           manualPriceUpdatedAt: previousAnchor,
         }),
       );
@@ -897,7 +898,7 @@ describe('PositionsService', () => {
     it('accepts a genuine 0 price (a worthless asset is a real value)', async () => {
       mockPrisma.position.findUnique.mockResolvedValue(makeCustomHolding());
       mockPrisma.position.update.mockResolvedValue(
-        makeCustomHolding({ manualPrice: new Prisma.Decimal(0) }),
+        makeCustomHolding({ manualPrice: new Decimal(0) }),
       );
 
       const result = await service.updateManualPrice('pos-1', 'user-1', {

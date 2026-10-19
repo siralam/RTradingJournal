@@ -7,7 +7,7 @@ import {
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { serializeDecimal } from '../common/decimal';
-import { Decimal, ZERO } from './calculators/decimal';
+import { Decimal, ZERO } from '../common/decimal';
 import {
   buildNearestPriorResolver as buildResolver,
   isoDay,
@@ -1320,12 +1320,12 @@ export class NavHistoryService {
     valueCol: 'close' | 'priceUsd',
     keys: string[],
     before: Date,
-  ): Promise<{ key: string; date: Date; value: Prisma.Decimal }[]> {
+  ): Promise<{ key: string; date: Date; value: Decimal }[]> {
     if (keys.length === 0) return Promise.resolve([]);
     const keyRef = Prisma.raw(`"${keyCol}"`);
     const tableRef = Prisma.raw(`"${table}"`);
     const valueRef = Prisma.raw(`"${valueCol}"`);
-    return db.$queryRaw<{ key: string; date: Date; value: Prisma.Decimal }[]>`
+    return db.$queryRaw<{ key: string; date: Date; value: Decimal }[]>`
       SELECT DISTINCT ON (${keyRef})
              ${keyRef} AS "key", "date", ${valueRef} AS "value"
       FROM ${tableRef}

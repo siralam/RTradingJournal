@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { DailyCryptoPoint } from './crypto-history.types';
+import { Decimal } from '../../common/decimal';
 
 const FETCH_TIMEOUT_MS = 20_000;
 const BASE_URL = 'https://api.binance.com/api/v3/klines';
@@ -65,7 +65,7 @@ export class BinanceProvider {
           continue;
         }
         try {
-          const dec = new Prisma.Decimal(close); // verbatim, validated
+          const dec = new Decimal(close); // verbatim, validated
           if (dec.greaterThan(0)) {
             out.push({
               date: new Date(openTime).toISOString().split('T')[0],

@@ -1,12 +1,12 @@
-import { Prisma } from '@prisma/client';
 import { BenchmarkPriceService } from './benchmark-price.service';
 import { HistoricalPriceCache } from '../historical-data/historical-price-cache.service';
 import {
   createNearestPriorQueryRaw,
   queriedTable,
 } from '../../test/support/nearest-prior-query.mock';
+import { Decimal } from '../common/decimal';
 
-const D = (v: string | number) => new Prisma.Decimal(v);
+const D = (v: string | number) => new Decimal(v);
 
 const BTC_ASSET_ID = 'asset-btc-uuid';
 
@@ -15,23 +15,23 @@ const BTC_ASSET_ID = 'asset-btc-uuid';
  * (keyed by the resolved live key — stock → ticker, crypto → cryptoAssetId)
  * becomes a `Map<key, Decimal>`.
  */
-function liveMap(prices: Record<string, number>): Map<string, Prisma.Decimal> {
+function liveMap(prices: Record<string, number>): Map<string, Decimal> {
   return new Map(
-    Object.entries(prices).map(([k, price]) => [k, new Prisma.Decimal(price)]),
+    Object.entries(prices).map(([k, price]) => [k, new Decimal(price)]),
   );
 }
 
 function makeService(
   opts: {
     cryptoAssets?: Array<{ id: string; symbol: string }>;
-    stockRows?: Array<{ ticker: string; date: Date; close: Prisma.Decimal }>;
+    stockRows?: Array<{ ticker: string; date: Date; close: Decimal }>;
     cryptoRows?: Array<{
       cryptoAssetId: string;
       date: Date;
-      priceUsd: Prisma.Decimal;
+      priceUsd: Decimal;
     }>;
-    splits?: Array<{ ticker: string; exDate: Date; ratio: Prisma.Decimal }>;
-    dividends?: Array<{ ticker: string; exDate: Date; amount: Prisma.Decimal }>;
+    splits?: Array<{ ticker: string; exDate: Date; ratio: Decimal }>;
+    dividends?: Array<{ ticker: string; exDate: Date; amount: Decimal }>;
     live?: Record<string, number>;
   } = {},
 ) {

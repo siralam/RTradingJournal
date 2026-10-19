@@ -4,6 +4,7 @@ import { CashflowsService } from './cashflows.service';
 import { UpdateCashflowDto } from './dto/update-cashflow.dto';
 import { PrismaService } from '../prisma/prisma.service';
 import { PortfolioService } from '../portfolio/portfolio.service';
+import { Decimal } from '../common/decimal';
 
 /**
  * Regression coverage for the reverse-then-apply update path. The single
@@ -13,7 +14,7 @@ import { PortfolioService } from '../portfolio/portfolio.service';
  * the NEW currency Balance row. This test pins that behaviour.
  */
 
-const D = (s: string | number) => new Prisma.Decimal(s);
+const D = (s: string | number) => new Decimal(s);
 
 const tx = {
   cashflow: {
@@ -93,7 +94,7 @@ describe('CashflowsService — reverse-then-apply', () => {
         where: {
           portfolioId_currency: { portfolioId: string; currency: string };
         };
-        data: { amount: { increment: Prisma.Decimal } };
+        data: { amount: { increment: Decimal } };
       },
     ][];
 
@@ -152,12 +153,12 @@ describe('CashflowsService — reverse-then-apply', () => {
         where: {
           portfolioId_currency: { portfolioId: string; currency: string };
         };
-        data: { amount: { increment: Prisma.Decimal } };
+        data: { amount: { increment: Decimal } };
       },
     ][];
     const totalDelta = calls.reduce(
       (sum, [arg]) => sum.plus(arg.data.amount.increment),
-      new Prisma.Decimal(0),
+      new Decimal(0),
     );
     expect(totalDelta.toString()).toBe('-200');
   });

@@ -5,13 +5,13 @@ import {
   Logger,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { createHash } from 'node:crypto';
 import { LLM_PROVIDER } from './llm-provider.interface';
 import type { LlmProvider } from './llm-provider.interface';
 import { LLM_ALLOWED_MODELS, LLM_ALLOWED_MODEL_IDS } from './llm.config';
 import type { LlmChatInput, LlmChatResult, LlmModel } from './llm.types';
 import { AiUsageService } from '../entitlements/ai-usage.service';
+import { Decimal } from '../common/decimal';
 
 /**
  * Provider-neutral facade for the backend's LLM features (first AI infra).
@@ -64,7 +64,7 @@ export class LlmService {
     // cost (already logged) simply isn't metered — never fabricated.
     if (costUsd !== null) {
       try {
-        await this.aiUsage.recordUsage(userId, new Prisma.Decimal(costUsd));
+        await this.aiUsage.recordUsage(userId, new Decimal(costUsd));
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         this.logger.error(

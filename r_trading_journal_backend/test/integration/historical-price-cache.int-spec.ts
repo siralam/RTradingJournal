@@ -1,4 +1,3 @@
-import { Prisma } from '@prisma/client';
 import { createIntegrationPrisma } from './harness';
 import {
   buildNearestPriorResolver,
@@ -10,6 +9,7 @@ import {
   type HistoricalCloseLookup,
 } from '../../src/historical-data/historical-price-cache.service';
 import type { RedisService } from '../../src/redis/redis.service';
+import { Decimal } from '../../src/common/decimal';
 
 /**
  * The nearest-prior resolution lives in SQL (a `LEFT JOIN LATERAL` per asset
@@ -36,11 +36,11 @@ describe('HistoricalPriceCache (real hypertable)', () => {
 
   const cache = new HistoricalPriceCache(prisma, alwaysMissRedis);
 
-  const D = (v: string) => new Prisma.Decimal(v);
+  const D = (v: string) => new Decimal(v);
   const day = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
 
   const closeFor = (
-    result: Map<string, Prisma.Decimal | null>,
+    result: Map<string, Decimal | null>,
     lookup: HistoricalCloseLookup,
   ) => {
     const key = historicalLookupKey(lookup);
@@ -257,14 +257,21 @@ describe('HistoricalPriceCache (real hypertable)', () => {
   it('returns a Decimal, not a string or a float', async () => {
     // The wire type matters: callers do Decimal arithmetic on this (splits,
     // dividend factors), and a JS number would silently lose precision.
+    // `isDecimal`, not `instanceof`: a value read from the database is an
+    // instance of Prisma's own copy of decimal.js (same setting as ours —
+    // src/common/decimal.ts), so `instanceof` our class is false.
     const l: HistoricalCloseLookup = {
       assetClass: 'STOCK',
       key: TICK_A,
       day: '2026-01-02',
     };
     const value = (await cache.getCloses([l])).get(historicalLookupKey(l));
-    expect(value).toBeInstanceOf(Prisma.Decimal);
-    expect(value?.eq(new Prisma.Decimal('100'))).toBe(true);
+    expect(Decimal.isDecimal(value)).toBe(true);
+    // The value really is Prisma's class, and it must still compute with
+    // our setting (precision 50), not Prisma's default of 20.
+    expect(value instanceof Decimal).toBe(false);
+    expect(value?.div(3).toString()).toBe(`33.${'3'.repeat(48)}`);
+    expect(value?.eq(new Decimal('100'))).toBe(true);
   });
 
   it('agrees, day for day, with the pure TS resolver used elsewhere in the app', async () => {

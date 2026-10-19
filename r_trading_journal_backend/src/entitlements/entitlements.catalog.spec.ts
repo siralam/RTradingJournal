@@ -1,14 +1,14 @@
 import { BadRequestException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import {
   composeEntitlements,
   ENTITLEMENT_KEYS,
   validateEntitlements,
 } from './entitlements.catalog';
+import { Decimal } from '../common/decimal';
 
 describe('composeEntitlements', () => {
   const cap = (m: Map<string, unknown>) =>
-    (m.get(ENTITLEMENT_KEYS.AI_MONTHLY_USD_CAP) as Prisma.Decimal).toString();
+    (m.get(ENTITLEMENT_KEYS.AI_MONTHLY_USD_CAP) as Decimal).toString();
   const admin = (m: Map<string, unknown>) =>
     m.get(ENTITLEMENT_KEYS.ACCESS_ADMIN) as boolean;
   const premium = (m: Map<string, unknown>) =>

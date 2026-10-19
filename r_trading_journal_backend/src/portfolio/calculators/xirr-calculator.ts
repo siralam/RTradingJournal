@@ -1,4 +1,4 @@
-import { Decimal, ZERO } from './decimal';
+import { Decimal, ZERO } from '../../common/decimal';
 
 /**
  * XIRR — money-weighted, annualised rate of return for an irregular cashflow

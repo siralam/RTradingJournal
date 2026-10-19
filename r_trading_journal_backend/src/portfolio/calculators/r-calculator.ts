@@ -1,4 +1,4 @@
-import { Decimal, HUNDRED } from './decimal';
+import { Decimal, HUNDRED } from '../../common/decimal';
 
 /**
  * rValue = NAV × rPercentage / 100. NAV and rValue are in the user's base currency.

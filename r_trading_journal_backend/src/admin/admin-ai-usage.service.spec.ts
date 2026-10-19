@@ -4,6 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { AiUsageService } from '../entitlements/ai-usage.service';
 import { AdminAiUsageQueryDto } from './dto/admin-ai-usage.dto';
+import { Decimal } from '../common/decimal';
 
 const CURRENT_MONTH = '2026-07';
 
@@ -30,8 +31,8 @@ function makeService(caps: Record<string, string> = {}): {
       new Map(
         userIds.map((id) => [
           id,
-          new Map<string, Prisma.Decimal | boolean>([
-            ['ai.monthlyUsdCap', new Prisma.Decimal(caps[id] ?? '0.20')],
+          new Map<string, Decimal | boolean>([
+            ['ai.monthlyUsdCap', new Decimal(caps[id] ?? '0.20')],
           ]),
         ]),
       ),
@@ -56,7 +57,7 @@ function query(
 function ledgerRow(userId: string, costUsd: string) {
   return {
     userId,
-    costUsd: new Prisma.Decimal(costUsd),
+    costUsd: new Decimal(costUsd),
     user: { email: `${userId}@example.com`, name: userId },
   };
 }
@@ -66,7 +67,7 @@ describe('AdminAiUsageService.getMonthUsage', () => {
     const { service, prisma } = makeService({ u1: '5', u2: '0.20' });
     prisma.aiUsageLedger.count.mockResolvedValue(2);
     prisma.aiUsageLedger.aggregate.mockResolvedValue({
-      _sum: { costUsd: new Prisma.Decimal('3.21') },
+      _sum: { costUsd: new Decimal('3.21') },
     });
     prisma.aiUsageLedger.findMany.mockResolvedValue([
       ledgerRow('u1', '3.2'),
@@ -112,7 +113,7 @@ describe('AdminAiUsageService.getMonthUsage', () => {
     });
     prisma.aiUsageLedger.count.mockResolvedValue(1);
     prisma.aiUsageLedger.aggregate.mockResolvedValue({
-      _sum: { costUsd: new Prisma.Decimal('1') },
+      _sum: { costUsd: new Decimal('1') },
     });
     prisma.aiUsageLedger.findMany.mockResolvedValue([ledgerRow('u1', '1')]);
     const res = await service.getMonthUsage(query({ month: '2026-05' }));

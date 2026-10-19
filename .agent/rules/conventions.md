@@ -11,10 +11,22 @@ Convention numbers match the `CLAUDE.md` index.
 
 All monetary/quantity values use arbitrary-precision decimals end-to-end — **no
 IEEE-754 floats**. Postgres columns are `numeric(65,30)` (Prisma default); the wire
-format is JSON **string** (e.g. `"123.45"`); backend operates on Prisma `Decimal`;
-frontend operates on `decimal.js` `Decimal` (precision 50, `ROUND_HALF_UP`).
-Parse-on-ingress at the TanStack Query boundary via `src/utils/parsers.ts`;
-serialize-on-egress via `.toFixed()`. Backend DTOs validate numeric strings with
+format is JSON **string** (e.g. `"123.45"`). Both sides compute with `decimal.js`
+at the same setting (precision 50, `ROUND_HALF_UP`): the backend imports `Decimal`
+from `src/common/decimal.ts`, the frontend from `src/utils/decimal.ts`. Backend:
+never use `Prisma.Decimal` — it is Prisma's private copy of decimal.js, and when the
+two mix, the left-hand number silently decides the precision. Values Prisma reads
+are still instances of its copy, so `src/prisma/prisma-decimal.ts` (loaded by
+`PrismaService`) gives that copy the same setting; writes take a decimal.js value
+directly. ESLint enforces this (only `src/common/decimal.ts` may import `decimal.js`,
+only `src/prisma/prisma-decimal.ts` may touch Prisma's copy; test doubles use
+`test/support/db-decimal.ts` to return database-like values); check a
+value with `Decimal.isDecimal(v)`, not `instanceof`, since a database value is the
+other class.
+Parse-on-ingress at the TanStack Query boundary via `src/utils/parsers.ts`.
+Serialize on egress without exponent notation: the backend uses `serializeDecimal`
+for computed values and `.toFixed()` for raw model fields; never `.toString()`,
+which prints a value below 1e-7 as `"1e-8"`. Backend DTOs validate numeric strings with
 `@IsDecimalString()` (rejects scientific notation). Form inputs use `<DecimalInput>`
 (type="text", inputMode="decimal", no step buttons) — never `<Input type="number">`
 for money/quantities. Use `ZERO`/`HUNDRED` constants from `src/utils/decimal.ts`.

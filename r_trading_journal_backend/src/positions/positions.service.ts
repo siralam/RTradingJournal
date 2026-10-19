@@ -7,7 +7,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { Position, Prisma } from '@prisma/client';
-import { serializeDecimal } from '../common/decimal';
+import { serializeDecimal, Decimal } from '../common/decimal';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   AssetType,
@@ -398,7 +398,7 @@ export class PositionsService {
   ): Promise<PositionResponseDto> {
     const portfolioId = await this.portfolio.getDefaultPortfolioId(userId);
 
-    if (new Prisma.Decimal(dto.price).isNegative()) {
+    if (new Decimal(dto.price).isNegative()) {
       throw new BadRequestException({
         errorCode: 'INVALID_MANUAL_PRICE',
         message: 'Manual price cannot be negative.',

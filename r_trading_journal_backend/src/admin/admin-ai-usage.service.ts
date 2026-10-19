@@ -4,7 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { AiUsageService } from '../entitlements/ai-usage.service';
 import { ENTITLEMENT_KEYS } from '../entitlements/entitlements.catalog';
-import { serializeDecimal } from '../common/decimal';
+import { serializeDecimal, Decimal } from '../common/decimal';
 import {
   AdminAiUsageQueryDto,
   AdminAiUsageResponseDto,
@@ -68,15 +68,11 @@ export class AdminAiUsageService {
       month,
       // No rows → _sum is null → a genuine "0" (an empty month has no spend).
       // The _sum aggregate is a COMPUTED Decimal → egress-boundary serializer.
-      totalSpentUsd: serializeDecimal(
-        totalAgg._sum.costUsd ?? new Prisma.Decimal(0),
-      ),
+      totalSpentUsd: serializeDecimal(totalAgg._sum.costUsd ?? new Decimal(0)),
       data: rows.map((r) => {
         const cap = caps
           ?.get(r.userId)
-          ?.get(ENTITLEMENT_KEYS.AI_MONTHLY_USD_CAP) as
-          | Prisma.Decimal
-          | undefined;
+          ?.get(ENTITLEMENT_KEYS.AI_MONTHLY_USD_CAP) as Decimal | undefined;
         return {
           userId: r.userId,
           email: r.user.email,

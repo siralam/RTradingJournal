@@ -1,5 +1,4 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import {
   MarketDataProvider,
   QuoteData,
@@ -13,6 +12,7 @@ import {
   PENCE_PER_POUND,
 } from '../../common/pence-quote';
 import { isUsClassShareSymbol, usClassShareDashForm } from '../symbol-venue';
+import { Decimal } from '../../common/decimal';
 
 interface YahooChartMeta {
   currency?: string;
@@ -405,7 +405,7 @@ export class YahooProvider implements MarketDataProvider {
     for (let i = 0; i < timestamps.length; i++) {
       const c = closes[i];
       if (c == null) continue;
-      const close = new Prisma.Decimal(c);
+      const close = new Decimal(c);
       bars.push({
         date: unixToIsoDate(timestamps[i], gmtoffset),
         // Normalise to a plain decimal string (no exponent); the double is
@@ -430,7 +430,7 @@ export class YahooProvider implements MarketDataProvider {
         date: unixToIsoDate(ev.date, gmtoffset),
         // Exact rational division to a decimal string (avoids 1/3-style
         // float error); numerator/denominator are integers from Yahoo.
-        ratio: new Prisma.Decimal(ev.numerator).div(ev.denominator).toFixed(),
+        ratio: new Decimal(ev.numerator).div(ev.denominator).toFixed(),
       });
     }
 
@@ -446,7 +446,7 @@ export class YahooProvider implements MarketDataProvider {
         continue;
       }
       if (!(ev.amount > 0)) continue;
-      const amount = new Prisma.Decimal(ev.amount);
+      const amount = new Decimal(ev.amount);
       dividends.push({
         // Same gmtoffset shift as splits/bars → exchange-local ex-date, so the
         // dividend aligns with its price bars (design §6.1).

@@ -1,4 +1,4 @@
-import { Decimal } from '@prisma/client/runtime/library';
+import { Decimal } from './decimal';
 
 /** A per-share cash dividend on its ex-day. */
 export interface DividendLike {

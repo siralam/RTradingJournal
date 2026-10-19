@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { recomputePositionDenormalized } from './position-hooks';
+import { Decimal } from '../../common/decimal';
 
 /**
  * Direct unit coverage for the replay hook. Each test feeds a synthetic
@@ -16,7 +17,7 @@ import { recomputePositionDenormalized } from './position-hooks';
  *   - archived txn must NOT influence current state
  */
 
-const D = (s: string | number) => new Prisma.Decimal(s);
+const D = (s: string | number) => new Decimal(s);
 
 function makePosition(overrides: Partial<Record<string, unknown>> = {}) {
   return {
@@ -56,8 +57,8 @@ function makeTxn(overrides: Partial<Record<string, unknown>>) {
     ticker: 'AAPL',
     assetType: 'STOCK',
     date: new Date('2026-01-02T00:00:00.000Z'),
-    quantity: null as Prisma.Decimal | null,
-    price: null as Prisma.Decimal | null,
+    quantity: null as Decimal | null,
+    price: null as Decimal | null,
     fees: D(0),
     amount: D(0),
     remarks: null,
@@ -113,9 +114,9 @@ describe('recomputePositionDenormalized', () => {
     const data = (
       updateMock.mock.calls as [{ data: Record<string, unknown> }][]
     )[0][0].data;
-    expect((data.currentQuantity as Prisma.Decimal).toString()).toBe('0');
-    expect((data.averageEntryPrice as Prisma.Decimal).toString()).toBe('0');
-    expect((data.realisedPnl as Prisma.Decimal).toString()).toBe('0');
+    expect((data.currentQuantity as Decimal).toString()).toBe('0');
+    expect((data.averageEntryPrice as Decimal).toString()).toBe('0');
+    expect((data.realisedPnl as Decimal).toString()).toBe('0');
     expect(data.lastTransactionDate).toBeNull();
     // Lifetime aggregates: null (never 0) when no legs occurred.
     expect(data.lifetimeAvgEntryPrice).toBeNull();
@@ -149,8 +150,8 @@ describe('recomputePositionDenormalized', () => {
       (tx as unknown as { position: { update: jest.Mock } }).position.update
         .mock.calls as [{ data: Record<string, unknown> }][]
     )[0][0].data;
-    expect((data.currentQuantity as Prisma.Decimal).toString()).toBe('0');
-    expect((data.realisedPnl as Prisma.Decimal).toString()).toBe('125');
+    expect((data.currentQuantity as Decimal).toString()).toBe('0');
+    expect((data.realisedPnl as Decimal).toString()).toBe('125');
     expect(data.lastTransactionDate).toEqual(
       new Date('2026-03-01T00:00:00.000Z'),
     );
@@ -181,8 +182,8 @@ describe('recomputePositionDenormalized', () => {
       (tx as unknown as { position: { update: jest.Mock } }).position.update
         .mock.calls as [{ data: Record<string, unknown> }][]
     )[0][0].data;
-    expect((data.currentQuantity as Prisma.Decimal).toString()).toBe('0');
-    expect((data.realisedPnl as Prisma.Decimal).toString()).toBe('24.5');
+    expect((data.currentQuantity as Decimal).toString()).toBe('0');
+    expect((data.realisedPnl as Decimal).toString()).toBe('24.5');
   });
 
   it('mixed BUY + DIVIDEND: dividend adds to realisedPnl alongside trade P&L', async () => {
@@ -220,8 +221,8 @@ describe('recomputePositionDenormalized', () => {
       (tx as unknown as { position: { update: jest.Mock } }).position.update
         .mock.calls as [{ data: Record<string, unknown> }][]
     )[0][0].data;
-    expect((data.currentQuantity as Prisma.Decimal).toString()).toBe('5');
-    expect((data.realisedPnl as Prisma.Decimal).toString()).toBe('130');
+    expect((data.currentQuantity as Decimal).toString()).toBe('5');
+    expect((data.realisedPnl as Decimal).toString()).toBe('130');
   });
 
   it('mixed BUY + SELL: realisedPnl reflects path-dependent close, currentQuantity reflects net', async () => {
@@ -254,9 +255,9 @@ describe('recomputePositionDenormalized', () => {
       (tx as unknown as { position: { update: jest.Mock } }).position.update
         .mock.calls as [{ data: Record<string, unknown> }][]
     )[0][0].data;
-    expect((data.currentQuantity as Prisma.Decimal).toString()).toBe('5');
-    expect((data.averageEntryPrice as Prisma.Decimal).toString()).toBe('100');
-    expect((data.realisedPnl as Prisma.Decimal).toString()).toBe('100');
+    expect((data.currentQuantity as Decimal).toString()).toBe('5');
+    expect((data.averageEntryPrice as Decimal).toString()).toBe('100');
+    expect((data.realisedPnl as Decimal).toString()).toBe('100');
     expect(data.lastTransactionDate).toEqual(
       new Date('2026-02-10T00:00:00.000Z'),
     );
@@ -290,9 +291,9 @@ describe('recomputePositionDenormalized', () => {
       (tx as unknown as { position: { update: jest.Mock } }).position.update
         .mock.calls as [{ data: Record<string, unknown> }][]
     )[0][0].data;
-    expect((data.currentQuantity as Prisma.Decimal).toString()).toBe('0');
-    expect((data.averageEntryPrice as Prisma.Decimal).toString()).toBe('0');
-    expect((data.realisedPnl as Prisma.Decimal).toString()).toBe('100');
+    expect((data.currentQuantity as Decimal).toString()).toBe('0');
+    expect((data.averageEntryPrice as Decimal).toString()).toBe('0');
+    expect((data.realisedPnl as Decimal).toString()).toBe('100');
   });
 
   it('persists lifetime aggregates: VWAP entry/exit + signed opened quantity', async () => {
@@ -328,13 +329,9 @@ describe('recomputePositionDenormalized', () => {
       (tx as unknown as { position: { update: jest.Mock } }).position.update
         .mock.calls as [{ data: Record<string, unknown> }][]
     )[0][0].data;
-    expect((data.lifetimeAvgEntryPrice as Prisma.Decimal).toString()).toBe(
-      '120',
-    ); // (600 + 600) / 10
-    expect((data.lifetimeAvgExitPrice as Prisma.Decimal).toString()).toBe(
-      '130',
-    );
-    expect((data.openedQuantity as Prisma.Decimal).toString()).toBe('10');
+    expect((data.lifetimeAvgEntryPrice as Decimal).toString()).toBe('120'); // (600 + 600) / 10
+    expect((data.lifetimeAvgExitPrice as Decimal).toString()).toBe('130');
+    expect((data.openedQuantity as Decimal).toString()).toBe('10');
   });
 
   it('replay query filters deletedAt: null (archived txns must not feed the accumulator)', async () => {
@@ -377,9 +374,9 @@ describe('recomputePositionDenormalized', () => {
       await recomputePositionDenormalized(tx, 'pos-1');
 
       const data = dataOf(tx);
-      expect((data.currentQuantity as Prisma.Decimal).toString()).toBe('40');
-      expect((data.averageEntryPrice as Prisma.Decimal).toString()).toBe('25');
-      expect((data.realisedPnl as Prisma.Decimal).toString()).toBe('0');
+      expect((data.currentQuantity as Decimal).toString()).toBe('40');
+      expect((data.averageEntryPrice as Decimal).toString()).toBe('25');
+      expect((data.realisedPnl as Decimal).toString()).toBe('0');
     });
 
     it('reverse split (1-for-8 → r=0.125): quantity shrinks, avg cost rises', async () => {
@@ -400,8 +397,8 @@ describe('recomputePositionDenormalized', () => {
       await recomputePositionDenormalized(tx, 'pos-1');
 
       const data = dataOf(tx);
-      expect((data.currentQuantity as Prisma.Decimal).toString()).toBe('10');
-      expect((data.averageEntryPrice as Prisma.Decimal).toString()).toBe('16');
+      expect((data.currentQuantity as Decimal).toString()).toBe('10');
+      expect((data.averageEntryPrice as Decimal).toString()).toBe('16');
     });
 
     it('split between two buys: only pre-split lot is adjusted', async () => {
@@ -434,10 +431,8 @@ describe('recomputePositionDenormalized', () => {
       await recomputePositionDenormalized(tx, 'pos-1');
 
       const data = dataOf(tx);
-      expect((data.currentQuantity as Prisma.Decimal).toString()).toBe('30');
-      expect((data.averageEntryPrice as Prisma.Decimal).toFixed(4)).toBe(
-        '53.3333',
-      );
+      expect((data.currentQuantity as Decimal).toString()).toBe('30');
+      expect((data.averageEntryPrice as Decimal).toFixed(4)).toBe('53.3333');
     });
 
     it('SELL then a LATER split: realised locks pre-split, split rescales only the remaining open qty', async () => {
@@ -471,9 +466,9 @@ describe('recomputePositionDenormalized', () => {
       await recomputePositionDenormalized(tx, 'pos-1');
 
       const data = dataOf(tx);
-      expect((data.currentQuantity as Prisma.Decimal).toString()).toBe('10');
-      expect((data.averageEntryPrice as Prisma.Decimal).toString()).toBe('50');
-      expect((data.realisedPnl as Prisma.Decimal).toString()).toBe('100');
+      expect((data.currentQuantity as Decimal).toString()).toBe('10');
+      expect((data.averageEntryPrice as Decimal).toString()).toBe('50');
+      expect((data.realisedPnl as Decimal).toString()).toBe('100');
     });
 
     it('same-day split + position-closing SELL: trade is post-split (realised 350)', async () => {
@@ -506,20 +501,16 @@ describe('recomputePositionDenormalized', () => {
       await recomputePositionDenormalized(tx, 'pos-1');
 
       const data = dataOf(tx);
-      expect((data.currentQuantity as Prisma.Decimal).toString()).toBe('15');
-      expect((data.averageEntryPrice as Prisma.Decimal).toString()).toBe('50');
-      expect((data.realisedPnl as Prisma.Decimal).toString()).toBe('350');
+      expect((data.currentQuantity as Decimal).toString()).toBe('15');
+      expect((data.averageEntryPrice as Decimal).toString()).toBe('50');
+      expect((data.realisedPnl as Decimal).toString()).toBe('350');
       // Lifetime aggregates: mergeEvents orders the split BEFORE the same-day
       // sell, so the position is still held at the split → openQty scales
       // (10→20), giving a split-adjusted avg entry of 50; the sell is the lone
       // closing leg at its post-split price 120.
-      expect((data.lifetimeAvgEntryPrice as Prisma.Decimal).toString()).toBe(
-        '50',
-      );
-      expect((data.lifetimeAvgExitPrice as Prisma.Decimal).toString()).toBe(
-        '120',
-      );
-      expect((data.openedQuantity as Prisma.Decimal).toString()).toBe('20');
+      expect((data.lifetimeAvgEntryPrice as Decimal).toString()).toBe('50');
+      expect((data.lifetimeAvgExitPrice as Decimal).toString()).toBe('120');
+      expect((data.openedQuantity as Decimal).toString()).toBe('20');
     });
 
     it('only queries stock_split_history for STOCK; CRYPTO skips splits', async () => {

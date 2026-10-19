@@ -4,6 +4,7 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
+import './prisma-decimal';
 
 @Injectable()
 export class PrismaService

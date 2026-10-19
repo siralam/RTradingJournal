@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { Decimal } from '../../common/decimal';
 
 type Tx = Prisma.TransactionClient;
 
@@ -36,15 +37,15 @@ export async function syncCustomManualPriceFromTrade(
   position: {
     id: string;
     assetType: string;
-    manualPrice: Prisma.Decimal | null;
+    manualPrice: Decimal | null;
     manualPriceUpdatedAt: Date | null;
   },
   txn: {
     id: string;
     type: string;
     date: Date;
-    quantity: Prisma.Decimal | null;
-    price: Prisma.Decimal | null;
+    quantity: Decimal | null;
+    price: Decimal | null;
     deletedAt: Date | null;
   },
   options?: {

@@ -1,4 +1,4 @@
-import { Decimal } from './decimal';
+import { Decimal } from '../../common/decimal';
 import { buildCustomPriceSeries, CustomPriceAnchor } from './custom-price';
 
 const D = (v: string | number) => new Decimal(v);

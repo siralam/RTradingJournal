@@ -9,6 +9,7 @@ import {
   toCalcSplit,
   mergeEvents,
 } from '../adapters/prisma-to-calc';
+import { Decimal } from '../../common/decimal';
 
 /**
  * Position write hooks. Recomputes denormalized columns on a `Position` row
@@ -32,7 +33,7 @@ import {
 
 type Tx = Prisma.TransactionClient;
 
-const ZERO = new Prisma.Decimal(0);
+const ZERO = new Decimal(0);
 
 export async function recomputePositionDenormalized(
   tx: Tx,

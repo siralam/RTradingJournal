@@ -1,4 +1,4 @@
-import { Prisma, ImportSessionStatus } from '@prisma/client';
+import { ImportSessionStatus } from '@prisma/client';
 import { ImportCommitService } from './import-commit.service';
 import { ImportCommitFailure } from './import.constants';
 import * as writeHooks from '../portfolio/write-hooks';
@@ -6,6 +6,7 @@ import type {
   StagedImportRow,
   StagedImportSymbol,
 } from './parsing/import-row.types';
+import { Decimal } from '../common/decimal';
 
 // ── Mock the write-hooks so this spec stays a unit test of the orchestration,
 // not of the balance/replay math (those have their own specs). ───────────────
@@ -191,8 +192,8 @@ describe('ImportCommitService.run — success', () => {
       {
         data: {
           type: string;
-          quantity: Prisma.Decimal;
-          amount: Prisma.Decimal;
+          quantity: Decimal;
+          amount: Decimal;
         }[];
       },
     ][];

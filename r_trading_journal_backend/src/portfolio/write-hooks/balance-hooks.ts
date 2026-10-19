@@ -7,6 +7,7 @@ import {
   fxConversionEffects,
   transactionCashEffect,
 } from './cash-effect';
+import { Decimal } from '../../common/decimal';
 
 /**
  * Balance write hooks. Each function takes a `tx` (Prisma TransactionClient)
@@ -28,7 +29,7 @@ async function adjustBalance(
   tx: Tx,
   portfolioId: string,
   currency: string,
-  delta: Prisma.Decimal,
+  delta: Decimal,
 ): Promise<void> {
   if (delta.isZero()) return;
   await tx.balance.update({
@@ -86,11 +87,11 @@ export async function applyTransactionsToBalance(
   portfolioId: string,
   txns: ReadonlyArray<TransactionLike & { currency: string }>,
 ): Promise<void> {
-  const deltaByCurrency = new Map<string, Prisma.Decimal>();
+  const deltaByCurrency = new Map<string, Decimal>();
   for (const txn of txns) {
     const effect = transactionCashEffect(txn);
     if (effect.isZero()) continue;
-    const prev = deltaByCurrency.get(txn.currency) ?? new Prisma.Decimal(0);
+    const prev = deltaByCurrency.get(txn.currency) ?? new Decimal(0);
     deltaByCurrency.set(txn.currency, prev.plus(effect));
   }
   for (const [currency, delta] of deltaByCurrency) {

@@ -1,4 +1,4 @@
-import { Decimal } from '@prisma/client/runtime/library';
+import { Decimal } from './decimal';
 import { buildTotalReturnFactor, DividendLike } from './total-return';
 
 const D = (v: string | number) => new Decimal(v);

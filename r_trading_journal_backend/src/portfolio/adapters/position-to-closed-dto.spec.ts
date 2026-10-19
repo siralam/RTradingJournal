@@ -1,7 +1,8 @@
-import { Position, Prisma } from '@prisma/client';
+import { Position } from '@prisma/client';
 import { toClosedPositionDto } from './position-to-closed-dto';
+import { Decimal } from '../../common/decimal';
 
-const D = (s: string | number) => new Prisma.Decimal(s);
+const D = (s: string | number) => new Decimal(s);
 
 function makeClosedPosition(overrides: Partial<Position> = {}): Position {
   return {

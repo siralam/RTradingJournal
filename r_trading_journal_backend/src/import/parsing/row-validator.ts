@@ -1,5 +1,4 @@
-import { Prisma } from '@prisma/client';
-import { isPlainDecimalString } from '../../common/decimal';
+import { isPlainDecimalString, Decimal } from '../../common/decimal';
 import {
   instantFromZoneParts,
   partsInZone,
@@ -268,7 +267,7 @@ function resolveTypeAndQuantity(
     return { type: direction, quantity: null };
   }
 
-  const qty = new Prisma.Decimal(rawQuantity);
+  const qty = new Decimal(rawQuantity);
   if (qty.isZero()) {
     errors.push({
       code: ImportRowError.ZERO_QUANTITY,
@@ -318,7 +317,7 @@ function resolvePrice(
     });
     return null;
   }
-  if (new Prisma.Decimal(raw).isNegative()) {
+  if (new Decimal(raw).isNegative()) {
     errors.push({
       code: ImportRowError.NEGATIVE_PRICE,
       field: 'price',
@@ -342,7 +341,7 @@ function resolveFees(
     });
     return null;
   }
-  if (new Prisma.Decimal(raw).isNegative()) {
+  if (new Decimal(raw).isNegative()) {
     errors.push({
       code: ImportRowError.NEGATIVE_FEES,
       field: 'fees',
@@ -359,7 +358,7 @@ function scalePenceToPounds(
   pence: boolean,
 ): string | null {
   if (!pence || value === null) return value;
-  return new Prisma.Decimal(value).div(PENCE_PER_POUND).toFixed();
+  return new Decimal(value).div(PENCE_PER_POUND).toFixed();
 }
 
 function resolveCurrency(

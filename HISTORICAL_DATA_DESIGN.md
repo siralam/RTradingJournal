@@ -684,7 +684,7 @@ lands (project rule: document the "good-enough at target scale" choice):
    (Alpha Vantage close, Binance klines) pass their value through *verbatim*
    (no `Number()`), preserving full precision. Number-emitting providers
    (Frankfurter, Yahoo, CryptoCompare) are normalised once via
-   `Prisma.Decimal(...).toFixed()` to a non-exponent string; the JSON double
+   `Decimal(...).toFixed()` to a non-exponent string; the JSON double
    is that provider's *own* fidelity ceiling (we cannot recover precision the
    provider never sent — a provider limitation, not a contract violation on
    our side). Split ratios use exact `Decimal(numerator).div(denominator)`.

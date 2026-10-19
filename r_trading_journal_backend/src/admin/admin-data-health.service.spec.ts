@@ -1,6 +1,6 @@
-import { Prisma } from '@prisma/client';
 import { AdminDataHealthService } from './admin-data-health.service';
 import type { PrismaService } from '../prisma/prisma.service';
+import { Decimal } from '../common/decimal';
 
 describe('AdminDataHealthService', () => {
   const queryRaw = jest.fn();
@@ -34,7 +34,7 @@ describe('AdminDataHealthService', () => {
         {
           ticker: '2828.HK',
           date: new Date('2026-09-01T00:00:00.000Z'),
-          close: new Prisma.Decimal('85.180000000000000000000000000000'),
+          close: new Decimal('85.180000000000000000000000000000'),
           currency: 'HKD',
         },
       ],
@@ -77,7 +77,7 @@ describe('AdminDataHealthService', () => {
       {
         ticker: 'SPMO',
         date: new Date('2026-09-01T00:00:00.000Z'),
-        close: new Prisma.Decimal('147.53'),
+        close: new Decimal('147.53'),
         currency: 'USD',
       },
     ]);
@@ -95,7 +95,7 @@ describe('AdminDataHealthService', () => {
     const row = (ticker: string) => ({
       ticker,
       date: new Date('2026-09-01T00:00:00.000Z'),
-      close: new Prisma.Decimal('1'),
+      close: new Decimal('1'),
       currency: 'USD',
     });
     answer([row('AAA'), row('BBB'), row('CCC')], 3n, [

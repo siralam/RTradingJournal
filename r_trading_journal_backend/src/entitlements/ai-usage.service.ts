@@ -1,8 +1,8 @@
 import { randomUUID } from 'crypto';
 import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { EntitlementsService } from './entitlements.service';
+import { Decimal } from '../common/decimal';
 
 /** Machine error code surfaced when a user has hit their monthly AI spend cap.
  * The frontend matches on this to disable the AI input + show a clear message. */
@@ -39,14 +39,14 @@ export class AiUsageService {
     return now.toISOString().slice(0, 7);
   }
 
-  async getCurrentMonthSpendUsd(userId: string): Promise<Prisma.Decimal> {
+  async getCurrentMonthSpendUsd(userId: string): Promise<Decimal> {
     const row = await this.prisma.aiUsageLedger.findUnique({
       where: {
         userId_periodMonth: { userId, periodMonth: this.periodMonth() },
       },
       select: { costUsd: true },
     });
-    return row ? row.costUsd : new Prisma.Decimal(0);
+    return row ? row.costUsd : new Decimal(0);
   }
 
   /**
@@ -76,7 +76,7 @@ export class AiUsageService {
    * fabricate spend, and a provider that omits cost simply under-counts (logged
    * by the caller), it does not corrupt the ledger.
    */
-  async recordUsage(userId: string, costUsd: Prisma.Decimal): Promise<void> {
+  async recordUsage(userId: string, costUsd: Decimal): Promise<void> {
     if (!costUsd.isFinite() || costUsd.lessThanOrEqualTo(0)) return;
     const periodMonth = this.periodMonth();
     // Insert-or-increment in ONE atomic statement. Prisma's upsert() is

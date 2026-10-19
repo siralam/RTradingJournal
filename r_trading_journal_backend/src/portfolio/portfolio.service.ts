@@ -16,7 +16,7 @@ import {
   PriceDetail,
   priceResultKey,
 } from '../market-data/market-data.service';
-import { Decimal, HUNDRED, ZERO } from './calculators/decimal';
+import { Decimal, HUNDRED, ZERO } from '../common/decimal';
 import { percentToFraction } from '../common/decimal';
 import { derivePnl, emptyAccumulator } from './calculators/pnl-calculator';
 import {

@@ -8,10 +8,10 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Prisma } from '@prisma/client';
 import OpenAI from 'openai';
 import type { LlmProvider } from '../llm-provider.interface';
 import type { LlmChatRequest, LlmProviderChatResult } from '../llm.types';
+import { Decimal } from '../../common/decimal';
 
 /** OpenRouter's request extension to return cost accounting in the response
  * `usage` object (`usage.cost`, USD). Not in the openai SDK param types. */
@@ -115,10 +115,10 @@ export class OpenRouterProvider implements LlmProvider {
     const rawCost = usage?.cost;
     // `.toFixed()` (NOT String(number)) — a tiny cost like 1e-7 stringifies to
     // "1e-7", which violates the convention-9 "no scientific notation" decimal
-    // wire format. Prisma.Decimal#toFixed() always emits plain fixed-point.
+    // wire format. Decimal#toFixed() always emits plain fixed-point.
     const costUsd =
       typeof rawCost === 'number' && Number.isFinite(rawCost)
-        ? new Prisma.Decimal(rawCost).toFixed()
+        ? new Decimal(rawCost).toFixed()
         : null;
     if (costUsd === null) {
       this.logger.warn(

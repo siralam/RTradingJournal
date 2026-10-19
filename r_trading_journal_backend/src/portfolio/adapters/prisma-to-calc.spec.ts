@@ -1,4 +1,4 @@
-import { Decimal } from '../calculators/decimal';
+import { Decimal } from '../../common/decimal';
 import { CalcTransaction, CalcSplit } from '../calculators/types';
 import { mergeEvents } from './prisma-to-calc';
 

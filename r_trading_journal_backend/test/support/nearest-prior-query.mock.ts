@@ -1,4 +1,6 @@
-import { Decimal, Sql } from '@prisma/client/runtime/library';
+import { Sql } from '@prisma/client/runtime/library';
+import { Decimal } from '../../src/common/decimal';
+import { asDbDecimal } from './db-decimal';
 import {
   buildNearestPriorResolver,
   isoDay,
@@ -198,7 +200,11 @@ const isStringArray = (v: unknown): v is string[] =>
 
 const stockResolver = (rows: StockHistoryRow[]) =>
   buildNearestPriorResolver(
-    rows.map((r) => ({ key: r.ticker, day: isoDay(r.date), value: r.close })),
+    rows.map((r) => ({
+      key: r.ticker,
+      day: isoDay(r.date),
+      value: asDbDecimal(r.close),
+    })),
   );
 
 /**
@@ -227,6 +233,6 @@ const cryptoResolver = (rows: CryptoHistoryRow[]) =>
     rows.map((r) => ({
       key: r.cryptoAssetId,
       day: isoDay(r.date),
-      value: r.priceUsd,
+      value: asDbDecimal(r.priceUsd),
     })),
   );

@@ -3,8 +3,7 @@ import {
   ValidationOptions,
   ValidationArguments,
 } from 'class-validator';
-import { Prisma } from '@prisma/client';
-import { isPlainDecimalString } from '../decimal';
+import { isPlainDecimalString, Decimal } from '../decimal';
 
 /**
  * Bounds for a position's optional target allocation (a percent of NAV).
@@ -12,8 +11,8 @@ import { isPlainDecimalString } from '../decimal';
  * cannot drift. The web client keeps its own copy of these bounds (separate
  * codebase) — keep the two in sync if either changes.
  */
-export const TARGET_NAV_PERCENT_MIN = new Prisma.Decimal('0.01');
-export const TARGET_NAV_PERCENT_MAX = new Prisma.Decimal('100');
+export const TARGET_NAV_PERCENT_MIN = new Decimal('0.01');
+export const TARGET_NAV_PERCENT_MAX = new Decimal('100');
 export const TARGET_NAV_PERCENT_MAX_DP = 2;
 
 /**
@@ -36,7 +35,7 @@ export function IsTargetNavPercent(validationOptions?: ValidationOptions) {
           // At most 2 decimal places (the 0.01 granularity).
           const frac = value.split('.')[1] ?? '';
           if (frac.length > TARGET_NAV_PERCENT_MAX_DP) return false;
-          const d = new Prisma.Decimal(value);
+          const d = new Decimal(value);
           return (
             d.greaterThanOrEqualTo(TARGET_NAV_PERCENT_MIN) &&
             d.lessThanOrEqualTo(TARGET_NAV_PERCENT_MAX)

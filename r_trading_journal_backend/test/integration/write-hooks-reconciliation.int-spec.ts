@@ -2,7 +2,6 @@ import { NotFoundException } from '@nestjs/common';
 import {
   AssetType,
   Cashflow,
-  Prisma,
   Transaction,
   TransactionType,
   CashflowType,
@@ -19,6 +18,7 @@ import type { CryptoLivePriceRouter } from '../../src/market-data/crypto-live-pr
 import type { StockAssetService } from '../../src/market-data/stock-asset.service';
 import type { BackfillService } from '../../src/historical-data/backfill.service';
 import { createIntegrationPrisma, seedTestAccount } from './harness';
+import { Decimal } from '../../src/common/decimal';
 
 /**
  * Real-DB reconciliation + atomicity coverage for the write-hooks path — the
@@ -61,12 +61,12 @@ function bannedDep<T extends object>(name: string): T {
   });
 }
 
-const dec = (v: string | number) => new Prisma.Decimal(v);
+const dec = (v: string | number) => new Decimal(v);
 
-function expectDecimal(actual: Prisma.Decimal | null, expected: string): void {
+function expectDecimal(actual: Decimal | null, expected: string): void {
   expect(actual).not.toBeNull();
   // Compare as Decimal, not string — trailing zeros/scale must not matter.
-  expect((actual as Prisma.Decimal).eq(dec(expected))).toBe(true);
+  expect((actual as Decimal).eq(dec(expected))).toBe(true);
 }
 
 describe('write-hooks reconciliation against a real DB', () => {
@@ -522,14 +522,14 @@ describe('write-hooks reconciliation against a real DB', () => {
   // cash rules so a bug in the production rules (or in how hooks apply /
   // reverse them) cannot cancel out of both sides of the comparison.
 
-  async function balanceOf(currency: string): Promise<Prisma.Decimal> {
+  async function balanceOf(currency: string): Promise<Decimal> {
     const row = await prisma.balance.findUniqueOrThrow({
       where: { portfolioId_currency: { portfolioId, currency } },
     });
     return row.amount;
   }
 
-  function transactionEffect(txn: Transaction): Prisma.Decimal {
+  function transactionEffect(txn: Transaction): Decimal {
     if (txn.type === 'BUY' || txn.type === 'SELL') {
       if (!txn.quantity || !txn.price) {
         throw new Error(`fixture ${txn.type} row without quantity/price`);
@@ -542,17 +542,15 @@ describe('write-hooks reconciliation against a real DB', () => {
     return txn.amount; // DIVIDEND / OTHERS
   }
 
-  function cashflowEffectOf(cf: Cashflow): Prisma.Decimal {
+  function cashflowEffectOf(cf: Cashflow): Decimal {
     return cf.type === 'DEPOSIT' || cf.type === 'PROFIT'
       ? cf.amount
       : cf.amount.negated();
   }
 
-  async function recomputeExpectedBalances(): Promise<
-    Map<string, Prisma.Decimal>
-  > {
-    const totals = new Map<string, Prisma.Decimal>();
-    const add = (currency: string, delta: Prisma.Decimal) => {
+  async function recomputeExpectedBalances(): Promise<Map<string, Decimal>> {
+    const totals = new Map<string, Decimal>();
+    const add = (currency: string, delta: Decimal) => {
       totals.set(currency, (totals.get(currency) ?? dec(0)).plus(delta));
     };
 

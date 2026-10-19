@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Prisma } from '@prisma/client';
 import { DailyFxPoint } from './frankfurter.provider';
+import { Decimal } from '../../common/decimal';
 
 const FETCH_TIMEOUT_MS = 20_000;
 const BASE_URL = 'https://www.alphavantage.co/query';
@@ -78,7 +78,7 @@ export class AlphaVantageProvider {
       // Alpha Vantage emits the close as a string — preserve it verbatim
       // (never Number() it) to keep full precision. Validate via Decimal.
       try {
-        const dec = new Prisma.Decimal(close);
+        const dec = new Decimal(close);
         if (dec.greaterThan(0)) {
           out.push({ date, rate: dec.toFixed() });
         }

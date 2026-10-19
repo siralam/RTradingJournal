@@ -1,4 +1,5 @@
 import { PrismaClient } from '@prisma/client';
+import '../src/prisma/prisma-decimal';
 import { recomputePositionDenormalized } from '../src/portfolio/write-hooks/position-hooks';
 
 /**

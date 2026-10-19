@@ -1,4 +1,4 @@
-import { Decimal } from './decimal';
+import { Decimal } from '../../common/decimal';
 
 /**
  * Calculator-internal types. Decoupled from Prisma models so the pure

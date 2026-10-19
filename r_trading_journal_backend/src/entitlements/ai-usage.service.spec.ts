@@ -1,7 +1,7 @@
-import { Prisma } from '@prisma/client';
 import { AiUsageService } from './ai-usage.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { EntitlementsService } from './entitlements.service';
+import { Decimal } from '../common/decimal';
 
 type LedgerMock = {
   findUnique: jest.Mock;
@@ -51,7 +51,7 @@ describe('AiUsageService', () => {
     it('returns the stored decimal spend', async () => {
       const { service, ledger } = build();
       ledger.findUnique.mockResolvedValue({
-        costUsd: new Prisma.Decimal('0.1234'),
+        costUsd: new Decimal('0.1234'),
       });
       const spent = await service.getCurrentMonthSpendUsd('u1');
       expect(spent.toString()).toBe('0.1234');
@@ -61,33 +61,27 @@ describe('AiUsageService', () => {
   describe('hasReachedCap', () => {
     it('false when spend is below the cap', async () => {
       const { service, ledger, entitlements } = build();
-      entitlements.getAiMonthlyCapUsd.mockResolvedValue(
-        new Prisma.Decimal('0.20'),
-      );
+      entitlements.getAiMonthlyCapUsd.mockResolvedValue(new Decimal('0.20'));
       ledger.findUnique.mockResolvedValue({
-        costUsd: new Prisma.Decimal('0.19'),
+        costUsd: new Decimal('0.19'),
       });
       expect(await service.hasReachedCap('u1')).toBe(false);
     });
 
     it('true when spend equals the cap (>= is the rule)', async () => {
       const { service, ledger, entitlements } = build();
-      entitlements.getAiMonthlyCapUsd.mockResolvedValue(
-        new Prisma.Decimal('0.20'),
-      );
+      entitlements.getAiMonthlyCapUsd.mockResolvedValue(new Decimal('0.20'));
       ledger.findUnique.mockResolvedValue({
-        costUsd: new Prisma.Decimal('0.20'),
+        costUsd: new Decimal('0.20'),
       });
       expect(await service.hasReachedCap('u1')).toBe(true);
     });
 
     it('true when spend exceeds the cap (post-overshoot)', async () => {
       const { service, ledger, entitlements } = build();
-      entitlements.getAiMonthlyCapUsd.mockResolvedValue(
-        new Prisma.Decimal('0.20'),
-      );
+      entitlements.getAiMonthlyCapUsd.mockResolvedValue(new Decimal('0.20'));
       ledger.findUnique.mockResolvedValue({
-        costUsd: new Prisma.Decimal('0.25'),
+        costUsd: new Decimal('0.25'),
       });
       expect(await service.hasReachedCap('u1')).toBe(true);
     });
@@ -96,22 +90,20 @@ describe('AiUsageService', () => {
   describe('recordUsage', () => {
     it('runs one atomic insert-or-increment for a positive cost', async () => {
       const { service, executeRaw } = build();
-      await service.recordUsage('u1', new Prisma.Decimal('0.05'));
+      await service.recordUsage('u1', new Decimal('0.05'));
       expect(executeRaw).toHaveBeenCalledTimes(1);
       // Tagged-template call: (strings, ...values). The cost is one of the values.
       const calls = executeRaw.mock.calls as unknown[][];
       const values = calls[0].slice(1);
       expect(
-        values.some(
-          (v) => v instanceof Prisma.Decimal && v.toString() === '0.05',
-        ),
+        values.some((v) => v instanceof Decimal && v.toString() === '0.05'),
       ).toBe(true);
     });
 
     it('is a no-op for a zero or negative cost (never fabricates spend)', async () => {
       const { service, executeRaw } = build();
-      await service.recordUsage('u1', new Prisma.Decimal('0'));
-      await service.recordUsage('u1', new Prisma.Decimal('-1'));
+      await service.recordUsage('u1', new Decimal('0'));
+      await service.recordUsage('u1', new Decimal('-1'));
       expect(executeRaw).not.toHaveBeenCalled();
     });
   });

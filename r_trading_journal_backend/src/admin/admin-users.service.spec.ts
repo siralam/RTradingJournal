@@ -5,6 +5,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { AiUsageService } from '../entitlements/ai-usage.service';
 import { AdminUsersQueryDto } from './dto/admin-users-query.dto';
+import { Decimal } from '../common/decimal';
 
 function makeService() {
   const prisma = {
@@ -20,10 +21,10 @@ function makeService() {
     $transaction: jest.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
   };
   const entitlements = {
-    getAiMonthlyCapUsd: jest.fn().mockResolvedValue(new Prisma.Decimal('1')),
+    getAiMonthlyCapUsd: jest.fn().mockResolvedValue(new Decimal('1')),
   };
   const aiUsage = {
-    getCurrentMonthSpendUsd: jest.fn().mockResolvedValue(new Prisma.Decimal(0)),
+    getCurrentMonthSpendUsd: jest.fn().mockResolvedValue(new Decimal(0)),
     periodMonth: jest.fn().mockReturnValue('2026-07'),
   };
   const service = new AdminUsersService(

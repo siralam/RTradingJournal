@@ -3,6 +3,7 @@ import { Prisma, RecurringFXConversion } from '@prisma/client';
 import { RecurringFxConversionsService } from './recurring-fx-conversions.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { PortfolioService } from '../portfolio/portfolio.service';
+import { Decimal } from '../common/decimal';
 
 /**
  * The TZ-aware code paths in this service mirror RecurringCashflowsService
@@ -46,7 +47,7 @@ const mockPortfolio = {
   // Generation derives each occurrence's toAmount from the latest rate; default
   // to a concrete value so the TZ/advance tests still produce rows. Tests that
   // care about the rate override this per-case.
-  convertAmount: jest.fn().mockResolvedValue(new Prisma.Decimal(780)),
+  convertAmount: jest.fn().mockResolvedValue(new Decimal(780)),
 };
 
 function makeRfc(
@@ -56,10 +57,10 @@ function makeRfc(
     id: 'rfc-1',
     portfolioId: 'portfolio-1',
     fromCurrency: 'USD',
-    fromAmount: new Prisma.Decimal(100),
+    fromAmount: new Decimal(100),
     toCurrency: 'HKD',
     transactionCostCurrency: 'USD',
-    transactionCost: new Prisma.Decimal(0),
+    transactionCost: new Decimal(0),
     remarks: null,
     tags: [],
     frequency: 'MONTHLY',
@@ -94,7 +95,7 @@ describe('RecurringFxConversionsService — timezone-aware occurrence advancemen
     mockPortfolio.getDefaultPortfolioId.mockResolvedValue('portfolio-1');
     // Reset the rate each test (clearAllMocks keeps implementations, so a
     // per-test override would otherwise leak forward).
-    mockPortfolio.convertAmount.mockResolvedValue(new Prisma.Decimal(780));
+    mockPortfolio.convertAmount.mockResolvedValue(new Decimal(780));
     tx.fXConversion.createMany.mockResolvedValue({ count: 0 });
     tx.fXConversion.count.mockResolvedValue(0);
     tx.recurringFXConversion.update.mockResolvedValue({});
@@ -157,12 +158,12 @@ describe('RecurringFxConversionsService — timezone-aware occurrence advancemen
   });
 
   it('derives each generated occurrence toAmount from the latest FX rate', async () => {
-    mockPortfolio.convertAmount.mockResolvedValue(new Prisma.Decimal('781.5'));
+    mockPortfolio.convertAmount.mockResolvedValue(new Decimal('781.5'));
     const rfc = makeRfc({
       frequency: 'MONTHLY',
       interval: 1,
       endType: 'NEVER',
-      fromAmount: new Prisma.Decimal(100),
+      fromAmount: new Decimal(100),
       fromCurrency: 'USD',
       toCurrency: 'HKD',
       startDate: new Date('2026-02-15T09:00:00.000Z'),
@@ -188,9 +189,7 @@ describe('RecurringFxConversionsService — timezone-aware occurrence advancemen
     )[0][0].data;
     expect(created.length).toBeGreaterThan(0);
     expect(
-      created.every(
-        (row) => (row.toAmount as Prisma.Decimal).toString() === '781.5',
-      ),
+      created.every((row) => (row.toAmount as Decimal).toString() === '781.5'),
     ).toBe(true);
   });
 
@@ -307,7 +306,7 @@ describe('RecurringFxConversionsService — timezone-aware occurrence advancemen
   });
 
   it('backfills occurrences from startDate when backfillFromStartDate is true', async () => {
-    mockPortfolio.convertAmount.mockResolvedValue(new Prisma.Decimal(780));
+    mockPortfolio.convertAmount.mockResolvedValue(new Decimal(780));
     // Real Prisma returns Decimal amounts on the created row; the default mock
     // spreads the DTO's string fromAmount, so coerce them here (the backfill
     // path feeds the row through fxConversionEffects, which needs Decimals).
@@ -316,8 +315,8 @@ describe('RecurringFxConversionsService — timezone-aware occurrence advancemen
         Promise.resolve({
           ...makeRfc(),
           ...args.data,
-          fromAmount: new Prisma.Decimal(100),
-          transactionCost: new Prisma.Decimal(0),
+          fromAmount: new Decimal(100),
+          transactionCost: new Decimal(0),
         }),
     );
     jest.useFakeTimers({ now: new Date('2026-04-11T12:00:00.000Z') });
@@ -350,9 +349,7 @@ describe('RecurringFxConversionsService — timezone-aware occurrence advancemen
       '2026-01-01T00:00:00.000Z',
     );
     expect(
-      created.every(
-        (row) => (row.toAmount as Prisma.Decimal).toString() === '780',
-      ),
+      created.every((row) => (row.toAmount as Decimal).toString() === '780'),
     ).toBe(true);
     // The backfill moves balances (cumulative per-currency delta × rows).
     expect(tx.balance.update).toHaveBeenCalled();

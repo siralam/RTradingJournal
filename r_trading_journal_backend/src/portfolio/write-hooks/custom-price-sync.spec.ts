@@ -1,7 +1,8 @@
 import { Prisma } from '@prisma/client';
 import { syncCustomManualPriceFromTrade } from './custom-price-sync';
+import { Decimal } from '../../common/decimal';
 
-const D = (v: string | number) => new Prisma.Decimal(v);
+const D = (v: string | number) => new Decimal(v);
 
 const makeTx = () => ({
   transaction: { findFirst: jest.fn().mockResolvedValue(null) },
@@ -13,7 +14,7 @@ const asTx = (tx: MockTx) => tx as unknown as Prisma.TransactionClient;
 const customPosition = (overrides: Record<string, unknown> = {}) => ({
   id: 'custom-1',
   assetType: 'CUSTOM',
-  manualPrice: null as Prisma.Decimal | null,
+  manualPrice: null as Decimal | null,
   manualPriceUpdatedAt: null as Date | null,
   ...overrides,
 });

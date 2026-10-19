@@ -4,7 +4,6 @@ import {
   HttpException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { LlmService } from './llm.service';
 import { LLM_PROVIDER } from './llm-provider.interface';
 import { LLM_ALLOWED_MODELS } from './llm.config';
@@ -13,6 +12,7 @@ import {
   AiUsageService,
   aiUsageCapReachedException,
 } from '../entitlements/ai-usage.service';
+import { Decimal } from '../common/decimal';
 
 const ALLOWED_MODEL = LLM_ALLOWED_MODELS[0].id;
 
@@ -96,10 +96,7 @@ describe('LlmService', () => {
         messages: [{ role: 'user', content: 'yo' }],
       });
       expect(aiUsage.recordUsage).toHaveBeenCalledTimes(1);
-      const calls = aiUsage.recordUsage.mock.calls as [
-        string,
-        Prisma.Decimal,
-      ][];
+      const calls = aiUsage.recordUsage.mock.calls as [string, Decimal][];
       expect(calls[0][0]).toBe('user-123');
       expect(calls[0][1].toString()).toBe('0.0123');
     });

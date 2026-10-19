@@ -1,4 +1,4 @@
-import { Decimal, ZERO } from './decimal';
+import { Decimal, ZERO } from '../../common/decimal';
 
 /**
  * Pure, framework-free historical NAV sweep (design §6.3).

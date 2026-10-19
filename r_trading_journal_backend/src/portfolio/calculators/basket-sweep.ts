@@ -1,4 +1,4 @@
-import { Decimal, ZERO } from './decimal';
+import { Decimal, ZERO } from '../../common/decimal';
 import { splitTradeQuantity } from './pnl-calculator';
 import {
   NavHistoryPoint,

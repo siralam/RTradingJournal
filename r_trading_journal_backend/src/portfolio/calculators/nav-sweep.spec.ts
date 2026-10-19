@@ -1,4 +1,4 @@
-import { Decimal } from './decimal';
+import { Decimal } from '../../common/decimal';
 import { sweepNavSeries, SweepEvent, SweepInputs } from './nav-sweep';
 
 const D = (n: number | string) => new Decimal(n);

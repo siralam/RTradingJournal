@@ -1,4 +1,4 @@
-import { Decimal, HUNDRED, ZERO } from './decimal';
+import { Decimal, HUNDRED, ZERO } from '../../common/decimal';
 
 /**
  * TWRR — Time-Weighted Rate of Return (non-annualised, geometrically linked).

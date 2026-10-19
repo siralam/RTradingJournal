@@ -1,7 +1,7 @@
-import { Prisma } from '@prisma/client';
 import { createIntegrationPrisma, seedTestAccount } from './harness';
 import { SUPPORTED_CURRENCIES } from '../../src/portfolio/constants';
 import { TEST_DB_PREFIX } from './db-admin';
+import { Decimal } from '../../src/common/decimal';
 
 /**
  * Harness self-check: proves the throwaway DB was provisioned, migrated, and
@@ -42,7 +42,7 @@ describe('integration harness', () => {
       [...SUPPORTED_CURRENCIES].sort(),
     );
     for (const balance of balances) {
-      expect(balance.amount.eq(new Prisma.Decimal(0))).toBe(true);
+      expect(balance.amount.eq(new Decimal(0))).toBe(true);
     }
 
     const settings = await prisma.userSettings.findUnique({

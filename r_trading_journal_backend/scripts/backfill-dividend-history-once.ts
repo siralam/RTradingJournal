@@ -1,4 +1,5 @@
 import { PrismaClient } from '@prisma/client';
+import '../src/prisma/prisma-decimal';
 import { YahooProvider } from '../src/market-data/providers/yahoo.provider';
 import { BACKFILL_HORIZON } from '../src/historical-data/asset-backfiller.interface';
 import { getStockBenchmarks } from '../src/common/benchmarks';

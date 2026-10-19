@@ -10,6 +10,7 @@ import { PortfolioService } from '../portfolio/portfolio.service';
 import { AiUsageService } from '../entitlements/ai-usage.service';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { SupportUploadsStorageService } from '../storage/support-uploads-storage.service';
+import { Decimal } from '../common/decimal';
 
 describe('resolveDisplayName', () => {
   it('returns the stored value when set', () => {
@@ -165,7 +166,7 @@ describe('shiftRecurringSchedulesForUser', () => {
           findFirst: jest.fn().mockResolvedValue({
             id: 'p-1',
             currency: 'USD',
-            rPercentage: new Prisma.Decimal('1.0'),
+            rPercentage: new Decimal('1.0'),
           }),
           update: jest.fn(),
         },
@@ -372,7 +373,7 @@ describe('UserSettingsService.getSettings — reachedAiUsageCap + isAdmin + atta
       portfolio: {
         findFirst: jest.fn().mockResolvedValue({
           currency: 'USD',
-          rPercentage: new Prisma.Decimal('1.0'),
+          rPercentage: new Decimal('1.0'),
         }),
       },
     };

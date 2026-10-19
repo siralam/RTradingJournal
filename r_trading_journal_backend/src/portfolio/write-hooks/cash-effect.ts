@@ -1,4 +1,4 @@
-import { Prisma } from '@prisma/client';
+import { Decimal } from '../../common/decimal';
 
 /**
  * Pure cash-effect calculations. Each function returns a signed Decimal in
@@ -11,14 +11,14 @@ import { Prisma } from '@prisma/client';
  * row at a time so write hooks can apply atomic deltas.
  */
 
-const ZERO = new Prisma.Decimal(0);
+const ZERO = new Decimal(0);
 
 export type TransactionLike = {
   type: string;
-  quantity: Prisma.Decimal | null;
-  price: Prisma.Decimal | null;
-  fees: Prisma.Decimal;
-  amount: Prisma.Decimal;
+  quantity: Decimal | null;
+  price: Decimal | null;
+  fees: Decimal;
+  amount: Decimal;
 };
 
 /**
@@ -31,7 +31,7 @@ export type TransactionLike = {
  * BUY/SELL with missing quantity or price contribute 0 (defensive — the
  * DTO validators should already prevent this).
  */
-export function transactionCashEffect(txn: TransactionLike): Prisma.Decimal {
+export function transactionCashEffect(txn: TransactionLike): Decimal {
   if (txn.type === 'BUY') {
     if (!txn.quantity || !txn.price) return ZERO;
     return txn.quantity.times(txn.price).plus(txn.fees).neg();
@@ -48,7 +48,7 @@ export function transactionCashEffect(txn: TransactionLike): Prisma.Decimal {
 
 export type CashflowLike = {
   type: string;
-  amount: Prisma.Decimal;
+  amount: Decimal;
 };
 
 /**
@@ -56,7 +56,7 @@ export type CashflowLike = {
  *   DEPOSIT / PROFIT:    +amount
  *   WITHDRAWAL / COST:   -amount
  */
-export function cashflowEffect(cf: CashflowLike): Prisma.Decimal {
+export function cashflowEffect(cf: CashflowLike): Decimal {
   if (cf.type === 'DEPOSIT' || cf.type === 'PROFIT') return cf.amount;
   if (cf.type === 'WITHDRAWAL' || cf.type === 'COST') return cf.amount.neg();
   return ZERO;
@@ -64,11 +64,11 @@ export function cashflowEffect(cf: CashflowLike): Prisma.Decimal {
 
 export type FXConversionLike = {
   fromCurrency: string;
-  fromAmount: Prisma.Decimal;
+  fromAmount: Decimal;
   toCurrency: string;
-  toAmount: Prisma.Decimal;
+  toAmount: Decimal;
   transactionCostCurrency: string;
-  transactionCost: Prisma.Decimal;
+  transactionCost: Decimal;
 };
 
 /**
@@ -84,9 +84,9 @@ export type FXConversionLike = {
  */
 export function fxConversionEffects(
   fx: FXConversionLike,
-): Array<{ currency: string; delta: Prisma.Decimal }> {
-  const deltas: Record<string, Prisma.Decimal> = {};
-  const add = (currency: string, value: Prisma.Decimal) => {
+): Array<{ currency: string; delta: Decimal }> {
+  const deltas: Record<string, Decimal> = {};
+  const add = (currency: string, value: Decimal) => {
     deltas[currency] = (deltas[currency] ?? ZERO).plus(value);
   };
   add(fx.fromCurrency, fx.fromAmount.neg());

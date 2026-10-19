@@ -1,8 +1,9 @@
 import { Prisma } from '@prisma/client';
 import { applyTransactionsToBalance } from './balance-hooks';
 import type { TransactionLike } from './cash-effect';
+import { Decimal } from '../../common/decimal';
 
-const D = (v: string | number) => new Prisma.Decimal(v);
+const D = (v: string | number) => new Decimal(v);
 
 function txn(
   over: Partial<TransactionLike & { currency: string }> = {},
@@ -41,7 +42,7 @@ describe('applyTransactionsToBalance', () => {
         update.mock.calls as [
           {
             where: { portfolioId_currency: { currency: string } };
-            data: { amount: { increment: Prisma.Decimal } };
+            data: { amount: { increment: Decimal } };
           },
         ][]
       ).map((c) => [

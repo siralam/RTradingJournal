@@ -1,4 +1,31 @@
-import { Prisma } from '@prisma/client';
+import Decimal from 'decimal.js';
+
+/**
+ * The backend's ONE Decimal class and its ONE setting.
+ *
+ * All general maths uses `decimal.js` through this module, never Prisma's
+ * own Decimal. Prisma ships a private copy of decimal.js, and the numbers it
+ * reads from the database are instances of that copy. The two classes have
+ * the same shape, so TypeScript lets them mix freely; but when they mix, the
+ * number on the LEFT of an operation decides the precision, without any
+ * warning. So `src/prisma/prisma-decimal.ts` gives Prisma's copy this same
+ * setting. Then a value straight from the database computes exactly like
+ * one of ours.
+ *
+ * This file stays free of Prisma, so pure maths can import it.
+ * Writes need no conversion: Prisma accepts a decimal.js value as input.
+ * ESLint allows importing `decimal.js` only here.
+ */
+export const DECIMAL_CONFIG = {
+  precision: 50,
+  rounding: Decimal.ROUND_HALF_UP,
+} as const;
+Decimal.set(DECIMAL_CONFIG);
+
+export { Decimal };
+
+export const ZERO = new Decimal(0);
+export const HUNDRED = new Decimal(100);
 
 const DEFAULT_MAX_DP = 20;
 
@@ -29,20 +56,22 @@ export function isPlainDecimalString(value: unknown): value is string {
  * Serialize a Decimal for JSON wire format.
  *
  * Caps precision at `maxDp` decimal places (default 20) using HALF_UP rounding.
- * `toString()` after `toDecimalPlaces()` strips trailing zeros, so "1.5000…0"
- * comes out as "1.5".
+ * `toFixed()` with no argument after `toDecimalPlaces()` never uses exponent
+ * notation (`toString()` would turn 0.00000005 into "5e-8", which the wire
+ * contract forbids) and adds no trailing zeros, so "1.5000…0" comes out as
+ * "1.5".
  *
  * Project decimal contract: numeric values cross the wire as strings; the
  * frontend re-hydrates with decimal.js at the TanStack Query boundary.
  */
-export function serializeDecimal(d: Prisma.Decimal): string;
-export function serializeDecimal(d: Prisma.Decimal | null): string | null;
+export function serializeDecimal(d: Decimal): string;
+export function serializeDecimal(d: Decimal | null): string | null;
 export function serializeDecimal(
-  d: Prisma.Decimal | null,
+  d: Decimal | null,
   maxDp: number = DEFAULT_MAX_DP,
 ): string | null {
   if (d === null) return null;
-  return d.toDecimalPlaces(maxDp, Prisma.Decimal.ROUND_HALF_UP).toString();
+  return d.toDecimalPlaces(maxDp, Decimal.ROUND_HALF_UP).toFixed();
 }
 
 /**
@@ -51,6 +80,6 @@ export function serializeDecimal(
  * the percent→fraction rule (don't model the API on display, convention #15)
  * lives in one place rather than scattered `.div(100)` call sites.
  */
-export function percentToFraction(percent: Prisma.Decimal): Prisma.Decimal {
+export function percentToFraction(percent: Decimal): Decimal {
   return percent.div(100);
 }

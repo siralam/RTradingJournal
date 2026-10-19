@@ -3,6 +3,7 @@ import { Prisma, RecurringCashflow } from '@prisma/client';
 import { RecurringCashflowsService } from './recurring-cashflows.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { PortfolioService } from '../portfolio/portfolio.service';
+import { Decimal } from '../common/decimal';
 
 /**
  * Migrated from the userId-based shape after the Step A schema redesign.
@@ -72,7 +73,7 @@ function makeRc(overrides: Partial<RecurringCashflow> = {}): RecurringCashflow {
     portfolioId: 'portfolio-1',
     type: 'COST',
     currency: 'USD',
-    amount: new Prisma.Decimal(100),
+    amount: new Decimal(100),
     remarks: null,
     tags: [],
     frequency: 'MONTHLY',
@@ -522,7 +523,7 @@ describe('RecurringCashflowsService', () => {
       expect(tx.balance.update).toHaveBeenCalledTimes(1);
       const balanceCall = (
         tx.balance.update.mock.calls as [
-          { data: { amount: { increment: Prisma.Decimal } } },
+          { data: { amount: { increment: Decimal } } },
         ][]
       )[0][0];
       expect(balanceCall.data.amount.increment.toString()).toBe('-400');

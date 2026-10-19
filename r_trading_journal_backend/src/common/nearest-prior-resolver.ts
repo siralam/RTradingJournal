@@ -1,4 +1,4 @@
-import { Decimal } from '@prisma/client/runtime/library';
+import { Decimal } from './decimal';
 
 /**
  * Last-known-on/before-day resolver over a sparse daily series. Markets are

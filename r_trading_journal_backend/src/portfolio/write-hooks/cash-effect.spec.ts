@@ -1,11 +1,11 @@
-import { Prisma } from '@prisma/client';
 import {
   cashflowEffect,
   fxConversionEffects,
   transactionCashEffect,
 } from './cash-effect';
+import { Decimal } from '../../common/decimal';
 
-const D = (s: string | number) => new Prisma.Decimal(s);
+const D = (s: string | number) => new Decimal(s);
 
 describe('cash-effect — pure', () => {
   describe('transactionCashEffect', () => {

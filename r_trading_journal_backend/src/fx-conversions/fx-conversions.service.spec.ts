@@ -4,6 +4,7 @@ import { FxConversionsService } from './fx-conversions.service';
 import { UpdateFXConversionDto } from './dto/update-fx-conversion.dto';
 import { PrismaService } from '../prisma/prisma.service';
 import { PortfolioService } from '../portfolio/portfolio.service';
+import { Decimal } from '../common/decimal';
 
 /**
  * Regression coverage for the server-side currency filter, search, date range,
@@ -186,11 +187,11 @@ describe('FxConversionsService — recurring linkage is server-controlled', () =
     portfolioId: 'portfolio-1',
     date: new Date('2026-01-15T00:00:00.000Z'),
     fromCurrency: 'USD',
-    fromAmount: new Prisma.Decimal(100),
+    fromAmount: new Decimal(100),
     toCurrency: 'HKD',
-    toAmount: new Prisma.Decimal(780),
+    toAmount: new Decimal(780),
     transactionCostCurrency: 'USD',
-    transactionCost: new Prisma.Decimal(1),
+    transactionCost: new Decimal(1),
     remarks: null,
     tags: [],
     recurringFXConversionId: null,

@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Prisma } from '@prisma/client';
 import { DailyCryptoPoint, unixToIsoDate } from './crypto-history.types';
+import { Decimal } from '../../common/decimal';
 
 const FETCH_TIMEOUT_MS = 20_000;
 const BASE_URL = 'https://min-api.cryptocompare.com/data/v2/histoday';
@@ -97,7 +97,7 @@ export class CryptoCompareProvider {
         nonZeroInPage++;
         collected.push({
           date: unixToIsoDate(r.time),
-          priceUsd: new Prisma.Decimal(r.close).toFixed(),
+          priceUsd: new Decimal(r.close).toFixed(),
         });
       }
 

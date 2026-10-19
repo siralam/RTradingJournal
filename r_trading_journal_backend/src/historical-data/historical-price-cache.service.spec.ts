@@ -1,4 +1,3 @@
-import { Prisma } from '@prisma/client';
 import {
   HistoricalPriceCache,
   historicalLookupKey,
@@ -8,8 +7,9 @@ import {
   queriedTable,
   requestedPairs,
 } from '../../test/support/nearest-prior-query.mock';
+import { Decimal } from '../common/decimal';
 
-const D = (v: string | number) => new Prisma.Decimal(v);
+const D = (v: string | number) => new Decimal(v);
 const day = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
 
 /**

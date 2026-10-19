@@ -1,7 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { serializeDecimal } from '../common/decimal';
+import { serializeDecimal, Decimal } from '../common/decimal';
 import { getStockBenchmarks } from '../common/benchmarks';
 import {
   UNRECONCILED_PROVISIONAL_DAYS,
@@ -44,7 +43,7 @@ export class AdminDataHealthService {
         Array<{
           ticker: string;
           date: Date;
-          close: Prisma.Decimal;
+          close: Decimal;
           currency: string;
         }>
       >`

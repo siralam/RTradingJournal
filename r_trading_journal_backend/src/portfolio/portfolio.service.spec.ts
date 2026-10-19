@@ -9,8 +9,9 @@ import { BenchmarkPriceService } from './benchmark-price.service';
 import { HistoricalPriceCache } from '../historical-data/historical-price-cache.service';
 import { RedisService } from '../redis/redis.service';
 import { createNearestPriorQueryRaw } from '../../test/support/nearest-prior-query.mock';
+import { Decimal } from '../common/decimal';
 
-const D = (s: string | number) => new Prisma.Decimal(s);
+const D = (s: string | number) => new Decimal(s);
 
 const mockPrisma = {
   portfolio: {
@@ -95,7 +96,7 @@ function rawPrices(
  */
 function liveBenchmarkMap(
   prices: Record<string, number>,
-): Map<string, Prisma.Decimal> {
+): Map<string, Decimal> {
   return new Map(Object.entries(prices).map(([k, v]) => [k, D(v)]));
 }
 
@@ -134,20 +135,20 @@ function makePositionRow(overrides: Record<string, unknown> = {}) {
     tags: [] as string[],
     remarks: null as string | null,
     benchmark: null as string | null,
-    targetNavPercent: null as Prisma.Decimal | null,
+    targetNavPercent: null as Decimal | null,
     cryptoAssetId: null,
     exchangeId: 'ex-us',
     canonicalSymbol: 'AAPL',
     customName: null as string | null,
-    manualPrice: null as Prisma.Decimal | null,
+    manualPrice: null as Decimal | null,
     manualPriceUpdatedAt: null as Date | null,
     currentQuantity: D(10),
     averageEntryPrice: D(150),
     realisedPnl: D(0),
     // Lifetime opening-leg aggregates (nullable columns). Default to a simple
     // un-scaled lot so lifetimeCostBasis = averageEntryPrice × currentQuantity.
-    lifetimeAvgEntryPrice: D(150) as Prisma.Decimal | null,
-    openedQuantity: D(10) as Prisma.Decimal | null,
+    lifetimeAvgEntryPrice: D(150) as Decimal | null,
+    openedQuantity: D(10) as Decimal | null,
     lastTransactionDate: new Date('2026-02-01T00:00:00.000Z'),
     deletedAt: null,
     createdAt: new Date('2026-02-01T00:00:00.000Z'),

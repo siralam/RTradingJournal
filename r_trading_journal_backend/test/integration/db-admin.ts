@@ -1,6 +1,7 @@
 import { readFileSync } from 'fs';
 import * as path from 'path';
 import { PrismaClient } from '@prisma/client';
+import '../../src/prisma/prisma-decimal';
 
 /**
  * Shared plumbing for the integration test-DB harness (globalSetup /

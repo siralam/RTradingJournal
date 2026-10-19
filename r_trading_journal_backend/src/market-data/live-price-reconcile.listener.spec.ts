@@ -1,9 +1,9 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { Prisma } from '@prisma/client';
 import { LivePriceReconcileListener } from './live-price-reconcile.listener';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { liveTradingDayUtc } from './market-hours';
+import { Decimal } from '../common/decimal';
 
 const mockPrisma = {
   $queryRaw: jest.fn(),
@@ -18,13 +18,10 @@ const SUNDAY_CLOSED = new Date('2026-06-07T12:00:00.000Z'); // weekend → close
 const TUE_OFF_HOURS = new Date('2026-06-09T02:00:00.000Z'); // 02:00 UTC → closed
 const MON_SESSION = new Date('2026-06-08T15:00:00.000Z'); // 15:00 UTC → open
 
-function row(
-  day: string,
-  close: string,
-): { date: Date; close: Prisma.Decimal } {
+function row(day: string, close: string): { date: Date; close: Decimal } {
   return {
     date: new Date(`${day}T00:00:00.000Z`),
-    close: new Prisma.Decimal(close),
+    close: new Decimal(close),
   };
 }
 

@@ -1,6 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
-import { isPlainDecimalString } from '../common/decimal';
+import { isPlainDecimalString, Decimal } from '../common/decimal';
 
 /**
  * The CODE-side catalog of entitlements (RBAC-lite abilities). Role → ability
@@ -21,7 +20,7 @@ export type EntitlementType = 'decimal' | 'boolean';
 /** How a key combines across the multiple roles a user may hold. */
 export type ComposeRule = 'max' | 'or';
 
-export type EntitlementValue = Prisma.Decimal | boolean;
+export type EntitlementValue = Decimal | boolean;
 
 export interface EntitlementDef {
   key: string;
@@ -72,7 +71,7 @@ const CATALOG_BY_KEY = new Map<string, EntitlementDef>(
  * reject anything unparseable (returns null → the value is ignored, never
  * fabricated). Negative values are rejected (a cap is never negative).
  */
-function toDecimalOrNull(raw: unknown): Prisma.Decimal | null {
+function toDecimalOrNull(raw: unknown): Decimal | null {
   let text: string;
   if (typeof raw === 'string') {
     text = raw;
@@ -81,9 +80,9 @@ function toDecimalOrNull(raw: unknown): Prisma.Decimal | null {
   } else {
     return null;
   }
-  let value: Prisma.Decimal;
+  let value: Decimal;
   try {
-    value = new Prisma.Decimal(text);
+    value = new Decimal(text);
   } catch {
     return null;
   }
@@ -104,7 +103,7 @@ export function composeEntitlements(
   const result = new Map<string, EntitlementValue>();
   for (const def of ENTITLEMENT_CATALOG) {
     if (def.type === 'decimal') {
-      let acc = new Prisma.Decimal(def.default as string);
+      let acc = new Decimal(def.default as string);
       for (const ent of roleEntitlements) {
         const value = toDecimalOrNull(ent[def.key]);
         if (value && value.greaterThan(acc)) acc = value;
@@ -144,7 +143,7 @@ export function validateEntitlements(
           `Entitlement ${key} must be a plain decimal string`,
         );
       }
-      if (new Prisma.Decimal(value).isNegative()) {
+      if (new Decimal(value).isNegative()) {
         throw new BadRequestException(
           `Entitlement ${key} must not be negative`,
         );

@@ -1,7 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import {
@@ -20,6 +19,7 @@ import {
   unreconciledProvisionalWhere,
 } from './provisional-close.rules';
 import type { CloseIngestedEvent } from './events';
+import { Decimal } from '../common/decimal';
 
 /** Cap on rows NAMED in the alarm; the exact total is reported alongside. */
 const STALE_ROWS_LOGGED = 10;
@@ -454,7 +454,7 @@ export class ProvisionalCloseService {
         // This is the point where the live cache's float becomes a `numeric`
         // the rest of the pipeline treats as exact — the provider's own
         // fidelity ceiling, the same one the backfill's bars carry.
-        close: new Prisma.Decimal(live.price).toFixed(),
+        close: new Decimal(live.price).toFixed(),
       };
     } catch (err) {
       this.warnThrottled(

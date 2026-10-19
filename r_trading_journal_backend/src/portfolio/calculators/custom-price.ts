@@ -1,4 +1,4 @@
-import { Decimal } from './decimal';
+import { Decimal } from '../../common/decimal';
 
 /**
  * Piecewise-linear price series for a CUSTOM (manually-priced) position —

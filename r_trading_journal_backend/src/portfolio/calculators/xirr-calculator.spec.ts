@@ -1,4 +1,4 @@
-import { Decimal } from './decimal';
+import { Decimal } from '../../common/decimal';
 import { calculateXirr, XirrCashflow } from './xirr-calculator';
 
 const D = (n: number | string): Decimal => new Decimal(n);

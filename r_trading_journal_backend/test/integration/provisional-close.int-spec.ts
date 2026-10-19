@@ -1,4 +1,3 @@
-import { Prisma } from '@prisma/client';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { createIntegrationPrisma, seedTestAccount } from './harness';
 import { AdminDataHealthService } from '../../src/admin/admin-data-health.service';
@@ -13,6 +12,7 @@ import type { RedisService } from '../../src/redis/redis.service';
 import { LivePriceReconcileListener } from '../../src/market-data/live-price-reconcile.listener';
 import { ProvisionalCloseService } from '../../src/historical-data/provisional-close.service';
 import { Logger } from '@nestjs/common';
+import { Decimal } from '../../src/common/decimal';
 
 /**
  * The two halves of ADR-76's provisional marker that only real SQL / real
@@ -68,7 +68,7 @@ describe('Provisional closes (real database)', () => {
 
   const readRow = async (date: string) => {
     const rows = await prisma.$queryRaw<
-      Array<{ close: Prisma.Decimal; isProvisional: boolean }>
+      Array<{ close: Decimal; isProvisional: boolean }>
     >`
       SELECT "close", "isProvisional" FROM "stock_price_history"
       WHERE "ticker" = ${TICK} AND "date" = ${date}::date
@@ -107,7 +107,7 @@ describe('Provisional closes (real database)', () => {
     });
 
     const row = await readRow('2026-09-11');
-    expect(row.close.equals(new Prisma.Decimal('85.40'))).toBe(true);
+    expect(row.close.equals(new Decimal('85.40'))).toBe(true);
     // The flag must come DOWN with the corrected value, not linger.
     expect(row.isProvisional).toBe(false);
   });
@@ -242,7 +242,7 @@ describe('ProvisionalCloseService writer (real database)', () => {
 
   const readBench = async () => {
     const rows = await prisma.$queryRaw<
-      Array<{ close: Prisma.Decimal; isProvisional: boolean }>
+      Array<{ close: Decimal; isProvisional: boolean }>
     >`
       SELECT "close", "isProvisional" FROM "stock_price_history"
       WHERE "ticker" = ${BENCH} AND "date" = ${DAY}::date
@@ -275,7 +275,7 @@ describe('ProvisionalCloseService writer (real database)', () => {
     await runSweep(events);
 
     const row = await readBench();
-    expect(row.close.equals(new Prisma.Decimal('148.31'))).toBe(true);
+    expect(row.close.equals(new Decimal('148.31'))).toBe(true);
     expect(row.isProvisional).toBe(true);
     // The eviction consumer must hear about it, flagged so the ADR-36 heal
     // does not treat our own estimate as the provider's word.
@@ -329,7 +329,7 @@ describe('ProvisionalCloseService writer (real database)', () => {
 
     const row = await readBench();
     // The provider's number, untouched.
-    expect(row.close.equals(new Prisma.Decimal('999.99'))).toBe(true);
+    expect(row.close.equals(new Decimal('999.99'))).toBe(true);
     expect(row.isProvisional).toBe(false);
     // No insert happened, so no NAV eviction should have been triggered — this
     // is the no-op path a restarted sweep takes for rows that already exist.
