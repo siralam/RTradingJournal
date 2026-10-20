@@ -224,7 +224,7 @@ export class RecurringCashflowsService {
       }
 
       // Soft-delete the template only. Already-generated Cashflow rows
-      // represent real cash movements and stay live. See CLAUDE.md §12.
+      // represent real cash movements and stay live. See convention #13 (soft delete).
       await tx.recurringCashflow.update({
         where: { id },
         data: { deletedAt: new Date() },

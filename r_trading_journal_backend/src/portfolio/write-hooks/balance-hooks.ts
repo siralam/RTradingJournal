@@ -32,6 +32,9 @@ async function adjustBalance(
   delta: Decimal,
 ): Promise<void> {
   if (delta.isZero()) return;
+  // An atomic increment in Postgres, never read-then-write in app code: two
+  // writes at the same time would then lose one change. Because the database
+  // adds the delta itself, no `FOR UPDATE` lock is needed.
   await tx.balance.update({
     where: { portfolioId_currency: { portfolioId, currency } },
     data: { amount: { increment: delta } },

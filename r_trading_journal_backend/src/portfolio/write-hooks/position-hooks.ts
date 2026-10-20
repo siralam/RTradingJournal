@@ -42,7 +42,7 @@ export async function recomputePositionDenormalized(
   const [position, txns] = await Promise.all([
     tx.position.findUniqueOrThrow({ where: { id: positionId } }),
     // Filter `deletedAt: null` so archived transactions do not contribute to
-    // current Position state. Per CLAUDE.md §12, archived rows stay for audit
+    // current Position state. Per convention #13 (soft delete), archived rows stay for audit
     // but must not influence live aggregates.
     tx.transaction.findMany({
       where: { positionId, deletedAt: null },

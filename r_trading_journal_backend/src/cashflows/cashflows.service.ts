@@ -214,7 +214,7 @@ export class CashflowsService {
         throw new NotFoundException(`Cashflow with ID ${id} not found`);
       }
       await reverseCashflowFromBalance(tx, existing);
-      // Soft-delete: archive the row, keep audit trail. See CLAUDE.md §12.
+      // Soft-delete: archive the row, keep audit trail. See convention #13 (soft delete).
       await tx.cashflow.update({
         where: { id },
         data: { deletedAt: new Date() },

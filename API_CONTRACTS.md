@@ -151,8 +151,8 @@ Returns NAV / `cashBalance` / `marketExposure` / `exposurePercent` / `totalPnl` 
 `pnlSinceInceptionReturn` / `pnlSinceInceptionReturnTwr` / `dayPnl` /
 `dayPnlReturn` / `inceptionDate` — all
 server-computed in **base currency**. The dashboard KPI cards are pure presentation of
-these (no client-side aggregation). Metric definitions + methodology live in `CLAUDE.md`
-Business Context, `HISTORICAL_DATA_DESIGN.md` §6.4 (baseline rule, Method A) and the
+these (no client-side aggregation). Metric definitions live in the field descriptions of
+`portfolio-nav.dto.ts`; methodology in `HISTORICAL_DATA_DESIGN.md` §6.4 (baseline rule, Method A) and the
 headers of `nav-sweep.ts` and `twrr-calculator.ts` (TWRR, null-on-gap return-rate contract).
 
 `inceptionDate` is the portfolio's first-activity day (earliest transaction / cashflow /

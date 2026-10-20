@@ -515,10 +515,9 @@ export class TransactionsService {
 
 /**
  * Loads a position for a write operation. Verifies portfolio ownership and
- * that the position is not archived. Per CLAUDE.md (Architecture & Patterns →
- * Error handling), all three failure modes (missing / wrong portfolio /
- * archived) collapse to a single NotFoundException so cross-tenant probes
- * cannot distinguish "exists but not yours" from "doesn't exist".
+ * that the position is not archived. All three failures (missing / wrong
+ * portfolio / archived) throw the same NotFoundException, so a caller cannot
+ * tell "exists but not yours" from "doesn't exist" (CLAUDE.md → Users' data).
  */
 async function loadPositionForWrite(
   tx: Tx,

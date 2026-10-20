@@ -236,7 +236,7 @@ export class FxConversionsService {
         throw new NotFoundException(`FX conversion with ID ${id} not found`);
       }
       await reverseFXConversionFromBalance(tx, existing);
-      // Soft-delete: archive the row, keep audit trail. See CLAUDE.md §12.
+      // Soft-delete: archive the row, keep audit trail. See convention #13 (soft delete).
       await tx.fXConversion.update({
         where: { id },
         data: { deletedAt: new Date() },

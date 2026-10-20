@@ -267,7 +267,7 @@ export class RecurringFxConversionsService {
       }
 
       // Soft-delete the template only. Already-generated FXConversion rows
-      // represent real transfers and stay live. See CLAUDE.md §12.
+      // represent real transfers and stay live. See convention #13 (soft delete).
       await tx.recurringFXConversion.update({
         where: { id },
         data: { deletedAt: new Date() },

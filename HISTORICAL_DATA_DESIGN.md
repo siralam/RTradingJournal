@@ -649,7 +649,7 @@ missing-data policy (§6.3) is unchanged (gap, never 0).
 
 ## 9. Known Limitations / Accepted Approximations
 
-Document each of these in `CLAUDE.md` / `MARKET_DATA.md` when the relevant code
+Document each of these in `MARKET_DATA.md` or a code comment when the relevant code
 lands (project rule: document the "good-enough at target scale" choice):
 
 1. **Market hours approximated from the listing's exchange** (the canonical
@@ -702,9 +702,9 @@ lands (project rule: document the "good-enough at target scale" choice):
 
 Same-commit-as-code, per the `CLAUDE.md` reminder:
 
-- `CLAUDE.md` — new module(s), new env vars (provider keys: Alpha Vantage,
-  optional CryptoCompare), the TimescaleDB tech-stack note, the new entities, the
-  accepted approximations.
+- `CLAUDE.md` — the TimescaleDB tech-stack note. New env vars go to
+  `.env.example`, new entities to `schema.prisma` comments, and the accepted
+  approximations to `MARKET_DATA.md`.
 - `MARKET_DATA.md` — scheduler topology, market-hours approximation, backfill
   worker, the new providers and their TTL/horizon behaviour.
 - `DEPLOY.md` — the `timescale/timescaledb` image swap, the hypertable

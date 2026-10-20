@@ -266,6 +266,12 @@ export class HistoricalPriceCache {
    * values are compile-time string-literal constants, never caller input, so
    * this is injection-safe. Same pattern, same two tables, same reasoning as
    * `NavHistoryService.priceSeed`.
+   *
+   * Only the real-DB suite can test this SQL
+   * (`test/integration/historical-price-cache.int-spec.ts`, run with
+   * `npm run test:integration`). The unit tests answer from the pure TS resolver,
+   * so a change like `<=` → `<` here keeps every unit test green. A green
+   * `npm test` is never enough to change this query.
    */
   private async resolveCloses(
     assetClass: HistoricalAssetClass,

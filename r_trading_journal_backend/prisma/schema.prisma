@@ -134,8 +134,8 @@ model User {
 // CODE catalog (src/entitlements/entitlements.catalog.ts) that validates writes
 // and stays type-safe at the enforcement site. A user has 0..N roles
 // (UserRole); effective entitlements compose across them (numeric → max,
-// boolean → OR) over a default floor. Base roles (admin / vip / beta / paid)
-// are seeded create-if-missing on boot. Distinct from the user-facing `Tag`
+// boolean → OR) over a default floor. Base roles (admin / vip / beta / paid / trial;
+// see src/admin/role-defs.ts) are seeded create-if-missing on boot. Distinct from the user-facing `Tag`
 // entity (position/transaction labels) — see DECISIONS.md ADR-44.
 model Role {
   id           String   @id @default(uuid())
@@ -572,8 +572,11 @@ model Tag {
 // in the user's preferredLanguage at CREATION time — already-created rows keep
 // their original language (deliberate v1 trade-off, see API_CONTRACTS.md Notifications).
 // No production create endpoint: rows are inserted by internal producers via
-// NotificationsService.createForUser (none wired yet) or the DEV-ONLY
-// POST /notifications self-create endpoint (Developer Tools widget; 404 in prod).
+// NotificationsService.createForUser / createForUsers (import completion, admin
+// announcements) or the DEV-ONLY POST /notifications self-create endpoint
+// (Developer Tools widget; 404 in prod). NotificationCleanupService hard-deletes
+// READ or soft-deleted rows older than 1 year (an internal-cleanup exception to
+// convention #13); UNREAD rows are kept at any age.
 model Notification {
   id        String    @id @default(uuid())
   userId    String
