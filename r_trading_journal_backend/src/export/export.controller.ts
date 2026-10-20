@@ -1,0 +1,109 @@
+import {
+  BadRequestException,
+  Controller,
+  Get,
+  Query,
+  Request,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
+import {
+  ApiBearerAuth,
+  ApiOperation,
+  ApiProduces,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
+import { Throttle, seconds } from '@nestjs/throttler';
+import type { FastifyReply } from 'fastify';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { UserThrottlerGuard } from '../common/guards/user-throttler.guard';
+import type { AuthenticatedRequest } from '../common/types/authenticated-request';
+import {
+  ExportTransactionsQueryDto,
+  ExportTransactionsResponseDto,
+} from './dto';
+import type { CsvFile } from './transactions-csv';
+import {
+  ExportService,
+  type TransactionsExportFilters,
+} from './export.service';
+
+/**
+ * Per-account budget for the export routes. It must name EVERY registered
+ * throttler: a registered one left out keeps its global default (`sustained`
+ * = 5 per 15 min), far too low for a page that asks for up to 4 files per
+ * click. Counted per route, so each export route has its own budget.
+ */
+export const EXPORT_THROTTLE = {
+  short: { ttl: seconds(60), limit: 20 },
+  sustained: { ttl: seconds(15 * 60), limit: 90 },
+};
+
+/**
+ * Data export. Read-only. The JSON response is the default; `format=csv`
+ * returns the same rows as one CSV file to download.
+ *
+ * The routes only check who is asking. All the work is in `ExportService`
+ * (user id + filters), so a later API key or MCP route only adds a guard.
+ */
+@ApiTags('export')
+@Controller('export')
+@UseGuards(JwtAuthGuard)
+@ApiBearerAuth('JWT-auth')
+export class ExportController {
+  constructor(private readonly exportService: ExportService) {}
+
+  @Get('transactions')
+  // UserThrottlerGuard keys on req.user.id, so it must run after the
+  // controller-level JwtAuthGuard (which it does: class guards run first).
+  @UseGuards(UserThrottlerGuard)
+  @Throttle(EXPORT_THROTTLE)
+  @ApiOperation({
+    summary: 'Export transactions, cashflows and FX conversions',
+    description:
+      'Rows are oldest first and never include deleted records. JSON dates ' +
+      'are UTC instants; CSV dates are wall-clock times in the journal ' +
+      'timezone (the CSV import format), with a `timezone` column. A CSV ' +
+      'response is one file: ask for one kind, or set `merge=true`.',
+  })
+  @ApiProduces('application/json', 'text/csv')
+  @ApiResponse({ status: 200, type: ExportTransactionsResponseDto })
+  @ApiResponse({ status: 400, description: 'Bad dates or filter combination' })
+  @ApiResponse({ status: 429, description: 'Too many exports by this user' })
+  async exportTransactions(
+    @Request() req: AuthenticatedRequest,
+    @Query() query: ExportTransactionsQueryDto,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ): Promise<ExportTransactionsResponseDto | string> {
+    // A user's whole financial history, in either format: never kept by a
+    // browser or shared cache.
+    void reply.header('Cache-Control', 'private, no-store');
+    const filters: TransactionsExportFilters = {
+      types: query.types,
+      from: query.from ?? null,
+      to: query.to ?? null,
+    };
+    if (query.format === 'csv') {
+      const file = await this.exportService.exportTransactionsCsv(
+        req.user.id,
+        filters,
+        query.merge === 'true',
+      );
+      return sendCsv(reply, file);
+    }
+    if (query.merge === 'true') {
+      throw new BadRequestException(
+        '`merge` only applies to format=csv (JSON keeps each kind in its own list)',
+      );
+    }
+    return this.exportService.exportTransactions(req.user.id, filters);
+  }
+}
+
+function sendCsv(reply: FastifyReply, file: CsvFile): string {
+  void reply
+    .header('Content-Type', 'text/csv; charset=utf-8')
+    .header('Content-Disposition', `attachment; filename="${file.filename}"`);
+  return file.body;
+}

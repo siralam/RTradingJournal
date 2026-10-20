@@ -504,6 +504,46 @@ cashflows:
 - Adding a **one-off** FX conversion has no on-page button — global header
   "+ New → Add FX Conversion" (`?action=add`) + the empty-state CTA.
 
+## Export — `GET /export/transactions?types=&from=&to=&format=&merge=`
+
+Read-only data export (`src/export/`). The service takes only `(userId, filters)`, so the
+web export page, a future API key and MCP all use the same code. Per-account rate limit
+(`UserThrottlerGuard` after `JwtAuthGuard`; both registered throttlers are overridden —
+a left-out one keeps its 5-per-15-min global default).
+
+- `types` (required) — comma list (or repeated) of `transactions`, `cashflows`,
+  `fxConversions`.
+- `from` / `to` — optional `YYYY-MM-DD` days (1900-01-01 … 9999-12-30), **inclusive**, in the user **journal
+  timezone**. The server turns them into a half-open instant range (ADR-30) — callers send
+  days, not instants. A day starts at its real local midnight, also on a DST change day.
+- `format` — `json` (default) or `csv`. `merge=true` is CSV-only.
+- Rows: oldest first (`date`, `createdAt`, `id`), no deleted rows, tag **names** (a
+  deleted tag is left out). Raw amounts via `.toFixed()`.
+- **Each transaction type exports only the fields it uses**: BUY/SELL → `quantity` +
+  `price`, `amount` null; DIVIDEND/OTHERS → `amount`, `quantity`/`price` null. The unused
+  field holds a stored filler (0, or an old value), never a fact (convention 14).
+- JSON: `{ timezone, from, to, transactions?, cashflows?, fxConversions? }` — only the
+  asked-for kinds; dates are UTC instants; `tags` is an array. Every response (JSON and CSV)
+  is `Cache-Control: private, no-store`.
+- CSV: one response = one file (`Content-Disposition: attachment`). One kind → that
+  kind's columns; several kinds need `merge=true` → one file with a `recordType` column
+  (several kinds without it → 400; the web zips several single-kind files instead).
+  UTF-8 BOM, CRLF, RFC 4180 quoting; text cells starting with `= + - @` tab/CR get a `'`
+  prefix (CSV injection); dates are `YYYY-MM-DD HH:mm:ss` in the journal timezone plus a
+  `timezone` column; tags joined with `"; "`; a missing value is an empty cell.
+- The transactions file starts with the CSV import's own columns (`date, symbol,
+  quantity, price, currency, direction, assetType, fees, remarks`, IMPORT_DESIGN.md §3),
+  then `transactionType, amount, tags, timezone, id, positionId` (the import ignores
+  those), so its BUY/SELL rows can be imported again — choose the same timezone in the
+  import wizard. The time is written to the second with no UTC offset, so milliseconds are
+  dropped and a trade in the repeated hour of a DST fall-back day comes back in the first
+  one. A DIVIDEND/OTHERS row has no quantity, so the import rejects it rather
+  than reading it as a BUY; a CUSTOM-asset row is rejected too (`CUSTOM_ASSET_IMPORT_UNSUPPORTED`).
+  The merged and the cashflow/FX files are not meant for import (the merged file even has
+  both `fees` and `fee`, which the import reads as one column twice). Re-importing creates duplicates (the import does not
+  de-duplicate). A round-trip spec (`transactions-csv.spec.ts`) runs the file through the
+  import parser.
+
 ## `GET /notifications` · `POST /notifications/mark-all-read`
 
 In-app notification center backing the header bell (`DECISIONS.md` ADR-40).

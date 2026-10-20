@@ -28,6 +28,7 @@ import { ImportModule } from './import/import.module';
 import { LlmModule } from './llm/llm.module';
 import { EntitlementsModule } from './entitlements/entitlements.module';
 import { SupportModule } from './support/support.module';
+import { ExportModule } from './export/export.module';
 import { RoadmapModule } from './roadmap/roadmap.module';
 import { AdminModule } from './admin/admin.module';
 
@@ -70,6 +71,7 @@ import { AdminModule } from './admin/admin.module';
     AdminModule,
     SupportModule,
     RoadmapModule,
+    ExportModule,
     UserSettingsModule,
     CashflowsModule,
     RecurringCashflowsModule,

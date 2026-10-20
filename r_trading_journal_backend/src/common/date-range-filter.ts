@@ -10,8 +10,10 @@ import { Prisma } from '@prisma/client';
  *   const where = { ...(range ? { date: range } : {}) };
  *
  * Field-agnostic on purpose: the caller decides which column the range attaches
- * to (`date` for transactions / cashflows). The instants are compared directly —
- * the web client already anchored them to the user's journal timezone (ADR-30).
+ * to (`date` for transactions / cashflows). The instants are compared directly:
+ * the caller has already anchored them to the user's journal timezone (ADR-30) —
+ * the web client for the list endpoints, the export service (from `YYYY-MM-DD`
+ * days) for `GET /export/transactions`.
  *
  * Closed positions deliberately do NOT use this: that query filters a NULLABLE
  * column (`lastTransactionDate` with `{ not: null }`) and its realisedPnl sort
