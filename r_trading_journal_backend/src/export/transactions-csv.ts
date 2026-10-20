@@ -2,15 +2,12 @@ import { partsInZone } from '../common/utils/timezone';
 import {
   exportFileName,
   toCsv,
+  zonedStamp,
   type CsvColumn,
   type CsvColumnKind,
+  type CsvFile,
 } from './csv';
 import type { ExportRecordType, ExportTransactionsResponseDto } from './dto';
-
-export interface CsvFile {
-  filename: string;
-  body: string;
-}
 
 /**
  * Every column any transactions CSV can have, with its kind (see `csv.ts`).
@@ -242,10 +239,4 @@ function zonedDateTime(iso: string, tz: string): string {
     `${pad(p.year, 4)}-${pad(p.month)}-${pad(p.day)} ` +
     `${pad(p.hour)}:${pad(p.minute)}:${pad(p.second)}`
   );
-}
-
-/** `YYYYMMDD` of `now` in `tz`, for the file name. */
-function zonedStamp(now: Date, tz: string): string {
-  const p = partsInZone(now, tz);
-  return `${pad(p.year, 4)}${pad(p.month)}${pad(p.day)}`;
 }

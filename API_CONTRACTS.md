@@ -544,6 +544,46 @@ a left-out one keeps its 5-per-15-min global default).
   de-duplicate). A round-trip spec (`transactions-csv.spec.ts`) runs the file through the
   import parser.
 
+## Export — `GET /export/performance?from=&to=&format=`
+
+Daily NAV, P&L and **time-weighted return (TWRR)** in the portfolio base currency, one row
+per **UTC day** (the NAV history is UTC, conventions #12). No benchmarks. Same per-account
+rate limit and `Cache-Control: private, no-store` as the transactions export.
+
+- **Same numbers as the dashboard chart, by construction.** The service reads
+  `getNavHistory` (the `GET /portfolio/nav/history` wire values, 20 dp) and today's NAV from
+  `getPortfolioMetrics` (the `GET /portfolio/nav` call), turns them back into Decimals the
+  way the web does, and runs the SHARED `withLiveTerminal` + `buildPerformanceSeries`
+  (`@rtj/shared`, no benchmarks) — the code the chart runs. Checked against the dev data:
+  every row equal, and the YTD row equals the KPI `ytdReturnTwr` / `ytdPnl`.
+- `from` — the window start (`YYYY-MM-DD`, UTC): P&L and return are measured from its
+  close (or from the next day with a value, if it has none — `anchorDate` says which). The web sends the prior-year **31 Dec** for YTD (ADR-01, like the chart). Omitted →
+  the day before the first event (its close is NAV 0, so the first day's P&L counts); a
+  `from` earlier than that is moved up to it. `to` — last day, default today; a future day
+  → 400 (the `resolveRange` rules of `/portfolio/nav/history`).
+- Today's row (only when the window ends today and today has a stored row): the live NAV
+  replaces the stored row, exactly like the chart; if `/portfolio/nav` would 503 (price or
+  FX unavailable) the stored row stays. Any other error fails the export.
+- JSON: `{ currency, timezone: "UTC", method: "TWRR", from, to, anchorDate, generatedAt,
+  today, data: [{ date, nav, pnl, twrrReturn, dayComplete }] }`.
+  - `anchorDate` = the day whose close is 0%: the first row, or the day before it when the
+    leading no-value days were dropped (before the first deposit).
+  - `pnl` = P&L since the starting point; `twrrReturn` = a fraction (`"0.0523"` = 5.23%),
+    restarting at 0 if NAV falls to zero or below (ADR-37).
+  - A day with no data (missing price/FX) is a row with `null` values, never 0 or a missing
+    date — anywhere in the window, also at its start or end, and also when no day has data.
+    Leading days with NAV 0 or below (before the first deposit, or after everything was
+    withdrawn) get no row: they are not gaps, and the chart drops them too. `anchorDate` and the live/last-close
+    label come from the shared rules `performanceAnchorDate` / `replacesTerminal`, so they
+    always describe what the maths did.
+  - `dayComplete: false` only on today's row. `today` = `{ valuation: "live" | "lastClose",
+    fxRatesStale, fxRatesAsOf }` (the FX fields only for `live`), or `null` when there is no
+    row for today.
+- CSV columns: `date, nav, pnl, twrrReturn, currency, timezone, remarks`. The `remarks`
+  cell, in the user's `preferredLanguage` (en / zh-TW, like emails), states the starting
+  point on the first row, "no data" on a gap row, and on today's row that the day is not
+  complete and how it was valued (live, last close, or stale FX).
+
 ## `GET /notifications` · `POST /notifications/mark-all-read`
 
 In-app notification center backing the header bell (`DECISIONS.md` ADR-40).

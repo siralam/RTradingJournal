@@ -92,16 +92,9 @@ export function buildPerformanceSeries(
   benchmarks: readonly BenchmarkHistorySeries[],
   basketPoints: readonly BasketHistoryPoint[] = [],
 ): PerformanceChartRow[] {
-  // Trim leading rows until the first NAV > 0 — the same "story starts at
-  // the first positive-NAV point" anchor rule as the server TWRR
-  // (twrr-calculator.ts). Covers pre-inception real-0 rows (ADR-38) and a
-  // zero/negative opening NAV alike.
-  let start = 0;
-  while (start < navPoints.length && !navPoints[start].nav.gt(0)) {
-    start += 1;
-  }
+  const start = firstValuedIndex(navPoints);
+  if (start < 0) return [];
   const points = navPoints.slice(start);
-  if (points.length === 0) return [];
 
   const rows: PerformanceChartRow[] = [];
   // windowPnl baseline (ADR-01: a window's baseline is the close of the day
@@ -166,6 +159,32 @@ export function buildPerformanceSeries(
     }
   }
   return rows;
+}
+
+/**
+ * Where the portfolio line starts: the index of the first point with NAV > 0,
+ * or −1 when there is none. Leading rows before it are trimmed — the same
+ * "story starts at the first positive-NAV point" anchor rule as the server
+ * TWRR (twrr-calculator.ts). Covers pre-inception real-0 rows (ADR-38) and a
+ * zero/negative opening NAV alike.
+ */
+function firstValuedIndex(navPoints: readonly NavHistoryPoint[]): number {
+  return navPoints.findIndex((p) => p.nav.gt(0));
+}
+
+/**
+ * The day whose close is the 0% starting point of
+ * `buildPerformanceSeries(navPoints)`: the last trimmed day when leading rows
+ * were dropped, else the first row's own day. `null` when there is no row.
+ * Lets a caller (the export) state the starting point without restating the
+ * trim rule.
+ */
+export function performanceAnchorDate(
+  navPoints: readonly NavHistoryPoint[],
+): string | null {
+  const start = firstValuedIndex(navPoints);
+  if (start < 0) return null;
+  return navPoints[start > 0 ? start - 1 : start].date;
 }
 
 /**
@@ -296,9 +315,10 @@ export function withLiveTerminal(
   todayIso: string,
   liveNav: Decimal | null,
 ): readonly NavHistoryPoint[] {
-  if (liveNav === null || points.length === 0) return points;
+  if (liveNav === null || !replacesTerminal(points, todayIso, liveNav)) {
+    return points;
+  }
   const last = points[points.length - 1];
-  if (last.date !== todayIso) return points;
   return [
     ...points.slice(0, -1),
     {
@@ -307,6 +327,23 @@ export function withLiveTerminal(
       pnl: last.pnl.plus(liveNav.minus(last.nav)),
     },
   ];
+}
+
+/**
+ * Whether `withLiveTerminal` replaces the last point: there is a live NAV and
+ * the last point is today. Lets a caller say whether today was valued live
+ * without restating the rule.
+ */
+export function replacesTerminal(
+  points: readonly NavHistoryPoint[],
+  todayIso: string,
+  liveNav: Decimal | null,
+): boolean {
+  return (
+    liveNav !== null &&
+    points.length > 0 &&
+    points[points.length - 1].date === todayIso
+  );
 }
 
 /** Last row's portfolio % — the legend's period-return chip. */

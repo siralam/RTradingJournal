@@ -19,6 +19,6 @@ import { NavFactEvictionListener } from './nav-fact-eviction.listener';
     SplitIngestionListener,
     NavFactEvictionListener,
   ],
-  exports: [PortfolioService],
+  exports: [PortfolioService, NavHistoryService],
 })
 export class PortfolioModule {}

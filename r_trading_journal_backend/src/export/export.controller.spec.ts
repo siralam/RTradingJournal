@@ -17,6 +17,7 @@ describe('ExportController — rate limit', () => {
   /* eslint-disable @typescript-eslint/unbound-method */
   const handlers = [
     ['transactions', ExportController.prototype.exportTransactions],
+    ['performance', ExportController.prototype.exportPerformance],
   ] as const;
   /* eslint-enable @typescript-eslint/unbound-method */
 
@@ -115,5 +116,69 @@ describe('ExportController — transactions response', () => {
     await expect(call({ merge: 'true' })).rejects.toBeInstanceOf(
       BadRequestException,
     );
+  });
+});
+
+describe('ExportController — performance response', () => {
+  it('passes the dates through and sends CSV as an uncached download', async () => {
+    const service = {
+      exportPerformance: jest.fn(),
+      exportPerformanceCsv: jest.fn().mockResolvedValue({
+        filename: 'r_trading_journal_performance_history_20261020.csv',
+        body: 'csv',
+      }),
+    };
+    const headers: Record<string, string> = {};
+    const reply: { header: jest.Mock } = { header: jest.fn() };
+    reply.header.mockImplementation((name: string, value: string) => {
+      headers[name] = value;
+      return reply;
+    });
+    const controller = new ExportController(
+      service as unknown as ExportService,
+    );
+    const body = await controller.exportPerformance(
+      { user: { id: 'u1' } } as AuthenticatedRequest,
+      { from: '2025-12-31', format: 'csv' },
+      reply as unknown as FastifyReply,
+    );
+    expect(body).toBe('csv');
+    expect(service.exportPerformanceCsv).toHaveBeenCalledWith('u1', {
+      from: '2025-12-31',
+      to: null,
+    });
+    expect(headers).toMatchObject({
+      'Cache-Control': 'private, no-store',
+      'Content-Type': 'text/csv; charset=utf-8',
+    });
+  });
+
+  it('returns JSON by default, never cached', async () => {
+    const service = {
+      exportPerformance: jest.fn().mockResolvedValue({ data: [] }),
+      exportPerformanceCsv: jest.fn(),
+    };
+    const headers: Record<string, string> = {};
+    const reply: { header: jest.Mock } = { header: jest.fn() };
+    reply.header.mockImplementation((name: string, value: string) => {
+      headers[name] = value;
+      return reply;
+    });
+    const controller = new ExportController(
+      service as unknown as ExportService,
+    );
+    await expect(
+      controller.exportPerformance(
+        { user: { id: 'u1' } } as AuthenticatedRequest,
+        {},
+        reply as unknown as FastifyReply,
+      ),
+    ).resolves.toEqual({ data: [] });
+    expect(service.exportPerformance).toHaveBeenCalledWith('u1', {
+      from: null,
+      to: null,
+    });
+    expect(service.exportPerformanceCsv).not.toHaveBeenCalled();
+    expect(headers).toEqual({ 'Cache-Control': 'private, no-store' });
   });
 });

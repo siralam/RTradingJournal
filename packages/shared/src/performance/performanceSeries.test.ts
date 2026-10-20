@@ -10,6 +10,8 @@ import {
   buildBasketLine,
   buildPerformanceSeries,
   benchmarkPeriodReturn,
+  performanceAnchorDate,
+  replacesTerminal,
   portfolioPeriodReturn,
   withLiveTerminal,
 } from './performanceSeries.js';
@@ -373,6 +375,51 @@ describe('withLiveTerminal', () => {
   it('leaves the settled view untouched when live NAV is unavailable', () => {
     expect(withLiveTerminal(points, TODAY, null)).toBe(points);
     expect(withLiveTerminal([], TODAY, D(1050))).toEqual([]);
+  });
+});
+
+describe('replacesTerminal', () => {
+  const TODAY = '2026-06-12';
+  it('is true exactly when withLiveTerminal replaces the last point', () => {
+    const withToday = [nav('2026-06-11', 1000, 100), nav(TODAY, 1000, 100)];
+    const past = [nav('2026-06-11', 1000, 100)];
+    for (const [pts, live] of [
+      [withToday, D(1050)],
+      [withToday, null],
+      [past, D(1050)],
+      [[], D(1050)],
+    ] as const) {
+      expect(replacesTerminal(pts, TODAY, live)).toBe(
+        withLiveTerminal(pts, TODAY, live) !== pts,
+      );
+    }
+  });
+});
+
+describe('performanceAnchorDate', () => {
+  it('is the first row when the window starts with value', () => {
+    expect(
+      performanceAnchorDate([
+        nav('2026-01-01', 1000, 0),
+        nav('2026-01-02', 1010, 10),
+      ]),
+    ).toBe('2026-01-01');
+  });
+
+  it('is the last trimmed day, whose close the first row is measured from', () => {
+    const points = [
+      nav('2026-01-01', 0, 0),
+      nav('2026-01-02', 0, 0),
+      nav('2026-01-03', 1005, 5),
+    ];
+    expect(performanceAnchorDate(points)).toBe('2026-01-02');
+    // The first row's P&L is measured from that close.
+    expect(buildPerformanceSeries(points, [])[0].windowPnl.toFixed()).toBe('5');
+  });
+
+  it('is null when there is no row', () => {
+    expect(performanceAnchorDate([nav('2026-01-01', 0, 0)])).toBeNull();
+    expect(performanceAnchorDate([])).toBeNull();
   });
 });
 

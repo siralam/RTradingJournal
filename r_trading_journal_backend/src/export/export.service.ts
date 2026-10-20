@@ -1,21 +1,35 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { shiftDay } from '@rtj/shared';
+import { shiftDay, todayUtcDay } from '@rtj/shared';
 import { buildDateRangeFilter } from '../common/date-range-filter';
+import { Decimal, serializeDecimal } from '../common/decimal';
+import { resolveLocale } from '../common/locale';
 import { parseDayParam } from '../common/day-param';
 import { instantFromZoneParts } from '../common/utils/timezone';
 import { getUserTimezone } from '../common/utils/user-timezone';
+import { NavHistoryService } from '../portfolio/nav-history.service';
 import { PortfolioService } from '../portfolio/portfolio.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   EXPORT_RECORD_TYPES,
   type CashflowExportRowDto,
+  type ExportPerformanceResponseDto,
   type ExportRecordType,
   type ExportTransactionsResponseDto,
   type FxConversionExportRowDto,
   type TransactionExportRowDto,
 } from './dto';
-import { buildTransactionsCsv, type CsvFile } from './transactions-csv';
+import { zonedStamp, type CsvFile } from './csv';
+import { buildPerformanceCsv } from './performance-csv';
+import {
+  buildPerformanceExportRows,
+  type LiveValuation,
+} from './performance-export';
+import { buildTransactionsCsv } from './transactions-csv';
 
 /**
  * What to export. A plain object, not the HTTP query DTO, so a caller that
@@ -27,6 +41,14 @@ export interface TransactionsExportFilters {
   /** First day, `YYYY-MM-DD` in the journal timezone; null = no limit. */
   from: string | null;
   /** Last day (inclusive), `YYYY-MM-DD`; null = no limit. */
+  to: string | null;
+}
+
+/** What performance history to export. UTC days; null = the default. */
+export interface PerformanceExportFilters {
+  /** Starting-point day; null = just before inception. */
+  from: string | null;
+  /** Last day (inclusive); null = today. */
   to: string | null;
 }
 
@@ -51,7 +73,146 @@ export class ExportService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly portfolio: PortfolioService,
+    private readonly navHistory: NavHistoryService,
   ) {}
+
+  /**
+   * Daily NAV, P&L and time-weighted return (TWRR) since the window start,
+   * computed exactly like the dashboard chart (see `performance-export.ts`).
+   */
+  async exportPerformance(
+    userId: string,
+    filters: PerformanceExportFilters,
+  ): Promise<ExportPerformanceResponseDto> {
+    const portfolioId = await this.portfolio.getDefaultPortfolioId(userId);
+    return this.loadPerformance(portfolioId, filters);
+  }
+
+  /** The same data as one CSV file, with remarks in the user's language. */
+  async exportPerformanceCsv(
+    userId: string,
+    filters: PerformanceExportFilters,
+  ): Promise<CsvFile> {
+    const [portfolioId, settings] = await Promise.all([
+      this.portfolio.getDefaultPortfolioId(userId),
+      this.prisma.userSettings.findUnique({
+        where: { userId },
+        select: { preferredLanguage: true, timezone: true },
+      }),
+    ]);
+    const data = await this.loadPerformance(portfolioId, filters);
+    return buildPerformanceCsv(
+      data,
+      resolveLocale(settings?.preferredLanguage),
+      zonedStamp(new Date(data.generatedAt), settings?.timezone ?? 'UTC'),
+    );
+  }
+
+  private async loadPerformance(
+    portfolioId: string,
+    filters: PerformanceExportFilters,
+  ): Promise<ExportPerformanceResponseDto> {
+    const generatedAt = new Date();
+    const today = todayUtcDay(generatedAt);
+    const askedFrom =
+      filters.from === null ? null : parseDayParam(filters.from, 'from');
+    const to = filters.to === null ? today : parseDayParam(filters.to, 'to');
+    if (askedFrom !== null && askedFrom > to) {
+      throw new BadRequestException('`from` must be on or before `to`');
+    }
+
+    const [portfolio, earliest] = await Promise.all([
+      this.prisma.portfolio.findUnique({
+        where: { id: portfolioId },
+        select: { currency: true },
+      }),
+      this.navHistory.earliestEventDay(portfolioId),
+    ]);
+    if (portfolio === null) {
+      throw new Error(`Export: portfolio ${portfolioId} not found`);
+    }
+
+    // The earliest useful start is the day before the first event: its close
+    // is NAV 0, so the first day's P&L counts. An earlier `from` only adds
+    // empty days, so it is moved up (this also keeps a "since 1900" request
+    // from sweeping a century of empty days). A window that ends before
+    // inception (or a portfolio with no events) has no data; it still gets
+    // the same checks, on a window clamped into [floor, to].
+    const floor = earliest === null ? null : shiftDay(earliest, -1);
+    let from =
+      floor === null
+        ? to
+        : askedFrom === null || askedFrom < floor
+          ? floor
+          : askedFrom;
+    if (from > to) from = to;
+    const { fromDate, toDate } = this.navHistory.resolveRange(from, to);
+
+    const result = {
+      currency: portfolio.currency,
+      timezone: 'UTC' as const,
+      method: 'TWRR' as const,
+      from: fromDate,
+      to: toDate,
+      generatedAt: generatedAt.toISOString(),
+    };
+    if (floor === null || toDate < floor) {
+      return { ...result, anchorDate: null, today: null, data: [] };
+    }
+
+    // The wire values the chart receives (20 decimal places), read back the
+    // way the web reads them, so both run the shared maths on the same inputs.
+    // Today's live NAV is fetched alongside, only when the window ends today.
+    const [wire, live] = await Promise.all([
+      this.navHistory.getNavHistory(portfolioId, fromDate, toDate),
+      toDate === today ? this.liveValuation(portfolioId) : null,
+    ]);
+    const points = wire.map((p) => ({
+      date: p.date,
+      nav: new Decimal(p.nav),
+      pnl: new Decimal(p.pnl),
+    }));
+    const rows = buildPerformanceExportRows(
+      points,
+      { from: fromDate, to: toDate },
+      today,
+      live,
+    );
+    return {
+      ...result,
+      anchorDate: rows.anchorDate,
+      today: rows.today,
+      data: rows.rows,
+    };
+  }
+
+  /**
+   * Today's NAV from the same call that feeds the dashboard (`GET
+   * /portfolio/nav`). When that call would fail with 503 (a price or FX rate
+   * is unavailable), the chart has no live NAV either and keeps the stored
+   * row; so does the export. Any other error is a bug and is not hidden.
+   *
+   * Cost: this runs the whole dashboard computation (XIRRs, TWRR, day P&L)
+   * to read only `nav`. Chosen on purpose — it is the only way to fail in
+   * exactly the cases the chart does — and bounded by the per-user export
+   * rate limit. A lighter "live NAV only" read would need its own copy of
+   * those failure rules.
+   */
+  private async liveValuation(
+    portfolioId: string,
+  ): Promise<LiveValuation | null> {
+    try {
+      const metrics = await this.portfolio.getPortfolioMetrics(portfolioId);
+      return {
+        nav: new Decimal(serializeDecimal(metrics.nav)),
+        fxRatesStale: metrics.fxRatesStale,
+        fxRatesAsOf: metrics.fxRatesAsOf,
+      };
+    } catch (err) {
+      if (err instanceof ServiceUnavailableException) return null;
+      throw err;
+    }
+  }
 
   async exportTransactions(
     userId: string,

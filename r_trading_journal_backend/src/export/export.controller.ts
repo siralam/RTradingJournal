@@ -20,10 +20,12 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { UserThrottlerGuard } from '../common/guards/user-throttler.guard';
 import type { AuthenticatedRequest } from '../common/types/authenticated-request';
 import {
+  ExportPerformanceQueryDto,
+  ExportPerformanceResponseDto,
   ExportTransactionsQueryDto,
   ExportTransactionsResponseDto,
 } from './dto';
-import type { CsvFile } from './transactions-csv';
+import type { CsvFile } from './csv';
 import {
   ExportService,
   type TransactionsExportFilters,
@@ -98,6 +100,43 @@ export class ExportController {
       );
     }
     return this.exportService.exportTransactions(req.user.id, filters);
+  }
+
+  @Get('performance')
+  // Same per-user budget and guard order as the transactions export.
+  @UseGuards(UserThrottlerGuard)
+  @Throttle(EXPORT_THROTTLE)
+  @ApiOperation({
+    summary: 'Export daily NAV, P&L and time-weighted return (TWRR)',
+    description:
+      'One row per UTC day, in the portfolio base currency, computed with ' +
+      'the same shared maths as the dashboard performance chart. P&L and ' +
+      'return are measured from the close of `anchorDate` (the window ' +
+      'start, or the day before the first event). Today, when included, ' +
+      'uses the live NAV and has `dayComplete: false`. A day with no data ' +
+      'has null values. No benchmarks.',
+  })
+  @ApiProduces('application/json', 'text/csv')
+  @ApiResponse({ status: 200, type: ExportPerformanceResponseDto })
+  @ApiResponse({
+    status: 400,
+    description: 'Bad dates (or `to` in the future)',
+  })
+  @ApiResponse({ status: 429, description: 'Too many exports by this user' })
+  async exportPerformance(
+    @Request() req: AuthenticatedRequest,
+    @Query() query: ExportPerformanceQueryDto,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ): Promise<ExportPerformanceResponseDto | string> {
+    void reply.header('Cache-Control', 'private, no-store');
+    const filters = { from: query.from ?? null, to: query.to ?? null };
+    if (query.format === 'csv') {
+      return sendCsv(
+        reply,
+        await this.exportService.exportPerformanceCsv(req.user.id, filters),
+      );
+    }
+    return this.exportService.exportPerformance(req.user.id, filters);
   }
 }
 
