@@ -312,8 +312,7 @@ export class PasswordResetService {
       // permanent email+password credential that survives even after the
       // legit user signs out of Google everywhere. Require a fresh Google
       // ID token that the backend re-verifies against the user's linked
-      // identity. See DECISIONS.md ADR-33 (change-password step-up) for the
-      // rationale.
+      // identity.
       if (!idToken) {
         throw new BadRequestException(
           'Google ID token is required to set the initial password',

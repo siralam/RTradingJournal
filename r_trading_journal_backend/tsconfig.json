@@ -1,4 +1,8 @@
 {
+  // No `incremental` / tsbuildinfo, on purpose. `nest build` deletes dist/
+  // first, so a kept tsbuildinfo makes tsc emit nothing and the container
+  // crashes with "Cannot find module dist/main". A full build takes ~5 s.
+  // Asking developers to clean it by hand failed in practice.
   "compilerOptions": {
     "module": "nodenext",
     "moduleResolution": "nodenext",

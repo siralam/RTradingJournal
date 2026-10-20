@@ -151,13 +151,13 @@ export interface UserSettings {
   reachedAiUsageCap: boolean;
   /**
    * Whether the user holds the admin entitlement. Consumed only by the
-   * separate admin app's shell (ADR-52) — the user app ignores it, and the
+   * separate admin app's shell — the user app ignores it, and the
    * backend AdminGuard (404 for non-admins) stays the real gate.
    */
   isAdmin: boolean;
   /**
    * Whether THIS DEPLOYMENT can store screenshot attachments on a support
-   * request (i.e. object storage is configured — ADR-74). A deployment
+   * request (i.e. object storage is configured). A deployment
    * capability, not a user attribute; it rides here because the client
    * already fetches this payload on load. Reports credential presence, not
    * reachability. The Help & Feedback form hides its attachment control when
@@ -340,7 +340,7 @@ export interface OpenPosition extends PositionRecord, WithAssetName {
    * Lifetime invested cost basis (lifetimeAvgEntryPrice × |openedQuantity|,
    * position currency, fees excluded) — all the money ever put into the
    * position. The denominator of the lifetime Performance % (`totalPnl ÷
-   * lifetimeCostBasis`, ADR-77) and the detail dialog's "Invested" card. Null
+   * lifetimeCostBasis`) and the detail dialog's "Invested" card. Null
    * until the opening-leg aggregates exist; the % is then a gap (`--`), never a
    * fabricated denominator.
    */
@@ -401,7 +401,7 @@ export interface PortfolioMetrics {
    *
    * Not to be confused with `PerformanceChartRow.dayPnl`, which measures
    * against the previous point the CHART plots (window-dependent). This pair
-   * always measures against the previous calendar day. See DECISIONS.md ADR-79.
+   * always measures against the previous calendar day. See API_CONTRACTS.md (`dayPnl`).
    */
   dayPnl: Decimal | null;
   dayPnlReturn: Decimal | null;
@@ -577,7 +577,7 @@ export interface ImportSession {
   expiresAt: string;
 }
 
-// ─── LLM / AI chat (first AI infra — ADR-43) ─────────────────────────────────
+// ─── LLM / AI chat (first AI infra) ─────────────────────────────────
 
 /** A selectable model returned by `GET /llm/models`. */
 export interface LlmModel {
@@ -624,7 +624,7 @@ export interface AiImportMessage {
  * the model turns the uploaded files into canonical rows, so the session carries
  * the SAME staged preview fields (`status`/`rows`/`symbols`/`totalRows`/… — the
  * right pane reuses `ImportReview`) PLUS the chat `files` + `messages` for the
- * left pane. Confirm reuses the shared, source-blind commit. (ADR-43 A1.) */
+ * left pane. Confirm reuses the shared, source-blind commit. (A1.) */
 export interface AiImportSession extends ImportSession {
   files: AiImportFile[];
   messages: AiImportMessage[];

@@ -122,7 +122,7 @@ export interface CalcPosition {
    * Lifetime invested cost basis = `lifetimeAvgEntryPrice × |openedQuantity|`
    * (position currency, fees excluded) — all the money ever put into the
    * position. The client divides `totalPnl` by it for the position's lifetime
-   * return (ADR-77), the same denominator as the closed-position Return %.
+   * return, the same denominator as the closed-position Return %.
    * `null` until the opening legs have been aggregated — the client then shows
    * a gap (never a fabricated denominator).
    */
@@ -173,8 +173,8 @@ export interface PortfolioMetrics {
   /**
    * P&L since the previous day's close, in base currency, and the same figure
    * as a percent of that close. Both are `null` on a gap — unlike the older
-   * `ytdPnl` / `totalPnl`, which still fall back to "0" (ADR-79 keeps the new
-   * field honest rather than repeating that wart).
+   * `ytdPnl` / `totalPnl`, which still fall back to "0" (the new
+   * field is kept honest rather than repeating that wart).
    *
    * `dayPnlReturn` is a **percent**, matching every other rate on this type.
    */

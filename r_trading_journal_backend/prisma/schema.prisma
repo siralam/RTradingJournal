@@ -43,7 +43,7 @@ enum RecurrenceFrequency {
   YEARLY
 }
 
-// Data-import feature (DECISIONS.md ADR-41 / IMPORT_DESIGN.md).
+// Data-import feature (IMPORT_DESIGN.md).
 enum ImportSource {
   CSV
   AI
@@ -80,7 +80,7 @@ enum ImportSessionStatus {
   // single-WIP partial unique index covers it with no index change. On success →
   // AWAITING_CONFIRMATION (previewable); on refusal / truncation / parse-fail →
   // back to AWAITING_CONFIRMATION (keep prior preview) or AI_CHATTING. The user may
-  // leave the page mid-turn; it finishes server-side (ADR-43 A1). Appended last.
+  // leave the page mid-turn; it finishes server-side (A1). Appended last.
   AI_EXTRACTING
 }
 
@@ -105,7 +105,7 @@ model User {
   // attempt. Resets to 0 on (a) a successful login, (b) the 5th failed
   // attempt — which also sets `lockedUntil = now + 120s`. After the lock
   // window expires the counter is back at 0, giving the user a fresh
-  // 5-strike budget. See ONBOARDING_REVAMP_PROGRESS.md Decision §4.
+  // 5-strike budget.
   failedLoginAttempts Int       @default(0)
   // Set together with the 5th failure (120 s in the future). While
   // `lockedUntil > now`, /auth/login refuses with `ACCOUNT_LOCKED` 401
@@ -196,8 +196,8 @@ model AiUsageLedger {
 
 // A device the user has previously signed in from successfully. Surfaced
 // through an HTTP-only cookie (`r_tj_td`) so a returning visit can skip the
-// email-OTP step-up and go straight to the password screen. See
-// ONBOARDING_REVAMP_PROGRESS.md for the cookie format and validation rules.
+// email-OTP step-up and go straight to the password screen. The security
+// model is DECISIONS.md ADR-34; the cookie format is below.
 //
 // Cookie value format: `<TrustedDevice.id>.<rawToken>`. The id prefix is the
 // indexed lookup key; the raw token is SHA-256-hashed and constant-time-
@@ -237,6 +237,7 @@ model TrustedDevice {
 // unique index enforces that the same Google account cannot be linked to
 // two different users. `email` is captured at link time for display only;
 // the authoritative key is providerUserId.
+// No deletedAt on purpose: unlink hard-deletes (see unlinkFromUser).
 model UserIdentity {
   id             String   @id @default(uuid())
   userId         String
@@ -273,7 +274,7 @@ model PasswordResetToken {
 // 6-digit email-OTP issued by the onboarding flow. Used for both signup
 // verification (no User row exists yet) and new-device step-up (User row
 // exists but the trusted-device cookie is missing/invalid). See
-// ONBOARDING_REVAMP_PROGRESS.md.
+// DECISIONS.md ADR-34.
 //
 // Hashing: bcrypt — NOT SHA-256. The raw value is a 6-digit code (10^6
 // search space) so a SHA-256 hash dump could be precomputed in
@@ -398,7 +399,7 @@ model Position {
   targetNavPercent      Decimal? // Optional user-set target allocation as a percent of NAV (e.g. 12.34 = 12.34%). 0.01–100, ≤2 dp. Pure reference value — displayed beside the live percentOfNav; no calc depends on it.
   cryptoAssetId         String? // FK to CryptoAsset for CRYPTO positions. Null for STOCK/CUSTOM.
   exchangeId            String? // FK to Exchange for STOCK positions. Null for CRYPTO/CUSTOM.
-  canonicalSymbol       String? // Canonical exchange-qualified symbol (e.g. "AAPL", "AAPL.MX", "2330.TW"). Sent to providers as-is; per-provider translation, if needed, is owned by the provider class. Also the lookup key into StockAsset for the display name (see DECISIONS.md ADR-27). Null for CRYPTO/CUSTOM.
+  canonicalSymbol       String? // Canonical exchange-qualified symbol (e.g. "AAPL", "AAPL.MX", "2330.TW"). Sent to providers as-is; per-provider translation, if needed, is owned by the provider class. Also the lookup key into StockAsset for the display name (see the StockAsset comment in schema.prisma). Null for CRYPTO/CUSTOM.
   // CUSTOM-asset manual pricing (ADR-51). All three are null for STOCK/CRYPTO.
   manualPrice           Decimal? // Latest user-set price (CUSTOM only). Null = never set — read paths fall back to the last BUY/SELL transaction price (a real observation, never a fabricated 0).
   manualPriceUpdatedAt  DateTime? // Server-set to now() on every manual-price update; NOT user-editable. Anchor day of the final segment of the piecewise-linear historical price line.
@@ -430,7 +431,7 @@ model Position {
 }
 
 model CryptoAsset {
-  id                  String    @id @default(uuid()) // Neutral DB-generated surrogate. NEVER derived from a provider id.
+  id                  String    @id @default(uuid()) // Neutral DB-generated surrogate. NEVER derived from a provider id. (md5(coinGeckoId) PKs were rejected: the issue is provenance, not stability. A provider swap must be a mapping-table change, never a PK/data migration.)
   // `symbol` is the canonical identity: exactly one row per symbol — the highest market-cap-rank
   // asset for that symbol (DECISIONS.md ADR-23). Provider ids live only in CryptoProviderMapping.
   symbol              String    @unique
@@ -492,10 +493,16 @@ model Exchange {
 // canonicalSymbol). Distinct from Exchange (the venue: one Exchange -> many
 // StockAssets). Holds the display `name` plus a reference copy of the listing's
 // exchange + currency. Position keeps its OWN `currency` authoritative for the
-// money/FX pipeline — the copy here is descriptive, not load-bearing. See
-// DECISIONS.md ADR-27.
+// money/FX pipeline — the copy here is descriptive, not load-bearing.
+// The name lives HERE and is resolved at read time; it is never stored on
+// Position. A Position.assetName column was built and reverted (single source of
+// truth, like crypto). Rejected: moving exchange/currency fully onto StockAsset
+// (big money-pipeline refactor); a per-read provider lookup (rate limits, hot-path
+// latency); Finnhub /stock/profile2 for names (scarce budget — Yahoo is keyless).
+// Accepted edge: a delisted symbol reassigned to a new company shows the latest
+// company's name (one row per canonicalSymbol).
 model StockAsset {
-  id              String    @id @default(uuid()) // Neutral surrogate PK (ADR-24). Business identity = canonicalSymbol.
+  id              String    @id @default(uuid()) // Neutral surrogate PK (see the CryptoAsset comment in schema.prisma). Business identity = canonicalSymbol.
   canonicalSymbol String    @unique // Exchange-qualified symbol (e.g. "AAPL", "2330.TW"). Lookup key from Position.
   name            String? // Display name shown under the symbol. NULL = not-yet-fetched (the backfill pending marker) — never an empty string (gap policy).
   exchangeId      String? // Reference copy: FK to the listing's venue.
@@ -514,7 +521,7 @@ model StockAsset {
   @@index([exchangeId])
   // Trigram GIN index for the DB-first symbol search's case-insensitive company
   // NAME substring match (`name ILIKE '%term%'`) — the hot path once the daily
-  // enumeration pre-populates ~10k US rows (ADR-49). Declared in-schema (type/ops
+  // enumeration pre-populates ~10k US rows. Declared in-schema (type/ops
   // are GA — no preview feature) so Prisma MANAGES it and never drift-drops it
   // (ADR-16). The `pg_trgm` EXTENSION it needs is created in the migration SQL.
   @@index([name(ops: raw("gin_trgm_ops"))], type: Gin, map: "idx_stock_asset_name_trgm")
@@ -563,7 +570,7 @@ model Tag {
 
 // In-app notification (header bell). Content is stored as raw strings rendered
 // in the user's preferredLanguage at CREATION time — already-created rows keep
-// their original language (deliberate v1 trade-off, see DECISIONS.md ADR-40).
+// their original language (deliberate v1 trade-off, see API_CONTRACTS.md Notifications).
 // No production create endpoint: rows are inserted by internal producers via
 // NotificationsService.createForUser (none wired yet) or the DEV-ONLY
 // POST /notifications self-create endpoint (Developer Tools widget; 404 in prod).
@@ -591,8 +598,7 @@ model Notification {
   @@map("notifications")
 }
 
-// A data-import workflow (CSV now; AI later) — see DECISIONS.md ADR-41 +
-// IMPORT_DESIGN.md. Holds the staged canonical rows + per-symbol resolution
+// A data-import workflow (CSV now; AI later) — see IMPORT_DESIGN.md. Holds the staged canonical rows + per-symbol resolution
 // outcomes the user previews, then the async commit applies them through the
 // normal write hooks. NOT user content: no soft-delete column — expired
 // uncommitted sessions are hard-deleted by a cleanup cron (the documented
@@ -605,7 +611,7 @@ model ImportSession {
   source           ImportSource
   status           ImportSessionStatus    @default(AWAITING_CONFIRMATION)
   // IANA timezone the user chose for this import; date-only rows anchor at noon
-  // in this zone (ADR-41). Canonicalised on write.
+  // in this zone. Canonicalised on write.
   timezone         String
   positionMatching ImportPositionMatching
   // Staged canonical rows incl. per-row errors (IMPORT_DESIGN.md §4) and the
@@ -806,7 +812,7 @@ model FxRate {
   // ~24h old. This is the honest answer to "how old is this number", and it is
   // what the stale-FX banner shows the user. Nullable: rows written before
   // this column existed, or a payload without the field, have no such fact —
-  // never backfilled with a guess (ADR-66 / convention 14).
+  // never backfilled with a guess (convention 14).
   providerAsOf DateTime?
 
   @@id([base, currency])
@@ -995,7 +1001,7 @@ model NavSnapshotMeta {
 }
 
 // --------------------------------------------------------------------------
-// Support / feedback intake (DECISIONS.md ADR-73)
+// Support / feedback intake (API_CONTRACTS.md Support)
 // --------------------------------------------------------------------------
 
 // What the user is doing: asking for help, or volunteering feedback. The
@@ -1026,7 +1032,7 @@ enum SupportAttachmentOutcome {
 }
 
 // One submission from the in-app Help & Feedback page. Write-once: the user
-// gets no history and no status (ADR-73), and nothing in the app ever updates
+// gets no history and no status, and nothing in the app ever updates
 // a row — hence no `updatedAt`.
 model SupportRequest {
   id                 String                   @id @default(uuid())
@@ -1039,7 +1045,7 @@ model SupportRequest {
   // attacker-controlled free text, and a second wall costs nothing.
   title              String                   @db.VarChar(120)
   content            String                   @db.VarChar(4000)
-  // Screenshot held in object storage (ADR-74). All three are null unless the
+  // Screenshot held in object storage. All three are null unless the
   // outcome is STORED — never a fabricated 0 or "" for "absent"
   // (convention #14). Read `attachment` to know WHY they are null.
   attachmentKey      String?
@@ -1062,12 +1068,12 @@ model SupportRequest {
 
   // The only read path is the admin triage list: newest first, optionally
   // filtered by type/category. There is deliberately no per-user index —
-  // no per-user read path exists (the user gets no history, ADR-73).
+  // no per-user read path exists (the user gets no history).
   @@index([createdAt(sort: Desc)])
   @@map("support_requests")
 }
 
-/// One entry on the public-facing product roadmap (DECISIONS.md ADR-75).
+/// One entry on the public-facing product roadmap (API_CONTRACTS.md Roadmap).
 /// Admin-authored site content, not user data: there is no `userId`, and the
 /// same rows are served to every signed-in user.
 model RoadmapItem {

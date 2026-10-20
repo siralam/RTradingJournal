@@ -18,7 +18,16 @@ import { Decimal } from '../../common/decimal';
  * a lying-metadata bomb (declares small, inflates huge) slips past layer 1 — it
  * is bounded only by layers 2–3 + the upstream ≤2 MiB compressed cap. A hard
  * decompressed-byte cap at the inflate layer (custom unzip / streaming reader)
- * stays a deeper follow-up if the compressed cap is ever raised. See ADR-43.
+ * stays a deeper follow-up if the compressed cap is ever raised.
+ *
+ * Rejected: the `xlsx` (SheetJS) npm package — stale on npm, with CVE-2023-30533
+ * and CVE-2024-22363. Also rejected: ExcelJS's streaming `WorkbookReader` for
+ * the zip-bomb problem — `styles:'ignore'` returns date cells as serial numbers
+ * (it silently changes the text the model reads) and `styles:'cache'` brings the
+ * memory cost back. A zip library (yauzl) was rejected in favour of the small
+ * hand-written central-directory scan; the during-parse caps and the timeout are
+ * the backstop if that scan ever mis-parses. Think again before "fixing" the
+ * lying-metadata residual with a streaming reader.
  */
 
 export type ImportFileKind = 'csv' | 'xlsx';

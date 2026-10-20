@@ -225,7 +225,7 @@ describe('toYahooSymbol', () => {
     expect(toYahooSymbol('VOD.L')).toBe('VOD.L');
   });
 
-  it('translates string-provable US class shares to Yahoo dash form (ADR-56)', () => {
+  it('translates string-provable US class shares to Yahoo dash form (see symbol-venue.ts)', () => {
     expect(toYahooSymbol('BRK.B')).toBe('BRK-B');
     expect(toYahooSymbol('LGF.A')).toBe('LGF-A');
     // `V` collides with TSX Venture's venue code — string-undecidable, left

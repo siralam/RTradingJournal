@@ -1,5 +1,5 @@
 /**
- * Per-listing FETCH-FAILURE record for the live stock refresh (ADR-82).
+ * Per-listing FETCH-FAILURE record for the live stock refresh.
  *
  * The refresh loop writes one of these when fetching a listing's live price
  * fails, and deletes it when a fetch succeeds. So the record exists only
@@ -20,7 +20,7 @@
  * Key: same listing identity as the price key (`stockListingSymbol`).
  */
 
-/** Which provider the loop used for this listing (ADR-56 routing). */
+/** Which provider the loop used for this listing (routing rules: symbol-venue.ts). */
 export type StockQuoteProvider = 'FINNHUB' | 'YAHOO';
 
 export interface StockPriceHealthRecord {

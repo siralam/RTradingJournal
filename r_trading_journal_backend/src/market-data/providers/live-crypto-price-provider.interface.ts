@@ -11,7 +11,7 @@ export interface LiveCryptoQuote {
 /**
  * Contract for any provider that can serve LIVE crypto prices in one batch
  * call. Assets are addressed by their `CryptoProviderMapping` translation:
- * `cryptoAssetId` is our neutral internal id (ADR-24), `providerAssetId` is
+ * `cryptoAssetId` is our neutral internal id (see the CryptoAsset comment in schema.prisma), `providerAssetId` is
  * this provider's own id for the asset (the mapping row's `providerAssetId`
  * for `provider === providerKey`).
  *
@@ -34,7 +34,7 @@ export interface LiveCryptoPriceProvider {
    * (e.g. Binance: `BTC` → `BTCUSDT`). Only implement this where the derived
    * lookup is unambiguous on the provider's side — CoinGecko deliberately does
    * NOT (its symbol lookup re-opens the ADR-23 shared-symbol impostor
-   * ambiguity, ADR-62). A derived id may name an instrument the provider does
+   * ambiguity). A derived id may name an instrument the provider does
    * not actually list; `getBatchPrices` must treat that as quote-absent, never
    * an error that fails the batch.
    */

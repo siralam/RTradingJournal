@@ -23,13 +23,13 @@ import { isPenceQuote, PENCE_PER_POUND } from '../../common/pence-quote';
 
 const SUPPORTED_CURRENCY_SET = new Set<string>(SUPPORTED_CURRENCIES);
 
-// Strict date grammar (ADR-41): YYYY-MM-DD with an optional " HH:mm[:ss]" time.
+// Strict date grammar: YYYY-MM-DD with an optional " HH:mm[:ss]" time.
 // Ambiguous locale formats (03/04/2025) deliberately do not match.
 const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
 const DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?$/;
 
 // Date-only rows anchor at noon in the import timezone so the local and UTC
-// calendar dates stay aligned for every offset within ±12 (ADR-41).
+// calendar dates stay aligned for every offset within ±12.
 const NOON_HOUR = 12;
 
 export interface ValidateRowsOptions {

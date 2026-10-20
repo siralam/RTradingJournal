@@ -106,7 +106,7 @@ export class RoadmapContentDto {
 /**
  * Body of `POST /admin/roadmap`.
  *
- * Nested per language on the wire, flat columns in the DB (ADR-75). The
+ * Nested per language on the wire, flat columns in the DB. The
  * nesting is what makes "no zh-TW variant at all" ONE state instead of three
  * independently-null fields that could disagree — the same shape
  * `CreateAnnouncementDto` uses for the same reason.

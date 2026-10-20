@@ -56,7 +56,7 @@ export class PortfolioController {
       ytdPnl: serializeDecimal(metrics.ytdPnl),
       pnlSinceInceptionReturn: orNull(metrics.pnlSinceInceptionReturn),
       pnlSinceInceptionReturnTwr: orNull(metrics.pnlSinceInceptionReturnTwr),
-      // Day P&L (ADR-79). Both are nullable — a genuine gap must not read as a
+      // Day P&L. Both are nullable — a genuine gap must not read as a
       // real flat day, and this pair does NOT inherit `ytdPnl`'s legacy "0".
       dayPnl: orNull(metrics.dayPnl),
       dayPnlReturn: orNull(metrics.dayPnlReturn),
@@ -66,7 +66,7 @@ export class PortfolioController {
       cashBalance: serializeDecimal(metrics.cashBalance),
       // Boolean passthrough — drives the web dashboard first-run takeover.
       hasTransactions: metrics.hasTransactions,
-      // FX provenance for the base-currency figures above (ADR-66). Raw facts:
+      // FX provenance for the base-currency figures above. Raw facts:
       // when the rates were observed, and whether they came from the
       // last-known-good store rather than a live fetch.
       fxRatesAsOf: metrics.fxRatesAsOf,

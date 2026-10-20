@@ -120,13 +120,13 @@ export class CryptoBackfiller implements AssetBackfiller {
     if (points.length === 0 && sawTodayOnly && !watermark.latestFilled) {
       // The provider HAS data, but only for today (a coin first seen on its
       // listing day). Settling now would record DONE/EXHAUSTED with a null
-      // `latestFilled`, which ADR-29's re-claim (`latestFilled < …`) can never
+      // `latestFilled`, which the re-claim query (`latestFilled < …`) can never
       // match in SQL — the key would be dead for good. Throwing keeps it
       // PENDING, so tomorrow's tick picks up the first finished day. Same rule
       // as the stock backfiller.
       throw new Error(
         `Only today's unfinished candle for ${key} — deferring rather than ` +
-          'settling a key with no coverage, which ADR-29 could never re-claim',
+          'settling a key with no coverage, which the settled re-claim query could never match',
       );
     }
 

@@ -25,7 +25,7 @@ interface ImportPreviewTableProps {
 /**
  * Show the staged date back in the import timezone (it is stored as a UTC
  * instant). Date-only rows are anchored at noon (12:00) in that zone by the
- * backend (ADR-41), so for those we show just the date — matching what the user
+ * backend, so for those we show just the date — matching what the user
  * typed; a row that carried an explicit time shows the time too.
  */
 function formatRowDate(iso: string, timezone: string): string {

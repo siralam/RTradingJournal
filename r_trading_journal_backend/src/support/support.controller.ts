@@ -34,9 +34,22 @@ import {
 } from './support.constants';
 
 /**
- * Help & Feedback intake (DECISIONS.md ADR-73). One write endpoint; the user
+ * Help & Feedback intake. One write endpoint; the user
  * gets no read path at all — submissions are triaged by the owner through
  * `/admin/support-requests`.
+ *
+ * Design notes. Submissions are rows in Postgres, not email (a failed send loses
+ * the report silently and nothing can be listed); the DB write is the success
+ * criterion, so a failure fails the request loudly. The user gets no history,
+ * status or ticket id: a visible status is a promise to maintain it, and the
+ * owner is one person (replies go out by email, out of band). Nothing notifies
+ * the owner either, by the owner's choice; an urgent report can sit unseen (see
+ * TODO.md). The rate limit is keyed on the USER (`UserThrottlerGuard`).
+ * Accepted residual: guards run before the body is parsed, so a failed or
+ * malformed submission still uses the per-hour budget; the web client validates
+ * first, so only a client that bypasses the form can hit this. Any change to
+ * what a request stores or how long it is kept also changes the privacy policy
+ * (`/legal`, privacy.* keys) in the same commit.
  */
 @ApiTags('support')
 @Controller('support')

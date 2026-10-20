@@ -1,7 +1,7 @@
 import { Decimal } from '@/utils/decimal';
 
 // Admin console domain types (ADR-44 admin-panel amendment; repackaged into
-// the separate admin app by ADR-52; contract in API_CONTRACTS.md -> Admin).
+// the separate admin app; contract in API_CONTRACTS.md -> Admin).
 
 export interface AdminUserRole {
   roleId: string;

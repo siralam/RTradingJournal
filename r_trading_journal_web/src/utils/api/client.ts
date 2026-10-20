@@ -79,7 +79,7 @@ export async function apiClient<T>(
 
 /**
  * Fetches a binary response (currently: a support screenshot the API proxies
- * out of object storage, ADR-74).
+ * out of object storage).
  *
  * Shares `apiRequest` with `apiClient` because auth injection, the 401 hook
  * and the ApiError contract are the SAME rule — only the response parsing

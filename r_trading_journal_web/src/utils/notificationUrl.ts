@@ -1,6 +1,6 @@
 /**
  * Defense-in-depth mirror of the backend's documented notification `url`
- * contract (`NOTIFICATION_URL_PATTERN`, ADR-40): an app-internal route path
+ * contract (`NOTIFICATION_URL_PATTERN`): an app-internal route path
  * ("/" but NOT protocol-relative "//") or an absolute http(s) URL. Anything
  * else (javascript:, data:, bare host) gets no link affordance at all, so a
  * producer that slips an unvetted string into `url` never yields a clickable

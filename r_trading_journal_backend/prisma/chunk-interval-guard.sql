@@ -1,5 +1,5 @@
 -- ============================================================================
--- Hypertable chunk-interval guard  (DECISIONS.md ADR-64)
+-- Hypertable chunk-interval guard  (DEPLOY.md §7b)
 -- ============================================================================
 -- `chunk_time_interval` is a TimescaleDB property of a hypertable. Like the
 -- partial indexes guarded next door (ADR-16), it cannot be expressed in
@@ -8,7 +8,7 @@
 --
 --   * a NEW hypertable added by a future migration whose `create_hypertable()`
 --     call omits the interval silently inherits TimescaleDB's 7-day DEFAULT —
---     the exact mistake that caused the ADR-64 production outage;
+--     the exact mistake that caused the 2026-08 production outage;
 --   * an ADR-53-style migration SQUASH regenerates the baseline and silently
 --     drops the `set_chunk_time_interval()` statements, because a `migrate
 --     diff` equivalence proof between two databases cannot see this property
@@ -89,7 +89,7 @@ BEGIN
     RAISE EXCEPTION
       'Chunk-interval guard FAILED — hypertable(s) at or below the % floor: %. '
       'A hypertable created without chunk_time_interval inherits the 7-day '
-      'default, which caused the ADR-64 outage. Pass chunk_time_interval to '
+      'default, which caused the 2026-08 outage. Pass chunk_time_interval to '
       'create_hypertable(), or call set_chunk_time_interval() in the same '
       'migration.',
       floor_interval, offenders;
@@ -106,7 +106,7 @@ $$;
 -- The block above checks the interval SETTING. That is the right check for the
 -- two drift paths it names, but it cannot see the condition that actually took
 -- production down: a database that already holds thousands of chunks created
--- under an older, smaller interval. After the ADR-64 migration, production
+-- under an older, smaller interval. After the chunk-interval migration, production
 -- reported a perfectly healthy 1-year interval while still carrying 3767
 -- chunks — setting fixed, outage not.
 --
@@ -149,7 +149,7 @@ BEGIN
       'setting only governs NEW chunks, so a database migrated from a smaller '
       'interval keeps its old ones. Run scripts/rechunk-hypertables.sh '
       '(DEPLOY.md 7b) to consolidate them. Chunks are locked at plan time, so a '
-      'count this high can exhaust the server lock table (ADR-64).',
+      'count this high can exhaust the server lock table (DEPLOY.md §7b).',
       max_chunks, offenders;
   END IF;
 

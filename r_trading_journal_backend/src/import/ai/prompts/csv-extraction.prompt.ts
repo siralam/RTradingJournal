@@ -3,7 +3,7 @@ import { IMPORT_FIELDS } from '../../import.constants';
 import { SUPPORTED_CURRENCIES } from '../../../portfolio/constants';
 
 /**
- * The standalone, maintained prompt for AI structured CSV extraction (ADR-43 A1).
+ * The standalone, maintained prompt for AI structured CSV extraction (A1, IMPORT_DESIGN.md §10).
  *
  * Design (settled in discussion):
  * - The model's ONLY job is messy data → ONE clean canonical CSV. It returns the

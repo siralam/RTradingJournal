@@ -55,7 +55,7 @@ function ContextRow({ label, value }: { label: string; value: string | null }) {
  * rendered from an object URL. Not a presigned URL in an `<img src>`: the
  * console's CSP is `img-src 'self' data: blob:` and cannot name the bucket's
  * origin, because that origin is runtime configuration while the policy is
- * baked into the nginx image at build time (ADR-74). Getting this wrong fails
+ * baked into the nginx image at build time. Getting this wrong fails
  * ONLY in production — `vite dev` serves no CSP header at all.
  */
 function Attachment({ requestId }: { requestId: string }) {

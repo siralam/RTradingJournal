@@ -303,7 +303,7 @@ describe('CryptoRefreshService', () => {
     });
   });
 
-  describe('fetchQuoteOnDemand (ADR-83)', () => {
+  describe('fetchQuoteOnDemand', () => {
     afterEach(() => {
       jest.useRealTimers();
     });

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Guards ADR-52's core invariant: the USER app bundle (`build/`) contains
+ * Guards the core invariant of the separate admin app (see vite.admin.config.ts): the USER app bundle (`build/`) contains
  * zero admin bytes. The isolation is structural (separate Vite module
  * graphs), but a future accidental `import ... from '../../admin/src/...'`
  * in user-app code would compile fine and silently re-leak the admin

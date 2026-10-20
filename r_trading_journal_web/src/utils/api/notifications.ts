@@ -14,7 +14,7 @@ export function markAllNotificationsRead(): Promise<void> {
 /**
  * DEV ONLY — fires a notification to the authenticated user (the Developer
  * Tools widget). The backend returns 404 in production; real producers are
- * internal (ADR-40).
+ * internal.
  */
 export function createNotification(data: {
   title?: string;

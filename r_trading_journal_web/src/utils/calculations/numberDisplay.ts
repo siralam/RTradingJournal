@@ -29,7 +29,7 @@ export function formatPriceCompact(
   // For values >= 1,000,000 keep full integer precision — sig-fig rounding
   // would discard meaningful magnitude (e.g. 1,234,567 → 1,230,000) — but drop
   // the decimals: at that size they add no meaning and can be very long (a
-  // diluted cost of a tiny leftover quantity, ADR-77, has many decimals).
+  // diluted cost of a tiny leftover quantity, has many decimals).
   const rounded = d.abs().gte(1_000_000)
     ? d.toDecimalPlaces(0, Decimal.ROUND_HALF_UP)
     : d.toSignificantDigits(sigDigits, Decimal.ROUND_HALF_UP);

@@ -51,6 +51,13 @@ import { resolveLocale, type Locale } from '../mail/templates/locale';
  *                    account existence; the trade-off is required by the UX
  *                    requirement that the frontend show a "use Google"
  *                    prompt. Same trade-off Google / GitHub make.
+ *                    Rejected: a generic 401 (user is stuck, no path forward);
+ *                    a device cookie that shows the hint only on browsers that
+ *                    used Google before (breaks on a new device). Revisit the
+ *                    cookie if the app holds higher-value data or credential
+ *                    stuffing shows in the logs. Enumeration is bounded by the
+ *                    per-IP login throttle. Any new endpoint on this surface
+ *                    must make the same explicit decision.
  */
 export type LoginResult =
   | { kind: 'ok'; user: User }
@@ -83,7 +90,7 @@ const LOGIN_LOCK_DURATION_MS = 120 * 1000;
  * on every `bcrypt.compare`.
  *
  * Migration residual: a user whose stored hash is still cost 10
- * (pre-ADR-59, not yet upgraded by rehash-on-login) compares faster
+ * (minted before the cost-12 bump, not yet upgraded by rehash-on-login) compares faster
  * (~60ms) than this cost-12 pad, so "exists with a stale hash" is
  * transiently distinguishable from "doesn't exist". Accepted: the
  * population converges to cost 12 on each user's next successful
@@ -205,7 +212,7 @@ export class AuthService {
         data.failedLoginAttempts = 0;
         data.lockedUntil = null;
       }
-      // Rehash-on-login (ADR-59): transparently upgrade hashes minted
+      // Rehash-on-login: transparently upgrade hashes minted
       // before the BCRYPT_COST bump (cost 10) using the just-verified
       // plaintext. Deliberately does NOT bump passwordChangedAt — the
       // secret is unchanged, and bumping the watermark would invalidate
@@ -562,7 +569,7 @@ export class AuthService {
    * The constant-time / generic-fallback design is the actual
    * anti-enumeration defence; this method's response shape and timing
    * MUST be identical whether the email exists or not. See
-   * ONBOARDING_REVAMP_PROGRESS.md (Decisions Taken §2 + §9).
+   * DECISIONS.md ADR-34.
    *
    * Routing:
    *   1. Verify Turnstile token (dev: TURNSTILE_SECRET unset → always ok).

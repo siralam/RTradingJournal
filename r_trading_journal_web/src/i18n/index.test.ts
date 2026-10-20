@@ -79,7 +79,7 @@ describe('locale bundles', () => {
   });
 
   // The admin console is a separate Vite app with its own `admin.*` bundle
-  // (ADR-52), which means it sits outside every check above and had none of
+  // (the separate admin app), which means it sits outside every check above and had none of
   // its own. It rides the SAME i18n singleton, so a key present in one
   // language and missing in the other renders as a raw key path in the panel.
   // Covered here rather than in an admin-only test file because this is the

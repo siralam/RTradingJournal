@@ -13,8 +13,8 @@
  * per-entry central-directory WALK stays in each reader because their per-entry
  * ACTIONS differ (sum-declared-size vs find-by-name-then-inflate); per
  * `technical-best-practises.md` we extract ONLY the genuinely-identical,
- * stable-by-spec slice, not the adjacent code that differs per caller. See
- * DECISIONS ADR-50.
+ * stable-by-spec slice, not the adjacent code that differs per caller. See the
+ * header of market-data/hkex/hkex-zip.ts.
  *
  * These helpers RETURN values (they never throw a reader-specific error) so each
  * caller raises its own error type / code.

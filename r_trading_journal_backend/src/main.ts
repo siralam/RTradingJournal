@@ -79,7 +79,7 @@ async function bootstrap() {
   app.enableShutdownHooks([ShutdownSignal.SIGTERM, ShutdownSignal.SIGINT]);
 
   // Register cookie parser. Used by the onboarding flow's trusted-device
-  // cookie (`r_tj_td`) — see ONBOARDING_REVAMP_PROGRESS.md. `secret` enables
+  // cookie (`r_tj_td`) — see trusted-device.service.ts. `secret` enables
   // signed cookies via reply.setCookie({ signed: true }) when callers need
   // it; the trusted-device value carries its own SHA-256 verification token
   // so it doesn't rely on the signed-cookie machinery, but other future
@@ -129,7 +129,7 @@ async function bootstrap() {
   }
   await app.register(fastifyCookie, { secret: cookieSecret });
 
-  // Multipart file uploads (the data-import CSV route, ADR-41). The fileSize
+  // Multipart file uploads (the data-import CSV route). The fileSize
   // limit rejects an oversized upload at the transport layer before it is
   // buffered; `files: 1` keeps a single CSV per request. TWO routes read
   // multipart — the CSV import and `POST /support/requests` — and every
@@ -161,7 +161,7 @@ async function bootstrap() {
         : [
             'http://localhost:5173',
             'http://localhost:3000',
-            // The separate admin-console SPA's dev server (ADR-52).
+            // The separate admin-console SPA's dev server.
             'http://localhost:3002',
           ],
     credentials: true,

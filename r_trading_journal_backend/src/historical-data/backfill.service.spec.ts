@@ -473,7 +473,7 @@ describe('BackfillService', () => {
     });
 
     it('surfaces settled keys with no provider data at all (never re-claimed)', async () => {
-      // ADR-29 keeps these dead on purpose, so they can never appear in a
+      // the claim keeps these dead on purpose, so they can never appear in a
       // batch — they warn once at enqueue and are silent forever after. This
       // count is the only thing that keeps them visible; counting is not
       // re-claiming, so the omission is intact.
@@ -621,7 +621,7 @@ describe('BackfillService', () => {
     });
   });
 
-  // ADR-29 amendment — a tick DRAINS the eligible queue in bounded batches
+  // per-tick drain — a tick DRAINS the eligible queue in bounded batches
   // instead of claiming a single batch. A lone 25-key batch fell days behind
   // once the tracked-key count outgrew it (~80 keys needing a forward re-claim
   // vs ~3 stock-eligible ticks/day); the drain restores "the 00:02 tick lands
@@ -748,10 +748,10 @@ describe('BackfillService', () => {
     });
   });
 
-  // ADR-29 — forward daily-append. A settled (DONE / EXHAUSTED) key is
+  // forward daily-append. A settled (DONE / EXHAUSTED) key is
   // re-claimed once its newest stored day falls behind yesterday, so the daily
   // close keeps landing instead of freezing at the first full backfill.
-  describe('forward daily-append re-claim (ADR-29)', () => {
+  describe('forward daily-append re-claim', () => {
     afterEach(() => jest.useRealTimers());
 
     interface SettledBranch {
@@ -926,7 +926,7 @@ describe('BackfillService', () => {
       expect(new Date(Date.UTC(2024, 0, 5)) < cutoff).toBe(false);
     });
 
-    it('never re-claims a settled key with a null latestFilled (ADR-29 omission)', async () => {
+    it('never re-claims a settled key with a null latestFilled (deliberate omission)', async () => {
       // `lt` against NULL is UNKNOWN in SQL, so a symbol the provider has no
       // data for at all stays dead rather than burning a provider call forever.
       // Guarded because it is a property of the OPERATOR, easy to break by

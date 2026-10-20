@@ -33,7 +33,7 @@ export async function getNavHistory(
 }
 
 /**
- * The same endpoint for one tag's BASKET (ADR-46): `nav` is the basket's gross
+ * The same endpoint for one tag's BASKET: `nav` is the basket's gross
  * exposure (no cash), `pnl` its total-return P&L, plus `openedExposureToDate`
  * for the daily return base.
  */

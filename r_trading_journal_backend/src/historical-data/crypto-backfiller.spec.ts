@@ -305,7 +305,7 @@ describe('CryptoBackfiller', () => {
 
       it("keeps a key with only today's candle retryable instead of settling it dead", async () => {
         // A null-watermark key recorded as settled can never be re-claimed
-        // (NULL comparison in ADR-29's claim), so it must stay PENDING.
+        // (NULL comparison in the claim's claim), so it must stay PENDING.
         jest
           .useFakeTimers()
           .setSystemTime(new Date('2026-09-14T12:00:00.000Z'));

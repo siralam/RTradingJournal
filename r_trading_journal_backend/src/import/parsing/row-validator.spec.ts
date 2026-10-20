@@ -62,7 +62,7 @@ describe('validateImportRows — happy path', () => {
   });
 });
 
-describe('validateImportRows — date + timezone anchoring (ADR-41)', () => {
+describe('validateImportRows — date + timezone anchoring', () => {
   it('anchors a date-only row at noon of the import timezone', () => {
     // Noon in Asia/Tokyo (UTC+9) is 03:00 UTC the SAME calendar day.
     const row = validateOne(VALID, 'Asia/Tokyo');

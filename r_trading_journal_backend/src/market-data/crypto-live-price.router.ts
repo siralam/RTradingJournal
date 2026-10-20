@@ -18,7 +18,7 @@ export interface LiveCryptoPriceResult {
 
 /**
  * Routes live crypto price lookups through `CryptoProviderMapping`
- * generically instead of naming one provider (ADR-62; completes the
+ * generically instead of naming one provider (completes the
  * ADR-23/24 "no single provider is load-bearing" decouple for the live
  * path — the historical backfill already routes generically).
  *
@@ -55,7 +55,10 @@ export class CryptoLivePriceRouter {
   }
 
   /** Whether SOME registered live provider has a MAPPING for this asset.
-   * Deliberately ignores symbol derivation — see the class docblock. */
+   * Deliberately ignores symbol derivation — see the class docblock. Only
+   * mappings of REGISTERED live providers count: a backfill-only mapping (e.g.
+   * cryptocompare) must not open the create gate for an asset the live path
+   * cannot price. */
   async isLivePriceable(cryptoAssetId: string): Promise<boolean> {
     const mapping = await this.prisma.cryptoProviderMapping.findFirst({
       where: { cryptoAssetId, provider: { in: this.providerKeys } },
@@ -130,7 +133,7 @@ export class CryptoLivePriceRouter {
     for (const provider of this.providers) {
       if (pending.length === 0) break;
 
-      // Mapping row first (providerAssetId — the provider's own id, ADR-24;
+      // Mapping row first (providerAssetId — the provider's own id, see the CryptoAsset comment in schema.prisma;
       // for Binance that IS the USDT pair; blank-guarded like the
       // backfiller's blankToNull), else the provider's derived id.
       const canDerive = provider.deriveProviderAssetId !== undefined;

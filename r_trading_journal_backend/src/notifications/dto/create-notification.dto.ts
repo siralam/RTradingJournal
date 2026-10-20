@@ -7,7 +7,7 @@ import {
 } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 
-// The documented `url` contract (schema comment, API_CONTRACTS.md, ADR-40):
+// The documented `url` contract (schema comment, API_CONTRACTS.md):
 // an app-internal route path — "/" but NOT protocol-relative "//" — or an
 // absolute http(s) URL. Everything else (javascript:, data:, bare hosts) is
 // rejected so the click-through never becomes an unvalidated navigation sink.
@@ -23,7 +23,7 @@ export const NOTIFICATION_URL_MAX = 2048;
 /**
  * Body of the DEV-ONLY `POST /notifications` self-create endpoint (the
  * Developer Tools widget). Production producers do not use this — they call
- * `NotificationsService.createForUser` directly (DECISIONS.md ADR-40).
+ * `NotificationsService.createForUser` directly.
  */
 export class CreateNotificationDto {
   @ApiProperty({

@@ -10,7 +10,7 @@ import { RoadmapItemDto } from './dto';
 import { RoadmapService } from './roadmap.service';
 
 /**
- * The user-facing product roadmap (DECISIONS.md ADR-75).
+ * The user-facing product roadmap.
  *
  * Signed-in read only — this controller has exactly ONE handler and no write
  * path. Every mutation lives on `AdminController`, behind `AdminGuard`; a

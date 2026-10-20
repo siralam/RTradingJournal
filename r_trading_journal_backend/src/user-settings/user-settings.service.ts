@@ -26,7 +26,7 @@ import { UpdateUserSettingsDto, UserSettingsResponseDto } from './dto';
  * capability (is object storage configured?) rather than a user attribute —
  * it rides on this payload because the client already fetches it on load, and
  * the Help & Feedback form needs it to decide whether to offer an attachment
- * control at all (ADR-74).
+ * control at all.
  *
  * The caller (controller) passes the authenticated user's email so we can
  * derive the displayName fallback without a third DB round-trip.

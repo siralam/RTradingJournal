@@ -172,7 +172,7 @@ export class MailService implements OnModuleInit {
   }
 
   /**
-   * Operator alert: live stock prices stopped updating (ADR-82). Resolves
+   * Operator alert: live stock prices stopped updating. Resolves
    * whether the mail went out, because the alarm records "reported" only
    * after a real send — a failed send must not silence it for a day. Never
    * rejects. Like every email, `send()` logs the recipient when a send fails

@@ -60,7 +60,7 @@ export interface RecurringFXConversionResponseDto {
 type Tx = Prisma.TransactionClient;
 
 // See RecurringCashflowsService for the rationale behind this bound — the
-// two services share the same scheduler design (DECISIONS.md ADR-28). The
+// two services share the same scheduler design (see recurrence.ts). The
 // walk-level bounds live with the shared walk in `common/utils/recurrence.ts`;
 // the scan batch size lives with the shared scan in `recurring-scan.ts`.
 const MAX_TEMPLATES_PER_PORTFOLIO = 100;
@@ -136,7 +136,7 @@ export class RecurringFxConversionsService {
         // materialises every occurrence from startDate up to now. Otherwise seed
         // the watermark to "now" for a past-dated startDate so the scheduler is
         // future-only (a future-dated startDate keeps a null watermark so its
-        // first occurrence still fires). See DECISIONS.md ADR-28.
+        // first occurrence still fires). See the header of recurrence.ts.
         const row = await tx.recurringFXConversion.create({
           data: {
             portfolioId,
@@ -301,7 +301,7 @@ export class RecurringFxConversionsService {
   }
 
   // ===========================================================================
-  // Scheduled generation — runs for ALL users (see DECISIONS.md ADR-28).
+  // Scheduled generation — runs for ALL users (see recurrence.ts).
   // ===========================================================================
 
   /**

@@ -2,8 +2,8 @@
 
 End-to-end design for importing existing transaction history into R Trading
 Journal from spreadsheets. Two user-facing routes — **CSV import** and **AI
-import** — converging on one server-side pipeline. Decision record:
-`DECISIONS.md` ADR-41. Progress tracker: `.agents/temp/import-data-feature.md`.
+import** — converging on one server-side pipeline. Progress tracker: `.agents/temp/import-data-feature.md`. See
+§2 ("Why the session lives on the server") for the rejected designs.
 
 Build order: backend CSV route first (this is the part implemented first),
 then frontend CSV UI, then the AI route. The session/preview/commit machinery
@@ -14,7 +14,7 @@ not a second pipeline.
 
 ## 1. Architecture overview
 
-> **W2 update (2026-06-14, `DECISIONS.md` ADR-41 amendment + ADR-42):** symbol
+> **W2 update (2026-06-14, limiter lanes: `MARKET_DATA.md`):** symbol
 > resolution moved OFF the upload request into an **async validate worker**. The
 > CSV upload now returns **202** with a `VALIDATING` session; parse + validate +
 > resolve run in the background (rate-limit-aware, waiting on the Finnhub
@@ -84,6 +84,16 @@ model ImportSession {
   (`where: { id, userId, status: AWAITING_CONFIRMATION }`) — this single atomic
   update is the exactly-once commit lock; a concurrent/repeat commit call
   matches 0 rows and gets 409.
+- **Why the session lives on the server (rejected designs):** (a) a *stateless*
+  preview/commit, where the client sends the rows again on confirm — the preview
+  could differ from what is committed, there is no natural idempotency, it does
+  not fit an async commit, and the AI route cannot be stateless at all; (b) a
+  *synchronous* commit — a large import can hit proxy/HTTP timeouts, and the
+  completion notification was wanted anyway. Single-WIP (one non-terminal
+  session per user) is a partial unique index; it is registered in
+  `partial-index-guard.sql` (see the CLAUDE.md reminder on partial indexes). The
+  first design had a synchronous preview; the W2 async-validation lifecycle
+  replaced it.
 - `rows`/`symbols` as JSONB: at the 5,000-row cap this is ≤ a few MB — a child
   table adds nothing (rows are never queried individually).
 - No `deletedAt`: sessions are workflow state, not user content. Expired
@@ -97,7 +107,7 @@ model ImportSession {
   `ImportChatFile` (each uploaded file's CONVERTED plain text — `text` is a cold
   column, never pulled on display reads, mirroring `ImportSessionUpload.csvText`).
   `rows`/`symbols` stay empty and `positionMatching` is an unused placeholder until
-  structured extraction lands (A1). See §10 + `DECISIONS.md` ADR-43.
+  structured extraction lands (A1). See §10.
 
 ## 3. CSV file contract (user-facing)
 
@@ -207,7 +217,7 @@ Per distinct `(symbol, assetType, currency)` group:
   short-circuit means the *common* re-import / top-up case makes zero provider
   calls. To make that short-circuit hit broadly, **`searchStockSymbols` now
   writes every resolved listing through to `StockAsset`** (create-only, on a
-  Redis cache miss — ADR-27 amendment), so a symbol resolved once by *any*
+  Redis cache miss — amendment), so a symbol resolved once by *any*
   search (the add-position picker included) is DB-resident thereafter; a planned
   bulk-population of all major symbols will make provider calls rare in steady
   state. A genuinely-fresh first import of many never-before-seen tickers
@@ -262,8 +272,8 @@ get 404 (project convention).
 ## 8. Async commit worker
 
 In-process fire-and-forget after the 202 (no queue infra at ~100-user scale;
-the conditional status transition is the claim, same spirit as the ADR-15
-backfill claim). Steps, inside **one `$transaction` with a raised timeout**
+the conditional status transition is the claim, same spirit as the
+backfill claim in `BackfillService.processBatch`). Steps, inside **one `$transaction` with a raised timeout**
 (Prisma's default 5s is too small for thousands of rows):
 
 **Failed rows are skipped** — only rows with no errors are committed (the
@@ -296,8 +306,8 @@ Finally: set `COMMITTED` (+`committedCount` = clean rows imported) or `FAILED`
 (+`failureReason`), and create the in-app notification via
 `NotificationsService.createForUser` (success body reports imported + skipped
 counts)
-— title/body rendered in the user's `preferredLanguage` at creation (ADR-40
-pattern, template like `mail/templates/`), `url: '/import'`. (The `/import`
+— title/body rendered in the user's `preferredLanguage` at creation (same
+pattern as other notification producers, template like `mail/templates/`), `url: '/import'`. (The `/import`
 route does not render until the W1 frontend phase ships; in the backend-only
 phases the link is inert — acceptable pre-alpha, when the only tester is the
 owner.)
@@ -326,7 +336,7 @@ must warn about this.
   `FAILED` is kept too (sticky-until-discarded by design). The raw-CSV side rows
   cascade-delete with their session.
 
-## 10. AI route (file-first; built incrementally — see ADR-43)
+## 10. AI route (file-first; built incrementally)
 
 The real flow (owner-clarified): **file-first**, reusing the CSV preview/commit.
 1. User enters the AI import — nothing on the backend yet.
@@ -334,25 +344,28 @@ The real flow (owner-clarified): **file-first**, reusing the CSV preview/commit.
 3. **Send** is the first backend hit → the `ImportSession(source: AI)` is persisted.
 4. The file is converted to plain text server-side and sent to the LLM with the
    instruction. *(The extraction itself is a DEFERRED blackbox — better design later.)*
-5. The LLM returns **structured rows** that converge at the **canonical row shape**
-   (§4) — NOT a re-parsed CSV string (re-parsing AI-generated CSV is fragile +
-   injectable; ADR-41) — which then runs the SAME validate→preview→confirm pipeline as
-   CSV. The user may further **chat to request modifications**, updating the preview.
+5. The LLM returns a **canonical CSV** (see A1 below; the first idea, structured rows
+   that skip re-parsing, was dropped) which is re-parsed and re-validated by the
+   SAME validate→preview→confirm pipeline as CSV. The user may further **chat to request modifications**, updating the preview.
 
 - Same resume contract as CSV: an AI session is an `ImportSession(source: AI)` plus an
   `ImportChatMessage` table; re-entering resumes via `GET /import/sessions/latest`;
   explicit Discard starts over. Single-WIP is shared with CSV.
 - Upload: multipart (`@fastify/multipart`), csv/xlsx. **xlsx→text conversion is BUILT**
   (`src/import/ai/file-to-text.ts` via `exceljs`; `npm run import:convert` dev CLI;
-  ADR-43 amendment) — standalone + tested; the model receives text, never binary. The
+  see the header of `file-to-text.ts`) — standalone + tested; the model receives text, never binary. The
   converter is now also **wired to an authenticated upload path** (the M3 verification
   endpoint below) with the cheap untrusted-input guards in place (combined-2 MB cap,
   file-count cap, converted-output char cap as a decompression backstop); the deeper
   streaming/timeout hardening for fully-untrusted xlsx stays a tracked TODO.
-- Agent: the OpenRouter LLM via the `llm/` module (ADR-43, now **DeepSeek V4 Flash**
-  only) with structured output (`response_format: json_schema` + `provider:
-  { require_parameters: true }`) → canonical rows or clarifying questions; output always
-  passes the same validator + resolution (prompt-injection containment).
+- Agent: the OpenRouter LLM via the `llm/` module (now **DeepSeek V4 Flash** only) →
+  a canonical CSV or an `ERROR:` refusal (A1 below); output always passes the same
+  validator + resolution (prompt-injection containment).
+- **Rejected for the LLM layer:** the `@openrouter/sdk` (its `chat.send` shape would tie
+  the app to the vendor — the official `openai` SDK with a changed `baseURL` is the
+  deliberate provider seam, and there is no multi-provider registry for one provider);
+  a hardcoded list of *free* models (free ids drift — one stopped being free; the model
+  set is a code allow-list in `llm.config.ts`); `response_format: json_schema` (see A1).
 - **Status of pieces:** Milestone 1 (plain-chat pipe-proof, `GET /llm/models` +
   `POST /llm/chat`) shipped. Milestone 2: DeepSeek V4 Flash switch + the converter.
   **Milestone 3 (file-read verification — SHIPPED, now PERSISTED):** a **resumable, server-side**
@@ -368,7 +381,7 @@ The real flow (owner-clarified): **file-first**, reusing the CSV preview/commit.
   question — so a caller cannot inject a `system` turn. **Resume** via the shared
   `GET /import/sessions/latest` (branch on `source==='AI'`); **"Start over"** via the shared
   `POST /import/sessions/:id/discard` (frees the stored file text).
-  **A1 (SHIPPED, 2026-06-21) — structured extraction → preview → commit** (ADR-43 A1 amendment).
+  **A1 (SHIPPED, 2026-06-21) — structured extraction → preview → commit** (the model-output decision).
   The Q&A probe is now the real import: the model turns the messy file(s) into ONE **canonical CSV**
   (or an `ERROR:` refusal), which runs through the SHARED `validateCsvText` core (the exact CSV
   validate pipeline — re-parse, re-validate, re-resolve symbols) and stages a **preview** on the same
@@ -416,7 +429,7 @@ mutation-seeded) so a finished/discarded import never mis-restores.
 
 | Phase | Scope | Status |
 |---|---|---|
-| B1 | Spec + ADR-41 (parent repo) | this commit |
+| B1 | Spec (parent repo) | this commit |
 | B2 | Backend: schema + migration + pure CSV parse/validate + tests | session 1 |
 | B3 | Backend: ImportModule endpoints + symbol resolution + tests | session 1 |
 | B4 | Backend: commit worker + notification + cleanup cron + contracts docs | session 1 |

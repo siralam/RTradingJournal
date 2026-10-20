@@ -85,7 +85,7 @@ export class AdminController {
 
   @Get('support-requests')
   @ApiOperation({
-    summary: 'Help & Feedback submissions, newest first (ADR-73)',
+    summary: 'Help & Feedback submissions, newest first',
     description:
       'Read-only triage. There is no status to set and no reply to send: ' +
       'the submitter has no view in which either would appear, so replies go ' +
@@ -111,7 +111,7 @@ export class AdminController {
     description:
       'Proxied through the API rather than presigned, because the admin ' +
       'console’s CSP cannot name the bucket’s origin — it is runtime config, ' +
-      'while the policy is baked at image build (ADR-74). Returns 404 when ' +
+      'while the policy is baked at image build. Returns 404 when ' +
       'there is nothing readable (no screenshot, or one whose upload failed).',
   })
   @ApiResponse({
@@ -284,7 +284,7 @@ export class AdminController {
     await this.roles.unassignRole(userId, roleId);
   }
 
-  // --- Roadmap (DECISIONS.md ADR-75) -------------------------------------
+  // --- Roadmap -----------------------------------------------------------
   // The management half. The user-facing read lives on RoadmapController,
   // which is JwtAuthGuard-only — every write belongs HERE, behind AdminGuard.
 

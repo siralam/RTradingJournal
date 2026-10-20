@@ -134,7 +134,7 @@ describe('Provisional closes (real database)', () => {
     expect(served.get(historicalLookupKey(lookup))?.toString()).toBe('85.18');
   });
 
-  it('does not let the ADR-36 heal read back a provisional bar', async () => {
+  it('does not let the off-hours heal read back a provisional bar', async () => {
     // The echo loop: a provisional bar IS the live cache's own price written
     // into history. Without `isProvisional = false` in the heal's query, the
     // heal reads it straight back and overwrites the live record with it —
@@ -277,7 +277,7 @@ describe('ProvisionalCloseService writer (real database)', () => {
     const row = await readBench();
     expect(row.close.equals(new Decimal('148.31'))).toBe(true);
     expect(row.isProvisional).toBe(true);
-    // The eviction consumer must hear about it, flagged so the ADR-36 heal
+    // The eviction consumer must hear about it, flagged so the off-hours heal
     // does not treat our own estimate as the provider's word.
     expect(seen).toHaveLength(1);
     expect(seen[0]).toMatchObject({

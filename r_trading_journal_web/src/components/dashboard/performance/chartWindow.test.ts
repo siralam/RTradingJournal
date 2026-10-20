@@ -28,7 +28,7 @@ describe('resolveChartWindow', () => {
     });
   });
 
-  it('anchors YTD at the prior-year 31 Dec close of the SERVER year (ADR-01 baseline)', () => {
+  it('anchors YTD at the prior-year 31 Dec close of the SERVER year (prior-day baseline)', () => {
     // Same baseline as the ytdPnl / ytdReturn(Twr) KPIs — anchoring at 1 Jan
     // would absorb 1 Jan's own P&L into the baseline and break reconciliation.
     expect(resolveChartWindow('YTD', { now: NOW, currentYear: 2026 })).toEqual({

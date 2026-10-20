@@ -118,7 +118,7 @@ describe('AdminRoadmapService.reorder (integration)', () => {
     await service.remove(a); // keeps sortOrder 0
 
     // Renumbering the survivor to 0 collides with the deleted row's value.
-    // That is the accepted residual in ADR-75 — it must not error, and the
+    // That is an accepted residual (see AdminRoadmapService) — it must not error, and the
     // read must not resurrect the tombstone.
     await service.reorder({ ids: [b] });
 

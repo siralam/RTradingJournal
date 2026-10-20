@@ -1,4 +1,4 @@
-# Admin console image (ADR-52) — same two-stage pattern as Dockerfile, but
+# Admin console image (see DEPLOY.md §6b) — same two-stage pattern as Dockerfile, but
 # builds the SEPARATE admin Vite app (vite.admin.config.ts → build-admin/).
 # Served behind the Caddy knock-gate; never exposed directly.
 

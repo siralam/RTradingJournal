@@ -53,7 +53,7 @@ const BOOT_GRACE_MS = STALE_AFTER_MS;
 const LOG_NAME_LIMIT = 10;
 
 /**
- * Stale live stock price alarm (ADR-82): every 5 minutes, check that each
+ * Stale live stock price alarm: every 5 minutes, check that each
  * listing the refresh loop owns, whose market is open, was fetched in the last
  * 20 minutes. If not, email every `ADMIN_EMAILS` address — at most once a day
  * per listing — with what is needed to find the cause.
@@ -66,8 +66,24 @@ const LOG_NAME_LIMIT = 10;
  * Out of scope: a provider that keeps serving a FROZEN price (fresh
  * `updatedAt`, old `providerAsOf`) — not a fault in this system.
  *
+ * Why `updatedAt` and not `providerAsOf`: `providerAsOf` would read a holiday as
+ * "1 day late" and an illiquid stock as late when we fetched it seconds ago.
+ * A listing is checked only if its market is open now AND was open 20 min ago:
+ * right after the open its price is still yesterday's, and the refresh queue
+ * only sees a newly opened market at its next rebuild (up to ~2 cycles later).
+ * Rejected: an outside dead-man ping (an uptime check belongs to the whole
+ * site, not to this alarm); a global cooldown (a second outage the same day
+ * would go unseen).
+ *
+ * Other accepted residuals: an on-demand prime's success-delete can land between
+ * the loop's read and write of the failure record, so a run may be ignored a
+ * little early (after being reported once). A failed Redis read skips the check
+ * (`mgetOrThrow`; the lenient `mget` answers all-null, which would read as
+ * "every price missing"). A missing price record with a healthy Redis counts as
+ * stale, so a just-emptied Redis can send one email before the loop refills it.
+ *
  * Runs on every api instance. There is one today; with several, each would
- * send its own email (accepted residual, ADR-82).
+ * send its own email (accepted).
  */
 @Injectable()
 export class StalePriceAlarmService {

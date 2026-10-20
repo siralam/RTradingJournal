@@ -28,7 +28,7 @@
 	reverse_proxy api:3001
 }
 
-# ── Admin console (ADR-52) ─────────────────────────────────────────────
+# ── Admin console (DEPLOY.md §6b) ─────────────────────────────────────────────
 # Secret-cookie knock-gate: every request 404s unless the gate cookie is
 # present, so the admin HTML/JS is never served to a guesser — no basic-
 # auth 401 challenge advertising that something exists here. Bookmark the

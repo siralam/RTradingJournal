@@ -75,7 +75,7 @@ export class NotificationsController {
     description:
       'Development-only endpoint backing the Developer Tools "fire a notification" widget. ' +
       'Creates a notification addressed to the authenticated user. Returns 404 in production — ' +
-      'real producers call NotificationsService.createForUser internally (ADR-40).',
+      'real producers call NotificationsService.createForUser internally.',
   })
   @ApiResponse({
     status: 201,

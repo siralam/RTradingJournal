@@ -94,12 +94,12 @@ describe('EmailOtpService', () => {
       await expect(bcrypt.compare(result.code, stored.codeHash)).resolves.toBe(
         true,
       );
-      // ADR-59 invariant guard: OTP codes deliberately stay at cost 10,
+      // Invariant guard: OTP codes deliberately stay at cost 10,
       // NOT the shared password BCRYPT_COST (12) — the code is defended
       // by the 5-attempt lock + 10-minute TTL, and the unauthenticated
       // OTP endpoints' per-IP CPU (denial-of-wallet) budgets in
       // auth.controller.ts are calibrated to ~60ms per bcrypt op. If
-      // this fails, someone "unified" the constants — read ADR-59 first.
+      // this fails, someone "unified" the constants — read bcrypt.constants.ts first.
       expect(bcrypt.getRounds(stored.codeHash)).toBe(10);
     });
 

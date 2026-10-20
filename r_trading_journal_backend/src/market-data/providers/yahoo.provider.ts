@@ -140,7 +140,7 @@ const MAX_CONCURRENT_REQUESTS = 5;
  *
  * US class shares are stored in Finnhub's dot notation (`BRK.B`) but Yahoo
  * wants the dash form (`BRK-B`) — translated when the string itself proves the
- * suffix is a share class, not a venue (ADR-56). The `V` collision (`MKC.V`,
+ * suffix is a share class, not a venue (see symbol-venue.ts). The `V` collision (`MKC.V`,
  * NYSE class share vs TSX Venture's suffix) is string-undecidable; the
  * historical backfiller resolves it from the stored venue and passes the dash
  * form in directly (already-dashed symbols pass through unchanged here).

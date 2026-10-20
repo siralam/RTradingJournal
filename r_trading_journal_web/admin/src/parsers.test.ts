@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { parseAdminUserDetail, parseAdminAiUsageRow } from './parsers';
 
 // Pins the two load-bearing admin ingress behaviours: nested aiUsage decimal
-// inflation, and capUsd null-preservation for past months (ADR-06 — a
+// inflation, and capUsd null-preservation for past months (convention 14 — a
 // missing historical cap is a gap, never a fabricated 0).
 
 describe('parseAdminUserDetail — nested aiUsage decimal inflation', () => {
@@ -45,7 +45,7 @@ describe('parseAdminUserDetail — nested aiUsage decimal inflation', () => {
   });
 });
 
-describe('parseAdminAiUsageRow — capUsd null-preservation (ADR-06)', () => {
+describe('parseAdminAiUsageRow — capUsd null-preservation (convention 14)', () => {
   const wire = {
     userId: 'u1',
     email: 'a@b.com',

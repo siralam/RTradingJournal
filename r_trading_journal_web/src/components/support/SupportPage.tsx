@@ -104,7 +104,7 @@ export function SupportPage() {
   // which is not the same fact as "this deployment cannot store attachments"
   // — collapsing them with `?? false` would silently deny the feature on a
   // slow or failed settings fetch, and pop the control in mid-typing when it
-  // finally arrived. Known-false hides the control (ADR-74: never offer one
+  // finally arrived. Known-false hides the control (never offer one
   // that always fails); unknown shows it disabled, so the layout is stable.
   // A permanently failed settings fetch must not leave the control disabled
   // forever with no explanation, so an ERROR resolves to "offer it": the
@@ -119,7 +119,7 @@ export function SupportPage() {
   const titleOver = countCodePoints(title.trim()) > TITLE_MAX;
   const contentOver = countCodePoints(content.trim()) > CONTENT_MAX;
   // Read during render, not inside the submit handler: getAppVersion throws
-  // on a malformed build stamp (ADR-72 deliberately has no fallback), and a
+  // on a malformed build stamp (appVersion.ts deliberately has no fallback), and a
   // throw in the handler would make the submit button do nothing at all.
   const appVersion = getAppVersion().label;
 

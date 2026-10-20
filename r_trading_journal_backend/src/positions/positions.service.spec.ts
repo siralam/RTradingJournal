@@ -28,8 +28,8 @@ import { Decimal } from '../common/decimal';
  * `portfolio.aggregate` were dropped — Step C replaces /positions with
  * /positions/open and /positions/closed, each with its own dedicated specs.
  * The dropped findAll intentions (delegation, decimal serialization,
- * ordering, pagination, case-insensitive search) are recorded in the
- * progress tracker for Step C to re-realise.
+ * ordering, pagination, case-insensitive search) are covered by the specs
+ * of those two endpoints.
  */
 
 const mockPrisma = {

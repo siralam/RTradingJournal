@@ -533,7 +533,7 @@ describe('parsePortfolioMetrics', () => {
 
   it('inflates the day P&L pair, and keeps BOTH null on a gap', () => {
     // Unlike ytdPnl/totalPnl, the day-P&L MONEY value is nullable too — the
-    // card must render `--`, never a fabricated flat 0 (ADR-79).
+    // card must render `--`, never a fabricated flat 0.
     const ok = parsePortfolioMetrics(baseWireMetrics);
     expect(ok.dayPnl?.toFixed()).toBe('432.1');
     expect(ok.dayPnlReturn?.toFixed()).toBe('0.35');

@@ -29,7 +29,7 @@ import { LivePriceReconcileListener } from './live-price-reconcile.listener';
     CoinGeckoProvider,
     BinanceLivePriceProvider,
     {
-      // Priority-ordered live crypto price registry (ADR-62): the ONE place
+      // Priority-ordered live crypto price registry: the ONE place
       // to add or reorder live-price-capable crypto providers. CoinGecko is
       // primary (id-keyed, mapping-backed); Binance is the keyless fallback
       // (mapping override else symbol-derived USDT pair).

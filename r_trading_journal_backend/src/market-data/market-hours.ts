@@ -11,7 +11,7 @@ import { isoDay } from '../common/nearest-prior-resolver';
  * no canonical symbol: currency does not identify the venue (LSE hosts USD-
  * and EUR-quoted listings, HKEX has USD-quoted listings and CNY dual-counter
  * securities), so keying on it put whole listing classes on the wrong session
- * (see DECISIONS.md ADR-55).
+ * (see the header above).
  *
  * Holidays and half-days are NOT modelled, and DST is absorbed by deliberately
  * wide windows rather than tracked. This is a load-reduction heuristic for the
@@ -267,7 +267,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * the pre-midnight arm (`minutes ≥ openMin`) belongs to the NEXT UTC day's
  * session — using the raw UTC day there under-counts by one and lets the
  * reconcile heal roll a fresh intraday price back to the PRIOR session's
- * settled close (the former TODO.md P4; DECISIONS.md ADR-55).
+ * settled close (the former TODO.md P4).
  *
  * Windows that wrap only through PADDING (Tokyo/Korea: real session starts
  * at/after 00:00 UTC, only the −1h pad crosses midnight) get the next-day
@@ -283,7 +283,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * passing print times must not rely on the shift being correct for it. Widening
  * one of these windows towards midnight would make it reachable.
  *
- * Unmapped listing → the raw UTC day (the pre-ADR-55 behaviour).
+ * Unmapped listing → the raw UTC day (the earlier behaviour).
  */
 export function liveTradingDayUtc(
   stamp: Date,

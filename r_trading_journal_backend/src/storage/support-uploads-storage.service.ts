@@ -27,13 +27,29 @@ export interface PutObjectParams {
 }
 
 /**
- * Object storage for Help & Feedback screenshots (DECISIONS.md ADR-74).
+ * Object storage for Help & Feedback screenshots.
+ *
+ * Why object storage and not a Postgres `bytea` column: it keeps multi-MiB blobs
+ * out of the row store and out of every `pg_dump` (the cost is one dependency,
+ * `@aws-sdk/client-s3`, and five env vars). The upload goes THROUGH the API, not
+ * a browser presigned PUT, so every object is size- and content-checked before
+ * it exists. A Docker volume was rejected (it would be user data outside the
+ * backup job). The object key is `support/<YYYYMM>/<uuid>.<ext>`, never taken
+ * from the client file name.
+ *
+ * Accepted residuals: a failed PutObject does not prove the object is absent (a
+ * timeout can hide a committed write), and a DB failure after a good upload
+ * leaves one object no row points to. Nothing deletes objects yet; the bucket
+ * lifecycle rule in DEPLOY.md §7d is the backstop until the retention cron in
+ * TODO.md ships. Each in-flight upload holds up to 5 MiB of heap (about 30 s if
+ * the bucket stalls), limited only per user; accepted at the ~100 concurrent
+ * user target.
  *
  * Named for the bucket it owns rather than as generic "object storage",
  * because that is the boundary that actually holds: the credentials, the
  * bucket and the lifecycle are all support-specific. A future second consumer
  * should get its OWN service and its OWN scoped bucket — sharing this one
- * would either undo the per-bucket credential scoping this ADR insists on, or
+ * would either undo the per-bucket credential scoping, or
  * force a bucket/credential parameter onto every call, which is the
  * options-flag smell `.agent/rules/technical-best-practises.md` warns about.
  *
@@ -103,8 +119,8 @@ export class SupportUploadsStorageService
       credentials: { accessKeyId, secretAccessKey },
       // Explicit timeouts. The SDK's defaults leave a hung TCP connection
       // waiting effectively forever, which on a 1-vCPU droplet means a stalled
-      // bucket pins a request handler rather than failing fast (ADR-64/67
-      // describe how little headroom there is).
+      // bucket pins a request handler rather than failing fast (DEPLOY.md §7b
+      // describes how little headroom there is).
       requestHandler: new NodeHttpHandler({
         connectionTimeout: 3_000,
         requestTimeout: 15_000,
@@ -138,7 +154,7 @@ export class SupportUploadsStorageService
    * Reads one object back into memory.
    *
    * The bytes are proxied through the API rather than handed to the browser
-   * as a presigned URL (ADR-74). A presigned URL would point at the bucket's
+   * as a presigned URL. A presigned URL would point at the bucket's
    * own origin, which the admin console's Content-Security-Policy does not
    * allow as an `img-src` — and could not honestly be added to it, because
    * the bucket endpoint is RUNTIME configuration while the CSP is baked into
@@ -204,8 +220,8 @@ export class SupportUploadsStorageService
         ContentType: contentType,
         // Written at PUT time so the protection lives ON THE OBJECT and
         // travels with every GET, rather than depending on a future read path
-        // remembering to override response headers — ADR-74's residual says
-        // exactly that could be forgotten. Browsers ignore
+        // remembering to override response headers (that could be forgotten; see the
+        // prefix-check residual in image-sniff.ts). Browsers ignore
         // Content-Disposition for subresource loads, so an inline <img>
         // preview still works; it takes effect on direct navigation, which is
         // the case worth defending against a polyglot.

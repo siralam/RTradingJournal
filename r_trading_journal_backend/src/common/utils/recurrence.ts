@@ -1,8 +1,22 @@
 /**
  * Occurrence math for recurring templates, shared by the recurring-cashflows
- * and recurring-fx-conversions schedulers (DECISIONS.md ADR-28). The two
+ * and recurring-fx-conversions schedulers. The two
  * services deliberately share one scheduler design; this module is the single
  * home of its walk/stop rules so a change (or fix) lands in exactly one place.
+ *
+ * Designs that were rejected:
+ *  - An indexed `nextOccurrenceAt` column: more code paths to keep in sync plus
+ *    a migration, and not needed because MAX_TEMPLATES_PER_PORTFOLIO (100) caps
+ *    the scan. Resume-from-watermark (below) fixed the walk cost without it.
+ *  - A frontend-triggered `regenerate` on page load: it only runs when a user
+ *    visits, so it is not fair per user. The endpoint still exists; do not
+ *    use it as the main path.
+ *  - A boot-time seed pass: ordering and idempotency problems against a newly
+ *    created future-dated template.
+ *  - A horizon-based catch-up window: it cannot tell "missed during downtime"
+ *    from "legacy, never run".
+ * MONTHLY/YEARLY keep the plain walk because sticky day-of-month clamping makes
+ * a jump land on a different grid (and ~120 steps per decade is cheap).
  *
  * Pure and framework-free: no Nest, no Prisma imports. Types use string-literal
  * unions matching the Prisma enum values (same pattern as

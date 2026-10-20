@@ -54,7 +54,7 @@ services:
     # `max_locks_per_transaction * max_connections`, so prod had 128*25=3200
     # lock slots while a single unpruned scan of a hypertable needed
     # 1391 chunks * 3 relations = 4173. Every dashboard/chart request failed
-    # with `out of shared memory` (SQLSTATE 53200). See DECISIONS.md ADR-64.
+    # with `out of shared memory` (SQLSTATE 53200). See DEPLOY.md §7b.
     #
     # Command-line `-c` flags override BOTH postgresql.conf and
     # postgresql.auto.conf, so these hold even on a volume whose baked-in conf
@@ -65,7 +65,7 @@ services:
       # PLAN time (heap + one lock per index), independent of rows actually
       # read, so this must cover the worst-case chunk count a query can touch,
       # not the data volume. 1024*25 = 25600 slots. Costs ~7MB of shared
-      # memory. ADR-64 also raises chunk_time_interval so the requirement stays
+      # memory. Chunks are also 1 year (chunk_time_interval), so the requirement stays
       # far below this ceiling; the headroom is the safety net, not the fix.
       - -c
       - max_locks_per_transaction=1024
@@ -83,7 +83,7 @@ services:
           # Not raised despite the outage touching memory: the limits below
           # already total 1728M of this droplet's 1967M. Raising this one would
           # over-commit the host and turn a contained cgroup OOM into a host
-          # OOM, where the kernel picks the victim. ADR-64 cuts the per-backend
+          # OOM, where the kernel picks the victim. The 1-year chunks cut the per-backend
           # relcache bloat instead, which is what actually drove memory here.
           memory: 512M
     environment:
@@ -109,8 +109,8 @@ services:
     #
     # `allkeys-lru` is safe because every key here is REBUILDABLE — that, not
     # "everything has a TTL", is the load-bearing property (`histpx:*`, live
-    # prices, `fx_rates:*`, `symbol_info:*`, `stock_search:*`, `price_miss:*`
-    # (ADR-67), `throttle:*`, and `coingecko:ranked_crypto_assets`, which has
+    # prices, `fx_rates:*`, `symbol_info:*`, `stock_search:*`, `price_miss:*`,
+    # `throttle:*`, and `coingecko:ranked_crypto_assets`, which has
     # NO TTL and falls back to Postgres). Nothing in Redis is the only copy of
     # anything. `volatile-lru` would be the trap: it refuses to evict a
     # TTL-less key and starts erroring writes instead, so that one key would
@@ -124,6 +124,14 @@ services:
     # background RDB save. The real working set is a few hundred keys, so the
     # limit is orders of magnitude above what is used and the headroom is free.
     # Keep the two numbers in step — raising one alone reintroduces the OOM.
+    #
+    # Rejected: raising the container cap (growth is unbounded at any cap, so it
+    # only moves the date); turning off persistence (the problem was the kill,
+    # not the snapshot); giving `coingecko:ranked_crypto_assets` a TTL just so
+    # "every key has a TTL" is true (it would change an unrelated feature).
+    # Known small effect: `hydrateStockSearchCacheFromDb` skips hydration when
+    # ANY `stock_search:*` key exists, so under LRU one surviving key can hide a
+    # mostly evicted set. Boot-only; the next live search refills it.
     command: >-
       redis-server
       --maxmemory 128mb
@@ -192,7 +200,7 @@ services:
       #
       # Sizing: this stack runs ONE api container per droplet, with its own
       # postgres — no other deployment shares that ceiling. So the 25 slots
-      # (max_connections, pinned in ADR-64) are consumed by this one pool plus
+      # (max_connections, pinned in the postgres service) are consumed by this one pool plus
       # psql and the nightly pg_dump. 10 leaves ample room for those while
       # letting the fan-out run without queueing.
       #
@@ -238,7 +246,7 @@ services:
       # inside the email body. Unset → email contains the raw token
       # only (no clickable URL).
       WEB_BASE_URL: ${WEB_BASE_URL}
-      # OpenRouter key for the llm/ module (AI import route, ADR-43).
+      # OpenRouter key for the llm/ module (AI import route).
       # Unset → GET /llm/models + POST /llm/chat return 503; the CSV
       # import route is unaffected.
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY}
@@ -247,7 +255,7 @@ services:
       # unset → the deployment has NO admin: the /admin API 404s for
       # everyone and the admin console is unusable even if enabled.
       ADMIN_EMAILS: ${ADMIN_EMAILS}
-      # Object storage for support-request screenshots (ADR-74). A SEPARATE
+      # Object storage for support-request screenshots. A SEPARATE
       # bucket + scoped key pair from the BACKUP_S3_* set, which is read only
       # by the host backup script and never reaches a container — the API must
       # not hold credentials that can touch the encrypted database backups.
@@ -264,7 +272,7 @@ services:
       ALPHA_VANTAGE_API_KEY: ${ALPHA_VANTAGE_API_KEY}
       CRYPTOCOMPARE_API_KEY: ${CRYPTOCOMPARE_API_KEY}
       # X-Forwarded-For trust for req.ip (feeds the per-IP auth rate
-      # limits — ADR-57). Leave unset while the API port is reachable
+      # limits). Leave unset while the API port is reachable
       # from outside the droplet (API_BIND_ADDR=0.0.0.0): trusting the
       # header there would let any client forge a fresh req.ip per
       # request. Set to "true" only once Caddy fronts the API
@@ -350,7 +358,7 @@ services:
       api:
         condition: service_healthy
 
-  # The separate admin-console SPA (ADR-52). Reachable ONLY through the
+  # The separate admin-console SPA (see DEPLOY.md §6b). Reachable ONLY through the
   # Caddy knock-gate site block — no host port, and the gate 404s every
   # request without the secret cookie. Disabled by default: the gate's
   # site address defaults to :81, which Caddy never publishes.
@@ -402,7 +410,7 @@ services:
       - admin
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:-:80}
-      # Admin knock-gate (ADR-52). :81 is deliberately unreachable (never
+      # Admin knock-gate (DEPLOY.md §6b). :81 is deliberately unreachable (never
       # published) => the admin surface stays OFF until you set a real
       # admin.<domain> address + a strong secret in .env.
       ADMIN_SITE_ADDRESS: ${ADMIN_SITE_ADDRESS:-:81}

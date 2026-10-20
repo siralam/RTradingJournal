@@ -198,7 +198,7 @@ fi
 # docker-entrypoint.sh), so migrations apply here.
 docker compose up -d --remove-orphans
 
-# --- image retention (ADR-80) ---------------------------------------------
+# --- image retention ---------------------------------------------
 # `docker image prune -f` alone only removes images that have NO tag. Every
 # image here keeps its tag when the next deploy pulls a newer one, so nothing
 # was ever reclaimed and the disk grew by one api+web+admin set per deploy —
@@ -214,6 +214,18 @@ docker compose up -d --remove-orphans
 # Deleting a tag is cheap to undo: `deploy.sh <old-sha>` pulls it again from
 # GHCR (DEPLOY.md §8 "Rollback" already works that way). So the cost of being
 # wrong here is one slower rollback, never a lost artifact.
+#
+# 3 is a guess. Nobody has measured how far back a real rollback reaches. The
+# log below prints what was kept and removed, so the number can be tuned.
+#
+# Rejected:
+#  - `docker image prune -af --filter until=...`: it is age of build again (the
+#    same trap), and `-a` would also remove the pinned public images (timescale,
+#    redis, caddy) whenever a container happens to be down.
+#  - Keeping only the current tag: every rollback would wait for a pull, at the
+#    worst moment.
+#  - A cron job on the droplet: the deploy is the only event that creates these
+#    images, so it is the only thing that needs to clean them up.
 KEEP_TAGS=3
 HISTORY_FILE=.deployed-tags
 

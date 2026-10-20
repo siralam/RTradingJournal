@@ -9,7 +9,7 @@ import type { MarketDataService } from './market-data.service';
 const THROTTLER_LIMIT = 'THROTTLER:LIMIT';
 const THROTTLER_TTL = 'THROTTLER:TTL';
 
-describe('MarketDataController — on-demand quote rate limit (ADR-83)', () => {
+describe('MarketDataController — on-demand quote rate limit', () => {
   // Reading decorator metadata off the method references; they are never
   // invoked here, so the unbound-method concern does not apply.
   /* eslint-disable @typescript-eslint/unbound-method */
@@ -91,7 +91,7 @@ describe('MarketDataController — on-demand quote input', () => {
   });
 
   it('refuses an asset id that is not one of our ids', async () => {
-    // Asset ids are our own UUIDs (ADR-24); anything else must not reach
+    // Asset ids are our own UUIDs (see the CryptoAsset comment in schema.prisma); anything else must not reach
     // Redis or the database.
     await expect(
       controller.getCryptoTicker('DOGE', 'price:STOCK:AAPL'),

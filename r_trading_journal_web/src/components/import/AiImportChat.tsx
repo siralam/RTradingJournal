@@ -70,7 +70,7 @@ interface AiImportChatProps {
 }
 
 /**
- * "Import with AI" — the claude.ai design split view (ADR-43 A1). The left chat
+ * "Import with AI" — the claude.ai design split view (A1). The left chat
  * turns the user's instruction(s) into a structured extraction; the right pane
  * shows the parsed preview by reusing the shared CSV `ImportReview` (then the
  * `ImportStatusScreen` once committing). Each turn is ASYNC + resumable — the

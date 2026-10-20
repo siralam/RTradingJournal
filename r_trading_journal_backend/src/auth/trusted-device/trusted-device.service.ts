@@ -80,7 +80,7 @@ const COOKIE_SEPARATOR = '.';
  * stays trusted indefinitely; one that goes dormant gets re-challenged via
  * email OTP after 90 days of no use.
  *
- * See ONBOARDING_REVAMP_PROGRESS.md for the full design and rationale.
+ * The security model and its rejected options: DECISIONS.md ADR-34.
  */
 @Injectable()
 export class TrustedDeviceService {

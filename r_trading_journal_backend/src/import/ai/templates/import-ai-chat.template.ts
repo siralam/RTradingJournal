@@ -2,7 +2,7 @@ import type { Locale } from '../../../common/locale';
 
 /**
  * The assistant chat bubble for one AI-extraction turn, rendered in the user's
- * language at creation time (same as notifications / ADR-40). The bubble is a
+ * language at creation time (same as notifications). The bubble is a
  * SHORT status line — the parsed data itself is NEVER echoed into the chat
  * (owner's explicit rule); it appears only in the right-hand preview pane.
  *

@@ -11,7 +11,7 @@ import type { PrismaClient } from '@prisma/client';
  * name-search semantics identical.
  *
  * Why bounded: the masters are GLOBAL enumerated listings (~10-30k rows and
- * growing per venue — ADR-49/50), and this lookup runs on every keystroke-
+ * growing per venue), and this lookup runs on every keystroke-
  * driven list request. Unbounded, a 1-2 character term matches thousands of
  * names and the hit-list is folded into the hot list queries as IN clauses —
  * twice per request (count + findMany), and twice more on the raw-SQL

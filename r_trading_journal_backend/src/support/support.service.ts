@@ -30,10 +30,17 @@ export class SupportService {
   ) {}
 
   /**
-   * Stores one Help & Feedback submission (DECISIONS.md ADR-73).
+   * Stores one Help & Feedback submission.
    *
    * Write-once: the user gets no history and no status, so nothing ever
-   * updates the row. A failure propagates to the caller — a user must never be
+   * updates the row. A storage failure does NOT fail the submission (the text is
+   * saved with `attachment: FAILED`), but an unsupported file type does: that is a
+   * client bug or an attack, and the check runs even when storage is not
+   * configured. Not configured is a supported state (boot warning, uploads
+   * refused, `attachmentsEnabled: false` on `/user/settings`). The object key is
+   * server-generated and never uses the request id, so the write path stays one
+   * DB insert (sniff, upload, create) and a failed UPDATE cannot orphan an
+   * object. A failure propagates to the caller — a user must never be
    * told their report was received when it was not.
    */
   async create(

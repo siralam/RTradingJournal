@@ -72,7 +72,7 @@ jobs:
       - name: Build (admin app)
         run: npm run build:admin
 
-      # ADR-52: the user bundle must contain zero admin bytes.
+      # The user bundle must contain zero admin bytes.
       - name: Verify bundle isolation
         run: npm run verify:bundle-isolation
 
@@ -87,7 +87,7 @@ jobs:
       # VITE_API_BASE is baked at build time; a placeholder is fine here
       # since this job only verifies the image builds, not runtime config.
       # VITE_BUILD_STAMP is REQUIRED: the image has no `.git`, so without it
-      # vite.config.ts throws and the build fails (ADR-72). It is the real
+      # vite.config.ts throws and the build fails (see src/utils/appVersion.ts). It is the real
       # commit time, the same value deploy.yml passes.
       # Both images are built from the repo root: they also need packages/shared.
       - name: Build Docker image

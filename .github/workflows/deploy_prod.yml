@@ -9,7 +9,7 @@ name: Promote to production
 # protection rules on a PRIVATE repository require GitHub Pro. On the Free plan
 # that section does not exist — a deploy-production job would simply run,
 # unattended, on every push to main. Making the release an explicit button is
-# the honest version of the same stop. See DECISIONS.md ADR-63, DEPLOY.md §8.
+# the honest version of the same stop. See DEPLOY.md §8.
 #
 # This is the ONLY workflow that reaches a droplet, and the stop it provides
 # is the only one. What it can prove about the SHA is narrow: full 40-char hex,
@@ -72,7 +72,7 @@ jobs:
       # Two honest limits. (1) This check lives in the file being dispatched,
       # so it constrains mistakes, not an actor who can push a branch; with the
       # `production` environment carrying no protection rules (Free plan,
-      # ADR-63), nothing outside this file constrains that. (2) `environment:`
+      # DEPLOY.md §8), nothing outside this file constrains that. (2) `environment:`
       # is a JOB-level key, so GitHub materialises DEPLOY_HOST/DEPLOY_SSH_KEY
       # into the job before any step runs — this guard gates what the steps DO,
       # it does not delay the secrets existing. Keep it first, and do not put a

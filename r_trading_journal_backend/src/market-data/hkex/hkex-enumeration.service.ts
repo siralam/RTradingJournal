@@ -11,7 +11,7 @@ import {
 /**
  * Daily off-hours enumeration of the whole HKEX equity/ETF/REIT universe into the
  * `StockAsset` master (the HK sibling of the US enumeration in
- * `stock-asset-backfill.service.ts`, ADR-49 → ADR-50). Unlike the US job this uses
+ * `stock-asset-backfill.service.ts`). Unlike the US job this uses
  * NO Finnhub / rate-limiter: Finnhub's free tier bulk-lists US only, so the source
  * is HKEX's own official `ListOfSecurities.xlsx` — a plain HTTPS download → parse →
  * INSERT-ONLY `createMany skipDuplicates`. Existing rows (incl. Yahoo-refreshed

@@ -46,7 +46,7 @@ export function normalizeNumericTicker(symbol: string): string {
  * "V") — the dot there is a share class, not a venue, so this parse disagrees
  * with the US enumeration's stored `exchangeId`. Venue-sensitive callers
  * resolve the stored venue first and use `market-data/symbol-venue.ts` for
- * the string-provable class-share rule (ADR-56); market-hours needs neither
+ * the string-provable class-share rule (see symbol-venue.ts); market-hours needs neither
  * (its currency fallback / the identical-hours `V` window already yield the
  * correct session).
  */

@@ -72,6 +72,8 @@ export class StockBackfiller implements AssetBackfiller {
     // Always include benchmark ETFs so the equity-curve / position-vs-benchmark
     // comparison has prices ready regardless of whether anyone holds the
     // symbol. Yahoo accepts these bare US tickers (no exchange suffix).
+    // Holdings-only backfill was rejected: a first opt-in would hit a "building
+    // history" gap exactly when the user wants the comparison.
     for (const b of getStockBenchmarks()) {
       keys.add(b);
     }
@@ -96,7 +98,7 @@ export class StockBackfiller implements AssetBackfiller {
     // class share whose suffix collides with a venue code ("MKC.V" — NYSE
     // class share, `V` = TSX Venture) is string-undecidable, so the stored
     // venue decides and the dash form Yahoo wants is passed in directly
-    // (ADR-56). Storage (bars/splits/dividends/events) always uses `key`.
+    // (see symbol-venue.ts). Storage (bars/splits/dividends/events) always uses `key`.
     // The non-colliding class shares ("BRK.B") need nothing here —
     // `toYahooSymbol` inside the provider translates them from the string.
     const querySymbol = await this.resolveYahooQuerySymbol(key);
@@ -137,7 +139,7 @@ export class StockBackfiller implements AssetBackfiller {
     // rule. Once the market is closed, that day's bar IS settled and is kept.
     // `key` is the canonical symbol, so its exchange suffix resolves the
     // session on its own; the provider's reported currency is passed only as
-    // market-hours' documented legacy fallback (ADR-55). Taken from the
+    // market-hours' documented legacy fallback. Taken from the
     // response rather than the resolved `currency` below, which is not
     // computed until after the empty-bars branch.
     const venueCurrency = history.currency ?? null;
@@ -156,7 +158,7 @@ export class StockBackfiller implements AssetBackfiller {
       // day, or a first sight of a symbol mid-session).
       //
       // This must NOT settle the key. `processKey` records DONE or EXHAUSTED
-      // with `latestFilled` left null, and ADR-29's settled re-claim branch
+      // with `latestFilled` left null, and the settled re-claim branch
       // compares `latestFilled < …`, which is UNKNOWN against NULL in SQL — so
       // the row would be dropped from every future claim and the key would be
       // permanently dead. Throwing returns it to PENDING, which is exactly the
@@ -167,7 +169,7 @@ export class StockBackfiller implements AssetBackfiller {
         throw new Error(
           `Only unsettled session bars for ${key} (${history.bars.length} bar(s), ` +
             'none from a closed session) — deferring rather than settling a key ' +
-            'with no coverage, which ADR-29 could never re-claim',
+            'with no coverage, which the settled re-claim query could never match',
         );
       }
       if (watermark.latestFilled) {
@@ -217,7 +219,7 @@ export class StockBackfiller implements AssetBackfiller {
 
     // Announce settled closes so market-data can heal a stale live price (an
     // intraday snapshot frozen before the official close settled) off-hours
-    // (DECISIONS.md ADR-36), and so portfolio can evict NAV snapshots from the
+    // (see the listener doc comment), and so portfolio can evict NAV snapshots from the
     // earliest ingested bar date. historical-data stays a pure fact store —
     // decoupled via domain event.
     this.events.emit(CLOSE_INGESTED_EVENT, {
@@ -249,7 +251,7 @@ export class StockBackfiller implements AssetBackfiller {
 
   /**
    * The symbol to send Yahoo for `key`. Only a venue-suffixed key can hide a
-   * US class share (ADR-56 `V` collision), so only that shape pays the one
+   * US class share (`V` collision), so only that shape pays the one
    * indexed StockAsset lookup: stored venue `US` + a dot ⇒ Yahoo's dash form.
    * Everything else returns the key unchanged (`toYahooSymbol` handles the
    * string-provable translations — HK padding, non-colliding class shares).

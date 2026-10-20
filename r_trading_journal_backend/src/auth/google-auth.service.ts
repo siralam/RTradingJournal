@@ -132,7 +132,7 @@ export class GoogleAuthService {
   /**
    * `timezone` (browser tz captured at sign-up) is applied ONLY on the
    * new-account branch (step 4); returning users / auto-links never have their
-   * stored journal tz overwritten (ADR-31).
+   * stored journal tz overwritten (see UsersService.seedAccountDefaults).
    */
   private async resolveSignIn(
     payload: TokenPayload,
@@ -221,7 +221,7 @@ export class GoogleAuthService {
       // Shared seeding: User (no password) + UserSettings + default
       // Portfolio/Balances + signup roles. The raw browser tz rides along
       // (only on this create branch — never overwrite a returning user;
-      // ADR-31) and is canonicalised inside the helper.
+      // see seedAccountDefaults) and is canonicalised inside the helper.
       const user = await this.users.seedAccountDefaults(tx, {
         email,
         password: null,
@@ -424,6 +424,11 @@ export class GoogleAuthService {
       );
     }
 
+    // Hard delete on purpose (an exception to the soft-delete convention): a
+    // UserIdentity is a credential binding, not user content. Nothing refers
+    // to it historically, and recovery is re-linking via POST /auth/google/link.
+    // An unlink leaves no audit trace; if link history is ever needed, add
+    // deletedAt and history-aware reads instead of reusing this row.
     await this.prisma.userIdentity.deleteMany({
       where: { userId, provider: GOOGLE_PROVIDER },
     });

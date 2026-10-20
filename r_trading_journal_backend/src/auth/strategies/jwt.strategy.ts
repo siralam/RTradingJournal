@@ -18,7 +18,7 @@ export interface JwtPayload {
   // JWT_SECRET as session tokens but carry an `aud` claim. We reject any
   // token with an `aud` here so an onboarding token (which has a real
   // `sub`) cannot be substituted for a session token via Authorization
-  // header. See onboarding-tokens.ts and ONBOARDING_REVAMP_PROGRESS.md.
+  // header. See onboarding-tokens.ts and DECISIONS.md ADR-34.
   aud?: string;
 }
 

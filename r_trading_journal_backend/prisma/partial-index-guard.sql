@@ -22,9 +22,9 @@
 -- Adding a partial index? Add its name to `expected` below in the same change.
 --
 -- The second DO block below guards raw-SQL CHECK constraints the same way
--- (ADR-54). Their drift vector is different: Prisma's differ IGNORES check
+-- (see the CHECK-constraint block below). Their drift vector is different: Prisma's differ IGNORES check
 -- constraints (verified — `prisma migrate dev` will NOT generate a DROP), but
--- that same invisibility means an ADR-53-style migration squash would omit one
+-- that same invisibility means a migration squash (DECISIONS.md ADR-53) would omit one
 -- silently — a `migrate diff` equivalence proof between two databases cannot
 -- see check constraints at all. This guard is the only automated net for that.
 --
@@ -91,8 +91,19 @@ BEGIN
 END $$;
 
 -- ============================================================================
--- CHECK-constraint guard  (DECISIONS.md ADR-54)
+-- CHECK-constraint guard
 -- ============================================================================
+--
+-- Why `User_email_lowercase_check` exists: User.email IS lowercase, enforced at
+-- three layers (DTO @Transform on ingress, service normalize-on-write/lookup,
+-- and this DB CHECK). See migration 20260705120000_lowercase_user_email.
+-- Rejected: citext / a unique index on LOWER(email) (allows mixed-case storage
+-- and makes every reader normalize); converting at login (leaves login broken
+-- until each account is touched); a manual go-live SQL step.
+-- Accepted residual: the app folds case with JS toLowerCase(), the CHECK with
+-- Postgres LOWER(). A rare character that folds differently (Turkish dotted-I)
+-- could pass @IsEmail() but fail the CHECK, giving a loud 500 on signup. Real
+-- email local parts are ASCII, and the failure is loud, never silent.
 
 DO $$
 DECLARE
@@ -132,7 +143,7 @@ BEGIN
         'Prisma schema AND `prisma migrate diff` — a migration squash rebuilt '
         'without them proves "equivalent" while silently dropping them. '
         'Re-add each in a migration (ALTER TABLE ... ADD CONSTRAINT ... CHECK). '
-        'See DECISIONS.md ADR-54.';
+        'See the comment above this block.';
   END IF;
 
   IF unregistered IS NOT NULL THEN

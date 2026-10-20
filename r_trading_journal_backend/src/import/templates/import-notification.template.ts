@@ -2,7 +2,7 @@ import type { Locale } from '../../common/locale';
 
 /**
  * In-app notification copy for import completion, rendered in the recipient's
- * language at creation time (ADR-40). Title + body are plain strings; the
+ * language at creation time. Title + body are plain strings; the
  * frontend bell shows them verbatim. `url` points at the import page so the
  * user can review the result.
  */

@@ -4,8 +4,8 @@
  * compatible with our quantity / price / cost model.
  *
  * Shared by BOTH the interactive symbol search (`/search`, per-query) and the
- * daily off-hours universe enumeration (`/stock/symbol?exchange=US`, bulk —
- * ADR-49). Finnhub uses the SAME `type` vocabulary on both endpoints, so the one
+ * daily off-hours universe enumeration (`/stock/symbol?exchange=US`, bulk).
+ * Finnhub uses the SAME `type` vocabulary on both endpoints, so the one
  * whitelist governs both; extracting it means the two paths can never drift on
  * "what counts as a stock" — the invariant this module owns (see
  * `.agent/rules/technical-best-practises.md`).

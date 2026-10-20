@@ -42,7 +42,7 @@ const MAX_RANGE_DAYS = 100 * 366;
 const DEFAULT_WINDOW_DAYS = 365;
 
 type SerializedPoint = { date: string; nav: string; pnl: string };
-/** A tag-basket point also carries the opened-exposure running total (ADR-46). */
+/** A tag-basket point also carries the opened-exposure running total. */
 type SerializedBasketPoint = SerializedPoint & { openedExposureToDate: string };
 
 /** Step a `YYYY-MM-DD` day ±1 UTC calendar day. */
@@ -285,7 +285,7 @@ export class NavHistoryService {
   }
 
   /**
-   * The tag-basket equity curve for `[fromDate, toDate]` (ADR-46): the subset of
+   * The tag-basket equity curve for `[fromDate, toDate]`: the subset of
    * positions carrying `tagId`, valued daily into the same `{ date, nav, pnl }`
    * shape as `getNavHistory` so the dashboard chart rebases it into a
    * time-weighted % line with no new client math. `nav` here is the basket's
@@ -300,8 +300,8 @@ export class NavHistoryService {
    * `(portfolio, base)`, not per tag): a basket series is recomputed on every
    * request. Acceptable at the ~100-concurrent target for a deliberate user
    * action; the browser's TanStack cache covers repeat views. A persistent
-   * per-tag store is a possible future optimisation (ADR-46 records the
-   * per-request decision).
+   * per-tag store is a possible future optimisation (the per-request recompute is a
+   * deliberate choice).
    *
    * `userId` validates tag ownership: a tag that is not the caller's → 404
    * (security through obscurity). A valid tag with no positions → an empty (but
@@ -382,6 +382,11 @@ export class NavHistoryService {
    * FX rate
    * that is missing (a §6.3 gap): the caller surfaces "0" — never fabricate
    * a number from a wrong (e.g. today's) rate.
+   *
+   * A flow's "own date" is the UTC calendar date of its `occurredAt` (all
+   * historical NAV math is UTC, ADR-20). A user-timezone day was rejected: it
+   * needs per-user FX lookups, makes the flow's day differ from the FX-rate
+   * day, and ECB rates are UTC trading days anyway.
    *
    * Base-currency flows need no history (fast path, no DB hit).
    */
@@ -703,8 +708,8 @@ export class NavHistoryService {
 
   /**
    * The portfolio's base currency. Read on every nav read because snapshot
-   * rows are keyed per `(portfolioId, baseCurrency)` (ADR-32's invariant: a
-   * NAV value is an amount IN this currency, so one base's rows must never be
+   * rows are keyed per `(portfolioId, baseCurrency)` (invariant: a NAV
+   * value is an amount IN this currency, so one base's rows must never be
    * served under another — a base switch lazily recomputes the new base).
    * One indexed PK lookup.
    */
@@ -1158,8 +1163,7 @@ export class NavHistoryService {
    * `transactionCashEffect` = +amount, the same internal-gain treatment the
    * portfolio sweep gives it) — added to pnl, never to the gross-exposure nav, so
    * the basket return is TOTAL return (price + FX + journaled income, net of
-   * fees), matching the now-total-return benchmark lines (ADR-46 amendment /
-   * ADR-47). Unjournaled dividends remain a documented limitation.
+   * fees), matching the now-total-return benchmark lines (ADR-47). Unjournaled dividends remain a documented limitation.
    */
   private async computeBasketSeries(
     db: Prisma.TransactionClient,
@@ -1302,6 +1306,12 @@ export class NavHistoryService {
    * first day of a suffix window when the most recent actual close fell on a
    * stale/holiday day before the window — so a suffix recompute never has to
    * load the full inception→window price series.
+   *
+   * Do NOT add a lower date bound to make chunks prune. The contract is "the
+   * latest row strictly before X, however far back": a delisted, illiquid or
+   * partly backfilled ticker can have its last close far in the past, and a
+   * fixed bound would return no seed and leave gaps. Chunk count is kept low
+   * by the 1-year hypertable interval instead (DEPLOY.md §7b).
    *
    * One row per key via Postgres `DISTINCT ON`. (The auto-created hypertable
    * index is on `date DESC` alone, ADR-16 — not `(key, date)` — so the planner

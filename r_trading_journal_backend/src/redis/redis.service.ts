@@ -100,7 +100,7 @@ export class RedisService implements OnApplicationShutdown {
    * Batched GET that THROWS when Redis is unavailable or the command fails,
    * instead of answering all-null like `mget`. For a caller that must tell
    * "these keys do not exist" apart from "the read failed" — the stale-price
-   * alarm (ADR-82) would otherwise read a failed read as "every price is
+   * alarm would otherwise read a failed read as "every price is
    * missing" and email every listing as stale.
    */
   async mgetOrThrow(keys: string[]): Promise<(string | null)[]> {

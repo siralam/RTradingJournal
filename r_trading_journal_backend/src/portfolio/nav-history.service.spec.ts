@@ -1201,7 +1201,7 @@ describe('NavHistoryService', () => {
       expect(mockPrisma.transaction.findMany).not.toHaveBeenCalled();
     });
 
-    it("reads under the CURRENT base currency, so a base switch never reuses another base's rows (ADR-32)", async () => {
+    it("reads under the CURRENT base currency, so a base switch never reuses another base's rows", async () => {
       setEarliest('2026-01-01');
       mockPrisma.portfolio.findUniqueOrThrow.mockResolvedValue({
         currency: 'HKD',

@@ -4,7 +4,7 @@ import { TagsService } from './tags.service';
 import { PrismaService } from '../prisma/prisma.service';
 
 /**
- * Pins the convention-13 / ADR-09 soft-delete contract for tags:
+ * Pins the convention-13 soft-delete contract for tags:
  * delete archives (sets deletedAt) instead of hard-deleting, and every
  * read — the list and both ownership lookups — treats a soft-deleted
  * tag as if it does not exist.

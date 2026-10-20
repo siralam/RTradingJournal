@@ -1,16 +1,11 @@
 # Historical Data — Technical Design
 
-Status: **design approved, not yet implemented**. Multi-session task. Progress and
-commit boundaries are tracked separately in `HISTORICAL_DATA_PROGRESS.md`.
+Status: **built and in production.** Open follow-ups live in `TODO.md`.
 
 This document is the single source of truth for the design. If an implementation
-detail must change, update this file in the same commit as the code.
-
-> **Resuming after a context compact / fresh session:** read this whole file,
-> then `HISTORICAL_DATA_PROGRESS.md` ("Current Status" + "How to resume"). All
-> design questions are resolved — no further discussion is needed before coding.
-> Begin at the first unchecked phase in the tracker. The production data-seeding
-> procedure lives in `r_trading_journal_backend/HISTORICAL_DATA_SEED.md`.
+detail must change, update this file in the same commit as the code. The
+production data-seeding procedure lives in
+`r_trading_journal_backend/HISTORICAL_DATA_SEED.md`.
 
 ---
 
@@ -61,7 +56,10 @@ during implementation without an explicit design change.
    rollups. Deploy impact: `docker-compose.yml` switches the Postgres service to
    the `timescale/timescaledb` image; the Prisma migration adds a raw-SQL
    `create_hypertable(...)` step after table creation. No production migration
-   (not yet deployed).
+   (not yet deployed). Rejected: a separate time-series database (InfluxDB /
+   QuestDB / ClickHouse) — more to operate, and two stores can disagree after a
+   partial write; plain Postgres partitioning — manual, and no continuous
+   aggregates.
 
 4. **Historical FX source = Frankfurter primary, Alpha Vantage fallback.**
    Frankfurter (`api.frankfurter.app`): ECB data, free, no key, no rate limit,
@@ -117,7 +115,7 @@ PK `(ticker, date)`. Hypertable on `date`.
 
 `isProvisional` is the one column here that is NOT an immutable fact — it marks
 a row that exists to be replaced. Three rules keep it meaningful: the backfill's
-`ON CONFLICT … DO UPDATE` clears it when the settled close lands; the ADR-36
+`ON CONFLICT … DO UPDATE` clears it when the settled close lands; the
 live-price heal filters provisional rows out (otherwise it reads our own live
 price back out of history and launders it into the cache as a settled close);
 and `HistoricalPriceCache` denies such a close the 30-day "immutable fact" Redis
@@ -174,7 +172,7 @@ ECB cross is accepted (§9).
 
 **`stock_split_history`** (ordinary table, low volume — *not* a hypertable;
 originally `corporate_actions` with a `type`/enum/`id`, renamed + de-generalised
-once dividends got their own table — ADR-47 / ADR-48)
+once dividends got their own table — ADR-47)
 | column | type | note |
 |---|---|---|
 | `ticker` | text | |
@@ -225,7 +223,7 @@ Backfill worker properties:
 - **Per-key watermark** in `backfill_state` — resume from `earliestFilled`,
   fill backwards toward the horizon; mark `EXHAUSTED` when the provider has no
   earlier data.
-- **Forward daily-append** (`DECISIONS.md` ADR-29) — a key that has already
+- **Forward daily-append** (`claimBatch` in `backfill.service.ts`) — a key that has already
   settled (`DONE` / `EXHAUSTED`) is re-claimed once its `latestFilled` falls
   behind the market's last session day, so the most-recent close keeps landing
   instead of freezing at the first full backfill. Two properties are
@@ -254,7 +252,7 @@ Backfill worker properties:
 
 - **Market-hours gating.** Live stock price refresh runs only inside the
   approximate trading window of the ticker's exchange (the canonical symbol's
-  suffix; quote currency only as the legacy fallback — ADR-55 superseded the
+  suffix; quote currency only as the legacy fallback — an earlier design used
   original currency-as-proxy design). Outside the window the refresh tick is
   skipped (load reduction). Approximation: exchange → a coarse daily open/close
   window; **holidays are not modelled** (§9).
@@ -394,6 +392,14 @@ where the window is the calendar year, so the opening baseline is the **prior
 calendar year's 31 Dec close**. Any future windowed-return surface (the Phase-6
 equity-curve period selector, a delta-P&L metric, a benchmark comparison) must
 honour this same `from − 1 day` baseline rule.
+
+**There is no "include FX" setting.** P&L is NAV-identity (NAV minus external
+contributions at their own-date FX), so FX revaluation is always included. A
+market-rate FX conversion changes NAV only by its transaction cost. If FX
+attribution is wanted later, add an extra breakdown ("of +$X: +$Y investments /
++$Z currency"), never a toggle that changes the headline number. A true
+local-currency return needs a per-currency cost-basis ledger on `Balance` and
+breaks the clean NAV-identity; it is deferred and needs its own design first.
 
 **Implemented (Phase 6 sub-commits 1–3):**
 
@@ -647,7 +653,7 @@ Document each of these in `CLAUDE.md` / `MARKET_DATA.md` when the relevant code
 lands (project rule: document the "good-enough at target scale" choice):
 
 1. **Market hours approximated from the listing's exchange** (the canonical
-   symbol's suffix; originally from quote currency — superseded by ADR-55,
+   symbol's suffix; originally from quote currency — superseded,
    currency does not identify the venue); holidays not modelled. Effect: a few
    wasted/skipped refresh ticks around holidays. Acceptable at target scale.
 2. **Price/split timing gap.** If a split's price effect reaches the live feed

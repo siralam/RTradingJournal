@@ -104,7 +104,7 @@ Edit `.env`:
 - `FINNHUB_API_KEY` / `COINGECKO_API_KEY` — optional; market-data features
   degrade gracefully if blank.
 - `OPENROUTER_API_KEY` — optional; powers the AI import route (the `llm/`
-  module, ADR-43). Blank → `GET /llm/models` + `POST /llm/chat` return 503
+  module). Blank → `GET /llm/models` + `POST /llm/chat` return 503
   and the "Import with AI" flow is unavailable; CSV import is unaffected.
 - `ADMIN_EMAILS` — comma-separated owner emails (case-insensitive). Each is
   auto-granted the `admin` role at boot + on signup, unlocking the `/admin`
@@ -206,7 +206,7 @@ columns that are maintained going forward by write hooks but leave existing
 rows NULL until replayed. `prisma migrate deploy` only runs the schema DDL — it
 does **not** populate them. After deploying the
 `20260601000000_add_position_lifetime_aggregates` migration (closed-position
-Entry/Exit price + Return %, ADR-26), run the idempotent backfill once on the
+Entry/Exit price + Return %), run the idempotent backfill once on the
 api container: `npm run positions:backfill-aggregates`. Until it runs, existing
 closed positions show `--` for those cells (graceful gap, never a wrong value).
 
@@ -330,7 +330,7 @@ domain:
      the real client IP from X-Forwarded-For (Caddy sanitizes the incoming
      header by default, so it is safe to trust). Without it every request's
      `req.ip` becomes the Caddy container IP and the per-IP auth rate
-     limits (ADR-57) collapse into one shared bucket. NEVER set this while
+     limits collapse into one shared bucket. NEVER set this while
      the API port is publicly published (`API_BIND_ADDR=0.0.0.0`) — a
      direct client could then forge the header and bypass the throttle.
 4. Rebuild the SPA bundle — `VITE_API_BASE` is inlined at build time, so no
@@ -344,7 +344,7 @@ domain:
    `API_SITE_ADDRESS`, `CORS_ORIGINS`, `TRUST_PROXY`) is read from `.env` at
    run time and applies on the next `docker compose up -d`.
 
-## 6b. Admin console (`admin.<domain>`, ADR-52)
+## 6b. Admin console (`admin.<domain>`)
 
 The admin panel is a **separate SPA** (`r_trading_journal_web/admin/`,
 its own `Dockerfile.admin` + `admin` compose service) served only through
@@ -473,7 +473,7 @@ against the deliberately padded auth paths, so it is emitted only when
 `NODE_ENV=production`. If you ever see that header from a deployed box,
 something is badly misconfigured — ADR-65.
 
-## 6d. Backfill staleness alarm (ADR-29)
+## 6d. Backfill staleness alarm
 
 The historical backfill runs at 00:02 / 06:02 / 12:02 / 18:02 UTC and appends
 each market's daily close to `stock_price_history` / `crypto_price_history` /
@@ -506,7 +506,7 @@ Two different populations, and they need different responses:
   provider does not have**. Check the ticker at the provider by hand before
   assuming the backfill is broken.
 - **"no provider data at all"** — settled with `latestFilled` still null. These
-  are never re-claimed on purpose (ADR-29), so this count is the only thing that
+  are never re-claimed on purpose (see `claimBatch`), so this count is the only thing that
   keeps them visible. A non-zero count that never moves is fine if those symbols
   are genuinely unsupported; investigate if a position depends on one.
 
@@ -519,7 +519,7 @@ exact for the keys **that tick examined**.
 actually claimed and fetched, so three groups are invisible to any single line:
 
 - **STOCK keys on the 18:02 UTC tick** — the US market is open, so stocks are
-  deliberately excluded from that tick's claim (§ADR-29 off-hours placement).
+  deliberately excluded from that tick's claim (off-hours placement in `claimBatch`).
   That tick can never name a stale ticker.
 - **Keys whose fetch threw** — they already logged an error and went back to
   `PENDING`, so they are loud by other means and not counted here twice.
@@ -655,7 +655,7 @@ artifact into a scratch container and eyeball a couple of tables — the
 decrypt sanity check inside the script proves the artifact is a real dump,
 but only a restore proves the whole chain.
 
-## 7b. Postgres tuning + hypertable chunk maintenance (ADR-64)
+## 7b. Postgres tuning + hypertable chunk maintenance
 
 The `postgres` service pins `max_locks_per_transaction`, `max_connections` and
 `shared_buffers` as `-c` flags on its compose `command:`. **Do not remove
@@ -672,6 +672,15 @@ and `postgresql.auto.conf`, so they apply to the existing data volume too.
 > lose time. To change any of the three, edit `docker-compose.yml` and
 > `docker compose up -d postgres`. (`ALTER SYSTEM` still works normally for
 > every setting *not* pinned there.)
+
+The pin does not reach local dev: the dev Postgres is a standalone `docker run`,
+not part of this compose project, so it keeps whatever `timescaledb-tune` gave
+it. That gap is known and accepted; production's values are now declared, not
+accidental.
+
+An index on `(key, date)` would not have fixed the outage: chunk locks are taken
+at plan time and do not depend on how many rows are read. Only fewer chunks
+helps.
 
 Hypertable chunks are 1 year (`chunk_time_interval`). Migration
 `20260827000000_hypertable_chunk_interval_1_year` sets this, but it governs
@@ -711,7 +720,7 @@ database that path is not what this project has rehearsed.
 **Connection pool.** `DATABASE_URL` carries an explicit
 `connection_limit` (default 10, `DB_CONNECTION_LIMIT`) because Prisma otherwise
 defaults to `num_cpus * 2 + 1` — a pool of **three** on a 1-vCPU droplet, against
-a dashboard refresh that fans out to ~7 concurrent requests (ADR-67). This stack
+a dashboard refresh that fans out to ~7 concurrent requests. This stack
 runs one `api` container per droplet with its own `postgres`, so the pinned
 `max_connections=25` serves that single pool plus
 `psql` and the nightly `pg_dump` — keep the pool comfortably under it.
@@ -741,7 +750,7 @@ specific signal that the interval is right but the OLD chunks are still there �
 i.e. the migration ran but `rechunk-hypertables.sh` has not. Healthy is tens of
 chunks per hypertable; thousands is the outage condition.
 
-## 7c. Redis memory limit + eviction policy (ADR-69)
+## 7c. Redis memory limit + eviction policy
 
 The `redis` service pins `--maxmemory 128mb --maxmemory-policy allkeys-lru` on
 its compose `command:`, against the `256M` container cap in the same block.
@@ -760,7 +769,7 @@ without one and falls back to Postgres. `volatile-lru` refuses to evict a
 TTL-less key and starts erroring writes instead, so that single key would bring
 back the failure this pin exists to prevent. What Redis holds: `histpx:*`
 historical closes, live prices, `fx_rates:*`, `symbol_info:*`, `stock_search:*`,
-`price_miss:*` (ADR-67), `throttle:*` rate-limit counters, and the ranked-crypto
+`price_miss:*`, `throttle:*` rate-limit counters, and the ranked-crypto
 list. None of it is the only copy of anything.
 
 `maxmemory` bounds the DATASET only. Container RSS is the dataset times
@@ -844,7 +853,7 @@ Deleting a provisional row is safe, and is also the recovery action if a NAV
 snapshot ever ends up stale for that day (ADR-76's accepted residual): the next
 sweep re-inserts it and re-emits the eviction.
 
-## 7c-ter. Stale live prices — what the alarm email means (ADR-82)
+## 7c-ter. Stale live prices — what the alarm email means
 
 Every 5 minutes the api checks each stock listing the live-price refresh
 covers — every listing in a position, open or closed, plus the benchmarks —
@@ -891,7 +900,7 @@ US listings while `FINNHUB_API_KEY` is unset (the email counts them instead).
 It also does not tell you when the api itself is down — use an uptime check
 for that (for example a DigitalOcean Uptime check on the site URL).
 
-## 7d. Support screenshot uploads (ADR-74)
+## 7d. Support screenshot uploads
 
 The Help & Feedback page lets a user attach one screenshot. Those images go to
 an S3-compatible bucket, **not** into Postgres, and **not** into the bucket
@@ -928,6 +937,18 @@ similar, so check twice that you did not paste the same values into both.
    default `auto`).
 5. **Redeploy** so the API picks the values up (§5).
 
+**Addressing style.** The S3 client uses virtual-hosted style
+(`https://<bucket>.<account>.r2.cloudflarestorage.com`). R2 accepts it. A
+path-style-only endpoint (MinIO, some self-hosted gateways) does not, and a
+bucket name with a dot breaks TLS validation. Both show up only as an upload
+failure, because a storage failure never fails the submission, so test one
+upload after you configure it.
+
+**Leftover objects.** A failed upload, or a database error right after a good
+upload, can leave an object in the bucket that no row points to (a timeout can
+even hide a write that did succeed). Nothing lists or deletes these, so the
+lifecycle rule in step 3 is the only cleanup.
+
 **Leaving it unset is a supported state.** The API logs a warning at boot,
 `GET /user/settings` reports `attachmentsEnabled: false`, the web form hides
 its attachment control, and support requests submit normally — the response
@@ -961,7 +982,7 @@ able to write, and every request fails.
 
 Three things bound the growth, and one alarm catches whatever they miss.
 
-### i. Old images are pruned by the deploy (ADR-80)
+### i. Old images are pruned by the deploy
 
 `scripts/deploy.sh` keeps the application images of the newest few deployed
 tags and deletes the older ones. See §8 "Rollback" for what that means for a
@@ -1194,6 +1215,61 @@ before production does. If this project ever
 moves to Pro, the cleaner arrangement is to fold production back into
 `deploy.yml` as a gated job and delete `deploy_prod.yml`.
 
+### Why production is promoted by hand, and why there is no staging
+
+Decisions behind the flow above, so they are not reopened by mistake.
+
+**Rejected for the release gate:**
+
+- *GitHub Pro* (about US$4 a month): declined for now. ghcr.io storage and
+  bandwidth are currently free (GitHub billing docs; at least one month's notice
+  before that changes), so images are never pruned. If GitHub announces billing,
+  a prune job becomes worth building. It must protect the SHA production runs,
+  because the promote refuses a SHA whose images are gone.
+- *Making the repo public* to unlock protection rules: this publishes all
+  history, including any credential ever committed.
+- *Leaving `deploy-production` in `deploy.yml` ungated*: the pipeline would look
+  gated and not be.
+
+**`deploy_prod.yml` keeps its own copy of `PROD_WEB_ORIGIN` / `PROD_API_ORIGIN`**
+so the file reads on its own. A guard step asserts both still appear verbatim in
+`deploy.yml`'s `env:` block, so the copies cannot drift. `REGISTRY_NAMESPACE` is
+not copied: the image set comes from `docker-compose.yml`, so nothing reads it.
+
+**The staging droplet was retired** (a second droplet was a monthly cost for a
+one-person project). It looked like "a place to click around before releasing",
+but its real value was the only place `prisma migrate deploy` ran against a
+populated database. That is now the manual rehearsal in §8a. Consequences:
+
+- *Delete the environment, do not re-point it.* Pointing `deploy-staging` at
+  production would have made every push to `main` deploy, and removed the gate
+  above. So `deploy.yml` deploys nothing. A workflow that cannot reach a droplet
+  is stronger than one guarded by an `if:`.
+- *Migrations are unrehearsed by CI.* A schema change meets its first populated
+  database on the production container. §8a is manual on purpose: automating it
+  would give a CI runner the backup passphrase and object-storage keys, which
+  means holding a copy of the whole production database. §8a also checks the
+  schema change only, never the application image against it.
+- *Smoke checks shrank.* Production's smoke check runs only on release, so
+  nothing proves a build boots until it is being released.
+- *Kept on purpose:* the `variant` matrix dimension and the `-prod` tag suffix
+  (compose `${IMAGE_VARIANT}` and the release check address images by it, and it
+  separates registry tags from `:local` build-on-box tags), and the `case`
+  allow-lists in `deploy.yml` and `scripts/deploy.sh`. An unlisted variant must
+  FAIL, not fall through to production's origin or to a tag that was never
+  pushed, which would show up mid-deploy as "manifest unknown".
+- *Rejected:* keeping `deploy-staging` with its secrets removed (a job that fails
+  on every push trains you to ignore red); a build-summary job that prints the
+  SHA to release (`git rev-parse origin/main` already answers it); a cheaper
+  always-on box (the cost was the droplet; a box too small to restore the
+  production dataset cannot rehearse the migration that matters).
+
+**Adding a second environment back** needs, in full: a matrix row and an origin
+`case` arm in `deploy.yml`; its `*_WEB_ORIGIN` / `*_API_ORIGIN` in that file's
+`env:` block; a deploy job with its own concurrency group and `environment:`; an
+arm in `scripts/deploy.sh`'s variant `case`; and a GitHub environment holding
+that droplet's `DEPLOY_HOST` / `DEPLOY_SSH_KEY`.
+
 ### The domains live in the workflow file
 
 `deploy.yml`'s `env:` block holds the production origins (`PROD_WEB_ORIGIN`,
@@ -1275,7 +1351,7 @@ ssh root@<droplet-ip> /root/r_trading_journal/scripts/deploy.sh <good-sha> prod
 below, which applies to every promote, not only to rollbacks.
 
 **A rollback past the retention window re-pulls instead of starting instantly.**
-Since ADR-80 the droplet keeps the images of only the newest 3 deployed tags
+Since the image-retention change the droplet keeps the images of only the newest 3 deployed tags
 (§7e-i), so an older SHA is fetched from GHCR again — a few minutes, not a
 failure. What this does remove is an accidental second copy of the artifact:
 **GHCR is now the only place old images exist.** If a package retention policy
@@ -1396,12 +1472,12 @@ What it does **not** catch: anything about the application image — this
 exercises the schema change alone, not the code that reads it.
 
 **Do not rehearse against the local dev database.** It holds the owner's real
-data (`DECISIONS.md` ADR-09 territory, and a failed migration there is its own
+data (`convention 13 (soft-delete) territory, and a failed migration there is its own
 incident), and per `CLAUDE.md` an applied migration must never be edited
 afterwards — a half-applied rehearsal on the dev DB creates exactly the
 checksum drift `npm run verify:migration-checksums` exists to catch.
 
 If you would rather not do this by hand every time, the alternatives are to
 script this block, or to run a second environment that rehearses it for you
-(ADR-70 records what adding one back would involve). Neither is done today: it
+(§8 "Why there is no staging" lists what adding one back would involve). Neither is done today: it
 is a manual step, deliberately written down rather than remembered.

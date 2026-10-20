@@ -1,6 +1,5 @@
 /**
- * Onboarding-flow acceptance tests (Phase 11 — slim controller-only
- * harness per ONBOARDING_REVAMP_PROGRESS.md).
+ * Onboarding-flow acceptance tests (a slim controller-only harness).
  *
  * Wires AuthController through the full Nest + Fastify pipeline so we
  * can assert the things unit tests CAN'T catch:

@@ -25,8 +25,13 @@ const FILL_BATCH = 50;
 // run's duration too.
 const REFRESH_BATCH = 500;
 
-// US-universe enumeration (ADR-49). The seeded Exchange whose full symbol list
+// US-universe enumeration. The seeded Exchange whose full symbol list
 // the daily off-hours job pulls. Finnhub's free tier bulk-lists US only.
+// Rejected: per-symbol enrichment (thousands of calls over many windows; the
+// bulk endpoint returns everything in ONE call); a weekly run with a ">5 days"
+// age gate (daily is cheap, and an age gate would make every Friday fall back
+// to Finnhub). Rows are insert-only, so a delisted symbol is never removed; it
+// just stops pricing, which is harmless.
 const ENUMERATION_EXCHANGE_CODE = 'US';
 // The daily enumeration is ONE `/stock/symbol` call on the lowest-priority
 // `bulk` lane. On a quiet off-hours window it lands immediately; a concurrent
@@ -107,14 +112,14 @@ export class StockAssetBackfillService implements OnModuleInit {
     await this.sweep({ reconcile: true, refreshAll: true });
   }
 
-  // Daily 22:00 UTC — the off-hours US symbol-universe enumeration (ADR-49). The
+  // Daily 22:00 UTC — the off-hours US symbol-universe enumeration. The
   // US cash session is closed, HK is ~06:00 (asleep), and this is clear of the
   // 03:00–04:33 UTC daily-cron cluster + the historical-backfill :02 slots. Pulls
   // the WHOLE US universe in ONE `/stock/symbol` call on the lowest-priority
   // `bulk` lane and inserts newly-listed symbols; existing NAMES are untouched
-  // (the 04:33 name-refresh sweep owns them), while dotted rows get the ADR-56
+  // (the 04:33 name-refresh sweep owns them), while dotted rows get the
   // venue reconciliation (see `enumerateUsUniverse`). This is what makes the
-  // ADR-45 DB search fallback complete for US and stops hammering Finnhub for
+  // DB search fallback complete for US and stops hammering Finnhub for
   // every never-before-seen ticker.
   @Cron('0 22 * * *', { timeZone: 'UTC' })
   async handleDailyEnumeration() {
@@ -238,13 +243,13 @@ export class StockAssetBackfillService implements OnModuleInit {
    * (ONE bulk call on the lowest-priority `bulk` lane) and INSERT any newly-listed
    * symbols into `StockAsset` (`createMany skipDuplicates` — names of existing
    * rows are never touched, so the name-refresh sweep keeps them current and a
-   * re-run is idempotent). The ONE non-insert write is the ADR-56 venue
+   * re-run is idempotent). The ONE non-insert write is the venue
    * reconciliation: dotted rows the enumeration lists get their `exchangeId`
    * (+ currency reference copy) corrected to US, healing a class-share row the
    * search write-through first stored under its suffix-derived venue. Rows are
    * filtered to stock-like `type`s (the shared `STOCK_LIKE_TYPES` whitelist)
    * and mapped to the seeded `US` Exchange; a nameless listing is still
-   * ingested (`name = null`, the ADR-27 pending marker, refined later by
+   * ingested (`name = null`, the pending marker, refined later by
    * Yahoo). Best-effort: any failure logs and returns — the daily cadence
    * self-heals, and the on-demand search still fills gaps for a brand-new IPO
    * before the next run.
@@ -298,7 +303,7 @@ export class StockAssetBackfillService implements OnModuleInit {
         .filter((l) => isStockLikeType(l.type))
         .map((l) => ({
           canonicalSymbol: l.symbol,
-          // Trim to null (empty → the ADR-27 pending marker), mirroring the
+          // Trim to null (empty → the pending marker), mirroring the
           // search write-through; the Yahoo refresh upgrades it later.
           name: l.description?.trim() || null,
           exchangeId: exchange.id,
@@ -323,7 +328,7 @@ export class StockAssetBackfillService implements OnModuleInit {
         inserted += count;
       }
 
-      // Venue reconciliation (ADR-56): a DOTTED US class share ("MKC.V") whose
+      // Venue reconciliation (see symbol-venue.ts): a DOTTED US class share ("MKC.V") whose
       // row was first created by the search write-through carries the wrong
       // suffix-derived venue (TSX Venture) — and insert-only writes would keep
       // it wrong forever, leaving that symbol un-addable (mis-routed to Yahoo

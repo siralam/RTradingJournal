@@ -333,7 +333,7 @@ describe('MarketDataService', () => {
     });
   });
 
-  // ─── on-demand quotes (ADR-83) ────────────────────────────────────────────
+  // ─── on-demand quotes ────────────────────────────────────────────
 
   describe('getStockTickerData (on-demand quote)', () => {
     it('serves a fresh shared record without asking the provider', async () => {
@@ -1500,7 +1500,7 @@ describe('MarketDataService', () => {
       expect(result.matches[0].exchange.currency).toBe('HKD');
     });
 
-    it('Finnhub path: a US class share (BRK.B) resolves to the US exchange via the string rule (ADR-56)', async () => {
+    it('Finnhub path: a US class share (BRK.B) resolves to the US exchange via the string rule (see symbol-venue.ts)', async () => {
       mockRedis.get.mockResolvedValueOnce(null);
       mockRateLimiter.tryConsume.mockReturnValueOnce(true);
       mockFinnhub.searchSymbols.mockResolvedValueOnce([
@@ -1557,7 +1557,7 @@ describe('MarketDataService', () => {
         US_EXCHANGE,
         V_EXCHANGE,
       ]);
-      // The ADR-49 enumeration stored the authoritative US venue.
+      // The US enumeration stored the authoritative US venue.
       mockPrisma.stockAsset.findMany.mockResolvedValueOnce([
         { canonicalSymbol: 'MKC.V', currency: 'USD', exchange: US_EXCHANGE },
       ]);

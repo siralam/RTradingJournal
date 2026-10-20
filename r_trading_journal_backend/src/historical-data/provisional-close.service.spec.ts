@@ -131,7 +131,7 @@ describe('ProvisionalCloseService', () => {
       expect(mockEvents.emitAsync).not.toHaveBeenCalled();
     });
 
-    it('marks the emitted event provisional so the ADR-36 heal ignores it', async () => {
+    it('marks the emitted event provisional so the off-hours heal ignores it', async () => {
       only(HK, cached({ ticker: '2828.HK' }));
 
       await service.sweep(NOW);

@@ -22,7 +22,7 @@ import { DataHealthTab } from './DataHealthTab';
  * is COSMETIC — every `/admin/*` API call is guarded server-side (404 for
  * non-admins); this shell just avoids rendering a page of failing requests
  * for a signed-in non-admin (only reachable behind the production
- * knock-gate anyway, ADR-52).
+ * knock-gate anyway).
  */
 export function AdminPage() {
   const { t } = useTranslation();

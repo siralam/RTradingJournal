@@ -396,7 +396,7 @@ describe('deriveLifetimeAggregates', () => {
     expect(agg.openedQuantity!.toFixed()).toBe('10');
   });
 
-  it('re-open across a flat split: the flat split is skipped (episodes blend, ADR-26 caveat)', () => {
+  it('re-open across a flat split: the flat split is skipped (episodes blend, see applySplitToPnl)', () => {
     // Episode 1: buy 10@100, sell 10@120 → flat. Split 2:1 WHILE FLAT (gated
     // off). Episode 2: buy 10@60, sell 10@70. The flat split must not retro-
     // scale episode 1, so the aggregates are the raw blend of both episodes.

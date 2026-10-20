@@ -99,7 +99,7 @@ export interface CreateAiSessionInput {
 }
 
 /**
- * Start an AI extraction session (`POST /import/ai/sessions`, ADR-43 A1). Sends
+ * Start an AI extraction session (`POST /import/ai/sessions`, A1). Sends
  * `multipart/form-data` (each file under `files` + a `payload` JSON
  * `{ message, timezone, positionMatching }`); the apiClient lets the browser set
  * the multipart boundary. Returns the session in **AI_EXTRACTING** — the turn runs

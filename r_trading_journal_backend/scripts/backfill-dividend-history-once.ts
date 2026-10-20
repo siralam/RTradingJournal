@@ -58,7 +58,7 @@ async function main(): Promise<void> {
         console.log(`  ${key}: no dividends reported`);
         continue;
       }
-      // Currency must come from real data — never fabricate (ADR-06). Yahoo's
+      // Currency must come from real data — never fabricate (convention 14). Yahoo's
       // quote currency is authoritative; benchmarks always carry one.
       const currency = hist.currency;
       if (!currency) {

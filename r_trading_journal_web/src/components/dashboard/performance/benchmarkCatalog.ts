@@ -39,7 +39,7 @@ export interface BenchmarkCatalogEntry {
  * Display metadata for the Compare picker. The symbols are the backend
  * whitelist (`SUPPORTED_BENCHMARKS` in the shared package); the friendly names and the
  * kind taxonomy are deliberately presentation-only and live here, not in the
- * asset masters (`DECISIONS.md` ADR-39 — `StockAsset.name` would be the
+ * asset masters (`StockAsset.name` would be the
  * listing name "SPDR S&P 500 ETF Trust", not the wanted "S&P 500").
  */
 export const BENCHMARK_CATALOG: readonly BenchmarkCatalogEntry[] = [

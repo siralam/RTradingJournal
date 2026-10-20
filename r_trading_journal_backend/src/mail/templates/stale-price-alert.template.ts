@@ -1,7 +1,7 @@
 import type { RenderedEmail } from './password-reset.template';
 
 /**
- * Operator email: live stock prices stopped updating (ADR-82). Sent only to
+ * Operator email: live stock prices stopped updating. Sent only to
  * the owner(s) in `ADMIN_EMAILS`, so it is English-only plain text, written
  * to help find the cause: it says which listings, which provider, since when,
  * and what the refresh loop itself was doing.
@@ -112,7 +112,7 @@ export function renderStalePriceAlertEmail(
 
   lines.push(
     '',
-    'What this means and what to check: DEPLOY.md, "Stale live prices — what the alarm email means" (ADR-82).',
+    'What this means and what to check: DEPLOY.md, "Stale live prices — what the alarm email means".',
   );
   return { subject, text: lines.join('\n') };
 }

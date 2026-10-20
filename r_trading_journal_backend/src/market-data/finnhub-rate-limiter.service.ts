@@ -6,11 +6,19 @@ const WINDOW_MS = 60_000;
 // Slots held back from the `live` lane *while a background consumer is waiting*,
 // so a saturating live workload (the held-ticker price refresh during market
 // hours) cannot starve background jobs (import symbol resolution). HALF of the
-// budget — owner's choice (decisions doc D-finnhub-priority) — derived from
+// budget — the owner's choice — derived from
 // MAX_CALLS so the "half" relationship is the single source of truth and the
 // two constants can never drift. The reserve is demand-gated: with no background
 // waiter, `live` may use the full window.
 const BG_RESERVE = Math.floor(MAX_CALLS / 2);
+// Rejected designs (do not bring them back without a new reason):
+//  - one limiter per job: Finnhub's quota is ONE global window, so separate
+//    windows would over- or under-use it;
+//  - a fixed share for `background`: it must burst to the full window when
+//    `live` is idle;
+//  - a reserve on a fixed off-hours schedule: market hours differ per exchange
+//    and Finnhub also serves non-US prices, so the reserve depends on real
+//    demand (a waiting background acquirer), never on an assumed quiet clock.
 
 // Slots held back UNCONDITIONALLY from every non-`search` lane so the interactive
 // user-typed symbol search always has room, even when the held-ticker refresh
@@ -51,14 +59,17 @@ export type RateLimitLane = 'live' | 'background' | 'search' | 'bulk';
  *   caller-supplied deadline. Also held to `MAX − SEARCH_RESERVE` (it must not
  *   eat the search floor); within that it bursts when live is idle.
  * - **`bulk`** — the LOWEST-priority lane: the daily off-hours US symbol-universe
- *   enumeration (ADR-49). Non-blocking, and it yields to EVERY other lane — it may
+ *   enumeration. Non-blocking, and it yields to EVERY other lane — it may
  *   consume only genuinely idle capacity beyond BOTH reserves (the non-reserved
  *   pool it SHARES with `live`, `MAX − SEARCH_RESERVE − BG_RESERVE` = 26, must
  *   have room — so bulk's own ceiling is 26 minus whatever live/background are
  *   already using) AND never while a background consumer is waiting. So it can
  *   never delay a live quote, an import resolution, or an interactive search. It
  *   runs on a quiet off-hours window (US closed) and is ~1 call per day, so the
- *   cap is a guarantee, not a routine constraint.
+ *   cap is a guarantee, not a routine constraint. Accepted: a bulk slot used just
+ *   before an import waiter arrives stays in the window for up to 60s and can
+ *   lower background's floor by 1 (a sliding window cannot evict early). Revisit
+ *   only if `bulk` ever makes more than one call.
  *
  * Per-lane window usage is counted SEPARATELY so the caps above are exact. Under
  * full THREE-way contention (live/search/background) the split settles at: live =

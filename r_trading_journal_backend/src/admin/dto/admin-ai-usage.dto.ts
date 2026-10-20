@@ -63,7 +63,7 @@ export class AdminAiUsageRowDto {
       'ONLY for the CURRENT month. Null for a past month: caps are a ' +
       'present-day attribute of the user’s roles and the historical cap is ' +
       'not stored, so reporting today’s cap against last month’s spend would ' +
-      'fabricate a comparison (ADR-06 spirit).',
+      'fabricate a comparison (convention 14 spirit).',
     type: String,
     nullable: true,
     example: '1',

@@ -313,7 +313,7 @@ describe('FinnhubRateLimiterService', () => {
     });
   });
 
-  describe('bulk lane — lowest priority (ADR-49 off-hours enumeration)', () => {
+  describe('bulk lane — lowest priority (off-hours enumeration)', () => {
     // The non-reserved pool bulk shares with live: MAX − SEARCH_RESERVE − BG_RESERVE.
     const BULK_POOL = MAX - SEARCH_RESERVE - BG_RESERVE; // 26
 

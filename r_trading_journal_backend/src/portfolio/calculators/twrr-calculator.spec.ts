@@ -299,7 +299,7 @@ describe('calculateTwrr', () => {
     it('treats a full withdrawal-to-zero like any zero-crossing: resets the story', () => {
       // 10k → withdraw all (→0) → redeposit 10k. By the owner-chosen reset rule
       // this restarts at the recovery; with no post-recovery period → null.
-      // (Pins ADR-37 behaviour so a future edit cannot silently flip it.)
+      // (Pins the zero-crossing behaviour so a future edit cannot silently flip it.)
       expect(
         calculateTwrr({
           points: [

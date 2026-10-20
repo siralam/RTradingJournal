@@ -10,7 +10,7 @@ import { Decimal } from './decimal';
  *
  * **This rule has a SECOND production implementation in SQL** —
  * `HistoricalPriceCache.resolveCloses` (`LEFT JOIN LATERAL … ORDER BY date DESC
- * LIMIT 1`, ADR-68), which serves `/positions/open`. The two must stay
+ * LIMIT 1`), which serves `/positions/open`. The two must stay
  * identical: if they diverge, the same instrument on the same day prices
  * differently on `/positions/open` than on `/portfolio/nav/history`. Changing
  * the rule here means changing it there in the same commit.

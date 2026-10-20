@@ -183,7 +183,17 @@ export class HistoricalPriceCache {
     // the single event loop that every other concurrent request shares. A
     // lower `date` bound does not fix that — the earliest lookup day is a
     // position's entry date, which is years old and gets older — so the cost is
-    // bounded by lookup COUNT instead. See `DECISIONS.md` ADR-68.
+    // bounded by lookup COUNT instead.
+    //
+    // Also rejected: one `findFirst` per lookup — same cost shape, but N
+    // round-trips against a small connection pool.
+    //
+    // A pair the query does not return is a thrown error, never `null`: `null`
+    // means "resolved, no close on/before that day". A missing pair means the
+    // query no longer matches the list it was built from (a code bug, not a
+    // market gap), so there is no honest partial answer. This differs on
+    // purpose from the missing-live-price policy (ADR-61), which is about
+    // missing market data.
     const stockMisses = misses.filter((m) => m.assetClass === 'STOCK');
     const cryptoMisses = misses.filter((m) => m.assetClass === 'CRYPTO');
     if (stockMisses.length + cryptoMisses.length !== misses.length) {
@@ -249,7 +259,7 @@ export class HistoricalPriceCache {
    * key with a `null` value is a genuine "no close on/before that day".
    *
    * Stock and crypto share ONE body on purpose. They differ only in table and
-   * column, they have no independent callers, and (per ADR-68) they must change
+   * column, they have no independent callers, and they must change
    * together — the profile `.agent/rules/technical-best-practises.md` calls the
    * expensive kind of duplication, not the cheap kind. `Prisma.raw` carries the
    * identifiers because SQL cannot parameterise a table or column name; the
@@ -273,11 +283,11 @@ export class HistoricalPriceCache {
     const valueRef = Prisma.raw(`"${valueCol}"`);
     // Only stock bars can be provisional; crypto has no settled-close concept
     // to stand in for. Selected as a literal `false` there so both classes keep
-    // ONE query body (ADR-68) rather than forking it for a stock-only column.
+    // ONE query body rather than forking it for a stock-only column.
     //
     // Boundary note: this is the FIRST asymmetry between the two branches. The
     // shared body is still right — one column, one ternary, no flag parameter,
-    // and ADR-68's "these must change together" still holds. A SECOND
+    // and "these must change together" still holds. A SECOND
     // class-specific column is where the litmus test flips and the bodies
     // should split instead of growing variants.
     const provRef = Prisma.raw(

@@ -2,6 +2,16 @@ import { Injectable } from '@nestjs/common';
 import { Notification } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
+// Design notes (notification center v1). Rejected: a localStorage "last seen"
+// read state (does not survive a second device); i18n key+params content (not
+// worth the indirection while producers are few; see the producer item in
+// TODO.md); polling / SSE / WebSocket (no producer justifies it). Content is
+// raw strings rendered in the user's language at creation time.
+//
+// The unread dot in the web app is derived from the latest-50 window only, but
+// mark-all-read clears ALL unread rows of the user here. So an older unread row
+// can never keep the dot on. Change both sides together.
+//
 // The read path always serves the latest window; older rows simply age out of
 // view (no pagination in v1 — the popup is a small scrollable list).
 export const NOTIFICATIONS_LIMIT = 50;
@@ -51,7 +61,7 @@ export class NotificationsService {
    * (the only HTTP caller is the DEV-ONLY Developer Tools widget, gated in
    * the controller). Future producers (e.g. the recurring-entry generators)
    * call this directly. `title`/`body` must already be rendered in the
-   * recipient's preferred language at creation time (DECISIONS.md ADR-40).
+   * recipient's preferred language at creation time.
    */
   async createForUser(userId: string, input: CreateNotificationInput) {
     const created = await this.prisma.notification.create({
@@ -68,7 +78,7 @@ export class NotificationsService {
   /**
    * Batch producer insert — ONE `createMany` statement for a set of
    * already-rendered rows (the announcement fan-out chunks its recipients and
-   * calls this per chunk). Same ADR-40 contract as `createForUser`: content
+   * calls this per chunk). Same contract as `createForUser`: content
    * must be rendered in each recipient's language BEFORE it gets here.
    * Returns the inserted count.
    */

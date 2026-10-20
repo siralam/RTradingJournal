@@ -23,7 +23,7 @@ const JPEG_SIGNATURE = [0xff, 0xd8, 0xff];
  *
  * IMPORTANT - this is a PREFIX check, not a parse. A file with a valid PNG
  * header followed by arbitrary bytes passes. That residual is accepted
- * (ADR-74) because the bucket is private and the server never decodes the
+ * because the bucket is private and the server never decodes the
  * image, and it rests on the returned mimeType being what the object is
  * STORED with: a polyglot served as `image/png` is not parsed as HTML by any
  * browser, because content sniffing only kicks in for a missing or generic

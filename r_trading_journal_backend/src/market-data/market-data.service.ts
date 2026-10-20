@@ -174,6 +174,12 @@ export class MarketDataService implements OnApplicationBootstrap {
    * Negative cache for the live-price poll. The value is the epoch-ms instant
    * the ticker FIRST failed to resolve, preserved across rewrites.
    *
+   * Rejected: a shorter `PRICE_POLL_TIMEOUT_MS` (it would hurt the real
+   * cold-cache case, which needs ~1-2s); a permanent "delisted" flag on the
+   * position (a product decision about the user's data, not a cache concern).
+   * Accepted: with Redis unreadable the marker set is empty, so every ticker is
+   * waited for again (the old, slower, still-correct behaviour).
+   *
    * The elapsed time is the whole point. "The poll expired" is a latency fact,
    * not a data fact: a rate-limited prime, a provider cooldown, or a mass-cold
    * cache after a Redis restart all look identical to a delisted symbol at the
@@ -217,7 +223,7 @@ export class MarketDataService implements OnApplicationBootstrap {
    * free tier republishes roughly daily, so within a day the stored rate is
    * often the same number the live call would return. Past that we are
    * guessing, and an honest gap beats a plausible-looking wrong NAV
-   * (convention 14 / ADR-06).
+   * (convention 14).
    */
   private static readonly FX_RATES_MAX_STALE_MS = 24 * 60 * 60 * 1000;
   /**
@@ -303,7 +309,7 @@ export class MarketDataService implements OnApplicationBootstrap {
 
   /**
    * One stock listing's live quote, for an interactive lookup (the listing
-   * may be held by nobody — ADR-83). `ticker` is the LISTING symbol.
+   * may be held by nobody). `ticker` is the LISTING symbol.
    *
    * Three steps, and a price is served only when it was fetched inside the
    * on-demand window (`on-demand-quote.ts`):
@@ -391,9 +397,12 @@ export class MarketDataService implements OnApplicationBootstrap {
 
   /**
    * One crypto asset's live quote, for an interactive lookup (the asset may be
-   * held by nobody — ADR-83). Same three steps and the same "503, never an
+   * held by nobody). Same three steps and the same "503, never an
    * older record" rule as `getStockTickerData`. Requires cryptoAssetId because
-   * crypto tickers are not globally unique.
+   * crypto tickers are not globally unique. The `ticker` in the answer is the
+   * caller's own path value, never one read back from the on-demand record:
+   * that record is keyed by the asset id alone, so a stored label would be
+   * whatever the first caller typed.
    */
   async getCryptoTickerData(
     ticker: string,
@@ -626,6 +635,9 @@ export class MarketDataService implements OnApplicationBootstrap {
    * caller's omit/poll/throw semantics then treat it as a gap rather than
    * letting a half-parsed price into NAV.
    *
+   * One MGET for the whole set, not one GET per holding (a round trip each, on
+   * both dashboard endpoints, on every refresh).
+   *
    * Deliberate deviation from the value-returning-helper preference in
    * `.agent/rules/technical-best-practises.md`: it fills the caller's `prices`
    * in place rather than returning what it found. The poll calls this once per
@@ -760,7 +772,7 @@ export class MarketDataService implements OnApplicationBootstrap {
     // the market reopens) or after a Redis restart/flush — without this it
     // would show `--` for hours. primeCacheIfMissing already coalesces
     // concurrent calls, respects the Finnhub rate limiter, and resolves the
-    // stored venue itself for provider routing (ADR-56), so this cannot
+    // stored venue itself for provider routing (see symbol-venue.ts), so this cannot
     // stampede upstream or mis-route a dotted US class share. Errors are
     // swallowed here — the polling/throw logic below remains the single
     // source of truth for the response. canonicalSymbol carries the venue
@@ -1130,7 +1142,7 @@ export class MarketDataService implements OnApplicationBootstrap {
    *    provider blip while Redis is down would show the user an outage banner.
    * 2. **Bounded staleness.** Past {@link MarketDataService.FX_RATES_MAX_STALE_MS}
    *    without contact we stop serving at all — an honest gap beats a
-   *    plausible-looking wrong NAV (convention 14 / ADR-06).
+   *    plausible-looking wrong NAV (convention 14).
    * 3. **Newest batch only.** `syncFxRatesToDb` upserts and never deletes, so a
    *    currency the provider stops returning keeps a frozen `updatedAt`
    *    forever. Such orphans are excluded rather than served or allowed to
@@ -1405,6 +1417,8 @@ export class MarketDataService implements OnApplicationBootstrap {
 
     // The lane is the explicit interactive-vs-import discriminant: ONLY the
     // `search` lane degrades to the local DB (Redis → Finnhub → DB → error).
+    // Making `search` explicit also stopped the import resolver's default `live`
+    // lane from using up the search reserve.
     const lane: RateLimitLane = rateLimit.lane ?? 'live';
     const isInteractive = lane === 'search';
 
@@ -1456,7 +1470,7 @@ export class MarketDataService implements OnApplicationBootstrap {
     }
 
     // Filter to stock-like listings via the shared whitelist (the SAME set the
-    // daily universe enumeration uses — ADR-49), so search and enumeration can
+    // daily universe enumeration uses), so search and enumeration can
     // never drift on "what counts as a stock".
     const commonStocks = matches.filter((m) => isStockLikeType(m.type));
 
@@ -1472,8 +1486,8 @@ export class MarketDataService implements OnApplicationBootstrap {
     // trade in CNY, not HKD; some HK listings trade in USD) — so prefer
     // StockAsset.currency, falling back to the exchange default for a symbol
     // not yet in the master. The stored VENUE is likewise authoritative
-    // (ADR-56): for a dotted US class share ("BRK.B", "MKC.V") the suffix is a
-    // share class, not an exchange code, so only the master (the ADR-49 US
+    // (see symbol-venue.ts): for a dotted US class share ("BRK.B", "MKC.V") the suffix is a
+    // share class, not an exchange code, so only the master (the US
     // enumeration stores `exchangeId = US` for them) can place it correctly.
     const symbolList = commonStocks.map((m) => m.symbol);
     const assetRows = symbolList.length
@@ -1514,7 +1528,7 @@ export class MarketDataService implements OnApplicationBootstrap {
     // show co-selecting duplicates.
     const seenSymbols = new Set<string>();
     for (const m of commonStocks) {
-      // Venue resolution (ADR-56): stored master venue first (authoritative —
+      // Venue resolution (see symbol-venue.ts): stored master venue first (authoritative —
       // disambiguates "MKC.V" NYSE class share from TSX Venture), then the
       // suffix, then the string-provable US class-share rule ("BRK.B": a
       // single-letter suffix that is no seeded venue code is a share class,
@@ -1557,7 +1571,7 @@ export class MarketDataService implements OnApplicationBootstrap {
     // Universal write-through: persist every resolved listing into the
     // StockAsset master so the (provider-rate-limited) Finnhub search becomes a
     // one-time cost per symbol. Subsequent symbol resolutions — notably the
-    // data-import preview (ADR-41) and the name-backfill cron — read the DB
+    // data-import preview and the name-backfill cron — read the DB
     // instead of the provider. Runs only on a Redis cache MISS (this code path),
     // so it fires at most once per query per TTL window. Best-effort: a failure
     // never affects the search result the user is waiting on.
@@ -1572,7 +1586,7 @@ export class MarketDataService implements OnApplicationBootstrap {
    * the fallback search. Two steps, both on a Redis MISS only:
    *  1. create-only bulk insert (`skipDuplicates`) of NEW symbols, seeded with the
    *     Finnhub `description` as a PROVISIONAL name. The Yahoo name backfill later
-   *     upgrades it to a cleaner display form (ADR-27) — a descriptive overwrite,
+   *     upgrades it to a cleaner display form (see the StockAsset comment in schema.prisma) — a descriptive overwrite,
    *     not load-bearing. An empty Finnhub description is stored as NULL (the
    *     pending marker, gap policy), never "".
    *  2. fill-if-null for PRE-EXISTING rows still pending a name (e.g. created by a

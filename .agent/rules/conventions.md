@@ -65,8 +65,8 @@ DST; (b) the `currentYear` value returned by `GET /portfolio/nav`; (c) frontend
 display / form-input rendering. **All historical NAV math (`nav-sweep`,
 `getNavOnDate`, YTD opening anchor, equity-curve buckets, date-FX flow
 classification) is universally UTC** — no per-user TZ awareness in those code paths.
-See `DECISIONS.md` ADR-20 (universal UTC math invariant + future-cutoff invariant)
-and ADR-21 (date-FX = UTC calendar date of the flow). TZ helpers live in
+See `DECISIONS.md` ADR-20 (universal UTC math invariant + future-cutoff invariant;
+it also fixes the date-FX "own date" of a flow as its UTC calendar date). TZ helpers live in
 `src/common/utils/timezone.ts` (`normalizeIanaTimezone`, `advanceInZone`,
 `rebaseInstantBetweenZones`, `frequencyToCalendarUnit`) and
 `src/common/utils/user-timezone.ts` (`getUserTimezone(tx, userId)` — call inside
@@ -90,7 +90,7 @@ middleware magic) so the filter is greppable and AI-edits stay correct. Hard
 scripts — i.e. anything not initiated by an authenticated user. Write hooks (Balance
 / denormalized columns) **must still run** on soft-delete: archiving a cashflow
 reverses its Balance impact, archiving a position reverses its cash impact and
-recomputes nothing. See `DECISIONS.md` ADR-09.
+recomputes nothing.
 
 ## 14. Never fabricate `0` (or any sentinel) for an unknown meaningful number
 
@@ -98,7 +98,7 @@ recomputes nothing. See `DECISIONS.md` ADR-09.
 never stand in for "unavailable". When a numeric value is genuinely missing
 (provider omitted it, no data yet), surface an explicit `null` / gap, or raise a
 loud error — never `?? 0`, never a fabricated `"0%"`. This is the egress-boundary
-corollary of the gap-never-fabricate policy (`DECISIONS.md` ADR-06); applies to
+corollary of the gap-never-fabricate policy; applies to
 every API field, calculator output, and DTO. Distinguish the two cases in tests: a
 genuine `0` must serialize as `"0"`, while unavailable must serialize as `null`. The
 frontend angle (the `||` / `??` falsy trap, omit-vs-clear on PATCH) is in

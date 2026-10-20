@@ -7,7 +7,7 @@ import { YahooProvider } from './providers/yahoo.provider';
  * Position points to (by `canonicalSymbol`) for its display name. Mirrors the
  * role `CryptoAsset` already plays for crypto. The display `name` is sourced
  * from Yahoo (keyless — no Finnhub rate budget); `exchangeId` + `currency` are a
- * reference copy captured from the position context. See DECISIONS.md ADR-27.
+ * reference copy captured from the position context. See the StockAsset comment in schema.prisma.
  *
  * Population is split: this service handles the SYNCHRONOUS create-time path
  * (`registerFromPosition`); `StockAssetBackfillService` handles existing rows.

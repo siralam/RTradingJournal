@@ -434,7 +434,7 @@ describe('AuthController.googleLogin — cookie-write wiring', () => {
     await controller.googleLogin({ idToken: 'google.id.token' }, req, reply);
 
     // Controller threads dto.timezone (the browser tz captured at sign-up,
-    // ADR-31) through to signInOrSignUp — undefined here since this dto omits it.
+    // sign-up only) through to signInOrSignUp — undefined here since this dto omits it.
     expect(mockGoogleAuth.signInOrSignUp).toHaveBeenCalledWith(
       'google.id.token',
       undefined,

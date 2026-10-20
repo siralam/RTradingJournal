@@ -21,7 +21,7 @@ export interface SupportAttachment {
 }
 
 /**
- * Admin triage for Help & Feedback submissions (DECISIONS.md ADR-73).
+ * Admin triage for Help & Feedback submissions.
  *
  * Read-only by design: there is no status to set and no reply to send from
  * here, because the user has no view in which either would appear. Replies go
@@ -86,7 +86,7 @@ export class AdminSupportService {
   /**
    * Reads the screenshot back for the admin console.
    *
-   * The bytes are proxied rather than presigned (ADR-74): the console's CSP
+   * The bytes are proxied rather than presigned: the console's CSP
    * allows `img-src 'self' data: blob:` and cannot name the bucket's origin,
    * because that origin is runtime configuration while the policy is baked
    * into the nginx image at build time. Proxying also leaves no

@@ -322,7 +322,7 @@ describe('AuthService.validateUser', () => {
   // Phase 9 validateUser writes to prisma.user.update on failure
   // transitions (increment counter, set lockedUntil) and to the
   // hash-guarded prisma.user.updateMany on success transitions
-  // (clear failure state, ADR-59 rehash). Wire both mocks here.
+  // (clear failure state, rehash-on-login). Wire both mocks here.
   const mockPrisma = {
     userIdentity: { findMany: jest.fn() },
     user: {
@@ -490,7 +490,7 @@ describe('AuthService.validateUser', () => {
   });
 
   it('transparently re-hashes a legacy lower-cost hash on successful login without bumping passwordChangedAt', async () => {
-    // ADR-59 rehash-on-login: a pre-bump (cost < BCRYPT_COST) hash is
+    // Rehash-on-login: a pre-bump (cost < BCRYPT_COST) hash is
     // upgraded using the just-verified plaintext. The write must NOT
     // touch passwordChangedAt — the secret is unchanged, and bumping
     // the watermark would kill every session of a user who merely

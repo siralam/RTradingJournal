@@ -238,7 +238,7 @@ export class ImportSymbolResolver {
 
     // A position is only priceable when some registered live provider has a
     // mapping for the asset — the same shared rule PositionsService.create's
-    // CRYPTO_ASSET_NOT_PRICEABLE guard uses (CryptoLivePriceRouter, ADR-62).
+    // CRYPTO_ASSET_NOT_PRICEABLE guard uses (CryptoLivePriceRouter).
     const priceable = await this.cryptoLivePrices.isLivePriceable(asset.id);
     if (!priceable) {
       return {

@@ -1,5 +1,5 @@
 /**
- * Limits and error codes for the Help & Feedback intake (DECISIONS.md ADR-73).
+ * Limits and error codes for the Help & Feedback intake.
  *
  * The length caps are counted in **Unicode code points**, and all three layers
  * must agree on that:
@@ -55,7 +55,12 @@ export const SUPPORT_MAX_FIELD_BYTES = 64 * 1024; // 64 KiB
  * entire body is read off the socket first. Rejecting up front on the declared
  * length keeps an honest client's oversized upload from being streamed in
  * full. A client that lies about (or omits) Content-Length still gets read,
- * bounded only by the rate limit — an accepted residual, see ADR-73.
+ * bounded only by the rate limit — an accepted residual.
+ *
+ * A second accepted residual: an oversized request is a 413 and the user's text
+ * goes with it, unlike a failed STORE (where the text is kept). Keeping the text
+ * would mean reading the whole body first, which this check exists to avoid.
+ * The web client checks the size before sending.
  */
 export const SUPPORT_MAX_REQUEST_BYTES =
   SUPPORT_MAX_ATTACHMENT_BYTES + 256 * 1024;

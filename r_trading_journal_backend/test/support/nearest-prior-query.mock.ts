@@ -10,7 +10,7 @@ import {
  * Test-only stand-in for `PrismaService.$queryRaw` that answers
  * `HistoricalPriceCache`'s nearest-prior lookups from in-memory history rows.
  *
- * `HistoricalPriceCache` resolves nearest-prior in SQL (ADR-68), so specs that
+ * `HistoricalPriceCache` resolves nearest-prior in SQL, so specs that
  * reach it through a mocked Prisma can no longer say "given these history
  * rows" — a plain `mockResolvedValue` would have to hard-code the already-
  * resolved answer, which stops testing the resolution at all. This double

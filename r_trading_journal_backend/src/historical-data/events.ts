@@ -32,7 +32,7 @@ export interface SplitIngestedEvent {
  *    `earliestDay`. It wants EVERY ingest, provisional included — a provisional
  *    close changes the valuation of that day just as a settled one does.
  *  - market-data's `LivePriceReconcileListener` heals a stale live Redis price
- *    by overwriting it with the authoritative settled close (ADR-36). It wants
+ *    by overwriting it with the authoritative settled close. It wants
  *    only SETTLED ingests; see `provisional` below.
  */
 export const CLOSE_INGESTED_EVENT = 'historical.close.ingested';

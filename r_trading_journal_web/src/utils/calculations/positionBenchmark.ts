@@ -15,7 +15,7 @@ import type { OpenPosition } from '../../types';
  * the position's own return is built from `totalPnl`, which already holds its
  * journaled income (DIVIDEND + OTHERS) inside `realisedPnl`.
  *
- * Currency note (DECISIONS.md ADR-22): both benchmark prices share the
+ * Currency note (see benchmark-price.service.ts in the backend): both benchmark prices share the
  * benchmark's native currency, so the benchmark return is a pure ratio and the
  * resulting alpha is currency-agnostic even when the benchmark trades in a
  * different currency than the position; the position's P&L and cost basis are
@@ -37,11 +37,21 @@ export function benchmarkReturnFraction(p: OpenPosition): Decimal | null {
 }
 
 /**
- * The position's own LIFETIME return: `totalPnl ÷ lifetimeCostBasis` (ADR-77).
+ * The position's own LIFETIME return: `totalPnl ÷ lifetimeCostBasis`.
+ *
+ * It is the same rule as the Closed tab, so a position's % does not jump when it
+ * closes, and it can never be infinite. Rejected: a % over the diluted cost (it
+ * divides by 0 or a negative number), and a per-position time- or money-weighted
+ * return (needs a daily per-position series; deferred).
  *
  * - `totalPnl` = unrealised + realised (realised includes every closed leg,
  *   dividends and fees), so a part of the position sold at a loss earlier still
  *   counts. It always agrees in sign with the P&L column.
+ * - Accepted residuals: a sell and buy-back inside one position adds the
+ *   recycled money to the basis again, so the % is pulled toward 0. The basis
+ *   excludes fees (VWAP) while `totalPnl` includes them. The detail dialog's
+ *   unrealised % stays on the current-lot basis (unrealised P&L is measured
+ *   against `avgEntry`). A row without lifetime aggregates shows `--`.
  * - `lifetimeCostBasis` = lifetime VWAP entry × |total opened quantity| — all the
  *   money ever put into the position. The same denominator the Closed tab uses
  *   (`closedReturnPercentFraction`), so the % does not jump when a position closes.
@@ -69,7 +79,7 @@ export function positionReturnFraction(p: OpenPosition): Decimal | null {
  * price, or no benchmark history reaching the entry date — so a missing
  * comparison never masquerades as a 0 (convention 14) and sorts to the end.
  *
- * Accepted residual (ADR-77): the benchmark is a point-to-point return from the
+ * Accepted residual: the benchmark is a point-to-point return from the
  * entry date, but money added to the position later was invested for a shorter
  * time. For a scaled-in position the two returns are not on exactly the same
  * time basis (a per-position money-weighted return would fix it — deferred).

@@ -8,7 +8,7 @@ import {
 
 /**
  * Pure, framework-free historical sweep for a **tag basket** — the subset of
- * positions carrying one tag (dashboard "compare by tag", ADR-46).
+ * positions carrying one tag (dashboard "compare by tag").
  *
  * It is a deliberately separate calculator from `sweepNavSeries`, not a flagged
  * variant of it: the portfolio sweep bundles cash, deposits/withdrawals, FX
@@ -53,7 +53,7 @@ import {
  * therefore uses `base = prevNav + (openedExposureToDate(D) − openedExposureToDate(prev))`
  * — new money counts as if it arrived at the start of the day. Dividing by
  * `prevNav` alone made a large buy after a small or empty basket read as a huge
- * daily % move (ADR-46 amendment). It is a running total rather than a per-day
+ * daily % move. It is a running total rather than a per-day
  * amount so the client's difference between two emitted points still includes
  * trades made on days the sweep omitted (gap days).
  *
@@ -87,8 +87,7 @@ import {
  * the client keeps the line flat there — the income still shows in `pnl` (the
  * tooltip) but never in the % line. This can happen with correct data: a
  * dividend is often paid after the position was fully sold. An accepted
- * residual (the "correct" % for income on zero exposure is ill-defined). See
- * ADR-46.
+ * residual (the "correct" % for income on zero exposure is ill-defined).
  *
  * Missing-data policy is identical to the NAV sweep (never fabricate a value): if
  * for a day D any *held* tagged position has no close on/before D, or a required

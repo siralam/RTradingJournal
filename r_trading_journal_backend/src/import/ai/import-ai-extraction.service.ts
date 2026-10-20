@@ -34,7 +34,7 @@ import {
 const FINISH_REASON_LENGTH = 'length';
 
 /**
- * The fire-and-forget worker for ONE AI structured-extraction turn (ADR-43 A1).
+ * The fire-and-forget worker for ONE AI structured-extraction turn (A1).
  * Runs after the create/append endpoint has claimed the session into AI_EXTRACTING
  * and persisted the user's instruction. The status flip into AI_EXTRACTING is the
  * exactly-once claim, so this owns the session while it runs.

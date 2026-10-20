@@ -75,7 +75,7 @@ import { mobileHeadingFor } from './components/mobilePageHeading';
 // ---------------------------------------------------------------------------
 
 /**
- * Stale-FX banner copy. `asOf` is the FX provider's own publication time (ADR-66)
+ * Stale-FX banner copy. `asOf` is the FX provider's own publication time
  * — null when the vintage is unknown, in which case we say the weaker TRUE
  * thing rather than inventing a time.
  */

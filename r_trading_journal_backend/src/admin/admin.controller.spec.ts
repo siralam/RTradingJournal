@@ -27,7 +27,7 @@ describe('AdminController guards', () => {
 
 describe('AdminController attachment response', () => {
   /**
-   * These headers are the read-path half of ADR-74's magic-byte residual:
+   * These headers are the read-path half of the magic-byte residual in image-sniff.ts:
    * sniffing is a prefix check, so a stored object can be a polyglot, and
    * serving it bare would satisfy the feature while silently removing the
    * mitigation. Three separate comments say so; this is the check that makes

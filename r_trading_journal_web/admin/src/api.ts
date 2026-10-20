@@ -232,7 +232,7 @@ export function sendAdminAnnouncement(
   return apiClient('/admin/announcements', { method: 'POST', body: data });
 }
 
-// ── Support requests (Help & Feedback triage, ADR-73) ────────────────────────
+// ── Support requests (Help & Feedback triage) ────────────────────────
 
 export interface AdminSupportRequestsQuery {
   page?: number;
@@ -271,7 +271,7 @@ export function getAdminSupportRequest(
  *
  * Binary rather than a presigned URL: the console's CSP allows
  * `img-src 'self' data: blob:` and cannot name the bucket's origin, which is
- * runtime configuration while the policy is baked at image build (ADR-74).
+ * runtime configuration while the policy is baked at image build.
  * The caller turns this into an object URL and must revoke it.
  */
 export function getAdminSupportAttachment(id: string): Promise<Blob> {
@@ -280,7 +280,9 @@ export function getAdminSupportAttachment(id: string): Promise<Blob> {
   );
 }
 
-// --- Roadmap (DECISIONS.md ADR-75) ------------------------------------------
+// --- Roadmap ------------------------------------------
+// Callers must switch on `errorCode` (`ROADMAP_FULL`, `ROADMAP_REORDER_STALE`),
+// never on the server's message: it is English-only and not meant for display.
 
 export function getAdminRoadmap(): Promise<AdminRoadmapItem[]> {
   return apiClient('/admin/roadmap');

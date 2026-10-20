@@ -17,7 +17,7 @@ export function useNavHistory(from: string, to: string, enabled = true) {
 }
 
 /**
- * One tag's BASKET series `[from, to]` (ADR-46), drawn beside the portfolio
+ * One tag's BASKET series `[from, to]`, drawn beside the portfolio
  * line. Disabled while `tag` is null.
  *
  * The previous data is kept ONLY while the tag stays the same (a range switch):

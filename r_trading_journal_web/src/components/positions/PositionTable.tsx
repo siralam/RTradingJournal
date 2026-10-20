@@ -526,7 +526,7 @@ export function PositionTable({
   }
 
   // "Cost" cell — average cost (what the units held now cost, incl. fees) on
-  // top, the diluted cost (break-even after the P&L already taken, ADR-77)
+  // top, the diluted cost (break-even after the P&L already taken)
   // muted beneath it ONLY when it prints differently. Two lines → hovering
   // explains both (meaning only, never a repeat of the values, so nothing in
   // the tooltip needs masking). One line → a plain cell with no hover.
@@ -651,8 +651,8 @@ export function PositionTable({
   }
 
   // "Performance" cell — three right-aligned figures (design's .perf-cell):
-  //   1) the position's OWN lifetime return % (total P&L ÷ money put in,
-  //      ADR-77) — the anchor headline
+  //   1) the position's OWN lifetime return % (total P&L ÷ money put in)
+  //      — the anchor headline
   //   2) Δ vs benchmark (the alpha) — position% − benchmark%
   //   3) the benchmark's own window return, under its ticker
   // Whichever metric the table is sorted by gets a soft primary pill so the cell

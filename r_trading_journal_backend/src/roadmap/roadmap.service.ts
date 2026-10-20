@@ -4,13 +4,21 @@ import { RoadmapItemDto } from './dto';
 import { ROADMAP_MAX_ITEMS, roadmapOrderBy } from './roadmap.constants';
 
 /**
- * The user-facing roadmap read (DECISIONS.md ADR-75).
+ * The user-facing roadmap read.
  *
  * Read-only, and deliberately kept separate from `AdminRoadmapService`, which
  * owns the unpublished read and every write. The two share only the
  * ordering rule (`roadmapOrderBy`), which is not enough of an invariant to
  * justify one service — merging them would drag write concerns into the path
  * every signed-in user hits.
+ *
+ * Accepted residual: reaching the read ceiling is visible only in the logs (the
+ * WARN below repeats on every request while it holds; mind the log volume in
+ * DEPLOY.md §6c). Nothing shows it to users or in the admin console. The
+ * write-time ceiling in `AdminRoadmapService.create` makes this unreachable
+ * through the API, but it does not repair a table that is already over the
+ * limit (for example after a lower `ROADMAP_MAX_ITEMS` or a direct SQL insert);
+ * reorder stays unusable until rows are deleted.
  */
 @Injectable()
 export class RoadmapService {

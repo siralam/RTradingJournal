@@ -50,7 +50,7 @@ export interface HkexRawRow {
 /** One in-scope, massaged HKEX security ready for the `stock_assets` master. */
 export interface HkexStockAssetSeed {
   canonicalSymbol: string; // e.g. "700.HK", "80700.HK" (leading zeros stripped)
-  name: string | null; // null when the file's name is blank (ADR-27 pending marker)
+  name: string | null; // null when the file's name is blank (the pending marker)
   currency: string; // ISO: "HKD" / "USD" / "CNY"
 }
 

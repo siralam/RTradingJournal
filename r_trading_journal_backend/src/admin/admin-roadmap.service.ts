@@ -37,7 +37,7 @@ const ADMIN_SELECT = {
 /**
  * Collapses blank input to `null`.
  *
- * This is the enforcement point for the contract stated in ADR-75, the DTO and
+ * This is the enforcement point for the contract stated in the DTO and
  * `API_CONTRACTS.md`: "absent" has exactly ONE representation. Without it a
  * cleared admin field would store `""`, and "translated to nothing" and "not
  * translated" would become two spellings of one state — the client's fallback
@@ -66,12 +66,30 @@ function requiredText(value: string): string {
 }
 
 /**
- * Admin management of the roadmap (DECISIONS.md ADR-75).
+ * Admin management of the roadmap.
  *
  * Separate from `RoadmapService` on purpose: that one is the read every
  * signed-in user hits and knows nothing about unpublished rows or writes. The
  * two share only the ordering rule, which is not enough of an invariant to
  * justify merging them.
+ *
+ * Design notes (rejected options in brackets):
+ *  - Reorder is ONE full-set write (`POST /admin/roadmap/reorder { ids }`) checked
+ *    against the live set; a mismatch is `400 ROADMAP_REORDER_STALE` and the
+ *    client refetches. [A per-row `sortOrder` PATCH would be N writes with N
+ *    in-between states, and a stale admin tab could silently drop an item from
+ *    the order.] Updates run in canonical id order so two callers queue on row
+ *    locks instead of deadlocking; this is a discipline, not a lock, because the
+ *    surface has one actor.
+ *  - `sortOrder` is deliberately NOT unique (a reorder rewrites the whole set, and
+ *    a unique index would fight the in-between states). A soft-deleted row keeps
+ *    its old `sortOrder`, so a value can collide with a tombstone. That is
+ *    harmless: every read filters `deletedAt: null`. Do not turn it into a
+ *    unique index.
+ *  - Soft-delete (`deletedAt`) although convention 13 only covers user-owned data:
+ *    it keeps the read rule uniform and a deleted published item recoverable.
+ *  - There is no status enum (planned / shipped): a shipped list is a changelog,
+ *    a different feature. `isPublished` only lets an item be drafted first.
  */
 @Injectable()
 export class AdminRoadmapService {
@@ -90,7 +108,7 @@ export class AdminRoadmapService {
     return this.prisma.$transaction(async (tx) => {
       // New items land at the END of the timeline. Reading the max here is
       // NOT collision-free at READ COMMITTED — two concurrent creates can
-      // both see it and write the same value. Accepted (ADR-75): this is a
+      // both see it and write the same value. Accepted: this is a
       // single-actor surface, sortOrder is not unique, and the createdAt
       // tiebreak keeps the rendered order deterministic anyway.
       // The ceiling binds HERE, at write time. Enforced only on the read it
@@ -234,8 +252,8 @@ export class AdminRoadmapService {
    * this even inside `$transaction`: Prisma's interactive transactions run at
    * READ COMMITTED, where every statement takes a fresh snapshot and a bare
    * `findFirst` takes no row lock — so a concurrent delete can land between
-   * the two and the update happily revives a tombstone. (ADR-75 records the
-   * same misreading for `create`'s `max + 1`; a transaction is not a
+   * the two and the update happily revives a tombstone. (The same
+   * misreading applies to `create`'s `max + 1`; a transaction is not a
    * snapshot.) Matching zero rows is what makes the 404 truthful.
    *
    * `updateMany` cannot return the row, so the read that follows is a second

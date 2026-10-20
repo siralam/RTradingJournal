@@ -18,7 +18,7 @@
 #      in order via `psql -X -v ON_ERROR_STOP=1`
 #   2. `npx prisma migrate diff --from-url <scratch> --to-url <real> --script`
 #      → must print "-- This is an empty migration."
-# (First verified + performed 2026-07-03; see DECISIONS.md ADR-16 context.)
+# (First verified + performed 2026-07-03; the rule is in the CLAUDE.md "Never edit a migration file after it has been applied" reminder.)
 #
 # Assumes the local docker Postgres (container `postgres`, db
 # `r_trading_journal`) — same convention as `npm run verify:partial-indexes`.

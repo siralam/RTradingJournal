@@ -1,6 +1,6 @@
 /**
  * Shared constants + machine error codes for the data-import feature
- * (DECISIONS.md ADR-41 / IMPORT_DESIGN.md). Error codes are machine strings —
+ * (IMPORT_DESIGN.md). Error codes are machine strings —
  * the frontend owns the localized copy (convention #15: don't model the API on
  * display).
  */

@@ -1,6 +1,6 @@
 /**
  * Query keys for the admin console (moved out of the shared factory by
- * ADR-52 — the admin app owns its own key subtree; the apps never share a
+ * The admin app owns its own key subtree; the apps never share a
  * QueryClient, so there is no collision risk with user-app keys).
  */
 export const adminQueryKeys = {

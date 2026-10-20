@@ -195,14 +195,17 @@ export class CryptoRefreshService implements OnModuleInit {
   }
 
   /**
-   * Fetch one asset's live quote for an interactive lookup (ADR-83) — the
+   * Fetch one asset's live quote for an interactive lookup — the
    * asset may be held by nobody. Always asks the providers, and does NOT write
    * the shared `price:` cache (see `on-demand-quote.ts` for why). Concurrent
    * calls for one asset share one fetch.
    *
    * Returns `null` when there is no price to give: no provider can price the
    * asset, the providers failed, or this asset is cooling down after a
-   * failed fetch. Never throws.
+   * failed fetch. Never throws. The pause is per asset (one coin left unpriced
+   * says nothing about another that a second provider may price) and is apart
+   * from the read-path self-heal's pause, so a user's failed lookup cannot stall
+   * the self-heal the dashboard depends on.
    */
   async fetchQuoteOnDemand(
     cryptoAssetId: string,

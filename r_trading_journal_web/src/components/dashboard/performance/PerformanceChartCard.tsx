@@ -112,9 +112,9 @@ const legendTone = (v: Decimal | null): string =>
 /**
  * Dashboard performance chart (design `performance-chart.jsx`): the
  * portfolio's % return vs up to 3 benchmarks, re-based to 0% at the window
- * start. Portfolio line is daily-linked TWRR — flow-correct, ADR-39;
+ * start. Portfolio line is daily-linked TWRR — flow-correct;
  * benchmark lines are total returns from the backfilled store (ADR-47). A
- * picked tag ADDS its basket line beside the portfolio line (ADR-46), so the
+ * picked tag ADDS its basket line beside the portfolio line, so the
  * two can be compared. Timeframe, benchmark and tag picks persist in
  * localStorage.
  */

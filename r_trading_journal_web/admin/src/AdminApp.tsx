@@ -17,7 +17,7 @@ import { applyLanguagePreference } from '@/utils/language';
 import { AdminPage } from './components/AdminPage';
 
 /**
- * Admin console root (DECISIONS.md ADR-52). A deliberately thin shell: same
+ * Admin console root (see vite.admin.config.ts). A deliberately thin shell: same
  * JWT auth flow as the user app (shared OnboardingCard + useAuth against the
  * same API; the token lives in THIS origin's localStorage), but its own
  * minimal header — the user app's AppHeader (nav, notifications, quick-add)

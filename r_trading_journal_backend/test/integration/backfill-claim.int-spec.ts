@@ -10,12 +10,12 @@ import type {
 } from '../../src/historical-data/asset-backfiller.interface';
 
 /**
- * The settled-key eligibility rule (ADR-29) lives entirely in a Prisma `where`,
+ * The settled-key eligibility rule (`claimBatch`) lives entirely in a Prisma `where`,
  * so the unit suite can only assert the SHAPE of the object we hand Prisma — it
  * re-states the query rather than executing it. Two properties that decide real
  * behaviour are invisible to that:
  *
- *  1. **`latestFilled: { lt: … }` must never match a NULL row.** ADR-29's
+ *  1. **`latestFilled: { lt: … }` must never match a NULL row.** the claim's
  *     deliberate omission (a symbol the provider has no data for stays dead
  *     instead of burning a call forever) rests on SQL three-valued logic:
  *     `NULL < timestamp` is UNKNOWN, so the row drops out. Nothing in the unit
@@ -109,7 +109,7 @@ describe('BackfillService claim query (real database)', () => {
 
   afterEach(() => jest.useRealTimers());
 
-  it('never claims a settled key whose latestFilled is NULL (ADR-29 omission)', async () => {
+  it('never claims a settled key whose latestFilled is NULL (deliberate omission)', async () => {
     // Wednesday 02:00 UTC — US closed, so STOCK is not deferred.
     jest.useFakeTimers({ now: day('2024-01-03') });
     await seed([
@@ -132,7 +132,7 @@ describe('BackfillService claim query (real database)', () => {
   });
 
   it('claims a behind key again on a SECOND tick in the same UTC day', async () => {
-    // The regression the ADR-29 2026-09-09 amendment fixed, against real SQL.
+    // The regression the 2026-09-09 per-tick retry fixed, against real SQL.
     //
     // Deliberately NOT on fake timers, unlike its siblings: Prisma generates
     // `@updatedAt` inside the query engine, not in JS, so it always carries the

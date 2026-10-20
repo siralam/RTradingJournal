@@ -786,7 +786,7 @@ export function PositionDetailDialog({
   const exchange = positionRecord?.exchange ?? '';
 
   // The two costs the open-positions table shows: average cost (units held
-  // now) and diluted cost (break-even after the P&L already taken, ADR-77).
+  // now) and diluted cost (break-even after the P&L already taken).
   // Both null for a closed position (quantity 0) → `--`, never a fake 0.
   const averageCost = averageCostPrice(position);
   const dilutedCost = dilutedCostPrice(position);
@@ -795,7 +795,7 @@ export function PositionDetailDialog({
   // only when the two costs print differently.
   const showDiluted = showsDilutedCost(position);
 
-  // Lifetime money put in (ADR-77) — the denominator of the header total P&L %,
+  // Lifetime money put in — the denominator of the header total P&L %,
   // shown on the "Invested" card so the % can be checked by hand.
   const investedBasis = isPositionOpen ? position.lifetimeCostBasis : null;
 

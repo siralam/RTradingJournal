@@ -12,9 +12,8 @@ export const ANNOUNCEMENT_FANOUT_BATCH = 1000;
 
 /**
  * Admin-composed announcements delivered through the notification bell — the
- * second real notification producer after import-completion (ADR-40
- * amendment). Content is raw strings rendered per recipient at CREATION time
- * (the ADR-40 contract), so the composer supplies both language variants and
+ * second real notification producer after import-completion. Content is raw strings rendered per recipient at CREATION time
+ * (the notification contract), so the composer supplies both language variants and
  * this service picks per recipient's `preferredLanguage` (zh-TW falls back to
  * `en` when no zh-TW variant was provided).
  *
@@ -22,6 +21,12 @@ export const ANNOUNCEMENT_FANOUT_BATCH = 1000;
  * chunk — synchronous in the request. At the ~100k-user target that is ~100
  * statements (a few seconds), accepted for a rare owner-initiated action;
  * revisit as an async job only if it ever becomes slow in practice.
+ *
+ * Accepted residuals: the fan-out is NOT atomic across chunks. A database error
+ * in the middle leaves the earlier chunks delivered, and an admin retry sends
+ * to those recipients again (duplicate notifications, no data corruption).
+ * There is no audit trail of announcements (see the admin audit log item in
+ * TODO.md).
  */
 @Injectable()
 export class AdminAnnouncementsService {
@@ -79,7 +84,7 @@ export class AdminAnnouncementsService {
     return { recipientCount };
   }
 
-  /** Pick the variant for one recipient (ADR-40: rendered at creation time). */
+  /** Pick the variant for one recipient (rendered at creation time). */
   private pickContent(
     dto: CreateAnnouncementDto,
     preferredLanguage: string | null,

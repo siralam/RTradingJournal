@@ -1,7 +1,7 @@
 import { apiClient } from './client';
 
 /**
- * Help & Feedback intake (`DECISIONS.md` ADR-73). One write endpoint and no
+ * Help & Feedback intake (see API_CONTRACTS.md "Support"). One write endpoint and no
  * read path: the user gets a confirmation and nothing else, by design.
  */
 

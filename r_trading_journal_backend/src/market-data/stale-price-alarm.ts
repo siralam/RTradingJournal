@@ -1,5 +1,5 @@
 /**
- * Decision logic for the stale live stock price alarm (ADR-82). Pure — no
+ * Decision logic for the stale live stock price alarm. Pure — no
  * Redis, no mail, no clock — so every rule is unit-testable on its own.
  * `StalePriceAlarmService` does the reading, mailing and writing around it.
  */
@@ -13,11 +13,14 @@ import type {
 export const STALE_AFTER_MS = 20 * 60 * 1000;
 
 /** A run of failures longer than this, already reported once, is treated as
- * a dead listing (delisted, renamed) and stops sending emails. */
+ * a dead listing (delisted, renamed) and stops sending emails. Rejected: a
+ * plain "price older than 48h" rule — after a weekend every price is ~63h old,
+ * so a Monday-morning outage would be hidden. */
 export const LONG_FAILING_AFTER_MS = 24 * 60 * 60 * 1000;
 
 /** After an email names a listing, that listing does not trigger another
- * email for this long. */
+ * email for this long. Per listing, not global: a global cooldown would hide a
+ * second outage on the same day. */
 export const ALERT_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 
 /** How long the alarm remembers that it reported a listing. Longer than the

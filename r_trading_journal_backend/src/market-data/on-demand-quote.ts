@@ -1,7 +1,7 @@
 /**
  * The rules for an **on-demand quote**: the price one user asks for by hand
  * (`GET /market/ticker/stock/:ticker`, `GET /market/ticker/crypto/:ticker`),
- * for an asset that may be held by nobody (ADR-83).
+ * for an asset that may be held by nobody.
  *
  * The shared live cache (`price:*`, see `stock-price-cache.ts`) is refreshed
  * only for HELD assets and keeps a record for 7 days. So a record there can be

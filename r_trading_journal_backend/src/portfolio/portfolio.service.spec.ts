@@ -732,7 +732,7 @@ describe('PortfolioService', () => {
       );
 
       const [aapl] = await service.getOpenPositions('portfolio-1');
-      // Never fabricate a denominator (ADR-06) → null, client omits income term.
+      // Never fabricate a denominator (convention 14) → null, client omits income term.
       expect(aapl.lifetimeCostBasis).toBeNull();
     });
 
@@ -1327,7 +1327,7 @@ describe('PortfolioService', () => {
     it('treats a rate of 0 as MISSING, never as a rate (no fabricated-zero NAV)', async () => {
       // `getFXRates` encodes a provider-omitted currency in-band as 0. Accepted
       // as a rate, JPY holdings would be valued at exactly 0 and folded
-      // silently into NAV — the convention-14 / ADR-06 failure. Fail loud.
+      // silently into NAV — the convention 14 failure. Fail loud.
       mockMarketData.getFXRates.mockResolvedValue({
         rates: { USD: 1, JPY: 0 },
       });
@@ -3182,7 +3182,7 @@ describe('PortfolioService', () => {
       expect(m.dayPnlReturn).toBeNull();
     });
 
-    // ── Day P&L (ADR-79) ──────────────────────────────────────────────────
+    // ── Day P&L ──────────────────────────────────────────────────
     //
     // Shared setup: "now" is 2026-06-02, so the previous UTC day is 2026-06-01.
     // The sweep is the same array `computeTwrReturns` uses — the day P&L reads
@@ -3383,7 +3383,7 @@ describe('PortfolioService', () => {
     });
 
     it('the DEPOSIT/WITHDRAWAL guard holds if a PROFIT row ever reaches it', async () => {
-      // ADR-07: PROFIT/COST are realised P&L, already absorbed into NAV by the
+      // PROFIT/COST are realised P&L, already absorbed into NAV by the
       // cash hooks — subtracting them as capital would erase them. The service
       // query already filters them out, so this pins the helper's OWN guard
       // (the second line of defence) against a future widening of that query.

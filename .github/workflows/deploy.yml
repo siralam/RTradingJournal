@@ -10,7 +10,8 @@ name: Deploy
 # (Environments -> required reviewers) needs Pro on a private repo; on the Free
 # plan the section does not exist, so a deploy-production job in this file
 # would run automatically on every push with nothing stopping it.
-# See DEPLOY.md §8, DECISIONS.md ADR-63 + ADR-70.
+# See DEPLOY.md §8 ("Why production is promoted by hand, and why there is no
+# staging").
 #
 # Nothing rehearses a migration against a real database before production runs
 # it. That rehearsal is a manual pre-release step (DEPLOY.md §8a), not
@@ -146,7 +147,7 @@ jobs:
       # timestamp rather than the clock at build time. Two reasons: deploy_prod
       # promotes an already-built tag without rebuilding, so a build- or
       # deploy-time clock would give one image two different versions; and a
-      # commit time is reproducible, which is the determinism ADR-17 protects.
+      # commit time is reproducible (rebuilding a commit gives the same version).
       # `%cd` is the committer date (the one that moves on rebase), forced to
       # UTC so the stamp does not depend on the runner's timezone.
       - name: Compute the build stamp

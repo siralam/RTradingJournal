@@ -247,7 +247,7 @@ describe('MailService — domain-aware helpers', () => {
   });
 });
 
-describe('MailService — send() result and the stale-price alert (ADR-82)', () => {
+describe('MailService — send() result and the stale-price alert', () => {
   const buildService = async (): Promise<MailService> => {
     const mockConfig = { get: jest.fn(() => undefined) };
     const moduleRef: TestingModule = await Test.createTestingModule({

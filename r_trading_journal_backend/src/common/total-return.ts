@@ -49,7 +49,7 @@ export function prevDay(day: string): string {
  *   the prior close — a negligible documented approximation
  *   (HISTORICAL_DATA_DESIGN §9 / ADR-47). So this calculator deliberately takes
  *   no split input; the split adjustment lives solely on the displayed close.
- * - **Never fabricate (ADR-06).** A dividend whose prior close is unknown or
+ * - **Never fabricate (convention 14).** A dividend whose prior close is unknown or
  *   `<= 0` has no reinvestment base; it is SKIPPED (omitted from the factor),
  *   never assigned a fabricated yield. `skipped` reports how many were dropped
  *   so the caller can log the (expected-rare) under-count.

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #
 # One-off maintenance: consolidate already-created TimescaleDB chunks after the
-# chunk interval was widened from the 7-day default to 1 year (DECISIONS.md
-# ADR-64, migration 20260827000000_hypertable_chunk_interval_1_year).
+# chunk interval was widened from the 7-day default to 1 year (DEPLOY.md §7b,
+# migration 20260827000000_hypertable_chunk_interval_1_year).
 #
 #   Usage: scripts/rechunk-hypertables.sh [--dry-run]
 #

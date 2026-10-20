@@ -104,7 +104,7 @@ jobs:
       # class as the guard above: a new hypertable whose create_hypertable()
       # omits the interval, or a migration squash that drops the
       # set_chunk_time_interval() calls, would silently reintroduce the chunk
-      # explosion that caused the ADR-64 outage. The file's second block (a
+      # explosion that caused the 2026-08 outage (DEPLOY.md §7b). The file's second block (a
       # chunk-COUNT ceiling) cannot fire here — this database is freshly
       # migrated and empty — and is run manually against a live DB per
       # DEPLOY.md 7b.

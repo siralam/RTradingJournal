@@ -97,10 +97,10 @@ raw values; the client composes the percentages (convention 15):
   return. A synthetic adjusted basis, not a raw quoted price; null-not-0.
 - `lifetimeCostBasis` (decimal-string, **null** until opening-leg aggregates exist) =
   `lifetimeAvgEntryPrice × |openedQuantity|`. The client's position return is the
-  **lifetime** `totalPnl ÷ lifetimeCostBasis` (ADR-77; `--` when either is null or the basis
+  **lifetime** `totalPnl ÷ lifetimeCostBasis` (`--` when either is null or the basis
   is ≤ 0). `totalPnl` already contains journaled income (DIVIDEND + OTHERS inside
   `realisedPnl`), so there is no separate income field.
-- The open tab shows **two costs**, both client-side (ADR-77 + amendment): the **average cost**
+- The open tab shows **two costs**, both client-side: the **average cost**
   (raw `avgEntry`, primary) and the **diluted cost** `(quantity × avgEntry − realisedPnl) ÷
   quantity` (secondary, the break-even price). The diluted cost shows **only when it prints
   differently** from the average cost (`showsDilutedCost`, web
@@ -124,7 +124,7 @@ A lean indexed-Postgres query (no calc layer, no Redis) that filters/sorts/pagin
   client-side tag chips (`Position.tags @> ids`).
 - `search` covers ticker / assetType / remarks **and the asset name** (resolves
   `StockAsset` / `CryptoAsset` name ILIKE matches → folds the matching symbols/ids into
-  the query, plus a direct `customName` ILIKE for CUSTOM positions; ADR-27 follow-up)
+  the query, plus a direct `customName` ILIKE for CUSTOM positions; follow-up)
   **and the tag name** (the portfolio owner's live tags whose name ILIKE-matches → any
   position carrying one of them, like the open tab's search).
 
@@ -132,7 +132,7 @@ Returns the per-position **lifetime aggregates** `avgEntryPrice` / `avgExitPrice
 `openedQuantity` (decimal-string, null-not-0) plus `assetName` (resolved server-side from
 the asset master — `StockAsset` / `CryptoAsset`, never stored on `Position`; for CUSTOM
 it is the row's own `customName`; null when unknown). The closed query does **NOT** compute benchmark prices (the redesigned view
-dropped that column). See `DECISIONS.md` ADR-26.
+dropped that column). Why the closed tab is server-side and what the Return % does not do: see the header of `applySplitToPnl` in `pnl-calculator.ts`.
 
 **Web closed tab** sends all of these as query params (search debounced; the date-range
 PICKER preset is resolved client-side to journal-tz `dateFrom`/`dateTo` instants; the tag
@@ -152,8 +152,8 @@ Returns NAV / `cashBalance` / `marketExposure` / `exposurePercent` / `totalPnl` 
 `dayPnlReturn` / `inceptionDate` — all
 server-computed in **base currency**. The dashboard KPI cards are pure presentation of
 these (no client-side aggregation). Metric definitions + methodology live in `CLAUDE.md`
-Business Context and the referenced ADRs (`DECISIONS.md` ADR-01..04, 07; TWRR + the
-null-on-gap return-rate contract in ADR-37).
+Business Context, `HISTORICAL_DATA_DESIGN.md` §6.4 (baseline rule, Method A) and the
+headers of `nav-sweep.ts` and `twrr-calculator.ts` (TWRR, null-on-gap return-rate contract).
 
 `inceptionDate` is the portfolio's first-activity day (earliest transaction / cashflow /
 FX-conversion event) as an ISO calendar date string `YYYY-MM-DD` (UTC) — `string | null`,
@@ -171,7 +171,7 @@ string. The four return **rates** — `ytdReturn`, `pnlSinceInceptionReturn`
 **`null`** (never a fabricated "0") on a §6.3 data gap / no measurable basis; a genuine
 flat result is still `"0"`. The `*Twr` pair is the time-weighted twin of the unsuffixed
 money-weighted pair (same windows, base currency). The **day P&L pair** `dayPnl` /
-`dayPnlReturn` (ADR-79) is nullable for the same reason — and note it deliberately does
+`dayPnlReturn` is nullable for the same reason — and note it deliberately does
 NOT copy the legacy "0"-on-a-gap behaviour that the older P&L **value** fields `ytdPnl` /
 `totalPnl` still have.
 
@@ -193,8 +193,24 @@ metrics — no extra query. **A missing price does not produce `null` here**: th
 carries the last known close forward, so the window is "since the previous VALUED close",
 which for stock holdings spans the weekend on a Monday (Saturday/Sunday therefore read ≈ `"0"`;
 crypto has genuine 7-day closes and does move) and briefly stretches while a close is still
-backfilling. Methodology + accepted residuals:
-`DECISIONS.md` ADR-79.
+backfilling.
+
+Why the day P&L is computed on the server from the sweep above: a local database read
+beats a second network round trip (`/portfolio/nav/history`) from the user's device.
+Rejected: sharing one function with the chart's `dayPnl` (the chart measures against the
+previous *plotted* point, so it depends on the window; the card uses the previous calendar
+day), and a separate `/portfolio/day-pnl` endpoint (one more round trip for one number).
+Accepted residuals: (1) the NAV terms mix FX vintages: the live NAV uses live provider FX,
+the prior close uses the ECB daily fix, a basis that is often 0.1-0.5% of NAV, about the
+size of a real day's move. Pricing the live NAV at the fix would make the headline NAV
+disagree with every other live figure. Under a sustained FX outage the live mark uses
+last-known-good rates (up to 24h old); `fxRatesStale` already banners that. (2) The window
+rolls over at UTC midnight, so for a UTC+8 user it is about two local days until 08:00
+(a journal-timezone window would need a per-user sweep and break the shared snapshot store).
+(3) On 1 January `dayPnl` and `ytdPnl` cover the same window, but `ytdPnl` values flows at
+own-date FX and `dayPnl` at live FX, so the two can differ for a foreign flow dated that day;
+`dayPnl` is the correct one. The "P&L · vs previous close" card label is worded for the
+"previous VALUED close" behaviour above.
 
 **Fail-loud on a missing live price (ADR-61, FX parity).** When any open position has
 no current price after the server's poll window (which lets the read-side self-heal
@@ -217,7 +233,7 @@ takeover (see web composition below). A cash-only portfolio (deposits but no tra
 still `false`.
 
 `fxRatesAsOf` / `fxRatesStale` describe the **provenance of the FX rates** behind every
-base-currency figure in the response (ADR-66). `fxRatesAsOf` is an ISO 8601 instant —
+base-currency figure in the response (see `MARKET_DATA.md` § FX Rates). `fxRatesAsOf` is an ISO 8601 instant —
 when the FX **provider published** the quote (its own `time_last_update_unix`, not our
 fetch time; those differ by up to ~24h because the open endpoint republishes daily) — or
 `null` when no FX was needed (single-currency portfolio) or the vintage is unknown; it is
@@ -270,7 +286,7 @@ Between the KPI row and the tag card sits the **performance chart**
 - Recharts line chart, every series re-based to 0% at the window start. The
   portfolio line is **daily-linked TWRR computed client-side** from the nav-history
   points (`1 + Δpnl/prevNav` chained; reset on a ≤0 base; leading pre-inception
-  zero rows trimmed — ADR-39); benchmark lines (max 3, slot-stable colors by
+  zero rows trimmed); benchmark lines (max 3, slot-stable colors by
   selection order) are price returns aligned onto the portfolio's date axis by
   nearest-prior carry-forward, fetched with a 7-day pre-window buffer so the
   re-base anchors on the close before day one. A benchmark with no close yet is
@@ -289,7 +305,7 @@ Between the KPI row and the tag card sits the **performance chart**
   remove ×) + a **Range** dropdown (7D/1M/3M/6M/YTD (default)/1Y + custom from–to;
   `from` is the re-base ANCHOR day — the window measured is `(from, to]` — and
   YTD anchors at the **prior-year 31 Dec** close of the server `currentYear`
-  (the ADR-01 baseline, so the chart's terminal window P&L ≡ `ytdPnl`); custom
+  (the prior-day-close baseline, so the chart's terminal window P&L ≡ `ytdPnl`); custom
   min = `inceptionDate`) + a
   **Compare** picker (curated whitelist catalog with hardcoded translatable
   name/kind). Both picks persist in localStorage (`rp-dash-perf-range` /
@@ -322,16 +338,16 @@ that tag, so no rows are shown.
 ## `GET /portfolio/nav/history?from=&to=[&tag=]`
 
 Returns the daily equity curve `{ data: [{date,nav,pnl}], pending: [{key,since}] }` —
-single-pass `nav-sweep` (`DECISIONS.md` ADR-13a) served through the persistent
+single-pass `nav-sweep` (HISTORICAL_DATA_DESIGN.md §6.3) served through the persistent
 date-scoped **`nav_snapshot` store** (ADR-38: present rows are lookups, only the
 missing suffix is recomputed; rows are keyed per `(portfolioId, baseCurrency)` so a
 currency switch lazily recomputes the new base and can never serve another base's
-values — ADR-32's invariant; invalidation is date-scoped eviction on mutations +
-backfill facts, never a version bump), gap-never-fabricate-0 policy (ADR-06), and an
-informational `pending` field for in-flight backfills (ADR-11).
+values; invalidation is date-scoped eviction on mutations +
+backfill facts, never a version bump), gap-never-fabricate-0 policy (convention 14), and an
+informational `pending` field for in-flight backfills (HISTORICAL_DATA_DESIGN.md §6.6).
 
 **Optional `tag=<tagId>`** switches the series from the whole portfolio to that
-**tag's basket** (`DECISIONS.md` ADR-46) — the same `{date,nav,pnl}` fields plus one
+**tag's basket** — the same `{date,nav,pnl}` fields plus one
 basket-only field, `openedExposureToDate` (below). For a basket `nav` is the basket's
 **gross exposure** (Σ |positions carrying the tag|, in base currency, **no cash
 term**, always ≥ 0) and `pnl` is `(signed Σ value) + cumulative journaled income −
@@ -341,8 +357,7 @@ income). Gross exposure is the chart's return denominator on purpose: a net-SHOR
 mixed long/short basket has a negative net value that would invert the chained
 return, so the absolute sum keeps it sign-correct (a short is a negative `pnl`-value
 that gains as price falls). Long-only baskets have gross == net. The return is
-**total return: price + FX + journaled income, net of trading fees** (ADR-46
-amendment) — a journaled DIVIDEND/OTHERS lifts `pnl` (never `nav`), so the basket is
+**total return: price + FX + journaled income, net of trading fees** — a journaled DIVIDEND/OTHERS lifts `pnl` (never `nav`), so the basket is
 apples-to-apples with the now-total-return `benchmark-history` lines (ADR-47).
 **`openedExposureToDate`** (tag requests only; absent for the whole portfolio) is a
 running total, in base currency, of the gross exposure OPENED by the basket's trades
@@ -351,8 +366,7 @@ position away from zero (the whole new side on a long↔short flip; 0 for a trad
 only reduces) × the trade price, converted at the trade's own date; no fees;
 non-decreasing. A basket holds no cash, so the previous day's `nav` does not contain
 money bought today — a client measuring the day's return uses
-`base = prevNav + (openedExposureToDate − prev openedExposureToDate)` (ADR-46
-amendment). It is a running total rather than a per-day amount so the difference
+`base = prevNav + (openedExposureToDate − prev openedExposureToDate)`. It is a running total rather than a per-day amount so the difference
 between two points also covers gap days the server omitted. A trade whose own-date
 FX is missing gaps that day onward (same sticky rule as its contribution).
 Income realised on a day the whole basket holds nothing and opens nothing has no
@@ -361,7 +375,9 @@ Includes positions **closed within/before the window**
 (no survivorship bias). A tag that is **not the caller's → 404** (security through
 obscurity); a valid tag with no positions → an empty (honest) series. The basket
 is **recomputed on every request** (the `nav_snapshot` store is per-`(portfolio,
-base)`, not per-tag — accepted MVP trade-off, ADR-46); `pending` stays
+base)`, not per-tag — accepted MVP trade-off). The basket's "today" `nav` should equal
+the independent Exposure-by-tag card value (two code paths agreeing is the
+valuation check); `pending` stays
 portfolio-wide (informational, at worst over-inclusive for a basket). A basket can
 legitimately reach `nav=0` (all positions closed / fully sold) — the backend emits
 honest real-0 days.
@@ -388,11 +404,10 @@ portfolio.
 
 Daily benchmark close series backing the dashboard performance chart, served
 from the backfilled `stock_price_history` / `crypto_price_history` fact tables
-(never a live *provider* call — `DECISIONS.md` ADR-39; module placement +
+(never a live *provider* call; module placement +
 split-adjustment rules in `MARKET_DATA.md` → "Benchmark history read endpoint").
 When `to == today`, each series with settled history also carries a **live
-intraday terminal point** read from the live Redis price cache (ADR-39
-amendment) — see the `points` note below.
+intraday terminal point** read from the live Redis price cache — see the `points` note below.
 
 - `symbols` — comma-separated, case-insensitive, validated against
   `SUPPORTED_BENCHMARKS` (`src/common/benchmarks.ts`); duplicates collapse,
@@ -403,12 +418,12 @@ amendment) — see the `points` note below.
   together).
 - Response `{ series: [{ symbol, points: [{ date, close }] }] }` in request
   order. `close` is a decimal **string** in the benchmark's own quote currency
-  (the chart renders unit-less % returns, so currency is irrelevant — ADR-22);
+  (the chart renders unit-less % returns, so currency is irrelevant — see benchmark-price.service.ts);
   stock closes are **total-return** (split-adjusted onto the `to`-day basis +
   dividends reinvested at read time, ADR-47), so the lines are apples-to-apples
   with the dividend-inclusive portfolio / tag-basket lines; crypto closes are raw
   consolidated USD (no splits, no dividends). Days with no stored close (weekend / holiday / backfill gap)
-  are **absent** — never fabricated (ADR-06); a still-backfilling symbol simply
+  are **absent** — never fabricated (convention 14); a still-backfilling symbol simply
   yields fewer or zero points. When `to == today`, a series whose last settled
   close is **recent** (≤ 7 days, the normal-market-gap tolerance) gets a final
   **live** point dated today (Redis price; market open → moves intraday, market
@@ -416,10 +431,10 @@ amendment) — see the `points` note below.
   already-landed settled today close is *replaced*, not duplicated; a missing
   live price, a still-cold series, or a stale last close (backfill behind) simply
   gets no live point (line ends at its last settled close — never a jump across a
-  data gap). ADR-39 amendment.
+  data gap).
 
 > The legacy `GET /market/benchmark/:symbol` (live-Finnhub float OHLCV) endpoint
-> is **gone** (ADR-39).
+> is **gone**.
 
 ## `GET /transactions?sortBy=&sortDir=&page=&pageSize=&search=&filter=&dateFrom=&dateTo=`
 
@@ -557,7 +572,7 @@ rate limit and `Cache-Control: private, no-store` as the transactions export.
   (`@rtj/shared`, no benchmarks) — the code the chart runs. Checked against the dev data:
   every row equal, and the YTD row equals the KPI `ytdReturnTwr` / `ytdPnl`.
 - `from` — the window start (`YYYY-MM-DD`, UTC): P&L and return are measured from its
-  close (or from the next day with a value, if it has none — `anchorDate` says which). The web sends the prior-year **31 Dec** for YTD (ADR-01, like the chart). Omitted →
+  close (or from the next day with a value, if it has none — `anchorDate` says which). The web sends the prior-year **31 Dec** for YTD (like the chart). Omitted →
   the day before the first event (its close is NAV 0, so the first day's P&L counts); a
   `from` earlier than that is moved up to it. `to` — last day, default today; a future day
   → 400 (the `resolveRange` rules of `/portfolio/nav/history`).
@@ -569,7 +584,7 @@ rate limit and `Cache-Control: private, no-store` as the transactions export.
   - `anchorDate` = the day whose close is 0%: the first row, or the day before it when the
     leading no-value days were dropped (before the first deposit).
   - `pnl` = P&L since the starting point; `twrrReturn` = a fraction (`"0.0523"` = 5.23%),
-    restarting at 0 if NAV falls to zero or below (ADR-37).
+    restarting at 0 if NAV falls to zero or below (see `twrr-calculator.ts`).
   - A day with no data (missing price/FX) is a row with `null` values, never 0 or a missing
     date — anywhere in the window, also at its start or end, and also when no day has data.
     Leading days with NAV 0 or below (before the first deposit, or after everything was
@@ -586,8 +601,11 @@ rate limit and `Cache-Control: private, no-store` as the transactions export.
 
 ## `GET /notifications` · `POST /notifications/mark-all-read`
 
-In-app notification center backing the header bell (`DECISIONS.md` ADR-40).
-Deliberately minimal — no pagination, no filters, no per-item endpoints.
+In-app notification center backing the header bell.
+Deliberately minimal — no pagination, no filters, no per-item endpoints. Rejected: a
+localStorage read state (does not survive a second device), i18n key+params content
+(not worth it while producers are few), and polling / SSE / WebSocket (no producer
+justifies it). The header comment of `notifications.service.ts` has the dot invariant.
 
 - `GET /notifications` — the **latest 50** notifications for the authenticated
   user, newest first, as a plain array (no pagination envelope; older rows
@@ -599,13 +617,13 @@ Deliberately minimal — no pagination, no filters, no per-item endpoints.
   DTO (`NOTIFICATION_URL_PATTERN`) and mirrored client-side: a stored `url`
   outside that contract renders as a read-only item (no link affordance);
   `createdAt` is an ISO 8601 timestamp. `title`/`body` are **raw strings**
-  rendered in the recipient's `preferredLanguage` at creation time (ADR-40).
+  rendered in the recipient's `preferredLanguage` at creation time.
 - `POST /notifications/mark-all-read` — flips every unread, non-deleted
   notification of the user to read; returns 204. Called when the popup opens.
 - There is **no production self-create endpoint** — rows are inserted by
   internal producers via `NotificationsService.createForUser` /
   `createForUsers` (batch). Producers so far: **data-import completion**
-  (ADR-41 / see Import below) and **admin announcements**
+  (see Import below) and **admin announcements**
   (`POST /admin/announcements`, admin-only — see Admin below). `POST
   /notifications` (create a notification addressed to yourself) exists **in
   development only** — it backs the Developer Tools "fire a notification"
@@ -626,7 +644,7 @@ Timestamps render as "Today · 14:30" / "Yesterday · 14:30" / "2026-05-27 ·
 
 ## LLM (AI chat) — `GET /llm/models` · `POST /llm/chat`
 
-First AI infrastructure (`DECISIONS.md` ADR-43 + the Milestone-2 amendment).
+First AI infrastructure (rejected options: see `IMPORT_DESIGN.md` §10 and the header of `openrouter.provider.ts`).
 Provider-neutral facade over OpenRouter (OpenAI-compatible). Both endpoints are
 JWT-guarded and return **503** (`AI features are not configured on this server`)
 when `OPENROUTER_API_KEY` is unset — the frontend hides the AI feature on 503.
@@ -647,12 +665,12 @@ Plain chat (no import context yet).
   `{ promptTokens, completionTokens, totalTokens } | null` (null when the provider omits
   it — never a fake 0). Errors: **400** model-not-allowed or bad params, **429** provider
   rate limited, **502** any other upstream provider failure, **503** when unconfigured.
-  Streaming + per-user cost/rate caps are deferred (ADR-43).
+  Streaming + per-user cost/rate caps are deferred.
 
 ### AI structured extraction — `POST /import/ai/sessions` · `POST /import/ai/sessions/:id/messages` · `GET /import/ai/sessions/:id`
 
 Messy uploaded `.csv`/`.xlsx` → AI → ONE canonical CSV → the **existing CSV validate pipeline** →
-a **preview** the user confirms (`IMPORT_DESIGN.md` §10, ADR-43 **A1**). REUSES
+a **preview** the user confirms (`IMPORT_DESIGN.md` §10, **A1**). REUSES
 `ImportSession(source=AI)` (single-WIP **shared with CSV**) + child tables storing the conversation
 and the files' converted text. JWT-guarded; **503** when AI is unconfigured.
 
@@ -701,7 +719,7 @@ refusal/truncation/parse-failure → back to `AWAITING_CONFIRMATION` (keep the p
 
 ## Import (CSV route) — `POST /import/csv` · `GET /import/sessions/latest` · `GET /import/sessions/:id` · `POST /import/sessions/:id/commit` · `POST /import/sessions/:id/discard`
 
-Data-import feature (`DECISIONS.md` ADR-41 + the W2 amendment; full design
+Data-import feature (full design and rejected options:
 `IMPORT_DESIGN.md`). Both routes (CSV now, AI later) stage canonical rows into a
 server-side `ImportSession` and share one **asynchronous validation → preview →
 asynchronous exactly-once commit** flow. Lifecycle: `VALIDATING →
@@ -783,7 +801,7 @@ cross-tenant session id is a 404.
 
 **v1 scope**: BUY/SELL only; imported BUYs reduce cash like any transaction
 (negative balances allowed — the frontend warns the user to add their past
-deposits). The AI route is built — see the `/import/ai/*` endpoints above (ADR-43).
+deposits). The AI route is built — see the `/import/ai/*` endpoints above.
 
 **Web composition (W2 — `src/components/import/`)**: the `/import` route
 (`ImportPage`) is a **single state machine driven purely by the server session**
@@ -810,7 +828,7 @@ guard).
 
 ## Support (Help & Feedback) — `POST /support/requests`
 
-The in-app Help & Feedback intake (`DECISIONS.md` ADR-73). **One write
+The in-app Help & Feedback intake. **One write
 endpoint and no user read path at all**: the submitter gets a confirmation and
 nothing else — no history list, no status, no ticket id to quote. Submissions
 are triaged by the owner through the admin console.
@@ -902,12 +920,19 @@ are triaged by the owner through the admin console.
   still read off the socket in full. A `Content-Length` pre-check rejects an
   honest oversized client before parsing starts; a client that lies about or
   omits the header is bounded only by the per-part limits and the rate limit
-  (Fastify's `bodyLimit` does not apply to multipart). Accepted residual,
-  ADR-73.
+  (Fastify's `bodyLimit` does not apply to multipart). Accepted residual.
+- **Design choices.** Rows live in Postgres, not email (a failed send loses the report
+  and nothing can be listed). Rejected: email-only intake; a user-visible ticket list
+  with statuses (a promise to maintain it, with one owner); a separate
+  `GET /support/config` for the attachments flag (`attachmentsEnabled` already rides on
+  `GET /user/settings`); screenshots in a Postgres `bytea` column (the owner chose
+  object storage). Nothing notifies the owner of a new request (owner's choice; see
+  `TODO.md`). Any change to what a request stores or how long it is kept is also a
+  privacy-policy change (`privacy.*` keys in `legal.*.json`), in the same commit.
 
 ## Roadmap — `GET /roadmap`
 
-The user-facing product roadmap (`DECISIONS.md` ADR-75). Admin-authored rows,
+The user-facing product roadmap. Admin-authored rows,
 identical for every user — there is no per-user filtering and no query
 parameter of any kind.
 
@@ -978,7 +1003,7 @@ parameter of any kind.
 Admin-only surface backing the **separate admin web app**
 (`r_trading_journal_web/admin/`, its own Vite build served on its own origin
 — `DECISIONS.md` ADR-44 + its admin-panel amendment, repackaged out of the
-user SPA by ADR-52). Every `/admin/*` endpoint is guarded by `JwtAuthGuard`
+user SPA, see `vite.admin.config.ts`). Every `/admin/*` endpoint is guarded by `JwtAuthGuard`
 + `AdminGuard` (the composed `access.admin` entitlement) and returns **404**
 for non-admins (existence-hiding, same policy as unauthorised resource access).
 `isAdmin` on `GET /user/settings` is consumed only by the admin app's shell —
@@ -1036,13 +1061,12 @@ a cosmetic flag; the server guard is the real gate.
   (`userId` required iff `audience='user'`; content limits mirror the
   notification contract — title ≤200 never empty, body ≤1000; `url` shares
   `NOTIFICATION_URL_PATTERN`). Delivers through the notification bell,
-  rendered per recipient's `preferredLanguage` at creation time (ADR-40
-  amendment): zh-TW users get `zhTW` when provided, everyone else (and the
+  rendered per recipient's `preferredLanguage` at creation time: zh-TW users get `zhTW` when provided, everyone else (and the
   zh-TW users when it's omitted) gets `en`. Returns `{ recipientCount }`;
   404 on an unknown single target.
 
-**Web app** — the separate admin console (`r_trading_journal_web/admin/`,
-ADR-52; desktop + mobile, en+zh-TW). Own Vite root/entry (`npm run
+**Web app** — the separate admin console (`r_trading_journal_web/admin/`;
+desktop + mobile, en+zh-TW). Own Vite root/entry (`npm run
 dev:admin` on port 3002, `npm run build:admin` → `build-admin/`), shared
 design system + api client + auth imported from `src/` via the `@` alias;
 the user bundle contains zero admin bytes (CI-enforced by `npm run
@@ -1083,7 +1107,7 @@ someone 4000 characters — and picks its message by switching on `errorCode`
 
 ## Admin — Help & Feedback triage — `GET /admin/support-requests` · `/:id` · `/:id/attachment`
 
-Read-only triage for the submissions described above (`DECISIONS.md` ADR-73),
+Read-only triage for the submissions described above,
 guarded by `JwtAuthGuard` + `AdminGuard` (non-admins get 404 like every other
 `/admin` route). **Read-only on purpose**: there is no status to set and no
 reply to send, because the submitter has no view in which either would appear
@@ -1107,7 +1131,7 @@ reply to send, because the submitter has no view in which either would appear
   tells the client whether to ask. Response headers are set from the STORED,
   sniffed type: `Content-Type`, `Content-Disposition: attachment`,
   `Cache-Control: private, no-store`, `X-Content-Type-Options: nosniff`.
-  **Not a presigned URL** — see ADR-74: the console's CSP is
+  **Not a presigned URL**: the console's CSP is
   `img-src 'self' data: blob:` and cannot name the bucket's origin, because
   that origin is runtime configuration while the policy is baked into the
   nginx image at build time. Proxying also means no bearer-capability URL
@@ -1126,7 +1150,7 @@ never `dangerouslySetInnerHTML`, never auto-linkified.
 
 ## Admin — Roadmap — `GET /admin/roadmap` · `POST` · `PATCH /:id` · `DELETE /:id` · `POST /admin/roadmap/reorder`
 
-Management half of the roadmap (`DECISIONS.md` ADR-75). All five sit on
+Management half of the roadmap (design notes: header of `admin-roadmap.service.ts`). All five sit on
 `AdminController`, so they inherit its class-level `JwtAuthGuard` +
 `AdminGuard` — a non-admin gets **404**, matching the existence-hiding rule.
 The user-facing `GET /roadmap` is a separate, JwtAuthGuard-only controller

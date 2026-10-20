@@ -85,7 +85,7 @@ export class TagsService {
       throw new NotFoundException(`Tag with ID ${id} not found`);
     }
 
-    // Soft-delete: archive the row, keep user content recoverable (convention 13 / ADR-09).
+    // Soft-delete: archive the row, keep user content recoverable (convention 13).
     // Position/transaction `tags String[]` entries keep the id; reads resolve tags via
     // GET /tags so a deleted tag simply stops rendering.
     await this.prisma.tag.update({

@@ -18,7 +18,7 @@ import {
  *
  * The safety-critical EOCD location (comment-validated) + ZIP64 detection are
  * shared with the import bomb-guard via `common/zip-central-directory.ts`, so the
- * two ZIP readers cannot drift (ADR-50). What is NOT shared is DECOMPRESSION:
+ * two ZIP readers cannot drift. What is NOT shared is DECOMPRESSION:
  * `zip-inspect.ts` must NEVER inflate (its untrusted-upload invariant), whereas
  * this extractor's whole job is to inflate one entry. This file reads a TRUSTED
  * source (HKEX official, over HTTPS), so beyond the shared hardening a single

@@ -34,7 +34,12 @@ import { Decimal, HUNDRED, ZERO } from '../../common/decimal';
  * Per the owner's explicit, informed choice, we **reset the anchor**: discard the
  * running product and restart the story at the next NAV > 0. This deliberately
  * hides the pre-recovery wipe (the alternative — strict geometric linking —
- * would peg TWR at −100% forever; neither is "honest", see DECISIONS.md ADR-37).
+ * would peg TWR at −100% forever; neither is "honest"). Rejected: strict geometric
+ * linking (pegs TWR at −100% forever after a wipe) and returning `null` through
+ * a zero-crossing (the implementer's suggestion; the owner preferred reset).
+ * Also rejected: a separate on-demand TWRR endpoint. The extra cost is only an
+ * in-memory loop over the inception sweep that is already loaded, so the fields
+ * are always on.
  *
  * Returns the percent as a Decimal (e.g. 7.42 for 7.42%), or `null` when there
  * is no measurable sub-period (no NAV > 0, single point, or a window collapsed

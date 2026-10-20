@@ -9,7 +9,7 @@
  *    (build-then-promote CI), so a deploy time is unknowable at build time and
  *    would give one image two different versions across two promotes;
  *  - a commit time is reproducible — rebuilding the same commit yields the same
- *    version, which is the build-determinism property ADR-17 protects.
+ *    version, so the build stays reproducible (a build clock would break this).
  *
  * **There is no fallback and no dev label.** `vite.config.ts` resolves the
  * stamp before the app is built and FAILS the build if it cannot, so a bundle
@@ -20,6 +20,29 @@
  * CI and a local build stamp the same commit: the repo's HEAD, which moves for
  * backend-only changes too. (Before the 2026-10 merge into one repo, a local
  * build saw only the web submodule's own commit, so the two could differ.)
+ *
+ * The footer shows the version only, not the commit SHA: the stamp already
+ * names the commit (see DEPLOY.md §8 for the `git log` lookup). The copyright
+ * end year also comes from this stamp, not from `new Date()`.
+ *
+ * Rejected:
+ *  - A "(dev build)" label for unstamped builds. A build that cannot say which
+ *    commit it is should not be produced, and a placeholder is easy to ship
+ *    without noticing.
+ *  - A hand-bumped patch number. Nobody remembers, and it does not say which
+ *    build is deployed. The series comes from package.json through a Vite
+ *    `define`, so there is one source.
+ *  - A `define` for the stamp in the admin Vite config. The admin console shows
+ *    no version; `verify:bundle-isolation` fails the build if the identifier
+ *    ever appears in either bundle.
+ *
+ * Accepted risk: `getAppVersion()` throws on an invalid stamp, and it runs
+ * while `AppFooter` renders. The app has no React error boundary, so such a
+ * throw would blank the whole signed-in app. This cannot happen in practice
+ * because the build validates the stamp with the same parser and fails first.
+ * Compose passes the build arg empty-safe (`:-`) on purpose: a `:?` would make
+ * every `docker compose` command fail on the production droplet, which never
+ * builds. The loud failure belongs to the command that builds.
  */
 
 /** UTC `YYYYMMDDHHmm`. */

@@ -1,7 +1,7 @@
 /**
  * Batch-scan scaffolding for the recurring-template schedulers, shared by the
  * recurring-cashflows and recurring-fx-conversions services (DECISIONS.md
- * ADR-28): walk every matching template in id-ordered cursor batches and run a
+ * see recurrence.ts): walk every matching template in id-ordered cursor batches and run a
  * per-template generator, isolating failures so one bad template is logged +
  * counted instead of aborting the sweep.
  *

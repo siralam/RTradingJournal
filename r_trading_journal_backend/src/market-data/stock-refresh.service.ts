@@ -27,7 +27,7 @@ import {
 
 /**
  * One listing the refresh loop owns. Exported as `TrackedStockListing` so the
- * stale-price alarm (ADR-82) watches exactly the set this loop refreshes.
+ * stale-price alarm watches exactly the set this loop refreshes.
  */
 interface StockEntry {
   ticker: string;
@@ -35,7 +35,7 @@ interface StockEntry {
   currency?: string | null;
   /**
    * The listing's stored venue (`StockAsset.exchange.exchangeCode`), when
-   * known — the authoritative Finnhub-vs-Yahoo router (ADR-56: the string
+   * known — the authoritative Finnhub-vs-Yahoo router (see symbol-venue.ts: the string
    * alone cannot tell "MKC.V" NYSE class share from a TSX Venture listing).
    * Absent → `usesFinnhubQuote` falls back to the string heuristic.
    */
@@ -46,7 +46,7 @@ export type TrackedStockListing = StockEntry;
 
 /**
  * A snapshot of the refresh loop's own state, for the stale-price alarm email
- * (ADR-82). It tells "never attempted" cases apart: a loop that is stuck in one
+ *. It tells "never attempted" cases apart: a loop that is stuck in one
  * tick, a long queue that is still draining, or a missing Finnhub key.
  */
 export interface StockRefreshHeartbeat {
@@ -148,7 +148,7 @@ export class StockRefreshService implements OnModuleInit {
 
       if (this.queue.length === 0) {
         // Nothing to refresh (every market closed) is a finished cycle, not a
-        // stuck one — keep the heartbeat honest for the alarm (ADR-82).
+        // stuck one — keep the heartbeat honest for the alarm.
         this.lastCycleCompletedAt = new Date();
         this.logger.debug('No stock tickers to refresh');
         return;
@@ -250,7 +250,7 @@ export class StockRefreshService implements OnModuleInit {
   }
 
   /**
-   * Record one failed fetch in the listing's failure record (ADR-82). Only the
+   * Record one failed fetch in the listing's failure record. Only the
    * refresh loop calls this — not the on-demand prime, so a typo at position
    * creation never leaves a record for a listing nobody holds.
    *
@@ -258,7 +258,7 @@ export class StockRefreshService implements OnModuleInit {
    * never fetches the same listing twice at once. The one overlap is a
    * successful on-demand prime deleting the record between our read and our
    * write; the record then survives with its old run start, so at worst one
-   * run looks older than it is (the alarm still reports it once — ADR-82).
+   * run looks older than it is (the alarm still reports it once).
    *
    * Never throws: a failure here must not stop the tick.
    */
@@ -296,7 +296,7 @@ export class StockRefreshService implements OnModuleInit {
    * Routing: the stored venue decides Finnhub (US) vs Yahoo (everything
    * else) when known; otherwise the string heuristic — plain symbols
    * ("AAPL") and US class shares ("BRK.B") go to Finnhub, venue-suffixed
-   * symbols ("2828.HK", "VOD.L") to Yahoo (ADR-56). Finnhub's free tier
+   * symbols ("2828.HK", "VOD.L") to Yahoo (see symbol-venue.ts). Finnhub's free tier
    * returns 403 for non-US `/quote` calls, which is why the split exists.
    *
    * The Redis key is the LISTING (`canonicalSymbol ?? ticker`), never the
@@ -382,7 +382,7 @@ export class StockRefreshService implements OnModuleInit {
   }
 
   /**
-   * Fetch one listing's live quote for an interactive lookup (ADR-83) — the
+   * Fetch one listing's live quote for an interactive lookup — the
    * listing may be held by nobody. Same provider routing and Finnhub rate
    * limit as `primeCacheIfMissing`, with two differences: it always asks the
    * provider (the caller has already decided its cached copies are too old),
@@ -444,7 +444,7 @@ export class StockRefreshService implements OnModuleInit {
    * Every listing this loop refreshes when its market is open: held STOCK
    * positions deduped by listing, plus the stock benchmarks, with the stored
    * venue where the string cannot route alone. Before the market-hours filter.
-   * The stale-price alarm (ADR-82) reads this so it never watches a different
+   * The stale-price alarm reads this so it never watches a different
    * set from the one the loop refreshes.
    */
   async collectTrackedListings(): Promise<TrackedStockListing[]> {
@@ -467,7 +467,7 @@ export class StockRefreshService implements OnModuleInit {
     // approximately open now. Closed-market tickers are re-evaluated on the
     // next rebuild (~every cycle), so they resume automatically when the
     // market opens. The session comes from the canonical symbol's exchange
-    // suffix (quote currency is only the legacy-row fallback — ADR-55);
+    // suffix (quote currency is only the legacy-row fallback);
     // unresolvable listings err open (see market-hours.ts).
     const now = new Date();
     this.queue = all.filter((e) =>
@@ -524,7 +524,7 @@ export class StockRefreshService implements OnModuleInit {
     }
 
     // Stored venues for the dotted symbols (the only ones whose provider
-    // routing the string can't fully decide — ADR-56); one indexed query for
+    // routing the string can't fully decide — see symbol-venue.ts); one indexed query for
     // the whole queue. A symbol with no StockAsset row keeps the heuristic.
     const dottedSymbols = Array.from(byListing.values())
       .filter((e) => e.exchangeCode == null && e.canonicalSymbol?.includes('.'))
@@ -607,7 +607,7 @@ export class StockRefreshService implements OnModuleInit {
       JSON.stringify(cached),
       STOCK_PRICE_CACHE_TTL_SECONDS,
     );
-    // A success ends any run of failures (ADR-82). Not awaited: almost no
+    // A success ends any run of failures. Not awaited: almost no
     // listing has a record, and this must not hold a fetch slot. Never
     // rejects (RedisService logs its own errors).
     void this.redis.del([stockPriceHealthKey(querySymbol)]);
@@ -664,7 +664,7 @@ export class StockRefreshService implements OnModuleInit {
 
   /**
    * The stored venue for a dotted canonical symbol — the one case the string
-   * can't fully route (ADR-56: "MKC.V" is a NYSE class share, not TSX
+   * can't fully route (see symbol-venue.ts: "MKC.V" is a NYSE class share, not TSX
    * Venture). Bare/absent symbols skip the query (US by convention). Runs on
    * the rare prime path (position create / cache self-heal), so one indexed
    * lookup is negligible; a missing row returns null and the caller falls

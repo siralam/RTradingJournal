@@ -73,7 +73,7 @@ const WARN_REPEAT_INTERVAL_MS = 60 * 60 * 1000;
  * — a half-open Redis socket, or a Prisma call parked behind the eviction's
  * advisory lock. Without a deadline the feature then stops producing bars with
  * no log line at all (the "still running" path is `debug`, which is off in
- * production) and the only symptom is the unrelated ADR-29 alarm. Three missed
+ * production) and the only symptom is the unrelated backfill stale-key alarm. Three missed
  * ticks is long enough that a merely slow sweep is never overridden.
  */
 const STALE_LATCH_MS = 45 * 60 * 1000;
@@ -164,7 +164,7 @@ interface Candidate {
  *
  * **A gap, never a guess.** A missing record, an unparseable one, a missing or
  * unusable vintage, a non-positive price, a disputed currency — each writes
- * nothing (convention 14 / ADR-06).
+ * nothing (convention 14).
  *
  * ### Cadence
  *
@@ -357,7 +357,7 @@ export class ProvisionalCloseService {
     now: Date,
   ): Promise<Candidate[]> {
     if (universe.length === 0) return [];
-    // One MGET rather than N round trips (the batching posture of ADR-67).
+    // One MGET rather than N round trips.
     const raw = await this.redis.mget(
       universe.map((e) => stockPriceCacheKey(e.historyKey)),
     );
@@ -400,7 +400,7 @@ export class ProvisionalCloseService {
       //    falls back to it for an unmapped exchange code, which would put a
       //    user-supplied `Position.currency` in charge of when we believe a
       //    market closed (a name recorded in EUR would open the gate at 19:00
-      //    UTC, mid-session for a US venue). ADR-55 already established that
+      //    UTC, mid-session for a US venue). The market-hours header already says that
       //    currency does not identify a venue; it must not be promoted to the
       //    permission to write a globally shared fact. Passing null also means
       //    an unmapped symbol resolves to no window at all and errs OPEN, so it
@@ -688,7 +688,7 @@ export class ProvisionalCloseService {
   /**
    * One bounded WARN for provisional rows the backfill has not reconciled.
    *
-   * This is the staleness signal the ADR-29 key-level alarm cannot give: that
+   * This is the staleness signal the backfill key-level alarm cannot give: that
    * one watches whether a KEY is advancing, and a key advances happily past a
    * day the provider skipped. Here the unreconciled DAY itself is the subject.
    */

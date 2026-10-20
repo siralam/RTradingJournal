@@ -12,7 +12,7 @@
  *
  * The safety-critical EOCD location (comment-validated) + ZIP64 detection are
  * delegated to `common/zip-central-directory.ts`, shared with the HKEX xlsx
- * extractor so the two ZIP readers cannot drift (ADR-50). This inspector keeps
+ * extractor so the two ZIP readers cannot drift. This inspector keeps
  * its OWN central-directory WALK because its per-entry action — sum declared
  * sizes, enforce caps, never decompress — is inspect-specific.
  *

@@ -181,7 +181,7 @@ describe('PerformanceChartCard', () => {
     ]);
     renderCard();
     const [from, to] = useNavHistoryMock.mock.calls[0];
-    // YTD anchors at the prior-year 31 Dec close (ADR-01 baseline).
+    // YTD anchors at the prior-year 31 Dec close (prior-day baseline).
     expect(from).toBe('2025-12-31');
     expect(to).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     const [, benchFrom, benchTo] = useBenchmarkHistoryMock.mock.calls[0];

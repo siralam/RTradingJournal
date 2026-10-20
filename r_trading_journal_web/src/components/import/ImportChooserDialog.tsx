@@ -16,7 +16,7 @@ interface ImportChooserDialogProps {
   onCancel: () => void;
   onPickCsv: () => void;
   /**
-   * Opens the AI chat (Milestone 1, ADR-43): a plain chatbot with NO import
+   * Opens the AI chat (Milestone 1): a plain chatbot with NO import
    * context yet (file upload + canonical-row extraction come later). Omitting
    * this handler makes the AI card a silent no-op.
    */

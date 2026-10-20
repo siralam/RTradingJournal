@@ -14,7 +14,7 @@ const mockPrisma = {
   position: {
     findMany: jest.fn(),
   },
-  // Venue lookups for dotted symbols (ADR-56). Default: no StockAsset row →
+  // Venue lookups for dotted symbols (see symbol-venue.ts). Default: no StockAsset row →
   // the string heuristic routes.
   stockAsset: {
     findUnique: jest.fn().mockResolvedValue(null),
@@ -412,7 +412,7 @@ describe('StockRefreshService', () => {
     });
   });
 
-  describe('primeCacheIfMissing — dotted US class shares (ADR-56)', () => {
+  describe('primeCacheIfMissing — dotted US class shares (see symbol-venue.ts)', () => {
     it('routes a string-provable class share (BRK.B, no asset row) to Finnhub', async () => {
       mockRedis.get.mockResolvedValue(null);
       mockRateLimiter.tryConsume.mockReturnValue(true);
@@ -636,7 +636,7 @@ describe('StockRefreshService', () => {
 
   describe('tick — old records under a typed-ticker key (ADR-76 amendment)', () => {
     // Only PRICE-key deletes matter here: a successful fetch also deletes the
-    // listing's failure record (ADR-82), whenever the real clock is in session.
+    // listing's failure record, whenever the real clock is in session.
     const priceKeyDeletes = () =>
       (mockRedis.del.mock.calls as [string[]][])
         .flatMap(([keys]) => keys)
@@ -703,7 +703,7 @@ describe('StockRefreshService', () => {
     });
   });
 
-  describe('failure record (ADR-82)', () => {
+  describe('failure record', () => {
     // Wed 16:00 UTC — NYSE and TSX both in session.
     beforeEach(() => {
       jest.useFakeTimers({
@@ -857,7 +857,7 @@ describe('StockRefreshService', () => {
     });
   });
 
-  describe('getHeartbeat (ADR-82)', () => {
+  describe('getHeartbeat', () => {
     it('reports no cycle and no running tick before the first tick', () => {
       expect(service.getHeartbeat()).toEqual({
         lastCycleCompletedAt: null,
@@ -915,7 +915,7 @@ describe('StockRefreshService', () => {
     });
   });
 
-  describe('collectTrackedListings (ADR-82)', () => {
+  describe('collectTrackedListings', () => {
     it('returns held listings and the benchmarks, whatever the market hours', async () => {
       jest.useFakeTimers({
         // Saturday — every market closed; the list must not be filtered.
@@ -958,7 +958,7 @@ describe('StockRefreshService', () => {
     });
   });
 
-  // ─── fetchQuoteOnDemand (ADR-83) ──────────────────────────────────────────
+  // ─── fetchQuoteOnDemand ──────────────────────────────────────────
 
   describe('fetchQuoteOnDemand', () => {
     it('fetches a US listing from Finnhub and returns the record', async () => {
@@ -991,7 +991,7 @@ describe('StockRefreshService', () => {
       expect(mockRateLimiter.tryConsume).not.toHaveBeenCalled();
     });
 
-    it('routes a class share by its STORED venue (ADR-56)', async () => {
+    it('routes a class share by its STORED venue (see symbol-venue.ts)', async () => {
       mockPrisma.stockAsset.findUnique.mockResolvedValueOnce({
         exchange: { exchangeCode: 'US' },
       });

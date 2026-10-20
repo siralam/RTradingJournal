@@ -16,7 +16,7 @@ export interface QuoteData {
    * (seconds), NOT when we fetched it. `null` when the provider did not supply
    * one: never substituted with `Date.now()`, because a fabricated vintage is
    * indistinguishable from a real one and silently defeats every staleness
-   * check downstream (never-fabricate rule, ADR-06 / convention 14).
+   * check downstream (never-fabricate rule, convention 14).
    *
    * Load-bearing for the provisional-close writer (ADR-76): the settled bar a
    * live price is written under is dated from THIS, so a frozen provider, a

@@ -1,7 +1,7 @@
 /**
  * The open-positions "Cost" cell stacks two figures: the average cost (units
  * held now) on top and the diluted cost (break-even after the P&L already
- * taken, ADR-77) muted beneath it. Both are money-like, so both hide behind
+ * taken) muted beneath it. Both are money-like, so both hide behind
  * `****` when amounts are masked. When the two print the same, only the
  * average cost shows (one line, no hover hint).
  */

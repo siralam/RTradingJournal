@@ -325,7 +325,7 @@ describe('write-hooks reconciliation against a real DB', () => {
     expect(row.lastTransactionDate?.toISOString()).toBe(
       '2026-01-14T00:00:00.000Z',
     );
-    // Lifetime VWAPs are fees-EXCLUDED (ADR-26).
+    // Lifetime VWAPs are fees-EXCLUDED.
     expectDecimal(row.lifetimeAvgEntryPrice, '105'); // (1000 + 1100) / 20
     expectDecimal(row.lifetimeAvgExitPrice, '125');
     expectDecimal(row.openedQuantity, '20');

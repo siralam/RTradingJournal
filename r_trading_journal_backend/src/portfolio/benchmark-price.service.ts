@@ -71,9 +71,22 @@ const EMPTY: BenchmarkPrices = { atEntry: null, atWindowEnd: null };
  *     `lastTransactionDate`.
  *
  * The comparison is intentionally currency-agnostic (the frontend renders a
- * unit-less % return), so the benchmark's native currency is irrelevant
- * (DECISIONS.md ADR-22). Crypto benchmarks resolve to the canonical
+ * unit-less % return), so the benchmark's native currency is irrelevant.
+ * Server-side FX conversion was rejected: it would add an FX hop and an
+ * FX_RATES_UNAVAILABLE failure mode to a metric that has no unit. Crypto benchmarks resolve to the canonical
  * `CryptoAsset` row by symbol (ADR-23); an unresolved symbol yields null prices.
+ *
+ * Known limits of the position-vs-benchmark comparison (both sides are total
+ * return, ADR-47):
+ *  - The position's income includes `OTHERS` transactions (they sit in
+ *    `realisedPnl`, so they reach the delta through `totalPnl`). `OTHERS` has no
+ *    benchmark counterpart, so for a position with large `OTHERS` amounts the
+ *    delta is income-vs-dividend, not strictly dividend-vs-dividend. This is
+ *    consistent with the position's own P&L.
+ *  - The position return is the lifetime `totalPnl / lifetimeCostBasis`. Against
+ *    the benchmark's point-to-point return it is not time-weighted (scale-ins,
+ *    sell-and-buy-back). The fully correct metric is a per-position
+ *    money-weighted return, which is deferred.
  */
 @Injectable()
 export class BenchmarkPriceService {
@@ -156,7 +169,7 @@ export class BenchmarkPriceService {
     // Historical lookups: atEntry + window-end per position, PLUS each in-window
     // dividend's prior close (`prevDay` of the ex-date). Batching them into ONE
     // getCloses call keeps this to a single round-trip per asset class.
-    // NOTE (ADR-68): getCloses now costs one index seek PER PAIR, so each extra
+    // NOTE: getCloses now costs one index seek PER PAIR, so each extra
     // dividend day is real work, not a free rider on a wider range query. It is
     // small (de-duplicated across positions sharing a benchmark, and measured at
     // ~0.05ms/pair), but it is no longer zero — worth knowing before adding
@@ -267,7 +280,7 @@ export class BenchmarkPriceService {
         // 2) Dividend reinvestment (ADR-47): lower the entry basis by the
         // cumulative TR factor so the frontend's `(end − entry)/entry` reads as a
         // total return. Prior closes resolve from the same batched getCloses
-        // result; a dividend with no resolvable prior close is skipped (ADR-06),
+        // result; a dividend with no resolvable prior close is skipped (convention 14),
         // never fabricated.
         //
         // Accepted approximation (rare, self-healing): the dividend factor is
@@ -304,7 +317,7 @@ export class BenchmarkPriceService {
     }
 
     if (skippedDividends > 0) {
-      // Defensive only (ADR-06: never a fabricated yield). Unlike the chart —
+      // Defensive only (convention 14: never a fabricated yield). Unlike the chart —
       // where a bounded pre-window buffer can legitimately fall short — this path
       // requests each prior close UNBOUNDED via getCloses, and a non-null
       // `atEntry` already guarantees a close ≤ entryDay (hence ≤ every in-window

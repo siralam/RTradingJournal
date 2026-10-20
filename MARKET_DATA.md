@@ -12,33 +12,33 @@ Read this file before changing market data refresh, provider routing, symbol loo
 
 - `StockRefreshService` routes providers by exchange.
 - US symbols go through `FinnhubProvider` — bare symbols (`AAPL`) and dotted
-  US **class shares** (`BRK.B`, `MKC.V` — Finnhub's own notation, ADR-56). The
+  US **class shares** (`BRK.B`, `MKC.V` — Finnhub's own notation, see `symbol-venue.ts`). The
   router (`usesFinnhubQuote` in `market-data/symbol-venue.ts`) prefers the
   stored venue (`StockAsset.exchange`) when known — the only way to tell
   `MKC.V` (NYSE class share) from a real TSX Venture listing — and falls back
   to the string: no dot ⇒ US; a single-letter suffix that is no seeded
   exchange code ⇒ US class share; a venue suffix ⇒ Yahoo.
-- Finnhub calls use the 60 calls/min (capped at 58) rate-limited window via the **four-lane `FinnhubRateLimiterService`** (`DECISIONS.md` ADR-42 + ADR-45 + ADR-49): the `live` lane (default — on-demand quote/symbol-info + the refresh cron) is non-blocking (`tryConsume`); the `background` lane (CSV-import symbol resolution) WAITS for a slot (`acquire(deadlineMs)`) and is guaranteed a demand-gated reserve (`BG_RESERVE = 29`) when it has work, so a saturating refresh cron can't starve resolution; the `search` lane (the interactive `/market/stock-search` endpoint) gets a HARD `SEARCH_RESERVE = 3` slots held back from both other lanes at all times (it can't wait, so the reserve is unconditional), so a saturating cron / import can't fully starve interactive symbol search; the `bulk` lane (the daily off-hours US universe enumeration, ADR-49) is the LOWEST priority — non-blocking, it draws only the non-reserved pool it shares with `live` (`MAX − SEARCH_RESERVE − BG_RESERVE` = 26) and stands down entirely while a `background` job waits, so its ~1 call/day can never delay any user-facing lane.
-- **Daily US universe enumeration (ADR-49).** `StockAssetBackfillService` runs a `@Cron('0 22 * * *', UTC)` job (US cash session closed, HK ~06:00 asleep, clear of the 03:00–04:33 UTC daily-cron cluster + the backfill `:02` slots) that pulls the WHOLE US equities+ETF universe in ONE `/stock/symbol?exchange=US` call on the `bulk` lane and INSERTs newly-listed symbols into `StockAsset` (`createMany skipDuplicates` — existing NAMES untouched, so the 04:33 Yahoo name-refresh keeps them current; a nameless listing is still ingested with `name = null`, the ADR-27 pending marker). The one non-insert write is the **ADR-56 venue reconciliation**: dotted rows the enumeration lists get `exchangeId` (+ the currency reference copy) corrected to US, so a class share the search write-through first stored under its suffix-derived venue (`MKC.V` → TSX Venture) self-heals within one daily run instead of staying mis-routed forever. Filtered to stock-like `type`s via the shared `stock-symbol-types.ts` whitelist (same set interactive search uses). US-only via Finnhub — its free tier bulk-lists US only (non-US needs a paid plan); **HK is enumerated separately from HKEX's own file, see the next bullet (ADR-50)**. Insert chunked at 5000 rows (~7 bind params/row incl. Prisma's generated id + timestamps ≈ 35k, safely under Postgres's 65535 ceiling). Best-effort: any failure (no slot within a bounded wait, fetch error, unseeded `US` Exchange) logs and skips — the daily cadence self-heals and on-demand search still fills a brand-new IPO before the next run.
-- **Daily HK universe enumeration (ADR-50).** `HkexEnumerationService` (`market-data/hkex/`) runs a `@Cron('0 9 * * *', UTC)` job (= 17:00 HKT, after the HK close + closing auction) that **downloads HKEX's own official `ListOfSecurities.xlsx`** (a free, daily, no-auth file at hkex.com.hk) and INSERTs the in-scope universe into `StockAsset` (`createMany skipDuplicates`, chunked 5000). Uses **NO Finnhub / no rate-limiter / no `bulk` lane** — it's a plain HTTPS `fetch` (timeout + size cap), so it can't touch any Finnhub lane; HK prices via Yahoo regardless. exceljs CANNOT read this file (its sheet XML is `x:`-namespace-prefixed), so a dependency-free path parses it: `hkex-zip.ts` (`zlib.inflateRawSync` + a central-directory walk sharing `common/zip-central-directory.ts` with the import bomb-guard so they can't drift) + `hkex-list.parser.ts` (header-driven, throws loudly on format drift). Filters Category ∈ {Equity, ETP, REIT} (~3,224 rows); keeps BOTH dual-counter symbols (`700.HK` HKD + `80700.HK` RMB→CNY — separate single-currency instruments, ADR-like); canonical symbol via the shared `normalizeNumericTicker` (`00700`→`700.HK`); English `name` + currency (`HKD`/`USD`/`CNY`) from the file. Best-effort: download/parse failure logs + skips (daily cadence self-heals). Mapped to the seeded `HK` Exchange.
+- Finnhub calls use the 60 calls/min (capped at 58) rate-limited window via the **four-lane `FinnhubRateLimiterService`** (`finnhub-rate-limiter.service.ts` header has the full lane rules and the rejected designs): the `live` lane (default — on-demand quote/symbol-info + the refresh cron) is non-blocking (`tryConsume`); the `background` lane (CSV-import symbol resolution) WAITS for a slot (`acquire(deadlineMs)`) and is guaranteed a demand-gated reserve (`BG_RESERVE = 29`) when it has work, so a saturating refresh cron can't starve resolution; the `search` lane (the interactive `/market/stock-search` endpoint) gets a HARD `SEARCH_RESERVE = 3` slots held back from both other lanes at all times (it can't wait, so the reserve is unconditional), so a saturating cron / import can't fully starve interactive symbol search; the `bulk` lane (the daily off-hours US universe enumeration) is the LOWEST priority — non-blocking, it draws only the non-reserved pool it shares with `live` (`MAX − SEARCH_RESERVE − BG_RESERVE` = 26) and stands down entirely while a `background` job waits, so its ~1 call/day can never delay any user-facing lane.
+- **Daily US universe enumeration.** `StockAssetBackfillService` runs a `@Cron('0 22 * * *', UTC)` job (US cash session closed, HK ~06:00 asleep, clear of the 03:00–04:33 UTC daily-cron cluster + the backfill `:02` slots) that pulls the WHOLE US equities+ETF universe in ONE `/stock/symbol?exchange=US` call on the `bulk` lane and INSERTs newly-listed symbols into `StockAsset` (`createMany skipDuplicates` — existing NAMES untouched, so the 04:33 Yahoo name-refresh keeps them current; a nameless listing is still ingested with `name = null`, the pending marker). The one non-insert write is the **venue reconciliation**: dotted rows the enumeration lists get `exchangeId` (+ the currency reference copy) corrected to US, so a class share the search write-through first stored under its suffix-derived venue (`MKC.V` → TSX Venture) self-heals within one daily run instead of staying mis-routed forever. Filtered to stock-like `type`s via the shared `stock-symbol-types.ts` whitelist (same set interactive search uses). US-only via Finnhub — its free tier bulk-lists US only (non-US needs a paid plan); **HK is enumerated separately from HKEX's own file, see the next bullet**. Insert chunked at 5000 rows (~7 bind params/row incl. Prisma's generated id + timestamps ≈ 35k, safely under Postgres's 65535 ceiling). Best-effort: any failure (no slot within a bounded wait, fetch error, unseeded `US` Exchange) logs and skips — the daily cadence self-heals and on-demand search still fills a brand-new IPO before the next run.
+- **Daily HK universe enumeration.** `HkexEnumerationService` (`market-data/hkex/`) runs a `@Cron('0 9 * * *', UTC)` job (= 17:00 HKT, after the HK close + closing auction) that **downloads HKEX's own official `ListOfSecurities.xlsx`** (a free, daily, no-auth file at hkex.com.hk) and INSERTs the in-scope universe into `StockAsset` (`createMany skipDuplicates`, chunked 5000). Uses **NO Finnhub / no rate-limiter / no `bulk` lane** — it's a plain HTTPS `fetch` (timeout + size cap), so it can't touch any Finnhub lane; HK prices via Yahoo regardless. exceljs CANNOT read this file (its sheet XML is `x:`-namespace-prefixed), so a dependency-free path parses it: `hkex-zip.ts` (`zlib.inflateRawSync` + a central-directory walk sharing `common/zip-central-directory.ts` with the import bomb-guard so they can't drift) + `hkex-list.parser.ts` (header-driven, throws loudly on format drift). Filters Category ∈ {Equity, ETP, REIT} (~3,224 rows); keeps BOTH dual-counter symbols (`700.HK` HKD + `80700.HK` RMB→CNY — separate single-currency instruments, ADR-like); canonical symbol via the shared `normalizeNumericTicker` (`00700`→`700.HK`); English `name` + currency (`HKD`/`USD`/`CNY`) from the file. Best-effort: download/parse failure logs + skips (daily cadence self-heals). Mapped to the seeded `HK` Exchange.
 - Non-US symbols with exchange suffixes, such as `2828.HK` or `VOD.L`, go through `YahooProvider`.
 - Yahoo uses `v8/finance/chart`, requires no API key, and allows up to 5 concurrent requests.
 - **HK numeric codes need 4-digit padding for Yahoo.** The app stores the leading-zero-STRIPPED canonical form (`700.HK`), but Yahoo's chart API only resolves the 4-DIGIT zero-padded form — `700.HK` / `5.HK` / `1.HK` **404**, while `0700.HK` / `0005.HK` / `0001.HK` (and any code already ≥ 4 digits, e.g. `9988.HK`, the `80700.HK` RMB counter) resolve (verified live). `YahooProvider.toYahooSymbol` pads the numeric part to ≥ 4 digits for `.HK` at query time — applied to ALL three Yahoo URL builds (quote, symbol-info/name-refresh, daily-history) — so the stored/canonical form stays stripped (Finnhub-search + import + manual entry + HK enumeration all agree → no duplicate assets), while each provider owns its own ticker convention. Non-HK symbols (`2330.TW`, `VOD.L`, US bare) are unchanged.
-- **US class shares need Yahoo's dash form** (`BRK.B` → `BRK-B`, ADR-56). `toYahooSymbol` translates the string-provable case (single-letter suffix that is no seeded venue code). The `V`-collision case (`MKC.V`) is string-undecidable, so the historical backfiller resolves the stored venue (`StockAsset.exchange = US` + a dot ⇒ dash form) and sends Yahoo the dash form directly while every stored fact (`stock_price_history` / splits / dividends / events) keeps the canonical dotted key.
+- **US class shares need Yahoo's dash form** (`BRK.B` → `BRK-B`, see `symbol-venue.ts`). `toYahooSymbol` translates the string-provable case (single-letter suffix that is no seeded venue code). The `V`-collision case (`MKC.V`) is string-undecidable, so the historical backfiller resolves the stored venue (`StockAsset.exchange = US` + a dot ⇒ dash form) and sends Yahoo the dash form directly while every stored fact (`stock_price_history` / splits / dividends / events) keeps the canonical dotted key.
 - **Pence-quoted LSE listings (`GBp`/`GBX`) are normalized to GBP inside `YahooProvider` — the single choke point.** GBp is a quotation unit (exactly 100 per GBP), never a currency in the app: when a chart response's `meta.currency` is `GBp`/`GBX` (per-response check, NEVER a `.L` suffix heuristic — LSE also hosts GBP/USD/EUR-quoted listings), `getQuote` divides every money field ÷100, `getDailyHistory` divides closes + dividend amounts ÷100 (exact `Decimal` division; split ratios are unit-free and untouched), `getSymbolInfo` reports `GBP` — so the Redis quote cache, `stock_price_history`, and `dividend_history` only ever hold GBP values. The division happens EXACTLY ONCE, here: a second ÷100 anywhere downstream is a silent 100× error (guarded by `yahoo.provider.spec.ts`). Accepted residual: a rare Yahoo GBp↔GBP mislabel makes that fetch 100× off until the next fetch self-corrects (no stored pence flag exists to reconcile against).
 - This routing exists because Finnhub's free plan returns 403 on non-US `/quote`.
-- Symbol search stays Finnhub-first (covers global symbols on the free tier). The INTERACTIVE endpoint resolves **Redis → Finnhub → local `StockAsset` DB → error** (ADR-45): if Finnhub is unavailable (no `search` slot, or a thrown call) it degrades to the local `StockAsset` master (matches symbol-prefix AND company-name, the latter `pg_trgm`-indexed — ADR-49). The fallback is NOT Redis-cached and an empty result re-raises the rate-limit error (never a fabricated "no matches"). **ADR-49 makes that fallback COMPLETE for US** (and **ADR-50 for HK**, via HKEX's own file) — the daily off-hours enumerations pre-populate the whole US + HK universes, so when Finnhub is rate-limited/down a US or HK search resolves from the DB instead of only previously-searched symbols (graceful survival under the high-load case). A **DB-first** flip (Redis → DB → Finnhub) was tried and reverted: a US-only DB isn't complete for the app's many supported exchanges, so DB-first would hide non-US listings on a name/prefix collision (e.g. "tencent" → US ADR `TCEHY` masking `0700.HK`). The import lanes (`live`/`background`) keep provider-only behavior — no DB fallback.
-- **Search-match VENUE is master-first (ADR-56).** A match's exchange resolves as: the stored `StockAsset.exchange` (authoritative — the ADR-49 US enumeration stores `exchangeId = US` for dotted class shares, so `MKC.V` places on NYSE, not TSX Venture) → the symbol's suffix → the string-provable US class-share rule (`BRK.B`: single-letter non-venue suffix ⇒ US) → drop (e.g. multi-letter preferred-share suffixes, unchanged). Before ADR-56 the suffix was the only resolution, so every dotted US class share was silently dropped from the picker.
-- **Search-match currency is per-symbol, not per-exchange.** Each match's `exchange.currency` (the position-currency default the add-dialog locks to) prefers the per-symbol `StockAsset.currency` over the exchange's nominal currency, because they DIFFER for dual-counter securities (the HK RMB counter `80700.HK` is CNY, not the HK exchange's HKD; some HK listings are USD). Both search paths honour it: the Finnhub path batch-looks-up `StockAsset.currency` for the matched symbols (Finnhub search returns no currency), and the DB fallback reads the row's own currency; both fall back to `exchange.currency` when the master has none. The HK enumeration (ADR-50) is what populates the correct per-symbol currency for the whole HK universe.
-- Symbol search results are **written through to the `StockAsset` master** on a Redis cache miss, so each symbol's Finnhub resolution is a one-time cost — later resolutions (the data-import preview ADR-41, and the interactive DB fallback ADR-45) read the DB. The write-through seeds `StockAsset.name` from the Finnhub `description` as a provisional name (empty → null; the Yahoo backfill upgrades it later — ADR-27/45) and fills the name on pre-existing pending rows. Best-effort: a write failure never affects the search response.
-- **Cold-start cache hydration** (ADR-45): on a fresh boot `MarketDataService.onApplicationBootstrap` warms the query-keyed search cache from the DB (exact-symbol entries only) for `StockAsset` rows updated within the 24h TTL that have a name + exchange — guarded to cold-start (`RedisService.hasKeyMatching`) and written `NX` so it never clobbers a live result. So searches right after a restart serve from Redis instead of re-hitting the rate-limited Finnhub.
+- Symbol search stays Finnhub-first (covers global symbols on the free tier). The INTERACTIVE endpoint resolves **Redis → Finnhub → local `StockAsset` DB → error**: if Finnhub is unavailable (no `search` slot, or a thrown call) it degrades to the local `StockAsset` master (matches symbol-prefix AND company-name, the latter `pg_trgm`-indexed). The fallback is NOT Redis-cached and an empty result re-raises the rate-limit error (never a fabricated "no matches"). **The daily enumerations make that fallback COMPLETE for US** (and for HK, via HKEX's own file) — the daily off-hours enumerations pre-populate the whole US + HK universes, so when Finnhub is rate-limited/down a US or HK search resolves from the DB instead of only previously-searched symbols (graceful survival under the high-load case). A **DB-first** flip (Redis → DB → Finnhub) was tried and reverted: a US-only DB isn't complete for the app's many supported exchanges, so DB-first would hide non-US listings on a name/prefix collision (e.g. "tencent" → US ADR `TCEHY` masking `0700.HK`). The import lanes (`live`/`background`) keep provider-only behavior — no DB fallback.
+- **Search-match VENUE is master-first (see symbol-venue.ts).** A match's exchange resolves as: the stored `StockAsset.exchange` (authoritative — the US enumeration stores `exchangeId = US` for dotted class shares, so `MKC.V` places on NYSE, not TSX Venture) → the symbol's suffix → the string-provable US class-share rule (`BRK.B`: single-letter non-venue suffix ⇒ US) → drop (e.g. multi-letter preferred-share suffixes, unchanged). Before venue-authoritative resolution the suffix was the only resolution, so every dotted US class share was silently dropped from the picker.
+- **Search-match currency is per-symbol, not per-exchange.** Each match's `exchange.currency` (the position-currency default the add-dialog locks to) prefers the per-symbol `StockAsset.currency` over the exchange's nominal currency, because they DIFFER for dual-counter securities (the HK RMB counter `80700.HK` is CNY, not the HK exchange's HKD; some HK listings are USD). Both search paths honour it: the Finnhub path batch-looks-up `StockAsset.currency` for the matched symbols (Finnhub search returns no currency), and the DB fallback reads the row's own currency; both fall back to `exchange.currency` when the master has none. The HK enumeration is what populates the correct per-symbol currency for the whole HK universe.
+- Symbol search results are **written through to the `StockAsset` master** on a Redis cache miss, so each symbol's Finnhub resolution is a one-time cost — later resolutions (the data-import preview, and the interactive DB fallback) read the DB. The write-through seeds `StockAsset.name` from the Finnhub `description` as a provisional name (empty → null; the Yahoo backfill upgrades it later) and fills the name on pre-existing pending rows. Best-effort: a write failure never affects the search response.
+- **Cold-start cache hydration:** on a fresh boot `MarketDataService.onApplicationBootstrap` warms the query-keyed search cache from the DB (exact-symbol entries only) for `StockAsset` rows updated within the 24h TTL that have a name + exchange — guarded to cold-start (`RedisService.hasKeyMatching`) and written `NX` so it never clobbers a live result. So searches right after a restart serve from Redis instead of re-hitting the rate-limited Finnhub.
 - Stock refresh interval: `@Interval(60_000)`.
 - **The live stock cache is keyed by LISTING, not by the typed ticker** (ADR-76
   amendment 2026-09-26). The key is `price:STOCK:<canonicalSymbol ?? ticker>`
   (`stockListingSymbol` + `stockPriceCacheKey` in `stock-price-cache.ts`) —
   the same key as `stock_price_history`. The refresh queue, the
   `primeCacheIfMissing` coalescing, the `price_miss:STOCK:*` marker, the
-  result map of `getBatchPriceDetails` (`priceResultKey`), the ADR-36 heal and
+  result map of `getBatchPriceDetails` (`priceResultKey`), the off-hours heal and
   the provisional-close sweep all use it. The cache is shared by every user,
   so keying on what the user typed let two listings (`SHOP` → SHOP.TO and
   `SHOP` → SHOP) share one price. Every record also stores its `listing`
@@ -52,7 +52,7 @@ Read this file before changing market data refresh, provider routing, symbol loo
 - `CryptoAssetRefreshService` uses CoinGecko `/coins/markets` on startup and daily at 03:00 server time to upsert the top 1,000 assets by market cap into Postgres and cache the selectable list in Redis. Requests are spaced across pages; HTTP 429 triggers delayed retries. Assets that previously ranked remain in Postgres so the selectable list can grow beyond 1,000 over time. To re-sync without starting the HTTP server, run `npm run ranked-crypto:populate` from `r_trading_journal_backend/`.
 - `/market/coins` is frontend-facing and reads the ranked selectable list from Redis first, then Postgres as a cold-cache fallback. It must not call CoinGecko on request.
 - `CryptoRefreshService` refreshes prices for user-held crypto positions (plus
-  the BTC/ETH benchmarks) through `CryptoLivePriceRouter` (`ADR-62`) — a
+  the BTC/ETH benchmarks) through `CryptoLivePriceRouter` — a
   priority-ordered registry of live-price-capable providers
   (`LIVE_CRYPTO_PRICE_PROVIDERS` in `market-data.module.ts`; currently
   `CoinGeckoProvider` → `BinanceLivePriceProvider`). The router resolves assets
@@ -63,7 +63,7 @@ Read this file before changing market data refresh, provider routing, symbol loo
   `CRYPTO_ASSET_NOT_PRICEABLE` gates in position-create and the import symbol
   resolver. Adding/swapping a live provider = one `LiveCryptoPriceProvider`
   adapter + one registry entry.
-- **Binance live fallback (ADR-62 amendment).** Keyless. Addressing mirrors the
+- **Binance live fallback.** Keyless. Addressing mirrors the
   historical backfiller's §3.4 pattern: a `provider = 'binance'` mapping row
   wins (its `providerAssetId` IS the pair), else the pair is **derived** from
   the canonical symbol (`BTC` → `BTCUSDT`; USDT≈USD, the same accepted
@@ -108,7 +108,12 @@ Read this file before changing market data refresh, provider routing, symbol loo
   cache), not "unpriceable", and skipping on it would turn a slow success into
   a gap. Never gates a real price: it is only consulted when the price key is
   also absent, and recovery arrives via the background primes, which still fire
-  for skipped tickers (ADR-67).
+  for skipped tickers.
+  Accepted: when Redis cannot be read, the marker set is empty and every ticker
+  is waited for again (the old slower behaviour, never a wrong price). Rejected:
+  a shorter poll timeout (it would hurt the real cold-cache case, ~1-2s) and a
+  permanent "delisted" flag on the position (a product decision, not a cache
+  concern).
 - CoinGecko symbol map: 1 hour (legacy helper for symbol-based price fallbacks).
 - Ranked crypto asset selector list: no Redis TTL; refreshed by the daily asset job and rebuilt from Postgres if Redis is cold.
 
@@ -117,7 +122,7 @@ Read this file before changing market data refresh, provider routing, symbol loo
 - ExchangeRate-API (`open.er-api.com`) provides FX rates.
 - It is free, requires no API key, and supports 161+ currencies.
 - The backend proxies rates through `GET /market/fx-rates?base={currency}`.
-- **Pre-warmed, not lazily filled** (ADR-66). `FxRefreshService` refreshes
+- **Pre-warmed, not lazily filled.** `FxRefreshService` refreshes
   `fx_rates:<base>` every **5 minutes** against the 15-minute TTL, for the base
   currencies actually in use (`distinct Portfolio.currency`). The margin is
   deliberate: two consecutive failed ticks still leave a valid key. It calls
@@ -128,7 +133,7 @@ Read this file before changing market data refresh, provider routing, symbol loo
   concurrent dashboard endpoints that both need FX cause one provider call, not
   two. (`refreshFXRates` — the pre-warm tick — deliberately does not join that
   map: it must always fetch to reset the TTL, and it is the recovery probe.)
-- **A failed fetch backs off for 60s** per base, so a sustained outage does not
+- **A failed fetch backs off for 5 min** per base, so a sustained outage does not
   make every request pay the full 10s provider timeout. The tick bypasses the
   backoff and clears it on success.
 - **Last-known-good fallback.** If the provider fails, callers that pass
@@ -160,6 +165,28 @@ Read this file before changing market data refresh, provider routing, symbol loo
   ~24h old — stamping the fetch time would show the user a wrong age. Absent →
   `null`, never invented. `FxRate.updatedAt` is the separate "when did we last
   reach the provider" fact that drives the gates above.
+- **FX: rejected designs.** A longer TTL instead of pre-warming (it only moves
+  the cliff, and lengthens staleness when the backend was down); warming all
+  `SUPPORTED_CURRENCIES` (pointless provider calls — only held bases are
+  warmed); serving stale rates without a bound (past 24h we would be guessing);
+  inferring `allowStale` from the caller (a future caller must not inherit
+  degraded rates silently); two separate banner stacks (the stale-FX notice
+  shows in the one `AuthenticatedLayout` stack, so every page that spends
+  fallback rates says so).
+- **FX: accepted residuals.** The tick makes ~288 provider calls/day per base
+  against an endpoint that republishes about daily (the TTL is also the outage
+  detector, so the tick must stay inside it), and ~161 `FxRate` upserts per
+  base every 5 min. `syncFxRatesToDb` is fire-and-forget, so a failed write
+  leaves the table staler than the cache; it heals on the next fetch and the
+  24h bound turns an unrecoverable table into an honest gap. The pre-warm does
+  not cover the recurring-FX write path (`convertAmount` uses the target
+  currency as base, which need not be any portfolio currency), so an hourly
+  occurrence can still pay a cold fetch; with an outage the backoff makes it
+  fail fast and defer. `/positions/open` spends fallback rates without its own
+  provenance fields: if `/portfolio/nav` fails with a price error at the same
+  time, the user sees the price banner but no stale-FX banner. During a long FX
+  outage the fallback `FxRate.findMany` runs once per request (one indexed
+  read, not worth a cache).
 
 ## Market-hours gating (live refresh)
 
@@ -170,7 +197,7 @@ Read this file before changing market data refresh, provider routing, symbol loo
   `Exchange.exchangeCode` has a window. The **quote currency** is only the
   last-resort fallback for legacy rows with no canonical symbol (currency does
   not identify the venue: USD-quoted LSE listings, CNY dual-counters on HKEX —
-  `DECISIONS.md` ADR-55). Holidays and half-days are NOT modelled; DST is
+  `DECISIONS.md` see `market-hours.ts`). Holidays and half-days are NOT modelled; DST is
   absorbed by deliberately wide windows.
 - `isStockMarketOpen(canonicalSymbol, currency, now)` — an **unresolvable
   listing (unknown exchange code AND unknown currency) errs OPEN** (never
@@ -228,7 +255,7 @@ Read this file before changing market data refresh, provider routing, symbol loo
   ranked-asset sync 90s — so the 4-page ranked sync (which retries 429s
   aggressively) cannot starve the first price tick on the keyless tier.
 
-## On-demand quotes (ADR-83)
+## On-demand quotes
 
 - **Routes.** `GET /market/ticker/stock/:ticker` (the path value is the LISTING
   symbol, e.g. `0700.HK`) and `GET /market/ticker/crypto/:ticker?cryptoAssetId=`.
@@ -247,14 +274,26 @@ Read this file before changing market data refresh, provider routing, symbol loo
   never an older record. Unknown stock symbol → 404 `STOCK_SYMBOL_NOT_FOUND`.
 - **Rate limit.** Per user (`UserThrottlerGuard`): 15 per minute, 90 per
   15 minutes, on each route. It bounds one account, not the providers'
-  app-wide budgets (ADR-83 residuals).
+  app-wide budgets (see the accepted residuals below).
 - **Input.** The path symbol may not hold control characters or be longer
   than 32; `cryptoAssetId` must be a UUID. Otherwise 400 `INVALID_SYMBOL`.
 - **Crypto failure pause.** After a lookup that a failed provider left
   unpriced, on-demand fetches of THAT asset pause 60s (503). This pause is
   separate from the read-path self-heal's.
+- **Accepted residuals.** A HELD stock whose market is closed has a shared
+  record older than the window, so a lookup costs one provider call per 5 min
+  per listing, and with the provider down it is a 503 (it used to serve the
+  cached close); telling "held" apart would need a DB query per lookup. A held
+  crypto asset refreshes every 5 min, the same as the window, so a lookup just
+  before the tick can cost one call. The per-user limit bounds ONE account, not
+  the providers' app-wide budgets: stock lookups share the Finnhub `live` lane
+  with the refresh loop (the limiter fails closed), and Yahoo and the crypto
+  providers have no hard limiter. A symbol no provider knows is not remembered
+  (each repeat costs a call, bounded by the per-user limit), and a crypto asset
+  no provider can price answers 503 like an outage. An on-demand quote says
+  nothing about a market being closed: it is the provider's last price.
 
-## Stale live-price alarm + per-listing failure record (ADR-82)
+## Stale live-price alarm + per-listing failure record
 
 - **Failure record.** `StockRefreshService` writes
   `price_health:STOCK:<listing>` (`stock-price-health.ts`: run start, count,
@@ -286,7 +325,7 @@ Read this file before changing market data refresh, provider routing, symbol loo
   `LivePriceReconcileListener` overwrites the live cache with the latest settled
   close under two guards: (1) `isStockMarketOpen(ticker, currency)` must be
   **false** (a fresh intraday quote during a session + grace is never
-  clobbered; session resolved from the ticker's exchange suffix — ADR-55); (2)
+  clobbered; session resolved from the ticker's exchange suffix); (2)
   the latest settled-close date must be **≥** the live price's own trading day
   (`liveTradingDayUtc(updatedAt, …)` — wrap-aware: a snapshot stamped in the
   pre-midnight arm of a midnight-wrapping session belongs to the NEXT UTC day's
@@ -296,14 +335,14 @@ Read this file before changing market data refresh, provider routing, symbol loo
   close (null when absent — never a fabricated 0); intraday `open`/`high`/`low`
   drop to null. Production usually avoids the staleness via the 2h grace +
   uptime; this is the integrity backstop for the residual cases. Full rationale
-  + the rejected alternatives: `DECISIONS.md` ADR-36.
+  + the rejected alternatives: the doc comment in `live-price-reconcile.listener.ts`.
 - **All markets, not just US.** The backfill cron fires 4×/day at fixed UTC
   hours (00:02 / 06:02 / 12:02 / 18:02). Every mapped session window (open span
   < 12h including the 2h grace; the long German-regional floor window is the
   one exception, covered by the 00:02 tick) is closed for **≥1** of those four
   ticks, so the heal reliably lands for every market on the next off-hours tick
   after the close settles — not US-only. (The former midnight-wrapping Guard-2
-  edge was fixed by the wrap-aware `liveTradingDayUtc` — ADR-55.)
+  edge was fixed by the wrap-aware `liveTradingDayUtc`.)
 
 ## Historical backfill worker
 
@@ -315,32 +354,32 @@ Read this file before changing market data refresh, provider routing, symbol loo
   `HISTORICAL_DATA_DESIGN.md`.
 - `BackfillService` runs a low-frequency tick (6 h): discover needed keys
   → enqueue in `backfill_state` → **drain** the eligible queue in bounded
-  batches (PENDING + crash-stale `IN_PROGRESS` + the ADR-29 settled-key
+  batches (PENDING + crash-stale `IN_PROGRESS` + the settled-key
   re-claim — once per TICK while a key is behind, bounded by the market's own
   cadence: most-recent-weekday for STOCK/FX, yesterday for 24/7 crypto) → per-key
   watermark-resumed fetch → `DONE` / `EXHAUSTED`, failures back to
   `PENDING`. Idempotent PK upserts. Provider pressure is bounded by
   per-tick key concurrency + the shared Yahoo limiter, not the batch size
-  (ADR-29 amendment).
+  (`claimBatch` in `backfill.service.ts`).
 - **Providers.** **FX** Frankfurter (primary, no key) + Alpha Vantage
   (`ALPHA_VANTAGE_API_KEY`, optional fallback for non-ECB currencies —
   currently dormant because every `SUPPORTED_CURRENCIES` entry is
-  ECB-covered, see `DECISIONS.md` ADR-05). **Stock** Yahoo `chart`
+  ECB-covered, see `fx-backfiller.ts` `discoverKeys`). **Stock** Yahoo `chart`
   (`interval=1d&events=div|split` — one call returns bars, splits,
-  dividends, and exchange tz; see `DECISIONS.md` ADR-13 + ADR-47
+  dividends, and exchange tz; see ADR-47
   for the dividend parse; reuses the live Yahoo concurrency limiter).
   **Crypto** CryptoCompare `histoday`
   (`CRYPTOCOMPARE_API_KEY` optional, raises rate limit) + Binance
   `klines` fallback (USDT≈USD).
 - **Decimal contract.** Provider values are carried as plain decimal
   **strings** end-to-end and cast `::numeric` at the raw-SQL boundary —
-  no IEEE-754 anywhere on the path. See `DECISIONS.md` ADR-15.
+  no IEEE-754 anywhere on the path. See convention 9 in `.agent/rules/conventions.md`.
 - **FX scope: preemptive.** `FxBackfiller.discoverKeys` returns the full
   `SUPPORTED_CURRENCIES \ {USD}` set unconditionally, so every supported
   currency's FX history is populated from the first deploy tick — no
   demand-driven scan, no "first cashflow in a never-used currency"
   gap. New currencies added to `SUPPORTED_CURRENCIES` must be
-  Frankfurter-supported (see `DECISIONS.md` ADR-05).
+  Frankfurter-supported (see `fx-backfiller.ts` `discoverKeys`).
 - **Off-hours placement.** STOCK backfill keys are deferred while the US
   market is open (the dominant live-refresh load), via an exclusion on
   the claim query — never via an in-loop skip (the latter would let
@@ -353,20 +392,20 @@ Read this file before changing market data refresh, provider routing, symbol loo
   (`PRIME_SYNC_TIMEOUT_MS`) for a best-effort synchronous warm-up — wins
   render the curve immediately, losses fall back silently to the async
   dispatch. The write path never hard-depends on a provider. See
-  `DECISIONS.md` ADR-11.
+  HISTORICAL_DATA_DESIGN.md §6.6.
 - **Pending indicator.** `GET /portfolio/nav/history` returns
   `pending: [{ key, since }]` for in-flight backfills so the UI can
   render "building price history for X…" instead of a fabricated 0
-  (gap policy is unchanged — never fabricate, see `DECISIONS.md` ADR-06).
+  (gap policy is unchanged — never fabricate, see convention 14 in `.agent/rules/conventions.md`).
 - **Single-instance claim.** `processBatch` claims via `findMany` +
   separate `IN_PROGRESS` write — not atomic. Safe at single-Droplet
   scale; the atomic-claim upgrade path is documented in `TODO.md` and
-  required before any horizontal scaling. See `DECISIONS.md` ADR-10.
+  required before any horizontal scaling. See the `processBatch` docblock in `backfill.service.ts`.
 - **Split-aware position recompute.** Split ingestion fires an
   event-emitter event consumed by `portfolio/SplitIngestionListener`,
   which recomputes affected open positions' denormalized columns.
   Dependency direction is `portfolio → historical-data` (correct).
-  See `DECISIONS.md` ADR-14.
+  See the header of `historical-data/events.ts`.
 
 ## Benchmark history read endpoint
 
@@ -374,8 +413,8 @@ Read this file before changing market data refresh, provider routing, symbol loo
   daily close series for whitelisted benchmarks (`SUPPORTED_BENCHMARKS`) from
   the backfilled `stock_price_history` / `crypto_price_history` tables — **never
   a live *provider* call**. Backs the dashboard performance chart. Contract
-  details in `API_CONTRACTS.md`; decision record in `DECISIONS.md` ADR-39.
-- **Live intraday terminal (ADR-39 amendment).** When `to == today`,
+  details in `API_CONTRACTS.md`; benchmark display names are a frontend catalog (`benchmarkCatalog.ts`), not the asset masters.
+- **Live intraday terminal.** When `to == today`,
   `BenchmarkHistoryService.spliceLiveTerminal` appends a live today-point per
   series, read from the **live Redis price cache** via the shared
   `MarketDataService.getLiveBenchmarkPricesByKey` (`getBatchPriceDetails` with
@@ -414,6 +453,5 @@ Read this file before changing market data refresh, provider routing, symbol loo
   never fabricated; a dividend with no resolvable prior close is skipped (honest
   under-count, logged), never a fabricated yield.
 - The legacy `GET /market/benchmark/:symbol` endpoint (live Finnhub
-  `stock/candle`, float OHLCV, errors swallowed to `[]`) was removed with
-  ADR-39, along with the now-orphaned `getHistoricalData` method on the
+  `stock/candle`, float OHLCV, errors swallowed to `[]`) was removed (wrong source, float types and swallowed errors made it cheaper to replace than fix), along with the now-orphaned `getHistoricalData` method on the
   `MarketDataProvider` interface and both provider implementations.

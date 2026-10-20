@@ -30,7 +30,7 @@ type Tx = Prisma.TransactionClient;
 
 // Max non-deleted recurring templates a single portfolio may hold. Bounds the
 // scheduled-generation scan fan-out and the shift-on-TZ-change loop (CLAUDE.md
-// §11). Enforced at create time. See DECISIONS.md ADR-28.
+// §11). Enforced at create time. See recurrence.ts.
 const MAX_TEMPLATES_PER_PORTFOLIO = 100;
 
 @Injectable()
@@ -138,7 +138,10 @@ export class RecurringCashflowsService {
           // (future-only). Without this, a past-dated startDate would make the
           // first scheduled tick retroactively fill every missed occurrence. A
           // future-dated startDate keeps a null watermark so its first
-          // occurrence (at startDate) still fires. See DECISIONS.md ADR-28.
+          // occurrence (at startDate) still fires. (The first rollout also ran a
+          // one-off migration, `20260602020000_seed_recurring_watermarks`, that
+          // did the same for old rows; the baseline squash dropped it, so it
+          // exists only in git history.)
           await tx.recurringCashflow.update({
             where: { id: created.id },
             data: { lastGeneratedDate: now },
@@ -254,7 +257,7 @@ export class RecurringCashflowsService {
   }
 
   // ===========================================================================
-  // Scheduled generation — runs for ALL users (see DECISIONS.md ADR-28).
+  // Scheduled generation — runs for ALL users (see recurrence.ts).
   // ===========================================================================
 
   /**

@@ -1,7 +1,7 @@
 /**
  * Parses the TRUST_PROXY env var into Fastify's `trustProxy` option.
  *
- * `req.ip` feeds the per-IP auth rate limits (ADR-57) and audit logging, so
+ * `req.ip` feeds the per-IP auth rate limits and audit logging, so
  * trusting X-Forwarded-For is a security decision: any hop that is trusted
  * but actually client-reachable lets an attacker forge a fresh `req.ip` per
  * request and bypass per-IP throttling entirely. The default is therefore

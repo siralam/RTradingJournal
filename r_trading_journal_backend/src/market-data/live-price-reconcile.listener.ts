@@ -16,7 +16,7 @@ import { Decimal } from '../common/decimal';
 
 /**
  * Market-data consumer of the historical-data `close.ingested` event. Heals a
- * **stale live price** off-hours (DECISIONS.md ADR-36).
+ * **stale live price** off-hours (see below for the rejected alternatives).
  *
  * The live Redis price is whatever the refresh loop last fetched. If that loop
  * stopped before the official close settled (server restart mid-afternoon, a
@@ -33,7 +33,7 @@ import { Decimal } from '../common/decimal';
  *
  *   1. **Market closed** — `isStockMarketOpen(ticker, currency)` must be false
  *      (session resolved from the ticker's exchange suffix, currency only as
- *      the legacy fallback — ADR-55). During a session (and its 2h post-close
+ *      the legacy fallback). During a session (and its 2h post-close
  *      grace) the live refresh holds the freshest intraday price; overwriting
  *      it with a settled close would roll the price backwards. Only off-hours
  *      is the settled close the most current value.
@@ -50,6 +50,16 @@ import { Decimal } from '../common/decimal';
  *      `updatedAt` only for records written before that field existed. A
  *      snapshot carrying neither has an unknown trading day, so the no-regress
  *      guard cannot run — the safe default there is to NOT heal.
+ *
+ * Rejected alternatives: (a) a read-side guard in `benchmark-price.service`
+ * (prefer the settled close when the market is closed) — it fixes only the
+ * benchmark, not the position's own `currentPrice` / NAV, and brings back the
+ * benchmark currency-awareness that was removed on purpose; (b) a plain
+ * time-since-`updatedAt` threshold — it fires every weekend, because Friday's
+ * correct close is about 2 days old by Sunday (the real question is "did a
+ * close happen after `updatedAt`", which needs the market schedule); (c) doing
+ * nothing — there is then no self-heal for a deploy at the close, provider lag
+ * or a Redis flush.
  *
  * Only an **existing** live key is touched — a ticker nobody holds (and that is
  * not in the live-refreshed benchmark whitelist) never gets a cache entry

@@ -1,5 +1,5 @@
 /**
- * Bounds + machine error codes for the AI structured-extraction flow (ADR-43 A1,
+ * Bounds + machine error codes for the AI structured-extraction flow (A1,
  * `POST /import/ai/sessions` + `/:id/messages`). The user uploads csv/xlsx + an
  * instruction; the files are converted to plain text (file-to-text.ts) and a
  * fire-and-forget worker asks the model for ONE canonical CSV, which runs through
@@ -24,7 +24,7 @@ export const AI_IMPORT_MAX_INSTRUCTION_CHARS = 8_000;
 export const AI_IMPORT_MAX_HISTORY_MESSAGES = 40;
 
 /**
- * Upper bound on the model's generated CSV for STRUCTURED EXTRACTION (ADR-43 A1) —
+ * Upper bound on the model's generated CSV for STRUCTURED EXTRACTION (A1) —
  * far larger than the Q&A answer cap because the whole output IS the data. The
  * owner asked for ~300k so a real (messy but sizeable) file is not truncated.
  *

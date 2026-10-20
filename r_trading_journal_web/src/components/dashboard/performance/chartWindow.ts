@@ -24,7 +24,7 @@ const isoDay = (d: Date): string => d.toISOString().slice(0, 10);
  * `currentYear` is the server's YTD year (`GET /portfolio/nav`) so the
  * chart's YTD boundary always matches the KPI cards'. The YTD anchor is the
  * **prior-year 31 Dec** close — the same windowed-return baseline `ytdPnl` /
- * `ytdReturn(Twr)` use (ADR-01: the baseline for `[1 Jan, now]` is the close
+ * `ytdReturn(Twr)` use (the baseline for `[1 Jan, now]` is the close
  * of the day before). Anchoring at 1 Jan instead would silently absorb
  * 1 Jan's own P&L (crypto/FX trade that day) into the baseline and the chart
  * would not reconcile with the YTD KPI card. Month/year presets use native

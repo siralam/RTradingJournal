@@ -24,6 +24,12 @@ type OpenRouterChatParams =
  * request opts in. Not in the openai SDK's `CompletionUsage` type. */
 type OpenRouterUsage = OpenAI.CompletionUsage & { cost?: number };
 
+// Transport is the official `openai` SDK with `baseURL` pointed at OpenRouter.
+// `@openrouter/sdk` was rejected: its `chat.send` shape would tie the app to the
+// vendor. The OpenAI chat-message shape is the deliberate provider seam (a swap
+// means writing one new provider file). There is no multi-provider registry:
+// that is over-engineering for one provider.
+//
 // ── OpenRouter-specific constants (kept HERE so the "all OpenRouter specifics
 // live in this file" seam holds — neutral payload bounds stay in llm.constants).
 

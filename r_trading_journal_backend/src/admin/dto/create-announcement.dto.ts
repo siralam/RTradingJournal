@@ -50,7 +50,7 @@ export class AnnouncementContentDto {
 
 /**
  * Body of `POST /admin/announcements`. Notification content is raw strings
- * rendered in the recipient's language at creation time (ADR-40), so the
+ * rendered in the recipient's language at creation time, so the
  * composer supplies BOTH variants: `en` required, `zhTW` optional (a zh-TW
  * recipient falls back to `en` when it is omitted).
  */

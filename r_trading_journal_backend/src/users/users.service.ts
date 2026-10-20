@@ -42,9 +42,12 @@ export class UsersService {
    * - `password` is a bcrypt hash, or `null` for a federated-only account
    *   (hashing stays caller-side).
    * - `timezone` is the RAW browser tz captured at sign-up (the one
-   *   sanctioned browser-tz use; ADR-31) — canonicalised here.
+   *   sanctioned browser-tz use) — canonicalised here.
    *   Invalid / absent → omitted → the schema's UTC default. Never
-   *   fabricate a tz.
+   *   fabricate a tz. It seeds a NEW account only; never overwrite a
+   *   returning user's stored tz (a traveller keeps the tz they chose).
+   *   Rejected: re-sync on every login (clobbers that choice); infer from
+   *   IP (unreliable, privacy). Convention 12 still holds for all NAV math.
    */
   async seedAccountDefaults(
     tx: Prisma.TransactionClient,

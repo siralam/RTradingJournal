@@ -50,21 +50,23 @@ const TR_PRIOR_CLOSE_BUFFER_DAYS = 10;
  * (`getSeries` → {@link spliceLiveTerminal}), so the chart's benchmark lines
  * reach the same right edge as the portfolio line (whose today-point is the
  * live NAV). Market open → the point moves intraday; market closed → the live
- * cache has been healed to the last settled close (ADR-36), so the line goes
+ * cache has been healed to the last settled close, so the line goes
  * flat through the weekend/holiday — a real carry-forward, never a fabricated
  * value. This is a Redis read of an already-fetched price, not a live provider
- * call (`DECISIONS.md` ADR-39, amended).
+ * call. The line ends at the live intraday price on purpose: the owner wants
+ * "how am I doing vs SPY right now". Carrying a real reconciled close flat
+ * through a weekend is carry-forward of a fact, not fabrication.
  *
  * Stock closes are **total-return** at compute time (`DECISIONS.md` ADR-47):
  * the immutable raw close is split-adjusted onto the `to`-day basis (ADR-25/26,
  * `cumulativeSplitRatio`) AND multiplied by a dividend-reinvestment factor
  * (`common/total-return.ts`, `buildTotalReturnFactor`) so the line's % change
  * includes reinvested dividends. This matches the dashboard's portfolio + tag-
- * basket lines, which already include journaled dividends (ADR-46), so the
+ * basket lines, which already include journaled dividends, so the
  * comparison is total-return on both sides. The stored raw close stays
  * immutable; both adjustments are read-time only. Crypto closes are raw USD
  * consolidated prices (no splits, no dividends). The consumer renders unit-less
- * % returns, so per-symbol quote currency is irrelevant (ADR-22).
+ * % returns, so per-symbol quote currency is irrelevant (see benchmark-price.service.ts).
  */
 @Injectable()
 export class BenchmarkHistoryService {
@@ -239,7 +241,7 @@ export class BenchmarkHistoryService {
       skippedDividends += skipped;
     }
     if (skippedDividends > 0) {
-      // Honest under-count, never a fabricated yield (ADR-06): a dividend whose
+      // Honest under-count, never a fabricated yield (convention 14): a dividend whose
       // prior close is missing is dropped from the TR factor. Expected-rare
       // (deep benchmark backfill + the pre-window buffer); logged for ops.
       this.logger.warn(

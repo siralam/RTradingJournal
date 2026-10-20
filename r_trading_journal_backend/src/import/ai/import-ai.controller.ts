@@ -25,7 +25,7 @@ import {
 } from './dto/ai-import-session.dto';
 
 /**
- * The AI file-read verification chat (IMPORT_DESIGN §10, ADR-43 M3) — now a
+ * The AI file-read verification chat (IMPORT_DESIGN §10, M3) — now a
  * **resumable server-side session**. The user uploads csv/xlsx + a question; the
  * files are converted to text server-side and the model answers ABOUT them. The
  * conversation + the files' text persist (`ImportSession(source=AI)` + child

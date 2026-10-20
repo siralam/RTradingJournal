@@ -76,7 +76,7 @@ describe('buildPerformanceSeries — portfolio TWRR line', () => {
     expect(pcts(rows)).toEqual(['0.000000', '0.200000']);
   });
 
-  it('measures the wipe-out day, then resets the anchor at recovery (ADR-37)', () => {
+  it('measures the wipe-out day, then resets the anchor at recovery', () => {
     const rows = buildPerformanceSeries(
       [
         nav('2026-01-01', 100, 0),
@@ -140,7 +140,7 @@ describe('buildPerformanceSeries — portfolio TWRR line', () => {
     );
     expect(rows.map((r) => r.date)).toEqual(['2026-01-02', '2026-01-03']);
     expect(pcts(rows)).toEqual(['0.000000', '0.100000']);
-    // windowPnl baselines on the last TRIMMED row (the prior close, ADR-01).
+    // windowPnl baselines on the last TRIMMED row (the prior close).
     expect(rows.map((r) => r.windowPnl.toFixed())).toEqual(['20', '30']);
   });
 
@@ -291,7 +291,7 @@ describe('buildPerformanceSeries — benchmark overlay', () => {
     expect(benchmarkPeriodReturn(rows, 'SPY')?.toFixed(6)).toBe('0.050000');
   });
 
-  it('carries a server-supplied live today-point to the chart right edge (ADR-39)', () => {
+  it('carries a server-supplied live today-point to the chart right edge', () => {
     // The server appends a live close dated today (01-05) for a current series.
     // It must flow straight through the overlay: the 01-05 row is non-null and
     // reflects the live value, so the benchmark line reaches the same right

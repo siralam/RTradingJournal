@@ -2,7 +2,7 @@ import type { LlmChatMessage, LlmChatResult, LlmModel } from '../../types';
 import { apiClient } from './client';
 
 /**
- * LLM (AI chat) API — first AI infra (API_CONTRACTS.md "LLM", ADR-43). Both
+ * LLM (AI chat) API — first AI infra (API_CONTRACTS.md "LLM"). Both
  * endpoints return 503 (`ApiError.status === 503`) when the server has no
  * `OPENROUTER_API_KEY`; callers hide the AI feature on 503. Milestone 1 is a
  * plain chat with NO import context.

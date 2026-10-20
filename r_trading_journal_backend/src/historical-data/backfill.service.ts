@@ -24,7 +24,7 @@ const KEYS_PER_BATCH = 25;
 // eligible queue is empty, so the settled-key re-claim covers EVERY tracked key in
 // one tick (a single bounded batch fell days behind once the tracked-key
 // count outgrew it — ~80 keys vs 25/tick with only ~3 stock-eligible ticks
-// per day; see ADR-29). The cap only guards against a pathological loop;
+// per day; see `claimBatch`). The cap only guards against a pathological loop;
 // per-key claims are once-per-tick by construction (`updatedAt < tickStart`).
 const MAX_BATCHES_PER_TICK = 40;
 const KEY_CONCURRENCY = 3;
@@ -184,7 +184,7 @@ export class BackfillService implements OnModuleInit {
    *    so it is neither silent nor stuck. A key missing from one tick's line is
    *    therefore not evidence of health; the next unfiltered tick will name it.
    *  - **Settled with no data at all** (`latestFilled = null`). These are NEVER
-   *    re-claimed (ADR-29's deliberate omission — a symbol the provider has
+   *    re-claimed (the claim's deliberate omission — a symbol the provider has
    *    nothing for must not burn a call forever), so they can never appear in a
    *    batch. They warn once, weeks ago, then go silent for good — which is the
    *    precise failure this alarm exists to catch. Counting them is not
@@ -354,7 +354,7 @@ export class BackfillService implements OnModuleInit {
 
   /**
    * Claim one bounded batch of work: PENDING keys, IN_PROGRESS rows orphaned
-   * by a crash mid-run (older than STALE_IN_PROGRESS_MS), and the ADR-29
+   * by a crash mid-run (older than STALE_IN_PROGRESS_MS), and the
    * settled-key forward re-claim. Called in a drain loop by `processBatch` —
    * conditions are re-derived per round so a long drain reacts to the market
    * opening mid-tick.
@@ -369,7 +369,15 @@ export class BackfillService implements OnModuleInit {
     // its first full backfill, and the "00:02 lands yesterday's close" intent
     // was never realised for already-settled keys. `backfillKey` already
     // resumes from `latestFilled − overlap … today`, so no backfiller change is
-    // needed. See DECISIONS.md ADR-29.
+    // needed.
+    //
+    // Rejected: a separate daily "mark-stale" cron that resets settled keys to
+    // PENDING (a second write path to keep in sync); a `nextRefillAt` column
+    // (needs a migration, and `latestFilled` + `updatedAt` already say it); a
+    // later stock tick in the same UTC day (23:45 is before 00:02, so the bar
+    // is even younger); making the live price refresh write `*_history` (it
+    // would store partial-day closes — only ProvisionalCloseService does this,
+    // and only after the session has closed).
     //
     // A behind key is re-claimed on EVERY eligible tick, not once per UTC day.
     // The original `updatedAt < startOfTodayUtc` guard meant one attempt per
@@ -431,7 +439,7 @@ export class BackfillService implements OnModuleInit {
           },
           // Settled + behind, weekday markets (STOCK / FX). `lt` against a NULL
           // `latestFilled` is UNKNOWN in SQL, so a key the provider has no data
-          // for at all stays dead — ADR-29's deliberate omission, preserved.
+          // for at all stays dead — the claim's deliberate omission, preserved.
           {
             status: { in: [BackfillStatus.DONE, BackfillStatus.EXHAUSTED] },
             assetClass: { not: BackfillAssetClass.CRYPTO },

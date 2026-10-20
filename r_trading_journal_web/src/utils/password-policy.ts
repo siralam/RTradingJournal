@@ -9,8 +9,7 @@
  * backend rejects with a 400.
  *
  * Allowed-specials set is intentionally wider than the design's narrower
- * UI checklist set (per ONBOARDING_REVAMP_PROGRESS.md "Open questions" §1
- * — backend stays wider so pre-revamp accounts aren't regressed). The
+ * UI checklist set (on purpose: the backend stays wider so pre-revamp accounts aren't regressed). The
  * checklist label in the UI just says "A special character"; the regex
  * here is what decides validity.
  */

@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 /**
  * The plain-text rendering invariant, enforced instead of merely asserted.
  *
- * ADR-75, `API_CONTRACTS.md`, the Prisma schema comment and the response DTO
+ * `API_CONTRACTS.md` (Roadmap), the Prisma schema comment and the response DTO
  * all state the same rule: roadmap item text is rendered as TEXT — never
  * `dangerouslySetInnerHTML`, never `<Trans components={...}>` (which DOES
  * interpret markup, and is used elsewhere in this codebase), never

@@ -63,7 +63,7 @@ const PRICE_POLL_TIMEOUT_MS = 3_000;
  * provider-omitted currency in-band as `0` (it stores `1/rate` and cannot
  * invert zero), so without this check that currency's holdings would be valued
  * at exactly 0 and folded silently into NAV — a fabricated zero in the
- * headline number, which is the convention-14 / ADR-06 failure this function
+ * headline number, which is the convention 14 failure this function
  * exists to prevent. `convertAmount` already defends against the same
  * encoding; the two consumers must not disagree. No real FX rate is 0.
  */
@@ -960,6 +960,14 @@ export class PortfolioService {
     // hooks already credited/debited Balance for them), so they do not need
     // an explicit term here.
     //
+    // FX is therefore always included in this P&L, and there is no "include FX"
+    // setting (an old `includeFXInPerformance` toggle was removed because it
+    // could not work). A market-rate FX conversion does not change NAV, except
+    // for its transaction cost. If FX attribution is wanted later, add an extra
+    // breakdown (+X investments / +Y currency), never a toggle that changes the
+    // headline number. A true local-currency return needs a per-currency
+    // cost-basis ledger on Balance; that is a larger design and is deferred.
+    //
     // Fallback: `lifetimeFlows === null` means at least one lifetime flow's
     // own-date historical FX is a §6.3 gap. Surface "0" rather than fabricate
     // a number from today's FX (per the "never display incorrect data" rule).
@@ -975,7 +983,7 @@ export class PortfolioService {
     // Time-weighted returns (TWRR) for the same two windows — the method-twin of
     // `ytdReturn` / `pnlSinceInceptionReturn`. Reuses the already-computed live
     // `nav`, the prior-year-end anchor (`openingNav`), and the own-date-FX
-    // external flows; adds one inception-spanning daily NAV sweep. See ADR-37.
+    // external flows; adds one inception-spanning daily NAV sweep. See `computeTwrReturns`.
     //
     // The inception-spanning daily NAV series is fetched HERE (not inside
     // `computeTwrReturns`) because the day P&L below needs the same rows —
@@ -1042,16 +1050,17 @@ export class PortfolioService {
    * base currency, as non-annualised percents (or `null` on a gap). The
    * money-weighted twins live inline in `getPortfolioMetrics`; this is split out
    * because TWRR needs a *daily* NAV chain (not just two anchors) — one
-   * inception-spanning sweep serves both windows (and, since ADR-79, the day
+   * inception-spanning sweep serves both windows (and, since the day-P&L card, the day
    * P&L too; the caller now owns the fetch and passes `series` in).
    *
-   * Gap policy (ADR-37): **lenient** on NAV price/FX gaps — the sweep carries a
+   * Gap policy: **lenient** on NAV price/FX gaps — the sweep carries a
    * known close forward and omits a day only when it has no prior fact at all
    * (or the contribution baseline broke), so `calculateTwrr` links the
    * neighbours across whatever hole is left.
    * **Strict** on flow-FX — a window whose external flows could not be valued at
    * own-date FX (`*Flows === null`) returns `null` for that window (we must not
-   * fabricate a flow's base value). YTD additionally needs a known opening
+   * fabricate a flow's base value, which is a bigger lie than chaining over a
+   * missing price). YTD additionally needs a known opening
    * anchor (`openingNav !== null`).
    */
   private computeTwrReturns(
@@ -1120,7 +1129,7 @@ export class PortfolioService {
    * the same NAV-identity shape as `ytdPnl`, over a one-day window.
    *
    * Three details that are easy to get wrong. The reasoning behind each, and
-   * the accepted residuals, are in `DECISIONS.md` ADR-79.
+   * the accepted residuals, are in `API_CONTRACTS.md` (GET /portfolio/nav, `dayPnl`).
    *
    * 1. **Today's flows are valued at the LIVE FX rate** — the same rates `nav`
    *    was marked with. (Literally the same object: a DEPOSIT always leaves a
@@ -1148,7 +1157,7 @@ export class PortfolioService {
    * sweep deliberately stores no pre-inception rows because that NAV is
    * provably 0 — so the money is real and only the return (base 0) is `null`.
    * Note a missing PRICE does not reach the gap branch: the sweep carries the
-   * last known close forward, so it still produces a row (see ADR-79). What
+   * last known close forward, so it still produces a row (see `API_CONTRACTS.md`, `dayPnl`). What
    * DOES reach it is a day the sweep could not value at all — no prior close
    * anywhere, or a broken historical flow-FX baseline.
    */
@@ -1603,7 +1612,7 @@ export class PortfolioService {
           unrealisedPnl: pnl.unrealisedPnl,
           realisedPnl: position.realisedPnl,
           // Lifetime invested cost basis (the lifetime-return denominator,
-          // ADR-77) — null until the opening-leg aggregates exist.
+          // lifetime return) — null until the opening-leg aggregates exist.
           lifetimeCostBasis:
             position.lifetimeAvgEntryPrice !== null &&
             position.openedQuantity !== null

@@ -375,7 +375,7 @@ export function buildDemoAccount(today: string = todayUtcDay()): DemoAccount {
     twrGrowth *= end.div(accountOn(d.day).nav).toNumber();
   });
 
-  // Like the server (ADR-79): today's NAV against the previous CALENDAR
+  // Like the server: today's NAV against the previous CALENDAR
   // day's close. No money came in today, so there is no flow to take off.
   const previousNav = money(accountOn(shiftDay(today, -1)).nav);
   const dayPnl = nav.minus(previousNav);

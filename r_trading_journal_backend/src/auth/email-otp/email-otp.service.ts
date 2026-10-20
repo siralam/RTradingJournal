@@ -36,7 +36,7 @@ const LOCK_DURATION_MS = 60 * 1000;
  * 5-attempt row lock + 10-minute TTL above, not by hash cost, and these
  * hashes are minted/compared on unauthenticated endpoints whose per-IP
  * CPU (denial-of-wallet) budgets in auth.controller.ts are calibrated
- * to ~60ms per bcrypt operation. See ADR-59.
+ * to ~60ms per bcrypt operation. See bcrypt.constants.ts.
  */
 const BCRYPT_SALT_ROUNDS = 10;
 

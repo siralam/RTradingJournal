@@ -1,14 +1,14 @@
 import { EXCHANGE_SEED } from './exchanges.seed';
 
 /**
- * Venue classification for canonical symbols (DECISIONS.md ADR-56).
+ * Venue classification for canonical symbols (rules below).
  *
  * Finnhub's US notation uses a dot for SHARE CLASSES ("BRK.B", "MKC.V"), the
  * same separator every other venue uses for its exchange suffix ("VOD.L",
  * "700.HK"). The string alone cannot always tell the two apart, so venue
  * resolution is layered:
  *   1. The stored venue (`StockAsset.exchangeId` / `Position.exchangeId`) is
- *      AUTHORITATIVE where known — the ADR-49 US enumeration writes
+ *      AUTHORITATIVE where known — the US enumeration writes
  *      `exchangeId = US` for every US listing including dotted class shares.
  *   2. String fallback: a dot whose suffix is NOT a seeded exchange code and
  *      is a single letter is a US class share (`isUsClassShareSymbol`). The
@@ -21,6 +21,19 @@ import { EXCHANGE_SEED } from './exchanges.seed';
  * Deliberately scoped to CLASS shares (single-letter suffix): US preferred
  * shares ("BML.PRG") use multi-letter suffixes with a different Yahoo mapping
  * and stay unsupported (dropped at search, exactly as before).
+ *
+ * Rejected: treating ANY unrecognized dot-suffix as US. A future venue's suffix
+ * would be silently mis-filed as a US listing, so the rule only covers what the
+ * string can prove.
+ *
+ * Known residuals:
+ *  - A `V`-collision class share ("MKC.V") whose backfill row went EXHAUSTED
+ *    before the venue was corrected is never re-claimed by the daily backfill
+ *    cadence (`latestFilled` is null, so it fails the `< yesterday` test). It
+ *    heals only on re-prime (position create / cache self-heal).
+ *  - A US class share and a real TSX-Venture listing with the same `X.V` string
+ *    cannot both exist (`canonicalSymbol` is globally UNIQUE). The enumeration
+ *    reconciliation biases such a row to US, as the venue-authoritative rule says.
  */
 
 const SEEDED_EXCHANGE_CODES: ReadonlySet<string> = new Set(

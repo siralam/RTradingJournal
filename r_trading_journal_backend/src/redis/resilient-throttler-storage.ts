@@ -29,6 +29,15 @@ type ThrottlerStorageRecord = Awaited<
  * handed the shared RedisService connection and never closes it (the adapter
  * only disconnects connections it created itself; RedisService owns this
  * one's lifecycle).
+ *
+ * Accepted residual: the store is chosen per call and never latched, so an
+ * attacker who can push Redis into its timeout envelope gets a fresh counter
+ * window on each flip. Accepted, because the alternative on the login surface
+ * is a fail-closed lockout; each store still enforces its own limit at all
+ * times. Rejected: hand-rolled Lua (the adapter already owns the atomicity
+ * and block-window logic); a second Redis connection (nothing gained; the
+ * shared one fails fast into the fallback). Counters (`throttle:*`) may be
+ * evicted by the Redis maxmemory policy; that only ends one window early.
  */
 @Injectable()
 export class ResilientThrottlerStorage

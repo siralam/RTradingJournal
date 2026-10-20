@@ -12,7 +12,7 @@ import { getStockBenchmarks } from '../common/benchmarks';
 const mockPrisma = {
   position: { findMany: jest.fn(), findFirst: jest.fn() },
   // Venue lookup for a venue-suffixed key that could hide a US class share
-  // (ADR-56). Default: no StockAsset row → key sent to Yahoo unchanged.
+  // (see symbol-venue.ts). Default: no StockAsset row → key sent to Yahoo unchanged.
   stockAsset: { findUnique: jest.fn().mockResolvedValue(null) },
   $executeRaw: jest.fn(),
 };
@@ -137,7 +137,7 @@ describe('StockBackfiller', () => {
 
     it('refuses to settle a FRESH key whose bars are all unsettled', async () => {
       // The trap: `processKey` would record DONE/EXHAUSTED with latestFilled
-      // null, and ADR-29's re-claim compares `latestFilled < …`, which is
+      // null, and the re-claim compares `latestFilled < …`, which is
       // UNKNOWN against NULL — so the key would never be claimed again.
       // Throwing sends it back to PENDING instead.
       jest.useFakeTimers().setSystemTime(new Date('2026-09-14T00:02:00.000Z'));
@@ -186,7 +186,7 @@ describe('StockBackfiller', () => {
   });
 
   describe('backfillKey', () => {
-    it('queries Yahoo with the dash form for a venue-resolved US class share, storing under the key (ADR-56)', async () => {
+    it('queries Yahoo with the dash form for a venue-resolved US class share, storing under the key (see symbol-venue.ts)', async () => {
       // "MKC.V" reads as TSX Venture from the string; the stored venue (US)
       // reveals a NYSE class share, so Yahoo must be asked for "MKC-V" while
       // every stored fact + event keeps the canonical key "MKC.V".

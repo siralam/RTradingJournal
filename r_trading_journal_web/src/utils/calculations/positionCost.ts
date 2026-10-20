@@ -17,7 +17,7 @@ export function averageCostPrice(
 }
 
 /**
- * Diluted cost per unit of an open position (ADR-77) — the secondary "Cost"
+ * Diluted cost per unit of an open position — the secondary "Cost"
  * figure on the open-positions table, card and detail dialog:
  *
  *   (quantity × avgEntry − realisedPnl) ÷ quantity
@@ -33,6 +33,14 @@ export function averageCostPrice(
  * Works for shorts without a direction flag: `quantity` is signed, so a
  * realised gain RAISES a short's cost (the price it can buy back at and still
  * break even).
+ *
+ * Why Cost is shown this way: after a partial sell at a loss, the current-lot
+ * average cost can sit below Last while Total P&L is negative. Every number is
+ * correct, but together they tell the wrong story. The diluted cost agrees with
+ * the P&L sign. Both costs are shown (the average cost is what most broker apps
+ * lead with). Rejected: showing only the average cost and fixing only the %.
+ * With amounts masked, one versus two `****` lines still reveals whether a
+ * position has realised P&L (accepted).
  *
  * The result can be 0 or negative (the position has already paid back more than
  * the money still in it). That is a real value and is shown as-is.

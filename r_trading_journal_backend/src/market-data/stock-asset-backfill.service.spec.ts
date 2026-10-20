@@ -195,7 +195,7 @@ describe('StockAssetBackfillService', () => {
     expect(mockPrisma.$queryRaw).toHaveBeenCalledTimes(1);
   });
 
-  describe('enumerateUsUniverse (ADR-49 daily US universe)', () => {
+  describe('enumerateUsUniverse (daily US universe)', () => {
     type CreateManyArg = {
       data: {
         canonicalSymbol: string;
@@ -231,7 +231,7 @@ describe('StockAssetBackfillService', () => {
         {
           symbol: 'NONAME',
           displaySymbol: 'NONAME',
-          description: null, // nameless → still ingested (name=null, ADR-27)
+          description: null, // nameless → still ingested (name=null)
           type: 'Common Stock',
           currency: 'USD',
           mic: 'XNYS',
@@ -275,7 +275,7 @@ describe('StockAssetBackfillService', () => {
       ]);
     });
 
-    it('venue-corrects dotted listed rows to US, including null-venue rows (ADR-56)', async () => {
+    it('venue-corrects dotted listed rows to US, including null-venue rows (see symbol-venue.ts)', async () => {
       mockFinnhub.listSymbols.mockResolvedValue([
         {
           symbol: 'MKC.V', // NYSE class share the search write-through may have mis-filed as TSX Venture

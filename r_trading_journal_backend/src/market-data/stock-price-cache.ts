@@ -114,7 +114,7 @@ export interface StockPriceRecord {
    * A consumer that needs a real print instant must treat null as a skip and
    * must never substitute "now".
    *
-   * **Day-granular in one case.** The ADR-36 heal writes a settled close and
+   * **Day-granular in one case.** The off-hours heal writes a settled close and
    * anchors this to that close's day at 00:00:00Z. The DAY is a fact; the
    * time-of-day is not — the close was not printed at midnight UTC. Read this
    * through `liveTradingDayUtc` (day granularity), never as an instant: minute

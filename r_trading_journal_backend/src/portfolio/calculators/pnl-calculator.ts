@@ -247,9 +247,22 @@ function closePart(
  * split before the first trade or after the final close must not touch a
  * finished trade's prices. Caveat: a Position that closes then RE-OPENS on the
  * same row blends both episodes in the lifetime aggregates (the documented
- * multi-episode caveat, ADR-26); a split held through the second episode then
+ * multi-episode caveat, see below); a split held through the second episode then
  * scales the blended total — murky per-share display, but realisedPnl and
  * Return % (notional-based) stay correct.
+ *
+ * Why the blend is accepted: `realisedPnl` is the LIFETIME total, so the
+ * aggregates cannot be reset per episode (a one-episode cost basis would divide
+ * a lifetime P&L). One Return % per row is the price of that. Other designs
+ * that were rejected for the closed-positions tab: recompute entry/exit/return
+ * per request (adds a calc layer to a deliberately lean query); a price-only
+ * Return % (excludes dividends and fees, needs short handling, can disagree in
+ * sign with the P&L column); a classic per-trade R-multiple (does not match the
+ * app's NAV-based 1R); a user-facing `direction` field (the sign of
+ * `openedQuantity` is enough). Filtering is server-side because a heavy user can
+ * have over 100k closed positions; Days and Return % are not sortable on
+ * purpose. After any change to this split-scaling, re-run
+ * `scripts/backfill-position-aggregates.ts`.
  */
 export function applySplitToPnl(
   acc: PositionAccumulator,

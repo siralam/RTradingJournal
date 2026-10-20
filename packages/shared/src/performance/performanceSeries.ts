@@ -18,7 +18,7 @@ export interface PerformanceChartRow {
   /** UTC calendar day `YYYY-MM-DD`. */
   date: string;
   nav: Decimal;
-  /** Flow-correct P&L since window start (`Δpnl`, NOT `ΔNAV` — ADR-39). */
+  /** Flow-correct P&L since window start (`Δpnl`, NOT `ΔNAV`). */
   windowPnl: Decimal;
   /**
    * P&L change vs the PREVIOUS plotted point (`Δpnl` for the day; spans the
@@ -35,7 +35,7 @@ export interface PerformanceChartRow {
    * state plainly.
    */
   dayPct: Decimal | null;
-  /** Daily-linked TWRR from window start (ADR-39). */
+  /** Daily-linked TWRR from window start. */
   portfolioPct: Decimal;
   /**
    * Benchmark % from window start, keyed by symbol. `null` before the
@@ -65,10 +65,15 @@ export interface BasketCell {
  * Build the chart rows from the server series: the portfolio (the date axis),
  * the benchmarks, and the optional tag basket (see `buildBasketLine`).
  *
- * Portfolio line — exact daily-subperiod TWRR (`DECISIONS.md` ADR-39): the
+ * Portfolio line — exact daily-subperiod TWRR: the
  * nav-history `pnl` is NAV-identity, so each day's sub-period growth factor
- * collapses to `1 + Δpnl/prevNav`; chaining those IS the ADR-37 TWRR with
- * daily valuation points. Mirrors its semantics: gap days (absent rows) link
+ * collapses to `1 + Δpnl/prevNav`; chaining those IS the server TWRR
+ * (`twrr-calculator.ts`) with daily valuation points.
+ * Rejected: a raw NAV re-base (a mid-window deposit would read as performance);
+ * a per-day XIRR series (one root-solve per point, unstable early values, and
+ * money-weighted is not comparable to the flow-free benchmark lines); a
+ * server-computed TWRR index (this chaining is exact from existing fields;
+ * revisit only if a second consumer needs it). Mirrors its semantics: gap days (absent rows) link
  * across (lenient), a non-positive previous NAV has no measurable sub-period
  * → the anchor resets and the story restarts at the next valued day.
  *
@@ -81,7 +86,7 @@ export interface BasketCell {
  * value is Friday's close). The server now sends a **total-return** close
  * (split-adjusted + dividends reinvested, ADR-47), so this re-base yields a
  * total return that is comparable to the portfolio / tag-basket lines (which
- * include journaled dividends, ADR-46) — the client math is unchanged, only
+ * include journaled dividends) — the client math is unchanged, only
  * the meaning of `close`. The baseline is the nearest-prior close ≤ the
  * window-start day (the fetch includes a pre-window buffer for this); a series
  * with no close until mid-window re-bases at its own first close and is `null`
@@ -97,7 +102,7 @@ export function buildPerformanceSeries(
   const points = navPoints.slice(start);
 
   const rows: PerformanceChartRow[] = [];
-  // windowPnl baseline (ADR-01: a window's baseline is the close of the day
+  // windowPnl baseline (a window's baseline is the close of the day
   // BEFORE it). When leading rows were trimmed, the last trimmed row IS that
   // prior close — using the first KEPT row instead would absorb its own
   // day's P&L into the baseline (a portfolio incepted mid-window with
@@ -122,7 +127,7 @@ export function buildPerformanceSeries(
         cum = cum.mul(ONE.plus(dayPct));
       } else {
         // No measurable sub-period across a ≤0 base — reset the anchor and
-        // restart the story here (ADR-37's owner-chosen zero-crossing rule).
+        // restart the story here (the owner-chosen zero-crossing rule).
         cum = ONE;
       }
     } else if (start > 0) {
@@ -139,7 +144,7 @@ export function buildPerformanceSeries(
       dayPct,
       // Floor at −100%: a same-day loss exceeding the opening NAV (debt /
       // leverage) makes the raw factor negative; the server TWRR floors the
-      // window result at −100 (ADR-37) and the chart must not plot below it.
+      // window result at −100 and the chart must not plot below it.
       portfolioPct: Decimal.max(cum.minus(ONE), NEG_ONE),
       benchmarkPct: {},
       basket: null,
@@ -188,7 +193,7 @@ export function performanceAnchorDate(
 }
 
 /**
- * The tag-basket line, keyed by day (ADR-46 + its amendment).
+ * The tag-basket line, keyed by day.
  *
  * A basket holds no cash, so money bought on day D is not in D−1's `nav`. The
  * day's return base therefore adds the exposure opened since the previous
@@ -203,10 +208,22 @@ export function performanceAnchorDate(
  * Differences from the portfolio line, on purpose:
  * - No leading trim: the line starts at 0% on the window's first day even if the
  *   tag holds nothing yet.
- * - No zero-crossing reset (ADR-37): a basket that sells out is an exit, not a
+ * - No zero-crossing reset (unlike the portfolio line): a basket that sells out is an exit, not a
  *   wipe-out. A day with no base (held nothing, opened nothing) keeps the line
  *   FLAT. That day's Δpnl is normally 0; when it is not (a dividend journaled
  *   after a full exit) the money still shows in `windowPnl`, but not in the %.
+ *
+ * Rejected bases: net contribution (`prevNav + max(0, net buys)` and similar).
+ * A same-day round trip from empty nets to a 0 base, and subtracting sell
+ * proceeds collapses an exit day's base (it read −99% on real data). A per-day
+ * opened amount on the wire was also rejected, because the client would lose
+ * trades made on gap days the server omitted.
+ * Accepted residual: on a rotation day (sell A, buy B) B's buy is counted on top
+ * of A's prior exposure, so that day's % is diluted (about half for a like-for-
+ * like swap). A rotation-aware base moved a real window by only 0.6 pp and
+ * needs a second wire series, so it was not built.
+ * The line is ADDED beside the portfolio line (the portfolio line stays), so the
+ * user can see whether the tag beats the portfolio.
  */
 export function buildBasketLine(
   points: readonly BasketHistoryPoint[],
@@ -251,7 +268,7 @@ export function buildBasketLine(
  * still-uncovered tail is an honest gap, never a fabricated duplicate).
  *
  * The server appends a LIVE today-point to a current series when the window
- * ends today (ADR-39), so in the normal case the series' last close IS today
+ * ends today, so in the normal case the series' last close IS today
  * and the line reaches the same right edge as the live-NAV portfolio line —
  * flat across a weekend/holiday, moving intraday while the market is open.
  * When the server supplies no today-point (a stale or still-backfilling

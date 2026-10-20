@@ -47,7 +47,7 @@ export class PortfolioNavResponseDto {
 
   @ApiProperty({
     description:
-      'True calendar-YTD TIME-WEIGHTED return (TWRR) as a percent, NON-annualised — the method-twin of `ytdReturn`. Geometrically links the daily sub-period growth factors `(NAV_b − ΔC)/NAV_a` over [prior-year-end close → now], where ΔC is each sub-period’s net external DEPOSIT/WITHDRAWAL at own-date FX. Neutralises the size and timing of cash flows (manager-skill view), unlike the money-weighted `ytdReturn`. **Lenient** on NAV data gaps (a missing-price day is chained across); **`null`** (not "0") when a YTD flow lacks a historical FX rate, when the opening anchor is a §6.3 gap, or when there is no measurable sub-period. On a zero-crossing (NAV through ≤ 0 then recovery) the series RESETS at recovery — see DECISIONS.md ADR-37. Terminal total loss → "-100".',
+      'True calendar-YTD TIME-WEIGHTED return (TWRR) as a percent, NON-annualised — the method-twin of `ytdReturn`. Geometrically links the daily sub-period growth factors `(NAV_b − ΔC)/NAV_a` over [prior-year-end close → now], where ΔC is each sub-period’s net external DEPOSIT/WITHDRAWAL at own-date FX. Neutralises the size and timing of cash flows (manager-skill view), unlike the money-weighted `ytdReturn`. **Lenient** on NAV data gaps (a missing-price day is chained across); **`null`** (not "0") when a YTD flow lacks a historical FX rate, when the opening anchor is a §6.3 gap, or when there is no measurable sub-period. On a zero-crossing (NAV through ≤ 0 then recovery) the series RESETS at recovery (see `twrr-calculator.ts`). Terminal total loss → "-100".',
     type: String,
     nullable: true,
     example: '7.05',
@@ -73,7 +73,7 @@ export class PortfolioNavResponseDto {
 
   @ApiProperty({
     description:
-      'P&L since inception, TIME-WEIGHTED (TWRR), NON-annualised — the method-twin of `pnlSinceInceptionReturn`. Geometrically links the daily sub-period growth factors `(NAV_b − ΔC)/NAV_a` from the first day the portfolio held value through now, neutralising the size/timing of external DEPOSIT/WITHDRAWAL (valued at own-date FX). The inception baseline is the first day NAV > 0 (no return exists before any capital). **Lenient** on NAV data gaps (chained across); **`null`** (not "0") when a lifetime flow lacks a historical FX rate or there is no measurable sub-period. Zero-crossing → reset at recovery (DECISIONS.md ADR-37). Terminal total loss → "-100".',
+      'P&L since inception, TIME-WEIGHTED (TWRR), NON-annualised — the method-twin of `pnlSinceInceptionReturn`. Geometrically links the daily sub-period growth factors `(NAV_b − ΔC)/NAV_a` from the first day the portfolio held value through now, neutralising the size/timing of external DEPOSIT/WITHDRAWAL (valued at own-date FX). The inception baseline is the first day NAV > 0 (no return exists before any capital). **Lenient** on NAV data gaps (chained across); **`null`** (not "0") when a lifetime flow lacks a historical FX rate or there is no measurable sub-period. Zero-crossing → reset at recovery (see `twrr-calculator.ts`). Terminal total loss → "-100".',
     type: String,
     nullable: true,
     example: '28.90',
@@ -82,7 +82,7 @@ export class PortfolioNavResponseDto {
 
   @ApiProperty({
     description:
-      'P&L since the PREVIOUS DAY’S CLOSE, in base currency: live NAV − the prior UTC day’s closing NAV − the net DEPOSIT/WITHDRAWAL dated that day or later. Subtracting the flows is what keeps a deposit from reading as profit; PROFIT/COST and FX conversions are already absorbed through NAV and are deliberately not subtracted again. **`null`** (never a fabricated "0", unlike the older `ytdPnl` / `totalPnl`) when the portfolio has no activity, or when the prior day’s NAV row is missing inside the portfolio’s lifetime. A prior day BEFORE inception is not a gap — that NAV is provably 0 — so day 1 reports a real value. Note a missing PRICE does NOT produce `null` here: the daily sweep carries the last known close forward, so the window is “since the previous VALUED close”, which for stock holdings spans the weekend on a Monday (Sat/Sun therefore read ≈ "0"; crypto has genuine 7-day closes and does move). Definition, the flow cut, the FX basis and the accepted residuals: `DECISIONS.md` ADR-79.',
+      'P&L since the PREVIOUS DAY’S CLOSE, in base currency: live NAV − the prior UTC day’s closing NAV − the net DEPOSIT/WITHDRAWAL dated that day or later. Subtracting the flows is what keeps a deposit from reading as profit; PROFIT/COST and FX conversions are already absorbed through NAV and are deliberately not subtracted again. **`null`** (never a fabricated "0", unlike the older `ytdPnl` / `totalPnl`) when the portfolio has no activity, or when the prior day’s NAV row is missing inside the portfolio’s lifetime. A prior day BEFORE inception is not a gap — that NAV is provably 0 — so day 1 reports a real value. Note a missing PRICE does NOT produce `null` here: the daily sweep carries the last known close forward, so the window is “since the previous VALUED close”, which for stock holdings spans the weekend on a Monday (Sat/Sun therefore read ≈ "0"; crypto has genuine 7-day closes and does move). Definition, the flow cut, the FX basis and the accepted residuals: `API_CONTRACTS.md` (GET /portfolio/nav, `dayPnl`).',
     type: String,
     nullable: true,
     example: '432.10',
@@ -91,7 +91,7 @@ export class PortfolioNavResponseDto {
 
   @ApiProperty({
     description:
-      '`dayPnl` as a PERCENT of the prior day’s closing NAV — deliberately a percent, like every other rate on this response (`xirr`, `ytdReturn`, `exposurePercent`), not a fraction. **`null`** whenever `dayPnl` is null, and additionally when the prior day’s NAV is ≤ 0 (no measurable base) — in that case the money value is still a real fact and is still returned. A genuinely flat day is a real "0". The denominator is the prior close alone, so a tiny prior NAV refunded today can print a very large percent beside a sane money figure (ADR-79).',
+      '`dayPnl` as a PERCENT of the prior day’s closing NAV — deliberately a percent, like every other rate on this response (`xirr`, `ytdReturn`, `exposurePercent`), not a fraction. **`null`** whenever `dayPnl` is null, and additionally when the prior day’s NAV is ≤ 0 (no measurable base) — in that case the money value is still a real fact and is still returned. A genuinely flat day is a real "0". The denominator is the prior close alone, so a tiny prior NAV refunded today can print a very large percent beside a sane money figure.',
     type: String,
     nullable: true,
     example: '0.35',

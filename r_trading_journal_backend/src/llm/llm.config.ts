@@ -10,6 +10,10 @@ import type { LlmModel } from './llm.types';
  *
  * Today: a single paid model, DeepSeek V4 Flash (id confirmed from OpenRouter's
  * public catalog). Could be made env-overridable later; a constant is enough now.
+ *
+ * This is a code allow-list on purpose, never a hardcoded list of FREE models:
+ * free ids drift (one stopped being free). A live free-model catalog was built
+ * and removed when the app moved to a paid model.
  */
 export const LLM_ALLOWED_MODELS: readonly LlmModel[] = [
   {

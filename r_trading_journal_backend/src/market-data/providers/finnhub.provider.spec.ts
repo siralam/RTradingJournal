@@ -84,7 +84,7 @@ describe('FinnhubProvider.getQuote change figures', () => {
 
 /**
  * listSymbols (`/stock/symbol?exchange=US`) — the bulk universe enumeration
- * source (ADR-49). It must carry currency + mic (unlike /search), drop
+ * source. It must carry currency + mic (unlike /search), drop
  * malformed rows, and surface an omitted currency/mic as null (never "").
  */
 describe('FinnhubProvider.listSymbols', () => {
@@ -134,7 +134,7 @@ describe('FinnhubProvider.listSymbols', () => {
     ]);
   });
 
-  it('drops ONLY rows missing the identity symbol — keeps nameless/typeless rows (the caller filters + name is a pending marker, ADR-27)', async () => {
+  it('drops ONLY rows missing the identity symbol — keeps nameless/typeless rows (the caller filters + name is a pending marker)', async () => {
     mockList([
       { displaySymbol: 'X', description: 'No symbol', type: 'Common Stock' }, // dropped: no identity
       {

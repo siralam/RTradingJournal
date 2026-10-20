@@ -46,13 +46,13 @@ const LIST_FETCH_TIMEOUT_MS = 30_000;
 /**
  * One row of the Finnhub `/stock/symbol?exchange=…` bulk listing. Richer than a
  * `/search` match — it carries `currency` + `mic` (primary-exchange MIC), which
- * the daily universe enumeration (ADR-49) uses.
+ * the daily universe enumeration uses.
  *
  * Only `symbol` (the identity) is guaranteed non-empty. Every OTHER field is
  * nullable: Finnhub emits `mic: ""` / `currency: ""` for OTC / not-fully-listed
  * rows, and can omit `description`. Those empties are normalized to `null` (the
  * "unavailable" marker — never a fabricated sentinel, CLAUDE.md convention #14),
- * so a nameless row is INGESTED with `name = null` (the ADR-27 backfill-pending
+ * so a nameless row is INGESTED with `name = null` (the backfill-pending
  * marker, refined later by Yahoo) rather than dropped — the enumeration wants
  * coverage. `type` defaults to `""` when omitted so it simply fails the
  * caller's stock-like whitelist. The caller filters by `type` + maps to our
@@ -231,7 +231,7 @@ export class FinnhubProvider implements MarketDataProvider {
    * Bulk-list every symbol on an exchange via `/stock/symbol?exchange=…`. One
    * call returns the whole universe with `symbol` / `description` (name) /
    * `currency` / `mic` / `type`. Free tier covers `exchange=US` only (non-US
-   * exchanges require a paid plan — see ADR-49). Returns raw rows; the caller
+   * exchanges require a paid plan — see MARKET_DATA.md). Returns raw rows; the caller
    * filters by `type` and maps to our Exchange table.
    *
    * The caller is responsible for consuming a rate-limiter slot BEFORE calling
@@ -269,7 +269,7 @@ export class FinnhubProvider implements MarketDataProvider {
     return (
       (Array.isArray(data) ? data : [])
         // Only the identity `symbol` is required; a missing name/type/currency is
-        // fine (a nameless symbol is still a valid StockAsset row, ADR-27).
+        // fine (a nameless symbol is still a valid StockAsset row).
         .filter((r) => typeof r.symbol === 'string' && r.symbol.trim() !== '')
         .map((r) => ({
           symbol: (r.symbol as string).trim(),

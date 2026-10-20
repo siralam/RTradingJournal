@@ -184,7 +184,7 @@ describe('HistoricalPriceCache (real hypertable)', () => {
 
   it('resolves crypto on its own table with the same rules as stocks', async () => {
     // Both asset classes now share ONE query body, parameterised by table and
-    // column (ADR-68). So what these cases guard is no longer a duplicated
+    // column. So what these cases guard is no longer a duplicated
     // RULE — it is the IDENTIFIER MAPPING that unification made newly
     // fallible: that `CRYPTO` really reaches `crypto_price_history` /
     // `cryptoAssetId` / `priceUsd`, and reaches them for every rule the stock

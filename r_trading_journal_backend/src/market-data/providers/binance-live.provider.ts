@@ -22,7 +22,7 @@ interface Ticker24hResponse {
 }
 
 /**
- * Binance keyless live fallback (ADR-62 amendment). USDT pair last price ≈
+ * Binance keyless live fallback. USDT pair last price ≈
  * USD — the same accepted approximation the historical backfiller uses
  * (design §4). `providerAssetId` is the Binance PAIR (`BTCUSDT`): from a
  * `provider = 'binance'` mapping row when one exists, else derived from the
@@ -36,6 +36,13 @@ interface Ticker24hResponse {
  * historical `BinanceProvider`'s "400 = invalid symbol; expected" stance).
  * Only a wholesale hard failure (every request failing with a non-4xx error)
  * throws, so the router marks the provider down for the fetch.
+ *
+ * Accepted: a derived pair can be a different coin than our canonical asset
+ * (the shared-symbol edge that crypto history also accepts). While CoinGecko is
+ * down, each unlisted derived pair costs one 4xx per tick (bounded by the pool
+ * of 5 and the weight budget). The "lacks a mapping" warnings go quiet for an
+ * asset that is addressed but unlisted; the loud signal for a held asset that
+ * cannot be priced is the dashboard 503 (`PRICE_DATA_UNAVAILABLE`).
  *
  * Number parsing: the live-price layer is the documented float boundary
  * (`market-data.service.ts` live-price note) — Binance's decimal strings are

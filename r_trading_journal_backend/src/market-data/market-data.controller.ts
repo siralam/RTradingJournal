@@ -27,7 +27,7 @@ import { UserThrottlerGuard } from '../common/guards/user-throttler.guard';
 import { isLookupSymbol } from './on-demand-quote';
 
 /**
- * Per-user budget of the two on-demand quote routes (ADR-83), each route
+ * Per-user budget of the two on-demand quote routes, each route
  * counted on its own. A lookup of an asset nobody holds costs one provider
  * call, so one account must not be able to walk the whole symbol list.
  * Normal use is one lookup per ticker picked in a form.
@@ -35,7 +35,7 @@ import { isLookupSymbol } from './on-demand-quote';
  * This bounds ONE account. It does not protect the providers' app-wide
  * budgets from many accounts at once — the Finnhub limiter does that for US
  * stocks (it fails closed), and nothing does for Yahoo or the crypto
- * providers (accepted, ADR-83).
+ * providers (accepted).
  *
  * BOTH registered windows are set: the guard applies every registered
  * throttler, and one left out would keep its global default (`sustained` =
@@ -120,7 +120,7 @@ export class MarketDataController {
     @Param('ticker') ticker: string,
     @Query('cryptoAssetId') cryptoAssetId: string,
   ): Promise<CryptoTickerData> {
-    // An asset id is always one of our own UUIDs (ADR-24). Checked here so a
+    // An asset id is always one of our own UUIDs (see the CryptoAsset comment in schema.prisma). Checked here so a
     // made-up value never reaches Redis or the database. A missing id keeps
     // its own error, raised by the service.
     if (!isLookupSymbol(ticker) || (cryptoAssetId && !isUUID(cryptoAssetId))) {

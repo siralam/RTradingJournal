@@ -53,7 +53,7 @@ const CLAIMABLE_FOR_TURN: ImportSessionStatus[] = [
 ];
 
 /**
- * The AI structured-extraction flow (ADR-43 A1) — server-side & resumable. A
+ * The AI structured-extraction flow (A1) — server-side & resumable. A
  * session reuses `ImportSession(source=AI)` (single-WIP shared with CSV) and
  * stores the uploaded files' converted TEXT (`ImportChatFile`) + the conversation
  * (`ImportChatMessage`).
