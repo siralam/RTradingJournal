@@ -1,5 +1,8 @@
-import { collectDueOccurrences, RecurrenceTemplate } from './recurrence';
-import { advanceInZone, frequencyToCalendarUnit } from './timezone';
+import {
+  collectDueOccurrences,
+  occurrenceAt,
+  RecurrenceTemplate,
+} from './recurrence';
 
 function template(
   overrides: Partial<RecurrenceTemplate> = {},
@@ -20,41 +23,6 @@ function iso(dates: Date[]): string[] {
   return dates.map((d) => d.toISOString());
 }
 
-/**
- * Reference implementation of the pre-optimisation walk: iterate the grid
- * from startDate, skip past the watermark, then collect up to `upTo`. The
- * jump-started fast path must reproduce this EXACTLY (NEVER end-type only —
- * end conditions are covered by their own tests above).
- */
-function naiveCollect(t: RecurrenceTemplate, tz: string, upTo: Date): Date[] {
-  const next = (d: Date): Date =>
-    advanceInZone(d, t.interval, frequencyToCalendarUnit(t.frequency), tz);
-  let occ = new Date(t.startDate);
-  if (t.lastGeneratedDate) {
-    while (occ <= t.lastGeneratedDate) occ = next(occ);
-  }
-  const dates: Date[] = [];
-  while (occ <= upTo) {
-    dates.push(new Date(occ));
-    occ = next(occ);
-  }
-  return dates;
-}
-
-/** The k-th grid point (0-based), iterated exactly like production code. */
-function gridPoint(t: RecurrenceTemplate, tz: string, k: number): Date {
-  let occ = new Date(t.startDate);
-  for (let i = 0; i < k; i++) {
-    occ = advanceInZone(
-      occ,
-      t.interval,
-      frequencyToCalendarUnit(t.frequency),
-      tz,
-    );
-  }
-  return occ;
-}
-
 describe('collectDueOccurrences', () => {
   describe('watermark handling', () => {
     it('starts at startDate inclusively when the watermark is null', () => {
@@ -68,8 +36,6 @@ describe('collectDueOccurrences', () => {
         '2026-01-03T09:00:00.000Z',
       ]);
       expect(result.hitRunCap).toBe(false);
-      expect(result.hitSkipCap).toBe(false);
-      expect(result.skipIterations).toBe(0);
     });
 
     it('generates nothing for a future-dated startDate', () => {
@@ -189,25 +155,9 @@ describe('collectDueOccurrences', () => {
       expect(result.dates).toHaveLength(2);
       expect(result.hitRunCap).toBe(true);
     });
-
-    it('flags hitSkipCap when the watermark fast-forward exceeds its cap', () => {
-      // Off-grid watermark (09:41) so the O(1) resume's exact-match latch
-      // rejects it and the capped fallback walk runs.
-      const result = collectDueOccurrences(
-        template({ lastGeneratedDate: new Date('2026-04-01T09:41:00.000Z') }),
-        'UTC',
-        {
-          seedCount: 0,
-          upTo: new Date('2026-05-01T00:00:00.000Z'),
-          maxSkipIterations: 5,
-        },
-      );
-      expect(result.hitSkipCap).toBe(true);
-      expect(result.skipIterations).toBe(6);
-    });
   });
 
-  describe('grid arithmetic', () => {
+  describe('the schedule comes from the template, never from the last entry', () => {
     it('spaces WEEKLY interval-2 occurrences 14 days apart', () => {
       const result = collectDueOccurrences(
         template({ frequency: 'WEEKLY', interval: 2 }),
@@ -221,7 +171,7 @@ describe('collectDueOccurrences', () => {
       ]);
     });
 
-    it('preserves the wall-clock hour across a DST transition (MONTHLY, Europe/London)', () => {
+    it('keeps the clock time across a DST change (MONTHLY, Europe/London)', () => {
       // 09:00 London = 09:00 UTC in winter (GMT), 08:00 UTC in summer (BST,
       // from 2026-03-29).
       const result = collectDueOccurrences(
@@ -240,194 +190,82 @@ describe('collectDueOccurrences', () => {
       ]);
     });
 
-    it('MONTHLY clamps to month-end and the clamped day sticks (iterated grid)', () => {
-      // Jan 31 → Feb 28 → Mar 28 → Apr 28: once clamped, iteration re-anchors
-      // on the clamped day. This is the long-standing grid semantics — any
-      // future optimisation must preserve it (walk, don't jump, for MONTHLY).
+    it("MONTHLY on the 31st uses a short month's last day for that month only", () => {
       const result = collectDueOccurrences(
         template({
           startDate: new Date('2026-01-31T10:00:00.000Z'),
           frequency: 'MONTHLY',
         }),
         'UTC',
-        { seedCount: 0, upTo: new Date('2026-04-30T00:00:00.000Z') },
+        { seedCount: 0, upTo: new Date('2026-06-01T00:00:00.000Z') },
       );
       expect(iso(result.dates)).toEqual([
         '2026-01-31T10:00:00.000Z',
         '2026-02-28T10:00:00.000Z',
-        '2026-03-28T10:00:00.000Z',
-        '2026-04-28T10:00:00.000Z',
+        '2026-03-31T10:00:00.000Z',
+        '2026-04-30T10:00:00.000Z',
+        '2026-05-31T10:00:00.000Z',
       ]);
     });
 
-    it('an aged DAILY template resumes from an on-grid watermark in O(1) (no O(age) walk)', () => {
-      // ~10-year-old daily template. The watermark is the 3650th grid point —
-      // exactly what generation would have written after its last emission.
+    it('MONTHLY interval 3 crosses the year end', () => {
       const t = template({
-        startDate: new Date('2016-06-15T09:00:00.000Z'),
-        lastGeneratedDate: null,
+        startDate: new Date('2025-11-30T10:00:00.000Z'),
+        frequency: 'MONTHLY',
+        interval: 3,
       });
-      t.lastGeneratedDate = gridPoint(t, 'UTC', 3650);
-      const upTo = advanceInZone(t.lastGeneratedDate, 3, 'day', 'UTC');
-
-      const result = collectDueOccurrences(t, 'UTC', { seedCount: 0, upTo });
-      expect(iso(result.dates)).toEqual(iso(naiveCollect(t, 'UTC', upTo)));
-      expect(result.dates).toHaveLength(3);
-      // The fast path fine-walks only a few steps — this is the O(age) fix.
-      expect(result.skipIterations).toBeLessThan(10);
+      expect(
+        [0, 1, 2].map((n) => occurrenceAt(t, 'UTC', n).toISOString()),
+      ).toEqual([
+        '2025-11-30T10:00:00.000Z',
+        '2026-02-28T10:00:00.000Z',
+        '2026-05-30T10:00:00.000Z',
+      ]);
     });
 
-    it('an aged WEEKLY interval-2 template resumes fast and matches the naive walk (Asia/Hong_Kong)', () => {
+    it('YEARLY on Feb 29 uses Feb 28 in other years, and Feb 29 again in a leap year', () => {
       const t = template({
-        startDate: new Date('2018-01-03T01:30:00.000Z'),
-        frequency: 'WEEKLY',
-        interval: 2,
-        lastGeneratedDate: null,
+        startDate: new Date('2024-02-29T09:00:00.000Z'),
+        frequency: 'YEARLY',
       });
-      t.lastGeneratedDate = gridPoint(t, 'Asia/Hong_Kong', 220);
-      const upTo = advanceInZone(
-        t.lastGeneratedDate,
-        30,
-        'day',
-        'Asia/Hong_Kong',
-      );
-
-      const result = collectDueOccurrences(t, 'Asia/Hong_Kong', {
-        seedCount: 0,
-        upTo,
-      });
-      expect(iso(result.dates)).toEqual(
-        iso(naiveCollect(t, 'Asia/Hong_Kong', upTo)),
-      );
-      expect(result.dates.length).toBeGreaterThan(0);
-      expect(result.skipIterations).toBeLessThan(10);
+      expect(
+        [0, 1, 4].map((n) => occurrenceAt(t, 'UTC', n).toISOString()),
+      ).toEqual([
+        '2024-02-29T09:00:00.000Z',
+        '2025-02-28T09:00:00.000Z',
+        '2028-02-29T09:00:00.000Z',
+      ]);
     });
 
-    it('the fast path matches the naive walk across DST transitions (America/New_York, daily 09:00)', () => {
-      // 09:00 New York = 13:00 UTC in EDT, 14:00 UTC in EST. Window spans the
-      // 2025-11-02 fall-back AND the 2026-03-08 spring-forward.
-      const t = template({
-        startDate: new Date('2024-06-01T13:00:00.000Z'),
-        lastGeneratedDate: null,
-      });
-      t.lastGeneratedDate = gridPoint(t, 'America/New_York', 500); // 2025-10-14
-      const upTo = new Date('2026-03-12T00:00:00.000Z');
-
-      const result = collectDueOccurrences(t, 'America/New_York', {
-        seedCount: 0,
-        upTo,
-      });
-      const expected = naiveCollect(t, 'America/New_York', upTo);
-      expect(iso(result.dates)).toEqual(iso(expected));
-      expect(result.skipIterations).toBeLessThan(10);
-      // Sanity: the wall-clock hour actually shifted in UTC across fall-back.
-      expect(iso(expected)).toContain('2025-11-01T13:00:00.000Z');
-      expect(iso(expected)).toContain('2025-11-03T14:00:00.000Z');
-    });
-
-    it('a boundary (off-grid) watermark on an aged template falls back to the exact walk', () => {
-      const t = template({
-        startDate: new Date('2016-06-15T09:00:00.000Z'),
-        lastGeneratedDate: null,
-      });
-      // A create-seeded "now": 41 minutes past a grid point — off-grid.
-      const seeded = new Date(
-        gridPoint(t, 'UTC', 3650).getTime() + 41 * 60 * 1000,
-      );
-      t.lastGeneratedDate = seeded;
-      const upTo = advanceInZone(seeded, 3, 'day', 'UTC');
-
-      const result = collectDueOccurrences(t, 'UTC', { seedCount: 0, upTo });
-      expect(iso(result.dates)).toEqual(iso(naiveCollect(t, 'UTC', upTo)));
-      // Exact-match latch rejected the jump → the full walk ran (O(age) once;
-      // the first emission puts the template on-grid).
-      expect(result.skipIterations).toBeGreaterThan(3000);
-    });
-
-    it('a DST-gap morph (daily 02:30 America/New_York): watermark NEAR the gap — jump lands before it, fine-walk replays the morph, fast path stays exact', () => {
-      // 02:30 EST on 2026-03-08 does not exist (spring-forward skips 02:00 →
-      // 03:00); the iterated grid re-anchors its wall-clock there. With the
-      // watermark only ~3 steps past the gap, the margin puts the jump landing
-      // BEFORE the transition, so the fine-walk iterates through it exactly
-      // like the naive walk — the fast path is taken and is still exact.
-      const t = template({
-        startDate: new Date('2026-01-10T07:30:00.000Z'), // 02:30 EST
-        lastGeneratedDate: null,
-      });
-      const watermark = gridPoint(t, 'America/New_York', 60); // just past 03-08
-      t.lastGeneratedDate = watermark;
-      const upTo = advanceInZone(watermark, 3, 'day', 'America/New_York');
-
-      const result = collectDueOccurrences(t, 'America/New_York', {
-        seedCount: 0,
-        upTo,
-      });
-      expect(iso(result.dates)).toEqual(
-        iso(naiveCollect(t, 'America/New_York', upTo)),
-      );
-      expect(result.skipIterations).toBeLessThan(10);
-      // Sanity: the grid really morphed (wall-clock left 02:30).
-      expect(watermark.toISOString().endsWith('07:30:00.000Z')).toBe(false);
-    });
-
-    it('a DST-gap morph: watermark FAR past the gap — jump grid diverges, latch rejects, fallback never double-emits', () => {
-      // Same template, but the watermark is ~120 steps out, so the jump lands
-      // AFTER the transition on the un-morphed 02:30 grid while the true
-      // iterated grid runs at the morphed wall-clock. The exact-match latch
-      // must reject the fast path and reproduce the naive walk verbatim (a
-      // plain unverified jump would emit a same-day duplicate here).
-      const t = template({
-        startDate: new Date('2026-01-10T07:30:00.000Z'), // 02:30 EST
-        lastGeneratedDate: null,
-      });
-      const watermark = gridPoint(t, 'America/New_York', 120); // ~2026-05-10
-      t.lastGeneratedDate = watermark;
-      const upTo = advanceInZone(watermark, 3, 'day', 'America/New_York');
-
-      const expected = naiveCollect(t, 'America/New_York', upTo);
-      const result = collectDueOccurrences(t, 'America/New_York', {
-        seedCount: 0,
-        upTo,
-      });
-      expect(iso(result.dates)).toEqual(iso(expected));
-      // The latch really rejected the jump (fallback walked the full grid) —
-      // without this, a wrongly-accepted fast path could pass coincidentally.
-      expect(result.skipIterations).toBeGreaterThan(50);
-      // No two occurrences on the same New York calendar day.
-      const days = result.dates.map((d) =>
-        d.toLocaleDateString('en-CA', { timeZone: 'America/New_York' }),
-      );
-      expect(new Set(days).size).toBe(days.length);
-    });
-
-    it('a time-of-day in the DST fall-back duplicated hour does NOT morph — fast path taken', () => {
-      // 01:30 New York exists twice on 2025-11-02; instantFromZoneParts picks
-      // the earlier instant, so the iterated grid keeps its wall-clock and the
-      // jump grid matches. Pins the ambiguous-hour convention the fast path
-      // relies on.
-      const t = template({
-        startDate: new Date('2025-09-01T05:30:00.000Z'), // 01:30 EDT
-        lastGeneratedDate: null,
-      });
-      t.lastGeneratedDate = gridPoint(t, 'America/New_York', 90); // past 11-02
-      const upTo = advanceInZone(
-        t.lastGeneratedDate,
-        3,
-        'day',
+    it('a time the DST day skips moves forward on that day only (daily 02:30 New York)', () => {
+      // 2026-03-08: New York clocks jump 02:00 → 03:00.
+      const result = collectDueOccurrences(
+        template({ startDate: new Date('2026-03-07T07:30:00.000Z') }), // 02:30 EST
         'America/New_York',
+        { seedCount: 0, upTo: new Date('2026-03-10T00:00:00.000Z') },
       );
-
-      const result = collectDueOccurrences(t, 'America/New_York', {
-        seedCount: 0,
-        upTo,
-      });
-      expect(iso(result.dates)).toEqual(
-        iso(naiveCollect(t, 'America/New_York', upTo)),
-      );
-      expect(result.skipIterations).toBeLessThan(10);
+      expect(iso(result.dates)).toEqual([
+        '2026-03-07T07:30:00.000Z', // 02:30 EST
+        '2026-03-08T07:30:00.000Z', // 03:30 EDT — 02:30 does not exist
+        '2026-03-09T06:30:00.000Z', // 02:30 EDT — back to 02:30
+      ]);
     });
 
-    it('a watermark before startDate falls through to the walk and yields startDate first', () => {
+    it('a time the DST day has twice is made once (daily 01:30 New York)', () => {
+      // 2025-11-02: New York clocks go back 02:00 → 01:00.
+      const result = collectDueOccurrences(
+        template({ startDate: new Date('2025-11-01T05:30:00.000Z') }), // 01:30 EDT
+        'America/New_York',
+        { seedCount: 0, upTo: new Date('2025-11-04T00:00:00.000Z') },
+      );
+      expect(iso(result.dates)).toEqual([
+        '2025-11-01T05:30:00.000Z',
+        '2025-11-02T05:30:00.000Z', // the first 01:30 (EDT)
+        '2025-11-03T06:30:00.000Z', // 01:30 EST
+      ]);
+    });
+
+    it('a watermark before startDate yields startDate first', () => {
       const t = template({
         startDate: new Date('2026-01-10T09:00:00.000Z'),
         lastGeneratedDate: new Date('2025-12-01T14:00:00.000Z'),
@@ -440,23 +278,69 @@ describe('collectDueOccurrences', () => {
         '2026-01-10T09:00:00.000Z',
         '2026-01-11T09:00:00.000Z',
       ]);
-      expect(result.skipIterations).toBe(0);
     });
 
-    it('YEARLY on Feb 29 clamps to Feb 28 in non-leap years', () => {
-      const result = collectDueOccurrences(
-        template({
-          startDate: new Date('2024-02-29T09:00:00.000Z'),
-          frequency: 'YEARLY',
-        }),
-        'UTC',
-        { seedCount: 0, upTo: new Date('2026-03-01T00:00:00.000Z') },
+    it('occurrence 0 is the start itself, even the second of a repeated time', () => {
+      // 2026-11-01 01:30 EST — the SECOND 01:30 in New York that day.
+      const t = template({ startDate: new Date('2026-11-01T06:30:00.000Z') });
+      expect(occurrenceAt(t, 'America/New_York', 0).toISOString()).toBe(
+        '2026-11-01T06:30:00.000Z',
       );
-      expect(iso(result.dates)).toEqual([
-        '2024-02-29T09:00:00.000Z',
-        '2025-02-28T09:00:00.000Z',
-        '2026-02-28T09:00:00.000Z',
-      ]);
+      expect(occurrenceAt(t, 'America/New_York', 1).toISOString()).toBe(
+        '2026-11-02T06:30:00.000Z',
+      );
     });
+
+    it('makes one entry when a zone skips a whole day (Samoa, 30 Dec 2011)', () => {
+      // Samoa jumped from 29 Dec to 31 Dec 2011: "30 Dec 09:00" moves onto
+      // 31 Dec 09:00, the same instant as the next occurrence.
+      const result = collectDueOccurrences(
+        template({ startDate: new Date('2011-12-27T19:00:00.000Z') }), // 28 Dec 09:00 −10
+        'Pacific/Apia',
+        { seedCount: 0, upTo: new Date('2012-01-01T00:00:00.000Z') },
+      );
+      const times = result.dates.map((d) => d.getTime());
+      expect(new Set(times).size).toBe(times.length);
+      expect(iso(result.dates)).toContain('2011-12-30T19:00:00.000Z'); // 31 Dec 09:00 +14
+    });
+
+    // The scheduler jumps straight to the next occurrence after the watermark.
+    // Check that jump against plain counting from occurrence 0, for watermarks
+    // on, just before and just after occurrences, over years and DST changes.
+    it.each([
+      ['DAILY', 1, 'America/New_York', '2016-06-15T13:00:00.000Z'],
+      ['DAILY', 3, 'Australia/Sydney', '2019-03-02T23:15:00.000Z'],
+      ['WEEKLY', 2, 'Asia/Hong_Kong', '2018-01-03T01:30:00.000Z'],
+      ['MONTHLY', 1, 'Europe/London', '2015-01-31T00:30:00.000Z'],
+      ['MONTHLY', 5, 'America/Santiago', '2017-08-29T04:00:00.000Z'],
+      ['YEARLY', 1, 'UTC', '2000-02-29T12:00:00.000Z'],
+    ] as const)(
+      'jumps to the same occurrence as counting from the start (%s every %i, %s)',
+      (frequency, interval, tz, start) => {
+        const t = template({ startDate: new Date(start), frequency, interval });
+        const bad: string[] = [];
+        for (const k of [0, 1, 2, 7, 40, 41, 120, 121]) {
+          const occ = occurrenceAt(t, tz, k).getTime();
+          for (const delta of [-1, 0, 1, -3_600_000, 3_600_000]) {
+            const watermark = new Date(occ + delta);
+            let expected = 0;
+            while (occurrenceAt(t, tz, expected) <= watermark) expected++;
+            const want = occurrenceAt(t, tz, expected);
+            const result = collectDueOccurrences(
+              { ...t, lastGeneratedDate: watermark },
+              tz,
+              { seedCount: 0, upTo: want },
+            );
+            if (
+              result.dates.length !== 1 ||
+              result.dates[0].getTime() !== want.getTime()
+            ) {
+              bad.push(`k=${k} delta=${delta}`);
+            }
+          }
+        }
+        expect(bad).toEqual([]);
+      },
+    );
   });
 });

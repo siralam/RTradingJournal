@@ -59,16 +59,19 @@ for affected metrics.
 
 `UserSettings.timezone` (IANA, default `'UTC'`, canonicalised on write via
 `Intl.DateTimeFormat`) affects **only** (a) the recurring-cashflow /
-recurring-FX-conversion schedulers — `getNextOccurrence` uses
-`advanceInZone(..., userTz)` so monthly/weekly schedules preserve wall-clock across
-DST; (b) the `currentYear` value returned by `GET /portfolio/nav`; (c) frontend
+recurring-FX-conversion schedulers — each occurrence is worked out from the
+template's start day and clock time in `userTz` (`occurrenceAt` in
+`src/common/utils/recurrence.ts`), so schedules keep their wall-clock across DST
+and month ends; (b) the `currentYear` value returned by `GET /portfolio/nav`; (c) frontend
 display / form-input rendering. **All historical NAV math (`nav-sweep`,
 `getNavOnDate`, YTD opening anchor, equity-curve buckets, date-FX flow
 classification) is universally UTC** — no per-user TZ awareness in those code paths.
 See `DECISIONS.md` ADR-20 (universal UTC math invariant + future-cutoff invariant;
 it also fixes the date-FX "own date" of a flow as its UTC calendar date). TZ helpers live in
-`src/common/utils/timezone.ts` (`normalizeIanaTimezone`, `advanceInZone`,
-`rebaseInstantBetweenZones`, `frequencyToCalendarUnit`) and
+`src/common/utils/timezone.ts` (`normalizeIanaTimezone`,
+`rebaseInstantBetweenZones`, `frequencyToCalendarUnit`; wall-clock ↔ instant,
+`partsInZone` / `instantFromZoneParts`, comes from `@rtj/shared`, which the web
+uses too) and
 `src/common/utils/user-timezone.ts` (`getUserTimezone(tx, userId)` — call inside
 `$transaction` so the TZ read joins the same snapshot as template reads).
 `PATCH /user/settings` accepts optional `shiftRecurringSchedules: boolean` (default

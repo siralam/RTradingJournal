@@ -22,6 +22,7 @@ const tx = {
   },
   fXConversion: {
     createMany: jest.fn(),
+    findFirst: jest.fn(),
     count: jest.fn(),
     groupBy: jest.fn(),
   },
@@ -72,6 +73,7 @@ function makeRfc(
     endDate: null,
     isActive: true,
     lastGeneratedDate: new Date('2026-02-15T09:00:00.000Z'),
+    legacyWatermark: false,
     deletedAt: null,
     createdAt: new Date('2026-01-01T00:00:00.000Z'),
     updatedAt: new Date('2026-01-01T00:00:00.000Z'),
@@ -143,6 +145,39 @@ describe('RecurringFxConversionsService — timezone-aware occurrence advancemen
     expect(tx.fXConversion.count).toHaveBeenCalledWith({
       where: { recurringFXConversionId: 'rfc-1', portfolioId: 'portfolio-1' },
     });
+  });
+
+  it('moves a drifted legacy watermark onto the schedule once (no second entry for it)', async () => {
+    // Monthly on the 31st (UTC) that drifted to the 28th: the 28 May entry
+    // is May's, so the next is 30 Jun, not 31 May.
+    const rfc = makeRfc({
+      frequency: 'MONTHLY',
+      startDate: new Date('2026-01-31T00:00:00.000Z'),
+      lastGeneratedDate: new Date('2026-05-28T00:00:00.000Z'),
+      legacyWatermark: true,
+    });
+    tx.recurringFXConversion.update.mockImplementationOnce(
+      ({ data }: { data: Partial<RecurringFXConversion> }) =>
+        Promise.resolve({ ...rfc, ...data }),
+    );
+
+    await (
+      service as unknown as RecurringFxConversionsServiceInternals
+    ).generateFXConversionsForRecurring(
+      mockPrisma,
+      rfc,
+      new Date('2026-07-01T00:00:00.000Z'),
+      'UTC',
+    );
+
+    const created = (
+      tx.fXConversion.createMany.mock.calls as [
+        { data: Prisma.FXConversionCreateManyInput[] },
+      ][]
+    )[0][0].data;
+    expect(created.map((row) => row.date)).toEqual([
+      new Date('2026-06-30T00:00:00.000Z'),
+    ]);
   });
 
   it('portfolio-scopes the create-time AFTER_COUNT total count', async () => {
@@ -258,7 +293,7 @@ describe('RecurringFxConversionsService — timezone-aware occurrence advancemen
     ]);
   });
 
-  it('UTC timezone preserves the legacy month-clamp behaviour', async () => {
+  it('a month end clamps only that month (31st → Feb 28 → Mar 31)', async () => {
     tx.userSettings.findUnique.mockResolvedValue({ timezone: 'UTC' });
     const rfc = makeRfc({
       frequency: 'MONTHLY',
@@ -278,10 +313,10 @@ describe('RecurringFxConversionsService — timezone-aware occurrence advancemen
         { data: Prisma.FXConversionCreateManyInput[] },
       ][]
     )[0][0].data;
-    // Jan 31 + 1 → Feb 28 (non-leap) + 1 → Mar 28.
+    // February has no 31st → its last day; March is back on the 31st.
     expect(created.map((row) => (row.date as Date).toISOString())).toEqual([
       '2026-02-28T00:00:00.000Z',
-      '2026-03-28T00:00:00.000Z',
+      '2026-03-31T00:00:00.000Z',
     ]);
   });
 

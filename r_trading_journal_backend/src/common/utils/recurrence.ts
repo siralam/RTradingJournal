@@ -1,13 +1,28 @@
 /**
  * Occurrence math for recurring templates, shared by the recurring-cashflows
- * and recurring-fx-conversions schedulers. The two
- * services deliberately share one scheduler design; this module is the single
- * home of its walk/stop rules so a change (or fix) lands in exactly one place.
+ * and recurring-fx-conversions schedulers. The two services deliberately share
+ * one scheduler design; this module is the single home of its date and stop
+ * rules so a change (or fix) lands in exactly one place.
+ *
+ * The schedule: occurrence N (0, 1, 2, …) is worked out from the TEMPLATE
+ * alone — the start date's day and clock time in the user's zone, moved by
+ * N × interval days / weeks / months / years (`occurrenceAt`). It is never
+ * worked out from the occurrence before it. So one odd day stays one odd day:
+ * - "monthly on the 31st" → 31 Jan, 28 Feb, 31 Mar, 30 Apr (not the 28th
+ *   forever after February);
+ * - "daily at 02:30" in New York → 8 Mar 03:30 (02:30 does not exist that
+ *   day), then 02:30 again on 9 Mar.
+ * Because N is a formula, the scheduler jumps straight to the next N after
+ * the watermark; it never walks the grid from `startDate`.
+ *
+ * Until 2026-10 each occurrence WAS worked out from the one before, so a
+ * template could drift (e.g. stuck on the 28th). The switch for templates
+ * made then lives in `legacy-recurrence.ts`.
  *
  * Designs that were rejected:
  *  - An indexed `nextOccurrenceAt` column: more code paths to keep in sync plus
  *    a migration, and not needed because MAX_TEMPLATES_PER_PORTFOLIO (100) caps
- *    the scan. Resume-from-watermark (below) fixed the walk cost without it.
+ *    the scan, and finding the next occurrence is a formula.
  *  - A frontend-triggered `regenerate` on page load: it only runs when a user
  *    visits, so it is not fair per user. The endpoint still exists; do not
  *    use it as the main path.
@@ -15,8 +30,6 @@
  *    created future-dated template.
  *  - A horizon-based catch-up window: it cannot tell "missed during downtime"
  *    from "legacy, never run".
- * MONTHLY/YEARLY keep the plain walk because sticky day-of-month clamping makes
- * a jump land on a different grid (and ~120 steps per decade is cheap).
  *
  * Pure and framework-free: no Nest, no Prisma imports. Types use string-literal
  * unions matching the Prisma enum values (same pattern as
@@ -24,7 +37,11 @@
  * satisfy `RecurrenceTemplate` structurally.
  */
 
-import { advanceInZone, frequencyToCalendarUnit } from './timezone';
+import {
+  frequencyToCalendarUnit,
+  instantFromZoneParts,
+  partsInZone,
+} from './timezone';
 
 /**
  * The subset of a recurring template row the occurrence walk needs. Both
@@ -52,9 +69,8 @@ export interface RecurrenceTemplate {
 // just protects one transaction from a pathological flood.
 export const MAX_GENERATE_PER_RUN = 5000;
 
-// Defensive cap on the watermark fast-forward walk (grid points skipped before
-// the first occurrence we emit). ~1370 years of daily occurrences.
-export const MAX_SKIP_ITERATIONS = 500_000;
+const MS_PER_DAY = 86_400_000;
+const DAYS_PER_WEEK = 7;
 
 export interface CollectDueOccurrencesOptions {
   /**
@@ -67,7 +83,6 @@ export interface CollectDueOccurrencesOptions {
   /** Inclusive end bound: occurrences at or before this instant are due. */
   upTo: Date;
   maxPerRun?: number;
-  maxSkipIterations?: number;
 }
 
 export interface CollectDueOccurrencesResult {
@@ -75,21 +90,13 @@ export interface CollectDueOccurrencesResult {
   dates: Date[];
   /** True when the per-run cap cut the collection short (continue next tick). */
   hitRunCap: boolean;
-  /** True when the watermark fast-forward exceeded its defensive cap. */
-  hitSkipCap: boolean;
-  /**
-   * Diagnostic: iterations spent fast-forwarding past the watermark. On the
-   * O(1) resume path this is only the short fine-walk (0..~8); on the exact
-   * fallback walk it is the full grid-skip count.
-   */
-  skipIterations: number;
 }
 
 /**
- * Collect every due occurrence for a template: fast-forward past the watermark,
- * then walk the grid up to `upTo`, honouring the template's end condition and
- * the per-run cap. Returns instants only — the caller owns row building,
- * persistence, and logging (the flags carry what is worth logging).
+ * Collect every due occurrence for a template: the first occurrence after the
+ * watermark (or occurrence 0 when there is none), up to `upTo`, honouring the
+ * template's end condition and the per-run cap. Returns instants only — the
+ * caller owns row building, persistence, and logging.
  */
 export function collectDueOccurrences(
   template: RecurrenceTemplate,
@@ -97,182 +104,133 @@ export function collectDueOccurrences(
   options: CollectDueOccurrencesOptions,
 ): CollectDueOccurrencesResult {
   const maxPerRun = options.maxPerRun ?? MAX_GENERATE_PER_RUN;
-  const fastForward = firstOccurrenceAfterWatermark(
-    template,
-    timezone,
-    options.maxSkipIterations ?? MAX_SKIP_ITERATIONS,
-  );
+  const watermark = template.lastGeneratedDate;
 
   const dates: Date[] = [];
   let hitRunCap = false;
-  let current = fastForward.occurrence;
+  let n = watermark ? firstIndexAfter(template, timezone, watermark) : 0;
   let count = options.seedCount;
 
-  while (current <= options.upTo) {
+  for (; ; n++) {
+    const current = occurrenceAt(template, timezone, n);
+    if (current > options.upTo) break;
+    // Two occurrences can share an instant only when a zone skips a whole
+    // calendar day (Samoa, 30 Dec 2011): the skipped day's time moves onto
+    // the next day's. Make it once.
+    const last = dates[dates.length - 1];
+    if (last !== undefined && current <= last) continue;
     if (shouldStopGenerating(template, current, count)) break;
     if (dates.length >= maxPerRun) {
       hitRunCap = true;
       break;
     }
-    dates.push(new Date(current));
+    dates.push(current);
     count++;
-    current = nextOccurrence(current, template, timezone);
   }
 
-  return {
-    dates,
-    hitRunCap,
-    hitSkipCap: fastForward.hitSkipCap,
-    skipIterations: fastForward.iterations,
-  };
-}
-
-const MS_PER_DAY = 86_400_000;
-
-// How many grid steps the arithmetic jump backs off before the watermark.
-// Grid instants deviate from exact `calendar days × 24h` multiples only by
-// zone-offset differences (IANA offsets span −12h..+14h, so at most ~26h ≈ 2
-// daily steps, and far less within any single zone's history); 3 steps is a
-// comfortable margin.
-const JUMP_MARGIN_STEPS = 3;
-
-type FastForwardResult = {
-  occurrence: Date;
-  iterations: number;
-  hitSkipCap: boolean;
-};
-
-/**
- * The first grid occurrence to (potentially) generate. Occurrences are
- * anchored on `startDate` and advance by the template's interval. When a
- * watermark exists we fast-forward past every occurrence at or before it
- * (those are already handled); when it is null we start at `startDate`
- * itself (so a future-dated template still fires its very first occurrence).
- *
- * Anchoring on `startDate` — rather than advancing from the watermark
- * directly — keeps the occurrence grid aligned even when the watermark is an
- * arbitrary boundary instant (the "now" seeded at create for future-only
- * templates) rather than an on-grid occurrence.
- *
- * Cost: `tryResumeFromWatermark` makes the steady state O(1) for DAILY/WEEKLY
- * (the frequencies where a walk from `startDate` grows with template age);
- * the walk below remains the exact fallback. MONTHLY/YEARLY always use the
- * walk — it is already cheap (≤ ~120 iterations per decade).
- */
-function firstOccurrenceAfterWatermark(
-  template: RecurrenceTemplate,
-  timezone: string,
-  maxSkipIterations: number,
-): FastForwardResult {
-  let occurrence = new Date(template.startDate);
-  let iterations = 0;
-  let hitSkipCap = false;
-
-  if (template.lastGeneratedDate) {
-    const watermark = new Date(template.lastGeneratedDate);
-
-    const resumed = tryResumeFromWatermark(template, timezone, watermark);
-    if (resumed) return resumed;
-
-    while (occurrence <= watermark) {
-      occurrence = nextOccurrence(occurrence, template, timezone);
-      if (++iterations > maxSkipIterations) {
-        hitSkipCap = true;
-        break;
-      }
-    }
-  }
-
-  return { occurrence, iterations, hitSkipCap };
+  return { dates, hitRunCap };
 }
 
 /**
- * O(1) fast-forward for DAILY/WEEKLY templates: jump arithmetically to a grid
- * point a few steps before the watermark, fine-walk up to it, and — ONLY if
- * some grid point equals the watermark exactly — resume with the next one.
- *
- * The exact-match requirement is the safety latch. A watermark written by
- * generation is the last emitted occurrence, i.e. exactly on the grid, so the
- * fast path covers every template after its first emission. Everything else
- * returns null and takes the exact `startDate` walk instead:
- *
- * - Boundary watermarks — the off-grid "now" seeded at create for future-only
- *   templates (one walk at most: the first emission puts the template on-grid).
- * - DST-morphed grids: an occurrence landing in a DST *skipped* hour makes
- *   `instantFromZoneParts` re-anchor the iterated grid's wall-clock, so the
- *   true grid permanently diverges (≤ ~1h) from the jump-computed one. The
- *   mismatch makes such templates (time-of-day inside a skipped hour — rare)
- *   keep the exact walk instead of risking a same-day duplicate emission.
- * - A `startDate` edited after occurrences were emitted (watermark from the
- *   old grid is off the new grid).
- *
- * Why an exact match is sufficient: `nextOccurrence` is a pure function of
- * the instant, so once some grid point equals the watermark to the millisecond
- * the resumed value `next(watermark)` is byte-identical to what the exact walk
- * would return — regardless of how the jump reached it. A divergence would
- * need a watermark that is NOT an emitted occurrence of the true iterated grid
- * yet coincides ms-exactly with a jump-grid point of a *morphed* template —
- * i.e. a create-time "now" seed colliding with a foreign grid instant to the
- * millisecond. Not a reachable state in practice.
- *
- * MONTHLY/YEARLY are excluded because day-of-month clamping is sticky under
- * iteration (Jan 31 → Feb 28 → Mar 28 …), so a single arithmetic jump lands
- * on a different grid; their walks are cheap enough to keep.
+ * Occurrence `n` (0 = `startDate` itself): the start's calendar day moved by
+ * n × interval units, at the start's clock time, all in `timezone`. A month
+ * or year step that lands past the month's end uses its last day (31 Jan →
+ * 28 Feb, 29 Feb → 28 Feb), and only for that occurrence. A clock time the
+ * day does not have (DST) follows `instantFromZoneParts`.
  */
-function tryResumeFromWatermark(
-  template: RecurrenceTemplate,
+export function occurrenceAt(
+  template: Pick<RecurrenceTemplate, 'startDate' | 'frequency' | 'interval'>,
   timezone: string,
-  watermark: Date,
-): FastForwardResult | null {
-  const unit = frequencyToCalendarUnit(template.frequency);
-  if (unit !== 'day' && unit !== 'week') return null;
-
-  const daysPerStep = template.interval * (unit === 'week' ? 7 : 1);
-  const stepMs = daysPerStep * MS_PER_DAY;
-  if (stepMs <= 0) return null; // defensive: DTO validation enforces interval ≥ 1
-
-  const stepsBehind =
-    Math.floor((watermark.getTime() - template.startDate.getTime()) / stepMs) -
-    JUMP_MARGIN_STEPS;
-  // Young template (or watermark before startDate): the plain walk is cheap.
-  if (stepsBehind <= 0) return null;
-
-  let occurrence = advanceInZone(
-    template.startDate,
-    stepsBehind * daysPerStep,
-    'day',
-    timezone,
-  );
-  // Margin assumption broken (would only happen under an extreme historic
-  // offset rewrite) — let the exact walk decide.
-  if (occurrence > watermark) return null;
-
-  let iterations = 0;
-  const maxFineWalk = JUMP_MARGIN_STEPS + 5;
-  while (occurrence < watermark) {
-    occurrence = nextOccurrence(occurrence, template, timezone);
-    if (++iterations > maxFineWalk) return null;
-  }
-  if (occurrence.getTime() !== watermark.getTime()) return null;
-
-  return {
-    occurrence: nextOccurrence(occurrence, template, timezone),
-    iterations,
-    hitSkipCap: false,
-  };
-}
-
-function nextOccurrence(
-  current: Date,
-  template: Pick<RecurrenceTemplate, 'interval' | 'frequency'>,
-  timezone: string,
+  n: number,
 ): Date {
-  return advanceInZone(
-    current,
-    template.interval,
-    frequencyToCalendarUnit(template.frequency),
-    timezone,
-  );
+  // Occurrence 0 is the start itself, even when its clock time happens twice
+  // that day and the start is the second one.
+  if (n === 0) return new Date(template.startDate);
+  const start = partsInZone(template.startDate, timezone);
+  const steps = n * template.interval;
+  let year = start.year;
+  let month = start.month;
+  let day = start.day;
+  const unit = frequencyToCalendarUnit(template.frequency);
+  switch (unit) {
+    case 'day':
+    case 'week': {
+      const days = steps * (unit === 'week' ? DAYS_PER_WEEK : 1);
+      // Date.UTC rolls the day over into later months and years for us.
+      const moved = new Date(Date.UTC(year, month - 1, day + days));
+      year = moved.getUTCFullYear();
+      month = moved.getUTCMonth() + 1;
+      day = moved.getUTCDate();
+      break;
+    }
+    case 'month': {
+      const monthIndex = month - 1 + steps;
+      year += Math.floor(monthIndex / 12);
+      month = (monthIndex % 12) + 1;
+      day = Math.min(day, daysInMonth(year, month));
+      break;
+    }
+    case 'year':
+      year += steps;
+      day = Math.min(day, daysInMonth(year, month));
+      break;
+  }
+  return instantFromZoneParts({ ...start, year, month, day }, timezone);
+}
+
+/**
+ * The period `instant` falls in: occurrence n's period runs from occurrence
+ * n's calendar day (month, year) up to occurrence n+1's, in `timezone`. By
+ * calendar days only, so it is a guess for `firstIndexAfter` and exact for a
+ * "once per period" question. Below 0 before the start.
+ */
+export function periodIndexAt(
+  template: Pick<RecurrenceTemplate, 'startDate' | 'frequency' | 'interval'>,
+  timezone: string,
+  instant: Date,
+): number {
+  const start = partsInZone(template.startDate, timezone);
+  const at = partsInZone(instant, timezone);
+  const unit = frequencyToCalendarUnit(template.frequency);
+  let units: number;
+  switch (unit) {
+    case 'day':
+    case 'week':
+      units =
+        (Date.UTC(at.year, at.month - 1, at.day) -
+          Date.UTC(start.year, start.month - 1, start.day)) /
+        MS_PER_DAY /
+        (unit === 'week' ? DAYS_PER_WEEK : 1);
+      break;
+    case 'month':
+      units = (at.year - start.year) * 12 + (at.month - start.month);
+      break;
+    case 'year':
+      units = at.year - start.year;
+      break;
+  }
+  return Math.floor(units / template.interval);
+}
+
+/**
+ * The smallest n whose occurrence is AFTER `instant`. Occurrences never fall
+ * as n grows, so a guess from the calendar distance, corrected by a step or
+ * two, is exact — no walk from `startDate`.
+ */
+function firstIndexAfter(
+  template: RecurrenceTemplate,
+  timezone: string,
+  instant: Date,
+): number {
+  let n = Math.max(0, periodIndexAt(template, timezone, instant));
+  while (occurrenceAt(template, timezone, n) <= instant) n++;
+  while (n > 0 && occurrenceAt(template, timezone, n - 1) > instant) n--;
+  return n;
+}
+
+function daysInMonth(year: number, month: number): number {
+  // Day 0 of the next month = the last day of this one.
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
 }
 
 function shouldStopGenerating(

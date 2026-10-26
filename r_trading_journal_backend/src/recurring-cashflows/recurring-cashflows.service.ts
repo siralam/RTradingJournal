@@ -16,8 +16,8 @@ import {
 import {
   collectDueOccurrences,
   MAX_GENERATE_PER_RUN,
-  MAX_SKIP_ITERATIONS,
 } from '../common/utils/recurrence';
+import { settleLegacyCashflow } from '../common/utils/legacy-recurrence';
 import { scanRecurringTemplates } from '../common/utils/recurring-scan';
 import { getUserTimezone } from '../common/utils/user-timezone';
 import {
@@ -344,10 +344,17 @@ export class RecurringCashflowsService {
    */
   private async generateCashflowsForRecurring(
     tx: Tx,
-    rc: RecurringCashflow,
+    template: RecurringCashflow,
     upToDate: Date,
     timezone: string,
   ): Promise<number> {
+    let rc = template;
+    if (rc.legacyWatermark) {
+      // Once per template made before the fixed schedule (2026-10): put its
+      // watermark on the new schedule (`legacy-recurrence.ts`).
+      rc = await settleLegacyCashflow(tx, rc, timezone);
+    }
+
     // For AFTER_COUNT, seed count with existing rows (including archived) so
     // the cumulative total never exceeds endCount across multiple runs.
     let alreadyGenerated = 0;
@@ -357,16 +364,10 @@ export class RecurringCashflowsService {
       });
     }
 
-    const { dates, hitRunCap, hitSkipCap } = collectDueOccurrences(
-      rc,
-      timezone,
-      { seedCount: alreadyGenerated, upTo: upToDate },
-    );
-    if (hitSkipCap) {
-      this.logger.warn(
-        `Recurring cashflow ${rc.id}: watermark fast-forward exceeded ${MAX_SKIP_ITERATIONS} iterations; check interval/startDate.`,
-      );
-    }
+    const { dates, hitRunCap } = collectDueOccurrences(rc, timezone, {
+      seedCount: alreadyGenerated,
+      upTo: upToDate,
+    });
     if (hitRunCap) {
       this.logger.warn(
         `Recurring cashflow ${rc.id}: hit per-run cap of ${MAX_GENERATE_PER_RUN}; remaining occurrences continue on the next tick.`,

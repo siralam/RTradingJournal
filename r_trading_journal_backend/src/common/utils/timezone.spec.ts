@@ -1,5 +1,4 @@
 import {
-  advanceInZone,
   instantFromZoneParts,
   isValidIanaTimezone,
   normalizeIanaTimezone,
@@ -114,13 +113,11 @@ describe('instantFromZoneParts', () => {
     );
   });
 
-  it('spring-forward gap: non-existent wall-clock lands at post-transition offset', () => {
+  it('spring-forward gap: a skipped wall-clock moves forward by the jump', () => {
     // 2026-03-08 02:30 America/New_York doesn't exist — clocks jump
-    // 02:00 EST → 03:00 EDT. Documented behaviour: result lands in the
-    // post-transition (EDT, UTC-4) offset, i.e. the wall-clock is
-    // interpreted as if DST had already taken effect (so 02:30 EDT,
-    // which formats back as 02:30 — Intl picks the EDT branch on
-    // round-trip on most modern ICU builds).
+    // 02:00 EST → 03:00 EDT. Like Temporal's "compatible" rule, it becomes
+    // 03:30 EDT = UTC 07:30 (the rule and its east-of-UTC cases are tested
+    // in packages/shared/src/zoneTime.test.ts).
     const inst = instantFromZoneParts(
       {
         year: 2026,
@@ -133,9 +130,7 @@ describe('instantFromZoneParts', () => {
       },
       'America/New_York',
     );
-    // EDT 02:30 = UTC 06:30 (EDT = UTC-4). EST 02:30 would be UTC 07:30,
-    // so seeing 06:30 confirms we landed in the post-transition offset.
-    expect(inst.toISOString()).toBe('2026-03-08T06:30:00.000Z');
+    expect(inst.toISOString()).toBe('2026-03-08T07:30:00.000Z');
   });
 
   it('fall-back duplicated hour: returns the earlier (pre-transition) instant', () => {
@@ -175,95 +170,6 @@ describe('instantFromZoneParts', () => {
     };
     const inst = instantFromZoneParts(parts, 'America/New_York');
     expect(partsInZone(inst, 'America/New_York')).toEqual(parts);
-  });
-});
-
-describe('advanceInZone', () => {
-  it('DAILY: advances by 1 calendar day, preserving wall-clock in HK', () => {
-    // HKT 2026-01-15 09:00 = UTC 2026-01-15 01:00.
-    const start = new Date(Date.UTC(2026, 0, 15, 1, 0, 0, 0));
-    const next = advanceInZone(start, 1, 'day', 'Asia/Hong_Kong');
-    // Next should be HKT 2026-01-16 09:00 = UTC 2026-01-16 01:00.
-    expect(next.toISOString()).toBe('2026-01-16T01:00:00.000Z');
-  });
-
-  it('DAILY: stays at 09:00 local across NY DST spring-forward', () => {
-    // 2026-03-08 02:00 EST → 03:00 EDT (DST starts in NY).
-    // 2026-03-07 09:00 EST = UTC 14:00.
-    // Next day at 09:00 EDT = UTC 13:00 (offset shifted by 1h).
-    const start = new Date(Date.UTC(2026, 2, 7, 14, 0, 0, 0));
-    const next = advanceInZone(start, 1, 'day', 'America/New_York');
-    expect(next.toISOString()).toBe('2026-03-08T13:00:00.000Z');
-    expect(partsInZone(next, 'America/New_York')).toMatchObject({
-      year: 2026,
-      month: 3,
-      day: 8,
-      hour: 9,
-    });
-  });
-
-  it('WEEKLY: advances by 7 days in the named zone', () => {
-    // HKT 2026-01-15 09:00 = UTC 01:00.
-    const start = new Date(Date.UTC(2026, 0, 15, 1, 0, 0, 0));
-    const next = advanceInZone(start, 1, 'week', 'Asia/Hong_Kong');
-    expect(next.toISOString()).toBe('2026-01-22T01:00:00.000Z');
-  });
-
-  it('MONTHLY: clamps day when target month is shorter', () => {
-    // HKT 2026-01-31 09:00 = UTC 01:00. +1 month → Feb 28 (2026 not leap).
-    const start = new Date(Date.UTC(2026, 0, 31, 1, 0, 0, 0));
-    const next = advanceInZone(start, 1, 'month', 'Asia/Hong_Kong');
-    expect(partsInZone(next, 'Asia/Hong_Kong')).toMatchObject({
-      year: 2026,
-      month: 2,
-      day: 28,
-      hour: 9,
-    });
-  });
-
-  it('MONTHLY: bridges Europe/London DST start (March transition)', () => {
-    // Europe/London: 2026-03-29 01:00 GMT → 02:00 BST.
-    // Feb 15 09:00 GMT (= UTC 09:00) + 1 month → Mar 15 09:00 GMT (still before DST). UTC 09:00.
-    let cur = new Date(Date.UTC(2026, 1, 15, 9, 0, 0, 0));
-    cur = advanceInZone(cur, 1, 'month', 'Europe/London');
-    expect(cur.toISOString()).toBe('2026-03-15T09:00:00.000Z');
-    // +1 more month → Apr 15 09:00 BST = UTC 08:00 (DST in effect).
-    cur = advanceInZone(cur, 1, 'month', 'Europe/London');
-    expect(cur.toISOString()).toBe('2026-04-15T08:00:00.000Z');
-    expect(partsInZone(cur, 'Europe/London')).toMatchObject({
-      year: 2026,
-      month: 4,
-      day: 15,
-      hour: 9,
-    });
-  });
-
-  it('YEARLY: advances by 1 year, clamps Feb 29 in non-leap target', () => {
-    // 2024-02-29 09:00 HKT = UTC 01:00.
-    const start = new Date(Date.UTC(2024, 1, 29, 1, 0, 0, 0));
-    const next = advanceInZone(start, 1, 'year', 'Asia/Hong_Kong');
-    // 2025 is not leap; clamp to Feb 28.
-    expect(partsInZone(next, 'Asia/Hong_Kong')).toMatchObject({
-      year: 2025,
-      month: 2,
-      day: 28,
-      hour: 9,
-    });
-  });
-
-  it("default UTC tz preserves byte-for-byte today's behaviour for typical dates", () => {
-    // Picked specifically: 2026-04-15 12:00 UTC + 1 month = 2026-05-15 12:00 UTC.
-    // Matches what JS Date.setMonth on a UTC-server would produce.
-    const start = new Date(Date.UTC(2026, 3, 15, 12, 0, 0, 0));
-    expect(advanceInZone(start, 1, 'month', 'UTC').toISOString()).toBe(
-      '2026-05-15T12:00:00.000Z',
-    );
-    expect(advanceInZone(start, 7, 'day', 'UTC').toISOString()).toBe(
-      '2026-04-22T12:00:00.000Z',
-    );
-    expect(advanceInZone(start, 1, 'year', 'UTC').toISOString()).toBe(
-      '2027-04-15T12:00:00.000Z',
-    );
   });
 });
 

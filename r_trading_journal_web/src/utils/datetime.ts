@@ -11,29 +11,12 @@
  *   formatTime(row.date, tz)         // "14:30"
  */
 
+import { instantFromZoneParts } from '@rtj/shared';
+
 type DateInput = Date | string;
 
 function toDate(input: DateInput): Date {
   return input instanceof Date ? input : new Date(input);
-}
-
-/**
- * Returns the UTC offset of `timeZone` at a given instant, in minutes.
- * e.g. UTC+8 → 480, UTC-5 → -300, UTC → 0.
- */
-function getOffsetMinutes(timeZone: string, at: Date): number {
-  const parts = new Intl.DateTimeFormat('en', {
-    timeZone,
-    timeZoneName: 'shortOffset',
-  }).formatToParts(at);
-  const raw = parts.find((p) => p.type === 'timeZoneName')?.value ?? 'GMT';
-  // U+2212 (−) is the Unicode minus sign emitted by some ICU builds.
-  const match = raw.match(/^GMT([+\-−])(\d+)(?::(\d+))?$/);
-  if (!match) return 0; // plain "GMT" = UTC
-  const sign = match[1] === '+' ? 1 : -1;
-  const h = parseInt(match[2], 10);
-  const m = parseInt(match[3] ?? '0', 10);
-  return sign * (h * 60 + m);
 }
 
 /**
@@ -101,19 +84,10 @@ export function combineLocalDateWithTime(
   const h = match ? Number(match[1]) : 0;
   const min = match ? Number(match[2]) : 0;
 
-  // Offset at noon UTC on this calendar day — stable across DST.
-  const noonUTC = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
-  const offsetMin = getOffsetMinutes(timeZone, noonUTC);
-
-  // HH:MM in journal TZ → UTC instant: minutes-after-midnight = h*60 + min −
-  // offset. Pass the whole value as the MINUTES argument and let Date.UTC
-  // normalise it. Do NOT split into Math.floor(total/60) hours + (total%60)
-  // minutes: for a negative total (an early-morning wall-clock in a positive-
-  // offset zone, e.g. 00:50 in UTC+8 → total = −430) JS's `%` returns a
-  // negative remainder that disagrees with `floor` (−8*60 + −10 = −490 ≠ −430),
-  // landing the result a full hour early.
-  const totalMin = h * 60 + min - offsetMin;
-  return new Date(Date.UTC(year, month - 1, day, 0, totalMin, 0));
+  return instantFromZoneParts(
+    { year, month, day, hour: h, minute: min, second: 0, ms: 0 },
+    timeZone,
+  );
 }
 
 /**
@@ -155,10 +129,8 @@ export function localDateForDisplay(utcDate: Date, timeZone: string): Date {
  *
  * Override algorithm:
  * 1. Resolve today's calendar date (YYYY, MM, DD) in the target TZ.
- * 2. Compute the TZ offset at noon on that calendar day (noon is safely within
- *    any DST window, so the offset is stable and accurate for the chosen time).
- * 3. HH:MM local = (HH:MM − offset) UTC → construct via `Date.UTC`.
- *    Negative UTC minutes roll over correctly (e.g. UTC+14 → previous UTC day).
+ * 2. Turn HH:MM on that day into a UTC instant (`instantFromZoneParts`, the
+ *    rule the backend uses too, so a DST change day is right as well).
  *    A malformed `fixedTimeHHMM` falls back to 00:00 (mirrors
  *    `combineLocalDateWithTime`).
  */
@@ -193,13 +165,9 @@ export function defaultEntryTime(
   const h = match ? Number(match[1]) : 0;
   const min = match ? Number(match[2]) : 0;
 
-  // Step 2 — offset at noon UTC on that calendar day (stable across DST).
-  const noonUTC = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
-  const offsetMin = getOffsetMinutes(timeZone, noonUTC);
-
-  // Step 3 — HH:MM local = (HH:MM − offset) in UTC. Pass minutes-after-midnight
-  // as the MINUTES arg so Date.UTC normalises it correctly even when negative
-  // (see combineLocalDateWithTime — a floor/`%` split is wrong for negatives).
-  const utcMin = h * 60 + min - offsetMin;
-  return new Date(Date.UTC(year, month - 1, day, 0, utcMin, 0));
+  // Step 2 — that wall-clock time in the target TZ, as a UTC instant.
+  return instantFromZoneParts(
+    { year, month, day, hour: h, minute: min, second: 0, ms: 0 },
+    timeZone,
+  );
 }

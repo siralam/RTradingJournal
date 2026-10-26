@@ -246,6 +246,92 @@ describe('combineLocalDateWithTime', () => {
   });
 });
 
+// On a DST change day the offset is different before and after the switch.
+// The offset must be the one in force AT the asked time, not at another hour
+// of the day (an earlier version used noon and was 1 hour off before the
+// switch). The rule itself is `instantFromZoneParts` in `@rtj/shared`
+// (tested there in depth); these pin the web functions that use it.
+describe('combineLocalDateWithTime — DST change days', () => {
+  const at = (y: number, m: number, d: number, time: string, tz: string) =>
+    combineLocalDateWithTime(new Date(y, m - 1, d), time, tz).toISOString();
+
+  // New York, 2026-03-08: clocks go forward at 02:00 (UTC−5 → UTC−4).
+  it('uses the old offset before the clocks go forward', () => {
+    expect(at(2026, 3, 8, '00:00', 'America/New_York')).toBe(
+      '2026-03-08T05:00:00.000Z',
+    );
+    expect(at(2026, 3, 8, '01:30', 'America/New_York')).toBe(
+      '2026-03-08T06:30:00.000Z',
+    );
+  });
+
+  it('uses the new offset after the clocks go forward', () => {
+    expect(at(2026, 3, 8, '03:30', 'America/New_York')).toBe(
+      '2026-03-08T07:30:00.000Z',
+    );
+  });
+
+  it('moves a skipped time (02:30) forward to 03:30, like the backend', () => {
+    expect(at(2026, 3, 8, '02:30', 'America/New_York')).toBe(
+      '2026-03-08T07:30:00.000Z',
+    );
+  });
+
+  // Santiago, 2026-09-06: clocks jump from 00:00 (UTC−4) to 01:00 (UTC−3).
+  // A day filter's start (00:00) must be the first real minute of the day,
+  // not 23:00 of the day before.
+  it('starts a day whose clocks jump at midnight at its first real minute', () => {
+    expect(at(2026, 9, 6, '00:00', 'America/Santiago')).toBe(
+      '2026-09-06T04:00:00.000Z',
+    );
+  });
+
+  // New York, 2026-11-01: clocks go back at 02:00 (UTC−4 → UTC−5).
+  it('uses the old offset before the clocks go back', () => {
+    expect(at(2026, 11, 1, '00:00', 'America/New_York')).toBe(
+      '2026-11-01T04:00:00.000Z',
+    );
+  });
+
+  it('picks the first of a time that happens twice (01:30)', () => {
+    expect(at(2026, 11, 1, '01:30', 'America/New_York')).toBe(
+      '2026-11-01T05:30:00.000Z',
+    );
+  });
+
+  it('uses the new offset after the clocks go back', () => {
+    expect(at(2026, 11, 1, '02:00', 'America/New_York')).toBe(
+      '2026-11-01T07:00:00.000Z',
+    );
+  });
+
+  // Sydney, 2026-04-05: clocks go back at 03:00 (UTC+11 → UTC+10). A
+  // positive offset, so the result falls on the previous UTC day.
+  it('handles a change day in a zone ahead of UTC', () => {
+    expect(at(2026, 4, 5, '00:00', 'Australia/Sydney')).toBe(
+      '2026-04-04T13:00:00.000Z',
+    );
+    expect(at(2026, 4, 5, '12:00', 'Australia/Sydney')).toBe(
+      '2026-04-05T02:00:00.000Z',
+    );
+  });
+});
+
+describe('defaultEntryTime — DST change day', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('puts the fixed time before the switch at the old offset', () => {
+    // 00:30 in New York on 2026-11-01, still UTC−4.
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-01T04:30:00.000Z'));
+    expect(defaultEntryTime('America/New_York', '00:00').toISOString()).toBe(
+      '2026-11-01T04:00:00.000Z',
+    );
+  });
+});
+
 describe('localDateForDisplay', () => {
   it('returns a browser-local Date with the same calendar day as the UTC instant in the journal TZ', () => {
     // 2026-05-27T01:00:00Z = 09:00 HKT = May 27 in HKT

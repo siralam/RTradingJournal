@@ -32,7 +32,7 @@ One git repo (ADR-84). Each app has its own `package.json` and lockfile, and bui
 
 ```
 r_trading_journal/               ← root: docs, compose stack, CI, deploy scripts
-├── packages/shared/             ← code both apps use (Decimal, benchmarks, performance maths)
+├── packages/shared/             ← code both apps use (Decimal, benchmarks, performance maths, time-zone ↔ instant)
 ├── r_trading_journal_backend/   ← NestJS REST API
 │   ├── src/                     ← modules, controllers, services, DTOs
 │   └── prisma/                  ← schema and migrations

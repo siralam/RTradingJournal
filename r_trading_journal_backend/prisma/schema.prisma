@@ -767,6 +767,10 @@ model RecurringCashflow {
   endDate           DateTime?
   isActive          Boolean             @default(true)
   lastGeneratedDate DateTime?
+  // True only for rows made before the fixed schedule (2026-10): the scheduler
+  // maps their watermark onto it once, then clears this. See migration
+  // 20261026100000_recurring_legacy_watermark and `snapLegacyWatermark`.
+  legacyWatermark   Boolean             @default(false)
   deletedAt         DateTime? // Soft-delete: set on user-initiated delete, otherwise NULL.
   createdAt         DateTime            @default(now())
   updatedAt         DateTime            @updatedAt
@@ -843,6 +847,8 @@ model RecurringFXConversion {
   endDate                 DateTime?
   isActive                Boolean             @default(true)
   lastGeneratedDate       DateTime?
+  // See RecurringCashflow.legacyWatermark.
+  legacyWatermark         Boolean             @default(false)
   deletedAt               DateTime? // Soft-delete: set on user-initiated delete, otherwise NULL.
   createdAt               DateTime            @default(now())
   updatedAt               DateTime            @updatedAt

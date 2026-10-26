@@ -8,6 +8,7 @@ Code that BOTH apps run, so it is written once:
 | `src/performance/performanceSeries.ts` | The dashboard performance maths (portfolio TWRR line, tag basket line, benchmark overlay). The web chart runs it in the browser; the backend runs it for the export |
 | `src/benchmarks.ts` | The benchmark whitelist |
 | `src/dates.ts` | UTC-day helpers (`shiftDay`, `todayUtcDay`) and the 7-day benchmark baseline buffer |
+| `src/zoneTime.ts` | Wall-clock time in a time zone ↔ UTC instant (`instantFromZoneParts`, `partsInZone`), incl. the DST rule. The web uses it for form times and day filters; the backend for recurring entries and export day ranges |
 
 ## How the apps use it
 

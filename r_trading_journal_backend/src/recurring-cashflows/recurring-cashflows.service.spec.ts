@@ -29,6 +29,7 @@ const tx = {
   },
   cashflow: {
     createMany: jest.fn(),
+    findFirst: jest.fn(),
     count: jest.fn(),
     groupBy: jest.fn(),
   },
@@ -84,6 +85,7 @@ function makeRc(overrides: Partial<RecurringCashflow> = {}): RecurringCashflow {
     endDate: null,
     isActive: true,
     lastGeneratedDate: null,
+    legacyWatermark: false,
     deletedAt: null,
     createdAt: new Date('2026-01-01T00:00:00.000Z'),
     updatedAt: new Date('2026-01-01T00:00:00.000Z'),
@@ -245,6 +247,85 @@ describe('RecurringCashflowsService', () => {
       );
 
       jest.useRealTimers();
+    });
+  });
+
+  describe('a template from before the fixed schedule (legacyWatermark)', () => {
+    // "Monthly on the 31st" (UTC) that the old scheduler let drift to the
+    // 28th: its last entry, 28 Sep, is September's.
+    const legacy = (lastGeneratedDate: Date) =>
+      makeRc({
+        frequency: 'MONTHLY',
+        startDate: new Date('2026-01-31T16:00:00.000Z'),
+        lastGeneratedDate,
+        legacyWatermark: true,
+      });
+    const generate = (rc: RecurringCashflow) =>
+      (
+        service as unknown as RecurringCashflowsServiceInternals
+      ).generateCashflowsForRecurring(
+        mockPrisma,
+        rc,
+        new Date('2026-11-15T00:00:00.000Z'),
+        'UTC',
+      );
+    const run = async (rc: RecurringCashflow) => {
+      tx.recurringCashflow.update.mockImplementationOnce(
+        ({ data }: { data: Partial<RecurringCashflow> }) =>
+          Promise.resolve({ ...rc, ...data }),
+      );
+      await generate(rc);
+      const update = (
+        tx.recurringCashflow.update.mock.calls as [
+          { data: Prisma.RecurringCashflowUpdateInput },
+        ][]
+      )[0][0].data;
+      const created = (
+        tx.cashflow.createMany.mock.calls as [
+          { data: Prisma.CashflowCreateManyInput[] },
+        ][]
+      )[0][0].data;
+      return { update, dates: created.map((c) => c.date) };
+    };
+
+    it('moves the drifted watermark onto the schedule once, so September is not made twice', async () => {
+      const { update, dates } = await run(
+        legacy(new Date('2026-09-28T16:00:00.000Z')),
+      );
+      expect(update).toEqual({
+        lastGeneratedDate: new Date('2026-09-30T16:00:00.000Z'),
+        legacyWatermark: false,
+      });
+      expect(dates).toEqual([new Date('2026-10-31T16:00:00.000Z')]);
+    });
+
+    it('keeps a watermark that is not on the old schedule (a create-time seed)', async () => {
+      const { update, dates } = await run(
+        legacy(new Date('2026-09-29T08:00:00.000Z')),
+      );
+      expect(update).toEqual({
+        lastGeneratedDate: new Date('2026-09-29T08:00:00.000Z'),
+        legacyWatermark: false,
+      });
+      expect(dates).toEqual([
+        new Date('2026-09-30T16:00:00.000Z'),
+        new Date('2026-10-31T16:00:00.000Z'),
+      ]);
+    });
+
+    it('does nothing extra for a template made after the change', async () => {
+      const rc = makeRc({
+        lastGeneratedDate: new Date('2026-04-01T00:00:00.000Z'),
+      });
+      await (
+        service as unknown as RecurringCashflowsServiceInternals
+      ).generateCashflowsForRecurring(
+        mockPrisma,
+        rc,
+        new Date('2026-04-01T00:00:00.000Z'),
+        'UTC',
+      );
+      expect(tx.recurringCashflow.update).not.toHaveBeenCalled();
     });
   });
 
@@ -464,10 +545,7 @@ describe('RecurringCashflowsService', () => {
       ]);
     });
 
-    it('UTC timezone gives byte-identical results to the pre-TZ behaviour', async () => {
-      // Sanity check: the existing tests in this file all rely on the
-      // default UTC mock, so this case just locks the contract — UTC is
-      // the no-op identity for occurrence advancement.
+    it('a month end clamps only that month (31st → Feb 28 → Mar 31)', async () => {
       tx.userSettings.findUnique.mockResolvedValue({
         timezone: 'UTC',
       });
@@ -489,13 +567,12 @@ describe('RecurringCashflowsService', () => {
           { data: Prisma.CashflowCreateManyInput[] },
         ][]
       )[0][0].data;
-      // Jan 31 + 1 month → Feb 28 (2026 is non-leap); + 1 month → Mar 28.
-      // Note advanceInZone clamps to last-day-of-month rather than
-      // rolling forward into the next month, which matches the legacy
-      // JS Date.setMonth behaviour on a UTC-server.
+      // Every month comes from the template's 31st: February has no 31st, so
+      // it uses its last day (the 28th) — for February only. March is back on
+      // the 31st (the old scheduler stayed on the 28th from then on).
       expect(created.map((c) => (c.date as Date).toISOString())).toEqual([
         '2026-02-28T00:00:00.000Z',
-        '2026-03-28T00:00:00.000Z',
+        '2026-03-31T00:00:00.000Z',
       ]);
     });
   });

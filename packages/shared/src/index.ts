@@ -26,3 +26,8 @@ export {
   type BasketCell,
   type PerformanceChartRow,
 } from './performance/performanceSeries.js';
+export {
+  instantFromZoneParts,
+  partsInZone,
+  type ZoneParts,
+} from './zoneTime.js';

@@ -179,6 +179,9 @@ describe('shiftRecurringSchedulesForUser', () => {
           findMany: jest.fn().mockResolvedValue([]),
           update: jest.fn(),
         },
+        // The legacy-template settling reads each template's last entry.
+        cashflow: { findFirst: jest.fn().mockResolvedValue(null) },
+        fXConversion: { findFirst: jest.fn().mockResolvedValue(null) },
       };
     }
 
@@ -317,8 +320,44 @@ describe('shiftRecurringSchedulesForUser', () => {
         timezone: 'Asia/Hong_Kong',
         // shiftRecurringSchedules omitted
       });
-      expect(tx.recurringCashflow.findMany).not.toHaveBeenCalled();
-      expect(tx.recurringFXConversion.findMany).not.toHaveBeenCalled();
+      // Only the legacy-template settling reads templates; nothing is shifted.
+      const legacyOnly = {
+        where: {
+          portfolio: { userId: 'user-1' },
+          legacyWatermark: true,
+          deletedAt: null,
+        },
+      };
+      expect(tx.recurringCashflow.findMany.mock.calls).toEqual([[legacyOnly]]);
+      expect(tx.recurringFXConversion.findMany.mock.calls).toEqual([
+        [legacyOnly],
+      ]);
+    });
+
+    it('settles a legacy template in the OLD timezone before the change', async () => {
+      // "Monthly on the 31st" in UTC that the old scheduler let drift to the
+      // 28th: its 28 Sep entry is September's, so it becomes 30 Sep.
+      const { service, tx } = await buildService('UTC');
+      tx.recurringCashflow.findMany.mockResolvedValueOnce([
+        {
+          id: 'rc-legacy',
+          frequency: 'MONTHLY',
+          interval: 1,
+          startDate: new Date('2026-01-31T16:00:00.000Z'),
+          lastGeneratedDate: new Date('2026-09-28T16:00:00.000Z'),
+          legacyWatermark: true,
+        },
+      ]);
+      await service.updateSettings('user-1', 'a@b.com', {
+        timezone: 'Asia/Hong_Kong',
+      });
+      expect(tx.recurringCashflow.update).toHaveBeenCalledWith({
+        where: { id: 'rc-legacy' },
+        data: {
+          lastGeneratedDate: new Date('2026-09-30T16:00:00.000Z'),
+          legacyWatermark: false,
+        },
+      });
     });
 
     it('does NOT call the shift helper when opt-in but timezone field is absent', async () => {

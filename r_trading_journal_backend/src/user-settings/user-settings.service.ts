@@ -10,6 +10,7 @@ import {
   normalizeIanaTimezone,
   rebaseInstantBetweenZones,
 } from '../common/utils/timezone';
+import { settleLegacyWatermarks } from '../common/utils/legacy-recurrence';
 import { UpdateUserSettingsDto, UserSettingsResponseDto } from './dto';
 
 /**
@@ -79,95 +80,108 @@ export class UserSettingsService {
     email: string,
     dto: UpdateUserSettingsDto,
   ): Promise<UserSettingsResponseDto> {
-    const result = await this.prisma.$transaction(async (tx) => {
-      const [settings, defaultPortfolio] = await Promise.all([
-        tx.userSettings.findUnique({ where: { userId } }),
-        tx.portfolio.findFirst({
-          where: { userId, name: DEFAULT_PORTFOLIO_NAME },
-        }),
-      ]);
+    const result = await this.prisma.$transaction(
+      async (tx) => {
+        const [settings, defaultPortfolio] = await Promise.all([
+          tx.userSettings.findUnique({ where: { userId } }),
+          tx.portfolio.findFirst({
+            where: { userId, name: DEFAULT_PORTFOLIO_NAME },
+          }),
+        ]);
 
-      if (!settings || !defaultPortfolio) {
-        throw new NotFoundException(`Settings not found for user ${userId}`);
-      }
+        if (!settings || !defaultPortfolio) {
+          throw new NotFoundException(`Settings not found for user ${userId}`);
+        }
 
-      // UserSettings updates (language, theme, price colours, display
-      // name, timezone)
-      const settingsUpdate: Prisma.UserSettingsUpdateInput = {};
-      if (dto.preferredLanguage !== undefined) {
-        settingsUpdate.preferredLanguage = dto.preferredLanguage;
-      }
-      if (dto.theme !== undefined) {
-        settingsUpdate.theme = dto.theme;
-      }
-      if (dto.priceColors !== undefined) {
-        settingsUpdate.priceColors = dto.priceColors;
-      }
-      if (dto.displayName !== undefined) {
-        settingsUpdate.displayName = dto.displayName;
-      }
-      const oldTimezone = settings.timezone;
-      let newTimezone: string | null = null;
-      if (dto.timezone !== undefined) {
-        // DTO has already validated (via @IsIanaTimezone) that this is
-        // a known IANA name; canonicalise here so storage is normalised
-        // (e.g. 'utc' → 'UTC', 'US/Eastern' → 'America/New_York').
-        // Validator + normaliser share the same Intl backend, so a value
-        // that passes validation must also normalise — but we fall back
-        // defensively to the raw input rather than crashing if it ever
-        // doesn't.
-        newTimezone = normalizeIanaTimezone(dto.timezone) ?? dto.timezone;
-        settingsUpdate.timezone = newTimezone;
-      }
-      const updatedSettings = Object.keys(settingsUpdate).length
-        ? await tx.userSettings.update({
-            where: { userId },
-            data: settingsUpdate,
-          })
-        : settings;
+        // UserSettings updates (language, theme, price colours, display
+        // name, timezone)
+        const settingsUpdate: Prisma.UserSettingsUpdateInput = {};
+        if (dto.preferredLanguage !== undefined) {
+          settingsUpdate.preferredLanguage = dto.preferredLanguage;
+        }
+        if (dto.theme !== undefined) {
+          settingsUpdate.theme = dto.theme;
+        }
+        if (dto.priceColors !== undefined) {
+          settingsUpdate.priceColors = dto.priceColors;
+        }
+        if (dto.displayName !== undefined) {
+          settingsUpdate.displayName = dto.displayName;
+        }
+        const oldTimezone = settings.timezone;
+        let newTimezone: string | null = null;
+        if (dto.timezone !== undefined) {
+          // DTO has already validated (via @IsIanaTimezone) that this is
+          // a known IANA name; canonicalise here so storage is normalised
+          // (e.g. 'utc' → 'UTC', 'US/Eastern' → 'America/New_York').
+          // Validator + normaliser share the same Intl backend, so a value
+          // that passes validation must also normalise — but we fall back
+          // defensively to the raw input rather than crashing if it ever
+          // doesn't.
+          newTimezone = normalizeIanaTimezone(dto.timezone) ?? dto.timezone;
+          settingsUpdate.timezone = newTimezone;
+        }
+        const updatedSettings = Object.keys(settingsUpdate).length
+          ? await tx.userSettings.update({
+              where: { userId },
+              data: settingsUpdate,
+            })
+          : settings;
 
-      // Portfolio updates (currency, R%)
-      const portfolioUpdate: Prisma.PortfolioUpdateInput = {};
-      if (dto.currency !== undefined) portfolioUpdate.currency = dto.currency;
-      if (dto.rPercentage !== undefined)
-        portfolioUpdate.rPercentage = dto.rPercentage;
-      const updatedPortfolio = Object.keys(portfolioUpdate).length
-        ? await tx.portfolio.update({
-            where: { id: defaultPortfolio.id },
-            data: portfolioUpdate,
-          })
-        : defaultPortfolio;
+        // Portfolio updates (currency, R%)
+        const portfolioUpdate: Prisma.PortfolioUpdateInput = {};
+        if (dto.currency !== undefined) portfolioUpdate.currency = dto.currency;
+        if (dto.rPercentage !== undefined)
+          portfolioUpdate.rPercentage = dto.rPercentage;
+        const updatedPortfolio = Object.keys(portfolioUpdate).length
+          ? await tx.portfolio.update({
+              where: { id: defaultPortfolio.id },
+              data: portfolioUpdate,
+            })
+          : defaultPortfolio;
 
-      // Shift recurring schedules: rebase startDate / endDate /
-      // lastGeneratedDate on all the user's active recurring entries so
-      // each row fires at the same wall-clock in the new TZ. Only runs
-      // when the caller opts in AND the timezone actually changed (a no-op
-      // request shouldn't trigger a write). Scoped to the user's own
-      // portfolios via the joined `portfolio.userId` filter — multi-tenant
-      // safe even if the user owns more than one portfolio.
-      if (
-        dto.shiftRecurringSchedules === true &&
-        newTimezone !== null &&
-        newTimezone !== oldTimezone
-      ) {
-        await shiftRecurringSchedulesForUser(
-          tx,
-          userId,
-          oldTimezone,
-          newTimezone,
-        );
-      }
+        // A template made before the fixed schedule must be settled in the
+        // zone its old schedule ran in, before the zone changes
+        // (`legacy-recurrence.ts`).
+        if (newTimezone !== null && newTimezone !== oldTimezone) {
+          await settleLegacyWatermarks(tx, userId, oldTimezone);
+        }
 
-      return {
-        currency: updatedPortfolio.currency,
-        rPercentage: updatedPortfolio.rPercentage.toFixed(),
-        preferredLanguage: updatedSettings.preferredLanguage,
-        theme: updatedSettings.theme,
-        priceColors: updatedSettings.priceColors,
-        displayName: resolveDisplayName(updatedSettings.displayName, email),
-        timezone: updatedSettings.timezone,
-      };
-    });
+        // Shift recurring schedules: rebase startDate / endDate /
+        // lastGeneratedDate on all the user's active recurring entries so
+        // each row fires at the same wall-clock in the new TZ. Only runs
+        // when the caller opts in AND the timezone actually changed (a no-op
+        // request shouldn't trigger a write). Scoped to the user's own
+        // portfolios via the joined `portfolio.userId` filter — multi-tenant
+        // safe even if the user owns more than one portfolio.
+        if (
+          dto.shiftRecurringSchedules === true &&
+          newTimezone !== null &&
+          newTimezone !== oldTimezone
+        ) {
+          await shiftRecurringSchedulesForUser(
+            tx,
+            userId,
+            oldTimezone,
+            newTimezone,
+          );
+        }
+
+        return {
+          currency: updatedPortfolio.currency,
+          rPercentage: updatedPortfolio.rPercentage.toFixed(),
+          preferredLanguage: updatedSettings.preferredLanguage,
+          theme: updatedSettings.theme,
+          priceColors: updatedSettings.priceColors,
+          displayName: resolveDisplayName(updatedSettings.displayName, email),
+          timezone: updatedSettings.timezone,
+        };
+        // A timezone change may settle old recurring templates first
+        // (`settleLegacyWatermarks`): a few ms each, up to ~60 ms for a
+        // decade-old daily one, so allow more than Prisma's default 5 s.
+      },
+      { timeout: 30_000 },
+    );
 
     // Computed outside the write tx — independent reads of the AI-usage
     // ledger + role entitlements (a settings update never changes either).

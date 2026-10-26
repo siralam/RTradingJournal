@@ -21,8 +21,8 @@ import {
 import {
   collectDueOccurrences,
   MAX_GENERATE_PER_RUN,
-  MAX_SKIP_ITERATIONS,
 } from '../common/utils/recurrence';
+import { settleLegacyFxConversion } from '../common/utils/legacy-recurrence';
 import { scanRecurringTemplates } from '../common/utils/recurring-scan';
 import { getUserTimezone } from '../common/utils/user-timezone';
 import { CreateRecurringFXConversionDto } from './dto/create-recurring-fx-conversion.dto';
@@ -377,10 +377,16 @@ export class RecurringFxConversionsService {
 
   private async generateFXConversionsForRecurring(
     tx: Tx,
-    rfc: RecurringFXConversion,
+    template: RecurringFXConversion,
     upToDate: Date,
     timezone: string,
   ): Promise<number> {
+    let rfc = template;
+    if (rfc.legacyWatermark) {
+      // Once per pre-2026-10 template: see the cashflow twin.
+      rfc = await settleLegacyFxConversion(tx, rfc, timezone);
+    }
+
     // For AFTER_COUNT, seed with rows already generated (including archived) so
     // the cumulative total never exceeds endCount across multiple runs.
     let count = 0;
@@ -397,16 +403,10 @@ export class RecurringFxConversionsService {
     // something is actually due (and never inside the row-building loop).
     // Walk/stop rules live in `common/utils/recurrence.ts` (shared with the
     // cashflow twin).
-    const { dates, hitRunCap, hitSkipCap } = collectDueOccurrences(
-      rfc,
-      timezone,
-      { seedCount: count, upTo: upToDate },
-    );
-    if (hitSkipCap) {
-      this.logger.warn(
-        `Recurring FX conversion ${rfc.id}: watermark fast-forward exceeded ${MAX_SKIP_ITERATIONS} iterations; check interval/startDate.`,
-      );
-    }
+    const { dates, hitRunCap } = collectDueOccurrences(rfc, timezone, {
+      seedCount: count,
+      upTo: upToDate,
+    });
     if (hitRunCap) {
       this.logger.warn(
         `Recurring FX conversion ${rfc.id}: hit per-run cap of ${MAX_GENERATE_PER_RUN}; remaining occurrences continue on the next tick.`,
