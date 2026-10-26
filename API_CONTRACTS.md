@@ -556,7 +556,8 @@ a left-out one keeps its 5-per-15-min global default).
   than reading it as a BUY; a CUSTOM-asset row is rejected too (`CUSTOM_ASSET_IMPORT_UNSUPPORTED`).
   The merged and the cashflow/FX files are not meant for import (the merged file even has
   both `fees` and `fee`, which the import reads as one column twice). Re-importing creates duplicates (the import does not
-  de-duplicate). A round-trip spec (`transactions-csv.spec.ts`) runs the file through the
+  de-duplicate). The import takes at most 20,000 rows per file (`MAX_IMPORT_ROWS`), while the
+  export has no row limit: a larger file must be split, or exported in date ranges. A round-trip spec (`transactions-csv.spec.ts`) runs the file through the
   import parser.
 
 ## Export — `GET /export/performance?from=&to=&format=`

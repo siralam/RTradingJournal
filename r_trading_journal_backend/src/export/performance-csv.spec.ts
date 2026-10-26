@@ -91,7 +91,7 @@ describe('buildPerformanceCsv', () => {
   it("marks today's row as not complete, and says how it was valued", () => {
     const live = lines(buildPerformanceCsv(base, 'en', '20261020').body);
     expect(live[4]).toContain(
-      'measured with live prices at the time of export',
+      'measured with live prices at the time of export (2026-10-20T08:00:00.000Z).',
     );
 
     const stale = lines(

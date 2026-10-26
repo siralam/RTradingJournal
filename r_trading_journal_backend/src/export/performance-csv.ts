@@ -16,7 +16,7 @@ const REMARKS: Record<
     startsHere: string;
     startsAt: (day: string) => string;
     gap: string;
-    todayLive: string;
+    todayLive: (at: string) => string;
     todayLastClose: string;
     staleFx: (asOf: string | null) => string;
   }
@@ -26,8 +26,8 @@ const REMARKS: Record<
       "Starting point: P&L and return are measured from this day's close.",
     startsAt: (day) => `P&L and return are measured from the close of ${day}.`,
     gap: 'No data for this day (a price or FX rate is missing).',
-    todayLive:
-      'Today is not complete yet: measured with live prices at the time of export.',
+    todayLive: (at) =>
+      `Today is not complete yet: measured with live prices at the time of export (${at}).`,
     todayLastClose:
       'Today is not complete yet: live prices were unavailable, so the last closing prices are used.',
     staleFx: (asOf) =>
@@ -39,7 +39,7 @@ const REMARKS: Record<
     startsHere: '起點：損益和報酬由此日收盤起計算。',
     startsAt: (day) => `損益和報酬由 ${day} 收盤起計算。`,
     gap: '此日沒有數據（缺少價格或匯率）。',
-    todayLive: '今日尚未完結：以匯出時的即時價格計算。',
+    todayLive: (at) => `今日尚未完結：以匯出時（${at}）的即時價格計算。`,
     todayLastClose:
       '今日尚未完結：即時價格暫時無法取得，因此使用上一個收盤價。',
     staleFx: (asOf) =>
@@ -74,7 +74,7 @@ export function buildPerformanceCsv(
     if (row.nav === null) parts.push(text.gap);
     if (!row.dayComplete && data.today !== null) {
       if (data.today.valuation === 'live') {
-        parts.push(text.todayLive);
+        parts.push(text.todayLive(data.generatedAt));
         if (data.today.fxRatesStale === true) {
           parts.push(text.staleFx(data.today.fxRatesAsOf));
         }

@@ -17,6 +17,8 @@ When an item is done, remove it from this file.
 
 ## P3
 
+- **The transactions export builds the whole file in memory.** `GET /export/transactions` (`src/export/export.service.ts`) reads every matching row with one `findMany` (no batch, no limit), maps it to DTOs, then (for CSV) to flat rows, sorts them and joins one big string — three or four full copies per request, on the event loop. Fine for a normal journal (a few thousand rows); a user with tens of thousands of rows, asking for all types merged with no dates, makes a large memory spike, and the route allows 20 requests a minute. Fix: read in batches (cursor on `date, createdAt, id`, the export's own order) and stream the CSV, or set a row limit that returns a clear error asking for a smaller date range. **Why P3**: no current user is near that size, and the per-account rate limit stops one user from repeating it fast. Found by the phase-3 final review (2026-10-20).
+
 - **Some rules are still written twice, once in the backend and once in the web app.** Now that the repo is a monorepo (ADR-84), these copies can become one, once the shared package `packages/shared` exists (it is being added for the performance maths — `.agents/temp/export-feature.md` phase 2). Each one below is its own small task. For each, move the rule into the shared package, import it from both sides, and delete the two old copies:
   - **Password policy**: web `src/utils/password-policy.ts` copies the backend's length rules, regex and `isStrongPassword`. Its own comment says "mirror the change there".
   - **Help & Feedback limits**: web `src/components/support/supportForm.ts` copies the server's limits from `support.constants.ts`.
