@@ -119,7 +119,7 @@ describe('ImportSymbolResolver — STOCK', () => {
     expect(entry).toMatchObject({ action: 'CREATE', canonicalSymbol: 'AAPL' });
   });
 
-  it('uses the background lane with a remaining-budget deadline when one is given', async () => {
+  it('uses the priority lane with a remaining-budget deadline when one is given', async () => {
     const h = makeResolver();
     h.stockAsset.findMany.mockResolvedValue([]);
     h.searchStockSymbols.mockResolvedValue({
@@ -148,7 +148,7 @@ describe('ImportSymbolResolver — STOCK', () => {
       { lane: string; deadlineMs: number },
     ];
     expect(call[0]).toBe('AAPL');
-    expect(call[1].lane).toBe('background');
+    expect(call[1].lane).toBe('priority');
     // Remaining budget — bounded by the deadline, allowing for tick latency.
     expect(call[1].deadlineMs).toBeGreaterThan(0);
     expect(call[1].deadlineMs).toBeLessThanOrEqual(60_000);

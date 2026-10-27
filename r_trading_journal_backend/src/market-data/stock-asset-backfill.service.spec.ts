@@ -26,6 +26,9 @@ const mockFinnhub = {
   listSymbols: jest.fn(),
 };
 
+// A taken rate-limit slot. `jest.clearAllMocks()` resets its `release` calls.
+const SLOT = { release: jest.fn(), cancel: jest.fn() };
+
 const mockRateLimiter = {
   tryConsume: jest.fn(),
 };
@@ -46,7 +49,7 @@ describe('StockAssetBackfillService', () => {
     mockStockAsset.fetchAndStoreName.mockResolvedValue(true);
     mockFinnhub.isConfigured = true;
     mockFinnhub.listSymbols.mockResolvedValue([]);
-    mockRateLimiter.tryConsume.mockReturnValue(true);
+    mockRateLimiter.tryConsume.mockReturnValue(SLOT);
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -359,7 +362,7 @@ describe('StockAssetBackfillService', () => {
 
     it('does NOT fetch when no bulk slot frees within the bounded wait', async () => {
       jest.useFakeTimers({ now: new Date('2026-07-01T22:00:00.000Z') });
-      mockRateLimiter.tryConsume.mockReturnValue(false); // lane never yields
+      mockRateLimiter.tryConsume.mockReturnValue(null); // lane never yields
 
       const pending = service.enumerateUsUniverse();
       // Drive the poll loop past the 2-minute deadline without ever granting.
@@ -465,9 +468,9 @@ describe('StockAssetBackfillService', () => {
       jest.useFakeTimers({ now: new Date('2026-07-01T22:00:00.000Z') });
       // Busy for the first two polls, then a slot frees.
       mockRateLimiter.tryConsume
-        .mockReturnValueOnce(false)
-        .mockReturnValueOnce(false)
-        .mockReturnValue(true);
+        .mockReturnValueOnce(null)
+        .mockReturnValueOnce(null)
+        .mockReturnValue(SLOT);
       mockFinnhub.listSymbols.mockResolvedValue([AAPL_LISTING]);
 
       const pending = service.enumerateUsUniverse();

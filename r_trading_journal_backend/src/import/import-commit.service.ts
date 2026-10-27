@@ -97,25 +97,23 @@ export class ImportCommitService {
       return;
     }
 
+    let primeTargets: PrimeTarget[];
     try {
-      const { committedCount, primeTargets } = await this.applySession(session);
+      const applied = await this.applySession(session);
+      primeTargets = applied.primeTargets;
       await this.prisma.importSession.update({
         where: { id: session.id },
         data: {
           status: ImportSessionStatus.COMMITTED,
-          committedCount,
+          committedCount: applied.committedCount,
         },
       });
-      // Best-effort, post-commit: warm price caches + register assets + prime
-      // backfill so the dashboard isn't blank until the next cron tick. Mirrors
-      // PositionsService.create; never fatal.
-      await this.primeNewAssets(primeTargets);
       // errorCount rows were skipped (the "skip failed, continue" flow). It is
       // always non-null on a COMMITTING session (set by the validate worker).
       await this.notify(
         session.userId,
         true,
-        committedCount,
+        applied.committedCount,
         session.errorCount ?? 0,
       );
     } catch (error) {
@@ -132,7 +130,16 @@ export class ImportCommitService {
         data: { status: ImportSessionStatus.FAILED, failureReason: code },
       });
       await this.notify(session.userId, false, 0);
+      return;
     }
+
+    // Best-effort, after the commit and its notice: warm price caches +
+    // register assets + prime backfill so the dashboard isn't blank until the
+    // next cron tick. Mirrors PositionsService.create; never fatal. It runs
+    // after the notice because it can take minutes (each new US stock may
+    // wait in line for a Finnhub slot), and outside the `try` above so a
+    // failure here can never turn a committed import into a FAILED one.
+    await this.primeNewAssets(primeTargets);
   }
 
   /**
@@ -320,12 +327,14 @@ export class ImportCommitService {
             exchangeId: target.exchangeId,
             currency: target.currency,
           });
-          // `live`, never `interactive`: an import can prime many tickers,
-          // and must not use up the slots kept for users.
+          // Waits in line on the priority lane: a missing price beats the
+          // regular refresh, and there is no later retry here. Never
+          // `interactive`: an import can prime many tickers, and must not use
+          // up the slots kept for users.
           await this.stockRefresh.primeCacheIfMissing(
             target.ticker,
             target.canonicalSymbol,
-            'live',
+            'priority-wait',
           );
           await this.backfill.primeKey('STOCK', stockListingSymbol(target), {
             syncTimeoutMs: PRIME_SYNC_TIMEOUT_MS,

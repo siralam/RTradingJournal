@@ -29,7 +29,11 @@ import {
   FinnhubRateLimiterService,
   RateLimitLane,
 } from './finnhub-rate-limiter.service';
-import { StockRefreshService } from './stock-refresh.service';
+import type { FinnhubSlot } from './finnhub-rate-limiter.service';
+import {
+  STOCK_REFRESH_INTERVAL_MS,
+  StockRefreshService,
+} from './stock-refresh.service';
 import type { OnDemandStockQuote } from './stock-refresh.service';
 import { InvalidStockSymbolError } from './errors/invalid-stock-symbol.error';
 import {
@@ -168,6 +172,15 @@ export class MarketDataService implements OnApplicationBootstrap {
    */
   private readonly fxFetchBackoffUntil = new Map<string, number>();
 
+  /**
+   * When the dashboard self-heal may next try each stock listing (epoch ms),
+   * keyed by the listing's price key. Without it, a stock that keeps failing
+   * would cost a Finnhub call on every dashboard load. Entries are removed
+   * once their time has passed, so the map only holds listings tried in the
+   * last few minutes.
+   */
+  private readonly selfHealNextTryAt = new Map<string, number>();
+
   private static readonly SYMBOL_INFO_REDIS_PREFIX = 'symbol_info:';
   private static readonly SYMBOL_INFO_TTL = 30 * 24 * 60 * 60; // 30 days
   /**
@@ -214,6 +227,16 @@ export class MarketDataService implements OnApplicationBootstrap {
    * cold ticker keeps its full poll and only a chronic one is written off.
    */
   private static readonly PRICE_MISS_CHRONIC_AFTER_MS = 5 * 60 * 1000;
+  /**
+   * How often the dashboard self-heal re-tries a stock that has been failing
+   * for at least PRICE_MISS_CHRONIC_AFTER_MS. The same length on purpose: a
+   * listing that failed for that long is unlikely to work sooner, and a
+   * shorter gap would cost a provider call per minute per dead symbol. It is
+   * its own name because it answers a different question; change it alone if
+   * needed.
+   */
+  private static readonly CHRONIC_SELF_HEAL_RETRY_MS =
+    MarketDataService.PRICE_MISS_CHRONIC_AFTER_MS;
 
   private static readonly FX_RATES_REDIS_PREFIX = 'fx_rates:';
   static readonly FX_RATES_TTL = 15 * 60; // 15 minutes
@@ -765,29 +788,66 @@ export class MarketDataService implements OnApplicationBootstrap {
       this.readCachedPrices(tickers, redisKeyFor, resultKeyFor, prices),
     );
 
+    // When each missing ticker first failed (the `price_miss:` markers). Read
+    // once, here, for both the self-heal below and the poll further down.
+    // Only read when something below uses them: a STOCK to heal, or a poll.
+    const firstFailedAt =
+      timeoutMs > 0 || missingTickers.some((e) => e.assetType === 'STOCK')
+        ? await this.readMissMarkers(missingTickers)
+        : new Map<string, number>();
+    const failingSince = (e: PriceKeyParts) =>
+      firstFailedAt.get(this.missMarkerKey(e));
+
     // Self-heal: any STOCK missing from Redis is fetched on demand, bypassing
     // market-hours gating. The price cache has a long (7d) TTL, so a stock is
     // only ever absent here when it was never primed (brand-new ticker added
     // during off-hours that the gated background refresh will not touch until
     // the market reopens) or after a Redis restart/flush — without this it
-    // would show `--` for hours. primeCacheIfMissing already coalesces
-    // concurrent calls, respects the Finnhub rate limiter, and resolves the
-    // stored venue itself for provider routing (see symbol-venue.ts), so this cannot
-    // stampede upstream or mis-route a dotted US class share. Errors are
-    // swallowed here — the polling/throw logic below remains the single
-    // source of truth for the response. canonicalSymbol carries the venue
-    // information (a non-US position can have ticker "VOD" but
-    // canonicalSymbol "VOD.L"); fall back to ticker only when the caller did
-    // not supply it.
+    // would show `--` for hours. primeCacheIfMissing resolves the stored venue
+    // itself for provider routing (see symbol-venue.ts), so it cannot mis-route
+    // a dotted US class share. Errors are swallowed here — the polling/throw
+    // logic below remains the single source of truth for the response.
+    // canonicalSymbol carries the venue information (a non-US position can
+    // have ticker "VOD" but canonicalSymbol "VOD.L"); fall back to ticker only
+    // when the caller did not supply it.
+    //
+    // `priority`, without waiting: a price we do not have beats the regular
+    // refresh, but this is a repair no one waits on, so it never waits in line
+    // (it would only pile up waiters and slow down imports). If no slot is
+    // free, a later dashboard load tries again. Each listing (US or not) is
+    // tried at most once per refresh interval, and a chronically failing one
+    // only once per CHRONIC_SELF_HEAL_RETRY_MS, so a dead symbol costs few
+    // provider calls. A try that got no Finnhub slot does not count.
+    const healNow = Date.now();
+    for (const [key, at] of this.selfHealNextTryAt) {
+      if (at <= healNow) this.selfHealNextTryAt.delete(key);
+    }
     for (const entry of missingTickers) {
       if (entry.assetType !== 'STOCK') continue;
+      const healKey = redisKeyFor(entry);
+      if (this.selfHealNextTryAt.has(healKey)) continue;
+      const since = failingSince(entry);
+      const chronic =
+        since !== undefined &&
+        healNow - since >= MarketDataService.PRICE_MISS_CHRONIC_AFTER_MS;
+      this.selfHealNextTryAt.set(
+        healKey,
+        healNow +
+          (chronic
+            ? MarketDataService.CHRONIC_SELF_HEAL_RETRY_MS
+            : STOCK_REFRESH_INTERVAL_MS),
+      );
       void this.stockRefresh
         .primeCacheIfMissing(
           entry.ticker,
           entry.canonicalSymbol ?? entry.ticker,
-          // `live`: a background repair, not a call a user is waiting on.
-          'live',
+          'priority',
         )
+        .then((outcome) => {
+          // No call was made, so the next dashboard load may try again.
+          if (outcome === 'RATE_LIMITED')
+            this.selfHealNextTryAt.delete(healKey);
+        })
         .catch(() => undefined);
     }
 
@@ -832,11 +892,11 @@ export class MarketDataService implements OnApplicationBootstrap {
       // ticker that has been failing for longer than PRICE_MISS_CHRONIC_AFTER_MS
       // is written off. Skipping the wait cannot block its recovery either,
       // because the poll only READS — the price key is written by the
-      // background primes fired above, which still run for skipped tickers.
+      // background primes fired above, which still run for skipped tickers
+      // (a stock one only every CHRONIC_SELF_HEAL_RETRY_MS).
       const now = Date.now();
-      const firstFailedAt = await this.readMissMarkers(missingTickers);
       const isChronic = (e: PriceKeyParts) => {
-        const since = firstFailedAt.get(this.missMarkerKey(e));
+        const since = failingSince(e);
         return (
           since !== undefined &&
           now - since >= MarketDataService.PRICE_MISS_CHRONIC_AFTER_MS
@@ -984,7 +1044,8 @@ export class MarketDataService implements OnApplicationBootstrap {
     // `live`, not `interactive`: this endpoint has no per-user limit and the web
     // does not call it, so it must not be able to use up the slots kept for
     // users (TODO.md).
-    if (!this.rateLimiter.tryConsume('live')) {
+    const slot = this.rateLimiter.tryConsume('live');
+    if (!slot) {
       this.logger.warn(
         `Rate limit exhausted; rejecting on-demand symbol info fetch for ${upperTicker}`,
       );
@@ -994,7 +1055,12 @@ export class MarketDataService implements OnApplicationBootstrap {
           'Symbol info is temporarily unavailable due to upstream rate limits. Please retry shortly.',
       });
     }
-    const info = await this.finnhub.getSymbolInfo(upperTicker);
+    let info: Awaited<ReturnType<FinnhubProvider['getSymbolInfo']>>;
+    try {
+      info = await this.finnhub.getSymbolInfo(upperTicker);
+    } finally {
+      slot.release();
+    }
 
     if (info.exchange || info.currency) {
       const cacheValue = JSON.stringify({
@@ -1395,7 +1461,7 @@ export class MarketDataService implements OnApplicationBootstrap {
    *    full window / Finnhub error throws straight through. (Import's no-deadline
    *    path; it must resolve only from the authoritative provider, never a
    *    possibly-stale local row.)
-   *  - **`background`** — WAITS up to `deadlineMs` for a slot (CSV-import
+   *  - **`priority`** — WAITS up to `deadlineMs` for a slot (CSV-import
    *    resolution), throwing 503 `FINNHUB_RATE_LIMITED_TIMEOUT` only if the
    *    deadline elapses — a rate limit defers the call, never a "symbol not found".
    *    No DB fallback (same reason as `live`).
@@ -1404,7 +1470,7 @@ export class MarketDataService implements OnApplicationBootstrap {
     query: string,
     rateLimit:
       | { lane?: 'live' | 'interactive' }
-      | { lane: 'background'; deadlineMs: number } = {
+      | { lane: 'priority'; deadlineMs: number } = {
       lane: 'live',
     },
   ): Promise<StockSymbolSearchResponseDto> {
@@ -1414,10 +1480,14 @@ export class MarketDataService implements OnApplicationBootstrap {
     }
 
     const redisKey = `${MarketDataService.STOCK_SEARCH_REDIS_PREFIX}${normalized}`;
-    const cached = await this.redisService.get(redisKey);
+    const readCached = async () => {
+      const raw = await this.redisService.get(redisKey);
+      return raw ? (JSON.parse(raw) as StockSymbolSearchResponseDto) : null;
+    };
+    const cached = await readCached();
     if (cached) {
       this.logger.debug(`Redis hit for stock search: ${normalized}`);
-      return JSON.parse(cached) as StockSymbolSearchResponseDto;
+      return cached;
     }
 
     // The lane is the explicit interactive-vs-import discriminant: ONLY the
@@ -1427,11 +1497,12 @@ export class MarketDataService implements OnApplicationBootstrap {
     const lane: RateLimitLane = rateLimit.lane ?? 'live';
     const isInteractive = lane === 'interactive';
 
-    if (rateLimit.lane === 'background') {
-      const acquired = await this.rateLimiter.acquire(rateLimit.deadlineMs);
-      if (!acquired) {
+    let slot: FinnhubSlot | null;
+    if (rateLimit.lane === 'priority') {
+      slot = await this.rateLimiter.acquire('priority', rateLimit.deadlineMs);
+      if (!slot) {
         this.logger.warn(
-          `Background stock search timed out waiting for a Finnhub slot: ${normalized}`,
+          `Import stock search timed out waiting for a Finnhub slot: ${normalized}`,
         );
         throw new ServiceUnavailableException({
           errorCode: 'FINNHUB_RATE_LIMITED_TIMEOUT',
@@ -1439,7 +1510,23 @@ export class MarketDataService implements OnApplicationBootstrap {
             'Symbol resolution timed out waiting for upstream rate-limit capacity.',
         });
       }
-    } else if (!this.rateLimiter.tryConsume(lane)) {
+      // While we waited, another search (another import) may have cached the
+      // same query. Then the unsent slot goes back at once.
+      let cachedAfterWait: StockSymbolSearchResponseDto | null;
+      try {
+        cachedAfterWait = await readCached();
+      } catch (error) {
+        slot.cancel(); // the call was never sent
+        throw error;
+      }
+      if (cachedAfterWait) {
+        slot.cancel();
+        return cachedAfterWait;
+      }
+    } else {
+      slot = this.rateLimiter.tryConsume(lane);
+    }
+    if (!slot) {
       if (isInteractive) {
         // No reserved slot for interactive search → serve already-known symbols
         // from the local StockAsset master instead of failing the user outright.
@@ -1472,6 +1559,8 @@ export class MarketDataService implements OnApplicationBootstrap {
           `serving stock search from the DB for ${normalized}`,
       );
       return this.searchStockAssetsFromDb(normalized, query);
+    } finally {
+      slot.release();
     }
 
     // Filter to stock-like listings via the shared whitelist (the SAME set the

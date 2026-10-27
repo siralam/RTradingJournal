@@ -80,6 +80,9 @@ const mockPrisma = {
   },
 };
 
+// A taken rate-limit slot. `jest.clearAllMocks()` resets its `release` calls.
+const SLOT = { release: jest.fn(), cancel: jest.fn() };
+
 const mockRateLimiter = {
   tryConsume: jest.fn(),
   acquire: jest.fn(),
@@ -723,7 +726,7 @@ describe('MarketDataService', () => {
         expect(mockStockRefresh.primeCacheIfMissing).toHaveBeenCalledWith(
           '2828.HK',
           '2828.HK',
-          'live',
+          'priority',
         );
       });
 
@@ -739,7 +742,7 @@ describe('MarketDataService', () => {
         expect(mockStockRefresh.primeCacheIfMissing).toHaveBeenCalledWith(
           'VOD',
           'VOD.L',
-          'live',
+          'priority',
         );
       });
 
@@ -753,8 +756,84 @@ describe('MarketDataService', () => {
         expect(mockStockRefresh.primeCacheIfMissing).toHaveBeenCalledWith(
           'AAPL',
           'AAPL',
-          'live',
+          'priority',
         );
+      });
+
+      describe('tries one listing at most once per refresh interval', () => {
+        afterEach(() => {
+          jest.useRealTimers();
+        });
+
+        const load = () =>
+          service.getBatchPriceDetails(
+            [{ assetType: 'STOCK', ticker: 'AAPL' }],
+            0,
+            'omit',
+          );
+
+        it('skips a second try within 60 s, then tries again', async () => {
+          jest.useFakeTimers({ now: new Date('2026-01-01T00:00:00.000Z') });
+          mockRedis.get.mockResolvedValue(null);
+
+          await load();
+          await load();
+          expect(mockStockRefresh.primeCacheIfMissing).toHaveBeenCalledTimes(1);
+
+          jest.setSystemTime(new Date('2026-01-01T00:01:00.000Z'));
+          await load();
+          expect(mockStockRefresh.primeCacheIfMissing).toHaveBeenCalledTimes(2);
+        });
+
+        it('lets the next load try again when the try got no Finnhub slot', async () => {
+          mockRedis.get.mockResolvedValue(null);
+          mockStockRefresh.primeCacheIfMissing.mockResolvedValueOnce(
+            'RATE_LIMITED',
+          );
+
+          await load();
+          await new Promise((r) => setImmediate(r));
+          await load();
+          expect(mockStockRefresh.primeCacheIfMissing).toHaveBeenCalledTimes(2);
+        });
+
+        it('guards each listing on its own', async () => {
+          mockRedis.get.mockResolvedValue(null);
+
+          await load();
+          await service.getBatchPriceDetails(
+            [{ assetType: 'STOCK', ticker: 'MSFT' }],
+            0,
+            'omit',
+          );
+          expect(mockStockRefresh.primeCacheIfMissing).toHaveBeenCalledTimes(2);
+        });
+
+        it('tries a chronically failing listing only every 5 minutes', async () => {
+          jest.useFakeTimers({ now: new Date('2026-01-01T00:00:00.000Z') });
+          missMarkers.set('price_miss:STOCK:AAPL', chronicSince());
+          mockRedis.get.mockResolvedValue(null);
+
+          await load();
+          jest.setSystemTime(new Date('2026-01-01T00:04:59.000Z'));
+          await load();
+          expect(mockStockRefresh.primeCacheIfMissing).toHaveBeenCalledTimes(1);
+
+          jest.setSystemTime(new Date('2026-01-01T00:05:00.000Z'));
+          await load();
+          expect(mockStockRefresh.primeCacheIfMissing).toHaveBeenCalledTimes(2);
+        });
+
+        it('does not slow a listing that only just failed', async () => {
+          jest.useFakeTimers({ now: new Date('2026-01-01T00:00:00.000Z') });
+          missMarkers.set('price_miss:STOCK:AAPL', justFailedSince());
+          mockRedis.get.mockResolvedValue(null);
+
+          await load();
+          jest.setSystemTime(new Date('2026-01-01T00:01:00.000Z'));
+          await load();
+          expect(mockStockRefresh.primeCacheIfMissing).toHaveBeenCalledTimes(2);
+        });
       });
 
       it('does not prime a STOCK already warm in Redis', async () => {
@@ -1051,7 +1130,7 @@ describe('MarketDataService', () => {
         expect(mockStockRefresh.primeCacheIfMissing).toHaveBeenCalledWith(
           'DEAD',
           'DEAD',
-          'live',
+          'priority',
         );
       });
 
@@ -1327,6 +1406,33 @@ describe('MarketDataService', () => {
 
   // ─── searchStockSymbols ──────────────────────────────────────────────────────
 
+  describe('getSymbolInfo', () => {
+    it('gives the rate-limit slot back after the Finnhub call', async () => {
+      redisGet.mockResolvedValueOnce(null);
+      mockRateLimiter.tryConsume.mockReturnValueOnce(SLOT);
+      mockFinnhub.getSymbolInfo.mockResolvedValueOnce({
+        exchange: 'NASDAQ',
+        currency: 'USD',
+      });
+
+      await service.getSymbolInfo('aapl');
+
+      expect(mockRateLimiter.tryConsume).toHaveBeenCalledWith('live');
+      expect(SLOT.release).toHaveBeenCalledTimes(1);
+    });
+
+    it('gives the slot back when the Finnhub call fails', async () => {
+      redisGet.mockResolvedValueOnce(null);
+      mockRateLimiter.tryConsume.mockReturnValueOnce(SLOT);
+      mockFinnhub.getSymbolInfo.mockRejectedValueOnce(
+        new Error('Finnhub API error: 500'),
+      );
+
+      await expect(service.getSymbolInfo('AAPL')).rejects.toThrow();
+      expect(SLOT.release).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('searchStockSymbols', () => {
     const US_EXCHANGE = {
       id: 'ex-us',
@@ -1381,7 +1487,7 @@ describe('MarketDataService', () => {
 
     it('rate-limited + empty DB → falls back to the DB, then throws FINNHUB_RATE_LIMITED (never a fabricated "no matches")', async () => {
       mockRedis.get.mockResolvedValueOnce(null);
-      mockRateLimiter.tryConsume.mockReturnValueOnce(false);
+      mockRateLimiter.tryConsume.mockReturnValueOnce(null);
       mockPrisma.stockAsset.findMany.mockResolvedValueOnce([]); // nothing known locally
 
       let caught: unknown;
@@ -1406,7 +1512,7 @@ describe('MarketDataService', () => {
 
     it('the non-interactive `live` lane does NOT fall back to the DB — it throws FINNHUB_RATE_LIMITED (import must resolve from the provider only)', async () => {
       mockRedis.get.mockResolvedValueOnce(null);
-      mockRateLimiter.tryConsume.mockReturnValueOnce(false);
+      mockRateLimiter.tryConsume.mockReturnValueOnce(null);
 
       let caught: unknown;
       try {
@@ -1427,7 +1533,7 @@ describe('MarketDataService', () => {
 
     it('filters out non-allowed types (Warrant, Right, Bond)', async () => {
       mockRedis.get.mockResolvedValueOnce(null);
-      mockRateLimiter.tryConsume.mockReturnValueOnce(true);
+      mockRateLimiter.tryConsume.mockReturnValueOnce(SLOT);
       mockFinnhub.searchSymbols.mockResolvedValueOnce([
         {
           symbol: 'AAPL',
@@ -1464,7 +1570,7 @@ describe('MarketDataService', () => {
 
     it('Finnhub path: a match carries the per-symbol StockAsset.currency (HK RMB counter → CNY, not the exchange HKD)', async () => {
       mockRedis.get.mockResolvedValueOnce(null);
-      mockRateLimiter.tryConsume.mockReturnValueOnce(true);
+      mockRateLimiter.tryConsume.mockReturnValueOnce(SLOT);
       mockFinnhub.searchSymbols.mockResolvedValueOnce([
         {
           symbol: '80700.HK',
@@ -1487,7 +1593,7 @@ describe('MarketDataService', () => {
 
     it('Finnhub path: falls back to the exchange currency for a symbol not yet in the master', async () => {
       mockRedis.get.mockResolvedValueOnce(null);
-      mockRateLimiter.tryConsume.mockReturnValueOnce(true);
+      mockRateLimiter.tryConsume.mockReturnValueOnce(SLOT);
       mockFinnhub.searchSymbols.mockResolvedValueOnce([
         {
           symbol: '700.HK',
@@ -1506,7 +1612,7 @@ describe('MarketDataService', () => {
 
     it('Finnhub path: a US class share (BRK.B) resolves to the US exchange via the string rule (see symbol-venue.ts)', async () => {
       mockRedis.get.mockResolvedValueOnce(null);
-      mockRateLimiter.tryConsume.mockReturnValueOnce(true);
+      mockRateLimiter.tryConsume.mockReturnValueOnce(SLOT);
       mockFinnhub.searchSymbols.mockResolvedValueOnce([
         {
           symbol: 'BRK.B',
@@ -1548,7 +1654,7 @@ describe('MarketDataService', () => {
         currency: 'CAD',
       };
       mockRedis.get.mockResolvedValueOnce(null);
-      mockRateLimiter.tryConsume.mockReturnValueOnce(true);
+      mockRateLimiter.tryConsume.mockReturnValueOnce(SLOT);
       mockFinnhub.searchSymbols.mockResolvedValueOnce([
         {
           symbol: 'MKC.V',
@@ -1575,7 +1681,7 @@ describe('MarketDataService', () => {
 
     it('DB fallback: a match uses StockAsset.currency (CNY), not the exchange HKD', async () => {
       mockRedis.get.mockResolvedValueOnce(null);
-      mockRateLimiter.tryConsume.mockReturnValueOnce(false); // rate-limited → DB fallback
+      mockRateLimiter.tryConsume.mockReturnValueOnce(null); // rate-limited → DB fallback
       mockPrisma.stockAsset.findMany
         .mockResolvedValueOnce([
           {
@@ -1597,7 +1703,7 @@ describe('MarketDataService', () => {
 
     it('DB fallback: falls back to the exchange currency when StockAsset.currency is null', async () => {
       mockRedis.get.mockResolvedValueOnce(null);
-      mockRateLimiter.tryConsume.mockReturnValueOnce(false);
+      mockRateLimiter.tryConsume.mockReturnValueOnce(null);
       mockPrisma.stockAsset.findMany
         .mockResolvedValueOnce([
           {
@@ -1618,7 +1724,7 @@ describe('MarketDataService', () => {
 
     it('writes resolved listings through to StockAsset (create-only) on a cache miss', async () => {
       mockRedis.get.mockResolvedValueOnce(null);
-      mockRateLimiter.tryConsume.mockReturnValueOnce(true);
+      mockRateLimiter.tryConsume.mockReturnValueOnce(SLOT);
       mockFinnhub.searchSymbols.mockResolvedValueOnce([
         {
           symbol: 'AAPL',
@@ -1673,7 +1779,7 @@ describe('MarketDataService', () => {
 
     it('never fails the search if the StockAsset write-through throws', async () => {
       mockRedis.get.mockResolvedValueOnce(null);
-      mockRateLimiter.tryConsume.mockReturnValueOnce(true);
+      mockRateLimiter.tryConsume.mockReturnValueOnce(SLOT);
       mockFinnhub.searchSymbols.mockResolvedValueOnce([
         {
           symbol: 'AAPL',
@@ -1693,7 +1799,7 @@ describe('MarketDataService', () => {
 
     it('deduplicates repeated canonical symbols, keeping the first occurrence', async () => {
       mockRedis.get.mockResolvedValueOnce(null);
-      mockRateLimiter.tryConsume.mockReturnValueOnce(true);
+      mockRateLimiter.tryConsume.mockReturnValueOnce(SLOT);
       mockFinnhub.searchSymbols.mockResolvedValueOnce([
         {
           symbol: 'META',
@@ -1719,7 +1825,7 @@ describe('MarketDataService', () => {
 
     it('accepts ETP, ADR, Canadian DR, REIT, Preferred Stock, Equity, GDR as stock-like', async () => {
       mockRedis.get.mockResolvedValueOnce(null);
-      mockRateLimiter.tryConsume.mockReturnValueOnce(true);
+      mockRateLimiter.tryConsume.mockReturnValueOnce(SLOT);
       mockFinnhub.searchSymbols.mockResolvedValueOnce([
         {
           symbol: 'QQQ',
@@ -1783,7 +1889,7 @@ describe('MarketDataService', () => {
 
     it('parses "AAPL" suffix as "US" and "AAPL.MX" suffix as "MX"; drops symbols whose suffix has no matching exchange row', async () => {
       mockRedis.get.mockResolvedValueOnce(null);
-      mockRateLimiter.tryConsume.mockReturnValueOnce(true);
+      mockRateLimiter.tryConsume.mockReturnValueOnce(SLOT);
       mockFinnhub.searchSymbols.mockResolvedValueOnce([
         {
           symbol: 'AAPL',
@@ -1822,7 +1928,7 @@ describe('MarketDataService', () => {
 
     it('writes the computed result to Redis with the 24h TTL', async () => {
       mockRedis.get.mockResolvedValueOnce(null);
-      mockRateLimiter.tryConsume.mockReturnValueOnce(true);
+      mockRateLimiter.tryConsume.mockReturnValueOnce(SLOT);
       mockFinnhub.searchSymbols.mockResolvedValueOnce([
         {
           symbol: 'AAPL',
@@ -1851,7 +1957,7 @@ describe('MarketDataService', () => {
     describe('DB fallback (Finnhub unavailable)', () => {
       it('rate-limited + DB has the symbol → serves the DB match, no Finnhub, not cached', async () => {
         mockRedis.get.mockResolvedValueOnce(null);
-        mockRateLimiter.tryConsume.mockReturnValueOnce(false);
+        mockRateLimiter.tryConsume.mockReturnValueOnce(null);
         mockPrisma.stockAsset.findMany.mockResolvedValueOnce([
           {
             canonicalSymbol: 'AAPL',
@@ -1880,7 +1986,7 @@ describe('MarketDataService', () => {
 
       it('Finnhub throw (interactive) → degrades to the DB fallback', async () => {
         mockRedis.get.mockResolvedValueOnce(null);
-        mockRateLimiter.tryConsume.mockReturnValueOnce(true);
+        mockRateLimiter.tryConsume.mockReturnValueOnce(SLOT);
         mockFinnhub.searchSymbols.mockRejectedValueOnce(
           new Error('Finnhub API error: 429'),
         );
@@ -1903,7 +2009,7 @@ describe('MarketDataService', () => {
 
       it('matches by company name too (mirrors Finnhub): "apple" → finds AAPL', async () => {
         mockRedis.get.mockResolvedValueOnce(null);
-        mockRateLimiter.tryConsume.mockReturnValueOnce(false);
+        mockRateLimiter.tryConsume.mockReturnValueOnce(null);
         // Symbol-prefix query (startsWith "APPLE") finds nothing; the name query does.
         mockPrisma.stockAsset.findMany
           .mockResolvedValueOnce([]) // step 1: symbol prefix
@@ -1935,7 +2041,7 @@ describe('MarketDataService', () => {
 
       it('orders results exact-symbol → prefix → name-only', async () => {
         mockRedis.get.mockResolvedValueOnce(null);
-        mockRateLimiter.tryConsume.mockReturnValueOnce(false);
+        mockRateLimiter.tryConsume.mockReturnValueOnce(null);
         mockPrisma.stockAsset.findMany
           .mockResolvedValueOnce([
             // step 1: symbol prefix (DB returns in alphabetical order)
@@ -1972,7 +2078,7 @@ describe('MarketDataService', () => {
 
       it('keeps the exact symbol even when name-only matches would fill the cap', async () => {
         mockRedis.get.mockResolvedValueOnce(null);
-        mockRateLimiter.tryConsume.mockReturnValueOnce(false);
+        mockRateLimiter.tryConsume.mockReturnValueOnce(null);
         const nameFlood = Array.from({ length: 24 }, (_, i) => ({
           canonicalSymbol: `AA${i}`, // sorts alphabetically BEFORE "AAPL"
           name: 'Has AAPL in the name',
@@ -2000,7 +2106,7 @@ describe('MarketDataService', () => {
 
       it('Finnhub throw (interactive) + empty DB → re-raises FINNHUB_RATE_LIMITED (never a fabricated empty)', async () => {
         mockRedis.get.mockResolvedValueOnce(null);
-        mockRateLimiter.tryConsume.mockReturnValueOnce(true);
+        mockRateLimiter.tryConsume.mockReturnValueOnce(SLOT);
         mockFinnhub.searchSymbols.mockRejectedValueOnce(
           new Error('Finnhub API error: 503'),
         );
@@ -2021,7 +2127,7 @@ describe('MarketDataService', () => {
 
       it('uses the symbol as description when the name is still pending (null)', async () => {
         mockRedis.get.mockResolvedValueOnce(null);
-        mockRateLimiter.tryConsume.mockReturnValueOnce(false);
+        mockRateLimiter.tryConsume.mockReturnValueOnce(null);
         mockPrisma.stockAsset.findMany.mockResolvedValueOnce([
           { canonicalSymbol: 'XYZ', name: null, exchange: US_EXCHANGE },
         ]);
@@ -2034,7 +2140,7 @@ describe('MarketDataService', () => {
 
       it('drops rows whose exchange FK is unresolved', async () => {
         mockRedis.get.mockResolvedValueOnce(null);
-        mockRateLimiter.tryConsume.mockReturnValueOnce(false);
+        mockRateLimiter.tryConsume.mockReturnValueOnce(null);
         mockPrisma.stockAsset.findMany.mockResolvedValueOnce([
           {
             canonicalSymbol: 'AAPL',
@@ -2050,30 +2156,64 @@ describe('MarketDataService', () => {
         expect(result.matches.map((m) => m.canonicalSymbol)).toEqual(['AAPL']);
       });
 
-      it('background lane re-throws a Finnhub failure (no DB fallback — import must retry)', async () => {
+      it('priority lane re-throws a Finnhub failure (no DB fallback — import must retry)', async () => {
         mockRedis.get.mockResolvedValueOnce(null);
-        mockRateLimiter.acquire.mockResolvedValueOnce(true);
+        mockRateLimiter.acquire.mockResolvedValueOnce(SLOT);
         mockFinnhub.searchSymbols.mockRejectedValueOnce(
           new Error('Finnhub API error: 500'),
         );
 
         await expect(
           service.searchStockSymbols('AAPL', {
-            lane: 'background',
+            lane: 'priority',
             deadlineMs: 1000,
           }),
         ).rejects.toThrow('Finnhub API error: 500');
         expect(mockPrisma.stockAsset.findMany).not.toHaveBeenCalled();
       });
 
-      it('background lane timeout (no slot) re-raises FINNHUB_RATE_LIMITED_TIMEOUT without touching the DB', async () => {
+      it('priority lane waits on its own lane and gives the slot back after the call', async () => {
         mockRedis.get.mockResolvedValueOnce(null);
-        mockRateLimiter.acquire.mockResolvedValueOnce(false); // deadline elapsed
+        mockRateLimiter.acquire.mockResolvedValueOnce(SLOT);
+        mockFinnhub.searchSymbols.mockRejectedValueOnce(
+          new Error('Finnhub API error: 500'),
+        );
+
+        await expect(
+          service.searchStockSymbols('AAPL', {
+            lane: 'priority',
+            deadlineMs: 1000,
+          }),
+        ).rejects.toThrow();
+        expect(mockRateLimiter.acquire).toHaveBeenCalledWith('priority', 1000);
+        expect(SLOT.release).toHaveBeenCalledTimes(1);
+      });
+
+      it('priority lane gives the unsent slot back when the answer was cached while it waited', async () => {
+        const cached = { query: 'AAPL', matches: [] };
+        mockRedis.get
+          .mockResolvedValueOnce(null)
+          .mockResolvedValueOnce(JSON.stringify(cached));
+        mockRateLimiter.acquire.mockResolvedValueOnce(SLOT);
+
+        await expect(
+          service.searchStockSymbols('AAPL', {
+            lane: 'priority',
+            deadlineMs: 1000,
+          }),
+        ).resolves.toEqual(cached);
+        expect(SLOT.cancel).toHaveBeenCalledTimes(1);
+        expect(mockFinnhub.searchSymbols).not.toHaveBeenCalled();
+      });
+
+      it('priority lane timeout (no slot) re-raises FINNHUB_RATE_LIMITED_TIMEOUT without touching the DB', async () => {
+        mockRedis.get.mockResolvedValueOnce(null);
+        mockRateLimiter.acquire.mockResolvedValueOnce(null); // deadline elapsed
 
         let caught: unknown;
         try {
           await service.searchStockSymbols('AAPL', {
-            lane: 'background',
+            lane: 'priority',
             deadlineMs: 1000,
           });
         } catch (err) {
@@ -2091,7 +2231,7 @@ describe('MarketDataService', () => {
     describe('name write-through', () => {
       it('seeds name=null for a blank Finnhub description; fill-if-null runs only for named rows', async () => {
         mockRedis.get.mockResolvedValueOnce(null);
-        mockRateLimiter.tryConsume.mockReturnValueOnce(true);
+        mockRateLimiter.tryConsume.mockReturnValueOnce(SLOT);
         mockFinnhub.searchSymbols.mockResolvedValueOnce([
           {
             symbol: 'AAPL',

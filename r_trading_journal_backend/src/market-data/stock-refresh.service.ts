@@ -1,11 +1,19 @@
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  OnModuleDestroy,
+  OnModuleInit,
+} from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { FinnhubProvider } from './providers/finnhub.provider';
 import { YahooProvider } from './providers/yahoo.provider';
-import { FinnhubRateLimiterService } from './finnhub-rate-limiter.service';
-import type { RateLimitLane } from './finnhub-rate-limiter.service';
+import {
+  FinnhubRateLimiterService,
+  SLOT_FREES_WITHIN_MS,
+} from './finnhub-rate-limiter.service';
+import type { FinnhubSlot } from './finnhub-rate-limiter.service';
 import { isQuoteFresh, onDemandStockQuoteKey } from './on-demand-quote';
 import { InvalidStockSymbolError } from './errors/invalid-stock-symbol.error';
 import type { MarketDataProvider } from './providers/market-data-provider.interface';
@@ -67,6 +75,10 @@ const MAX_CONCURRENT_REFRESHES = 5;
 // Deferred first run: let the app finish booting (bind the port) before the
 // initial refresh — same pattern as BackfillService / StockAssetBackfillService.
 const FIRST_RUN_DELAY_MS = 30_000;
+/** How often the refresh loop runs. Also the shortest gap between two
+ * dashboard self-heal tries for one listing (`MarketDataService`): trying more
+ * often than the loop runs would not get a price sooner. */
+export const STOCK_REFRESH_INTERVAL_MS = 60_000;
 // The live-price cache key + TTL are the shared contract in `stock-price-cache.ts`
 // (single source of truth — the writer here and the reconcile healer must agree
 // byte-for-byte). While a ticker is held the background refresh rewrites it
@@ -80,9 +92,16 @@ export type PrimeCacheOutcome =
   | 'FETCH_ERROR' // transient upstream/network error (not an invalid symbol)
   | 'NOT_CONFIGURED'; // Finnhub API key missing and ticker is US-only — critical infra issue
 
-/** The Finnhub lane a cache prime uses. The caller decides: `interactive` only
- * when a user is waiting for the answer (`POST /positions`), `live` otherwise. */
-export type PrimeLane = Extract<RateLimitLane, 'live' | 'interactive'>;
+/**
+ * How a cache prime gets its Finnhub slot. The caller decides:
+ *  - `interactive`: a user is waiting for the answer (`POST /positions`).
+ *    Never waits.
+ *  - `priority`: a price we do not have yet, no user waiting. Never waits
+ *    either (the dashboard self-heal: the next dashboard load tries again).
+ *  - `priority-wait`: like `priority`, but waits in line for a slot (the import
+ *    commit, which primes each new stock once and has no later retry).
+ */
+export type PrimeLane = 'interactive' | 'priority' | 'priority-wait';
 
 /** What `checkListingForNewPosition` found. `QUOTE_REUSED` = a fresh on-demand
  * quote proved the symbol is real, so no provider call was made; the caller
@@ -100,7 +119,7 @@ export type OnDemandStockQuote =
   | { status: 'NOT_CONFIGURED' }; // US listing, and the Finnhub key is missing
 
 @Injectable()
-export class StockRefreshService implements OnModuleInit {
+export class StockRefreshService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(StockRefreshService.name);
   private queue: StockEntry[] = [];
   private isProcessing = false;
@@ -108,6 +127,10 @@ export class StockRefreshService implements OnModuleInit {
   private tickersRefreshedInCycle = 0;
   private lastCycleCompletedAt: Date | null = null;
   private tickStartedAt: Date | null = null;
+  // Stops a running round when the app shuts down. A round can now last
+  // several minutes (it waits for free Finnhub slots), so it must not keep
+  // calling Finnhub and Redis while Nest closes them.
+  private readonly shutdown = new AbortController();
   private readonly inFlightPrime = new Map<
     string,
     Promise<PrimeCacheOutcome>
@@ -142,7 +165,11 @@ export class StockRefreshService implements OnModuleInit {
     }, FIRST_RUN_DELAY_MS);
   }
 
-  @Interval(60_000)
+  onModuleDestroy() {
+    this.shutdown.abort();
+  }
+
+  @Interval(STOCK_REFRESH_INTERVAL_MS)
   async handleInterval() {
     await this.tick();
   }
@@ -172,19 +199,50 @@ export class StockRefreshService implements OnModuleInit {
       const inFlight = new Set<Promise<void>>();
 
       while (this.queue.length > 0) {
+        if (this.shutdown.signal.aborted) break;
+
+        // Wait for a free worker BEFORE taking a rate-limit slot, so a slot is
+        // only taken right before its call is sent.
+        if (inFlight.size >= MAX_CONCURRENT_REFRESHES) {
+          await Promise.race(inFlight);
+        }
+
         const entry = this.queue[0];
         const usesFinnhub = usesFinnhubQuote(
           entry.canonicalSymbol,
           entry.exchangeCode,
         );
 
+        let slot: FinnhubSlot | null = null;
         if (usesFinnhub) {
           if (!this.finnhub.isConfigured) {
             // Drop US tickers silently this tick if Finnhub is unconfigured.
             this.queue.shift();
             continue;
           }
-          if (!this.rateLimiter.tryConsume('live')) {
+          slot = this.rateLimiter.tryConsume('live');
+          if (!slot) {
+            // Window full: wait for the next free slot and carry on in THIS
+            // run. Stopping here would leave the rest to the next run, which
+            // starts ~60 s after this one did — a few seconds BEFORE this run's
+            // calls leave the window — so it would find the window still full
+            // and lose a whole minute (2026-10-26 logs: a 3-minute round for 85
+            // US tickers). While this run waits, the next interval sees
+            // `isProcessing` and skips, so runs never overlap. The wait is
+            // bounded by how long a call normally keeps counting; if no slot
+            // frees even then (other lanes took them, or calls were slow to
+            // finish), leave the rest for the next run, as before.
+            this.logger.debug(
+              `Finnhub window full — waiting for a slot (${this.queue.length} US tickers left this round)`,
+            );
+            slot = await this.rateLimiter.acquire(
+              'live',
+              SLOT_FREES_WITHIN_MS,
+              this.shutdown.signal,
+            );
+            if (!slot && this.shutdown.signal.aborted) break;
+          }
+          if (!slot) {
             this.logger.warn(
               `Finnhub rate limit exhausted mid-tick — ${this.queue.length} US tickers deferred to next tick`,
             );
@@ -192,12 +250,9 @@ export class StockRefreshService implements OnModuleInit {
           }
         }
 
-        // shift() stays in the same synchronous block as tryConsume() for Finnhub tickers.
+        // Nothing else touches the queue while a tick runs (`isProcessing`), so
+        // the entry we took a slot for is still at the front.
         this.queue.shift();
-
-        if (inFlight.size >= MAX_CONCURRENT_REFRESHES) {
-          await Promise.race(inFlight);
-        }
 
         const task: Promise<void> = this.fetchAndCache(entry)
           .then(() => {
@@ -217,6 +272,8 @@ export class StockRefreshService implements OnModuleInit {
             await this.recordFailure(entry, usesFinnhub, error);
           })
           .finally(() => {
+            // The call is over (answer or error): it now counts for 60 s more.
+            slot?.release();
             inFlight.delete(task);
           });
         inFlight.add(task);
@@ -382,11 +439,13 @@ export class StockRefreshService implements OnModuleInit {
    * `checkListingForNewPosition` (before the position is saved), the import
    * commit and the dashboard's missing-price self-heal.
    *
-   * `lane`: `interactive` only when a user is waiting for the answer. Calls for
-   * one listing share one fetch whatever their lanes, so an `interactive` call
-   * that joins a running `live` one gets that call's result — even a
-   * RATE_LIMITED one. Rare (both must hit a brand-new listing at once), and
-   * accepted.
+   * `lane`: see `PrimeLane`. Calls for one listing on the same lane share one
+   * fetch. Across lanes only one join is allowed: a dashboard self-heal
+   * (`priority`) joins an import's `priority-wait` prime, because nobody waits
+   * on the self-heal. The others must not join: a user's `POST /positions`
+   * would wait behind the import's prime, and an import's prime joining a
+   * self-heal would give up as soon as the self-heal found no free slot. The
+   * cost: rarely, two calls fetch the same new listing at the same time.
    *
    * Routing: the stored venue decides Finnhub (US) vs Yahoo (everything
    * else) when known; otherwise the string heuristic — plain symbols
@@ -411,7 +470,12 @@ export class StockRefreshService implements OnModuleInit {
     // InvalidStockSymbolError). Keyed on the listing, not the typed ticker:
     // `SHOP` → SHOP.TO and `SHOP` → SHOP are two fetches, not one.
     const listing = stockListingSymbol({ ticker, canonicalSymbol });
-    const existing = this.inFlightPrime.get(listing);
+    const key = `${lane}|${listing}`;
+    const existing =
+      this.inFlightPrime.get(key) ??
+      (lane === 'priority'
+        ? this.inFlightPrime.get(`priority-wait|${listing}`)
+        : undefined);
     if (existing) return existing;
 
     const promise = this.doPrimeCacheIfMissing(
@@ -419,9 +483,9 @@ export class StockRefreshService implements OnModuleInit {
       canonicalSymbol,
       lane,
     ).finally(() => {
-      this.inFlightPrime.delete(listing);
+      this.inFlightPrime.delete(key);
     });
-    this.inFlightPrime.set(listing, promise);
+    this.inFlightPrime.set(key, promise);
     return promise;
   }
 
@@ -433,7 +497,10 @@ export class StockRefreshService implements OnModuleInit {
     const redisKey = stockPriceCacheKey(
       stockListingSymbol({ ticker, canonicalSymbol }),
     );
-    const existing = await this.redis.get(redisKey);
+    const isCached = async () => {
+      const existing = await this.redis.get(redisKey);
+      return existing !== null && parseCachedStockPrice(existing) !== null;
+    };
     // "Present" must mean PARSEABLE, not merely "the key exists". The readers
     // treat an unparseable record as a miss; if this gate kept answering
     // ALREADY_CACHED for that same record, the two would disagree forever — the
@@ -441,13 +508,12 @@ export class StockRefreshService implements OnModuleInit {
     // writer refusing to repair, and the record surviving the full 7-day TTL
     // (which is re-applied on every write). Re-priming is the repair edge that
     // makes a corrupt record self-healing.
-    if (existing && parseCachedStockPrice(existing)) {
-      return 'ALREADY_CACHED';
-    }
+    if (await isCached()) return 'ALREADY_CACHED';
 
     const exchangeCode = await this.lookupVenue(canonicalSymbol);
     const usesFinnhub = usesFinnhubQuote(canonicalSymbol, exchangeCode);
 
+    let slot: FinnhubSlot | null = null;
     if (usesFinnhub) {
       if (!this.finnhub.isConfigured) {
         this.logger.error(
@@ -455,15 +521,37 @@ export class StockRefreshService implements OnModuleInit {
         );
         return 'NOT_CONFIGURED';
       }
-      if (!this.rateLimiter.tryConsume(lane)) {
-        this.logger.warn(
-          `Finnhub rate limit exhausted, cannot validate new US ticker ${ticker}`,
-        );
+      slot =
+        lane === 'priority-wait'
+          ? await this.rateLimiter.acquire(
+              'priority',
+              SLOT_FREES_WITHIN_MS,
+              this.shutdown.signal,
+            )
+          : this.rateLimiter.tryConsume(lane);
+      if (!slot) {
+        // `interactive`: a user's new position is refused. `priority`: a
+        // routine skip (the next dashboard load tries again). `priority-wait`:
+        // the import's prime gave up (no slot in time, or shutdown).
+        const message =
+          lane === 'interactive'
+            ? `Finnhub rate limit exhausted, cannot validate new US ticker ${ticker}`
+            : lane === 'priority'
+              ? `No free Finnhub priority slot; price self-heal for ${ticker} skipped`
+              : `No Finnhub slot in time; post-import price prime for ${ticker} skipped`;
+        if (lane === 'priority') this.logger.debug(message);
+        else this.logger.warn(message);
         return 'RATE_LIMITED';
       }
     }
 
     try {
+      // While we waited, the refresh loop may have written the price. Then
+      // the call is not needed, and the unsent slot goes back at once.
+      if (slot && lane === 'priority-wait' && (await isCached())) {
+        slot.cancel();
+        return 'ALREADY_CACHED';
+      }
       await this.fetchAndCache({ ticker, canonicalSymbol, exchangeCode });
       return 'CACHED';
     } catch (error) {
@@ -477,6 +565,8 @@ export class StockRefreshService implements OnModuleInit {
         `Failed immediate fetch for ${ticker}: ${describeFetchError(error)}`,
       );
       return 'FETCH_ERROR';
+    } finally {
+      slot?.release();
     }
   }
 
@@ -513,10 +603,12 @@ export class StockRefreshService implements OnModuleInit {
       );
       return { status: 'FETCH_ERROR' };
     }
+    let slot: FinnhubSlot | null = null;
     if (usesFinnhubQuote(listing, exchangeCode)) {
       if (!this.finnhub.isConfigured) return { status: 'NOT_CONFIGURED' };
       // `interactive`: a user is waiting for this price.
-      if (!this.rateLimiter.tryConsume('interactive')) {
+      slot = this.rateLimiter.tryConsume('interactive');
+      if (!slot) {
         this.logger.warn(
           `Finnhub rate limit exhausted, cannot fetch on-demand quote for ${listing}`,
         );
@@ -537,6 +629,8 @@ export class StockRefreshService implements OnModuleInit {
         `Failed on-demand quote fetch for ${listing}: ${describeFetchError(error)}`,
       );
       return { status: 'FETCH_ERROR' };
+    } finally {
+      slot?.release();
     }
   }
 

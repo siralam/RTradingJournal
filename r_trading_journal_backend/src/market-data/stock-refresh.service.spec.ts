@@ -7,7 +7,10 @@ import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { FinnhubProvider } from './providers/finnhub.provider';
 import { YahooProvider } from './providers/yahoo.provider';
-import { FinnhubRateLimiterService } from './finnhub-rate-limiter.service';
+import {
+  FinnhubRateLimiterService,
+  SLOT_FREES_WITHIN_MS,
+} from './finnhub-rate-limiter.service';
 import { InvalidStockSymbolError } from './errors/invalid-stock-symbol.error';
 import { STOCK_PRICE_CACHE_TTL_SECONDS } from './stock-price-cache';
 import { stockPriceHealthKey } from './stock-price-health';
@@ -43,8 +46,12 @@ const mockYahoo = {
   getQuote: jest.fn(),
 };
 
+// A taken rate-limit slot. `jest.clearAllMocks()` resets its `release` calls.
+const SLOT = { release: jest.fn(), cancel: jest.fn() };
+
 const mockRateLimiter = {
   tryConsume: jest.fn(),
+  acquire: jest.fn(),
 };
 
 function makeQuote(overrides: Record<string, any> = {}) {
@@ -71,7 +78,8 @@ describe('StockRefreshService', () => {
     // Safe defaults
     mockFinnhub.isConfigured = true;
     mockYahoo.isConfigured = true;
-    mockRateLimiter.tryConsume.mockReturnValue(true);
+    mockRateLimiter.tryConsume.mockReturnValue(SLOT);
+    mockRateLimiter.acquire.mockResolvedValue(null);
     mockRedis.get.mockResolvedValue(null);
     mockRedis.set.mockResolvedValue(undefined);
     mockRedis.setMany.mockResolvedValue(undefined);
@@ -101,7 +109,11 @@ describe('StockRefreshService', () => {
       it('returns NOT_CONFIGURED when Finnhub is not configured and ticker is US', async () => {
         mockFinnhub.isConfigured = false;
 
-        const result = await service.primeCacheIfMissing('AAPL', null, 'live');
+        const result = await service.primeCacheIfMissing(
+          'AAPL',
+          null,
+          'priority',
+        );
 
         expect(result).toBe<PrimeCacheOutcome>('NOT_CONFIGURED');
       });
@@ -109,7 +121,7 @@ describe('StockRefreshService', () => {
       it('does not consume a rate limit token or call Finnhub when not configured', async () => {
         mockFinnhub.isConfigured = false;
 
-        await service.primeCacheIfMissing('AAPL', null, 'live');
+        await service.primeCacheIfMissing('AAPL', null, 'priority');
 
         expect(mockRateLimiter.tryConsume).not.toHaveBeenCalled();
         expect(mockFinnhub.getQuote).not.toHaveBeenCalled();
@@ -123,7 +135,11 @@ describe('StockRefreshService', () => {
           JSON.stringify({ ticker: 'AAPL', assetType: 'STOCK', price: 185.5 }),
         );
 
-        const result = await service.primeCacheIfMissing('AAPL', null, 'live');
+        const result = await service.primeCacheIfMissing(
+          'AAPL',
+          null,
+          'priority',
+        );
 
         expect(result).toBe<PrimeCacheOutcome>('ALREADY_CACHED');
       });
@@ -133,7 +149,7 @@ describe('StockRefreshService', () => {
           JSON.stringify({ ticker: 'AAPL', assetType: 'STOCK', price: 185.5 }),
         );
 
-        await service.primeCacheIfMissing('AAPL', null, 'live');
+        await service.primeCacheIfMissing('AAPL', null, 'priority');
 
         expect(mockRateLimiter.tryConsume).not.toHaveBeenCalled();
         expect(mockFinnhub.getQuote).not.toHaveBeenCalled();
@@ -144,7 +160,7 @@ describe('StockRefreshService', () => {
           JSON.stringify({ ticker: 'MSFT', assetType: 'STOCK', price: 185.5 }),
         );
 
-        await service.primeCacheIfMissing('MSFT', null, 'live');
+        await service.primeCacheIfMissing('MSFT', null, 'priority');
 
         expect(mockRedis.get).toHaveBeenCalledWith('price:STOCK:MSFT');
       });
@@ -158,10 +174,14 @@ describe('StockRefreshService', () => {
         // to repair it — and the record survives the full 7-day TTL because the
         // TTL is re-applied on every write.
         mockRedis.get.mockResolvedValue('{not json');
-        mockRateLimiter.tryConsume.mockReturnValue(true);
+        mockRateLimiter.tryConsume.mockReturnValue(SLOT);
         mockFinnhub.getQuote.mockResolvedValue(makeQuote({ ticker: 'AAPL' }));
 
-        const result = await service.primeCacheIfMissing('AAPL', null, 'live');
+        const result = await service.primeCacheIfMissing(
+          'AAPL',
+          null,
+          'priority',
+        );
 
         expect(result).toBe<PrimeCacheOutcome>('CACHED');
         expect(mockRedis.set).toHaveBeenCalledTimes(1);
@@ -172,7 +192,11 @@ describe('StockRefreshService', () => {
           JSON.stringify({ ticker: 'AAPL', assetType: 'STOCK', price: 185.5 }),
         );
 
-        const result = await service.primeCacheIfMissing('AAPL', null, 'live');
+        const result = await service.primeCacheIfMissing(
+          'AAPL',
+          null,
+          'priority',
+        );
 
         expect(result).toBe<PrimeCacheOutcome>('ALREADY_CACHED');
         expect(mockFinnhub.getQuote).not.toHaveBeenCalled();
@@ -182,18 +206,22 @@ describe('StockRefreshService', () => {
     describe('RATE_LIMITED', () => {
       it('returns RATE_LIMITED when rate limiter rejects the call', async () => {
         mockRedis.get.mockResolvedValue(null);
-        mockRateLimiter.tryConsume.mockReturnValue(false);
+        mockRateLimiter.tryConsume.mockReturnValue(null);
 
-        const result = await service.primeCacheIfMissing('AAPL', null, 'live');
+        const result = await service.primeCacheIfMissing(
+          'AAPL',
+          null,
+          'priority',
+        );
 
         expect(result).toBe<PrimeCacheOutcome>('RATE_LIMITED');
       });
 
       it('does not call Finnhub when rate limited', async () => {
         mockRedis.get.mockResolvedValue(null);
-        mockRateLimiter.tryConsume.mockReturnValue(false);
+        mockRateLimiter.tryConsume.mockReturnValue(null);
 
-        await service.primeCacheIfMissing('AAPL', null, 'live');
+        await service.primeCacheIfMissing('AAPL', null, 'priority');
 
         expect(mockFinnhub.getQuote).not.toHaveBeenCalled();
       });
@@ -209,9 +237,9 @@ describe('StockRefreshService', () => {
 
       it('does not write to Redis when rate limited', async () => {
         mockRedis.get.mockResolvedValue(null);
-        mockRateLimiter.tryConsume.mockReturnValue(false);
+        mockRateLimiter.tryConsume.mockReturnValue(null);
 
-        await service.primeCacheIfMissing('AAPL', null, 'live');
+        await service.primeCacheIfMissing('AAPL', null, 'priority');
 
         expect(mockRedis.set).not.toHaveBeenCalled();
       });
@@ -220,22 +248,26 @@ describe('StockRefreshService', () => {
     describe('CACHED (happy path)', () => {
       it('returns CACHED after successfully fetching and writing to Redis', async () => {
         mockRedis.get.mockResolvedValue(null);
-        mockRateLimiter.tryConsume.mockReturnValue(true);
+        mockRateLimiter.tryConsume.mockReturnValue(SLOT);
         mockFinnhub.getQuote.mockResolvedValue(makeQuote({ ticker: 'AAPL' }));
 
-        const result = await service.primeCacheIfMissing('AAPL', null, 'live');
+        const result = await service.primeCacheIfMissing(
+          'AAPL',
+          null,
+          'priority',
+        );
 
         expect(result).toBe<PrimeCacheOutcome>('CACHED');
       });
 
       it('writes the fetched price to the correct Redis key with the 7-day safety TTL', async () => {
         mockRedis.get.mockResolvedValue(null);
-        mockRateLimiter.tryConsume.mockReturnValue(true);
+        mockRateLimiter.tryConsume.mockReturnValue(SLOT);
         mockFinnhub.getQuote.mockResolvedValue(
           makeQuote({ ticker: 'AAPL', price: 185.5 }),
         );
 
-        await service.primeCacheIfMissing('AAPL', null, 'live');
+        await service.primeCacheIfMissing('AAPL', null, 'priority');
 
         expect(mockRedis.set).toHaveBeenCalledWith(
           'price:STOCK:AAPL',
@@ -249,14 +281,14 @@ describe('StockRefreshService', () => {
           .useFakeTimers()
           .setSystemTime(new Date('2026-09-12T09:00:00.000Z'));
         mockRedis.get.mockResolvedValue(null);
-        mockRateLimiter.tryConsume.mockReturnValue(true);
+        mockRateLimiter.tryConsume.mockReturnValue(SLOT);
         // 2026-09-11 20:00:00 UTC — the closing print.
         const printedAt = Math.floor(Date.UTC(2026, 8, 11, 20, 0, 0) / 1000);
         mockFinnhub.getQuote.mockResolvedValue(
           makeQuote({ ticker: 'AAPL', timestamp: printedAt }),
         );
 
-        await service.primeCacheIfMissing('AAPL', null, 'live');
+        await service.primeCacheIfMissing('AAPL', null, 'priority');
 
         const [, payload] = mockRedis.set.mock.calls[0] as [string, string];
         const cached = JSON.parse(payload) as {
@@ -276,12 +308,12 @@ describe('StockRefreshService', () => {
 
       it('caches providerAsOf as null when the provider supplied no vintage', async () => {
         mockRedis.get.mockResolvedValue(null);
-        mockRateLimiter.tryConsume.mockReturnValue(true);
+        mockRateLimiter.tryConsume.mockReturnValue(SLOT);
         mockFinnhub.getQuote.mockResolvedValue(
           makeQuote({ ticker: 'AAPL', timestamp: null }),
         );
 
-        await service.primeCacheIfMissing('AAPL', null, 'live');
+        await service.primeCacheIfMissing('AAPL', null, 'priority');
 
         const [, payload] = mockRedis.set.mock.calls[0] as [string, string];
         const cached = JSON.parse(payload) as { providerAsOf: string | null };
@@ -292,10 +324,10 @@ describe('StockRefreshService', () => {
 
       it('calls Finnhub with the correct ticker for US symbols', async () => {
         mockRedis.get.mockResolvedValue(null);
-        mockRateLimiter.tryConsume.mockReturnValue(true);
+        mockRateLimiter.tryConsume.mockReturnValue(SLOT);
         mockFinnhub.getQuote.mockResolvedValue(makeQuote({ ticker: 'TSLA' }));
 
-        await service.primeCacheIfMissing('TSLA', null, 'live');
+        await service.primeCacheIfMissing('TSLA', null, 'priority');
 
         expect(mockFinnhub.getQuote).toHaveBeenCalledWith('TSLA');
         expect(mockYahoo.getQuote).not.toHaveBeenCalled();
@@ -305,47 +337,63 @@ describe('StockRefreshService', () => {
     describe('InvalidStockSymbolError', () => {
       it('rethrows InvalidStockSymbolError so the caller can reject position creation', async () => {
         mockRedis.get.mockResolvedValue(null);
-        mockRateLimiter.tryConsume.mockReturnValue(true);
+        mockRateLimiter.tryConsume.mockReturnValue(SLOT);
         mockFinnhub.getQuote.mockRejectedValue(
           new InvalidStockSymbolError('FAKEXYZ'),
         );
 
         await expect(
-          service.primeCacheIfMissing('FAKEXYZ', null, 'live'),
+          service.primeCacheIfMissing('FAKEXYZ', null, 'priority'),
         ).rejects.toThrow(InvalidStockSymbolError);
       });
 
       it('does not write anything to Redis when symbol is invalid', async () => {
         mockRedis.get.mockResolvedValue(null);
-        mockRateLimiter.tryConsume.mockReturnValue(true);
+        mockRateLimiter.tryConsume.mockReturnValue(SLOT);
         mockFinnhub.getQuote.mockRejectedValue(
           new InvalidStockSymbolError('FAKEXYZ'),
         );
 
         await expect(
-          service.primeCacheIfMissing('FAKEXYZ', null, 'live'),
+          service.primeCacheIfMissing('FAKEXYZ', null, 'priority'),
         ).rejects.toThrow();
         expect(mockRedis.set).not.toHaveBeenCalled();
+      });
+
+      it('still gives the rate-limit slot back when the call fails', async () => {
+        mockRedis.get.mockResolvedValue(null);
+        mockFinnhub.getQuote.mockRejectedValue(
+          new InvalidStockSymbolError('FAKEXYZ'),
+        );
+
+        await expect(
+          service.primeCacheIfMissing('FAKEXYZ', null, 'priority'),
+        ).rejects.toThrow();
+        expect(SLOT.release).toHaveBeenCalledTimes(1);
       });
     });
 
     describe('FETCH_ERROR', () => {
       it('returns FETCH_ERROR on transient network errors without rethrowing', async () => {
         mockRedis.get.mockResolvedValue(null);
-        mockRateLimiter.tryConsume.mockReturnValue(true);
+        mockRateLimiter.tryConsume.mockReturnValue(SLOT);
         mockFinnhub.getQuote.mockRejectedValue(new Error('Network timeout'));
 
-        const result = await service.primeCacheIfMissing('AAPL', null, 'live');
+        const result = await service.primeCacheIfMissing(
+          'AAPL',
+          null,
+          'priority',
+        );
 
         expect(result).toBe<PrimeCacheOutcome>('FETCH_ERROR');
       });
 
       it('does not write to Redis on a fetch error', async () => {
         mockRedis.get.mockResolvedValue(null);
-        mockRateLimiter.tryConsume.mockReturnValue(true);
+        mockRateLimiter.tryConsume.mockReturnValue(SLOT);
         mockFinnhub.getQuote.mockRejectedValue(new Error('Network timeout'));
 
-        await service.primeCacheIfMissing('AAPL', null, 'live');
+        await service.primeCacheIfMissing('AAPL', null, 'priority');
 
         expect(mockRedis.set).not.toHaveBeenCalled();
       });
@@ -364,7 +412,7 @@ describe('StockRefreshService', () => {
       const result = await service.primeCacheIfMissing(
         '2828',
         '2828.HK',
-        'live',
+        'priority',
       );
 
       expect(result).toBe<PrimeCacheOutcome>('CACHED');
@@ -380,7 +428,11 @@ describe('StockRefreshService', () => {
         makeQuote({ ticker: 'VOD.L', price: 75.2 }),
       );
 
-      const result = await service.primeCacheIfMissing('VOD', 'VOD.L', 'live');
+      const result = await service.primeCacheIfMissing(
+        'VOD',
+        'VOD.L',
+        'priority',
+      );
 
       expect(result).toBe<PrimeCacheOutcome>('CACHED');
       expect(mockYahoo.getQuote).toHaveBeenCalledWith('VOD.L');
@@ -392,7 +444,7 @@ describe('StockRefreshService', () => {
         makeQuote({ ticker: '2828.HK', price: 90.5 }),
       );
 
-      await service.primeCacheIfMissing('2828', '2828.HK', 'live');
+      await service.primeCacheIfMissing('2828', '2828.HK', 'priority');
 
       // The "is it already cached?" read uses the same key as the write.
       expect(mockRedis.get).toHaveBeenCalledWith('price:STOCK:2828.HK');
@@ -417,7 +469,7 @@ describe('StockRefreshService', () => {
       );
 
       await expect(
-        service.primeCacheIfMissing('BOGUS', 'BOGUS.HK', 'live'),
+        service.primeCacheIfMissing('BOGUS', 'BOGUS.HK', 'priority'),
       ).rejects.toThrow(InvalidStockSymbolError);
     });
 
@@ -428,7 +480,7 @@ describe('StockRefreshService', () => {
       const result = await service.primeCacheIfMissing(
         '2828',
         '2828.HK',
-        'live',
+        'priority',
       );
 
       expect(result).toBe<PrimeCacheOutcome>('FETCH_ERROR');
@@ -438,7 +490,7 @@ describe('StockRefreshService', () => {
   describe('primeCacheIfMissing — dotted US class shares (see symbol-venue.ts)', () => {
     it('routes a string-provable class share (BRK.B, no asset row) to Finnhub', async () => {
       mockRedis.get.mockResolvedValue(null);
-      mockRateLimiter.tryConsume.mockReturnValue(true);
+      mockRateLimiter.tryConsume.mockReturnValue(SLOT);
       mockFinnhub.getQuote.mockResolvedValue(
         makeQuote({ ticker: 'BRK.B', price: 412.3 }),
       );
@@ -446,7 +498,7 @@ describe('StockRefreshService', () => {
       const result = await service.primeCacheIfMissing(
         'BRK.B',
         'BRK.B',
-        'live',
+        'priority',
       );
 
       expect(result).toBe<PrimeCacheOutcome>('CACHED');
@@ -456,7 +508,7 @@ describe('StockRefreshService', () => {
 
     it('routes a venue-suffix-colliding class share (MKC.V) to Finnhub via the STORED venue', async () => {
       mockRedis.get.mockResolvedValue(null);
-      mockRateLimiter.tryConsume.mockReturnValue(true);
+      mockRateLimiter.tryConsume.mockReturnValue(SLOT);
       // The string reads as TSX Venture; only the stored venue reveals NYSE.
       mockPrisma.stockAsset.findUnique.mockResolvedValueOnce({
         exchange: { exchangeCode: 'US' },
@@ -468,7 +520,7 @@ describe('StockRefreshService', () => {
       const result = await service.primeCacheIfMissing(
         'MKC.V',
         'MKC.V',
-        'live',
+        'priority',
       );
 
       expect(result).toBe<PrimeCacheOutcome>('CACHED');
@@ -488,11 +540,57 @@ describe('StockRefreshService', () => {
       const result = await service.primeCacheIfMissing(
         'ABC.V',
         'ABC.V',
-        'live',
+        'priority',
       );
 
       expect(result).toBe<PrimeCacheOutcome>('CACHED');
       expect(mockYahoo.getQuote).toHaveBeenCalledWith('ABC.V');
+      expect(mockFinnhub.getQuote).not.toHaveBeenCalled();
+    });
+  });
+
+  // ─── primeCacheIfMissing (waiting in line: the import commit) ─────────────
+
+  describe("primeCacheIfMissing — 'priority-wait' lane", () => {
+    it('waits for a priority slot, bounded and stoppable, then fetches', async () => {
+      mockRedis.get.mockResolvedValue(null);
+      mockRateLimiter.acquire.mockResolvedValueOnce(SLOT);
+      mockFinnhub.getQuote.mockResolvedValue(makeQuote());
+
+      await expect(
+        service.primeCacheIfMissing('AAPL', null, 'priority-wait'),
+      ).resolves.toBe<PrimeCacheOutcome>('CACHED');
+      expect(mockRateLimiter.acquire).toHaveBeenCalledWith(
+        'priority',
+        SLOT_FREES_WITHIN_MS,
+        expect.any(AbortSignal),
+      );
+      expect(mockRateLimiter.tryConsume).not.toHaveBeenCalled();
+      expect(SLOT.release).toHaveBeenCalledTimes(1);
+    });
+
+    it('gives the unsent slot back when the price arrived while it waited', async () => {
+      mockRedis.get
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(
+          JSON.stringify({ ticker: 'AAPL', assetType: 'STOCK', price: 185.5 }),
+        );
+      mockRateLimiter.acquire.mockResolvedValueOnce(SLOT);
+
+      await expect(
+        service.primeCacheIfMissing('AAPL', null, 'priority-wait'),
+      ).resolves.toBe<PrimeCacheOutcome>('ALREADY_CACHED');
+      expect(SLOT.cancel).toHaveBeenCalledTimes(1);
+      expect(mockFinnhub.getQuote).not.toHaveBeenCalled();
+    });
+
+    it('returns RATE_LIMITED when no slot came in time', async () => {
+      mockRedis.get.mockResolvedValue(null);
+      mockRateLimiter.acquire.mockResolvedValueOnce(null);
+
+      await expect(
+        service.primeCacheIfMissing('AAPL', null, 'priority-wait'),
+      ).resolves.toBe<PrimeCacheOutcome>('RATE_LIMITED');
       expect(mockFinnhub.getQuote).not.toHaveBeenCalled();
     });
   });
@@ -509,8 +607,8 @@ describe('StockRefreshService', () => {
         }),
       );
 
-      const p1 = service.primeCacheIfMissing('AAPL', null, 'live');
-      const p2 = service.primeCacheIfMissing('AAPL', null, 'live');
+      const p1 = service.primeCacheIfMissing('AAPL', null, 'priority');
+      const p2 = service.primeCacheIfMissing('AAPL', null, 'priority');
 
       resolveQuote(makeQuote());
       const [r1, r2] = await Promise.all([p1, p2]);
@@ -528,8 +626,8 @@ describe('StockRefreshService', () => {
         new InvalidStockSymbolError('FAKEXYZ'),
       );
 
-      const p1 = service.primeCacheIfMissing('FAKEXYZ', null, 'live');
-      const p2 = service.primeCacheIfMissing('FAKEXYZ', null, 'live');
+      const p1 = service.primeCacheIfMissing('FAKEXYZ', null, 'priority');
+      const p2 = service.primeCacheIfMissing('FAKEXYZ', null, 'priority');
 
       await expect(p1).rejects.toThrow(InvalidStockSymbolError);
       await expect(p2).rejects.toThrow(InvalidStockSymbolError);
@@ -544,8 +642,8 @@ describe('StockRefreshService', () => {
       mockYahoo.getQuote.mockResolvedValue(makeQuote({ price: 150 }));
 
       await Promise.all([
-        service.primeCacheIfMissing('SHOP', 'SHOP.TO', 'live'),
-        service.primeCacheIfMissing('SHOP', 'SHOP', 'live'),
+        service.primeCacheIfMissing('SHOP', 'SHOP.TO', 'priority'),
+        service.primeCacheIfMissing('SHOP', 'SHOP', 'priority'),
       ]);
 
       expect(mockYahoo.getQuote).toHaveBeenCalledWith('SHOP.TO');
@@ -562,12 +660,81 @@ describe('StockRefreshService', () => {
       );
     });
 
+    it('does not make a user wait behind an import prime waiting in line', async () => {
+      // The import's prime waits for a slot; the user's POST /positions check
+      // for the same listing must take its own interactive slot at once.
+      mockRedis.get.mockResolvedValue(null);
+      mockFinnhub.getQuote.mockResolvedValue(makeQuote());
+      let freeSlot!: (slot: typeof SLOT | null) => void;
+      mockRateLimiter.acquire.mockReturnValueOnce(
+        new Promise((resolve) => {
+          freeSlot = resolve;
+        }),
+      );
+
+      const importPrime = service.primeCacheIfMissing(
+        'AAPL',
+        null,
+        'priority-wait',
+      );
+      await expect(
+        service.primeCacheIfMissing('AAPL', null, 'interactive'),
+      ).resolves.toBe<PrimeCacheOutcome>('CACHED');
+      expect(mockRateLimiter.tryConsume).toHaveBeenCalledWith('interactive');
+
+      freeSlot(null);
+      await expect(importPrime).resolves.toBe<PrimeCacheOutcome>(
+        'RATE_LIMITED',
+      );
+    });
+
+    it('lets a dashboard self-heal join an import prime, but never the other way round', async () => {
+      mockRedis.get.mockResolvedValue(null);
+      mockFinnhub.getQuote.mockResolvedValue(makeQuote());
+      let freeSlot!: (slot: typeof SLOT | null) => void;
+      mockRateLimiter.acquire.mockReturnValueOnce(
+        new Promise((resolve) => {
+          freeSlot = resolve;
+        }),
+      );
+
+      const importPrime = service.primeCacheIfMissing(
+        'AAPL',
+        null,
+        'priority-wait',
+      );
+      const selfHeal = service.primeCacheIfMissing('AAPL', null, 'priority');
+      freeSlot(SLOT);
+
+      await expect(importPrime).resolves.toBe<PrimeCacheOutcome>('CACHED');
+      await expect(selfHeal).resolves.toBe<PrimeCacheOutcome>('CACHED');
+      expect(mockRateLimiter.tryConsume).not.toHaveBeenCalled();
+      expect(mockFinnhub.getQuote).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not let an import prime join a self-heal that found no slot', async () => {
+      mockRedis.get.mockResolvedValue(null);
+      mockFinnhub.getQuote.mockResolvedValue(makeQuote());
+      mockRateLimiter.tryConsume.mockReturnValueOnce(null);
+      mockRateLimiter.acquire.mockResolvedValueOnce(SLOT);
+
+      const selfHeal = service.primeCacheIfMissing('AAPL', null, 'priority');
+      const importPrime = service.primeCacheIfMissing(
+        'AAPL',
+        null,
+        'priority-wait',
+      );
+
+      await expect(selfHeal).resolves.toBe<PrimeCacheOutcome>('RATE_LIMITED');
+      await expect(importPrime).resolves.toBe<PrimeCacheOutcome>('CACHED');
+    });
+
     it('starts a fresh fetch after the previous in-flight call settles', async () => {
       mockRedis.get.mockResolvedValue(null);
       mockFinnhub.getQuote.mockResolvedValue(makeQuote());
 
-      await service.primeCacheIfMissing('AAPL', null, 'live');
-      await service.primeCacheIfMissing('AAPL', null, 'live');
+      await service.primeCacheIfMissing('AAPL', null, 'priority');
+      await service.primeCacheIfMissing('AAPL', null, 'priority');
 
       expect(mockFinnhub.getQuote).toHaveBeenCalledTimes(2);
     });
@@ -616,6 +783,153 @@ describe('StockRefreshService', () => {
       await service.tick();
 
       expect(mockPrisma.position.findMany).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('tick — a full Finnhub window', () => {
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    const usOpen = () =>
+      // Wed 16:00 UTC — NYSE in session.
+      jest.useFakeTimers({
+        now: new Date('2026-09-23T16:00:00Z'),
+        doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'],
+      });
+
+    it('waits for the next free slot and finishes the round in the same run', async () => {
+      usOpen();
+      mockPrisma.position.findMany.mockResolvedValue([
+        { ticker: 'AAPL', canonicalSymbol: 'AAPL', currency: 'USD' },
+        { ticker: 'MSFT', canonicalSymbol: 'MSFT', currency: 'USD' },
+      ]);
+      mockFinnhub.getQuote.mockImplementation((s: string) =>
+        Promise.resolve(makeQuote({ ticker: s })),
+      );
+      // The window is full for the first ticker only; a slot frees while it waits.
+      mockRateLimiter.tryConsume.mockReturnValueOnce(null);
+      mockRateLimiter.acquire.mockResolvedValueOnce(SLOT);
+
+      await service.tick();
+
+      expect(mockRateLimiter.acquire).toHaveBeenCalledTimes(1);
+      expect(mockRateLimiter.acquire).toHaveBeenCalledWith(
+        'live',
+        SLOT_FREES_WITHIN_MS,
+        expect.any(AbortSignal),
+      );
+      expect(mockFinnhub.getQuote).toHaveBeenCalledWith('AAPL');
+      expect(mockFinnhub.getQuote).toHaveBeenCalledWith('MSFT');
+      expect(service.getHeartbeat().queueLength).toBe(0);
+      expect(service.getHeartbeat().lastCycleCompletedAt).not.toBeNull();
+    });
+
+    it('skips a second run that starts while the first is still waiting', async () => {
+      usOpen();
+      mockPrisma.position.findMany.mockResolvedValue([
+        { ticker: 'AAPL', canonicalSymbol: 'AAPL', currency: 'USD' },
+      ]);
+      mockFinnhub.getQuote.mockImplementation((s: string) =>
+        Promise.resolve(makeQuote({ ticker: s })),
+      );
+      mockRateLimiter.tryConsume.mockReturnValueOnce(null);
+      let freeSlot!: () => void;
+      mockRateLimiter.acquire.mockReturnValueOnce(
+        new Promise((resolve) => {
+          freeSlot = () => resolve(SLOT);
+        }),
+      );
+
+      const first = service.tick();
+      // Let the first run reach its wait (real `setImmediate`, not faked).
+      while (mockRateLimiter.acquire.mock.calls.length === 0)
+        await new Promise((resolve) => setImmediate(resolve));
+      const queueWhileWaiting = service.getHeartbeat().queueLength;
+
+      await service.tick(); // the next interval fires while the first waits
+
+      expect(service.getHeartbeat().queueLength).toBe(queueWhileWaiting);
+      expect(mockPrisma.position.findMany).toHaveBeenCalledTimes(1);
+      expect(mockRateLimiter.acquire).toHaveBeenCalledTimes(1);
+
+      freeSlot();
+      await first;
+      expect(service.getHeartbeat().queueLength).toBe(0);
+    });
+
+    it('stops the round when the app shuts down while it waits', async () => {
+      usOpen();
+      mockPrisma.position.findMany.mockResolvedValue([
+        { ticker: 'AAPL', canonicalSymbol: 'AAPL', currency: 'USD' },
+      ]);
+      mockRateLimiter.tryConsume.mockReturnValue(null);
+      mockRateLimiter.acquire.mockImplementation(
+        (_lane: string, _ms: number, signal: AbortSignal) =>
+          new Promise((resolve) =>
+            signal.addEventListener('abort', () => resolve(null)),
+          ),
+      );
+
+      const running = service.tick();
+      while (mockRateLimiter.acquire.mock.calls.length === 0)
+        await new Promise((resolve) => setImmediate(resolve));
+      service.onModuleDestroy();
+      await running;
+
+      expect(mockRateLimiter.acquire).toHaveBeenCalledTimes(1);
+
+      expect(mockFinnhub.getQuote).not.toHaveBeenCalled();
+      expect(service.getHeartbeat().tickStartedAt).toBeNull();
+    });
+
+    it('leaves the rest for the next run when no slot frees in time', async () => {
+      usOpen();
+      mockPrisma.position.findMany.mockResolvedValue([
+        { ticker: 'AAPL', canonicalSymbol: 'AAPL', currency: 'USD' },
+      ]);
+      mockRateLimiter.tryConsume.mockReturnValue(null);
+      mockRateLimiter.acquire.mockResolvedValue(null);
+
+      await service.tick();
+
+      expect(mockRateLimiter.acquire).toHaveBeenCalledTimes(1);
+      expect(mockFinnhub.getQuote).not.toHaveBeenCalled();
+      expect(service.getHeartbeat().queueLength).toBeGreaterThan(0);
+    });
+
+    it('releases each slot only after its call is over, also when the call fails', async () => {
+      usOpen();
+      mockPrisma.position.findMany.mockResolvedValue([
+        { ticker: 'AAPL', canonicalSymbol: 'AAPL', currency: 'USD' },
+      ]);
+      const slots: { release: jest.Mock }[] = [];
+      mockRateLimiter.tryConsume.mockImplementation(() => {
+        const slot = { release: jest.fn() };
+        slots.push(slot);
+        return slot;
+      });
+      let failAapl!: (error: Error) => void;
+      mockFinnhub.getQuote.mockImplementation((s: string) =>
+        s === 'AAPL'
+          ? new Promise((_resolve, reject) => {
+              failAapl = reject;
+            })
+          : Promise.resolve(makeQuote({ ticker: s })),
+      );
+
+      const running = service.tick();
+      // Let the loop send every call; AAPL's call is still waiting.
+      for (let i = 0; i < 20 && !failAapl; i++) await Promise.resolve();
+      const aaplSlot =
+        slots[mockFinnhub.getQuote.mock.calls.findIndex(([s]) => s === 'AAPL')];
+      expect(aaplSlot.release).not.toHaveBeenCalled();
+
+      failAapl(new Error('Finnhub HTTP 500'));
+      await running;
+
+      expect(slots.length).toBe(mockFinnhub.getQuote.mock.calls.length);
+      for (const slot of slots) expect(slot.release).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -845,7 +1159,7 @@ describe('StockRefreshService', () => {
       mockPrisma.position.findMany.mockResolvedValue([
         { ticker: 'AAPL', canonicalSymbol: 'AAPL', currency: 'USD' },
       ]);
-      mockRateLimiter.tryConsume.mockReturnValue(false);
+      mockRateLimiter.tryConsume.mockReturnValue(null);
 
       await service.tick();
 
@@ -876,7 +1190,7 @@ describe('StockRefreshService', () => {
     it('deletes the failure record when an on-demand prime succeeds', async () => {
       mockYahoo.getQuote.mockResolvedValue(makeQuote({ price: 170 }));
 
-      await service.primeCacheIfMissing('RY.TO', 'RY.TO', 'live');
+      await service.primeCacheIfMissing('RY.TO', 'RY.TO', 'priority');
 
       expect(mockRedis.del).toHaveBeenCalledWith(['price_health:STOCK:RY.TO']);
     });
@@ -885,7 +1199,7 @@ describe('StockRefreshService', () => {
       mockYahoo.getQuote.mockRejectedValue(new Error('timeout'));
 
       await expect(
-        service.primeCacheIfMissing('RY.TO', 'RY.TO', 'live'),
+        service.primeCacheIfMissing('RY.TO', 'RY.TO', 'priority'),
       ).resolves.toBe('FETCH_ERROR');
 
       expect(healthWrites()).toHaveLength(0);
@@ -1010,6 +1324,16 @@ describe('StockRefreshService', () => {
       });
       expect(result.record.updatedAt).not.toBeNull();
       expect(mockRateLimiter.tryConsume).toHaveBeenCalledTimes(1);
+      expect(SLOT.release).toHaveBeenCalledTimes(1);
+    });
+
+    it('gives the rate-limit slot back when the provider call fails', async () => {
+      mockFinnhub.getQuote.mockRejectedValue(new Error('Finnhub HTTP 500'));
+
+      expect((await service.fetchQuoteOnDemand('AAPL')).status).toBe(
+        'FETCH_ERROR',
+      );
+      expect(SLOT.release).toHaveBeenCalledTimes(1);
     });
 
     it('fetches a non-US listing from Yahoo, without the Finnhub limiter', async () => {
@@ -1060,7 +1384,7 @@ describe('StockRefreshService', () => {
     });
 
     it('returns RATE_LIMITED without calling Finnhub', async () => {
-      mockRateLimiter.tryConsume.mockReturnValue(false);
+      mockRateLimiter.tryConsume.mockReturnValue(null);
 
       const result = await service.fetchQuoteOnDemand('AAPL');
 
@@ -1219,7 +1543,7 @@ describe('StockRefreshService', () => {
     });
 
     it('returns RATE_LIMITED when the interactive lane is full too', async () => {
-      mockRateLimiter.tryConsume.mockReturnValue(false);
+      mockRateLimiter.tryConsume.mockReturnValue(null);
 
       const result = await service.checkListingForNewPosition('CRWD', 'CRWD');
 

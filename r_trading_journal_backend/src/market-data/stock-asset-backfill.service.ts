@@ -7,6 +7,7 @@ import {
   StockSymbolListing,
 } from './providers/finnhub.provider';
 import { FinnhubRateLimiterService } from './finnhub-rate-limiter.service';
+import type { FinnhubSlot } from './finnhub-rate-limiter.service';
 import { isStockLikeType } from './stock-symbol-types';
 
 // Let the app finish booting before the first sweep (mirrors the historical
@@ -282,7 +283,8 @@ export class StockAssetBackfillService implements OnModuleInit {
         return;
       }
 
-      if (!(await this.acquireBulkSlot())) {
+      const slot = await this.acquireBulkSlot();
+      if (!slot) {
         this.logger.warn(
           'Could not acquire a bulk Finnhub slot for US enumeration — skipping (tomorrow self-heals)',
         );
@@ -297,6 +299,8 @@ export class StockAssetBackfillService implements OnModuleInit {
           `US universe enumeration fetch failed: ${err instanceof Error ? err.message : String(err)}`,
         );
         return;
+      } finally {
+        slot.release();
       }
 
       const rows = listings
@@ -374,15 +378,16 @@ export class StockAssetBackfillService implements OnModuleInit {
 
   /**
    * Poll the lowest-priority `bulk` lane for a slot up to a bounded wait. Returns
-   * false if no slot frees in time (the enumeration is then skipped — the daily
+   * null if no slot frees in time (the enumeration is then skipped — the daily
    * cadence self-heals). Non-blocking `tryConsume` per attempt so the bulk lane's
    * yield-to-everyone semantics hold.
    */
-  private async acquireBulkSlot(): Promise<boolean> {
+  private async acquireBulkSlot(): Promise<FinnhubSlot | null> {
     const deadline = Date.now() + BULK_SLOT_MAX_WAIT_MS;
     for (;;) {
-      if (this.rateLimiter.tryConsume('bulk')) return true;
-      if (Date.now() >= deadline) return false;
+      const slot = this.rateLimiter.tryConsume('bulk');
+      if (slot) return slot;
+      if (Date.now() >= deadline) return null;
       await this.sleep(BULK_SLOT_POLL_MS);
     }
   }

@@ -17,7 +17,7 @@ export interface ResolveOptions {
   /**
    * Absolute epoch-ms deadline for STOCK searches that miss the local master and
    * fall through to Finnhub. When set, those searches use the rate limiter's
-   * `background` lane — they WAIT for capacity (never fail on a rate limit) until
+   * `priority` lane — they WAIT for capacity (never fail on a rate limit) until
    * this deadline. When omitted, the default non-blocking `live` lane is used.
    */
   stockSearchDeadline?: number;
@@ -180,14 +180,14 @@ export class ImportSymbolResolver {
     if (localMatch) return { kind: 'match', ...identityOf(localMatch) };
 
     // 2. Provider search (only when the local master has no currency match). In
-    //    background mode this WAITS for a Finnhub slot (up to the deadline)
+    //    deadline mode this WAITS for a Finnhub slot (up to the deadline)
     //    rather than failing on a rate limit; a deadline-exceeded surfaces as
     //    FINNHUB_RATE_LIMITED_TIMEOUT → retryable VALIDATION_TIMED_OUT.
     const search = await this.marketData.searchStockSymbols(
       symbol,
       stockSearchDeadline !== undefined
         ? {
-            lane: 'background',
+            lane: 'priority',
             deadlineMs: Math.max(0, stockSearchDeadline - Date.now()),
           }
         : { lane: 'live' },

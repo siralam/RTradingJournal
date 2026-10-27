@@ -18,7 +18,7 @@ not a second pipeline.
 > resolution moved OFF the upload request into an **async validate worker**. The
 > CSV upload now returns **202** with a `VALIDATING` session; parse + validate +
 > resolve run in the background (rate-limit-aware, waiting on the Finnhub
-> `background` lane up to 24h), then the session flips to `AWAITING_CONFIRMATION`
+> `priority` lane up to 24h), then the session flips to `AWAITING_CONFIRMATION`
 > (preview ready) or `VALIDATION_FAILED`. The raw CSV is persisted in a side
 > table for the worker; a partial unique index enforces single-WIP. Read §7 / §9
 > and the ADR amendment for the current contract — the "(sync)" preview below is

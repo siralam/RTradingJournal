@@ -119,8 +119,9 @@ function makeCommitService(session: Record<string, unknown>) {
   const stockAsset = {
     registerFromPosition: noop,
   } as unknown as ConstructorParameters<typeof ImportCommitService>[2];
+  const primeCacheIfMissing = jest.fn().mockResolvedValue('CACHED');
   const stockRefresh = {
-    primeCacheIfMissing: noop,
+    primeCacheIfMissing,
   } as unknown as ConstructorParameters<typeof ImportCommitService>[3];
   const cryptoRefresh = {
     primeCacheForAsset: noop,
@@ -137,7 +138,14 @@ function makeCommitService(session: Record<string, unknown>) {
     cryptoRefresh,
     backfill,
   );
-  return { service, tx, importSession, createForUser, userSettings };
+  return {
+    service,
+    tx,
+    importSession,
+    createForUser,
+    userSettings,
+    primeCacheIfMissing,
+  };
 }
 
 const BASE_SESSION = {
@@ -175,6 +183,51 @@ describe('ImportCommitService.run — success', () => {
     expect(h.createForUser).toHaveBeenCalledWith(
       'user-1',
       expect.objectContaining({ url: '/import', title: 'Import complete' }),
+    );
+  });
+
+  it('sends the "import complete" notice before priming prices, and primes waiting in line', async () => {
+    const h = makeCommitService({
+      ...BASE_SESSION,
+      rows: [stockRow({ rowNumber: 1 })],
+      symbols: [stockSymbol({ rowCount: 1 })],
+    });
+    const order: string[] = [];
+    h.createForUser.mockImplementation(() => {
+      order.push('notice');
+      return Promise.resolve(undefined);
+    });
+    h.primeCacheIfMissing.mockImplementation(() => {
+      order.push('prime');
+      return Promise.resolve('CACHED');
+    });
+
+    await h.service.run('sess-1');
+
+    expect(order).toEqual(['notice', 'prime']);
+    expect(h.primeCacheIfMissing).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.anything(),
+      'priority-wait',
+    );
+  });
+
+  it('keeps the import COMMITTED when a price prime fails afterwards', async () => {
+    const h = makeCommitService({
+      ...BASE_SESSION,
+      rows: [stockRow({ rowNumber: 1 })],
+      symbols: [stockSymbol({ rowCount: 1 })],
+    });
+    h.primeCacheIfMissing.mockRejectedValueOnce(new Error('redis down'));
+
+    await h.service.run('sess-1');
+
+    const statuses = updateCalls(h).map((c) => c[0].data.status);
+    expect(statuses).toEqual([ImportSessionStatus.COMMITTED]);
+    expect(h.createForUser).toHaveBeenCalledTimes(1);
+    expect(h.createForUser).toHaveBeenCalledWith(
+      'user-1',
+      expect.objectContaining({ title: 'Import complete' }),
     );
   });
 

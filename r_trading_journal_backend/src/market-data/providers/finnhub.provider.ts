@@ -42,6 +42,12 @@ const FETCH_TIMEOUT_MS = 10_000;
 // The bulk symbol-list response is large (the whole US universe, ~25-30k rows,
 // a few MB), so it gets a longer read budget than a single-symbol call.
 const LIST_FETCH_TIMEOUT_MS = 30_000;
+/** The longest one Finnhub call can take before its timeout stops it. The
+ * rate limiter uses it to know when a call that never reported back is over. */
+export const FINNHUB_LONGEST_CALL_MS = Math.max(
+  FETCH_TIMEOUT_MS,
+  LIST_FETCH_TIMEOUT_MS,
+);
 
 /**
  * One row of the Finnhub `/stock/symbol?exchange=…` bulk listing. Richer than a
