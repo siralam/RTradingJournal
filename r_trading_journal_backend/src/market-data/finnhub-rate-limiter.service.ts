@@ -20,14 +20,22 @@ const BG_RESERVE = Math.floor(MAX_CALLS / 2);
 //    and Finnhub also serves non-US prices, so the reserve depends on real
 //    demand (a waiting background acquirer), never on an assumed quiet clock.
 
-// Slots held back UNCONDITIONALLY from every non-`search` lane so the interactive
-// user-typed symbol search always has room, even when the held-ticker refresh
-// cron / on-demand quotes / CSV-import resolution saturate the window. Unlike
-// BG_RESERVE this is NOT demand-gated: `search` is non-blocking (it fails instead
-// of waiting), so by the time a search asks for a slot it is too late to free one
-// — the reserve must be held back at all times. Small (3/58 ≈ 5%); the only cost
-// is the refresh cron deferring ≤3 tickers to its next tick.
-const SEARCH_RESERVE = 3;
+// Slots held back UNCONDITIONALLY from every non-`interactive` lane, so a call a
+// user is waiting for always has room, even when the held-ticker refresh cron or
+// CSV-import resolution fills the window. The `interactive` lane is: symbol
+// search, the on-demand price lookup (`GET /market/ticker/stock/:ticker`) and the
+// new-ticker check of `POST /positions`. Unlike BG_RESERVE this is NOT
+// demand-gated: `interactive` is non-blocking (it fails instead of waiting), so by
+// the time it asks for a slot it is too late to free one — the reserve must be
+// held back at all times. Small (5/58 ≈ 9%); the only cost is the refresh cron
+// deferring ≤5 tickers to its next tick.
+//
+// This reserve protects users from the CRON, not from abuse: one user can still
+// use up all 5 slots (stock search has no per-user limit; the quote lookup allows
+// 15/min). Raised from 3 after the 2026-10-26 incident: during US market hours
+// the cron filled the `live` lane every minute, and adding a new US stock (then
+// on `live`) failed with 503 while the reserve sat unused.
+const INTERACTIVE_RESERVE = 5;
 
 // Bounds on how long a waiting background acquirer sleeps between retries. The
 // natural wake time is "when the oldest in-window call expires"; we clamp it so
@@ -37,34 +45,36 @@ const BG_POLL_MIN_MS = 25;
 const BG_POLL_MAX_MS = 1_000;
 
 /** Which priority lane a Finnhub call belongs to. */
-export type RateLimitLane = 'live' | 'background' | 'search' | 'bulk';
+export type RateLimitLane = 'live' | 'background' | 'interactive' | 'bulk';
 
 /**
  * Shared, app-wide Finnhub rate limiter with four priority lanes over ONE 58/60s
  * sliding window (the real Finnhub quota is global, so all callers share it).
  *
- * - **`search`** — the interactive user-typed symbol search. Non-blocking, but
- *   PROTECTED: `SEARCH_RESERVE` slots are held back from every other lane at all
- *   times, so a saturating refresh cron / import can never fully starve search.
- *   When the window is otherwise idle `search` may still burst to the full `MAX`;
+ * - **`interactive`** — calls a user is waiting for: symbol search, the
+ *   on-demand price lookup, and the new-ticker check of `POST /positions`.
+ *   Non-blocking, but PROTECTED: `INTERACTIVE_RESERVE` slots are held back
+ *   from every other lane at all times, so a saturating refresh cron / import can never fully starve it.
+ *   When the window is otherwise idle `interactive` may still burst to the full
+ *   `MAX`. It does NOT give way to a waiting background job (only `live` does);
  *   the reserve only guarantees its FLOOR.
- * - **`live`** — other interactive / latency-sensitive work (on-demand quotes,
- *   symbol info, the held-ticker price refresh cron). Non-blocking:
+ * - **`live`** — the held-ticker price refresh cron, the dashboard's missing-price
+ *   self-heal, symbol info, and the import commit's price prime. Non-blocking:
  *   `tryConsume('live')` returns false instead of waiting. Capped at
- *   `MAX − SEARCH_RESERVE` (the search floor is held back); and, while a
+ *   `MAX − INTERACTIVE_RESERVE` (the interactive floor is held back); and, while a
  *   background consumer is waiting, additionally capped at its OWN usage reaching
  *   `MAX − BG_RESERVE`, leaving the reserve free for background.
  * - **`background`** — deferrable bulk work (CSV-import symbol resolution; any
  *   future job). `acquire()` WAITS for a free slot instead of failing, up to a
- *   caller-supplied deadline. Also held to `MAX − SEARCH_RESERVE` (it must not
- *   eat the search floor); within that it bursts when live is idle.
+ *   caller-supplied deadline. Also held to `MAX − INTERACTIVE_RESERVE` (it must not
+ *   eat the interactive floor); within that it bursts when live is idle.
  * - **`bulk`** — the LOWEST-priority lane: the daily off-hours US symbol-universe
  *   enumeration. Non-blocking, and it yields to EVERY other lane — it may
  *   consume only genuinely idle capacity beyond BOTH reserves (the non-reserved
- *   pool it SHARES with `live`, `MAX − SEARCH_RESERVE − BG_RESERVE` = 26, must
- *   have room — so bulk's own ceiling is 26 minus whatever live/background are
+ *   pool it SHARES with `live`, `MAX − INTERACTIVE_RESERVE − BG_RESERVE` = 24, must
+ *   have room — so bulk's own ceiling is 24 minus whatever live/background are
  *   already using) AND never while a background consumer is waiting. So it can
- *   never delay a live quote, an import resolution, or an interactive search. It
+ *   never delay a live quote, an import resolution, or an interactive call. It
  *   runs on a quiet off-hours window (US closed) and is ~1 call per day, so the
  *   cap is a guarantee, not a routine constraint. Accepted: a bulk slot used just
  *   before an import waiter arrives stays in the window for up to 60s and can
@@ -72,13 +82,14 @@ export type RateLimitLane = 'live' | 'background' | 'search' | 'bulk';
  *   only if `bulk` ever makes more than one call.
  *
  * Per-lane window usage is counted SEPARATELY so the caps above are exact. Under
- * full THREE-way contention (live/search/background) the split settles at: live =
- * `MAX − BG_RESERVE` (29), search = `SEARCH_RESERVE` (3), background = the
- * remainder of the non-search budget = `(MAX − SEARCH_RESERVE) − (MAX − BG_RESERVE)`
- * = `BG_RESERVE − SEARCH_RESERVE` (26). NOTE: the search reserve therefore lowers
- * background's old worst-case floor from `BG_RESERVE` (29) to 26 — an accepted
- * trade (3 slots off the top for interactive search; import still gets 26/min).
- * `bulk` sits UNDER all of that: it draws only from the non-reserved 26-slot pool
+ * full THREE-way contention (live/interactive/background) the split settles at:
+ * live = `MAX − BG_RESERVE` (29), interactive = `INTERACTIVE_RESERVE` (5),
+ * background = the remainder of the non-interactive budget =
+ * `(MAX − INTERACTIVE_RESERVE) − (MAX − BG_RESERVE)` = `BG_RESERVE −
+ * INTERACTIVE_RESERVE` (24). NOTE: the interactive reserve therefore lowers
+ * background's old worst-case floor from `BG_RESERVE` (29) to 24 — an accepted
+ * trade (5 slots off the top for calls a user waits on; import still gets 24/min).
+ * `bulk` sits UNDER all of that: it draws only from the non-reserved 24-slot pool
  * it shares with `live`, and only when no background job waits. Single-threaded
  * Node makes every check-then-consume atomic; `acquire` is the only async path and
  * re-checks on each wake.
@@ -94,7 +105,7 @@ export class FinnhubRateLimiterService {
   // countable. All are evicted against the same sliding window.
   private readonly liveStamps: number[] = [];
   private readonly backgroundStamps: number[] = [];
-  private readonly searchStamps: number[] = [];
+  private readonly interactiveStamps: number[] = [];
   private readonly bulkStamps: number[] = [];
   // How many background acquirers are currently waiting. > 0 arms the live
   // reserve (the demand gate).
@@ -102,13 +113,14 @@ export class FinnhubRateLimiterService {
 
   /**
    * Non-blocking token consume. Returns true if a token was taken, false if the
-   * lane is at capacity. `live` is the default so existing call sites are
-   * unchanged. All lanes honour the global `MAX`; every non-`search` lane holds
-   * back the `SEARCH_RESERVE` floor; `live` additionally yields the `BG_RESERVE`
-   * to a waiting background consumer; and `bulk` (lowest priority) yields BOTH
-   * reserves and stands down entirely while a background consumer waits.
+   * lane is at capacity. The lane has no default: every caller must say whether
+   * a user is waiting for it (`interactive`) or not. All lanes honour the global
+   * `MAX`; every non-`interactive` lane holds back the `INTERACTIVE_RESERVE`
+   * floor; `live` additionally yields the `BG_RESERVE` to a waiting background
+   * consumer; and `bulk` (lowest priority) yields BOTH reserves and stands down
+   * entirely while a background consumer waits.
    */
-  tryConsume(lane: RateLimitLane = 'live'): boolean {
+  tryConsume(lane: RateLimitLane): boolean {
     const now = Date.now();
     this.evict(now);
 
@@ -125,12 +137,15 @@ export class FinnhubRateLimiterService {
       return false;
     }
 
-    if (lane !== 'search' && this.nonSearch() >= MAX_CALLS - SEARCH_RESERVE) {
-      // Window not full, but the search floor is held back from every non-search
-      // lane (unconditionally — search can't wait, so it can't reclaim later).
+    if (
+      lane !== 'interactive' &&
+      this.nonInteractive() >= MAX_CALLS - INTERACTIVE_RESERVE
+    ) {
+      // Window not full, but the interactive floor is held back from every other
+      // lane (unconditionally — interactive can't wait, so it can't reclaim later).
       if (lane === 'live') {
         this.logger.debug(
-          `Live lane holding the search reserve (${SEARCH_RESERVE} slots) back from interactive symbol search`,
+          `Live lane holding the interactive reserve (${INTERACTIVE_RESERVE} slots) back for user-facing calls`,
         );
       }
       return false;
@@ -151,20 +166,20 @@ export class FinnhubRateLimiterService {
     if (
       lane === 'bulk' &&
       (this.bgWaiters > 0 ||
-        this.nonSearch() >= MAX_CALLS - SEARCH_RESERVE - BG_RESERVE)
+        this.nonInteractive() >= MAX_CALLS - INTERACTIVE_RESERVE - BG_RESERVE)
     ) {
       // The lowest-priority lane may take ONLY the non-reserved capacity beyond
-      // both the search floor and the background reserve, and never while a
+      // both the interactive floor and the background reserve, and never while a
       // background consumer is waiting — so the daily off-hours enumeration can
-      // never delay a live quote, an import resolution, or an interactive search.
-      // `nonSearch()` counts `bulk` too, so this self-caps a bursting bulk job at
-      // the 26-slot non-reserved pool it shares with `live`.
+      // never delay a live quote, an import resolution, or an interactive call.
+      // `nonInteractive()` counts `bulk` too, so this self-caps a bursting bulk job at
+      // the 24-slot non-reserved pool it shares with `live`.
       return false;
     }
 
     const stamps =
-      lane === 'search'
-        ? this.searchStamps
+      lane === 'interactive'
+        ? this.interactiveStamps
         : lane === 'live'
           ? this.liveStamps
           : lane === 'bulk'
@@ -201,7 +216,7 @@ export class FinnhubRateLimiterService {
     for (const stamps of [
       this.liveStamps,
       this.backgroundStamps,
-      this.searchStamps,
+      this.interactiveStamps,
       this.bulkStamps,
     ]) {
       while (stamps.length > 0 && stamps[0] <= cutoff) stamps.shift();
@@ -212,14 +227,14 @@ export class FinnhubRateLimiterService {
     return (
       this.liveStamps.length +
       this.backgroundStamps.length +
-      this.searchStamps.length +
+      this.interactiveStamps.length +
       this.bulkStamps.length
     );
   }
 
-  /** In-window usage of every non-`search` lane — what the search floor caps
+  /** In-window usage of every non-`interactive` lane — what the interactive floor caps
    * (includes `bulk` so the lowest-priority lane can never erode the floor). */
-  private nonSearch(): number {
+  private nonInteractive(): number {
     return (
       this.liveStamps.length +
       this.backgroundStamps.length +
@@ -229,7 +244,7 @@ export class FinnhubRateLimiterService {
 
   /** Sleep until the oldest in-window call expires (a slot frees), clamped and
    * never past the deadline. Reached whenever a background `acquire` is blocked —
-   * EITHER the window is full OR the search reserve is holding the last slots back
+   * EITHER the window is full OR the interactive reserve is holding the last slots back
    * from the background lane (so `total()` can be `< MAX` here). In both cases the
    * oldest stamp is the right wake event; the `?? Infinity` guard defends the
    * (unreachable-in-practice) empty-window case rather than assuming one exists. */
@@ -237,7 +252,7 @@ export class FinnhubRateLimiterService {
     const oldest = Math.min(
       this.liveStamps[0] ?? Infinity,
       this.backgroundStamps[0] ?? Infinity,
-      this.searchStamps[0] ?? Infinity,
+      this.interactiveStamps[0] ?? Infinity,
       this.bulkStamps[0] ?? Infinity,
     );
     const untilFree = Number.isFinite(oldest)

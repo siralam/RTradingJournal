@@ -5,6 +5,8 @@ import { RedisService } from '../redis/redis.service';
 import { FinnhubProvider } from './providers/finnhub.provider';
 import { YahooProvider } from './providers/yahoo.provider';
 import { FinnhubRateLimiterService } from './finnhub-rate-limiter.service';
+import type { RateLimitLane } from './finnhub-rate-limiter.service';
+import { isQuoteFresh, onDemandStockQuoteKey } from './on-demand-quote';
 import { InvalidStockSymbolError } from './errors/invalid-stock-symbol.error';
 import type { MarketDataProvider } from './providers/market-data-provider.interface';
 import { isStockMarketOpen } from './market-hours';
@@ -77,6 +79,18 @@ export type PrimeCacheOutcome =
   | 'RATE_LIMITED' // Finnhub rate limit exhausted; US ticker is cold and unvalidated
   | 'FETCH_ERROR' // transient upstream/network error (not an invalid symbol)
   | 'NOT_CONFIGURED'; // Finnhub API key missing and ticker is US-only — critical infra issue
+
+/** The Finnhub lane a cache prime uses. The caller decides: `interactive` only
+ * when a user is waiting for the answer (`POST /positions`), `live` otherwise. */
+export type PrimeLane = Extract<RateLimitLane, 'live' | 'interactive'>;
+
+/** What `checkListingForNewPosition` found. `QUOTE_REUSED` = a fresh on-demand
+ * quote proved the symbol is real, so no provider call was made; the caller
+ * must pass the record to `cacheQuoteForNewPosition` once the position is
+ * saved. */
+export type NewListingCheck =
+  | { outcome: PrimeCacheOutcome }
+  | { outcome: 'QUOTE_REUSED'; listing: string; record: StockPriceRecord };
 
 /** What an on-demand quote fetch came back with (`fetchQuoteOnDemand`). */
 export type OnDemandStockQuote =
@@ -170,7 +184,7 @@ export class StockRefreshService implements OnModuleInit {
             this.queue.shift();
             continue;
           }
-          if (!this.rateLimiter.tryConsume()) {
+          if (!this.rateLimiter.tryConsume('live')) {
             this.logger.warn(
               `Finnhub rate limit exhausted mid-tick — ${this.queue.length} US tickers deferred to next tick`,
             );
@@ -290,8 +304,89 @@ export class StockRefreshService implements OnModuleInit {
   }
 
   /**
-   * Validate a stock ticker and write its price to Redis immediately. Called
-   * synchronously during position creation before the DB insert.
+   * The new-ticker check of `POST /positions`, run BEFORE the position is
+   * saved. In order:
+   *
+   *  1. The shared `price:` key does not exist, and the user looked up this
+   *     listing's price in the last few minutes (the add-position form does
+   *     this when a symbol is picked) → reuse that on-demand quote. It came from
+   *     the same provider call as a prime, so it already proves the symbol is
+   *     real. No provider call. Nothing is written yet: the caller writes it
+   *     with `cacheQuoteForNewPosition` only after the position is saved, so a
+   *     failed create never leaves a price nobody refreshes (see
+   *     `on-demand-quote.ts`).
+   *  2. Otherwise → `primeCacheIfMissing` on the `interactive` lane. This also
+   *     covers a shared key that exists but cannot be read: the prime rewrites
+   *     it, where step 1's "write only if absent" could not.
+   *
+   * Throws InvalidStockSymbolError like `primeCacheIfMissing`.
+   */
+  async checkListingForNewPosition(
+    ticker: string,
+    canonicalSymbol?: string | null,
+  ): Promise<NewListingCheck> {
+    const listing = stockListingSymbol({ ticker, canonicalSymbol });
+    const [shared, quoteRaw] = await Promise.all([
+      this.redis.get(stockPriceCacheKey(listing)),
+      this.redis.get(onDemandStockQuoteKey(listing)),
+    ]);
+    if (shared === null && quoteRaw !== null) {
+      const record = parseCachedStockPrice(quoteRaw);
+      if (
+        record &&
+        record.listing === listing &&
+        isQuoteFresh(record.updatedAt)
+      ) {
+        return { outcome: 'QUOTE_REUSED', listing, record };
+      }
+    }
+    return {
+      outcome: await this.primeCacheIfMissing(
+        ticker,
+        canonicalSymbol,
+        'interactive',
+      ),
+    };
+  }
+
+  /**
+   * Write a reused on-demand quote to the shared `price:` cache, once its
+   * position is saved. Safe because the listing is now HELD: the refresh loop
+   * keeps it current from here, which is the only reason on-demand quotes are
+   * normally kept out of the shared cache. Only if absent (`NX`), so a newer
+   * price the loop wrote in the meantime is never replaced by this older one.
+   *
+   * Never throws (Redis errors are logged inside RedisService). If the write is
+   * lost, the dashboard's missing-price self-heal fetches the price instead.
+   */
+  async cacheQuoteForNewPosition(
+    listing: string,
+    record: StockPriceRecord,
+  ): Promise<void> {
+    await this.redis.setMany(
+      [
+        {
+          key: stockPriceCacheKey(listing),
+          value: JSON.stringify(record),
+          ttlSeconds: STOCK_PRICE_CACHE_TTL_SECONDS,
+        },
+      ],
+      { onlyIfAbsent: true },
+    );
+    // Same as `fetchAndCache`: a good price ends any run of failures.
+    void this.redis.del([stockPriceHealthKey(listing)]);
+  }
+
+  /**
+   * Validate a stock ticker and write its price to Redis immediately. Used by
+   * `checkListingForNewPosition` (before the position is saved), the import
+   * commit and the dashboard's missing-price self-heal.
+   *
+   * `lane`: `interactive` only when a user is waiting for the answer. Calls for
+   * one listing share one fetch whatever their lanes, so an `interactive` call
+   * that joins a running `live` one gets that call's result — even a
+   * RATE_LIMITED one. Rare (both must hit a brand-new listing at once), and
+   * accepted.
    *
    * Routing: the stored venue decides Finnhub (US) vs Yahoo (everything
    * else) when known; otherwise the string heuristic — plain symbols
@@ -307,7 +402,8 @@ export class StockRefreshService implements OnModuleInit {
    */
   async primeCacheIfMissing(
     ticker: string,
-    canonicalSymbol?: string | null,
+    canonicalSymbol: string | null | undefined,
+    lane: PrimeLane,
   ): Promise<PrimeCacheOutcome> {
     // Coalesce concurrent calls for the same LISTING so two simultaneous
     // position creations don't both consume a rate-limit token and double-fetch
@@ -318,18 +414,21 @@ export class StockRefreshService implements OnModuleInit {
     const existing = this.inFlightPrime.get(listing);
     if (existing) return existing;
 
-    const promise = this.doPrimeCacheIfMissing(ticker, canonicalSymbol).finally(
-      () => {
-        this.inFlightPrime.delete(listing);
-      },
-    );
+    const promise = this.doPrimeCacheIfMissing(
+      ticker,
+      canonicalSymbol,
+      lane,
+    ).finally(() => {
+      this.inFlightPrime.delete(listing);
+    });
     this.inFlightPrime.set(listing, promise);
     return promise;
   }
 
   private async doPrimeCacheIfMissing(
     ticker: string,
-    canonicalSymbol?: string | null,
+    canonicalSymbol: string | null | undefined,
+    lane: PrimeLane,
   ): Promise<PrimeCacheOutcome> {
     const redisKey = stockPriceCacheKey(
       stockListingSymbol({ ticker, canonicalSymbol }),
@@ -356,7 +455,7 @@ export class StockRefreshService implements OnModuleInit {
         );
         return 'NOT_CONFIGURED';
       }
-      if (!this.rateLimiter.tryConsume()) {
+      if (!this.rateLimiter.tryConsume(lane)) {
         this.logger.warn(
           `Finnhub rate limit exhausted, cannot validate new US ticker ${ticker}`,
         );
@@ -416,7 +515,8 @@ export class StockRefreshService implements OnModuleInit {
     }
     if (usesFinnhubQuote(listing, exchangeCode)) {
       if (!this.finnhub.isConfigured) return { status: 'NOT_CONFIGURED' };
-      if (!this.rateLimiter.tryConsume()) {
+      // `interactive`: a user is waiting for this price.
+      if (!this.rateLimiter.tryConsume('interactive')) {
         this.logger.warn(
           `Finnhub rate limit exhausted, cannot fetch on-demand quote for ${listing}`,
         );

@@ -785,6 +785,8 @@ export class MarketDataService implements OnApplicationBootstrap {
         .primeCacheIfMissing(
           entry.ticker,
           entry.canonicalSymbol ?? entry.ticker,
+          // `live`: a background repair, not a call a user is waiting on.
+          'live',
         )
         .catch(() => undefined);
     }
@@ -979,7 +981,10 @@ export class MarketDataService implements OnApplicationBootstrap {
       };
     }
 
-    if (!this.rateLimiter.tryConsume()) {
+    // `live`, not `interactive`: this endpoint has no per-user limit and the web
+    // does not call it, so it must not be able to use up the slots kept for
+    // users (TODO.md).
+    if (!this.rateLimiter.tryConsume('live')) {
       this.logger.warn(
         `Rate limit exhausted; rejecting on-demand symbol info fetch for ${upperTicker}`,
       );
@@ -1382,7 +1387,7 @@ export class MarketDataService implements OnApplicationBootstrap {
    * `rateLimit.lane` picks the limiter lane AND the failure behaviour — the lane
    * IS the interactive-vs-import discriminant (not an inferred proxy), so a future
    * caller can't accidentally inherit interactive degradation:
-   *  - **`search`** — the interactive endpoint. Consumes the reserved search slot
+   *  - **`interactive`** — the interactive endpoint. Consumes a reserved slot
    *    (non-blocking) and, when Finnhub is unavailable (no slot OR a thrown
    *    error), DEGRADES to the local `StockAsset` master (Redis → Finnhub → DB →
    *    error) so the user isn't failed for a transient outage.
@@ -1398,7 +1403,7 @@ export class MarketDataService implements OnApplicationBootstrap {
   async searchStockSymbols(
     query: string,
     rateLimit:
-      | { lane?: 'live' | 'search' }
+      | { lane?: 'live' | 'interactive' }
       | { lane: 'background'; deadlineMs: number } = {
       lane: 'live',
     },
@@ -1416,11 +1421,11 @@ export class MarketDataService implements OnApplicationBootstrap {
     }
 
     // The lane is the explicit interactive-vs-import discriminant: ONLY the
-    // `search` lane degrades to the local DB (Redis → Finnhub → DB → error).
-    // Making `search` explicit also stopped the import resolver's default `live`
-    // lane from using up the search reserve.
+    // `interactive` lane degrades to the local DB (Redis → Finnhub → DB → error).
+    // Making `interactive` explicit also stopped the import resolver's default `live`
+    // lane from using up the interactive reserve.
     const lane: RateLimitLane = rateLimit.lane ?? 'live';
-    const isInteractive = lane === 'search';
+    const isInteractive = lane === 'interactive';
 
     if (rateLimit.lane === 'background') {
       const acquired = await this.rateLimiter.acquire(rateLimit.deadlineMs);

@@ -12,10 +12,17 @@
  *  - otherwise asks the provider, and keeps the answer under its OWN key
  *    (`quote:*`) for the same window.
  *
- * An on-demand quote is never written to the shared cache. Nothing would
+ * An on-demand quote is not written to the shared cache. Nothing would
  * refresh it there, so it would sit for 7 days looking like a live price to
  * every reader of that cache (the dashboard, position create, the
  * provisional-close writer, the stale-price alarm).
+ *
+ * One exception: `POST /positions` may reuse a fresh quote for the listing it
+ * is adding, to skip a second provider call
+ * (`StockRefreshService.checkListingForNewPosition`). It writes the quote to
+ * the shared cache only AFTER the position is saved. From then on the listing
+ * is held, so the refresh loop keeps that record current, and the reason
+ * above no longer applies.
  */
 
 /**

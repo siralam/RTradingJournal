@@ -3,9 +3,9 @@ import { FinnhubRateLimiterService } from './finnhub-rate-limiter.service';
 
 // Mirror the service constants so the intent of each expectation is explicit.
 const MAX = 58;
-const SEARCH_RESERVE = 3;
+const INTERACTIVE_RESERVE = 5;
 const BG_RESERVE = 29; // Math.floor(MAX / 2)
-const NON_SEARCH_CAP = MAX - SEARCH_RESERVE; // 55 — live/background ceiling
+const NON_INTERACTIVE_CAP = MAX - INTERACTIVE_RESERVE; // 53 — live/background ceiling
 
 describe('FinnhubRateLimiterService', () => {
   let service: FinnhubRateLimiterService;
@@ -18,56 +18,57 @@ describe('FinnhubRateLimiterService', () => {
     service = module.get<FinnhubRateLimiterService>(FinnhubRateLimiterService);
   });
 
-  // Saturate the whole window: NON_SEARCH_CAP via live + SEARCH_RESERVE via
-  // search = MAX total. Used by the acquire() tests that need a genuinely full
+  // Saturate the whole window: NON_INTERACTIVE_CAP via live + INTERACTIVE_RESERVE via
+  // interactive = MAX total. Used by the acquire() tests that need a genuinely full
   // window (no free slot in ANY lane).
   const fillWindow = () => {
-    for (let i = 0; i < NON_SEARCH_CAP; i++) service.tryConsume('live');
-    for (let i = 0; i < SEARCH_RESERVE; i++) service.tryConsume('search');
+    for (let i = 0; i < NON_INTERACTIVE_CAP; i++) service.tryConsume('live');
+    for (let i = 0; i < INTERACTIVE_RESERVE; i++)
+      service.tryConsume('interactive');
   };
 
-  describe('tryConsume — live/default lane (search reserve held back)', () => {
+  describe('tryConsume — live lane (interactive reserve held back)', () => {
     it('returns true for the first call', () => {
-      expect(service.tryConsume()).toBe(true);
+      expect(service.tryConsume('live')).toBe(true);
     });
 
-    it('returns true for NON_SEARCH_CAP (55) consecutive live calls', () => {
-      for (let i = 0; i < NON_SEARCH_CAP; i++) {
-        expect(service.tryConsume()).toBe(true);
+    it('returns true for NON_INTERACTIVE_CAP (53) consecutive live calls', () => {
+      for (let i = 0; i < NON_INTERACTIVE_CAP; i++) {
+        expect(service.tryConsume('live')).toBe(true);
       }
     });
 
-    it('returns false on the 56th live call — the search reserve is held back', () => {
-      for (let i = 0; i < NON_SEARCH_CAP; i++) service.tryConsume();
-      expect(service.tryConsume()).toBe(false);
+    it('returns false on the 54th live call — the interactive reserve is held back', () => {
+      for (let i = 0; i < NON_INTERACTIVE_CAP; i++) service.tryConsume('live');
+      expect(service.tryConsume('live')).toBe(false);
     });
 
     it('returns false on all subsequent live calls once the live cap is reached', () => {
-      for (let i = 0; i < NON_SEARCH_CAP; i++) service.tryConsume();
-      expect(service.tryConsume()).toBe(false);
-      expect(service.tryConsume()).toBe(false);
-      expect(service.tryConsume()).toBe(false);
+      for (let i = 0; i < NON_INTERACTIVE_CAP; i++) service.tryConsume('live');
+      expect(service.tryConsume('live')).toBe(false);
+      expect(service.tryConsume('live')).toBe(false);
+      expect(service.tryConsume('live')).toBe(false);
     });
 
-    it('still lets search consume its reserve after the live lane is saturated', () => {
-      for (let i = 0; i < NON_SEARCH_CAP; i++) service.tryConsume('live');
-      // The 3 reserved slots remain available exclusively to search.
-      for (let i = 0; i < SEARCH_RESERVE; i++) {
-        expect(service.tryConsume('search')).toBe(true);
+    it('still lets interactive consume its reserve after the live lane is saturated', () => {
+      for (let i = 0; i < NON_INTERACTIVE_CAP; i++) service.tryConsume('live');
+      // The 5 reserved slots remain available exclusively to interactive.
+      for (let i = 0; i < INTERACTIVE_RESERVE; i++) {
+        expect(service.tryConsume('interactive')).toBe(true);
       }
-      // Window now genuinely full (55 + 3 = 58).
-      expect(service.tryConsume('search')).toBe(false);
+      // Window now genuinely full (53 + 3 = 58).
+      expect(service.tryConsume('interactive')).toBe(false);
     });
 
     it('returns true again after the 60-second window slides past the oldest entry', () => {
       jest.useFakeTimers({ now: new Date('2026-01-01T00:00:00.000Z') });
 
-      for (let i = 0; i < NON_SEARCH_CAP; i++) service.tryConsume();
-      expect(service.tryConsume()).toBe(false);
+      for (let i = 0; i < NON_INTERACTIVE_CAP; i++) service.tryConsume('live');
+      expect(service.tryConsume('live')).toBe(false);
 
       jest.setSystemTime(new Date('2026-01-01T00:01:01.000Z'));
 
-      expect(service.tryConsume()).toBe(true);
+      expect(service.tryConsume('live')).toBe(true);
 
       jest.useRealTimers();
     });
@@ -75,15 +76,15 @@ describe('FinnhubRateLimiterService', () => {
     it('evicts only expired entries — partial refill when some entries are still within window', () => {
       jest.useFakeTimers({ now: new Date('2026-01-01T00:00:00.000Z') });
 
-      for (let i = 0; i < 30; i++) service.tryConsume();
+      for (let i = 0; i < 30; i++) service.tryConsume('live');
 
       jest.setSystemTime(new Date('2026-01-01T00:01:01.000Z'));
 
-      // All 30 aged out → live can fill back up to its cap (55).
-      for (let i = 0; i < NON_SEARCH_CAP; i++) {
-        expect(service.tryConsume()).toBe(true);
+      // All 30 aged out → live can fill back up to its cap (53).
+      for (let i = 0; i < NON_INTERACTIVE_CAP; i++) {
+        expect(service.tryConsume('live')).toBe(true);
       }
-      expect(service.tryConsume()).toBe(false);
+      expect(service.tryConsume('live')).toBe(false);
 
       jest.useRealTimers();
     });
@@ -91,76 +92,77 @@ describe('FinnhubRateLimiterService', () => {
     it('sliding window correctly counts only tokens within the last 60 seconds', () => {
       jest.useFakeTimers({ now: new Date('2026-01-01T00:00:00.000Z') });
 
-      for (let i = 0; i < 50; i++) service.tryConsume();
+      for (let i = 0; i < NON_INTERACTIVE_CAP - 5; i++)
+        service.tryConsume('live'); // 48
 
       jest.setSystemTime(new Date('2026-01-01T00:00:30.000Z'));
 
       for (let i = 0; i < 5; i++) {
-        expect(service.tryConsume()).toBe(true); // up to the live cap of 55
+        expect(service.tryConsume('live')).toBe(true); // up to the live cap of 53
       }
-      expect(service.tryConsume()).toBe(false); // 56th live — reserve held back
+      expect(service.tryConsume('live')).toBe(false); // 54th live — reserve held back
 
       jest.setSystemTime(new Date('2026-01-01T00:01:01.000Z'));
 
-      // The 50 calls from t=0 have aged out; the 5 from t=30 are still in window,
-      // so live can take 55 − 5 = 50 more before hitting the cap again.
-      for (let i = 0; i < NON_SEARCH_CAP - 5; i++) {
-        expect(service.tryConsume()).toBe(true);
+      // The 48 calls from t=0 have aged out; the 5 from t=30 are still in window,
+      // so live can take 53 − 5 = 48 more before hitting the cap again.
+      for (let i = 0; i < NON_INTERACTIVE_CAP - 5; i++) {
+        expect(service.tryConsume('live')).toBe(true);
       }
-      expect(service.tryConsume()).toBe(false); // live cap full again
+      expect(service.tryConsume('live')).toBe(false); // live cap full again
 
       jest.useRealTimers();
     });
   });
 
-  describe('search reserve', () => {
-    it('guarantees SEARCH_RESERVE slots to search even when live is saturated', () => {
-      for (let i = 0; i < NON_SEARCH_CAP; i++) {
+  describe('interactive reserve', () => {
+    it('guarantees INTERACTIVE_RESERVE slots to interactive even when live is saturated', () => {
+      for (let i = 0; i < NON_INTERACTIVE_CAP; i++) {
         expect(service.tryConsume('live')).toBe(true);
       }
-      let searchGranted = 0;
+      let interactiveGranted = 0;
       for (let i = 0; i < MAX; i++) {
-        if (service.tryConsume('search')) searchGranted++;
+        if (service.tryConsume('interactive')) interactiveGranted++;
       }
-      expect(searchGranted).toBe(SEARCH_RESERVE);
+      expect(interactiveGranted).toBe(INTERACTIVE_RESERVE);
     });
 
-    it('lets search burst to the full window when nothing else is using it', () => {
+    it('lets interactive burst to the full window when nothing else is using it', () => {
       for (let i = 0; i < MAX; i++) {
-        expect(service.tryConsume('search')).toBe(true);
+        expect(service.tryConsume('interactive')).toBe(true);
       }
-      expect(service.tryConsume('search')).toBe(false);
-      // A fully search-consumed window blocks the other lanes too (global MAX).
+      expect(service.tryConsume('interactive')).toBe(false);
+      // A fully interactive-consumed window blocks the other lanes too (global MAX).
       expect(service.tryConsume('live')).toBe(false);
       expect(service.tryConsume('background')).toBe(false);
     });
 
-    it('holds the search reserve back from the background lane as well', () => {
-      for (let i = 0; i < NON_SEARCH_CAP; i++) {
+    it('holds the interactive reserve back from the background lane as well', () => {
+      for (let i = 0; i < NON_INTERACTIVE_CAP; i++) {
         expect(service.tryConsume('background')).toBe(true);
       }
       expect(service.tryConsume('background')).toBe(false);
-      // …but the reserved slots are still available to search.
-      for (let i = 0; i < SEARCH_RESERVE; i++) {
-        expect(service.tryConsume('search')).toBe(true);
+      // …but the reserved slots are still available to interactive.
+      for (let i = 0; i < INTERACTIVE_RESERVE; i++) {
+        expect(service.tryConsume('interactive')).toBe(true);
       }
     });
   });
 
   describe('priority lanes', () => {
-    it('background bursts up to NON_SEARCH_CAP when live is idle', () => {
-      for (let i = 0; i < NON_SEARCH_CAP; i++) {
+    it('background bursts up to NON_INTERACTIVE_CAP when live is idle', () => {
+      for (let i = 0; i < NON_INTERACTIVE_CAP; i++) {
         expect(service.tryConsume('background')).toBe(true);
       }
       expect(service.tryConsume('background')).toBe(false);
-      // live also held to the same non-search cap.
+      // live also held to the same non-interactive cap.
       expect(service.tryConsume('live')).toBe(false);
     });
 
-    it('holds only the SEARCH reserve (not the BG reserve) from live while no background consumer waits', () => {
-      // No background acquirer is waiting → live may use the full non-search
-      // budget (55), but NOT the 3 search-reserved slots.
-      for (let i = 0; i < NON_SEARCH_CAP; i++) {
+    it('holds only the INTERACTIVE reserve (not the BG reserve) from live while no background consumer waits', () => {
+      // No background acquirer is waiting → live may use the full non-interactive
+      // budget (53), but NOT the 5 interactive-reserved slots.
+      for (let i = 0; i < NON_INTERACTIVE_CAP; i++) {
         expect(service.tryConsume('live')).toBe(true);
       }
       expect(service.tryConsume('live')).toBe(false);
@@ -177,7 +179,7 @@ describe('FinnhubRateLimiterService', () => {
       jest.setSystemTime(new Date('2026-01-01T00:01:00.500Z')); // > 60s: all expired
       // ...but live can only take MAX − BG_RESERVE = 29 of them; the rest are
       // reserved for the waiting background consumer (the BG reserve is tighter
-      // than the search reserve here, so it dominates).
+      // than the interactive reserve here, so it dominates).
       let liveGranted = 0;
       for (let i = 0; i < MAX; i++) {
         if (service.tryConsume('live')) liveGranted++;
@@ -191,7 +193,7 @@ describe('FinnhubRateLimiterService', () => {
       jest.useRealTimers();
     });
 
-    it('settles the full three-way split under contention: live 29, search 3 (floor), background 26', async () => {
+    it('settles the full three-way split under contention: live 29, interactive 5 (floor), background 24', async () => {
       jest.useFakeTimers({ now: new Date('2026-01-01T00:00:00.000Z') });
 
       // Arm a background waiter behind a full window so the BG reserve is active.
@@ -204,16 +206,17 @@ describe('FinnhubRateLimiterService', () => {
       for (let i = 0; i < MAX; i++) if (service.tryConsume('live')) live++;
       expect(live).toBe(MAX - BG_RESERVE); // 29
 
-      // Background (synchronous primitive) fills the rest of the non-search budget.
+      // Background (synchronous primitive) fills the rest of the non-interactive budget.
       let bg = 0;
       for (let i = 0; i < MAX; i++) if (service.tryConsume('background')) bg++;
-      expect(bg).toBe(BG_RESERVE - SEARCH_RESERVE); // 26 — eroded from 29 by the search floor
+      expect(bg).toBe(BG_RESERVE - INTERACTIVE_RESERVE); // 24 — eroded from 29 by the interactive floor
 
-      // Despite both non-search lanes maxed (nonSearch = 55), search still gets its floor.
-      let search = 0;
-      for (let i = 0; i < MAX; i++) if (service.tryConsume('search')) search++;
-      expect(search).toBe(SEARCH_RESERVE); // 3
-      expect(service.tryConsume('search')).toBe(false); // window now genuinely full
+      // Despite both non-interactive lanes maxed (nonInteractive = 53), interactive still gets its floor.
+      let interactive = 0;
+      for (let i = 0; i < MAX; i++)
+        if (service.tryConsume('interactive')) interactive++;
+      expect(interactive).toBe(INTERACTIVE_RESERVE); // 5
+      expect(service.tryConsume('interactive')).toBe(false); // window now genuinely full
 
       // Drain so the pending acquire resolves (no timer / promise leak).
       await jest.advanceTimersByTimeAsync(61_000);
@@ -222,13 +225,13 @@ describe('FinnhubRateLimiterService', () => {
       jest.useRealTimers();
     });
 
-    it('background acquire blocked by the search reserve (window NOT full) wakes when a live slot frees', async () => {
+    it('background acquire blocked by the interactive reserve (window NOT full) wakes when a live slot frees', async () => {
       jest.useFakeTimers({ now: new Date('2026-01-01T00:00:00.000Z') });
 
-      // 55 live → nonSearch = 55, total = 55 (NOT full: 3 search slots remain).
-      for (let i = 0; i < NON_SEARCH_CAP; i++) service.tryConsume('live');
+      // 53 live → nonInteractive = 53, total = 53 (NOT full: 5 interactive slots remain).
+      for (let i = 0; i < NON_INTERACTIVE_CAP; i++) service.tryConsume('live');
 
-      // Background is blocked by the search reserve even though the window isn't full.
+      // Background is blocked by the interactive reserve even though the window isn't full.
       const pending = service.acquire(5 * 60_000);
       let settled = false;
       void pending.then(() => (settled = true));
@@ -237,7 +240,7 @@ describe('FinnhubRateLimiterService', () => {
       await jest.advanceTimersByTimeAsync(1_000);
       expect(settled).toBe(false);
 
-      // Once the live stamps age out of the 60s window, a non-search slot frees
+      // Once the live stamps age out of the 60s window, a non-interactive slot frees
       // and the waiter succeeds.
       await jest.advanceTimersByTimeAsync(60_000);
       await expect(pending).resolves.toBe(true);
@@ -289,9 +292,9 @@ describe('FinnhubRateLimiterService', () => {
       jest.useRealTimers();
     });
 
-    it('releases the BG reserve once the last background waiter leaves (live regains the full non-search budget)', async () => {
+    it('releases the BG reserve once the last background waiter leaves (live regains the full non-interactive budget)', async () => {
       jest.useFakeTimers({ now: new Date('2026-01-01T00:00:00.000Z') });
-      for (let i = 0; i < NON_SEARCH_CAP; i++) service.tryConsume('live');
+      for (let i = 0; i < NON_INTERACTIVE_CAP; i++) service.tryConsume('live');
 
       // A background acquirer parks with a SHORT deadline and the window never
       // frees, so it times out and disarms the BG reserve.
@@ -300,28 +303,28 @@ describe('FinnhubRateLimiterService', () => {
       await expect(pending).resolves.toBe(false);
 
       // After the original 60s window slides past, live should once again be able
-      // to use the full NON-SEARCH budget (55) — but never the 3 search-reserved
+      // to use the full NON-SEARCH budget (53) — but never the 5 interactive-reserved
       // slots, which are held back unconditionally.
       jest.setSystemTime(new Date('2026-01-01T00:01:01.000Z'));
       let liveGranted = 0;
       for (let i = 0; i < MAX; i++) {
         if (service.tryConsume('live')) liveGranted++;
       }
-      expect(liveGranted).toBe(NON_SEARCH_CAP);
+      expect(liveGranted).toBe(NON_INTERACTIVE_CAP);
 
       jest.useRealTimers();
     });
   });
 
   describe('bulk lane — lowest priority (off-hours enumeration)', () => {
-    // The non-reserved pool bulk shares with live: MAX − SEARCH_RESERVE − BG_RESERVE.
-    const BULK_POOL = MAX - SEARCH_RESERVE - BG_RESERVE; // 26
+    // The non-reserved pool bulk shares with live: MAX − INTERACTIVE_RESERVE − BG_RESERVE.
+    const BULK_POOL = MAX - INTERACTIVE_RESERVE - BG_RESERVE; // 24
 
     it('consumes on an idle window', () => {
       expect(service.tryConsume('bulk')).toBe(true);
     });
 
-    it('caps its burst at the non-reserved pool (26) when live/background are idle — holds BOTH reserves back', () => {
+    it('caps its burst at the non-reserved pool (24) when live/background are idle — holds BOTH reserves back', () => {
       let granted = 0;
       for (let i = 0; i < MAX; i++) if (service.tryConsume('bulk')) granted++;
       expect(granted).toBe(BULK_POOL);
@@ -331,18 +334,19 @@ describe('FinnhubRateLimiterService', () => {
       for (let i = 0; i < BULK_POOL; i++) {
         expect(service.tryConsume('bulk')).toBe(true);
       }
-      // Live still takes the rest of the non-search budget (55 − 26 = 29 = BG_RESERVE).
+      // Live still takes the rest of the non-interactive budget (53 − 24 = 29 = BG_RESERVE).
       let live = 0;
       for (let i = 0; i < MAX; i++) if (service.tryConsume('live')) live++;
-      expect(live).toBe(NON_SEARCH_CAP - BULK_POOL);
+      expect(live).toBe(NON_INTERACTIVE_CAP - BULK_POOL);
     });
 
-    it('never starves search: the search floor survives bulk + live saturating the non-search budget', () => {
-      for (let i = 0; i < BULK_POOL; i++) service.tryConsume('bulk'); // 26
-      for (let i = 0; i < BG_RESERVE; i++) service.tryConsume('live'); // 29 → nonSearch 55
-      let search = 0;
-      for (let i = 0; i < MAX; i++) if (service.tryConsume('search')) search++;
-      expect(search).toBe(SEARCH_RESERVE);
+    it('never starves interactive: the interactive floor survives bulk + live saturating the non-interactive budget', () => {
+      for (let i = 0; i < BULK_POOL; i++) service.tryConsume('bulk'); // 24
+      for (let i = 0; i < BG_RESERVE; i++) service.tryConsume('live'); // 29 → nonInteractive 53
+      let interactive = 0;
+      for (let i = 0; i < MAX; i++)
+        if (service.tryConsume('interactive')) interactive++;
+      expect(interactive).toBe(INTERACTIVE_RESERVE);
     });
 
     it('stands down entirely while a background consumer is waiting, even with idle capacity', async () => {
@@ -368,7 +372,7 @@ describe('FinnhubRateLimiterService', () => {
 
     it('resumes once the last background waiter leaves', async () => {
       jest.useFakeTimers({ now: new Date('2026-01-01T00:00:00.000Z') });
-      for (let i = 0; i < NON_SEARCH_CAP; i++) service.tryConsume('live');
+      for (let i = 0; i < NON_INTERACTIVE_CAP; i++) service.tryConsume('live');
 
       // A background acquirer times out and disarms the reserve.
       const pending = service.acquire(5_000);

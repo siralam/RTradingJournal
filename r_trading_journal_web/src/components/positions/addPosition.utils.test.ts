@@ -1,9 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import {
+  addPositionErrorKey,
   combineDateAndTime,
   filterSupportedExchanges,
 } from './addPosition.utils';
 import { StockSymbolSearchMatch } from '../../types';
+import { ApiError } from '../../utils/api';
+import en from '../../i18n/locales/en.json';
+import zhTW from '../../i18n/locales/zh-TW.json';
 
 const match = (currency: string): StockSymbolSearchMatch => ({
   canonicalSymbol: `SYM:${currency}`,
@@ -83,5 +87,60 @@ describe('filterSupportedExchanges', () => {
 
   it('returns an empty array when nothing is supported', () => {
     expect(filterSupportedExchanges([match('TWD'), match('SGD')])).toEqual([]);
+  });
+});
+
+describe('addPositionErrorKey', () => {
+  const serverError = (errorCode: string) =>
+    new ApiError(503, 'Service Unavailable', { errorCode, message: 'x' });
+
+  it('names the busy price service on FINNHUB_RATE_LIMITED', () => {
+    expect(addPositionErrorKey(serverError('FINNHUB_RATE_LIMITED'))).toBe(
+      'positions.addFailedRateLimited',
+    );
+  });
+
+  it('names the unreachable price service on FINNHUB_FETCH_ERROR', () => {
+    expect(addPositionErrorKey(serverError('FINNHUB_FETCH_ERROR'))).toBe(
+      'positions.addFailedMarketData',
+    );
+  });
+
+  it('asks for another symbol on INVALID_STOCK_SYMBOL — a retry never helps', () => {
+    expect(
+      addPositionErrorKey(
+        new ApiError(400, 'Bad Request', { errorCode: 'INVALID_STOCK_SYMBOL' }),
+      ),
+    ).toBe('positions.addFailedInvalidSymbol');
+  });
+
+  it('keeps the general message for any other error', () => {
+    expect(addPositionErrorKey(serverError('INTERNAL_ERROR'))).toBe(
+      'positions.addFailed',
+    );
+    expect(addPositionErrorKey(new ApiError(500, 'boom'))).toBe(
+      'positions.addFailed',
+    );
+    expect(addPositionErrorKey(new Error('network'))).toBe(
+      'positions.addFailed',
+    );
+  });
+
+  it('every key it can return exists in both languages', () => {
+    const keys = [
+      'positions.addFailed',
+      'positions.addFailedRateLimited',
+      'positions.addFailedMarketData',
+      'positions.addFailedInvalidSymbol',
+    ];
+    for (const locale of [en, zhTW]) {
+      for (const key of keys) {
+        const [group, name] = key.split('.');
+        const text = (locale as Record<string, Record<string, unknown>>)[group][
+          name
+        ];
+        expect(typeof text).toBe('string');
+      }
+    }
   });
 });

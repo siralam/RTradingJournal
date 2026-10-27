@@ -9,6 +9,8 @@ import { FinnhubProvider } from './providers/finnhub.provider';
 import { YahooProvider } from './providers/yahoo.provider';
 import { FinnhubRateLimiterService } from './finnhub-rate-limiter.service';
 import { InvalidStockSymbolError } from './errors/invalid-stock-symbol.error';
+import { STOCK_PRICE_CACHE_TTL_SECONDS } from './stock-price-cache';
+import { stockPriceHealthKey } from './stock-price-health';
 
 const mockPrisma = {
   position: {
@@ -25,6 +27,7 @@ const mockPrisma = {
 const mockRedis = {
   get: jest.fn(),
   set: jest.fn(),
+  setMany: jest.fn(),
   mget: jest.fn(),
   del: jest.fn(),
   isAvailable: true,
@@ -71,6 +74,7 @@ describe('StockRefreshService', () => {
     mockRateLimiter.tryConsume.mockReturnValue(true);
     mockRedis.get.mockResolvedValue(null);
     mockRedis.set.mockResolvedValue(undefined);
+    mockRedis.setMany.mockResolvedValue(undefined);
     mockRedis.mget.mockImplementation((keys: string[]) =>
       Promise.resolve(keys.map(() => null)),
     );
@@ -97,7 +101,7 @@ describe('StockRefreshService', () => {
       it('returns NOT_CONFIGURED when Finnhub is not configured and ticker is US', async () => {
         mockFinnhub.isConfigured = false;
 
-        const result = await service.primeCacheIfMissing('AAPL');
+        const result = await service.primeCacheIfMissing('AAPL', null, 'live');
 
         expect(result).toBe<PrimeCacheOutcome>('NOT_CONFIGURED');
       });
@@ -105,7 +109,7 @@ describe('StockRefreshService', () => {
       it('does not consume a rate limit token or call Finnhub when not configured', async () => {
         mockFinnhub.isConfigured = false;
 
-        await service.primeCacheIfMissing('AAPL');
+        await service.primeCacheIfMissing('AAPL', null, 'live');
 
         expect(mockRateLimiter.tryConsume).not.toHaveBeenCalled();
         expect(mockFinnhub.getQuote).not.toHaveBeenCalled();
@@ -119,7 +123,7 @@ describe('StockRefreshService', () => {
           JSON.stringify({ ticker: 'AAPL', assetType: 'STOCK', price: 185.5 }),
         );
 
-        const result = await service.primeCacheIfMissing('AAPL');
+        const result = await service.primeCacheIfMissing('AAPL', null, 'live');
 
         expect(result).toBe<PrimeCacheOutcome>('ALREADY_CACHED');
       });
@@ -129,7 +133,7 @@ describe('StockRefreshService', () => {
           JSON.stringify({ ticker: 'AAPL', assetType: 'STOCK', price: 185.5 }),
         );
 
-        await service.primeCacheIfMissing('AAPL');
+        await service.primeCacheIfMissing('AAPL', null, 'live');
 
         expect(mockRateLimiter.tryConsume).not.toHaveBeenCalled();
         expect(mockFinnhub.getQuote).not.toHaveBeenCalled();
@@ -140,7 +144,7 @@ describe('StockRefreshService', () => {
           JSON.stringify({ ticker: 'MSFT', assetType: 'STOCK', price: 185.5 }),
         );
 
-        await service.primeCacheIfMissing('MSFT');
+        await service.primeCacheIfMissing('MSFT', null, 'live');
 
         expect(mockRedis.get).toHaveBeenCalledWith('price:STOCK:MSFT');
       });
@@ -157,7 +161,7 @@ describe('StockRefreshService', () => {
         mockRateLimiter.tryConsume.mockReturnValue(true);
         mockFinnhub.getQuote.mockResolvedValue(makeQuote({ ticker: 'AAPL' }));
 
-        const result = await service.primeCacheIfMissing('AAPL');
+        const result = await service.primeCacheIfMissing('AAPL', null, 'live');
 
         expect(result).toBe<PrimeCacheOutcome>('CACHED');
         expect(mockRedis.set).toHaveBeenCalledTimes(1);
@@ -168,7 +172,7 @@ describe('StockRefreshService', () => {
           JSON.stringify({ ticker: 'AAPL', assetType: 'STOCK', price: 185.5 }),
         );
 
-        const result = await service.primeCacheIfMissing('AAPL');
+        const result = await service.primeCacheIfMissing('AAPL', null, 'live');
 
         expect(result).toBe<PrimeCacheOutcome>('ALREADY_CACHED');
         expect(mockFinnhub.getQuote).not.toHaveBeenCalled();
@@ -180,7 +184,7 @@ describe('StockRefreshService', () => {
         mockRedis.get.mockResolvedValue(null);
         mockRateLimiter.tryConsume.mockReturnValue(false);
 
-        const result = await service.primeCacheIfMissing('AAPL');
+        const result = await service.primeCacheIfMissing('AAPL', null, 'live');
 
         expect(result).toBe<PrimeCacheOutcome>('RATE_LIMITED');
       });
@@ -189,16 +193,25 @@ describe('StockRefreshService', () => {
         mockRedis.get.mockResolvedValue(null);
         mockRateLimiter.tryConsume.mockReturnValue(false);
 
-        await service.primeCacheIfMissing('AAPL');
+        await service.primeCacheIfMissing('AAPL', null, 'live');
 
         expect(mockFinnhub.getQuote).not.toHaveBeenCalled();
+      });
+
+      it('asks the rate limiter on the lane the caller chose', async () => {
+        mockRedis.get.mockResolvedValue(null);
+        mockFinnhub.getQuote.mockResolvedValue(makeQuote());
+
+        await service.primeCacheIfMissing('AAPL', null, 'interactive');
+
+        expect(mockRateLimiter.tryConsume).toHaveBeenCalledWith('interactive');
       });
 
       it('does not write to Redis when rate limited', async () => {
         mockRedis.get.mockResolvedValue(null);
         mockRateLimiter.tryConsume.mockReturnValue(false);
 
-        await service.primeCacheIfMissing('AAPL');
+        await service.primeCacheIfMissing('AAPL', null, 'live');
 
         expect(mockRedis.set).not.toHaveBeenCalled();
       });
@@ -210,7 +223,7 @@ describe('StockRefreshService', () => {
         mockRateLimiter.tryConsume.mockReturnValue(true);
         mockFinnhub.getQuote.mockResolvedValue(makeQuote({ ticker: 'AAPL' }));
 
-        const result = await service.primeCacheIfMissing('AAPL');
+        const result = await service.primeCacheIfMissing('AAPL', null, 'live');
 
         expect(result).toBe<PrimeCacheOutcome>('CACHED');
       });
@@ -222,7 +235,7 @@ describe('StockRefreshService', () => {
           makeQuote({ ticker: 'AAPL', price: 185.5 }),
         );
 
-        await service.primeCacheIfMissing('AAPL');
+        await service.primeCacheIfMissing('AAPL', null, 'live');
 
         expect(mockRedis.set).toHaveBeenCalledWith(
           'price:STOCK:AAPL',
@@ -243,7 +256,7 @@ describe('StockRefreshService', () => {
           makeQuote({ ticker: 'AAPL', timestamp: printedAt }),
         );
 
-        await service.primeCacheIfMissing('AAPL');
+        await service.primeCacheIfMissing('AAPL', null, 'live');
 
         const [, payload] = mockRedis.set.mock.calls[0] as [string, string];
         const cached = JSON.parse(payload) as {
@@ -268,7 +281,7 @@ describe('StockRefreshService', () => {
           makeQuote({ ticker: 'AAPL', timestamp: null }),
         );
 
-        await service.primeCacheIfMissing('AAPL');
+        await service.primeCacheIfMissing('AAPL', null, 'live');
 
         const [, payload] = mockRedis.set.mock.calls[0] as [string, string];
         const cached = JSON.parse(payload) as { providerAsOf: string | null };
@@ -282,7 +295,7 @@ describe('StockRefreshService', () => {
         mockRateLimiter.tryConsume.mockReturnValue(true);
         mockFinnhub.getQuote.mockResolvedValue(makeQuote({ ticker: 'TSLA' }));
 
-        await service.primeCacheIfMissing('TSLA');
+        await service.primeCacheIfMissing('TSLA', null, 'live');
 
         expect(mockFinnhub.getQuote).toHaveBeenCalledWith('TSLA');
         expect(mockYahoo.getQuote).not.toHaveBeenCalled();
@@ -297,9 +310,9 @@ describe('StockRefreshService', () => {
           new InvalidStockSymbolError('FAKEXYZ'),
         );
 
-        await expect(service.primeCacheIfMissing('FAKEXYZ')).rejects.toThrow(
-          InvalidStockSymbolError,
-        );
+        await expect(
+          service.primeCacheIfMissing('FAKEXYZ', null, 'live'),
+        ).rejects.toThrow(InvalidStockSymbolError);
       });
 
       it('does not write anything to Redis when symbol is invalid', async () => {
@@ -309,7 +322,9 @@ describe('StockRefreshService', () => {
           new InvalidStockSymbolError('FAKEXYZ'),
         );
 
-        await expect(service.primeCacheIfMissing('FAKEXYZ')).rejects.toThrow();
+        await expect(
+          service.primeCacheIfMissing('FAKEXYZ', null, 'live'),
+        ).rejects.toThrow();
         expect(mockRedis.set).not.toHaveBeenCalled();
       });
     });
@@ -320,7 +335,7 @@ describe('StockRefreshService', () => {
         mockRateLimiter.tryConsume.mockReturnValue(true);
         mockFinnhub.getQuote.mockRejectedValue(new Error('Network timeout'));
 
-        const result = await service.primeCacheIfMissing('AAPL');
+        const result = await service.primeCacheIfMissing('AAPL', null, 'live');
 
         expect(result).toBe<PrimeCacheOutcome>('FETCH_ERROR');
       });
@@ -330,7 +345,7 @@ describe('StockRefreshService', () => {
         mockRateLimiter.tryConsume.mockReturnValue(true);
         mockFinnhub.getQuote.mockRejectedValue(new Error('Network timeout'));
 
-        await service.primeCacheIfMissing('AAPL');
+        await service.primeCacheIfMissing('AAPL', null, 'live');
 
         expect(mockRedis.set).not.toHaveBeenCalled();
       });
@@ -346,7 +361,11 @@ describe('StockRefreshService', () => {
         makeQuote({ ticker: '2828.HK', price: 90.5 }),
       );
 
-      const result = await service.primeCacheIfMissing('2828', '2828.HK');
+      const result = await service.primeCacheIfMissing(
+        '2828',
+        '2828.HK',
+        'live',
+      );
 
       expect(result).toBe<PrimeCacheOutcome>('CACHED');
       expect(mockYahoo.getQuote).toHaveBeenCalledWith('2828.HK');
@@ -361,7 +380,7 @@ describe('StockRefreshService', () => {
         makeQuote({ ticker: 'VOD.L', price: 75.2 }),
       );
 
-      const result = await service.primeCacheIfMissing('VOD', 'VOD.L');
+      const result = await service.primeCacheIfMissing('VOD', 'VOD.L', 'live');
 
       expect(result).toBe<PrimeCacheOutcome>('CACHED');
       expect(mockYahoo.getQuote).toHaveBeenCalledWith('VOD.L');
@@ -373,7 +392,7 @@ describe('StockRefreshService', () => {
         makeQuote({ ticker: '2828.HK', price: 90.5 }),
       );
 
-      await service.primeCacheIfMissing('2828', '2828.HK');
+      await service.primeCacheIfMissing('2828', '2828.HK', 'live');
 
       // The "is it already cached?" read uses the same key as the write.
       expect(mockRedis.get).toHaveBeenCalledWith('price:STOCK:2828.HK');
@@ -398,7 +417,7 @@ describe('StockRefreshService', () => {
       );
 
       await expect(
-        service.primeCacheIfMissing('BOGUS', 'BOGUS.HK'),
+        service.primeCacheIfMissing('BOGUS', 'BOGUS.HK', 'live'),
       ).rejects.toThrow(InvalidStockSymbolError);
     });
 
@@ -406,7 +425,11 @@ describe('StockRefreshService', () => {
       mockRedis.get.mockResolvedValue(null);
       mockYahoo.getQuote.mockRejectedValue(new Error('Network timeout'));
 
-      const result = await service.primeCacheIfMissing('2828', '2828.HK');
+      const result = await service.primeCacheIfMissing(
+        '2828',
+        '2828.HK',
+        'live',
+      );
 
       expect(result).toBe<PrimeCacheOutcome>('FETCH_ERROR');
     });
@@ -420,7 +443,11 @@ describe('StockRefreshService', () => {
         makeQuote({ ticker: 'BRK.B', price: 412.3 }),
       );
 
-      const result = await service.primeCacheIfMissing('BRK.B', 'BRK.B');
+      const result = await service.primeCacheIfMissing(
+        'BRK.B',
+        'BRK.B',
+        'live',
+      );
 
       expect(result).toBe<PrimeCacheOutcome>('CACHED');
       expect(mockFinnhub.getQuote).toHaveBeenCalledWith('BRK.B');
@@ -438,7 +465,11 @@ describe('StockRefreshService', () => {
         makeQuote({ ticker: 'MKC.V', price: 71.9 }),
       );
 
-      const result = await service.primeCacheIfMissing('MKC.V', 'MKC.V');
+      const result = await service.primeCacheIfMissing(
+        'MKC.V',
+        'MKC.V',
+        'live',
+      );
 
       expect(result).toBe<PrimeCacheOutcome>('CACHED');
       expect(mockFinnhub.getQuote).toHaveBeenCalledWith('MKC.V');
@@ -454,7 +485,11 @@ describe('StockRefreshService', () => {
         makeQuote({ ticker: 'ABC.V', price: 3.1 }),
       );
 
-      const result = await service.primeCacheIfMissing('ABC.V', 'ABC.V');
+      const result = await service.primeCacheIfMissing(
+        'ABC.V',
+        'ABC.V',
+        'live',
+      );
 
       expect(result).toBe<PrimeCacheOutcome>('CACHED');
       expect(mockYahoo.getQuote).toHaveBeenCalledWith('ABC.V');
@@ -474,8 +509,8 @@ describe('StockRefreshService', () => {
         }),
       );
 
-      const p1 = service.primeCacheIfMissing('AAPL');
-      const p2 = service.primeCacheIfMissing('AAPL');
+      const p1 = service.primeCacheIfMissing('AAPL', null, 'live');
+      const p2 = service.primeCacheIfMissing('AAPL', null, 'live');
 
       resolveQuote(makeQuote());
       const [r1, r2] = await Promise.all([p1, p2]);
@@ -493,8 +528,8 @@ describe('StockRefreshService', () => {
         new InvalidStockSymbolError('FAKEXYZ'),
       );
 
-      const p1 = service.primeCacheIfMissing('FAKEXYZ');
-      const p2 = service.primeCacheIfMissing('FAKEXYZ');
+      const p1 = service.primeCacheIfMissing('FAKEXYZ', null, 'live');
+      const p2 = service.primeCacheIfMissing('FAKEXYZ', null, 'live');
 
       await expect(p1).rejects.toThrow(InvalidStockSymbolError);
       await expect(p2).rejects.toThrow(InvalidStockSymbolError);
@@ -509,8 +544,8 @@ describe('StockRefreshService', () => {
       mockYahoo.getQuote.mockResolvedValue(makeQuote({ price: 150 }));
 
       await Promise.all([
-        service.primeCacheIfMissing('SHOP', 'SHOP.TO'),
-        service.primeCacheIfMissing('SHOP', 'SHOP'),
+        service.primeCacheIfMissing('SHOP', 'SHOP.TO', 'live'),
+        service.primeCacheIfMissing('SHOP', 'SHOP', 'live'),
       ]);
 
       expect(mockYahoo.getQuote).toHaveBeenCalledWith('SHOP.TO');
@@ -531,8 +566,8 @@ describe('StockRefreshService', () => {
       mockRedis.get.mockResolvedValue(null);
       mockFinnhub.getQuote.mockResolvedValue(makeQuote());
 
-      await service.primeCacheIfMissing('AAPL');
-      await service.primeCacheIfMissing('AAPL');
+      await service.primeCacheIfMissing('AAPL', null, 'live');
+      await service.primeCacheIfMissing('AAPL', null, 'live');
 
       expect(mockFinnhub.getQuote).toHaveBeenCalledTimes(2);
     });
@@ -841,7 +876,7 @@ describe('StockRefreshService', () => {
     it('deletes the failure record when an on-demand prime succeeds', async () => {
       mockYahoo.getQuote.mockResolvedValue(makeQuote({ price: 170 }));
 
-      await service.primeCacheIfMissing('RY.TO', 'RY.TO');
+      await service.primeCacheIfMissing('RY.TO', 'RY.TO', 'live');
 
       expect(mockRedis.del).toHaveBeenCalledWith(['price_health:STOCK:RY.TO']);
     });
@@ -849,9 +884,9 @@ describe('StockRefreshService', () => {
     it('does not write a failure record when the on-demand prime fails', async () => {
       mockYahoo.getQuote.mockRejectedValue(new Error('timeout'));
 
-      await expect(service.primeCacheIfMissing('RY.TO', 'RY.TO')).resolves.toBe(
-        'FETCH_ERROR',
-      );
+      await expect(
+        service.primeCacheIfMissing('RY.TO', 'RY.TO', 'live'),
+      ).resolves.toBe('FETCH_ERROR');
 
       expect(healthWrites()).toHaveLength(0);
     });
@@ -1104,6 +1139,199 @@ describe('StockRefreshService', () => {
       // Not a cache: the next lookup fetches again.
       await service.fetchQuoteOnDemand('AAPL');
       expect(mockFinnhub.getQuote).toHaveBeenCalledTimes(2);
+    });
+
+    it('uses the interactive lane — a user is waiting for this price', async () => {
+      mockFinnhub.getQuote.mockResolvedValue(makeQuote());
+
+      await service.fetchQuoteOnDemand('AAPL');
+
+      expect(mockRateLimiter.tryConsume).toHaveBeenCalledWith('interactive');
+    });
+  });
+
+  // ─── checkListingForNewPosition / cacheQuoteForNewPosition ─────────
+
+  describe('checkListingForNewPosition', () => {
+    const freshQuote = (overrides: Record<string, unknown> = {}) =>
+      JSON.stringify({
+        ticker: 'CRWD',
+        listing: 'CRWD',
+        assetType: 'STOCK',
+        price: 400.5,
+        open: null,
+        high: null,
+        low: null,
+        volume: null,
+        previousClose: null,
+        change: null,
+        changePercent: null,
+        latestTradingDay: null,
+        updatedAt: new Date().toISOString(),
+        providerAsOf: null,
+        ...overrides,
+      });
+
+    // Redis holds only what `keys` says; every other key is a miss.
+    const redisWith = (keys: Record<string, string>) =>
+      mockRedis.get.mockImplementation((key: string) =>
+        Promise.resolve(keys[key] ?? null),
+      );
+
+    it('reuses a fresh on-demand quote: no provider call, nothing written yet', async () => {
+      redisWith({ 'quote:STOCK:CRWD': freshQuote() });
+
+      const result = await service.checkListingForNewPosition('CRWD', 'CRWD');
+
+      expect(result.outcome).toBe('QUOTE_REUSED');
+      expect(result).toMatchObject({
+        listing: 'CRWD',
+        record: { listing: 'CRWD', price: 400.5 },
+      });
+      expect(mockRateLimiter.tryConsume).not.toHaveBeenCalled();
+      expect(mockFinnhub.getQuote).not.toHaveBeenCalled();
+      // The shared cache is written only after the position is saved.
+      expect(mockRedis.set).not.toHaveBeenCalled();
+      expect(mockRedis.setMany).not.toHaveBeenCalled();
+    });
+
+    it('primes on the interactive lane when the quote is too old', async () => {
+      redisWith({
+        'quote:STOCK:CRWD': freshQuote({
+          updatedAt: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
+        }),
+      });
+      mockFinnhub.getQuote.mockResolvedValue(makeQuote({ ticker: 'CRWD' }));
+
+      const result = await service.checkListingForNewPosition('CRWD', 'CRWD');
+
+      expect(result).toEqual({ outcome: 'CACHED' });
+      expect(mockRateLimiter.tryConsume).toHaveBeenCalledWith('interactive');
+    });
+
+    it('primes on the interactive lane when there is no quote', async () => {
+      mockFinnhub.getQuote.mockResolvedValue(makeQuote({ ticker: 'CRWD' }));
+
+      const result = await service.checkListingForNewPosition('CRWD', 'CRWD');
+
+      expect(result).toEqual({ outcome: 'CACHED' });
+      expect(mockRateLimiter.tryConsume).toHaveBeenCalledWith('interactive');
+    });
+
+    it('returns RATE_LIMITED when the interactive lane is full too', async () => {
+      mockRateLimiter.tryConsume.mockReturnValue(false);
+
+      const result = await service.checkListingForNewPosition('CRWD', 'CRWD');
+
+      expect(result).toEqual({ outcome: 'RATE_LIMITED' });
+    });
+
+    it('primes when the quote record cannot be read', async () => {
+      redisWith({ 'quote:STOCK:CRWD': '{not json' });
+      mockFinnhub.getQuote.mockResolvedValue(makeQuote({ ticker: 'CRWD' }));
+
+      const result = await service.checkListingForNewPosition('CRWD', 'CRWD');
+
+      expect(result).toEqual({ outcome: 'CACHED' });
+    });
+
+    it('primes when the quote claims a time far in the future (broken record)', async () => {
+      redisWith({
+        'quote:STOCK:CRWD': freshQuote({
+          updatedAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+        }),
+      });
+      mockFinnhub.getQuote.mockResolvedValue(makeQuote({ ticker: 'CRWD' }));
+
+      const result = await service.checkListingForNewPosition('CRWD', 'CRWD');
+
+      expect(result).toEqual({ outcome: 'CACHED' });
+    });
+
+    it('does not reuse a quote for another listing', async () => {
+      redisWith({ 'quote:STOCK:CRWD': freshQuote({ listing: 'CRWD.TO' }) });
+      mockFinnhub.getQuote.mockResolvedValue(makeQuote({ ticker: 'CRWD' }));
+
+      const result = await service.checkListingForNewPosition('CRWD', 'CRWD');
+
+      expect(result).toEqual({ outcome: 'CACHED' });
+    });
+
+    it('keys the quote by the listing, not the typed ticker', async () => {
+      redisWith({
+        'quote:STOCK:SHOP.TO': freshQuote({
+          ticker: 'SHOP.TO',
+          listing: 'SHOP.TO',
+        }),
+      });
+
+      const result = await service.checkListingForNewPosition(
+        'SHOP',
+        'SHOP.TO',
+      );
+
+      expect(result.outcome).toBe('QUOTE_REUSED');
+    });
+
+    it('re-primes (repairs) an unreadable shared record instead of reusing the quote', async () => {
+      // "Only if absent" could never replace this record, so the prime must.
+      redisWith({
+        'price:STOCK:CRWD': '{not json',
+        'quote:STOCK:CRWD': freshQuote(),
+      });
+      mockFinnhub.getQuote.mockResolvedValue(makeQuote({ ticker: 'CRWD' }));
+
+      const result = await service.checkListingForNewPosition('CRWD', 'CRWD');
+
+      expect(result).toEqual({ outcome: 'CACHED' });
+      expect(mockRedis.set).toHaveBeenCalledTimes(1);
+    });
+
+    it('answers ALREADY_CACHED without a provider call when the shared record exists', async () => {
+      redisWith({
+        'price:STOCK:CRWD': freshQuote(),
+        'quote:STOCK:CRWD': freshQuote(),
+      });
+
+      const result = await service.checkListingForNewPosition('CRWD', 'CRWD');
+
+      expect(result).toEqual({ outcome: 'ALREADY_CACHED' });
+      expect(mockRateLimiter.tryConsume).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('cacheQuoteForNewPosition', () => {
+    it('writes the shared price key only if absent, with the shared TTL, and clears the failure record', async () => {
+      const record = {
+        ticker: 'CRWD',
+        listing: 'CRWD',
+        assetType: 'STOCK' as const,
+        price: 400.5,
+        open: null,
+        high: null,
+        low: null,
+        volume: null,
+        previousClose: null,
+        change: null,
+        changePercent: null,
+        latestTradingDay: null,
+        updatedAt: '2026-10-26T14:33:41.000Z',
+        providerAsOf: null,
+      };
+
+      await service.cacheQuoteForNewPosition('CRWD', record);
+
+      expect(mockRedis.setMany).toHaveBeenCalledWith(
+        [
+          {
+            key: 'price:STOCK:CRWD',
+            value: JSON.stringify(record),
+            ttlSeconds: STOCK_PRICE_CACHE_TTL_SECONDS,
+          },
+        ],
+        { onlyIfAbsent: true },
+      );
+      expect(mockRedis.del).toHaveBeenCalledWith([stockPriceHealthKey('CRWD')]);
     });
   });
 });

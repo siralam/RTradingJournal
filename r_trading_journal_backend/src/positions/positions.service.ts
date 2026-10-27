@@ -17,6 +17,7 @@ import {
   PositionResponseDto,
 } from './dto';
 import { StockRefreshService } from '../market-data/stock-refresh.service';
+import type { NewListingCheck } from '../market-data/stock-refresh.service';
 import { CryptoRefreshService } from '../market-data/crypto-refresh.service';
 import { CryptoLivePriceRouter } from '../market-data/crypto-live-price.router';
 import { StockAssetService } from '../market-data/stock-asset.service';
@@ -124,12 +125,20 @@ export class PositionsService {
       resolvedCryptoAsset = cryptoAsset;
     }
 
+    // Set when the new-ticker check reused the price the user just looked up;
+    // written to the shared price cache only after the position is saved.
+    let reusedQuote: Extract<
+      NewListingCheck,
+      { outcome: 'QUOTE_REUSED' }
+    > | null = null;
     if (dto.assetType === AssetType.STOCK) {
       try {
-        const outcome = await this.stockRefresh.primeCacheIfMissing(
+        const check = await this.stockRefresh.checkListingForNewPosition(
           dto.ticker,
           dto.canonicalSymbol,
         );
+        if (check.outcome === 'QUOTE_REUSED') reusedQuote = check;
+        const outcome = check.outcome;
         if (outcome === 'NOT_CONFIGURED') {
           this.logger.error(
             `Cannot create STOCK position — Finnhub is not configured`,
@@ -160,7 +169,7 @@ export class PositionsService {
               'Unable to reach market data service. Please try creating your position again shortly.',
           });
         }
-        // CACHED / ALREADY_CACHED → proceed silently
+        // CACHED / ALREADY_CACHED / QUOTE_REUSED → proceed silently
       } catch (error) {
         if (error instanceof InvalidStockSymbolError) {
           this.logger.warn(
@@ -179,7 +188,7 @@ export class PositionsService {
           throw error;
         }
         this.logger.error(
-          `Unexpected error in primeCacheIfMissing for ${dto.ticker}: ` +
+          `Unexpected error in checkListingForNewPosition for ${dto.ticker}: ` +
             `${error instanceof Error ? error.message : String(error)}`,
         );
         throw new InternalServerErrorException({ errorCode: 'INTERNAL_ERROR' });
@@ -216,6 +225,23 @@ export class PositionsService {
         // dedicated manual-price endpoint so eviction always runs.
       },
     });
+
+    if (reusedQuote) {
+      // The listing is now held, so the refresh loop keeps this price current
+      // from here. The position is already saved: a failed cache write must
+      // not turn into an error (the user would retry and add it twice). The
+      // dashboard's missing-price self-heal fetches the price instead.
+      try {
+        await this.stockRefresh.cacheQuoteForNewPosition(
+          reusedQuote.listing,
+          reusedQuote.record,
+        );
+      } catch (err) {
+        this.logger.warn(
+          `Could not cache the reused quote for ${reusedQuote.listing}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
 
     if (position.assetType === 'CRYPTO' && position.cryptoAssetId) {
       await this.cryptoRefresh.primeCacheForAsset(

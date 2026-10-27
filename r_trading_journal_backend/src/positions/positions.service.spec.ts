@@ -68,7 +68,8 @@ const US_EXCHANGE_ROW = {
 };
 
 const mockStockRefresh = {
-  primeCacheIfMissing: jest.fn(),
+  checkListingForNewPosition: jest.fn(),
+  cacheQuoteForNewPosition: jest.fn().mockResolvedValue(undefined),
 };
 
 const mockCryptoRefresh = {
@@ -310,9 +311,9 @@ describe('PositionsService', () => {
   describe('create — STOCK asset type', () => {
     describe('happy path', () => {
       it('creates and returns the position when ticker is successfully cached', async () => {
-        mockStockRefresh.primeCacheIfMissing.mockResolvedValue(
-          'CACHED' as PrimeCacheOutcome,
-        );
+        mockStockRefresh.checkListingForNewPosition.mockResolvedValue({
+          outcome: 'CACHED' as PrimeCacheOutcome,
+        });
         mockPrisma.position.create.mockResolvedValue(makePositionRecord());
 
         const result = await service.create('user-1', makeCreateDto());
@@ -320,10 +321,9 @@ describe('PositionsService', () => {
         expect(mockPortfolio.getDefaultPortfolioId).toHaveBeenCalledWith(
           'user-1',
         );
-        expect(mockStockRefresh.primeCacheIfMissing).toHaveBeenCalledWith(
-          'AAPL',
-          'AAPL',
-        );
+        expect(
+          mockStockRefresh.checkListingForNewPosition,
+        ).toHaveBeenCalledWith('AAPL', 'AAPL');
         expect(mockPrisma.position.create).toHaveBeenCalledTimes(1);
         const createArg = (
           mockPrisma.position.create.mock.calls as [Prisma.PositionCreateArgs][]
@@ -340,9 +340,9 @@ describe('PositionsService', () => {
       });
 
       it('creates the position when ticker is already cached in Redis', async () => {
-        mockStockRefresh.primeCacheIfMissing.mockResolvedValue(
-          'ALREADY_CACHED' as PrimeCacheOutcome,
-        );
+        mockStockRefresh.checkListingForNewPosition.mockResolvedValue({
+          outcome: 'ALREADY_CACHED' as PrimeCacheOutcome,
+        });
         mockPrisma.position.create.mockResolvedValue(makePositionRecord());
 
         await expect(
@@ -352,9 +352,9 @@ describe('PositionsService', () => {
       });
 
       it('derives the exchange display name from the resolved Exchange row', async () => {
-        mockStockRefresh.primeCacheIfMissing.mockResolvedValue(
-          'CACHED' as PrimeCacheOutcome,
-        );
+        mockStockRefresh.checkListingForNewPosition.mockResolvedValue({
+          outcome: 'CACHED' as PrimeCacheOutcome,
+        });
         mockPrisma.position.create.mockResolvedValue(makePositionRecord());
 
         await service.create('user-1', makeCreateDto());
@@ -366,9 +366,9 @@ describe('PositionsService', () => {
       });
 
       it('registers the StockAsset (name resolution) for STOCK positions', async () => {
-        mockStockRefresh.primeCacheIfMissing.mockResolvedValue(
-          'CACHED' as PrimeCacheOutcome,
-        );
+        mockStockRefresh.checkListingForNewPosition.mockResolvedValue({
+          outcome: 'CACHED' as PrimeCacheOutcome,
+        });
         mockPrisma.position.create.mockResolvedValue(makePositionRecord());
 
         await service.create('user-1', makeCreateDto());
@@ -382,9 +382,94 @@ describe('PositionsService', () => {
       });
     });
 
+    describe('reused on-demand quote', () => {
+      const record = {
+        ticker: 'AAPL',
+        listing: 'AAPL',
+        assetType: 'STOCK' as const,
+        price: 185.5,
+        open: null,
+        high: null,
+        low: null,
+        volume: null,
+        previousClose: null,
+        change: null,
+        changePercent: null,
+        latestTradingDay: null,
+        updatedAt: '2026-10-26T14:33:41.000Z',
+        providerAsOf: null,
+      };
+
+      it('saves the position, THEN writes the reused price to the shared cache', async () => {
+        mockStockRefresh.checkListingForNewPosition.mockResolvedValue({
+          outcome: 'QUOTE_REUSED',
+          listing: 'AAPL',
+          record,
+        });
+        mockPrisma.position.create.mockResolvedValue(makePositionRecord());
+
+        await service.create('user-1', makeCreateDto());
+
+        expect(mockStockRefresh.cacheQuoteForNewPosition).toHaveBeenCalledWith(
+          'AAPL',
+          record,
+        );
+        expect(
+          mockPrisma.position.create.mock.invocationCallOrder[0],
+        ).toBeLessThan(
+          mockStockRefresh.cacheQuoteForNewPosition.mock.invocationCallOrder[0],
+        );
+      });
+
+      it('still returns the saved position when the cache write fails', async () => {
+        mockStockRefresh.checkListingForNewPosition.mockResolvedValue({
+          outcome: 'QUOTE_REUSED',
+          listing: 'AAPL',
+          record,
+        });
+        mockStockRefresh.cacheQuoteForNewPosition.mockRejectedValueOnce(
+          new Error('redis down'),
+        );
+        mockPrisma.position.create.mockResolvedValue(makePositionRecord());
+
+        await expect(
+          service.create('user-1', makeCreateDto()),
+        ).resolves.toMatchObject({ ticker: 'AAPL' });
+      });
+
+      it('writes nothing to the shared cache when the create fails', async () => {
+        mockStockRefresh.checkListingForNewPosition.mockResolvedValue({
+          outcome: 'QUOTE_REUSED',
+          listing: 'AAPL',
+          record,
+        });
+        mockPrisma.position.create.mockRejectedValue(new Error('db down'));
+
+        await expect(
+          service.create('user-1', makeCreateDto()),
+        ).rejects.toThrow();
+        expect(
+          mockStockRefresh.cacheQuoteForNewPosition,
+        ).not.toHaveBeenCalled();
+      });
+
+      it('writes nothing extra when the price came from a normal prime', async () => {
+        mockStockRefresh.checkListingForNewPosition.mockResolvedValue({
+          outcome: 'CACHED' as PrimeCacheOutcome,
+        });
+        mockPrisma.position.create.mockResolvedValue(makePositionRecord());
+
+        await service.create('user-1', makeCreateDto());
+
+        expect(
+          mockStockRefresh.cacheQuoteForNewPosition,
+        ).not.toHaveBeenCalled();
+      });
+    });
+
     describe('invalid stock symbol', () => {
       it('throws BadRequestException with INVALID_STOCK_SYMBOL error code', async () => {
-        mockStockRefresh.primeCacheIfMissing.mockRejectedValue(
+        mockStockRefresh.checkListingForNewPosition.mockRejectedValue(
           new InvalidStockSymbolError('AAPL'),
         );
         await expect(service.create('user-1', makeCreateDto())).rejects.toThrow(
@@ -393,7 +478,7 @@ describe('PositionsService', () => {
       });
 
       it('does NOT write to the database when symbol is invalid', async () => {
-        mockStockRefresh.primeCacheIfMissing.mockRejectedValue(
+        mockStockRefresh.checkListingForNewPosition.mockRejectedValue(
           new InvalidStockSymbolError('AAPL'),
         );
         await expect(
@@ -405,9 +490,9 @@ describe('PositionsService', () => {
 
     describe('Finnhub not configured', () => {
       it('throws ServiceUnavailableException with MARKET_DATA_SERVICE_UNAVAILABLE error code', async () => {
-        mockStockRefresh.primeCacheIfMissing.mockResolvedValue(
-          'NOT_CONFIGURED' as PrimeCacheOutcome,
-        );
+        mockStockRefresh.checkListingForNewPosition.mockResolvedValue({
+          outcome: 'NOT_CONFIGURED' as PrimeCacheOutcome,
+        });
         await expect(service.create('user-1', makeCreateDto())).rejects.toThrow(
           ServiceUnavailableException,
         );
@@ -417,9 +502,9 @@ describe('PositionsService', () => {
 
     describe('rate limit exhausted on cold ticker', () => {
       it('throws ServiceUnavailableException with FINNHUB_RATE_LIMITED', async () => {
-        mockStockRefresh.primeCacheIfMissing.mockResolvedValue(
-          'RATE_LIMITED' as PrimeCacheOutcome,
-        );
+        mockStockRefresh.checkListingForNewPosition.mockResolvedValue({
+          outcome: 'RATE_LIMITED' as PrimeCacheOutcome,
+        });
         await expect(service.create('user-1', makeCreateDto())).rejects.toThrow(
           ServiceUnavailableException,
         );
@@ -429,9 +514,9 @@ describe('PositionsService', () => {
 
     describe('transient Finnhub error on cold ticker', () => {
       it('throws ServiceUnavailableException with FINNHUB_FETCH_ERROR', async () => {
-        mockStockRefresh.primeCacheIfMissing.mockResolvedValue(
-          'FETCH_ERROR' as PrimeCacheOutcome,
-        );
+        mockStockRefresh.checkListingForNewPosition.mockResolvedValue({
+          outcome: 'FETCH_ERROR' as PrimeCacheOutcome,
+        });
         await expect(service.create('user-1', makeCreateDto())).rejects.toThrow(
           ServiceUnavailableException,
         );
@@ -440,8 +525,8 @@ describe('PositionsService', () => {
     });
 
     describe('unexpected errors', () => {
-      it('throws InternalServerErrorException for unknown errors from primeCacheIfMissing', async () => {
-        mockStockRefresh.primeCacheIfMissing.mockRejectedValue(
+      it('throws InternalServerErrorException for unknown errors from checkListingForNewPosition', async () => {
+        mockStockRefresh.checkListingForNewPosition.mockRejectedValue(
           new Error('boom'),
         );
         await expect(service.create('user-1', makeCreateDto())).rejects.toThrow(
@@ -515,7 +600,9 @@ describe('PositionsService', () => {
         }),
       );
 
-      expect(mockStockRefresh.primeCacheIfMissing).not.toHaveBeenCalled();
+      expect(
+        mockStockRefresh.checkListingForNewPosition,
+      ).not.toHaveBeenCalled();
     });
 
     it('does NOT register a StockAsset for CRYPTO (name comes from CryptoAsset)', async () => {
@@ -678,7 +765,9 @@ describe('PositionsService', () => {
 
       await service.create('user-1', makeCustomDto());
 
-      expect(mockStockRefresh.primeCacheIfMissing).not.toHaveBeenCalled();
+      expect(
+        mockStockRefresh.checkListingForNewPosition,
+      ).not.toHaveBeenCalled();
       expect(mockCryptoRefresh.primeCacheForAsset).not.toHaveBeenCalled();
       expect(mockStockAsset.registerFromPosition).not.toHaveBeenCalled();
       expect(mockBackfillService.primeKey).not.toHaveBeenCalled();
@@ -956,9 +1045,9 @@ describe('PositionsService', () => {
   // dispatch is covered in `backfill.service.spec.ts`.
   describe('create — primes historical backfill', () => {
     it('STOCK position primes (STOCK, canonicalSymbol) on create', async () => {
-      mockStockRefresh.primeCacheIfMissing.mockResolvedValue(
-        'CACHED' as PrimeCacheOutcome,
-      );
+      mockStockRefresh.checkListingForNewPosition.mockResolvedValue({
+        outcome: 'CACHED' as PrimeCacheOutcome,
+      });
       mockPrisma.position.create.mockResolvedValue(
         makePositionRecord({ canonicalSymbol: 'AAPL', currency: 'USD' }),
       );
@@ -983,9 +1072,9 @@ describe('PositionsService', () => {
       // null canonicalSymbol (it's required by validation), but the prime
       // key must still match the sweep / pending-list / fact-version
       // convention (`canonicalSymbol ?? ticker`).
-      mockStockRefresh.primeCacheIfMissing.mockResolvedValue(
-        'CACHED' as PrimeCacheOutcome,
-      );
+      mockStockRefresh.checkListingForNewPosition.mockResolvedValue({
+        outcome: 'CACHED' as PrimeCacheOutcome,
+      });
       mockPrisma.position.create.mockResolvedValue(
         makePositionRecord({ canonicalSymbol: null, ticker: 'GE' }),
       );
@@ -1003,9 +1092,9 @@ describe('PositionsService', () => {
       // unconditionally, so HKD's FX history is already populated by the
       // regular tick — no demand-driven FX prime needed on
       // position-create.
-      mockStockRefresh.primeCacheIfMissing.mockResolvedValue(
-        'CACHED' as PrimeCacheOutcome,
-      );
+      mockStockRefresh.checkListingForNewPosition.mockResolvedValue({
+        outcome: 'CACHED' as PrimeCacheOutcome,
+      });
       mockPrisma.position.create.mockResolvedValue(
         makePositionRecord({ canonicalSymbol: '2828', currency: 'HKD' }),
       );
@@ -1073,9 +1162,9 @@ describe('PositionsService', () => {
       // by the time we get here, so a prime failure must NEVER bubble up
       // and misleadingly look like create-failed. The unprimed key drops
       // back to the regular 6h tick — degraded UX, not data loss.
-      mockStockRefresh.primeCacheIfMissing.mockResolvedValue(
-        'CACHED' as PrimeCacheOutcome,
-      );
+      mockStockRefresh.checkListingForNewPosition.mockResolvedValue({
+        outcome: 'CACHED' as PrimeCacheOutcome,
+      });
       mockPrisma.position.create.mockResolvedValue(makePositionRecord());
       mockBackfillService.primeKey.mockRejectedValue(
         new Error('downstream provider blew up'),
@@ -1096,9 +1185,9 @@ describe('PositionsService', () => {
     // back to pure 5b fire-and-forget on that asset type.
     it('every primeKey call on the create path carries a strictly-positive syncTimeoutMs (5c)', async () => {
       // Two creates: one STOCK, one CRYPTO — both branches exercised.
-      mockStockRefresh.primeCacheIfMissing.mockResolvedValue(
-        'CACHED' as PrimeCacheOutcome,
-      );
+      mockStockRefresh.checkListingForNewPosition.mockResolvedValue({
+        outcome: 'CACHED' as PrimeCacheOutcome,
+      });
       mockPrisma.position.create
         .mockResolvedValueOnce(makePositionRecord())
         .mockResolvedValueOnce(

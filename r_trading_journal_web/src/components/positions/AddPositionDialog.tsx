@@ -54,7 +54,7 @@ import {
   StepHeading,
   StockSymbolField,
 } from './PositionFormParts';
-import { combineDateAndTime } from './addPosition.utils';
+import { addPositionErrorKey, combineDateAndTime } from './addPosition.utils';
 import { useStockSymbolSearch } from './useStockSymbolSearch';
 import {
   defaultEntryTime,
@@ -427,7 +427,7 @@ export function AddPositionDialog({
       resetForm();
     } catch (error) {
       console.error('Error adding position:', error);
-      dialog.error(t('positions.addFailed'));
+      dialog.error(t(addPositionErrorKey(error)));
     }
   };
 

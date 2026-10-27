@@ -320,9 +320,12 @@ export class ImportCommitService {
             exchangeId: target.exchangeId,
             currency: target.currency,
           });
+          // `live`, never `interactive`: an import can prime many tickers,
+          // and must not use up the slots kept for users.
           await this.stockRefresh.primeCacheIfMissing(
             target.ticker,
             target.canonicalSymbol,
+            'live',
           );
           await this.backfill.primeKey('STOCK', stockListingSymbol(target), {
             syncTimeoutMs: PRIME_SYNC_TIMEOUT_MS,

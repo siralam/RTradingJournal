@@ -1,6 +1,7 @@
 import { StockSymbolSearchMatch } from '../../types';
 import { CURRENCY_CODES } from '../ds-primitives/currency-select';
 import { combineLocalDateWithTime } from '../../utils/datetime';
+import { apiErrorCode } from '../../utils/api';
 
 const SUPPORTED_CURRENCIES: ReadonlySet<string> = new Set(
   CURRENCY_CODES as readonly string[],
@@ -31,4 +32,24 @@ export function filterSupportedExchanges(
   return matches.filter((m) =>
     SUPPORTED_CURRENCIES.has((m.exchange.currency ?? '').toUpperCase()),
   );
+}
+
+/**
+ * The i18n key of the message shown when adding a position fails. The server's
+ * `errorCode` decides it; its English `message` is not for display. Each known
+ * code gets text that says what the user can do: wait and retry (busy or
+ * unreachable price service), or pick another symbol (unknown symbol — a retry
+ * never helps). Other errors keep the general message.
+ */
+export function addPositionErrorKey(error: unknown): string {
+  switch (apiErrorCode(error)) {
+    case 'FINNHUB_RATE_LIMITED':
+      return 'positions.addFailedRateLimited';
+    case 'FINNHUB_FETCH_ERROR':
+      return 'positions.addFailedMarketData';
+    case 'INVALID_STOCK_SYMBOL':
+      return 'positions.addFailedInvalidSymbol';
+    default:
+      return 'positions.addFailed';
+  }
 }

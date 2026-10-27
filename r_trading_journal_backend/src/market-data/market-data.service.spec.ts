@@ -723,6 +723,7 @@ describe('MarketDataService', () => {
         expect(mockStockRefresh.primeCacheIfMissing).toHaveBeenCalledWith(
           '2828.HK',
           '2828.HK',
+          'live',
         );
       });
 
@@ -738,6 +739,7 @@ describe('MarketDataService', () => {
         expect(mockStockRefresh.primeCacheIfMissing).toHaveBeenCalledWith(
           'VOD',
           'VOD.L',
+          'live',
         );
       });
 
@@ -751,6 +753,7 @@ describe('MarketDataService', () => {
         expect(mockStockRefresh.primeCacheIfMissing).toHaveBeenCalledWith(
           'AAPL',
           'AAPL',
+          'live',
         );
       });
 
@@ -1048,6 +1051,7 @@ describe('MarketDataService', () => {
         expect(mockStockRefresh.primeCacheIfMissing).toHaveBeenCalledWith(
           'DEAD',
           'DEAD',
+          'live',
         );
       });
 
@@ -1382,7 +1386,7 @@ describe('MarketDataService', () => {
 
       let caught: unknown;
       try {
-        await service.searchStockSymbols('AAPL', { lane: 'search' });
+        await service.searchStockSymbols('AAPL', { lane: 'interactive' });
       } catch (err) {
         caught = err;
       }
@@ -1417,7 +1421,7 @@ describe('MarketDataService', () => {
       ).toMatchObject({ errorCode: 'FINNHUB_RATE_LIMITED' });
       // No DB fallback for the live lane.
       expect(mockPrisma.stockAsset.findMany).not.toHaveBeenCalled();
-      // The lane routes to the 'live' limiter slot, NOT the reserved 'search' one.
+      // The lane routes to the 'live' limiter slot, NOT the reserved 'interactive' one.
       expect(mockRateLimiter.tryConsume).toHaveBeenCalledWith('live');
     });
 
@@ -1584,7 +1588,7 @@ describe('MarketDataService', () => {
         .mockResolvedValueOnce([]); // name query
 
       const result = await service.searchStockSymbols('80700.HK', {
-        lane: 'search',
+        lane: 'interactive',
       });
 
       expect(result.matches).toHaveLength(1);
@@ -1606,7 +1610,7 @@ describe('MarketDataService', () => {
         .mockResolvedValueOnce([]);
 
       const result = await service.searchStockSymbols('5.HK', {
-        lane: 'search',
+        lane: 'interactive',
       });
 
       expect(result.matches[0].exchange.currency).toBe('HKD');
@@ -1857,12 +1861,12 @@ describe('MarketDataService', () => {
         ]);
 
         const result = await service.searchStockSymbols('AAPL', {
-          lane: 'search',
+          lane: 'interactive',
         });
 
         expect(mockFinnhub.searchSymbols).not.toHaveBeenCalled();
-        // The interactive endpoint consumes the RESERVED 'search' slot.
-        expect(mockRateLimiter.tryConsume).toHaveBeenCalledWith('search');
+        // The interactive endpoint consumes the RESERVED 'interactive' slot.
+        expect(mockRateLimiter.tryConsume).toHaveBeenCalledWith('interactive');
         expect(result.matches).toEqual([
           {
             canonicalSymbol: 'AAPL',
@@ -1889,7 +1893,7 @@ describe('MarketDataService', () => {
         ]);
 
         const result = await service.searchStockSymbols('AAPL', {
-          lane: 'search',
+          lane: 'interactive',
         });
 
         expect(result.matches).toHaveLength(1);
@@ -1913,7 +1917,7 @@ describe('MarketDataService', () => {
           ]);
 
         const result = await service.searchStockSymbols('apple', {
-          lane: 'search',
+          lane: 'interactive',
         });
 
         expect(result.matches[0].canonicalSymbol).toBe('AAPL');
@@ -1956,7 +1960,7 @@ describe('MarketDataService', () => {
           ]);
 
         const result = await service.searchStockSymbols('AAPL', {
-          lane: 'search',
+          lane: 'interactive',
         });
 
         expect(result.matches.map((m) => m.canonicalSymbol)).toEqual([
@@ -1986,7 +1990,7 @@ describe('MarketDataService', () => {
           .mockResolvedValueOnce(nameFlood); // step 2: name-only fillers
 
         const result = await service.searchStockSymbols('AAPL', {
-          lane: 'search',
+          lane: 'interactive',
         });
 
         // The exact symbol is never crowded out by the name flood — it ranks first.
@@ -2004,7 +2008,7 @@ describe('MarketDataService', () => {
 
         let caught: unknown;
         try {
-          await service.searchStockSymbols('AAPL', { lane: 'search' });
+          await service.searchStockSymbols('AAPL', { lane: 'interactive' });
         } catch (err) {
           caught = err;
         }
@@ -2023,7 +2027,7 @@ describe('MarketDataService', () => {
         ]);
 
         const result = await service.searchStockSymbols('XYZ', {
-          lane: 'search',
+          lane: 'interactive',
         });
         expect(result.matches[0].description).toBe('XYZ');
       });
@@ -2041,7 +2045,7 @@ describe('MarketDataService', () => {
         ]);
 
         const result = await service.searchStockSymbols('AAPL', {
-          lane: 'search',
+          lane: 'interactive',
         });
         expect(result.matches.map((m) => m.canonicalSymbol)).toEqual(['AAPL']);
       });
