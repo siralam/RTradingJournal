@@ -544,16 +544,23 @@ a left-out one keeps its 5-per-15-min global default).
   kind's columns; several kinds need `merge=true` → one file with a `recordType` column
   (several kinds without it → 400; the web zips several single-kind files instead).
   UTF-8 BOM, CRLF, RFC 4180 quoting; text cells starting with `= + - @` tab/CR get a `'`
-  prefix (CSV injection); dates are `YYYY-MM-DD HH:mm:ss` in the journal timezone plus a
-  `timezone` column; tags joined with `"; "`; a missing value is an empty cell.
-- The transactions file starts with the CSV import's own columns (`date, symbol,
-  quantity, price, currency, direction, assetType, fees, remarks`, IMPORT_DESIGN.md §3),
-  then `transactionType, amount, tags, timezone, id, positionId` (the import ignores
-  those), so its BUY/SELL rows can be imported again — choose the same timezone in the
-  import wizard. The time is written to the second with no UTC offset, so milliseconds are
-  dropped and a trade in the repeated hour of a DST fall-back day comes back in the first
-  one. A DIVIDEND/OTHERS row has no quantity, so the import rejects it rather
-  than reading it as a BUY; a CUSTOM-asset row is rejected too (`CUSTOM_ASSET_IMPORT_UNSUPPORTED`).
+  prefix (CSV injection); dates are UTC, `YYYY-MM-DD HH:mm:ss`, under the header
+  `date (UTC)` (no timezone column); tags joined with `"; "`; a missing value is an empty
+  cell. No record `id` column (it means nothing outside the app); the JSON keeps `id`.
+  `from` / `to` are still days in the journal timezone, so a row near the edge of the
+  range can show a UTC date outside it (a 1 Jan 03:00 Hong Kong trade is
+  `2025-12-31 19:00:00`).
+- `symbol` (JSON and CSV) is the position's exchange-qualified `canonicalSymbol`
+  (`2828.HK`, `1329.T`, `AAPL`), so two listings with the same ticker stay apart; crypto,
+  CUSTOM and old stock rows without one use the ticker.
+- The transactions file starts with the CSV import's own columns (`date (UTC), symbol,
+  quantity, price, currency, transactionType, assetType, fees, remarks`, IMPORT_DESIGN.md
+  §3), then `amount, tags, positionId` (the import ignores those; `positionId` tells apart
+  two positions in the same symbol), so its BUY/SELL rows can be imported again. The
+  import reads `transactionType` as the direction and a `date (UTC)` file in UTC,
+  whatever timezone the wizard picked. The time is written to the second, so milliseconds
+  are dropped. A DIVIDEND/OTHERS row is rejected by the import (`INVALID_DIRECTION`)
+  rather than read as a BUY; a CUSTOM-asset row is rejected too (`CUSTOM_ASSET_IMPORT_UNSUPPORTED`).
   The merged and the cashflow/FX files are not meant for import (the merged file even has
   both `fees` and `fee`, which the import reads as one column twice). Re-importing creates duplicates (the import does not
   de-duplicate). The import takes at most 20,000 rows per file (`MAX_IMPORT_ROWS`), while the
@@ -595,7 +602,7 @@ rate limit and `Cache-Control: private, no-store` as the transactions export.
   - `dayComplete: false` only on today's row. `today` = `{ valuation: "live" | "lastClose",
     fxRatesStale, fxRatesAsOf }` (the FX fields only for `live`), or `null` when there is no
     row for today.
-- CSV columns: `date, nav, pnl, twrrReturn, currency, timezone, remarks`. The `remarks`
+- CSV columns: `date (UTC), nav, pnl, twrrReturn, currency, remarks`. The `remarks`
   cell, in the user's `preferredLanguage` (en / zh-TW, like emails), states the starting
   point on the first row, "no data" on a gap row, and on today's row that the day is not
   complete and how it was valued (live, last close, or stale FX).

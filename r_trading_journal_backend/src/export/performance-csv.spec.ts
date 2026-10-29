@@ -51,12 +51,12 @@ const lines = (body: string) => body.replace(/^\uFEFF/, '').split('\r\n');
 describe('buildPerformanceCsv', () => {
   it('writes the columns, the numbers as they are, and empty gap cells', () => {
     const rows = lines(buildPerformanceCsv(base, 'en', '20261020').body);
-    expect(rows[0]).toBe('date,nav,pnl,twrrReturn,currency,timezone,remarks');
+    expect(rows[0]).toBe('date (UTC),nav,pnl,twrrReturn,currency,remarks');
     expect(rows[2]).toBe(
-      '2026-10-18,,,,USD,UTC,No data for this day (a price or FX rate is missing).',
+      '2026-10-18,,,,USD,No data for this day (a price or FX rate is missing).',
     );
     // A negative number stays a number (no formula escaping on decimals).
-    expect(rows[3]).toBe('2026-10-19,-5,-105,-1,USD,UTC,');
+    expect(rows[3]).toBe('2026-10-19,-5,-105,-1,USD,');
   });
 
   it('says where the measurement starts on the first row', () => {

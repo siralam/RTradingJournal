@@ -5,6 +5,8 @@
  * display).
  */
 
+import { UTC_DATE_HEADER } from '../common/utc-date-header';
+
 // Hard cap on data rows per import. Enforced by the parser after upload; a file
 // over this is rejected (413) rather than partially imported.
 export const MAX_IMPORT_ROWS = 20_000;
@@ -51,9 +53,14 @@ export const REQUIRED_IMPORT_FIELDS: ImportField[] = [
   'price',
 ];
 
+/** A header as the alias table spells it: lower case, no spaces. */
+export function normalizeHeader(header: string): string {
+  return header.trim().toLowerCase().replace(/\s+/g, '');
+}
+
 // Accepted header spellings → canonical field. Matching is case-insensitive and
-// ignores surrounding whitespace; `transaction_cost` / `transactionCost` /
-// `cost` are aliases for `fees`.
+// ignores whitespace; `transaction_cost` / `transactionCost` / `cost` are
+// aliases for `fees`.
 export const HEADER_ALIASES: Record<string, ImportField> = {
   date: 'date',
   symbol: 'symbol',
@@ -75,6 +82,19 @@ export const HEADER_ALIASES: Record<string, ImportField> = {
   remark: 'remarks',
   note: 'remarks',
   notes: 'remarks',
+};
+
+/**
+ * Extra spellings for a file from the app's own export, which is known by
+ * its `date (UTC)` header (`common/utc-date-header.ts`). Only such a file
+ * gets them: a broker's "Transaction Type" column means something else
+ * ("Bought", "Dividend Reinvest", …) and stays an ignored column there.
+ * `transactionType` holds BUY / SELL / DIVIDEND / OTHERS: BUY and SELL import,
+ * the others are rejected per row.
+ */
+export const EXPORT_HEADER_ALIASES: Record<string, ImportField> = {
+  [normalizeHeader(UTC_DATE_HEADER)]: 'date',
+  transactiontype: 'direction',
 };
 
 // Defaults (IMPORT_DESIGN.md §3).

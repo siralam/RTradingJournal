@@ -1154,7 +1154,7 @@
       "matchingMergeHint": "Symbols you already hold are added to that open position.",
       "matchingNewHint": "Every symbol in the file becomes a brand-new position.",
       "timezoneLabel": "Timezone",
-      "timezoneHint": "Transaction dates will be interpreted in this timezone."
+      "timezoneHint": "Transaction dates will be interpreted in this timezone. A file whose date column is “date (UTC)” (from Export data) is always read in UTC."
     },
     "replaceFile": "Replace file",
     "commitFailedToast": "We could not start the import. Please refresh the page and try again.",

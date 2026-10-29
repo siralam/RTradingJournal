@@ -47,7 +47,10 @@ export function validateImportRows(
   parsed: ParsedCsv,
   options: ValidateRowsOptions,
 ): StagedImportRow[] {
-  return parsed.rows.map((row) => validateRow(row, options));
+  const effective = parsed.datesAreUtc
+    ? { ...options, timezone: 'UTC' }
+    : options;
+  return parsed.rows.map((row) => validateRow(row, effective));
 }
 
 function validateRow(

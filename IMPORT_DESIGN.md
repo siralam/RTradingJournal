@@ -115,19 +115,28 @@ model ImportSession {
   (parser: `csv-parse`). First row is the header.
 - Headers (case-insensitive): required `date, symbol, quantity, price`;
   optional `currency, direction, assetType, fees, remarks`
-  (`transaction_cost` / `transactionCost` accepted as aliases for `fees`).
+  (`transaction_cost` / `transactionCost` accepted as aliases for `fees`;
+  `side` for `direction`).
+  **The app's own export** (`src/export/`) is known by its header
+  **`date (UTC)`** (`common/utc-date-header.ts`). Only such a file also reads
+  `transactionType` as `direction` (`EXPORT_HEADER_ALIASES`): in a broker file a
+  "Transaction Type" column can say "Bought" or "Dividend Reinvest", so there it
+  stays an ignored column.
   Unrecognised columns are **dropped** (ignored) and surfaced as a non-fatal
   "ignored columns" note in the preview — they never fail the upload (broker
   exports routinely carry extra columns). A misspelled REQUIRED column still
   surfaces (its required field is then absent → `MISSING_REQUIRED_COLUMN`); a
   duplicate canonical column is still a file-level error.
 - `date`: `YYYY-MM-DD` or `YYYY-MM-DD HH:mm[:ss]` ONLY. Interpreted in the
-  import timezone (§5). Ambiguous formats (e.g. `03/04/2025`) are rejected.
+  import timezone, or in UTC under a `date (UTC)` header (§5). Ambiguous
+  formats (e.g. `03/04/2025`) are rejected.
 - `quantity`: decimal, non-zero. Negative = SELL when no `direction` column.
 - `direction`: `buy`/`long` | `sell`/`short` (case-insensitive). When present it
   decides the type. `sell`/`short` accept a negative quantity (the sign agrees);
   a `buy`/`long` with a negative quantity is a contradiction → row error
-  (`DIRECTION_SIGN_CONFLICT`).
+  (`DIRECTION_SIGN_CONFLICT`). In an exported file the column is
+  `transactionType`: `BUY` / `SELL` import, `DIVIDEND` / `OTHERS` are rejected
+  per row (`INVALID_DIRECTION`).
 - `price` ≥ 0, `fees` ≥ 0 (default `0`), `currency` ∈ `SUPPORTED_CURRENCIES`
   (default `USD`), `assetType` `stock` | `crypto` (default `stock`).
   **Pence tokens**: `GBX` (any casing) or the exact-case `GBp` are accepted as
@@ -181,6 +190,14 @@ within ±12 (only +13/+14 islands shift — accepted residual), so the
 transaction lands on the user's intended NAV day and date-FX day (ADR-20/21).
 Rows dated in the future (row instant > now) are rejected per-row — protects
 the NAV future-cutoff invariant.
+
+**Exception — a `date (UTC)` file** (the app's own export): its dates are read
+in **UTC** whatever zone the user picked (`ParsedCsv.datesAreUtc`; a date-only
+row anchors at 12:00 UTC). The file says its own zone, so a re-import cannot
+pick the wrong one. The session keeps the picked zone, so the preview shows
+the same moments in that zone. The AI route keeps the rule only if the model
+writes the `date (UTC)` header back; its prompt tells it to, and never to
+convert times itself.
 
 ## 6. Symbol resolution (at preview time)
 

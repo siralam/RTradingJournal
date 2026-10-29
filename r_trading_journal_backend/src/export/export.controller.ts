@@ -64,10 +64,10 @@ export class ExportController {
   @ApiOperation({
     summary: 'Export transactions, cashflows and FX conversions',
     description:
-      'Rows are oldest first and never include deleted records. JSON dates ' +
-      'are UTC instants; CSV dates are wall-clock times in the journal ' +
-      'timezone (the CSV import format), with a `timezone` column. A CSV ' +
-      'response is one file: ask for one kind, or set `merge=true`.',
+      'Rows are oldest first and never include deleted records. All dates ' +
+      'are UTC: instants in JSON, `YYYY-MM-DD HH:mm:ss` under a ' +
+      '`date (UTC)` header in CSV (the CSV import reads that header in UTC). ' +
+      'A CSV response is one file: ask for one kind, or set `merge=true`.',
   })
   @ApiProduces('application/json', 'text/csv')
   @ApiResponse({ status: 200, type: ExportTransactionsResponseDto })

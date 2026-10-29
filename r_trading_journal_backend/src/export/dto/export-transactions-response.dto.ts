@@ -9,7 +9,13 @@ export class TransactionExportRowDto {
   @ApiProperty() positionId: string;
   @ApiProperty({ example: '2026-01-15T10:30:00.000Z' }) date: string;
   @ApiProperty({ enum: TransactionType }) transactionType: TransactionType;
-  @ApiProperty({ example: 'AAPL' }) symbol: string;
+  @ApiProperty({
+    example: '2828.HK',
+    description:
+      'Exchange-qualified symbol (canonicalSymbol); the ticker for crypto, ' +
+      'custom assets and old stock rows without one.',
+  })
+  symbol: string;
   @ApiProperty({ enum: AssetType }) assetType: AssetType;
 
   @ApiProperty({ description: "The owning position's currency." })

@@ -188,6 +188,23 @@ describe('ExportService.exportTransactions', () => {
     });
   });
 
+  it("writes a stock's exchange-qualified symbol, else the ticker", async () => {
+    const { prisma, service } = setup();
+    prisma.position.findMany.mockResolvedValue([
+      { id: 'pos1', currency: 'HKD', canonicalSymbol: '2828.HK' },
+      { id: 'pos2', currency: 'USD', canonicalSymbol: null },
+    ]);
+    prisma.transaction.findMany.mockResolvedValue([
+      txn({ ticker: '2828' }),
+      txn({ id: 't2', positionId: 'pos2', ticker: 'BTC', assetType: 'CRYPTO' }),
+    ]);
+    const res = await service.exportTransactions('u1', q({}));
+    expect(res.transactions?.map((t) => [t.symbol, t.currency])).toEqual([
+      ['2828.HK', 'HKD'],
+      ['BTC', 'USD'],
+    ]);
+  });
+
   it('writes tiny values in plain digits', async () => {
     const { prisma, service } = setup();
     prisma.transaction.findMany.mockResolvedValue([

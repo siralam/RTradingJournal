@@ -35,6 +35,52 @@ describe('parseImportCsv', () => {
     });
   });
 
+  it("reads the export's `date (UTC)` and `transactionType` headers", () => {
+    const csv =
+      'date (UTC),symbol,quantity,price,transactionType\n' +
+      '2024-01-15 08:00:00,2828.HK,10,150,SELL\n';
+    const parsed = parseImportCsv(csv);
+    expect(parsed.datesAreUtc).toBe(true);
+    expect(parsed.rows[0].cells).toMatchObject({
+      date: '2024-01-15 08:00:00',
+      direction: 'SELL',
+    });
+    expect(parsed.ignoredColumns).toEqual([]);
+    // A plain `date` header keeps the import's own timezone.
+    expect(
+      parseImportCsv('date,symbol,quantity,price\n2024-01-15,A,1,1\n')
+        .datesAreUtc,
+    ).toBe(false);
+  });
+
+  it('leaves a broker\'s "Transaction Type" column alone in a plain file', () => {
+    // Only the app's own export (a `date (UTC)` file) reads transactionType
+    // as the direction; a broker's column can say "Bought" or "Dividend".
+    const parsed = parseImportCsv(
+      'date,symbol,quantity,price,Side,Transaction Type\n' +
+        '2024-01-15,A,1,1,buy,Bought\n',
+    );
+    expect(parsed.rows[0].cells.direction).toBe('buy');
+    expect(parsed.ignoredColumns).toEqual(['Transaction Type']);
+  });
+
+  it.each([
+    ['direction', 'date (UTC),symbol,quantity,price,direction,transactionType'],
+    ['date', 'date,date (UTC),symbol,quantity,price'],
+  ])('refuses an export file with two %s columns', (field, header) => {
+    let error: unknown;
+    try {
+      parseImportCsv(`${header}\n2024-01-15,A,1,1,buy,BUY\n`);
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toBeInstanceOf(ImportFileException);
+    expect(error).toMatchObject({
+      code: ImportFileError.DUPLICATE_COLUMN,
+      detail: field,
+    });
+  });
+
   it('is case-insensitive and whitespace-insensitive on headers', () => {
     const csv = ' Date , SYMBOL , Quantity , Price \n2024-01-15,AAPL,10,150\n';
     const parsed = parseImportCsv(csv);

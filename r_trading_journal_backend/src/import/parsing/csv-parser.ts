@@ -1,8 +1,11 @@
 import { parse } from 'csv-parse/sync';
+import { UTC_DATE_HEADER } from '../../common/utc-date-header';
 import {
+  EXPORT_HEADER_ALIASES,
   HEADER_ALIASES,
   ImportFileError,
   MAX_IMPORT_ROWS,
+  normalizeHeader,
   REQUIRED_IMPORT_FIELDS,
   type ImportField,
 } from '../import.constants';
@@ -49,7 +52,17 @@ export function parseImportCsv(csvText: string): ParsedCsv {
   }
 
   const [headerRow, ...dataRows] = records;
-  const { mapped: fieldByColumn, ignoredColumns } = mapHeader(headerRow);
+  // A `date (UTC)` header marks a file from the app's own export: its dates
+  // are UTC, and it gets the export's extra header spellings.
+  const datesAreUtc = headerRow.some(
+    (h) => normalizeHeader(h) === normalizeHeader(UTC_DATE_HEADER),
+  );
+  const { mapped: fieldByColumn, ignoredColumns } = mapHeader(
+    headerRow,
+    datesAreUtc
+      ? { ...HEADER_ALIASES, ...EXPORT_HEADER_ALIASES }
+      : HEADER_ALIASES,
+  );
 
   if (dataRows.length > MAX_IMPORT_ROWS) {
     throw new ImportFileException(
@@ -77,7 +90,7 @@ export function parseImportCsv(csvText: string): ParsedCsv {
     return { rowNumber: index + 1, cells };
   });
 
-  return { fields, rows, ignoredColumns };
+  return { fields, rows, ignoredColumns, datesAreUtc };
 }
 
 /**
@@ -86,7 +99,10 @@ export function parseImportCsv(csvText: string): ParsedCsv {
  * names collected into `ignoredColumns` (deduped) rather than failing the file.
  * Still throws on a duplicate canonical mapping or a missing required column.
  */
-function mapHeader(headerRow: string[]): {
+function mapHeader(
+  headerRow: string[],
+  aliases: Record<string, ImportField>,
+): {
   mapped: (ImportField | null)[];
   ignoredColumns: string[];
 } {
@@ -94,9 +110,9 @@ function mapHeader(headerRow: string[]): {
   const ignoredColumns: string[] = [];
   const mapped = headerRow.map((rawHeader) => {
     const trimmed = rawHeader.trim();
-    const key = trimmed.toLowerCase().replace(/\s+/g, '');
+    const key = normalizeHeader(trimmed);
     if (key.length === 0) return null; // tolerate a trailing empty header cell
-    const field = HEADER_ALIASES[key];
+    const field = aliases[key];
     if (!field) {
       // Unrecognised column: drop it (its cells are ignored) and record the
       // display name so the preview can show a non-fatal "ignored columns"

@@ -3,6 +3,7 @@ import {
   EXTRACTION_REFUSAL_PREFIX,
   renderFileContext,
 } from './csv-extraction.prompt';
+import { UTC_DATE_HEADER } from '../../../common/utc-date-header';
 import { IMPORT_FIELDS } from '../../import.constants';
 import { SUPPORTED_CURRENCIES } from '../../../portfolio/constants';
 
@@ -30,6 +31,15 @@ describe('buildCsvExtractionMessages', () => {
     expect(messages[0].content).toContain(SUPPORTED_CURRENCIES.join(', '));
     // The refusal sentinel is documented in the prompt.
     expect(messages[0].content).toContain(EXTRACTION_REFUSAL_PREFIX);
+  });
+
+  it('tells the model to keep a UTC date column as UTC, never converting it', () => {
+    const [system] = buildCsvExtractionMessages({ files, instructions: [] });
+    // The parser reads this exact header in UTC (common/utc-date-header.ts).
+    expect(system.content).toContain(
+      `write "${UTC_DATE_HEADER}" instead of "date"`,
+    );
+    expect(system.content).toContain('NEVER convert times to another timezone');
   });
 
   it('puts the untrusted file text + numbered instructions in a single user message', () => {

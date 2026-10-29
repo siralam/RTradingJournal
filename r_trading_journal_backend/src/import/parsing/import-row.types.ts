@@ -119,6 +119,9 @@ export interface ParsedCsv {
   // were dropped (deduped). Shown as a non-fatal "ignored columns" note in the
   // preview — an unrecognised column never fails the upload.
   ignoredColumns: string[];
+  // The date column is `date (UTC)` (the app's own export): its times are
+  // UTC, whatever timezone the import was given.
+  datesAreUtc: boolean;
 }
 
 /**

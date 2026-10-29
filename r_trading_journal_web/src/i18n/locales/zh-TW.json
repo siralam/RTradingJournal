@@ -1154,7 +1154,7 @@
       "matchingMergeHint": "您已持有的代號會被加入該未平倉部位。",
       "matchingNewHint": "檔案中的每個代號都會成為全新的部位。",
       "timezoneLabel": "時區",
-      "timezoneHint": "交易日期將以此時區解讀。"
+      "timezoneHint": "交易日期將以此時區解讀。若檔案的日期欄位是「date (UTC)」（來自匯出資料），一律以 UTC 解讀。"
     },
     "replaceFile": "更換檔案",
     "commitFailedToast": "無法開始匯入。請重新整理頁面後再試一次。",

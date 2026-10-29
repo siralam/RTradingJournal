@@ -9,7 +9,12 @@ import type {
 const NOW = new Date('2026-06-13T00:00:00Z');
 
 function wrap(cells: ParsedCsvRow['cells']): ParsedCsv {
-  return { fields: [], rows: [{ rowNumber: 1, cells }], ignoredColumns: [] };
+  return {
+    fields: [],
+    rows: [{ rowNumber: 1, cells }],
+    ignoredColumns: [],
+    datesAreUtc: false,
+  };
 }
 
 function validateOne(
@@ -127,6 +132,35 @@ describe('validateImportRows — date + timezone anchoring', () => {
       field: 'date',
       value: '2099-01-01',
     });
+  });
+});
+
+describe('validateImportRows — a `date (UTC)` file', () => {
+  it('reads its times in UTC, whatever timezone the import was given', () => {
+    const [row] = validateImportRows(
+      { ...wrap({ ...VALID, date: '2024-01-15 09:30' }), datesAreUtc: true },
+      { timezone: 'America/New_York', now: NOW },
+    );
+    expect(row.errors).toEqual([]);
+    expect(row.date).toBe('2024-01-15T09:30:00.000Z');
+  });
+
+  it('anchors a date-only row at noon UTC, and checks the calendar in UTC', () => {
+    const [dateOnly, bad] = validateImportRows(
+      {
+        ...wrap(VALID),
+        rows: [
+          { rowNumber: 1, cells: VALID },
+          { rowNumber: 2, cells: { ...VALID, date: '2024-02-30 10:00' } },
+        ],
+        datesAreUtc: true,
+      },
+      { timezone: 'Asia/Tokyo', now: NOW },
+    );
+    expect(dateOnly.date).toBe('2024-01-15T12:00:00.000Z');
+    expect(bad.errors.map((e) => e.code)).toEqual([
+      ImportRowError.INVALID_DATE_FORMAT,
+    ]);
   });
 });
 

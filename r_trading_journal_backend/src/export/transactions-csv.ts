@@ -1,5 +1,5 @@
-import { partsInZone } from '../common/utils/timezone';
 import { exportFileName, exportStamp } from '@rtj/shared';
+import { UTC_DATE_HEADER } from '../common/utc-date-header';
 import { toCsv, type CsvColumn, type CsvColumnKind, type CsvFile } from './csv';
 import type { ExportRecordType, ExportTransactionsResponseDto } from './dto';
 
@@ -15,7 +15,6 @@ const COLUMN_KINDS = {
   quantity: 'decimal',
   price: 'decimal',
   currency: 'text',
-  direction: 'text',
   assetType: 'text',
   fees: 'decimal',
   transactionType: 'text',
@@ -29,32 +28,36 @@ const COLUMN_KINDS = {
   feeCurrency: 'text',
   remarks: 'text',
   tags: 'text',
-  timezone: 'text',
-  id: 'text',
   positionId: 'text',
 } as const satisfies Record<string, CsvColumnKind>;
 
 type ColumnKey = keyof typeof COLUMN_KINDS;
 type FlatRow = Partial<Record<ColumnKey, string | null>>;
 
+/** Header text where it is not the key itself. */
+const HEADERS: Partial<Record<ColumnKey, string>> = {
+  // Every date is a UTC time; the header says so, and the CSV import reads
+  // a file with this header in UTC.
+  date: UTC_DATE_HEADER,
+};
+
 // The transactions file starts with the CSV import's own columns
-// (IMPORT_DESIGN.md §3), so its BUY/SELL rows can be imported again. The
-// import ignores the extra columns after them.
+// (IMPORT_DESIGN.md §3), so its BUY/SELL rows can be imported again;
+// `transactionType` is the import's direction column. The import ignores the
+// columns after them. `positionId` tells apart two positions in the same
+// symbol (the app keeps each one separately).
 const TRANSACTION_KEYS: ColumnKey[] = [
   'date',
   'symbol',
   'quantity',
   'price',
   'currency',
-  'direction',
+  'transactionType',
   'assetType',
   'fees',
   'remarks',
-  'transactionType',
   'amount',
   'tags',
-  'timezone',
-  'id',
   'positionId',
 ];
 const CASHFLOW_KEYS: ColumnKey[] = [
@@ -64,8 +67,6 @@ const CASHFLOW_KEYS: ColumnKey[] = [
   'currency',
   'remarks',
   'tags',
-  'timezone',
-  'id',
 ];
 const FX_KEYS: ColumnKey[] = [
   'date',
@@ -77,8 +78,6 @@ const FX_KEYS: ColumnKey[] = [
   'feeCurrency',
   'remarks',
   'tags',
-  'timezone',
-  'id',
 ];
 const MERGED_KEYS: ColumnKey[] = [
   'recordType',
@@ -87,10 +86,9 @@ const MERGED_KEYS: ColumnKey[] = [
   'quantity',
   'price',
   'currency',
-  'direction',
+  'transactionType',
   'assetType',
   'fees',
-  'transactionType',
   'cashflowType',
   'amount',
   'fromCurrency',
@@ -101,8 +99,6 @@ const MERGED_KEYS: ColumnKey[] = [
   'feeCurrency',
   'remarks',
   'tags',
-  'timezone',
-  'id',
   'positionId',
 ];
 
@@ -119,8 +115,9 @@ export const TAG_SEPARATOR = '; ';
  * Write the export rows as one CSV file. One kind → that kind's own columns;
  * `merge` → every kind in one file with a `recordType` column, oldest first.
  *
- * Dates are written as `YYYY-MM-DD HH:mm:ss` in the user's journal timezone
- * (the format the CSV import reads), with that timezone in its own column.
+ * Dates are UTC times, `YYYY-MM-DD HH:mm:ss` (the format the CSV import
+ * reads), under the `date (UTC)` header. The file name's date is the user's
+ * own day (journal timezone).
  */
 export function buildTransactionsCsv(
   data: ExportTransactionsResponseDto,
@@ -133,31 +130,22 @@ export function buildTransactionsCsv(
   if (types.length === 0 || (!merge && types.length > 1)) {
     throw new Error('buildTransactionsCsv: one kind per file unless merged');
   }
-  const tz = data.timezone;
   const flat: Array<FlatRow & { sortDate: string }> = [];
   for (const t of data.transactions ?? []) {
     flat.push({
       sortDate: t.date,
       recordType: 'transaction',
-      date: zonedDateTime(t.date, tz),
+      date: utcDateTime(t.date),
       symbol: t.symbol,
       quantity: t.quantity,
       price: t.price,
       currency: t.currency,
-      direction:
-        t.transactionType === 'BUY'
-          ? 'buy'
-          : t.transactionType === 'SELL'
-            ? 'sell'
-            : null,
       assetType: t.assetType,
       fees: t.fees,
       transactionType: t.transactionType,
       amount: t.amount,
       remarks: t.remarks,
       tags: t.tags.join(TAG_SEPARATOR),
-      timezone: tz,
-      id: t.id,
       positionId: t.positionId,
     });
   }
@@ -165,21 +153,19 @@ export function buildTransactionsCsv(
     flat.push({
       sortDate: c.date,
       recordType: 'cashflow',
-      date: zonedDateTime(c.date, tz),
+      date: utcDateTime(c.date),
       cashflowType: c.cashflowType,
       amount: c.amount,
       currency: c.currency,
       remarks: c.remarks,
       tags: c.tags.join(TAG_SEPARATOR),
-      timezone: tz,
-      id: c.id,
     });
   }
   for (const f of data.fxConversions ?? []) {
     flat.push({
       sortDate: f.date,
       recordType: 'fxConversion',
-      date: zonedDateTime(f.date, tz),
+      date: utcDateTime(f.date),
       fromCurrency: f.fromCurrency,
       fromAmount: f.fromAmount,
       toCurrency: f.toCurrency,
@@ -188,12 +174,10 @@ export function buildTransactionsCsv(
       feeCurrency: f.feeCurrency,
       remarks: f.remarks,
       tags: f.tags.join(TAG_SEPARATOR),
-      timezone: tz,
-      id: f.id,
     });
   }
 
-  const stamp = exportStamp(now, tz);
+  const stamp = exportStamp(now, data.timezone);
   if (merge && types.length > 1) {
     // Each kind is already oldest first; a stable sort on the UTC instant
     // interleaves them and keeps the order of equal times.
@@ -215,19 +199,13 @@ export function buildTransactionsCsv(
 
 function columnsFor(keys: readonly ColumnKey[]): CsvColumn<FlatRow>[] {
   return keys.map((key) => ({
-    header: key,
+    header: HEADERS[key] ?? key,
     kind: COLUMN_KINDS[key],
     value: (row) => row[key] ?? null,
   }));
 }
 
-const pad = (n: number, width = 2) => String(n).padStart(width, '0');
-
-/** `YYYY-MM-DD HH:mm:ss` wall-clock time in `tz`. */
-function zonedDateTime(iso: string, tz: string): string {
-  const p = partsInZone(new Date(iso), tz);
-  return (
-    `${pad(p.year, 4)}-${pad(p.month)}-${pad(p.day)} ` +
-    `${pad(p.hour)}:${pad(p.minute)}:${pad(p.second)}`
-  );
+/** `YYYY-MM-DD HH:mm:ss` in UTC, from an ISO instant (to the second). */
+function utcDateTime(iso: string): string {
+  return new Date(iso).toISOString().slice(0, 19).replace('T', ' ');
 }

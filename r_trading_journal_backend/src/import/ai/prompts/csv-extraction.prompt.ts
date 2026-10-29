@@ -1,4 +1,5 @@
 import type { LlmChatMessage } from '../../../llm/llm.types';
+import { UTC_DATE_HEADER } from '../../../common/utc-date-header';
 import { IMPORT_FIELDS } from '../../import.constants';
 import { SUPPORTED_CURRENCIES } from '../../../portfolio/constants';
 
@@ -35,6 +36,8 @@ Return a single CSV whose first line is EXACTLY this header, in this order:
 
 ${CANONICAL_HEADER}
 
+The ONLY allowed change to it: when the source labels its dates as UTC (for example a column named "${UTC_DATE_HEADER}", as in this app's own export), the first header name is "${UTC_DATE_HEADER}" instead of "date" (see the UTC dates rule below).
+
 Column rules:
 - date      REQUIRED. Format "YYYY-MM-DD" or "YYYY-MM-DD HH:mm" (24-hour). Never a locale format like 03/04/2025. Never a future date.
 - symbol    REQUIRED. The instrument ticker, UPPERCASE. e.g. AAPL, MSFT, BTC, 2800.HK
@@ -51,6 +54,7 @@ Column rules:
 - Map source columns to the target columns even when the names differ ("Trade Date" -> date, "Ticker"/"Instrument" -> symbol, "Shares"/"Units" -> quantity, "Comm" -> fees).
 - Do NOT silently drop a row just because one value looks unsupported (e.g. an unusual currency). Output it as best you can; the app validates every row afterwards and flags the problem so the user can decide. Only drop rows that are clearly NOT transactions.
 - London (LSE) rows quoted in pence (often labelled GBp or GBX in the source): copy the pence numbers EXACTLY as shown and set currency to GBX. NEVER divide or multiply prices by 100 yourself — the app converts pence to pounds. If the source already shows pounds, use GBP. (Always write GBX for pence, never GBp: uppercase GBP means pounds, so the pence marker must be a token that cannot be confused with it.)
+- UTC dates: if the source labels its dates as UTC (for example a column named "${UTC_DATE_HEADER}", as in this app's own export), write "${UTC_DATE_HEADER}" instead of "date" as the FIRST header name, and copy the times unchanged. NEVER convert times to another timezone yourself — the app reads that header as UTC.
 - Output EVERY transaction row you find. Do not summarise, truncate, or add total rows.
 - Quote any field that contains a comma. Never add a thousands separator to a number.
 

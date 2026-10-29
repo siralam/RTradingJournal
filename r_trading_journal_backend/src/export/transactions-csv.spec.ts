@@ -60,24 +60,50 @@ describe('buildTransactionsCsv', () => {
   it('starts the transactions file with the CSV import columns', () => {
     const { body } = buildTransactionsCsv(data, ['transactions'], false, NOW);
     expect(lines(body)[0]).toBe(
-      'date,symbol,quantity,price,currency,direction,assetType,fees,remarks,' +
-        'transactionType,amount,tags,timezone,id,positionId',
+      'date (UTC),symbol,quantity,price,currency,transactionType,assetType,' +
+        'fees,remarks,amount,tags,positionId',
     );
   });
 
-  it('writes the date in the journal timezone, escapes a formula, joins tags', () => {
+  it('writes the date in UTC, escapes a formula, joins tags', () => {
     const { body } = buildTransactionsCsv(data, ['transactions'], false, NOW);
     expect(lines(body)[1]).toBe(
-      '2026-02-03 12:05:06,AAPL,10,150.5,USD,sell,STOCK,1,' +
-        `"'=HYPERLINK(""x"")",SELL,,Long term; 科技,Asia/Hong_Kong,t1,pos1`,
+      '2026-02-03 04:05:06,AAPL,10,150.5,USD,SELL,STOCK,1,' +
+        `"'=HYPERLINK(""x"")",,Long term; 科技,pos1`,
     );
   });
 
-  it('leaves direction, quantity and price empty on a dividend', () => {
+  it('leaves quantity and price empty on a dividend', () => {
     const { body } = buildTransactionsCsv(data, ['transactions'], false, NOW);
     expect(lines(body)[2]).toBe(
-      '2026-02-05 08:00:00,AAPL,,,USD,,STOCK,0,,DIVIDEND,12.34,,Asia/Hong_Kong,t2,pos1',
+      '2026-02-05 00:00:00,AAPL,,,USD,DIVIDEND,STOCK,0,,12.34,,pos1',
     );
+  });
+
+  it('writes no record id and no timezone column in any file', () => {
+    const { body } = buildTransactionsCsv(
+      data,
+      ['transactions', 'cashflows'],
+      true,
+      NOW,
+    );
+    const header = lines(body)[0].split(',');
+    expect(header).not.toContain('id');
+    expect(header).not.toContain('timezone');
+    expect(
+      lines(
+        buildTransactionsCsv(
+          { ...data, transactions: undefined },
+          ['cashflows'],
+          false,
+          NOW,
+        ).body,
+      ),
+    ).toEqual([
+      'date (UTC),cashflowType,amount,currency,remarks,tags',
+      '2026-02-04 00:00:00,DEPOSIT,1000,HKD,,',
+      '',
+    ]);
   });
 
   it('names the file after the kind and the journal-timezone date', () => {
@@ -111,7 +137,7 @@ describe('buildTransactionsCsv', () => {
       'r_trading_journal_transactions_all_types_20261020.csv',
     );
     const rows = lines(body);
-    expect(rows[0].startsWith('recordType,date,symbol,')).toBe(true);
+    expect(rows[0].startsWith('recordType,date (UTC),symbol,')).toBe(true);
     expect(rows.slice(1, 4).map((r) => r.split(',')[0])).toEqual([
       'transaction',
       'cashflow',
@@ -122,11 +148,12 @@ describe('buildTransactionsCsv', () => {
 
 // The transactions file is meant to be imported again (IMPORT_DESIGN.md §3).
 // This runs it through the import's own parser + row checks, so a change on
-// either side that breaks the round trip fails here.
+// either side that breaks the round trip fails here. The import is given
+// another timezone on purpose: the `date (UTC)` header must win.
 describe('buildTransactionsCsv → CSV import', () => {
   const { body } = buildTransactionsCsv(data, ['transactions'], false, NOW);
   const rows = validateImportRows(parseImportCsv(body), {
-    timezone: 'Asia/Hong_Kong',
+    timezone: 'America/New_York',
     now: NOW,
   });
 
@@ -145,6 +172,6 @@ describe('buildTransactionsCsv → CSV import', () => {
   });
 
   it('rejects a DIVIDEND row instead of turning it into a BUY', () => {
-    expect(rows[1].errors.length).toBeGreaterThan(0);
+    expect(rows[1].errors.map((e) => e.code)).toContain('INVALID_DIRECTION');
   });
 });

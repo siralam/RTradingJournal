@@ -1,5 +1,6 @@
 import type { Locale } from '../common/locale';
 import { exportFileName } from '@rtj/shared';
+import { UTC_DATE_HEADER } from '../common/utc-date-header';
 import { toCsv, type CsvColumn, type CsvFile } from './csv';
 import type {
   ExportPerformanceResponseDto,
@@ -51,8 +52,9 @@ const REMARKS: Record<
 };
 
 /**
- * One CSV file of the performance export: `date, nav, pnl, twrrReturn,
- * currency, timezone, remarks`. A gap day keeps its date with empty values.
+ * One CSV file of the performance export: `date (UTC), nav, pnl, twrrReturn,
+ * currency, remarks`. The days are UTC days, like every export date. A gap
+ * day keeps its date with empty values.
  */
 export function buildPerformanceCsv(
   data: ExportPerformanceResponseDto,
@@ -88,12 +90,11 @@ export function buildPerformanceCsv(
 
   type Row = PerformanceExportRowDto & { index: number };
   const columns: CsvColumn<Row>[] = [
-    { header: 'date', kind: 'text', value: (r) => r.date },
+    { header: UTC_DATE_HEADER, kind: 'text', value: (r) => r.date },
     { header: 'nav', kind: 'decimal', value: (r) => r.nav },
     { header: 'pnl', kind: 'decimal', value: (r) => r.pnl },
     { header: 'twrrReturn', kind: 'decimal', value: (r) => r.twrrReturn },
     { header: 'currency', kind: 'text', value: () => data.currency },
-    { header: 'timezone', kind: 'text', value: () => data.timezone },
     { header: 'remarks', kind: 'text', value: (r) => remarksOf(r, r.index) },
   ];
   return {

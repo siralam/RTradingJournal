@@ -327,15 +327,14 @@ export class ExportService {
         ? await this.prisma.position.findMany({
             // No `deletedAt: null` here on purpose: the ids come from live
             // transactions, and deleting a position also deletes its
-            // transactions, so this only looks up their currency.
+            // transactions, so this only looks up their currency and symbol.
             where: { id: { in: positionIds }, portfolioId },
-            select: { id: true, currency: true },
+            select: { id: true, currency: true, canonicalSymbol: true },
           })
         : [];
-    const currencyByPosition = new Map(
-      positions.map((p) => [p.id, p.currency]),
-    );
+    const positionById = new Map(positions.map((p) => [p.id, p]));
     return rows.map((t) => {
+      const position = owningPosition(positionById, t.positionId);
       // BUY/SELL use quantity + price; DIVIDEND/OTHERS use amount. The
       // field a type does not use holds a stored filler (0, or an old
       // value), so it is exported as null rather than as a made-up number.
@@ -347,9 +346,12 @@ export class ExportService {
         positionId: t.positionId,
         date: t.date.toISOString(),
         transactionType: t.type,
-        symbol: t.ticker,
+        // The exchange-qualified symbol (`2828.HK`, `1329.T`), so two
+        // listings with the same ticker stay apart. Crypto, custom assets
+        // and old stock rows have none: their ticker is the symbol.
+        symbol: position.canonicalSymbol ?? t.ticker,
         assetType: t.assetType,
-        currency: positionCurrency(currencyByPosition, t.positionId),
+        currency: position.currency,
         quantity: isTrade ? (t.quantity?.toFixed() ?? null) : null,
         price: isTrade ? (t.price?.toFixed() ?? null) : null,
         amount: isTrade ? null : t.amount.toFixed(),
@@ -412,15 +414,15 @@ const CHRONOLOGICAL: Array<
  * key), so a miss is a bug. It fails loudly: an empty currency cell would be
  * read as USD by the CSV import, a made-up value.
  */
-function positionCurrency(
-  currencyByPosition: Map<string, string>,
+function owningPosition<P>(
+  positionById: Map<string, P>,
   positionId: string,
-): string {
-  const currency = currencyByPosition.get(positionId);
-  if (currency === undefined) {
+): P {
+  const position = positionById.get(positionId);
+  if (position === undefined) {
     throw new Error(`Export: no position ${positionId} for a transaction`);
   }
-  return currency;
+  return position;
 }
 
 function namesOf(ids: string[], tagNames: Map<string, string>): string[] {
