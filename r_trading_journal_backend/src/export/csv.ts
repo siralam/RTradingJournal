@@ -1,5 +1,4 @@
 import { isPlainDecimalString } from '../common/decimal';
-import { partsInZone } from '../common/utils/timezone';
 
 /**
  * A small CSV writer for the export files (RFC 4180, the format the CSV
@@ -66,19 +65,4 @@ export function toCsv<Row>(
 export interface CsvFile {
   filename: string;
   body: string;
-}
-
-/** Every export file name starts with the app's name. */
-export const EXPORT_FILE_PREFIX = 'r_trading_journal_';
-
-/** `r_trading_journal_<name>_<YYYYMMDD>.csv` */
-export function exportFileName(name: string, stamp: string): string {
-  return `${EXPORT_FILE_PREFIX}${name}_${stamp}.csv`;
-}
-
-/** `YYYYMMDD` of `now` in `tz`, for a file name. */
-export function zonedStamp(now: Date, tz: string): string {
-  const p = partsInZone(now, tz);
-  const pad = (n: number, width = 2) => String(n).padStart(width, '0');
-  return `${pad(p.year, 4)}${pad(p.month)}${pad(p.day)}`;
 }

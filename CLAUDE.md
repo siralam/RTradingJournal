@@ -145,7 +145,7 @@ Short list. Full rules for #9, #10, #12, #13, #14, #15 are in **`.agent/rules/co
 9. **Decimals**: exact decimals everywhere, **no floats**; sent as JSON strings; use `<DecimalInput>` for money and quantities, never `<Input type="number">`
 10. **Currency**: a single record shows its own currency; portfolio totals are converted to the base currency on the server (503 `FX_RATES_UNAVAILABLE` if rates are missing)
 11. **Scale**: build for about 100k users, 100 at the same time; don't optimise early, and write down the trade-off when you put something off
-12. **Timezone**: the user's timezone affects ONLY schedules, `currentYear` and display; **all historical NAV maths uses UTC** (ADR-20)
+12. **Timezone**: the user's timezone affects ONLY schedules and display; **all historical NAV maths uses UTC** (ADR-20), and so does the YTD year (`currentYear`)
 13. **Soft delete**: user deletes set `deletedAt`, never a real `DELETE`; every read filters `deletedAt: null`; write hooks still run
 14. **Never make up `0`** (or any placeholder) for an unknown number: use `null`, a gap, or a clear error; never `?? 0`
 15. **Don't shape API data for display**: send raw values (a ratio is `"0.0095"`, not `"9.5%"`)

@@ -4,7 +4,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { shiftDay, todayUtcDay } from '@rtj/shared';
+import { exportStamp, shiftDay, todayUtcDay } from '@rtj/shared';
 import { buildDateRangeFilter } from '../common/date-range-filter';
 import { Decimal, serializeDecimal } from '../common/decimal';
 import { resolveLocale } from '../common/locale';
@@ -23,7 +23,7 @@ import {
   type FxConversionExportRowDto,
   type TransactionExportRowDto,
 } from './dto';
-import { zonedStamp, type CsvFile } from './csv';
+import type { CsvFile } from './csv';
 import { buildPerformanceCsv } from './performance-csv';
 import {
   buildPerformanceExportRows,
@@ -104,7 +104,7 @@ export class ExportService {
     return buildPerformanceCsv(
       data,
       resolveLocale(settings?.preferredLanguage),
-      zonedStamp(new Date(data.generatedAt), settings?.timezone ?? 'UTC'),
+      exportStamp(new Date(data.generatedAt), settings?.timezone ?? 'UTC'),
     );
   }
 

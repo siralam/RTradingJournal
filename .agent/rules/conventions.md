@@ -62,8 +62,9 @@ for affected metrics.
 recurring-FX-conversion schedulers — each occurrence is worked out from the
 template's start day and clock time in `userTz` (`occurrenceAt` in
 `src/common/utils/recurrence.ts`), so schedules keep their wall-clock across DST
-and month ends; (b) the `currentYear` value returned by `GET /portfolio/nav`; (c) frontend
-display / form-input rendering. **All historical NAV math (`nav-sweep`,
+and month ends; (b) frontend display / form-input rendering. The `currentYear`
+of `GET /portfolio/nav` (the YTD year) is the **UTC** year, the same boundary the YTD
+maths uses (`portfolio.controller.ts`). **All historical NAV math (`nav-sweep`,
 `getNavOnDate`, YTD opening anchor, equity-curve buckets, date-FX flow
 classification) is universally UTC** — no per-user TZ awareness in those code paths.
 See `DECISIONS.md` ADR-20 (universal UTC math invariant + future-cutoff invariant;

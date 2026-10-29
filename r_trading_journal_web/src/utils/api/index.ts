@@ -170,3 +170,11 @@ export type {
 
 // Roadmap (the user-facing timeline)
 export { getRoadmap } from './roadmap';
+
+// Data export
+export {
+  getExportCsv,
+  type ExportCsvParams,
+  type ExportEndpoint,
+  type ExportRecordKind,
+} from './export';

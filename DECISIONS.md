@@ -53,10 +53,10 @@ removed number (they must never be edited); git history holds that entry.
   classification) uses a **single universal `UTC 00:00` cutoff**.
   `UserSettings.timezone` affects only (a) the recurring-cashflow /
   recurring-FX-conversion schedulers — so "monthly at 09:00 local"
-  honours wall-clock across DST; (b) the `currentYear` value returned
-  by `GET /portfolio/nav` so the web UI labels YTD cards in lock-step
-  with the boundary the math uses; (c) frontend display / form-input
-  rendering (handled in the web bundle). The form picker defaults to a
+  honours wall-clock across DST; (b) frontend display / form-input
+  rendering (handled in the web bundle). The `currentYear` value
+  returned by `GET /portfolio/nav` is the UTC year, so the web UI
+  labels YTD cards in lock-step with the boundary the math uses. The form picker defaults to a
   local time comfortably after UTC midnight (09:00 local for most TZs,
   and a tooltip on year-end inputs) so the boundary case rarely fires.
   A flow's "own date" for date-FX valuation is the UTC calendar date of

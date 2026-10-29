@@ -1,5 +1,6 @@
 import type { Locale } from '../common/locale';
-import { exportFileName, toCsv, type CsvColumn, type CsvFile } from './csv';
+import { exportFileName } from '@rtj/shared';
+import { toCsv, type CsvColumn, type CsvFile } from './csv';
 import type {
   ExportPerformanceResponseDto,
   PerformanceExportRowDto,
@@ -96,7 +97,7 @@ export function buildPerformanceCsv(
     { header: 'remarks', kind: 'text', value: (r) => remarksOf(r, r.index) },
   ];
   return {
-    filename: exportFileName('performance_history', stamp),
+    filename: exportFileName('performance', stamp),
     body: toCsv(
       columns,
       data.data.map((row, index) => ({ ...row, index })),

@@ -107,8 +107,8 @@ const ROUTES_WITHOUT_GENERIC_HEADING: Record<
     },
     because: 'renders its own heading',
   },
-  // Export leads with its own heading beside the page icon, like Support,
-  // and a generic one above it would stack two titles.
+  // Export leads with its own title and subtitle, and a generic heading
+  // above it would stack two titles.
   '/export': {
     meta: {
       icon: <Download className="w-5 h-5" />,

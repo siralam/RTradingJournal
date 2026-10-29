@@ -600,6 +600,33 @@ rate limit and `Cache-Control: private, no-store` as the transactions export.
   point on the first row, "no data" on a gap row, and on today's row that the day is not
   complete and how it was valued (live, last close, or stale FX).
 
+### Export — the web page (`/export`, `src/components/export/`)
+
+- The user picks two parts: **Transactions** (date range, the kinds, "one CSV per kind" or
+  "merge into one CSV") and **Historical performance** (date range). Presets All time / YTD
+  / Last 12M / Custom.
+- **Windows** (`exportWindows.ts`, unit tested):
+  - Transactions: days in the **journal timezone**. YTD = 1 Jan; Last 12M = the same day one
+    year ago; presets send only `from`, so future-dated records are included (as on the list
+    pages).
+  - Performance: **UTC** days from the chart's own `resolveChartWindow`. YTD = the prior-year
+    31 Dec close; All time sends no `from`; a `to` of today or later is left out (the
+    server's default, so a fast browser clock cannot ask for a future day). A custom start
+    after today (UTC) is refused on the page.
+  - The windows are worked out again when Export is pressed, so a page left open past
+    midnight sends today's windows.
+- **One request per file** (`format=csv`), one after another. `merge=true` only with two or
+  more kinds. One file is saved as it came; several are zipped **in the browser** with
+  `fflate`'s `zipSync` (never the async `zip`: its blob-URL workers are blocked by the
+  production CSP). Any failed request fails the whole export: 429 → "wait a minute",
+  400 → "change the dates" (no retry button), anything else → "try again".
+- **File names** come from `@rtj/shared` (`exportFiles.ts`): the server's
+  `Content-Disposition` and the web's names (the "You'll receive" chip, the ZIP and its
+  entries) use the same rule — `r_trading_journal_<name>_<YYYYMMDD>.csv`,
+  `r_trading_journal_export_<YYYYMMDD>.zip`, the date in the journal timezone.
+- Until the user's settings (timezone) load, the page names no dates and cannot export;
+  if they fail to load, it says so.
+
 ## `GET /notifications` · `POST /notifications/mark-all-read`
 
 In-app notification center backing the header bell.

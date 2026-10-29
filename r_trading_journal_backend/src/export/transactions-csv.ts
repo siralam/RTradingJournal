@@ -1,12 +1,6 @@
 import { partsInZone } from '../common/utils/timezone';
-import {
-  exportFileName,
-  toCsv,
-  zonedStamp,
-  type CsvColumn,
-  type CsvColumnKind,
-  type CsvFile,
-} from './csv';
+import { exportFileName, exportStamp } from '@rtj/shared';
+import { toCsv, type CsvColumn, type CsvColumnKind, type CsvFile } from './csv';
 import type { ExportRecordType, ExportTransactionsResponseDto } from './dto';
 
 /**
@@ -112,13 +106,10 @@ const MERGED_KEYS: ColumnKey[] = [
   'positionId',
 ];
 
-const SINGLE_FILE: Record<
-  ExportRecordType,
-  { keys: ColumnKey[]; name: string }
-> = {
-  transactions: { keys: TRANSACTION_KEYS, name: 'transactions_positions' },
-  cashflows: { keys: CASHFLOW_KEYS, name: 'transactions_cashflows' },
-  fxConversions: { keys: FX_KEYS, name: 'transactions_fx_conversions' },
+const SINGLE_FILE_KEYS: Record<ExportRecordType, ColumnKey[]> = {
+  transactions: TRANSACTION_KEYS,
+  cashflows: CASHFLOW_KEYS,
+  fxConversions: FX_KEYS,
 };
 
 /** Joins several tag names in one cell. */
@@ -202,7 +193,7 @@ export function buildTransactionsCsv(
     });
   }
 
-  const stamp = zonedStamp(now, tz);
+  const stamp = exportStamp(now, tz);
   if (merge && types.length > 1) {
     // Each kind is already oldest first; a stable sort on the UTC instant
     // interleaves them and keeps the order of equal times.
@@ -210,14 +201,14 @@ export function buildTransactionsCsv(
       a.sortDate < b.sortDate ? -1 : a.sortDate > b.sortDate ? 1 : 0,
     );
     return {
-      filename: exportFileName('transactions_all_types', stamp),
+      filename: exportFileName('merged', stamp),
       body: toCsv(columnsFor(MERGED_KEYS), flat),
     };
   }
-  const file = SINGLE_FILE[types[0]];
-  const keys = merge ? ['recordType' as const, ...file.keys] : file.keys;
+  const fileKeys = SINGLE_FILE_KEYS[types[0]];
+  const keys = merge ? ['recordType' as const, ...fileKeys] : fileKeys;
   return {
-    filename: exportFileName(file.name, stamp),
+    filename: exportFileName(types[0], stamp),
     body: toCsv(columnsFor(keys), flat),
   };
 }

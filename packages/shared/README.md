@@ -9,6 +9,7 @@ Code that BOTH apps run, so it is written once:
 | `src/benchmarks.ts` | The benchmark whitelist |
 | `src/dates.ts` | UTC-day helpers (`shiftDay`, `todayUtcDay`) and the 7-day benchmark baseline buffer |
 | `src/zoneTime.ts` | Wall-clock time in a time zone ↔ UTC instant (`instantFromZoneParts`, `partsInZone`), incl. the DST rule. The web uses it for form times and day filters; the backend for recurring entries and export day ranges |
+| `src/exportFiles.ts` | Export file names (`r_trading_journal_<name>_<YYYYMMDD>.csv`, the ZIP name, the date stamp). The backend writes them in the download header; the web shows them and names the files inside a ZIP |
 
 ## How the apps use it
 
