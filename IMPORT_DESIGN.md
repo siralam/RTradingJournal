@@ -91,7 +91,7 @@ model ImportSession {
   *synchronous* commit — a large import can hit proxy/HTTP timeouts, and the
   completion notification was wanted anyway. Single-WIP (one non-terminal
   session per user) is a partial unique index; it is registered in
-  `partial-index-guard.sql` (see the CLAUDE.md reminder on partial indexes). The
+  `partial-index-guard.sql` (see the AGENTS.md reminder on partial indexes). The
   first design had a synchronous preview; the W2 async-validation lifecycle
   replaced it.
 - `rows`/`symbols` as JSONB: at the 5,000-row cap this is ≤ a few MB — a child

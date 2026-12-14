@@ -9,7 +9,7 @@ Every session loads this whole file, so keep it small (about 6–7k tokens). A l
 
 Exception: a **trap that silently causes damage** (see Reminders) stays even if it is rare.
 
-Everything else goes where it belongs: a comment in the code it is about, `schema.prisma`, `.env.example`, or a topic doc (see On-Demand Notes). A decision that differs from normal practice and matters far from its code goes to `DECISIONS.md` (rule: `/adr-clean-up`). Before adding a line here, ask: "would most sessions be worse without it?" If not, write it in its home and add at most a short pointer here. `/claude-md-clean-up` checks this file against this rule; `/adr-clean-up` does the same for `DECISIONS.md`.
+Everything else goes where it belongs: a comment in the code it is about, `schema.prisma`, `.env.example`, or a topic doc (see On-Demand Notes). A decision that differs from normal practice and matters far from its code goes to `DECISIONS.md` (rule: `/adr-clean-up`). Before adding a line here, ask: "would most sessions be worse without it?" If not, write it in its home and add at most a short pointer here. `/agents-md-clean-up` checks this file against this rule; `/adr-clean-up` does the same for `DECISIONS.md`.
 
 ## Business Context
 
@@ -126,7 +126,7 @@ React 19 + TypeScript 5 (strict) · Vite 6 · shadcn/ui (Radix + Tailwind CSS 4,
 
 ### Environment Variables
 
-`VITE_API_BASE` (default `http://localhost:3001`), `VITE_GOOGLE_CLIENT_ID`, `VITE_TURNSTILE_SITE_KEY`. `VITE_BUILD_STAMP` has **no default**: without it or a git checkout, the build fails (`vite.config.ts`, `DEPLOY.md` §4a-ii).
+`VITE_API_BASE` (default `http://localhost:3001`), `VITE_GOOGLE_CLIENT_ID`, `VITE_TURNSTILE_SITE_KEY`. `VITE_BUILD_STAMP` has **no default**: without it or a git checkout, the build fails (`vite.config.ts`, `DEPLOY.md` §4).
 
 ---
 
@@ -160,7 +160,7 @@ Read the matching note before working in its area.
 - `MARKET_DATA.md`: price providers, refresh jobs, cache times, FX rates, alarms.
 - `HISTORICAL_DATA_DESIGN.md`: price/FX/split history, backfill, market hours, `ytdReturn`, NAV history. Update it in the same commit as the code.
 - `IMPORT_DESIGN.md`: CSV and AI import (backend `src/import/`, web `src/components/import/`).
-- `DEPLOY.md`: one-server Docker Compose setup; build in CI, then release by hand (§8); test a migration before release (§8a); backups (§7); Postgres/Redis settings (§7b, §7c); disk clean-up (§7e). There is no staging server.
+- `DEPLOY.md`: MacBook Air home server + Cloudflare Tunnel + Docker Compose setup; deploy locally via `./scripts/deploy-local.sh` (§5); test a migration before deploy (§8a); dual backups to R2 + Google Drive (§7); Postgres/Redis settings (§7b, §7c); disk clean-up (§7e). There is no staging server.
 - `DECISIONS.md`: decisions that matter far from their code. Read the related ADR before reversing or extending one. What may become an ADR: the `/adr-clean-up` skill.
 - `TODO.md`: future work. Remove finished items; add new ones under the right priority.
 - `.agent/rules/*.md`: detailed conventions, when to share code, frontend rules.

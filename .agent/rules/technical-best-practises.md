@@ -1,6 +1,10 @@
+---
+trigger: always_on
+---
+
 # Technical Best Practices (AI agent rules)
 
-Guiding principles, not a bug log. Complements the root `CLAUDE.md` conventions
+Guiding principles, not a bug log. Complements the root `AGENTS.md` conventions
 and `frontend_conventions.md`.
 
 ## Principle: abstract around an invariant, not around look-alike code — and never force a caller that doesn't fit

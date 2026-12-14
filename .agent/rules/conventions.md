@@ -1,11 +1,15 @@
+---
+trigger: always_on
+---
+
 # Cross-Cutting Conventions — detailed reference (AI agent rules)
 
-The root `CLAUDE.md` keeps a one-line index of every convention; the full detail,
+The root `AGENTS.md` keeps a one-line index of every convention; the full detail,
 rationale, and examples live here. Complements `technical-best-practises.md`
 (abstraction) and `frontend_conventions.md` (the "emptiness is not absence"
 principle, which elaborates the frontend angle of #9 / #14 / #15).
 
-Convention numbers match the `CLAUDE.md` index.
+Convention numbers match the `AGENTS.md` index.
 
 ## 9. Decimal contract
 

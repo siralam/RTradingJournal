@@ -1,11 +1,11 @@
 # API Read-Path Contracts
 
 Detailed query-param / response / web-composition contracts for the list and
-dashboard read endpoints. This is **on-demand reference** — `CLAUDE.md` keeps only
+dashboard read endpoints. This is **on-demand reference** — `AGENTS.md` keeps only
 a short summary + a pointer here. Read this file before changing any list endpoint's
 filtering / sorting / pagination, its DTO shape, or the web page that consumes it.
 
-Cross-cutting context lives in the root `CLAUDE.md` (conventions 9 decimal contract,
+Cross-cutting context lives in the root `AGENTS.md` (conventions 9 decimal contract,
 10 currency display, 14 no-fabricated-0, 15 don't-model-API-on-display) and in
 `DECISIONS.md` (ADRs referenced inline below).
 

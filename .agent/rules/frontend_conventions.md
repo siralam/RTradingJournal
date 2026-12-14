@@ -1,6 +1,10 @@
+---
+trigger: always_on
+---
+
 # Frontend Conventions (AI agent rules)
 
-Guiding principles, not a bug log. Complements the root `CLAUDE.md` conventions
+Guiding principles, not a bug log. Complements the root `AGENTS.md` conventions
 (esp. 9 decimal contract, 14 no-fabricated-0, 15 don't model API on display).
 
 ## Principle: emptiness is not absence — keep them distinct across every boundary

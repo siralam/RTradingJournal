@@ -700,9 +700,9 @@ lands (project rule: document the "good-enough at target scale" choice):
 
 ## 10. Documentation Updates Required on Completion
 
-Same-commit-as-code, per the `CLAUDE.md` reminder:
+Same-commit-as-code, per the `AGENTS.md` reminder:
 
-- `CLAUDE.md` — the TimescaleDB tech-stack note. New env vars go to
+- `AGENTS.md` — the TimescaleDB tech-stack note. New env vars go to
   `.env.example`, new entities to `schema.prisma` comments, and the accepted
   approximations to `MARKET_DATA.md`.
 - `MARKET_DATA.md` — scheduler topology, market-hours approximation, backfill

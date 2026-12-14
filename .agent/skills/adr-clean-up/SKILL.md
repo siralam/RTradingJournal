@@ -20,7 +20,7 @@ Entries marked `[retired]` are checked like every other entry. Their pointer may
 ## Steps
 
 1. **Group.** The main session reads `DECISIONS.md` and groups the ADRs by area or concern (e.g. auth, market data, NAV maths, deploy, import).
-2. **Review.** Start one Sonnet sub-agent per group. For each ADR in its group, it searches the code and docs, then reports:
+2. **Review.** Start one Sonnet/Hydrogen (high) sub-agent per group. For each ADR in its group, it searches the code and docs, then reports:
    - **Action**: Keep / Update / Remove
    - **Reason**
    - **Proof**:
@@ -32,7 +32,7 @@ Entries marked `[retired]` are checked like every other entry. Their pointer may
    Sub-agents only report. They do not edit files.
 3. **Decide.** The main session checks each report (spot-check the proof yourself) and makes the final decision. Then show the user one table (ADR · action · reason) and **wait for approval** before editing anything.
 4. **Apply** (after approval):
-   - **Remove**: first add any missing comment / doc text from the proof, so no knowledge is lost. Then delete the whole entry from `DECISIONS.md`. Then update every reference: replace "ADR-N" with a pointer to where the content now lives (or drop it if the sentence reads fine without it). Check `CLAUDE.md` and the topic docs too.
+   - **Remove**: first add any missing comment / doc text from the proof, so no knowledge is lost. Then delete the whole entry from `DECISIONS.md`. Then update every reference: replace "ADR-N" with a pointer to where the content now lives (or drop it if the sentence reads fine without it). Check `AGENTS.md` and the topic docs too.
    - **Update**: fix the entry and any reference that repeats the outdated part.
    - **Never reuse an ADR number.** Old commits still mention old numbers. Gaps in the numbers are fine.
    - Remove any rule in the `DECISIONS.md` header that says entries must never be deleted or must be kept as `[retired]` tombstones. That rule is replaced by this skill.

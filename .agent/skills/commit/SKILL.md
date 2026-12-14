@@ -1,3 +1,9 @@
+---
+name: commit
+description: Stage changes and create a single monorepo commit using the git-commit-message skill. Run only when the user asks for it.
+disable-model-invocation: true
+---
+
 Use the `git-commit-message` personal skill for all commit message writing.
 
 ## Repo structure
