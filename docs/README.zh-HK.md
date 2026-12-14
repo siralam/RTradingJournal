@@ -5,8 +5,8 @@
 <h1 align="center">R Trading Journal</h1>
 
 <p align="center">
-  <strong>記錄每一筆交易，令績效越做越好。</strong><br />
-  股票、加密貨幣、唔同幣別，全部交易放喺同一本日誌。用 R 控管風險，同大市 ETF 比較回報。
+  <strong>記錄每一筆 trade，睇清自己真實 performance。</strong><br />
+  股票、crypto、唔同 currency，全部 trade 放喺同一本 journal。用 R 管理 risk，同大市 ETF 比較 return。
 </p>
 
 <p align="center">
@@ -26,13 +26,13 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="images/dashboard-zh-TW-dark.png" />
     <source media="(prefers-color-scheme: light)" srcset="images/dashboard-zh-TW-light.png" />
-    <img alt="R Trading Journal 儀表板預覽" src="images/dashboard-zh-TW-light.png" width="100%" />
+    <img alt="R Trading Journal dashboard preview" src="images/dashboard-zh-TW-light.png" width="100%" />
   </picture>
 </p>
 
 ---
 
-## 點解要整呢個項目
+## 點解要整呢個 Project
 
 我自己最初學投資嘅時候係 2020 年，未有 AI。我有一個需求係唔同嘅券商、資產，我都想統一管理，睇到加埋嚟嘅 performance 究竟好唔好，同大市（SPY）相比如何。當時只係自己手動 maintain 一張 Google Sheet，亦都難以做到每一日嘅歷史 P&L，難以管理唔同貨幣之間嘅匯率，難以獲取 crypto 嘅價格等等問題。於是喺 AI 出嚟之後，我就用工餘時間整咗呢個 R Trading Journal。
 
@@ -42,131 +42,131 @@
 
 ---
 
-## 點樣安裝同啟動
+## 點樣 Setup
 
-Clone 咗個 repo 之後，喺你用緊嘅 AI coding agent（Claude Code、Cursor、Antigravity、Codex 等）打開呢個資料夾，直接行：
+Clone 咗個 repo 之後，喺你用緊嘅 AI coding agent（Claude Code、Cursor、Antigravity、Codex 等）開呢個 folder，直接行：
 
 ```text
 /setup
 ```
 
-Repo 內置咗 [setup skill](../.agent/skills/setup/SKILL.md)，AI agent 會自動幫你搞掂大部分步驟——無論你想喺**自己部電腦本地行**（完全唔需要任何外部 API key），定係用 **Docker Compose 自架 server** 都得。
+Repo 內置咗 [setup skill](../.agent/skills/setup/SKILL.md)，AI agent 會自動幫你搞掂大部分步驟——無論你想喺**自己部機 local 行**（完全唔需要任何 API key），定係用 **Docker Compose self-host** 都得。
 
-> 如果你個 AI agent 唔支援 slash command，直接同佢講就得：
+> 如果你個 AI agent 唔 support slash command，直接同佢講就得：
 > `Follow .agent/skills/setup/SKILL.md to set up this project for me.`
 
 ---
 
-## 主要功能
+## 主要 Features
 
-*專為已經唔夠用 spreadsheet 嘅交易者同長線投資人而設。*
+*專為 spreadsheet 已經唔夠用嘅 trader 同長線投資人而設。*
 
 ### 你有冇跑贏大市 ETF？
 
-拎你嘅投資組合回報（支援資金加權 XIRR 同時間加權 TWRR）同 SPY、QQQ 等主要大市指標對比。
+將你嘅 portfolio return（support money-weighted XIRR 同 time-weighted TWRR）同 SPY、QQQ 等主要 benchmark 比較。
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="images/benchmarks-zh-TW-dark.png" />
     <source media="(prefers-color-scheme: light)" srcset="images/benchmarks-zh-TW-light.png" />
-    <img alt="大市基準對比圖預覽" src="images/benchmarks-zh-TW-light.png" width="600" />
+    <img alt="Benchmark comparison preview" src="images/benchmarks-zh-TW-light.png" width="600" />
   </picture>
 </p>
 
-### 用標籤睇曝險同回報
+### 用 Tag 睇 Exposure 同 Return
 
-幫每個投資想法或策略貼標籤，一眼睇晒每個標籤佔總資產幾多，同埋單獨表現點樣。
+幫每個投資 idea 或者 strategy 加 tag，一眼睇晒每個 tag 佔 portfolio 幾多 exposure，同埋各自 performance 點樣。
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="images/tags-zh-TW-dark.png" />
     <source media="(prefers-color-scheme: light)" srcset="images/tags-zh-TW-light.png" />
-    <img alt="依標籤檢視曝險與回報預覽" src="images/tags-zh-TW-light.png" width="600" />
+    <img alt="Exposure and return by tag preview" src="images/tags-zh-TW-light.png" width="600" />
   </picture>
 </p>
 
-### 用 R 衡量每一筆交易
+### 用 R 衡量每一筆 Trade
 
-將 1R 設定做資產淨值（NAV）嘅固定百分比，用同一把尺衡量倉位風險、止蝕位同最終成果。
+將 1R set 做 NAV 嘅固定百分比，用同一把尺睇 position size、stop loss 同最終 result。
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="images/risk-zh-TW-dark.png" />
     <source media="(prefers-color-scheme: light)" srcset="images/risk-zh-TW-light.png" />
-    <img alt="R 單位風險管理預覽" src="images/risk-zh-TW-light.png" width="680" />
+    <img alt="R-unit risk preview" src="images/risk-zh-TW-light.png" width="680" />
   </picture>
 </p>
 
-### 股票、加密貨幣，其他資產都記到
+### 股票、Crypto，其他資產都 Track 到
 
-所有資產集中放埋一齊管理——就算係要自己手動入價嘅自訂資產（例如收藏品）都冇問題。
+所有資產集中放埋一齊 track——就算係要自己手動入價嘅 custom asset（例如收藏品）都冇問題。
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="images/assets-zh-TW-dark.png" />
     <source media="(prefers-color-scheme: light)" srcset="images/assets-zh-TW-light.png" />
-    <img alt="多元資產類型預覽" src="images/assets-zh-TW-light.png" width="520" />
+    <img alt="Asset types preview" src="images/assets-zh-TW-light.png" width="520" />
   </picture>
 </p>
 
-### 同一隻股票，唔同策略分開記
+### 同一隻股，唔同 Strategy 分開計
 
-長揸嘅 NVDA 同波段操作嘅 NVDA 可以完全分開計，各有各嘅入場價、止蝕、標籤同盈虧。
+長揸嘅 NVDA 同 swing trade 嘅 NVDA 可以完全分開 track，各有各嘅 entry、stop loss、tag、benchmark 同 P&L。
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="images/strategies-zh-TW-dark.png" />
     <source media="(prefers-color-scheme: light)" srcset="images/strategies-zh-TW-light.png" />
-    <img alt="單一標的拆分多策略預覽" src="images/strategies-zh-TW-light.png" width="100%" />
+    <img alt="Multiple strategies per ticker preview" src="images/strategies-zh-TW-light.png" width="100%" />
   </picture>
 </p>
 
-### 支援 7 種以上幣別，損益同淨值自動換算本幣
+### Support 7 種以上 Currency，P&L 同 NAV 自動轉做 Base Currency
 
-現金同持倉保留原本幣別（USD、HKD、JPY、EUR 等），系統會按即時同歷史匯率幫你統一計成主幣別淨值。
+Cash 同 position 保留原本 currency（USD、HKD、JPY、EUR 等），系統會跟即時同歷史匯率幫你自動轉做 base currency 嘅 NAV 同 P&L。
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="images/currencies-zh-TW-dark.png" />
     <source media="(prefers-color-scheme: light)" srcset="images/currencies-zh-TW-light.png" />
-    <img alt="多幣別持倉預覽" src="images/currencies-zh-TW-light.png" width="100%" />
+    <img alt="Multi-currency positions preview" src="images/currencies-zh-TW-light.png" width="100%" />
   </picture>
 </p>
 
-### 舊試算表直接掉入嚟，AI 幫你執靚
+### 舊 Spreadsheet 直接掉入嚟，AI 幫你搞掂
 
-上傳券商匯出嘅 CSV 或 Excel 檔案，同 AI 助手確認好解析出嚟嘅交易紀錄，一鍵匯入就搞掂。（就算唔用 AI key，標準 CSV 匯入一樣用到。）
+Upload 券商 export 出嚟嘅 CSV 或者 Excel file，同 AI assistant confirm 晒 parse 出嚟嘅 trade，一鍵 import 就搞掂。（就算唔用 AI key，標準 CSV import 一樣用到。）
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="images/import-zh-TW-dark.png" />
     <source media="(prefers-color-scheme: light)" srcset="images/import-zh-TW-light.png" />
-    <img alt="AI 匯入交易紀錄預覽" src="images/import-zh-TW-light.png" width="100%" />
+    <img alt="AI trade import preview" src="images/import-zh-TW-light.png" width="100%" />
   </picture>
 </p>
 
-### 其他實用細節
+### 其他實用功能
 
-- **隱私模式** — 頂部一鍵隱藏所有銀碼同數量，喺街睇都唔怕俾人望到。
-- **多語言及自訂色系** — 支援英文同繁體中文介面、淺色/深色主題，亦可以自由切換「綠升紅跌」或者「紅升綠跌」。
-- **手機都用到** — 響應式介面設計（匯入檔案喺電腦做，其餘全部功能用手機都順暢操作）。
+- **Privacy Mode** — 頂部一鍵隱藏哂所有銀碼同數量，喺街睇都唔怕俾人望到。
+- **多語言同自訂 Theme** — Support 英文同繁體中文 UI、Light / Dark mode，亦可以自由 switch「綠升紅跌」或者「紅升綠跌」。
+- **手機都用到** — Mobile-friendly responsive UI（import file 喺電腦做，其餘全部功能用手機都順暢操作）。
 
 ---
 
-## 主要技術棧與架構
+## Tech Stack 同 Architecture
 
-| 層級 | 技術選型 |
+| Layer | Tech Stack |
 | --- | --- |
-| **Monorepo** | 單一倉庫包含 `r_trading_journal_backend/`、`r_trading_journal_web/`（含獨立 `admin/` 後台）及共用套件 `@rtj/shared`（`packages/shared/`） |
-| **前端** | React 19、TypeScript 5（strict）、Vite 6、Tailwind CSS 4、shadcn/ui（Radix UI）、TanStack Query、Recharts、React Router、Framer Motion、i18next |
-| **後端** | Node.js 22、TypeScript（strict）、NestJS 11 on Fastify、Prisma 5、class-validator、Swagger / OpenAPI |
-| **資料庫與快取** | PostgreSQL 17 + TimescaleDB（以 hypertable 儲存每日價格、匯率與淨值歷史）、Redis 7（即時報價、匯率快取與分散式 rate limiting） |
-| **金融數值精度** | 全端採用共用 `decimal.js` 任意精度十進制運算（50 位有效數字、`ROUND_HALF_UP`，完全唔用 IEEE-754 浮點數） |
-| **基礎設施** | Docker Compose、Caddy（反向代理與自動 HTTPS）、Cloudflare Tunnel、GitHub Actions CI、GPG 加密自動備份 |
-| **可選整合** | Yahoo Finance / Finnhub（股票與基準報價）、CoinGecko（加密貨幣）、OpenRouter（AI 匯入）、Google Identity Services（OAuth 登入）、Resend（電郵驗證碼／重設密碼）、Cloudflare Turnstile（CAPTCHA） |
+| **Monorepo** | 單一 repo 包含 `r_trading_journal_backend/`、`r_trading_journal_web/`（連獨立 `admin/`）同 shared package `@rtj/shared`（`packages/shared/`） |
+| **Frontend** | React 19、TypeScript 5（strict）、Vite 6、Tailwind CSS 4、shadcn/ui（Radix UI）、TanStack Query、Recharts、React Router、Framer Motion、i18next |
+| **Backend** | Node.js 22、TypeScript（strict）、NestJS 11 on Fastify、Prisma 5、class-validator、Swagger / OpenAPI |
+| **Database & Cache** | PostgreSQL 17 + TimescaleDB（用 hypertable 儲每日 price、FX 同 NAV history）、Redis 7（live price、FX cache 同 distributed rate limiting） |
+| **Decimal Precision** | 全端共用 `decimal.js` 精確十進制運算（precision 50、`ROUND_HALF_UP`，完全唔用 IEEE-754 float） |
+| **Infra & Deploy** | Docker Compose、Caddy（reverse proxy 同 auto-HTTPS）、Cloudflare Tunnel、GitHub Actions CI、GPG 加密自動 backup |
+| **Optional Integrations** | Yahoo Finance / Finnhub（股票同 benchmark 報價）、CoinGecko（crypto）、OpenRouter（AI import）、Google Identity Services（OAuth login）、Resend（email OTP / reset password）、Cloudflare Turnstile（CAPTCHA） |
 
 ---
 
-## 授權條款
+## License
 
-本專案採用 [MIT 授權條款](../LICENSE)。
+呢個 project 採用 [MIT License](../LICENSE)。
