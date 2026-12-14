@@ -2,6 +2,7 @@
   "name": "@rtj/shared",
   "version": "0.0.0",
   "private": true,
+  "license": "MIT",
   "description": "Code used by BOTH the backend and the web app: the one Decimal setting and the performance maths.",
   "type": "module",
   "exports": {

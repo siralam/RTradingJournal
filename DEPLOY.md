@@ -352,7 +352,7 @@ Each run:
 2. Verifies the encrypted file decrypts back to a valid custom-format dump (`PGDMP` magic bytes).
 3. Uploads tiered copies (**7 daily / 4 weekly / 12 monthly**) to **both**:
    - **Cloudflare R2** (`s3://<BACKUP_S3_BUCKET>/pg-backups/{daily,weekly,monthly}/`) via stdlib AWS SigV4 (no `awscli` needed), and
-   - **Google Drive** (`~/Library/CloudStorage/GoogleDrive-<your-email>/我的雲端硬碟/Backups/r_trading_journal/{daily,weekly,monthly}/`).
+   - **Google Drive** (`~/Library/CloudStorage/GoogleDrive-<your-email>/My Drive/Backups/r_trading_journal/{daily,weekly,monthly}/`).
 4. Keeps the newest **3** copies locally in `BACKUP_LOCAL_DIR` (`~/Backups/r_trading_journal/automated`) for quick restores.
 5. Pings `BACKUP_HEALTHCHECK_URL` (`/start`, success, `/fail`) as a dead-man's switch.
 

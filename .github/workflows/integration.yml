@@ -5,6 +5,9 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 # Brings the full Docker Compose stack up exactly as it runs on the
 # Droplet and asserts the API and web both respond. This is the
 # automated form of the pre-deploy smoke check; it catches deploy-only

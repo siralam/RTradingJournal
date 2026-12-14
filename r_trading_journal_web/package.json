@@ -2,6 +2,7 @@
   "name": "r-trading-journal-web",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "dependencies": {
     "@fontsource/inter": "^5.2.8",

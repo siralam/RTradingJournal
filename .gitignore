@@ -1,8 +1,11 @@
 .ai/temp/
 .claude/worktrees/
+.claude/settings.local.json
+.claude/scheduled_tasks.lock
 .agents/temp/*
 !.agents/temp/.gitkeep
 .DS_Store
+.idea/
 github.properties
 
 # Deployment secrets — only .env.example is committed
