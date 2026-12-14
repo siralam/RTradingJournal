@@ -37,7 +37,7 @@
       "title": "Who else can see your data",
       "lead": "We use a small number of third-party services to run R Trading Journal. Each one receives only what it needs to do its job.",
       "hostingTitle": "Hosting and storage",
-      "hostingBody": "The application and its database run on DigitalOcean servers in Singapore. Encrypted database backups are stored with Cloudflare R2, as are any screenshots you attach to a help or feedback report. The backups are encrypted before they leave our server; the screenshots are not, so they are kept in a private bucket that cannot be read without our credentials.",
+      "hostingBody": "The application and its database run on the operator's self-hosted server in Hong Kong, connected to the internet through Cloudflare Tunnel (so Cloudflare routes HTTPS traffic between your browser and our server). Encrypted database backups are stored with Cloudflare R2 and Google Drive; any screenshots you attach to a help or feedback report are stored with Cloudflare R2. The backups are encrypted before they leave our server; the screenshots are not, so they are kept in a private bucket that cannot be read without our credentials.",
       "emailTitle": "Email",
       "emailBody": "Resend delivers the transactional emails the service sends you — sign-in codes and password resets. They receive your email address and the message content.",
       "authTitle": "Sign-in and anti-abuse",

@@ -1,25 +1,18 @@
-# Single-Droplet deployment stack.
+# Deployment stack (home server with docker-compose.tunnel.yml, or single VM).
 #
-# Routing note: the backend serves Swagger at /api, so web and API cannot
-# path-split behind one hostname without colliding. Two states, both
-# supported (DEPLOY.md §6):
-#   * No domain yet — the API is published directly on host port ${API_PORT}
-#     with API_BIND_ADDR=0.0.0.0, and the SPA talks to
-#     http://<droplet-ip>:${API_PORT} (set via VITE_API_BASE).
-#   * With a domain (the upgrade) — the API gets its own api.<domain>
-#     subdomain, reverse-proxied + TLS-terminated by Caddy
-#     (API_SITE_ADDRESS), and its container port goes back to the loopback
-#     default so Caddy is the only way in. See the api service's `ports:`.
+# Routing note: the backend serves Swagger at /api in dev, so web and API stay
+# on separate hostnames:
+#   * Cloudflare Tunnel (current production, DEPLOY.md §1–§4) — layer
+#     `docker-compose.tunnel.yml` via COMPOSE_FILE in .env. `cloudflared`
+#     forwards rtradingjournal.com, api.rtradingjournal.com, and
+#     admin.rtradingjournal.com over HTTP to `caddy:80`, while Caddy binds only
+#     loopback (`127.0.0.1:8080`) and pins X-Forwarded-For to CF-Connecting-IP.
+#   * Direct host / CI smoke — Caddy binds 80/443 directly (`Caddyfile`), and
+#     the api container port stays on loopback (127.0.0.1:3001).
 #
-# Two image states as well (DEPLOY.md §4):
-#   * Registry mode — IMAGE_TAG (the commit SHA CI built) and
-#     IMAGE_VARIANT (`prod` — the only variant CI builds) are set
-#     in .env, and the droplet only
-#     ever PULLS what CI built. Never `--build` in this mode: it would
-#     re-tag locally-built bits with the CI SHA.
-#   * Build-on-box mode — both unset, images tag :local and are built from
-#     the `build:` blocks below. This is what local dev and the
-#     integration-smoke CI use.
+# Images default to `:local` (build-on-box mode via `scripts/deploy-local.sh`,
+# which builds native images — arm64 on Apple Silicon — and runs the bundle
+# bake and ADR-58 checks before restarting containers).
 
 services:
   # Memory limits are conservative starting points for a small (~2 GB)
@@ -335,14 +328,11 @@ services:
         #
         # Empty-safe `:-` even though the value is mandatory, because Compose
         # interpolates this FILE globally: a `:?` here makes `ps`, `logs`,
-        # `config`, `pull` and `up` fail too, on a droplet that runs prebuilt
-        # images and never reads this arg — which would break the next
-        # production promote (scripts/deploy.sh runs `compose config`).
-        # The enforcement belongs one layer down and is already there: the
-        # image has no `.git` and no `git`, so an empty value reaches
-        # vite.config.ts, which throws and fails the build. Loud, and only for
-        # the command that actually builds. Building on the box means
-        # exporting it first (DEPLOY.md §4a-ii).
+        # `config`, `up` and `exec` fail whenever VITE_BUILD_STAMP is not
+        # exported in the current shell. The enforcement belongs one layer down
+        # and is already there: the image has no `.git` and no `git`, so an
+        # empty value reaches vite.config.ts, which throws and fails the build.
+        # `scripts/deploy-local.sh` computes and exports it automatically.
         VITE_BUILD_STAMP: ${VITE_BUILD_STAMP:-}
     restart: unless-stopped
     logging:

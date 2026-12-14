@@ -1,0 +1,41 @@
+# Home-server override for Cloudflare Tunnel (macOS MacBook Air or any home box).
+# Enable by setting in git-ignored .env:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.tunnel.yml
+#
+# How it works (DEPLOY.md §1, §3):
+#   * `cloudflared` opens an outbound encrypted tunnel to Cloudflare — no router
+#     port forwarding, no static home IP, and no public ports on the host.
+#   * Cloudflare terminates HTTPS for rtradingjournal.com, api.rtradingjournal.com,
+#     and admin.rtradingjournal.com, then forwards plain HTTP over the tunnel to
+#     `http://caddy:80` with the original Host header intact.
+#   * `caddy` binds ONLY to 127.0.0.1 (never 0.0.0.0:80/443). That avoids port
+#     conflicts on macOS (e.g. Tailscale on :443) AND ensures external traffic
+#     can only enter via Cloudflare Tunnel, keeping CF-Connecting-IP unforgeable
+#     for per-IP auth rate limits (ADR-58).
+
+services:
+  caddy:
+    ports: !override
+      - "127.0.0.1:${CADDY_LOCAL_PORT:-8080}:80"
+    volumes: !override
+      - ./Caddyfile.tunnel:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?set CLOUDFLARE_TUNNEL_TOKEN in .env}
+    depends_on:
+      - caddy

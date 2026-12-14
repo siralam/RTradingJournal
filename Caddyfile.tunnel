@@ -1,0 +1,65 @@
+# Reverse-proxy config for Cloudflare Tunnel (docker-compose.tunnel.yml).
+#
+# Cloudflare terminates HTTPS at the edge and forwards plain HTTP over the
+# encrypted tunnel to `cloudflared` -> `http://caddy:80` with the original Host
+# header intact. `auto_https off` keeps Caddy on port 80 (no Let's Encrypt,
+# no port 443 bind). Set .env site addresses with `http://`:
+#   SITE_ADDRESS=http://rtradingjournal.com
+#   API_SITE_ADDRESS=http://api.rtradingjournal.com
+#   ADMIN_SITE_ADDRESS=http://admin.rtradingjournal.com   # or :81 to disable
+#
+# Security (ADR-58): docker-compose.tunnel.yml binds Caddy to 127.0.0.1 only,
+# so external callers can ONLY reach Caddy through Cloudflare Tunnel. Cloudflare
+# unconditionally overwrites `CF-Connecting-IP` at the edge with the real client
+# IP; pinning `X-Forwarded-For` to `CF-Connecting-IP` here guarantees Fastify
+# (`TRUST_PROXY=true`) sees the real client IP and cannot be spoofed by a
+# client-supplied `X-Forwarded-For` header.
+{
+	auto_https off
+}
+
+{$SITE_ADDRESS} {
+	encode gzip
+	reverse_proxy web:80
+}
+
+{$API_SITE_ADDRESS} {
+	encode gzip
+
+	@cf header CF-Connecting-IP *
+	handle @cf {
+		reverse_proxy api:3001 {
+			header_up X-Forwarded-For {http.request.header.CF-Connecting-IP}
+		}
+	}
+	handle {
+		reverse_proxy api:3001
+	}
+}
+
+# Admin console knock-gate (DEPLOY.md §6b). Same fail-closed cookie gate as
+# Caddyfile; browsers connect to Cloudflare over HTTPS, so the `Secure` cookie
+# attribute works normally even though the internal hop to Caddy is HTTP.
+{$ADMIN_SITE_ADDRESS} {
+	encode gzip
+
+	@insecureSecret expression `"{$ADMIN_GATE_SECRET}" == "change-me-long-random-hex" || "{$ADMIN_GATE_SECRET}" == ""`
+	handle @insecureSecret {
+		respond 404
+	}
+
+	@knock path /gate/{$ADMIN_GATE_SECRET}
+	handle @knock {
+		header Set-Cookie "rtj_admin_gate={$ADMIN_GATE_SECRET}; Path=/; Max-Age=31536000; Secure; HttpOnly; SameSite=Strict"
+		redir * / 302
+	}
+
+	@gated header Cookie *rtj_admin_gate={$ADMIN_GATE_SECRET}*
+	handle @gated {
+		reverse_proxy admin:80
+	}
+
+	handle {
+		respond 404
+	}
+}

@@ -20,8 +20,7 @@ on:
       - '.dockerignore'
       - '.github/workflows/backend-ci.yml'
 
-# Read-only token: these jobs run `npm ci` (third-party install scripts) in
-# the repo that also holds the deploy workflows and the GHCR packages.
+# Read-only token: these jobs run `npm ci` (third-party install scripts).
 permissions:
   contents: read
 

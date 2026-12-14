@@ -1,41 +1,23 @@
-# Deployment — DigitalOcean Droplet + Docker Compose
+# Deployment — MacBook Air Home Server + Cloudflare Tunnel + Docker Compose
 
-This is the single-VM deployment path: one Droplet runs the whole stack
-(`caddy`, `web`, `api`, `postgres`, `redis`) via `docker compose`. Postgres
-and Redis are containers; the `pgdata` volume holds the only irreplaceable
-state (user data — `redisdata` is a rebuildable cache, `caddy_data` /
-`caddy_config` hold re-provisionable TLS material).
+This is the single-host home-server deployment path: one Apple Silicon MacBook Air runs the whole stack (`cloudflared`, `caddy`, `web`, `admin`, `api`, `postgres`, `redis`) via Docker Compose (`docker-compose.yml` + `docker-compose.tunnel.yml`). Postgres and Redis are containers; the `pgdata` volume holds the only irreplaceable state (user data — `redisdata` is a rebuildable cache, `caddy_data` / `caddy_config` are disposable).
 
-## 1. Create the Droplet
+Traffic flow:
 
-- Ubuntu LTS, smallest size that fits (2 GB RAM is comfortable for this stack).
-- Region: **Singapore (SGP1)** — production runs here today. This is not just
-  an ops detail: the published privacy policy tells users their data is stored
-  in Singapore, so moving the droplet to another region means updating
-  `r_trading_journal_web/src/i18n/locales/legal.*.json` in the same change.
-- Add your SSH key.
-- Install Docker Engine + the Compose plugin (Docker's official `get.docker.com`
-  script, or DigitalOcean's Docker Marketplace image).
-- Add a 2 GB swap file. DigitalOcean images come with **no swap**, and the
-  compose memory limits already add up to most of the 2 GB of RAM. Without
-  swap, a short memory spike goes straight to the kernel's OOM killer (this
-  once killed a Postgres backend and sent Postgres into crash recovery). With
-  swap, the same spike only makes the box slow for a moment. A low
-  `swappiness` keeps swap as a safety net, not a normal place for memory:
+```
+Browser (HTTPS) -> Cloudflare Edge (TLS + CF-Connecting-IP)
+  -> outbound Cloudflare Tunnel (`cloudflared` container)
+  -> `caddy:80` (Caddyfile.tunnel, bound to 127.0.0.1:8080 only)
+  -> `web:80` / `api:3001` / `admin:80`
+```
 
-  ```bash
-  fallocate -l 2G /swapfile
-  chmod 600 /swapfile
-  mkswap /swapfile
-  swapon /swapfile
-  echo '/swapfile none swap sw 0 0' >> /etc/fstab     # keep it after a reboot
-  echo 'vm.swappiness=10' > /etc/sysctl.d/99-swappiness.conf
-  sysctl -p /etc/sysctl.d/99-swappiness.conf
-  systemctl daemon-reload
-  free -m    # the "Swap:" line should show about 2047
-  ```
+## 1. Host setup (macOS MacBook Air)
 
-  A rebuilt droplet does not keep this — run it again on every new box.
+- **Location**: Hong Kong (self-hosted). The published privacy policy (`r_trading_journal_web/src/i18n/locales/legal.*.json`) states this hosting setup; update it in the same commit if you ever move to another host or region (ADR-71).
+- **Docker Desktop**: installed and configured to start at login.
+- **Prevent sleep**: keep macOS sleep disabled (`SleepDisabled 1` / Amphetamine) so background price jobs, daily backups, and incoming web traffic stay available.
+- **Auto-restart after reboot / macOS updates**: a user LaunchAgent (`~/Library/LaunchAgents/com.rtj.server.plist`) runs `~/.local/share/r_trading_journal/rtj-autostart.sh` at login and every 10 minutes (`StartInterval: 600`). It starts Docker Desktop if needed and runs `docker compose up -d` (which brings up Postgres, Redis, API, Web, Admin, Caddy, and `cloudflared`).
+- **No router port forwarding or static IP needed**: `cloudflared` opens an outbound encrypted connection to Cloudflare, keeping your home IP hidden and avoiding any host `:80`/`:443` port conflicts (e.g., with Tailscale on `:443`).
 
 ## 2. Get the code
 
@@ -44,188 +26,68 @@ git clone <repo-url> r_trading_journal
 cd r_trading_journal
 ```
 
-This one repo holds everything: the backend and web source, the compose
-stack, and the scripts. (Until 2026-10 the backend and web were git
-submodules; ADR-84.) A droplet driven by the CI pipeline (§8) uses only the
-compose stack and the scripts and never builds from the source folders — it
-pulls prebuilt images. Which mode a droplet is in is decided by `.env`; see §4.
-
-**One-time cutover for a clone made BEFORE the merge.** A clone whose app
-folders were never filled (the CI-driven droplet, cloned without
-`--recurse-submodules`) needs nothing: `git pull --ff-only` fills them. A
-clone whose submodules WERE checked out cannot pull the merge — git refuses
-("untracked working tree files would be overwritten"). On such a clone, check
-first, then empty the two folders (on a droplet they hold nothing of its own:
-its `.env` is at the repo root):
-
-```sh
-git submodule status          # a leading '-' = never filled: nothing to do
-rm -rf r_trading_journal_backend r_trading_journal_web .git/modules
-git pull --ff-only
-```
-
-On a development machine the folders also hold `.env` and `node_modules`:
-keep those (move them aside and back) instead of deleting them.
-
-After the merge is live, delete the `SUBMODULES_TOKEN` Actions secret and
-revoke the personal access token behind it — nothing uses it any more.
+This one repo holds everything: `packages/shared`, backend and web source, the compose stack (`docker-compose.yml` + `docker-compose.tunnel.yml`), and the scripts. (Until 2026-10 the backend and web were git submodules; ADR-84.) Images are built natively on the MacBook Air (`arm64`) via `scripts/deploy-local.sh` — CI only runs tests and smoke checks (§8).
 
 ## 3. Create the `.env`
 
 ```sh
 cp .env.example .env
+chmod 600 .env
 ```
 
 Edit `.env`:
 
-- `POSTGRES_PASSWORD` — the only DB credential. It is embedded in
-  `DATABASE_URL`, so it **must be URL-safe** (no `@ : / # ? + =`).
-  Generate with `openssl rand -hex 32` — do **not** use `base64`, whose
-  output contains `/` and `+` and will corrupt the connection string.
-  Once set on a Droplet, **do not change it** without also recreating the
-  `pgdata` volume — the password baked into the volume on first boot
-  must match what `api` connects with.
-- `JWT_SECRET` — generate with `openssl rand -base64 48` (not embedded
-  in a URL, so base64 is fine here).
-- **No domain yet:** find the Droplet's public IP, then set
-  - `VITE_API_BASE=http://<droplet-ip>:3001`
-  - `CORS_ORIGINS=http://<droplet-ip>`
-  - `SITE_ADDRESS=:80`  (Caddy serves plain HTTP on the IP)
-  - `API_BIND_ADDR=0.0.0.0` — the browser talks to the API container's
-    published port directly in this state, so it must not stay on the
-    loopback default. Leave `TRUST_PROXY` unset while this is true (§6).
-- `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET` — both required in prod. The
-  secret gates the backend's captcha verification; the site key is ALSO
-  baked into the web + admin bundles at build time — leave it blank and the
-  SPA sends no captcha token, which the backend then rejects (email
-  signup/login breaks end-to-end).
-- `GOOGLE_CLIENT_ID` — required for Google sign-in; also baked into the
-  bundles at build time (blank → the Google button is hidden).
-- `FINNHUB_API_KEY` / `COINGECKO_API_KEY` — optional; market-data features
-  degrade gracefully if blank.
-- `OPENROUTER_API_KEY` — optional; powers the AI import route (the `llm/`
-  module). Blank → `GET /llm/models` + `POST /llm/chat` return 503
-  and the "Import with AI" flow is unavailable; CSV import is unaffected.
-- `ADMIN_EMAILS` — comma-separated owner emails (case-insensitive). Each is
-  auto-granted the `admin` role at boot + on signup, unlocking the `/admin`
-  role-management API and the highest AI usage cap (ADR-44). **Set this to your
-  own email** — there is no admin otherwise (the dev `admin@admin.com` account
-  was removed). Unset → the app runs with no admins.
+- **Cloudflare Tunnel layer**:
+  - `COMPOSE_FILE=docker-compose.yml:docker-compose.tunnel.yml`
+  - `CLOUDFLARE_TUNNEL_TOKEN=<token-from-cloudflare-zero-trust>`
+  - `SITE_ADDRESS=http://rtradingjournal.com`
+  - `API_SITE_ADDRESS=http://api.rtradingjournal.com`
+  - `ADMIN_SITE_ADDRESS=http://admin.rtradingjournal.com` (or `:81` to keep the admin console disabled; see §6b)
+  - `VITE_API_BASE=https://api.rtradingjournal.com`
+  - `WEB_BASE_URL=https://rtradingjournal.com`
+  - `CORS_ORIGINS=https://rtradingjournal.com` (append `,https://admin.rtradingjournal.com` when admin is enabled)
+  - `TRUST_PROXY=true` — leave `API_BIND_ADDR` unset (loopback default `127.0.0.1`). `docker-compose.tunnel.yml` also binds Caddy to `127.0.0.1:8080` only, and `Caddyfile.tunnel` pins `X-Forwarded-For` to Cloudflare's unforgeable `CF-Connecting-IP` header (ADR-58).
+- **Build-on-box mode**: leave `IMAGE_TAG` and `IMAGE_VARIANT` **unset** (or commented out) so images build and run as `:local`. `scripts/deploy-local.sh` refuses to run if either is set.
+- `POSTGRES_PASSWORD` — URL-safe hex (`openssl rand -hex 32`; never `base64`, which contains `/` and `+`). Once initialized on a `pgdata` volume, **do not change it** without recreating the volume.
+- `JWT_SECRET` — `openssl rand -base64 48`.
+- `COOKIE_SECRET` — `openssl rand -hex 32`.
+- `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET` — both required in prod. The site key is baked into `web` and `admin` at build time; the secret is read by `api` at run time.
+- `GOOGLE_CLIENT_ID` — required for Google sign-in; baked into `web` and `admin` at build time and checked as ID-token audience by `api` at run time.
+- `RESEND_API_KEY` / `MAIL_FROM` / `MAIL_FROM_NAME` — transactional email for OTP and password resets (`MAIL_FROM` must be on your Resend-verified domain, e.g. `noreply@rtradingjournal.com`).
+- `ADMIN_EMAILS` — comma-separated owner emails (case-insensitive). Grants the `admin` role at boot/signup and receives stale live-price alarms (§7c-ter).
+- `FINNHUB_API_KEY`, `COINGECKO_API_KEY`, `OPENROUTER_API_KEY`, `SUPPORT_UPLOADS_S3_*`, `BACKUP_*` — optional/feature keys (see `.env.example` and §7 / §7d).
 
-- `IMAGE_VARIANT` — **required on a CI-driven droplet**: `prod` is the only
-  accepted value. It selects which SPA bundle this host runs, and
-  `scripts/deploy.sh` refuses to deploy without it or with any other value.
-  Leave it unset only in build-on-box mode (§4).
-  `IMAGE_TAG` is written by `scripts/deploy.sh` — do not set it by hand.
+`.env` is git-ignored — it never leaves the machine.
 
-`.env` is git-ignored — it never leaves the Droplet.
+## 4. First deploy (build-on-box)
 
-## 4. First deploy
-
-**Two modes, decided by `.env`.** Every `docker compose` instruction below
-depends on which one this droplet is in:
-
-| | Registry mode (§8, what the droplets run) | Build-on-box mode (bootstrap, local, CI smoke) |
-|---|---|---|
-| `.env` | `IMAGE_TAG` + `IMAGE_VARIANT` set | both unset |
-| Images | pulled from GHCR, built by CI | built here, tagged `:local` |
-| Builds from the source folders | no | yes |
-| Deploy command | `scripts/deploy.sh <sha>` | `docker compose up -d --build` |
-
-**Never run `--build` in registry mode.** With `IMAGE_TAG=<sha>` set, a build
-re-tags the locally-built result as `ghcr.io/siralam/rportfolio-api:<sha>` —
-the CI tag name, different bits. Compose's default pull policy then treats
-that tag as present and never re-fetches it, so the droplet keeps running
-code no CI run ever produced, under a SHA claiming otherwise.
-
-### 4a-i. First deploy — registry mode (the droplets)
-
-The droplet must not build (it is far too small, and its images must be the
-exact ones CI built). It needs registry access and an image tag that CI has
-already pushed.
+Run the local deploy script:
 
 ```sh
-# 1. Authenticate to GHCR. The packages are private, so an unauthenticated
-#    pull fails with a misleading "manifest unknown". Use a GitHub personal
-#    access token with the read:packages scope:
-echo <GITHUB_PAT> | docker login ghcr.io -u <github-username> --password-stdin
-
-# 2. Tell this droplet which SPA bundle it runs. scripts/deploy.sh refuses to
-#    run without it, and it is NOT in .env.example's fill-in list by accident:
-echo 'IMAGE_VARIANT=prod' >> .env
-
-# 3. Deploy. Normally CI does this for you: a push to main BUILDS the images,
-#    and the manual "Promote to production" workflow deploys them (§8).
-#    To do it by hand, pass a SHA whose images CI has
-#    already pushed; IMAGE_TAG is written into .env by the script:
-scripts/deploy.sh <sha>
+./scripts/deploy-local.sh
 ```
 
-`scripts/deploy.sh` must live at a path the workflow can address; the
-workflow hard-codes `/root/r_trading_journal/scripts/deploy.sh`, so clone the
-repo to `/root/r_trading_journal` on the droplet (§2).
+What it does:
+1. Checks Docker is running and confirms `IMAGE_TAG` / `IMAGE_VARIANT` are unset.
+2. Computes and exports `VITE_BUILD_STAMP` (UTC `YYYYMMDDHHmm` of `HEAD`). **This stamp is required** — `vite.config.ts` fails the build without it because `.git` is excluded from the Docker build context.
+3. Validates `docker compose config` and enforces the ADR-58 check (when `TRUST_PROXY` is set, every published host port must bind loopback `127.0.0.1` / `::1`).
+4. Builds native `arm64` `:local` images (`api`, `web`, `admin`).
+5. Asserts the built `web` and `admin` bundles actually contain `VITE_API_BASE`, `TURNSTILE_SITE_KEY`, `GOOGLE_CLIENT_ID` (when set), and `VITE_BUILD_STAMP` (`web` only) before restarting containers.
+6. Runs `docker compose up -d --remove-orphans`. The `api` container runs `prisma migrate deploy` on boot, creating the schema and TimescaleDB hypertables automatically on a fresh `pgdata` volume.
+7. Waits for local health checks (`127.0.0.1:3001/` and `127.0.0.1:8080/` with the `SITE_ADDRESS` Host header) and prunes dangling image layers.
 
-### 4a-ii. First deploy — build-on-box mode
+**One-off data backfills after a migration.** Some migrations add denormalized columns that `prisma migrate deploy` leaves NULL until replayed. After deploying `20260601000000_add_position_lifetime_aggregates`, run once inside `api`: `docker compose exec api npm run positions:backfill-aggregates`.
 
-Builds from the source folders (§2). `IMAGE_TAG` and `IMAGE_VARIANT` must both be
-unset, so the images resolve to `:local`:
+**Production-mode caveat.** The `api` image sets `NODE_ENV=production`, which **disables Swagger** (`/api` returns 404) and makes `GET /` the only liveness route. Both the Docker `HEALTHCHECK` and `scripts/deploy-local.sh` probe `/`, not `/api`.
 
-```sh
-export VITE_BUILD_STAMP="$(TZ=UTC git show -s --format=%cd --date=format-local:%Y%m%d%H%M HEAD)"
-docker compose up -d --build
-```
-
-**The `VITE_BUILD_STAMP` export is required, not optional** — `docker compose`
-fails without it. The footer version has no fallback and no "dev build" label:
-a bundle either knows which commit it is or it is not built. The web image
-cannot work this out for itself because `.git` is not in the Docker build
-context (a local `npm run build`, which can see git, derives it automatically).
-The command above stamps the repo's currently checked-out commit, which
-is what a build-on-box image actually contains.
-
-The image retention in §7e-i leaves these builds alone, because it only
-considers tags that are **wholly a commit SHA**: a `:local` image — one that
-exists in no registry and so could not be pulled back — never matches. Note the
-limit of that rule honestly: it reads the tag's shape, and Docker records no
-"where did this come from" on an image. If you ever build on the box *while*
-`IMAGE_TAG=<sha>` is set (mixed mode — §4b's restore path mentions `--build`),
-the result is indistinguishable from a pulled image and can be deleted once it
-ages out. Do not mix the two modes on one droplet.
-
-The `api` container runs `prisma migrate deploy` on start, so the schema is
-created automatically on a fresh `pgdata` volume. The migration also creates
-the TimescaleDB extension and converts the historical price/FX tables into
-hypertables via a raw-SQL step, so the Postgres service must run the
-`timescale/timescaledb` image (already set in `docker-compose.yml`) — a plain
-`postgres` image will fail the migration. Restoring a backup of those
-hypertables requires the TimescaleDB pre/post-restore bracketing; see
-`r_trading_journal_backend/HISTORICAL_DATA_SEED.md`.
-
-**One-off data backfills after a migration.** Some migrations add denormalized
-columns that are maintained going forward by write hooks but leave existing
-rows NULL until replayed. `prisma migrate deploy` only runs the schema DDL — it
-does **not** populate them. After deploying the
-`20260601000000_add_position_lifetime_aggregates` migration (closed-position
-Entry/Exit price + Return %), run the idempotent backfill once on the
-api container: `npm run positions:backfill-aggregates`. Until it runs, existing
-closed positions show `--` for those cells (graceful gap, never a wrong value).
-
-**Production-mode caveat.** The `api` image sets `NODE_ENV=production`,
-which **disables Swagger** (`/api` returns 404) and makes `GET /` the only
-liveness route. Both the Docker `HEALTHCHECK` and the parent
-integration-test workflow probe `/`, not `/api`. If you change either,
-keep them aligned.
-
-Check health:
+Check health any time:
 
 ```sh
 docker compose ps
 docker compose logs -f api      # expect "Nest application successfully started"
-curl -so /dev/null -w '%{http_code}\n' http://localhost/         # web -> 200
-curl -so /dev/null -w '%{http_code}\n' http://localhost:3001/    # API  -> 200 (NOT /api — that 404s in production, see caveat above)
+curl -fsS -o /dev/null -w '%{http_code}\n' https://rtradingjournal.com/       # 200
+curl -fsS -o /dev/null -w '%{http_code}\n' https://api.rtradingjournal.com/   # 200
 ```
-
-Open `http://<droplet-ip>/` in a browser.
 
 ## 4b. Going live with the dev data (owner requirement)
 
@@ -272,77 +134,29 @@ procedure for the narrower fact-tables-only seed.
 
 ## 5. Redeploy (new code)
 
-**Registry mode — the normal path.** Push to `main`; CI builds and pushes the
-images, and deploys nothing. Releasing is a separate manual step — Actions →
-*Promote to production*, with the SHA that Deploy run printed (§8). If the
-commit adds a Prisma migration, rehearse it first (§8a): no environment runs it
-before production does. Nothing is run by hand on the droplet. To redeploy a specific commit from the
-droplet itself (only if Actions is unavailable):
+1. Commit your changes (and push to `main` so GitHub Actions runs `backend-ci`, `web-ci`, `shared-ci`, and `integration`).
+2. **If the update adds a Prisma migration**, rehearse it first against a throwaway container (§8a) — `prisma migrate deploy` runs on the live database when `api` restarts.
+3. Run:
 
 ```sh
-ssh root@<droplet-ip> /root/r_trading_journal/scripts/deploy.sh <sha>
+./scripts/deploy-local.sh
+# or, if pulling changes made on another machine:
+./scripts/deploy-local.sh --pull
 ```
 
-**Build-on-box mode only:**
+`VITE_API_BASE`, `TURNSTILE_SITE_KEY`, `GOOGLE_CLIENT_ID`, and `VITE_BUILD_STAMP` are inlined into the `web` and `admin` bundles at build time. Any change to those `.env` values takes effect after running `./scripts/deploy-local.sh`. Runtime-only `.env` changes (`CORS_ORIGINS`, `MAIL_FROM`, `REQUEST_TIMING`, `ADMIN_GATE_SECRET`, etc.) need only `docker compose up -d`.
 
-```sh
-git pull
-docker compose up -d --build
-```
+## 6. Domain & Cloudflare Tunnel routing
 
-`VITE_API_BASE`, `VITE_TURNSTILE_SITE_KEY`, and `VITE_GOOGLE_CLIENT_ID` are
-inlined into the web + admin bundles at build time, so changing any of them
-means a rebuild. **In registry mode those bundles are built by CI, not from
-this droplet's `.env`** — the values come from the workflow's `env:` block and
-the repository variables (§8). Editing `VITE_API_BASE` in a registry-mode
-`.env` changes nothing that is served; it only satisfies compose's
-required-variable check. The same is true of `TURNSTILE_SITE_KEY` and
-`GOOGLE_CLIENT_ID` as *build args* — but their backend uses
-(`TURNSTILE_SECRET` verification, `GOOGLE_CLIENT_ID` token audience) are read
-from `.env` at runtime and do still matter here.
+The backend owns `/api` for Swagger in dev, so web, API, and admin each use their own hostname:
 
-## 6. Adding a domain later (HTTP → auto-HTTPS)
+- `rtradingjournal.com` → `http://caddy:80` → `web:80`
+- `api.rtradingjournal.com` → `http://caddy:80` → `api:3001` (with `X-Forwarded-For` pinned to `CF-Connecting-IP`)
+- `admin.rtradingjournal.com` → `http://caddy:80` → Caddy knock-gate → `admin:80` (§6b)
 
-The backend serves Swagger at `/api`, so web and API cannot share one
-hostname by path without colliding. The recommended upgrade once you own a
-domain:
+In Cloudflare Zero Trust (**Networks → Tunnels → Public Hostname**), map all three hostnames to `http://caddy:80`. Cloudflare creates the proxied `CNAME` DNS records automatically (delete any old `A` records pointing to the retired droplet IP first) and handles public HTTPS certificates.
 
-1. DNS: point `yourdomain.com` and `api.yourdomain.com` at the Droplet IP.
-2. Front the API with Caddy on the `api.` subdomain: the `Caddyfile`
-   already has the block, gated on `API_SITE_ADDRESS` (default `:82`, an
-   address compose never publishes, so it is inert until you set a real
-   one). **Delete the `API_BIND_ADDR=0.0.0.0` line that §3 had you add** —
-   with it gone the bind returns to its `127.0.0.1` default and the `api`
-   container's own port is reachable only from the droplet itself. Confirm
-   with `docker compose config | grep host_ip`, which must print
-   `127.0.0.1`. Loopback-only is **mandatory** once you set
-   `TRUST_PROXY=true` in step 3:
-   Caddy's X-Forwarded-For sanitization only protects traffic that goes
-   THROUGH Caddy — a publicly published `:3001` would let an attacker hit
-   Fastify directly with a forged header and bypass the per-IP auth rate
-   limits (ADR-58).
-3. In `.env`:
-   - `SITE_ADDRESS=yourdomain.com`  (Caddy auto-provisions Let's Encrypt TLS)
-   - `API_SITE_ADDRESS=api.yourdomain.com`
-   - `VITE_API_BASE=https://api.yourdomain.com`
-   - `CORS_ORIGINS=https://yourdomain.com`
-   - `TRUST_PROXY=true` — now that Caddy fronts the API, Fastify must read
-     the real client IP from X-Forwarded-For (Caddy sanitizes the incoming
-     header by default, so it is safe to trust). Without it every request's
-     `req.ip` becomes the Caddy container IP and the per-IP auth rate
-     limits collapse into one shared bucket. NEVER set this while
-     the API port is publicly published (`API_BIND_ADDR=0.0.0.0`) — a
-     direct client could then forge the header and bypass the throttle.
-4. Rebuild the SPA bundle — `VITE_API_BASE` is inlined at build time, so no
-   droplet-side command can apply it.
-   - **Registry mode**: change the origins in the `env:` block of BOTH
-     workflows (§8), push, and let CI rebuild and deploy. `scripts/deploy.sh`
-     alone only pulls and restarts; it would leave the SPA pointing at the old
-     origin.
-   - **Build-on-box mode**: `docker compose up -d --build`.
-   The Caddy and backend side of the change (`SITE_ADDRESS`,
-   `API_SITE_ADDRESS`, `CORS_ORIGINS`, `TRUST_PROXY`) is read from `.env` at
-   run time and applies on the next `docker compose up -d`.
+**Security invariant (ADR-58):** `api` stays on `127.0.0.1:3001` and `caddy` stays on `127.0.0.1:8080` (`docker-compose.tunnel.yml`). Neither port is reachable from outside the MacBook Air, so external traffic can only arrive through Cloudflare Tunnel, where Cloudflare overwrites `CF-Connecting-IP` with the true client IP. `scripts/deploy-local.sh` refuses to deploy if `TRUST_PROXY` is enabled while any port binds a non-loopback address.
 
 ## 6b. Admin console (`admin.<domain>`)
 
@@ -354,11 +168,11 @@ never served to anyone who merely guesses the subdomain. It is **disabled
 by default** (`ADMIN_SITE_ADDRESS=:81`, an address compose never
 publishes).
 
-To enable it (requires the domain upgrade in §6 first):
+To enable it (requires the Cloudflare Tunnel setup in §6 first):
 
-1. DNS: point `admin.yourdomain.com` at the Droplet IP.
+1. Tunnel route: in Cloudflare Zero Trust, add a Public Hostname for `admin.yourdomain.com` pointing to `http://caddy:80`.
 2. In `.env`:
-   - `ADMIN_SITE_ADDRESS=admin.yourdomain.com`
+   - `ADMIN_SITE_ADDRESS=http://admin.yourdomain.com` (in Cloudflare Tunnel mode; omit `http://` only on a direct public host with Let's Encrypt)
    - `ADMIN_GATE_SECRET=$(openssl rand -hex 32)`
    - append the admin origin to `CORS_ORIGINS`:
      `CORS_ORIGINS=https://yourdomain.com,https://admin.yourdomain.com`
@@ -529,131 +343,55 @@ So a quiet 18:02 line says nothing about stocks; wait for a 00:02 / 06:02 /
 12:02 one. Across a full day, a genuinely stuck key will be named. If no tick
 ever names anything, the store is keeping up.
 
-## 7. Backups (automated — `scripts/pg-backup.sh` + host cron, ADR-60)
+## 7. Backups (automated — macOS LaunchAgent + R2 + Google Drive, ADR-60)
 
-The entire database lives in the `pgdata` volume; `scripts/pg-backup.sh` is
-the automated backup for it. One run: `pg_dump -Fc` out of the `postgres`
-container → GPG symmetric AES-256 encryption → decrypt sanity check → upload
-to off-Droplet object storage (Cloudflare R2 by default; any S3-compatible
-endpoint works) → tiered retention prune
-(newest **7 daily / 4 weekly / 12 monthly** remote artifacts; the weekly /
-monthly copies are threshold-based server-side promotions — roughly one per
-7 days and the first run of each calendar month — so a run missed on the
-calendar boundary self-heals on the next run) → optional healthchecks.io
-pings (`/start` on begin, plain on success, `/fail` on any error). Local
-copies (newest 3) stay in `/var/backups/r_trading_journal` for quick
-same-Droplet restores. All
-configuration comes from the repo-root `.env` (see `.env.example`
-§ "Automated Postgres backups"); the script parses it key-by-key and never
-sources it.
+The entire database lives in the `pgdata` volume. On the MacBook Air, a LaunchAgent (`~/Library/LaunchAgents/com.rtj.backup.plist`, daily at **03:47 local time**) runs `~/.local/share/r_trading_journal/rtj-backup.py` (logs to `~/.local/share/r_trading_journal/logs/backup.log`).
 
-### One-time setup (on the Droplet)
+Each run:
+1. Streams `docker compose exec -T postgres pg_dump -Fc` directly into GPG symmetric AES-256 encryption.
+2. Verifies the encrypted file decrypts back to a valid custom-format dump (`PGDMP` magic bytes).
+3. Uploads tiered copies (**7 daily / 4 weekly / 12 monthly**) to **both**:
+   - **Cloudflare R2** (`s3://<BACKUP_S3_BUCKET>/pg-backups/{daily,weekly,monthly}/`) via stdlib AWS SigV4 (no `awscli` needed), and
+   - **Google Drive** (`~/Library/CloudStorage/GoogleDrive-<your-email>/我的雲端硬碟/Backups/r_trading_journal/{daily,weekly,monthly}/`).
+4. Keeps the newest **3** copies locally in `BACKUP_LOCAL_DIR` (`~/Backups/r_trading_journal/automated`) for quick restores.
+5. Pings `BACKUP_HEALTHCHECK_URL` (`/start`, success, `/fail`) as a dead-man's switch.
 
-1. **Create the bucket + key**: the default destination is **Cloudflare R2**
-   (free tier ~10 GB, no egress fees — orders of magnitude more than this
-   workload needs). Cloudflare dashboard → R2 → create a bucket, keep it
-   **private** (the default) → *Manage R2 API Tokens* → create an
-   **S3-compatible** access key pair scoped to that bucket. The endpoint is
-   `https://<account-id>.r2.cloudflarestorage.com`.
+**Store `BACKUP_GPG_PASSPHRASE` in your password manager (off-machine) — without it every backup is unreadable.**
 
-   Nothing is R2-specific — "S3" throughout this section names the wire
-   **protocol**, not Amazon. DigitalOcean Spaces
-   (`https://sgp1.digitaloceanspaces.com`, $5/mo minimum) or Amazon S3
-   (`https://s3.<region>.amazonaws.com`, pay-per-use) drop in by changing
-   `BACKUP_S3_ENDPOINT` + the key pair. R2 and Spaces ignore
-   `BACKUP_S3_REGION`; **Amazon S3 does not** — it signs with that value and
-   rejects a mismatch against the bucket's real region, so set it there.
+(`scripts/pg-backup.sh` stays in the repo as the Linux/cron equivalent.)
 
-   Switching provider later is cheap: the artifacts are ordinary files, so
-   point `.env` at the new bucket and the tiers refill within a retention
-   window (or `aws s3 sync` the old bucket across first if you want the
-   history immediately).
-2. **Create the alert check** (recommended): https://healthchecks.io (free)
-   → new check, schedule "every 1 day", grace ~2 h → copy the ping URL.
-   This is the dead-man's switch: you get an email when the daily ping goes
-   missing, however the backup died.
-3. **Fill `.env`**: `BACKUP_S3_ENDPOINT` / `BACKUP_S3_BUCKET` /
-   `BACKUP_S3_ACCESS_KEY` / `BACKUP_S3_SECRET_KEY` /
-   `BACKUP_S3_REGION` (only needed on Amazon S3; default `auto`) /
-   `BACKUP_GPG_PASSPHRASE` (generate with `openssl rand -hex 32`) /
-   `BACKUP_HEALTHCHECK_URL`. **Store a copy of the GPG passphrase
-   off-Droplet (password manager) — without it every backup is
-   unreadable.**
-4. **Install the aws CLI** (the only non-default dependency; `gpg`, `curl`,
-   `flock` ship with Ubuntu):
+Run a backup manually any time:
 
-   ```sh
-   apt-get update && apt-get install -y awscli   # v1 or v2 both work (only s3 cp/ls/rm used)
-   ```
-
-5. **Run once by hand and verify**:
-
-   ```sh
-   /root/r_trading_journal/scripts/pg-backup.sh
-   # expect: "OK: rtj-<stamp>.dump.gpg (<size>) uploaded; retention ..."
-   # then check the object exists in the bucket and the healthcheck went green
-   ```
-
-6. **Install the cron line** (`crontab -e` as root; the script takes its own
-   lock, so overlap is safe):
-
-   ```
-   17 3 * * * /root/r_trading_journal/scripts/pg-backup.sh >> /var/log/rtj-backup.log 2>&1
-   ```
-
-   03:17 sits clear of the app's own crons (cron uses the server's local
-   time — UTC on a default Droplet; the script's own date math is always
-   UTC either way). The log grows a few lines per day; the logrotate stanza
-   in **§7e-iii** bounds it, so install that at the same time as this cron
-   line. Keep Droplet snapshots enabled too — they are the
-   independent second layer (and the only one covering Caddy TLS state
-   etc.).
+```sh
+python3 ~/.local/share/r_trading_journal/rtj-backup.py
+```
 
 ### Restore
 
-If the Droplet itself is gone, first rebuild the stack per §1–3 and §4a-i —
-clone the repo to `/root/r_trading_journal`, log in to
-GHCR, and write a fresh `.env` **including `IMAGE_VARIANT`**, so the recovered
-box comes back in registry mode and CI can deploy to it. §4b above assumes a
-compose project exists. You
-need two things from off-Droplet storage: the **GPG passphrase** (your
-password-manager copy) and **object-storage credentials** — the old access
-key died with the Droplet's `.env`, but keys are not data: generate a fresh
-pair in the provider's console (R2 → Manage R2 API Tokens) any time.
+Pick an encrypted artifact from Google Drive, `BACKUP_LOCAL_DIR`, or Cloudflare R2, decrypt it, and restore into a **fresh** `pgdata` volume with TimescaleDB bracketing:
 
 ```sh
-# 0. Give the aws CLI credentials (the backup script exports these from
-#    .env itself; a bare CLI does not):
-export AWS_ACCESS_KEY_ID=<access key>
-export AWS_SECRET_ACCESS_KEY=<secret key>
-export AWS_DEFAULT_REGION=auto   # required by the CLI; R2/Spaces ignore the
-                                 # value, Amazon S3 needs the bucket's region
+# 1. Decrypt (prompts for BACKUP_GPG_PASSPHRASE):
+gpg -d /path/to/rtj-<stamp>.dump.gpg > /tmp/rtj.dump
 
-# 1. Pick, fetch + decrypt (prompts for BACKUP_GPG_PASSPHRASE;
-#    <prefix> = BACKUP_S3_PREFIX, default pg-backups). Decrypt to
-#    /root/rtj.dump — the exact path §4b's docker cp consumes:
-aws --endpoint-url <BACKUP_S3_ENDPOINT> s3 ls s3://<bucket>/<prefix>/daily/
-aws --endpoint-url <BACKUP_S3_ENDPOINT> s3 cp \
-  s3://<bucket>/<prefix>/daily/rtj-<stamp>.dump.gpg /root/
-gpg -d /root/rtj-<stamp>.dump.gpg > /root/rtj.dump
+# 2. Start ONLY postgres on a fresh pgdata volume, then restore with bracketing:
+docker compose up -d postgres
+docker cp /tmp/rtj.dump $(docker compose ps -q postgres):/tmp/rtj.dump
+docker compose exec -T postgres psql -X -U postgres -d r_trading_journal \
+  -c "CREATE EXTENSION IF NOT EXISTS timescaledb" \
+  -c "SELECT timescaledb_pre_restore();"
+docker compose exec -T postgres pg_restore -U postgres -d r_trading_journal \
+  --no-owner --no-privileges /tmp/rtj.dump
+docker compose exec -T postgres psql -X -U postgres -d r_trading_journal \
+  -c "SELECT timescaledb_post_restore();"
 
-# 2. Restore into a FRESH pgdata volume exactly like the §4b go-live
-#    procedure, steps 1–3 (same -Fc artifact): start only postgres, then
-#    timescaledb_pre_restore() → pg_restore --no-owner --no-privileges →
-#    timescaledb_post_restore(), then `docker compose up -d`
-#    (add --build only in build-on-box mode — see §4).
+# 3. Bring up the full stack:
+./scripts/deploy-local.sh
 ```
 
-**Hypertable restore warning.** A plain `pg_restore` into a fresh
-TimescaleDB instance is **wrong** without the
-`timescaledb_pre_restore()` / `timescaledb_post_restore()` bracketing —
-Timescale's hypertables need the helpers to rebuild their internal chunk
-catalog. Same mechanics as `r_trading_journal_backend/HISTORICAL_DATA_SEED.md`.
+**Hypertable restore warning.** A plain `pg_restore` into a fresh TimescaleDB instance is **wrong** without `timescaledb_pre_restore()` / `timescaledb_post_restore()` — Timescale needs those helpers to rebuild its internal chunk catalog.
 
-**Drill it**: after go-live, and roughly quarterly, restore the latest
-artifact into a scratch container and eyeball a couple of tables — the
-decrypt sanity check inside the script proves the artifact is a real dump,
-but only a restore proves the whole chain.
+**Drill it**: roughly quarterly, restore the latest artifact into a scratch container and check a few tables.
 
 ## 7b. Postgres tuning + hypertable chunk maintenance
 
@@ -973,426 +711,35 @@ Keys are `support/<YYYYMM>/<uuid>.<ext>`. The uploader's file name never
 appears — it is untrusted input, and a path separator inside it would decide
 where the object lands.
 
-## 7e. Host housekeeping — disk, logs, and the alarm that catches the rest
+## 7e. Host housekeeping — disk and logs
 
-Everything in the stack shares **one disk**: `pgdata`, the Docker images, every
-container log ring, and the local backup copies. A full disk is the classic
-"the site went down and nobody deployed anything" outage — Postgres stops being
-able to write, and every request fails.
+- **Old image layers**: `scripts/deploy-local.sh` runs `docker image prune -f` after every deploy to clean up untagged `:local` layers. Run `docker builder prune` occasionally if Docker Desktop's BuildKit cache grows large (`docker system df`).
+- **Container logs**: every service in `docker-compose.yml` and `docker-compose.tunnel.yml` caps `json-file` logs (`api` at `50m × 5`, all others at `10m × 3`).
+- **LaunchAgent logs**: `~/.local/share/r_trading_journal/logs/autostart.log` and `backup.log` grow by a few lines per run; truncate occasionally if needed.
+- **Local backup ring**: `rtj-backup.py` keeps only the newest 3 files in `BACKUP_LOCAL_DIR`.
 
-Three things bound the growth, and one alarm catches whatever they miss.
+## 8. CI/CD — GitHub Actions tests + local deploy
 
-### i. Old images are pruned by the deploy
+GitHub Actions runs verification only (no cloud build-and-push or SSH deploy):
 
-`scripts/deploy.sh` keeps the application images of the newest few deployed
-tags and deletes the older ones. See §8 "Rollback" for what that means for a
-rollback to an old SHA. Nothing to configure. Note that a change to
-`deploy.sh` itself only takes effect on the **next** deploy: bash parses the
-whole script before the `git pull` that updates it, so the run that ships a
-change still executes the previous version.
-
-### ii. A daemon-wide default log cap (one-time, per droplet)
-
-Every service in `docker-compose.yml` pins its own `max-size`/`max-file`, so
-this default changes nothing today. It exists for the next container someone
-adds without one — for a throwaway `docker run`, and for the containers a
-future compose file might introduce. It is the backstop, not the rule.
-
-**Look at the file before you write it.** A droplet created from a Marketplace
-image can already have a `/etc/docker/daemon.json` (storage driver, registry
-mirrors, `live-restore`). The heredoc below **replaces the whole file**, and a
-setting you overwrite here goes missing silently until the next daemon restart.
-
-```sh
-cat /etc/docker/daemon.json 2>/dev/null || echo "(no file yet — the heredoc below is safe)"
-```
-
-If the file exists, add the two `log-` keys to it by hand instead of running
-this. If it does not:
-
-```sh
-cat > /etc/docker/daemon.json <<'JSON'
-{
-  "log-driver": "json-file",
-  "log-opts": { "max-size": "10m", "max-file": "3" }
-}
-JSON
-systemctl restart docker
-```
-
-A `systemctl reload docker` is **not** enough — verified on the droplet: after
-a reload a newly created container still shows empty log options. Only the
-restart applies it.
-
-**That restart briefly stops the site.** Restarting the daemon takes the
-running containers down with it; they come back on their own (`restart:
-unless-stopped`), but expect a few seconds of errors, so do this at a quiet
-hour. No container is *recreated*, so no data and no volume is touched.
-
-The per-service settings in the compose file **override** this, so the `api`
-keeps its larger 50m×5 ring (§6c). A container only picks the new default up
-when it is next created, so a container running from before this change keeps
-its old (unbounded) file until the next deploy recreates it.
-
-### iii. Rotate the backup cron's log file
-
-`scripts/pg-backup.sh` appends a handful of lines per run to
-`/var/log/rtj-backup.log` (§7). It grows slowly, but it grows forever, and
-"remember to truncate it" is not a control. One file makes it automatic:
-
-```sh
-cat > /etc/logrotate.d/rtj-backup <<'CONF'
-/var/log/rtj-backup.log {
-    su root root
-    weekly
-    rotate 8
-    compress
-    delaycompress
-    missingok
-    notifempty
-    copytruncate
-}
-CONF
-logrotate --debug /etc/logrotate.d/rtj-backup   # dry run; prints what it would do
-```
-
-`copytruncate` matters: cron's `>>` redirection holds the file open for the
-duration of a run, so a plain rename would leave the script writing to a file
-nobody can find. Copy-then-truncate keeps the same inode. `su root root` is
-also required, not decoration: `/var/log` is group-writable, and without it
-logrotate **silently skips** this log (it prints `skipping`, not an error, so
-the rule looks installed and rotates nothing).
-
-### iv. Alert BEFORE the disk fills — DigitalOcean monitoring
-
-The three controls above bound the growth we know about. This is the net for
-the growth we did not predict. It is the only item in this section that must be
-done in the DigitalOcean dashboard, and the **only one that tells you about a
-problem while you can still fix it calmly**.
-
-1. Install the metrics agent on the droplet (free, no licence, ~10 MB RSS):
-
-   ```sh
-   curl -sSL https://repos.insights.digitalocean.com/install.sh | bash
-   systemctl status do-agent      # expect: active (running)
-   ```
-
-   (A droplet created from DigitalOcean's Docker Marketplace image usually has
-   it already — check first, the installer is safe to re-run either way.)
-
-2. In the DO control panel → **Monitoring → Alert Policies**, create:
-
-   | Metric | Threshold | Window | Why this number |
-   |---|---|---|---|
-   | Disk utilisation | above **80 %** | 5 min | Leaves room to clean up without rushing. The disk is shared with `pgdata`, so "full" means write failures, not just no logs |
-   | Memory utilisation | above **90 %** | 5 min | The compose limits already total ~1.7 GB of a 2 GB box. The 2 GB swap file (§1) absorbs short spikes, but a box that stays this full is swapping — slow — and the kernel's OOM killer is next once swap also fills |
-   | Disk I/O or CPU | above **90 %** | 10 min | Optional. Catches a runaway backfill or a stuck query |
-
-   Send them to your email, and to Slack if you use it.
-
-3. Verify once that a notification actually reaches you — an alert policy
-   nobody receives is the same as no alert policy.
-
-**Why an alert and not more automation:** a disk filling up is rarely the same
-cause twice. An automatic cleanup would hide the growth; a warning at 80 %
-gives you the numbers (`df -h /`, `docker system df`, and the database size
-query in §7b) while there is still free space to act.
-
-## 8. CI/CD — build, then promote (`deploy.yml` + `deploy_prod.yml`)
-
-A push to `main` runs the **Deploy**
-workflow. It builds every image from that commit, pushes them
-to GHCR, and **deploys nothing**. Releasing is a **separate manual workflow**
-(`deploy_prod.yml`) that you run with the SHA Deploy built — it deploys those
-exact images to production and never rebuilds.
-
-`deploy.yml` never touches a host, so `deploy_prod.yml` is the only path to a
-droplet. **Read §8a before releasing anything that changes the schema** —
-nothing rehearses a migration before production runs it.
-
-```
-Deploy (push to main)
-  preflight ─┬─ build-api   1 image,  environment-independent
-             └─ build-spa   2 images: {web,admin} × {prod}
-                            (no deploy job — this workflow only builds)
-
-Promote to production (workflow_dispatch, you type the SHA)
-  promote → smoke
-```
-
-(`smoke` is a step inside the promote job, not a separately re-runnable job.)
-
-**The SHA to release** is the commit a Deploy run built — the head
-of `main` in the usual case. Take it from that run's title in Actions, or from
-`git rev-parse origin/main`.
-
-- **The api image is promoted, not rebuilt.** Nothing environment-specific is
-  baked into it, so it needs no variant suffix. The web + admin images are
-  built per environment because `VITE_API_BASE` and the other `VITE_*` values
-  are inlined into the bundle at build time; there is one environment, and the
-  `-prod` suffix stays because `docker-compose.yml` and `deploy_prod.yml` both
-  address images by it — and because `IMAGE_VARIANT` is what separates
-  registry-mode tags from the `:local` build-on-box ones (§4).
-- **`preflight`** fails the run when `TURNSTILE_SITE_KEY` or
-  `GOOGLE_CLIENT_ID` is unset. An unset GitHub variable renders as an *empty
-  string*, which would silently ship a captcha-less bundle a production
-  backend rejects.
-- **`build-spa` then asserts the built artefact**, not just the inputs: it
-  greps each pushed image's assets for that variant's API origin, site key and
-  client ID. A `VITE_*` value that is not threaded all the way through
-  `Dockerfile` `ARG`/`ENV` arrives as a perfectly non-empty build arg and
-  still never reaches the bundle — which is exactly how the captcha-less build
-  shipped once before.
-- **Migrations run on container start** (the backend's `docker-entrypoint.sh`
-  runs `prisma migrate deploy`) — **on the production container, and nowhere
-  before it**. Rehearse a schema change yourself first: §8a.
-- **`deploy.yml` cannot touch a droplet**, so dispatching **Deploy** from a
-  feature branch is harmless by construction rather than by an `if:` guard: it
-  builds and pushes images under that commit's SHA and stops. Those images are
-  still releasable, which is why `deploy_prod.yml` carries the real branch
-  constraint — it refuses any SHA that is not an ancestor of `main`, and
-  separately fails the run if it was dispatched from any ref other than `main`.
-  Both checks live inside the file being dispatched, so they constrain mistakes
-  rather than an actor with write access; with the `production` environment
-  carrying no protection rules on the Free plan (below), nothing outside that
-  file constrains it.
-- **Concurrency**: `deploy_prod.yml` holds the `deploy-production` group so two
-  releases cannot overlap on the droplet. `deploy.yml` needs no group because
-  it deploys nothing — but note that concurrent build runs are **not**
-  guaranteed to finish in commit order, so after pushing twice in quick
-  succession, release the SHA you mean rather than assuming the newer run won.
-
-Image tags: `ghcr.io/siralam/rportfolio-api:<sha>` and
-`ghcr.io/siralam/rportfolio-{web,admin}:<sha>-prod`. On the droplet,
-`IMAGE_TAG` and `IMAGE_VARIANT` in `.env` select which ones run.
-
-**The version in the app footer identifies the image, not the release.** It is
-`v<series>.<UTC YYYYMMDDHHmm>` derived from the commit time of the SHA the
-build ran on, baked in at build time. So a promote never changes it, and
-promoting an older SHA correctly shows that older version — which is what you
-want when working out what is actually running. Rebuilding the same SHA
-reproduces the same version. To go from a footer version back to a commit:
-
-```sh
-git log --first-parent --format='%cd %H %s' --date=format-local:%Y%m%d%H%M | grep '^202608301412'
-```
-
-(run with `TZ=UTC`, in the repo). `--first-parent` keeps to main's own line:
-since the monorepo merge (ADR-84) `git log` also walks the old backend and web
-histories, whose commits were often made in the same minute as a release but
-were never built. There is deliberately no fallback
-value: if the stamp is missing or malformed the BUILD fails, so a version on
-screen is always a real commit.
-
-### Production is promoted by hand — and why
-
-GitHub's own approval gate is an **Environment protection rule** (Settings →
-Environments → *Required reviewers*), and on a **private** repository those
-rules require GitHub **Pro**. On the Free plan the section does not exist —
-verified: the REST API answers `422 … ensure the billing plan supports the
-required reviewers protection rule`. The same 422 comes back for a
-*deployment branch policy* with no reviewers at all, so the entire
-protection-rule family is unavailable here — not just the approval gate. A
-`deploy-production` job inside `deploy.yml` would therefore run unattended
-on every push to `main`, with nothing stopping it. That is the opposite of
-what a release gate is for, so production was moved out into `deploy_prod.yml`
-instead:
-
-```
-Actions → Promote to production → Run workflow → paste the SHA
-```
-
-The SHA to paste is the commit a Deploy run built (above).
-Before touching the droplet, the promote
-run rejects a SHA that is not a full 40-character hex string, that is not an
-ancestor of `main`, or whose images are not in GHCR — the set is read out of `docker-compose.yml` rather than listed in the workflow — so a
-mistyped or unbuilt SHA fails in CI with production untouched.
-
-**The honest trade-off**: the stop is a habit, not an enforced rule — and it
-is the *only* stop. The promote checks prove a SHA was **built** and **is on
-`main`**; they cannot prove it ever ran anywhere, because nothing runs it
-before production does. If this project ever
-moves to Pro, the cleaner arrangement is to fold production back into
-`deploy.yml` as a gated job and delete `deploy_prod.yml`.
-
-### Why production is promoted by hand, and why there is no staging
-
-Decisions behind the flow above, so they are not reopened by mistake.
-
-**Rejected for the release gate:**
-
-- *GitHub Pro* (about US$4 a month): declined for now. ghcr.io storage and
-  bandwidth are currently free (GitHub billing docs; at least one month's notice
-  before that changes), so images are never pruned. If GitHub announces billing,
-  a prune job becomes worth building. It must protect the SHA production runs,
-  because the promote refuses a SHA whose images are gone.
-- *Making the repo public* to unlock protection rules: this publishes all
-  history, including any credential ever committed.
-- *Leaving `deploy-production` in `deploy.yml` ungated*: the pipeline would look
-  gated and not be.
-
-**`deploy_prod.yml` keeps its own copy of `PROD_WEB_ORIGIN` / `PROD_API_ORIGIN`**
-so the file reads on its own. A guard step asserts both still appear verbatim in
-`deploy.yml`'s `env:` block, so the copies cannot drift. `REGISTRY_NAMESPACE` is
-not copied: the image set comes from `docker-compose.yml`, so nothing reads it.
-
-**The staging droplet was retired** (a second droplet was a monthly cost for a
-one-person project). It looked like "a place to click around before releasing",
-but its real value was the only place `prisma migrate deploy` ran against a
-populated database. That is now the manual rehearsal in §8a. Consequences:
-
-- *Delete the environment, do not re-point it.* Pointing `deploy-staging` at
-  production would have made every push to `main` deploy, and removed the gate
-  above. So `deploy.yml` deploys nothing. A workflow that cannot reach a droplet
-  is stronger than one guarded by an `if:`.
-- *Migrations are unrehearsed by CI.* A schema change meets its first populated
-  database on the production container. §8a is manual on purpose: automating it
-  would give a CI runner the backup passphrase and object-storage keys, which
-  means holding a copy of the whole production database. §8a also checks the
-  schema change only, never the application image against it.
-- *Smoke checks shrank.* Production's smoke check runs only on release, so
-  nothing proves a build boots until it is being released.
-- *Kept on purpose:* the `variant` matrix dimension and the `-prod` tag suffix
-  (compose `${IMAGE_VARIANT}` and the release check address images by it, and it
-  separates registry tags from `:local` build-on-box tags), and the `case`
-  allow-lists in `deploy.yml` and `scripts/deploy.sh`. An unlisted variant must
-  FAIL, not fall through to production's origin or to a tag that was never
-  pushed, which would show up mid-deploy as "manifest unknown".
-- *Rejected:* keeping `deploy-staging` with its secrets removed (a job that fails
-  on every push trains you to ignore red); a build-summary job that prints the
-  SHA to release (`git rev-parse origin/main` already answers it); a cheaper
-  always-on box (the cost was the droplet; a box too small to restore the
-  production dataset cannot rehearse the migration that matters).
-
-**Adding a second environment back** needs, in full: a matrix row and an origin
-`case` arm in `deploy.yml`; its `*_WEB_ORIGIN` / `*_API_ORIGIN` in that file's
-`env:` block; a deploy job with its own concurrency group and `environment:`; an
-arm in `scripts/deploy.sh`'s variant `case`; and a GitHub environment holding
-that droplet's `DEPLOY_HOST` / `DEPLOY_SSH_KEY`.
-
-### The domains live in the workflow file
-
-`deploy.yml`'s `env:` block holds the production origins (`PROD_WEB_ORIGIN`,
-`PROD_API_ORIGIN`) and `REGISTRY_NAMESPACE`. They are **not** repository
-variables: an unset
-variable renders as an empty string, and a half-empty origin would be baked
-into a bundle without complaint. Changing domain means editing that block —
-the settings table below alone is not enough.
-
-`PROD_WEB_ORIGIN` is not read by any job in `deploy.yml`; it stays because
-`deploy_prod.yml`'s guard greps for it there. **Do not tidy it away, and do not
-reindent the block** — both fail that guard and block the next release.
-
-`deploy_prod.yml` needs the two production origins too, and keeps its own copies so
-the file reads on its own. It does **not** copy `REGISTRY_NAMESPACE`: its image
-set is derived from `docker-compose.yml`, so it never reads that value, and
-asserting one nothing consumes would block a release over an irrelevant fact. A guard step then asserts each copy still appears
-verbatim in `deploy.yml`'s block, and fails the run otherwise — so the two
-files cannot drift apart silently. Changing domain means editing both `env:`
-blocks; the `environment.url:` keys reference those values rather than
-repeating them, so nothing else needs touching.
-
-That guard runs only on the release path, which is the latest useful moment to
-learn about it: a half-updated domain still builds green, and is caught when
-you try to promote.
-
-### What `scripts/deploy.sh` requires of a droplet
-
-CI's only action on the box is `scripts/deploy.sh <sha> <variant>`. It refuses
-to run — visibly, from inside the remote SSH step — unless all of these hold:
-
-1. The repo is cloned at **`/root/r_trading_journal`** (the workflow
-   hard-codes that path) and is on a branch that fast-forwards.
-2. `.env` exists and sets `IMAGE_VARIANT=prod`, matching the variant the
-   workflow passes. Any other value is rejected — CI builds no other tag.
-3. `TRUST_PROXY` and the API's published bind address are a safe pair — the
-   ADR-58 coupling. The values are read back from `docker compose config`, so
-   the check sees exactly what the containers will get.
-4. The droplet is logged in to GHCR (§4a-i) and every `ghcr.io` image in the
-   resolved config is present after the pull.
-
-`IMAGE_TAG` is written to `.env` only *after* the pull and those checks
-succeed, so a failed deploy never leaves `.env` describing images the host
-does not have.
-
-### Required repository settings
-
-| Where | Name | Value |
+| Workflow | Trigger | What it checks |
 |---|---|---|
-| Variables → Actions | `TURNSTILE_SITE_KEY` | Turnstile **site** key (public by design → a variable, not a secret) |
-| Variables → Actions | `GOOGLE_CLIENT_ID` | OAuth Web client ID (public by design) |
-| Environments → `production` | `DEPLOY_HOST` / `DEPLOY_SSH_KEY` | production droplet IP / its deploy private key. No protection rules — see the promote section above |
+| `shared-ci.yml` | PR / push to `main` (`packages/shared`) | build, lint, format, typecheck, tests |
+| `backend-ci.yml` | PR / push to `main` (backend / shared) | lint, format, typecheck, unit + TimescaleDB integration tests, Dockerfile build |
+| `web-ci.yml` | PR / push to `main` (web / shared) | lint, format, typecheck, bundle isolation, unit tests, web + admin Dockerfile builds |
+| `integration.yml` | PR / push to `main` | full `docker compose` build + `VITE_*` bake check + boot smoke + partial-index & chunk-interval guards |
 
-`production` is the only environment. If Settings → Environments still lists
-any other, remove it — an unused environment holds SSH credentials for a host
-that no longer answers.
+The old DigitalOcean droplet workflows (`deploy.yml`, `deploy_prod.yml`) and `scripts/deploy.sh` were retired when hosting moved to the Apple Silicon MacBook Air:
+- Building `linux/amd64` images in GitHub Actions and pushing to GHCR wasted free-tier Actions minutes on images an `arm64` MacBook Air does not pull.
+- Deploying directly on the MacBook Air via `./scripts/deploy-local.sh` builds native `arm64` images in seconds, runs the same `VITE_*` bundle-bake and ADR-58 guards, and requires no inbound SSH access.
 
-`DEPLOY_HOST` and `DEPLOY_SSH_KEY` are **environment** secrets rather than
-repository secrets: that keeps them out of reach of any workflow that does not
-declare `environment: production`. Mint a deploy keypair separate from your
-personal key so it can be revoked alone:
+**Rollback.** Check out the previous known-good commit (or `git revert`) and run `./scripts/deploy-local.sh`. This rolls back code/images, not database migrations — which is why §8a asks you to rehearse schema changes first.
 
-```sh
-ssh-keygen -t ed25519 -N '' -f ~/.ssh/rtj_deploy_prod -C rtj-deploy-prod
-ssh-copy-id -i ~/.ssh/rtj_deploy_prod.pub root@<PROD_IP>
-```
-
-### Rollback
-
-Redeploy a known-good SHA — the images are still in GHCR. Normally: **Actions
-→ Promote to production → Run workflow** with the older SHA, which runs the
-same checks as any promote. By hand, if Actions is unavailable:
+**Footer version lookup.** The app footer shows `v<series>.<UTC YYYYMMDDHHmm>` from the commit time of `HEAD` when `./scripts/deploy-local.sh` ran. To find the commit for a footer version:
 
 ```sh
-ssh root@<droplet-ip> /root/r_trading_journal/scripts/deploy.sh <good-sha> prod
+TZ=UTC git log --first-parent --format='%cd %H %s' --date=format-local:%Y%m%d%H%M | grep '^202612140730'
 ```
-
-**This rolls back the images, not the configuration** — see the skew note
-below, which applies to every promote, not only to rollbacks.
-
-**A rollback past the retention window re-pulls instead of starting instantly.**
-Since the image-retention change the droplet keeps the images of only the newest 3 deployed tags
-(§7e-i), so an older SHA is fetched from GHCR again — a few minutes, not a
-failure. What this does remove is an accidental second copy of the artifact:
-**GHCR is now the only place old images exist.** If a package retention policy
-is ever enabled on those GHCR packages, a rollback to a deleted tag becomes a
-rebuild, not a pull.
-
-This also does **not** roll back database migrations. A migration that must be
-undone needs the §7 backup restore — which is why §8a asks you to rehearse a
-migration before you release it.
-
-### Accepted residual: config comes from main's head, images from the SHA
-
-`deploy.sh` runs `git pull --ff-only`, so `docker-compose.yml`, the `Caddyfile`
-and the script itself come from whatever `main` points at **now** — while the
-containers run the images tagged `<sha>`. **They routinely diverge**:
-releasing `<sha>` after `main` has moved on is the normal case, not a rollback
-edge, so production gets newer infrastructure config against older application
-images.
-
-Usually harmless — compose and Caddy changes are normally backward-compatible
-with an older image — but not always: a compose change that renames a service,
-adds a required env var, or changes a port expects the image that shipped with
-it. Both sides now say so out loud: the promote run emits a warning naming both
-commits, and `deploy.sh` prints the droplet's actual head whenever it differs
-from the tag. **Before promoting a SHA that is not `main`'s head, read the
-commit range for compose / Caddyfile / `deploy.sh` changes.** Pinning config to
-the deployed SHA was rejected: `deploy.sh` would have to check out an older
-copy of *itself* mid-run, which is the self-rewrite hazard its brace-group
-wrapper exists to survive.
-
-### Accepted residual: tags are mutable
-
-Both deploys address images by tag (`<sha>`), not by digest. Re-running the
-Deploy workflow for a commit rebuilds and overwrites those tags, and builds are
-not bit-reproducible (base-image drift, dependency resolution). So if you
-re-run a build **between reading a Deploy run and promoting that SHA**,
-production will pull bytes you never inspected, with no signal that anything
-changed. Pinning digests end-to-end would remove this; it is not worth
-the machinery for a single-operator project. Practical rule: do not re-run a
-build for a SHA you are about to promote — promote first, then re-run if you
-still need to.
 
 ## 8a. Rehearsing a migration before you release it
 
@@ -1473,7 +820,7 @@ exercises the schema change alone, not the code that reads it.
 
 **Do not rehearse against the local dev database.** It holds the owner's real
 data (`convention 13 (soft-delete) territory, and a failed migration there is its own
-incident), and per `CLAUDE.md` an applied migration must never be edited
+incident), and per `AGENTS.md` an applied migration must never be edited
 afterwards — a half-applied rehearsal on the dev DB creates exactly the
 checksum drift `npm run verify:migration-checksums` exists to catch.
 
