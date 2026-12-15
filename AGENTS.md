@@ -144,7 +144,7 @@ Short list. Full rules for #9, #10, #12, #13, #14, #15 are in **`.agent/rules/co
 8. **Default ports**: backend 3001, frontend 3000
 9. **Decimals**: exact decimals everywhere, **no floats**; sent as JSON strings; use `<DecimalInput>` for money and quantities, never `<Input type="number">`
 10. **Currency**: a single record shows its own currency; portfolio totals are converted to the base currency on the server (503 `FX_RATES_UNAVAILABLE` if rates are missing)
-11. **Scale**: build for about 100k users, 100 at the same time; don't optimise early, and write down the trade-off when you put something off
+11. **Scale**: write fast, scalable code by default whenever it stays simple (avoid N+1 queries, unnecessary full-table loads, or wasteful work). Because this is a single-instance app for a handful of users, do **not** trade simplicity for high-traffic scale (extra caches, streaming layers, queues, or multi-instance locks) unless a real user hits a limit.
 12. **Timezone**: the user's timezone affects ONLY schedules and display; **all historical NAV maths uses UTC** (ADR-20), and so does the YTD year (`currentYear`)
 13. **Soft delete**: user deletes set `deletedAt`, never a real `DELETE`; every read filters `deletedAt: null`; write hooks still run
 14. **Never make up `0`** (or any placeholder) for an unknown number: use `null`, a gap, or a clear error; never `?? 0`
