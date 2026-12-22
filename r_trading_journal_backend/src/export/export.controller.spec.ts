@@ -1,6 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import type { FastifyReply } from 'fastify';
-import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { JwtOrApiTokenGuard } from '../api-tokens/guards/jwt-or-api-token.guard';
 import { UserThrottlerGuard } from '../common/guards/user-throttler.guard';
 import { THROTTLER_NAMES } from '../common/throttler.config';
 import type { AuthenticatedRequest } from '../common/types/authenticated-request';
@@ -42,7 +42,7 @@ describe('ExportController — rate limit', () => {
         [];
       const methodGuards: unknown[] =
         (Reflect.getMetadata('__guards__', handler) as unknown[]) ?? [];
-      expect(classGuards).toContain(JwtAuthGuard);
+      expect(classGuards).toContain(JwtOrApiTokenGuard);
       expect(methodGuards).toContain(UserThrottlerGuard);
     },
   );

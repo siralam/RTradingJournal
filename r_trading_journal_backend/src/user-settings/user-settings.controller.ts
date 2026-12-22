@@ -5,19 +5,21 @@ import {
   ApiResponse,
   ApiBearerAuth,
 } from '@nestjs/swagger';
-import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { JwtOrApiTokenGuard } from '../api-tokens/guards/jwt-or-api-token.guard';
+import { AllowApiToken } from '../api-tokens/decorators/allow-api-token.decorator';
 import type { AuthenticatedRequest } from '../common/types/authenticated-request';
 import { UserSettingsService } from './user-settings.service';
 import { UpdateUserSettingsDto, UserSettingsResponseDto } from './dto';
 
 @ApiTags('user-settings')
 @Controller('user/settings')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtOrApiTokenGuard)
 @ApiBearerAuth('JWT-auth')
 export class UserSettingsController {
   constructor(private readonly userSettingsService: UserSettingsService) {}
 
   @Get()
+  @AllowApiToken('portfolio:read')
   @ApiOperation({
     summary: 'Get user settings',
     description:

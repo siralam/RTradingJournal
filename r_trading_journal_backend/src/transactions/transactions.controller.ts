@@ -18,7 +18,8 @@ import {
   ApiResponse,
   ApiBearerAuth,
 } from '@nestjs/swagger';
-import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { JwtOrApiTokenGuard } from '../api-tokens/guards/jwt-or-api-token.guard';
+import { AllowApiToken } from '../api-tokens/decorators/allow-api-token.decorator';
 import type { AuthenticatedRequest } from '../common/types/authenticated-request';
 import { TransactionsService } from './transactions.service';
 import {
@@ -32,12 +33,13 @@ import {
 
 @ApiTags('transactions')
 @Controller('transactions')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtOrApiTokenGuard)
 @ApiBearerAuth('JWT-auth')
 export class TransactionsController {
   constructor(private readonly transactionsService: TransactionsService) {}
 
   @Get()
+  @AllowApiToken('portfolio:read')
   @ApiOperation({
     summary: 'Get all transactions',
     description:
@@ -71,6 +73,7 @@ export class TransactionsController {
   }
 
   @Post()
+  @AllowApiToken('journal:write')
   @ApiOperation({
     summary: 'Create transaction',
     description: 'Create a new transaction for authenticated user',
@@ -97,6 +100,7 @@ export class TransactionsController {
   }
 
   @Get('by-position/:positionId')
+  @AllowApiToken('portfolio:read')
   @ApiOperation({
     summary: 'Get transactions by position',
     description:
@@ -117,6 +121,7 @@ export class TransactionsController {
   }
 
   @Put(':id')
+  @AllowApiToken('journal:write')
   @ApiOperation({
     summary: 'Update transaction',
     description: 'Update an existing transaction for authenticated user',
@@ -148,6 +153,7 @@ export class TransactionsController {
   }
 
   @Delete(':id')
+  @AllowApiToken('journal:write')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({
     summary: 'Delete transaction',

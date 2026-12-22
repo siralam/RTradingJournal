@@ -21,7 +21,8 @@ import {
   ApiResponse,
   ApiBearerAuth,
 } from '@nestjs/swagger';
-import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { JwtOrApiTokenGuard } from '../api-tokens/guards/jwt-or-api-token.guard';
+import { AllowApiToken } from '../api-tokens/decorators/allow-api-token.decorator';
 import type { AuthenticatedRequest } from '../common/types/authenticated-request';
 import { PositionsService } from './positions.service';
 import { PortfolioService } from '../portfolio/portfolio.service';
@@ -40,7 +41,7 @@ import {
 
 @ApiTags('positions')
 @Controller('positions')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtOrApiTokenGuard)
 @ApiBearerAuth('JWT-auth')
 export class PositionsController {
   constructor(
@@ -50,6 +51,7 @@ export class PositionsController {
   ) {}
 
   @Get('open')
+  @AllowApiToken('portfolio:read')
   @ApiOperation({
     summary: 'Get all open positions (enriched + NAV-aware)',
     description:
@@ -72,6 +74,7 @@ export class PositionsController {
   }
 
   @Get('closed')
+  @AllowApiToken('portfolio:read')
   @ApiOperation({
     summary: 'Get closed positions (server-sorted, server-paginated)',
     description:
@@ -110,6 +113,7 @@ export class PositionsController {
   }
 
   @Post()
+  @AllowApiToken('journal:write')
   @ApiOperation({
     summary: 'Create position',
     description: 'Create a new position for authenticated user',
@@ -132,6 +136,7 @@ export class PositionsController {
   }
 
   @Put(':id')
+  @AllowApiToken('journal:write')
   @ApiOperation({
     summary: 'Update position',
     description: 'Update an existing position for authenticated user',
@@ -156,6 +161,7 @@ export class PositionsController {
   }
 
   @Patch(':id/manual-price')
+  @AllowApiToken('journal:write')
   @ApiOperation({
     summary: 'Set the manual price of a CUSTOM position',
     description:
@@ -182,6 +188,7 @@ export class PositionsController {
   }
 
   @Delete(':id')
+  @AllowApiToken('journal:write')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({
     summary: 'Delete position',

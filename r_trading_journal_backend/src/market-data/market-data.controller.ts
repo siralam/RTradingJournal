@@ -22,7 +22,8 @@ import { SymbolInfoDto } from './dto/symbol-info.dto';
 import { FXRateResponseDto } from './dto/fx-rate-response.dto';
 import { StockSymbolSearchResponseDto } from './dto/stock-symbol-search.dto';
 import { Throttle, seconds } from '@nestjs/throttler';
-import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { JwtOrApiTokenGuard } from '../api-tokens/guards/jwt-or-api-token.guard';
+import { AllowApiToken } from '../api-tokens/decorators/allow-api-token.decorator';
 import { UserThrottlerGuard } from '../common/guards/user-throttler.guard';
 import { isLookupSymbol } from './on-demand-quote';
 
@@ -58,15 +59,16 @@ const QUOTE_UNAVAILABLE_RESPONSES = [
 
 @ApiTags('market-data')
 @Controller('market')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtOrApiTokenGuard)
 @ApiBearerAuth('JWT-auth')
 @ApiExtraModels(StockTickerData, CryptoTickerData)
 export class MarketDataController {
   constructor(private readonly marketDataService: MarketDataService) {}
 
   @Get('ticker/stock/:ticker')
+  @AllowApiToken('market:read')
   // UserThrottlerGuard keys on req.user.id, so it must run after the
-  // controller-level JwtAuthGuard (which it does: class guards run first).
+  // controller-level JwtOrApiTokenGuard (which it does: class guards run first).
   @UseGuards(UserThrottlerGuard)
   @Throttle(ON_DEMAND_QUOTE_THROTTLE)
   @ApiOperation({ summary: 'Get comprehensive data for a stock ticker' })
@@ -98,8 +100,9 @@ export class MarketDataController {
   }
 
   @Get('ticker/crypto/:ticker')
+  @AllowApiToken('market:read')
   // UserThrottlerGuard keys on req.user.id, so it must run after the
-  // controller-level JwtAuthGuard (which it does: class guards run first).
+  // controller-level JwtOrApiTokenGuard (which it does: class guards run first).
   @UseGuards(UserThrottlerGuard)
   @Throttle(ON_DEMAND_QUOTE_THROTTLE)
   @ApiOperation({ summary: 'Get comprehensive data for a cryptocurrency' })
@@ -157,6 +160,7 @@ export class MarketDataController {
   }
 
   @Get('stock-search')
+  @AllowApiToken('market:read')
   @ApiOperation({
     summary: 'Search Finnhub for stock symbols, filtered to known exchanges',
   })
@@ -184,6 +188,7 @@ export class MarketDataController {
   }
 
   @Get('fx-rates')
+  @AllowApiToken('market:read')
   @ApiOperation({
     summary: 'Get FX rates for all currencies relative to a base currency',
   })
@@ -206,6 +211,7 @@ export class MarketDataController {
   }
 
   @Get('coins')
+  @AllowApiToken('market:read')
   @ApiOperation({
     summary: 'Get crypto asset list for client-side search',
   })

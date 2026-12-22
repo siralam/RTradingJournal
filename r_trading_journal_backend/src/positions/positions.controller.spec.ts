@@ -4,6 +4,7 @@ import { NotFoundException } from '@nestjs/common';
 import { PositionsController } from './positions.controller';
 import { PositionsService } from './positions.service';
 import { PortfolioService } from '../portfolio/portfolio.service';
+import { JwtOrApiTokenGuard } from '../api-tokens/guards/jwt-or-api-token.guard';
 import type { AuthenticatedRequest } from '../common/types/authenticated-request';
 
 describe('PositionsController', () => {
@@ -24,7 +25,10 @@ describe('PositionsController', () => {
         { provide: PortfolioService, useValue: portfolioServiceMock },
         { provide: ConfigService, useValue: configMock },
       ],
-    }).compile();
+    })
+      .overrideGuard(JwtOrApiTokenGuard)
+      .useValue({ canActivate: () => true })
+      .compile();
 
     controller = module.get(PositionsController);
   });

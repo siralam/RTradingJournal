@@ -17,7 +17,8 @@ import {
   ApiResponse,
   ApiBearerAuth,
 } from '@nestjs/swagger';
-import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { JwtOrApiTokenGuard } from '../api-tokens/guards/jwt-or-api-token.guard';
+import { AllowApiToken } from '../api-tokens/decorators/allow-api-token.decorator';
 import type { AuthenticatedRequest } from '../common/types/authenticated-request';
 import { RecurringFxConversionsService } from './recurring-fx-conversions.service';
 import { CreateRecurringFXConversionDto } from './dto/create-recurring-fx-conversion.dto';
@@ -25,7 +26,7 @@ import { UpdateRecurringFXConversionDto } from './dto/update-recurring-fx-conver
 
 @ApiTags('recurring-fx-conversions')
 @Controller('recurring-fx-conversions')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtOrApiTokenGuard)
 @ApiBearerAuth('JWT-auth')
 export class RecurringFxConversionsController {
   constructor(
@@ -33,6 +34,7 @@ export class RecurringFxConversionsController {
   ) {}
 
   @Get()
+  @AllowApiToken('portfolio:read')
   @ApiOperation({
     summary: 'Get all recurring FX conversions',
     description: 'Retrieve all recurring FX conversions for authenticated user',
@@ -51,6 +53,7 @@ export class RecurringFxConversionsController {
   }
 
   @Post()
+  @AllowApiToken('journal:write')
   @ApiOperation({
     summary: 'Create recurring FX conversion',
     description: 'Create a new recurring FX conversion for authenticated user',
@@ -76,6 +79,7 @@ export class RecurringFxConversionsController {
   }
 
   @Put(':id')
+  @AllowApiToken('journal:write')
   @ApiOperation({
     summary: 'Update recurring FX conversion',
     description:
@@ -107,6 +111,7 @@ export class RecurringFxConversionsController {
   }
 
   @Delete(':id')
+  @AllowApiToken('journal:write')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({
     summary: 'Delete recurring FX conversion',
@@ -133,6 +138,7 @@ export class RecurringFxConversionsController {
   }
 
   @Post('regenerate')
+  @AllowApiToken('journal:write')
   @ApiOperation({
     summary: 'Regenerate FX conversions from recurring rules',
     description:

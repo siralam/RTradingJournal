@@ -16,7 +16,8 @@ import {
 } from '@nestjs/swagger';
 import { Throttle, seconds } from '@nestjs/throttler';
 import type { FastifyReply } from 'fastify';
-import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { JwtOrApiTokenGuard } from '../api-tokens/guards/jwt-or-api-token.guard';
+import { AllowApiToken } from '../api-tokens/decorators/allow-api-token.decorator';
 import { UserThrottlerGuard } from '../common/guards/user-throttler.guard';
 import type { AuthenticatedRequest } from '../common/types/authenticated-request';
 import {
@@ -46,19 +47,21 @@ export const EXPORT_THROTTLE = {
  * Data export. Read-only. The JSON response is the default; `format=csv`
  * returns the same rows as one CSV file to download.
  *
- * The routes only check who is asking. All the work is in `ExportService`
- * (user id + filters), so a later API key or MCP route only adds a guard.
+ * The routes only check who is asking (JWT or scoped API token via
+ * `JwtOrApiTokenGuard`). All the work stays in `ExportService` (user id +
+ * filters), so the web app, scripts, and MCP share one path.
  */
 @ApiTags('export')
 @Controller('export')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtOrApiTokenGuard)
 @ApiBearerAuth('JWT-auth')
 export class ExportController {
   constructor(private readonly exportService: ExportService) {}
 
   @Get('transactions')
+  @AllowApiToken('export:read')
   // UserThrottlerGuard keys on req.user.id, so it must run after the
-  // controller-level JwtAuthGuard (which it does: class guards run first).
+  // controller-level JwtOrApiTokenGuard (which it does: class guards run first).
   @UseGuards(UserThrottlerGuard)
   @Throttle(EXPORT_THROTTLE)
   @ApiOperation({
@@ -103,6 +106,7 @@ export class ExportController {
   }
 
   @Get('performance')
+  @AllowApiToken('export:read')
   // Same per-user budget and guard order as the transactions export.
   @UseGuards(UserThrottlerGuard)
   @Throttle(EXPORT_THROTTLE)

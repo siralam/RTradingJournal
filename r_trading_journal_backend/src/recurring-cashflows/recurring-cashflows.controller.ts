@@ -17,7 +17,8 @@ import {
   ApiResponse,
   ApiBearerAuth,
 } from '@nestjs/swagger';
-import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { JwtOrApiTokenGuard } from '../api-tokens/guards/jwt-or-api-token.guard';
+import { AllowApiToken } from '../api-tokens/decorators/allow-api-token.decorator';
 import type { AuthenticatedRequest } from '../common/types/authenticated-request';
 import { RecurringCashflowsService } from './recurring-cashflows.service';
 import {
@@ -28,7 +29,7 @@ import {
 
 @ApiTags('recurring-cashflows')
 @Controller('recurring-cashflows')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtOrApiTokenGuard)
 @ApiBearerAuth('JWT-auth')
 export class RecurringCashflowsController {
   constructor(
@@ -36,6 +37,7 @@ export class RecurringCashflowsController {
   ) {}
 
   @Get()
+  @AllowApiToken('portfolio:read')
   @ApiOperation({
     summary: 'Get all recurring cashflows',
     description: 'Retrieve all recurring cashflows for authenticated user',
@@ -57,6 +59,7 @@ export class RecurringCashflowsController {
   }
 
   @Post()
+  @AllowApiToken('journal:write')
   @ApiOperation({
     summary: 'Create recurring cashflow',
     description: 'Create a new recurring cashflow for authenticated user',
@@ -83,6 +86,7 @@ export class RecurringCashflowsController {
   }
 
   @Put(':id')
+  @AllowApiToken('journal:write')
   @ApiOperation({
     summary: 'Update recurring cashflow',
     description: 'Update an existing recurring cashflow for authenticated user',
@@ -114,6 +118,7 @@ export class RecurringCashflowsController {
   }
 
   @Delete(':id')
+  @AllowApiToken('journal:write')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({
     summary: 'Delete recurring cashflow',
@@ -140,6 +145,7 @@ export class RecurringCashflowsController {
   }
 
   @Post('regenerate')
+  @AllowApiToken('journal:write')
   @ApiOperation({
     summary: 'Regenerate cashflows from recurring rules',
     description:

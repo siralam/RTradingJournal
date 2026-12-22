@@ -1,6 +1,6 @@
 import { THROTTLER_NAMES } from '../common/throttler.config';
 import { UserThrottlerGuard } from '../common/guards/user-throttler.guard';
-import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { JwtOrApiTokenGuard } from '../api-tokens/guards/jwt-or-api-token.guard';
 import { BadRequestException } from '@nestjs/common';
 import { MarketDataController } from './market-data.controller';
 import type { MarketDataService } from './market-data.service';
@@ -55,7 +55,7 @@ describe('MarketDataController — on-demand quote rate limit', () => {
         ) as unknown[]) ?? [];
       const methodGuards: unknown[] =
         (Reflect.getMetadata('__guards__', handler) as unknown[]) ?? [];
-      expect(classGuards).toContain(JwtAuthGuard);
+      expect(classGuards).toContain(JwtOrApiTokenGuard);
       expect(methodGuards).toContain(UserThrottlerGuard);
     },
   );

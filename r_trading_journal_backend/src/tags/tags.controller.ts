@@ -17,7 +17,8 @@ import {
   ApiResponse,
   ApiBearerAuth,
 } from '@nestjs/swagger';
-import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { JwtOrApiTokenGuard } from '../api-tokens/guards/jwt-or-api-token.guard';
+import { AllowApiToken } from '../api-tokens/decorators/allow-api-token.decorator';
 import type { AuthenticatedRequest } from '../common/types/authenticated-request';
 import { TagsService } from './tags.service';
 import { CreateTagDto } from './dto/create-tag.dto';
@@ -25,12 +26,13 @@ import { UpdateTagDto } from './dto/update-tag.dto';
 
 @ApiTags('tags')
 @Controller('tags')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtOrApiTokenGuard)
 @ApiBearerAuth('JWT-auth')
 export class TagsController {
   constructor(private readonly tagsService: TagsService) {}
 
   @Get()
+  @AllowApiToken('portfolio:read')
   @ApiOperation({
     summary: 'Get all tags',
     description: 'Retrieve all tags for authenticated user',
@@ -61,6 +63,7 @@ export class TagsController {
   }
 
   @Post()
+  @AllowApiToken('journal:write')
   @ApiOperation({
     summary: 'Create tag',
     description: 'Create a new tag for authenticated user',
@@ -95,6 +98,7 @@ export class TagsController {
   }
 
   @Put(':id')
+  @AllowApiToken('journal:write')
   @ApiOperation({
     summary: 'Update tag',
     description: 'Update an existing tag for authenticated user',
@@ -134,6 +138,7 @@ export class TagsController {
   }
 
   @Delete(':id')
+  @AllowApiToken('journal:write')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({
     summary: 'Delete tag',

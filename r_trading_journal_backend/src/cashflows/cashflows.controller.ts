@@ -18,7 +18,8 @@ import {
   ApiResponse,
   ApiBearerAuth,
 } from '@nestjs/swagger';
-import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { JwtOrApiTokenGuard } from '../api-tokens/guards/jwt-or-api-token.guard';
+import { AllowApiToken } from '../api-tokens/decorators/allow-api-token.decorator';
 import type { AuthenticatedRequest } from '../common/types/authenticated-request';
 import { CashflowsService } from './cashflows.service';
 import {
@@ -32,12 +33,13 @@ import {
 
 @ApiTags('cashflows')
 @Controller('cashflows')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtOrApiTokenGuard)
 @ApiBearerAuth('JWT-auth')
 export class CashflowsController {
   constructor(private readonly cashflowsService: CashflowsService) {}
 
   @Get()
+  @AllowApiToken('portfolio:read')
   @ApiOperation({
     summary: 'Get all cashflows',
     description: 'Retrieve paginated list of cashflows for authenticated user',
@@ -70,6 +72,7 @@ export class CashflowsController {
   }
 
   @Post()
+  @AllowApiToken('journal:write')
   @ApiOperation({
     summary: 'Create cashflow',
     description: 'Create a new cashflow for authenticated user',
@@ -96,6 +99,7 @@ export class CashflowsController {
   }
 
   @Put(':id')
+  @AllowApiToken('journal:write')
   @ApiOperation({
     summary: 'Update cashflow',
     description: 'Update an existing cashflow for authenticated user',
@@ -127,6 +131,7 @@ export class CashflowsController {
   }
 
   @Delete(':id')
+  @AllowApiToken('journal:write')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({
     summary: 'Delete cashflow',

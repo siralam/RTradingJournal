@@ -9,6 +9,19 @@ Cross-cutting context lives in the root `AGENTS.md` (conventions 9 decimal contr
 10 currency display, 14 no-fabricated-0, 15 don't-model-API-on-display) and in
 `DECISIONS.md` (ADRs referenced inline below).
 
+## Personal API Tokens (`src/api-tokens/`)
+
+Programmatic callers (such as `packages/mcp` or scripts) authenticate with `Authorization: Bearer rtj_<64 hex>` on explicitly opted-in routes (`JwtOrApiTokenGuard` + handler-level `@AllowApiToken(scope)`).
+
+- **Scopes** (`src/api-tokens/api-token-scopes.ts`):
+  - `portfolio:read` — `GET /portfolio/nav`, `GET /portfolio/nav/history`, `GET /user/settings`, and list/read routes on positions, transactions, cashflows, FX conversions, tags, and recurring templates.
+  - `export:read` — `GET /export/transactions`, `GET /export/performance`.
+  - `market:read` — `GET /market/stock-search`, `GET /market/coins`, `GET /market/ticker/stock/:ticker`, `GET /market/ticker/crypto/:ticker`, `GET /market/fx-rates`, `GET /market/benchmark-history`.
+  - `journal:write` — create, update, and single soft-delete on positions (incl. `PATCH /positions/:id/manual-price`), transactions, cashflows, FX conversions, tags, recurring cashflows (+ `regenerate`), and recurring FX conversions (+ `regenerate`).
+- **Blocked (JWT-only, fail closed)**: `auth/*`, `admin/*`, `PUT /user/settings`, `llm/*`, `import/*`, `support/*`, `roadmap/*`, `notifications/*`, `GET /market/exchange/:ticker`, all `POST /*/bulk-delete`, and `POST /positions/debug/nuke-all`. Guarded by an exhaustive AppModule reflection test (`api-token-security-boundary.spec.ts`).
+- **Rate limits**: per-IP pre-DB ceiling (240/min), per-IP invalid-token cap (30/min, blocks further DB lookups during the window), and per-token cap (120/min) applied before 403 scope checks, with `Retry-After` on 429. Route-level `UserThrottlerGuard` budgets (export 20/min, on-demand quotes 15/min) still apply on top.
+- **CLI** (compiled into `dist/api-tokens/cli.js` for the production container): `create`, `list`, `revoke` (by `--id` or `--prefix` only).
+
 ## Shared list-endpoint contract
 
 The redesigned list endpoints (`/positions/closed`, `/transactions`, `/cashflows`,
@@ -522,9 +535,9 @@ cashflows:
 ## Export — `GET /export/transactions?types=&from=&to=&format=&merge=`
 
 Read-only data export (`src/export/`). The service takes only `(userId, filters)`, so the
-web export page, a future API key and MCP all use the same code. Per-account rate limit
-(`UserThrottlerGuard` after `JwtAuthGuard`; both registered throttlers are overridden —
-a left-out one keeps its 5-per-15-min global default).
+web export page, personal API tokens (`export:read` scope) and MCP all use the same code.
+Per-account rate limit (`UserThrottlerGuard` after `JwtOrApiTokenGuard`; both registered
+throttlers are overridden — a left-out one keeps its 5-per-15-min global default).
 
 - `types` (required) — comma list (or repeated) of `transactions`, `cashflows`,
   `fxConversions`.

@@ -18,7 +18,8 @@ import {
   ApiResponse,
   ApiBearerAuth,
 } from '@nestjs/swagger';
-import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { JwtOrApiTokenGuard } from '../api-tokens/guards/jwt-or-api-token.guard';
+import { AllowApiToken } from '../api-tokens/decorators/allow-api-token.decorator';
 import type { AuthenticatedRequest } from '../common/types/authenticated-request';
 import { FxConversionsService } from './fx-conversions.service';
 import { CreateFXConversionDto } from './dto/create-fx-conversion.dto';
@@ -28,12 +29,13 @@ import { FxConversionsQueryDto } from './dto/fx-conversions-query.dto';
 
 @ApiTags('fx-conversions')
 @Controller('fx-conversions')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtOrApiTokenGuard)
 @ApiBearerAuth('JWT-auth')
 export class FxConversionsController {
   constructor(private readonly fxConversionsService: FxConversionsService) {}
 
   @Get()
+  @AllowApiToken('portfolio:read')
   @ApiOperation({
     summary: 'Get all FX conversions',
     description:
@@ -67,6 +69,7 @@ export class FxConversionsController {
   }
 
   @Post()
+  @AllowApiToken('journal:write')
   @ApiOperation({
     summary: 'Create FX conversion',
     description: 'Create a new FX conversion for authenticated user',
@@ -92,6 +95,7 @@ export class FxConversionsController {
   }
 
   @Put(':id')
+  @AllowApiToken('journal:write')
   @ApiOperation({
     summary: 'Update FX conversion',
     description: 'Update an existing FX conversion for authenticated user',
@@ -122,6 +126,7 @@ export class FxConversionsController {
   }
 
   @Delete(':id')
+  @AllowApiToken('journal:write')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({
     summary: 'Delete FX conversion',

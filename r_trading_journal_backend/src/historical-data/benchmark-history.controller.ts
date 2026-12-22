@@ -5,7 +5,8 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { JwtOrApiTokenGuard } from '../api-tokens/guards/jwt-or-api-token.guard';
+import { AllowApiToken } from '../api-tokens/decorators/allow-api-token.decorator';
 import { BenchmarkHistoryService } from './benchmark-history.service';
 import {
   BenchmarkHistoryQueryDto,
@@ -21,7 +22,7 @@ import {
  */
 @ApiTags('market-data')
 @Controller('market')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtOrApiTokenGuard)
 @ApiBearerAuth('JWT-auth')
 export class BenchmarkHistoryController {
   constructor(
@@ -29,6 +30,7 @@ export class BenchmarkHistoryController {
   ) {}
 
   @Get('benchmark-history')
+  @AllowApiToken('market:read')
   @ApiOperation({
     summary:
       'Daily benchmark close series from the backfilled history store ' +

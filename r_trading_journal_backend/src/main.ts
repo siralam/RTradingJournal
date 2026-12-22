@@ -191,7 +191,8 @@ async function bootstrap() {
         scheme: 'bearer',
         bearerFormat: 'JWT',
         name: 'JWT',
-        description: 'Enter JWT token',
+        description:
+          'Enter JWT session token, or a scoped personal API token (rtj_...) on opted-in routes',
         in: 'header',
       },
       'JWT-auth',

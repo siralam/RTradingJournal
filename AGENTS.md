@@ -49,7 +49,7 @@ Field details and reasons are in the `schema.prisma` comments. Read them before 
 
 | Entity | What it is |
 |---|---|
-| User / UserIdentity | A login (password is null for Google-only accounts) / a link to Google sign-in |
+| User / UserIdentity / ApiToken | A login (password is null for Google-only accounts) / a link to Google sign-in / a hashed scoped personal API token (`rtj_...`) for programmatic or MCP access |
 | UserSettings | Language, display name, timezone, theme, up/down colours |
 | Role / UserRole / AiUsageLedger | Roles and their abilities (list: `src/entitlements/entitlements.catalog.ts`) / who has which role, until when / AI spend per user per month (ADR-44) |
 | Portfolio / Balance | A user's portfolio (base currency, R %) / cash per currency, updated by write hooks |
@@ -94,8 +94,8 @@ Field details and reasons are in the `schema.prisma` comments. Read them before 
 - **Layers**: controller → service → Prisma (no repository layer).
 - **Users' data**: every service method takes `userId` first. Another user's data returns **404**.
 - **DTOs**: separate Create / Update / Response DTOs, with `class-validator` and `@ApiProperty()`.
-- **Sessions**: `JwtAuthGuard` on controllers. The web gets a fresh token from `POST /auth/refresh` on load and about once a day, so `JWT_EXPIRATION` is how long a user can be away. Changing the password, or "sign out other sessions", makes older tokens fail with 401 (`auth.service.ts`, `auth/strategies/jwt.strategy.ts`, ADR-34).
-- **Rate limits**: limit names are registered once in `src/common/throttler.config.ts`. A `@Throttle` with an unregistered name is **silently ignored**, so each route's test checks the name. For a per-account limit, use `UserThrottlerGuard` after `JwtAuthGuard`.
+- **Sessions**: `JwtAuthGuard` on controllers; opted-in journal/read/export routes use `JwtOrApiTokenGuard` + method-level `@AllowApiToken(scope)` (fail-closed; `API_CONTRACTS.md`). The web gets a fresh token from `POST /auth/refresh` on load and about once a day, so `JWT_EXPIRATION` is how long a user can be away. Changing the password, or "sign out other sessions", makes older tokens fail with 401 (`auth.service.ts`, `auth/strategies/jwt.strategy.ts`, ADR-34); admin `signOutAllSessions` also revokes active `ApiToken` rows.
+- **Rate limits**: limit names are registered once in `src/common/throttler.config.ts`. A `@Throttle` with an unregistered name is **silently ignored**, so each route's test checks the name. For a per-account limit, use `UserThrottlerGuard` after `JwtAuthGuard` or `JwtOrApiTokenGuard`.
 - **Pagination**: `page` (default 1), `pageSize` (default 50) → `{ data, pagination: { page, pageSize, totalItems, totalPages } }`. **Bulk delete**: `POST /{resource}/bulk-delete` with `{ ids }`.
 - **Tests**: `npm test` for unit tests (`npx jest` skips the `packages/shared` rebuild). `npm run test:integration` runs `test/integration/` on a temporary real database (never the dev DB). Use it for SQL and database transactions, which unit tests cannot check.
 - **CI checks**: the full list is in `.github/workflows/backend-ci.yml`. The main ones: `npx eslint "{src,apps,libs,test}/**/*.ts" --max-warnings 0`, `npx prettier --check "src/**/*.ts" "test/**/*.ts"`, `npx tsc --noEmit`, `npm test`. (`npm run lint` and `npm run format` change files.) More rules: `.agent/rules/conventions.md`.

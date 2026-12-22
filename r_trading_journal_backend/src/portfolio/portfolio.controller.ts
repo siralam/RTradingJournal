@@ -6,7 +6,8 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { JwtOrApiTokenGuard } from '../api-tokens/guards/jwt-or-api-token.guard';
+import { AllowApiToken } from '../api-tokens/decorators/allow-api-token.decorator';
 import type { AuthenticatedRequest } from '../common/types/authenticated-request';
 import { serializeDecimal } from '../common/decimal';
 import { Decimal } from '../common/decimal';
@@ -16,7 +17,7 @@ import { NavHistoryResponseDto, PortfolioNavResponseDto } from './dto';
 
 @ApiTags('portfolio')
 @Controller('portfolio')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtOrApiTokenGuard)
 @ApiBearerAuth('JWT-auth')
 export class PortfolioController {
   constructor(
@@ -25,6 +26,7 @@ export class PortfolioController {
   ) {}
 
   @Get('nav')
+  @AllowApiToken('portfolio:read')
   @ApiOperation({
     summary: 'Get aggregated portfolio metrics in the user’s base currency',
   })
@@ -81,6 +83,7 @@ export class PortfolioController {
   }
 
   @Get('nav/history')
+  @AllowApiToken('portfolio:read')
   @ApiOperation({
     summary:
       'Historical NAV / P&L equity curve in base currency (one point per day)',
