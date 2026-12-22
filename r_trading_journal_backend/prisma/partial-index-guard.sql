@@ -43,7 +43,8 @@ DECLARE
     'EmailVerificationCode_one_active_per_email',
     'idx_stock_asset_pending_name',
     'import_sessions_one_active_per_user',
-    'idx_stock_price_provisional'
+    'idx_stock_price_provisional',
+    'broker_sync_runs_one_running_per_connection'
   ];
   -- Partial indexes actually present in the public schema. `indpred IS NOT NULL`
   -- is the authoritative "this index has a WHERE predicate" flag (no string

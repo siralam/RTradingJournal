@@ -62,6 +62,7 @@ describe('exactly-once division guard', () => {
       'common/pence-quote.spec.ts',
       'market-data/providers/yahoo.provider.ts', // provider-data ingress
       'import/parsing/row-validator.ts', // user pence-token ingress
+      'broker-sync/ibkr/ibkr-flex-xml.parser.ts', // raw IBKR XML ingress (normalizes to GBP once)
     ]);
 
     const offenders: string[] = [];

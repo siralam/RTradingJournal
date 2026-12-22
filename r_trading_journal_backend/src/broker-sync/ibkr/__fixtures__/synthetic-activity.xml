@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<FlexQueryResponse queryName="Synthetic Activity" type="AF">
+  <FlexStatements count="1">
+    <FlexStatement accountId="U0000000" fromDate="20250101" toDate="20261231" period="Custom" whenGenerated="20260115;120000">
+      <OpenPositions>
+        <OpenPosition accountId="U0000000" symbol="AAPL" position="10" currency="USD" />
+      </OpenPositions>
+
+      <Trades>
+        <AssetSummary assetCategory="STK" symbol="" quantity="99" levelOfDetail="ASSET_SUMMARY" />
+        <SymbolSummary assetCategory="STK" symbol="ACME" quantity="2.5" levelOfDetail="SYMBOL_SUMMARY" />
+        <Lot assetCategory="STK" symbol="ACME" quantity="1" levelOfDetail="CLOSED_LOT" />
+
+        <!-- Multi-fill fractional DRIP order: 1.0000 @ 100.00 + 0.7493 @ 102.00 -->
+        <Order accountId="U0000000" assetCategory="STK" symbol="ACME" listingExchange="NASDAQ" isin="US0000000001" conid="1001" currency="USD" buySell="BUY" ibOrderID="100001" dateTime="20250610;093000" quantity="1.7493" tradePrice="100.8567" ibCommission="-1.5" ibCommissionCurrency="USD" description="ACME CORP" levelOfDetail="ORDER" />
+        <Trade accountId="U0000000" assetCategory="STK" symbol="ACME" listingExchange="NASDAQ" isin="US0000000001" conid="1001" currency="USD" buySell="BUY" ibOrderID="100001" ibExecID="EX-100001-2" tradeID="T-2" dateTime="20250610;093100" quantity="0.7493" tradePrice="102.00" ibCommission="-0.5" ibCommissionCurrency="USD" description="ACME CORP" levelOfDetail="EXECUTION" />
+        <Trade accountId="U0000000" assetCategory="STK" symbol="ACME" listingExchange="NASDAQ" isin="US0000000001" conid="1001" currency="USD" buySell="BUY" ibOrderID="100001" ibExecID="EX-100001-1" tradeID="T-1" dateTime="20250610;093000" quantity="1.0000" tradePrice="100.00" ibCommission="-1.0" ibCommissionCurrency="USD" description="ACME CORP" levelOfDetail="EXECUTION" />
+
+        <!-- Order-only query row (no matching Trade execution) -->
+        <Order accountId="U0000000" assetCategory="STK" symbol="1329.T" listingExchange="TSEJ" isin="JP0000000001" conid="1002" currency="JPY" buySell="SELL" ibOrderID="100002" dateTime="20250115;203000" quantity="-10" tradePrice="2450" ibCommission="-150" ibCommissionCurrency="JPY" description="FAKE TOKYO ETF" levelOfDetail="ORDER" />
+
+        <!-- Cross-currency commission (USD trade, HKD commission) -->
+        <Trade accountId="U0000000" assetCategory="STK" symbol="FAKE" listingExchange="NYSE" isin="US0000000002" conid="1003" currency="USD" buySell="SELL" ibOrderID="100003" ibExecID="EX-100003-1" tradeID="T-3" dateTime="20250201;100000" quantity="-5" tradePrice="50" ibCommission="-18.5" ibCommissionCurrency="HKD" description="FAKE HOLDINGS" levelOfDetail="EXECUTION" />
+
+        <!-- LSE pence quote (GBX -> GBP, /100 on price and same-currency fees) -->
+        <Trade accountId="U0000000" assetCategory="STK" symbol="BRTL.L" listingExchange="LSE" isin="GB0000000001" conid="1004" currency="GBX" buySell="BUY" ibOrderID="100004" ibExecID="EX-100004-1" tradeID="T-4" dateTime="20250305;040000" quantity="100" tradePrice="2550" ibCommission="-125" ibCommissionCurrency="GBX" description="BRIT LTD" levelOfDetail="EXECUTION" />
+
+        <!-- HK padded ticker (normalized to 700.HK) -->
+        <Trade accountId="U0000000" assetCategory="STK" symbol="0700.HK" listingExchange="SEHK" conid="1005" currency="HKD" buySell="BUY" ibOrderID="100005" ibExecID="EX-100005-1" tradeID="T-5" dateTime="20250401" quantity="100" tradePrice="300" ibCommission="-20" ibCommissionCurrency="HKD" description="FAKE HK TECH" levelOfDetail="EXECUTION" />
+
+        <!-- Future-dated trade -->
+        <Trade accountId="U0000000" assetCategory="STK" symbol="FUTR" listingExchange="ARCA" conid="1006" currency="USD" buySell="BUY" ibOrderID="100006" ibExecID="EX-100006-1" tradeID="T-6" dateTime="20261201;093000" quantity="1" tradePrice="10" ibCommission="0" ibCommissionCurrency="USD" description="FUTURE ETF" levelOfDetail="EXECUTION" />
+
+        <!-- FX CASH BUY: bought 5745.48 USD, sold 44999.9782752 HKD -->
+        <Trade accountId="U0000000" assetCategory="CASH" symbol="USD.HKD" currency="HKD" buySell="BUY" ibOrderID="200001" transactionID="TX-FX-1" tradeID="TFX-1" dateTime="20250501;080000" quantity="5745.48" proceeds="-44999.9782752" ibCommission="-15.6566" ibCommissionCurrency="HKD" description="USD.HKD FX" levelOfDetail="EXECUTION" />
+
+        <!-- FX CASH SELL with no commission (defaults to 0 in fromCurrency) -->
+        <Trade accountId="U0000000" assetCategory="CASH" symbol="EUR.USD" currency="USD" buySell="SELL" ibOrderID="200002" transactionID="TX-FX-2" tradeID="TFX-2" dateTime="20250502;080000" quantity="-100" proceeds="110" description="EUR.USD FX" levelOfDetail="EXECUTION" />
+
+        <!-- Unsupported derivatives -->
+        <Trade accountId="U0000000" assetCategory="OPT" symbol="ACME  250620C00100000" currency="USD" buySell="BUY" ibOrderID="300001" dateTime="20250503;100000" quantity="1" tradePrice="2.5" levelOfDetail="EXECUTION" />
+        <Trade accountId="U0000000" assetCategory="FUT" symbol="ESM5" currency="USD" buySell="SELL" ibOrderID="300002" dateTime="20250504;100000" quantity="-1" tradePrice="5000" levelOfDetail="EXECUTION" />
+      </Trades>
+
+      <CashTransactions>
+        <!-- Duplicate SUMMARY + DETAIL for same dividend -->
+        <CashTransaction accountId="-" currency="USD" amount="12.34" type="Dividends" symbol="ACME" description="ACME CASH DIV" dateTime="20250620" settleDate="20250620" transactionID="" levelOfDetail="SUMMARY" />
+        <CashTransaction accountId="U0000000" currency="USD" amount="12.34" type="Dividends" symbol="ACME" description="ACME CASH DIV" dateTime="20250620" settleDate="20250620" transactionID="C-1001" levelOfDetail="DETAIL" />
+
+        <!-- Skipped because accountId is "-" even if marked DETAIL -->
+        <CashTransaction accountId="-" currency="USD" amount="1" type="Other Fees" description="NOISE" dateTime="20250621" transactionID="C-NOISE" levelOfDetail="DETAIL" />
+
+        <CashTransaction accountId="U0000000" currency="USD" amount="5.50" type="Payment In Lieu Of Dividends" symbol="FAKE" description="PIL DIV" dateTime="20250622" transactionID="C-1002" levelOfDetail="DETAIL" />
+        <CashTransaction accountId="U0000000" currency="USD" amount="-3.70" type="Withholding Tax" symbol="ACME" description="US TAX" dateTime="20250620" transactionID="C-1003" levelOfDetail="DETAIL" />
+        <CashTransaction accountId="U0000000" currency="USD" amount="10000" type="Deposits/Withdrawals" description="WIRE DEPOSIT" dateTime="20250102;110000" transactionID="C-1004" levelOfDetail="DETAIL" />
+        <CashTransaction accountId="U0000000" currency="USD" amount="-2500" type="Deposits/Withdrawals" description="WIRE WITHDRAWAL" dateTime="20250103" transactionID="C-1005" levelOfDetail="DETAIL" />
+        <CashTransaction accountId="U0000000" currency="USD" amount="4.25" type="Broker Interest Received" description="CREDIT INT" dateTime="20250701" transactionID="C-1006" levelOfDetail="DETAIL" />
+        <CashTransaction accountId="U0000000" currency="USD" amount="-1.10" type="Broker Interest Paid" description="MARGIN INT" dateTime="20250702" transactionID="C-1007" levelOfDetail="DETAIL" />
+        <CashTransaction accountId="U0000000" currency="USD" amount="-10" type="Other Fees" description="MARKET DATA FEE" dateTime="20250703" transactionID="C-1008" levelOfDetail="DETAIL" />
+        <CashTransaction accountId="U0000000" currency="USD" amount="2" type="Commission Adjustments" description="REBATE" dateTime="20250704" transactionID="C-1009" levelOfDetail="DETAIL" />
+      </CashTransactions>
+    </FlexStatement>
+  </FlexStatements>
+</FlexQueryResponse>

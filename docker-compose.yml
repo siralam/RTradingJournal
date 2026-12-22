@@ -264,6 +264,10 @@ services:
       COINGECKO_API_KEY: ${COINGECKO_API_KEY}
       ALPHA_VANTAGE_API_KEY: ${ALPHA_VANTAGE_API_KEY}
       CRYPTOCOMPARE_API_KEY: ${CRYPTOCOMPARE_API_KEY}
+      # Optional 64-hex-char AES-256-GCM key for IBKR Flex tokens. Unset → app
+      # boots normally; broker connection endpoints return 503
+      # BROKER_SYNC_NOT_CONFIGURED.
+      BROKER_CREDENTIAL_ENCRYPTION_KEY: ${BROKER_CREDENTIAL_ENCRYPTION_KEY:-}
       # X-Forwarded-For trust for req.ip (feeds the per-IP auth rate
       # limits). Leave unset while the API port is reachable
       # from outside the droplet (API_BIND_ADDR=0.0.0.0): trusting the

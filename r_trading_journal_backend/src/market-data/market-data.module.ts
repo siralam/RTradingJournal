@@ -19,6 +19,7 @@ import { StockAssetService } from './stock-asset.service';
 import { StockAssetBackfillService } from './stock-asset-backfill.service';
 import { HkexEnumerationService } from './hkex/hkex-enumeration.service';
 import { LivePriceReconcileListener } from './live-price-reconcile.listener';
+import { StockIdentityResolver } from './stock-identity.resolver';
 
 @Module({
   imports: [PrismaModule],
@@ -52,6 +53,7 @@ import { LivePriceReconcileListener } from './live-price-reconcile.listener';
     StockAssetBackfillService,
     HkexEnumerationService,
     LivePriceReconcileListener,
+    StockIdentityResolver,
   ],
   controllers: [MarketDataController],
   exports: [
@@ -63,6 +65,7 @@ import { LivePriceReconcileListener } from './live-price-reconcile.listener';
     ExchangeSeedService,
     YahooProvider,
     StockAssetService,
+    StockIdentityResolver,
   ],
 })
 export class MarketDataModule {}

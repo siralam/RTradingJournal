@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { AssetType, ImportPositionMatching } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { MarketDataService } from '../market-data/market-data.service';
+import { StockIdentityResolver } from '../market-data/stock-identity.resolver';
 import { CryptoLivePriceRouter } from '../market-data/crypto-live-price.router';
 import { ImportResolutionError } from './import.constants';
 import type { StagedImportSymbol } from './parsing/import-row.types';
@@ -57,7 +57,7 @@ export function symbolGroupKey(
 export class ImportSymbolResolver {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly marketData: MarketDataService,
+    private readonly stockIdentityResolver: StockIdentityResolver,
     private readonly cryptoLivePrices: CryptoLivePriceRouter,
   ) {}
 
@@ -95,10 +95,10 @@ export class ImportSymbolResolver {
       action: null,
     };
 
-    const identity = await this.resolveStockIdentity(
+    const identity = await this.stockIdentityResolver.resolveStockIdentity(
       group.symbol,
       group.currency,
-      opts.stockSearchDeadline,
+      { stockSearchDeadline: opts.stockSearchDeadline },
     );
     if (identity.kind === 'not_found') {
       return { ...base, error: ImportResolutionError.INVALID_STOCK_SYMBOL };
@@ -128,91 +128,6 @@ export class ImportSymbolResolver {
       if (target) return { ...symbol, action: 'MERGE', positionId: target };
     }
     return { ...symbol, action: 'CREATE' };
-  }
-
-  /**
-   * Currency-aware stock identity. The row's currency is a matching criterion,
-   * not just a label: a symbol resolves only to an asset whose **exchange**
-   * currency matches (Exchange.currency is authoritative; StockAsset.currency is
-   * a nullable reference copy). This blocks mis-tagged data such as a US/USD
-   * stock imported as HKD.
-   *
-   * Steps (owner-approved): (1) local `StockAsset` master — exact OR suffix-less
-   * variants (`2800` → `2800.HK`) in one query, so re-imports make zero provider
-   * calls; (2) on no local currency-match, the rate-limited provider search,
-   * filtered to the same currency. A symbol that exists only in another currency
-   * yields `currency_mismatch` (+ its actual currency, for a precise message);
-   * a symbol found nowhere yields `not_found`.
-   *
-   * The symbol arrives already leading-zero-normalised (`0700.HK` → `700.HK`) from
-   * the row validator, so resolution + the master query use the unpadded form.
-   */
-  private async resolveStockIdentity(
-    symbol: string,
-    currency: string,
-    stockSearchDeadline?: number,
-  ): Promise<StockIdentity> {
-    // 1. Local master: exact OR suffix-less variants, one query. Only rows whose
-    //    exchange is resolvable (currency known) are usable candidates.
-    const localRows = await this.prisma.stockAsset.findMany({
-      where: {
-        OR: [
-          { canonicalSymbol: symbol },
-          { canonicalSymbol: { startsWith: `${symbol}.` } },
-        ],
-      },
-      include: { exchange: true },
-      orderBy: { canonicalSymbol: 'asc' }, // deterministic tie-break
-    });
-    const localCandidates: StockCandidate[] = localRows.flatMap((r) =>
-      r.exchangeId && r.exchange
-        ? [
-            {
-              canonicalSymbol: r.canonicalSymbol,
-              exchangeId: r.exchangeId,
-              exchangeName: r.exchange.name,
-              currency: r.exchange.currency,
-            },
-          ]
-        : [],
-    );
-    const localMatch = pickCurrencyMatch(localCandidates, symbol, currency);
-    if (localMatch) return { kind: 'match', ...identityOf(localMatch) };
-
-    // 2. Provider search (only when the local master has no currency match). In
-    //    deadline mode this WAITS for a Finnhub slot (up to the deadline)
-    //    rather than failing on a rate limit; a deadline-exceeded surfaces as
-    //    FINNHUB_RATE_LIMITED_TIMEOUT → retryable VALIDATION_TIMED_OUT.
-    const search = await this.marketData.searchStockSymbols(
-      symbol,
-      stockSearchDeadline !== undefined
-        ? {
-            lane: 'priority',
-            deadlineMs: Math.max(0, stockSearchDeadline - Date.now()),
-          }
-        : { lane: 'live' },
-    );
-    const searchCandidates: StockCandidate[] = search.matches
-      .filter((m) =>
-        symbolIdentityMatches(m.canonicalSymbol, m.displaySymbol, symbol),
-      )
-      .map((m) => ({
-        canonicalSymbol: m.canonicalSymbol,
-        exchangeId: m.exchange.id,
-        exchangeName: m.exchange.name,
-        currency: m.exchange.currency,
-      }));
-    const searchMatch = pickCurrencyMatch(searchCandidates, symbol, currency);
-    if (searchMatch) return { kind: 'match', ...identityOf(searchMatch) };
-
-    // 3. No currency match anywhere. If the symbol exists in SOME currency it is
-    //    a real instrument with the wrong currency; otherwise it is unknown.
-    const anyCandidate =
-      pickExactPreferred(localCandidates, symbol) ??
-      pickExactPreferred(searchCandidates, symbol);
-    return anyCandidate
-      ? { kind: 'currency_mismatch', actualCurrency: anyCandidate.currency }
-      : { kind: 'not_found' };
   }
 
   private async resolveCrypto(
@@ -313,76 +228,4 @@ export class ImportSymbolResolver {
     });
     return position?.id ?? null;
   }
-}
-
-/** A symbol-identity candidate (local master row or provider search hit) plus
- * its trading currency, used by the currency-aware stock resolver. */
-interface StockCandidate {
-  canonicalSymbol: string;
-  exchangeId: string;
-  exchangeName: string;
-  currency: string;
-}
-
-/** Discriminated outcome of currency-aware stock identity resolution. */
-type StockIdentity =
-  | {
-      kind: 'match';
-      canonicalSymbol: string;
-      exchangeId: string;
-      exchangeName: string;
-    }
-  | { kind: 'currency_mismatch'; actualCurrency: string }
-  | { kind: 'not_found' };
-
-function identityOf(c: StockCandidate): {
-  canonicalSymbol: string;
-  exchangeId: string;
-  exchangeName: string;
-} {
-  return {
-    canonicalSymbol: c.canonicalSymbol,
-    exchangeId: c.exchangeId,
-    exchangeName: c.exchangeName,
-  };
-}
-
-/** The base ticker before the exchange suffix ("2800.HK" → "2800", "AAPL" → "AAPL"). */
-function baseSymbol(canonical: string): string {
-  const dot = canonical.indexOf('.');
-  return dot === -1 ? canonical : canonical.slice(0, dot);
-}
-
-/** Whether a provider match denotes the same instrument the user typed: an exact
- * canonical/display match, or a suffix-less base match ("2800" ≡ "2800.HK"). */
-function symbolIdentityMatches(
-  canonicalSymbol: string,
-  displaySymbol: string,
-  input: string,
-): boolean {
-  const c = canonicalSymbol.toUpperCase();
-  const d = displaySymbol.toUpperCase();
-  return c === input || d === input || baseSymbol(c) === input;
-}
-
-/** The exact-canonical candidate if present, else the first (deterministic by
- * the caller's ordering). Undefined for an empty list. */
-function pickExactPreferred(
-  candidates: StockCandidate[],
-  symbol: string,
-): StockCandidate | undefined {
-  return (
-    candidates.find((c) => c.canonicalSymbol.toUpperCase() === symbol) ??
-    candidates[0]
-  );
-}
-
-/** The best candidate whose currency matches the requested one, or undefined. */
-function pickCurrencyMatch(
-  candidates: StockCandidate[],
-  symbol: string,
-  currency: string,
-): StockCandidate | undefined {
-  const matches = candidates.filter((c) => c.currency === currency);
-  return matches.length ? pickExactPreferred(matches, symbol) : undefined;
 }

@@ -127,6 +127,9 @@ model User {
   aiUsageLedgers      AiUsageLedger[]
   supportRequests     SupportRequest[]
   apiTokens           ApiToken[]
+  brokerConnections   BrokerConnection[]
+  brokerSyncRuns      BrokerSyncRun[]
+  brokerPendingItems  BrokerPendingItem[]
 }
 
 // A named bundle of abilities a user can hold (RBAC-lite). The set of *which*
@@ -405,6 +408,8 @@ model Portfolio {
   recurringCashflows     RecurringCashflow[]
   fxConversions          FXConversion[]
   recurringFXConversions RecurringFXConversion[]
+  brokerConnections      BrokerConnection[]
+  brokerPendingItems     BrokerPendingItem[]
 
   @@index([userId])
 }
@@ -1184,4 +1189,136 @@ model RoadmapItem {
   // ordered by sortOrder`.
   @@index([isPublished, sortOrder])
   @@map("roadmap_items")
+}
+
+enum BrokerProvider {
+  IBKR
+}
+
+enum BrokerConnectionStatus {
+  OK
+  TOKEN_EXPIRED
+  ERROR
+}
+
+enum BrokerSyncTrigger {
+  SCHEDULED
+  MANUAL
+  BULK_PERIOD
+}
+
+enum BrokerSyncRunStatus {
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+enum BrokerPendingRecordKind {
+  TRADE
+  DIVIDEND
+  CASHFLOW
+  FX_CONVERSION
+}
+
+enum BrokerPendingItemStatus {
+  PENDING
+  APPROVED
+  DISMISSED
+}
+
+enum BrokerTargetMode {
+  CREATE_NEW
+  EXISTING_POSITION
+}
+
+// Hard-deleted on disconnect (no soft-delete, like UserIdentity).
+model BrokerConnection {
+  id                 String                 @id @default(uuid())
+  userId             String
+  portfolioId        String
+  provider           BrokerProvider
+  encryptedToken     String                 @db.Text
+  tokenLast4         String                 @db.VarChar(8)
+  flexQueryId        String                 @db.VarChar(64)
+  reportTimezone     String                 @default("America/New_York")
+  autoSyncEnabled    Boolean                @default(true)
+  lastSyncedAt       DateTime?
+  lastSyncCursorDate DateTime?              @db.Date
+  lastSyncStatus     BrokerConnectionStatus @default(OK)
+  lastSyncErrorCode  String?
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+
+  user         User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  portfolio    Portfolio           @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+  syncRuns     BrokerSyncRun[]
+  pendingItems BrokerPendingItem[]
+
+  @@unique([portfolioId, provider])
+  @@index([userId])
+  @@index([autoSyncEnabled, lastSyncStatus])
+  @@map("broker_connections")
+}
+
+// Counts stay NULL while RUNNING (convention #14). Raw-SQL partial unique index
+// `broker_sync_runs_one_running_per_connection` allows only one RUNNING row per
+// connection (prisma/partial-index-guard.sql; ADR-16).
+model BrokerSyncRun {
+  id                   String              @id @default(uuid())
+  userId               String
+  connectionId         String
+  trigger              BrokerSyncTrigger
+  fromDate             DateTime            @db.Date
+  toDate               DateTime            @db.Date
+  status               BrokerSyncRunStatus
+  stagedCount          Int?
+  duplicateCount       Int?
+  unsupportedCount     Int?
+  unsupportedBreakdown Json?
+  errorCode            String?
+  createdAt            DateTime            @default(now())
+  finishedAt           DateTime?
+
+  user         User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  connection   BrokerConnection    @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  pendingItems BrokerPendingItem[]
+
+  @@index([connectionId, createdAt(sort: Desc)])
+  @@map("broker_sync_runs")
+}
+
+// `targetPositionId` has no FK; it is checked at resolve and approve time so
+// archived positions return TARGET_POSITION_GONE. `syncRun` uses SetNull so
+// pruning old runs keeps APPROVED/DISMISSED dedup ledger rows intact.
+model BrokerPendingItem {
+  id                  String                  @id @default(uuid())
+  userId              String
+  portfolioId         String
+  connectionId        String
+  syncRunId           String?
+  externalId          String                  @db.VarChar(160)
+  recordKind          BrokerPendingRecordKind
+  status              BrokerPendingItemStatus @default(PENDING)
+  rawPayload          Json
+  draftPayload        Json
+  targetMode          BrokerTargetMode?
+  targetPositionId    String?
+  newPositionGroupKey String?
+  validationErrors    Json
+  committedEntityType String?
+  committedEntityId   String?
+  resolvedAt          DateTime?
+  createdAt           DateTime                @default(now())
+  updatedAt           DateTime                @updatedAt
+
+  user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  portfolio  Portfolio        @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+  connection BrokerConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  syncRun    BrokerSyncRun?   @relation(fields: [syncRunId], references: [id], onDelete: SetNull)
+
+  @@unique([connectionId, externalId])
+  @@index([userId, status, createdAt(sort: Desc)])
+  @@index([connectionId, status])
+  @@index([syncRunId])
+  @@map("broker_pending_items")
 }

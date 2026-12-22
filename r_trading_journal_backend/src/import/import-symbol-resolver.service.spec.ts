@@ -5,6 +5,7 @@ import {
   symbolGroupKey,
   type SymbolGroupInput,
 } from './import-symbol-resolver.service';
+import { StockIdentityResolver } from '../market-data/stock-identity.resolver';
 import { ImportResolutionError } from './import.constants';
 
 type StockAssetDelegate = { findMany: jest.Mock };
@@ -24,7 +25,12 @@ function makeResolver() {
   const searchStockSymbols = jest.fn();
   const marketData = {
     searchStockSymbols,
-  } as unknown as ConstructorParameters<typeof ImportSymbolResolver>[1];
+  } as unknown as ConstructorParameters<typeof StockIdentityResolver>[1];
+
+  const stockIdentityResolver = new StockIdentityResolver(
+    prisma as unknown as ConstructorParameters<typeof StockIdentityResolver>[0],
+    marketData,
+  );
 
   const isLivePriceable = jest.fn().mockResolvedValue(true);
   const cryptoLivePrices = {
@@ -33,7 +39,7 @@ function makeResolver() {
 
   const resolver = new ImportSymbolResolver(
     prisma,
-    marketData,
+    stockIdentityResolver,
     cryptoLivePrices,
   );
   return {
@@ -67,7 +73,12 @@ describe('ImportSymbolResolver — STOCK', () => {
       {
         canonicalSymbol: 'AAPL',
         exchangeId: 'ex-us',
-        exchange: { id: 'ex-us', name: 'NASDAQ', currency: 'USD' },
+        exchange: {
+          id: 'ex-us',
+          exchangeCode: 'US',
+          name: 'NASDAQ',
+          currency: 'USD',
+        },
       },
     ]);
 
@@ -127,7 +138,12 @@ describe('ImportSymbolResolver — STOCK', () => {
         {
           canonicalSymbol: 'AAPL',
           displaySymbol: 'AAPL',
-          exchange: { id: 'ex-us', name: 'NASDAQ', currency: 'USD' },
+          exchange: {
+            id: 'ex-us',
+            exchangeCode: 'US',
+            name: 'NASDAQ',
+            currency: 'USD',
+          },
         },
       ],
     });
@@ -251,7 +267,12 @@ describe('ImportSymbolResolver — STOCK', () => {
       {
         canonicalSymbol: 'AAPL',
         exchangeId: 'ex-us',
-        exchange: { id: 'ex-us', name: 'NASDAQ', currency: 'USD' },
+        exchange: {
+          id: 'ex-us',
+          exchangeCode: 'US',
+          name: 'NASDAQ',
+          currency: 'USD',
+        },
       },
     ]);
     h.position.findFirst.mockResolvedValue({ id: 'pos-9' });
@@ -286,7 +307,12 @@ describe('ImportSymbolResolver — STOCK', () => {
       {
         canonicalSymbol: 'AAPL',
         exchangeId: 'ex-us',
-        exchange: { id: 'ex-us', name: 'NASDAQ', currency: 'USD' },
+        exchange: {
+          id: 'ex-us',
+          exchangeCode: 'US',
+          name: 'NASDAQ',
+          currency: 'USD',
+        },
       },
     ]);
     h.position.findFirst.mockResolvedValue(null);
@@ -307,7 +333,12 @@ describe('ImportSymbolResolver — STOCK', () => {
       {
         canonicalSymbol: '2800.HK',
         exchangeId: 'ex-hk',
-        exchange: { id: 'ex-hk', name: 'HKEX', currency: 'HKD' },
+        exchange: {
+          id: 'ex-hk',
+          exchangeCode: 'HK',
+          name: 'HKEX',
+          currency: 'HKD',
+        },
       },
     ]);
 
@@ -335,7 +366,12 @@ describe('ImportSymbolResolver — STOCK', () => {
       {
         canonicalSymbol: 'AAPL',
         exchangeId: 'ex-us',
-        exchange: { id: 'ex-us', name: 'NASDAQ', currency: 'USD' },
+        exchange: {
+          id: 'ex-us',
+          exchangeCode: 'US',
+          name: 'NASDAQ',
+          currency: 'USD',
+        },
       },
     ]);
     h.searchStockSymbols.mockResolvedValue({
@@ -343,7 +379,12 @@ describe('ImportSymbolResolver — STOCK', () => {
         {
           canonicalSymbol: 'AAPL',
           displaySymbol: 'AAPL',
-          exchange: { id: 'ex-us', name: 'NASDAQ', currency: 'USD' },
+          exchange: {
+            id: 'ex-us',
+            exchangeCode: 'US',
+            name: 'NASDAQ',
+            currency: 'USD',
+          },
         },
       ],
     });
@@ -368,7 +409,12 @@ describe('ImportSymbolResolver — STOCK', () => {
         {
           canonicalSymbol: '2800.HK',
           displaySymbol: '2800',
-          exchange: { id: 'ex-hk', name: 'HKEX', currency: 'HKD' },
+          exchange: {
+            id: 'ex-hk',
+            exchangeCode: 'HK',
+            name: 'HKEX',
+            currency: 'HKD',
+          },
         },
       ],
     });
@@ -394,7 +440,12 @@ describe('ImportSymbolResolver — STOCK', () => {
       {
         canonicalSymbol: 'SAP',
         exchangeId: 'ex-us',
-        exchange: { id: 'ex-us', name: 'NYSE', currency: 'USD' },
+        exchange: {
+          id: 'ex-us',
+          exchangeCode: 'US',
+          name: 'NYSE',
+          currency: 'USD',
+        },
       },
     ]);
     h.searchStockSymbols.mockResolvedValue({
@@ -402,7 +453,12 @@ describe('ImportSymbolResolver — STOCK', () => {
         {
           canonicalSymbol: 'SAP.DE',
           displaySymbol: 'SAP',
-          exchange: { id: 'ex-de', name: 'XETRA', currency: 'EUR' },
+          exchange: {
+            id: 'ex-de',
+            exchangeCode: 'DE',
+            name: 'XETRA',
+            currency: 'EUR',
+          },
         },
       ],
     });
