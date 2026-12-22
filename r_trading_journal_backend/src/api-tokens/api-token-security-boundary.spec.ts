@@ -181,6 +181,8 @@ describe('API token security boundary (exhaustive AppModule audit)', () => {
         'RecurringFxConversionsController',
         'MarketDataController',
         'BenchmarkHistoryController',
+        'BrokerConnectionController',
+        'BrokerSyncController',
       ]),
     );
   });
@@ -261,6 +263,8 @@ describe('API token security boundary (exhaustive AppModule audit)', () => {
       'SupportController',
       'RoadmapController',
       'NotificationsController',
+      'BrokerConnectionController',
+      'BrokerSyncController',
     ];
     for (const ctrlName of jwtOnlyControllers) {
       const ctrl = byName.get(ctrlName);

@@ -26,3 +26,9 @@ export const MAX_ADMIN_SUPPORT_REQUEST_PAGE_SIZE = 200;
 
 /** Same rationale as above, for the admin `GET /admin/data-health/unreconciled-closes` list. */
 export const MAX_ADMIN_DATA_HEALTH_PAGE_SIZE = 200;
+
+/** Same rationale as above, for `GET /broker-sync/runs`. */
+export const MAX_BROKER_SYNC_RUNS_PAGE_SIZE = 100;
+
+/** Same rationale as above, for `GET /broker-sync/pending`. */
+export const MAX_BROKER_PENDING_ITEMS_PAGE_SIZE = 100;

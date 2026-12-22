@@ -32,6 +32,7 @@ import { SupportModule } from './support/support.module';
 import { ExportModule } from './export/export.module';
 import { RoadmapModule } from './roadmap/roadmap.module';
 import { AdminModule } from './admin/admin.module';
+import { BrokerSyncModule } from './broker-sync/broker-sync.module';
 
 @Module({
   imports: [
@@ -82,6 +83,7 @@ import { AdminModule } from './admin/admin.module';
     MarketDataModule,
     HistoricalDataModule,
     PortfolioModule,
+    BrokerSyncModule,
   ],
   controllers: [AppController],
   providers: [AppService],

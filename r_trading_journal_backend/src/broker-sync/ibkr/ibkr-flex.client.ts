@@ -1,6 +1,7 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { shiftDay } from '@rtj/shared';
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
+import { isValidIsoDay } from '../../common/day-param';
 import {
   IBKR_FLEX_BASE_URL,
   IBKR_FLEX_MAX_CHUNK_DAYS,
@@ -51,7 +52,6 @@ interface ParsedFlexResponse {
   };
 }
 
-const ISO_DAY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 const NUMERIC_IBKR_CODE_PATTERN = /^\d{1,10}$/;
 const DEFAULT_INITIAL_POLL_DELAY_MS = IBKR_FLEX_MIN_REQUEST_GAP_MS;
 const DEFAULT_MAX_POLL_DELAY_MS = 10_000;
@@ -95,20 +95,6 @@ function escapeXml(value: string): string {
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&apos;');
-}
-
-function isValidIsoDay(day: string): boolean {
-  const match = ISO_DAY_PATTERN.exec(day);
-  if (!match) return false;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const date = Number(match[3]);
-  const d = new Date(Date.UTC(year, month - 1, date));
-  return (
-    d.getUTCFullYear() === year &&
-    d.getUTCMonth() === month - 1 &&
-    d.getUTCDate() === date
-  );
 }
 
 /** Splits inclusive `[from, to]` UTC days into chunks of at most `maxDays` days because IBKR rejects ranges over 365 days. */

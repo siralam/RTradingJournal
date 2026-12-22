@@ -22,6 +22,7 @@ export interface StagedTradeDraft {
   fees: string;
   currency: string;
   remarks: string | null;
+  tags?: string[];
 }
 
 export interface StagedDividendDraft {
@@ -32,6 +33,7 @@ export interface StagedDividendDraft {
   amount: string;
   currency: string;
   remarks: string | null;
+  tags?: string[];
 }
 
 export interface StagedCashflowDraft {
@@ -43,6 +45,7 @@ export interface StagedCashflowDraft {
   symbol: string | null;
   description: string | null;
   remarks: string | null;
+  tags?: string[];
 }
 
 export interface StagedFxConversionDraft {
@@ -55,6 +58,7 @@ export interface StagedFxConversionDraft {
   transactionCost: string;
   transactionCostCurrency: string;
   remarks: string | null;
+  tags?: string[];
 }
 
 export type StagedBrokerDraft =

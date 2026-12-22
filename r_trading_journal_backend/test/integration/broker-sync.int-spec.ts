@@ -1,0 +1,623 @@
+import { ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  BrokerConnectionStatus,
+  BrokerPendingItemStatus,
+  BrokerPendingRecordKind,
+  BrokerProvider,
+  BrokerSyncRunStatus,
+  BrokerSyncTrigger,
+  BrokerTargetMode,
+} from '@prisma/client';
+import { Decimal } from '../../src/common/decimal';
+import type { StockIdentityResolver } from '../../src/market-data/stock-identity.resolver';
+import type { StockAssetService } from '../../src/market-data/stock-asset.service';
+import type { StockRefreshService } from '../../src/market-data/stock-refresh.service';
+import type { BackfillService } from '../../src/historical-data/backfill.service';
+import type { BrokerConnectionService } from '../../src/broker-sync/broker-connection.service';
+import type { IbkrFlexClient } from '../../src/broker-sync/ibkr/ibkr-flex.client';
+import { BrokerItemResolverService } from '../../src/broker-sync/broker-item-resolver.service';
+import { BrokerSyncService } from '../../src/broker-sync/broker-sync.service';
+import { BrokerApproveService } from '../../src/broker-sync/broker-approve.service';
+import { BrokerSyncError } from '../../src/broker-sync/broker-sync.constants';
+import { createIntegrationPrisma, seedTestAccount } from './harness';
+
+describe('Broker sync & approve (real database)', () => {
+  const prisma = createIntegrationPrisma();
+
+  const stockIdentityStub = {
+    resolveStockIdentity: jest.fn((symbol: string, currency: string) =>
+      Promise.resolve({
+        kind: 'match' as const,
+        canonicalSymbol: symbol.toUpperCase(),
+        exchangeId: exchangeId,
+        exchangeName: 'US Exchanges (NYSE / NASDAQ / AMEX)',
+        currency,
+      }),
+    ),
+  } as unknown as StockIdentityResolver;
+
+  let exchangeId: string;
+  const noopStockAsset = {
+    registerFromPosition: jest.fn().mockResolvedValue(undefined),
+  } as unknown as StockAssetService;
+  const noopStockRefresh = {
+    primeCacheIfMissing: jest.fn().mockResolvedValue(undefined),
+  } as unknown as StockRefreshService;
+  const noopBackfill = {
+    primeKey: jest.fn().mockResolvedValue(undefined),
+  } as unknown as BackfillService;
+  const ibkrClientStub = {
+    fetchActivityXmlForRange: jest.fn(),
+  } as unknown as IbkrFlexClient;
+
+  const resolver = new BrokerItemResolverService(prisma, stockIdentityStub);
+  const approveService = new BrokerApproveService(
+    prisma,
+    resolver,
+    noopStockAsset,
+    noopStockRefresh,
+    noopBackfill,
+  );
+  const syncService = new BrokerSyncService(
+    prisma,
+    {} as BrokerConnectionService,
+    ibkrClientStub,
+    resolver,
+  );
+
+  const createdUserIds: string[] = [];
+
+  beforeAll(async () => {
+    const ex = await prisma.exchange.upsert({
+      where: { exchangeCode: 'US' },
+      update: {},
+      create: {
+        exchangeCode: 'US',
+        name: 'US Exchanges (NYSE / NASDAQ / AMEX)',
+        currency: 'USD',
+      },
+    });
+    exchangeId = ex.id;
+  });
+
+  afterEach(async () => {
+    if (createdUserIds.length > 0) {
+      await prisma.user.deleteMany({
+        where: { id: { in: createdUserIds.splice(0) } },
+      });
+    }
+    jest.clearAllMocks();
+  });
+
+  afterAll(async () => {
+    await prisma.$disconnect();
+  });
+
+  async function seedConnection() {
+    const account = await seedTestAccount(prisma, { baseCurrency: 'USD' });
+    createdUserIds.push(account.userId);
+    const connection = await prisma.brokerConnection.create({
+      data: {
+        userId: account.userId,
+        portfolioId: account.portfolioId,
+        provider: BrokerProvider.IBKR,
+        encryptedToken: 'v1:test:cipher',
+        tokenLast4: '0000',
+        flexQueryId: '12345',
+        reportTimezone: 'America/New_York',
+        autoSyncEnabled: true,
+        lastSyncStatus: BrokerConnectionStatus.OK,
+      },
+    });
+    return { account, connection };
+  }
+
+  it('enforces one RUNNING sync run per connection via partial unique index and allows retry after completion', async () => {
+    const { account, connection } = await seedConnection();
+
+    const first = await syncService.createRunningRun(
+      account.userId,
+      connection.id,
+      BrokerSyncTrigger.MANUAL,
+      '2026-12-01',
+      '2026-12-20',
+    );
+    expect(first.status).toBe(BrokerSyncRunStatus.RUNNING);
+    expect(first.stagedCount).toBeNull();
+
+    let caught: unknown;
+    try {
+      await syncService.createRunningRun(
+        account.userId,
+        connection.id,
+        BrokerSyncTrigger.MANUAL,
+        '2026-12-01',
+        '2026-12-20',
+      );
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(ConflictException);
+    expect((caught as ConflictException).getResponse()).toMatchObject({
+      errorCode: BrokerSyncError.SYNC_ALREADY_RUNNING,
+    });
+
+    await prisma.brokerSyncRun.update({
+      where: { id: first.id },
+      data: { status: BrokerSyncRunStatus.COMPLETED, finishedAt: new Date() },
+    });
+
+    const second = await syncService.createRunningRun(
+      account.userId,
+      connection.id,
+      BrokerSyncTrigger.MANUAL,
+      '2026-12-18',
+      '2026-12-21',
+    );
+    expect(second.status).toBe(BrokerSyncRunStatus.RUNNING);
+  });
+
+  it('deduplicates against PENDING, APPROVED, and DISMISSED rows across sync runs', async () => {
+    const { account, connection } = await seedConnection();
+    const run = await syncService.createRunningRun(
+      account.userId,
+      connection.id,
+      BrokerSyncTrigger.MANUAL,
+      '2026-12-01',
+      '2026-12-20',
+    );
+
+    const xml = `
+<FlexQueryResponse>
+  <FlexStatements>
+    <FlexStatement accountId="U0000000" fromDate="20261201" toDate="20261220">
+      <CashTransactions>
+        <CashTransaction accountId="U0000000" currency="USD" amount="100"
+          type="Deposits/Withdrawals" dateTime="20261210" transactionID="T_PEND" levelOfDetail="DETAIL" />
+        <CashTransaction accountId="U0000000" currency="USD" amount="200"
+          type="Deposits/Withdrawals" dateTime="20261211" transactionID="T_APPR" levelOfDetail="DETAIL" />
+        <CashTransaction accountId="U0000000" currency="USD" amount="300"
+          type="Deposits/Withdrawals" dateTime="20261212" transactionID="T_DISM" levelOfDetail="DETAIL" />
+      </CashTransactions>
+    </FlexStatement>
+  </FlexStatements>
+</FlexQueryResponse>`;
+
+    (ibkrClientStub.fetchActivityXmlForRange as jest.Mock).mockResolvedValue([
+      xml,
+    ]);
+    const first = await syncService.executeSyncRun(
+      account.userId,
+      run.id,
+      connection,
+      'tok',
+      '2026-12-01',
+      '2026-12-20',
+      new Date('2026-12-22T00:00:00.000Z'),
+    );
+    expect(first.stagedCount).toBe(3);
+    expect(first.duplicateCount).toBe(0);
+
+    await prisma.brokerPendingItem.update({
+      where: {
+        connectionId_externalId: {
+          connectionId: connection.id,
+          externalId: 'ibkr:cash:T_APPR',
+        },
+      },
+      data: {
+        status: BrokerPendingItemStatus.APPROVED,
+        resolvedAt: new Date(),
+      },
+    });
+    await prisma.brokerPendingItem.update({
+      where: {
+        connectionId_externalId: {
+          connectionId: connection.id,
+          externalId: 'ibkr:cash:T_DISM',
+        },
+      },
+      data: {
+        status: BrokerPendingItemStatus.DISMISSED,
+        resolvedAt: new Date(),
+      },
+    });
+
+    const run2 = await syncService.createRunningRun(
+      account.userId,
+      connection.id,
+      BrokerSyncTrigger.MANUAL,
+      '2026-12-01',
+      '2026-12-20',
+    );
+    const second = await syncService.executeSyncRun(
+      account.userId,
+      run2.id,
+      connection,
+      'tok',
+      '2026-12-01',
+      '2026-12-20',
+      new Date('2026-12-22T00:00:00.000Z'),
+    );
+    expect(second.stagedCount).toBe(0);
+    expect(second.duplicateCount).toBe(3);
+  });
+
+  it('groups shared CREATE_NEW trades into one position, updates balances/denormalized fields, and evicts NAV snapshots', async () => {
+    const { account, connection } = await seedConnection();
+    const run = await syncService.createRunningRun(
+      account.userId,
+      connection.id,
+      BrokerSyncTrigger.MANUAL,
+      '2026-12-01',
+      '2026-12-20',
+    );
+
+    await prisma.navSnapshot.createMany({
+      data: [
+        {
+          portfolioId: account.portfolioId,
+          baseCurrency: 'USD',
+          date: new Date('2026-12-09T00:00:00.000Z'),
+          nav: new Decimal(1000),
+          pnl: new Decimal(0),
+        },
+        {
+          portfolioId: account.portfolioId,
+          baseCurrency: 'USD',
+          date: new Date('2026-12-10T00:00:00.000Z'),
+          nav: new Decimal(1000),
+          pnl: new Decimal(0),
+        },
+      ],
+    });
+
+    const deposit = await prisma.brokerPendingItem.create({
+      data: {
+        userId: account.userId,
+        portfolioId: account.portfolioId,
+        connectionId: connection.id,
+        syncRunId: run.id,
+        externalId: 'ibkr:cash:dep1',
+        recordKind: BrokerPendingRecordKind.CASHFLOW,
+        rawPayload: {},
+        draftPayload: {
+          recordKind: 'CASHFLOW',
+          date: '2026-12-10T12:00:00.000Z',
+          type: 'DEPOSIT',
+          amount: '5000',
+          currency: 'USD',
+          symbol: null,
+          description: null,
+          remarks: null,
+        },
+        validationErrors: [],
+      },
+    });
+    const buy1 = await prisma.brokerPendingItem.create({
+      data: {
+        userId: account.userId,
+        portfolioId: account.portfolioId,
+        connectionId: connection.id,
+        syncRunId: run.id,
+        externalId: 'ibkr:order:1',
+        recordKind: BrokerPendingRecordKind.TRADE,
+        rawPayload: {},
+        draftPayload: {
+          recordKind: 'TRADE',
+          date: '2026-12-11T14:30:00.000Z',
+          symbol: 'AAPL',
+          listingExchange: 'NASDAQ',
+          isin: null,
+          conid: null,
+          description: null,
+          side: 'BUY',
+          quantity: '10',
+          price: '100',
+          fees: '1',
+          currency: 'USD',
+          remarks: null,
+        },
+        targetMode: BrokerTargetMode.CREATE_NEW,
+        newPositionGroupKey: 'new:AAPL:USD',
+        validationErrors: [],
+      },
+    });
+    const buy2 = await prisma.brokerPendingItem.create({
+      data: {
+        userId: account.userId,
+        portfolioId: account.portfolioId,
+        connectionId: connection.id,
+        syncRunId: run.id,
+        externalId: 'ibkr:order:2',
+        recordKind: BrokerPendingRecordKind.TRADE,
+        rawPayload: {},
+        draftPayload: {
+          recordKind: 'TRADE',
+          date: '2026-12-12T14:30:00.000Z',
+          symbol: 'AAPL',
+          listingExchange: 'NASDAQ',
+          isin: null,
+          conid: null,
+          description: null,
+          side: 'BUY',
+          quantity: '10',
+          price: '120',
+          fees: '1',
+          currency: 'USD',
+          remarks: null,
+        },
+        targetMode: BrokerTargetMode.CREATE_NEW,
+        newPositionGroupKey: 'new:AAPL:USD',
+        validationErrors: [],
+      },
+    });
+    const fx = await prisma.brokerPendingItem.create({
+      data: {
+        userId: account.userId,
+        portfolioId: account.portfolioId,
+        connectionId: connection.id,
+        syncRunId: run.id,
+        externalId: 'ibkr:fx:1',
+        recordKind: BrokerPendingRecordKind.FX_CONVERSION,
+        rawPayload: {},
+        draftPayload: {
+          recordKind: 'FX_CONVERSION',
+          date: '2026-12-13T14:30:00.000Z',
+          fromCurrency: 'USD',
+          fromAmount: '100',
+          toCurrency: 'HKD',
+          toAmount: '780',
+          transactionCost: '2',
+          transactionCostCurrency: 'USD',
+          remarks: null,
+        },
+        validationErrors: [],
+      },
+    });
+
+    const res = await approveService.approvePendingItems(account.userId, [
+      deposit.id,
+      buy1.id,
+      buy2.id,
+      fx.id,
+    ]);
+    expect(res).toEqual({ approvedCount: 4, createdPositionCount: 1 });
+
+    const positions = await prisma.position.findMany({
+      where: { portfolioId: account.portfolioId, deletedAt: null },
+    });
+    expect(positions).toHaveLength(1);
+    expect(positions[0].currentQuantity.toFixed()).toBe('20');
+    expect(positions[0].averageEntryPrice.toFixed()).toBe('110.1');
+
+    const usdBalance = await prisma.balance.findUniqueOrThrow({
+      where: {
+        portfolioId_currency: {
+          portfolioId: account.portfolioId,
+          currency: 'USD',
+        },
+      },
+    });
+    const hkdBalance = await prisma.balance.findUniqueOrThrow({
+      where: {
+        portfolioId_currency: {
+          portfolioId: account.portfolioId,
+          currency: 'HKD',
+        },
+      },
+    });
+    // 5000 - 1001 - 1201 - 102 = 2696 USD
+    expect(usdBalance.amount.toFixed()).toBe('2696');
+    expect(hkdBalance.amount.toFixed()).toBe('780');
+
+    const snapshots = await prisma.navSnapshot.findMany({
+      where: { portfolioId: account.portfolioId },
+      orderBy: { date: 'asc' },
+    });
+    expect(snapshots).toHaveLength(1);
+    expect(snapshots[0].date.toISOString().slice(0, 10)).toBe('2026-12-09');
+  });
+
+  it('serializes concurrent approvePendingItems calls and enforces cross-tenant 404', async () => {
+    const { account, connection } = await seedConnection();
+    const otherAccount = await seedTestAccount(prisma, { baseCurrency: 'USD' });
+    createdUserIds.push(otherAccount.userId);
+
+    const run = await syncService.createRunningRun(
+      account.userId,
+      connection.id,
+      BrokerSyncTrigger.MANUAL,
+      '2026-12-01',
+      '2026-12-20',
+    );
+    const item = await prisma.brokerPendingItem.create({
+      data: {
+        userId: account.userId,
+        portfolioId: account.portfolioId,
+        connectionId: connection.id,
+        syncRunId: run.id,
+        externalId: 'ibkr:cash:race',
+        recordKind: BrokerPendingRecordKind.CASHFLOW,
+        rawPayload: {},
+        draftPayload: {
+          recordKind: 'CASHFLOW',
+          date: '2026-12-10T12:00:00.000Z',
+          type: 'DEPOSIT',
+          amount: '100',
+          currency: 'USD',
+          symbol: null,
+          description: null,
+          remarks: null,
+        },
+        validationErrors: [],
+      },
+    });
+
+    await expect(
+      approveService.approvePendingItems(otherAccount.userId, [item.id]),
+    ).rejects.toBeInstanceOf(NotFoundException);
+
+    const results = await Promise.allSettled([
+      approveService.approvePendingItems(account.userId, [item.id]),
+      approveService.approvePendingItems(account.userId, [item.id]),
+    ]);
+    const fulfilled = results.filter((r) => r.status === 'fulfilled');
+    const rejected = results.filter((r) => r.status === 'rejected');
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0].reason).toBeInstanceOf(ConflictException);
+
+    const usdBalance = await prisma.balance.findUniqueOrThrow({
+      where: {
+        portfolioId_currency: {
+          portfolioId: account.portfolioId,
+          currency: 'USD',
+        },
+      },
+    });
+    expect(usdBalance.amount.toFixed()).toBe('100');
+  });
+
+  it('filters listPendingItems by hasErrors, unblocks a dividend after its position exists, and rolls back failed batches', async () => {
+    const { account, connection } = await seedConnection();
+    const run = await syncService.createRunningRun(
+      account.userId,
+      connection.id,
+      BrokerSyncTrigger.MANUAL,
+      '2026-12-01',
+      '2026-12-20',
+    );
+
+    const deposit = await prisma.brokerPendingItem.create({
+      data: {
+        userId: account.userId,
+        portfolioId: account.portfolioId,
+        connectionId: connection.id,
+        syncRunId: run.id,
+        externalId: 'ibkr:cash:ok',
+        recordKind: BrokerPendingRecordKind.CASHFLOW,
+        rawPayload: {},
+        draftPayload: {
+          recordKind: 'CASHFLOW',
+          date: '2026-12-10T12:00:00.000Z',
+          type: 'DEPOSIT',
+          amount: '100',
+          currency: 'USD',
+          symbol: null,
+          description: null,
+          remarks: null,
+        },
+        validationErrors: [],
+      },
+    });
+    const dividend = await prisma.brokerPendingItem.create({
+      data: {
+        userId: account.userId,
+        portfolioId: account.portfolioId,
+        connectionId: connection.id,
+        syncRunId: run.id,
+        externalId: 'ibkr:cash:div-stale',
+        recordKind: BrokerPendingRecordKind.DIVIDEND,
+        rawPayload: {},
+        draftPayload: {
+          recordKind: 'DIVIDEND',
+          date: '2026-12-12T12:00:00.000Z',
+          symbol: 'AAPL',
+          description: 'Dividend',
+          amount: '10',
+          currency: 'USD',
+          remarks: null,
+        },
+        targetMode: null,
+        targetPositionId: null,
+        validationErrors: ['TARGET_POSITION_REQUIRED'],
+      },
+    });
+
+    const errored = await syncService.listPendingItems(account.userId, {
+      hasErrors: true,
+      page: 1,
+      pageSize: 50,
+    });
+    expect(errored.data.map((i) => i.id)).toEqual([dividend.id]);
+
+    const clean = await syncService.listPendingItems(account.userId, {
+      hasErrors: false,
+      page: 1,
+      pageSize: 50,
+    });
+    expect(clean.data.map((i) => i.id)).toEqual([deposit.id]);
+
+    const pos = await prisma.position.create({
+      data: {
+        portfolioId: account.portfolioId,
+        ticker: 'AAPL',
+        canonicalSymbol: 'AAPL',
+        exchangeId,
+        assetType: 'STOCK',
+        exchange: 'US Exchanges (NYSE / NASDAQ / AMEX)',
+        currency: 'USD',
+        entryDate: new Date('2026-12-01T14:30:00.000Z'),
+        currentQuantity: new Decimal(1),
+        tags: [],
+      },
+    });
+
+    const approvedDiv = await approveService.approvePendingItems(
+      account.userId,
+      [dividend.id],
+    );
+    expect(approvedDiv).toEqual({ approvedCount: 1, createdPositionCount: 0 });
+
+    await prisma.position.update({
+      where: { id: pos.id },
+      data: { deletedAt: new Date() },
+    });
+
+    const secondDiv = await prisma.brokerPendingItem.create({
+      data: {
+        userId: account.userId,
+        portfolioId: account.portfolioId,
+        connectionId: connection.id,
+        syncRunId: run.id,
+        externalId: 'ibkr:cash:div-gone',
+        recordKind: BrokerPendingRecordKind.DIVIDEND,
+        rawPayload: {},
+        draftPayload: {
+          recordKind: 'DIVIDEND',
+          date: '2026-12-13T12:00:00.000Z',
+          symbol: 'AAPL',
+          description: 'Dividend 2',
+          amount: '5',
+          currency: 'USD',
+          remarks: null,
+        },
+        targetMode: BrokerTargetMode.EXISTING_POSITION,
+        targetPositionId: pos.id,
+        validationErrors: [],
+      },
+    });
+
+    await expect(
+      approveService.approvePendingItems(account.userId, [
+        deposit.id,
+        secondDiv.id,
+      ]),
+    ).rejects.toThrow();
+
+    const depositAfter = await prisma.brokerPendingItem.findUniqueOrThrow({
+      where: { id: deposit.id },
+    });
+    expect(depositAfter.status).toBe(BrokerPendingItemStatus.PENDING);
+    const usdBalance = await prisma.balance.findUniqueOrThrow({
+      where: {
+        portfolioId_currency: {
+          portfolioId: account.portfolioId,
+          currency: 'USD',
+        },
+      },
+    });
+    expect(usdBalance.amount.toFixed()).toBe('10');
+  });
+});
