@@ -87,8 +87,12 @@ describe('Broker sync & approve (real database)', () => {
 
   afterEach(async () => {
     if (createdUserIds.length > 0) {
+      const ids = createdUserIds.splice(0);
+      await prisma.userSettings.deleteMany({
+        where: { userId: { in: ids } },
+      });
       await prisma.user.deleteMany({
-        where: { id: { in: createdUserIds.splice(0) } },
+        where: { id: { in: ids } },
       });
     }
     jest.clearAllMocks();
