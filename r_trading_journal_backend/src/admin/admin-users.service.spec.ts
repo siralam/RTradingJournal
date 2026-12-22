@@ -16,6 +16,7 @@ function makeService() {
       update: jest.fn(),
     },
     trustedDevice: { updateMany: jest.fn() },
+    apiToken: { updateMany: jest.fn() },
     aiUsageLedger: { deleteMany: jest.fn() },
     // Array form: resolves the already-constructed operation promises.
     $transaction: jest.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
@@ -234,10 +235,11 @@ describe('AdminUsersService remediation actions', () => {
   });
 
   describe('signOutAllSessions', () => {
-    it('bumps sessionsRevokedAt AND revokes active trusted devices with the SAME instant', async () => {
+    it('bumps sessionsRevokedAt AND revokes active trusted devices and API tokens with the SAME instant', async () => {
       const { service, prisma } = makeService();
       prisma.user.update.mockResolvedValue({});
       prisma.trustedDevice.updateMany.mockResolvedValue({ count: 2 });
+      prisma.apiToken.updateMany.mockResolvedValue({ count: 1 });
       await service.signOutAllSessions('u1');
       expect(prisma.$transaction).toHaveBeenCalledTimes(1);
       const [updateArgs] = (
@@ -248,18 +250,29 @@ describe('AdminUsersService remediation actions', () => {
           Prisma.TrustedDeviceUpdateManyArgs,
         ][]
       )[0];
+      const [revokeApiTokenArgs] = (
+        prisma.apiToken.updateMany.mock.calls as [
+          Prisma.ApiTokenUpdateManyArgs,
+        ][]
+      )[0];
       expect(updateArgs.where).toEqual({ id: 'u1' });
       const watermark = updateArgs.data.sessionsRevokedAt;
       expect(watermark).toBeInstanceOf(Date);
-      // Only ACTIVE devices are touched (already-revoked rows keep their instant).
+      // Only ACTIVE devices and tokens are touched (already-revoked rows keep their instant).
       expect(revokeArgs.where).toEqual({ userId: 'u1', revokedAt: null });
       expect(revokeArgs.data).toEqual({ revokedAt: watermark });
+      expect(revokeApiTokenArgs.where).toEqual({
+        userId: 'u1',
+        revokedAt: null,
+      });
+      expect(revokeApiTokenArgs.data).toEqual({ revokedAt: watermark });
     });
 
     it('404s on an unknown user (P2025 from the update)', async () => {
       const { service, prisma } = makeService();
       prisma.user.update.mockRejectedValue(p2025());
       prisma.trustedDevice.updateMany.mockResolvedValue({ count: 0 });
+      prisma.apiToken.updateMany.mockResolvedValue({ count: 0 });
       await expect(
         service.signOutAllSessions('missing'),
       ).rejects.toBeInstanceOf(NotFoundException);

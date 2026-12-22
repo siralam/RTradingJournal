@@ -126,6 +126,7 @@ model User {
   roles               UserRole[]
   aiUsageLedgers      AiUsageLedger[]
   supportRequests     SupportRequest[]
+  apiTokens           ApiToken[]
 }
 
 // A named bundle of abilities a user can hold (RBAC-lite). The set of *which*
@@ -229,6 +230,46 @@ model TrustedDevice {
 
   @@index([userId])
   @@index([expiresAt])
+}
+
+// Personal API token for programmatic / MCP access without a browser session.
+//
+// Token format: `rtj_<64 lowercase hex chars>` (32 bytes CSPRNG = 256 bits of
+// entropy). Only `SHA-256(rawToken)` is stored (`tokenHash`, `@unique`); the
+// plaintext is shown once at creation and never persisted or logged. Mirrors
+// TrustedDevice.tokenHash.
+//
+// Revocation uses `revokedAt` (consistent with TrustedDevice) rather than
+// soft-delete `deletedAt`, and tokens are deliberately kept alive across
+// routine browser password changes / "sign out other sessions" (standard PAT
+// behaviour). An admin emergency `signOutAllSessions` DOES revoke active
+// tokens. Intentionally excluded from AuthCleanupService so audit history of
+// revoked tokens stays intact.
+model ApiToken {
+  id          String    @id @default(uuid())
+  userId      String
+  // Human label (e.g. "antigravity-mcp"). Capped at 100 chars.
+  name        String    @db.VarChar(100)
+  // First 12 characters of the raw token (e.g. "rtj_a1b2c3d4") for display
+  // and CLI revocation without ever re-exposing the secret.
+  tokenPrefix String    @db.VarChar(12)
+  // SHA-256(rawToken) as 64-char lowercase hex.
+  tokenHash   String    @unique
+  // Granted scope strings validated against `src/api-tokens/api-token-scopes.ts`.
+  scopes      String[]
+  // Debounced best-effort timestamp of the most recent valid API request.
+  lastUsedAt  DateTime?
+  // Null = never expires. Past = rejected with 401.
+  expiresAt   DateTime?
+  // Null = active. Non-null = permanently revoked (rejected with 401).
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("api_tokens")
 }
 
 // Link between a User and an external identity provider (Google today; the

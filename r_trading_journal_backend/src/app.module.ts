@@ -9,6 +9,7 @@ import { AppService } from './app.service';
 import { PrismaModule } from './prisma/prisma.module';
 import { UsersModule } from './users/users.module';
 import { AuthModule } from './auth/auth.module';
+import { ApiTokensModule } from './api-tokens/api-tokens.module';
 import { PositionsModule } from './positions/positions.module';
 import { TransactionsModule } from './transactions/transactions.module';
 import { TagsModule } from './tags/tags.module';
@@ -61,6 +62,7 @@ import { AdminModule } from './admin/admin.module';
     MailModule,
     UsersModule,
     AuthModule,
+    ApiTokensModule,
     PositionsModule,
     TransactionsModule,
     TagsModule,

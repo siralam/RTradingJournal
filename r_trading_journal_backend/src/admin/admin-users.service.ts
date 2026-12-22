@@ -174,12 +174,13 @@ export class AdminUsersService {
    * `/auth/sign-out-other-sessions` remediation performs (a surviving
    * TrustedDevice row would defeat the watermark; see ADR-34).
    *
-   * The two writes are done directly on Prisma rather than through
-   * AuthService / TrustedDeviceService because AdminModule must not import
-   * AuthModule (documented one-way dependency — AuthModule imports AdminModule
-   * for the signup-path role grants). Unlike the user-facing flow there is NO
-   * fresh-JWT reissue: the target is not the caller. An admin targeting
-   * THEMSELVES revokes their own session too (the UI warns).
+   * The three writes (sessionsRevokedAt, active TrustedDevice rows, and active
+   * ApiToken rows) are done directly on Prisma rather than through AuthService
+   * / TrustedDeviceService / ApiTokensService because AdminModule must not
+   * import AuthModule (documented one-way dependency — AuthModule imports
+   * AdminModule for the signup-path role grants). Unlike the user-facing flow
+   * there is NO fresh-JWT reissue: the target is not the caller. An admin
+   * targeting THEMSELVES revokes their own session too (the UI warns).
    */
   async signOutAllSessions(userId: string): Promise<void> {
     const now = new Date();
@@ -190,6 +191,10 @@ export class AdminUsersService {
           data: { sessionsRevokedAt: now },
         }),
         this.prisma.trustedDevice.updateMany({
+          where: { userId, revokedAt: null },
+          data: { revokedAt: now },
+        }),
+        this.prisma.apiToken.updateMany({
           where: { userId, revokedAt: null },
           data: { revokedAt: now },
         }),

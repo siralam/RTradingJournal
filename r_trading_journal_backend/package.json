@@ -20,6 +20,7 @@
     "positions:backfill-aggregates": "ts-node --transpile-only scripts/backfill-position-aggregates.ts",
     "dividends:backfill": "ts-node --transpile-only scripts/backfill-dividend-history-once.ts",
     "import:convert": "ts-node --transpile-only scripts/convert-file-to-text.ts",
+    "api-token": "ts-node --transpile-only src/api-tokens/cli.ts",
     "verify:partial-indexes": "docker exec -i postgres psql -U postgres -d r_trading_journal -v ON_ERROR_STOP=1 < prisma/partial-index-guard.sql",
     "verify:chunk-intervals": "docker exec -i postgres psql -U postgres -d r_trading_journal -v ON_ERROR_STOP=1 < prisma/chunk-interval-guard.sql",
     "verify:migration-checksums": "bash scripts/verify-migration-checksums.sh",
