@@ -3,6 +3,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { UserThrottlerGuard } from '../common/guards/user-throttler.guard';
 import { THROTTLER_NAMES } from '../common/throttler.config';
 import type { AuthenticatedRequest } from '../common/types/authenticated-request';
+import { ALLOW_API_TOKEN_KEY } from '../api-tokens/decorators/allow-api-token.decorator';
 import { JwtOrApiTokenGuard } from '../api-tokens/guards/jwt-or-api-token.guard';
 import { BrokerConnectionController } from './broker-connection.controller';
 import { BrokerSyncController } from './broker-sync.controller';
@@ -12,55 +13,73 @@ import type { BrokerSyncService } from './broker-sync.service';
 const THROTTLER_LIMIT = 'THROTTLER:LIMIT';
 
 describe('BrokerSync controllers (guards, throttle names, cross-tenant)', () => {
-  it('keeps both controllers JWT-only in Phase 2 and places UserThrottlerGuard after JwtAuthGuard', () => {
+  it('keeps BrokerConnectionController JWT-only and scopes every BrokerSyncController route to broker:sync', () => {
     const connClassGuards =
       (Reflect.getMetadata('__guards__', BrokerConnectionController) as
         | unknown[]
         | undefined) ?? [];
     expect(connClassGuards).toEqual([JwtAuthGuard]);
     expect(connClassGuards).not.toContain(JwtOrApiTokenGuard);
+    expect(
+      Reflect.getMetadata(ALLOW_API_TOKEN_KEY, BrokerConnectionController),
+    ).toBeUndefined();
 
     const syncClassGuards =
       (Reflect.getMetadata('__guards__', BrokerSyncController) as
         | unknown[]
         | undefined) ?? [];
-    expect(syncClassGuards).toEqual([JwtAuthGuard]);
-    expect(syncClassGuards).not.toContain(JwtOrApiTokenGuard);
+    expect(syncClassGuards).toEqual([JwtOrApiTokenGuard]);
+    expect(
+      Reflect.getMetadata(ALLOW_API_TOKEN_KEY, BrokerSyncController),
+    ).toBeUndefined();
 
-    const triggerHandler = (
-      BrokerSyncController.prototype as unknown as Record<string, object>
-    )['triggerSync'];
-    const methodGuards =
-      (Reflect.getMetadata('__guards__', triggerHandler) as
-        | unknown[]
-        | undefined) ?? [];
-    const effective = [...syncClassGuards, ...methodGuards];
-    expect(effective.indexOf(JwtAuthGuard)).toBeGreaterThanOrEqual(0);
-    expect(effective.indexOf(UserThrottlerGuard)).toBeGreaterThan(
-      effective.indexOf(JwtAuthGuard),
-    );
+    const syncHandlers = [
+      'triggerSync',
+      'listRuns',
+      'listPending',
+      'updatePending',
+      'approvePending',
+      'dismissPending',
+      'restorePending',
+    ];
+    for (const method of syncHandlers) {
+      const handler = (
+        BrokerSyncController.prototype as unknown as Record<string, object>
+      )[method];
+      expect(Reflect.getMetadata(ALLOW_API_TOKEN_KEY, handler)).toBe(
+        'broker:sync',
+      );
+    }
   });
 
-  it('uses only registered @Throttle names and places UserThrottlerGuard after JwtAuthGuard on all throttled routes', () => {
-    const checks: Array<{ ctrl: object; proto: object; method: string }> = [
+  it('uses only registered @Throttle names and places UserThrottlerGuard after the auth guard on all throttled routes', () => {
+    const checks: Array<{
+      ctrl: object;
+      proto: object;
+      method: string;
+      authGuard: unknown;
+    }> = [
       {
         ctrl: BrokerSyncController,
         proto: BrokerSyncController.prototype,
         method: 'triggerSync',
+        authGuard: JwtOrApiTokenGuard,
       },
       {
         ctrl: BrokerSyncController,
         proto: BrokerSyncController.prototype,
         method: 'approvePending',
+        authGuard: JwtOrApiTokenGuard,
       },
       {
         ctrl: BrokerConnectionController,
         proto: BrokerConnectionController.prototype,
         method: 'testConnection',
+        authGuard: JwtAuthGuard,
       },
     ];
 
-    for (const { ctrl, proto, method } of checks) {
+    for (const { ctrl, proto, method, authGuard } of checks) {
       const classGuards =
         (Reflect.getMetadata('__guards__', ctrl) as unknown[] | undefined) ??
         [];
@@ -69,9 +88,9 @@ describe('BrokerSync controllers (guards, throttle names, cross-tenant)', () => 
         (Reflect.getMetadata('__guards__', handler) as unknown[] | undefined) ??
         [];
       const effective = [...classGuards, ...methodGuards];
-      expect(effective.indexOf(JwtAuthGuard)).toBeGreaterThanOrEqual(0);
+      expect(effective.indexOf(authGuard)).toBeGreaterThanOrEqual(0);
       expect(effective.indexOf(UserThrottlerGuard)).toBeGreaterThan(
-        effective.indexOf(JwtAuthGuard),
+        effective.indexOf(authGuard),
       );
 
       const metadataKeys = Reflect.getMetadataKeys(handler);

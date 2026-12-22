@@ -21,6 +21,8 @@ docker compose exec api node dist/api-tokens/cli.js create \
   --scopes portfolio:read,export:read,market:read,journal:write
 ```
 
+Add `broker:sync` to `--scopes` only if you want the agent to trigger IBKR Flex syncs and list, edit, approve, or dismiss staged inbox items.
+
 Or locally in `r_trading_journal_backend/`:
 
 ```sh
@@ -49,6 +51,6 @@ Keep file permissions tight (`chmod 600 ~/.gemini/config/mcp_config.json`) and n
 ## Security boundary
 
 - Only explicitly opted-in routes accept API tokens (`API_CONTRACTS.md`).
-- Blocked (JWT-only): `auth/*`, `admin/*`, `PUT /user/settings`, `llm/*`, `import/*`, `support/*`, `roadmap/*`, `notifications/*`, all `bulk-delete`, and `positions/debug/nuke-all`.
+- Blocked (JWT-only): `auth/*`, `admin/*`, `PUT /user/settings`, `llm/*`, `import/*`, `support/*`, `roadmap/*`, `notifications/*`, `broker-sync/connections/*` (IBKR Flex token management), all `bulk-delete`, and `positions/debug/nuke-all`.
 - Single-record deletes are soft-deletes (`deletedAt`).
 - Requires `https://` for any non-loopback `RTJ_API_BASE` and disables automatic HTTP redirects (`redirect: 'error'`).

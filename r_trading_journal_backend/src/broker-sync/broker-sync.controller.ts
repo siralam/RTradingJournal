@@ -19,7 +19,8 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { Throttle, seconds } from '@nestjs/throttler';
-import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { AllowApiToken } from '../api-tokens/decorators/allow-api-token.decorator';
+import { JwtOrApiTokenGuard } from '../api-tokens/guards/jwt-or-api-token.guard';
 import { UserThrottlerGuard } from '../common/guards/user-throttler.guard';
 import type { AuthenticatedRequest } from '../common/types/authenticated-request';
 import { BrokerApproveService } from './broker-approve.service';
@@ -40,7 +41,7 @@ import {
 
 @ApiTags('broker-sync')
 @Controller('broker-sync')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtOrApiTokenGuard)
 @ApiBearerAuth('JWT-auth')
 export class BrokerSyncController {
   constructor(
@@ -49,6 +50,7 @@ export class BrokerSyncController {
   ) {}
 
   @Post('ibkr/sync')
+  @AllowApiToken('broker:sync')
   @HttpCode(HttpStatus.ACCEPTED)
   @UseGuards(UserThrottlerGuard)
   @Throttle({
@@ -69,6 +71,7 @@ export class BrokerSyncController {
   }
 
   @Get('runs')
+  @AllowApiToken('broker:sync')
   @ApiOperation({ summary: 'List broker sync runs for the current user' })
   @ApiResponse({ status: 200, type: PaginatedBrokerSyncRunsDto })
   async listRuns(
@@ -79,6 +82,7 @@ export class BrokerSyncController {
   }
 
   @Get('pending')
+  @AllowApiToken('broker:sync')
   @ApiOperation({ summary: 'List staged broker inbox items' })
   @ApiResponse({ status: 200, type: PaginatedBrokerPendingItemsDto })
   async listPending(
@@ -89,6 +93,7 @@ export class BrokerSyncController {
   }
 
   @Patch('pending/:id')
+  @AllowApiToken('broker:sync')
   @ApiOperation({ summary: 'Edit and re-validate a staged broker inbox item' })
   @ApiResponse({ status: 200, type: BrokerPendingItemResponseDto })
   @ApiResponse({ status: 404, description: 'Pending item not found' })
@@ -102,6 +107,7 @@ export class BrokerSyncController {
   }
 
   @Post('pending/approve')
+  @AllowApiToken('broker:sync')
   @HttpCode(HttpStatus.OK)
   @UseGuards(UserThrottlerGuard)
   @Throttle({
@@ -124,6 +130,7 @@ export class BrokerSyncController {
   }
 
   @Post('pending/dismiss')
+  @AllowApiToken('broker:sync')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Dismiss one or more staged broker items' })
   @ApiResponse({ status: 200, type: DismissBrokerPendingItemsResponseDto })
@@ -136,6 +143,7 @@ export class BrokerSyncController {
   }
 
   @Post('pending/:id/restore')
+  @AllowApiToken('broker:sync')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Restore a dismissed broker item back to pending' })
   @ApiResponse({ status: 200, type: BrokerPendingItemResponseDto })

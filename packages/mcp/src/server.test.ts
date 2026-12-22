@@ -55,6 +55,12 @@ const EXPECTED_TOOLS = [
   'update_recurring_fx_conversion',
   'delete_recurring_fx_conversion',
   'regenerate_recurring_fx_conversions',
+  'get_broker_sync_runs',
+  'trigger_broker_sync',
+  'list_broker_pending_items',
+  'update_broker_pending_item',
+  'approve_broker_pending_items',
+  'dismiss_broker_pending_items',
 ].sort();
 
 async function connectTestPair(fetchMock: typeof fetch) {
@@ -79,7 +85,7 @@ function requestHref(url: string | URL | Request): string {
 }
 
 describe('MCP server end-to-end over InMemoryTransport', () => {
-  it('registers the exact 43 allowed tools with RE2-safe JSON schemas and benchmark enums', async () => {
+  it('registers the exact 49 allowed tools with RE2-safe JSON schemas and benchmark enums', async () => {
     const fetchMock = vi.fn<typeof fetch>();
     const { server, client } = await connectTestPair(fetchMock);
     try {

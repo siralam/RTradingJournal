@@ -16,6 +16,8 @@ export const API_TOKEN_SCOPES = [
   'market:read',
   /** Create, update, and single soft-delete on journal entities (positions, transactions, cashflows, FX, tags, recurring). Never bulk-delete or account/settings mutations. */
   'journal:write',
+  /** Trigger IBKR Flex syncs and list, edit, approve, dismiss, or restore staged inbox items. Never exposes Flex token or connection management routes. */
+  'broker:sync',
 ] as const;
 
 export type ApiTokenScope = (typeof API_TOKEN_SCOPES)[number];

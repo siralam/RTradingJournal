@@ -78,6 +78,7 @@ describe('api-token-scopes', () => {
       'export:read',
       'market:read',
       'journal:write',
+      'broker:sync',
     ]);
   });
 });

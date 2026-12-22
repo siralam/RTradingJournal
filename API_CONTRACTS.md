@@ -18,7 +18,8 @@ Programmatic callers (such as `packages/mcp` or scripts) authenticate with `Auth
   - `export:read` — `GET /export/transactions`, `GET /export/performance`.
   - `market:read` — `GET /market/stock-search`, `GET /market/coins`, `GET /market/ticker/stock/:ticker`, `GET /market/ticker/crypto/:ticker`, `GET /market/fx-rates`, `GET /market/benchmark-history`.
   - `journal:write` — create, update, and single soft-delete on positions (incl. `PATCH /positions/:id/manual-price`), transactions, cashflows, FX conversions, tags, recurring cashflows (+ `regenerate`), and recurring FX conversions (+ `regenerate`).
-- **Blocked (JWT-only, fail closed)**: `auth/*`, `admin/*`, `PUT /user/settings`, `llm/*`, `import/*`, `support/*`, `roadmap/*`, `notifications/*`, `GET /market/exchange/:ticker`, all `POST /*/bulk-delete`, and `POST /positions/debug/nuke-all`. Guarded by an exhaustive AppModule reflection test (`api-token-security-boundary.spec.ts`).
+  - `broker:sync` — `POST /broker-sync/ibkr/sync`, `GET /broker-sync/runs`, `GET /broker-sync/pending`, `PATCH /broker-sync/pending/:id`, `POST /broker-sync/pending/approve`, `POST /broker-sync/pending/dismiss`, and `POST /broker-sync/pending/:id/restore`.
+- **Blocked (JWT-only, fail closed)**: `auth/*`, `admin/*`, `PUT /user/settings`, `llm/*`, `import/*`, `support/*`, `roadmap/*`, `notifications/*`, `broker-sync/connections/*`, `GET /market/exchange/:ticker`, all `POST /*/bulk-delete`, and `POST /positions/debug/nuke-all`. Guarded by an exhaustive AppModule reflection test (`api-token-security-boundary.spec.ts`).
 - **Rate limits**: per-IP pre-DB ceiling (240/min), per-IP invalid-token cap (30/min, blocks further DB lookups during the window), and per-token cap (120/min) applied before 403 scope checks, with `Retry-After` on 429. Route-level `UserThrottlerGuard` budgets (export 20/min, on-demand quotes 15/min) still apply on top.
 - **CLI** (compiled into `dist/api-tokens/cli.js` for the production container): `create`, `list`, `revoke` (by `--id` or `--prefix` only).
 
@@ -1329,6 +1330,24 @@ desktop table / mobile cards pattern. "Waiting" is whole days from the trading
 day's UTC midnight to the query's fetch time (`dataUpdatedAt`, not re-read on
 each render). The price is public market data, so it is `keepVisible` under the
 amount-masking toggle.
+
+## Broker Sync (`/broker-sync/*`)
+
+Two controllers split the trust boundary (`DECISIONS.md` ADR-85). When `BROKER_CREDENTIAL_ENCRYPTION_KEY` is missing or malformed, connection and sync routes return `503 BROKER_SYNC_NOT_CONFIGURED`.
+
+- **Connection management (`BrokerConnectionController`, JWT-only — never accepts API tokens)**:
+  - `GET /broker-sync/connections/ibkr` — masked status (`tokenLast4`, never the raw token).
+  - `PUT /broker-sync/connections/ibkr` — create or update the encrypted token, Flex Query ID, `reportTimezone` (default `America/New_York`), and `autoSyncEnabled`.
+  - `POST /broker-sync/connections/ibkr/test` — validate supplied or saved credentials without saving (`UserThrottlerGuard`: 3/60s, 15/15m). Returns `422` for `TOKEN_EXPIRED` / `INVALID_QUERY_ID` (never `401`, which the web app treats as an expired JWT), `429` for `RATE_LIMITED`, `503` for upstream failures.
+  - `DELETE /broker-sync/connections/ibkr` — `204 No Content`.
+- **Sync and inbox (`BrokerSyncController`, `JwtOrApiTokenGuard` + handler-level `@AllowApiToken('broker:sync')`)**:
+  - `POST /broker-sync/ibkr/sync` — `202 Accepted`, starts an async `RUNNING` run (`UserThrottlerGuard`: 3/60s, 15/15m). Omit dates for an incremental sync (`[lastSyncCursorDate - 3d, today]`, or 30d initially); pass both `fromDate` and `toDate` (`YYYY-MM-DD`, UTC, up to 5 years back) for a bulk period sync auto-chunked at 365 days. Returns `409 SYNC_ALREADY_RUNNING` if a run is active.
+  - `GET /broker-sync/runs?page=&pageSize=` — newest first; `pageSize` default 20, max 100. Run counts stay `null` while `RUNNING` (convention 14).
+  - `GET /broker-sync/pending?status=&recordKind=&syncRunId=&hasErrors=&page=&pageSize=` — newest first; `pageSize` default 50, max 100. `rawPayload` is allowlist-sanitized; `draftPayload` holds decimal strings. `hasErrors` parses raw `"true"` / `"false"` strings before implicit conversion.
+  - `PATCH /broker-sync/pending/:id` — updates editable `draft` fields and/or `targetMode` / `targetPositionId` on a `PENDING` item and re-validates live. Pass `null` to clear `draft.remarks` or `targetPositionId`. Returns `409 ITEM_NOT_PENDING` if no longer pending.
+  - `POST /broker-sync/pending/approve` — `{ ids }` (1–200 UUIDs; `UserThrottlerGuard`: 10/60s, 60/15m). All-or-nothing live re-validation (`400 ITEM_VALIDATION_FAILED`), atomic claim (`409 ITEM_NOT_PENDING` / `TARGET_POSITION_GONE`), single `$transaction` via write hooks. Returns `{ approvedCount, createdPositionCount }`.
+  - `POST /broker-sync/pending/dismiss` — `{ ids }` (1–200 UUIDs). Returns `{ dismissedCount }`. Dismissed rows keep their `(connectionId, externalId)` dedup key.
+  - `POST /broker-sync/pending/:id/restore` — moves a `DISMISSED` item back to `PENDING` and re-validates live.
 
 ## Shared web building blocks
 

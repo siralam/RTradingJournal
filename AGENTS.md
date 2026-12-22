@@ -66,6 +66,7 @@ Field details and reasons are in the `schema.prisma` comments. Read them before 
 | SupportRequest | A Help & Feedback message; never changed after it is saved |
 | RoadmapItem | Roadmap text written by the admin, shown to every user (no `userId`) |
 | ImportSession (+ Upload / ChatMessage / ChatFile) | One CSV or AI import (`IMPORT_DESIGN.md`) |
+| BrokerConnection / BrokerSyncRun / BrokerPendingItem | IBKR Flex encrypted config (JWT-only), sync runs, and approval inbox (`DECISIONS.md` ADR-85, `API_CONTRACTS.md`) |
 | *History tables, NavSnapshot | Daily prices / FX / splits / dividends, and saved daily NAV (`HISTORICAL_DATA_DESIGN.md`, ADR-38) |
 
 ---

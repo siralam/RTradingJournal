@@ -79,6 +79,15 @@ const EXPECTED_API_TOKEN_ROUTES: Readonly<Record<string, ApiTokenScope>> = {
   'RecurringFxConversionsController.update': 'journal:write',
   'RecurringFxConversionsController.delete': 'journal:write',
   'RecurringFxConversionsController.regenerate': 'journal:write',
+
+  // Broker Sync (excludes `BrokerConnectionController` — Flex token routes stay JWT-only)
+  'BrokerSyncController.triggerSync': 'broker:sync',
+  'BrokerSyncController.listRuns': 'broker:sync',
+  'BrokerSyncController.listPending': 'broker:sync',
+  'BrokerSyncController.updatePending': 'broker:sync',
+  'BrokerSyncController.approvePending': 'broker:sync',
+  'BrokerSyncController.dismissPending': 'broker:sync',
+  'BrokerSyncController.restorePending': 'broker:sync',
 };
 
 function isDynamicModule(mod: unknown): mod is DynamicModule {
@@ -264,7 +273,6 @@ describe('API token security boundary (exhaustive AppModule audit)', () => {
       'RoadmapController',
       'NotificationsController',
       'BrokerConnectionController',
-      'BrokerSyncController',
     ];
     for (const ctrlName of jwtOnlyControllers) {
       const ctrl = byName.get(ctrlName);
